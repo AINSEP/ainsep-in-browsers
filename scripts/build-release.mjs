@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const extension = join(root, 'apps/chrome-extension');
 const companion = join(root, 'apps/chrome-native-host');
+const agentPlugin = join(root, 'agent-plugin', 'ainsep-browser');
 const dist = join(root, 'dist');
 const smoke = process.argv.includes('--smoke');
 const smokeFirefox = process.argv.includes('--smoke-firefox');
@@ -105,10 +106,18 @@ const companionFiles = await runtimePaths(companion, new Set(['.mjs', '.js', '.j
 if (!companionFiles.includes('ainsep.mjs')) {
   throw new Error('The portable companion is missing its entry point.');
 }
+const agentPluginFiles = ['plugin.json', 'skills/ainsep-browser/SKILL.md'];
+const portablePluginFiles = [
+  'agent-plugin/README.md',
+  'agent-plugin/.agents/plugins/marketplace.json',
+  'agent-plugin/ainsep-browser/.claude-plugin/plugin.json',
+  ...agentPluginFiles.map((file) => `agent-plugin/ainsep-browser/${file}`),
+];
 
 const staging = await mkdtemp(join(tmpdir(), 'ainsep-release-'));
 const storeName = `ainsep-on-browsers-${version}-chrome.zip`;
 const firefoxName = `ainsep-on-browsers-${version}-firefox.xpi`;
+const agentPluginName = `ainsep-on-browsers-${version}-agent-plugin.zip`;
 const localName = `ainsep-on-browsers-${version}-portable.zip`;
 const checksumName = `ainsep-on-browsers-${version}.sha256`;
 
@@ -122,9 +131,11 @@ async function copyFirefox(destination) {
 try {
   const store = join(staging, 'store');
   const firefox = join(staging, 'firefox');
+  const agent = join(staging, 'agent');
   const local = join(staging, 'local');
   await copy(store, extension, extensionFiles);
   await copyFirefox(firefox);
+  await copy(agent, agentPlugin, agentPluginFiles);
   const portableExtension = join(local, 'apps/chrome-extension');
   await copy(portableExtension, extension, [...extensionFiles, 'README.md']);
   await copyFirefox(join(local, 'apps/firefox-extension'));
@@ -133,17 +144,18 @@ try {
   await writeFile(packageFile, JSON.stringify({ name: extensionPackage.name, version, private: true, type: 'module' }, null, 2) + '\n');
   await utimes(packageFile, epoch, epoch);
   await copy(join(local, 'apps/chrome-native-host'), companion, [...companionFiles, 'README.md']);
-  await copy(local, root, ['README.md', 'docs/parity.md']);
+  await copy(local, root, ['README.md', 'docs/parity.md', ...portablePluginFiles]);
   if (extensionFiles.includes('lib/tools.js')) {
     const { ainsepVersion } = await import(new URL('../apps/chrome-extension/lib/tools.js', import.meta.url));
     if (ainsepVersion !== version) throw new Error('The companion version must match the extension manifests.');
   }
-  const checksums = await Promise.all([archive(staging, store, storeName), archive(staging, firefox, firefoxName), archive(staging, local, localName)]);
+  const packages = [[store, storeName], [firefox, firefoxName], [agent, agentPluginName], [local, localName]];
+  const checksums = await Promise.all(packages.map(([directory, name]) => archive(staging, directory, name)));
   await writeFile(join(staging, checksumName), checksums.join('\n') + '\n');
   if (smoke) await smokeArchives(staging, storeName, localName);
   if (smokeFirefox) run(process.execPath, [join(extension, 'firefox-smoke.mjs'), join(staging, localName)], root);
   await mkdir(dist, { recursive: true });
-  for (const file of [storeName, firefoxName, localName, checksumName]) {
+  for (const file of [...packages.map(([, name]) => name), checksumName]) {
     const temporary = join(dist, '.' + file + '.' + process.pid + '.tmp');
     try {
       await copyFile(join(staging, file), temporary);

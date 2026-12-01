@@ -19,11 +19,13 @@ Firefox supports tab sharing, snapshots, reference-based DOM actions, and the lo
 
 ## Use another local AI client
 
+The [AINSEP agent plugin](agent-plugin/README.md) gives agents the workflow for discovering browser tools, sharing a tab, handling approvals, and verifying actions. Use it alongside the local MCP connection. The same skill is available as a Codex or Claude Code plugin, a DoItForMe Agent Plugin ZIP, and a portable Agent Skill.
+
 Set up the companion first. In each client, use the absolute path to your Node.js executable and keep the path to `ainsep.mjs` as a single argument. The path can contain spaces.
 
 - **DoItForMe** — Add Ainsep in **Integrations → External MCP** as a Stdio server, grant its tools, then select Claude Code or Codex. See the [companion guide](apps/chrome-native-host/README.md).
 - **Codex or Claude Code** — Use the `mcp add` command in the [companion guide](apps/chrome-native-host/README.md).
-- **OpenCode** — Put the following entry under `mcp` in OpenCode V1 or under `mcp.servers` in OpenCode V2. Merge the entry into your existing configuration. [V1 documentation](https://opencode.ai/v1/docs/mcp-servers/) · [V2 documentation](https://opencode.ai/docs/mcp-servers/)
+- **OpenCode** — Put the following entry under `mcp` in OpenCode V1 or under `mcp.servers` in OpenCode V2. For V2, also add `"protocol": "legacy"` inside the `ainsep` entry. [V1 documentation](https://opencode.ai/v1/docs/mcp-servers/) · [V2 documentation](https://opencode.ai/docs/mcp-servers/)
 - **Google Antigravity CLI** — Register the local command with `agy mcp add`, then use it with your chosen Gemini model. [Antigravity MCP documentation](https://antigravity.google/docs/mcp)
 
 ```json
@@ -36,7 +38,7 @@ Set up the companion first. In each client, use the absolute path to your Node.j
 ```
 
 ```sh
-agy mcp add ainsep /absolute/path/to/node "/absolute/path/to/ainsep-on-browsers/apps/chrome-native-host/ainsep.mjs" mcp
+agy mcp add ainsep -- /absolute/path/to/node "/absolute/path/to/ainsep-on-browsers/apps/chrome-native-host/ainsep.mjs" mcp
 ```
 
 Connect the companion in Ainsep, then ask your agent to request a tab using Ainsep. Share the tab from the sidebar when it prompts. Each agent session receives its own tab grant.
@@ -46,7 +48,7 @@ For Firefox, add `"--browser", "firefox"` after `"mcp"` in the client arguments.
 
 - `npm test` runs the controller, provider, and MCP tests.
 - `AINSEP_CHROME="/path/to/Chrome for Testing" npm run smoke` runs browser and companion checks in an isolated profile against local fixtures.
-- `npm run build` uses the system `zip` and `unzip` commands to produce a Chrome extension ZIP, Firefox XPI, and portable ZIP containing both extensions and the companion. The archives and their checksums are written to `dist/`.
+- `npm run build` uses the system `zip` and `unzip` commands to produce a Chrome extension ZIP, Firefox XPI, DoItForMe Agent Plugin ZIP, and portable ZIP containing both extensions, the companion, and the agent plugin sources. The archives and their checksums are written to `dist/`.
 - `AINSEP_CHROME="/path/to/Chrome for Testing" npm run smoke:release` builds the archives and tests the extracted extension and companion before writing them to `dist/`.
 - `npm run smoke:firefox` builds and exercises the temporary Firefox add-on and its native companion with a loopback fixture. Set `AINSEP_FIREFOX` if Firefox is installed outside the standard macOS app location. Set `AINSEP_GECKODRIVER` to test through geckodriver.
 - `node apps/chrome-extension/headed-demo.mjs dist/ainsep-on-browsers-0.6.0-portable.zip` runs the visible macOS Chrome demo in a temporary profile.
@@ -54,6 +56,8 @@ For Firefox, add `"--browser", "firefox"` after `"mcp"` in the client arguments.
 To install from the portable ZIP, extract it first and follow the local install steps above.
 
 The 0.6.0 Firefox package was tested in installed Firefox 161 with the native MCP companion. The run verified exact-document reads, approval-gated page changes, structured extraction, handoff and resume, stale-reference rejection after reload, and Stop.
+
+The unpacked 0.6.0 Chrome build was tested in a regular Chrome 158 profile with the native MCP companion. A local MCP client discovered 32 tools, requested and shared a loopback fixture, read its button, and verified that Chrome delivered a trusted click only after sidebar approval. The client released the tab. The first share request appeared after reopening the sidebar once.
 
 ## Capabilities compared with the other tools
 

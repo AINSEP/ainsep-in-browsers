@@ -2,6 +2,19 @@
 
 This comparison covers AINSEP on Browsers and the tool surfaces exposed by the reviewed references. It tracks product behavior independently of API names. **Implemented** means there is an AINSEP implementation. **Limited** means AINSEP covers part of the behavior or restricts its scope. **Open** means a capability has no implementation here. **Blocked** means the browser platform or AINSEP permission boundary prevents an equivalent. **Proprietary** means the reference depends on vendor infrastructure. **Unchecked** means the reviewed source does not establish the behavior or the integration has yet to be exercised. See the project README for release verification.
 
+## Remaining work by area
+
+| Area | Open or unverified work |
+| --- | --- |
+| Connection and installation | Reproduce why the first MCP tab request appeared only after reopening the sidebar in one regular Chrome run. Verify reconnect after a browser restart, complete live sessions in individual agent clients, and test multi-profile routing. Store distribution, signed Firefox installation, enterprise deployment and Windows companion support remain open. |
+| Reading and QA | A fuller accessibility tree, semantic find, incremental or subtree snapshots, richer assertions, site-portable locators and broader extraction schemas. |
+| Input and tab management | Caret-preserving typing, richer control and key semantics, viewport/window resizing, popup and cross-origin handoff, and background-tab coverage. Firefox still has fewer native input and capture features than Chrome. |
+| Capture and files | Masked full-page capture with off-screen pixel checks, selected-area and agent-controlled clips, screenshot-to-chat, attachment reading and agent-workspace exports. |
+| Workflows and sidebar | Saved prompts, agent-discoverable workflows, resumable replay, persistent conversation history and exports, localization, and more polished first-run setup. |
+| Developer and integration tools | Scoped emulation, style inspection, fixture request mocking, performance traces and WebMCP integration. There is no remote MCP transport for reaching a companion on another machine. |
+
+The tables below document capabilities blocked by the shared-tab boundary and proprietary vendor features. Keep those distinct from features that can be implemented and verified within AINSEP.
+
 ## Sources and scope
 
 - Claude in Chrome `1.0.109`, build `c62a56f09a565f119e4eac2faf443ac0666b5d0d`. The artifact's manifest, side-panel tool names, options, shortcut service and visible interfaces were reviewed. A tool name in the bundle establishes presence, with server-side behavior unchecked unless explained by Anthropic. [Claude Code browser integration](https://code.claude.com/docs/en/chrome) · [Claude permissions guide](https://support.claude.com/en/articles/12902446-claude-in-chrome-permissions-guide)
@@ -131,7 +144,7 @@ This comparison covers AINSEP on Browsers and the tool surfaces exposed by the r
 | Element screenshots | **Implemented on Chrome.** Provide a current main-page snapshot ref for an approved crop of its visible part. The crop is applied after masking, and the ref and its geometry are checked around capture. Full-page capture remains open. Chromium temporarily changes rendering preferences for captures beyond the viewport. An implementation needs real pixel verification for off-screen masks and rejection of unstable layout. [Chromium capture implementation](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/content/browser/devtools/protocol/page_handler.cc) |
 | QA and aggregate metrics | **Implemented.** Ref visibility, availability, checked and editable value assertions, bounded literal text checks, navigation timings and aggregated resource categories. The verification output reports match status and limits, with no returned input values. |
 | Firefox parity | **Limited.** Firefox can use the shared scoped controller where its APIs support it. Chrome debugger features require Chrome, including trusted key input and screenshot-backed native gestures. The Firefox build’s README and platform capability catalogue describe the actual exposure. |
-| Live validation | **Verified for Firefox core.** The packaged add-on passed native MCP connection, tab sharing, exact-document read, approved page change, extraction, handoff and resume, stale-reference rejection, and Stop in Firefox 161. Refer to the release verification for Chrome and individual vendor clients. |
+| Live validation | **Verified for Chrome and Firefox core.** The unpacked 0.6.0 build in a regular Chrome 158 profile connected to the native companion and offered 32 MCP tools. A local client shared a fixture, read its button, requested a native click, and verified that Chrome delivered a trusted click only after approval. The client released the tab. The first share request became visible after one sidebar reopen. The packaged add-on passed native MCP connection, tab sharing, exact-document read, approved page change, extraction, handoff and resume, stale-reference rejection, and Stop in Firefox 161. Live vendor-client sessions remain unchecked. |
 
 ### Full-page capture verification
 
