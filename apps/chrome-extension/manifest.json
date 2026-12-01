@@ -1,0 +1,47 @@
+{
+  "manifest_version": 3,
+  "name": "AINSEP on Browsers",
+  "version": "0.6.0",
+  "description": "Work with an AI assistant in the tabs you share.",
+  "minimum_chrome_version": "120",
+  "permissions": [
+    "sidePanel",
+    "tabs",
+    "scripting",
+    "webNavigation",
+    "nativeMessaging",
+    "storage",
+    "debugger",
+    "alarms",
+    "downloads",
+    "offscreen",
+    "tabGroups"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "panel.html"
+  },
+  "action": {
+    "default_title": "Open AINSEP",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png"
+    }
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "128": "icons/128.png"
+  },
+  "incognito": "not_allowed",
+  "optional_permissions": [
+    "notifications"
+  ]
+}

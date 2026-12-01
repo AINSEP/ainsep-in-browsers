@@ -1,0 +1,79 @@
+# AINSEP on Browsers
+
+AINSEP is a sidebar assistant and MCP browser tool provider for Chrome and Firefox. Both paths use the extension's tab registry, document snapshots, and review controls. The browser builds share these controls and provide their own API adapters.
+
+## Load the extension
+
+1. Open `chrome://extensions` and turn on Developer mode.
+2. Choose **Load unpacked** and select this directory, `apps/chrome-extension`. If you already loaded Ainsep from this location, use its **Reload** button.
+3. Open an HTTP or HTTPS page and click the Ainsep toolbar icon.
+4. Choose **Share with sidebar** and approve Chrome's site access prompt. Choose **Inspect** to see the controls Ainsep can read.
+
+For Firefox 153 or later, load the Firefox XPI temporarily from `about:debugging#/runtime/this-firefox` and use the toolbar action to open the sidebar. The Firefox build exposes its supported tools to both the sidebar and the local companion.
+
+To chat from the sidebar, choose **Model settings** and enter an API model ID and key for Anthropic, Google Gemini, or an OpenAI-compatible Chat Completions endpoint. The OpenAI-compatible option also accepts local endpoints with tool support. Model settings and the API key are held in the browser's extension session storage, which clears when the browser restarts. Chat messages and shared page observations go to the endpoint you configure. The sidebar works without the companion.
+
+## Connect DoItForMe or another agent
+
+Follow the [companion setup](../chrome-native-host/README.md) and connect it from **External agents**. The agent calls `browser_request_tab` to ask for a page. Activate the page you want it to use and choose **Share with MCP session**. When another session owns the tab, the sidebar offers an explicit transfer. **Release** removes the current tab from the session. **Stop all** releases all tabs, ends visual recording, cancels pending actions, and pauses scheduled checks.
+
+Expand **Embedded frames** to share a specific cross-origin frame in the current tab. The current tab owner can then inspect and interact with that frame. Grant additional cross-origin parents when interacting with a nested frame. Replacing the embedded document or the main page ends that frame grant.
+
+| Tool | Behavior |
+| --- | --- |
+| `browser_request_tab` | Ask the user to share a page |
+| `browser_list_tabs` | List tabs shared with the caller |
+| `browser_snapshot` | Read a bounded outline and optional rendered text |
+| `browser_extract` | Extract named fields as text, headings, links, or a table from the shared page or an element |
+| `browser_find` | Find visible text and named controls in the main page or an authorized snapshot frame |
+| `browser_element` | Read fixed metadata such as role, checked state or the path of a same-origin link |
+| `browser_wait` | Wait briefly for visible text or a referenced element to appear or disappear |
+| `browser_click` | Request approval for a click using a snapshot reference. Optional native gestures are `click`, `double`, and `right` |
+| `browser_type` | Request approval to replace a text field |
+| `browser_press` | Request approval to send a supported key to a referenced element. Chrome can use trusted input for more keys |
+| `browser_hover` | Request approval to move Chrome's pointer to an element |
+| `browser_drag` | Request approval to drag one visible element onto another |
+| `browser_check` | Request approval to set a checkbox or switch state |
+| `browser_scroll` | Request approval to scroll a viewport or the region around a referenced element |
+| `browser_history` | Request approval to reload or traverse same-origin Chrome history |
+| `browser_select` | Request approval to select a dropdown option |
+| `browser_fill_form` | Verify up to six referenced fields and request approval for each change |
+| `browser_list_attachments` | List file IDs chosen by the user for the current tab |
+| `browser_upload` | Request approval to provide the selected files to a file input |
+| `browser_screenshot` | Capture a masked, user-reviewed viewport, region, or visible element in Chrome |
+| `browser_pointer` | Review a Chrome pointer gesture tied to the last approved screenshot |
+| `browser_handoff` | Pause the agent for user input and resume from the sidebar |
+| `browser_navigate` | Request approval to open a URL on the shared origin |
+| `browser_tab` | Request approval to open and group a same-origin tab, or focus or close a shared tab |
+| `browser_dialog` | Start watching before triggering a JavaScript dialog, then request approval to accept or dismiss it |
+| `browser_diagnostics` | Take a short sample of same-origin console and network counts. Request approval to add top-level event timing, status and source positions |
+| `browser_verify` | Check visible text or a referenced control's current state |
+| `browser_page_metrics` | Read aggregate page timings and resource categories |
+| `browser_pdf` | Request approval to print the shared page into Chrome downloads |
+| `browser_download` | Request approval to fetch an exact same-origin URL and save the file locally |
+| `browser_batch` | Execute up to six typed steps in order with approval for each write |
+| `browser_release_tab` | Release a tab and its element references |
+
+References expire when the document or snapshot changes. The extension checks the target's identity and whether it is covered before dispatch. History requests return a queued receipt. Take a fresh snapshot to confirm the destination. Receipts report the dispatch and observed page change separately. Password fields and detected payment or credential actions require user handoff.
+
+Use the default click when triggering an armed JavaScript dialog. Chrome debugger activities share one connection per tab. Finish recording or end the dialog watch before starting native gestures, diagnostics, or a PDF export. A client timeout applies to the entire batch, including its approval prompts.
+
+Batch results omit individual payloads over 1,100 bytes. Run a standalone snapshot when you need new element references. Every snapshot replaces the prior references for that tab.
+
+### Screenshots, visual recording, and attachments
+
+- **Screenshot** prepares a viewport preview. Ainsep uses Chrome's debugger permission for capture on the specified tab, masks visible form regions, embeds and detected sensitive text, and shows the image before the user authorizes sharing. The approved sidebar image can also be downloaded.
+- **Record clip** records masked tab frames at about two frames per second for up to two minutes. The tab shows a red **REC** badge. Choose **Show pointer and click times** or enter a caption before recording to draw them on the exported clip. Use **Stop recording** to preview and download WebM or GIF. Enable **Continue across pages on this site** to follow the tab through same-origin navigation. Tab release, a site change, or **Stop all** ends recording. The sidebar keeps the clip in memory until you discard it, replace it, or close the panel.
+- **Attach files** lets the user stage up to four files totaling 6 MiB. Each attachment is scoped to the current tab and session. The site may start an upload when its file input changes.
+- **PDF and file downloads** produce local Chrome downloads up to 8 MiB. A tool returns a save receipt. PDF uses Chrome's print layout. Review the resulting file in Chrome before sharing it.
+
+### Workflows
+
+- **Record workflow** captures manual clicks and field changes in the top-level page and actions Ainsep successfully dispatches. Save the recording to replay it from the same starting page. Replay verifies the current page and target and asks for approval at each action. Typed values and attachment contents are supplied again when running the workflow.
+- **New page check** watches a saved address for a phrase and keeps the most recent result. Use **Check now** or schedule it hourly, daily, or weekly. Scheduled page checks run in background tabs while Chrome is available. A scheduled replay appears as ready for the user to start and approve. **Enable alerts** adds Chrome notifications.
+
+## Build scope
+
+The build covers HTTP(S) tabs, active shared embedded documents, and open shadow roots. Chrome provides native pointer gestures, debugger diagnostics, masked screenshots, recording, and PDF export. Firefox provides references, DOM input, tab controls, workflows, same-origin downloads, and the local companion. Covered or transformed frames may require repositioning. Signed-in production sites require separate verification.
+
+Run `npm --prefix apps/chrome-extension test` from the project root. For a real-browser smoke test, set `AINSEP_CHROME` to a Chrome for Testing executable and run `npm --prefix apps/chrome-extension run smoke`. The smoke test uses an isolated browser profile and a loopback fixture with its permission pre-granted.

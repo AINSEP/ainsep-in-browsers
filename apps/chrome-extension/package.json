@@ -1,0 +1,10 @@
+{
+  "name": "ainsep-on-browsers-extension",
+  "version": "0.6.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test ../chrome-native-host/*.test.mjs lib/interactions.test.js test/*.test.mjs",
+    "smoke": "node smoke.mjs"
+  }
+}

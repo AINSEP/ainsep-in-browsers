@@ -1,0 +1,103 @@
+import { extensionApi as chrome } from './extension-api.js';
+
+const $ = (id) => document.getElementById(id);
+const frequencies = [[0, 'Unscheduled'], [60, 'Hourly'], [1440, 'Daily'], [10080, 'Weekly']];
+
+export function bindWorkflowPanel({ send, notice, button, readView }) {
+  const dispatch = (request, values = {}) => send(request, values).then(() => notice()).catch(notice);
+  const resetForm = () => {
+    $('replay-form').replaceChildren();
+    $('replay-form').hidden = true;
+  };
+
+  function run(item) {
+    if (item.kind === 'check') return dispatch('workflow-check', { workflowId: item.id });
+    const tabId = readView().active?.id;
+    const inputs = item.steps.flatMap((step, index) => step.action === 'type' ? [{ step, index }] : []);
+    if (!inputs.length) return dispatch('workflow-run', { workflowId: item.id, tabId });
+    const form = $('replay-form');
+    form.replaceChildren();
+    for (const { step, index } of inputs) {
+      const label = document.createElement('label');
+      label.textContent = `Text for ${step.label}`;
+      const input = document.createElement('input');
+      input.name = String(index);
+      input.required = true;
+      input.maxLength = 2048;
+      input.autocomplete = 'off';
+      label.append(input);
+      form.append(label);
+    }
+    const submit = document.createElement('button');
+    submit.type = 'submit';
+    submit.className = 'primary';
+    submit.textContent = 'Run workflow';
+    form.append(submit, button('Cancel', resetForm));
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      const values = Object.fromEntries(new FormData(form));
+      resetForm();
+      dispatch('workflow-run', { workflowId: item.id, tabId, values });
+    };
+    form.hidden = false;
+    form.querySelector('input')?.focus();
+  }
+
+  function render({ active, panel, workflows }) {
+    const { paused, items, running, recording } = workflows;
+    $('record-action').disabled = !active?.owner || !!recording || !!running.length;
+    $('save-check').disabled = !active?.owner;
+    $('schedule-paused').hidden = !paused;
+    $('save-workflow').hidden = !recording;
+    $('record-action').textContent = recording ? `Recording · ${recording.count} actions` : 'Record workflow';
+    $('workflow-list').replaceChildren(...items.map((item) => {
+      const card = document.createElement('article');
+      card.className = 'workflow';
+      const header = document.createElement('header');
+      const title = document.createElement('h2');
+      title.textContent = item.name;
+      const frequency = document.createElement('select');
+      frequency.setAttribute('aria-label', `Schedule for ${item.name}`);
+      for (const [minutes, name] of frequencies) frequency.add(new Option(name, minutes));
+      frequency.value = String(item.minutes ?? 0);
+      frequency.onchange = () => dispatch('workflow-schedule', { workflowId: item.id, minutes: Number(frequency.value) });
+      header.append(title, frequency);
+      const description = document.createElement('p');
+      description.className = 'secondary';
+      description.textContent = `${item.origin}${item.path} · ${item.kind === 'recipe' ? `${item.steps.length} actions` : `Check for “${item.phrase}”`}`;
+      const status = document.createElement('p');
+      status.className = 'secondary';
+      status.textContent = running.includes(item.id) ? 'Running…'
+        : item.due ? 'Scheduled run ready. Open and share the start page to run it.' : item.outcome?.status ?? '';
+      const actions = document.createElement('div');
+      actions.className = 'actions';
+      const activate = button(item.kind === 'recipe' ? 'Run with approval' : 'Check now', () => run(item), 'primary');
+      activate.disabled = running.includes(item.id) || (item.kind === 'recipe' && (active?.owner !== panel || !!recording));
+      actions.append(activate, button('Delete', () => {
+        if (window.confirm(`Delete “${item.name}” and its schedule?`)) dispatch('workflow-remove', { workflowId: item.id });
+      }));
+      card.append(header, description, status, actions);
+      return card;
+    }));
+  }
+
+  $('record-action').onclick = () => dispatch('workflow-record', { tabId: readView().active?.id });
+  $('cancel-record').onclick = () => dispatch('workflow-cancel');
+  $('resume-schedule').onclick = () => dispatch('workflow-resume');
+  $('workflow-alerts').onclick = async () => {
+    try {
+      if (await chrome.permissions.request({ permissions: ['notifications'] })) $('workflow-alerts').textContent = 'Alerts enabled';
+    } catch (error) {
+      notice(error);
+    }
+  };
+  $('save-workflow').onsubmit = (event) => {
+    event.preventDefault();
+    dispatch('workflow-save', { name: $('workflow-name').value });
+  };
+  $('check-form').onsubmit = (event) => {
+    event.preventDefault();
+    dispatch('workflow-check-create', { tabId: readView().active?.id, name: $('check-name').value, phrase: $('check-phrase').value });
+  };
+  return { render };
+}

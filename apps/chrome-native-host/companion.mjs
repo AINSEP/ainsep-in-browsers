@@ -1,0 +1,139 @@
+import { randomUUID } from 'node:crypto';
+import { chmod, lstat, mkdir } from 'node:fs/promises';
+import net from 'node:net';
+import path from 'node:path';
+import { validateProfileAlias } from '../chrome-extension/lib/profile.js';
+import { bridgeVersion } from '../chrome-extension/lib/tools.js';
+import { browserPlatform, validatePlatformCall } from '../chrome-extension/lib/tool-platform.js';
+import { encodeMessage, readMessages } from './wire.mjs';
+
+const maxClients = 16;
+const maxPending = 12;
+const maxSocketPathBytes = 103;
+
+export function socketPath(profile, directory = process.env.AINSEP_SOCKET_DIR || `/tmp/ainsep-${process.getuid?.()}`, browser = 'chrome') {
+  const alias = validateProfileAlias(profile);
+  browserPlatform(browser);
+  if (!path.isAbsolute(directory) || process.getuid === undefined) throw new Error('Ainsep requires a local Unix socket directory.');
+  const socket = path.join(directory, `${browser === 'firefox' ? 'firefox-' : ''}bridge${alias ? '-' + alias : ''}.sock`);
+  if (Buffer.byteLength(socket) > maxSocketPathBytes) throw new Error('The Ainsep socket path is too long. Set AINSEP_SOCKET_DIR to a shorter absolute path.');
+  return socket;
+}
+
+async function verifyDirectory(socket) {
+  const directory = path.dirname(socket);
+  await mkdir(directory, { mode: 0o700, recursive: true });
+  const info = await lstat(directory);
+  if (!info.isDirectory() || info.uid !== process.getuid() || (info.mode & 0o077)) {
+    throw new Error('Ainsep socket directory must be owned by you and private.');
+  }
+}
+
+function response(destination, message, native = false) {
+  if (destination.destroyed) return;
+  destination.write(encodeMessage(message, native));
+}
+
+export async function startCompanion({ input = process.stdin, output = process.stdout, profile, browser = 'chrome',
+  socket = socketPath(profile, undefined, browser), onClose = () => {} } = {}) {
+  await verifyDirectory(socket);
+  const clients = new Map();
+  const pending = new Map();
+  let ready = false;
+  let closed = false;
+  const post = (message) => response(output, message, true);
+
+  function cancel(id) {
+    const call = pending.get(id);
+    if (!call) return;
+    pending.delete(id);
+    call.client.requests.delete(call.requestId);
+    clearTimeout(call.timer);
+    post({ type: 'cancel', owner: call.client.owner, id });
+  }
+
+  function drop(client) {
+    if (!clients.delete(client.owner)) return;
+    for (const id of client.requests.values()) cancel(id);
+    post({ type: 'session-end', owner: client.owner });
+  }
+
+  const server = net.createServer((connection) => {
+    if (!ready || clients.size >= maxClients) {
+      connection.end(encodeMessage({ type: 'unavailable', error: 'The Ainsep extension is not ready for another session.' }));
+      return;
+    }
+    const client = { owner: randomUUID(), connection, requests: new Map() };
+    clients.set(client.owner, client);
+    post({ type: 'session-start', owner: client.owner });
+    connection.once('close', () => drop(client));
+    readMessages(connection, {
+      onError: () => connection.destroy(),
+      onMessage: (request) => {
+        if (request?.type === 'cancel') {
+          cancel(client.requests.get(request.id));
+          return;
+        }
+        if (request?.type !== 'call' || typeof request.id !== 'string' || client.requests.has(request.id)) return;
+        let args;
+        try {
+          if (client.requests.size >= maxPending) throw new Error('Too many pending browser tool calls.');
+          args = validatePlatformCall(browser, request.name, request.args);
+        } catch (error) {
+          response(connection, { id: request.id, error: error.message });
+          return;
+        }
+        const id = randomUUID();
+        const timer = setTimeout(() => {
+          cancel(id);
+          response(connection, { id: request.id, error: 'The browser call timed out. Inspect the page before retrying an action.' });
+        }, 110_000);
+        pending.set(id, { requestId: request.id, client, timer });
+        client.requests.set(request.id, id);
+        post({ type: 'call', owner: client.owner, id, name: request.name, args });
+      },
+    });
+  });
+
+  function close() {
+    if (closed) return;
+    closed = true;
+    for (const { connection } of clients.values()) connection.destroy();
+    server.close(onClose);
+  }
+
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(socket, () => {
+      server.off('error', reject);
+      resolve();
+    });
+  });
+  server.on('error', close);
+  try { await chmod(socket, 0o600); } catch (error) { close(); throw error; }
+  input.once('end', close);
+  output.once('error', close);
+  readMessages(input, {
+    native: true,
+    onError: close,
+    onMessage: (message) => {
+      if (message?.type === 'ready') {
+        if (message.version === bridgeVersion) ready = true;
+        else close();
+      }
+      if (message?.type === 'session-rejected') {
+        const client = clients.get(message.owner);
+        if (client) client.connection.end(encodeMessage({ type: 'unavailable', error: 'The browser has too many sessions.' }));
+      }
+      if (message?.type !== 'result') return;
+      const call = pending.get(message.id);
+      if (!call) return;
+      clearTimeout(call.timer);
+      pending.delete(message.id);
+      call.client.requests.delete(call.requestId);
+      response(call.client.connection, { id: call.requestId, result: message.result, error: message.error });
+    },
+  });
+  post({ type: 'hello', version: bridgeVersion });
+  return { close };
+}

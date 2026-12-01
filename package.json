@@ -1,0 +1,14 @@
+{
+  "name": "ainsep-on-browsers",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "npm --prefix apps/chrome-extension test",
+    "smoke": "npm --prefix apps/chrome-extension run smoke",
+    "build": "node scripts/build-release.mjs",
+    "smoke:release": "node scripts/build-release.mjs --smoke",
+    "smoke:firefox": "node scripts/build-release.mjs --smoke-firefox"
+  }
+}

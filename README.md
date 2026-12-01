@@ -1,0 +1,75 @@
+# AINSEP on Browsers
+
+AINSEP brings a browser assistant to Chrome and Mozilla Firefox. The extension can work with a configured model from the sidebar or share its browser tools with a local MCP client. Tab ownership, site access, and action approvals apply to both paths.
+
+## Install in Chrome
+
+1. Open `chrome://extensions` and enable Developer mode.
+2. Choose **Load unpacked** and select `apps/chrome-extension` from this folder.
+3. Open an HTTP or HTTPS page, open Ainsep from the Chrome toolbar, and share the tab.
+4. Set up a model in the sidebar or connect the local companion.
+
+The [extension guide](apps/chrome-extension/README.md) describes the sidebar, browser actions, and workflows. The [companion guide](apps/chrome-native-host/README.md) covers connecting DoItForMe, Claude Code, Codex, and other local MCP clients. On macOS and Linux, the companion uses Node.js 22 or later.
+
+## Install temporarily in Firefox
+
+Use Firefox 153 or later. Build the release or extract its portable ZIP, then open `about:debugging#/runtime/this-firefox` and choose **Load Temporary Add-on**. Select the Firefox XPI or `apps/firefox-extension/manifest.json` from the extracted ZIP. Open the AINSEP toolbar action to show the Firefox sidebar.
+
+Firefox supports tab sharing, snapshots, reference-based DOM actions, and the local companion. Its MCP tool list reflects the tools the Firefox build supports. For a separate Firefox connection, follow the [Firefox companion registration](apps/chrome-native-host/README.md#register-for-mozilla-firefox).
+
+## Use another local AI client
+
+Set up the companion first. In each client, use the absolute path to your Node.js executable and keep the path to `ainsep.mjs` as a single argument. The path can contain spaces.
+
+- **DoItForMe** — Add Ainsep in **Integrations → External MCP** as a Stdio server, grant its tools, then select Claude Code or Codex. See the [companion guide](apps/chrome-native-host/README.md).
+- **Codex or Claude Code** — Use the `mcp add` command in the [companion guide](apps/chrome-native-host/README.md).
+- **OpenCode** — Put the following entry under `mcp` in OpenCode V1 or under `mcp.servers` in OpenCode V2. Merge the entry into your existing configuration. [V1 documentation](https://opencode.ai/v1/docs/mcp-servers/) · [V2 documentation](https://opencode.ai/docs/mcp-servers/)
+- **Google Antigravity CLI** — Register the local command with `agy mcp add`, then use it with your chosen Gemini model. [Antigravity MCP documentation](https://antigravity.google/docs/mcp)
+
+```json
+{
+  "ainsep": {
+    "type": "local",
+    "command": ["/absolute/path/to/node", "/absolute/path/to/ainsep-on-browsers/apps/chrome-native-host/ainsep.mjs", "mcp"]
+  }
+}
+```
+
+```sh
+agy mcp add ainsep /absolute/path/to/node "/absolute/path/to/ainsep-on-browsers/apps/chrome-native-host/ainsep.mjs" mcp
+```
+
+Connect the companion in Ainsep, then ask your agent to request a tab using Ainsep. Share the tab from the sidebar when it prompts. Each agent session receives its own tab grant.
+For Firefox, add `"--browser", "firefox"` after `"mcp"` in the client arguments.
+
+## Build and verify from source
+
+- `npm test` runs the controller, provider, and MCP tests.
+- `AINSEP_CHROME="/path/to/Chrome for Testing" npm run smoke` runs browser and companion checks in an isolated profile against local fixtures.
+- `npm run build` uses the system `zip` and `unzip` commands to produce a Chrome extension ZIP, Firefox XPI, and portable ZIP containing both extensions and the companion. The archives and their checksums are written to `dist/`.
+- `AINSEP_CHROME="/path/to/Chrome for Testing" npm run smoke:release` builds the archives and tests the extracted extension and companion before writing them to `dist/`.
+- `npm run smoke:firefox` builds and exercises the temporary Firefox add-on and its native companion with a loopback fixture. Set `AINSEP_FIREFOX` if Firefox is installed outside the standard macOS app location. Set `AINSEP_GECKODRIVER` to test through geckodriver.
+- `node apps/chrome-extension/headed-demo.mjs dist/ainsep-on-browsers-0.6.0-portable.zip` runs the visible macOS Chrome demo in a temporary profile.
+
+To install from the portable ZIP, extract it first and follow the local install steps above.
+
+The 0.6.0 Firefox package was tested in installed Firefox 161 with the native MCP companion. The run verified exact-document reads, approval-gated page changes, structured extraction, handoff and resume, stale-reference rejection after reload, and Stop.
+
+## Capabilities compared with the other tools
+
+The comparison uses the installed Claude in Chrome 1.0.109 bundle and the versions in DoItForMe's `docs/research/browser-extensions-how-they-work.md`. The Browser MCP checkout reviewed was revision `a51ddc4`. [Claude Code Chrome guide](https://code.claude.com/docs/en/chrome#capabilities) · [Browser MCP](https://github.com/BrowserMCP/mcp)
+
+The [feature-by-feature audit](docs/parity.md) records the tools compared, the coverage in each browser, and the remaining gaps.
+
+| Capability | AINSEP on Browsers |
+| --- | --- |
+| Standalone sidebar and local AI clients | Anthropic, Gemini, and OpenAI-compatible sidebar adapters. The companion declares typed MCP tools for each browser. |
+| Page inspection | Bounded snapshots, search, waits, structured extraction, and assertions. Open shadow roots are inspectable. The sidebar can separately share an active cross-origin frame with the tab's owner. |
+| Browser actions | Click, type, key, select, check, form preflight, scroll, navigation, history, tab groups, and manual handoff. Chrome can submit approved native input against a current ref or an approved screenshot and handle JavaScript dialogs. |
+| Multiple sites and profiles | A session can own tabs the user shares from multiple sites. Crossing to a different origin requires a fresh grant. Named companion profiles give separate Chrome profiles independent local MCP endpoints. |
+| Screenshots and recordings | Masked viewport and regional screenshots with a share preview. The sidebar exports WebM and GIF clips with optional pointer, click-time and caption overlays. Clips can follow navigation on the same shared site. Agent-controlled recording and cross-site clips remain gaps. |
+| Downloads and diagnostics | Approved PDF and same-origin file downloads save to Chrome. Diagnostics report counts and categories, with optional event timing, HTTP status and source positions. Browser MCP also exposes log text and request content. |
+| Workflows | Typed batches stop at a failed step or navigation. Recorded workflows replay with approvals. Scheduled page checks are read-only. |
+| Developer tooling | AINSEP exposes aggregate browser timing and resource categories. Chrome DevTools MCP also provides performance traces, emulation, and profiling. [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp) |
+
+The browser smoke uses Chrome for Testing and a local fixture, a mock sidebar model, and a local MCP client. Signed-in production sites and live vendor clients require separate verification. See the [extension guide](apps/chrome-extension/README.md) for the tool list and current scope.
