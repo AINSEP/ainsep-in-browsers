@@ -10,136 +10,165 @@
   <header class="app-header">
     <div class="identity"><img src="icons/32.png" alt=""><h1>AINSEP on Browsers</h1></div>
     <button id="stop" type="button" class="stop">Stop all</button>
+    <nav class="panel-tabs" role="tablist" aria-label="AINSEP views">
+      <button id="chat-tab" role="tab" type="button" aria-selected="true" aria-controls="pane-chat">Chat</button>
+      <button id="credentials-tab" class="icon-tab" role="tab" type="button" aria-selected="false" tabindex="-1"
+          aria-controls="pane-credentials" aria-label="API key" title="API key">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M14.8 13.1A5.5 5.5 0 1 0 11 9.3L3 17.4V21h3.6l1.8-1.8v-2.1h2.1l1.7-1.7v-2.1Z"/>
+          <path d="M16.8 7.2h.1" stroke-width="2.7"/>
+        </svg>
+      </button>
+      <button id="settings-tab" class="icon-tab" role="tab" type="button" aria-selected="false" tabindex="-1"
+          aria-controls="pane-settings" aria-label="Settings" title="Settings">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M10 3h4l.6 2.3 1.8 1 2.3-.6 2 3.4-1.7 1.7v2.4l1.7 1.7-2 3.4-2.3-.6-1.8 1L14 21h-4l-.6-2.3-1.8-1-2.3.6-2-3.4L5 13.2v-2.4L3.3 9.1l2-3.4 2.3.6 1.8-1Z"/>
+          <circle cx="12" cy="12" r="3"/>
+        </svg>
+      </button>
+    </nav>
   </header>
-  <main>
-    <section class="tab-card" aria-labelledby="tab-heading">
-      <div class="tab-info">
-        <h2 id="tab-heading">Current tab</h2>
-        <span id="tab-badge" class="pill">Unshared</span>
-      </div>
-      <p id="tab-title" class="tab-title">Checking the active tab…</p>
-      <p id="tab-origin" class="secondary"></p>
-      <div class="actions">
-        <button id="share" class="primary" type="button" disabled>Share with sidebar</button>
-        <button id="inspect" type="button" disabled>Inspect</button>
-        <button id="capture" type="button" disabled>Screenshot</button>
-        <button id="attach" type="button" hidden>Attach files</button>
-        <input id="files" type="file" multiple hidden>
-        <button id="release" type="button" hidden>Release</button>
-      </div>
-      <div id="requests"></div>
-      <details id="embedded-frames" hidden>
-        <summary>Embedded frames</summary>
-        <div class="actions" id="embedded-frame-actions"></div>
-      </details>
-      <div class="attachment-list" id="attachments" hidden>
-        <span id="attachment-names"></span><button class="quiet" id="clear-files" type="button">Clear files</button>
-      </div>
-      <details id="page-outline" hidden>
-        <summary>Page outline</summary>
-        <ol id="elements"></ol>
-      </details>
+  <div id="task-prompts" hidden>
+    <section id="share-request" class="review" aria-labelledby="share-request-title" hidden>
+      <h2 id="share-request-title">Tab sharing requested</h2>
+      <p id="share-request-site" class="secondary"></p>
+      <div id="requests" class="actions"></div>
     </section>
-
     <section id="reviews" aria-label="Pending approvals" hidden></section>
     <section id="handoffs" aria-label="Requests for you" hidden></section>
     <p id="notice" role="status" hidden></p>
-
-    <section class="conversation" aria-label="Conversation">
+  </div>
+  <main>
+    <section id="pane-chat" role="tabpanel" aria-labelledby="chat-tab" class="conversation">
       <div class="chat-header">
-        <h2>Conversation</h2>
-        <button id="clear" class="quiet" type="button">Clear</button>
+        <button id="chat-share" type="button" disabled>Share tab</button>
+        <button id="clear" class="quiet" type="button" disabled>Clear chat</button>
       </div>
-      <div id="messages" role="log" aria-live="polite"></div>
+      <div class="chat-history">
+        <div id="messages" role="log" aria-label="Chat messages" aria-live="polite"></div>
+        <p class="chat-empty">What can I help you with?</p>
+      </div>
       <form id="prompt-form">
-        <label class="sr-only" for="prompt">Message Ainsep</label>
-        <textarea id="prompt" rows="3" placeholder="Ask about the shared tab…" maxlength="4000" required></textarea>
+        <label class="sr-only" for="prompt">Message AINSEP</label>
+        <textarea id="prompt" rows="2" placeholder="Ask AINSEP…" maxlength="4000" required></textarea>
         <div class="compose-actions">
-          <span id="chat-status" class="secondary"></span>
+          <span id="chat-status" class="secondary" role="status"></span>
           <button id="send" class="primary" type="submit">Send</button>
         </div>
       </form>
     </section>
 
-    <section class="settings" id="visual-recording" aria-labelledby="visual-title">
-      <h2 id="visual-title">Visual recording</h2>
-      <p id="visual-status" class="secondary" role="status">Share a tab to record a local clip.</p>
-      <label class="clip-toggle"><input id="visual-follow" type="checkbox" disabled> Continue across pages on this site</label>
-      <label class="clip-toggle"><input id="visual-pointer" type="checkbox" disabled> Show pointer and click times</label>
-      <label class="clip-caption">Clip caption (optional)
-        <input id="visual-caption" type="text" maxlength="100" autocomplete="off" disabled>
-      </label>
-      <div class="actions">
-        <button id="visual-start" type="button" disabled>Record clip</button>
-        <button id="visual-stop" class="stop" type="button" hidden>Stop recording</button>
+    <section id="pane-credentials" role="tabpanel" aria-labelledby="credentials-tab" class="settings-view" hidden>
+      <div class="settings" id="model-settings">
+        <h2 class="page-heading">API key</h2>
+        <form id="model-form">
+          <label>Provider
+            <select id="provider">
+              <option value="openai">OpenAI compatible</option>
+              <option value="anthropic">Anthropic</option>
+              <option value="gemini">Google Gemini</option>
+            </select>
+          </label>
+          <label id="endpoint-label">Chat Completions endpoint
+            <input id="endpoint" type="url" autocomplete="off">
+          </label>
+          <label>Model ID <input id="model" required autocomplete="off" placeholder="Model ID from your provider"></label>
+          <label>API key <input id="key" type="password" autocomplete="off" placeholder="Stored for this browser session"></label>
+          <button class="primary" type="submit">Save model</button>
+        </form>
       </div>
-      <video id="visual-preview" controls playsinline hidden></video>
-      <a id="visual-download" download="ainsep-clip.webm" hidden>Download WebM</a>
-      <a id="visual-download-gif" download="ainsep-clip.gif" hidden>Download GIF</a>
-      <button id="visual-discard" type="button" hidden>Discard clip</button>
     </section>
 
-    <details class="settings" id="workflow-settings">
-      <summary>Workflows</summary>
-      <p id="schedule-paused" class="secondary" hidden>Schedules paused. <button id="resume-schedule" type="button">Resume schedules</button></p>
-      <div class="actions">
-        <button id="record-action" type="button" disabled>Record workflow</button>
-        <button id="workflow-alerts" type="button">Enable alerts</button>
-      </div>
-      <form id="save-workflow" hidden>
-        <label>Workflow name <input id="workflow-name" required maxlength="80"></label>
-        <div class="actions">
-          <button class="primary" type="submit">Save recording</button>
-          <button id="cancel-record" type="button">Discard</button>
+    <section id="pane-settings" role="tabpanel" aria-labelledby="settings-tab" class="settings-view" hidden>
+      <section class="tab-card" aria-labelledby="tab-heading">
+        <div class="tab-info">
+          <h2 id="tab-heading">Current tab</h2>
+          <span id="tab-badge" class="pill">Unshared</span>
         </div>
-      </form>
-      <form id="replay-form" hidden></form>
-      <div id="workflow-list"></div>
-      <details>
-        <summary>New page check</summary>
-        <form id="check-form">
-          <label>Name <input id="check-name" required maxlength="80"></label>
-          <label>Text to look for <input id="check-phrase" required maxlength="180"></label>
-          <button class="primary" id="save-check" type="submit" disabled>Save check for this tab</button>
+        <p id="tab-title" class="tab-title">Checking the active tab…</p>
+        <p id="tab-origin" class="secondary"></p>
+        <div class="actions">
+          <button id="share" class="primary" type="button" disabled>Share with sidebar</button>
+          <button id="inspect" type="button" disabled>Inspect</button>
+          <button id="capture" type="button" disabled>Screenshot</button>
+          <button id="attach" type="button" hidden>Attach files</button>
+          <input id="files" type="file" multiple hidden>
+          <button id="release" type="button" hidden>Release</button>
+        </div>
+        <details id="embedded-frames" hidden>
+          <summary>Embedded frames</summary>
+          <div class="actions" id="embedded-frame-actions"></div>
+        </details>
+        <div class="attachment-list" id="attachments" hidden>
+          <span id="attachment-names"></span><button class="quiet" id="clear-files" type="button">Clear files</button>
+        </div>
+        <details id="page-outline" hidden>
+          <summary>Page outline</summary>
+          <ol id="elements"></ol>
+        </details>
+      </section>
+
+      <section class="settings" id="visual-recording" aria-labelledby="visual-title">
+        <h2 id="visual-title">Visual recording</h2>
+        <p id="visual-status" class="secondary" role="status">Share a tab to record a local clip.</p>
+        <label class="clip-toggle"><input id="visual-follow" type="checkbox" disabled> Continue across pages on this site</label>
+        <label class="clip-toggle"><input id="visual-pointer" type="checkbox" disabled> Show pointer and click times</label>
+        <label class="clip-caption">Clip caption (optional)
+          <input id="visual-caption" type="text" maxlength="100" autocomplete="off" disabled>
+        </label>
+        <div class="actions">
+          <button id="visual-start" type="button" disabled>Record clip</button>
+          <button id="visual-stop" class="stop" type="button" hidden>Stop recording</button>
+        </div>
+        <video id="visual-preview" controls playsinline hidden></video>
+        <a id="visual-download" download="ainsep-clip.webm" hidden>Download WebM</a>
+        <a id="visual-download-gif" download="ainsep-clip.gif" hidden>Download GIF</a>
+        <button id="visual-discard" type="button" hidden>Discard clip</button>
+      </section>
+
+      <details class="settings" id="workflow-settings">
+        <summary>Workflows</summary>
+        <p id="schedule-paused" class="secondary" hidden>Schedules paused. <button id="resume-schedule" type="button">Resume schedules</button></p>
+        <div class="actions">
+          <button id="record-action" type="button" disabled>Record workflow</button>
+          <button id="workflow-alerts" type="button">Enable alerts</button>
+        </div>
+        <form id="save-workflow" hidden>
+          <label>Workflow name <input id="workflow-name" required maxlength="80"></label>
+          <div class="actions">
+            <button class="primary" type="submit">Save recording</button>
+            <button id="cancel-record" type="button">Discard</button>
+          </div>
         </form>
+        <form id="replay-form" hidden></form>
+        <div id="workflow-list"></div>
+        <details>
+          <summary>New page check</summary>
+          <form id="check-form">
+            <label>Name <input id="check-name" required maxlength="80"></label>
+            <label>Text to look for <input id="check-phrase" required maxlength="180"></label>
+            <button class="primary" id="save-check" type="submit" disabled>Save check for this tab</button>
+          </form>
+        </details>
       </details>
-    </details>
 
-    <details class="settings" id="model-settings">
-      <summary>Model settings</summary>
-      <form id="model-form">
-        <label>Provider
-          <select id="provider">
-            <option value="openai">OpenAI compatible</option>
-            <option value="anthropic">Anthropic</option>
-            <option value="gemini">Google Gemini</option>
-          </select>
-        </label>
-        <label id="endpoint-label">Chat Completions endpoint
-          <input id="endpoint" type="url" autocomplete="off">
-        </label>
-        <label>Model ID <input id="model" required autocomplete="off" placeholder="Model ID from your provider"></label>
-        <label>API key <input id="key" type="password" autocomplete="off" placeholder="Stored for this browser session"></label>
-        <button class="primary" type="submit">Save model</button>
-      </form>
-    </details>
+      <details class="settings" id="agent-settings">
+        <summary>External agents <span id="connection-light" class="connection"></span></summary>
+        <p id="connection-status" class="secondary">Disconnected</p>
+        <form id="companion-profile-form">
+          <label for="companion-profile">Companion profile</label>
+          <input id="companion-profile" type="text" maxlength="24" placeholder="Default" pattern="[a-z][a-z0-9_]{0,23}" autocomplete="off">
+          <button id="save-companion-profile" type="submit">Save profile</button>
+        </form>
+        <p class="secondary">Connect the local companion for MCP tools. It reconnects when the browser restarts until you disconnect it.</p>
+        <button id="connect" type="button" disabled>Connect companion</button>
+      </details>
 
-    <details class="settings" id="agent-settings">
-      <summary>External agents <span id="connection-light" class="connection"></span></summary>
-      <p id="connection-status" class="secondary">Disconnected</p>
-      <form id="companion-profile-form">
-        <label for="companion-profile">Companion profile</label>
-        <input id="companion-profile" type="text" maxlength="24" placeholder="Default" pattern="[a-z][a-z0-9_]{0,23}" autocomplete="off">
-        <button id="save-companion-profile" type="submit">Save profile</button>
-      </form>
-      <p class="secondary">Connect the local Ainsep companion to use tools from DoItForMe or another MCP client.</p>
-      <button id="connect" type="button">Connect companion</button>
-    </details>
-
-    <details class="settings">
-      <summary>Recent activity</summary>
-      <ul id="activity"></ul>
-    </details>
+      <details class="settings">
+        <summary>Recent activity</summary>
+        <ul id="activity"></ul>
+      </details>
+    </section>
   </main>
   <script type="module" src="panel.js"></script>
 </body>

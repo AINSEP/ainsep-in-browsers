@@ -122,8 +122,10 @@ export const tools = [
   },
   {
     name: 'browser_screenshot',
-    description: 'Capture a masked image of the viewport, a region in visual viewport CSS pixels, or the visible part of a main-page snapshot ref, and ask the user to approve the preview before returning it. Chrome returns a short-lived screenshot ID for visual pointer actions.',
-    inputSchema: body({ tabId, ref, region: screenshotRegion, imageBytes: { type: 'integer', minimum: 4000, maximum: maxImageBytes,
+    description: 'Capture a masked image of the viewport, a viewport CSS region, the visible part of a main-page snapshot ref, or a stable full page in Chrome. The user approves the preview before it is returned. Only viewport-based captures can return an ID for visual pointer actions.',
+    inputSchema: body({ tabId, ref, region: screenshotRegion, fullPage: { type: 'boolean',
+      description: 'Capture the whole main page without scrolling. Use on static pages with no fixed or sticky content.' },
+      imageBytes: { type: 'integer', minimum: 4000, maximum: maxImageBytes,
       description: 'Optional maximum size of the returned base64 image.' } }, ['tabId']),
     annotations: annotations(true),
   },
@@ -279,6 +281,7 @@ export function validateCall(name, input = {}) {
   if (name === 'browser_wait' && input.ref && Object.hasOwn(input, 'frameId')) throw new Error('Use frameId only with a text query.');
   if (name === 'browser_tab' && ((input.action === 'open') !== Boolean(input.url))) throw new Error('Provide a URL only for the open action.');
   if (name === 'browser_dialog' && Object.hasOwn(input, 'text') && input.action !== 'accept') throw new Error('Prompt text is only accepted with an approval request.');
+  if (name === 'browser_screenshot' && input.fullPage && (input.ref || input.region)) throw new Error('Full-page capture cannot use a ref or region.');
   if (name === 'browser_screenshot' && input.ref && input.region) throw new Error('Choose an element or a viewport region.');
   if (name === 'browser_extract') {
     if (input.ref && Object.hasOwn(input, 'frameId')) throw new Error('Choose an element or a frame for extraction.');

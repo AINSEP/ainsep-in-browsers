@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+const downloads = new URL('../lib/downloads.js', import.meta.url);
+const ownId = 'fixture-extension';
+const fixtureId = '00000000-0000-4000-8000-00000000000f';
+
+test('local download blobs require the extension sender, valid bytes, and one of four slots', async (t) => {
+  const previous = globalThis.chrome;
+  let listener;
+  const ids = Array.from({ length: 5 }, (_, index) => fixtureId.replace(/f$/, String(index)));
+  globalThis.chrome = { runtime: { id: ownId, onMessage: { addListener: (value) => { listener = value; } } } };
+  t.after(() => {
+    if (listener) ids.forEach((id) => message({ id, operation: 'revoke' }));
+    if (previous === undefined) delete globalThis.chrome;
+    else globalThis.chrome = previous;
+  });
+  await import(downloads.href);
+  function message(fields = {}, sender = { id: ownId }) {
+    const command = { type: 'ainsep-local-file', id: fixtureId, operation: 'create', mimeType: 'application/pdf',
+      data: btoa('%PDF-fixture'), ...fields };
+    let result;
+    listener(command, sender, (response) => { result = response; });
+    return result;
+  }
+
+  assert.equal(message({ type: 'other' }), undefined);
+  assert.equal(message({}, { id: 'another-extension' }), undefined);
+  assert.equal(message({}, { id: ownId, tab: { id: 7 } }), undefined);
+  assert.equal(message({ id: 'bad' }), undefined);
+  assert.equal(message({ operation: 'other' }), undefined);
+  assert.match(message({ mimeType: 'text/plain' }).error, /unsupported size or format/);
+  assert.match(message({ data: '' }).error, /unsupported size or format/);
+  assert.match(message({ data: {} }).error, /unsupported size or format/);
+  assert.match(message({ data: '*****' }).error, /could not decode/);
+
+  const { url } = message({ id: ids[0] });
+  const response = await fetch(url);
+  assert.equal(response.headers.get('content-type'), 'application/pdf');
+  assert.equal(await response.text(), '%PDF-fixture');
+  assert.match(message({ id: ids[0] }).error, /Finish an existing local download/);
+  for (const id of ids.slice(1, 4)) assert.match(message({ id, mimeType: 'application/octet-stream' }).url, /^blob:/);
+  assert.match(message({ id: ids[4] }).error, /Finish an existing local download/);
+  assert.deepEqual(message({ id: ids[0], operation: 'revoke' }), {});
+  await assert.rejects(fetch(url));
+  assert.match(message({ id: ids[4] }).url, /^blob:/);
+});

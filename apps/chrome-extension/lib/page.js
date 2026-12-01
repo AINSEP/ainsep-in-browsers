@@ -648,6 +648,39 @@ export function operateOnDocument(operation) {
   if (operation.kind === 'mask') {
     const viewport = visualViewport;
     const maskSelector = 'input, textarea, select, [contenteditable], iframe, frame, fencedframe, object, embed, portal, canvas, video';
+    const fullPage = operation.fullPage;
+    const previous = globalThis.__ainsepFullPageCapture;
+    if (fullPage?.phase === 'position') return { x: scrollX, y: scrollY };
+    if (fullPage?.phase === 'cancel') {
+      if (previous?.id === fullPage.id) previous.close();
+      return { cancelled: true };
+    }
+    const changed = 'The page shifted during full-page capture. Try a viewport screenshot.';
+    const starting = fullPage?.phase === 'start';
+    const finishing = fullPage?.phase === 'finish';
+    if (starting) previous?.close();
+    if (finishing && (previous?.id !== fullPage.id || previous.changed || previous.observer.takeRecords().length)) {
+      return { error: changed };
+    }
+    const scroller = fullPage && document.scrollingElement;
+    const documentSize = scroller && { width: scroller.scrollWidth, height: scroller.scrollHeight };
+    const x = viewport.pageLeft;
+    const y = viewport.pageTop;
+    if (fullPage && (!documentSize || document.visibilityState !== 'visible' || viewport.scale !== 1 || viewport.offsetLeft || viewport.offsetTop
+      || innerWidth !== viewport.width || innerHeight !== viewport.height || x !== scrollX || y !== scrollY)) {
+      return { error: 'Full-page capture requires a visible, unzoomed document without layout-affecting scrollbars.' };
+    }
+    if (fullPage && (document.fonts.status !== 'loaded' || document.getAnimations().some((animation) => animation.pending || animation.playState === 'running'))) {
+      return { error: 'Full-page capture requires a stable document without running animations or loading fonts.' };
+    }
+    const geometry = [];
+    const watchedMasks = [];
+    const roots = [];
+    const boxCoordinates = (boxes) => Array.from(boxes, ({ left, top, right, bottom }) => [left, top, right, bottom]);
+    const width = documentSize?.width ?? viewport.width;
+    const height = documentSize?.height ?? viewport.height;
+    const shiftX = fullPage ? scrollX : -viewport.offsetLeft;
+    const shiftY = fullPage ? scrollY : -viewport.offsetTop;
     let selection;
     let elementGeometry;
     let target;
@@ -695,10 +728,10 @@ export function operateOnDocument(operation) {
     const containsRect = (outer, inner) => outer[0] <= inner[0] && outer[1] <= inner[1]
       && outer[0] + outer[2] >= inner[0] + inner[2] && outer[1] + outer[3] >= inner[1] + inner[3];
     function addRect(rect) {
-      const x = Math.max(0, rect.left - viewport.offsetLeft);
-      const y = Math.max(0, rect.top - viewport.offsetTop);
-      const right = Math.min(viewport.width, rect.right - viewport.offsetLeft);
-      const bottom = Math.min(viewport.height, rect.bottom - viewport.offsetTop);
+      const x = Math.max(0, rect.left + shiftX);
+      const y = Math.max(0, rect.top + shiftY);
+      const right = Math.min(width, rect.right + shiftX);
+      const bottom = Math.min(height, rect.bottom + shiftY);
       if (right <= x || bottom <= y) return;
       const region = [x, y, right - x, bottom - y];
       if (rects.some((existing) => containsRect(existing, region))) return;
@@ -708,30 +741,91 @@ export function operateOnDocument(operation) {
       rects.push(region);
     }
 
+    function collectMasks(read, boxes = read()) {
+      if (starting) watchedMasks.push({ read, coordinates: JSON.stringify(boxCoordinates(boxes)) });
+      for (const rect of boxes) addRect(rect);
+    }
+
     const textRange = document.createRange();
     let visited = 0;
     let textNodes = 0;
-    for (const { node, privateScope, closed } of walkTree(documentRoot, true)) {
+    let layoutBoxes = 0;
+    for (const { node, privateScope, closed } of walkTree(fullPage ? document.documentElement : documentRoot, true)) {
       if (++visited > 20_000) return { error: 'This page is too large to prepare a masked preview.' };
       if (node.nodeType === 1) {
-        const shadow = picture && shadowRoot(node);
-        if (shadow && !picture.changed && !picture.roots.has(shadow)) {
+        const shadow = (picture || starting) && shadowRoot(node);
+        if (shadow && starting) roots.push(shadow);
+        if (shadow && picture && !picture.changed && !picture.roots.has(shadow)) {
           picture.roots.add(shadow);
           picture.observer.observe(shadow, { subtree: true, childList: true, attributes: true, characterData: true });
         }
+        let boxes;
+        if (fullPage) {
+          const style = getComputedStyle(node);
+          if (['fixed', 'sticky'].includes(style.position) || style.contentVisibility === 'auto') {
+            return { error: 'Full-page capture requires a stable document without fixed, sticky or deferred content.' };
+          }
+          for (const pseudo of ['::before', '::after']) {
+            const generated = getComputedStyle(node, pseudo);
+            if (generated.content !== 'none' && generated.content !== 'normal' && ['fixed', 'sticky'].includes(generated.position)) {
+              return { error: 'Full-page capture requires a stable document without fixed, sticky or deferred content.' };
+            }
+          }
+          boxes = node.getClientRects();
+          layoutBoxes += boxes.length;
+          if (layoutBoxes > 50_000) return { error: 'This page is too large to prepare a masked preview.' };
+          geometry.push(boxCoordinates(boxes));
+        }
         const opaque = !globalThis.chrome?.dom?.openOrClosedShadowRoot && node.localName?.includes('-') && !node.shadowRoot;
         if (closed || privateScope || opaque || node.matches(maskSelector) || sensitive(node)) {
-          for (const rect of node.getClientRects()) addRect(rect);
+          collectMasks(() => node.getClientRects(), boxes);
         }
       }
       if (node.nodeType === 3) {
         if (++textNodes > 3000) return { error: 'This page is too large to prepare a masked preview.' };
         if (privateScope || node.nodeValue.search(textPattern) >= 0) {
-          textRange.selectNodeContents(node);
-          for (const rect of textRange.getClientRects()) addRect(rect);
+          collectMasks(() => {
+            textRange.selectNodeContents(node);
+            return textRange.getClientRects();
+          });
         }
       }
       if (rects.length > 128) return { error: 'Too many visible regions to mask reliably.' };
+    }
+    if (starting) {
+      const listeners = new AbortController();
+      const state = { id: fullPage.id, geometry: JSON.stringify(geometry), changed: false };
+      const invalidate = () => { state.changed = true; };
+      state.observer = new MutationObserver(invalidate);
+      const options = { subtree: true, childList: true, attributes: true, characterData: true };
+      state.observer.observe(document, options);
+      for (const root of roots) state.observer.observe(root, options);
+      const events = { signal: listeners.signal, capture: true, passive: true };
+      for (const name of ['scroll', 'load', 'error', 'animationstart', 'transitionrun', 'visibilitychange']) {
+        window.addEventListener(name, invalidate, events);
+      }
+      document.fonts.addEventListener('loading', invalidate, events);
+      // Chromium briefly resizes the layout viewport during a beyond-viewport capture.
+      const verifyMasks = () => {
+        if (state.changed) return;
+        if (scrollX !== x || scrollY !== y || watchedMasks.some(({ read, coordinates }) => JSON.stringify(boxCoordinates(read())) !== coordinates)) {
+          invalidate();
+        }
+      };
+      window.addEventListener('resize', verifyMasks, events);
+      viewport.addEventListener('resize', verifyMasks, events);
+      const timer = setTimeout(() => state.close(), 25_000);
+      state.close = () => {
+        clearTimeout(timer);
+        state.observer.disconnect();
+        listeners.abort();
+        delete globalThis.__ainsepFullPageCapture;
+      };
+      globalThis.__ainsepFullPageCapture = state;
+    }
+    if (finishing) {
+      previous.close();
+      if (previous.geometry !== JSON.stringify(geometry)) return { error: changed };
     }
     let pointer;
     if (picture) {
@@ -741,7 +835,8 @@ export function operateOnDocument(operation) {
       pointer = { ready: !picture.changed && document.visibilityState === 'visible'
         && viewport.scale === 1 && !viewport.offsetLeft && !viewport.offsetTop };
     }
-    return { rects, width: viewport.width, height: viewport.height, x: viewport.pageLeft, y: viewport.pageTop,
+    return { rects, width: viewport.width, height: viewport.height, x, y,
+      ...(documentSize && { documentSize, pixelRatio: devicePixelRatio }),
       ...(pointer && { picture: pointer }),
       ...(selection && { selection, elementGeometry, target }) };
   }

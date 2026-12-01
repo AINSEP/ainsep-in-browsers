@@ -1,19 +1,80 @@
 # Browser capability and gap inventory
 
-This comparison covers AINSEP on Browsers and the tool surfaces exposed by the reviewed references. It tracks product behavior independently of API names. **Implemented** means there is an AINSEP implementation. **Limited** means AINSEP covers part of the behavior or restricts its scope. **Open** means a capability has no implementation here. **Blocked** means the browser platform or AINSEP permission boundary prevents an equivalent. **Proprietary** means the reference depends on vendor infrastructure. **Unchecked** means the reviewed source does not establish the behavior or the integration has yet to be exercised. See the project README for release verification.
+This comparison covers AINSEP on Browsers and the tool surfaces exposed by the reviewed references. It tracks product behavior independently of API names and covers the documented interfaces for the specific reference versions below. **Implemented** means there is an AINSEP implementation. **Limited** means AINSEP covers part of the behavior or restricts its scope. **Open** means a capability has no implementation here. **Blocked** means the browser platform or AINSEP permission boundary prevents an equivalent. **Proprietary** means the reference depends on vendor infrastructure. **Unchecked** marks a behavior the cited source does not establish or a flow without execution evidence. **Verified** identifies a completed test in the named environment. See the project README for release verification.
 
-## Remaining work by area
+## Remaining work and acceptance
 
-| Area | Open or unverified work |
+Each row names a gap or a verification run. Record the browser and client versions, test command or fixture, expected result, actual result, and any platform limit when closing a row. The reference tables below describe which products exercise each capability. The recorded 0.6.0 evidence gives the starting point for this backlog.
+
+### Connection, session lifecycle, and distribution
+
+| Gap | Acceptance evidence |
 | --- | --- |
-| Connection and installation | Reproduce why the first MCP tab request appeared only after reopening the sidebar in one regular Chrome run. Verify reconnect after a browser restart, complete live sessions in individual agent clients, and test multi-profile routing. Store distribution, signed Firefox installation, enterprise deployment and Windows companion support remain open. |
-| Reading and QA | A fuller accessibility tree, semantic find, incremental or subtree snapshots, richer assertions, site-portable locators and broader extraction schemas. |
-| Input and tab management | Caret-preserving typing, richer control and key semantics, viewport/window resizing, popup and cross-origin handoff, and background-tab coverage. Firefox still has fewer native input and capture features than Chrome. |
-| Capture and files | Masked full-page capture with off-screen pixel checks, selected-area and agent-controlled clips, screenshot-to-chat, attachment reading and agent-workspace exports. |
-| Workflows and sidebar | Saved prompts, agent-discoverable workflows, resumable replay, persistent conversation history and exports, localization, and more polished first-run setup. |
-| Developer and integration tools | Scoped emulation, style inspection, fixture request mocking, performance traces and WebMCP integration. There is no remote MCP transport for reaching a companion on another machine. |
+| First request visibility | The sidebar refreshes pending requests even during continuous tab updates and names the tab and site in the request card. Firefox 161 displayed the first request with Chat open. Verify rapid title updates, tab switches, a backgrounded sidebar, and two windows in all supported browsers. |
+| Reconnect and revocation | The companion remembers the user's connection choice, confirms readiness, and retries brief failures. Firefox 161 recovered from a terminated host during a pending click, dropped the approval and grant, and honored explicit disconnect. Verify whole-browser restart, abrupt forced termination and stale socket recovery, missing hosts, and multiple profiles. Every eligible reconnect starts fresh without replay. |
+| Session identity and ownership | Run two MCP clients and two browser profiles simultaneously. Each sees only its grants. Check explicit transfer, tab-group changes, owner exit, profile alias collision, and cancellation while an approval is visible. Ensure same-name connections are distinguishable in the sidebar. |
+| Pairing, discovery, and routing | A local client can discover only approved profile aliases and switch or disconnect visibly. Verify pairing, revocation, process identity, and profile isolation if a paired transport is added. No implicit fallback between aliases. |
+| Local MCP lifecycle and limits | Test startup ordering, incompatible versions, unavailable host, malformed frames, message/request limits, cancellation and timeout behavior, plus reconnect after a client process restart. Preserve the difference between dispatch, unknown delivery, and verified outcome. |
+| Install, repair, upgrade and remove | Verify fresh setup, moved checkout, stale launcher, changed Node path, browser and companion upgrade or downgrade, and uninstall. Confirm version mismatch has a recovery message and remove only AINSEP-owned registration files. Verify CLI and IDE setup, project versus user settings, and a guided repair when extension discovery fails. |
+| OS and browser matrix | Run extension and companion tests on macOS and Linux with supported browser/Node versions. Windows launcher, native-host registration, and IPC are open. Edge, Brave, Arc, Vivaldi and Opera require their own compatibility, host registration and install tests before claiming support. Safari and mobile are outside the current Chrome/Firefox build scope. |
+| Store, signing, and enterprise deployment | Verify a signed Firefox build survives restart, store Chrome installs retain their extension identity across upgrades, and managed deployment covers host allowlists and policy precedence. Store listings, release delivery, and organization rollout are open. |
+| First-run UX and self-service diagnosis | From a clean profile, install the extension and companion, select the right browser/profile, connect, share a fixture and release it. Capture the actual messages for site denial, disabled permissions, missing host and mismatched versions without exposing local secrets. |
+| Remote MCP transport | Define a separate authenticated transport if required. Verify a local user can identify and revoke a remote peer, and that reconnect or transport changes never carry grants between clients. The current bridge uses local stdio and a private Unix socket. |
 
-The tables below document capabilities blocked by the shared-tab boundary and proprietary vendor features. Keep those distinct from features that can be implemented and verified within AINSEP.
+### Observation, controls, and tab navigation
+
+| Gap | Acceptance evidence |
+| --- | --- |
+| Rich accessibility snapshots | Verify roles, computed names, descriptions, state, hierarchy and accessible relationships against real Chrome and Firefox fixtures with labels, landmarks, custom controls, shadow roots and iframes. Preserve frame grants, output limits and redaction. |
+| Scoped and incremental observation | Exercise subtree and frame scope, interactive-only and depth filters, incremental diffs, truncation, and ref invalidation across DOM mutation, navigation, frame replacement and a fresh snapshot. |
+| Semantic find and portable locators | Query a fixture with synonyms, repeated labels and reordered controls. Return scoped, explainable candidate matches and refuse ambiguous actions. Demonstrate a bounded locator recipe can be resolved again after a reload without reusing stale refs. |
+| Extraction and assertions | Verify structured extraction over more field and record shapes, nested scope, ignored regions and typed validation. Add list/count and richer visibility/state assertions with positive, negative, partial-scan and sensitive-value cases. |
+| Navigation, popups, and multi-site handoff | Exercise same-origin and cross-origin redirects, `window.open`, blocked popups, delayed loads, user-driven sign-in, and file/download links. Show the expected destination and request a new site or frame grant whenever required. Destinations that require an independent grant stay unshared until the user gives it. |
+| Background and multiple windows | Test background, occluded, minimized, discarded and reactivated shared tabs with multiple windows. Confirm allowed reads work where supported and gestures or captures stop when delivery cannot be verified. Resize affects only a user-approved target window and must report the resulting dimensions. |
+| Native editing and control semantics | Verify insertion at the caret, selection replacement, composition or Unicode, repeats and a bounded key/modifier set. Cover radios, switches, custom selects, disabled controls and editable regions. Approval remains tied to the actual actionable control and current document. |
+| Pointer operations and actionability | Cover hit-target changes, scrolling, independently reviewed hover/guidance overlays, wheel or drag variants, and layout changes under pointer. Unrestricted coordinates and independent hold/release outside a reviewed gesture remain blocked. |
+| Form, batch, and wait semantics | Exercise preflight success followed by partial dispatch, late detachment, changed targets, rejection, timeout and resumed work. Report per-step outcomes and supported transaction boundaries. Condition waits identify the relevant document or ref and distinguish absence from incomplete inspection. |
+| User handoff and site policy | Verify tab handoff across login, CAPTCHA, cross-origin navigation, manual cancellation, and resume after document change. Plan requests and durable site rules are open. Demonstrate grant scope, revocation and separate sensitive-step handoff before adding policy modes. |
+| Firefox platform gaps | Firefox advertises 25 of the 0.6.0 Chrome build's 32 MCP tools. The absent tools are screenshot, screenshot pointer, hover, drag, dialog, diagnostics, and PDF. Chrome also exposes extra native click/key modes and recording outside the MCP tool list. Verify any Firefox adapter in a real add-on with its own platform APIs, feature-specific schemas, and equivalent grants. |
+
+### Capture, files, workflows, and sidebar
+
+| Gap | Acceptance evidence |
+| --- | --- |
+| Masked full-page screenshots | Chrome provides an approval-gated full-page screenshot for bounded, stable pages. The [real-browser regression](#full-page-capture-verification) checks offscreen masking and stability. Broader layout and Firefox coverage remain open. |
+| Screenshot masks and export | Verify preview and export agree via pixel checks for password, text, form controls, embeds, closed or unsupported shadow roots, and document or viewport changes. Check non-default scale and background-tab behavior. Screenshot-to-chat and agent-workspace destinations require explicit review and a user-selected destination. |
+| Agent recording and visual controls | Test approved start/stop, selected region, pointer/caption changes, timestamps or chapters, and bounded exports. Exercise tab release, capture failure and same-origin navigation. Cross-origin continuation needs a new share and recording grant with visible controls. |
+| Attachments and file results | Add explicitly selected attachment reading and file/data drops. Check file type, bounds, parser failure, and the exact upload target. Agent-selected arbitrary paths stay blocked. Define reviewed destinations and receipts for screenshots, PDF, CSV and Markdown, with retention and cancellation cases. |
+| Prompt and workflow catalog | Save, discover, edit, invoke and revoke a prompt or workflow. Verify the same saved items are visible to an authorized agent, and unapproved tabs and action steps remain inaccessible. |
+| Resumable replay and scheduling | Replay a saved workflow across interruption, browser restart and changed selectors. Preserve checkpoints and show which steps ran. Extend scheduling only with clear separation of read-only checks, model execution and action approval. Test missed, duplicate and cancelled runs. |
+| Sidebar sessions and history | Verify independent task groups, reusable context, conversation persistence, edit/replay, export and opt-in memory. Test Clear and retention, restart and concurrent tasks. User and provider settings must determine what data leaves the browser. |
+| Model/provider interoperability | Run the same tool-call fixture with supported Anthropic, Gemini and OpenAI-compatible endpoints, including a local server. Track dedicated Bedrock, provider presets, tool-capability checks, per-conversation model or reasoning settings, streaming behavior, and voice input as separate open capabilities. Verify model compatibility against representative local servers, including Ollama and LM Studio. |
+| Sidebar ergonomics and accessibility | Chat now opens first, the key opens model credentials, and the gear opens settings. Pending shares, approvals and handoffs stay visible across views. Firefox 161 verified keyboard navigation and pane visibility. Walk the install, share, review, handoff, stop, retry and result paths with a screen reader. Verify focus, live announcements, contrast, localization and long labels. Theme follows the browser color scheme. An independent theme preference and a configurable sidebar shortcut are open. Test narrow panels, multiple windows and durable manual connection controls. |
+
+### Developer integrations and test evidence
+
+| Gap | Acceptance evidence |
+| --- | --- |
+| Scoped style inspection and browser emulation | Exercise computed style reads and user-approved viewport/media, network state, or device settings in a fixture. Report scope and restore previous state on failure, tab release and Stop. Treat browser-wide identity, sensitive debugging, and OS controls separately. |
+| Diagnostics, traces, and test-network fixtures | Verify counts, redaction and no unrelated browser data on a controlled fixture. Add bounded developer-only tracing, trace export/analysis, audits or request fixtures only in a clearly isolated context. Raw credentials, payloads, arbitrary live request forwarding and signed-in heap inspection remain blocked. |
+| WebMCP and integration adapters | Use a fixture with a declared, typed page tool. Verify per-origin discovery and explicit approval of execution, schema validation and cleared access on navigation. SDK adapters, typed host results, streaming callbacks, CLI commands and caller-owned browser launches are separate open surfaces. Integrated web search is outside the browser-tool catalogue. |
+| Tool discoverability and policy tests | Feature schemas match actual support and reject incompatible parameters. Prove MCP and sidebar calls enforce the same ownership and approval rules. Add compact client-facing configuration, help and receipts where the tool catalogue alone leaves recovery unclear. |
+| Runtime coverage and regression matrix | Measure executable lines, branches and functions for extension background/sidebar, page probes, browser adapters, workflows, providers and native host. Exercise browser-only paths in live fixtures and report that evidence separately when unit coverage cannot import them. Include release tooling, platform variants, cancellation, stale references, hostile or changing page content, and failure/recovery paths in the overall test inventory. |
+| Release reproducibility and reporting | Build all archives, verify SHA-256 and unpacked manifests, then run Chrome and Firefox packaged fixtures. Record platform and browser version, test coverage scope, unaffected gaps and verification failures. CI across supported Node and browser variants is open. |
+
+### Live local agent verification
+
+Run the same controlled flow in each listed client and record the client version, browser, profile alias, selected model, whether the AINSEP skill was loaded and whether its tools were admitted. Ask the agent to share and read one local fixture, confirm the page remains unchanged while a write awaits approval, approve one write, verify the page changed and release the tab. Repeat with a decline or timeout and check the page state before retrying. Package validation, MCP schema discovery and a mock model cover earlier stages of the flow.
+
+| Client | 0.6.0 evidence and remaining check |
+| --- | --- |
+| Codex local | The plugin was installed and enabled, and the Chrome companion was registered at the renamed path. A model-driven browser flow in a fresh Codex session remains unchecked. |
+| Claude Code | Local plugin validation recognized the skill. Live skill use, real MCP calls and browser approval remain unchecked. |
+| DoItForMe | An isolated loader accepted the ZIP and discovered the skill. Verify both Claude Code and Codex agent paths plus the client's approval timeout and screenshot-media cap. |
+| OpenCode | V1 and V2 setup is documented. Verify skill discovery, the V2 `legacy` handshake, and the fixture flow in each supported client version. |
+| Gemini CLI and Antigravity | Local registration and portable skill setup are documented. Verify Gemini CLI, Antigravity CLI and the Antigravity app or IDE independently. |
+| Standalone extension sidebar | The Chrome smoke uses a mock model. Verify actual Anthropic, Gemini and OpenAI-compatible calls with controlled accounts or a local provider, including a user review and provider failure. |
+| Other local clients and hosted agents | Verify each added client's local stdio, image and cancellation behavior. A hosting service needs its own authorization and connectivity design to reach this machine's companion. [Local client setup and supported layouts](../agent-plugin/README.md) |
 
 ## Sources and scope
 
@@ -22,7 +83,9 @@ The tables below document capabilities blocked by the shared-tab boundary and pr
 - Nanobrowser `f24c0cb`, package `0.3.0`. The README, standalone agent catalogue and controller exports were reviewed. [Pinned Nanobrowser README](https://github.com/nanobrowser/nanobrowser/blob/f24c0cb/README.md)
 - Playwright MCP `2337aff`, package `0.0.86`, with the companion extension source at Playwright `a804c19`. [Pinned Playwright MCP README](https://github.com/microsoft/playwright-mcp/blob/2337aff/README.md) · [Pinned companion extension design](https://github.com/microsoft/playwright/blob/a804c19/packages/extension/design.md)
 - Chrome DevTools MCP `597b029`, package `1.14.0`. [Pinned DevTools tool reference](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/597b029/docs/tool-reference.md)
-- Hangwin MCP Chrome and Browserbase Stagehand v3 were reviewed through their published documentation. These references are unpinned. [Hangwin README](https://github.com/hangwin/mcp-chrome/blob/master/README.md) · [Stagehand v3 reference](https://docs.stagehand.dev/v3/)
+- Hangwin MCP Chrome `f48e717`. [Pinned project README](https://github.com/hangwin/mcp-chrome/blob/f48e71751e00bc09725c7e173423cff4f2ccd12a/README.md) · [Pinned tool reference](https://github.com/hangwin/mcp-chrome/blob/f48e71751e00bc09725c7e173423cff4f2ccd12a/docs/TOOLS.md)
+- Browserbase Stagehand v3. The comparison uses the maintained v3 documentation. [Stagehand v3 reference](https://docs.stagehand.dev/v3/)
+- Browser Use `1.0.0` (`070be98`), also referenced in the DoItForMe ecosystem review. [Pinned Browser Use README](https://github.com/browser-use/browser-use/blob/070be98109c03f04a95f704533e8f6e9868d0525/README.md)
 
 ## Claude in Chrome
 
@@ -30,7 +93,7 @@ The tables below document capabilities blocked by the shared-tab boundary and pr
 | --- | --- |
 | `read_page`, `read_page_content`, `get_page_text`, `find` | **Limited.** DOM-based outline, text excerpt, literal text/control search and element properties. Same-origin frames and separately granted embeds. Fixed-schema extraction supports scoped text, headings, paths and tables. Full accessibility tree and site-independent semantic find remain open. |
 | `click`, `type`, `form_input`, `wait`, `browser_batch` | **Limited.** Snapshot references, single-field replace, selects, check state, bounded waits and typed batches. Multi-field preflight and typed assertions are implemented. Atomic writes, caret-preserving typing and richer assertion sets remain open. |
-| `computer`, `screenshot` | **Limited.** Chrome native ref gestures and masked viewport, region and element shots. Chrome also supports approved screenshot-bound coordinate click, hover and drag. Arbitrary computed or masked-surface gestures are blocked. |
+| `computer`, `screenshot` | **Limited.** Chrome native ref gestures and masked viewport, region, element and bounded full-page shots. Chrome also supports approved screenshot-bound coordinate click, hover and drag. Arbitrary computed or masked-surface gestures are blocked. |
 | `navigate`, `domain_transition`, tab context, create and close, including `_mcp` variants | **Limited.** Site-bound navigation/history, tab list/focus/open/close and tab ownership. The user separately shares a destination site, redirect or popup. New tab automation requires a shared parent on the same origin. |
 | `upload_image`, `file_upload` | **Limited.** User-selected files can reach page file inputs. Dedicated screenshot-to-page, agent-selected paths and sidebar multimodal upload are open or blocked by the explicit file boundary. |
 | `gif_creator` | **Limited.** User-controlled WebM/GIF capture and optional pointer/click/caption overlays in Chrome. Agent-controlled recording, selected-area recording, screenshot to caller workspace and multi-origin clips remain open. |
@@ -41,7 +104,7 @@ The tables below document capabilities blocked by the shared-tab boundary and pr
 | Login/CAPTCHA handoff, `submit_credentials`, `request_access`, `request_full_control`, `request_teach_access` | **Limited.** Structured tab-level handoff pauses tools until the user resumes in the sidebar. Site access and sensitive actions require direct user interaction. Backend semantics of the named modes are unchecked. |
 | `execute_js`, `execute_javascript`, `javascript_tool` | **Blocked.** Scoped structured probes only. |
 | `list_connected_browsers`, `select_browser`, `switch_browser`, `remote_mcp` | **Limited.** Independent local endpoints by browser/profile alias. Cross-profile routing and remote MCP transport remain open. Vendor cloud remote management is proprietary. |
-| Sidebar and Claude Code integration, Claude Desktop/Cowork, account authentication, organization policies, product telemetry | **Limited.** Local sidebar and standard local MCP are implemented. Vendor account and Cowork infrastructure are proprietary. Enterprise deployment policy and live third-party integrations remain unchecked here. |
+| Sidebar and Claude Code integration, Claude Desktop/Cowork, account authentication, organization policies, product telemetry | **Limited.** Local sidebar, agent skill and standard local MCP are implemented. Guided CLI and IDE integration, enterprise deployment policies, and live third-party flows remain open or unchecked. Anthropic account, plan, managed policy and Cowork infrastructure are proprietary. [Claude Code integration](https://code.claude.com/docs/en/chrome) |
 
 ## Browser MCP
 
@@ -51,12 +114,12 @@ The tables below document capabilities blocked by the shared-tab boundary and pr
 | `snapshot`, `find`, `get` | **Limited.** Bounded DOM outline, literal search and standard ref properties. The other tool supports scoped/deep Playwright accessibility snapshots, selectors, text targets and richer properties. |
 | `click`, `hover`, `drag`, `scroll` | **Limited.** Native Chrome ref gestures, scrolling and protected embedded-frame targeting. Arbitrary selectors, free input and hidden/background parity require separate testing or implementation. |
 | `fill`, `type`, `press`, `select`, `check`, `uncheck` | **Limited.** Ref-based editing and individual review, with conservative keyboard support. Native general typing, unrestricted key chords and richer select/input semantics remain restricted. |
-| `upload`, `screenshot`, `pdf`, `download` | **Limited.** Explicit attachments, approved masked viewport shots and Chrome download receipts. Automatic paths, unmasked output and client-workspace file writes are blocked by the file or screenshot boundary. Full-page masked capture remains open. |
+| `upload`, `screenshot`, `pdf`, `download` | **Limited.** Explicit attachments, approved masked viewport and bounded full-page shots, and Chrome download receipts. Automatic paths, unmasked output and client-workspace file writes are blocked by the file or screenshot boundary. |
 | `wait`, `dialog` | **Limited.** Condition-based waits and Chrome dialog watch/status/approved response. Arbitrary sleeps and blanket dialog handling remain open. |
 | `console`, `requests`, `request` | **Limited.** Approved bounded event facts. Raw console messages and request/response bodies or headers are blocked. |
 | `eval`, `cdp` | **Blocked.** Chrome uses selected internal protocol methods under tab ownership and document checks. |
 | `help`, sequence/batch syntax | **Limited.** MCP exposes schemas and bounded typed sequential batches. Command-language interactive help remains open. |
-| Background visibility, cursor overlay, connection recovery, signed pairing, shared daemon, extension-frame workaround | **Limited.** Native messaging with user sharing, tab ownership, Chrome overlays on user recordings, named endpoints and optional reconnect through the panel. Signed WebSocket pairing, hidden-tab rehabilitation, shared profile discovery and invasive extension-frame workarounds remain open or outside the grant model. |
+| Background visibility, cursor overlay, connection recovery, signed pairing, shared daemon, extension-frame workaround | **Limited.** Native messaging with user sharing, tab ownership, Chrome overlays on user recordings, named endpoints and opt-in reconnect. Signed WebSocket pairing, hidden-tab rehabilitation, shared profile discovery and invasive extension-frame workarounds remain open or outside the grant model. |
 
 ## Nanobrowser
 
@@ -69,7 +132,7 @@ The tables below document capabilities blocked by the shared-tab boundary and pr
 | `done`, conversation continuation, chat history, edit/replay/export, memory and saved prompts | **Limited.** Sidebar session and recorded workflows, with explicit stop and message output. Persistent sidebar conversation history, editable history, Markdown exports, memory and long-run summarization remain open. |
 | Ask/Auto and site rules, stop and manual high-impact steps | **Limited.** Individual review and fresh origin grants. Durable site rules, broad policy modes and automatic risk assessment remain open. |
 | Cloud/local model choice, per-task reasoning effort and settings | **Limited.** Anthropic, Gemini and OpenAI-compatible adapters. Dedicated Bedrock, provider presets, voice models, effort controls and local server interoperability tests remain open or unchecked. |
-| Localization, theme, Firefox/Edge | **Limited.** Browser-specific Chrome and Firefox builds. Full localization and a verified Edge packaging path remain open. |
+| Localization, theme, shortcut and Firefox/Edge | **Limited.** Browser-specific Chrome and Firefox builds and system color-scheme support. Localization, manual theme selection, a toolbar shortcut, and a verified Edge packaging path remain open. |
 
 ## Playwright MCP
 
@@ -79,7 +142,7 @@ The tables below document capabilities blocked by the shared-tab boundary and pr
 | `browser_drop` | **Open.** Dragging within a page is supported on Chrome. External file/data drops require a dedicated explicit attachment path. |
 | `browser_navigate`, `browser_navigate_back`, `browser_tabs`, `browser_close`, `browser_handle_dialog` | **Limited.** Scoped tab management, history and Chrome dialog responses. Browser-wide close, unowned tabs and cross-origin automation are blocked or dependent on user sharing. |
 | `browser_find`, `browser_snapshot`, `browser_wait_for`, `browser_generate_locator`, `browser_verify_element_visible`, `browser_verify_list_visible`, `browser_verify_text_visible`, `browser_verify_value` | **Limited.** Document-bound refs, literal text search, waits and assertions. Locator code generation, list assertions, selectable snapshot scopes and AX-tree parity remain open. |
-| `browser_take_screenshot`, `browser_pdf_save` | **Limited.** Chrome masked viewport, region and element shots and approved PDFs in browser downloads. Full-page capture and caller-workspace saves remain open or outside the file boundary. |
+| `browser_take_screenshot`, `browser_pdf_save` | **Limited.** Chrome masked viewport, region, element and bounded full-page shots, plus approved PDFs in browser downloads. Caller-workspace saves remain outside the file boundary. |
 | `browser_mouse_click_xy`, `browser_mouse_drag_xy`, `browser_mouse_move_xy`, `browser_mouse_down`, `browser_mouse_up`, `browser_mouse_wheel` | **Limited.** Chrome screenshot-bound click/double/right, hover and drag, plus scoped scrolling. Arbitrary coordinates, independent button hold/release and pixel-wheel dispatch remain outside the reviewed gesture design. |
 | `browser_console_messages`, `browser_network_requests`, `browser_network_request` | **Limited.** Bounded Chrome diagnostic events and aggregate page timings. Raw log and request contents are blocked. |
 | `browser_resize`, `browser_emulate_media`, `browser_network_state_set` | **Open.** Browser resize and constrained emulation require separate user-visible controls. |
@@ -101,7 +164,7 @@ The tables below document capabilities blocked by the shared-tab boundary and pr
 | `get_network_request`, `list_network_requests`, `get_console_message`, `list_console_messages` | **Limited.** Chrome metadata-only diagnostics. Individual raw content is blocked. |
 | `evaluate_script`, `set_logpoints` | **Blocked.** Arbitrary script or program mutation is outside the tool boundary. |
 | `get_css_styles` | **Open.** No CSS-rule or computed-style read tool. |
-| `screencast_start`, `screencast_stop`, `take_screenshot`, `take_snapshot` | **Limited.** User-controlled Chrome recording, masked screenshots and DOM observation. Agent screencast control, full-page capture and an AX snapshot remain open. |
+| `screencast_start`, `screencast_stop`, `take_screenshot`, `take_snapshot` | **Limited.** User-controlled Chrome recording, masked screenshots and DOM observation. Agent screencast control and an AX snapshot remain open. |
 | `take_heapsnapshot`, `analyze_heapsnapshot_contexts`, `close_heapsnapshot`, `compare_heapsnapshots`, `get_heapsnapshot_class_nodes`, `get_heapsnapshot_details`, `get_heapsnapshot_dominators`, `get_heapsnapshot_duplicate_strings`, `get_heapsnapshot_edges`, `get_heapsnapshot_object_details`, `get_heapsnapshot_retainers`, `get_heapsnapshot_retaining_paths`, `get_heapsnapshot_summary`, `query_heapsnapshot_objects` | **Blocked.** A signed-in page heap can include data outside shared observations. |
 | `mock_network`, `remove_network_mock` | **Open.** No scoped test-network interception. |
 | `install_extension`, `list_extensions`, `reload_extension`, `trigger_extension_action`, `uninstall_extension` | **Blocked.** User-managed browser extensions are outside page ownership. |
@@ -116,11 +179,11 @@ The tables below document capabilities blocked by the shared-tab boundary and pr
 | `get_windows_and_tabs`, `chrome_navigate`, `chrome_close_tabs`, `chrome_switch_tab`, `chrome_go_back_or_forward` | **Limited.** Owned tabs and same-origin grants. Whole-profile lists, window management and resize are outside current coverage. |
 | `chrome_read_page`, `chrome_get_web_content`, `chrome_get_interactive_elements`, `search_tabs_content` | **Limited.** Bounded outline, literal search and tab-level observation. Whole-profile semantic indexing, raw HTML and arbitrary selector-scoped reads remain open or outside the grant. |
 | `chrome_computer`, `chrome_click_element`, `chrome_fill_or_select`, `chrome_keyboard` | **Limited.** Ref actions and Chrome screenshot-based actions and keys. Arbitrary CSS selectors and browser shortcuts are unavailable. |
-| `chrome_screenshot` | **Limited.** Masked viewport, region or current-ref capture in Chrome. Full-page, custom viewport and arbitrary selectors remain open. |
+| `chrome_screenshot` | **Limited.** Masked viewport, region, current-ref or bounded full-page capture in Chrome. Custom viewport and arbitrary selectors remain open. |
 | `chrome_console`, `chrome_network_capture_start`, `chrome_network_capture_stop`, `chrome_network_debugger_start`, `chrome_network_debugger_stop`, `chrome_network_request` | **Limited.** Bounded Chrome metadata and aggregate page metrics. Raw payloads and general-purpose request forwarding are blocked. |
 | `chrome_inject_script`, `chrome_send_command_to_inject_script` | **Blocked.** Scripts are bundled and narrowly typed. |
 | `chrome_history`, `chrome_bookmark_search`, `chrome_bookmark_add`, `chrome_bookmark_delete` | **Blocked.** Whole-profile history and bookmark access are outside the current page grant. |
-| Registered native host, stdio and Streamable HTTP, local semantic index with WebAssembly | **Limited.** Native host and local stdio are implemented. HTTP transport and semantic index remain open. [Hangwin tool reference](https://github.com/hangwin/mcp-chrome/blob/master/docs/TOOLS.md) |
+| Registered native host, stdio and Streamable HTTP, local semantic index with WebAssembly | **Limited.** Native host and local stdio are implemented. HTTP transport and semantic index remain open. [Hangwin tool reference](https://github.com/hangwin/mcp-chrome/blob/f48e71751e00bc09725c7e173423cff4f2ccd12a/docs/TOOLS.md) |
 
 ## Stagehand v3
 
@@ -132,6 +195,23 @@ The tables below document capabilities blocked by the shared-tab boundary and pr
 | Deterministic replay and action cache, modular workflows, execution history, eval and logging hooks | **Limited.** Local recording/replay, read-only scheduled checks and scoped QA receipts. Durable deterministic replay, cache invalidation, detailed eval harness and SDK observability remain open. |
 | WebMCP, clipboard APIs, SDK integration, model presets, local and Browserbase hosted sessions | **Limited.** Configured sidebar models and local MCP. WebMCP, clipboard, third-party SDK integrations and hosted-session support remain open. Browserbase hosting and server cache are proprietary. |
 
+## Browser Use 1.0
+
+| Documented capability | AINSEP coverage and remaining gap |
+| --- | --- |
+| Browser harness snapshot, action helpers and visual feedback | **Limited.** AINSEP exposes bounded reads, document-bound refs, reviewed actions and masked Chrome screenshots through typed MCP. Richer observations and deterministic action helpers are tracked above. [Pinned Browser Use README](https://github.com/browser-use/browser-use/blob/070be98109c03f04a95f704533e8f6e9868d0525/README.md) |
+| Persistent Python REPL, generated code, page JavaScript and raw CDP | **Blocked.** The AINSEP tool surface is restricted to typed operations scoped to the shared document. |
+| Python API, CLI, task completion, and browser modes | **Limited.** Sidebar agent and local MCP bridge are available. Browser launch/attach adapters, kept-alive headless sessions, follow-up APIs and typed task results remain open. Directly copying a signed-in profile is outside the shared-tab model. |
+| Custom tools, action highlighting, workspace files and domain settings | **Limited.** AINSEP has screenshot-review markers, user-selected tab attachments, same-origin downloads, and live origin grants. Tool customization, action overlays independent of recording, typed export to an approved workspace, and durable policy settings remain open. Agent-held credential automation is outside AINSEP's manual handoff. |
+| Hosted browsers, profiles, models, agent API, web search and automated challenge handling | **Proprietary.** The project documents hosted products and services. AINSEP uses the configured model and local browser, and hands verification challenges to the user. [Pinned Browser Use README](https://github.com/browser-use/browser-use/blob/070be98109c03f04a95f704533e8f6e9868d0525/README.md) |
+
+## Product and platform boundaries
+
+- AINSEP grants one session access to a tab and its current origin. Whole-profile history, bookmarks, storage and cookies, browser-wide tab discovery, extension installation, unrestricted CDP or script execution, and agent control of OS-level apps or browser identity stay outside that grant. Cross-origin tabs and frames require separate sharing.
+- Agents can request and verify typed actions that the extension can present for review. Raw network or console content, automatic filesystem paths, unmasked images, and direct handling of credentials stay outside the current tool interface. User-selected files, reviewed exports, masked images and manual handoff are the supported routes.
+- Chromium debugger features have no assumed Firefox equivalent. Platform support requires an adapter, a matching tool catalogue, and real-browser evidence.
+- Vendor account and organization systems, Cowork, hosted Browserbase and Browser Use infrastructure, and undocumented vendor backend permission modes remain vendor-specific or unchecked.
+
 ## AINSEP 0.6 additions and limits
 
 | Capability | Status and behavior |
@@ -141,13 +221,14 @@ The tables below document capabilities blocked by the shared-tab boundary and pr
 | Manual handoff | **Implemented.** An owner requests a tab-level pause for login, verification or another manual step. The user resumes in the browser sidebar. Resuming invalidates old refs, and crossing origins releases the original tab grant. |
 | Form preflight | **Implemented.** Up to six current refs can be preflighted before the user sees an approval. The session then requests individual approvals and stops with partial receipts on a decline, change or unconfirmed result. |
 | Structured extraction | **Implemented.** Named title, visible-text, heading, same-origin-link or HTML-table fields can use the main page, an allowed frame or an element subtree. The result uses explicit output and scan bounds and marks extracted text as untrusted. |
-| Element screenshots | **Implemented on Chrome.** Provide a current main-page snapshot ref for an approved crop of its visible part. The crop is applied after masking, and the ref and its geometry are checked around capture. Full-page capture remains open. Chromium temporarily changes rendering preferences for captures beyond the viewport. An implementation needs real pixel verification for off-screen masks and rejection of unstable layout. [Chromium capture implementation](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/content/browser/devtools/protocol/page_handler.cc) |
+| Element screenshots | **Implemented on Chrome.** Provide a current main-page snapshot ref for an approved crop of its visible part. The crop is applied after masking, and the ref and its geometry are checked around capture. |
+| Full-page screenshots | **Limited to stable Chrome pages.** `browser_screenshot` accepts `fullPage: true` in place of a ref or region. It uses document-space masks, compares shared document and Chrome geometry, and sends only the approved masked image. The result includes CSS document dimensions. See [verification and limits](#full-page-capture-verification). |
 | QA and aggregate metrics | **Implemented.** Ref visibility, availability, checked and editable value assertions, bounded literal text checks, navigation timings and aggregated resource categories. The verification output reports match status and limits, with no returned input values. |
 | Firefox parity | **Limited.** Firefox can use the shared scoped controller where its APIs support it. Chrome debugger features require Chrome, including trusted key input and screenshot-backed native gestures. The Firefox build’s README and platform capability catalogue describe the actual exposure. |
 | Live validation | **Verified for Chrome and Firefox core.** The unpacked 0.6.0 build in a regular Chrome 158 profile connected to the native companion and offered 32 MCP tools. A local client shared a fixture, read its button, requested a native click, and verified that Chrome delivered a trusted click only after approval. The client released the tab. The first share request became visible after one sidebar reopen. The packaged add-on passed native MCP connection, tab sharing, exact-document read, approved page change, extraction, handoff and resume, stale-reference rejection, and Stop in Firefox 161. Live vendor-client sessions remain unchecked. |
 
 ### Full-page capture verification
 
-A candidate implementation exercised document-space masks below the viewport, mismatched DOM and Chrome CSS geometry, layout shifts between probes and user approval with no pointer ID. Those mocked tests passed. The isolated Chrome for Testing process timed out before exposing its DevTools port, so the release keeps viewport, regional and element capture.
+The Chrome smoke opens a static document with an offscreen password field and a blue control beside it. A Chrome for Testing 149 run sampled the actual approval preview and verified that the password region was masked and the control remained visible. After approval, the same masked image reached the MCP client, scroll stayed unchanged and the response supplied no pointer ID. The run also rejected fixed and sticky layouts before any preview. Focused tests cover layout disagreement, moving masks, document changes and scroll changes while detaching the debugger.
 
-A real-browser regression needs a static document taller than the initial viewport, a masked field below the fold and an adjacent visible color control. Check the exact mask and control pixels in the approval preview, accept it, then verify that scroll is unchanged and the result has no pointer ID. Repeat on a page with fixed, sticky or layout-changing content and check that the request fails before a preview appears.
+Full-page capture requires a visible unzoomed Chrome document without layout-affecting scrollbars, fixed or sticky elements, deferred content, active animations or loading fonts. The page is limited to 4,096 pixels wide, 12,000 pixels tall and 24 million CSS pixels in area. Output is resized to a maximum edge of 2,200 pixels and the existing tool byte limit. Chromium temporarily changes rendering preferences while capturing beyond the viewport. [Chromium capture implementation](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/content/browser/devtools/protocol/page_handler.cc)

@@ -118,8 +118,10 @@ export async function startCompanion({ input = process.stdin, output = process.s
     onError: close,
     onMessage: (message) => {
       if (message?.type === 'ready') {
-        if (message.version === bridgeVersion) ready = true;
-        else close();
+        if (message.version === bridgeVersion) {
+          ready = true;
+          post({ type: 'ready-confirmed', version: bridgeVersion });
+        } else close();
       }
       if (message?.type === 'session-rejected') {
         const client = clients.get(message.owner);
@@ -134,6 +136,6 @@ export async function startCompanion({ input = process.stdin, output = process.s
       response(call.client.connection, { id: call.requestId, result: message.result, error: message.error });
     },
   });
-  post({ type: 'hello', version: bridgeVersion });
+  post({ type: 'hello', version: bridgeVersion, confirmsReady: true });
   return { close };
 }

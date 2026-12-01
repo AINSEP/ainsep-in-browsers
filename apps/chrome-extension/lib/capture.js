@@ -2,15 +2,41 @@ import { operateOnDocument } from './page.js';
 import { maxImageBytes } from './tools.js';
 import { acquireDebugger } from './debugger-lease.js';
 
-async function maskRegions(api, tabId, documentId, origin, pictureId, elementRef) {
+async function maskRegions(api, tabId, documentId, options) {
   const [capture] = await api.scripting.executeScript({
     target: { tabId, documentIds: [documentId] },
     func: operateOnDocument,
-    args: [{ kind: 'mask', origin, pictureId, elementRef }],
+    args: [{ kind: 'mask', ...options }],
   });
   if (capture?.documentId !== documentId || !capture.result) throw new Error('The page changed before capture.');
   if (capture.result.error) throw new Error(capture.result.error);
   return capture.result;
+}
+
+const maxFullPageImageDimension = 2200;
+
+function fullPageClip({ documentSize, x, y, width, height, pixelRatio }) {
+  const pageWidth = documentSize?.width;
+  const pageHeight = documentSize?.height;
+  if (![pageWidth, pageHeight].every(Number.isSafeInteger) || ![x, y].every(Number.isFinite) || x < 0 || y < 0
+    || x + width > pageWidth || y + height > pageHeight
+    || pageWidth > 4096 || pageHeight > 12_000 || pageWidth * pageHeight > 24_000_000
+    || !Number.isFinite(pixelRatio) || pixelRatio <= 0 || pixelRatio > 4) {
+    throw new Error('This document is too large or has unsupported geometry for full-page capture. Try a viewport screenshot.');
+  }
+  return { x: 0, y: 0, width: pageWidth, height: pageHeight,
+    scale: Math.min(1, maxFullPageImageDimension / (Math.max(pageWidth, pageHeight) * pixelRatio)) };
+}
+
+async function verifyFullPageLayout(send, { documentSize, x, y, width, height }) {
+  const { cssContentSize, cssLayoutViewport, cssVisualViewport } = await send('Page.getLayoutMetrics');
+  const matchesViewport = (viewport) => viewport?.pageX === x && viewport.pageY === y
+    && viewport.clientWidth === width && viewport.clientHeight === height;
+  if (cssContentSize?.x !== 0 || cssContentSize.y !== 0 || cssContentSize.width !== documentSize.width
+    || cssContentSize.height !== documentSize.height || !matchesViewport(cssLayoutViewport) || !matchesViewport(cssVisualViewport)
+    || cssVisualViewport.offsetX !== 0 || cssVisualViewport.offsetY !== 0 || cssVisualViewport.scale !== 1 || cssVisualViewport.zoom !== 1) {
+    throw new Error('Chrome and the shared document reported different full-page geometry. Try a viewport screenshot.');
+  }
 }
 
 function validateRegion(region) {
@@ -52,28 +78,33 @@ function visiblePointer(pointer, bounds) {
   return result;
 }
 
-export async function openTabCapture(api, { tabId, origin, documentId, signal, imageBytes = maxImageBytes, region, pictureId, elementRef, session }) {
+export async function openTabCapture(api, { tabId, origin, documentId, signal, imageBytes = maxImageBytes, region, pictureId, elementRef, fullPage, session }) {
   signal?.throwIfAborted();
   const selection = validateRegion(region);
   const debuggerSession = session ?? await acquireDebugger(api, { tabId, signal });
   const { send } = debuggerSession;
   const close = session ? async () => {} : debuggerSession.close;
 
-  async function captureFrame(currentDocument, verify, readPointer) {
+  async function captureFrame(currentDocument, verify, readPointer, captureId) {
+    const mask = (phase) => maskRegions(api, tabId, currentDocument, { origin, pictureId, elementRef,
+      ...(captureId && { fullPage: { id: captureId, phase } }) });
     verify();
-    const { picture: initialPicture, ...before } = await maskRegions(api, tabId, currentDocument, origin, pictureId, elementRef);
+    const { picture: initialPicture, ...before } = await mask('start');
     const viewport = { width: before.width, height: before.height };
     if (Object.values(viewport).some((size) => !Number.isFinite(size) || size <= 0)) {
       throw new Error('There is no visible viewport to capture.');
     }
     const clipped = visibleRegion(before.selection ?? selection, viewport);
+    const clip = fullPage ? fullPageClip(before) : { x: before.x, y: before.y, ...viewport,
+      scale: Math.min(1, 960 / Math.max(before.width, before.height)) };
+    if (fullPage) await verifyFullPageLayout(send, before);
     verify();
-    const { data } = await send('Page.captureScreenshot', {
-      format: 'jpeg', quality: 68, fromSurface: true, captureBeyondViewport: false,
-      clip: { x: before.x, y: before.y, width: before.width, height: before.height, scale: Math.min(1, 960 / Math.max(before.width, before.height)) },
-    });
+    const format = fullPage ? 'png' : 'jpeg';
+    const { data } = await send('Page.captureScreenshot', { format, ...(format === 'jpeg' && { quality: 68 }),
+      fromSurface: true, captureBeyondViewport: Boolean(fullPage), clip });
     verify();
-    const { picture: finalPicture, ...after } = await maskRegions(api, tabId, currentDocument, origin, pictureId, elementRef);
+    if (fullPage) await verifyFullPageLayout(send, before);
+    const { picture: finalPicture, ...after } = await mask('finish');
     const pointer = readPointer ? visiblePointer(await readPointer(), after) : undefined;
     verify();
     if (JSON.stringify(before) !== JSON.stringify(after)) {
@@ -82,14 +113,18 @@ export async function openTabCapture(api, { tabId, origin, documentId, signal, i
       throw error;
     }
     const bytes = Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
-    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: `image/${format}` }));
     try {
-      const scale = Math.min(1, 900 / Math.max(bitmap.width, bitmap.height));
+      if (fullPage && ['width', 'height'].some((axis) => Math.abs(bitmap[axis] - clip[axis] * clip.scale * before.pixelRatio) > 1)) {
+        throw new Error('Chrome returned unexpected full-page image dimensions. Try a viewport screenshot.');
+      }
+      const maxDimension = fullPage ? maxFullPageImageDimension : 900;
+      const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
       let canvas = new OffscreenCanvas(Math.ceil(bitmap.width * scale), Math.ceil(bitmap.height * scale));
       const context = canvas.getContext('2d');
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      const xScale = canvas.width / before.width;
-      const yScale = canvas.height / before.height;
+      const xScale = canvas.width / clip.width;
+      const yScale = canvas.height / clip.height;
       const pixels = clipped && cropPixels(clipped, canvas, xScale, yScale);
       let regionsMasked = 0;
       context.fillStyle = '#14201e';
@@ -126,8 +161,9 @@ export async function openTabCapture(api, { tabId, origin, documentId, signal, i
       }
       verify();
       return { mimeType: 'image/jpeg', data: btoa(encoded), width: canvas.width, height: canvas.height, regionsMasked,
-        viewport, ...(clipped && { region: clipped }), ...(pointer && { pointer }),
-        ...(initialPicture?.ready && finalPicture?.ready && { pointerReady: true }),
+        viewport, ...(fullPage && { documentSize: before.documentSize, scroll: { x: before.x, y: before.y } }),
+        ...(clipped && { region: clipped }), ...(pointer && { pointer }),
+        ...(!fullPage && initialPicture?.ready && finalPicture?.ready && { pointerReady: true }),
         ...(before.target && { target: before.target }) };
     } finally {
       bitmap.close();
@@ -136,6 +172,7 @@ export async function openTabCapture(api, { tabId, origin, documentId, signal, i
 
   async function frame(currentDocument = documentId, readPointer) {
     let replaced = false;
+    const captureId = fullPage ? crypto.randomUUID() : undefined;
     function onCommitted(details) {
       if (details.tabId === tabId && details.frameId === 0 && details.documentId !== currentDocument) replaced = true;
     }
@@ -144,11 +181,15 @@ export async function openTabCapture(api, { tabId, origin, documentId, signal, i
       if (replaced) throw new Error('The shared page changed during capture.');
     }
     api.webNavigation.onCommitted.addListener(onCommitted);
+    let image;
     try {
-      return await captureFrame(currentDocument, verify, readPointer);
+      image = await captureFrame(currentDocument, verify, readPointer, captureId);
     } finally {
+      if (captureId) await maskRegions(api, tabId, currentDocument, { origin, fullPage: { id: captureId, phase: 'cancel' } }).catch(() => {});
       api.webNavigation.onCommitted.removeListener(onCommitted);
     }
+    verify();
+    return image;
   }
 
   try {
@@ -160,4 +201,27 @@ export async function openTabCapture(api, { tabId, origin, documentId, signal, i
     await close();
     throw error;
   }
+}
+
+export async function captureTab(api, target) {
+  const { tabId, documentId, origin, fullPage, signal } = target;
+  const scrollPosition = () => maskRegions(api, tabId, documentId, { origin, fullPage: { phase: 'position' } });
+  signal?.throwIfAborted();
+  const initial = fullPage && await scrollPosition();
+  const session = await openTabCapture(api, target);
+  let image;
+  try {
+    image = await session.frame();
+  } finally {
+    await session.close();
+  }
+  signal?.throwIfAborted();
+  if (fullPage) {
+    const final = await scrollPosition();
+    signal?.throwIfAborted();
+    if ([image.scroll, final].some(({ x, y }) => x !== initial.x || y !== initial.y)) {
+      throw new Error('The scroll position changed during full-page capture. Try again when it settles.');
+    }
+  }
+  return image;
 }

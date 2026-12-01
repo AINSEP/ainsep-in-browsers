@@ -40,7 +40,7 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_fill_form` | Verify up to six referenced fields and request approval for each change |
 | `browser_list_attachments` | List file IDs chosen by the user for the current tab |
 | `browser_upload` | Request approval to provide the selected files to a file input |
-| `browser_screenshot` | Capture a masked, user-reviewed viewport, region, or visible element in Chrome |
+| `browser_screenshot` | Capture a masked, user-reviewed viewport, region, visible element, or stable full page in Chrome |
 | `browser_pointer` | Review a Chrome pointer gesture tied to the last approved screenshot |
 | `browser_handoff` | Pause the agent for user input and resume from the sidebar |
 | `browser_navigate` | Request approval to open a URL on the shared origin |
@@ -63,6 +63,7 @@ Batch results omit individual payloads over 1,100 bytes. Run a standalone snapsh
 ### Screenshots, visual recording, and attachments
 
 - **Screenshot** prepares a viewport preview. Ainsep uses Chrome's debugger permission for capture on the specified tab, masks visible form regions, embeds and detected sensitive text, and shows the image before the user authorizes sharing. The approved sidebar image can also be downloaded.
+- Set `fullPage: true` in `browser_screenshot` to review a stable shared page from top to bottom. Chrome keeps the current scroll position and masks off-screen regions before showing the preview. The result includes the document's CSS dimensions. Pointer actions require a viewport-based screenshot. Full-page capture requires a visible, unzoomed document without layout-affecting scrollbars, fixed or sticky content, running animations, or deferred layout. Documents can measure up to 4,096 CSS pixels wide and 12,000 tall, with a maximum area of 24 million CSS pixels. Previews scale to at most 2,200 pixels on the longest edge and may shrink further to fit the image byte limit.
 - **Record clip** records masked tab frames at about two frames per second for up to two minutes. The tab shows a red **REC** badge. Choose **Show pointer and click times** or enter a caption before recording to draw them on the exported clip. Use **Stop recording** to preview and download WebM or GIF. Enable **Continue across pages on this site** to follow the tab through same-origin navigation. Tab release, a site change, or **Stop all** ends recording. The sidebar keeps the clip in memory until you discard it, replace it, or close the panel.
 - **Attach files** lets the user stage up to four files totaling 6 MiB. Each attachment is scoped to the current tab and session. The site may start an upload when its file input changes.
 - **PDF and file downloads** produce local Chrome downloads up to 8 MiB. A tool returns a save receipt. PDF uses Chrome's print layout. Review the resulting file in Chrome before sharing it.

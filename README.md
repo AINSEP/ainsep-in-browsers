@@ -7,7 +7,7 @@ AINSEP brings a browser assistant to Chrome and Mozilla Firefox. The extension c
 1. Open `chrome://extensions` and enable Developer mode.
 2. Choose **Load unpacked** and select `apps/chrome-extension` from this folder.
 3. Open an HTTP or HTTPS page, open Ainsep from the Chrome toolbar, and share the tab.
-4. Set up a model in the sidebar or connect the local companion.
+4. Open the toolbar action. **Chat** opens first. The key icon configures a model and API key, and **Settings → External agents** connects the local companion.
 
 The [extension guide](apps/chrome-extension/README.md) describes the sidebar, browser actions, and workflows. The [companion guide](apps/chrome-native-host/README.md) covers connecting DoItForMe, Claude Code, Codex, and other local MCP clients. On macOS and Linux, the companion uses Node.js 22 or later.
 
@@ -41,12 +41,13 @@ Set up the companion first. In each client, use the absolute path to your Node.j
 agy mcp add ainsep -- /absolute/path/to/node "/absolute/path/to/ainsep-on-browsers/apps/chrome-native-host/ainsep.mjs" mcp
 ```
 
-Connect the companion in Ainsep, then ask your agent to request a tab using Ainsep. Share the tab from the sidebar when it prompts. Each agent session receives its own tab grant.
+In **Settings → External agents**, choose **Connect companion**, then ask your agent to request a tab. Review the requested tab in the sidebar and share it when prompted. Each agent session receives its own tab grant.
 For Firefox, add `"--browser", "firefox"` after `"mcp"` in the client arguments.
 
 ## Build and verify from source
 
 - `npm test` runs the controller, provider, and MCP tests.
+- After `npm ci`, `npm run test:coverage` measures the shipped JavaScript and release builder and writes coverage reports under `dist/coverage/`. `npm run test:coverage:check` requires 100% coverage. Set `AINSEP_CHROME` and run `npm run test:coverage:chrome` to collect a separate report from the real Chrome smoke test.
 - `AINSEP_CHROME="/path/to/Chrome for Testing" npm run smoke` runs browser and companion checks in an isolated profile against local fixtures.
 - `npm run build` uses the system `zip` and `unzip` commands to produce a Chrome extension ZIP, Firefox XPI, DoItForMe Agent Plugin ZIP, and portable ZIP containing both extensions, the companion, and the agent plugin sources. The archives and their checksums are written to `dist/`.
 - `AINSEP_CHROME="/path/to/Chrome for Testing" npm run smoke:release` builds the archives and tests the extracted extension and companion before writing them to `dist/`.

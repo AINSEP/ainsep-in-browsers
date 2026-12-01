@@ -11,7 +11,9 @@ The companion connects the browser's Native Messaging stream to local MCP stdio 
    node apps/chrome-native-host/ainsep.mjs install YOUR_EXTENSION_ID
    ```
 
-3. Open Ainsep's side panel, expand **External agents**, and choose **Connect companion**. If Chrome cannot find a newly registered host, restart Chrome and connect again.
+3. Open the AINSEP sidebar, go to **Settings → External agents**, and choose **Connect companion**. If Chrome cannot find a newly registered host, restart Chrome.
+
+Once enabled, the companion reconnects after a browser restart and retries brief disconnects. Every new MCP connection starts with its own empty set of tab grants. **Disconnect companion** disables automatic reconnection.
 
 Append `--dry-run` to show the exact installation paths and extension ID before writing. The installer supports Google Chrome on macOS and Linux. It registers only the specified extension ID and writes a user-local launcher. Rerun it if you move the checkout or change the Node executable.
 
@@ -23,11 +25,11 @@ Load the Firefox build temporarily from `about:debugging#/runtime/this-firefox`.
 node apps/chrome-native-host/ainsep.mjs install ainsep-on-browsers@ainsep.local --browser firefox
 ```
 
-Open the AINSEP sidebar, expand **External agents**, and choose **Connect companion**. Add `--browser firefox` to the MCP command. Chrome and Firefox use separate host registrations and sockets.
+Open the AINSEP sidebar, go to **Settings → External agents**, and choose **Connect companion**. Add `--browser firefox` to the MCP command. Chrome and Firefox use separate host registrations and sockets.
 
 ### Connect multiple browser profiles
 
-Use a different companion alias for each profile of the same browser you want to connect. Register a host for the alias, then save the same alias under **External agents → Companion profile** in that profile before connecting.
+Use a different companion alias for each profile of the same browser you want to connect. Register a host for the alias, then save the same alias under **Settings → External agents → Companion profile** in that profile before connecting.
 
 ```sh
 node apps/chrome-native-host/ainsep.mjs install YOUR_EXTENSION_ID --profile work

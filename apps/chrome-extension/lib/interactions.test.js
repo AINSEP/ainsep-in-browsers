@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { createInteractionDriver } from './interactions.js';
 import { operateOnDocument } from './page.js';
@@ -137,7 +138,7 @@ test('native click checks the effective control and known navigation before disp
   };
   function run(operation) {
     environment.operation = { origin, action: 'click', ...operation };
-    return runInNewContext(`(${operateOnDocument})(operation)`, environment);
+    return runOnDocument(environment);
   }
   const snapshot = run({ kind: 'snapshot', snapshotId: 'check', maxElements: 10 });
   const [wrapperRef, linkRef] = snapshot.elements.map(({ ref }) => ref);
@@ -202,7 +203,7 @@ test('bounded text searches return a nearby literal match and flag unscanned tex
     body: { childNodes: [node] },
   };
   function run(kind, query) {
-    return runInNewContext(`(${operateOnDocument})(operation)`, {
+    return runOnDocument({
       operation: { kind, query, origin }, document, location: { origin }, NodeFilter: { SHOW_TEXT: 4 },
       getComputedStyle: () => ({ visibility: 'visible', opacity: '1' }),
     });
@@ -231,7 +232,7 @@ test('masking includes open shadow inputs and closed content outside its host bo
   openHost.shadowRoot = { mode: 'open', childNodes: [new Element(10, true)] };
   const closedHost = new Element(40);
   const closedRoot = { mode: 'closed', childNodes: [new Element(100)] };
-  const masked = runInNewContext(`(${operateOnDocument})(operation)`, {
+  const masked = runOnDocument({
     operation: { kind: 'mask', origin }, location: { origin }, HTMLElement: Element,
     document: { body: { childNodes: [openHost, closedHost] }, createRange: () => ({}) },
     visualViewport: { offsetLeft: 0, offsetTop: 0, width: 200, height: 140, pageLeft: 0, pageTop: 0 },
@@ -336,7 +337,7 @@ test('schema-shaped DOM reads exclude private controls, off-scope text and cross
   };
   function run(operation) {
     env.operation = { origin, ...operation };
-    return structuredClone(runInNewContext(`(${operateOnDocument})(operation)`, env));
+    return structuredClone(runOnDocument(env));
   }
   const overview = run({ kind: 'snapshot', snapshotId: 'ref', maxElements: 10 });
   const ref = overview.elements.find(({ label }) => label === 'Status').ref;
@@ -353,3 +354,13 @@ test('schema-shaped DOM reads exclude private controls, off-scope text and cross
   assert.deepEqual(report.fields.priceTable, [['Apples']]);
   assert.deepEqual(report.omitted, []);
 });
+function runOnDocument(environment) {
+  const source = String(operateOnDocument);
+  if (globalThis.__coverage__) {
+    // Chrome injects the serialized function, so the VM fixture needs the same test-only counters.
+    const probe = /\{\s*(cov_[a-z0-9]+)\(\)/.exec(source)?.[1];
+    const counters = globalThis.__coverage__[fileURLToPath(new URL('./page.js', import.meta.url))];
+    if (probe && counters) environment[probe] = () => counters;
+  }
+  return runInNewContext(`(${source})(operation)`, environment);
+}

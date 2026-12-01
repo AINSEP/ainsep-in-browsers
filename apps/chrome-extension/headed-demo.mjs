@@ -269,12 +269,15 @@ try {
     return Boolean(title && title !== 'Checking the active tab…' && document.querySelector('#connect'));
   })()`), 'the sidebar’s first reply from Ainsep’s service worker', 320);
   console.log(`Ainsep opened in ${values['panel-tab'] ? 'an extension tab' : 'the docked sidebar'} in visible Chrome.`);
-  await panel.evaluate("document.querySelector('#connect').click()", true);
+  await panel.evaluate(`document.querySelector('#settings-tab').click();
+    document.querySelector('#agent-settings').open = true;
+    document.querySelector('#connect').click()`, true);
   await retry(() => panel.evaluate(`(() => {
     const status = document.querySelector('#connection-status').textContent;
     if (status !== 'Connected' && status !== 'Connecting…') throw new Error(status);
     return status === 'Connected';
   })()`), 'the profile-local Native Messaging companion');
+  await panel.evaluate("document.querySelector('#chat-tab').click()");
 
   mcp = spawn(process.execPath, [companion, 'mcp'], {
     env: { ...process.env, AINSEP_SOCKET_DIR: socketDir }, stdio: ['pipe', 'pipe', 'pipe'],

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { openTabCapture } from '../lib/capture.js';
+import { captureTab, openTabCapture } from '../lib/capture.js';
+import { createController } from '../lib/controller.js';
 
 const scope = { tabId: 3, origin: 'https://fixture.test', documentId: 'fixture-document' };
 const geometry = {
@@ -8,7 +9,7 @@ const geometry = {
   rects: [[12, 27, 1, 2], [91, 61, 3, 4]],
 };
 
-function fixture(onCapture = () => {}, onMask = () => geometry) {
+function fixture(onCapture = () => {}, onMask = () => geometry, layout) {
   const listeners = new Set();
   const calls = [];
   const api = {
@@ -17,6 +18,7 @@ function fixture(onCapture = () => {}, onMask = () => geometry) {
       detach: async () => {},
       sendCommand: async (_target, method, params) => {
         calls.push({ method, params });
+        if (method === 'Page.getLayoutMetrics') return layout();
         onCapture((details) => listeners.forEach((listener) => listener(details)));
         return { data: btoa('synthetic screenshot') };
       },
@@ -33,9 +35,9 @@ function fixture(onCapture = () => {}, onMask = () => geometry) {
   return { api, calls, listeners };
 }
 
-function fakeGraphics(t) {
+function fakeGraphics(t, width = 200, height = 160, encode = () => new Blob(['masked jpeg'], { type: 'image/jpeg' })) {
   const operations = [];
-  const bitmap = { width: 200, height: 160, close: () => operations.push({ type: 'close' }) };
+  const bitmap = { width, height, close: () => operations.push({ type: 'close' }) };
   const originalCanvas = Object.getOwnPropertyDescriptor(globalThis, 'OffscreenCanvas');
   const originalBitmap = Object.getOwnPropertyDescriptor(globalThis, 'createImageBitmap');
   class Canvas {
@@ -46,9 +48,9 @@ function fakeGraphics(t) {
         fillRect: (...bounds) => operations.push({ type: 'mask', bounds, target: this }),
       };
     }
-    async convertToBlob() {
-      operations.push({ type: 'encode', target: this });
-      return new Blob(['masked jpeg'], { type: 'image/jpeg' });
+    async convertToBlob(options) {
+      operations.push({ type: 'encode', target: this, options });
+      return encode(this);
     }
   }
   Object.defineProperty(globalThis, 'OffscreenCanvas', { configurable: true, value: Canvas });
@@ -144,4 +146,190 @@ test('element screenshots mask before cropping and remain bound to the exact ref
   shifted = true;
   await assert.rejects(session.frame(), /page shifted during capture/);
   assert.equal(checks, 4);
+});
+
+const fullGeometry = { x: 0, y: 45, width: 100, height: 80, documentSize: { width: 100, height: 240 },
+  pixelRatio: 1, rects: [[12, 177, 8, 12]] };
+const fullLayout = {
+  cssContentSize: { x: 0, y: 0, ...fullGeometry.documentSize },
+  cssLayoutViewport: { pageX: 0, pageY: 45, clientWidth: 100, clientHeight: 80 },
+  cssVisualViewport: { pageX: 0, pageY: 45, clientWidth: 100, clientHeight: 80, offsetX: 0, offsetY: 0, scale: 1, zoom: 1 },
+};
+
+test('a full-page frame masks document coordinates below the viewport before encoding', async (t) => {
+  const { operations } = fakeGraphics(t, 100, 240);
+  const phases = [];
+  const { api, calls } = fixture(undefined, ({ fullPage }) => {
+    phases.push(fullPage);
+    return fullGeometry;
+  }, () => fullLayout);
+  const session = await openTabCapture(api, { ...scope, fullPage: true });
+  t.after(() => session.close());
+
+  const image = await session.frame();
+  assert.deepEqual(calls.map(({ method }) => method), ['Page.getLayoutMetrics', 'Page.captureScreenshot', 'Page.getLayoutMetrics']);
+  assert.deepEqual(calls[1].params, { format: 'png', fromSurface: true, captureBeyondViewport: true,
+    clip: { x: 0, y: 0, width: 100, height: 240, scale: 1 } });
+  assert.deepEqual(operations.map(({ type }) => type), ['draw', 'mask', 'encode', 'close']);
+  assert.deepEqual(operations[1].bounds, [8, 173, 16, 20]);
+  assert.deepEqual(image.documentSize, fullGeometry.documentSize);
+  assert.deepEqual(image.viewport, { width: 100, height: 80 });
+  assert.equal(image.regionsMasked, 1);
+  assert.equal(Object.hasOwn(image, 'pointerReady'), false);
+  assert.deepEqual(phases.map(({ phase }) => phase), ['start', 'finish', 'cancel']);
+  assert.equal(new Set(phases.map(({ id }) => id)).size, 1);
+});
+
+test('a full-page frame rejects geometry disagreement and mask movement before rendering', async (t) => {
+  const { operations } = fakeGraphics(t, 100, 240);
+  let mismatch = true;
+  const { api, calls } = fixture(undefined, ({ fullPage }) => fullPage.phase === 'finish'
+    ? { ...fullGeometry, rects: [[8, 180, 8, 12]] } : fullGeometry, () => mismatch
+      ? { ...fullLayout, cssContentSize: { ...fullLayout.cssContentSize, height: 241 } } : fullLayout);
+  const session = await openTabCapture(api, { ...scope, fullPage: true });
+  t.after(() => session.close());
+  await assert.rejects(session.frame(), /reported different full-page geometry/);
+  assert.deepEqual(calls.map(({ method }) => method), ['Page.getLayoutMetrics']);
+  mismatch = false;
+  await assert.rejects(session.frame(), /page shifted during capture/);
+  assert.deepEqual(operations, []);
+});
+
+test('a full-page capture rejects a scroll change across debugger attachment and detachment', async (t) => {
+  fakeGraphics(t, 100, 240);
+  const phases = [];
+  let detached = false;
+  const { api } = fixture(undefined, ({ fullPage }) => {
+    phases.push(fullPage.phase);
+    if (fullPage.phase === 'position') return { x: 0, y: detached ? 46 : 45 };
+    return fullGeometry;
+  }, () => fullLayout);
+  api.debugger.detach = async () => { detached = true; };
+  await assert.rejects(captureTab(api, { ...scope, fullPage: true }), /scroll position changed/);
+  assert.deepEqual(phases, ['position', 'start', 'finish', 'cancel', 'position']);
+});
+
+test('full-page limits reject unsupported document and scroll geometry before requesting raw pixels', async (t) => {
+  const invalid = [
+    ['width', { documentSize: { width: 4097, height: 240 } }],
+    ['height', { documentSize: { width: 100, height: 12_001 } }],
+    ['area', { documentSize: { width: 3000, height: 8001 } }],
+    ['fractional document bounds', { documentSize: { width: 100.5, height: 240 } }],
+    ['negative scroll offset', { x: -1 }],
+    ['viewport outside the document', { y: 161 }],
+    ['zero pixel ratio', { pixelRatio: 0 }],
+    ['unsupported pixel ratio', { pixelRatio: 4.1 }],
+  ];
+  let dimensions;
+  const phases = [];
+  const { api, calls, listeners } = fixture(undefined, ({ fullPage }) => {
+    phases.push(fullPage.phase);
+    return { ...fullGeometry, ...dimensions };
+  });
+  const session = await openTabCapture(api, { ...scope, fullPage: true });
+  t.after(() => session.close());
+
+  for (const [label, value] of invalid) {
+    dimensions = value;
+    await assert.rejects(session.frame(), /too large or has unsupported geometry/, label);
+    assert.deepEqual(phases.splice(0), ['start', 'cancel'], label);
+    assert.equal(listeners.size, 0, label);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('full-page capture scales the PNG request for DPR and discards an unexpected bitmap before masking', async (t) => {
+  const { operations, bitmap } = fakeGraphics(t, 1102, 2200);
+  const page = { ...fullGeometry, pixelRatio: 2, documentSize: { width: 1000, height: 2000 }, rects: [[100, 1000, 60, 100]] };
+  const layout = { ...fullLayout, cssContentSize: { x: 0, y: 0, ...page.documentSize } };
+  const { api, calls } = fixture(undefined, () => page, () => layout);
+  const session = await openTabCapture(api, { ...scope, fullPage: true });
+  t.after(() => session.close());
+
+  await assert.rejects(session.frame(), /unexpected full-page image dimensions/);
+  assert.deepEqual(calls[1].params.clip, { x: 0, y: 0, width: 1000, height: 2000, scale: 0.55 });
+  assert.deepEqual(operations.splice(0).map(({ type }) => type), ['close']);
+
+  bitmap.width = 1100;
+  const image = await session.frame();
+  assert.deepEqual([image.width, image.height], [1100, 2200]);
+  assert.deepEqual(operations.map(({ type }) => type), ['draw', 'mask', 'encode', 'close']);
+  assert.deepEqual(operations[1].bounds, [106, 1096, 74, 118]);
+});
+
+test('a change in Chrome CSS geometry after capture reaches neither rendering nor approval', async (t) => {
+  const { operations } = fakeGraphics(t, 100, 240);
+  let rawCaptured = false;
+  const phases = [];
+  const { api, calls } = fixture(() => { rawCaptured = true; }, ({ fullPage }) => {
+    phases.push(fullPage.phase);
+    if (fullPage.phase === 'position') return { x: fullGeometry.x, y: fullGeometry.y };
+    return fullGeometry;
+  }, () => rawCaptured
+    ? { ...fullLayout, cssVisualViewport: { ...fullLayout.cssVisualViewport, pageY: 46 } } : fullLayout);
+  const tab = { id: scope.tabId, url: scope.origin + '/fixture' };
+  const owner = 'mcp:fixture';
+  const approvals = [];
+  const controller = createController({
+    tab: async () => tab,
+    hasAccess: async () => true,
+    frames: async () => [{ frameId: 0, documentLifecycle: 'active', documentId: scope.documentId, url: tab.url }],
+    capture: (target) => captureTab(api, target),
+  }, { onChange: () => {
+    for (const review of controller.stateFor(owner, tab).approvals) {
+      approvals.push(review);
+      queueMicrotask(() => controller.finishApproval(review.id, false));
+    }
+  } });
+  controller.connect(owner, 'Fixture client');
+  await controller.share({ tabId: scope.tabId, origin: scope.origin, owner, panel: owner });
+
+  await assert.rejects(controller.call(owner, 'browser_screenshot', { tabId: scope.tabId, fullPage: true }), /reported different full-page geometry/);
+  assert.deepEqual(calls.map(({ method }) => method), ['Page.getLayoutMetrics', 'Page.captureScreenshot', 'Page.getLayoutMetrics']);
+  assert.deepEqual(phases, ['position', 'start', 'cancel']);
+  assert.deepEqual(operations, []);
+  assert.deepEqual(approvals, []);
+});
+
+test('cancelling a full-page capture discards raw bytes and releases capture state', async (t) => {
+  const { operations } = fakeGraphics(t, 100, 240);
+  const abort = new AbortController();
+  const phases = [];
+  const { api, calls, listeners } = fixture(() => abort.abort(new Error('Capture cancelled by user.')), ({ fullPage }) => {
+    phases.push(fullPage.phase);
+    return fullPage.phase === 'position' ? { x: fullGeometry.x, y: fullGeometry.y } : fullGeometry;
+  }, () => fullLayout);
+  let detaches = 0;
+  api.debugger.detach = async () => { detaches++; };
+
+  await assert.rejects(captureTab(api, { ...scope, fullPage: true, signal: abort.signal }), /Capture cancelled by user/);
+  assert.deepEqual(calls.map(({ method }) => method), ['Page.getLayoutMetrics', 'Page.captureScreenshot']);
+  assert.deepEqual(phases, ['position', 'start', 'cancel']);
+  assert.deepEqual(operations, []);
+  assert.equal(listeners.size, 0);
+  assert.equal(detaches, 1);
+});
+
+test('full-page byte retries resize only masked pixels and reject an image that stays over budget', async (t) => {
+  const { operations, bitmap } = fakeGraphics(t, 100, 240, ({ width }) =>
+    new Blob([new Uint8Array(width < 100 && !forceOversized ? 2000 : 3600)], { type: 'image/jpeg' }));
+  let forceOversized = false;
+  const { api } = fixture(undefined, () => fullGeometry, () => fullLayout);
+  const session = await openTabCapture(api, { ...scope, fullPage: true, imageBytes: 4000 });
+  t.after(() => session.close());
+
+  const image = await session.frame();
+  const [rawDraw, mask, , resizedDraw] = operations;
+  assert.deepEqual(operations.map(({ type }) => type), ['draw', 'mask', 'encode', 'draw', 'encode', 'close']);
+  assert.equal(rawDraw.source, bitmap);
+  assert.equal(resizedDraw.source, mask.target);
+  assert.ok(resizedDraw.target.width < mask.target.width);
+  assert.ok(image.data.length <= 4000);
+
+  operations.length = 0;
+  forceOversized = true;
+  await assert.rejects(session.frame(), /masked image exceeds the tool size limit/);
+  assert.deepEqual(operations.filter(({ type }) => type === 'encode').map(({ options }) => options.quality),
+    [0.58, 0.48, 0.48, 0.48, 0.48, 0.48, 0.48]);
+  assert.equal(operations.at(-1).type, 'close');
 });

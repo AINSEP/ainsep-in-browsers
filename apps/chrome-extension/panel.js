@@ -9,6 +9,7 @@ const $ = (id) => document.getElementById(id);
 const elements = {
   stop: $('stop'), badge: $('tab-badge'), title: $('tab-title'), origin: $('tab-origin'),
   share: $('share'), release: $('release'), inspect: $('inspect'), outline: $('page-outline'),
+  chatShare: $('chat-share'),
   requests: $('requests'), reviews: $('reviews'), activity: $('activity'), notice: $('notice'),
   connect: $('connect'), status: $('connection-status'), light: $('connection-light'),
   messages: $('messages'), chatStatus: $('chat-status'), send: $('send'), clear: $('clear'),
@@ -19,9 +20,15 @@ let port;
 let view;
 let snapshotTab;
 let refreshTimer;
+let refreshing = false;
+let refreshQueued = false;
 let currentRun;
 let history = [];
 let config;
+let requestButtons;
+let approvalCards;
+let handoffCards;
+const tabs = [...document.querySelectorAll('[role="tab"]')];
 const workflowPanel = bindWorkflowPanel({ send, notice, button, readView: () => view });
 const visualPanel = platform === 'chrome' ? bindVisualPanel({ send, readView: () => view }) : undefined;
 if (!visualPanel) {
@@ -76,6 +83,32 @@ function send(type, fields = {}, signal) {
 function notice(error = '') {
   elements.notice.textContent = error instanceof Error ? error.message : error;
   elements.notice.hidden = !error;
+  syncTaskPrompts();
+}
+
+function syncTaskPrompts() {
+  $('task-prompts').hidden = [$('share-request'), elements.reviews, $('handoffs'), elements.notice]
+    .every((section) => section.hidden);
+}
+
+function switchPane(selected) {
+  for (const tab of tabs) {
+    tab.setAttribute('aria-selected', String(tab === selected));
+    tab.tabIndex = tab === selected ? 0 : -1;
+    $(tab.getAttribute('aria-controls')).hidden = tab !== selected;
+  }
+}
+
+for (const [index, tab] of tabs.entries()) {
+  tab.addEventListener('click', () => switchPane(tab));
+  tab.addEventListener('keydown', (event) => {
+    const target = { ArrowLeft: (index + tabs.length - 1) % tabs.length, ArrowRight: (index + 1) % tabs.length,
+      Home: 0, End: tabs.length - 1 }[event.key];
+    if (!Number.isInteger(target)) return;
+    event.preventDefault();
+    switchPane(tabs[target]);
+    tabs[target].focus();
+  });
 }
 
 function button(label, handler, className) {
@@ -89,13 +122,16 @@ function button(label, handler, className) {
 
 function render(next) {
   view = next;
-  const { active, panel, paused, requests, approvals, nativeStatus, activity, embeds = [], handoffs = [] } = next;
+  const { active, panel, paused, requests, approvals, nativeStatus, nativeEnabled, activity, embeds = [], handoffs = [] } = next;
   const own = active?.owner === panel;
   elements.title.textContent = active?.title ?? 'Open a web page to share it.';
   elements.origin.textContent = active?.origin ?? '';
   elements.badge.textContent = active?.ownerLabel ?? (paused ? 'Stopped' : 'Unshared');
   elements.share.disabled = !active || own;
   elements.share.textContent = active?.owner ? 'Transfer to sidebar' : 'Share with sidebar';
+  elements.chatShare.disabled = !active || own;
+  elements.chatShare.textContent = own ? 'Tab shared' : active?.owner ? 'Transfer to chat' : 'Share tab';
+  elements.chatShare.title = active?.title ?? 'Open a web page to share it.';
   elements.inspect.disabled = !own;
   $('capture').disabled = !own;
   $('attach').hidden = !active?.owner;
@@ -103,12 +139,18 @@ function render(next) {
   $('attachment-names').textContent = active?.attachments.join(', ') ?? '';
   elements.release.hidden = !active?.owner;
   if (!own || snapshotTab !== active?.id) elements.outline.hidden = true;
-  elements.requests.replaceChildren(...requests.map(({ id, label }) => {
-    const labelText = active?.owner && active.owner !== id ? 'Transfer to' : 'Share with';
-    const element = button(`${labelText} ${label}`, () => share(id));
-    element.disabled = !active;
-    return element;
-  }));
+  $('share-request').hidden = requests.length === 0;
+  $('share-request-site').textContent = active ? `${active.title} · ${active.origin}` : 'Open the web page you want to share.';
+  const nextRequests = JSON.stringify([active?.id, active?.owner, requests]);
+  if (nextRequests !== requestButtons) {
+    requestButtons = nextRequests;
+    elements.requests.replaceChildren(...requests.map(({ id, label }) => {
+      const labelText = active?.owner && active.owner !== id ? 'Transfer to' : 'Share with';
+      const element = button(`${labelText} ${label}`, () => share(id));
+      element.disabled = !active;
+      return element;
+    }));
+  }
   $('embedded-frames').hidden = !active?.owner || !embeds.length;
   $('embedded-frame-actions').replaceChildren(...embeds.map((frame) => {
     const duplicates = embeds.filter(({ origin }) => frame.origin === origin).length > 1;
@@ -116,7 +158,8 @@ function render(next) {
     return button(`${frame.shared ? 'Release' : 'Share'} ${source}`, () => shareEmbedded(active.id, frame));
   }));
   elements.reviews.hidden = approvals.length === 0;
-  elements.reviews.replaceChildren(...approvals.map(({ id, label, origin, description, preview, points = [] }) => {
+  const nextApprovals = approvals.map(({ id }) => id).join();
+  if (nextApprovals !== approvalCards) elements.reviews.replaceChildren(...approvals.map(({ id, label, origin, description, preview, points = [] }) => {
     const block = document.createElement('article');
     block.className = 'review';
     const heading = document.createElement('h2');
@@ -150,9 +193,11 @@ function render(next) {
     block.append(actions);
     return block;
   }));
+  approvalCards = nextApprovals;
   const activeHandoffs = handoffs.filter(({ tabId }) => tabId === active?.id);
   $('handoffs').hidden = !activeHandoffs.length;
-  $('handoffs').replaceChildren(...activeHandoffs.map(({ id, tabId, origin, label, reason, instructions }) => {
+  const nextHandoffs = activeHandoffs.map(({ id }) => id).join();
+  if (nextHandoffs !== handoffCards) $('handoffs').replaceChildren(...activeHandoffs.map(({ id, tabId, origin, label, reason, instructions }) => {
     const request = document.createElement('article');
     request.className = 'review';
     const title = document.createElement('h2');
@@ -168,28 +213,43 @@ function render(next) {
     request.append(title, site, details, actions);
     return request;
   }));
+  handoffCards = nextHandoffs;
+  syncTaskPrompts();
   elements.activity.replaceChildren(...activity.map(({ at, message }) => {
     const item = document.createElement('li');
     item.textContent = `${new Date(at).toLocaleTimeString()} · ${message}`;
     return item;
   }));
   elements.status.textContent = nativeStatus;
-  const connected = nativeStatus === 'Connected' || nativeStatus === 'Connecting…';
-  elements.connect.textContent = connected ? 'Disconnect companion' : 'Connect companion';
+  elements.connect.textContent = nativeEnabled ? 'Disconnect companion' : 'Connect companion';
+  elements.connect.disabled = false;
   elements.light.dataset.connected = String(nativeStatus === 'Connected');
   const profile = $('companion-profile');
   if (document.activeElement !== profile) profile.value = next.companionProfile ?? '';
-  profile.disabled = connected;
-  $('save-companion-profile').disabled = connected;
+  profile.disabled = nativeEnabled;
+  $('save-companion-profile').disabled = nativeEnabled;
   workflowPanel.render(next);
   visualPanel?.render(next);
 }
 
 function queueRefresh() {
-  clearTimeout(refreshTimer);
-  refreshTimer = setTimeout(() => {
-    send('state').then(render).catch(notice);
-  }, 30);
+  refreshQueued = true;
+  if (refreshTimer || refreshing) return;
+  refreshTimer = setTimeout(refreshState, 30);
+}
+
+async function refreshState() {
+  refreshTimer = undefined;
+  refreshQueued = false;
+  refreshing = true;
+  try {
+    render(await send('state'));
+  } catch (error) {
+    notice(error);
+  } finally {
+    refreshing = false;
+    if (refreshQueued) queueRefresh();
+  }
 }
 
 async function share(owner) {
@@ -225,11 +285,11 @@ function review(approvalId, allow) {
 }
 
 $('share').addEventListener('click', () => share());
+elements.chatShare.addEventListener('click', () => share());
 $('release').addEventListener('click', () => send('release', { tabId: view.active.id }).catch(notice));
 $('connect').addEventListener('click', () => {
   notice();
-  const connected = ['Connected', 'Connecting…'].includes(view?.nativeStatus);
-  send(connected ? 'disconnect' : 'connect').catch(notice);
+  send(view?.nativeEnabled ? 'disconnect' : 'connect').catch(notice);
 });
 $('companion-profile-form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -291,6 +351,8 @@ $('capture').addEventListener('click', async () => {
     link.textContent = 'Download screenshot';
     block.append(preview, link);
     elements.messages.append(block);
+    switchPane($('chat-tab'));
+    syncMessages();
   } catch (error) {
     notice(error);
   }
@@ -337,6 +399,7 @@ const { ainsepModel } = await chrome.storage.session.get('ainsepModel');
 if (ainsepModel) {
   config = ainsepModel;
   for (const field of ['provider', 'endpoint', 'model', 'key']) elements[field].value = config[field];
+  elements.chatStatus.textContent = `Model: ${config.model}`;
 }
 syncProviderFields();
 
@@ -353,7 +416,9 @@ $('model-form').addEventListener('submit', async (event) => {
     config = next;
     history = [];
     elements.messages.replaceChildren();
-    $('model-settings').open = false;
+    switchPane($('chat-tab'));
+    elements.prompt.focus();
+    syncMessages();
     elements.chatStatus.textContent = `Model: ${config.model}`;
   } catch (error) {
     notice(error);
@@ -366,20 +431,32 @@ function message(role, text) {
   entry.dataset.role = role;
   entry.textContent = text;
   elements.messages.append(entry);
-  entry.scrollIntoView({ block: 'nearest' });
+  syncMessages();
+}
+
+function syncMessages() {
+  elements.clear.disabled = Boolean(currentRun) || !elements.messages.childElementCount;
+  elements.messages.scrollTop = elements.messages.scrollHeight;
 }
 
 $('clear').addEventListener('click', () => {
   if (currentRun) return;
   history = [];
   elements.messages.replaceChildren();
+  syncMessages();
+});
+elements.prompt.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  if (!currentRun && !event.repeat) $('prompt-form').requestSubmit();
 });
 $('prompt-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   if (currentRun) return;
   notice();
   if (!config) {
-    $('model-settings').open = true;
+    switchPane($('credentials-tab'));
+    elements.provider.focus();
     notice('Choose a model before sending a message.');
     return;
   }
@@ -404,10 +481,12 @@ $('prompt-form').addEventListener('submit', async (event) => {
   } finally {
     currentRun = undefined;
     elements.send.disabled = false;
-    elements.clear.disabled = false;
+    syncMessages();
     elements.chatStatus.textContent = config?.model ?? '';
   }
 });
 
 queueRefresh();
+window.addEventListener('focus', queueRefresh);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) queueRefresh(); });
 setInterval(() => { if (!document.hidden) queueRefresh(); }, 12_000);

@@ -1,5 +1,5 @@
 import { operateOnDocument } from './page.js';
-import { openTabCapture } from './capture.js';
+import { captureTab, openTabCapture } from './capture.js';
 import { frameGeometry } from './embedded.js';
 import { observeVisualPointer } from './visual-pointer.js';
 import { collectDiagnostics } from './diagnostics.js';
@@ -36,11 +36,6 @@ export function createBrowser(api, platform = 'chrome') {
   };
   const { exportPdf, download } = createLocalExports(api, { getFrames: frames, backgroundBlob: platform === 'firefox' });
 
-  async function capture(target) {
-    const session = await openCapture(target);
-    try { return await session.frame(); } finally { await session.close(); }
-  }
-
   async function inject(tabId, documentId, func, operation) {
     const [entry] = await api.scripting.executeScript({ target: { tabId, documentIds: [documentId] }, func, args: [operation] });
     if (!entry?.result || entry.documentId !== documentId) throw new Error('The page changed. Take a fresh snapshot.');
@@ -59,7 +54,8 @@ export function createBrowser(api, platform = 'chrome') {
     )[0],
     hasAccess: (url) => api.permissions.contains({ origins: [permissionOrigin(url)] }),
     download,
-    ...(platform === 'chrome' && { capture, openCapture, exportPdf, diagnostics: (scope) => collectDiagnostics(api, scope) }),
+    ...(platform === 'chrome' && { capture: (target) => captureTab(api, target), openCapture, exportPdf,
+      diagnostics: (scope) => collectDiagnostics(api, scope) }),
     frames,
     navigate: (tabId, url) => api.tabs.update(tabId, { url }),
     openBackgroundTab: (url) => api.tabs.create({ url, active: false }),

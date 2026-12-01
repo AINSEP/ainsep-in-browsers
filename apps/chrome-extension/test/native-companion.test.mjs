@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict';
+import { EventEmitter, once } from 'node:events';
+import test from 'node:test';
+import { createNativeCompanion } from '../lib/native-companion.js';
+import { bridgeVersion } from '../lib/tools.js';
+
+const enabledKey = 'ainsep-companion-enabled';
+const profileKey = 'ainsep-companion-profile';
+
+function setup(initial = {}, { platform = 'chrome', get, open, rejectSession = false } = {}) {
+  const events = new EventEmitter();
+  const settings = { ...initial };
+  const sessions = new Map();
+  const ports = [];
+  const changes = [];
+  let finishCall;
+  const native = createNativeCompanion({
+    runtime: { connectNative(name) {
+      open?.();
+      const listeners = new EventEmitter();
+      const messages = [];
+      const port = {
+        name, messages, disconnected: false,
+        onDisconnect: { addListener: (listener) => listeners.on('disconnect', listener) },
+        onMessage: { addListener: (listener) => listeners.on('message', listener) },
+        receive: (message) => listeners.emit('message', message),
+        postMessage: (message) => messages.push(message),
+        disconnect: () => { port.disconnected = true; listeners.emit('disconnect'); },
+      };
+      ports.push(port);
+      events.emit('port', port);
+      return port;
+    } },
+    storage: { local: { get: get ?? (async (name) => ({ [name]: settings[name] })),
+      set: async (values) => Object.assign(settings, values) } },
+  }, {
+    platform, onChange: () => changes.push(native.status),
+    controller: {
+      connect: (owner, label) => {
+        if (rejectSession) throw new Error('Too many sessions');
+        sessions.set(owner, label);
+      },
+      disconnect: (owner) => sessions.delete(owner),
+      call: (_owner, _name, _args, signal) => new Promise((resolve) => {
+        signal.addEventListener('abort', () => events.emit('abort'));
+        finishCall = resolve;
+      }),
+    },
+  });
+  return { native, settings, sessions, events, ports, changes, complete: (result) => finishCall(result) };
+}
+
+function sayHello(port, confirmsReady = true) {
+  port.receive({ type: 'hello', version: bridgeVersion, confirmsReady });
+  assert.deepEqual(port.messages[0], { type: 'ready', version: bridgeVersion });
+}
+
+test('a requested companion waits for the handshake, releases old sessions, and reconnects', { timeout: 3500 }, async (t) => {
+  const { native, settings, events, sessions, changes, complete } = setup();
+  t.after(() => native.setEnabled(false));
+  await native.restore();
+  assert.equal(native.status, 'Disconnected');
+  const opening = once(events, 'port');
+  await native.setEnabled(true);
+  const [first] = await opening;
+  assert.equal(settings[enabledKey], true);
+  assert.equal(first.name, 'com.ainsep.browser');
+  sayHello(first);
+  assert.equal(native.status, 'Connecting…');
+  first.receive({ type: 'ready-confirmed', version: bridgeVersion });
+  assert.equal(native.status, 'Connected');
+  first.receive({ type: 'session-start', owner: 'original' });
+  first.receive({ type: 'call', owner: 'original', id: 'call', name: 'browser_list_tabs' });
+  assert.equal(sessions.get('agent:original'), 'MCP session 1');
+
+  const aborting = once(events, 'abort');
+  const reconnecting = once(events, 'port');
+  first.disconnect();
+  await aborting;
+  assert.equal(native.status, 'Reconnecting…');
+  assert.equal(sessions.size, 0);
+  const [second] = await reconnecting;
+  sayHello(second);
+  second.receive({ type: 'ready-confirmed', version: bridgeVersion });
+  assert.equal(native.status, 'Connected');
+  complete({ tabs: [] });
+  await Promise.resolve();
+  assert.equal(first.messages.length, 1, 'no result is sent down the defunct port');
+  assert.equal(second.messages.length, 1, 'no prior call is replayed on the new connection');
+  assert.ok(changes.includes('Reconnecting…'));
+  first.receive({ type: 'session-start', owner: 'stale' });
+  assert.equal(sessions.size, 0);
+
+  second.receive({ type: 'ignored' });
+  second.receive({ type: 'session-start', owner: 'new' });
+  second.receive({ type: 'call', owner: 'new', id: 'read', name: 'browser_list_tabs' });
+  const cancelling = once(events, 'abort');
+  second.receive({ type: 'cancel', owner: 'new', id: 'read' });
+  await cancelling;
+  complete({ tabs: [] });
+  await Promise.resolve();
+  assert.deepEqual(second.messages.at(-1), { type: 'result', id: 'read', result: { tabs: [] } });
+  second.receive({ type: 'call', owner: 'new', id: 'invalid', name: 'wrong_tool' });
+  assert.match(second.messages.at(-1).error, /not available|unknown/i);
+  second.receive({ type: 'session-end', owner: 'new' });
+  assert.equal(sessions.size, 0);
+
+  await native.setEnabled(false);
+  assert.equal(native.status, 'Disconnected');
+  assert.equal(settings[enabledKey], false);
+  assert.equal(second.disconnected, true);
+});
+
+test('a new background restores an opted-in named profile and supports old companions', async (t) => {
+  const { native, events, settings, ports } = setup({ [enabledKey]: true, [profileKey]: 'work' });
+  t.after(() => native.setEnabled(false));
+  const opening = once(events, 'port');
+  await Promise.all([native.restore(), native.restore()]);
+  const [port] = await opening;
+  assert.equal(port.name, 'com.ainsep.browser.work');
+  sayHello(port, false);
+  assert.equal(native.status, 'Connected');
+  assert.equal(ports.length, 1);
+  await assert.rejects(native.setProfile('home'), /Disconnect/);
+  await Promise.all([native.setEnabled(false), native.setProfile('home')]);
+  assert.equal(settings[profileKey], 'home');
+  assert.equal(settings[enabledKey], false);
+});
+
+test('invalid protocol versions and exhausted reconnects leave the user in control', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { native, events, ports } = setup({}, { platform: 'firefox', rejectSession: true });
+  const opening = once(events, 'port');
+  await native.setEnabled(true);
+  const [first] = await opening;
+  assert.equal(first.name, 'com.ainsep.firefox');
+  first.receive({ type: 'session-start', owner: 'too-early' });
+  sayHello(first);
+  first.receive({ type: 'ready-confirmed', version: bridgeVersion });
+  first.receive({ type: 'session-start', owner: 'refused' });
+  assert.equal(first.messages.at(-1).type, 'session-rejected');
+
+  first.error = { message: 'The Firefox host closed.' };
+  first.disconnect();
+  for (const wait of [500, 1500, 3500]) {
+    const next = once(events, 'port');
+    t.mock.timers.tick(wait);
+    const [port] = await next;
+    if (wait === 500) t.mock.timers.tick(10_000);
+    else {
+      port.error = { message: 'The Firefox host closed.' };
+      port.disconnect();
+    }
+  }
+  assert.equal(native.status, 'The Firefox host closed.');
+  assert.equal(native.enabled, true);
+  assert.equal(ports.length, 4);
+  await native.setEnabled(false);
+  const retry = once(events, 'port');
+  await native.setEnabled(true);
+  const [mismatch] = await retry;
+  mismatch.receive({ type: 'hello', version: bridgeVersion + 1 });
+  assert.equal(native.status, 'Companion version mismatch');
+  t.mock.timers.tick(30_000);
+  assert.equal(ports.length, 5);
+  await native.setEnabled(false);
+});
+
+test('startup tolerates a storage read error and protects against a late profile read after disconnect', async (t) => {
+  const event = new EventEmitter();
+  let release;
+  const waiting = new Promise((resolve) => { release = resolve; });
+  const { native, ports } = setup({}, { get: async (key) => {
+    if (key === enabledKey) throw new Error('Cannot read settings.');
+    event.emit('read');
+    return waiting;
+  } });
+  t.after(() => native.setEnabled(false));
+  await native.restore();
+  assert.equal(native.status, 'Cannot read settings.');
+  const reading = once(event, 'read');
+  await native.setEnabled(true);
+  await reading;
+  await native.setEnabled(false);
+  release({ [profileKey]: 'home' });
+  await new Promise(setImmediate);
+  assert.equal(native.status, 'Disconnected');
+  assert.equal(ports.length, 0);
+});
+
+test('a host launch error is recoverable without changing the configured profile', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let attempts = 0;
+  const { native, events } = setup({ [profileKey]: 'work' }, { open: () => {
+    if (++attempts === 1) throw new Error('Cannot open native host.');
+  } });
+  t.after(() => native.setEnabled(false));
+  await native.setEnabled(true);
+  await new Promise(setImmediate);
+  assert.equal(native.status, 'Reconnecting…');
+
+  const opening = once(events, 'port');
+  t.mock.timers.tick(500);
+  const [port] = await opening;
+  sayHello(port);
+  port.receive({ type: 'ready-confirmed', version: bridgeVersion });
+  assert.equal(native.status, 'Connected');
+  assert.equal(port.name, 'com.ainsep.browser.work');
+});

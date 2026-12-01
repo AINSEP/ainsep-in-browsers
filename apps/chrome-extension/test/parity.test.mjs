@@ -219,3 +219,40 @@ test('extraction and element screenshots reject stale or ambiguous capture scope
   await assert.rejects(call('browser_screenshot', { ref: refA, region: { x: 0, y: 0, width: 9, height: 9 } }),
     /Choose an element or a viewport region/);
 });
+
+test('a full-page screenshot requires approval on its shared document and yields no pointer identifier', async () => {
+  const { controller, approval, call, tab } = await setup({
+    pointer: async () => assert.fail('Full-page capture cannot supply pointer coordinates.'),
+    async capture({ fullPage, pictureId, documentId, origin: captureOrigin }) {
+      assert.equal(fullPage, true);
+      assert.equal(pictureId, undefined);
+      assert.equal(documentId, 'current-document');
+      assert.equal(captureOrigin, origin);
+      return { mimeType: 'image/jpeg', data: 'masked', regionsMasked: 1, width: 150, height: 500,
+        viewport: { width: 300, height: 210 }, documentSize: { width: 300, height: 1000 }, pointerReady: true };
+    },
+  });
+  await assert.rejects(call('browser_screenshot', { fullPage: true, ref: refA }), /cannot use a ref or region/);
+  await assert.rejects(call('browser_screenshot', { fullPage: true, region: { x: 0, y: 0, width: 9, height: 9 } }), /cannot use a ref or region/);
+  const args = { fullPage: true };
+  const denied = assert.rejects(call('browser_screenshot', args), /declined or cancelled/);
+  const review = await approval();
+  assert.match(review.description, /masked full-page screenshot/);
+  assert.equal(review.preview, 'data:image/jpeg;base64,masked');
+  controller.finishApproval(review.id, false);
+  await denied;
+
+  const allowed = call('browser_screenshot', args);
+  controller.finishApproval((await approval()).id, true);
+  const screenshot = await allowed;
+  assert.deepEqual(screenshot.image, { mimeType: 'image/jpeg', data: 'masked' });
+  assert.deepEqual(screenshot.documentSize, { width: 300, height: 1000 });
+  assert.equal(screenshot.fullPage, true);
+  assert.equal(Object.hasOwn(screenshot, 'screenshotId'), false);
+
+  const navigated = assert.rejects(call('browser_screenshot', args), /page or session changed/);
+  const stale = await approval();
+  tab.url = origin + '/another-page';
+  controller.finishApproval(stale.id, true);
+  await navigated;
+});

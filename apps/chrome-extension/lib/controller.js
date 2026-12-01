@@ -458,19 +458,21 @@ export function createController(browser, { onChange = () => {}, onOperation = (
     return { ...scope, grant: state };
   }
 
-  async function screenshot(owner, { tabId, imageBytes, region, ref }, signal) {
+  async function screenshot(owner, { tabId, imageBytes, region, ref, fullPage }, signal) {
     const { origin, documentId, check } = await documentScope(owner, tabId);
     const state = tabs.get(tabId);
     const entry = ref && state.refs.get(ref);
     if (ref && entry?.documentId !== documentId) throw new Error('Take a fresh snapshot and choose a main-page element for the screenshot.');
     clearPicture(state);
-    const pictureId = browser.pointer ? newId() : undefined;
-    const image = await browser.capture({ tabId, origin, documentId, signal, imageBytes, region, elementRef: ref, pictureId });
+    const pictureId = browser.pointer && !fullPage ? newId() : undefined;
+    const image = await browser.capture({ tabId, origin, documentId, signal, imageBytes, region, elementRef: ref, pictureId, fullPage });
     const expiresAt = now() + screenshotLifetimeMs;
     await check();
     const preview = `data:${image.mimeType};base64,${image.data}`;
-    const description = image.target ? `Share a masked screenshot of ${image.target.role} “${image.target.label}”?`
-      : region ? 'Share this masked screenshot region with the session?' : 'Share this masked screenshot with the session?';
+    let description = 'Share this masked screenshot with the session?';
+    if (fullPage) description = 'Share this masked full-page screenshot with the session?';
+    else if (image.target) description = `Share a masked screenshot of ${image.target.role} “${image.target.label}”?`;
+    else if (region) description = 'Share this masked screenshot region with the session?';
     const approved = await ask({ owner, tabId, origin, description, preview, signal });
     if (!approved || signal?.aborted) throw new Error('Screenshot sharing was declined or cancelled.');
     await check();
@@ -487,7 +489,8 @@ export function createController(browser, { onChange = () => {}, onOperation = (
     }
     record(`Shared a screenshot of ${origin}.`);
     return { tabId, regionsMasked: image.regionsMasked, width: image.width, height: image.height,
-      viewport: image.viewport, region: image.region, ...(image.target && { target: image.target, untrustedPageContent: true }),
+      viewport: image.viewport, region: image.region, ...(fullPage && { fullPage: true, documentSize: image.documentSize }),
+      ...(image.target && { target: image.target, untrustedPageContent: true }),
       ...(screenshotId && { screenshotId }),
       image: { mimeType: image.mimeType, data: image.data } };
   }

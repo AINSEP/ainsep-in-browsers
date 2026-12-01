@@ -1,7 +1,6 @@
 import { createBrowser, webUrl } from './lib/browser.js';
 import { createController } from './lib/controller.js';
-import { bridgeVersion } from './lib/tools.js';
-import { profileNativeHostName, validateProfileAlias } from './lib/profile.js';
+import { createNativeCompanion } from './lib/native-companion.js';
 import { createWorkflows } from './lib/workflows.js';
 import { createVisualRecording } from './lib/visual-recording.js';
 
@@ -15,8 +14,6 @@ const dialogs = platform === 'chrome' ? createDialogTracker(chrome, { onChange: 
 const browser = { ...createBrowser(chrome, platform), ...createTabActions(chrome),
   ...(platform === 'chrome' && { ...createInteractionDriver(chrome), dialogs }) };
 const panels = new Set();
-const agentOwners = new Set();
-const nativeCalls = new Map();
 const notify = () => {
   for (const panel of panels) {
     try { panel.postMessage({ event: 'changed' }); } catch { panels.delete(panel); }
@@ -46,89 +43,9 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   if (message?.type === 'ainsep-recorded-step' && sender.id === chrome.runtime.id) workflows.receive(message, sender);
 });
 workflows.restoreAlarms().catch(console.error);
-let nativePort;
-let nativeStatus = 'Disconnected';
-let agentNumber = 0;
-let nativeGeneration = 0;
-let savingNativeProfile = false;
-const nativeProfileKey = 'ainsep-companion-profile';
-
-async function nativeProfile() {
-  const settings = await chrome.storage.local.get(nativeProfileKey);
-  return validateProfileAlias(settings[nativeProfileKey]);
-}
-
-function disconnectNative(message) {
-  nativeGeneration++;
-  const port = nativePort;
-  nativePort = undefined;
-  try { port?.disconnect(); } catch {}
-  for (const abort of nativeCalls.values()) abort.abort();
-  nativeCalls.clear();
-  for (const owner of agentOwners) controller.disconnect(owner);
-  agentOwners.clear();
-  nativeStatus = message;
-  notify();
-}
-
-async function connectNative() {
-  if (nativePort || nativeStatus === 'Connecting…' || savingNativeProfile) return;
-  const generation = nativeGeneration;
-  nativeStatus = 'Connecting…';
-  notify();
-  let port;
-  try {
-    const profile = await nativeProfile();
-    if (generation !== nativeGeneration) return;
-    port = chrome.runtime.connectNative(profileNativeHostName(profile, platform));
-    nativePort = port;
-  } catch (error) {
-    if (generation === nativeGeneration) disconnectNative(error.message);
-    return;
-  }
-  port.onDisconnect.addListener(() => {
-    const error = platform === 'firefox' ? port.error?.message : chrome.runtime.lastError?.message;
-    if (nativePort === port) disconnectNative(error || 'Disconnected');
-  });
-  port.onMessage.addListener(async (message) => {
-    if (port !== nativePort) return;
-    if (message.type === 'hello') {
-      if (message.version !== bridgeVersion) return disconnectNative('Companion version mismatch');
-      nativeStatus = 'Connected';
-      port.postMessage({ type: 'ready', version: bridgeVersion });
-      notify();
-      return;
-    }
-    if (nativeStatus !== 'Connected' || typeof message.owner !== 'string') return;
-    const owner = `agent:${message.owner}`;
-    if (message.type === 'session-start') {
-      try {
-        controller.connect(owner, `MCP session ${++agentNumber}`);
-        agentOwners.add(owner);
-      } catch {
-        port.postMessage({ type: 'session-rejected', owner: message.owner });
-      }
-    }
-    if (message.type === 'session-end') {
-      controller.disconnect(owner);
-      agentOwners.delete(owner);
-    }
-    if (message.type === 'cancel') nativeCalls.get(message.id)?.abort();
-    if (message.type !== 'call' || typeof message.id !== 'string' || !agentOwners.has(owner)) return;
-    if (nativeCalls.has(message.id)) return;
-    const abort = new AbortController();
-    nativeCalls.set(message.id, abort);
-    try {
-      const args = validatePlatformCall(platform, message.name, message.args);
-      const result = await controller.call(owner, message.name, args, abort.signal);
-      if (nativePort === port) port.postMessage({ type: 'result', id: message.id, result });
-    } catch (error) {
-      if (nativePort === port) port.postMessage({ type: 'result', id: message.id, error: error.message });
-    } finally {
-      nativeCalls.delete(message.id);
-    }
-  });
-}
+const native = createNativeCompanion(chrome, { platform, controller, onChange: notify });
+chrome.runtime.onStartup.addListener(native.restore);
+void native.restore();
 
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'ainsep-panel' || port.sender?.url !== chrome.runtime.getURL('panel.html')) return;
@@ -154,10 +71,11 @@ chrome.runtime.onConnect.addListener((port) => {
             const [embeds, workflowState, companionProfile, hasSiteAccess] = await Promise.all([
               active ? controller.embeddedFrames(active.id).catch(() => []) : [],
               workflows.state(),
-              nativeProfile(),
+              native.profile(),
               url ? browser.hasAccess(url).catch(() => false) : false,
             ]);
-            result = { ...controller.stateFor(panel, active), embeds, nativeStatus, companionProfile, hasSiteAccess,
+            result = { ...controller.stateFor(panel, active), embeds, nativeStatus: native.status,
+              nativeEnabled: native.enabled, companionProfile, hasSiteAccess,
               visualActive: visual?.active() ?? false, workflows: workflowState };
           }
           break;
@@ -242,20 +160,13 @@ chrome.runtime.onConnect.addListener((port) => {
           await controller.resumeHandoff(request.handoffId, request.tabId);
           break;
         case 'connect':
-          await connectNative();
+          await native.setEnabled(true);
           break;
         case 'disconnect':
-          disconnectNative('Disconnected');
+          await native.setEnabled(false);
           break;
         case 'companion-profile':
-          if (nativePort || nativeStatus === 'Connecting…' || savingNativeProfile) throw new Error('Disconnect the companion before changing its profile.');
-          savingNativeProfile = true;
-          try {
-            await chrome.storage.local.set({ [nativeProfileKey]: validateProfileAlias(request.profile) });
-          } finally {
-            savingNativeProfile = false;
-          }
-          notify();
+          await native.setProfile(request.profile);
           break;
         default:
           throw new Error('Unknown panel request.');

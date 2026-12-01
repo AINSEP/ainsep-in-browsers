@@ -11,6 +11,7 @@ import { platformTools } from './lib/tool-platform.js';
 
 const executable = process.env.AINSEP_CHROME;
 if (!executable) throw new Error('Set AINSEP_CHROME to a Chrome for Testing executable.');
+const coverageFile = process.env.AINSEP_CHROME_COVERAGE;
 
 async function retry(fn, description, attempts = 120) {
   let lastError;
@@ -27,6 +28,8 @@ async function devtools(url) {
   let count = 0;
   const pending = new Map();
   const errors = [];
+  const profiling = new Map();
+  let coverageWritten = false;
   socket.addEventListener('message', (event) => {
     const response = JSON.parse(event.data);
     if (response.method === 'Runtime.exceptionThrown') {
@@ -57,9 +60,15 @@ async function devtools(url) {
       socket.send(JSON.stringify({ id, method, params, sessionId }));
     });
   };
-  const attach = async (targetId) => {
+  const attach = async (targetId, label) => {
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
     await send('Runtime.enable', {}, sessionId);
+    if (coverageFile && label) {
+      await send('Profiler.enable', {}, sessionId);
+      if (label === 'Loopback fixture') await send('Debugger.enable', {}, sessionId);
+      await send('Profiler.startPreciseCoverage', { callCount: true, detailed: true }, sessionId);
+      profiling.set(sessionId, label);
+    }
     const evaluate = async (expression, userGesture = false) => {
       const response = await send('Runtime.evaluate', { expression, userGesture, awaitPromise: true, returnByValue: true }, sessionId);
       if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text);
@@ -68,7 +77,33 @@ async function devtools(url) {
     evaluate.command = (method, params) => send(method, params, sessionId);
     return evaluate;
   };
-  return { send, attach, errors, close: () => socket.close() };
+  const recordCoverage = async () => {
+    if (coverageWritten || !profiling.size) return;
+    const contexts = [];
+    const missingContexts = [];
+    const probeNames = new Set(['operateOnDocument', 'frameGeometry', 'observeVisualPointer']);
+    let unmappedScripts = 0;
+    for (const [sessionId, label] of profiling) {
+      try {
+        const { result } = await send('Profiler.takePreciseCoverage', {}, sessionId);
+        const scripts = result.filter(({ url }) => url.startsWith('chrome-extension://'));
+        const anonymous = result.filter(({ url }) => !url);
+        unmappedScripts += anonymous.length;
+        const probes = label === 'Loopback fixture' ? anonymous.filter(({ functions }) =>
+          functions.some(({ functionName }) => probeNames.has(functionName))) : [];
+        for (const probe of probes) {
+          const source = await send('Debugger.getScriptSource', { scriptId: probe.scriptId }, sessionId).catch(() => undefined);
+          if (source?.scriptSource) scripts.push({ ...probe, source: source.scriptSource });
+        }
+        contexts.push({ label, scripts });
+      } catch (error) {
+        missingContexts.push(`${label}: ${error.message}`);
+      }
+    }
+    await writeFile(coverageFile, JSON.stringify({ contexts, missingContexts, unmappedScripts }));
+    coverageWritten = true;
+  };
+  return { send, attach, errors, recordCoverage, close: () => socket.close() };
 }
 
 const directory = await mkdtemp('/tmp/ainsep-chrome-');
@@ -117,6 +152,29 @@ const fixture = http.createServer((request, response) => {
     return;
   }
   response.setHeader('Content-Type', 'text/html; charset=utf-8');
+  if (request.url.startsWith('/full-page-capture/')) {
+    const variant = request.url.split('/').at(-1);
+    const styles = {
+      fixed: '#control { position: fixed; }',
+      sticky: '#control { position: sticky; top: 0; }',
+      animated: '@keyframes move { to { transform: translateY(100px); } } #offscreen-secret { animation: move 1s infinite alternate; }',
+    };
+    response.end(`<!doctype html><title>Full-page capture fixture</title>
+      <style>
+        body { margin: 0; min-height: 2100px; background: white; }
+        #offscreen-secret, #control { position: absolute; top: 1430px; width: 150px; height: 75px; box-sizing: border-box; }
+        #offscreen-secret { left: 40px; background: rgb(255, 0, 0); }
+        #control { left: 240px; background: rgb(0, 0, 255); }
+        ${styles[variant] ?? ''}
+      </style>
+      <input id="offscreen-secret" type="password" value="fixture-secret">
+      <div id="control"></div>
+      ${variant === 'changing' ? `<script>
+        const field = document.querySelector('#offscreen-secret');
+        setInterval(() => { field.style.top = field.style.top === '1570px' ? '1430px' : '1570px'; }, 10);
+      </script>` : ''}`);
+    return;
+  }
   if (request.url === '/frame') {
     response.end('<button>Inside frame</button>');
     return;
@@ -156,14 +214,29 @@ const fixture = http.createServer((request, response) => {
 fixture.listen(0, '127.0.0.1');
 await once(fixture, 'listening');
 const web = `http://127.0.0.1:${fixture.address().port}`;
-const chrome = spawn(executable, [
-  '--headless=new', '--disable-gpu', '--enable-logging=stderr', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run',
+const chromeArgs = [
+  ...(process.env.AINSEP_CHROME_VISIBLE === '1' ? [] : ['--headless=new']),
+  '--disable-gpu', '--enable-logging=stderr', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run',
   '--disable-background-networking', '--disable-background-timer-throttling', '--disable-component-update', '--disable-sync', '--no-default-browser-check', '--no-proxy-server',
   '--renderer-process-limit=4',
-  `--disable-extensions-except=${extension}`, `--load-extension=${extension}`, web,
-], { stdio: ['ignore', 'ignore', 'pipe'] });
+  `--disable-extensions-except=${extension}`, `--load-extension=${extension}`,
+];
 let logs = '';
-chrome.stderr.on('data', (chunk) => { logs = (logs + chunk).slice(-5000); });
+function startChrome(initialUrl) {
+  const browser = spawn(executable, [...chromeArgs, initialUrl], { stdio: ['ignore', 'ignore', 'pipe'] });
+  browser.stderr.on('data', (chunk) => { logs = (logs + chunk).slice(-5000); });
+  return browser;
+}
+
+async function stopChrome(browser) {
+  if (browser.exitCode !== null || browser.signalCode !== null) return;
+  const exited = once(browser, 'exit');
+  browser.kill();
+  const forceExit = setTimeout(() => { browser.kill('SIGKILL'); }, 3000).unref();
+  try { await exited; } finally { clearTimeout(forceExit); }
+}
+
+let chrome = startChrome('about:blank');
 let client;
 let mcp;
 const deadline = setTimeout(() => { chrome.kill(); mcp?.kill(); fixture.close(); embeddedFixture.close(); }, 240_000).unref();
@@ -174,12 +247,11 @@ try {
     const { targetInfos } = await client.send('Target.getTargets');
     return targetInfos.find(predicate);
   };
-  const worker = await retry(() => target((entry) => entry.type === 'service_worker' && entry.url.endsWith('/background.js')), 'Ainsep service worker');
-  const fixtureTarget = await retry(() => target((entry) => entry.type === 'page' && entry.url.startsWith(web)), 'Chrome fixture tab');
-  const page = await client.attach(fixtureTarget.targetId);
+  const fixtureTarget = await retry(() => target((entry) => entry.type === 'page' && entry.url === 'about:blank'), 'the blank Chrome startup tab');
+  await client.send('Target.activateTarget', { targetId: fixtureTarget.targetId });
+  const page = await client.attach(fixtureTarget.targetId, 'Loopback fixture');
   await page.command('Page.enable');
-  let loaded = await retry(() => page("document.title === 'Ainsep fixture' && document.readyState === 'complete'"), 'loopback fixture document', 40).catch(() => false);
-  if (!loaded) loaded = await retry(async () => {
+  await retry(async () => {
     try {
       const navigation = await page.command('Page.navigate', { url: web });
       assert.equal(navigation.errorText, undefined, navigation.errorText);
@@ -189,11 +261,12 @@ try {
       throw error;
     }
   }, 'navigation to the loopback fixture', 3);
-  assert.ok(loaded);
-  const { targetId } = await client.send('Target.createTarget', {
-    url: new URL('panel.html', worker.url).href, background: true,
-  });
-  const panel = await client.attach(targetId);
+  const worker = await retry(() => target((entry) => entry.type === 'service_worker' && entry.url.endsWith('/background.js')), 'Ainsep service worker');
+  if (coverageFile) await client.attach(worker.targetId, 'Extension service worker');
+  const panelUrl = new URL('panel.html', worker.url).href;
+  const { targetId } = await client.send('Target.createTarget', { url: coverageFile ? 'about:blank' : panelUrl, background: true });
+  const panel = await client.attach(targetId, 'Extension sidebar');
+  if (coverageFile) await panel.command('Page.navigate', { url: panelUrl });
   await retry(() => panel(`(async () => {
     const fixture = (await chrome.tabs.query({})).find(tab => tab.url === ${JSON.stringify(web + '/')});
     if (!fixture) return false;
@@ -207,12 +280,17 @@ try {
     const active = await chrome.tabs.query({ active: true });
     throw new Error(JSON.stringify({ title, notice, active: active.map(tab => ({ title: tab.title, url: tab.url })) }));
   })()`), 'current tab in the sidebar');
-  await panel("document.querySelector('#share').click()", true);
+  assert.equal(await panel(`!document.querySelector('#pane-chat').hidden
+    && document.querySelector('#pane-settings').hidden && document.querySelector('#pane-credentials').hidden
+    && document.querySelector('#chat-tab').getAttribute('aria-selected') === 'true'`), true);
+  await panel("document.querySelector('#chat-share').click()", true);
   await retry(() => panel(`(() => {
     const notice = document.querySelector('#notice').textContent;
     if (notice) throw new Error(notice);
     return document.querySelector('#tab-badge').textContent === 'Ainsep sidebar';
   })()`), 'tab share');
+  await panel("document.querySelector('#settings-tab').click()");
+  assert.equal(await panel("!document.querySelector('#pane-settings').hidden && document.querySelector('#pane-chat').hidden"), true);
   await panel("document.querySelector('#inspect').click()");
   await retry(() => panel("document.querySelector('#elements').textContent.includes('Inside frame')"), 'same-origin frame snapshot');
   const rendered = await panel("document.querySelector('#elements').textContent");
@@ -221,17 +299,22 @@ try {
   assert.match(rendered, /Shadow action/);
   assert.doesNotMatch(rendered, /Peer frame button|closed fixture input/);
   assert.doesNotMatch(rendered, /example-secret/);
+  await panel("document.querySelector('#credentials-tab').click()");
+  assert.equal(await panel(`!document.querySelector('#pane-credentials').hidden
+    && document.querySelector('#pane-settings').hidden && document.querySelector('#key').type === 'password'`), true);
   await panel(`(() => {
     document.querySelector('#endpoint').value = ${JSON.stringify(web + '/mock/chat/completions')};
     document.querySelector('#model').value = 'fixture';
     document.querySelector('#model-form').requestSubmit();
   })()`, true);
-  await retry(() => panel("document.querySelector('#chat-status').textContent === 'Model: fixture'"), 'model configuration');
+  await retry(() => panel(`!document.querySelector('#pane-chat').hidden && document.querySelector('#pane-credentials').hidden
+    && document.querySelector('#chat-status').textContent === 'Model: fixture'`), 'model configuration and return to Chat');
   await panel(`(() => {
     document.querySelector('#prompt').value = 'Which tab is shared?';
     document.querySelector('#prompt-form').requestSubmit();
   })()`);
   await retry(() => panel("document.querySelector('#messages').textContent.includes('One tab is shared.')"), 'sidebar model tool call');
+  await panel("document.querySelector('#settings-tab').click()");
 
   // Open a second trusted panel port so the full Chrome controller can be exercised
   // through the same message boundary used by the sidebar.
@@ -488,12 +571,14 @@ try {
   const extensionId = new URL(worker.url).hostname;
   const plan = installPlan({ extensionId, entry: companion, home: directory });
   const launcher = directory + '/run-native.sh';
+  const hostPidFile = directory + '/native.pid';
   const hosts = profile + '/NativeMessagingHosts';
   const socketDir = directory + '/ipc';
   await mkdir(hosts, { recursive: true });
-  await writeFile(launcher, plan.script.replace('#!/bin/sh\n', `#!/bin/sh\nexport AINSEP_SOCKET_DIR='${socketDir}'\n`), { mode: 0o700 });
+  await writeFile(launcher, plan.script.replace('#!/bin/sh\n', () =>
+    `#!/bin/sh\nexport AINSEP_SOCKET_DIR='${socketDir}'\necho "$$" > '${hostPidFile}'\n`), { mode: 0o700 });
   await writeFile(hosts + '/' + plan.config.name + '.json', JSON.stringify({ ...plan.config, path: launcher }));
-  await panel("document.querySelector('#connect').click()");
+  await panel("document.querySelector('#agent-settings').open = true; document.querySelector('#connect').click()");
   await retry(() => panel(`(() => {
     const state = document.querySelector('#connection-status').textContent;
     if (state !== 'Connected' && state !== 'Connecting…') throw new Error(state);
@@ -517,8 +602,13 @@ try {
   await rpc('initialize', { protocolVersion: '2025-11-25', clientInfo: { name: 'DoItForMe', version: '1.0.0' } });
   assert.equal((await rpc('tools/list')).tools.length, platformTools('chrome').length);
   assert.deepEqual((await tool('browser_list_tabs')).structuredContent.tabs, []);
+  await panel("document.querySelector('#chat-tab').click()");
+  await page("globalThis.titleNoise = setInterval(() => { document.title = 'Ainsep fixture ' + performance.now(); }, 20); true");
   assert.equal((await tool('browser_request_tab')).structuredContent.status, 'waiting_for_user');
-  await retry(() => panel("document.querySelector('#requests button')?.textContent.includes('MCP session')"), 'external tab request');
+  await retry(() => panel(`!document.querySelector('#task-prompts').hidden && !document.querySelector('#share-request').hidden
+    && !document.querySelector('#pane-chat').hidden && document.querySelector('#requests button')?.textContent.includes('MCP session')`),
+  'first external tab request in Chat during page updates', 40);
+  await page("clearInterval(globalThis.titleNoise); document.title = 'Ainsep fixture'; true");
   await panel("document.querySelector('#requests button').click()", true);
   await retry(() => panel("document.querySelector('#tab-badge').textContent.startsWith('MCP session')"), 'share with external client');
   const remoteSnapshot = (await tool('browser_snapshot', { tabId })).structuredContent;
@@ -575,6 +665,62 @@ try {
   assert.ok(cropped.width < captured.structuredContent.width);
   assert.equal(cropped.regionsMasked, 1);
   assert.deepEqual(cropped.viewport, captured.structuredContent.viewport);
+
+  const openCaptureFixture = async (path) => {
+    await page.command('Page.navigate', { url: web + path });
+    await retry(() => page(`location.pathname === ${JSON.stringify(path)} && document.readyState === 'complete'`), path);
+  };
+  await openCaptureFixture('/full-page-capture/stable');
+  await page('scrollTo(0, 117)');
+  await retry(() => page('scrollY === 117'), 'nonzero fixture scroll');
+  const offscreen = await page(`(() => {
+    const coordinates = (selector) => {
+      const rect = document.querySelector(selector).getBoundingClientRect();
+      return [(rect.left + rect.width / 2 + scrollX) / document.scrollingElement.scrollWidth,
+        (rect.top + rect.height / 2 + scrollY) / document.scrollingElement.scrollHeight];
+    };
+    return { field: coordinates('#offscreen-secret'), control: coordinates('#control'),
+      beyondViewport: document.querySelector('#offscreen-secret').getBoundingClientRect().top > innerHeight };
+  })()`);
+  assert.equal(offscreen.beyondViewport, true);
+  const fullPage = tool('browser_screenshot', { tabId, fullPage: true });
+  await Promise.race([
+    retry(() => panel("document.querySelector('#reviews img')?.naturalWidth > 0"), 'masked full-page screenshot preview'),
+    fullPage.then((result) => assert.fail(`Full-page capture finished before approval: ${JSON.stringify(result.structuredContent ?? result.content)}`)),
+  ]);
+  const fullPreview = await panel(`(() => {
+    const image = document.querySelector('#reviews img');
+    const canvas = new OffscreenCanvas(image.naturalWidth, image.naturalHeight);
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    context.drawImage(image, 0, 0);
+    const colors = ${JSON.stringify([offscreen.field, offscreen.control])}
+      .map(([x, y]) => [...context.getImageData(Math.floor(x * canvas.width), Math.floor(y * canvas.height), 1, 1).data].slice(0, 3));
+    return { colors, data: image.src.split(',')[1] };
+  })()`);
+  for (const [index, expected] of [[20, 32, 30], [0, 0, 255]].entries()) {
+    assert.ok(fullPreview.colors[index].every((channel, component) => Math.abs(channel - expected[component]) < 18),
+      `full-page offscreen sample ${index}: ${fullPreview.colors[index]} expected ${expected}`);
+  }
+  assert.deepEqual(await page('[scrollX, scrollY]'), [0, 117]);
+  await panel("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Allow once').click()");
+  const fullImage = await fullPage;
+  assert.equal(fullImage.structuredContent.fullPage, true);
+  assert.equal(fullImage.structuredContent.documentSize.height, 2100);
+  assert.equal(fullImage.structuredContent.regionsMasked, 1);
+  assert.equal(Object.hasOwn(fullImage.structuredContent, 'screenshotId'), false);
+  assert.equal(fullImage.content.find(({ type }) => type === 'image').data, fullPreview.data);
+  assert.deepEqual(await page('[scrollX, scrollY]'), [0, 117]);
+
+  for (const [variant, expected] of [['fixed', /without fixed, sticky/], ['sticky', /without fixed, sticky/],
+    ['animated', /without running animations/], ['changing', /page shifted during full-page capture/]]) {
+    await openCaptureFixture('/full-page-capture/' + variant);
+    const rejected = await tool('browser_screenshot', { tabId, fullPage: true });
+    assert.equal(rejected.isError, true, `${variant} fixture was eligible for capture`);
+    assert.match(rejected.content[0].text, expected);
+    assert.equal(await panel("document.querySelector('#reviews img') === null"), true);
+  }
+  console.log(`Chrome full-page capture passed off-screen pixel checks ${JSON.stringify(fullPreview.colors)}, unchanged scroll, and layout rejection before review.`);
+  await openCaptureFixture('/other');
 
   await panel("document.querySelector('#visual-pointer').checked = true; document.querySelector('#visual-caption').value = 'Ainsep fixture caption'; document.querySelector('#visual-start').click()");
   await retry(() => panel("document.querySelector('#visual-status').textContent.startsWith('Recording ')"), 'visual recording started');
@@ -664,9 +810,32 @@ try {
     })`);
   assert.deepEqual(capturedColors, [[0, 0, 255], [0, 255, 0]], 'GIF contains frames from both documents');
 
+  const oldHost = Number(await readFile(hostPidFile, 'utf8'));
+  assert.ok(Number.isSafeInteger(oldHost) && oldHost > 1);
+  process.kill(oldHost, 'SIGTERM');
+  await retry(async () => Number(await readFile(hostPidFile, 'utf8')) !== oldHost
+    && await panel("document.querySelector('#connection-status').textContent === 'Connected'"), 'a new native companion after a disconnect');
+  assert.deepEqual((await tool('browser_list_tabs')).structuredContent.tabs, [], 'reconnect does not inherit a grant');
+  assert.equal((await tool('browser_request_tab')).structuredContent.status, 'waiting_for_user');
+  await retry(() => panel("!document.querySelector('#share-request').hidden"), 'a new share request after reconnecting');
+  await panel("document.querySelector('#requests button').click()", true);
+  await retry(() => panel("document.querySelector('#tab-badge').textContent.startsWith('MCP session')"), 'tab shared after reconnect');
+
+  const preRestartHost = Number(await readFile(hostPidFile, 'utf8'));
+  if (coverageFile) await client.recordCoverage();
+  client.close();
+  client = undefined;
+  await stopChrome(chrome);
+  chrome = startChrome(web);
+  const afterRestart = await retry(async () => {
+    if (Number(await readFile(hostPidFile, 'utf8')) === preRestartHost) return;
+    const reply = await tool('browser_list_tabs');
+    if (reply.isError) throw new Error(reply.content[0].text);
+    return reply.structuredContent;
+  }, 'Chrome to restore the companion on browser startup', 240);
+  assert.deepEqual(afterRestart.tabs, [], 'a full restart has no inherited tab grant');
   mcp.stdin.end();
-  await retry(() => panel("!document.querySelector('#tab-badge').textContent.startsWith('MCP session')"), 'tab release on client exit');
-  console.log('Chrome smoke passed: sidebar and MCP, trusted clicks/hover/drag, checkbox, find/wait, native dialog, scoped tabs, diagnostic redaction, PDF/file bytes, batch failure, masked regional capture, same-site GIF, workflows, and Stop.');
+  console.log('Chrome smoke passed: Chat and settings, native reconnect, browser restart, MCP approvals, trusted gestures, scoped reads, diagnostics, exports, masked capture, recording, workflows, and Stop.');
 } catch (error) {
   console.error(error);
   console.error(logs);
@@ -676,13 +845,9 @@ try {
   clearTimeout(deadline);
   mcp?.stdin.end();
   if (mcp && mcp.exitCode === null && mcp.signalCode === null) mcp.kill();
+  if (coverageFile && client) await client.recordCoverage().catch((error) => console.error(error));
   client?.close();
-  if (chrome.exitCode === null && chrome.signalCode === null) {
-    const exited = once(chrome, 'exit');
-    chrome.kill();
-    const forceExit = setTimeout(() => { chrome.kill('SIGKILL'); }, 3000).unref();
-    try { await exited; } finally { clearTimeout(forceExit); }
-  }
+  await stopChrome(chrome);
   fixture.closeAllConnections();
   fixture.close();
   embeddedFixture.closeAllConnections();
