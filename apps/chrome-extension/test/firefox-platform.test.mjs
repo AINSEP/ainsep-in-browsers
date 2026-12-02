@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createBrowser } from '../lib/browser.js';
 import { createLocalExports } from '../lib/exports.js';
 import { profileNativeHostName } from '../lib/profile.js';
-import { platformTools, validatePlatformCall } from '../lib/tool-platform.js';
+import { browserPlatform, platformTools, validatePlatformCall } from '../lib/tool-platform.js';
 import { socketPath } from '../../chrome-native-host/companion.mjs';
 import { installPlan } from '../../chrome-native-host/install.mjs';
 
@@ -27,6 +27,40 @@ test('Firefox advertises and accepts only available methods and input modes', ()
   assert.throws(() => validatePlatformCall('firefox', 'browser_batch', {
     steps: [{ name: 'browser_hover', arguments: { tabId, ref } }],
   }), /unavailable/);
+});
+
+test('platform defaults and Firefox filtering agree with native input validation', () => {
+  assert.equal(browserPlatform(), 'chrome');
+  assert.throws(() => platformTools('unsupported'), /Choose chrome or firefox/);
+
+  const chrome = new Map(platformTools().map((tool) => [tool.name, tool.inputSchema.properties]));
+  const firefox = new Map(platformTools('firefox').map((tool) => [tool.name, tool.inputSchema.properties]));
+  const firefoxPress = firefox.get('browser_press');
+  assert.equal(firefoxPress.native, undefined);
+  assert.equal(firefoxPress.shift, undefined);
+  assert.deepEqual(firefoxPress.key.enum, chrome.get('browser_press').key.enum.filter((key) => (
+    !['Tab', 'Backspace', 'Delete'].includes(key)
+  )));
+  assert.ok(chrome.get('browser_press').native);
+  assert.ok(chrome.get('browser_press').shift);
+
+  const tabId = 7;
+  const ref = '00000000-0000-0000-0000-000000000000:1';
+  const enter = { tabId, ref, key: 'Enter' };
+  const native = { tabId, ref, key: 'ArrowDown', native: true, shift: true };
+  assert.deepEqual(validatePlatformCall('chrome', 'browser_press', native), native);
+  assert.deepEqual(validatePlatformCall('firefox', 'browser_press', enter), enter);
+  assert.throws(() => validatePlatformCall('firefox', 'browser_press', { ...enter, native: false }), /native input mode is unavailable/);
+  assert.throws(() => validatePlatformCall('firefox', 'browser_press', native), /native input mode is unavailable/);
+  assert.throws(() => validatePlatformCall('firefox', 'browser_screenshot', { tabId }), /tool is unavailable/);
+
+  const batch = { steps: [
+    { name: 'browser_snapshot', arguments: { tabId } },
+    { name: 'browser_press', arguments: enter },
+  ] };
+  assert.deepEqual(validatePlatformCall('firefox', 'browser_batch', batch), batch);
+  batch.steps[1].arguments = native;
+  assert.throws(() => validatePlatformCall('firefox', 'browser_batch', batch), /native input mode is unavailable/);
 });
 
 test('Firefox keeps native host preparation and Unix socket routes separate from Chrome', () => {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createChromeBrowser, permissionOrigin, safeUrl, webUrl } from '../lib/browser.js';
 import { acquireDebugger, withDebugger } from '../lib/debugger-lease.js';
 import { collectDiagnostics } from '../lib/diagnostics.js';
 import { createLocalExports } from '../lib/exports.js';
@@ -7,6 +8,77 @@ import { createLocalExports } from '../lib/exports.js';
 const origin = 'https://fixture.test';
 const tabId = 7;
 const scope = { tabId, origin, documentId: 'doc' };
+
+test('site display and permission scope exclude credentials, extension stores and private URL components', () => {
+  const page = webUrl('https://fixture.test:1234/path?token=private#private');
+  assert.equal(permissionOrigin(page), 'https://fixture.test/*');
+  assert.equal(safeUrl(page.href), 'https://fixture.test:1234/path');
+  assert.equal(safeUrl(`http://fixture.test/${'a'.repeat(400)}`).length, 300);
+  for (const blocked of [
+    'not a URL', 'file:///tmp/fixture', 'https://user@fixture.test', 'https://:secret@fixture.test',
+    'https://chromewebstore.google.com/detail/fixture', 'https://chrome.google.com/webstore/detail/fixture',
+    'https://addons.mozilla.org/en-US/firefox/addon/fixture/',
+  ]) {
+    assert.equal(webUrl(blocked), null, blocked);
+    assert.equal(safeUrl(blocked), '', blocked);
+  }
+  assert.ok(webUrl('https://chrome.google.com/other'));
+});
+
+test('Chrome adapter uses explicit window, tab and site targets', async () => {
+  const url = origin + '/report';
+  const activeTab = { id: tabId, url };
+  const frames = [{ frameId: 0, documentId: scope.documentId, url }];
+  const browser = createChromeBrowser({
+    tabs: {
+      get: async (id) => ({ id }),
+      query: async (query) => {
+        assert.deepEqual(query, query.windowId ? { active: true, windowId: 3 } : { active: true, lastFocusedWindow: true });
+        return query.windowId ? [activeTab] : [];
+      },
+      update: async (id, update) => { assert.deepEqual([id, update], [tabId, { url }]); return activeTab; },
+      create: async (update) => { assert.deepEqual(update, { url, active: false }); return activeTab; },
+      remove: async (id) => assert.equal(id, tabId),
+    },
+    webNavigation: { getAllFrames: async (request) => { assert.deepEqual(request, { tabId }); return frames; } },
+    permissions: { contains: async (request) => { assert.deepEqual(request, { origins: [origin + '/*'] }); return true; } },
+  });
+  assert.deepEqual(await browser.tab(tabId), { id: tabId });
+  assert.equal(await browser.activeTab(3), activeTab);
+  assert.equal(await browser.activeTab(), undefined);
+  assert.equal(await browser.hasAccess(new URL(url)), true);
+  assert.equal(await browser.navigate(tabId, url), activeTab);
+  assert.equal(await browser.openBackgroundTab(url), activeTab);
+  await browser.closeTab(tabId);
+  assert.equal(await browser.frames(tabId), frames);
+  assert.equal(typeof browser.openCapture, 'function');
+  assert.equal(typeof browser.diagnostics, 'function');
+  assert.equal(typeof browser.exportPdf, 'function');
+  const signal = AbortSignal.abort(new Error('scope revoked'));
+  await assert.rejects(browser.capture({ ...scope, signal }), /scope revoked/);
+  await assert.rejects(browser.openCapture({ ...scope, signal }), /scope revoked/);
+});
+
+test('Chrome adapter discards stale probe replies and preserves a named page error', async () => {
+  const replies = [[], [{ documentId: 'replaced', result: { title: 'Ignored' } }],
+    [{ documentId: scope.documentId }], [{ documentId: scope.documentId, result: { error: 'Page is not ready.' } }],
+    [{ documentId: scope.documentId, result: { width: 42 } }], [{ documentId: scope.documentId, result: { visible: true } }]];
+  const calls = [];
+  const browser = createChromeBrowser({ scripting: { executeScript: async (request) => {
+    calls.push(request);
+    return replies.shift();
+  } } });
+  const read = () => browser.run(tabId, scope.documentId, { kind: 'snapshot', origin });
+  for (let index = 0; index < 3; index++) await assert.rejects(read, /page changed/);
+  await assert.rejects(read, { name: 'PageOperationError', message: 'Page is not ready.' });
+  assert.deepEqual(await browser.frameGeometry(tabId, scope.documentId, { origin }), { width: 42 });
+  assert.deepEqual(await browser.visualPointer(tabId, scope.documentId, { origin }), { visible: true });
+  assert.equal(new Set(calls.map(({ func }) => func)).size, 3);
+  for (const { target, args } of calls) {
+    assert.deepEqual(target, { tabId, documentIds: [scope.documentId] });
+    assert.equal(args[0].origin, origin);
+  }
+});
 
 function eventSource() {
   const subscribers = new Set();
@@ -115,7 +187,7 @@ test('diagnostics expose bounded same-origin metadata without reading or returni
     return {};
   } });
 
-  const result = await collectDiagnostics(api, { ...scope, durationMs: 250 });
+  const result = await createChromeBrowser(api).diagnostics({ ...scope, durationMs: 250 });
   assert.deepEqual(result.console, { levels: { warning: 1 }, uncaughtExceptions: 1 });
   assert.deepEqual(result.network, {
     requests: 3, redirects: 1, httpErrors: 1, methods: { GET: 3 }, resourceTypes: { Fetch: 3 },

@@ -19,6 +19,12 @@ function readFrame(data, offset) {
   return { delay, next: cursor + 1, blocks };
 }
 
+function readCode(codes, index) {
+  const bit = index * 9;
+  const byte = Math.floor(bit / 8);
+  return ((codes[byte] | (codes[byte + 1] << 8)) >> (bit % 8)) & 0x1ff;
+}
+
 test('GIF encodes the fixed palette, repeated LZW clears, and bounded timing', async () => {
   for (const [width, height] of [[0, 1], [1, 0], [261, 1], [1, 261], [1.5, 2], [1, 1.5]]) {
     assert.throws(() => createGifEncoder(width, height), /out of range/);
@@ -43,16 +49,11 @@ test('GIF encodes the fixed palette, repeated LZW clears, and bounded timing', a
   assert.equal(first.delay, 500);
   assert.equal(first.blocks.length, 2);
   const codes = Buffer.concat(first.blocks);
-  function code(index) {
-    const bit = index * 9;
-    const byte = Math.floor(bit / 8);
-    return ((codes[byte] | (codes[byte + 1] << 8)) >> (bit % 8)) & 0x1ff;
-  }
-  assert.equal(code(0), 256);
-  assert.equal(code(1), 224);
-  assert.equal(code(241), 256);
-  assert.equal(code(242), 224);
-  assert.equal(code(243), 257);
+  assert.equal(readCode(codes, 0), 256);
+  assert.equal(readCode(codes, 1), 224);
+  assert.equal(readCode(codes, 241), 256);
+  assert.equal(readCode(codes, 242), 224);
+  assert.equal(readCode(codes, 243), 257);
   const second = readFrame(data, first.next);
   assert.equal(second.delay, 1);
   assert.equal(data[second.next], trailer);
@@ -64,4 +65,19 @@ test('GIF output stops at 120 frames', async () => {
   const atLimit = encoder.finish().size;
   encoder.add(Uint8Array.of(0, 0, 255, 255));
   assert.equal(encoder.finish().size, atLimit);
+});
+
+test('byte-aligned GIF data preserves color order across rows and ends at the trailer', async () => {
+  const encoder = createGifEncoder(3, 2);
+  encoder.add(Uint8Array.of(
+    0, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255,
+    255, 255, 255, 255, 255, 0, 0, 255, 96, 160, 128, 255,
+  ));
+  const data = Buffer.from(await encoder.finish().arrayBuffer());
+  const { blocks, delay, next } = readFrame(data, 13 + 768 + 19);
+  assert.equal(delay, 100);
+  assert.deepEqual(blocks.map(({ length }) => length), [9]);
+  const colors = [256, 0, 28, 3, 255, 224, 118, 257];
+  assert.deepEqual(colors.map((_color, index) => readCode(blocks[0], index)), colors);
+  assert.deepEqual([...data.subarray(next)], [trailer]);
 });

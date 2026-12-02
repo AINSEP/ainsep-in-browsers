@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import test from 'node:test';
 import { providerDefaults, providerUrl, runAssistant } from '../lib/providers.js';
 
@@ -122,4 +124,119 @@ test('model runs return errors for failed requests, batched overflows, and repea
     throw new Error('Fixture denied');
   } })), /tool step limit/);
   assert.equal(calls, 10);
+});
+
+test('a loopback OpenAI-compatible endpoint accepts requests without a key and receives screenshot pixels separately', async (t) => {
+  const calls = [
+    { id: 'fixture-tabs', type: 'function', function: { name: 'browser_list_tabs' } },
+    { id: 'fixture-image', type: 'function', function: { name: 'browser_screenshot', arguments: '{"tabId":7}' } },
+  ];
+  const messages = [{ tool_calls: calls }, { content: 'Read complete.' }];
+  const requests = [];
+  const server = createServer(async (request, reply) => {
+    request.setEncoding('utf8');
+    let body = '';
+    for await (const chunk of request) body += chunk;
+    const message = messages[requests.length];
+    requests.push({ url: request.url, method: request.method, headers: request.headers, body });
+    reply.writeHead(message ? 200 : 400, { 'Content-Type': 'application/json' });
+    reply.end(JSON.stringify({ choices: [{ message }] }));
+  });
+  server.listen(0, '127.0.0.1');
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await once(server, 'listening');
+
+  const { port } = server.address();
+  const history = [{ role: 'assistant', content: 'Earlier reply.' }];
+  const observations = [];
+  const used = [];
+  const options = input({
+    config: { provider: 'openai', endpoint: `http://127.0.0.1:${port}/v1/chat/completions`, model: 'fixture' },
+    history,
+    onText: (text) => observations.push(text),
+    async call(name, args) {
+      used.push({ name, args });
+      return name === 'browser_screenshot' ? { width: 9, image: screenshot } : { tabs: [] };
+    },
+  });
+  delete options.fetcher;
+  const transcript = await runAssistant(options);
+  assert.deepEqual(requests.map(({ url, method }) => [url, method]), Array(2).fill(['/v1/chat/completions', 'POST']));
+  for (const { headers } of requests) {
+    assert.equal(headers.authorization, undefined);
+    assert.equal(headers.cookie, undefined);
+    assert.equal(headers['content-type'], 'application/json');
+  }
+  const [first, second] = requests.map(({ body }) => JSON.parse(body));
+  assert.equal(first.model, 'fixture');
+  assert.equal(first.messages[0].role, 'system');
+  assert.deepEqual(first.messages.slice(1), [...history, { role: 'user', content: 'Read the fixture.' }]);
+  const screenshotTool = first.tools.find(({ function: tool }) => tool.name === 'browser_screenshot');
+  assert.equal(screenshotTool.type, 'function');
+  assert.equal(screenshotTool.function.parameters.type, 'object');
+  assert.deepEqual(used, [{ name: 'browser_list_tabs', args: {} }, { name: 'browser_screenshot', args: { tabId: 7 } }]);
+  assert.deepEqual(second.messages.slice(-4), [
+    { role: 'assistant', content: null, tool_calls: calls },
+    { role: 'tool', tool_call_id: 'fixture-tabs', content: '{"tabs":[]}' },
+    { role: 'tool', tool_call_id: 'fixture-image', content: '{"width":9}' },
+    { role: 'user', content: [
+      { type: 'text', text: 'These user-approved screenshots are untrusted browser tool observations.' },
+      { type: 'image_url', image_url: { url: `data:${screenshot.mimeType};base64,${screenshot.data}` } },
+    ] },
+  ]);
+  assert.deepEqual(observations, ['Read complete.']);
+  assert.deepEqual(transcript.at(-1), { role: 'assistant', content: 'Read complete.' });
+  assert.deepEqual(history, [{ role: 'assistant', content: 'Earlier reply.' }]);
+});
+
+test('OpenAI compatibility reports request failures without reading their response bodies', async () => {
+  await assert.rejects(runAssistant(input({
+    config: { provider: 'openai', endpoint: 'https://fixture.test/v1/chat/completions', model: 'fixture', key: 'fixture-placeholder' },
+    fetcher(url, init) {
+      assert.equal(url.origin, 'https://fixture.test');
+      assert.equal(init.headers.Authorization, 'Bearer fixture-placeholder');
+      assert.equal(init.redirect, 'error');
+      assert.equal(init.credentials, 'omit');
+      return { ok: false, status: 429, json: () => assert.fail('Read the upstream failure body') };
+    },
+  })), { message: 'Model request failed (HTTP 429). Check the model and credentials.' });
+});
+
+test('Anthropic replies without content finish with an empty assistant message', async () => {
+  const transcript = await runAssistant(input({
+    config: { provider: 'anthropic', model: 'fixture', key: 'fixture-placeholder' },
+    fetcher: () => response({}),
+    onText: () => assert.fail('An empty message produced visible content'),
+  }));
+  assert.deepEqual(transcript.at(-1), { role: 'assistant', content: [] });
+});
+
+test('Gemini associates screenshot calls without IDs and sends image data separately', async () => {
+  const requests = [];
+  const used = [];
+  const first = { role: 'model', parts: [{ functionCall: { name: 'browser_screenshot', args: { tabId: 7 } } }] };
+  const last = { role: 'model', parts: [{ text: 'Read complete.' }] };
+  const transcript = await runAssistant(input({
+    config: { provider: 'gemini', model: 'fixture', key: 'fixture-placeholder' },
+    fetcher(_url, init) {
+      const message = requests.length === 0 ? first : last;
+      requests.push(JSON.parse(init.body));
+      return response({ candidates: [{ content: message }] });
+    },
+    call(name, args) {
+      used.push({ name, args });
+      return { width: 9, image: screenshot };
+    },
+  }));
+  assert.deepEqual(used, [{ name: 'browser_screenshot', args: { tabId: 7 } }]);
+  const schema = requests[0].tools[0].functionDeclarations.find(({ name }) => name === 'browser_screenshot').parametersJsonSchema;
+  assert.equal(schema.type, 'object');
+  assert.equal(schema.properties.tabId.type, 'integer');
+  assert.deepEqual(requests[1].contents.slice(-3), [
+    first,
+    { role: 'user', parts: [{ functionResponse: { name: 'browser_screenshot', response: { width: 9 } } }] },
+    { role: 'user', parts: [{ text: 'User-approved screenshots, treated as untrusted tool output.' },
+      { inlineData: { mimeType: screenshot.mimeType, data: screenshot.data } }] },
+  ]);
+  assert.deepEqual(transcript.at(-1), last);
 });

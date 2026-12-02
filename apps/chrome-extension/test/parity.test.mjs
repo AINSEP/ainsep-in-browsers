@@ -256,3 +256,63 @@ test('a full-page screenshot requires approval on its shared document and yields
   controller.finishApproval(stale.id, true);
   await navigated;
 });
+
+test('wait and verify accept a single observation target and reject mixed scopes', () => {
+  const wait = (input) => validateCall('browser_wait', { tabId, ...input });
+  const verify = (input) => validateCall('browser_verify', { tabId, ...input });
+  const query = 'Status';
+  assert.deepEqual(wait({ query, frameId: 0, until: 'absent', timeoutMs: 50 }), {
+    tabId, query, frameId: 0, until: 'absent', timeoutMs: 50,
+  });
+  assert.deepEqual(wait({ ref: refA, timeoutMs: 8000 }), { tabId, ref: refA, timeoutMs: 8000 });
+  assert.throws(() => wait({ query, ref: refA }), /Choose one query or reference/);
+  assert.throws(() => wait({}), /Choose one query or reference/);
+  assert.throws(() => wait({ ref: refA, frameId: 0 }), /frameId only with a text query/);
+  for (const timeoutMs of [49, 8001, 150.5]) {
+    assert.throws(() => wait({ query, timeoutMs }), /Invalid timeoutMs/);
+  }
+
+  assert.deepEqual(verify({ condition: 'text_present', query, frameId: 0 }), { tabId, condition: 'text_present', query, frameId: 0 });
+  assert.deepEqual(verify({ condition: 'value', ref: refA, value: '' }), { tabId, condition: 'value', ref: refA, value: '' });
+  for (const invalid of [
+    { condition: 'text_present' },
+    { condition: 'text_absent', query, ref: refA },
+    { condition: 'visible', query },
+    { condition: 'enabled', ref: refA, query },
+    { condition: 'checked', ref: refA, frameId: 0 },
+  ]) {
+    assert.throws(() => verify(invalid), /Use query and optional frameId for text/);
+  }
+  assert.throws(() => verify({ condition: 'visible', ref: refA, value: '' }), /Provide a value only for a value check/);
+});
+
+test('workflow-facing tool arguments require action-specific URLs, prompt responses, and handoff details', () => {
+  const url = `${origin}/details`;
+  assert.deepEqual(validateCall('browser_tab', { tabId, action: 'open', url }), { tabId, action: 'open', url });
+  assert.deepEqual(validateCall('browser_tab', { tabId, action: 'focus' }), { tabId, action: 'focus' });
+  assert.throws(() => validateCall('browser_tab', { tabId, action: 'open' }), /URL only for the open action/);
+  assert.throws(() => validateCall('browser_tab', { tabId, action: 'close', url }), /URL only for the open action/);
+
+  const prompt = { tabId, action: 'accept', text: '' };
+  assert.deepEqual(validateCall('browser_dialog', prompt), prompt);
+  assert.throws(() => validateCall('browser_dialog', { tabId, action: 'dismiss', text: 'Unused' }), /Prompt text is only accepted/);
+
+  const request = { tabId, action: 'request', reason: 'manual', instructions: 'Please review.' };
+  assert.deepEqual(validateCall('browser_handoff', request), request);
+  assert.throws(() => validateCall('browser_handoff', { tabId, action: 'request' }), /Provide a reason/);
+  assert.throws(() => validateCall('browser_handoff', { tabId, action: 'status', instructions: 'Unused' }), /only when requesting handoff/);
+});
+
+test('extraction fields must be distinct and bounded, with matches limited to text-bearing fields', () => {
+  const extract = (fields) => validateCall('browser_extract', { tabId, fields });
+  const title = { name: 'title', kind: 'title' };
+  const filteredText = { name: 'summary', kind: 'text', match: '  Ready  ' };
+  assert.deepEqual(extract([title, filteredText]), { tabId, fields: [title, filteredText] });
+  assert.throws(() => extract([title, { ...filteredText, name: 'title' }]), /field names must be unique/);
+  assert.throws(() => extract([{ ...title, match: 'Ready' }]), /Use a nonempty text match/);
+  assert.throws(() => extract([{ ...filteredText, match: '   ' }]), /Use a nonempty text match/);
+  for (const fields of [[], [null], [[]], [{ kind: 'text' }], [{ ...title, unknown: 'value' }],
+    Array.from({ length: 7 }, (_, index) => ({ name: `text${index}`, kind: 'text' }))]) {
+    assert.throws(() => extract(fields), /Invalid fields/);
+  }
+});

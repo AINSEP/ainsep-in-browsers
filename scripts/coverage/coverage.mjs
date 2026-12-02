@@ -148,6 +148,8 @@ try {
   const inventory = await prepareInstrumentation(prepared, [...runtime, buildFile]);
   run('npm', ['test'], root, { ...instrumentedEnv, AINSEP_COVERAGE_RAW: testsRaw });
   const tests = await rawMap(testsRaw);
+  const releaseTests = tests.data[buildFile];
+  tests.filter((file) => file !== buildFile);
   for (const file of runtime) if (!tests.data[file]) tests.addFileCoverage(inventory.fileCoverageFor(file));
   writeReport(tests, 'node-runtime');
 
@@ -169,6 +171,7 @@ try {
   const build = await rawMap(buildRaw);
   build.filter((file) => file === buildFile);
   assert.ok(build.data[buildFile], 'The release builder produced no coverage.');
+  if (releaseTests) build.addFileCoverage(releaseTests);
   writeReport(build, 'release-build');
 
   const chromeMeetsTarget = values.chrome || values['chrome-data'] ? await measureChrome() : true;

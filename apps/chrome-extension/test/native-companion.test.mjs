@@ -7,7 +7,7 @@ import { bridgeVersion } from '../lib/tools.js';
 const enabledKey = 'ainsep-companion-enabled';
 const profileKey = 'ainsep-companion-profile';
 
-function setup(initial = {}, { platform = 'chrome', get, open, rejectSession = false } = {}) {
+function setup(initial = {}, { platform = 'chrome', get, open, post, rejectSession = false } = {}) {
   const events = new EventEmitter();
   const settings = { ...initial };
   const sessions = new Map();
@@ -24,7 +24,10 @@ function setup(initial = {}, { platform = 'chrome', get, open, rejectSession = f
         onDisconnect: { addListener: (listener) => listeners.on('disconnect', listener) },
         onMessage: { addListener: (listener) => listeners.on('message', listener) },
         receive: (message) => listeners.emit('message', message),
-        postMessage: (message) => messages.push(message),
+        postMessage(message) {
+          post?.(message);
+          messages.push(message);
+        },
         disconnect: () => { port.disconnected = true; listeners.emit('disconnect'); },
       };
       ports.push(port);
@@ -227,4 +230,63 @@ test('a stalled companion preference read releases startup and permits a fresh c
   sayHello(port, false);
   assert.equal(native.status, 'Connected');
   assert.equal(settings[enabledKey], true);
+});
+
+
+test('failure writing to the current native port reconnects and stale writes cannot delay the next attempt', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let writeFailures = 0;
+  const { native, ports, events } = setup({}, { post: (message) => {
+    if (message.type === 'ready' && writeFailures++ < 2) throw new Error('The native port closed before the reply.');
+  } });
+  t.after(() => native.setEnabled(false));
+  const opening = once(events, 'port');
+  await native.setEnabled(true);
+  const [first] = await opening;
+  const hello = { type: 'hello', version: bridgeVersion, confirmsReady: false };
+  first.receive(hello);
+  await new Promise(setImmediate);
+  assert.equal(first.disconnected, true);
+  assert.equal(native.status, 'Reconnecting…');
+  assert.deepEqual(first.messages, []);
+
+  t.mock.timers.tick(500);
+  await new Promise(setImmediate);
+  assert.equal(ports.length, 2);
+  const second = ports[1];
+  second.receive(hello);
+  second.disconnect();
+  await new Promise(setImmediate);
+  assert.equal(native.status, 'Reconnecting…');
+  assert.deepEqual(second.messages, []);
+
+  t.mock.timers.tick(1500);
+  await new Promise(setImmediate);
+  assert.equal(ports.length, 3, 'the stale response error did not advance the retry schedule');
+  sayHello(ports[2], false);
+  assert.equal(native.status, 'Connected');
+});
+
+test('a failed profile read after an explicit disconnect cannot schedule a reconnect', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const event = new EventEmitter();
+  const pending = Promise.withResolvers();
+  const { native, ports, changes, settings } = setup({}, { get: async (key) => {
+    if (key === enabledKey) return {};
+    event.emit('profile');
+    return pending.promise;
+  } });
+  t.after(() => native.setEnabled(false));
+  const reading = once(event, 'profile');
+  await native.setEnabled(true);
+  await reading;
+  await native.setEnabled(false);
+  pending.reject(new Error('Profile storage is unavailable.'));
+  await new Promise(setImmediate);
+  t.mock.timers.tick(30_000);
+  await new Promise(setImmediate);
+  assert.equal(native.status, 'Disconnected');
+  assert.equal(settings[enabledKey], false);
+  assert.deepEqual(changes, ['Connecting…', 'Disconnected']);
+  assert.equal(ports.length, 0);
 });

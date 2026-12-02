@@ -49,3 +49,52 @@ test('user captions are length bounded and drawn as literal text without requiri
   assert.deepEqual(calls.filter(([method]) => method === 'fillText').map(([, text]) => text), ['<b>Literal caption</b>']);
   assert.ok(calls.every(([method]) => method !== 'arc'));
 });
+
+test('a narrow image wraps captions into at most three lines and constrains the text width', () => {
+  const { context, calls } = recordingCanvas();
+  drawVisualOverlays(context, { x: 20, y: 10, width: 210, height: 90 }, {
+    caption: 'Alpha bravo charlie delta echo foxtrot golf',
+  });
+  const text = calls.filter(([method]) => method === 'fillText');
+  assert.deepEqual(text.map(([, label]) => label), ['Alpha bravo', 'charlie delta', 'echo foxtrot golf']);
+  assert.ok(text[0][3] < text[1][3] && text[1][3] < text[2][3], 'caption lines run top to bottom');
+  assert.ok(text[2][4] < context.measureText(text[2][1]).width, 'the last line is constrained to the available image width');
+});
+
+test('tiny images retain the click ring and restore the canvas while omitting illegible labels', () => {
+  const { context, calls } = recordingCanvas();
+  drawVisualOverlays(context, { x: 10, y: 14, width: 24, height: 24 }, {
+    caption: 'Caption', elapsedMs: 50, pointer: { click: { x: 0.5, y: 0.5, ageMs: 0 } },
+  });
+  assert.deepEqual(calls.filter(([method]) => method === 'arc').map((call) => call.slice(1, 4)), [[22, 26, 8]]);
+  assert.ok(calls.every(([method]) => method !== 'fillText'));
+  assert.deepEqual(calls.at(-1), ['restore']);
+});
+
+test('pointer geometry rejects nonfinite coordinates, out-of-bounds rows, and invalid ages', () => {
+  const { context, calls } = recordingCanvas();
+  const sample = { x: 0.25, y: 0.5, ageMs: 10 };
+  for (const invalid of [{ x: NaN }, { y: Infinity }, { ageMs: NaN }, { y: -0.01 }, { y: 1 }, { ageMs: -1 }]) {
+    drawVisualOverlays(context, frame, { elapsedMs: 500, pointer: { position: { ...sample, ...invalid } } });
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('a click at the frame origin keeps its ring when elapsed time is unavailable and clamps a negative timestamp', () => {
+  const { context, calls } = recordingCanvas();
+  const pointer = { click: { x: 0, y: 0, ageMs: 1800 } };
+  drawVisualOverlays(context, frame, { elapsedMs: NaN, pointer });
+  assert.deepEqual(calls.filter(([method]) => method === 'arc').map(([, x, y]) => [x, y]), [[frame.x, frame.y]]);
+  assert.ok(calls.every(([method]) => method !== 'fillText'));
+
+  drawVisualOverlays(context, frame, { elapsedMs: 100, pointer });
+  assert.deepEqual(calls.filter(([method]) => method === 'fillText').map(([, text]) => text), ['00:00.0']);
+});
+
+test('an overlay drawing failure restores canvas state before propagating', () => {
+  const { context, calls } = recordingCanvas();
+  const error = new Error('Unable to draw caption');
+  context.fillText = () => { throw error; };
+  assert.throws(() => drawVisualOverlays(context, frame, { caption: 'Caption' }), error);
+  assert.deepEqual(calls.at(-1), ['restore']);
+});

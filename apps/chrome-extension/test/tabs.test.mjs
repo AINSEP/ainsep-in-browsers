@@ -26,7 +26,10 @@ function fixture() {
         if (!group) throw new Error('Group was removed');
         return group;
       },
-      async update(groupId, change) { calls.push(['updateGroup', groupId, change]); },
+      async update(groupId, change) {
+        calls.push(['updateGroup', groupId, change]);
+        await state.onGroupUpdate?.(groupId);
+      },
     },
   });
   return { actions, calls, groups, state };
@@ -67,4 +70,29 @@ test('tab groups reuse a valid alias within one window and owner only', async ()
   actions.forgetOwner('owner-1');
   state.failGroup = true;
   assert.equal(await group(7, 2, 'owner-1'), false);
+});
+
+
+test('an in-flight group update does not revive an owner that disconnected', async () => {
+  const { actions, calls, state } = fixture();
+  const started = Promise.withResolvers();
+  const pending = Promise.withResolvers();
+  state.onGroupUpdate = async (groupId) => {
+    if (groupId === 41) {
+      started.resolve();
+      await pending.promise;
+    }
+  };
+  const oldGroup = actions.groupTab({ id: 1, windowId: 2 }, 'agent:fixture', 'Old session');
+  await started.promise;
+  actions.forgetOwner('agent:fixture');
+  assert.equal(await actions.groupTab({ id: 2, windowId: 2 }, 'agent:fixture', 'New session'), true);
+  pending.resolve();
+  assert.equal(await oldGroup, true);
+  assert.equal(await actions.groupTab({ id: 3, windowId: 2 }, 'agent:fixture', 'New session'), true);
+  assert.deepEqual(calls.filter(([operation]) => operation === 'group'), [
+    ['group', { tabIds: [1], createProperties: { windowId: 2 } }],
+    ['group', { tabIds: [2], createProperties: { windowId: 2 } }],
+    ['group', { tabIds: [3], groupId: 42 }],
+  ]);
 });
