@@ -1,7 +1,7 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-const harnesses = new Set(['firefox-smoke.mjs', 'headed-demo.mjs', 'smoke.mjs']);
+const harnesses = new Set(['firefox-smoke.mjs', 'headed-demo.mjs', 'smoke.mjs', 'test-browser.mjs']);
 
 export function runtimeFiles(root) {
   return ['apps/chrome-extension', 'apps/chrome-native-host'].flatMap((directory) =>

@@ -12,13 +12,12 @@ import report from 'istanbul-lib-report';
 import reporters from 'istanbul-reports';
 import v8toIstanbul from 'v8-to-istanbul';
 import { runtimeFiles } from './inventory.mjs';
+import { selectTestChromium } from '../../apps/chrome-extension/test-browser.mjs';
 
 const { values } = parseArgs({ options: {
   check: { type: 'boolean' }, chrome: { type: 'boolean' }, 'chrome-data': { type: 'string' },
 } });
-if (values.chrome && !values['chrome-data'] && !process.env.AINSEP_CHROME) {
-  throw new Error('Set AINSEP_CHROME to a Chrome for Testing executable.');
-}
+const testChromium = values.chrome && !values['chrome-data'] ? await selectTestChromium() : undefined;
 const { createCoverageMap } = coverage;
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const output = join(root, 'dist/coverage');
@@ -96,7 +95,7 @@ async function mergeProbe(map, script, sourceFiles) {
 async function measureChrome() {
   const recordings = values['chrome-data'] ?? join(scratch, 'chrome.json');
   if (!values['chrome-data']) {
-    run(process.execPath, ['apps/chrome-extension/smoke.mjs'], root, { AINSEP_CHROME_COVERAGE: recordings });
+    run(process.execPath, ['apps/chrome-extension/smoke.mjs'], root, { AINSEP_CHROME_COVERAGE: recordings, AINSEP_CHROME: testChromium });
   }
   const { contexts, missingContexts, unmappedScripts } = JSON.parse(await readFile(recordings, 'utf8'));
   const map = createCoverageMap({});

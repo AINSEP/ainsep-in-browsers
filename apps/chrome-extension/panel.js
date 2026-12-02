@@ -4,6 +4,7 @@ import { providerDefaults, providerUrl, runAssistant } from './lib/providers.js'
 import { bindWorkflowPanel } from './lib/workflow-panel.js';
 import { bindVisualPanel } from './lib/visual-panel.js';
 import { extensionApi as chrome, platform } from './lib/extension-api.js';
+import { withBrowserDeadline } from './lib/browser-deadline.js';
 
 const $ = (id) => document.getElementById(id);
 const elements = {
@@ -15,7 +16,7 @@ const elements = {
   messages: $('messages'), chatStatus: $('chat-status'), send: $('send'), clear: $('clear'),
   prompt: $('prompt'), provider: $('provider'), model: $('model'), key: $('key'), endpoint: $('endpoint'),
 };
-const { id: windowId } = await chrome.windows.getCurrent();
+let windowId;
 let port;
 let view;
 let snapshotTab;
@@ -61,8 +62,8 @@ function connect() {
   return channel;
 }
 
-function send(type, fields = {}, signal) {
-  if (signal?.aborted) return Promise.reject(signal.reason);
+async function send(type, fields = {}, signal) {
+  signal?.throwIfAborted();
   port ??= connect();
   const channel = port;
   const id = crypto.randomUUID();
@@ -87,7 +88,7 @@ function notice(error = '') {
 }
 
 function syncTaskPrompts() {
-  $('task-prompts').hidden = [$('share-request'), elements.reviews, $('handoffs'), elements.notice]
+  $('task-prompts').hidden = [$('browser-status-error'), $('share-request'), elements.reviews, $('handoffs'), elements.notice]
     .every((section) => section.hidden);
 }
 
@@ -225,9 +226,9 @@ function render(next) {
   elements.connect.disabled = false;
   elements.light.dataset.connected = String(nativeStatus === 'Connected');
   const profile = $('companion-profile');
-  if (document.activeElement !== profile) profile.value = next.companionProfile ?? '';
-  profile.disabled = nativeEnabled;
-  $('save-companion-profile').disabled = nativeEnabled;
+  if (document.activeElement !== profile && next.companionProfile !== undefined) profile.value = next.companionProfile;
+  profile.disabled = nativeEnabled || next.companionProfile === undefined;
+  $('save-companion-profile').disabled = profile.disabled;
   workflowPanel.render(next);
   visualPanel?.render(next);
 }
@@ -242,15 +243,31 @@ async function refreshState() {
   refreshTimer = undefined;
   refreshQueued = false;
   refreshing = true;
+  $('retry-browser-status').disabled = true;
   try {
-    render(await send('state'));
+    if (windowId === undefined) {
+      const current = await withBrowserDeadline(chrome.windows.getCurrent(), 'The browser window did not respond.');
+      if (!Number.isInteger(current?.id) || current.id < 1) throw new Error('AINSEP could not identify this browser window.');
+      windowId = current.id;
+    }
+    const signal = AbortSignal.timeout(6500);
+    const state = await send('state', {}, signal);
+    $('browser-status-error').hidden = true;
+    render(state);
   } catch (error) {
-    notice(error);
+    if (view) render({ ...view, active: undefined, workflows: undefined, embeds: [], requests: [], approvals: [], handoffs: [] });
+    elements.title.textContent = 'Browser status unavailable';
+    elements.connect.disabled = true;
+    $('browser-status-message').textContent = error.name === 'TimeoutError' ? 'The AINSEP background did not respond.' : error.message;
+    $('browser-status-error').hidden = false;
+    syncTaskPrompts();
   } finally {
+    $('retry-browser-status').disabled = false;
     refreshing = false;
     if (refreshQueued) queueRefresh();
   }
 }
+$('retry-browser-status').addEventListener('click', queueRefresh);
 
 async function share(owner) {
   notice();
@@ -395,15 +412,27 @@ function syncProviderFields() {
 
 elements.endpoint.value = providerDefaults.openai;
 elements.provider.addEventListener('change', syncProviderFields);
-const { ainsepModel } = await chrome.storage.session.get('ainsepModel');
-if (ainsepModel) {
-  config = ainsepModel;
-  for (const field of ['provider', 'endpoint', 'model', 'key']) elements[field].value = config[field];
-  elements.chatStatus.textContent = `Model: ${config.model}`;
-}
 syncProviderFields();
+const modelForm = $('model-form');
+let modelEdited = false;
+modelForm.addEventListener('input', () => { modelEdited = true; });
 
-$('model-form').addEventListener('submit', async (event) => {
+async function restoreModel() {
+  try {
+    const { ainsepModel } = await withBrowserDeadline(chrome.storage.session.get('ainsepModel'), 'Saved model settings are unavailable.');
+    if (!ainsepModel || config) return;
+    config = ainsepModel;
+    if (!modelEdited) {
+      for (const field of ['provider', 'endpoint', 'model', 'key']) elements[field].value = config[field];
+      syncProviderFields();
+    }
+    elements.chatStatus.textContent = `Model: ${config.model}`;
+  } catch {
+    if (!config) elements.chatStatus.textContent = 'Saved model settings are unavailable. Open API key to set up Chat.';
+  }
+}
+
+modelForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   notice();
   const next = readForm();
@@ -487,6 +516,7 @@ $('prompt-form').addEventListener('submit', async (event) => {
 });
 
 queueRefresh();
+void restoreModel();
 window.addEventListener('focus', queueRefresh);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) queueRefresh(); });
 setInterval(() => { if (!document.hidden) queueRefresh(); }, 12_000);

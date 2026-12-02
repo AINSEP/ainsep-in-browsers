@@ -8,9 +8,9 @@ import { once } from 'node:events';
 import { installPlan } from '../chrome-native-host/install.mjs';
 import { encodeMessage, readMessages } from '../chrome-native-host/wire.mjs';
 import { platformTools } from './lib/tool-platform.js';
+import { selectTestChromium } from './test-browser.mjs';
 
-const executable = process.env.AINSEP_CHROME;
-if (!executable) throw new Error('Set AINSEP_CHROME to a Chrome for Testing executable.');
+const executable = await selectTestChromium();
 const coverageFile = process.env.AINSEP_CHROME_COVERAGE;
 
 async function retry(fn, description, attempts = 120) {

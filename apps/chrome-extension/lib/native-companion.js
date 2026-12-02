@@ -1,6 +1,7 @@
 import { profileNativeHostName, validateProfileAlias } from './profile.js';
 import { validatePlatformCall } from './tool-platform.js';
 import { bridgeVersion } from './tools.js';
+import { withBrowserDeadline } from './browser-deadline.js';
 
 const enabledKey = 'ainsep-companion-enabled';
 const profileKey = 'ainsep-companion-profile';
@@ -27,7 +28,7 @@ export function createNativeCompanion(api, { platform, controller, onChange }) {
   }
 
   async function profile() {
-    const settings = await api.storage.local.get(profileKey);
+    const settings = await withBrowserDeadline(api.storage.local.get(profileKey), 'Companion profile storage did not respond.');
     return validateProfileAlias(settings[profileKey]);
   }
 
@@ -127,7 +128,8 @@ export function createNativeCompanion(api, { platform, controller, onChange }) {
   }
 
   function restore() {
-    return restoring ??= api.storage.local.get(enabledKey).then((settings) => {
+    const readEnabled = () => api.storage.local.get(enabledKey);
+    return restoring ??= withBrowserDeadline(Promise.resolve().then(readEnabled), 'Companion settings storage did not respond.').then((settings) => {
       enabled = settings[enabledKey] === true;
       if (enabled) void open();
     }).catch((error) => show(error.message));

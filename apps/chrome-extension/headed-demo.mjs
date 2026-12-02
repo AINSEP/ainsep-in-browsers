@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
+import { selectTestChromium } from './test-browser.mjs';
 
 const runFile = promisify(execFile);
 const { values, positionals } = parseArgs({
@@ -22,7 +23,7 @@ const holdMs = Number(values['hold-ms']);
 if (!archive || positionals.length !== 1 || !Number.isInteger(holdMs) || holdMs < 0 || holdMs > 300_000) {
   throw new Error('Usage: node apps/chrome-extension/headed-demo.mjs <portable.zip> [--evidence <new-directory>] [--hold-ms <0–300000>] [--intercept-fixture] [--launch-services] [--panel-tab]');
 }
-const chromeBinary = process.env.AINSEP_CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const chromeBinary = await selectTestChromium();
 const title = 'Ainsep Live Demo';
 const untouched = 'Waiting for an approved Ainsep click.';
 const changed = 'Approved click received.';

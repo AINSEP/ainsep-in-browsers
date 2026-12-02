@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { withBrowserDeadline } from '../lib/browser-deadline.js';
+
+test('a browser read that never settles becomes an actionable error', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const read = withBrowserDeadline(new Promise(() => {}), 'Browser storage did not respond.');
+  const rejected = assert.rejects(read, /Browser storage did not respond/);
+  t.mock.timers.tick(3000);
+  await rejected;
+
+  assert.deepEqual(await withBrowserDeadline(Promise.resolve({ ready: true }), 'Unexpected timeout'), { ready: true });
+  await assert.rejects(withBrowserDeadline(Promise.reject(new Error('Access denied')), 'Unexpected timeout'), /Access denied/);
+});

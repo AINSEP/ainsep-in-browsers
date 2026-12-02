@@ -44,11 +44,13 @@ export function bindWorkflowPanel({ send, notice, button, readView }) {
   }
 
   function render({ active, panel, workflows }) {
-    const { paused, items, running, recording } = workflows;
-    $('record-action').disabled = !active?.owner || !!recording || !!running.length;
-    $('save-check').disabled = !active?.owner;
+    const { paused, items, running, recording } = workflows ?? { items: [], running: [] };
+    $('workflow-unavailable').hidden = Boolean(workflows);
+    $('record-action').disabled = !workflows || !active?.owner || !!recording || !!running.length;
+    $('save-check').disabled = !workflows || !active?.owner;
     $('schedule-paused').hidden = !paused;
     $('save-workflow').hidden = !recording;
+    if (!workflows) resetForm();
     $('record-action').textContent = recording ? `Recording · ${recording.count} actions` : 'Record workflow';
     $('workflow-list').replaceChildren(...items.map((item) => {
       const card = document.createElement('article');

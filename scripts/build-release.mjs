@@ -4,6 +4,7 @@ import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, utimes, writeF
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { selectTestChromium } from '../apps/chrome-extension/test-browser.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const extension = join(root, 'apps/chrome-extension');
@@ -12,7 +13,7 @@ const agentPlugin = join(root, 'agent-plugin', 'ainsep-browser');
 const dist = join(root, 'dist');
 const smoke = process.argv.includes('--smoke');
 const smokeFirefox = process.argv.includes('--smoke-firefox');
-if (smoke && !process.env.AINSEP_CHROME) throw new Error('Set AINSEP_CHROME to a Chrome for Testing executable.');
+const testChromium = smoke ? await selectTestChromium() : undefined;
 const manifest = JSON.parse(await readFile(join(extension, 'manifest.json'), 'utf8'));
 const firefoxManifest = JSON.parse(await readFile(join(extension, 'manifest.firefox.json'), 'utf8'));
 const version = manifest.version;
@@ -30,7 +31,7 @@ if (firefoxManifest.manifest_version !== 3 || firefoxManifest.version !== versio
 }
 
 const assets = new Set(['.js', '.mjs', '.html', '.css', '.json', '.png', '.jpg', '.jpeg', '.svg', '.webp', '.woff2', '.wasm']);
-const excluded = new Set(['smoke.mjs', 'headed-demo.mjs', 'firefox-smoke.mjs', 'manifest.firefox.json', 'package.json', 'package-lock.json']);
+const excluded = new Set(['smoke.mjs', 'headed-demo.mjs', 'firefox-smoke.mjs', 'test-browser.mjs', 'manifest.firefox.json', 'package.json', 'package-lock.json']);
 const epoch = new Date('2000-01-01T00:00:00Z');
 
 async function runtimePaths(directory, extensions, omissions = new Set(), prefix = '') {
@@ -87,7 +88,8 @@ async function smokeArchives(staging, storeName, localName) {
   run('unzip', ['-q', join(staging, localName), '-d', portable], staging);
   const test = join(portable, 'apps/chrome-extension/smoke.mjs');
   await copyFile(join(extension, 'smoke.mjs'), test);
-  run(process.execPath, [test], portable, { AINSEP_EXTENSION_DIR: installed });
+  await copyFile(join(extension, 'test-browser.mjs'), join(dirname(test), 'test-browser.mjs'));
+  run(process.execPath, [test], portable, { AINSEP_EXTENSION_DIR: installed, AINSEP_CHROME: testChromium });
 }
 
 const extensionFiles = await runtimePaths(extension, assets, excluded);

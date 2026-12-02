@@ -29,6 +29,10 @@
     </nav>
   </header>
   <div id="task-prompts" hidden>
+    <section id="browser-status-error" class="review" hidden>
+      <p id="browser-status-message" role="status"></p>
+      <button id="retry-browser-status" type="button">Retry browser status</button>
+    </section>
     <section id="share-request" class="review" aria-labelledby="share-request-title" hidden>
       <h2 id="share-request-title">Tab sharing requested</h2>
       <p id="share-request-site" class="secondary"></p>
@@ -128,6 +132,7 @@
 
       <details class="settings" id="workflow-settings">
         <summary>Workflows</summary>
+        <p id="workflow-unavailable" class="secondary" hidden>Workflow storage is unavailable.</p>
         <p id="schedule-paused" class="secondary" hidden>Schedules paused. <button id="resume-schedule" type="button">Resume schedules</button></p>
         <div class="actions">
           <button id="record-action" type="button" disabled>Record workflow</button>

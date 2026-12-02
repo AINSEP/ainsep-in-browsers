@@ -9,6 +9,7 @@ import { createTabActions } from './lib/tabs.js';
 import { createInteractionDriver } from './lib/interactions.js';
 import { extensionApi as chrome, platform } from './lib/extension-api.js';
 import { validatePlatformCall } from './lib/tool-platform.js';
+import { withBrowserDeadline } from './lib/browser-deadline.js';
 
 const dialogs = platform === 'chrome' ? createDialogTracker(chrome, { onChange: () => notify() }) : undefined;
 const browser = { ...createBrowser(chrome, platform), ...createTabActions(chrome),
@@ -66,13 +67,13 @@ chrome.runtime.onConnect.addListener((port) => {
       switch (request.type) {
         case 'state':
           {
-            const active = await browser.activeTab(request.windowId);
+            const active = await withBrowserDeadline(browser.activeTab(request.windowId), 'The browser did not return the active tab.');
             const url = webUrl(active?.url);
             const [embeds, workflowState, companionProfile, hasSiteAccess] = await Promise.all([
-              active ? controller.embeddedFrames(active.id).catch(() => []) : [],
-              workflows.state(),
-              native.profile(),
-              url ? browser.hasAccess(url).catch(() => false) : false,
+              active ? withBrowserDeadline(controller.embeddedFrames(active.id), 'Embedded frames did not respond.').catch(() => []) : [],
+              withBrowserDeadline(workflows.state(), 'Workflow storage did not respond.').catch(() => undefined),
+              native.profile().catch(() => undefined),
+              url ? withBrowserDeadline(browser.hasAccess(url), 'Site permissions did not respond.').catch(() => false) : false,
             ]);
             result = { ...controller.stateFor(panel, active), embeds, nativeStatus: native.status,
               nativeEnabled: native.enabled, companionProfile, hasSiteAccess,

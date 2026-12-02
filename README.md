@@ -47,12 +47,14 @@ For Firefox, add `"--browser", "firefox"` after `"mcp"` in the client arguments.
 ## Build and verify from source
 
 - `npm test` runs the controller, provider, and MCP tests.
-- After `npm ci`, `npm run test:coverage` measures the shipped JavaScript and release builder and writes coverage reports under `dist/coverage/`. `npm run test:coverage:check` requires 100% coverage. Set `AINSEP_CHROME` and run `npm run test:coverage:chrome` to collect a separate report from the real Chrome smoke test.
-- `AINSEP_CHROME="/path/to/Chrome for Testing" npm run smoke` runs browser and companion checks in an isolated profile against local fixtures.
+- After `npm ci`, `npm run test:coverage` measures the shipped JavaScript and release builder and writes coverage reports under `dist/coverage/`. `npm run test:coverage:check` requires 100% coverage. `npm run test:coverage:chrome` also collects a report from the Chromium smoke test.
+- `npm run smoke` checks the extension and companion in an isolated Playwright Chromium profile against local fixtures.
 - `npm run build` uses the system `zip` and `unzip` commands to produce a Chrome extension ZIP, Firefox XPI, DoItForMe Agent Plugin ZIP, and portable ZIP containing both extensions, the companion, and the agent plugin sources. The archives and their checksums are written to `dist/`.
-- `AINSEP_CHROME="/path/to/Chrome for Testing" npm run smoke:release` builds the archives and tests the extracted extension and companion before writing them to `dist/`.
+- `npm run smoke:release` builds the archives and tests the extracted extension and companion before writing them to `dist/`.
 - `npm run smoke:firefox` builds and exercises the temporary Firefox add-on and its native companion with a loopback fixture. Set `AINSEP_FIREFOX` if Firefox is installed outside the standard macOS app location. Set `AINSEP_GECKODRIVER` to test through geckodriver.
-- `node apps/chrome-extension/headed-demo.mjs dist/ainsep-on-browsers-0.6.0-portable.zip` runs the visible macOS Chrome demo in a temporary profile.
+- `node apps/chrome-extension/headed-demo.mjs dist/ainsep-on-browsers-0.6.0-portable.zip` runs the visible macOS Chromium demo in a temporary profile.
+
+The Chromium checks use Playwright's bundled browser from its cache. `AINSEP_CHROME` can point to that executable or a separate Chrome for Testing build. Use a disposable test profile for hand-checks and reserve the regular Chrome app and profile for personal browsing.
 
 To install from the portable ZIP, extract it first and follow the local install steps above.
 

@@ -77,4 +77,4 @@ Batch results omit individual payloads over 1,100 bytes. Run a standalone snapsh
 
 The build covers HTTP(S) tabs, active shared embedded documents, and open shadow roots. Chrome provides native pointer gestures, debugger diagnostics, masked screenshots, recording, and PDF export. Firefox provides references, DOM input, tab controls, workflows, same-origin downloads, and the local companion. Covered or transformed frames may require repositioning. Signed-in production sites require separate verification.
 
-Run `npm --prefix apps/chrome-extension test` from the project root. For a real-browser smoke test, set `AINSEP_CHROME` to a Chrome for Testing executable and run `npm --prefix apps/chrome-extension run smoke`. The smoke test uses an isolated browser profile and a loopback fixture with its permission pre-granted.
+Run `npm --prefix apps/chrome-extension test` from the project root. The real-browser smoke command `npm --prefix apps/chrome-extension run smoke` uses Playwright's bundled Chromium. Set `AINSEP_CHROME` to use a separate Chrome for Testing executable. The smoke test uses a disposable profile and a loopback fixture with its permission pre-granted.

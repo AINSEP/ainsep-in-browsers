@@ -207,3 +207,24 @@ test('a host launch error is recoverable without changing the configured profile
   assert.equal(native.status, 'Connected');
   assert.equal(port.name, 'com.ainsep.browser.work');
 });
+
+test('a stalled companion preference read releases startup and permits a fresh connection', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { native, events, settings } = setup({}, { get: async (key) => {
+    if (key === enabledKey) return new Promise(() => {});
+    return { [profileKey]: 'work' };
+  } });
+  t.after(() => native.setEnabled(false));
+  const restoring = native.restore();
+  t.mock.timers.tick(3000);
+  await restoring;
+  assert.equal(native.status, 'Companion settings storage did not respond.');
+  assert.equal(native.enabled, false);
+
+  const opening = once(events, 'port');
+  await native.setEnabled(true);
+  const [port] = await opening;
+  sayHello(port, false);
+  assert.equal(native.status, 'Connected');
+  assert.equal(settings[enabledKey], true);
+});
