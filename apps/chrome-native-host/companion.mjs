@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { chmod, lstat, mkdir } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
-import { validateProfileAlias } from '../chrome-extension/lib/profile.js';
-import { bridgeVersion } from '../chrome-extension/lib/tools.js';
-import { validatePlatformCall } from '../chrome-extension/lib/tool-platform.js';
+import { validateProfileAlias } from '../chrome-extension/protocol/profile.js';
+import { bridgeVersion } from '../chrome-extension/protocol/tools.js';
+import { validatePlatformCall } from '../chrome-extension/protocol/capabilities.js';
 import { socketName, targetPlatform } from './targets.mjs';
 import { encodeMessage, readMessages } from './wire.mjs';
 

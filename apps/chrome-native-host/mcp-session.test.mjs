@@ -56,8 +56,10 @@ async function fixture(t, browser = 'chrome') {
 }
 
 test('MCP reports JSON-RPC errors, advertises its platform tools, and rejects invalid calls before they reach the browser', async (t) => {
-  const { request, start, messages } = await fixture(t, 'firefox');
+  const { request, start, messages, result, send } = await fixture(t, 'firefox');
   await start();
+  send(null);
+  assert.deepEqual((await result(null)).error, { code: -32600, message: 'Invalid JSON-RPC request.' });
   assert.equal((await request(1, 'tools/list')).error.code, -32002);
   assert.deepEqual((await request(2, 'ping')).result, {});
   const initialized = (await request(3, 'initialize', { protocolVersion: 'unsupported' })).result;
@@ -67,9 +69,16 @@ test('MCP reports JSON-RPC errors, advertises its platform tools, and rejects in
   const tools = (await request(5, 'tools/list')).result.tools;
   assert.ok(tools.some(({ name }) => name === 'browser_snapshot'));
   assert.ok(!tools.some(({ name }) => name === 'browser_pointer'));
+  const tabId = 7;
+  const ref = '00000000-0000-4000-8000-000000000000:1';
   for (const [id, params, reason] of [
     [6, { name: 'browser_pdf', arguments: { tabId: 7 } }, /unavailable/],
     [7, { name: 'browser_snapshot', arguments: { unexpected: true } }, /invalid|unexpected|required/i],
+    [8, { name: 'browser_press', arguments: { tabId, ref, key: 'Tab', shift: false } }, /^This key or modifier requires native input\.$/],
+    [9, { name: 'browser_batch', arguments: { steps: [
+      { name: 'browser_hover', arguments: { tabId, ref } },
+      { name: 'browser_snapshot', arguments: { tabId: '7' } },
+    ] } }, /^Invalid tabId\.$/],
   ]) {
     const reply = (await request(id, 'tools/call', params)).result;
     assert.equal(reply.isError, true);

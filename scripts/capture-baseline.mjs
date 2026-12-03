@@ -5,8 +5,8 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import coverage from 'istanbul-lib-coverage';
 import * as prettier from 'prettier';
-import { platformTools } from '../apps/chrome-extension/lib/tool-platform.js';
-import { ainsepVersion } from '../apps/chrome-extension/lib/tools.js';
+import { platformTools } from '../apps/chrome-extension/protocol/capabilities.js';
+import { ainsepVersion } from '../apps/chrome-extension/protocol/tools.js';
 import { measuredPercentages } from './coverage/ratchet.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));

@@ -1,5 +1,5 @@
 import { operateOnDocument } from './page.js';
-import { maxImageBytes } from './tools.js';
+import { maxImageBytes } from '../protocol/tools.js';
 import { acquireDebugger } from './debugger-lease.js';
 
 async function maskRegions(api, tabId, documentId, options) {

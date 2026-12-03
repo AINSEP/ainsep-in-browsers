@@ -1,5 +1,5 @@
 import { endianness } from 'node:os';
-import { maxMessageBytes } from '../chrome-extension/lib/tools.js';
+import { maxMessageBytes } from '../chrome-extension/protocol/tools.js';
 
 const littleEndian = endianness() === 'LE';
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import { test } from 'node:test';
 import { createController } from '../lib/controller.js';
-import { validateCall } from '../lib/tools.js';
+import { validateCall } from '../protocol/tools.js';
 
 const tabId = 7;
 const origin = 'https://fixture.test';

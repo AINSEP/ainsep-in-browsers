@@ -8,7 +8,7 @@ import { createDialogTracker } from './lib/dialogs.js';
 import { createTabActions } from './lib/tabs.js';
 import { createInteractionDriver } from './lib/interactions.js';
 import { extensionApi as chrome, platform } from './lib/extension-api.js';
-import { validatePlatformCall } from './lib/tool-platform.js';
+import { validatePlatformCall } from './protocol/capabilities.js';
 import { withBrowserDeadline } from './lib/browser-deadline.js';
 
 const dialogs = platform === 'chrome' ? createDialogTracker(chrome, { onChange: () => notify() }) : undefined;

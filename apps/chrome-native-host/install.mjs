@@ -2,7 +2,7 @@ import { access, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { profileNativeHostName, validateProfileAlias } from '../chrome-extension/lib/profile.js';
+import { profileNativeHostName, validateProfileAlias } from '../chrome-extension/protocol/profile.js';
 import { browserTarget, launcherName, nativeHostDirectory } from './targets.mjs';
 
 const quote = (value) => "'" + value.replaceAll("'", "'\\''") + "'";

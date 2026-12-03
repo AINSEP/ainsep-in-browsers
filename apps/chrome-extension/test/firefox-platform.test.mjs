@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createBrowser } from '../lib/browser.js';
 import { createLocalExports } from '../lib/exports.js';
-import { profileNativeHostName } from '../lib/profile.js';
-import { browserPlatform, platformTools, validatePlatformCall } from '../lib/tool-platform.js';
+import { profileNativeHostName } from '../protocol/profile.js';
+import { browserPlatform, platformTools, validatePlatformCall } from '../protocol/capabilities.js';
 import { socketPath } from '../../chrome-native-host/companion.mjs';
 import { installPlan } from '../../chrome-native-host/install.mjs';
 

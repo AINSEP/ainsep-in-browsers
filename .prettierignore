@@ -22,12 +22,9 @@ apps/chrome-extension/lib/interactions.js
 apps/chrome-extension/lib/interactions.test.js
 apps/chrome-extension/lib/native-companion.js
 apps/chrome-extension/lib/page.js
-apps/chrome-extension/lib/profile.js
 apps/chrome-extension/lib/providers.js
 apps/chrome-extension/lib/scoped-document.js
 apps/chrome-extension/lib/tabs.js
-apps/chrome-extension/lib/tool-platform.js
-apps/chrome-extension/lib/tools.js
 apps/chrome-extension/lib/visual-overlays.js
 apps/chrome-extension/lib/visual-panel.js
 apps/chrome-extension/lib/visual-pointer.js
@@ -38,8 +35,10 @@ apps/chrome-extension/manifest.firefox.json
 apps/chrome-extension/manifest.json
 apps/chrome-extension/package.json
 apps/chrome-extension/panel.js
+apps/chrome-extension/protocol/capabilities.js
+apps/chrome-extension/protocol/profile.js
+apps/chrome-extension/protocol/tools.js
 apps/chrome-extension/smoke.mjs
-apps/chrome-extension/test-browser.mjs
 apps/chrome-extension/test/background.test.mjs
 apps/chrome-extension/test/browser-adapters.test.mjs
 apps/chrome-extension/test/browser-deadline.test.mjs
@@ -78,6 +77,7 @@ scripts/coverage/coverage.mjs
 scripts/coverage/inventory.mjs
 scripts/coverage/loader.mjs
 scripts/coverage/register.mjs
+scripts/test-browser.mjs
 
 # Written by ESLint (--suppress-all, --prune-suppressions).
 eslint-suppressions.json

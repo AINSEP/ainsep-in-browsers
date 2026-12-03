@@ -1,4 +1,4 @@
-import { nativeHostName } from './tools.js';
+import { platformNativeHostName } from './capabilities.js';
 
 export function validateProfileAlias(value = '') {
   if (value === '') return value;
@@ -11,7 +11,6 @@ export function validateProfileAlias(value = '') {
 
 export function profileNativeHostName(value, browser = 'chrome') {
   const alias = validateProfileAlias(value);
-  if (browser !== 'chrome' && browser !== 'firefox') throw new Error('Choose chrome or firefox.');
-  const name = browser === 'firefox' ? 'com.ainsep.firefox' : nativeHostName;
+  const name = platformNativeHostName(browser);
   return alias ? `${name}.${alias}` : name;
 }

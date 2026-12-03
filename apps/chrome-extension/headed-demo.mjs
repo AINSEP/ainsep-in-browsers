@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
-import { selectTestChromium } from './test-browser.mjs';
+import { selectTestChromium } from '../../scripts/test-browser.mjs';
 
 const runFile = promisify(execFile);
 const { values, positionals } = parseArgs({

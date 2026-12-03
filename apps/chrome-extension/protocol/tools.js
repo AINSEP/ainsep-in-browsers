@@ -265,10 +265,7 @@ function matches(value, schema) {
   );
 }
 
-export function validateCall(name, input = {}) {
-  const tool = tools.find((entry) => entry.name === name);
-  if (!tool) throw new Error('Unknown Ainsep tool.');
-  const { properties, required } = tool.inputSchema;
+function validateToolArguments(input, { properties, required }) {
   if (!input || typeof input !== 'object' || Array.isArray(input)
     || Object.keys(input).some((key) => !Object.hasOwn(properties, key))
     || required.some((key) => !Object.hasOwn(input, key))) {
@@ -277,6 +274,12 @@ export function validateCall(name, input = {}) {
   for (const [key, value] of Object.entries(input)) {
     if (!matches(value, properties[key])) throw new Error(`Invalid ${key}.`);
   }
+}
+
+export function validateCall(name, input = {}) {
+  const tool = tools.find((entry) => entry.name === name);
+  if (!tool) throw new Error('Unknown Ainsep tool.');
+  validateToolArguments(input, tool.inputSchema);
   if (name === 'browser_wait' && (Boolean(input.query) === Boolean(input.ref))) throw new Error('Choose one query or reference.');
   if (name === 'browser_wait' && input.ref && Object.hasOwn(input, 'frameId')) throw new Error('Use frameId only with a text query.');
   if (name === 'browser_tab' && ((input.action === 'open') !== Boolean(input.url))) throw new Error('Provide a URL only for the open action.');

@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { selectTestChromium } from '../apps/chrome-extension/test-browser.mjs';
+import { selectTestChromium } from './test-browser.mjs';
 import { copyFiles, epoch, extensionPaths, runtimePaths, verifyManifestFiles, writeExtension } from './build-files.mjs';
 import { extensionPath, generateManifest, readBuildMetadata, verifyToolsVersion } from './build-manifest.mjs';
 
@@ -50,7 +50,7 @@ async function smokeArchives(staging, storeName, localName) {
   run('unzip', ['-q', join(staging, localName), '-d', portable], staging);
   const test = join(portable, 'apps/chrome-extension/smoke.mjs');
   await copyFile(join(extension, 'smoke.mjs'), test);
-  await copyFile(join(extension, 'test-browser.mjs'), join(dirname(test), 'test-browser.mjs'));
+  await copyFiles(portable, root, ['scripts/test-browser.mjs']);
   run(process.execPath, [test], portable, { AINSEP_EXTENSION_DIR: installed, AINSEP_CHROME: testChromium });
 }
 
@@ -96,7 +96,7 @@ try {
   await utimes(packageFile, epoch, epoch);
   await copyFiles(join(local, 'apps/chrome-native-host'), companion, [...companionFiles, 'README.md']);
   await copyFiles(local, root, ['README.md', 'docs/parity.md', ...portablePluginFiles]);
-  if (extensionFiles.includes('lib/tools.js')) {
+  if (extensionFiles.includes('protocol/tools.js')) {
     await verifyToolsVersion(extension, version);
   }
   const packages = [[store, storeName], [firefox, firefoxName], [agent, agentPluginName], [local, localName]];

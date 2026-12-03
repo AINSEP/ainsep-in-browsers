@@ -1,6 +1,6 @@
 import { safeUrl, webUrl } from './browser.js';
 import { frameChain } from './embedded.js';
-import { validateCall } from './tools.js';
+import { validateCall } from '../protocol/tools.js';
 
 const approvalLifetimeMs = 100_000;
 const screenshotLifetimeMs = 120_000;

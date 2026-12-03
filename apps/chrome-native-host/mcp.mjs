@@ -1,7 +1,7 @@
 import net from 'node:net';
 import { randomUUID } from 'node:crypto';
-import { ainsepVersion } from '../chrome-extension/lib/tools.js';
-import { platformTools, validatePlatformCall } from '../chrome-extension/lib/tool-platform.js';
+import { ainsepVersion } from '../chrome-extension/protocol/tools.js';
+import { platformTools, validatePlatformCall } from '../chrome-extension/protocol/capabilities.js';
 import { socketPath } from './companion.mjs';
 import { targetPlatform } from './targets.mjs';
 import { encodeMessage, readMessages } from './wire.mjs';
