@@ -1,10 +1,15 @@
-export async function withBrowserDeadline(promise, message, milliseconds = 3000) {
+export async function withBrowserDeadline(
+  promise,
+  message,
+  milliseconds = 3000,
+  { setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout } = {},
+) {
   let timer;
   try {
     return await Promise.race([promise, new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(message)), milliseconds);
+      timer = setTimer(() => reject(new Error(message)), milliseconds);
     })]);
   } finally {
-    clearTimeout(timer);
+    clearTimer(timer);
   }
 }
