@@ -119,9 +119,13 @@ test('--user-data-dir registers inside that Chromium profile and is refused for 
 
 test('a second user data directory cannot take over a registered browser and alias', async (t) => {
   const home = await mkdtemp('/tmp/ainsep-targets-');
+  // Keep every write inside the fixture, whatever XDG_CONFIG_HOME the caller has.
+  const configHome = path.join(home, '.config');
   t.after(() => rm(home, { recursive: true, force: true }));
   const register = (userDataDir, profile = '') =>
-    registerBrowser(installPlan({ extensionId, entry, home, browser: 'chrome-for-testing', userDataDir, profile }));
+    registerBrowser(
+      installPlan({ extensionId, entry, home, configHome, browser: 'chrome-for-testing', userDataDir, profile }),
+    );
   const first = path.join(home, 'first');
   await register(first);
   await register(first);
@@ -138,13 +142,13 @@ test('a second user data directory cannot take over a registered browser and ali
   );
 
   // Launchers written before the manifest marker existed are replaced.
-  const legacy = installPlan({ extensionId, entry, home, browser: 'chromium' });
+  const legacy = installPlan({ extensionId, entry, home, configHome, browser: 'chromium' });
   await mkdir(launchers, { recursive: true });
   await writeFile(legacy.launcher, "#!/bin/sh\nexec node ainsep.mjs native 'chrome-extension://old/'\n");
   await registerBrowser(legacy);
   assert.equal(await readFile(legacy.launcher, 'utf8'), legacy.script);
 
-  const blocked = installPlan({ extensionId, entry, home, browser: 'chromium', profile: 'blocked' });
+  const blocked = installPlan({ extensionId, entry, home, configHome, browser: 'chromium', profile: 'blocked' });
   await mkdir(blocked.launcher, { recursive: true });
   await assert.rejects(registerBrowser(blocked), { code: 'EISDIR' });
 });
@@ -208,7 +212,14 @@ test('Chrome and Chrome for Testing companions with the same alias run side by s
   };
 
   for (const browser of ['chrome', 'chrome-for-testing']) {
-    const result = installPlan({ extensionId, entry, home: directory, browser, profile: 'qa' });
+    const result = installPlan({
+      extensionId,
+      entry,
+      home: directory,
+      configHome: path.join(directory, '.config'),
+      browser,
+      profile: 'qa',
+    });
     await registerBrowser(result);
     const host = launch('/bin/sh', [result.launcher, origin]);
     let hello;
