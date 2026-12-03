@@ -15,7 +15,9 @@ const extensionId = 'a'.repeat(32);
 const origin = `chrome-extension://${extensionId}/`;
 const entry = fileURLToPath(new URL('./ainsep.mjs', import.meta.url));
 const chromiumFamily = ['chrome', 'chromium', 'chrome-for-testing'];
-const plan = (options) => installPlan({ extensionId, entry, home: '/home/user', platform: 'linux', ...options });
+// configHome '' ignores the caller's XDG_CONFIG_HOME, which CI runners set.
+const plan = (options) =>
+  installPlan({ extensionId, entry, home: '/home/user', platform: 'linux', configHome: '', ...options });
 
 test('install targets map to their engine and reject unknown browsers', () => {
   assert.deepEqual(browserTargetNames, ['chrome', 'chromium', 'chrome-for-testing', 'firefox']);
