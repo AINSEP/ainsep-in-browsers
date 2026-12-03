@@ -1,15 +1,73 @@
-const protocolMoves = new Map([
+const sharedMoves = new Map([
   ['lib/tools.js', 'protocol/tools.js'],
   ['lib/profile.js', 'protocol/profile.js'],
   ['lib/tool-platform.js', 'protocol/capabilities.js'],
+  ['lib/embedded.js', 'lib/frame-geometry.js'],
+  ['lib/exports.js', 'lib/file-export.js'],
+  ['panel.js', 'lib/panel-core.js'],
 ]);
 
-export function withProtocolArchivePaths(files) {
-  return files
-    .map((file) => {
-      const prefix = /^apps\/(?:chrome|firefox)-extension\//.exec(file)?.[0] ?? '';
-      const moved = protocolMoves.get(file.slice(prefix.length));
-      return moved ? prefix + moved : file;
-    })
-    .sort();
+const sharedAdditions = [
+  'lib/background-core.js',
+  'lib/frame-chain.js',
+  'lib/panel-router.js',
+  'lib/urls.js',
+  'protocol/limits.js',
+];
+
+const chromeChanges = {
+  moves: new Map([
+    ['background.js', 'chrome/background.js'],
+    ['panel.html', 'chrome/panel.html'],
+  ]),
+  removals: new Set(['background.html']),
+  additions: ['chrome/panel.js', 'lib/chrome-browser.js', 'lib/chrome-exports.js'],
+};
+
+const firefoxChanges = {
+  moves: new Map([
+    ['background.html', 'firefox/background.html'],
+    ['background.js', 'firefox/background.js'],
+    ['panel.html', 'firefox/panel.html'],
+  ]),
+  removals: new Set([
+    'lib/capture.js',
+    'lib/debugger-lease.js',
+    'lib/diagnostics.js',
+    'lib/dialogs.js',
+    'lib/downloads.html',
+    'lib/downloads.js',
+    'lib/gif.js',
+    'lib/interactions.js',
+    'lib/visual-overlays.js',
+    'lib/visual-panel.js',
+    'lib/visual-pointer.js',
+    'lib/visual-recording.js',
+  ]),
+  additions: ['firefox/browser.js', 'firefox/panel.js', 'lib/firefox-exports.js'],
+};
+
+function updateBrowserPaths(files, { moves, removals, additions }) {
+  return [
+    ...files.filter((file) => !removals.has(file)).map((file) => moves.get(file) ?? sharedMoves.get(file) ?? file),
+    ...sharedAdditions,
+    ...additions,
+  ];
+}
+
+export function expectedBrowserFiles(files, browser) {
+  return updateBrowserPaths(files, browser === 'chrome' ? chromeChanges : firefoxChanges).sort();
+}
+
+export function expectedArchiveFiles(name, files) {
+  if (name.endsWith('-chrome.zip')) return expectedBrowserFiles(files, 'chrome');
+  if (name.endsWith('-firefox.xpi')) return expectedBrowserFiles(files, 'firefox');
+  if (!name.endsWith('-portable.zip')) return files;
+  const prefixes = { chrome: 'apps/chrome-extension/', firefox: 'apps/firefox-extension/' };
+  const other = files.filter((file) => !Object.values(prefixes).some((prefix) => file.startsWith(prefix)));
+  for (const [browser, prefix] of Object.entries(prefixes)) {
+    const extensionFiles = files.filter((file) => file.startsWith(prefix)).map((file) => file.slice(prefix.length));
+    other.push(...expectedBrowserFiles(extensionFiles, browser).map((file) => prefix + file));
+  }
+  return other.sort();
 }

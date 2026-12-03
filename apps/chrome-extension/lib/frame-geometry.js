@@ -1,16 +1,3 @@
-export function frameChain(frames, documentId) {
-  const byId = new Map(frames.filter((frame) => frame.documentLifecycle === 'active').map((frame) => [frame.frameId, frame]));
-  const first = frames.find((frame) => frame.documentId === documentId);
-  const result = [];
-  for (let frame = first; frame && result.length < 10; frame = byId.get(frame.parentFrameId)) {
-    if (frame !== byId.get(frame.frameId)) break;
-    result.push(frame);
-    if (frame.frameId === 0) return result;
-    if (frame.parentDocumentId && byId.get(frame.parentFrameId)?.documentId !== frame.parentDocumentId) break;
-  }
-  return [];
-}
-
 // Chrome executes this fixed probe in the isolated world of each verified document.
 // eslint-disable-next-line max-lines-per-function -- injected page function; it must stay self-contained.
 export function frameGeometry({ kind, origin, index, point }) {
@@ -45,11 +32,17 @@ export function frameGeometry({ kind, origin, index, point }) {
   const parentElement = (element) => element.assignedSlot ?? element.parentElement ?? element.getRootNode().host;
   for (let element = owner; element; element = parentElement(element)) {
     const style = getComputedStyle(element);
-    if (style.visibility !== 'visible' || style.opacity === '0' || style.transform !== 'none'
-      || (style.rotate && style.rotate !== 'none') || (style.scale && style.scale !== 'none')
-      || (style.translate && style.translate !== 'none') || (style.offsetPath && style.offsetPath !== 'none')
-      || (style.zoom && !['1', 'normal'].includes(style.zoom))
-      || element.matches('[inert], [hidden], [aria-hidden="true"]')) {
+    if (
+      style.visibility !== 'visible' ||
+      style.opacity === '0' ||
+      style.transform !== 'none' ||
+      (style.rotate && style.rotate !== 'none') ||
+      (style.scale && style.scale !== 'none') ||
+      (style.translate && style.translate !== 'none') ||
+      (style.offsetPath && style.offsetPath !== 'none') ||
+      (style.zoom && !['1', 'normal'].includes(style.zoom)) ||
+      element.matches('[inert], [hidden], [aria-hidden="true"]')
+    ) {
       return { error: 'The embedded frame is hidden or transformed.' };
     }
   }
@@ -61,14 +54,24 @@ export function frameGeometry({ kind, origin, index, point }) {
   const contentHeight = owner.clientHeight - paddingTop - (parseFloat(style.paddingBottom) || 0);
   const x = r.left + owner.clientLeft + paddingLeft + point.x;
   const y = r.top + owner.clientTop + paddingTop + point.y;
-  if (point.x < 0 || point.y < 0 || point.x >= contentWidth || point.y >= contentHeight
-    || x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return { error: 'The embedded frame is outside the viewport.' };
+  if (
+    point.x < 0 ||
+    point.y < 0 ||
+    point.x >= contentWidth ||
+    point.y >= contentHeight ||
+    x < 0 ||
+    y < 0 ||
+    x >= innerWidth ||
+    y >= innerHeight
+  )
+    return { error: 'The embedded frame is outside the viewport.' };
   let hit = document.elementFromPoint(x, y);
   while (hit?.shadowRoot) {
     const next = hit.shadowRoot.elementFromPoint(x, y);
     if (!next || hit === next) break;
     hit = next;
   }
-  if (hit !== owner || owner.contentWindow !== window.frames[index]) return { error: 'The embedded frame is covered or moved.' };
+  if (hit !== owner || owner.contentWindow !== window.frames[index])
+    return { error: 'The embedded frame is covered or moved.' };
   return { x, y };
 }

@@ -166,7 +166,7 @@ try {
   await protocol.send('browsingContext.navigate', { context: page, url: site, wait: 'complete' });
   assert.equal(await protocol.evaluate(page, 'document.title'), title);
   const { context: panel } = await protocol.send('browsingContext.create', { type: 'tab' });
-  const panelUrl = `moz-extension://${extensionUuid}/panel.html`;
+  const panelUrl = `moz-extension://${extensionUuid}/${manifest.sidebar_action.default_panel}`;
   await protocol.send('browsingContext.navigate', { context: panel, url: panelUrl, wait: 'complete' });
   const ui = (expression, activation) => protocol.evaluate(panel, expression, activation);
   await retry(() => ui(`typeof browser === 'object' && document.querySelector('#tab-title')?.textContent !== 'Checking the active tab…'

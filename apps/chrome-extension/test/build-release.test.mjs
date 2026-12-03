@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import test from 'node:test';
-import { withProtocolArchivePaths } from '../../../test/archive-baseline.mjs';
+import { expectedArchiveFiles as applyArchiveChanges } from '../../../test/archive-baseline.mjs';
+import { assertBrowserPackage } from '../../../test/browser-package.mjs';
 
 const runFile = promisify(execFile);
 const releaseScript = 'scripts/build-release.mjs';
@@ -20,12 +21,12 @@ const release = 'ainsep-in-browsers-1.2.3';
 const version = '1.2.3';
 const chromeManifest = {
   manifest_version: 3, name: 'Release fixture', version,
-  background: { service_worker: 'background.js' }, side_panel: { default_path: 'panel.html' },
+  background: { service_worker: 'chrome/background.js' }, side_panel: { default_path: 'chrome/panel.html' },
 };
 const firefoxManifest = {
   manifest_version: 3, name: 'Release fixture in Firefox', version,
-  background: { page: 'background.html' },
-  sidebar_action: { default_panel: 'panel.html', default_icon: 'icons/panel.svg' },
+  background: { page: 'firefox/background.html' },
+  sidebar_action: { default_panel: 'firefox/panel.html', default_icon: 'icons/panel.svg' },
   browser_specific_settings: { gecko: { id: 'ainsep-in-firefox@ainsep.local' } },
 };
 const packageMetadata = { name: 'release-fixture', version, private: true, type: 'module' };
@@ -39,9 +40,10 @@ const expectedArchiveFiles = {
   'agent-plugin/ainsep-browser/plugin.json': JSON.stringify({ version }),
   'agent-plugin/ainsep-browser/skills/ainsep-browser/SKILL.md': 'Skill fixture',
   [extension + '/README.md']: 'Extension fixture',
-  [extension + '/background.js']: '// extension worker',
-  [extension + '/background.html']: '<title>Background</title>',
-  [extension + '/panel.html']: '<title>Panel</title>',
+  [extension + '/chrome/background.js']: '// extension worker',
+  [extension + '/chrome/panel.html']: '<title>Panel</title>',
+  [extension + '/firefox/background.html']: '<title>Background</title>',
+  [extension + '/firefox/panel.html']: '<title>Panel</title>',
   [extension + '/icons/panel.svg']: '<svg></svg>',
   [companion + '/ainsep.mjs']: '// companion entry',
   [companion + '/README.md']: 'Companion fixture',
@@ -125,7 +127,7 @@ test('release archives are reproducible, contain the right manifests, and exclud
   const { stdout: entries } = await runFile('unzip', ['-Z1', chrome]);
   assert.match(entries, /^icons\/Z\.svg$/m);
   assert.doesNotMatch(entries, /node_modules|\.secret|\.test\.|\.spec\.|notes\.txt|ignored\.js|test-browser\.mjs|manifest\.firefox\.json|package\.json/);
-  assert.doesNotMatch(entries, /manifest\.base\.json|^(?:chrome|firefox)\//m);
+  assert.doesNotMatch(entries, /manifest\.base\.json|^chrome\/manifest\.json$|^firefox\//m);
   await build.run();
   assert.equal(await readFile(checksumFile, 'utf8'), checksums);
   assert.deepEqual(await readdir(build.staging), []);
@@ -162,7 +164,7 @@ test('release builder verifies packaged entry points and refuses symbolic links'
     ['missing icon in the icon map', (build) => build.json(chromeOverlay, { ...chromeManifest, action: { default_icon: { 16: 'missing.svg' } } }), /Chrome manifest entry/],
     ['missing Firefox icon', (build) => build.remove(extension + '/icons/panel.svg'), /Firefox manifest entry/],
     ['missing companion entry point', (build) => build.remove(companion + '/ainsep.mjs'), /portable companion is missing its entry point/],
-    ['symbolic link inside the extension', (build) => symlink('background.js', join(build.root, extension, 'alias.js')), /Resolve the symbolic link before packaging alias\.js/],
+    ['symbolic link inside the extension', (build) => symlink('chrome/background.js', join(build.root, extension, 'alias.js')), /Resolve the symbolic link before packaging alias\.js/],
   ];
   await Promise.all(cases.map(([name, change, error]) => t.test(name, async (subtask) => {
     const build = await fixture(subtask);
@@ -243,6 +245,21 @@ test('release archive file lists match the Phase 1 baselines', async (t) => {
   for (const [name, files] of Object.entries(expected)) {
     const { stdout } = await runFile('unzip', ['-Z1', join(root, 'dist', name)]);
     const actual = stdout.trim().split('\n').filter((file) => !file.endsWith('/')).sort();
-    assert.deepEqual(actual, name.endsWith('-agent-plugin.zip') ? files : withProtocolArchivePaths(files), name);
+    assert.deepEqual(actual, applyArchiveChanges(name, files), name);
+    await assertArchivedBrowserPackages(root, name, actual);
   }
 });
+
+async function assertArchivedBrowserPackages(root, name, files) {
+  if (name.endsWith('-agent-plugin.zip')) return;
+  const directory = join(root, name);
+  await runFile('unzip', ['-q', join(root, 'dist', name), '-d', directory]);
+  if (name.endsWith('-chrome.zip')) await assertBrowserPackage(directory, files, 'chrome');
+  else if (name.endsWith('-firefox.xpi')) await assertBrowserPackage(directory, files, 'firefox');
+  else {
+    for (const [browser, prefix] of [['chrome', 'apps/chrome-extension/'], ['firefox', 'apps/firefox-extension/']]) {
+      const entries = files.filter((file) => file.startsWith(prefix)).map((file) => file.slice(prefix.length));
+      await assertBrowserPackage(join(directory, prefix), entries, browser);
+    }
+  }
+}

@@ -3,19 +3,15 @@
 agent-plugin/.agents/plugins/marketplace.json
 agent-plugin/ainsep-browser/.claude-plugin/plugin.json
 agent-plugin/ainsep-browser/plugin.json
-apps/chrome-extension/background.js
 apps/chrome-extension/firefox-smoke.mjs
 apps/chrome-extension/headed-demo.mjs
 apps/chrome-extension/lib/browser-deadline.js
-apps/chrome-extension/lib/browser.js
 apps/chrome-extension/lib/capture.js
 apps/chrome-extension/lib/controller.js
 apps/chrome-extension/lib/debugger-lease.js
 apps/chrome-extension/lib/diagnostics.js
 apps/chrome-extension/lib/dialogs.js
 apps/chrome-extension/lib/downloads.js
-apps/chrome-extension/lib/embedded.js
-apps/chrome-extension/lib/exports.js
 apps/chrome-extension/lib/extension-api.js
 apps/chrome-extension/lib/gif.js
 apps/chrome-extension/lib/interactions.js
@@ -34,7 +30,6 @@ apps/chrome-extension/lib/workflows.js
 apps/chrome-extension/manifest.firefox.json
 apps/chrome-extension/manifest.json
 apps/chrome-extension/package.json
-apps/chrome-extension/panel.js
 apps/chrome-extension/protocol/capabilities.js
 apps/chrome-extension/protocol/profile.js
 apps/chrome-extension/protocol/tools.js

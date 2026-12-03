@@ -12,10 +12,10 @@
   "permissions": ["tabs", "scripting", "webNavigation", "nativeMessaging", "storage", "alarms", "downloads", "tabGroups"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
   "optional_permissions": ["notifications"],
-  "background": { "page": "background.html" },
+  "background": { "page": "firefox/background.html" },
   "sidebar_action": {
     "default_title": "AINSEP in Firefox",
-    "default_panel": "panel.html",
+    "default_panel": "firefox/panel.html",
     "default_icon": "icons/32.png",
     "open_at_install": false
   },

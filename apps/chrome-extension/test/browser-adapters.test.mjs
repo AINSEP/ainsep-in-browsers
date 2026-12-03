@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createChromeBrowser, permissionOrigin, safeUrl, webUrl } from '../lib/browser.js';
+import { createChromeBrowser } from '../lib/chrome-browser.js';
+import { permissionOrigin, safeUrl, webUrl } from '../lib/urls.js';
 import { acquireDebugger, withDebugger } from '../lib/debugger-lease.js';
 import { collectDiagnostics } from '../lib/diagnostics.js';
-import { createLocalExports } from '../lib/exports.js';
+import { createChromeExports } from '../lib/chrome-exports.js';
 
 const origin = 'https://fixture.test';
 const tabId = 7;
@@ -347,7 +348,7 @@ test('PDF export streams bounded bytes into an offscreen blob and returns a loca
     if (method === 'IO.read') return { data: btoa('%PDF-1.7'), base64Encoded: true, eof: true };
     return {};
   } });
-  const result = await createLocalExports(api).exportPdf(scope);
+  const result = await createChromeExports(api).exportPdf(scope);
   assert.deepEqual(result, { downloadId: 1, filename: 'ainsep-page.pdf', bytes: 8 });
   assert.deepEqual(calls.map(([name]) => name), ['attach', 'Page.printToPDF', 'IO.read', 'IO.close', 'detach']);
   assert.equal(atob(messages[0].data), '%PDF-1.7');
@@ -359,7 +360,7 @@ test('approved downloads fetch only the exact safe same-origin URL and enforce t
   const { api, messages, downloads } = fakeExports();
   const url = origin + '/report%20name.csv?scope=fixture';
   const requests = [];
-  const exporter = createLocalExports(api, { fetcher: async (address, init) => {
+  const exporter = createChromeExports(api, { fetcher: async (address, init) => {
     requests.push({ address, init });
     const response = new Response('one,two', { headers: address.endsWith('/large') ? { 'Content-Length': '9000000' } : {} });
     return Object.defineProperty(response, 'url', { value: address });

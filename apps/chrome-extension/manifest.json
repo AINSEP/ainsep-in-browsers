@@ -22,11 +22,11 @@
     "http://*/*"
   ],
   "background": {
-    "service_worker": "background.js",
+    "service_worker": "chrome/background.js",
     "type": "module"
   },
   "side_panel": {
-    "default_path": "panel.html"
+    "default_path": "chrome/panel.html"
   },
   "action": {
     "default_title": "Open AINSEP",

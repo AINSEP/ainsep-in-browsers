@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { selectTestChromium } from './test-browser.mjs';
-import { copyFiles, epoch, extensionPaths, runtimePaths, verifyManifestFiles, writeExtension } from './build-files.mjs';
+import { browserFiles, copyFiles, epoch, extensionPaths, runtimePaths, verifyManifestFiles, writeExtension } from './build-files.mjs';
 import { extensionPath, generateManifest, readBuildMetadata, verifyToolsVersion } from './build-manifest.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -55,8 +55,10 @@ async function smokeArchives(staging, storeName, localName) {
 }
 
 const extensionFiles = await extensionPaths(extension);
-verifyManifestFiles(manifest, 'chrome', extensionFiles);
-verifyManifestFiles(firefoxManifest, 'firefox', extensionFiles);
+const chromeFiles = browserFiles(extensionFiles, 'chrome');
+const firefoxFiles = browserFiles(extensionFiles, 'firefox');
+verifyManifestFiles(manifest, 'chrome', chromeFiles);
+verifyManifestFiles(firefoxManifest, 'firefox', firefoxFiles);
 
 const companionFiles = await runtimePaths(companion, new Set(['.mjs', '.js', '.json']));
 if (!companionFiles.includes('ainsep.mjs')) {
@@ -82,14 +84,14 @@ try {
   const firefox = join(staging, 'firefox');
   const agent = join(staging, 'agent');
   const local = join(staging, 'local');
-  await writeExtension(store, extension, extensionFiles, manifest);
-  await writeExtension(firefox, extension, extensionFiles, firefoxManifest);
+  await writeExtension(store, extension, chromeFiles, manifest);
+  await writeExtension(firefox, extension, firefoxFiles, firefoxManifest);
   await copyFiles(agent, agentPlugin, agentPluginFiles);
   const portableExtension = join(local, extensionPath);
   const portableFirefox = join(local, 'apps/firefox-extension');
-  await writeExtension(portableExtension, extension, extensionFiles, manifest);
+  await writeExtension(portableExtension, extension, chromeFiles, manifest);
   await copyFiles(portableExtension, extension, ['README.md']);
-  await writeExtension(portableFirefox, extension, extensionFiles, firefoxManifest);
+  await writeExtension(portableFirefox, extension, firefoxFiles, firefoxManifest);
   await copyFiles(portableFirefox, extension, ['README.md']);
   const packageFile = join(portableExtension, 'package.json');
   await writeFile(packageFile, JSON.stringify({ name: extensionPackage.name, version, private: true, type: 'module' }, null, 2) + '\n');

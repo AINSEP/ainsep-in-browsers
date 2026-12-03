@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { extensionPaths, verifyManifestFiles, writeExtension } from './build-files.mjs';
+import { browserFiles, extensionPaths, verifyManifestFiles, writeExtension } from './build-files.mjs';
 import { verifyPackageImports } from './build-imports.mjs';
 import { extensionPath, generateManifest, readBuildMetadata, verifyToolsVersion } from './build-manifest.mjs';
 
@@ -14,13 +14,14 @@ const dist = join(root, 'dist');
 async function build(browsers, mode) {
   const { version } = await readBuildMetadata(root);
   await verifyToolsVersion(extension, version);
-  const files = await extensionPaths(extension);
+  const inputs = await extensionPaths(extension);
   await mkdir(dist, { recursive: true });
   const staging = await mkdtemp(join(dist, '.build-'));
   try {
     for (const browser of browsers) {
       const directory = join(staging, browser);
       const manifest = await generateManifest(extension, browser, version, mode);
+      const files = browserFiles(inputs, browser);
       verifyManifestFiles(manifest, browser, files);
       await writeExtension(directory, extension, files, manifest);
       await verifyPackageImports(directory, files);

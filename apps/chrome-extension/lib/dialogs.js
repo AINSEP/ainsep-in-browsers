@@ -1,5 +1,5 @@
 import { acquireDebugger } from './debugger-lease.js';
-import { webUrl } from './browser.js';
+import { webUrl } from './urls.js';
 
 const lifetimeMs = 90_000;
 const sensitive = /password|passcode|token|secret|api.key|credit.card|verification.code/i;

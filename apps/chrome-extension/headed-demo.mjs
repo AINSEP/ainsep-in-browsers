@@ -246,12 +246,12 @@ try {
   const page = await protocol.attach(pageId);
   const tabTarget = (await targets()).find((target) => target.type === 'tab' && target.url === initial)?.targetId ?? pageId;
   await protocol.send('Target.activateTarget', { targetId: tabTarget });
-  const panelUrl = `chrome-extension://${extensionId}/panel.html`;
+  const panelUrl = `chrome-extension://${extensionId}/${manifest.side_panel.default_path}`;
   if (values['panel-tab']) {
     await protocol.send('Target.createTarget', { url: panelUrl, background: false });
   } else {
     const workerTarget = await retry(async () => (await targets()).find((item) =>
-      item.type === 'service_worker' && item.url === `chrome-extension://${extensionId}/background.js`), 'Ainsep’s service worker');
+      item.type === 'service_worker' && item.url === `chrome-extension://${extensionId}/${manifest.background.service_worker}`), 'Ainsep’s service worker');
     const worker = await protocol.attach(workerTarget.targetId);
     await retry(() => worker.evaluate('chrome.sidePanel.getPanelBehavior().then(behavior => behavior.openPanelOnActionClick)'),
       'Ainsep’s sidebar action registration');
