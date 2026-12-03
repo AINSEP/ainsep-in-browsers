@@ -5,8 +5,8 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import coverage from 'istanbul-lib-coverage';
 import * as prettier from 'prettier';
-import { platformTools } from '../apps/chrome-extension/protocol/capabilities.js';
-import { ainsepVersion } from '../apps/chrome-extension/protocol/tools.js';
+import { platformTools } from '../src/protocol/capabilities.js';
+import { ainsepVersion } from '../src/protocol/tools.js';
 import { measuredPercentages } from './coverage/ratchet.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -30,7 +30,7 @@ npm ci
 node scripts/capture-baseline.mjs
 \`\`\`
 
-The script runs \`node scripts/build-release.mjs\`, \`NODE_OPTIONS=--test-reporter=tap npm run test:coverage:check\`, and \`npm run lint --silent -- --format json\`. It formats the fixtures with the repository's Prettier settings.
+The script runs \`node scripts/release.mjs\`, \`NODE_OPTIONS=--test-reporter=tap npm run test:coverage:check\`, and \`npm run lint --silent -- --format json\`. It formats the fixtures with the repository's Prettier settings.
 
 The browser smokes are not part of this capture. Run them separately with disposable profiles: \`npm run smoke:release\` (Playwright's bundled Chromium or Chrome for Testing) and \`npm run smoke:firefox\` (a separate Firefox). Both passed at \`4cfafda\`.
 
@@ -54,7 +54,7 @@ function run(command, args, env = process.env) {
 }
 
 function releaseArchive(suffix) {
-  return join('dist', `${archivePrefix}-${suffix}`);
+  return join('dist/release', `${archivePrefix}-${suffix}`);
 }
 
 function archiveFiles() {
@@ -123,7 +123,7 @@ async function writeFixture(name, contents) {
 }
 
 console.log('Building the four release archives');
-run(process.execPath, ['scripts/build-release.mjs']);
+run(process.execPath, ['scripts/release.mjs']);
 console.log('Running the test suite with coverage');
 const nodeOptions = [process.env.NODE_OPTIONS, '--test-reporter=tap'].filter(Boolean).join(' ');
 const tests = testResults(run('npm', ['run', 'test:coverage:check'], { ...process.env, NODE_OPTIONS: nodeOptions }));

@@ -1,0 +1,381 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
+import { frameGeometry } from '../../../src/core/page/frame-geometry.js';
+import { createInteractionDriver } from '../../../src/chrome/interactions.js';
+import { operateOnDocument } from '../../../src/core/page/page.js';
+
+const a = { x: 40, y: 30 };
+const b = { x: 220, y: 130 };
+
+function fixture(onCommand = () => {}) {
+  const events = [];
+  const api = {
+    debugger: {
+      async attach({ tabId }) { events.push({ attach: tabId }); },
+      async detach({ tabId }) { events.push({ detach: tabId }); },
+      async sendCommand({ tabId }, method, params) {
+        events.push({ tabId, method, params });
+        onCommand(params);
+      },
+    },
+  };
+  return { events, driver: createInteractionDriver(api) };
+}
+
+test('hover dispatches a single native move after checking the target', async () => {
+  const { events, driver } = fixture();
+  let checks = 0;
+  const reveals = [];
+  const receipt = await driver.pointer({
+    tabId: 7, check: async () => { checks++; },
+    start: async (reveal) => { reveals.push(reveal); return a; },
+  });
+  assert.equal(receipt.dispatched, true);
+  assert.deepEqual(reveals, [true, false]);
+  assert.ok(checks >= 3);
+  assert.deepEqual(events, [
+    { attach: 7 },
+    { tabId: 7, method: 'Input.dispatchMouseEvent', params: { type: 'mouseMoved', ...a, button: 'none', buttons: 0, clickCount: 0 } },
+    { detach: 7 },
+  ]);
+});
+
+for (const [gesture, button, buttons, clicks] of [
+  ['click', 'left', 1, [1]], ['double', 'left', 1, [1, 2]], ['right', 'right', 2, [1]],
+]) {
+  test(`${gesture} dispatches the matching Chrome button events`, async () => {
+    const { events, driver } = fixture();
+    let resolves = 0;
+    const receipt = await driver.pointer({
+      tabId: 7, gesture, check: async () => {}, start: async () => { resolves++; return a; },
+    });
+    const mouse = events.filter(({ method }) => method === 'Input.dispatchMouseEvent').map(({ params }) => params);
+    assert.equal(receipt.dispatched, true);
+    assert.equal(resolves, 2 + clicks.length * 2);
+    assert.equal(mouse[0].type, 'mouseMoved');
+    assert.deepEqual(mouse.slice(1), clicks.flatMap((clickCount) => [
+      { type: 'mousePressed', ...a, button, buttons, clickCount },
+      { type: 'mouseReleased', ...a, button, buttons: 0, clickCount },
+    ]));
+  });
+}
+
+test('double-click stops after one click when the approved target disappears', async () => {
+  let clicked = false;
+  const { events, driver } = fixture((params) => {
+    if (params?.type === 'mouseReleased') clicked = true;
+  });
+  await assert.rejects(driver.pointer({
+    tabId: 7, gesture: 'double', check: async () => {}, start: async () => {
+      if (clicked) throw new Error('The target changed.');
+      return a;
+    },
+  }), /Chrome received the first click\. The target changed\./);
+  const buttonEvents = events.filter(({ params }) => params?.button === 'left');
+  assert.deepEqual(buttonEvents.map(({ params }) => params.type), ['mousePressed', 'mouseReleased']);
+});
+
+test('scope revoked while resolving a pointer position prevents native dispatch', async () => {
+  const { events, driver } = fixture();
+  let shared = true;
+  await assert.rejects(driver.pointer({
+    tabId: 7, gesture: 'click', check: async () => {
+      if (!shared) throw new Error('The tab is no longer shared.');
+    },
+    start: async (reveal) => {
+      await Promise.resolve();
+      if (!reveal) shared = false;
+      return a;
+    },
+  }), /The tab is no longer shared/);
+  assert.deepEqual(events, [{ attach: 7 }, { detach: 7 }]);
+});
+
+test('the click release is withheld when the approved target moves after the press', async () => {
+  let pressed = false;
+  const { events, driver } = fixture((params) => {
+    if (params?.type === 'mousePressed') pressed = true;
+  });
+  await assert.rejects(driver.pointer({
+    tabId: 7, gesture: 'click', check: async () => {}, start: async () => pressed ? b : a,
+  }), /Chrome may have received a button press\. The target moved/);
+  assert.ok(!events.some(({ params }) => params?.type === 'mouseReleased'));
+  assert.deepEqual(events.at(-1), { detach: 7 });
+});
+
+test('native click checks the effective control and known navigation before dispatch', () => {
+  const origin = 'https://fixture.test';
+  const rect = { left: 10, top: 10, right: 70, bottom: 40, width: 60, height: 30 };
+  class Element {
+    constructor(tagName, textContent) {
+      Object.assign(this, { tagName, textContent, isConnected: true, nodeType: 1 });
+    }
+    matches(selector) {
+      return selector === 'a, area' && this.tagName === 'A'
+        || selector.includes('video[controls]') && this.tagName === 'BUTTON'
+        || selector.startsWith('a[href], button');
+    }
+    getAttribute(name) { return name === 'aria-label' ? this.textContent : null; }
+    getClientRects() { return [rect]; }
+    getBoundingClientRect() { return rect; }
+    contains(other) { return other === this || other === this.child; }
+    closest() { return null; }
+  }
+  class OtherElement extends Element {}
+  const wrapper = new Element('DIV', 'Available actions');
+  wrapper.child = new Element('BUTTON', 'Choose option');
+  const link = new Element('A', 'External link');
+  link.href = 'https://other.test/start';
+  const document = { body: { childNodes: [wrapper, link] }, elementFromPoint: () => wrapper.child };
+  const window = { document };
+  window.top = window;
+  const environment = {
+    window, document, location: { origin, href: `${origin}/` }, URL, innerWidth: 200, innerHeight: 150,
+    HTMLElement: Element, HTMLButtonElement: OtherElement, HTMLInputElement: OtherElement,
+    HTMLSelectElement: OtherElement, HTMLLabelElement: OtherElement, HTMLTextAreaElement: OtherElement,
+    getComputedStyle: () => ({ visibility: 'visible', opacity: '1' }),
+  };
+  function run(operation) {
+    environment.operation = { origin, action: 'click', ...operation };
+    return runOnDocument(environment);
+  }
+  const snapshot = run({ kind: 'snapshot', snapshotId: 'check', maxElements: 10 });
+  const [wrapperRef, linkRef] = snapshot.elements.map(({ ref }) => ref);
+  assert.match(run({ kind: 'pointer-inspect', ref: linkRef }).error, /Share the destination site separately/);
+  const inspected = run({ kind: 'pointer-inspect', ref: wrapperRef });
+  const point = run({ kind: 'pointer-point', ref: wrapperRef, signature: inspected.signature });
+  assert.match(point.error, /activate a different control/);
+  const embeddedPoint = run({ kind: 'pointer-point', ref: wrapperRef, signature: inspected.signature, frameLocal: true, forAct: true });
+  assert.equal(embeddedPoint.x, 40);
+  assert.equal(embeddedPoint.y, 25);
+  const moved = run({ kind: 'act', ref: wrapperRef, signature: inspected.signature, requireLocalPoint: { x: 10, y: 10 } });
+  assert.match(moved.error, /moved after its position was verified/);
+});
+
+test('drag moves through the browser and releases at the re-checked destination', async () => {
+  const { events, driver } = fixture();
+  await driver.pointer({ tabId: 3, check: async () => {}, start: async () => a, end: async () => b });
+  const mouse = events.filter(({ method }) => method === 'Input.dispatchMouseEvent').map(({ params }) => params);
+  assert.equal(mouse[1].type, 'mousePressed');
+  assert.equal(mouse[1].x, a.x);
+  assert.ok(mouse.slice(2, -1).every(({ type, buttons }) => type === 'mouseMoved' && buttons === 1));
+  assert.deepEqual(mouse.at(-1), { type: 'mouseReleased', ...b, button: 'left', buttons: 0, clickCount: 1 });
+  assert.deepEqual(events.at(-1), { detach: 3 });
+});
+
+test('an aborted drag cancels before detaching and never dispatches a drop', async () => {
+  const abort = new AbortController();
+  const { events, driver } = fixture((params) => {
+    if (params?.type === 'mousePressed') abort.abort(new Error('Stopped'));
+  });
+  await assert.rejects(driver.pointer({
+    tabId: 3, signal: abort.signal, check: async () => {}, start: async () => a, end: async () => b,
+  }), /Stopped/);
+  assert.ok(!events.some(({ params }) => params?.type === 'mouseReleased'));
+  assert.equal(events.at(-2).method, 'Input.cancelDragging');
+  assert.deepEqual(events.at(-1), { detach: 3 });
+});
+
+test('a destination that moves before release ends the drag without dropping', async () => {
+  const { events, driver } = fixture();
+  let calls = 0;
+  await assert.rejects(driver.pointer({
+    tabId: 3, check: async () => {}, start: async () => a,
+    end: async () => ++calls <= 4 ? b : { ...b, x: b.x + 20 },
+  }), /destination moved/);
+  assert.ok(!events.some(({ params }) => params?.type === 'mouseReleased'));
+  assert.equal(events.at(-2).method, 'Input.cancelDragging');
+});
+
+test('bounded text searches return a nearby literal match and flag unscanned text', () => {
+  const origin = 'http://127.0.0.1';
+  const parentElement = {
+    isConnected: true,
+    closest: () => null,
+    getClientRects: () => [{ width: 10, height: 10 }],
+    matches: () => false,
+    getAttribute: () => null,
+  };
+  const node = { parentElement, nodeType: 3, nodeValue: `${'a'.repeat(500)} Exact [text] ${'a'.repeat(1500)} Beyond limit` };
+  const document = {
+    title: 'Fixture',
+    body: { childNodes: [node] },
+  };
+  function run(kind, query) {
+    return runOnDocument({
+      operation: { kind, query, origin }, document, location: { origin }, NodeFilter: { SHOW_TEXT: 4 },
+      getComputedStyle: () => ({ visibility: 'visible', opacity: '1' }),
+    });
+  }
+  const found = run('read-find', 'exact [text]');
+  assert.match(found.matches[0].text, /Exact \[text\]/);
+  const waited = run('wait-probe', 'Beyond limit');
+  assert.equal(waited.matched, false);
+  assert.equal(waited.omitted, true);
+});
+
+test('masking includes open shadow inputs and closed content outside its host box', () => {
+  const origin = 'https://fixture.test';
+  class Element {
+    nodeType = 1;
+    childNodes = [];
+    constructor(left, input = false) {
+      this.input = input;
+      this.rect = { left, right: left + 20, top: 10, bottom: 30 };
+    }
+    matches(selector) { return this.input && selector.startsWith('input, textarea'); }
+    getAttribute() { return null; }
+    getClientRects() { return [this.rect]; }
+  }
+  const openHost = new Element(5);
+  openHost.shadowRoot = { mode: 'open', childNodes: [new Element(10, true)] };
+  const closedHost = new Element(40);
+  const closedRoot = { mode: 'closed', childNodes: [new Element(100)] };
+  const masked = runOnDocument({
+    operation: { kind: 'mask', origin }, location: { origin }, HTMLElement: Element,
+    document: { body: { childNodes: [openHost, closedHost] }, createRange: () => ({}) },
+    visualViewport: { offsetLeft: 0, offsetTop: 0, width: 200, height: 140, pageLeft: 0, pageTop: 0 },
+    chrome: { dom: { openOrClosedShadowRoot: (element) => element === closedHost ? closedRoot : null } },
+  });
+  assert.deepEqual(structuredClone(masked.rects), [[10, 10, 20, 20], [40, 10, 20, 20], [100, 10, 20, 20]]);
+});
+
+test('native Shift+Tab sends a bounded trusted sequence and allows the approved focus change', async () => {
+  let focused = true;
+  const { events, driver } = fixture((params) => {
+    if (params?.code === 'Tab' && params.type === 'rawKeyDown') focused = false;
+  });
+  const result = await driver.keyboard({
+    tabId: 7, key: 'Tab', shift: true, check: async () => {},
+    prepare: async () => { assert.equal(events.at(-1).attach, 7); },
+    verify: async () => { assert.equal(focused, true); },
+  });
+  assert.equal(result.dispatched, true);
+  assert.deepEqual(events.filter(({ method }) => method === 'Input.dispatchKeyEvent').map(({ params }) => [
+    params.type, params.code, params.key, params.modifiers,
+  ]), [
+    ['rawKeyDown', 'ShiftLeft', 'Shift', 8], ['rawKeyDown', 'Tab', 'Tab', 8],
+    ['keyUp', 'Tab', 'Tab', 8], ['keyUp', 'ShiftLeft', 'Shift', 0],
+  ]);
+  assert.deepEqual(events.at(-1), { detach: 7 });
+});
+
+test('native keys refuse unsupported input and changed focus before dispatch', async () => {
+  const { events, driver } = fixture();
+  const options = {
+    tabId: 7, check: async () => {}, prepare: async () => {},
+    verify: async () => { throw new Error('Focus moved.'); },
+  };
+  await assert.rejects(driver.keyboard({ ...options, key: 'F12' }), /supported native key/);
+  assert.equal(events.length, 0);
+  await assert.rejects(driver.keyboard({ ...options, key: 'Enter' }), /Focus moved/);
+  assert.deepEqual(events, [{ attach: 7 }, { detach: 7 }]);
+});
+
+test('a trusted key reports partial delivery when its original document changes', async () => {
+  let currentDocument = true;
+  const { events, driver } = fixture((params) => {
+    if (params?.code === 'Enter') currentDocument = false;
+  });
+  const receipt = await driver.keyboard({
+    tabId: 7, key: 'Enter', prepare: async () => {}, verify: async () => {},
+    check: async () => { if (!currentDocument) throw new Error('Document changed.'); },
+  });
+  assert.equal(receipt.dispatched, 'unknown');
+  const commands = events.filter(({ method }) => method === 'Input.dispatchKeyEvent');
+  assert.equal(commands.length, 1);
+  assert.equal(commands[0].params.text, '\r');
+  assert.deepEqual(events.at(-1), { detach: 7 });
+});
+
+test('schema-shaped DOM reads exclude private controls, off-scope text and cross-origin links', () => {
+  const origin = 'https://fixture.test';
+  const rect = { left: 10, top: 10, right: 70, bottom: 40, width: 60, height: 30 };
+  class Element {
+    nodeType = 1;
+    isConnected = true;
+    constructor(tag, attributes = {}, children = []) {
+      this.localName = tag;
+      this.tagName = tag.toUpperCase();
+      this.attributes = attributes;
+      this.href = attributes.href;
+      this.childNodes = children.map((node) => typeof node === 'string' ? { nodeType: 3, nodeValue: node } : node);
+      for (const node of this.childNodes) node.parentElement = this;
+    }
+    matches(selectors) {
+      return selectors.split(',').some((selector) => {
+        const qualifier = /^([a-z0-9-]*)(?:\[([^=\]]+)\])?$/.exec(selector.trim());
+        if (!qualifier) return false;
+        const [, tag, attribute] = qualifier;
+        return (!tag || tag === this.localName) && (!attribute || this.getAttribute(attribute) !== null);
+      });
+    }
+    getAttribute(name) { return this.attributes[name] ?? null; }
+    getClientRects() { return [rect]; }
+    getBoundingClientRect() { return rect; }
+    closest() { return null; }
+  }
+  class OtherElement extends Element {}
+  const link = new Element('a', { href: `${origin}/policy?session=x#heading` }, ['Policy']);
+  const cross = new Element('a', { href: 'https://unshared.test/private' }, ['External']);
+  const table = new Element('table', { 'aria-label': 'Price list' });
+  const cell = new Element('td', {}, ['Apples']);
+  const row = new Element('tr', {}, [cell]);
+  row.cells = [cell];
+  table.rows = [row];
+  table.childNodes = [row];
+  const scope = new Element('section', { 'aria-label': 'Status' }, [
+    new Element('h2', {}, ['Project report']), link, cross, table,
+    new Element('span', {}, ['Card 4111 1111 1111 1111']), new Element('input', { name: 'pin' }, ['Sensitive string']),
+  ]);
+  const document = { title: 'Fixture', body: new Element('body', {}, [scope, new Element('span', {}, ['Outside scope'])]) };
+  const env = {
+    document, location: { origin, href: `${origin}/` }, URL, TextEncoder, HTMLElement: Element,
+    HTMLButtonElement: OtherElement, HTMLInputElement: OtherElement, HTMLLabelElement: OtherElement, HTMLSelectElement: OtherElement,
+    getComputedStyle: () => ({ visibility: 'visible', opacity: '1' }),
+  };
+  function run(operation) {
+    env.operation = { origin, ...operation };
+    return structuredClone(runOnDocument(env));
+  }
+  const overview = run({ kind: 'snapshot', snapshotId: 'ref', maxElements: 10 });
+  const ref = overview.elements.find(({ label }) => label === 'Status').ref;
+  const report = run({ kind: 'extract', ref, fields: [
+    { kind: 'title', name: 'page' }, { kind: 'text', name: 'reportText' },
+    { kind: 'links', name: 'safeLinks' }, { kind: 'headings', name: 'headlines', match: 'report' },
+    { kind: 'table', name: 'priceTable', match: 'price' },
+  ] });
+  assert.equal(report.fields.page, 'Fixture');
+  assert.match(report.fields.reportText, /Card \[masked\]/);
+  assert.doesNotMatch(report.fields.reportText, /Outside scope|Sensitive string|4111/);
+  assert.deepEqual(report.fields.safeLinks, [{ text: 'Policy', path: '/policy' }]);
+  assert.deepEqual(report.fields.headlines, [{ text: 'Project report', level: 2 }]);
+  assert.deepEqual(report.fields.priceTable, [['Apples']]);
+  assert.deepEqual(report.omitted, []);
+});
+function runOnDocument(environment) {
+  return runPageProbe(operateOnDocument, '../../../src/core/page/page.js', environment);
+}
+
+test('the serialized frame probe locates its own document in the parent', () => {
+  const origin = 'https://fixture.test';
+  const window = { parent: {} };
+  window.parent.frames = [{}, window];
+  window.parent.length = window.parent.frames.length;
+  assert.equal(runPageProbe(frameGeometry, '../../../src/core/page/frame-geometry.js', {
+    location: { origin }, window, operation: { kind: 'parent-index', origin },
+  }).index, 1);
+});
+
+function runPageProbe(probeFunction, file, environment) {
+  const source = String(probeFunction);
+  if (globalThis.__coverage__) {
+    // Chrome injects the serialized function, so the VM fixture needs the same test-only counters.
+    const probe = /\{\s*(cov_[a-z0-9]+)\(\)/.exec(source)?.[1];
+    const counters = globalThis.__coverage__[fileURLToPath(new URL(file, import.meta.url))];
+    if (probe && counters) environment[probe] = () => counters;
+  }
+  return runInNewContext(`(${source})(operation)`, environment);
+}

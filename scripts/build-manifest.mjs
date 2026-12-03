@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const extensionPath = 'apps/chrome-extension';
+export const extensionPath = 'src';
 const pluginPath = 'agent-plugin/ainsep-browser';
 const firefoxId = 'ainsep-in-firefox@ainsep.local';
 
@@ -16,9 +16,9 @@ export async function readBuildMetadata(root) {
   if (typeof version !== 'string' || !/^\d+(?:\.\d+){1,3}$/.test(version)) {
     throw new Error('Ainsep needs a versioned Manifest V3 manifest.');
   }
-  const extensionPackage = await readJson(join(root, extensionPath, 'package.json'));
-  if (extensionPackage.version !== version || extensionPackage.type !== 'module') {
-    throw new Error('The extension package version and module settings must match the release.');
+  const sourcePackage = await readJson(join(root, extensionPath, 'package.json'));
+  if (sourcePackage.version !== undefined || sourcePackage.type !== 'module') {
+    throw new Error('The source package must use module type and the version must come from the root package.');
   }
   for (const file of ['plugin.json', '.claude-plugin/plugin.json']) {
     const path = join(pluginPath, file);
@@ -26,7 +26,7 @@ export async function readBuildMetadata(root) {
       throw new Error(`${path} version must match the root package version (${version}).`);
     }
   }
-  return { version, extensionPackage };
+  return { version };
 }
 
 export async function verifyToolsVersion(extension, version) {
@@ -60,7 +60,7 @@ function verifyManifestIdentity(browser, manifest, overlay) {
 
 export async function generateManifest(extension, browser, version, mode = 'release') {
   const [base, overlay] = await Promise.all([
-    readJson(join(extension, 'manifest.base.json')),
+    readJson(join(extension, 'core/manifest.base.json')),
     readJson(join(extension, browser, 'manifest.json')),
   ]);
   const manifest = { ...base, ...overlay, version };

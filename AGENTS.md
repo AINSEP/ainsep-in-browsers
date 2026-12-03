@@ -4,7 +4,7 @@ Use Playwright’s bundled Chromium or a separate Chrome for Testing install for
 
 # Conventions
 
-These come from the approved [architecture plan](docs/architecture-plan.md#conventions-to-add-to-agentsmd). Paths such as `src/core` and `test/unit` describe the target layout that Phase 1 creates. Until then, apply each rule to the matching code in `apps/`.
+These come from the approved [architecture plan](docs/architecture-plan.md#conventions-to-add-to-agentsmd). Paths such as `src/core` and `test/unit` describe the target layout that Phase 1 creates.
 
 1. **Layers.** Imports go `protocol ← core ← webext ← {chrome, firefox}` and `protocol ← companion`. Core and protocol never import a browser layer.
 2. **Browser checks.** Only these may check which browser is running: `src/chrome`, `src/firefox`, `src/webext`, the manifest overlays, `companion/registration`, and the data in `protocol/capabilities.js`. Core never tests `platform === …`. It tests whether an optional port exists.

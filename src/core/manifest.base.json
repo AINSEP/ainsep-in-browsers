@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "description": "Work with an AI assistant in the tabs you share.",
+  "permissions": [
+    "tabs",
+    "scripting",
+    "webNavigation",
+    "nativeMessaging",
+    "storage",
+    "alarms",
+    "downloads",
+    "tabGroups"
+  ],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "optional_permissions": ["notifications"],
+  "action": {
+    "default_title": "Open AINSEP",
+    "default_icon": {
+      "16": "core/icons/16.png",
+      "32": "core/icons/32.png"
+    }
+  },
+  "icons": {
+    "16": "core/icons/16.png",
+    "32": "core/icons/32.png",
+    "128": "core/icons/128.png"
+  },
+  "incognito": "not_allowed"
+}
