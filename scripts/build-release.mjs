@@ -25,9 +25,10 @@ if (manifest.manifest_version !== 3 || typeof version !== 'string' || !/^\d+(?:\
 if (extensionPackage.version !== version || extensionPackage.type !== 'module') {
   throw new Error('The extension package version and module settings must match the release.');
 }
-if (firefoxManifest.manifest_version !== 3 || firefoxManifest.version !== version || firefoxManifest.name !== manifest.name
-  || !firefoxManifest.browser_specific_settings?.gecko?.id) {
-  throw new Error('The Firefox manifest must use the same name and version as Chrome and a stable add-on ID.');
+// Each browser build carries its own name (AINSEP in Chrome, AINSEP in Firefox).
+if (firefoxManifest.manifest_version !== 3 || firefoxManifest.version !== version || typeof firefoxManifest.name !== 'string'
+  || !firefoxManifest.name.trim() || !firefoxManifest.browser_specific_settings?.gecko?.id) {
+  throw new Error('The Firefox manifest must have a name, the same version as Chrome and a stable add-on ID.');
 }
 
 const assets = new Set(['.js', '.mjs', '.html', '.css', '.json', '.png', '.jpg', '.jpeg', '.svg', '.webp', '.woff2', '.wasm']);
@@ -117,11 +118,11 @@ const portablePluginFiles = [
 ];
 
 const staging = await mkdtemp(join(tmpdir(), 'ainsep-release-'));
-const storeName = `ainsep-on-browsers-${version}-chrome.zip`;
-const firefoxName = `ainsep-on-browsers-${version}-firefox.xpi`;
-const agentPluginName = `ainsep-on-browsers-${version}-agent-plugin.zip`;
-const localName = `ainsep-on-browsers-${version}-portable.zip`;
-const checksumName = `ainsep-on-browsers-${version}.sha256`;
+const storeName = `ainsep-in-browsers-${version}-chrome.zip`;
+const firefoxName = `ainsep-in-browsers-${version}-firefox.xpi`;
+const agentPluginName = `ainsep-in-browsers-${version}-agent-plugin.zip`;
+const localName = `ainsep-in-browsers-${version}-portable.zip`;
+const checksumName = `ainsep-in-browsers-${version}.sha256`;
 
 async function copyFirefox(destination) {
   await copy(destination, extension, extensionFiles.filter((file) => file !== 'manifest.json'));

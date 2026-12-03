@@ -11,14 +11,14 @@ const runFile = promisify(execFile);
 const releaseScript = 'scripts/build-release.mjs';
 const extension = 'apps/chrome-extension';
 const companion = 'apps/chrome-native-host';
-const release = 'ainsep-on-browsers-1.2.3';
+const release = 'ainsep-in-browsers-1.2.3';
 const version = '1.2.3';
 const chromeManifest = {
   manifest_version: 3, name: 'Release fixture', version,
   background: { service_worker: 'background.js' }, side_panel: { default_path: 'panel.html' },
 };
 const firefoxManifest = {
-  manifest_version: 3, name: chromeManifest.name, version,
+  manifest_version: 3, name: 'Release fixture in Firefox', version,
   background: { page: 'background.html' },
   sidebar_action: { default_panel: 'panel.html', default_icon: 'icons/panel.svg' },
   browser_specific_settings: { gecko: { id: 'fixture@ainsep.invalid' } },
@@ -129,7 +129,8 @@ test('release builder rejects invalid manifest identity, versions, and package s
     ['CommonJS package', 'package.json', { ...packageMetadata, type: 'commonjs' }, /package version and module/],
     ['Firefox V2', 'manifest.firefox.json', { ...firefoxManifest, manifest_version: 2 }, /stable add-on ID/],
     ['Firefox version mismatch', 'manifest.firefox.json', { ...firefoxManifest, version: '2.0.0' }, /stable add-on ID/],
-    ['Firefox name mismatch', 'manifest.firefox.json', { ...firefoxManifest, name: 'Different name' }, /stable add-on ID/],
+    ['missing Firefox name', 'manifest.firefox.json', { ...firefoxManifest, name: undefined }, /stable add-on ID/],
+    ['blank Firefox name', 'manifest.firefox.json', { ...firefoxManifest, name: ' ' }, /stable add-on ID/],
     ['missing Firefox browser settings', 'manifest.firefox.json', { ...firefoxManifest, browser_specific_settings: undefined }, /stable add-on ID/],
     ['missing Firefox Gecko settings', 'manifest.firefox.json', { ...firefoxManifest, browser_specific_settings: {} }, /stable add-on ID/],
     ['missing Firefox add-on ID', 'manifest.firefox.json', { ...firefoxManifest, browser_specific_settings: { gecko: {} } }, /stable add-on ID/],

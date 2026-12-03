@@ -1,6 +1,6 @@
 {
   "name": "ainsep-browser",
-  "displayName": "AINSEP on Browsers",
+  "displayName": "AINSEP in Browsers",
   "version": "0.6.0",
   "description": "Use AINSEP to inspect and act in Chrome or Firefox tabs shared with a local agent.",
   "author": {

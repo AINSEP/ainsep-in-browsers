@@ -159,7 +159,7 @@ try {
   });
   const dist = join(buildSource, 'dist');
   const version = JSON.parse(await readFile(join(root, 'apps/chrome-extension/manifest.json'), 'utf8')).version;
-  const releaseName = `ainsep-on-browsers-${version}`;
+  const releaseName = `ainsep-in-browsers-${version}`;
   const checksums = (await readFile(join(dist, releaseName + '.sha256'), 'utf8')).trim().split('\n');
   assert.equal(checksums.length, 4);
   for (const extension of ['chrome.zip', 'firefox.xpi', 'agent-plugin.zip', 'portable.zip']) {

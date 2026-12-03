@@ -101,7 +101,7 @@ export function serveMcp({ input = process.stdin, output = process.stdout, profi
       send(id, {
         protocolVersion: versions.has(params?.protocolVersion) ? params.protocolVersion : '2025-11-25',
         capabilities: { tools: {} },
-        serverInfo: { name: 'ainsep-browser', title: 'AINSEP on Browsers', version: ainsepVersion },
+        serverInfo: { name: 'ainsep-browser', title: 'AINSEP in Browsers', version: ainsepVersion },
         instructions: browserInstructions,
       });
       return;

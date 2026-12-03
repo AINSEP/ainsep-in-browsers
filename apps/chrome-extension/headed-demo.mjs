@@ -199,7 +199,7 @@ try {
   const { encodeMessage, readMessages } = await import(pathToFileURL(join(nativeHost, 'wire.mjs')));
   const manifestPath = join(extension, 'manifest.json');
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
-  assert.ok(['AINSEP on Browsers', 'Ainsep in Chrome'].includes(manifest.name));
+  assert.ok(['AINSEP in Chrome', 'AINSEP in Firefox'].includes(manifest.name));
   // A local-only pregrant keeps Chrome’s separate site-permission prompt out of this repeatable demo.
   await writeFile(manifestPath, JSON.stringify({ ...manifest, host_permissions: ['http://127.0.0.1/*'] }));
 

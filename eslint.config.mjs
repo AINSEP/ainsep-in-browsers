@@ -8,7 +8,7 @@ const injectedPageFunctions = ['apps/chrome-extension/lib/page.js', 'apps/chrome
 const tests = ['**/*.test.{js,mjs}', '**/test/**'];
 
 export default [
-  { ignores: ['dist/', 'node_modules/', '**/coverage/'] },
+  { ignores: ['dist/', 'node_modules/', '**/coverage/', 'AI-Dev-Shop/'] },
   js.configs.recommended,
   {
     files: ['**/*.{js,mjs}'],

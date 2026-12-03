@@ -54,7 +54,7 @@ try {
     if (values['dry-run']) console.log(JSON.stringify({ manifest: plan.manifest, launcher: plan.launcher, config: plan.config }, null, 2));
     else {
       await registerBrowser(plan);
-      console.log(`Registered AINSEP on Browsers for ${plan.label}. Open the sidebar and choose Connect companion.\n${plan.manifest}`);
+      console.log(`Registered AINSEP in Browsers for ${plan.label}. Open the sidebar and choose Connect companion.\n${plan.manifest}`);
     }
   } else {
     const browsers = browserTargetNames.join('|');

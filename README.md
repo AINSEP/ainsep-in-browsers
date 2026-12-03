@@ -1,4 +1,4 @@
-# AINSEP on Browsers
+# AINSEP in Browsers
 
 AINSEP brings a browser assistant to Chrome and Mozilla Firefox. The extension can work with a configured model from the sidebar or share its browser tools with a local MCP client. Tab ownership, site access, and action approvals apply to both paths.
 
@@ -32,13 +32,13 @@ Set up the companion first. In each client, use the absolute path to your Node.j
 {
   "ainsep": {
     "type": "local",
-    "command": ["/absolute/path/to/node", "/absolute/path/to/ainsep-on-browsers/apps/chrome-native-host/ainsep.mjs", "mcp"]
+    "command": ["/absolute/path/to/node", "/absolute/path/to/ainsep-in-browsers/apps/chrome-native-host/ainsep.mjs", "mcp"]
   }
 }
 ```
 
 ```sh
-agy mcp add ainsep -- /absolute/path/to/node "/absolute/path/to/ainsep-on-browsers/apps/chrome-native-host/ainsep.mjs" mcp
+agy mcp add ainsep -- /absolute/path/to/node "/absolute/path/to/ainsep-in-browsers/apps/chrome-native-host/ainsep.mjs" mcp
 ```
 
 In **Settings → External agents**, choose **Connect companion**, then ask your agent to request a tab. Review the requested tab in the sidebar and share it when prompted. Each agent session receives its own tab grant.
@@ -56,7 +56,7 @@ For Firefox, add `"--browser", "firefox"` after `"mcp"` in the client arguments.
 - `npm run build` uses the system `zip` and `unzip` commands to produce a Chrome extension ZIP, Firefox XPI, DoItForMe Agent Plugin ZIP, and portable ZIP containing both extensions, the companion, and the agent plugin sources. The archives and their checksums are written to `dist/`.
 - `npm run smoke:release` builds the archives and tests the extracted extension and companion before writing them to `dist/`.
 - `npm run smoke:firefox` builds and exercises the temporary Firefox add-on and its native companion with a loopback fixture. Set `AINSEP_FIREFOX` if Firefox is installed outside the standard macOS app location. Set `AINSEP_GECKODRIVER` to test through geckodriver.
-- `node apps/chrome-extension/headed-demo.mjs dist/ainsep-on-browsers-0.6.0-portable.zip` runs the visible macOS Chromium demo in a temporary profile.
+- `node apps/chrome-extension/headed-demo.mjs dist/ainsep-in-browsers-0.6.0-portable.zip` runs the visible macOS Chromium demo in a temporary profile.
 
 The Chromium checks use Playwright's bundled browser from its cache. `AINSEP_CHROME` can point to that executable or a separate Chrome for Testing build. Use a disposable test profile for hand-checks and reserve the regular Chrome app and profile for personal browsing.
 
@@ -72,7 +72,7 @@ The comparison uses the installed Claude in Chrome 1.0.109 bundle and the versio
 
 The [feature-by-feature audit](docs/parity.md) records the tools compared, the coverage in each browser, and the remaining gaps.
 
-| Capability | AINSEP on Browsers |
+| Capability | AINSEP in Browsers |
 | --- | --- |
 | Standalone sidebar and local AI clients | Anthropic, Gemini, and OpenAI-compatible sidebar adapters. The companion declares typed MCP tools for each browser. |
 | Page inspection | Bounded snapshots, search, waits, structured extraction, and assertions. Open shadow roots are inspectable. The sidebar can separately share an active cross-origin frame with the tab's owner. |

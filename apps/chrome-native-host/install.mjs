@@ -35,7 +35,7 @@ export function installPlan({ extensionId, entry, profile, browser = 'chrome', u
       ? `native-firefox ${quote(extensionId)} ${quote(manifest)}` : `native ${quote(origin)}`} "$@"${args}\n`,
     config: {
       name,
-      description: 'AINSEP on Browsers companion',
+      description: 'AINSEP in Browsers companion',
       path: launcher,
       type: 'stdio',
       ...(firefox ? { allowed_extensions: [extensionId] } : { allowed_origins: [origin] }),

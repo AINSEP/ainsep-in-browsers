@@ -1,4 +1,4 @@
-# AINSEP on Browsers
+# AINSEP in Browsers
 
 AINSEP is a sidebar assistant and MCP browser tool provider for Chrome and Firefox. Both paths use the extension's tab registry, document snapshots, and review controls. The browser builds share these controls and provide their own API adapters.
 

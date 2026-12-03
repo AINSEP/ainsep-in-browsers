@@ -1,10 +1,10 @@
-# AINSEP on Browsers companion
+# AINSEP in Browsers companion
 
 The companion connects the browser's Native Messaging stream to local MCP stdio clients through a private Unix socket. The extension owns the browser session and decides which tabs and actions each client can use.
 
 ## Register for Google Chrome
 
-1. Load [AINSEP on Browsers](../chrome-extension/README.md) unpacked and copy its extension ID from `chrome://extensions`.
+1. Load [AINSEP in Browsers](../chrome-extension/README.md) unpacked and copy its extension ID from `chrome://extensions`.
 2. From the repository root, substitute that ID and run the installer with Node.js 22 or later.
 
    ```sh
@@ -32,7 +32,7 @@ Add the same `--browser` value to the MCP command, for example `mcp --browser ch
 Load the Firefox build temporarily from `about:debugging#/runtime/this-firefox`. Register its stable add-on ID with Node.js 22 or later.
 
 ```sh
-node apps/chrome-native-host/ainsep.mjs install ainsep-on-browsers@ainsep.local --browser firefox
+node apps/chrome-native-host/ainsep.mjs install ainsep-in-firefox@ainsep.local --browser firefox
 ```
 
 Open the AINSEP sidebar, go to **Settings → External agents**, and choose **Connect companion**. Add `--browser firefox` to the MCP command. Chrome and Firefox use separate host registrations and sockets.
@@ -54,7 +54,7 @@ Configure any local MCP client with the absolute Node executable as the command 
 ```json
 {
   "command": "/absolute/path/to/node",
-  "args": ["/absolute/path/to/ainsep-on-browsers/apps/chrome-native-host/ainsep.mjs", "mcp"]
+  "args": ["/absolute/path/to/ainsep-in-browsers/apps/chrome-native-host/ainsep.mjs", "mcp"]
 }
 ```
 
@@ -65,6 +65,6 @@ DoItForMe currently gives each MCP tool call 30 seconds, including a batch and i
 For Codex or Claude Code, register the same command from your terminal. Replace the paths with your local paths.
 
 ```sh
-codex mcp add ainsep -- /absolute/path/to/node "/absolute/path/to/ainsep-on-browsers/apps/chrome-native-host/ainsep.mjs" mcp
-claude mcp add --transport stdio ainsep -- /absolute/path/to/node "/absolute/path/to/ainsep-on-browsers/apps/chrome-native-host/ainsep.mjs" mcp
+codex mcp add ainsep -- /absolute/path/to/node "/absolute/path/to/ainsep-in-browsers/apps/chrome-native-host/ainsep.mjs" mcp
+claude mcp add --transport stdio ainsep -- /absolute/path/to/node "/absolute/path/to/ainsep-in-browsers/apps/chrome-native-host/ainsep.mjs" mcp
 ```

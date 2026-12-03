@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const { version } = JSON.parse(await readFile(join(root, 'apps/chrome-extension/manifest.firefox.json'), 'utf8'));
-const xpi = join(root, 'dist', `ainsep-on-browsers-${version}-firefox.xpi`);
+const xpi = join(root, 'dist', `ainsep-in-browsers-${version}-firefox.xpi`);
 const webExt = join(root, 'node_modules/.bin/web-ext');
 const source = await mkdtemp(join(tmpdir(), 'ainsep-web-ext-lint-'));
 

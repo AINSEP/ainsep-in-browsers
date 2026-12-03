@@ -88,7 +88,7 @@ test('launchers record their manifest and name their socket for targets other th
   const testing = plan({ browser: 'chrome-for-testing' });
   assert.match(testing.script, /native 'chrome-extension:\/\/a{32}\/' "\$@" --browser chrome-for-testing\n$/);
   const firefox = installPlan({
-    extensionId: 'ainsep-on-browsers@ainsep.local',
+    extensionId: 'ainsep-in-firefox@ainsep.local',
     entry,
     browser: 'firefox',
     home: '/home/user',
@@ -98,7 +98,7 @@ test('launchers record their manifest and name their socket for targets other th
   // Firefox passes the manifest and add-on ID as $1 and $2, so its launcher keeps that contract.
   assert.match(
     firefox.script,
-    /native-firefox 'ainsep-on-browsers@ainsep\.local' '[^']+com\.ainsep\.firefox\.json' "\$@"\n$/,
+    /native-firefox 'ainsep-in-firefox@ainsep\.local' '[^']+com\.ainsep\.firefox\.json' "\$@"\n$/,
   );
 });
 

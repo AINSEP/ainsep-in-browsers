@@ -3,7 +3,7 @@ name: ainsep-browser
 description: Use the AINSEP MCP companion when the user asks to inspect or act in a Chrome or Firefox tab they share through AINSEP. Covers tab grants, snapshots, approved actions, and manual handoff.
 ---
 
-# AINSEP on Browsers
+# AINSEP in Browsers
 
 ## Connect to the right tab
 

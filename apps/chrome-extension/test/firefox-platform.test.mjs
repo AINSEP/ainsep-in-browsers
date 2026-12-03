@@ -65,7 +65,7 @@ test('platform defaults and Firefox filtering agree with native input validation
 
 test('Firefox keeps native host preparation and Unix socket routes separate from Chrome', () => {
   const profile = 'work';
-  const extensionId = 'ainsep-on-browsers@ainsep.local';
+  const extensionId = 'ainsep-in-firefox@ainsep.local';
   const chrome = installPlan({ extensionId: 'a'.repeat(32), profile, entry: '/extension/ainsep.mjs', home: '/user', platform: 'darwin' });
   const firefox = installPlan({ extensionId, profile, entry: '/extension/ainsep.mjs', home: '/user', platform: 'darwin', browser: 'firefox' });
   assert.equal(firefox.config.name, profileNativeHostName(profile, 'firefox'));

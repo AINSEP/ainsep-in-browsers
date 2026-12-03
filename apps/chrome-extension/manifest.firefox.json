@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "AINSEP on Browsers",
+  "name": "AINSEP in Firefox",
   "version": "0.6.0",
   "description": "Work with an AI assistant in the tabs you share.",
   "browser_specific_settings": {
     "gecko": {
-      "id": "ainsep-on-browsers@ainsep.local",
+      "id": "ainsep-in-firefox@ainsep.local",
       "strict_min_version": "153.0"
     }
   },
@@ -14,7 +14,7 @@
   "optional_permissions": ["notifications"],
   "background": { "page": "background.html" },
   "sidebar_action": {
-    "default_title": "AINSEP on Browsers",
+    "default_title": "AINSEP in Firefox",
     "default_panel": "panel.html",
     "default_icon": "icons/32.png",
     "open_at_install": false

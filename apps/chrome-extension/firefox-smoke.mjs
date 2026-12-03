@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
 const archive = process.argv[2];
-if (!archive) throw new Error('Pass a portable AINSEP on Browsers ZIP.');
+if (!archive) throw new Error('Pass a portable AINSEP in Browsers ZIP.');
 const executable = process.env.AINSEP_FIREFOX ?? '/Applications/Firefox.app/Contents/MacOS/firefox';
 const geckodriver = process.env.AINSEP_GECKODRIVER;
 const profileAlias = 'smoke_' + randomBytes(5).toString('hex');
@@ -102,7 +102,7 @@ try {
   const manifestPath = join(extension, 'manifest.json');
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
   const extensionId = manifest.browser_specific_settings.gecko.id;
-  assert.equal(manifest.name, 'AINSEP on Browsers');
+  assert.equal(manifest.name, 'AINSEP in Firefox');
   // The two grants in use are the fixture host pregrant and the sidebar's explicit tab share.
   await writeFile(manifestPath, JSON.stringify({ ...manifest, host_permissions: ['http://127.0.0.1/*'] }));
 
@@ -160,7 +160,7 @@ try {
   }
   const installed = await protocol.send('webExtension.install', { extensionData: { type: 'path', path: extension } });
   assert.equal(installed.extension, extensionId);
-  console.log(`Firefox ${capabilities.browserVersion} loaded AINSEP on Browsers ${manifest.version}.`);
+  console.log(`Firefox ${capabilities.browserVersion} loaded AINSEP in Firefox ${manifest.version}.`);
 
   const { context: page } = await protocol.send('browsingContext.create', { type: 'tab' });
   await protocol.send('browsingContext.navigate', { context: page, url: site, wait: 'complete' });

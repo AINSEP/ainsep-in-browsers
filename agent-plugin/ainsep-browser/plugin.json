@@ -5,7 +5,7 @@
   "description": "Use AINSEP to inspect and act in Chrome or Firefox tabs shared with a local agent.",
   "extensions": {
     "difm": {
-      "displayName": "AINSEP on Browsers",
+      "displayName": "AINSEP in Browsers",
       "desktopGuidance": "When the user asks to use AINSEP or a tab shared through it, read the ainsep-browser skill before calling the companion's browser tools."
     }
   },
