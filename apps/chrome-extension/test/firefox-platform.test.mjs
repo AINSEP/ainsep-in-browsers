@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createBrowser } from '../lib/browser.js';
-import { createLocalExports } from '../lib/exports.js';
+import { createFirefoxBrowser } from '../firefox/browser.js';
+import { createFirefoxExports } from '../lib/firefox-exports.js';
 import { profileNativeHostName } from '../protocol/profile.js';
 import { browserPlatform, platformTools, validatePlatformCall } from '../protocol/capabilities.js';
 import { socketPath } from '../../chrome-native-host/companion.mjs';
@@ -82,7 +82,7 @@ test('Firefox keeps native host preparation and Unix socket routes separate from
 test('Firefox uses exact document targeting and ignores frames that lack an identifier', async () => {
   const origin = 'https://fixture.test';
   let injectedInto;
-  const browser = createBrowser({
+  const browser = createFirefoxBrowser({
     webNavigation: { getAllFrames: async () => [
       { frameId: 0, documentId: 'root-document', url: origin + '/' },
       { frameId: 2, url: origin + '/iframe' },
@@ -92,7 +92,7 @@ test('Firefox uses exact document targeting and ignores frames that lack an iden
       assert.equal(args[0].origin, origin);
       return [{ documentId: 'root-document', result: { title: 'Fixture' } }];
     } },
-  }, 'firefox');
+  });
   assert.deepEqual(await browser.frames(7), [{
     frameId: 0, documentId: 'root-document', url: origin + '/', documentLifecycle: 'active',
   }]);
@@ -106,7 +106,7 @@ test('Firefox saves a bounded same-site download from its background page', asyn
   const url = origin + '/file.txt';
   const content = 'Firefox fixture bytes';
   let objectUrl;
-  const { download } = createLocalExports({
+  const { download } = createFirefoxExports({
     downloads: {
       download: async ({ url: blob, filename }) => {
         assert.equal(filename, 'ainsep-file.txt');
@@ -117,7 +117,6 @@ test('Firefox saves a bounded same-site download from its background page', asyn
       search: async () => [{ state: 'complete' }],
     },
   }, {
-    backgroundBlob: true,
     getFrames: async () => [{
       frameId: 0, documentId: 'fixture-document', documentLifecycle: 'active', url: origin + '/',
     }],

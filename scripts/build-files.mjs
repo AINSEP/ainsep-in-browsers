@@ -30,6 +30,31 @@ const manifestSources = new Set([
   join('chrome', 'manifest.json'),
   join('firefox', 'manifest.json'),
 ]);
+const chromeModules = new Set([
+  'capture.js',
+  'chrome-browser.js',
+  'chrome-exports.js',
+  'debugger-lease.js',
+  'diagnostics.js',
+  'dialogs.js',
+  'downloads.html',
+  'downloads.js',
+  'gif.js',
+  'interactions.js',
+]);
+
+export function browserFiles(files, browser) {
+  const chrome = browser === 'chrome';
+  const otherEntryFolder = chrome ? 'firefox/' : 'chrome/';
+  return files.filter((file) => {
+    if (file.startsWith(otherEntryFolder)) return false;
+    if (chrome) return file !== 'lib/firefox-exports.js';
+    if (!file.startsWith('lib/')) return true;
+    const module = file.slice('lib/'.length);
+    return !chromeModules.has(module) && !module.startsWith('visual-');
+  });
+}
+
 export const epoch = new Date('2000-01-01T00:00:00Z');
 
 export async function runtimePaths(directory, extensions, omissions = new Set(), prefix = '') {

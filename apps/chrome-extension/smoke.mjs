@@ -271,9 +271,9 @@ try {
       throw error;
     }
   }, 'navigation to the loopback fixture', 3);
-  const worker = await retry(() => target((entry) => entry.type === 'service_worker' && entry.url === `chrome-extension://${unpackedId}/background.js`), 'Ainsep service worker');
+  const worker = await retry(() => target((entry) => entry.type === 'service_worker' && entry.url === `chrome-extension://${unpackedId}/${manifest.background.service_worker}`), 'Ainsep service worker');
   if (coverageFile) await client.attach(worker.targetId, 'Extension service worker');
-  const panelUrl = new URL('panel.html', worker.url).href;
+  const panelUrl = `chrome-extension://${unpackedId}/${manifest.side_panel.default_path}`;
   const { targetId } = await client.send('Target.createTarget', { url: coverageFile ? 'about:blank' : panelUrl, background: true });
   const panel = await client.attach(targetId, 'Extension sidebar');
   if (coverageFile) await panel.command('Page.navigate', { url: panelUrl });

@@ -101,7 +101,7 @@ async function measureChrome() {
   const files = new Map(runtime.map((file) => ['/' + relative(extension, file), file]));
   const sourceFiles = new Map([
     ['operateOnDocument', join(extension, 'lib/page.js')],
-    ['frameGeometry', join(extension, 'lib/embedded.js')],
+    ['frameGeometry', join(extension, 'lib/frame-geometry.js')],
     ['observeVisualPointer', join(extension, 'lib/visual-pointer.js')],
   ]);
   let mappedProbes = 0;

@@ -11,7 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { resolvePackagePath, verifyManifestFiles } from '../../../scripts/build-files.mjs';
 import { extensionPath, generateManifest, readBuildMetadata, readJson } from '../../../scripts/build-manifest.mjs';
-import { withProtocolArchivePaths } from '../../../test/archive-baseline.mjs';
+import { expectedBrowserFiles } from '../../../test/archive-baseline.mjs';
+import { assertBrowserPackage } from '../../../test/browser-package.mjs';
 
 const runFile = promisify(execFile);
 const checkout = new URL('../../../', import.meta.url);
@@ -23,7 +24,15 @@ const browsers = { chrome: 'manifest.json', firefox: 'manifest.firefox.json' };
 for (const [browser, legacy] of Object.entries(browsers)) {
   test(`${browser} release manifest matches the baseline and legacy manifest`, async () => {
     const generated = await generateManifest(extension, browser, version);
-    assert.deepEqual(generated, await readJson(new URL(`${browser}-manifest.json`, fixtures)));
+    const baseline = await readJson(new URL(`${browser}-manifest.json`, fixtures));
+    if (browser === 'chrome') {
+      baseline.background.service_worker = 'chrome/background.js';
+      baseline.side_panel.default_path = 'chrome/panel.html';
+    } else {
+      baseline.background.page = 'firefox/background.html';
+      baseline.sidebar_action.default_panel = 'firefox/panel.html';
+    }
+    assert.deepEqual(generated, baseline);
     assert.deepEqual(generated, await readJson(join(extension, legacy)));
   });
 }
@@ -127,10 +136,12 @@ test('dev and release unpacked builds use the extension archive file lists', asy
       const ext = browser === 'chrome' ? 'zip' : 'xpi';
       const entries = await readdir(directory, { recursive: true, withFileTypes: true });
       const paths = entries.filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name));
+      const files = paths.map((path) => path.slice(directory.length + 1)).sort();
       assert.deepEqual(
-        paths.map((path) => path.slice(directory.length + 1)).sort(),
-        withProtocolArchivePaths(archives[`ainsep-in-browsers-${version}-${browser}.${ext}`]),
+        files,
+        expectedBrowserFiles(archives[`ainsep-in-browsers-${version}-${browser}.${ext}`], browser),
       );
+      await assertBrowserPackage(directory, files, browser);
       assert.deepEqual(
         await readJson(join(directory, 'manifest.json')),
         await generateManifest(extension, browser, version, mode),
@@ -146,7 +157,7 @@ test('the unpacked build fails on missing manifest and HTML assets', async (t) =
   await assert.rejects(build.run(), { stderr: /Chrome manifest entry.*icons\/128\.png/ });
   await build.put(extensionPath + '/icons/128.png', await readFile(join(extension, 'icons/128.png')));
   await build.remove(extensionPath + '/panel.css');
-  await assert.rejects(build.run('firefox'), { stderr: /panel\.html references panel\.css/ });
+  await assert.rejects(build.run('firefox'), { stderr: /panel\.html references \.\.\/panel\.css/ });
   assert.deepEqual(await readdir(build.dist), []);
 });
 

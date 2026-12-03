@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AINSEP in Browsers</title>
-  <link rel="stylesheet" href="panel.css">
+  <link rel="stylesheet" href="../panel.css">
 </head>
 <body>
   <header class="app-header">
-    <div class="identity"><img src="icons/32.png" alt=""><h1>AINSEP in Browsers</h1></div>
+    <div class="identity"><img src="../icons/32.png" alt=""><h1>AINSEP in Browsers</h1></div>
     <button id="stop" type="button" class="stop">Stop all</button>
     <nav class="panel-tabs" role="tablist" aria-label="AINSEP views">
       <button id="chat-tab" role="tab" type="button" aria-selected="true" aria-controls="pane-chat">Chat</button>
@@ -94,7 +94,6 @@
         <div class="actions">
           <button id="share" class="primary" type="button" disabled>Share with sidebar</button>
           <button id="inspect" type="button" disabled>Inspect</button>
-          <button id="capture" type="button" disabled>Screenshot</button>
           <button id="attach" type="button" hidden>Attach files</button>
           <input id="files" type="file" multiple hidden>
           <button id="release" type="button" hidden>Release</button>
@@ -110,24 +109,6 @@
           <summary>Page outline</summary>
           <ol id="elements"></ol>
         </details>
-      </section>
-
-      <section class="settings" id="visual-recording" aria-labelledby="visual-title">
-        <h2 id="visual-title">Visual recording</h2>
-        <p id="visual-status" class="secondary" role="status">Share a tab to record a local clip.</p>
-        <label class="clip-toggle"><input id="visual-follow" type="checkbox" disabled> Continue across pages on this site</label>
-        <label class="clip-toggle"><input id="visual-pointer" type="checkbox" disabled> Show pointer and click times</label>
-        <label class="clip-caption">Clip caption (optional)
-          <input id="visual-caption" type="text" maxlength="100" autocomplete="off" disabled>
-        </label>
-        <div class="actions">
-          <button id="visual-start" type="button" disabled>Record clip</button>
-          <button id="visual-stop" class="stop" type="button" hidden>Stop recording</button>
-        </div>
-        <video id="visual-preview" controls playsinline hidden></video>
-        <a id="visual-download" download="ainsep-clip.webm" hidden>Download WebM</a>
-        <a id="visual-download-gif" download="ainsep-clip.gif" hidden>Download GIF</a>
-        <button id="visual-discard" type="button" hidden>Discard clip</button>
       </section>
 
       <details class="settings" id="workflow-settings">

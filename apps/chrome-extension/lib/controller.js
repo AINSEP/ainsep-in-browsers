@@ -1,5 +1,6 @@
-import { safeUrl, webUrl } from './browser.js';
-import { frameChain } from './embedded.js';
+import { safeUrl, webUrl } from './urls.js';
+import { frameChain } from './frame-chain.js';
+import { maxAttachmentBytes } from '../protocol/limits.js';
 import { validateCall } from '../protocol/tools.js';
 
 const approvalLifetimeMs = 100_000;
@@ -8,7 +9,6 @@ const maxSessions = 24;
 const snapshotBudget = 4_600;
 const maxEmbeddedGrants = 5;
 const encoder = new TextEncoder();
-export const maxAttachmentBytes = 6 * 1024 * 1024;
 const actionNames = { browser_click: 'click', browser_type: 'type', browser_select: 'select', browser_upload: 'upload', browser_press: 'press', browser_check: 'check' };
 
 export function createController(browser, { onChange = () => {}, onOperation = () => {}, onInvalidated = () => {}, now = Date.now, newId = () => crypto.randomUUID() } = {}) {

@@ -6,10 +6,10 @@
       "strict_min_version": "153.0"
     }
   },
-  "background": { "page": "background.html" },
+  "background": { "page": "firefox/background.html" },
   "sidebar_action": {
     "default_title": "AINSEP in Firefox",
-    "default_panel": "panel.html",
+    "default_panel": "firefox/panel.html",
     "default_icon": "icons/32.png",
     "open_at_install": false
   }

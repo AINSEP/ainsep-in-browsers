@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
+import { frameGeometry } from './frame-geometry.js';
 import { createInteractionDriver } from './interactions.js';
 import { operateOnDocument } from './page.js';
 
@@ -355,11 +356,25 @@ test('schema-shaped DOM reads exclude private controls, off-scope text and cross
   assert.deepEqual(report.omitted, []);
 });
 function runOnDocument(environment) {
-  const source = String(operateOnDocument);
+  return runPageProbe(operateOnDocument, './page.js', environment);
+}
+
+test('the serialized frame probe locates its own document in the parent', () => {
+  const origin = 'https://fixture.test';
+  const window = { parent: {} };
+  window.parent.frames = [{}, window];
+  window.parent.length = window.parent.frames.length;
+  assert.equal(runPageProbe(frameGeometry, './frame-geometry.js', {
+    location: { origin }, window, operation: { kind: 'parent-index', origin },
+  }).index, 1);
+});
+
+function runPageProbe(probeFunction, file, environment) {
+  const source = String(probeFunction);
   if (globalThis.__coverage__) {
     // Chrome injects the serialized function, so the VM fixture needs the same test-only counters.
     const probe = /\{\s*(cov_[a-z0-9]+)\(\)/.exec(source)?.[1];
-    const counters = globalThis.__coverage__[fileURLToPath(new URL('./page.js', import.meta.url))];
+    const counters = globalThis.__coverage__[fileURLToPath(new URL(file, import.meta.url))];
     if (probe && counters) environment[probe] = () => counters;
   }
   return runInNewContext(`(${source})(operation)`, environment);

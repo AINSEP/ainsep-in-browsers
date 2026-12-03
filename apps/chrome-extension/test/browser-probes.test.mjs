@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { frameChain, frameGeometry } from '../lib/embedded.js';
+import { frameChain } from '../lib/frame-chain.js';
+import { frameGeometry } from '../lib/frame-geometry.js';
 import { operateOnDocument } from '../lib/page.js';
 import { observeVisualPointer } from '../lib/visual-pointer.js';
 

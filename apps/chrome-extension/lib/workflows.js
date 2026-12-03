@@ -1,4 +1,4 @@
-import { safeUrl, webUrl } from './browser.js';
+import { safeUrl, webUrl } from './urls.js';
 
 const storageKey = 'ainsepWorkflows';
 const alarmPrefix = 'ainsep.workflow.';

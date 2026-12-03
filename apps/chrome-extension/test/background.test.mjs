@@ -33,7 +33,7 @@ function panel(url) {
 test('the extension worker binds only its own sidebar and releases session grants on disconnect or Stop', async (t) => {
   const tab = { id: 7, title: 'Fixture', url: 'https://fixture.test/' };
   const origin = new URL(tab.url).origin;
-  const panelUrl = 'chrome-extension://extension-fixture/panel.html';
+  const panelUrl = 'chrome-extension://extension-fixture/chrome/panel.html';
   const settings = {};
   const api = {
     action: {},
@@ -71,14 +71,17 @@ test('the extension worker binds only its own sidebar and releases session grant
     if (previous) Object.defineProperty(globalThis, 'chrome', previous);
     else delete globalThis.chrome;
   });
-  await import('../background.js');
+  await import('../chrome/background.js');
   await api.runtime.onStartup.emit();
   assert.deepEqual(api.sidePanel.setPanelBehavior.mock.calls[0].arguments, [{ openPanelOnActionClick: true }]);
 
-  const sender = panel('https://fixture.test/panel.html');
-  await api.runtime.onConnect.emit(sender);
-  await sender.onMessage.emit({ id: 1, type: 'state', windowId: 4 });
-  assert.deepEqual(sender.messages, []);
+  for (const url of ['https://fixture.test/panel.html', api.runtime.getURL('panel.html'),
+    api.runtime.getURL('other/chrome/panel.html'), api.runtime.getURL('firefox/panel.html'), panelUrl + '?other']) {
+    const sender = panel(url);
+    await api.runtime.onConnect.emit(sender);
+    await sender.onMessage.emit({ id: 1, type: 'state', windowId: 4 });
+    assert.deepEqual(sender.messages, []);
+  }
 
   const first = panel(panelUrl);
   const second = panel(panelUrl);
@@ -111,4 +114,48 @@ test('the extension worker binds only its own sidebar and releases session grant
   assert.equal(stopped.active.owner, undefined);
   assert.equal(stopped.paused, true);
   assert.equal(stopped.workflows.paused, true);
+});
+
+test('the Firefox event page binds only the exact sidebar path and opens it from the action click', async (t) => {
+  const addon = 'moz-extension://extension-fixture/';
+  const onConnect = eventSource();
+  const onClicked = eventSource();
+  const open = t.mock.fn(async () => {});
+  const api = {
+    action: { onClicked },
+    sidebarAction: { open },
+    alarms: { onAlarm: eventSource() },
+    permissions: { onRemoved: eventSource() },
+    runtime: { getURL: (file) => addon + file, onConnect, onStartup: eventSource(), onMessage: eventSource() },
+    storage: { local: { get: async () => ({}) } },
+    tabs: {
+      onRemoved: eventSource(), onUpdated: eventSource(), onActivated: eventSource(),
+      query: async () => [],
+    },
+    webNavigation: { onCompleted: eventSource(), onCommitted: eventSource() },
+  };
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'browser');
+  Object.defineProperty(globalThis, 'browser', { configurable: true, value: api });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'browser', previous);
+    else delete globalThis.browser;
+  });
+  await import('../firefox/background.js');
+  const clicked = onClicked.emit();
+  assert.equal(open.mock.callCount(), 1);
+  await clicked;
+
+  for (const path of ['panel.html', 'chrome/panel.html', 'other/firefox/panel.html', 'firefox/panel.html#other']) {
+    const sender = panel(addon + path);
+    await onConnect.emit(sender);
+    await sender.onMessage.emit({ id: 1, type: 'state' });
+    assert.deepEqual(sender.messages, []);
+  }
+  const sidebar = panel(addon + 'firefox/panel.html');
+  await onConnect.emit(sidebar);
+  assert.equal((await sidebar.request('state')).result.visualActive, false);
+  assert.equal((await sidebar.request('visual-start')).error, 'Clip recording is unavailable in this browser.');
+  assert.equal((await sidebar.request('visual-frame')).error, 'Clip recording is unavailable in this browser.');
+  assert.equal((await sidebar.request('visual-stop')).error, undefined);
+  await sidebar.onDisconnect.emit();
 });
