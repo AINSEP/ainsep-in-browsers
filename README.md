@@ -47,8 +47,9 @@ For Firefox, add `"--browser", "firefox"` after `"mcp"` in the client arguments.
 ## Build and verify from source
 
 - `npm test` runs the controller, provider, and MCP tests.
-- After `npm ci`, `npm run test:coverage` measures the shipped JavaScript and release builder and writes coverage reports under `dist/coverage/`. `npm run test:coverage:check` requires 100% coverage. `npm run test:coverage:chrome` also collects a report from the Chromium smoke test.
-- `npm run smoke` checks the extension and companion in an isolated Playwright Chromium profile against local fixtures.
+- After `npm ci`, `npm run test:coverage` measures the shipped JavaScript and release builder and writes coverage reports under `dist/coverage/`. `npm run test:coverage:check` fails if any metric drops below the ratchet in `scripts/coverage/baseline.json`, and `npm run test:coverage:baseline` raises that baseline after coverage improves. `npm run test:coverage:chrome` also collects a report from the Chromium smoke test.
+- `npm run smoke` checks the extension and companion in an isolated Playwright Chromium or Chrome for Testing profile against local fixtures. Set `AINSEP_CHROME` to the browser binary.
+- CI (`.github/workflows/ci.yml`) runs `npm test`, the coverage ratchet, and `npm run smoke:release` in headless Chrome for Testing on Node 22.
 - `npm run build` uses the system `zip` and `unzip` commands to produce a Chrome extension ZIP, Firefox XPI, DoItForMe Agent Plugin ZIP, and portable ZIP containing both extensions, the companion, and the agent plugin sources. The archives and their checksums are written to `dist/`.
 - `npm run smoke:release` builds the archives and tests the extracted extension and companion before writing them to `dist/`.
 - `npm run smoke:firefox` builds and exercises the temporary Firefox add-on and its native companion with a loopback fixture. Set `AINSEP_FIREFOX` if Firefox is installed outside the standard macOS app location. Set `AINSEP_GECKODRIVER` to test through geckodriver.

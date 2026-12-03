@@ -12,7 +12,8 @@
     "smoke:firefox": "node scripts/build-release.mjs --smoke-firefox",
     "test:coverage": "node scripts/coverage/coverage.mjs",
     "test:coverage:check": "node scripts/coverage/coverage.mjs --check",
-    "test:coverage:chrome": "node scripts/coverage/coverage.mjs --chrome"
+    "test:coverage:chrome": "node scripts/coverage/coverage.mjs --chrome",
+    "test:coverage:baseline": "node scripts/coverage/coverage.mjs --update-baseline"
   },
   "devDependencies": {
     "istanbul-lib-coverage": "^3.2.2",

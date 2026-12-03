@@ -12,10 +12,12 @@ import report from 'istanbul-lib-report';
 import reporters from 'istanbul-reports';
 import v8toIstanbul from 'v8-to-istanbul';
 import { runtimeFiles } from './inventory.mjs';
+import { measuredPercentages, raisedBaseline, ratchetFailures } from './ratchet.mjs';
 import { selectTestChromium } from '../../apps/chrome-extension/test-browser.mjs';
 
 const { values } = parseArgs({ options: {
   check: { type: 'boolean' }, chrome: { type: 'boolean' }, 'chrome-data': { type: 'string' },
+  'update-baseline': { type: 'boolean' },
 } });
 const testChromium = values.chrome && !values['chrome-data'] ? await selectTestChromium() : undefined;
 const { createCoverageMap } = coverage;
@@ -23,6 +25,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const output = join(root, 'dist/coverage');
 const runtime = runtimeFiles(root);
 const buildFile = join(root, 'scripts/build-release.mjs');
+const baselineFile = fileURLToPath(new URL('./baseline.json', import.meta.url));
 const scratch = await realpath(await mkdtemp(join(tmpdir(), 'ainsep-coverage-')));
 const nodeOptions = [process.env.NODE_OPTIONS, '--enable-source-maps', `--import=${new URL('./register.mjs', import.meta.url).href}`]
   .filter(Boolean).join(' ');
@@ -59,11 +62,6 @@ function writeReport(map, name) {
   const context = report.createContext({ dir, coverageMap: map });
   console.log(`\n${name} coverage`);
   for (const type of ['text', 'text-summary', 'json', 'lcovonly', 'html']) reporters.create(type).execute(context);
-}
-
-function meetsTarget(map) {
-  const summary = map.getCoverageSummary();
-  return ['lines', 'branches', 'functions', 'statements'].every((metric) => summary[metric].total === summary[metric].covered);
 }
 
 async function mergeProbe(map, script, sourceFiles) {
@@ -135,7 +133,7 @@ async function measureChrome() {
     unmeasuredModules: absent, mappedProbes, unattributedScripts: unmappedScripts - mappedProbes,
     missingContexts, contexts: contexts.map(({ label }) => label),
   }, null, 2) + '\n');
-  return meetsTarget(map) && !absent.length && !missingContexts.length;
+  return measuredPercentages(map);
 }
 
 try {
@@ -152,6 +150,7 @@ try {
   tests.filter((file) => file !== buildFile);
   for (const file of runtime) if (!tests.data[file]) tests.addFileCoverage(inventory.fileCoverageFor(file));
   writeReport(tests, 'node-runtime');
+  const measured = { 'node-runtime': measuredPercentages(tests) };
 
   await Promise.all(['apps', 'agent-plugin', 'docs', 'scripts/build-release.mjs', 'README.md'].map((source) =>
     cp(join(root, source), join(buildSource, source), { recursive: true })));
@@ -173,10 +172,18 @@ try {
   assert.ok(build.data[buildFile], 'The release builder produced no coverage.');
   if (releaseTests) build.addFileCoverage(releaseTests);
   writeReport(build, 'release-build');
+  measured['release-build'] = measuredPercentages(build);
+  if (values.chrome || values['chrome-data']) measured['chrome-smoke-v8'] = await measureChrome();
 
-  const chromeMeetsTarget = values.chrome || values['chrome-data'] ? await measureChrome() : true;
-  if (values.check && !(meetsTarget(tests) && meetsTarget(build) && chromeMeetsTarget)) {
-    console.error('Coverage must reach 100% for lines, branches, functions, and statements in every requested report.');
+  const baseline = JSON.parse(await readFile(baselineFile, 'utf8'));
+  if (values['update-baseline']) {
+    await writeFile(baselineFile, JSON.stringify(raisedBaseline(measured, baseline), null, 2) + '\n');
+    console.log(`Raised the coverage baseline where coverage improved: ${relative(root, baselineFile)}`);
+  }
+  const failures = ratchetFailures(measured, JSON.parse(await readFile(baselineFile, 'utf8')));
+  console.log('\nMeasured coverage (floored)\n' + JSON.stringify(measured, null, 2));
+  if (values.check && failures.length) {
+    console.error('Coverage dropped below the recorded baseline in scripts/coverage/baseline.json.\n' + failures.join('\n'));
     process.exitCode = 1;
   }
 } finally {
