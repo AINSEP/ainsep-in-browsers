@@ -4,6 +4,7 @@ import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createController } from '../chrome-extension/lib/controller.js';
+import { capabilityProfile } from '../chrome-extension/protocol/capabilities.js';
 import { runAssistant } from '../chrome-extension/lib/providers.js';
 import { ainsepVersion, validateCall } from '../chrome-extension/protocol/tools.js';
 import { platformTools } from '../chrome-extension/protocol/capabilities.js';
@@ -27,13 +28,15 @@ test('tab ownership, approval, stale references and Stop in one shared controlle
   let acted = 0;
   const active = { id: 7, url: origin + '/', title: 'Fixture' };
   const controller = createController({
-    tab: async () => active,
-    hasAccess: async () => true,
-    frames: async () => [{ frameId: 0, documentId: navigated ? 'new' : 'first', documentLifecycle: 'active', url: active.url }],
-    run: async (_tabId, _documentId, operation) => {
-      if (operation.kind === 'inspect') return { label: 'Add note', role: 'button', signature: 'same' };
-      if (operation.kind === 'act') { acted++; return { dispatched: true, observed: 'Added' }; }
-      return { title: 'Fixture', elements: [{ ref: operation.snapshotId + ':1', role: 'button', label: 'Add note' }], omitted: false };
+    browser: {
+      tab: async () => active,
+      hasAccess: async () => true,
+      frames: async () => [{ frameId: 0, documentId: navigated ? 'new' : 'first', documentLifecycle: 'active', url: active.url }],
+      runInPage: async (_tabId, _documentId, operation) => {
+        if (operation.kind === 'inspect') return { label: 'Add note', role: 'button', signature: 'same' };
+        if (operation.kind === 'act') { acted++; return { dispatched: true, observed: 'Added' }; }
+        return { title: 'Fixture', elements: [{ ref: operation.snapshotId + ':1', role: 'button', label: 'Add note' }], omitted: false };
+      },
     },
   });
   controller.connect('panel', 'Sidebar');
@@ -78,16 +81,18 @@ test('a document check rejects a tab released while Chrome is returning the fram
   const waiting = new Promise((resolve) => { readScope = resolve; });
   const held = new Promise((resolve) => { resume = resolve; });
   const controller = createController({
-    tab: async () => active,
-    hasAccess: async () => true,
-    frames: async () => {
-      if (++queries === 2) {
-        readScope();
-        await held;
-      }
-      return frames;
+    browser: {
+      tab: async () => active,
+      hasAccess: async () => true,
+      frames: async () => {
+        if (++queries === 2) {
+          readScope();
+          await held;
+        }
+        return frames;
+      },
     },
-    capture: async () => assert.fail('The released document must not be captured.'),
+    capture: { screenshot: async () => assert.fail('The released document must not be captured.') },
   });
   controller.connect('panel', 'Sidebar');
   await controller.share({ owner: 'panel', panel: 'panel', tabId: 7, origin });
@@ -107,16 +112,18 @@ test('opening a tab does not grant it after the parent tab is released', async (
   const waiting = new Promise((resolve) => { checkChild = resolve; });
   const held = new Promise((resolve) => { resume = resolve; });
   const controller = createController({
-    tab: async (id) => id === child.id ? child : parent,
-    hasAccess: async (url) => {
-      if (url.pathname === '/child') {
-        checkChild();
-        await held;
-      }
-      return true;
+    browser: {
+      tab: async (id) => id === child.id ? child : parent,
+      hasAccess: async (url) => {
+        if (url.pathname === '/child') {
+          checkChild();
+          await held;
+        }
+        return true;
+      },
+      openTab: async () => child,
+      groupTab: async () => assert.fail('The released tab operation must not group the child.'),
     },
-    openTab: async () => child,
-    groupTab: async () => assert.fail('The released tab operation must not group the child.'),
   });
   controller.connect('panel', 'Sidebar');
   await controller.share({ owner: 'panel', panel: 'panel', tabId: 7, origin });
@@ -184,7 +191,7 @@ test('the sidebar returns browser observations through a provider tool round tri
     { choices: [{ message: { content: 'The page has one visible button.' } }] },
   ];
   const output = [];
-  await runAssistant({
+  await runAssistant({ capabilities: capabilityProfile('chrome') }, {
     config: { provider: 'openai', model: 'fixture', endpoint: 'http://127.0.0.1:5555/chat/completions', key: '' },
     prompt: 'What is on the page?', history: [], signal: new AbortController().signal,
     fetcher: async (_url, options) => {
@@ -229,18 +236,19 @@ test('visual frames stay with the requesting sidebar and are discarded after the
   const recording = createVisualRecording({
     browser: {
       activeTab: async () => ({ id: 7 }),
-      openCapture: async () => ({ frame: () => frameReady, close: async () => { closed++; } }),
+    },
+    capture: {
+      open: async () => ({ frame: () => frameReady, close: async () => { closed++; } }),
     },
     controller: { visualScope: async () => ({
       origin: 'https://site.test', documentId: 'doc',
       check: async () => { if (!onSite) throw new Error('The recorded tab navigated.'); },
     }) },
-    action: {
-      setBadgeText: async ({ text }) => { badges.push(text); },
-      setBadgeBackgroundColor: async () => {},
+    ui: {
+      setBadge: async (_tabId, text) => { badges.push(text); },
+      setBadgeColor: async () => {},
     },
-    onChange: () => {},
-  });
+  }, { onChange: () => {} });
   const { id } = await recording.start({ panel: 'sidebar', tabId: 7, windowId: 1 });
   assert.deepEqual(badges, ['REC']);
   await assert.rejects(recording.frame('another-sidebar', id), /recording ended/);

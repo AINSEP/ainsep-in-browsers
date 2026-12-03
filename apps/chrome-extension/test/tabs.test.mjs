@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createTabActions } from '../lib/tabs.js';
+import { createTabActions } from '../webext/tabs.js';
 
 function fixture() {
   const calls = [];

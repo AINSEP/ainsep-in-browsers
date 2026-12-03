@@ -11,18 +11,20 @@ test('cross-origin grants bind to the owner and both active documents', async ()
   let leaf = 'peer-a';
   const reads = [];
   const controller = createController({
-    tab: async () => ({ id: 7, url: urls.root }),
-    hasAccess: async () => true,
-    frames: async () => [
-      { frameId: 0, documentId: root, documentLifecycle: 'active', url: urls.root },
-      { frameId: 2, parentFrameId: 0, parentDocumentId: root, documentId: leaf, documentLifecycle: 'active', url: urls.child },
-    ],
-    run: async (_tabId, documentId, operation) => {
-      reads.push({ documentId, origin: operation.origin });
-      if (operation.kind === 'snapshot') {
-        return { title: documentId, elements: [{ ref: operation.snapshotId + ':1', role: 'button', label: documentId }], omitted: false };
-      }
-      return { role: 'button', label: documentId };
+    browser: {
+      tab: async () => ({ id: 7, url: urls.root }),
+      hasAccess: async () => true,
+      frames: async () => [
+        { frameId: 0, documentId: root, documentLifecycle: 'active', url: urls.root },
+        { frameId: 2, parentFrameId: 0, parentDocumentId: root, documentId: leaf, documentLifecycle: 'active', url: urls.child },
+      ],
+      runInPage: async (_tabId, documentId, operation) => {
+        reads.push({ documentId, origin: operation.origin });
+        if (operation.kind === 'snapshot') {
+          return { title: documentId, elements: [{ ref: operation.snapshotId + ':1', role: 'button', label: documentId }], omitted: false };
+        }
+        return { role: 'button', label: documentId };
+      },
     },
   });
   controller.connect('tab-owner', 'Owner');
@@ -65,37 +67,39 @@ test('an approved embedded click still needs a verified path through its parent'
   let covered = false;
   let clicks = 0;
   const controller = createController({
-    tab: async () => active,
-    hasAccess: async () => true,
-    frames: async () => [
-      { frameId: 0, documentId: 'main', documentLifecycle: 'active', url: active.url },
-      { frameId: 2, parentFrameId: 0, parentDocumentId: 'main', documentId: 'child', documentLifecycle: 'active', url: peer + '/' },
-    ],
-    run: async (_id, documentId, operation) => {
-      if (operation.kind === 'snapshot') {
-        return { title: documentId, elements: [{ ref: operation.snapshotId + ':1', role: 'button', label: documentId }], omitted: false };
-      }
-      assert.equal(documentId, 'child');
-      assert.equal(operation.origin, peer);
-      if (operation.kind === 'inspect') return { label: 'Child button', role: 'button', signature: 'same' };
-      if (operation.kind === 'pointer-point') {
-        assert.equal(operation.frameLocal, true);
-        assert.equal(operation.forAct, true);
-        return point;
-      }
-      assert.equal(operation.kind, 'act');
-      assert.deepEqual(operation.requireLocalPoint, point);
-      clicks++;
-      return { dispatched: true };
-    },
-    frameGeometry: async (_id, documentId, operation) => {
-      if (documentId === 'child') {
-        assert.deepEqual(operation, { kind: 'parent-index', origin: peer });
-        return { index: 0 };
-      }
-      assert.deepEqual(operation, { kind: 'owner-point', origin: host, index: 0, point });
-      if (covered) throw new Error('The embedded frame is covered.');
-      return { x: point.x + 10, y: point.y + 40 };
+    browser: {
+      tab: async () => active,
+      hasAccess: async () => true,
+      frames: async () => [
+        { frameId: 0, documentId: 'main', documentLifecycle: 'active', url: active.url },
+        { frameId: 2, parentFrameId: 0, parentDocumentId: 'main', documentId: 'child', documentLifecycle: 'active', url: peer + '/' },
+      ],
+      runInPage: async (_id, documentId, operation) => {
+        if (operation.kind === 'snapshot') {
+          return { title: documentId, elements: [{ ref: operation.snapshotId + ':1', role: 'button', label: documentId }], omitted: false };
+        }
+        assert.equal(documentId, 'child');
+        assert.equal(operation.origin, peer);
+        if (operation.kind === 'inspect') return { label: 'Child button', role: 'button', signature: 'same' };
+        if (operation.kind === 'pointer-point') {
+          assert.equal(operation.frameLocal, true);
+          assert.equal(operation.forAct, true);
+          return point;
+        }
+        assert.equal(operation.kind, 'act');
+        assert.deepEqual(operation.requireLocalPoint, point);
+        clicks++;
+        return { dispatched: true };
+      },
+      frameGeometry: async (_id, documentId, operation) => {
+        if (documentId === 'child') {
+          assert.deepEqual(operation, { kind: 'parent-index', origin: peer });
+          return { index: 0 };
+        }
+        assert.deepEqual(operation, { kind: 'owner-point', origin: host, index: 0, point });
+        if (covered) throw new Error('The embedded frame is covered.');
+        return { x: point.x + 10, y: point.y + 40 };
+      },
     },
   });
   controller.connect('sidebar', 'Sidebar');

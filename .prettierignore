@@ -11,8 +11,7 @@ apps/chrome-extension/lib/controller.js
 apps/chrome-extension/lib/debugger-lease.js
 apps/chrome-extension/lib/diagnostics.js
 apps/chrome-extension/lib/dialogs.js
-apps/chrome-extension/lib/downloads.js
-apps/chrome-extension/lib/extension-api.js
+apps/chrome-extension/chrome/downloads.js
 apps/chrome-extension/lib/gif.js
 apps/chrome-extension/lib/interactions.js
 apps/chrome-extension/lib/interactions.test.js
@@ -20,7 +19,7 @@ apps/chrome-extension/lib/native-companion.js
 apps/chrome-extension/lib/page.js
 apps/chrome-extension/lib/providers.js
 apps/chrome-extension/lib/scoped-document.js
-apps/chrome-extension/lib/tabs.js
+apps/chrome-extension/webext/tabs.js
 apps/chrome-extension/lib/visual-overlays.js
 apps/chrome-extension/lib/visual-panel.js
 apps/chrome-extension/lib/visual-pointer.js
@@ -44,7 +43,6 @@ apps/chrome-extension/test/controller-actions.test.mjs
 apps/chrome-extension/test/dialogs.test.mjs
 apps/chrome-extension/test/downloads.test.mjs
 apps/chrome-extension/test/embed-scope.test.mjs
-apps/chrome-extension/test/extension-api.test.mjs
 apps/chrome-extension/test/firefox-platform.test.mjs
 apps/chrome-extension/test/gif.test.mjs
 apps/chrome-extension/test/native-companion.test.mjs

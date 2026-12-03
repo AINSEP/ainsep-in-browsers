@@ -1,95 +1,87 @@
 import { createController } from './controller.js';
 import { createNativeCompanion } from './native-companion.js';
 import { createWorkflows } from './workflows.js';
-import { createTabActions } from './tabs.js';
 import { bindPanelConnections } from './panel-router.js';
 
-function startWorkflows(api, browser, controller, onChange) {
-  const workflows = createWorkflows({
-    browser,
-    controller,
-    storage: api.storage.local,
-    alarms: api.alarms,
-    onChange,
-    notify: async (title, message) => {
-      if (await api.permissions.contains({ permissions: ['notifications'] })) {
-        // The background entry sits in a browser folder, so resolve the icon from the package root.
-        const iconUrl = api.runtime.getURL('icons/128.png');
-        await api.notifications.create({ type: 'basic', title, message, iconUrl });
-      }
-    },
-  });
-  api.alarms.onAlarm.addListener((alarm) => {
+function bindWorkflowEvents(events, workflows) {
+  events.onAlarm((alarm) => {
     workflows.onAlarm(alarm).catch(console.error);
   });
-  api.webNavigation.onCompleted.addListener((event) => {
+  events.onNavigationCompleted((event) => {
     workflows.pageLoaded(event).catch(() => {});
   });
-  api.runtime.onMessage.addListener((message, sender) => {
-    if (message?.type === 'ainsep-recorded-step' && sender.id === api.runtime.id) workflows.receive(message, sender);
-  });
-  workflows.restoreAlarms().catch(console.error);
-  return workflows;
+  events.onRecordedStep(workflows.receive);
 }
 
-function bindTabEvents(api, { controller, notify, visual, dialogs, bindDetach }) {
-  api.tabs.onRemoved.addListener((id) => controller.release(id));
-  api.tabs.onReplaced?.addListener((_added, removed) => controller.release(removed));
-  api.tabs.onUpdated.addListener((id, changes) => {
+function bindTabEvents(events, { controller, notify, visual, dialogs }) {
+  events.onTabRemoved((id) => controller.release(id));
+  events.onTabReplaced((_added, removed) => controller.release(removed));
+  events.onTabUpdated((id, changes) => {
     controller.tabChanged(id, changes);
     if (changes.url || changes.title || changes.status) notify();
   });
-  api.tabs.onActivated.addListener(notify);
-  bindDetach?.(visual);
-  api.webNavigation.onCommitted.addListener((event) => {
+  events.onTabActivated(notify);
+  events.onNavigationCommitted((event) => {
     controller.frameChanged(event);
     if (event.frameId === 0) {
       void visual?.navigation(event.tabId);
       void dialogs?.stop(event.tabId)?.catch(() => {});
     }
   });
-  api.permissions.onRemoved.addListener(notify);
+  events.onPermissionRemoved(notify);
 }
 
-export function startBackground(
-  { api, platform, panelPath, makeBrowser, makeDialogs, nativeInput, makeVisual, bindDetach },
-  { newId = () => crypto.randomUUID() } = {},
-) {
-  const panels = new Set();
-  const notify = () => {
-    for (const panel of panels) {
-      try {
-        panel.postMessage({ event: 'changed' });
-      } catch {
-        panels.delete(panel);
-      }
+function notifyPanels(panels) {
+  for (const panel of panels) {
+    try {
+      panel.post({ event: 'changed' });
+    } catch {
+      panels.delete(panel);
     }
-  };
-  const dialogs = makeDialogs?.(notify);
-  const browser = { ...makeBrowser(), ...createTabActions(api), ...nativeInput?.(dialogs) };
-  const controller = createController(browser, {
-    onChange: notify,
-    onOperation: (event) => workflows.record(event),
-    onInvalidated: (tabId, reason) => {
-      if (reason === 'navigating') void visual?.navigation(tabId);
-      else void visual?.stopTab(tabId);
-      void dialogs?.stop(tabId)?.catch(() => {});
+  }
+}
+
+/** @param {import('./ports.js').Ports} ports */
+export function startBackground(ports, options = {}) {
+  const { newId = () => crypto.randomUUID() } = options;
+  const { browser, capabilities, events, recording, ui } = ports;
+  const panels = new Set();
+  const notify = () => notifyPanels(panels);
+  const dialogs = ports.dialogs?.(notify, options);
+  const controller = createController(
+    { ...ports, dialogs },
+    {
+      ...options,
+      onChange: notify,
+      onOperation: (event) => workflows.record(event),
+      onInvalidated: (tabId, reason) => {
+        if (reason === 'navigating') void visual?.navigation(tabId);
+        else void visual?.stopTab(tabId);
+        void dialogs?.stop(tabId)?.catch(() => {});
+      },
     },
-  });
-  const visual = makeVisual?.({ browser, controller, onChange: notify });
-  const workflows = startWorkflows(api, browser, controller, notify);
-  const native = createNativeCompanion(api, { platform, controller, onChange: notify });
-  api.runtime.onStartup.addListener(native.restore);
-  void native.restore();
-  bindPanelConnections(api.runtime, panelPath, {
+  );
+  const visual = recording?.create(controller, notify, options);
+  const workflows = createWorkflows(ports, { ...options, controller, onChange: notify });
+  const native = createNativeCompanion(ports, { ...options, controller, onChange: notify });
+  events.onStartup(native.restore);
+  bindPanelConnections(events, {
     panels,
     newId,
     browser,
     controller,
-    platform,
+    capabilities,
     workflows,
     native,
     visual,
+    timers: options,
   });
-  bindTabEvents(api, { controller, notify, visual, dialogs, bindDetach });
+  events.onTabDetached?.((tabId) => {
+    void visual?.stopTab(tabId);
+  });
+  bindTabEvents(events, { controller, notify, visual, dialogs });
+  bindWorkflowEvents(events, workflows);
+  ui.installActionBehavior();
+  workflows.restoreAlarms().catch(console.error);
+  void native.restore();
 }

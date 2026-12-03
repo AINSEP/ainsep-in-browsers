@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-const downloads = new URL('../lib/downloads.js', import.meta.url);
+const downloads = new URL('../chrome/downloads.js', import.meta.url);
 const ownId = 'fixture-extension';
 const fixtureId = '00000000-0000-4000-8000-00000000000f';
 

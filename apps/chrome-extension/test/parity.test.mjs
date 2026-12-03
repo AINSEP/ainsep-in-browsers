@@ -14,31 +14,34 @@ async function setup({ beforeRun = () => {}, capture, pointer, keyboard } = {}) 
   const tab = { id: tabId, url: `${origin}/settings` };
   const documentId = 'current-document';
   const operations = [];
-  const browser = {
-    tab: async () => tab,
-    hasAccess: async () => true,
-    frames: async () => [{ frameId: 0, documentLifecycle: 'active', documentId, url: tab.url }],
-    capture, pointer, keyboard,
-    async run(tabId, id, operation) {
-      assert.equal(id, documentId);
-      operations.push(operation);
-      await beforeRun(operation);
-      switch (operation.kind) {
-        case 'snapshot': return { title: 'Settings', elements: [{ ref: refA }, { ref: refB }] };
-        case 'picture-point': return { ...operation.point, role: 'button', label: 'Updates' };
-        case 'inspect': return { role: 'textbox', label: 'Examples', signature: 'signature' };
-        case 'act': return { dispatched: true, verified: true, observed: 'Observed change.' };
-        case 'wait-probe': return { matched: false, omitted: true };
-        case 'verify-ref': return { matched: true };
-        case 'extract': return { fields: { topic: 'Settings' }, omitted: [] };
-        case 'page-metrics': return { readyState: 'complete', resourceTypes: { script: 2 } };
-        case 'key-focus':
-        case 'key-verify': return { focused: true };
-        default: throw new Error(`Unexpected probe ${operation.kind}`);
-      }
+  const ports = {
+    browser: {
+      tab: async () => tab,
+      hasAccess: async () => true,
+      frames: async () => [{ frameId: 0, documentLifecycle: 'active', documentId, url: tab.url }],
+      async runInPage(tabId, id, operation) {
+        assert.equal(id, documentId);
+        operations.push(operation);
+        await beforeRun(operation);
+        switch (operation.kind) {
+          case 'snapshot': return { title: 'Settings', elements: [{ ref: refA }, { ref: refB }] };
+          case 'picture-point': return { ...operation.point, role: 'button', label: 'Updates' };
+          case 'inspect': return { role: 'textbox', label: 'Examples', signature: 'signature' };
+          case 'act': return { dispatched: true, verified: true, observed: 'Observed change.' };
+          case 'wait-probe': return { matched: false, omitted: true };
+          case 'verify-ref': return { matched: true };
+          case 'extract': return { fields: { topic: 'Settings' }, omitted: [] };
+          case 'page-metrics': return { readyState: 'complete', resourceTypes: { script: 2 } };
+          case 'key-focus':
+          case 'key-verify': return { focused: true };
+          default: throw new Error(`Unexpected probe ${operation.kind}`);
+        }
+      },
     },
+    capture: { screenshot: capture },
+    nativeInput: { pointer, keyboard },
   };
-  const controller = createController(browser);
+  const controller = createController(ports);
   controller.connect(owner, 'Test MCP client');
   controller.connect('other', 'Other client');
   await controller.share({ tabId, origin, owner, panel: owner });

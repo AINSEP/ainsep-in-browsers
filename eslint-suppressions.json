@@ -43,14 +43,6 @@
       "count": 1
     }
   },
-  "apps/chrome-extension/lib/native-companion.js": {
-    "no-empty": {
-      "count": 1
-    },
-    "sonarjs/cognitive-complexity": {
-      "count": 1
-    }
-  },
   "apps/chrome-extension/lib/page.js": {
     "max-depth": {
       "count": 19
@@ -72,28 +64,12 @@
       "count": 1
     }
   },
-  "apps/chrome-extension/lib/tabs.js": {
+  "apps/chrome-extension/webext/tabs.js": {
     "no-empty": {
       "count": 1
     }
   },
   "apps/chrome-extension/lib/visual-panel.js": {
-    "sonarjs/cognitive-complexity": {
-      "count": 1
-    }
-  },
-  "apps/chrome-extension/lib/visual-recording.js": {
-    "sonarjs/cognitive-complexity": {
-      "count": 1
-    }
-  },
-  "apps/chrome-extension/lib/workflows.js": {
-    "max-depth": {
-      "count": 1
-    },
-    "no-unused-vars": {
-      "count": 1
-    },
     "sonarjs/cognitive-complexity": {
       "count": 1
     }

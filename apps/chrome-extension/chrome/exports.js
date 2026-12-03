@@ -1,6 +1,7 @@
-import { withDebugger } from './debugger-lease.js';
-import { appendFileBytes, createFileExports } from './file-export.js';
-import { verifyDocument } from './scoped-document.js';
+import { createDownloadPort } from '../webext/downloads.js';
+import { withDebugger } from '../lib/debugger-lease.js';
+import { appendFileBytes, createFileExports } from '../lib/file-export.js';
+import { verifyDocument } from '../lib/scoped-document.js';
 
 const offscreenPage = 'lib/downloads.html';
 const channel = 'ainsep-local-file';
@@ -19,7 +20,7 @@ function asBase64(chunks, size) {
   return btoa(binary);
 }
 
-function offscreenUrl(api) {
+function offscreenUrl(api, newId) {
   let creatingDocument;
 
   async function ensureDocument() {
@@ -51,7 +52,7 @@ function offscreenUrl(api) {
 
   return async function prepareUrl(chunks, bytes, mimeType) {
     await ensureDocument();
-    const id = crypto.randomUUID();
+    const id = newId();
     const response = await api.runtime.sendMessage({
       type: channel,
       operation: 'create',
@@ -66,46 +67,48 @@ function offscreenUrl(api) {
   };
 }
 
-export function createChromeExports(api, { getFrames, ...options } = {}) {
+export function createChromeExports(api, options = {}) {
+  const { getFrames = (tabId) => api.webNavigation.getAllFrames({ tabId }), newId = () => crypto.randomUUID() } =
+    options;
   const { save, download } = createFileExports(
     {
-      downloads: api.downloads,
-      verify: (scope) => verifyDocument(api, { ...scope, getFrames }),
-      prepareUrl: offscreenUrl(api),
+      downloads: createDownloadPort(api.downloads),
+      verify: (scope) => verifyDocument(getFrames, scope),
+      prepareUrl: offscreenUrl(api, newId),
     },
     options,
   );
+  return { exportPdf: (scope) => exportPdf(api, getFrames, save, scope), download };
+}
 
-  async function exportPdf(scope) {
-    await verifyDocument(api, scope);
-    const file = await withDebugger(api, scope, async ({ send }) => {
-      await verifyDocument(api, scope);
-      const { stream } = await send('Page.printToPDF', { printBackground: true, transferMode: 'ReturnAsStream' });
-      if (!stream) throw new Error('Chrome did not produce a printable PDF stream.');
-      const chunks = [];
-      let bytes = 0;
-      try {
-        for (;;) {
-          await verifyDocument(api, scope);
-          const { data, base64Encoded, eof } = await send('IO.read', { handle: stream, size: readSize });
-          const part = base64Encoded
-            ? Uint8Array.from(atob(data), (character) => character.charCodeAt(0))
-            : new TextEncoder().encode(data);
-          bytes = appendFileBytes(chunks, part, bytes);
-          if (eof) break;
-          if (!part.length) throw new Error('Chrome returned an empty PDF stream chunk.');
-        }
-      } finally {
-        try {
-          await send('IO.close', { handle: stream });
-        } catch {
-          /* The stream may already be closed. */
-        }
+async function exportPdf(api, getFrames, save, scope) {
+  const verify = () => verifyDocument(scope.getFrames === undefined ? getFrames : scope.getFrames, scope);
+  await verify();
+  const file = await withDebugger(api, scope, async ({ send }) => {
+    await verify();
+    const { stream } = await send('Page.printToPDF', { printBackground: true, transferMode: 'ReturnAsStream' });
+    if (!stream) throw new Error('Chrome did not produce a printable PDF stream.');
+    const chunks = [];
+    let bytes = 0;
+    try {
+      for (;;) {
+        await verify();
+        const { data, base64Encoded, eof } = await send('IO.read', { handle: stream, size: readSize });
+        const part = base64Encoded
+          ? Uint8Array.from(atob(data), (character) => character.charCodeAt(0))
+          : new TextEncoder().encode(data);
+        bytes = appendFileBytes(chunks, part, bytes);
+        if (eof) break;
+        if (!part.length) throw new Error('Chrome returned an empty PDF stream chunk.');
       }
-      return { chunks, bytes };
-    });
-    return save(scope, file, 'ainsep-page.pdf', 'application/pdf');
-  }
-
-  return { exportPdf, download };
+    } finally {
+      try {
+        await send('IO.close', { handle: stream });
+      } catch {
+        /* The stream may already be closed. */
+      }
+    }
+    return { chunks, bytes };
+  });
+  return save(scope, file, 'ainsep-page.pdf', 'application/pdf');
 }

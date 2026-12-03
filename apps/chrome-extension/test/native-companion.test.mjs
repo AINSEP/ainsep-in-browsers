@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
 import test from 'node:test';
 import { createNativeCompanion } from '../lib/native-companion.js';
+import { createChromePorts } from '../chrome/ports.js';
+import { createFirefoxPorts } from '../firefox/ports.js';
 import { bridgeVersion } from '../protocol/tools.js';
 
 const enabledKey = 'ainsep-companion-enabled';
@@ -14,7 +16,8 @@ function setup(initial = {}, { platform = 'chrome', get, open, post, rejectSessi
   const ports = [];
   const changes = [];
   let finishCall;
-  const native = createNativeCompanion({
+  const buildPorts = platform === 'firefox' ? createFirefoxPorts : createChromePorts;
+  const fakeApi = {
     runtime: { connectNative(name) {
       open?.();
       const listeners = new EventEmitter();
@@ -36,8 +39,12 @@ function setup(initial = {}, { platform = 'chrome', get, open, post, rejectSessi
     } },
     storage: { local: { get: get ?? (async (name) => ({ [name]: settings[name] })),
       set: async (values) => Object.assign(settings, values) } },
+  };
+  const { storage, nativeChannel, capabilities } = buildPorts(fakeApi);
+  const native = createNativeCompanion({
+    storage, nativeChannel, capabilities,
   }, {
-    platform, onChange: () => changes.push(native.status),
+    onChange: () => changes.push(native.status),
     controller: {
       connect: (owner, label) => {
         if (rejectSession) throw new Error('Too many sessions');

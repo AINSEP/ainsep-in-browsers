@@ -184,9 +184,10 @@ function sample({ frames, rootId, origin, startedAt, includeDetail }) {
 export async function collectDiagnostics(api, scope) {
   const { tabId, origin, signal, durationMs, detail } = scope;
   const duration = Number.isFinite(durationMs) ? Math.max(250, Math.min(4000, Math.trunc(durationMs))) : 1500;
-  await verifyDocument(api, scope);
+  const { getFrames = (id) => api.webNavigation.getAllFrames({ tabId: id }) } = scope;
+  await verifyDocument(getFrames, scope);
   return withDebugger(api, scope, async ({ send }) => {
-    await verifyDocument(api, scope);
+    await verifyDocument(getFrames, scope);
     const { frameTree } = await send('Page.getFrameTree');
     const frames = sameOriginFrames(frameTree, origin);
     if (!frames.size) throw new Error('The shared tab changed before diagnostics started.');
@@ -209,13 +210,13 @@ export async function collectDiagnostics(api, scope) {
     api.debugger.onDetach.addListener(onDetach);
     api.webNavigation.onCommitted.addListener(onCommitted);
     try {
-      await verifyDocument(api, scope);
+      await verifyDocument(getFrames, scope);
       await send('Runtime.enable');
       await send('Network.enable', { maxTotalBufferSize: 0, maxResourceBufferSize: 0, maxPostDataSize: 0 });
       const samplingStarted = Date.now();
       while (Date.now() - samplingStarted < duration) {
         await delay(Math.min(200, Math.max(0, duration - (Date.now() - samplingStarted))), lifetime);
-        await verifyDocument(api, scope);
+        await verifyDocument(getFrames, scope);
       }
       lifetime.throwIfAborted();
       return { sampledMilliseconds: Date.now() - samplingStarted, ...result() };

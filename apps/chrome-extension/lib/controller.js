@@ -11,7 +11,7 @@ const maxEmbeddedGrants = 5;
 const encoder = new TextEncoder();
 const actionNames = { browser_click: 'click', browser_type: 'type', browser_select: 'select', browser_upload: 'upload', browser_press: 'press', browser_check: 'check' };
 
-export function createController(browser, { onChange = () => {}, onOperation = () => {}, onInvalidated = () => {}, now = Date.now, newId = () => crypto.randomUUID() } = {}) {
+export function createController({ browser, files, dialogs, nativeInput, capture, diagnostics }, { onChange = () => {}, onOperation = () => {}, onInvalidated = () => {}, now = Date.now, setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout, newId = () => crypto.randomUUID() } = {}) {
   const tabs = new Map();
   const clients = new Map();
   const requests = new Map();
@@ -30,14 +30,14 @@ export function createController(browser, { onChange = () => {}, onOperation = (
   function finishApproval(id, answer) {
     const pending = approvals.get(id);
     if (!pending) return;
-    clearTimeout(pending.timer);
+    clearTimer(pending.timer);
     approvals.delete(id);
     pending.resolve(answer);
     onChange();
   }
 
   function clearPicture(state) {
-    clearTimeout(state?.picture?.timer);
+    clearTimer(state?.picture?.timer);
     if (state) state.picture = undefined;
   }
 
@@ -195,7 +195,7 @@ export function createController(browser, { onChange = () => {}, onOperation = (
     const id = newId();
     return new Promise((resolve) => {
       const cancel = () => finishApproval(id, false);
-      const timer = setTimeout(cancel, approvalLifetimeMs);
+      const timer = setTimer(cancel, approvalLifetimeMs);
       approvals.set(id, {
         owner, tabId, origin, description, preview, points, label: clients.get(owner), timer,
         resolve: (answer) => {
@@ -227,7 +227,7 @@ export function createController(browser, { onChange = () => {}, onOperation = (
         const frameUrl = webUrl(frame.url);
         const embedded = frame !== main && frameChain(candidates, frame.documentId).some((entry) => webUrl(entry.url)?.origin !== url.origin);
         if (embedded && !await browser.hasAccess(frameUrl)) { skipped++; continue; }
-        const read = await browser.run(tabId, frame.documentId, {
+        const read = await browser.runInPage(tabId, frame.documentId, {
           kind: 'snapshot', origin: frameUrl.origin, snapshotId: newId(), includeText,
           maxElements: frame === main ? 40 : 10,
         });
@@ -270,7 +270,7 @@ export function createController(browser, { onChange = () => {}, onOperation = (
     const frame = entry.embedded ? await frameScope(owner, tabId, entry) : undefined;
     const request = { origin: entry.origin, action, ref, label: args.label, key: args.key, checked: args.checked };
     if (files) request.files = files.map(({ name, mimeType }) => ({ name, mimeType }));
-    const target = await browser.run(tabId, entry.documentId, { ...request, kind: 'inspect' });
+    const target = await browser.runInPage(tabId, entry.documentId, { ...request, kind: 'inspect' });
     const element = `${target.role} “${target.label}”`;
     const description = {
       type: () => `Replace text in ${element} with “${args.text.slice(0, 180)}${args.text.length > 180 ? '…' : ''}”`,
@@ -289,14 +289,14 @@ export function createController(browser, { onChange = () => {}, onOperation = (
     let requireLocalPoint;
     if (frame) {
       await frame.check();
-      requireLocalPoint = await browser.run(tabId, entry.documentId, { ...request, kind: 'pointer-point',
+      requireLocalPoint = await browser.runInPage(tabId, entry.documentId, { ...request, kind: 'pointer-point',
         signature: target.signature, frameLocal: true, forAct: true, reveal: true });
       await mapPoint(frame, requireLocalPoint);
       signal?.throwIfAborted();
     }
-    const opening = browser.dialogs?.opening(tabId);
+    const opening = dialogs?.opening(tabId);
     try {
-      const dispatch = browser.run(tabId, entry.documentId, { ...request, kind: 'act', signature: target.signature, text: args.text, files, requireLocalPoint });
+      const dispatch = browser.runInPage(tabId, entry.documentId, { ...request, kind: 'act', signature: target.signature, text: args.text, files, requireLocalPoint });
       const result = opening ? await Promise.race([
         dispatch,
         opening.result.then(() => ({ dispatched: 'queued', requiresDialog: true, observed: 'Chrome opened a JavaScript dialog. Handle it before continuing.' })),
@@ -315,22 +315,22 @@ export function createController(browser, { onChange = () => {}, onOperation = (
   }
 
   async function pressNative(owner, { tabId, ref, key, shift }, signal) {
-    if (!browser.keyboard) throw new Error('Native keys are unavailable in this browser.');
+    if (!nativeInput?.keyboard) throw new Error('Native keys are unavailable in this browser.');
     const scope = await documentScope(owner, tabId);
     const { origin, documentId, check } = scope;
     const entry = tabs.get(tabId)?.refs.get(ref);
     if (!entry) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
     if (entry.documentId !== documentId) throw new Error('Native keys are available on main-page controls.');
     const request = { origin, action: 'press', ref, key, native: true };
-    const target = await browser.run(tabId, documentId, { ...request, kind: 'inspect' });
+    const target = await browser.runInPage(tabId, documentId, { ...request, kind: 'inspect' });
     const description = `Press ${shift ? 'Shift+' : ''}${key} on ${target.role} “${target.label}” using native keyboard input`;
     if (!await ask({ owner, tabId, origin, description, signal })) throw new Error('Key press declined or cancelled.');
     await check();
     signal?.throwIfAborted();
-    const opening = browser.dialogs?.opening(tabId);
-    const probe = (kind) => browser.run(tabId, documentId, { ...request, kind, signature: target.signature });
+    const opening = dialogs?.opening(tabId);
+    const probe = (kind) => browser.runInPage(tabId, documentId, { ...request, kind, signature: target.signature });
     try {
-      const result = await browser.keyboard({ tabId, signal, check, key, shift, opening,
+      const result = await nativeInput.keyboard({ tabId, signal, check, key, shift, opening,
         prepare: () => probe('key-focus'), verify: () => probe('key-verify') });
       record(`Native key press requested on ${origin}.`);
       return { tabId, action: 'press', ...result };
@@ -464,8 +464,8 @@ export function createController(browser, { onChange = () => {}, onOperation = (
     const entry = ref && state.refs.get(ref);
     if (ref && entry?.documentId !== documentId) throw new Error('Take a fresh snapshot and choose a main-page element for the screenshot.');
     clearPicture(state);
-    const pictureId = browser.pointer && !fullPage ? newId() : undefined;
-    const image = await browser.capture({ tabId, origin, documentId, signal, imageBytes, region, elementRef: ref, pictureId, fullPage });
+    const pictureId = nativeInput?.pointer && !fullPage ? newId() : undefined;
+    const image = await capture.screenshot({ tabId, origin, documentId, signal, imageBytes, region, elementRef: ref, pictureId, fullPage });
     const expiresAt = now() + screenshotLifetimeMs;
     await check();
     const preview = `data:${image.mimeType};base64,${image.data}`;
@@ -481,7 +481,7 @@ export function createController(browser, { onChange = () => {}, onOperation = (
     if (screenshotId) {
       const picture = { id: screenshotId, documentId, expiresAt, preview, imageBytes, region, elementRef: ref, data: image.data,
         bounds: image.region ?? { x: 0, y: 0, ...image.viewport } };
-      picture.timer = setTimeout(() => {
+      picture.timer = setTimer(() => {
         if (state.picture === picture) clearPicture(state);
       }, expiresAt - now());
       picture.timer.unref?.();
@@ -496,7 +496,7 @@ export function createController(browser, { onChange = () => {}, onOperation = (
   }
 
   async function pointAtPicture(owner, { tabId, screenshotId, gesture, point, end }, signal) {
-    if (!browser.pointer) throw new Error('Screenshot pointer actions are unavailable in this browser.');
+    if (!nativeInput?.pointer) throw new Error('Screenshot pointer actions are unavailable in this browser.');
     const scope = await documentScope(owner, tabId);
     const state = tabs.get(tabId);
     const picture = state.picture;
@@ -513,17 +513,17 @@ export function createController(browser, { onChange = () => {}, onOperation = (
       await scope.check();
       if (state.picture !== picture || now() >= picture.expiresAt) throw new Error(unavailable);
     }
-    const hit = (selection, otherPoint, slot) => browser.run(tabId, scope.documentId, {
+    const hit = (selection, otherPoint, slot) => browser.runInPage(tabId, scope.documentId, {
       kind: 'picture-point', origin: scope.origin, pictureId: screenshotId, point: selection, otherPoint, slot,
     });
     try {
-      const receipt = await browser.pointer({
+      const receipt = await nativeInput.pointer({
         tabId, signal, check, start: () => hit(point, end, 'start'), end: end && (() => hit(end, point, 'end')),
         gesture: ['click', 'double', 'right'].includes(gesture) ? gesture : undefined,
         checkMotion: end && (() => hit(point, end, 'start')),
         approve: async ({ start, end: finish, session }) => {
           const verifyImage = async () => {
-            const currentImage = await browser.capture({ tabId, origin: scope.origin, documentId: scope.documentId,
+            const currentImage = await capture.screenshot({ tabId, origin: scope.origin, documentId: scope.documentId,
               signal, imageBytes: picture.imageBytes, region: picture.region, elementRef: picture.elementRef, session });
             if (currentImage.data !== picture.data || (picture.elementRef && JSON.stringify(currentImage.region) !== JSON.stringify(bounds))) {
               throw new Error('The visible screenshot changed. Take a new screenshot.');
@@ -580,13 +580,13 @@ export function createController(browser, { onChange = () => {}, onOperation = (
     const { origin, documentId, check } = frame;
     const target = reference?.documentId ?? documentId;
     const input = { origin, ref, direction, pixels };
-    const { label } = await browser.run(tabId, target, { ...input, kind: 'scroll-inspect' });
+    const { label } = await browser.runInPage(tabId, target, { ...input, kind: 'scroll-inspect' });
     if (!await ask({ owner, tabId, origin, description: `Scroll ${label} ${direction} by ${pixels} pixels`, signal })) {
       throw new Error('Scrolling declined, cancelled, or timed out.');
     }
     await check();
     signal?.throwIfAborted();
-    const result = await browser.run(tabId, target, { ...input, kind: 'scroll', label });
+    const result = await browser.runInPage(tabId, target, { ...input, kind: 'scroll', label });
     record(`Scroll dispatched on ${origin}.`);
     return { tabId, ...result };
   }
@@ -594,12 +594,12 @@ export function createController(browser, { onChange = () => {}, onOperation = (
   async function history(owner, { tabId, direction }, signal) {
     const { origin, documentId, check } = await documentScope(owner, tabId);
     const request = { origin, direction };
-    const entry = await browser.run(tabId, documentId, { ...request, kind: 'history-inspect' });
+    const entry = await browser.runInPage(tabId, documentId, { ...request, kind: 'history-inspect' });
     const description = direction === 'reload' ? `Reload ${safeUrl(entry.url)}` : `Go ${direction} to ${safeUrl(entry.url)}`;
     if (!await ask({ owner, tabId, origin, description, signal })) throw new Error('Navigation declined, cancelled, or timed out.');
     await check();
     signal?.throwIfAborted();
-    const result = await browser.run(tabId, documentId, { ...request, kind: 'history', entry });
+    const result = await browser.runInPage(tabId, documentId, { ...request, kind: 'history', entry });
     tabChanged(tabId, { status: 'loading' });
     record(`History navigation requested on ${origin}.`);
     return { tabId, ...result };
@@ -613,13 +613,13 @@ export function createController(browser, { onChange = () => {}, onOperation = (
       if (!entry) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
       const frame = entry.embedded ? await frameScope(owner, tabId, entry, scope) : undefined;
       const input = { origin: entry.origin, ref: reference, action };
-      const target = await browser.run(tabId, entry.documentId, { ...input, kind: 'pointer-inspect' });
+      const target = await browser.runInPage(tabId, entry.documentId, { ...input, kind: 'pointer-inspect' });
       return {
         label: target.label,
         origin: entry.origin,
         point: async (reveal) => {
           await frame?.check(true);
-          const local = await browser.run(tabId, entry.documentId, { ...input, kind: 'pointer-point',
+          const local = await browser.runInPage(tabId, entry.documentId, { ...input, kind: 'pointer-point',
             signature: target.signature, reveal, frameLocal: Boolean(frame) });
           return frame ? mapPoint(frame, local) : local;
         },
@@ -633,14 +633,14 @@ export function createController(browser, { onChange = () => {}, onOperation = (
     if (!await ask({ owner, tabId, origin: start.origin, description, signal })) throw new Error('Pointer action declined or cancelled.');
     await scope.check();
     signal?.throwIfAborted();
-    const receipt = await browser.pointer({ tabId, signal, check: scope.check, start: start.point, end: end?.point, gesture });
+    const receipt = await nativeInput.pointer({ tabId, signal, check: scope.check, start: start.point, end: end?.point, gesture });
     record(`Pointer action dispatched on ${scope.origin}.`);
     return { tabId, ...receipt };
   }
 
   async function find(owner, { tabId, query, frameId }) {
     const scope = frameId ? await frameScope(owner, tabId, { frameId }) : await documentScope(owner, tabId);
-    const { matches, ...facts } = await browser.run(tabId, scope.documentId, { kind: 'read-find', origin: scope.origin, query });
+    const { matches, ...facts } = await browser.runInPage(tabId, scope.documentId, { kind: 'read-find', origin: scope.origin, query });
     await scope.check();
     const refs = tabs.get(tabId).refs;
     return { tabId, untrustedPageContent: true, ...facts, matches: matches.map(({ ref, ...match }) => (
@@ -653,7 +653,7 @@ export function createController(browser, { onChange = () => {}, onOperation = (
     const entry = tabs.get(tabId)?.refs.get(ref);
     if (!entry) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
     const scope = entry.embedded ? await frameScope(owner, tabId, entry, main) : main;
-    const element = await browser.run(tabId, entry.documentId, { kind: 'read-ref', origin: scope.origin, ref });
+    const element = await browser.runInPage(tabId, entry.documentId, { kind: 'read-ref', origin: scope.origin, ref });
     await scope.check();
     return { tabId, element, untrustedPageContent: true };
   }
@@ -664,7 +664,7 @@ export function createController(browser, { onChange = () => {}, onOperation = (
     if (ref && !entry) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
     const target = entry?.embedded ? entry : frameId ? { frameId } : undefined;
     const scope = target ? await frameScope(owner, tabId, target, main) : main;
-    const extraction = await browser.run(tabId, entry?.documentId ?? scope.documentId, { kind: 'extract',
+    const extraction = await browser.runInPage(tabId, entry?.documentId ?? scope.documentId, { kind: 'extract',
       origin: scope.origin, ref, fields });
     await scope.check();
     return { tabId, ...extraction, untrustedPageContent: true };
@@ -677,7 +677,7 @@ export function createController(browser, { onChange = () => {}, onOperation = (
     const target = entry?.embedded ? entry : frameId ? { frameId } : undefined;
     const scope = target ? await frameScope(owner, tabId, target, main) : main;
     const request = ref ? { kind: 'verify-ref', ref, condition, value } : { kind: 'wait-probe', query };
-    const result = await browser.run(tabId, entry?.documentId ?? scope.documentId, { ...request, origin: scope.origin });
+    const result = await browser.runInPage(tabId, entry?.documentId ?? scope.documentId, { ...request, origin: scope.origin });
     await scope.check();
     const scanLimited = Boolean(result.omitted);
     const conditionMet = condition === 'text_absent' ? !result.matched && !scanLimited : result.matched;
@@ -686,7 +686,7 @@ export function createController(browser, { onChange = () => {}, onOperation = (
 
   async function pageMetrics(owner, { tabId }) {
     const scope = await documentScope(owner, tabId);
-    const metrics = await browser.run(tabId, scope.documentId, { kind: 'page-metrics', origin: scope.origin });
+    const metrics = await browser.runInPage(tabId, scope.documentId, { kind: 'page-metrics', origin: scope.origin });
     await scope.check();
     return { tabId, ...metrics };
   }
@@ -702,7 +702,7 @@ export function createController(browser, { onChange = () => {}, onOperation = (
       if (!entry) throw new Error('Stale or unknown form reference. Take a fresh snapshot.');
       const frame = entry.embedded ? await frameScope(owner, tabId, entry, scope) : scope;
       const name = fieldTools[kind];
-      await browser.run(tabId, entry.documentId, { kind: 'inspect', origin: entry.origin, ref,
+      await browser.runInPage(tabId, entry.documentId, { kind: 'inspect', origin: entry.origin, ref,
         action: actionNames[name], label: value.label, checked: value.checked });
       await frame.check();
       prepared.push({ name, args: { tabId, ref, ...value } });
@@ -738,12 +738,12 @@ export function createController(browser, { onChange = () => {}, onOperation = (
     do {
       signal?.throwIfAborted();
       await scope.check();
-      const probe = await browser.run(tabId, documentId, { kind: 'wait-probe', origin: scope.origin, query, ref });
+      const probe = await browser.runInPage(tabId, documentId, { kind: 'wait-probe', origin: scope.origin, query, ref });
       await scope.check();
       const matched = probe.matched === (until === 'present') && (until === 'present' || !probe.omitted);
       if (matched) return { tabId, conditionMet: true, until };
       limited ||= Boolean(probe.omitted);
-      await new Promise((resolve) => setTimeout(resolve, Math.min(200, Math.max(0, deadline - now()))));
+      await new Promise((resolve) => setTimer(resolve, Math.min(200, Math.max(0, deadline - now()))));
     } while (now() < deadline);
     return { tabId, conditionMet: false, until, timedOut: true, scanLimited: limited };
   }
@@ -783,21 +783,21 @@ export function createController(browser, { onChange = () => {}, onOperation = (
         const grouped = await browser.groupTab(child, owner, clients.get(owner));
         return { tabId: child.id, opened: true, shared: true, grouped };
       }
-      await new Promise((resolve) => setTimeout(resolve, 125));
+      await new Promise((resolve) => setTimer(resolve, 125));
     }
     return { tabId: opened.id, opened: true, shared: false, observed: 'Chrome opened the tab. Share it directly if access is still needed.' };
   }
 
   async function manageDialog(owner, { tabId, action, text }, signal) {
     const { url } = await getShared(owner, tabId);
-    if (action === 'status') return { tabId, ...browser.dialogs.status(tabId) };
+    if (action === 'status') return { tabId, ...dialogs.status(tabId) };
     if (action === 'stop') {
-      await browser.dialogs.stop(tabId);
+      await dialogs.stop(tabId);
       return { tabId, watching: false };
     }
     const scope = await documentScope(owner, tabId);
-    if (action === 'watch') return { tabId, ...await browser.dialogs.watch({ ...scope, signal }) };
-    const dialog = browser.dialogs.observed(tabId);
+    if (action === 'watch') return { tabId, ...await dialogs.watch({ ...scope, signal }) };
+    const dialog = dialogs.observed(tabId);
     if (!dialog) throw new Error('There is no observed dialog in this tab.');
     if (dialog.manual) throw new Error('Handle this dialog directly in Chrome.');
     const accept = action === 'accept';
@@ -805,7 +805,7 @@ export function createController(browser, { onChange = () => {}, onOperation = (
     if (!await ask({ owner, tabId, origin: url.origin, description, signal })) throw new Error('Dialog action declined or cancelled.');
     await scope.check();
     signal?.throwIfAborted();
-    const receipt = await browser.dialogs.respond(tabId, dialog.id, accept, text);
+    const receipt = await dialogs.respond(tabId, dialog.id, accept, text);
     record(`Handled a Chrome dialog on ${url.origin}.`);
     return { tabId, ...receipt };
   }
@@ -820,7 +820,7 @@ export function createController(browser, { onChange = () => {}, onOperation = (
         await scope.check();
         signal?.throwIfAborted();
       }
-      const sample = await browser.diagnostics({ ...scope, signal, durationMs, detail });
+      const sample = await diagnostics({ ...scope, signal, durationMs, detail });
       await scope.check();
       return { tabId, ...sample };
     }
@@ -831,7 +831,7 @@ export function createController(browser, { onChange = () => {}, onOperation = (
     if (!await ask({ owner, tabId, origin: scope.origin, description, signal })) throw new Error('Save declined or cancelled.');
     await scope.check();
     signal?.throwIfAborted();
-    const receipt = download ? await browser.download({ ...scope, signal, url: file.href }) : await browser.exportPdf({ ...scope, signal });
+    const receipt = download ? await files.download({ ...scope, signal, url: file.href }) : await files.exportPdf({ ...scope, signal });
     record(`Requested a ${download ? 'file' : 'PDF'} save from ${scope.origin}.`);
     return { tabId, ...receipt };
   }
@@ -890,7 +890,7 @@ export function createController(browser, { onChange = () => {}, onOperation = (
       return { files: [...state.files].map(([id, { name, mimeType }]) => ({ id, name, mimeType })) };
     }
     if (name === 'browser_dialog') return manageDialog(owner, input, signal);
-    if (browser.dialogs?.observed(input.tabId)) throw new Error('Handle the Chrome dialog before using other tools in this tab.');
+    if (dialogs?.observed(input.tabId)) throw new Error('Handle the Chrome dialog before using other tools in this tab.');
     if (busy.has(input.tabId)) throw new Error('This tab already has a tool call in progress.');
     busy.add(input.tabId);
     try {

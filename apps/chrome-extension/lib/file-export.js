@@ -84,19 +84,12 @@ function trackDownloads(downloads, { setTimer, clearTimer }) {
     if (['complete', 'interrupted'].includes(state)) release(id);
   }
 
-  downloads?.onChanged?.addListener(({ id, state }) => releaseFinished(id, state?.current));
+  downloads.onStateChanged(releaseFinished);
 
   return (downloadId, revoke) => {
+    // Firefox blob revocation is a candidate for alarms once they can preserve this lifetime.
     pending.set(downloadId, { revoke, timer: setTimer(() => release(downloadId), lifetimeMs) });
-    if (downloads.search) {
-      // A short file may finish before the download ID reaches the worker.
-      downloads
-        .search({ id: downloadId })
-        .then(([entry]) => {
-          releaseFinished(downloadId, entry?.state);
-        })
-        .catch(() => {});
-    }
+    downloads.readState(downloadId, (state) => releaseFinished(downloadId, state));
   };
 }
 
@@ -132,7 +125,7 @@ async function downloadFile(scope, { fetcher, verify, save }) {
 
 export function createFileExports(
   { downloads, verify, prepareUrl },
-  { fetcher = fetch, setTimer = setTimeout, clearTimer = clearTimeout } = {},
+  { fetcher = fetch, setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout } = {},
 ) {
   const track = trackDownloads(downloads, { setTimer, clearTimer });
 
@@ -143,7 +136,7 @@ export function createFileExports(
     let downloadId;
     try {
       await verify(scope);
-      downloadId = await downloads.download({ url: file.url, filename, conflictAction: 'uniquify', saveAs: false });
+      downloadId = await downloads.save(file.url, filename);
     } catch (error) {
       await file.revoke();
       throw error;

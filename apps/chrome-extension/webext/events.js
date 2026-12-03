@@ -1,0 +1,19 @@
+export function createEvents(api, onPanelConnect) {
+  return {
+    onPanelConnect,
+    onStartup: (listen) => api.runtime.onStartup.addListener(listen),
+    onAlarm: (listen) => api.alarms.onAlarm.addListener(listen),
+    onTabRemoved: (listen) => api.tabs.onRemoved.addListener(listen),
+    onTabReplaced: (listen) => api.tabs.onReplaced?.addListener(listen),
+    onTabUpdated: (listen) => api.tabs.onUpdated.addListener(listen),
+    onTabActivated: (listen) => api.tabs.onActivated.addListener(listen),
+    onNavigationCommitted: (listen) => api.webNavigation.onCommitted.addListener(listen),
+    onNavigationCompleted: (listen) => api.webNavigation.onCompleted.addListener(listen),
+    onPermissionRemoved: (listen) => api.permissions.onRemoved.addListener(listen),
+    onRecordedStep(listen) {
+      api.runtime.onMessage.addListener((message, sender) => {
+        if (message?.type === 'ainsep-recorded-step' && sender.id === api.runtime.id) listen(message, sender);
+      });
+    },
+  };
+}

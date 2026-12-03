@@ -1,23 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { bindWorkflowPanel } from '../lib/workflow-panel.js';
 
 const permissions = { async request() { return false; } };
-
-async function loadPanel() {
-  const previous = Object.getOwnPropertyDescriptor(globalThis, 'chrome');
-  Object.defineProperty(globalThis, 'chrome', {
-    configurable: true,
-    value: { runtime: { getManifest: () => ({}) }, permissions },
-  });
-  try {
-    return await import('../lib/workflow-panel.js');
-  } finally {
-    if (previous) Object.defineProperty(globalThis, 'chrome', previous);
-    else delete globalThis.chrome;
-  }
-}
-
-const { bindWorkflowPanel } = await loadPanel();
 
 class Element {
   children = [];
@@ -47,15 +32,6 @@ class Element {
   }
 }
 
-function stubGlobal(t, name, value) {
-  const previous = Object.getOwnPropertyDescriptor(globalThis, name);
-  Object.defineProperty(globalThis, name, { configurable: true, value });
-  t.after(() => {
-    if (previous) Object.defineProperty(globalThis, name, previous);
-    else delete globalThis[name];
-  });
-}
-
 const elements = [
   'workflow-unavailable', 'record-action', 'save-check', 'schedule-paused',
   'save-workflow', 'replay-form', 'workflow-list', 'cancel-record', 'resume-schedule',
@@ -73,7 +49,7 @@ const check = {
   phrase: 'In stock', minutes: 60,
 };
 
-function fixture(t) {
+function fixture() {
   const nodes = new Map(elements.map((id) => [id, new Element(id)]));
   const node = (id) => nodes.get(id);
   const requests = [];
@@ -81,30 +57,16 @@ function fixture(t) {
   const confirmations = [];
   const state = { confirm: false };
   let current;
-  const NativeFormData = globalThis.FormData;
-
-  stubGlobal(t, 'document', { getElementById: node, createElement: (tag) => new Element(tag) });
-  stubGlobal(t, 'window', { confirm: (message) => {
-    confirmations.push(message);
-    return state.confirm;
-  } });
-  stubGlobal(t, 'Option', class extends Element {
-    constructor(name, minutes) {
-      super('option');
-      this.textContent = name;
-      this.value = String(minutes);
-    }
-  });
-  stubGlobal(t, 'FormData', class extends NativeFormData {
-    constructor(form) {
-      super();
-      for (const child of form.descendants()) {
-        if (child.tag === 'input') this.append(child.name, child.value);
-      }
-    }
-  });
-
-  const binding = bindWorkflowPanel({
+  const binding = bindWorkflowPanel({ permissions }, {
+    document: { getElementById: node, createElement: (tag) => new Element(tag) },
+    confirm: (message) => {
+      confirmations.push(message);
+      return state.confirm;
+    },
+    makeOption: (name, minutes) => Object.assign(new Element('option'), { textContent: name, value: String(minutes) }),
+    readForm: (form) => Object.fromEntries([...form.descendants()]
+      .filter((child) => child.tag === 'input')
+      .map((child) => [child.name, child.value])),
     async send(request, values) {
       requests.push([request, values]);
       if (state.sendError) throw state.sendError;
@@ -138,8 +100,8 @@ function submit(form) {
   assert.equal(cancelled, true);
 }
 
-test('workflow controls reflect storage availability, tab ownership, recording, and running work', (t) => {
-  const ui = fixture(t);
+test('workflow controls reflect storage availability, tab ownership, recording, and running work', () => {
+  const ui = fixture();
   ui.render({ workflows: undefined });
   assert.equal(ui.node('workflow-unavailable').hidden, false);
   assert.equal(ui.node('record-action').disabled, true);
@@ -178,8 +140,8 @@ test('workflow controls reflect storage availability, tab ownership, recording, 
   assert.equal(action(ui.card(0), 'Run with approval').disabled, false);
 });
 
-test('saved items show their scope and scheduled status, and ask before removing a schedule', async (t) => {
-  const ui = fixture(t);
+test('saved items show their scope and scheduled status, and ask before removing a schedule', async () => {
+  const ui = fixture();
   ui.render({ workflows: { items: [{ ...recipe, due: true }, { ...check, outcome: { status: 'Phrase found.' } }], running: [] } });
   assert.equal(ui.card(0).querySelector('h2').textContent, recipe.name);
   assert.equal(ui.card(0).children[1].textContent, 'https://fixture.test/start · 1 actions');
@@ -212,8 +174,8 @@ test('saved items show their scope and scheduled status, and ask before removing
   ]);
 });
 
-test('typed workflow replay collects fresh values using the original step indexes', (t) => {
-  const ui = fixture(t);
+test('typed workflow replay collects fresh values using the original step indexes', () => {
+  const ui = fixture();
   const withTyping = { ...recipe, steps: [
     { action: 'type', label: 'First name' },
     ...recipe.steps,
@@ -263,7 +225,7 @@ test('typed workflow replay collects fresh values using the original step indexe
 });
 
 test('recording forms, schedule resumption, and notification permission report failures', async (t) => {
-  const ui = fixture(t);
+  const ui = fixture();
   ui.render({ active: { id: 29, owner: panel } });
   await ui.node('record-action').onclick();
   await ui.node('cancel-record').onclick();
@@ -296,7 +258,9 @@ test('recording forms, schedule resumption, and notification permission report f
     if (grant === 'error') throw permissionError;
     return grant;
   });
-  await alert.onclick();
+  const requesting = alert.onclick();
+  assert.equal(permission.mock.callCount(), 1, 'permission is requested in the click stack');
+  await requesting;
   assert.equal(alert.textContent, 'Enable alerts');
   grant = 'error';
   await alert.onclick();

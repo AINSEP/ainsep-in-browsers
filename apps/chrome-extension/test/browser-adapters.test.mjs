@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createChromeBrowser } from '../lib/chrome-browser.js';
+import { createChromePorts } from '../chrome/ports.js';
 import { permissionOrigin, safeUrl, webUrl } from '../lib/urls.js';
 import { acquireDebugger, withDebugger } from '../lib/debugger-lease.js';
 import { collectDiagnostics } from '../lib/diagnostics.js';
-import { createChromeExports } from '../lib/chrome-exports.js';
+import { createChromeExports } from '../chrome/exports.js';
 
 const origin = 'https://fixture.test';
 const tabId = 7;
@@ -30,7 +30,7 @@ test('Chrome adapter uses explicit window, tab and site targets', async () => {
   const url = origin + '/report';
   const activeTab = { id: tabId, url };
   const frames = [{ frameId: 0, documentId: scope.documentId, url }];
-  const browser = createChromeBrowser({
+  const ports = createChromePorts({
     tabs: {
       get: async (id) => ({ id }),
       query: async (query) => {
@@ -44,6 +44,7 @@ test('Chrome adapter uses explicit window, tab and site targets', async () => {
     webNavigation: { getAllFrames: async (request) => { assert.deepEqual(request, { tabId }); return frames; } },
     permissions: { contains: async (request) => { assert.deepEqual(request, { origins: [origin + '/*'] }); return true; } },
   });
+  const { browser, capture, diagnostics, files } = ports;
   assert.deepEqual(await browser.tab(tabId), { id: tabId });
   assert.equal(await browser.activeTab(3), activeTab);
   assert.equal(await browser.activeTab(), undefined);
@@ -52,12 +53,12 @@ test('Chrome adapter uses explicit window, tab and site targets', async () => {
   assert.equal(await browser.openBackgroundTab(url), activeTab);
   await browser.closeTab(tabId);
   assert.equal(await browser.frames(tabId), frames);
-  assert.equal(typeof browser.openCapture, 'function');
-  assert.equal(typeof browser.diagnostics, 'function');
-  assert.equal(typeof browser.exportPdf, 'function');
+  assert.equal(typeof capture.open, 'function');
+  assert.equal(typeof diagnostics, 'function');
+  assert.equal(typeof files.exportPdf, 'function');
   const signal = AbortSignal.abort(new Error('scope revoked'));
-  await assert.rejects(browser.capture({ ...scope, signal }), /scope revoked/);
-  await assert.rejects(browser.openCapture({ ...scope, signal }), /scope revoked/);
+  await assert.rejects(capture.screenshot({ ...scope, signal }), /scope revoked/);
+  await assert.rejects(capture.open({ ...scope, signal }), /scope revoked/);
 });
 
 test('Chrome adapter discards stale probe replies and preserves a named page error', async () => {
@@ -65,15 +66,16 @@ test('Chrome adapter discards stale probe replies and preserves a named page err
     [{ documentId: scope.documentId }], [{ documentId: scope.documentId, result: { error: 'Page is not ready.' } }],
     [{ documentId: scope.documentId, result: { width: 42 } }], [{ documentId: scope.documentId, result: { visible: true } }]];
   const calls = [];
-  const browser = createChromeBrowser({ scripting: { executeScript: async (request) => {
+  const ports = createChromePorts({ scripting: { executeScript: async (request) => {
     calls.push(request);
     return replies.shift();
   } } });
-  const read = () => browser.run(tabId, scope.documentId, { kind: 'snapshot', origin });
+  const { browser, recording } = ports;
+  const read = () => browser.runInPage(tabId, scope.documentId, { kind: 'snapshot', origin });
   for (let index = 0; index < 3; index++) await assert.rejects(read, /page changed/);
   await assert.rejects(read, { name: 'PageOperationError', message: 'Page is not ready.' });
   assert.deepEqual(await browser.frameGeometry(tabId, scope.documentId, { origin }), { width: 42 });
-  assert.deepEqual(await browser.visualPointer(tabId, scope.documentId, { origin }), { visible: true });
+  assert.deepEqual(await recording.observePointer(tabId, scope.documentId, { origin }), { visible: true });
   assert.equal(new Set(calls.map(({ func }) => func)).size, 3);
   for (const { target, args } of calls) {
     assert.deepEqual(target, { tabId, documentIds: [scope.documentId] });
@@ -188,7 +190,7 @@ test('diagnostics expose bounded same-origin metadata without reading or returni
     return {};
   } });
 
-  const result = await createChromeBrowser(api).diagnostics({ ...scope, durationMs: 250 });
+  const result = await createChromePorts(api).diagnostics({ ...scope, durationMs: 250 });
   assert.deepEqual(result.console, { levels: { warning: 1 }, uncaughtExceptions: 1 });
   assert.deepEqual(result.network, {
     requests: 3, redirects: 1, httpErrors: 1, methods: { GET: 3 }, resourceTypes: { Fetch: 3 },

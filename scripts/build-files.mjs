@@ -32,13 +32,10 @@ const manifestSources = new Set([
 ]);
 const chromeModules = new Set([
   'capture.js',
-  'chrome-browser.js',
-  'chrome-exports.js',
   'debugger-lease.js',
   'diagnostics.js',
   'dialogs.js',
   'downloads.html',
-  'downloads.js',
   'gif.js',
   'interactions.js',
 ]);
@@ -48,7 +45,7 @@ export function browserFiles(files, browser) {
   const otherEntryFolder = chrome ? 'firefox/' : 'chrome/';
   return files.filter((file) => {
     if (file.startsWith(otherEntryFolder)) return false;
-    if (chrome) return file !== 'lib/firefox-exports.js';
+    if (chrome) return true;
     if (!file.startsWith('lib/')) return true;
     const module = file.slice('lib/'.length);
     return !chromeModules.has(module) && !module.startsWith('visual-');

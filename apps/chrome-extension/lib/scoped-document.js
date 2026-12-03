@@ -1,4 +1,4 @@
-export async function verifyDocument(api, { tabId, documentId, origin, signal, check, getFrames = (id) => api.webNavigation.getAllFrames({ tabId: id }) }) {
+export async function verifyDocument(getFrames, { tabId, documentId, origin, signal, check }) {
   signal?.throwIfAborted();
   const frames = await getFrames(tabId);
   const root = frames?.find(({ frameId }) => frameId === 0);

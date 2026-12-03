@@ -1,7 +1,6 @@
 import { startPanel } from '../lib/panel-core.js';
+import { createFirefoxPorts } from './ports.js';
 
-startPanel({
-  api: globalThis.browser ?? globalThis.chrome,
-  platform: 'firefox',
+startPanel(createFirefoxPorts(globalThis.browser ?? globalThis.chrome), {
   window,
 });

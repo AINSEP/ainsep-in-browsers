@@ -1,0 +1,60 @@
+/**
+ * An extension message channel. A native disconnect can carry the browser's
+ * error message. Read it inside the WebExtension disconnect callback.
+ *
+ * @typedef {object} Channel
+ * @property {(message: object) => void} post
+ * @property {(listener: (message: object) => void) => void} onMessage
+ * @property {(listener: (error?: string) => void) => void} onClose
+ * @property {() => void} disconnect
+ */
+
+/**
+ * @typedef {object} StorageArea
+ * @property {(key: string) => Promise<object>} get
+ * @property {(items: object) => Promise<void>} set
+ */
+
+/**
+ * @typedef {object} Browser
+ * @property {(tabId: number) => Promise<object>} tab
+ * @property {(windowId?: number) => Promise<object | undefined>} activeTab
+ * @property {(tabId: number) => Promise<object[] | null>} frames
+ * @property {(url: URL) => Promise<boolean>} hasAccess
+ * @property {(tabId: number, url: string) => Promise<object>} navigate
+ * @property {(url: string, opener: object) => Promise<object>} openTab
+ * @property {(url: string) => Promise<object>} openBackgroundTab
+ * @property {(tabId: number) => Promise<object>} focusTab
+ * @property {(tabId: number) => Promise<void>} closeTab
+ * @property {(tab: object, owner: string, label: string) => Promise<boolean>} groupTab
+ * @property {(owner: string) => void} forgetOwner
+ * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} runInPage
+ * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} frameGeometry
+ */
+
+/**
+ * The background and sidebar receive the same port profile. Optional members
+ * supply engine-specific operations. The background owns the dialog and
+ * recording instances and the listeners that observe their lifetimes.
+ *
+ * @typedef {object} Ports
+ * @property {Browser} browser
+ * @property {{ download: Function, exportPdf?: Function }} files
+ * @property {{ connect: (host: string) => Channel }} nativeChannel
+ * @property {{ connect: () => Channel }} panelChannel
+ * @property {{ local: StorageArea, session: StorageArea }} storage
+ * @property {{ create: Function, get: Function, clear: Function }} alarms
+ * @property {{ request: (request: object) => Promise<boolean> }} permissions
+ * @property {{ show: (title: string, message: string) => Promise<void> }} notifications
+ * @property {{ installActionBehavior: Function, currentWindow: Function, setBadge: Function, setBadgeColor: Function }} ui
+ * @property {Record<string, Function>} events
+ * @property {{ nativeHostName: string, tools: () => object[], validateCall: Function }} capabilities
+ * @property {string} label
+ * @property {{ pointer: Function, keyboard: Function }} [nativeInput]
+ * @property {{ screenshot: Function, open: Function }} [capture]
+ * @property {Function} [dialogs]
+ * @property {Function} [diagnostics]
+ * @property {{ create: Function, observePointer: Function }} [recording]
+ */
+
+export {};
