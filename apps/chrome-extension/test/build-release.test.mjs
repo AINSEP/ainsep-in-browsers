@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -11,6 +11,9 @@ const runFile = promisify(execFile);
 const releaseScript = 'scripts/build-release.mjs';
 const extension = 'apps/chrome-extension';
 const companion = 'apps/chrome-native-host';
+const chromeOverlay = extension + '/chrome/manifest.json';
+const firefoxOverlay = extension + '/firefox/manifest.json';
+const releaseScripts = [releaseScript, 'scripts/build-files.mjs', 'scripts/build-manifest.mjs'];
 const release = 'ainsep-in-browsers-1.2.3';
 const version = '1.2.3';
 const chromeManifest = {
@@ -21,9 +24,26 @@ const firefoxManifest = {
   manifest_version: 3, name: 'Release fixture in Firefox', version,
   background: { page: 'background.html' },
   sidebar_action: { default_panel: 'panel.html', default_icon: 'icons/panel.svg' },
-  browser_specific_settings: { gecko: { id: 'fixture@ainsep.invalid' } },
+  browser_specific_settings: { gecko: { id: 'ainsep-in-firefox@ainsep.local' } },
 };
 const packageMetadata = { name: 'release-fixture', version, private: true, type: 'module' };
+
+const expectedArchiveFiles = {
+  'README.md': 'Release fixture',
+  'docs/parity.md': 'Parity fixture',
+  'agent-plugin/README.md': 'Plugin fixture',
+  'agent-plugin/.agents/plugins/marketplace.json': '{}',
+  'agent-plugin/ainsep-browser/.claude-plugin/plugin.json': JSON.stringify({ version }),
+  'agent-plugin/ainsep-browser/plugin.json': JSON.stringify({ version }),
+  'agent-plugin/ainsep-browser/skills/ainsep-browser/SKILL.md': 'Skill fixture',
+  [extension + '/README.md']: 'Extension fixture',
+  [extension + '/background.js']: '// extension worker',
+  [extension + '/background.html']: '<title>Background</title>',
+  [extension + '/panel.html']: '<title>Panel</title>',
+  [extension + '/icons/panel.svg']: '<svg></svg>',
+  [companion + '/ainsep.mjs']: '// companion entry',
+  [companion + '/README.md']: 'Companion fixture',
+};
 
 async function write(path, content, options) {
   await mkdir(dirname(path), { recursive: true });
@@ -36,22 +56,6 @@ async function fixture(t, { toolsVersion = version } = {}) {
   const root = join(temp, 'checkout');
   const staging = join(temp, 'staging');
   const env = { ...process.env, TMPDIR: staging, AINSEP_COVERAGE_SOURCE: root };
-  const expectedArchiveFiles = {
-    'README.md': 'Release fixture',
-    'docs/parity.md': 'Parity fixture',
-    'agent-plugin/README.md': 'Plugin fixture',
-    'agent-plugin/.agents/plugins/marketplace.json': '{}',
-    'agent-plugin/ainsep-browser/.claude-plugin/plugin.json': '{}',
-    'agent-plugin/ainsep-browser/plugin.json': '{}',
-    'agent-plugin/ainsep-browser/skills/ainsep-browser/SKILL.md': 'Skill fixture',
-    [extension + '/README.md']: 'Extension fixture',
-    [extension + '/background.js']: '// extension worker',
-    [extension + '/background.html']: '<title>Background</title>',
-    [extension + '/panel.html']: '<title>Panel</title>',
-    [extension + '/icons/panel.svg']: '<svg></svg>',
-    [companion + '/ainsep.mjs']: '// companion entry',
-    [companion + '/README.md']: 'Companion fixture',
-  };
   const ignoredFiles = ['node_modules/dependency.js', '.secret.js', 'test/no.test.mjs', 'test/no.spec.mjs', 'notes.txt'];
   const files = { ...expectedArchiveFiles, ...Object.fromEntries(ignoredFiles.map((file) => [extension + '/' + file, 'excluded'])) };
   const tools = extension + '/lib/tools.js';
@@ -62,19 +66,23 @@ async function fixture(t, { toolsVersion = version } = {}) {
     mkdir(staging, { recursive: true }),
     mkdir(join(root, 'scripts'), { recursive: true }),
     ...Object.entries(files).map(([path, content]) => put(path, content)),
-    json(extension + '/manifest.json', chromeManifest),
-    json(extension + '/manifest.firefox.json', firefoxManifest),
+    json('package.json', { version }),
+    json(extension + '/manifest.base.json', { manifest_version: 3 }),
+    json(chromeOverlay, { ...chromeManifest, version: undefined }),
+    json(firefoxOverlay, { ...firefoxManifest, version: undefined }),
+    json(extension + '/manifest.json', { ...chromeManifest, name: 'Stale Chrome manifest' }),
+    json(extension + '/manifest.firefox.json', { ...firefoxManifest, name: 'Stale Firefox manifest' }),
     json(extension + '/package.json', packageMetadata),
   ]);
   await Promise.all([
-    copyFile(new URL('../../../' + releaseScript, import.meta.url), join(root, releaseScript)),
+    ...releaseScripts.map((file) => copyFile(new URL('../../../' + file, import.meta.url), join(root, file))),
     copyFile(new URL('../test-browser.mjs', import.meta.url), join(root, extension, 'test-browser.mjs')),
   ]);
   // Measure the real builder and keep the fixture tool version intact.
   if (env.AINSEP_COVERAGE_INSTRUMENTED) {
     const prepared = join(temp, 'instrumented');
     await mkdir(join(prepared, 'scripts'), { recursive: true });
-    await copyFile(join(env.AINSEP_COVERAGE_INSTRUMENTED, releaseScript), join(prepared, releaseScript));
+    await Promise.all(releaseScripts.map((file) => copyFile(join(env.AINSEP_COVERAGE_INSTRUMENTED, file), join(prepared, file))));
     if (toolsVersion !== null) await write(join(prepared, tools), files[tools]);
     env.AINSEP_COVERAGE_INSTRUMENTED = prepared;
   }
@@ -94,7 +102,7 @@ async function unpackFile(archive, name) {
 test('release archives are reproducible, contain the right manifests, and exclude local files', async (t) => {
   const build = await fixture(t);
   const chromeWithIcons = { ...chromeManifest, action: { default_icon: 'icons/panel.svg' }, icons: { 16: 'icons/panel.svg' } };
-  await build.json(extension + '/manifest.json', chromeWithIcons);
+  await build.json(chromeOverlay, chromeWithIcons);
   await build.put(extension + '/icons/Z.svg', '<svg></svg>');
   await runFile('mkfifo', [join(build.root, extension, 'ignored.js')]);
   await build.run();
@@ -115,6 +123,7 @@ test('release archives are reproducible, contain the right manifests, and exclud
   const { stdout: entries } = await runFile('unzip', ['-Z1', chrome]);
   assert.match(entries, /^icons\/Z\.svg$/m);
   assert.doesNotMatch(entries, /node_modules|\.secret|\.test\.|\.spec\.|notes\.txt|ignored\.js|test-browser\.mjs|manifest\.firefox\.json|package\.json/);
+  assert.doesNotMatch(entries, /manifest\.base\.json|^(?:chrome|firefox)\//m);
   await build.run();
   assert.equal(await readFile(checksumFile, 'utf8'), checksums);
   assert.deepEqual(await readdir(build.staging), []);
@@ -122,32 +131,33 @@ test('release archives are reproducible, contain the right manifests, and exclud
 
 test('release builder rejects invalid manifest identity, versions, and package settings', { concurrency: 3 }, async (t) => {
   const cases = [
-    ['Chrome V2', 'manifest.json', { ...chromeManifest, manifest_version: 2 }, /versioned Manifest V3/],
-    ['missing Chrome version', 'manifest.json', { ...chromeManifest, version: undefined }, /versioned Manifest V3/],
-    ['invalid Chrome version', 'manifest.json', { ...chromeManifest, version: 'next' }, /versioned Manifest V3/],
-    ['package version mismatch', 'package.json', { ...packageMetadata, version: '2.0.0' }, /package version and module/],
-    ['CommonJS package', 'package.json', { ...packageMetadata, type: 'commonjs' }, /package version and module/],
-    ['Firefox V2', 'manifest.firefox.json', { ...firefoxManifest, manifest_version: 2 }, /stable add-on ID/],
-    ['Firefox version mismatch', 'manifest.firefox.json', { ...firefoxManifest, version: '2.0.0' }, /stable add-on ID/],
-    ['missing Firefox name', 'manifest.firefox.json', { ...firefoxManifest, name: undefined }, /stable add-on ID/],
-    ['blank Firefox name', 'manifest.firefox.json', { ...firefoxManifest, name: ' ' }, /stable add-on ID/],
-    ['missing Firefox browser settings', 'manifest.firefox.json', { ...firefoxManifest, browser_specific_settings: undefined }, /stable add-on ID/],
-    ['missing Firefox Gecko settings', 'manifest.firefox.json', { ...firefoxManifest, browser_specific_settings: {} }, /stable add-on ID/],
-    ['missing Firefox add-on ID', 'manifest.firefox.json', { ...firefoxManifest, browser_specific_settings: { gecko: {} } }, /stable add-on ID/],
+    ['Chrome V2', chromeOverlay, { ...chromeManifest, manifest_version: 2 }, /versioned Manifest V3/],
+    ['missing root version', 'package.json', {}, /versioned Manifest V3/],
+    ['invalid root version', 'package.json', { version: 'next' }, /versioned Manifest V3/],
+    ['package version mismatch', extension + '/package.json', { ...packageMetadata, version: '2.0.0' }, /package version and module/],
+    ['CommonJS package', extension + '/package.json', { ...packageMetadata, type: 'commonjs' }, /package version and module/],
+    ['Firefox V2', firefoxOverlay, { ...firefoxManifest, manifest_version: 2 }, /stable add-on ID/],
+    ['Firefox version mismatch', firefoxOverlay, { ...firefoxManifest, version: '2.0.0' }, /stable add-on ID/],
+    ['missing Firefox name', firefoxOverlay, { ...firefoxManifest, name: undefined }, /stable add-on ID/],
+    ['blank Firefox name', firefoxOverlay, { ...firefoxManifest, name: ' ' }, /stable add-on ID/],
+    ['missing Firefox browser settings', firefoxOverlay, { ...firefoxManifest, browser_specific_settings: undefined }, /stable add-on ID/],
+    ['missing Firefox Gecko settings', firefoxOverlay, { ...firefoxManifest, browser_specific_settings: {} }, /stable add-on ID/],
+    ['missing Firefox add-on ID', firefoxOverlay, { ...firefoxManifest, browser_specific_settings: { gecko: {} } }, /stable add-on ID/],
+    ['wrong Firefox add-on ID', firefoxOverlay, { ...firefoxManifest, browser_specific_settings: { gecko: { id: 'wrong@ainsep.local' } } }, /stable add-on ID/],
   ];
   await Promise.all(cases.map(([name, file, data, error]) => t.test(name, async (subtask) => {
     const build = await fixture(subtask);
-    await build.json(extension + '/' + file, data);
+    await build.json(file, data);
     await assert.rejects(build.run(), { stderr: error });
   })));
 });
 
 test('release builder verifies packaged entry points and refuses symbolic links', { concurrency: 3 }, async (t) => {
   const cases = [
-    ['missing Chrome background', (build) => build.json(extension + '/manifest.json', { ...chromeManifest, background: undefined }), /Chrome manifest entry/],
-    ['missing Chrome panel', (build) => build.json(extension + '/manifest.json', { ...chromeManifest, side_panel: undefined }), /Chrome manifest entry/],
-    ['Chrome manifest path escapes the package', (build) => build.json(extension + '/manifest.json', { ...chromeManifest, background: { service_worker: '../private.js' } }), /Chrome manifest entry/],
-    ['missing icon in the icon map', (build) => build.json(extension + '/manifest.json', { ...chromeManifest, action: { default_icon: { 16: 'missing.svg' } } }), /Chrome manifest entry/],
+    ['missing Chrome background', (build) => build.json(chromeOverlay, { ...chromeManifest, background: undefined }), /Chrome manifest entry/],
+    ['missing Chrome panel', (build) => build.json(chromeOverlay, { ...chromeManifest, side_panel: undefined }), /Chrome manifest entry/],
+    ['Chrome manifest path escapes the package', (build) => build.json(chromeOverlay, { ...chromeManifest, background: { service_worker: '../private.js' } }), /Chrome manifest entry/],
+    ['missing icon in the icon map', (build) => build.json(chromeOverlay, { ...chromeManifest, action: { default_icon: { 16: 'missing.svg' } } }), /Chrome manifest entry/],
     ['missing Firefox icon', (build) => build.remove(extension + '/icons/panel.svg'), /Firefox manifest entry/],
     ['missing companion entry point', (build) => build.remove(companion + '/ainsep.mjs'), /portable companion is missing its entry point/],
     ['symbolic link inside the extension', (build) => symlink('background.js', join(build.root, extension, 'alias.js')), /Resolve the symbolic link before packaging alias\.js/],
@@ -216,4 +226,21 @@ test('release smoke flags pass the unpacked extension and portable archive to th
   assert.match(stdout, /checked Firefox fixture/);
   assert.equal((await readdir(build.dist)).length, 5);
   assert.deepEqual(await readdir(build.staging), []);
+});
+
+test('release archive file lists match the Phase 1 baselines', async (t) => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'ainsep-release-baseline-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const checkout = new URL('../../../', import.meta.url);
+  const paths = ['README.md', 'package.json', 'apps', 'agent-plugin', 'docs', ...releaseScripts];
+  await Promise.all(paths.map((path) => cp(new URL(path, checkout), join(root, path), { recursive: true })));
+  await runFile(process.execPath, [releaseScript], {
+    cwd: root, env: { ...process.env, AINSEP_COVERAGE_SOURCE: root },
+  });
+  const expected = JSON.parse(await readFile(new URL('test/fixtures/phase-1-baseline/archive-files.json', checkout)));
+  for (const [name, files] of Object.entries(expected)) {
+    const { stdout } = await runFile('unzip', ['-Z1', join(root, 'dist', name)]);
+    const actual = stdout.trim().split('\n').filter((file) => !file.endsWith('/')).sort();
+    assert.deepEqual(actual, files, name);
+  }
 });

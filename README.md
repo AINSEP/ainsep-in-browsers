@@ -54,6 +54,7 @@ For Firefox, add `"--browser", "firefox"` after `"mcp"` in the client arguments.
 - `npm run lint:firefox` builds the release and runs `web-ext lint` on the Firefox XPI. Errors fail; warnings list Chrome-only APIs that shared code still references.
 - CI (`.github/workflows/ci.yml`) runs `npm test`, the coverage ratchet, the three linters, and `npm run smoke:release` in headless Chrome for Testing on Node 22.
 - `npm run build` uses the system `zip` and `unzip` commands to produce a Chrome extension ZIP, Firefox XPI, DoItForMe Agent Plugin ZIP, and portable ZIP containing both extensions, the companion, and the agent plugin sources. The archives and their checksums are written to `dist/`.
+- From a source checkout, run `npm ci` and `npm run build:dev` to build unpacked packages in `dist/chrome` and `dist/firefox`. Add `-- --watch` to rebuild on source changes. To build one browser, run `node scripts/build.mjs --browser chrome --mode dev` or use `firefox` for the browser.
 - `npm run smoke:release` builds the archives and tests the extracted extension and companion before writing them to `dist/`.
 - `npm run smoke:firefox` builds and exercises the temporary Firefox add-on and its native companion with a loopback fixture. Set `AINSEP_FIREFOX` if Firefox is installed outside the standard macOS app location. Set `AINSEP_GECKODRIVER` to test through geckodriver.
 - `node apps/chrome-extension/headed-demo.mjs dist/ainsep-in-browsers-0.6.0-portable.zip` runs the visible macOS Chromium demo in a temporary profile.
