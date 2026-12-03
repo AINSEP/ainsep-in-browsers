@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { generateManifest, readJson } from '../../scripts/build-manifest.mjs';
+import { createDialogTracker } from '../../src/chrome/dialogs.js';
 import { createChromePorts } from '../../src/chrome/ports.js';
 import { createFirefoxPorts } from '../../src/firefox/ports.js';
 import { platformTools } from '../../src/protocol/capabilities.js';
@@ -133,8 +132,18 @@ function stubGlobal(t, name, descriptor) {
   });
 }
 
-const source = fileURLToPath(new URL('../../src', import.meta.url));
-const { version } = await readJson(new URL('../../package.json', import.meta.url));
+// The source of the dialog tracker's debugger.onDetach listener, to recognise it among
+// the listeners a background registers.
+function dialogDetachSource() {
+  const listeners = [];
+  const { api } = fakeApi('chrome', (event, listener) => {
+    if (event === 'debugger.onDetach') listeners.push(listener);
+  });
+  createDialogTracker(api, { onChange() {} });
+  assert.equal(listeners.length, 1);
+  return String(listeners[0]);
+}
+
 const scenarios = [
   ['chrome', 'chrome'],
   ['chrome', 'browser'],
@@ -145,14 +154,14 @@ for (const [name, namespace] of scenarios) {
   test(`${name} background binds listeners synchronously using the ${namespace} namespace`, async (t) => {
     let yielded = false;
     const handlers = new Map();
+    const detachListeners = [];
     const { api, events } = fakeApi(name, (event, listener) => {
       assert.equal(yielded, false, `${event} registered after yielding`);
       handlers.set(event, listener);
+      if (event === 'debugger.onDetach') detachListeners.push(listener);
     });
     const expected = Object.entries(events).flatMap(([service, names]) => names.map((event) => `${service}.${event}`));
-    const manifest = await generateManifest(source, name, version);
-    api.runtime.getManifest = () => manifest;
-    if (name === 'chrome' && namespace === 'browser') manifest.browser_specific_settings = {};
+    const panelBehavior = api.sidePanel && t.mock.method(api.sidePanel, 'setPanelBehavior');
     if (namespace === 'chrome') stubGlobal(t, 'browser', { value: undefined });
     else stubGlobal(t, 'chrome', { get: () => assert.fail('The browser namespace must be preferred') });
     stubGlobal(t, namespace, {
@@ -175,6 +184,14 @@ for (const [name, namespace] of scenarios) {
     await new Promise((resolve) => setImmediate(resolve));
     assert.ok(boundAtRead.length > 0, 'startup reads storage');
     for (const bound of boundAtRead) assert.deepEqual(bound, expected.sort());
+    if (name === 'chrome') {
+      assert.ok(detachListeners.length > 1, 'the dialog tracker and the background both watch for detach');
+      assert.equal(String(detachListeners[0]), dialogDetachSource(), 'the dialog tracker detaches first');
+      assert.deepEqual(
+        panelBehavior.mock.calls.map(({ arguments: args }) => args),
+        [[{ openPanelOnActionClick: true }]],
+      );
+    }
     const action = handlers.get('action.onClicked');
     if (action) {
       const open = t.mock.method(api.sidebarAction, 'open');
@@ -184,45 +201,53 @@ for (const [name, namespace] of scenarios) {
   });
 }
 
-test('the workflow channel forwards recorded steps only from the extension', () => {
-  let listener;
-  const { api } = fakeApi('firefox', (name, handler) => {
-    assert.equal(name, 'runtime.onMessage');
-    listener = handler;
-  });
-  const receive = test.mock.fn();
-  createFirefoxPorts(api).events.onRecordedStep(receive);
-  const message = { type: 'ainsep-recorded-step' };
-  listener(message, { id: 'another-extension' });
-  listener({ type: 'unrelated-message' }, { id: api.runtime.id });
-  assert.equal(receive.mock.callCount(), 0);
-  const sender = { id: api.runtime.id };
-  listener(message, sender);
-  assert.deepEqual(
-    receive.mock.calls.map(({ arguments: args }) => args),
-    [[message, sender]],
-  );
-});
+const browsers = [
+  ['chrome', createChromePorts],
+  ['firefox', createFirefoxPorts],
+];
 
-test('panel connections require the exact name and sidebar URL', () => {
-  let listener;
-  const { api } = fakeApi('chrome', (_event, handler) => {
-    listener = handler;
+for (const [name, buildPorts] of browsers) {
+  test(`${name}: the workflow channel forwards recorded steps only from the extension`, () => {
+    let listener;
+    const { api } = fakeApi(name, (event, handler) => {
+      assert.equal(event, 'runtime.onMessage');
+      listener = handler;
+    });
+    const receive = test.mock.fn();
+    buildPorts(api).events.onRecordedStep(receive);
+    const message = { type: 'ainsep-recorded-step' };
+    listener(message, { id: 'another-extension' });
+    listener({ type: 'unrelated-message' }, { id: api.runtime.id });
+    assert.equal(receive.mock.callCount(), 0);
+    const sender = { id: api.runtime.id };
+    listener(message, sender);
+    assert.deepEqual(
+      receive.mock.calls.map(({ arguments: args }) => args),
+      [[message, sender]],
+    );
   });
-  const connect = test.mock.fn();
-  createChromePorts(api).events.onPanelConnect(connect);
-  const url = api.runtime.getURL('platform/panel.html');
-  listener({ name: 'other-panel', sender: { url } });
-  listener({ name: 'ainsep-panel' });
-  listener({ name: 'ainsep-panel', sender: { url: url + '?other' } });
-  assert.equal(connect.mock.callCount(), 0);
 
-  const postMessage = test.mock.fn();
-  listener({ name: 'ainsep-panel', sender: { url }, postMessage });
-  assert.equal(connect.mock.callCount(), 1);
-  connect.mock.calls[0].arguments[0].post({ event: 'changed' });
-  assert.deepEqual(postMessage.mock.calls[0].arguments, [{ event: 'changed' }]);
-});
+  test(`${name}: panel connections require the exact name and sidebar URL`, () => {
+    let listener;
+    const { api } = fakeApi(name, (event, handler) => {
+      assert.equal(event, 'runtime.onConnect');
+      listener = handler;
+    });
+    const connect = test.mock.fn();
+    buildPorts(api).events.onPanelConnect(connect);
+    const url = api.runtime.getURL('platform/panel.html');
+    listener({ name: 'other-panel', sender: { url } });
+    listener({ name: 'ainsep-panel' });
+    listener({ name: 'ainsep-panel', sender: { url: url + '?other' } });
+    assert.equal(connect.mock.callCount(), 0);
+
+    const postMessage = test.mock.fn();
+    listener({ name: 'ainsep-panel', sender: { url }, postMessage });
+    assert.equal(connect.mock.callCount(), 1);
+    connect.mock.calls[0].arguments[0].post({ event: 'changed' });
+    assert.deepEqual(postMessage.mock.calls[0].arguments, [{ event: 'changed' }]);
+  });
+}
 
 test('native channels read the browser-specific disconnect error inside the event', () => {
   for (const [name, build] of [
