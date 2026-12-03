@@ -1,49 +1,76 @@
-import { tools, validateCall } from './tools.js';
+import { nativeHostName, tools, validateCall } from './tools.js';
 
-const firefoxNames = new Set([
-  'browser_request_tab', 'browser_list_tabs', 'browser_release_tab', 'browser_snapshot', 'browser_element',
-  'browser_find', 'browser_wait', 'browser_click', 'browser_type', 'browser_press', 'browser_scroll',
-  'browser_select', 'browser_check', 'browser_navigate', 'browser_history', 'browser_tab', 'browser_batch',
-  'browser_list_attachments', 'browser_upload', 'browser_download', 'browser_handoff', 'browser_verify',
-  'browser_page_metrics', 'browser_fill_form', 'browser_extract',
-]);
+const capabilities = {
+  chrome: { nativeHostName },
+  firefox: {
+    nativeHostName: 'com.ainsep.firefox',
+    toolNames: new Set([
+      'browser_request_tab', 'browser_list_tabs', 'browser_release_tab', 'browser_snapshot', 'browser_element',
+      'browser_find', 'browser_wait', 'browser_click', 'browser_type', 'browser_press', 'browser_scroll',
+      'browser_select', 'browser_check', 'browser_navigate', 'browser_history', 'browser_tab', 'browser_batch',
+      'browser_list_attachments', 'browser_upload', 'browser_download', 'browser_handoff', 'browser_verify',
+      'browser_page_metrics', 'browser_fill_form', 'browser_extract',
+    ]),
+    unavailableTool: 'This tool is unavailable in Firefox.',
+    unavailableInputMode: 'This native input mode is unavailable in Firefox.',
+    toolOverrides: {
+      browser_click: {
+        hiddenArguments: ['gesture'],
+        description: 'Ask the user to approve clicking an element from the latest snapshot.',
+      },
+      browser_press: {
+        hiddenArguments: ['native', 'shift'],
+        excludedKeys: ['Tab', 'Backspace', 'Delete'],
+        description: 'Request approval to send a supported key to an element from the latest snapshot.',
+      },
+      browser_batch: { filterBatchSteps: true },
+    },
+  },
+};
 
 export function browserPlatform(value = 'chrome') {
-  if (value !== 'chrome' && value !== 'firefox') throw new Error('Choose chrome or firefox.');
+  if (typeof value !== 'string' || !Object.hasOwn(capabilities, value)) throw new Error('Choose chrome or firefox.');
   return value;
 }
 
+export function platformNativeHostName(platform) {
+  return capabilities[browserPlatform(platform)].nativeHostName;
+}
+
+function applyToolOverrides(tool, { toolNames, toolOverrides }) {
+  const overrides = toolOverrides[tool.name];
+  if (!overrides) return tool;
+  const { description, hiddenArguments = [], excludedKeys, filterBatchSteps } = overrides;
+  const copy = structuredClone(tool);
+  const { properties } = copy.inputSchema;
+  for (const key of hiddenArguments) delete properties[key];
+  if (description) copy.description = description;
+  if (excludedKeys) {
+    properties.key.enum = properties.key.enum.filter((key) => !excludedKeys.includes(key));
+  }
+  if (filterBatchSteps) {
+    const step = properties.steps.items.properties.name;
+    step.enum = step.enum.filter((name) => toolNames.has(name));
+  }
+  return copy;
+}
+
 export function platformTools(platform = 'chrome') {
-  if (browserPlatform(platform) === 'chrome') return tools;
-  return tools.filter(({ name }) => firefoxNames.has(name)).map((tool) => {
-    if (!['browser_click', 'browser_press', 'browser_batch'].includes(tool.name)) return tool;
-    const copy = structuredClone(tool);
-    const { properties } = copy.inputSchema;
-    if (tool.name === 'browser_click') {
-      delete properties.gesture;
-      copy.description = 'Ask the user to approve clicking an element from the latest snapshot.';
-    } else if (tool.name === 'browser_press') {
-      delete properties.native;
-      delete properties.shift;
-      properties.key.enum = properties.key.enum.filter((key) => !['Tab', 'Backspace', 'Delete'].includes(key));
-      copy.description = 'Request approval to send a supported key to an element from the latest snapshot.';
-    } else {
-      const step = properties.steps.items.properties.name;
-      step.enum = step.enum.filter((name) => firefoxNames.has(name));
-    }
-    return copy;
-  });
+  const profile = capabilities[browserPlatform(platform)];
+  if (!profile.toolNames) return tools;
+  return tools.filter(({ name }) => profile.toolNames.has(name)).map((tool) => applyToolOverrides(tool, profile));
 }
 
 export function validatePlatformCall(platform, name, input) {
   const args = validateCall(name, input);
-  if (browserPlatform(platform) === 'chrome') return args;
-  if (!firefoxNames.has(name)) throw new Error('This tool is unavailable in Firefox.');
-  if ((name === 'browser_click' && Object.hasOwn(args, 'gesture'))
-    || (name === 'browser_press' && ['native', 'shift'].some((key) => Object.hasOwn(args, key)))) {
-    throw new Error('This native input mode is unavailable in Firefox.');
+  const profile = capabilities[browserPlatform(platform)];
+  if (!profile.toolNames) return args;
+  if (!profile.toolNames.has(name)) throw new Error(profile.unavailableTool);
+  const overrides = profile.toolOverrides[name];
+  if (overrides?.hiddenArguments?.some((key) => Object.hasOwn(args, key))) {
+    throw new Error(profile.unavailableInputMode);
   }
-  if (name === 'browser_batch') {
+  if (overrides?.filterBatchSteps) {
     for (const step of args.steps) validatePlatformCall(platform, step.name, step.arguments);
   }
   return args;
