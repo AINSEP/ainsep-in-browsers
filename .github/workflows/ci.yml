@@ -29,6 +29,22 @@ jobs:
       # Fails when any metric drops below scripts/coverage/baseline.json.
       - run: npm run test:coverage:check
 
+  lint:
+    name: ESLint, Prettier and web-ext lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Size is a warning. Complexity and depth fail only beyond eslint-suppressions.json.
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run lint:firefox
+
   chromium-smoke:
     name: Headless Chrome for Testing smoke
     runs-on: ubuntu-24.04

@@ -12,6 +12,7 @@ export function frameChain(frames, documentId) {
 }
 
 // Chrome executes this fixed probe in the isolated world of each verified document.
+// eslint-disable-next-line max-lines-per-function -- injected page function; it must stay self-contained.
 export function frameGeometry({ kind, origin, index, point }) {
   if (location.origin !== origin) return { error: 'The frame changed sites.' };
   if (kind === 'parent-index') {

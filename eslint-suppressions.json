@@ -1,0 +1,136 @@
+{
+  "apps/chrome-extension/background.js": {
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
+  "apps/chrome-extension/headed-demo.mjs": {
+    "max-depth": {
+      "count": 1
+    },
+    "no-unsafe-finally": {
+      "count": 1
+    }
+  },
+  "apps/chrome-extension/lib/capture.js": {
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
+  "apps/chrome-extension/lib/controller.js": {
+    "no-control-regex": {
+      "count": 1
+    },
+    "sonarjs/cognitive-complexity": {
+      "count": 4
+    }
+  },
+  "apps/chrome-extension/lib/debugger-lease.js": {
+    "no-empty": {
+      "count": 1
+    }
+  },
+  "apps/chrome-extension/lib/diagnostics.js": {
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
+  "apps/chrome-extension/lib/embedded.js": {
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
+  "apps/chrome-extension/lib/exports.js": {
+    "no-empty": {
+      "count": 2
+    }
+  },
+  "apps/chrome-extension/lib/interactions.js": {
+    "no-empty": {
+      "count": 1
+    },
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
+  "apps/chrome-extension/lib/native-companion.js": {
+    "no-empty": {
+      "count": 1
+    },
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
+  "apps/chrome-extension/lib/page.js": {
+    "max-depth": {
+      "count": 19
+    },
+    "no-unused-vars": {
+      "count": 4
+    },
+    "sonarjs/cognitive-complexity": {
+      "count": 4
+    }
+  },
+  "apps/chrome-extension/lib/providers.js": {
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
+  "apps/chrome-extension/lib/tabs.js": {
+    "no-empty": {
+      "count": 1
+    }
+  },
+  "apps/chrome-extension/lib/tools.js": {
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
+  "apps/chrome-extension/lib/visual-panel.js": {
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
+  "apps/chrome-extension/lib/visual-recording.js": {
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
+  "apps/chrome-extension/lib/workflows.js": {
+    "max-depth": {
+      "count": 1
+    },
+    "no-unused-vars": {
+      "count": 1
+    },
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
+  "apps/chrome-extension/panel.js": {
+    "no-empty": {
+      "count": 1
+    }
+  },
+  "apps/chrome-extension/test-browser.mjs": {
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
+  "apps/chrome-extension/test/browser-adapters.test.mjs": {
+    "no-unused-vars": {
+      "count": 1
+    }
+  },
+  "apps/chrome-native-host/mcp.mjs": {
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
+  "apps/chrome-native-host/wire.mjs": {
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  }
+}
