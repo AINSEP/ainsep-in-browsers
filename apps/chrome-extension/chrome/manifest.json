@@ -1,0 +1,24 @@
+{
+  "name": "AINSEP in Chrome",
+  "minimum_chrome_version": "120",
+  "permissions": [
+    "sidePanel",
+    "tabs",
+    "scripting",
+    "webNavigation",
+    "nativeMessaging",
+    "storage",
+    "debugger",
+    "alarms",
+    "downloads",
+    "offscreen",
+    "tabGroups"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "panel.html"
+  }
+}

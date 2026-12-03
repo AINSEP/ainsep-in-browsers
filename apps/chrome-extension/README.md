@@ -11,6 +11,8 @@ AINSEP is a sidebar assistant and MCP browser tool provider for Chrome and Firef
 
 For Firefox 153 or later, load the Firefox XPI temporarily from `about:debugging#/runtime/this-firefox` and use the toolbar action to open the sidebar. The Firefox build exposes its supported tools to both the sidebar and the local companion.
 
+From the repository root, run `npm ci` and `npm run build:dev` to build unpacked packages. Load `dist/chrome` in Chromium or Chrome for Testing using a disposable profile. Its fixed dev extension ID is `aedngmhodklokonohfklenfffbmdgibl`. Use that ID if you register the companion for the dev build. In Firefox, temporarily load `dist/firefox/manifest.json` from `about:debugging`.
+
 To chat from the sidebar, choose **Model settings** and enter an API model ID and key for Anthropic, Google Gemini, or an OpenAI-compatible Chat Completions endpoint. The OpenAI-compatible option also accepts local endpoints with tool support. Model settings and the API key are held in the browser's extension session storage, which clears when the browser restarts. Chat messages and shared page observations go to the endpoint you configure. The sidebar works without the companion.
 
 ## Connect DoItForMe or another agent

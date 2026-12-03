@@ -1,5 +1,6 @@
 {
   "name": "ainsep-in-browsers",
+  "version": "0.6.0",
   "private": true,
   "engines": {
     "node": ">=22"
@@ -8,6 +9,7 @@
     "test": "npm --prefix apps/chrome-extension test",
     "smoke": "npm --prefix apps/chrome-extension run smoke",
     "build": "node scripts/build-release.mjs",
+    "build:dev": "node scripts/build.mjs --browser all --mode dev",
     "smoke:release": "node scripts/build-release.mjs --smoke",
     "smoke:firefox": "node scripts/build-release.mjs --smoke-firefox",
     "test:coverage": "node scripts/coverage/coverage.mjs",

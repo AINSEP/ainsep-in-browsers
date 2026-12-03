@@ -11,7 +11,7 @@ import instrument from 'istanbul-lib-instrument';
 import report from 'istanbul-lib-report';
 import reporters from 'istanbul-reports';
 import v8toIstanbul from 'v8-to-istanbul';
-import { runtimeFiles } from './inventory.mjs';
+import { releaseSources, runtimeFiles } from './inventory.mjs';
 import { measuredPercentages, raisedBaseline, ratchetFailures } from './ratchet.mjs';
 import { selectTestChromium } from '../../apps/chrome-extension/test-browser.mjs';
 
@@ -24,7 +24,7 @@ const { createCoverageMap } = coverage;
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const output = join(root, 'dist/coverage');
 const runtime = runtimeFiles(root);
-const buildFile = join(root, 'scripts/build-release.mjs');
+const buildFiles = new Set(releaseSources.map((file) => join(root, file)));
 const baselineFile = fileURLToPath(new URL('./baseline.json', import.meta.url));
 const scratch = await realpath(await mkdtemp(join(tmpdir(), 'ainsep-coverage-')));
 const nodeOptions = [process.env.NODE_OPTIONS, '--enable-source-maps', `--import=${new URL('./register.mjs', import.meta.url).href}`]
@@ -143,22 +143,24 @@ try {
   const prepared = join(scratch, 'instrumented');
   const instrumentedEnv = { NODE_OPTIONS: nodeOptions, AINSEP_COVERAGE_INSTRUMENTED: prepared };
   await Promise.all([mkdir(testsRaw), mkdir(buildRaw), mkdir(join(buildSource, 'scripts'), { recursive: true })]);
-  const inventory = await prepareInstrumentation(prepared, [...runtime, buildFile]);
+  const inventory = await prepareInstrumentation(prepared, [...runtime, ...buildFiles]);
   run('npm', ['test'], root, { ...instrumentedEnv, AINSEP_COVERAGE_RAW: testsRaw });
   const tests = await rawMap(testsRaw);
-  const releaseTests = tests.data[buildFile];
-  tests.filter((file) => file !== buildFile);
+  const releaseTests = createCoverageMap(tests.toJSON());
+  releaseTests.filter((file) => buildFiles.has(file));
+  tests.filter((file) => !buildFiles.has(file));
   for (const file of runtime) if (!tests.data[file]) tests.addFileCoverage(inventory.fileCoverageFor(file));
   writeReport(tests, 'node-runtime');
   const measured = { 'node-runtime': measuredPercentages(tests) };
 
-  await Promise.all(['apps', 'agent-plugin', 'docs', 'scripts/build-release.mjs', 'README.md'].map((source) =>
+  const releaseCheckout = ['apps', 'agent-plugin', 'docs', 'package.json', 'README.md', ...releaseSources];
+  await Promise.all(releaseCheckout.map((source) =>
     cp(join(root, source), join(buildSource, source), { recursive: true })));
   run(process.execPath, ['scripts/build-release.mjs'], buildSource, {
     ...instrumentedEnv, AINSEP_COVERAGE_RAW: buildRaw, AINSEP_COVERAGE_SOURCE: buildSource,
   });
   const dist = join(buildSource, 'dist');
-  const version = JSON.parse(await readFile(join(root, 'apps/chrome-extension/manifest.json'), 'utf8')).version;
+  const version = JSON.parse(await readFile(join(buildSource, 'package.json'), 'utf8')).version;
   const releaseName = `ainsep-in-browsers-${version}`;
   const checksums = (await readFile(join(dist, releaseName + '.sha256'), 'utf8')).trim().split('\n');
   assert.equal(checksums.length, 4);
@@ -168,9 +170,9 @@ try {
     assert.ok(checksums.includes(`${digest}  ${name}`), `Missing or invalid checksum for ${name}.`);
   }
   const build = await rawMap(buildRaw);
-  build.filter((file) => file === buildFile);
-  assert.ok(build.data[buildFile], 'The release builder produced no coverage.');
-  if (releaseTests) build.addFileCoverage(releaseTests);
+  build.filter((file) => buildFiles.has(file));
+  for (const file of buildFiles) assert.ok(build.data[file], `The release builder produced no coverage for ${file}.`);
+  build.merge(releaseTests);
   writeReport(build, 'release-build');
   measured['release-build'] = measuredPercentages(build);
   if (values.chrome || values['chrome-data']) measured['chrome-smoke-v8'] = await measureChrome();

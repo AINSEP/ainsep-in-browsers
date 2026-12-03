@@ -1,11 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runtimeFiles } from './inventory.mjs';
+import { releaseSources, runtimeFiles } from './inventory.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const loadedRoot = process.env.AINSEP_COVERAGE_SOURCE ?? root;
-const projectFiles = new Set([...runtimeFiles(loadedRoot), join(loadedRoot, 'scripts/build-release.mjs')]);
+const projectFiles = new Set([...runtimeFiles(loadedRoot), ...releaseSources.map((file) => join(loadedRoot, file))]);
 
 export async function load(url, context, nextLoad) {
   const result = await nextLoad(url, context);
