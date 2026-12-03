@@ -1,0 +1,30 @@
+import js from '@eslint/js';
+import sonarjs from 'eslint-plugin-sonarjs';
+import globals from 'globals';
+
+// Functions that Chrome or Firefox serialise into a page with scripting.executeScript.
+// They must stay self-contained, so the size rule does not apply to them.
+const injectedPageFunctions = ['apps/chrome-extension/lib/page.js', 'apps/chrome-extension/lib/visual-pointer.js'];
+const tests = ['**/*.test.{js,mjs}', '**/test/**'];
+
+export default [
+  { ignores: ['dist/', 'node_modules/', '**/coverage/'] },
+  js.configs.recommended,
+  {
+    files: ['**/*.{js,mjs}'],
+    languageOptions: {
+      ecmaVersion: 'latest',
+      sourceType: 'module',
+      globals: { ...globals.browser, ...globals.webextensions, ...globals.node },
+    },
+    linterOptions: { reportUnusedDisableDirectives: 'error' },
+    plugins: { sonarjs },
+    rules: {
+      'max-lines-per-function': ['warn', { max: 50, skipBlankLines: true, skipComments: true, IIFEs: true }],
+      // Gated on new code: existing violations are recorded in eslint-suppressions.json.
+      'sonarjs/cognitive-complexity': ['error', 15],
+      'max-depth': ['error', 4],
+    },
+  },
+  { files: [...injectedPageFunctions, ...tests], rules: { 'max-lines-per-function': 'off' } },
+];

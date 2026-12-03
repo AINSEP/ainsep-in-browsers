@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Unit tests and coverage ratchet
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      # Fails when any metric drops below scripts/coverage/baseline.json.
+      - run: npm run test:coverage:check
+
+  lint:
+    name: ESLint, Prettier and web-ext lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Size is a warning. Complexity and depth fail only beyond eslint-suppressions.json.
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run lint:firefox
+
+  chromium-smoke:
+    name: Headless Chrome for Testing smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # Pin a version here (for example 158.0.8127.36) to make a failure reproducible.
+      CFT_VERSION: stable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install Chrome for Testing
+        run: |
+          installed=$(npx --yes @puppeteer/browsers install "chrome@${CFT_VERSION}" --path "$RUNNER_TEMP/chrome-for-testing" | tail -n 1)
+          echo "$installed"
+          echo "AINSEP_CHROME=${installed#* }" >> "$GITHUB_ENV"
+      # Ubuntu 24.04 blocks the unprivileged user namespaces Chrome's sandbox needs.
+      - name: Allow the Chrome sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Smoke-test the packaged extension
+        run: |
+          "$AINSEP_CHROME" --version
+          npm run smoke:release

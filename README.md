@@ -47,8 +47,12 @@ For Firefox, add `"--browser", "firefox"` after `"mcp"` in the client arguments.
 ## Build and verify from source
 
 - `npm test` runs the controller, provider, and MCP tests.
-- After `npm ci`, `npm run test:coverage` measures the shipped JavaScript and release builder and writes coverage reports under `dist/coverage/`. `npm run test:coverage:check` requires 100% coverage. `npm run test:coverage:chrome` also collects a report from the Chromium smoke test.
-- `npm run smoke` checks the extension and companion in an isolated Playwright Chromium profile against local fixtures.
+- After `npm ci`, `npm run test:coverage` measures the shipped JavaScript and release builder and writes coverage reports under `dist/coverage/`. `npm run test:coverage:check` fails if any metric drops below the ratchet in `scripts/coverage/baseline.json`, and `npm run test:coverage:baseline` raises that baseline after coverage improves. `npm run test:coverage:chrome` also collects a report from the Chromium smoke test.
+- `npm run smoke` checks the extension and companion in an isolated Playwright Chromium or Chrome for Testing profile against local fixtures. Set `AINSEP_CHROME` to the browser binary.
+- `npm run lint` runs ESLint. Functions over 50 lines (blank lines and comments excluded) are warnings, except injected page functions and tests. Cognitive complexity over 15 and nesting deeper than 4 fail on new code; earlier violations are recorded in `eslint-suppressions.json`, and `npm run lint:prune` drops entries once they are fixed.
+- `npm run format` and `npm run format:check` apply Prettier to new files. Files listed in `.prettierignore` predate the formatter and are not reformatted in bulk.
+- `npm run lint:firefox` builds the release and runs `web-ext lint` on the Firefox XPI. Errors fail; warnings list Chrome-only APIs that shared code still references.
+- CI (`.github/workflows/ci.yml`) runs `npm test`, the coverage ratchet, the three linters, and `npm run smoke:release` in headless Chrome for Testing on Node 22.
 - `npm run build` uses the system `zip` and `unzip` commands to produce a Chrome extension ZIP, Firefox XPI, DoItForMe Agent Plugin ZIP, and portable ZIP containing both extensions, the companion, and the agent plugin sources. The archives and their checksums are written to `dist/`.
 - `npm run smoke:release` builds the archives and tests the extracted extension and companion before writing them to `dist/`.
 - `npm run smoke:firefox` builds and exercises the temporary Firefox add-on and its native companion with a loopback fixture. Set `AINSEP_FIREFOX` if Firefox is installed outside the standard macOS app location. Set `AINSEP_GECKODRIVER` to test through geckodriver.
@@ -75,7 +79,7 @@ The [feature-by-feature audit](docs/parity.md) records the tools compared, the c
 | Browser actions | Click, type, key, select, check, form preflight, scroll, navigation, history, tab groups, and manual handoff. Chrome can submit approved native input against a current ref or an approved screenshot and handle JavaScript dialogs. |
 | Multiple sites and profiles | A session can own tabs the user shares from multiple sites. Crossing to a different origin requires a fresh grant. Named companion profiles give separate Chrome profiles independent local MCP endpoints. |
 | Screenshots and recordings | Masked viewport and regional screenshots with a share preview. The sidebar exports WebM and GIF clips with optional pointer, click-time and caption overlays. Clips can follow navigation on the same shared site. Agent-controlled recording and cross-site clips remain gaps. |
-| Downloads and diagnostics | Approved PDF and same-origin file downloads save to Chrome. Diagnostics report counts and categories, with optional event timing, HTTP status and source positions. Browser MCP also exposes log text and request content. |
+| Downloads and diagnostics | Approved same-origin file downloads save to the browser's downloads in Chrome and Firefox. Approved PDFs save to Chrome. Diagnostics report counts and categories, with optional event timing, HTTP status and source positions. Browser MCP also exposes log text and request content. |
 | Workflows | Typed batches stop at a failed step or navigation. Recorded workflows replay with approvals. Scheduled page checks are read-only. |
 | Developer tooling | AINSEP exposes aggregate browser timing and resource categories. Chrome DevTools MCP also provides performance traces, emulation, and profiling. [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp) |
 

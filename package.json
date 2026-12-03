@@ -12,13 +12,25 @@
     "smoke:firefox": "node scripts/build-release.mjs --smoke-firefox",
     "test:coverage": "node scripts/coverage/coverage.mjs",
     "test:coverage:check": "node scripts/coverage/coverage.mjs --check",
-    "test:coverage:chrome": "node scripts/coverage/coverage.mjs --chrome"
+    "test:coverage:chrome": "node scripts/coverage/coverage.mjs --chrome",
+    "test:coverage:baseline": "node scripts/coverage/coverage.mjs --update-baseline",
+    "lint": "eslint .",
+    "lint:prune": "eslint . --prune-suppressions",
+    "lint:firefox": "node scripts/build-release.mjs && node scripts/lint-firefox.mjs",
+    "format": "prettier --write \"**/*.{js,mjs,json,yml}\"",
+    "format:check": "prettier --check \"**/*.{js,mjs,json,yml}\""
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "eslint-plugin-sonarjs": "^4.2.3",
+    "globals": "^17.15.0",
     "istanbul-lib-coverage": "^3.2.2",
     "istanbul-lib-instrument": "^6.0.3",
     "istanbul-lib-report": "^3.0.1",
     "istanbul-reports": "^3.2.0",
-    "v8-to-istanbul": "^9.3.0"
+    "prettier": "^3.10.1",
+    "v8-to-istanbul": "^9.3.0",
+    "web-ext": "^10.8.0"
   }
 }

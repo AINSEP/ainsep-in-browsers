@@ -4,18 +4,20 @@ import net from 'node:net';
 import path from 'node:path';
 import { validateProfileAlias } from '../chrome-extension/lib/profile.js';
 import { bridgeVersion } from '../chrome-extension/lib/tools.js';
-import { browserPlatform, validatePlatformCall } from '../chrome-extension/lib/tool-platform.js';
+import { validatePlatformCall } from '../chrome-extension/lib/tool-platform.js';
+import { socketName, targetPlatform } from './targets.mjs';
 import { encodeMessage, readMessages } from './wire.mjs';
 
 const maxClients = 16;
 const maxPending = 12;
 const maxSocketPathBytes = 103;
 
+// `browser` is an install target (see targets.mjs), so each browser build and alias gets its own socket.
 export function socketPath(profile, directory = process.env.AINSEP_SOCKET_DIR || `/tmp/ainsep-${process.getuid?.()}`, browser = 'chrome') {
   const alias = validateProfileAlias(profile);
-  browserPlatform(browser);
+  const name = socketName(browser, alias);
   if (!path.isAbsolute(directory) || process.getuid === undefined) throw new Error('Ainsep requires a local Unix socket directory.');
-  const socket = path.join(directory, `${browser === 'firefox' ? 'firefox-' : ''}bridge${alias ? '-' + alias : ''}.sock`);
+  const socket = path.join(directory, name);
   if (Buffer.byteLength(socket) > maxSocketPathBytes) throw new Error('The Ainsep socket path is too long. Set AINSEP_SOCKET_DIR to a shorter absolute path.');
   return socket;
 }
@@ -34,8 +36,10 @@ function response(destination, message, native = false) {
   destination.write(encodeMessage(message, native));
 }
 
+// `browser` is an install target. Its engine decides which tool calls are valid.
 export async function startCompanion({ input = process.stdin, output = process.stdout, profile, browser = 'chrome',
   socket = socketPath(profile, undefined, browser), onClose = () => {} } = {}) {
+  const platform = targetPlatform(browser);
   await verifyDirectory(socket);
   const clients = new Map();
   const pending = new Map();
@@ -78,7 +82,7 @@ export async function startCompanion({ input = process.stdin, output = process.s
         let args;
         try {
           if (client.requests.size >= maxPending) throw new Error('Too many pending browser tool calls.');
-          args = validatePlatformCall(browser, request.name, request.args);
+          args = validatePlatformCall(platform, request.name, request.args);
         } catch (error) {
           response(connection, { id: request.id, error: error.message });
           return;

@@ -1,0 +1,14 @@
+{
+  "node-runtime": {
+    "lines": 74.82,
+    "branches": 67.6,
+    "functions": 73.8,
+    "statements": 71.62
+  },
+  "release-build": {
+    "lines": 100,
+    "branches": 97.01,
+    "functions": 100,
+    "statements": 100
+  }
+}
