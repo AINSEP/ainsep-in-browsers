@@ -14,37 +14,38 @@ async function fixture(t) {
   const state = { access: true, clock: 0 };
   const log = [];
   const recorded = [];
-  const browser = {
-    async tab(id) { return active.get(id); },
-    async hasAccess() { return state.access; },
-    async frames(id) { return [{ frameId: 0, documentId: `doc-${id}`, documentLifecycle: 'active', url: active.get(id).url }]; },
-    async run(id, documentId, operation) {
-      assert.equal(id, tabId);
-      assert.equal(documentId, 'doc-7');
-      if (operation.kind === 'snapshot') {
-        return { title: 'Fixture', text: 'example page text', elements: [{ ref: `${operation.snapshotId}:1`, label: 'Fixture button', role: 'button' }] };
-      }
-      log.push(operation);
-      if (operation.kind === 'inspect') return { label: 'Fixture button', role: 'button', signature: 'same' };
-      if (operation.kind === 'act') {
-        if (state.actError) throw state.actError;
-        return { dispatched: true };
-      }
-      if (operation.kind === 'read-find') return { matches: state.findOversize
-        ? Array.from({ length: 10 }, () => ({ value: 'a'.repeat(120) }))
-        : [{ value: 'a', ref: state.currentRef }, { value: 'b', ref: 'invalid' }], omitted: false };
-      if (operation.kind === 'read-ref') return { role: 'button', enabled: true };
-      if (operation.kind === 'wait-probe') return { matched: false, omitted: state.scanLimited };
-      assert.fail(`Unexpected ${operation.kind} page operation`);
+  const ports = {
+    browser: {
+      async tab(id) { return active.get(id); },
+      async hasAccess() { return state.access; },
+      async frames(id) { return [{ frameId: 0, documentId: `doc-${id}`, documentLifecycle: 'active', url: active.get(id).url }]; },
+      async runInPage(id, documentId, operation) {
+        assert.equal(id, tabId);
+        assert.equal(documentId, 'doc-7');
+        if (operation.kind === 'snapshot') {
+          return { title: 'Fixture', text: 'example page text', elements: [{ ref: `${operation.snapshotId}:1`, label: 'Fixture button', role: 'button' }] };
+        }
+        log.push(operation);
+        if (operation.kind === 'inspect') return { label: 'Fixture button', role: 'button', signature: 'same' };
+        if (operation.kind === 'act') {
+          if (state.actError) throw state.actError;
+          return { dispatched: true };
+        }
+        if (operation.kind === 'read-find') return { matches: state.findOversize
+          ? Array.from({ length: 10 }, () => ({ value: 'a'.repeat(120) }))
+          : [{ value: 'a', ref: state.currentRef }, { value: 'b', ref: 'invalid' }], omitted: false };
+        if (operation.kind === 'read-ref') return { role: 'button', enabled: true };
+        if (operation.kind === 'wait-probe') return { matched: false, omitted: state.scanLimited };
+        assert.fail(`Unexpected ${operation.kind} page operation`);
+      },
+      async navigate(id, url) { log.push(['navigate', id, url]); active.get(id).url = url; },
+      async focusTab(id) { log.push(['focus', id]); },
+      async closeTab(id) { log.push(['close', id]); active.delete(id); },
     },
-    async navigate(id, url) { log.push(['navigate', id, url]); active.get(id).url = url; },
-    async focusTab(id) { log.push(['focus', id]); },
-    async closeTab(id) { log.push(['close', id]); active.delete(id); },
     async diagnostics({ documentId, detail }) { log.push(['diagnostics', documentId, detail]); return { requests: 3 }; },
-    async download({ documentId, url }) { log.push(['download', documentId, url]); return { saved: true }; },
-    async exportPdf({ documentId }) { log.push(['pdf', documentId]); return { saved: true }; },
+    files: { async download({ documentId, url }) { log.push(['download', documentId, url]); return { saved: true }; }, async exportPdf({ documentId }) { log.push(['pdf', documentId]); return { saved: true }; } },
   };
-  const control = createController(browser, { now: () => { state.clock += 50; return state.clock; }, onOperation: (record) => recorded.push(record) });
+  const control = createController(ports, { now: () => { state.clock += 50; return state.clock; }, onOperation: (record) => recorded.push(record) });
   control.connect(owner, 'Fixture sidebar');
   t.after(() => control.stop());
   await control.share({ tabId, owner, panel: owner, origin });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createFirefoxBrowser } from '../firefox/browser.js';
-import { createFirefoxExports } from '../lib/firefox-exports.js';
+import { createFirefoxPorts } from '../firefox/ports.js';
+import { createFirefoxExports } from '../firefox/exports.js';
 import { profileNativeHostName } from '../protocol/profile.js';
 import { browserPlatform, platformTools, validatePlatformCall } from '../protocol/capabilities.js';
 import { socketPath } from '../../chrome-native-host/companion.mjs';
@@ -82,7 +82,7 @@ test('Firefox keeps native host preparation and Unix socket routes separate from
 test('Firefox uses exact document targeting and ignores frames that lack an identifier', async () => {
   const origin = 'https://fixture.test';
   let injectedInto;
-  const browser = createFirefoxBrowser({
+  const ports = createFirefoxPorts({
     webNavigation: { getAllFrames: async () => [
       { frameId: 0, documentId: 'root-document', url: origin + '/' },
       { frameId: 2, url: origin + '/iframe' },
@@ -93,12 +93,13 @@ test('Firefox uses exact document targeting and ignores frames that lack an iden
       return [{ documentId: 'root-document', result: { title: 'Fixture' } }];
     } },
   });
+  const { browser } = ports;
   assert.deepEqual(await browser.frames(7), [{
     frameId: 0, documentId: 'root-document', url: origin + '/', documentLifecycle: 'active',
   }]);
-  assert.equal((await browser.run(7, 'root-document', { kind: 'snapshot', origin })).title, 'Fixture');
+  assert.equal((await browser.runInPage(7, 'root-document', { kind: 'snapshot', origin })).title, 'Fixture');
   assert.deepEqual(injectedInto, { tabId: 7, documentIds: ['root-document'] });
-  assert.equal(browser.openCapture, undefined);
+  assert.equal(ports.capture, undefined);
 });
 
 test('Firefox saves a bounded same-site download from its background page', async () => {

@@ -75,3 +75,12 @@ export function validatePlatformCall(platform, name, input) {
   }
   return args;
 }
+
+export function capabilityProfile(platform) {
+  const name = browserPlatform(platform);
+  return {
+    ...capabilities[name],
+    tools: () => platformTools(name),
+    validateCall: (tool, input) => validatePlatformCall(name, tool, input),
+  };
+}

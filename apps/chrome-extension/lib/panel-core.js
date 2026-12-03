@@ -6,8 +6,8 @@ import { withBrowserDeadline } from './browser-deadline.js';
 
 let document;
 let panelWindow;
-let api;
-let platform;
+let ports;
+let deadline;
 let elements;
 let visualPanel;
 let workflowPanel;
@@ -63,8 +63,8 @@ function readElements() {
 }
 
 function connect() {
-  const channel = api.runtime.connect({ name: 'ainsep-panel' });
-  channel.onMessage.addListener((message) => {
+  const channel = ports.panelChannel.connect();
+  channel.onMessage((message) => {
     if (message.event === 'changed') return queueRefresh();
     const wait = pending.get(message.id);
     if (!wait) return;
@@ -73,7 +73,7 @@ function connect() {
     if (message.error) wait.reject(new Error(message.error));
     else wait.resolve(message.result);
   });
-  channel.onDisconnect.addListener(() => {
+  channel.onClose(() => {
     if (port !== channel) return;
     port = undefined;
     for (const wait of pending.values()) {
@@ -95,7 +95,7 @@ async function send(type, fields = {}, signal) {
     const cancel = () => {
       pending.delete(id);
       try {
-        channel.postMessage({ type: 'cancel', callId: id });
+        channel.post({ type: 'cancel', callId: id });
       } catch {}
       reject(signal.reason);
     };
@@ -103,7 +103,7 @@ async function send(type, fields = {}, signal) {
     pending.set(id, { resolve, reject, cleanup });
     signal?.addEventListener('abort', cancel, { once: true });
     try {
-      channel.postMessage({ id, type, windowId, ...fields });
+      channel.post({ id, type, windowId, ...fields });
     } catch (error) {
       pending.delete(id);
       cleanup();
@@ -313,7 +313,7 @@ async function refreshState() {
   $('retry-browser-status').disabled = true;
   try {
     if (windowId === undefined) {
-      const current = await withBrowserDeadline(api.windows.getCurrent(), 'The browser window did not respond.');
+      const current = await deadline(ports.ui.currentWindow(), 'The browser window did not respond.');
       if (!Number.isInteger(current?.id) || current.id < 1)
         throw new Error('AINSEP could not identify this browser window.');
       windowId = current.id;
@@ -352,7 +352,7 @@ async function share(owner) {
   if (!active) return;
   try {
     const granted =
-      view.hasSiteAccess || (await api.permissions.request({ origins: [permissionOrigin(new URL(active.origin))] }));
+      view.hasSiteAccess || (await ports.permissions.request({ origins: [permissionOrigin(new URL(active.origin))] }));
     if (!granted) throw new Error('The browser did not grant access to this site.');
     await send('share', { tabId: active.id, origin: active.origin, owner, transfer: Boolean(active.owner) });
     queueRefresh();
@@ -364,7 +364,7 @@ async function share(owner) {
 async function shareEmbedded(tabId, frame) {
   notice();
   try {
-    if (!frame.shared && !(await api.permissions.request({ origins: [permissionOrigin(new URL(frame.origin))] }))) {
+    if (!frame.shared && !(await ports.permissions.request({ origins: [permissionOrigin(new URL(frame.origin))] }))) {
       throw new Error('The browser did not grant access to the embedded site.');
     }
     await send('share-embedded', {
@@ -501,8 +501,8 @@ function bindModel() {
 
 async function restoreModel() {
   try {
-    const { ainsepModel } = await withBrowserDeadline(
-      api.storage.session.get('ainsepModel'),
+    const { ainsepModel } = await deadline(
+      ports.storage.session.get('ainsepModel'),
       'Saved model settings are unavailable.',
     );
     if (!ainsepModel || config) return;
@@ -523,10 +523,10 @@ async function saveModel(event) {
   const next = readForm();
   try {
     const url = providerUrl(next.provider, next.endpoint, next.model);
-    const granted = await api.permissions.request({ origins: [permissionOrigin(url)] });
+    const granted = await ports.permissions.request({ origins: [permissionOrigin(url)] });
     if (!granted) throw new Error('The browser did not grant access to the model endpoint.');
     currentRun?.abort();
-    await api.storage.session.set({ ainsepModel: next });
+    await ports.storage.session.set({ ainsepModel: next });
     config = next;
     history = [];
     elements.messages.replaceChildren();
@@ -588,12 +588,11 @@ async function sendPrompt(event) {
   elements.clear.disabled = true;
   elements.chatStatus.textContent = 'Waiting for the model…';
   try {
-    history = await runAssistant({
+    history = await runAssistant(ports, {
       config,
       prompt,
       history,
       signal,
-      platform,
       call: (name, args) => send('call', { name, args }, signal),
       onText: (text) => message('assistant', text),
       onTool: (name) => {
@@ -610,25 +609,22 @@ async function sendPrompt(event) {
   }
 }
 
-export function startPanel(
-  { api: extensionApi, platform: browserPlatform, window, bindVisualPanel, bindScreenshot },
-  { newId = () => window.crypto.randomUUID(), setTimer = setTimeout, setRefreshInterval = setInterval } = {},
-) {
-  api = extensionApi;
-  platform = browserPlatform;
-  panelWindow = window;
-  document = window.document;
-  makeId = newId;
-  schedule = setTimer;
-  elements = readElements();
-  tabs = [...document.querySelectorAll('[role="tab"]')];
-  const readView = () => view;
-  workflowPanel = bindWorkflowPanel({ send, notice, button, readView });
-  visualPanel = bindVisualPanel?.({ send, readView });
-  bindTabs();
-  $('retry-browser-status').addEventListener('click', queueRefresh);
-  bindControls();
-  bindAttachments();
+const readView = () => view;
+
+function bindWorkflowControls(window) {
+  workflowPanel = bindWorkflowPanel(ports, {
+    document,
+    confirm: (message) => window.confirm(message),
+    makeOption: (name, value) => new window.Option(name, value),
+    readForm: (form) => Object.fromEntries(new window.FormData(form)),
+    send,
+    notice,
+    button,
+    readView,
+  });
+}
+
+function bindScreenshotControls(bindScreenshot) {
   screenshot = bindScreenshot?.({
     send,
     notice,
@@ -639,11 +635,9 @@ export function startPanel(
       syncMessages();
     },
   });
-  bindInspect();
-  bindModel();
-  bindMessages();
-  queueRefresh();
-  void restoreModel();
+}
+
+function watchPanel(window, setRefreshInterval) {
   window.addEventListener('focus', queueRefresh);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) queueRefresh();
@@ -651,4 +645,44 @@ export function startPanel(
   setRefreshInterval(() => {
     if (!document.hidden) queueRefresh();
   }, 12_000);
+}
+
+/** @param {import('./ports.js').Ports} panelPorts */
+export function startPanel(
+  panelPorts,
+  {
+    window,
+    bindVisualPanel,
+    bindScreenshot,
+    newId = () => window.crypto.randomUUID(),
+    setTimeout: setTimer = setTimeout,
+    clearTimeout: clearTimer = clearTimeout,
+    setRefreshInterval = setInterval,
+  } = {},
+) {
+  ports = panelPorts;
+  deadline = (promise, message, milliseconds) =>
+    withBrowserDeadline(promise, message, milliseconds, {
+      setTimeout: setTimer,
+      clearTimeout: clearTimer,
+    });
+  panelWindow = window;
+  document = window.document;
+  makeId = newId;
+  schedule = setTimer;
+  elements = readElements();
+  tabs = [...document.querySelectorAll('[role="tab"]')];
+  bindWorkflowControls(window);
+  visualPanel = bindVisualPanel?.({ send, readView });
+  bindTabs();
+  $('retry-browser-status').addEventListener('click', queueRefresh);
+  bindControls();
+  bindAttachments();
+  bindScreenshotControls(bindScreenshot);
+  bindInspect();
+  bindModel();
+  bindMessages();
+  queueRefresh();
+  void restoreModel();
+  watchPanel(window, setRefreshInterval);
 }

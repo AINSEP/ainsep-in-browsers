@@ -1,6 +1,7 @@
-import { operateOnDocument } from './page.js';
-import { frameGeometry } from './frame-geometry.js';
-import { permissionOrigin } from './urls.js';
+import { createTabActions } from './tabs.js';
+import { operateOnDocument } from '../lib/page.js';
+import { frameGeometry } from '../lib/frame-geometry.js';
+import { permissionOrigin } from '../lib/urls.js';
 
 export async function injectDocument(api, tabId, documentId, func, operation) {
   const [entry] = await api.scripting.executeScript({
@@ -17,8 +18,9 @@ export async function injectDocument(api, tabId, documentId, func, operation) {
   return entry.result;
 }
 
-export function createBrowser(api, { mapFrames = (frames) => frames } = {}) {
+export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames } = {}) {
   return {
+    ...createTabActions(api),
     tab: (id) => api.tabs.get(id),
     activeTab: async (windowId) =>
       (await api.tabs.query(windowId ? { active: true, windowId } : { active: true, lastFocusedWindow: true }))[0],
@@ -27,7 +29,7 @@ export function createBrowser(api, { mapFrames = (frames) => frames } = {}) {
     navigate: (tabId, url) => api.tabs.update(tabId, { url }),
     openBackgroundTab: (url) => api.tabs.create({ url, active: false }),
     closeTab: (tabId) => api.tabs.remove(tabId),
-    run: (tabId, documentId, operation) => injectDocument(api, tabId, documentId, operateOnDocument, operation),
+    runInPage: (tabId, documentId, operation) => injectDocument(api, tabId, documentId, operateOnDocument, operation),
     frameGeometry: (tabId, documentId, operation) => injectDocument(api, tabId, documentId, frameGeometry, operation),
   };
 }

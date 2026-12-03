@@ -24,7 +24,7 @@ function fixture(data = {}) {
     async frames(id) {
       return [{ frameId: 0, documentId: `document-${id}`, documentLifecycle: 'active', url: tabs.get(id).url }];
     },
-    async run(tabId, documentId, operation) {
+    async runInPage(tabId, documentId, operation) {
       probes.push({ tabId, documentId, ...operation });
       return { matched: state.match };
     },
@@ -53,14 +53,13 @@ function fixture(data = {}) {
     async clear(key) { alarmsByName.delete(key); },
   };
   const workflows = createWorkflows({
-    browser, controller, alarms,
-    storage: {
+    browser, alarms,
+    storage: { local: {
       async get(key) { return { [key]: stored[key] }; },
       async set(change) { Object.assign(stored, structuredClone(change)); },
-    },
-    notify: (title, text) => notices.push([title, text]),
-    onChange() {},
-  });
+    } },
+    notifications: { show: (title, text) => notices.push([title, text]) },
+  }, { controller, onChange() {} });
   return { workflows, stored, tabs, browser, state, probes, calls, notices, alarmsByName, closed };
 }
 

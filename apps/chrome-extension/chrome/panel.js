@@ -1,4 +1,5 @@
 import { startPanel } from '../lib/panel-core.js';
+import { createChromePorts } from './ports.js';
 import { bindVisualPanel } from '../lib/visual-panel.js';
 
 function approvalPreview(preview, points) {
@@ -52,9 +53,7 @@ function bindScreenshot({ send, notice, readView, appendMessage }) {
   };
 }
 
-startPanel({
-  api: globalThis.browser ?? globalThis.chrome,
-  platform: 'chrome',
+startPanel(createChromePorts(globalThis.browser ?? globalThis.chrome), {
   window,
   bindVisualPanel,
   bindScreenshot,

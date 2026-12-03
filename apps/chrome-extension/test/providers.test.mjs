@@ -1,11 +1,16 @@
+import { capabilityProfile } from '../protocol/capabilities.js';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import test from 'node:test';
-import { providerDefaults, providerUrl, runAssistant } from '../lib/providers.js';
+import { providerDefaults, providerUrl, runAssistant as runWithPorts } from '../lib/providers.js';
 
 const screenshot = { mimeType: 'image/jpeg', data: 'Zml4dHVyZQ==' };
 const response = (data) => Response.json(data);
+
+function runAssistant({ platform = 'chrome', ...options }) {
+  return runWithPorts({ capabilities: capabilityProfile(platform) }, options);
+}
 
 function input(extra = {}) {
   return {

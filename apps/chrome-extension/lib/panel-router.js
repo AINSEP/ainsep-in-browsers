@@ -1,17 +1,14 @@
-import { validatePlatformCall } from '../protocol/capabilities.js';
 import { withBrowserDeadline } from './browser-deadline.js';
 import { webUrl } from './urls.js';
 
-async function state({ windowId }, { browser, controller, panel, workflows, native, visual }) {
-  const active = await withBrowserDeadline(browser.activeTab(windowId), 'The browser did not return the active tab.');
+async function state({ windowId }, { browser, controller, panel, workflows, native, visual, deadline }) {
+  const active = await deadline(browser.activeTab(windowId), 'The browser did not return the active tab.');
   const url = webUrl(active?.url);
   const [embeds, workflowState, companionProfile, hasSiteAccess] = await Promise.all([
-    active
-      ? withBrowserDeadline(controller.embeddedFrames(active.id), 'Embedded frames did not respond.').catch(() => [])
-      : [],
-    withBrowserDeadline(workflows.state(), 'Workflow storage did not respond.').catch(() => undefined),
+    active ? deadline(controller.embeddedFrames(active.id), 'Embedded frames did not respond.').catch(() => []) : [],
+    deadline(workflows.state(), 'Workflow storage did not respond.').catch(() => undefined),
     native.profile().catch(() => undefined),
-    url ? withBrowserDeadline(browser.hasAccess(url), 'Site permissions did not respond.').catch(() => false) : false,
+    url ? deadline(browser.hasAccess(url), 'Site permissions did not respond.').catch(() => false) : false,
   ]);
   return {
     ...controller.stateFor(panel, active),
@@ -25,11 +22,11 @@ async function state({ windowId }, { browser, controller, panel, workflows, nati
   };
 }
 
-async function call(request, { calls, controller, panel, platform, signal }) {
+async function call(request, { calls, controller, panel, capabilities, signal }) {
   const call = new AbortController();
   calls.set(request.id, call);
   try {
-    const args = validatePlatformCall(platform, request.name, request.args);
+    const args = capabilities.validateCall(request.name, request.args);
     return await controller.call(panel, request.name, args, AbortSignal.any([signal, call.signal]));
   } finally {
     calls.delete(request.id);
@@ -128,16 +125,16 @@ async function handleRequest(port, request, context) {
     if (typeof type !== 'string' || !Object.hasOwn(commands, type)) throw new Error('Unknown panel request.');
     const response = commands[type](request, context);
     const result = response instanceof Promise ? await response : response;
-    if (!context.signal.aborted) port.postMessage({ id: request.id, result });
+    if (!context.signal.aborted) port.post({ id: request.id, result });
   } catch (error) {
-    if (!context.signal.aborted) port.postMessage({ id: request.id, error: error.message });
+    if (!context.signal.aborted) port.post({ id: request.id, error: error.message });
   }
 }
 
-export function bindPanelConnections(runtime, panelPath, services) {
-  const { panels, newId, controller, visual } = services;
-  runtime.onConnect.addListener((port) => {
-    if (port.name !== 'ainsep-panel' || port.sender?.url !== runtime.getURL(panelPath)) return;
+export function bindPanelConnections(events, services) {
+  const { panels, newId, controller, visual, timers } = services;
+  const deadline = (promise, message) => withBrowserDeadline(promise, message, undefined, timers);
+  events.onPanelConnect((port) => {
     const panel = `panel:${newId()}`;
     const abort = new AbortController();
     const calls = new Map();
@@ -148,13 +145,13 @@ export function bindPanelConnections(runtime, panelPath, services) {
       return;
     }
     panels.add(port);
-    port.onDisconnect.addListener(() => {
+    port.onClose(() => {
       panels.delete(port);
       abort.abort();
       controller.disconnect(panel);
       void visual?.stopPanel(panel);
     });
-    const context = { ...services, panel, calls, signal: abort.signal };
-    port.onMessage.addListener((request) => handleRequest(port, request, context));
+    const context = { ...services, deadline, panel, calls, signal: abort.signal };
+    port.onMessage((request) => handleRequest(port, request, context));
   });
 }

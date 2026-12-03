@@ -21,7 +21,9 @@ function fixture() {
     browser: {
       async activeTab(windowId) { assert.equal(windowId, 2); return { id: state.active }; },
       async tab(id) { assert.equal(id, tabId); return { status: state.status }; },
-      async openCapture({ tabId, documentId }) {
+    },
+    capture: {
+      async open({ tabId, documentId }) {
         events.push({ type: 'capture-open', tabId, documentId });
         return {
           async frame(currentDocument, readPointer) {
@@ -33,20 +35,19 @@ function fixture() {
           async close() { events.push({ type: 'capture-close' }); },
         };
       },
-      async visualPointer(tabId, documentId, { kind }) {
+    },
+    async observePointer(tabId, documentId, { kind }) {
         events.push({ type: 'pointer', kind, tabId, documentId });
         return { position: { x: 0.5, y: 0.5, ageMs: 0 } };
-      },
     },
     controller: { async visualScope() {
       return { grant: state.grant, origin, documentId: state.documentId, check: async () => {} };
     } },
-    action: {
-      async setBadgeBackgroundColor({ color }) { assert.equal(color, '#b83434'); },
-      async setBadgeText({ text }) { badges.push(text); },
+    ui: {
+      async setBadgeColor(_tabId, color) { assert.equal(color, '#b83434'); },
+      async setBadge(_tabId, text) { badges.push(text); },
     },
-    onChange() {},
-  });
+  }, { onChange() {} });
   return { recorder, state, events, badges };
 }
 

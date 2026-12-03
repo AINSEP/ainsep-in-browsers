@@ -4,6 +4,8 @@ const sharedMoves = new Map([
   ['lib/tool-platform.js', 'protocol/capabilities.js'],
   ['lib/embedded.js', 'lib/frame-geometry.js'],
   ['lib/exports.js', 'lib/file-export.js'],
+  ['lib/browser.js', 'webext/browser.js'],
+  ['lib/tabs.js', 'webext/tabs.js'],
   ['panel.js', 'lib/panel-core.js'],
 ]);
 
@@ -11,17 +13,23 @@ const sharedAdditions = [
   'lib/background-core.js',
   'lib/frame-chain.js',
   'lib/panel-router.js',
+  'lib/ports.js',
   'lib/urls.js',
   'protocol/limits.js',
+  'webext/channels.js',
+  'webext/downloads.js',
+  'webext/events.js',
+  'webext/ports.js',
 ];
 
 const chromeChanges = {
   moves: new Map([
     ['background.js', 'chrome/background.js'],
     ['panel.html', 'chrome/panel.html'],
+    ['lib/downloads.js', 'chrome/downloads.js'],
   ]),
-  removals: new Set(['background.html']),
-  additions: ['chrome/panel.js', 'lib/chrome-browser.js', 'lib/chrome-exports.js'],
+  removals: new Set(['background.html', 'lib/extension-api.js']),
+  additions: ['chrome/panel.js', 'chrome/ports.js', 'chrome/exports.js'],
 };
 
 const firefoxChanges = {
@@ -37,6 +45,7 @@ const firefoxChanges = {
     'lib/dialogs.js',
     'lib/downloads.html',
     'lib/downloads.js',
+    'lib/extension-api.js',
     'lib/gif.js',
     'lib/interactions.js',
     'lib/visual-overlays.js',
@@ -44,7 +53,7 @@ const firefoxChanges = {
     'lib/visual-pointer.js',
     'lib/visual-recording.js',
   ]),
-  additions: ['firefox/browser.js', 'firefox/panel.js', 'lib/firefox-exports.js'],
+  additions: ['firefox/panel.js', 'firefox/ports.js', 'firefox/exports.js'],
 };
 
 function updateBrowserPaths(files, { moves, removals, additions }) {
