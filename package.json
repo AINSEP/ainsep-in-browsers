@@ -1,5 +1,6 @@
 {
   "name": "ainsep-in-browsers",
+  "version": "0.6.0",
   "private": true,
   "engines": {
     "node": ">=22"
