@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { validateProfileAlias } from '../chrome-extension/lib/profile.js';
+import { validateProfileAlias } from '../chrome-extension/protocol/profile.js';
 import { startCompanion } from './companion.mjs';
 import { installPlan, registerBrowser } from './install.mjs';
 import { serveMcp } from './mcp.mjs';

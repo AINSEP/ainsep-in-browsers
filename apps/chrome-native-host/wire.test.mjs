@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { maxMessageBytes } from '../chrome-extension/lib/tools.js';
+import { maxMessageBytes } from '../chrome-extension/protocol/tools.js';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { encodeMessage, readMessages } from './wire.mjs';

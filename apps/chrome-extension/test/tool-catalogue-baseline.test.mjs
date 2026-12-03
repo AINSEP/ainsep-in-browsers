@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { platformTools } from '../lib/tool-platform.js';
+import { platformTools } from '../protocol/capabilities.js';
 
 const fixture = new URL('../../../test/fixtures/phase-1-baseline/tool-catalogues.json', import.meta.url);
 

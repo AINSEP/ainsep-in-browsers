@@ -82,11 +82,6 @@
       "count": 1
     }
   },
-  "apps/chrome-extension/lib/tools.js": {
-    "sonarjs/cognitive-complexity": {
-      "count": 1
-    }
-  },
   "apps/chrome-extension/lib/visual-panel.js": {
     "sonarjs/cognitive-complexity": {
       "count": 1
@@ -113,7 +108,7 @@
       "count": 1
     }
   },
-  "apps/chrome-extension/test-browser.mjs": {
+  "apps/chrome-extension/protocol/tools.js": {
     "sonarjs/cognitive-complexity": {
       "count": 1
     }
@@ -129,6 +124,11 @@
     }
   },
   "apps/chrome-native-host/wire.mjs": {
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
+  "scripts/test-browser.mjs": {
     "sonarjs/cognitive-complexity": {
       "count": 1
     }

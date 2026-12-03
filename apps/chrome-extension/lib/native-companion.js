@@ -1,6 +1,6 @@
-import { profileNativeHostName, validateProfileAlias } from './profile.js';
-import { validatePlatformCall } from './tool-platform.js';
-import { bridgeVersion } from './tools.js';
+import { profileNativeHostName, validateProfileAlias } from '../protocol/profile.js';
+import { validatePlatformCall } from '../protocol/capabilities.js';
+import { bridgeVersion } from '../protocol/tools.js';
 import { withBrowserDeadline } from './browser-deadline.js';
 
 const enabledKey = 'ainsep-companion-enabled';

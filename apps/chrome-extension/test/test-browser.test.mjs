@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { selectTestChromium } from '../test-browser.mjs';
+import { selectTestChromium } from '../../../scripts/test-browser.mjs';
 
 const mac = process.platform === 'darwin';
 const supported = mac || process.platform === 'linux';

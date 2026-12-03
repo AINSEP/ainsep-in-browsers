@@ -13,7 +13,7 @@ import reporters from 'istanbul-reports';
 import v8toIstanbul from 'v8-to-istanbul';
 import { releaseSources, runtimeFiles } from './inventory.mjs';
 import { measuredPercentages, raisedBaseline, ratchetFailures } from './ratchet.mjs';
-import { selectTestChromium } from '../../apps/chrome-extension/test-browser.mjs';
+import { selectTestChromium } from '../test-browser.mjs';
 
 const { values } = parseArgs({ options: {
   check: { type: 'boolean' }, chrome: { type: 'boolean' }, 'chrome-data': { type: 'string' },
@@ -153,7 +153,7 @@ try {
   writeReport(tests, 'node-runtime');
   const measured = { 'node-runtime': measuredPercentages(tests) };
 
-  const releaseCheckout = ['apps', 'agent-plugin', 'docs', 'package.json', 'README.md', ...releaseSources];
+  const releaseCheckout = ['apps', 'agent-plugin', 'docs', 'package.json', 'README.md', 'scripts/test-browser.mjs', ...releaseSources];
   await Promise.all(releaseCheckout.map((source) =>
     cp(join(root, source), join(buildSource, source), { recursive: true })));
   run(process.execPath, ['scripts/build-release.mjs'], buildSource, {

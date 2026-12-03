@@ -30,7 +30,7 @@ export async function readBuildMetadata(root) {
 }
 
 export async function verifyToolsVersion(extension, version) {
-  const file = pathToFileURL(join(extension, 'lib/tools.js'));
+  const file = pathToFileURL(join(extension, 'protocol/tools.js'));
   // A watcher must recheck the version after tools.js changes.
   file.search = createHash('sha256')
     .update(await readFile(file))

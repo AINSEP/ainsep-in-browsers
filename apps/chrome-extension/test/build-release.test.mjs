@@ -6,9 +6,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import test from 'node:test';
+import { withProtocolArchivePaths } from '../../../test/archive-baseline.mjs';
 
 const runFile = promisify(execFile);
 const releaseScript = 'scripts/build-release.mjs';
+const browserHelper = 'scripts/test-browser.mjs';
 const extension = 'apps/chrome-extension';
 const companion = 'apps/chrome-native-host';
 const chromeOverlay = extension + '/chrome/manifest.json';
@@ -56,9 +58,9 @@ async function fixture(t, { toolsVersion = version } = {}) {
   const root = join(temp, 'checkout');
   const staging = join(temp, 'staging');
   const env = { ...process.env, TMPDIR: staging, AINSEP_COVERAGE_SOURCE: root };
-  const ignoredFiles = ['node_modules/dependency.js', '.secret.js', 'test/no.test.mjs', 'test/no.spec.mjs', 'notes.txt'];
+  const ignoredFiles = ['node_modules/dependency.js', '.secret.js', 'test/no.test.mjs', 'test/no.spec.mjs', 'notes.txt', 'test-browser.mjs'];
   const files = { ...expectedArchiveFiles, ...Object.fromEntries(ignoredFiles.map((file) => [extension + '/' + file, 'excluded'])) };
-  const tools = extension + '/lib/tools.js';
+  const tools = extension + '/protocol/tools.js';
   if (toolsVersion !== null) files[tools] = `export const ainsepVersion = ${JSON.stringify(toolsVersion)};`;
   const put = (path, content, options) => write(join(root, path), content, options);
   const json = (path, value) => put(path, JSON.stringify(value));
@@ -76,7 +78,7 @@ async function fixture(t, { toolsVersion = version } = {}) {
   ]);
   await Promise.all([
     ...releaseScripts.map((file) => copyFile(new URL('../../../' + file, import.meta.url), join(root, file))),
-    copyFile(new URL('../test-browser.mjs', import.meta.url), join(root, extension, 'test-browser.mjs')),
+    copyFile(new URL('../../../' + browserHelper, import.meta.url), join(root, browserHelper)),
   ]);
   // Measure the real builder and keep the fixture tool version intact.
   if (env.AINSEP_COVERAGE_INSTRUMENTED) {
@@ -210,7 +212,7 @@ test('release smoke flags pass the unpacked extension and portable archive to th
     const { AINSEP_EXTENSION_DIR, AINSEP_CHROME } = process.env;
     assert.equal(JSON.parse(await readFile(join(AINSEP_EXTENSION_DIR, 'manifest.json'))).name, 'Release fixture');
     assert.equal(JSON.parse(await readFile('apps/chrome-extension/package.json')).type, 'module');
-    assert.match(await readFile('apps/chrome-extension/test-browser.mjs', 'utf8'), /selectTestChromium/);
+    assert.match(await readFile('scripts/test-browser.mjs', 'utf8'), /selectTestChromium/);
     assert.equal(AINSEP_CHROME, ${JSON.stringify(join(build.root, browser))});
     console.log('checked Chrome fixture');
   `);
@@ -232,7 +234,7 @@ test('release archive file lists match the Phase 1 baselines', async (t) => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'ainsep-release-baseline-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const checkout = new URL('../../../', import.meta.url);
-  const paths = ['README.md', 'package.json', 'apps', 'agent-plugin', 'docs', ...releaseScripts];
+  const paths = ['README.md', 'package.json', 'apps', 'agent-plugin', 'docs', browserHelper, ...releaseScripts];
   await Promise.all(paths.map((path) => cp(new URL(path, checkout), join(root, path), { recursive: true })));
   await runFile(process.execPath, [releaseScript], {
     cwd: root, env: { ...process.env, AINSEP_COVERAGE_SOURCE: root },
@@ -241,6 +243,6 @@ test('release archive file lists match the Phase 1 baselines', async (t) => {
   for (const [name, files] of Object.entries(expected)) {
     const { stdout } = await runFile('unzip', ['-Z1', join(root, 'dist', name)]);
     const actual = stdout.trim().split('\n').filter((file) => !file.endsWith('/')).sort();
-    assert.deepEqual(actual, files, name);
+    assert.deepEqual(actual, name.endsWith('-agent-plugin.zip') ? files : withProtocolArchivePaths(files), name);
   }
 });

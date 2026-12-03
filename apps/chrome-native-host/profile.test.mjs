@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { profileNativeHostName, validateProfileAlias } from '../chrome-extension/lib/profile.js';
+import { profileNativeHostName, validateProfileAlias } from '../chrome-extension/protocol/profile.js';
 import { socketPath } from './companion.mjs';
 import { installPlan, registerChrome } from './install.mjs';
 import { encodeMessage, readMessages } from './wire.mjs';

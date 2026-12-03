@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { resolvePackagePath, verifyManifestFiles } from '../../../scripts/build-files.mjs';
 import { extensionPath, generateManifest, readBuildMetadata, readJson } from '../../../scripts/build-manifest.mjs';
+import { withProtocolArchivePaths } from '../../../test/archive-baseline.mjs';
 
 const runFile = promisify(execFile);
 const checkout = new URL('../../../', import.meta.url);
@@ -128,7 +129,7 @@ test('dev and release unpacked builds use the extension archive file lists', asy
       const paths = entries.filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name));
       assert.deepEqual(
         paths.map((path) => path.slice(directory.length + 1)).sort(),
-        archives[`ainsep-in-browsers-${version}-${browser}.${ext}`],
+        withProtocolArchivePaths(archives[`ainsep-in-browsers-${version}-${browser}.${ext}`]),
       );
       assert.deepEqual(
         await readJson(join(directory, 'manifest.json')),
@@ -156,7 +157,7 @@ test('the unpacked build checks static imports and re-exports in packaged module
   await assert.rejects(build.run(), { stderr: /import-fixture\.js references \.\/missing\.js/ });
   await build.put(module, "export * from '../../../package.json';");
   await assert.rejects(build.run(), { stderr: /does not resolve inside the package/ });
-  await build.put(module, "/* import './missing.js'; */\nexport * from './tools.js';");
+  await build.put(module, "/* import './missing.js'; */\nexport * from '../protocol/tools.js';");
   await build.run();
 });
 
@@ -174,10 +175,10 @@ test('the unpacked build rejects drift in every checked version mirror', async (
     await assert.rejects(readBuildMetadata(build.root), /version.*must match/);
     await build.put(file, JSON.stringify(source));
   }
-  await build.put(extensionPath + '/lib/tools.js', "export const ainsepVersion = '1.0.0';");
+  await build.put(extensionPath + '/protocol/tools.js', "export const ainsepVersion = '1.0.0';");
   await assert.rejects(build.run(), { stderr: /companion version must match/ });
-  await build.remove(extensionPath + '/lib/tools.js');
-  await assert.rejects(build.run(), { stderr: /ENOENT.*lib\/tools\.js/ });
+  await build.remove(extensionPath + '/protocol/tools.js');
+  await assert.rejects(build.run(), { stderr: /ENOENT.*protocol\/tools\.js/ });
 });
 
 async function waitFor(condition, description) {
@@ -190,7 +191,7 @@ async function waitFor(condition, description) {
 
 test('watch rebuilds after version drift is fixed and preserves the previous package on failure', async (t) => {
   const build = await fixture(t);
-  const tools = extensionPath + '/lib/tools.js';
+  const tools = extensionPath + '/protocol/tools.js';
   const source = await readFile(new URL(tools, checkout));
   const watcher = build.watch();
   let stdout = '';
