@@ -4,13 +4,13 @@ The [`ainsep-browser` skill](ainsep-browser/skills/ainsep-browser/SKILL.md) teac
 
 ## Connect the companion
 
-Install AINSEP and register the companion using the [companion guide](../apps/chrome-native-host/README.md). In the browser sidebar, open **Settings → External agents** and choose **Connect companion**. The extension and MCP client run on the same macOS or Linux machine. Node.js 22 or later is required.
+Install AINSEP and register the companion using the [companion guide](../docs/companion.md). In the browser sidebar, open **Settings → External agents** and choose **Connect companion**. The extension and MCP client run on the same macOS or Linux machine. Node.js 22 or later is required.
 
 Use the absolute path to your Node executable and a single argument for the full path to `ainsep.mjs`, even if it contains spaces. In the examples below, run these assignments from the repository or extracted portable ZIP directory containing `apps/`.
 
 ```sh
 ainsep_node="$(command -v node)"
-ainsep_entry="$PWD/apps/chrome-native-host/ainsep.mjs"
+ainsep_entry="$PWD/src/companion/ainsep.mjs"
 ```
 
 The examples use the default Chrome endpoint. For Firefox, the command's argument list ends in `mcp --browser firefox`. For a named profile, also append `--profile ALIAS` matching the alias saved in **External agents**. Give each configured endpoint a distinct client server name. In JSON, place each argument, including each flag and value, in its own array entry.
@@ -46,7 +46,7 @@ Copy the [`ainsep-browser` skill folder](ainsep-browser/skills/ainsep-browser) i
 {
   "ainsep": {
     "type": "local",
-    "command": ["/absolute/path/to/node", "/absolute/path/to/AINSEP in Browsers/apps/chrome-native-host/ainsep.mjs", "mcp"]
+    "command": ["/absolute/path/to/node", "/absolute/path/to/AINSEP in Browsers/src/companion/ainsep.mjs", "mcp"]
   }
 }
 ```
@@ -67,7 +67,7 @@ When adding companion flags in Gemini CLI, put `--` immediately before the first
 ## DoItForMe
 
 1. Open **Agent Plugins → Add a plugin**. Import the release file ending in `-agent-plugin.zip`, review it, and choose **Install plugin**. Enable it in **Agent Plugins → Installed**.
-2. Open **Integrations → External MCP**, add a **Stdio** server named **Ainsep**, and enter the absolute Node command and argument list from the [companion guide](../apps/chrome-native-host/README.md). Grant `browser_list_tabs` and `browser_snapshot` for reads, `browser_request_tab` and `browser_release_tab` to manage grants, and the other tools required by your task.
+2. Open **Integrations → External MCP**, add a **Stdio** server named **Ainsep**, and enter the absolute Node command and argument list from the [companion guide](../docs/companion.md). Grant `browser_list_tabs` and `browser_snapshot` for reads, `browser_request_tab` and `browser_release_tab` to manage grants, and the other tools required by your task.
 3. Select Claude Code or Codex in DoItForMe and ask it to use the `ainsep-browser` skill. DoItForMe gives an MCP call 30 seconds, including time for browser review.
 
 To create the import ZIP from a checkout, run this from the repository root. The archive root contains `plugin.json` and `skills/`.

@@ -5,11 +5,12 @@ import { readJson } from '../scripts/build-manifest.mjs';
 import { join } from 'node:path';
 
 const chromeOnly =
-  /^(?:chrome\/|lib\/(?:chrome-[^/]+\.js|capture\.js|debugger-lease\.js|diagnostics\.js|dialogs\.js|downloads\.(?:html|js)|gif\.js|interactions\.js|visual-[^/]+\.js)$)/;
-const firefoxOnly = /^(?:firefox\/|lib\/firefox-exports\.js$)/;
+  /^platform\/(?:offscreen\/|visual\/|(?:capture|debugger-lease|diagnostics|dialogs|interactions)\.js$)/;
+const firefoxOnly = /^platform\/background\.html$/;
 
 export async function assertBrowserPackage(directory, files, browser) {
   const forbidden = browser === 'chrome' ? firefoxOnly : chromeOnly;
+  assert.ok(files.every((file) => /^(?:(?:platform|core|webext|protocol)\/|manifest\.json$)/.test(file)));
   assert.deepEqual(
     files.filter((file) => forbidden.test(file)),
     [],

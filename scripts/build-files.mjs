@@ -15,41 +15,25 @@ const assets = new Set([
   '.woff2',
   '.wasm',
 ]);
+const sharedLayers = ['core', 'protocol', 'webext'];
 const extensionOmissions = new Set([
-  'smoke.mjs',
-  'headed-demo.mjs',
-  'firefox-smoke.mjs',
-  'test-browser.mjs',
+  'companion',
+  'manifest.json',
+  'manifest.base.json',
   'manifest.firefox.json',
   'package.json',
   'package-lock.json',
-]);
-const manifestSources = new Set([
-  'manifest.json',
-  'manifest.base.json',
-  join('chrome', 'manifest.json'),
-  join('firefox', 'manifest.json'),
-]);
-const chromeModules = new Set([
-  'capture.js',
-  'debugger-lease.js',
-  'diagnostics.js',
-  'dialogs.js',
-  'downloads.html',
-  'gif.js',
-  'interactions.js',
+  'test-browser.mjs',
 ]);
 
+export function packageFile(file, browser) {
+  const [layer, ...path] = file.split('/');
+  if (layer === browser) return ['platform', ...path].join('/');
+  return file;
+}
+
 export function browserFiles(files, browser) {
-  const chrome = browser === 'chrome';
-  const otherEntryFolder = chrome ? 'firefox/' : 'chrome/';
-  return files.filter((file) => {
-    if (file.startsWith(otherEntryFolder)) return false;
-    if (chrome) return true;
-    if (!file.startsWith('lib/')) return true;
-    const module = file.slice('lib/'.length);
-    return !chromeModules.has(module) && !module.startsWith('visual-');
-  });
+  return files.filter((file) => [...sharedLayers, browser].includes(file.split('/', 1)[0]));
 }
 
 export const epoch = new Date('2000-01-01T00:00:00Z');
@@ -71,26 +55,29 @@ export async function runtimePaths(directory, extensions, omissions = new Set(),
   return files;
 }
 
-export async function extensionPaths(extension) {
-  const files = await runtimePaths(extension, assets, extensionOmissions);
-  return files.filter((file) => !manifestSources.has(file));
+export function extensionPaths(extension) {
+  return runtimePaths(extension, assets, extensionOmissions);
 }
 
-export async function copyFiles(destination, source, entries) {
+export async function copyFiles(destination, source, entries, destinationPath = (entry) => entry) {
   for (const entry of entries) {
-    const file = join(destination, entry);
+    const file = join(destination, destinationPath(entry));
     await mkdir(dirname(file), { recursive: true });
     await copyFile(join(source, entry), file);
     await utimes(file, epoch, epoch);
   }
 }
 
-export async function writeExtension(destination, extension, files, manifest) {
+export async function writeExtension(destination, extension, inputs, manifest, browser) {
+  const files = browserFiles(inputs, browser);
+  const entries = files.map((file) => packageFile(file, browser));
+  verifyManifestFiles(manifest, browser, entries);
   await mkdir(destination, { recursive: true });
-  await copyFiles(destination, extension, files);
+  await copyFiles(destination, extension, files, (file) => packageFile(file, browser));
   const file = join(destination, 'manifest.json');
   await writeFile(file, JSON.stringify(manifest, null, 2) + '\n');
   await utimes(file, epoch, epoch);
+  return entries;
 }
 
 export function resolvePackagePath(reference, importer = '') {

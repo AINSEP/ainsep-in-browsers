@@ -1,0 +1,328 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { generateManifest, readJson } from '../../scripts/build-manifest.mjs';
+import { createChromePorts } from '../../src/chrome/ports.js';
+import { createFirefoxPorts } from '../../src/firefox/ports.js';
+import { platformTools } from '../../src/protocol/capabilities.js';
+
+const sharedEvents = {
+  runtime: ['onConnect', 'onStartup', 'onMessage'],
+  alarms: ['onAlarm'],
+  tabs: ['onRemoved', 'onUpdated', 'onActivated'],
+  webNavigation: ['onCommitted', 'onCompleted'],
+  permissions: ['onRemoved'],
+};
+
+const required = {
+  browser: [
+    'tab',
+    'activeTab',
+    'frames',
+    'hasAccess',
+    'navigate',
+    'openTab',
+    'openBackgroundTab',
+    'focusTab',
+    'closeTab',
+    'groupTab',
+    'forgetOwner',
+    'runInPage',
+    'frameGeometry',
+  ],
+  files: ['download'],
+  nativeChannel: ['connect'],
+  panelChannel: ['connect'],
+  alarms: ['create', 'get', 'clear'],
+  permissions: ['request'],
+  notifications: ['show'],
+  ui: ['currentWindow', 'installActionBehavior', 'setBadge'],
+  events: [
+    'onPanelConnect',
+    'onStartup',
+    'onAlarm',
+    'onTabRemoved',
+    'onTabReplaced',
+    'onTabUpdated',
+    'onTabActivated',
+    'onNavigationCommitted',
+    'onNavigationCompleted',
+    'onPermissionRemoved',
+    'onRecordedStep',
+  ],
+};
+
+function fakeApi(browser, register = () => {}) {
+  const events =
+    browser === 'firefox'
+      ? { ...sharedEvents, action: ['onClicked'] }
+      : {
+          ...sharedEvents,
+          tabs: [...sharedEvents.tabs, 'onReplaced'],
+          debugger: ['onEvent', 'onDetach'],
+          downloads: ['onChanged'],
+        };
+  const api = {};
+  for (const [namespace, names] of Object.entries(events)) {
+    api[namespace] = Object.fromEntries(
+      names.map((name) => [
+        name,
+        {
+          addListener: (listener) => register(`${namespace}.${name}`, listener),
+        },
+      ]),
+    );
+  }
+  api.storage = { local: { get: async () => ({}) } };
+  api.runtime.getURL = (path) => `extension://fixture/${path}`;
+  api.runtime.id = 'fixture';
+  if (browser === 'chrome') api.sidePanel = { setPanelBehavior: async () => {} };
+  else api.sidebarAction = { open: async () => {} };
+  return { api, events };
+}
+
+function verifyRequired(ports) {
+  for (const [port, methods] of Object.entries(required)) {
+    for (const method of methods) assert.equal(typeof ports[port][method], 'function', `${port}.${method}`);
+  }
+  for (const namespace of ['local', 'session']) {
+    assert.equal(typeof ports.storage[namespace].get, 'function');
+    assert.equal(typeof ports.storage[namespace].set, 'function');
+  }
+}
+
+function verifyOptional(ports) {
+  const tools = new Map(ports.capabilities.tools().map((tool) => [tool.name, tool]));
+  const supportsInput = Boolean(tools.get('browser_press').inputSchema.properties.native);
+  assert.equal(Boolean(ports.nativeInput), supportsInput);
+  for (const name of ['browser_hover', 'browser_drag', 'browser_pointer']) {
+    assert.equal(typeof ports.nativeInput?.pointer === 'function', tools.has(name));
+  }
+  assert.equal(typeof ports.nativeInput?.keyboard === 'function', supportsInput);
+  assert.equal(typeof ports.capture?.screenshot === 'function', tools.has('browser_screenshot'));
+  assert.equal(typeof ports.capture?.open === 'function', tools.has('browser_screenshot'));
+  assert.equal(typeof ports.dialogs === 'function', tools.has('browser_dialog'));
+  assert.equal(typeof ports.diagnostics === 'function', tools.has('browser_diagnostics'));
+  assert.equal(typeof ports.recording?.create === 'function', tools.has('browser_screenshot'));
+  assert.equal(typeof ports.files.exportPdf === 'function', tools.has('browser_pdf'));
+}
+
+for (const [name, label, buildPorts] of [
+  ['chrome', 'AINSEP in Chrome', createChromePorts],
+  ['firefox', 'AINSEP in Firefox', createFirefoxPorts],
+]) {
+  test(`${label} exposes the required ports and exactly its advertised browser capabilities`, () => {
+    const { api } = fakeApi(name);
+    if (name === 'firefox') {
+      for (const key of ['debugger', 'offscreen', 'sidePanel', 'tabGroups']) assert.equal(key in api, false);
+    }
+    const ports = buildPorts(api);
+    assert.equal(ports.label, label);
+    assert.deepEqual(ports.capabilities.tools(), platformTools(name));
+    verifyRequired(ports);
+    verifyOptional(ports);
+  });
+}
+
+function stubGlobal(t, name, descriptor) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, name);
+  Object.defineProperty(globalThis, name, { configurable: true, ...descriptor });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, name, original);
+    else delete globalThis[name];
+  });
+}
+
+const source = fileURLToPath(new URL('../../src', import.meta.url));
+const { version } = await readJson(new URL('../../package.json', import.meta.url));
+const scenarios = [
+  ['chrome', 'chrome'],
+  ['chrome', 'browser'],
+  ['firefox', 'browser'],
+];
+
+for (const [name, namespace] of scenarios) {
+  test(`${name} background binds listeners synchronously using the ${namespace} namespace`, async (t) => {
+    let yielded = false;
+    const handlers = new Map();
+    const { api, events } = fakeApi(name, (event, listener) => {
+      assert.equal(yielded, false, `${event} registered after yielding`);
+      handlers.set(event, listener);
+    });
+    const expected = Object.entries(events).flatMap(([service, names]) => names.map((event) => `${service}.${event}`));
+    const manifest = await generateManifest(source, name, version);
+    api.runtime.getManifest = () => manifest;
+    if (name === 'chrome' && namespace === 'browser') manifest.browser_specific_settings = {};
+    if (namespace === 'chrome') stubGlobal(t, 'browser', { value: undefined });
+    else stubGlobal(t, 'chrome', { get: () => assert.fail('The browser namespace must be preferred') });
+    stubGlobal(t, namespace, {
+      get() {
+        queueMicrotask(() => {
+          yielded = true;
+        });
+        return api;
+      },
+    });
+    // Record what was bound at each storage read. The startup code catches errors from
+    // these reads, so an assertion inside the stub would be swallowed.
+    const boundAtRead = [];
+    api.storage.local.get = async () => {
+      boundAtRead.push([...handlers.keys()].sort());
+      return {};
+    };
+    await import(new URL(`../../src/${name}/background.js?namespace=${namespace}`, import.meta.url));
+    assert.deepEqual([...handlers.keys()].sort(), expected.sort());
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(boundAtRead.length > 0, 'startup reads storage');
+    for (const bound of boundAtRead) assert.deepEqual(bound, expected.sort());
+    const action = handlers.get('action.onClicked');
+    if (action) {
+      const open = t.mock.method(api.sidebarAction, 'open');
+      action();
+      assert.equal(open.mock.callCount(), 1);
+    }
+  });
+}
+
+test('the workflow channel forwards recorded steps only from the extension', () => {
+  let listener;
+  const { api } = fakeApi('firefox', (name, handler) => {
+    assert.equal(name, 'runtime.onMessage');
+    listener = handler;
+  });
+  const receive = test.mock.fn();
+  createFirefoxPorts(api).events.onRecordedStep(receive);
+  const message = { type: 'ainsep-recorded-step' };
+  listener(message, { id: 'another-extension' });
+  listener({ type: 'unrelated-message' }, { id: api.runtime.id });
+  assert.equal(receive.mock.callCount(), 0);
+  const sender = { id: api.runtime.id };
+  listener(message, sender);
+  assert.deepEqual(
+    receive.mock.calls.map(({ arguments: args }) => args),
+    [[message, sender]],
+  );
+});
+
+test('panel connections require the exact name and sidebar URL', () => {
+  let listener;
+  const { api } = fakeApi('chrome', (_event, handler) => {
+    listener = handler;
+  });
+  const connect = test.mock.fn();
+  createChromePorts(api).events.onPanelConnect(connect);
+  const url = api.runtime.getURL('platform/panel.html');
+  listener({ name: 'other-panel', sender: { url } });
+  listener({ name: 'ainsep-panel' });
+  listener({ name: 'ainsep-panel', sender: { url: url + '?other' } });
+  assert.equal(connect.mock.callCount(), 0);
+
+  const postMessage = test.mock.fn();
+  listener({ name: 'ainsep-panel', sender: { url }, postMessage });
+  assert.equal(connect.mock.callCount(), 1);
+  connect.mock.calls[0].arguments[0].post({ event: 'changed' });
+  assert.deepEqual(postMessage.mock.calls[0].arguments, [{ event: 'changed' }]);
+});
+
+test('native channels read the browser-specific disconnect error inside the event', () => {
+  for (const [name, build] of [
+    ['chrome', createChromePorts],
+    ['firefox', createFirefoxPorts],
+  ]) {
+    const { api } = fakeApi(name);
+    const vendor = {
+      postMessage: test.mock.fn(),
+      disconnect: test.mock.fn(),
+      onMessage: { addListener: test.mock.fn() },
+      onDisconnect: { addListener: test.mock.fn() },
+    };
+    let disconnecting = false;
+    for (const [target, key, expected] of [
+      [api.runtime, 'lastError', 'chrome'],
+      [vendor, 'error', 'firefox'],
+    ]) {
+      Object.defineProperty(target, key, {
+        get() {
+          assert.equal(name, expected);
+          assert.equal(disconnecting, true);
+          return { message: `${expected} disconnected` };
+        },
+      });
+    }
+    api.runtime.connectNative = test.mock.fn(() => vendor);
+    const ports = build(api);
+    const host = ports.capabilities.nativeHostName;
+    const channel = ports.nativeChannel.connect(host);
+    assert.deepEqual(api.runtime.connectNative.mock.calls[0].arguments, [host]);
+    const receive = () => {};
+    channel.onMessage(receive);
+    assert.deepEqual(vendor.onMessage.addListener.mock.calls[0].arguments, [receive]);
+    channel.post({ type: 'ready' });
+    assert.deepEqual(vendor.postMessage.mock.calls[0].arguments, [{ type: 'ready' }]);
+    const close = test.mock.fn();
+    channel.onClose(close);
+    disconnecting = true;
+    vendor.onDisconnect.addListener.mock.calls[0].arguments[0]();
+    disconnecting = false;
+    assert.deepEqual(close.mock.calls[0].arguments, [`${name} disconnected`]);
+    channel.disconnect();
+    assert.equal(vendor.disconnect.mock.callCount(), 1);
+  }
+});
+
+test('workflow notifications require permission and use the packaged icon', async () => {
+  const { api } = fakeApi('firefox');
+  let allowed = false;
+  api.permissions.contains = test.mock.fn(async () => allowed);
+  api.notifications = { create: test.mock.fn(async () => {}) };
+  const { notifications } = createFirefoxPorts(api);
+  await notifications.show('Saved check', 'Phrase found.');
+  assert.equal(api.notifications.create.mock.callCount(), 0);
+  allowed = true;
+  await notifications.show('Saved check', 'Phrase found.');
+  assert.deepEqual(
+    api.permissions.contains.mock.calls.map(({ arguments: args }) => args),
+    [[{ permissions: ['notifications'] }], [{ permissions: ['notifications'] }]],
+  );
+  assert.deepEqual(api.notifications.create.mock.calls[0].arguments, [
+    {
+      title: 'Saved check',
+      message: 'Phrase found.',
+      type: 'basic',
+      iconUrl: api.runtime.getURL('core/icons/128.png'),
+    },
+  ]);
+});
+
+test('Firefox revokes a pending download URL on the injected 120-second timer', async () => {
+  const { api } = fakeApi('firefox');
+  const url = 'https://fixture.test/file.txt';
+  const payload = 'Download content';
+  const frames = [{ frameId: 0, documentId: 'doc', url }];
+  const timers = [];
+  let blobUrl;
+  api.webNavigation.getAllFrames = async () => frames;
+  api.downloads = {
+    download: async ({ url: blob }) => {
+      blobUrl = blob;
+      return 7;
+    },
+  };
+  const { files } = createFirefoxPorts(api, {
+    fetcher: async () => Object.defineProperty(new Response(payload), 'url', { value: url }),
+    setTimeout: (callback, ms) => timers.push({ callback, ms }),
+    clearTimeout: test.mock.fn(),
+  });
+  assert.deepEqual(await files.download({ tabId: 4, documentId: 'doc', origin: new URL(url).origin, url }), {
+    downloadId: 7,
+    filename: 'ainsep-file.txt',
+    bytes: payload.length,
+  });
+  assert.equal(await (await fetch(blobUrl)).text(), payload);
+  assert.deepEqual(
+    timers.map(({ ms }) => ms),
+    [120_000],
+  );
+  timers[0].callback();
+  await assert.rejects(fetch(blobUrl));
+});

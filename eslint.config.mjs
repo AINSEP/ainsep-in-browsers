@@ -4,8 +4,8 @@ import globals from 'globals';
 
 // Functions that Chrome or Firefox serialise into a page with scripting.executeScript.
 // They must stay self-contained, so the size rule does not apply to them.
-const injectedPageFunctions = ['apps/chrome-extension/lib/page.js', 'apps/chrome-extension/lib/visual-pointer.js'];
-const tests = ['**/*.test.{js,mjs}', '**/test/**'];
+const injectedPageFunctions = ['src/core/page/*.js', 'src/chrome/visual/visual-pointer.js'];
+const tests = ['**/*.test.{js,mjs}', 'test/unit/**', 'test/contract/**', 'test/fixtures/**', 'test/*.mjs'];
 
 export default [
   { ignores: ['dist/', 'node_modules/', '**/coverage/', 'AI-Dev-Shop/'] },

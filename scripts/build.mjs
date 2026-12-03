@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { browserFiles, extensionPaths, verifyManifestFiles, writeExtension } from './build-files.mjs';
+import { extensionPaths, writeExtension } from './build-files.mjs';
 import { verifyPackageImports } from './build-imports.mjs';
 import { extensionPath, generateManifest, readBuildMetadata, verifyToolsVersion } from './build-manifest.mjs';
 
@@ -21,9 +21,7 @@ async function build(browsers, mode) {
     for (const browser of browsers) {
       const directory = join(staging, browser);
       const manifest = await generateManifest(extension, browser, version, mode);
-      const files = browserFiles(inputs, browser);
-      verifyManifestFiles(manifest, browser, files);
-      await writeExtension(directory, extension, files, manifest);
+      const files = await writeExtension(directory, extension, inputs, manifest, browser);
       await verifyPackageImports(directory, files);
     }
     for (const browser of browsers) {
@@ -50,7 +48,7 @@ async function fileStamp(file) {
 async function buildSnapshot(browsers) {
   const extensionInputs = [
     ...(await extensionPaths(extension)),
-    'manifest.base.json',
+    'core/manifest.base.json',
     'package.json',
     ...browsers.map((browser) => `${browser}/manifest.json`),
   ];

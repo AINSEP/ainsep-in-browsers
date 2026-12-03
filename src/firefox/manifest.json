@@ -1,0 +1,16 @@
+{
+  "name": "AINSEP in Firefox",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "ainsep-in-firefox@ainsep.local",
+      "strict_min_version": "153.0"
+    }
+  },
+  "background": { "page": "platform/background.html" },
+  "sidebar_action": {
+    "default_title": "AINSEP in Firefox",
+    "default_panel": "platform/panel.html",
+    "default_icon": "core/icons/32.png",
+    "open_at_install": false
+  }
+}
