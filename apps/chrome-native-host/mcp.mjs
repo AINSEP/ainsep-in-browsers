@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { ainsepVersion } from '../chrome-extension/lib/tools.js';
 import { platformTools, validatePlatformCall } from '../chrome-extension/lib/tool-platform.js';
 import { socketPath } from './companion.mjs';
+import { targetPlatform } from './targets.mjs';
 import { encodeMessage, readMessages } from './wire.mjs';
 
 const versions = new Set(['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']);
@@ -16,7 +17,8 @@ const browserInstructions = [
 
 export function serveMcp({ input = process.stdin, output = process.stdout, profile, browser = 'chrome',
   socket = socketPath(profile, undefined, browser) } = {}) {
-  const tools = platformTools(browser);
+  const platform = targetPlatform(browser);
+  const tools = platformTools(platform);
   const pending = new Map();
   let connection;
   let connecting;
@@ -113,7 +115,7 @@ export function serveMcp({ input = process.stdin, output = process.stdout, profi
       return;
     }
     let args;
-    try { args = validatePlatformCall(browser, params?.name, params?.arguments); } catch (failure) { toolError(id, failure.message); return; }
+    try { args = validatePlatformCall(platform, params?.name, params?.arguments); } catch (failure) { toolError(id, failure.message); return; }
     if (compactImages && params.name === 'browser_screenshot') args = { ...args, imageBytes: Math.min(args.imageBytes ?? 14_000, 14_000) };
     const call = randomUUID();
     const item = { id, channel: undefined };

@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { once } from 'node:events';
@@ -578,15 +579,17 @@ try {
 
   const companion = fileURLToPath(new URL('../chrome-native-host/ainsep.mjs', import.meta.url));
   const extensionId = new URL(worker.url).hostname;
-  const plan = installPlan({ extensionId, entry: companion, home: directory });
+  // Register the way `install --browser chrome-for-testing --user-data-dir <profile>` does.
+  const plan = installPlan({ extensionId, entry: companion, home: directory, browser: 'chrome-for-testing', userDataDir: profile });
+  assert.equal(plan.manifest, `${profile}/NativeMessagingHosts/${plan.config.name}.json`);
   const launcher = directory + '/run-native.sh';
   const hostPidFile = directory + '/native.pid';
-  const hosts = profile + '/NativeMessagingHosts';
+  const hosts = dirname(plan.manifest);
   const socketDir = directory + '/ipc';
   await mkdir(hosts, { recursive: true });
   await writeFile(launcher, plan.script.replace('#!/bin/sh\n', () =>
     `#!/bin/sh\nexport AINSEP_SOCKET_DIR='${socketDir}'\necho "$$" > '${hostPidFile}'\n`), { mode: 0o700 });
-  await writeFile(hosts + '/' + plan.config.name + '.json', JSON.stringify({ ...plan.config, path: launcher }));
+  await writeFile(plan.manifest, JSON.stringify({ ...plan.config, path: launcher }));
   await panel("document.querySelector('#agent-settings').open = true; document.querySelector('#connect').click()");
   await retry(() => panel(`(() => {
     const state = document.querySelector('#connection-status').textContent;
@@ -594,7 +597,7 @@ try {
     return state === 'Connected';
   })()`), 'Chrome Native Messaging companion');
 
-  mcp = spawn(process.execPath, [companion, 'mcp'], {
+  mcp = spawn(process.execPath, [companion, 'mcp', '--browser', 'chrome-for-testing'], {
     env: { ...process.env, AINSEP_SOCKET_DIR: socketDir }, stdio: ['pipe', 'pipe', 'pipe'],
   });
   mcp.stderr.on('data', (chunk) => { logs = (logs + chunk).slice(-5000); });

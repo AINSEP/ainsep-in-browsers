@@ -15,7 +15,17 @@ The companion connects the browser's Native Messaging stream to local MCP stdio 
 
 Once enabled, the companion reconnects after a browser restart and retries brief disconnects. Every new MCP connection starts with its own empty set of tab grants. **Disconnect companion** disables automatic reconnection.
 
-Append `--dry-run` to show the exact installation paths and extension ID before writing. The installer supports Google Chrome on macOS and Linux. It registers only the specified extension ID and writes a user-local launcher. Rerun it if you move the checkout or change the Node executable.
+Append `--dry-run` to show the exact installation paths and extension ID before writing. The installer supports Google Chrome, Chromium, Chrome for Testing and Firefox on macOS and Linux. It registers only the specified extension ID and writes a user-local launcher. Rerun it if you move the checkout or change the Node executable.
+
+## Register for Chromium, Chrome for Testing or a separate profile directory
+
+Pass `--browser chromium` or `--browser chrome-for-testing` to register with that browser's own Native Messaging directory instead of Google Chrome's. To register inside a browser started with `--user-data-dir`, also pass the same absolute directory. The host manifest is then written to `<dir>/NativeMessagingHosts/`.
+
+```sh
+node apps/chrome-native-host/ainsep.mjs install YOUR_EXTENSION_ID --browser chrome-for-testing --user-data-dir /absolute/path/to/profile
+```
+
+Add the same `--browser` value to the MCP command, for example `mcp --browser chrome-for-testing`. Each browser and alias gets its own launcher in `~/.local/share/ainsep/` and its own socket, so Chrome, Chromium and Chrome for Testing can stay connected at the same time. Google Chrome keeps the names earlier releases used. A second `--user-data-dir` for the same browser and alias is refused; give it a different `--profile` alias.
 
 ## Register for Mozilla Firefox
 

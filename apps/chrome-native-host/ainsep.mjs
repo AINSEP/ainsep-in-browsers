@@ -1,10 +1,10 @@
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { validateProfileAlias } from '../chrome-extension/lib/profile.js';
-import { browserPlatform } from '../chrome-extension/lib/tool-platform.js';
 import { startCompanion } from './companion.mjs';
 import { installPlan, registerBrowser } from './install.mjs';
 import { serveMcp } from './mcp.mjs';
+import { browserTarget, browserTargetNames } from './targets.mjs';
 
 const [mode, ...args] = process.argv.slice(2);
 const profileOption = { profile: { type: 'string' } };
@@ -16,9 +16,11 @@ function namedProfile(value) {
   return validateProfileAlias(value);
 }
 
-async function launchNative(browser, options) {
-  const { values } = parseArgs({ args: options, options: profileOption });
+async function launchNative(platform, options) {
+  const { values } = parseArgs({ args: options, options: platform === 'chrome' ? browserOptions : profileOption });
   profile = namedProfile(values.profile);
+  const browser = values.browser ?? platform;
+  if (browserTarget(browser).platform !== platform) throw new Error(`The ${platform} host cannot serve ${browser}.`);
   const companion = await startCompanion({ profile, browser, onClose: () => process.stdin.pause() });
   process.once('SIGINT', companion.close);
   process.once('SIGTERM', companion.close);
@@ -28,7 +30,7 @@ try {
   if (mode === 'mcp') {
     const { values } = parseArgs({ args, options: browserOptions });
     profile = namedProfile(values.profile);
-    serveMcp({ profile, browser: browserPlatform(values.browser) });
+    serveMcp({ profile, browser: browserTarget(values.browser).name });
   } else if (mode === 'native') {
     const [expected, caller, ...options] = args;
     if (!/^chrome-extension:\/\/[a-p]{32}\/$/.test(expected ?? '') || caller !== expected) {
@@ -43,18 +45,20 @@ try {
     }
     await launchNative('firefox', options);
   } else if (mode === 'install') {
-    const { values, positionals } = parseArgs({ args, options: { ...browserOptions, 'dry-run': { type: 'boolean' } }, allowPositionals: true });
+    const { values, positionals } = parseArgs({ args, allowPositionals: true,
+      options: { ...browserOptions, 'user-data-dir': { type: 'string' }, 'dry-run': { type: 'boolean' } } });
     if (positionals.length > 1) throw new Error('Pass one Ainsep extension ID.');
     profile = namedProfile(values.profile);
-    const browser = browserPlatform(values.browser);
-    const plan = installPlan({ extensionId: positionals[0], profile, browser, entry: fileURLToPath(import.meta.url) });
+    const plan = installPlan({ extensionId: positionals[0], profile, browser: values.browser, userDataDir: values['user-data-dir'],
+      entry: fileURLToPath(import.meta.url) });
     if (values['dry-run']) console.log(JSON.stringify({ manifest: plan.manifest, launcher: plan.launcher, config: plan.config }, null, 2));
     else {
       await registerBrowser(plan);
-      console.log(`Registered AINSEP on Browsers for ${browser === 'firefox' ? 'Firefox' : 'Chrome'}. Open the sidebar and choose Connect companion.\n${plan.manifest}`);
+      console.log(`Registered AINSEP on Browsers for ${plan.label}. Open the sidebar and choose Connect companion.\n${plan.manifest}`);
     }
   } else {
-    console.error('Usage: node ainsep.mjs mcp [--browser chrome|firefox] [--profile <alias>] | install <extension-id> [--browser chrome|firefox] [--profile <alias>] [--dry-run]');
+    const browsers = browserTargetNames.join('|');
+    console.error(`Usage: node ainsep.mjs mcp [--browser ${browsers}] [--profile <alias>] | install <extension-id> [--browser ${browsers}] [--profile <alias>] [--user-data-dir <dir>] [--dry-run]`);
     process.exitCode = 1;
   }
 } catch (error) {
