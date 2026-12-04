@@ -95,6 +95,47 @@ test('session grant rechecks distinguish URL changes, revocation and an in-fligh
   await assert.rejects(call('browser_list_attachments'), /not shared/, 'reject subsequent use after release');
 });
 
+test('a stale access denial leaves the replacement tab grant active', async (t) => {
+  const { browser, share, call, panel } = await controllerFixture(t);
+  const entered = Promise.withResolvers();
+  const permission = Promise.withResolvers();
+  const hasAccess = browser.hasAccess;
+  browser.hasAccess = () => {
+    entered.resolve();
+    return permission.promise;
+  };
+  const stale = assert.rejects(
+    call('browser_list_attachments'),
+    { message: 'The tab changed sites or access was revoked. Share it again in Ainsep.' },
+    'reject the call whose access check failed',
+  );
+  await entered.promise;
+  browser.hasAccess = hasAccess;
+  await share();
+  permission.resolve(false);
+  await stale;
+  assert.equal(panel().active.owner, owner, 'retain the owner of the replacement grant');
+  assert.deepEqual(await call('browser_list_attachments'), { files: [] }, 'allow a new call on the replacement grant');
+});
+
+test('frame changes preserve grants for the same documents and skip released tabs', async (t) => {
+  const onChange = t.mock.fn();
+  const { controller, root, child } = await controllerFixture(t, {}, { onChange });
+  const [frame] = await controller.embeddedFrames(tabId);
+  await controller.shareEmbedded({ ...frame, tabId, enabled: true });
+
+  for (const { frameId, documentId } of [root, child]) {
+    controller.frameChanged({ tabId, frameId, documentId });
+    const [current] = await controller.embeddedFrames(tabId);
+    assert.equal(current.shared, true, `keep the frame grant for the same ${documentId} document`);
+  }
+
+  controller.release(tabId);
+  const changeCount = onChange.mock.callCount();
+  controller.frameChanged({ tabId, frameId: child.frameId, documentId: child.documentId });
+  assert.equal(onChange.mock.callCount(), changeCount, 'ignore frame changes after release');
+});
+
 test('tab changes and concurrent sidebar resumes preserve the handoff rules', async (t) => {
   const { controller, browser, call, tab, panel, share } = await controllerFixture(t);
   assert.deepEqual(

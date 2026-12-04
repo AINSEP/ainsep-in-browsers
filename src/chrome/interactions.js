@@ -9,7 +9,7 @@ const keyCodes = {
 };
 const shiftKeys = ['Tab', 'Home', 'End', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
 
-function keyEvent(code, virtualKey, { shift = false, key = code, text, release = false } = {}) {
+function keyEvent(code, virtualKey, { shift = false, key, text, release = false }) {
   return { type: release ? 'keyUp' : text ? 'keyDown' : 'rawKeyDown',
     code, key, modifiers: shift ? 8 : 0, windowsVirtualKeyCode: virtualKey, ...(text !== undefined && { text }) };
 }
@@ -209,7 +209,7 @@ async function dragPointer({ mouse, resolvePoint, start, end, guard, signal, che
 }
 
 async function dispatchPointer(send, sendApproved, { resolvePoint, start, end, gesture, signal, cancelSignal, guard, checkMotion, drag }) {
-  function mouse(type, point, { button = 'none', buttons = 0, clickCount = 0, approved = false } = {}) {
+  function mouse(type, point, { button = 'none', buttons = 0, clickCount = 0, approved = false }) {
     const dispatch = approved ? sendApproved : send;
     return dispatch('Input.dispatchMouseEvent', { type, x: point.x, y: point.y, button, buttons, clickCount });
   }

@@ -12,30 +12,6 @@
     "statements": 100
   },
   "per-file": {
-    "scripts/build-files.mjs": {
-      "lines": 100,
-      "branches": 97.05,
-      "functions": 100,
-      "statements": 100
-    },
-    "scripts/build-manifest.mjs": {
-      "lines": 100,
-      "branches": 97.43,
-      "functions": 100,
-      "statements": 100
-    },
-    "src/chrome/interactions.js": {
-      "lines": 99.38,
-      "branches": 90.09,
-      "functions": 100,
-      "statements": 97.88
-    },
-    "src/core/controller/sessions.js": {
-      "lines": 100,
-      "branches": 97.56,
-      "functions": 100,
-      "statements": 99.41
-    },
     "src/core/page/frame-geometry.js": {
       "lines": 100,
       "branches": 98.66,
@@ -47,12 +23,6 @@
       "branches": 87.84,
       "functions": 94.32,
       "statements": 91.33
-    },
-    "src/core/workflows.js": {
-      "lines": 100,
-      "branches": 100,
-      "functions": 100,
-      "statements": 99.68
     }
   },
   "ignore-directives": 0

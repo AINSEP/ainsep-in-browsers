@@ -77,6 +77,52 @@ test('double-click stops after one click when the approved target disappears', a
   assert.deepEqual(buttonEvents.map(({ params }) => params.type), ['mousePressed', 'mouseReleased']);
 });
 
+test('double-click withholds the second press when the target moves between clicks', async () => {
+  let clicked = false;
+  const { events, driver } = fixture(({ type }) => {
+    if (type === 'mouseReleased') clicked = true;
+  });
+  await assert.rejects(
+    driver.pointer({ tabId: 7, gesture: 'double', check: async () => {}, start: async () => (clicked ? b : a) }),
+    (error) => {
+      const movement = 'The target moved during the click sequence.';
+      assert.equal(error.cause?.message, movement, 'preserve the reason for rejecting the second click');
+      assert.equal(
+        error.message,
+        `Chrome received the first click. ${movement} Inspect the page before retrying.`,
+        'report the completed first click and the movement',
+      );
+      return true;
+    },
+    'reject a second click at the moved target',
+  );
+  assert.deepEqual(
+    events.filter(({ method }) => method).map(({ params }) => params.type),
+    ['mouseMoved', 'mousePressed', 'mouseReleased'],
+    'dispatch no input after detecting movement between clicks',
+  );
+});
+
+test('a pointer target outside the supported viewport is rejected before input', async () => {
+  const { events, driver } = fixture();
+  await assert.rejects(
+    driver.pointer({ tabId: 7, check: async () => {}, start: async () => ({ ...a, x: 16_385 }) }),
+    { message: 'The pointer target is outside the supported viewport.' },
+    'reject an out-of-bounds coordinate with the viewport error',
+  );
+  assert.deepEqual(events, [{ attach: 7 }, { detach: 7 }], 'detach without sending any input command');
+});
+
+test('a click gesture with a drag destination is rejected before attaching', async () => {
+  const { events, driver } = fixture();
+  await assert.rejects(
+    driver.pointer({ tabId: 7, gesture: 'click', check: async () => {}, start: async () => a, end: async () => b }),
+    { message: 'Choose a supported click gesture without a drag destination.' },
+    'reject a valid click gesture when it is combined with a drag destination',
+  );
+  assert.deepEqual(events, [], 'send no debugger or input commands for the conflicting gesture');
+});
+
 test('scope revoked while resolving a pointer position prevents native dispatch', async () => {
   const { events, driver } = fixture();
   let shared = true;
@@ -187,6 +233,34 @@ test('drag moves through the browser and releases at the re-checked destination'
   assert.deepEqual(events.at(-1), { detach: 3 });
 });
 
+test('a drag with nearby endpoints sends only the preparatory move', async () => {
+  const { events, driver } = fixture();
+  await assert.rejects(
+    driver.pointer({ tabId: 3, check: async () => {}, start: async () => a, end: async () => ({ ...a, x: a.x + 9 }) }),
+    { message: 'Choose a drag source and destination at different positions.' },
+    'reject a drag shorter than the minimum distance',
+  );
+  assert.deepEqual(
+    events.filter(({ method }) => method).map(({ params }) => params.type),
+    ['mouseMoved'],
+    'send no press, release, or other input after rejecting the drag',
+  );
+});
+
+test('drag approval receives both resolved endpoints before sending input', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { events, driver } = fixture();
+  const approve = t.mock.fn(async ({ start, end }) => {
+    assert.deepEqual({ start, end }, { start: a, end: b }, 'give the approval callback both drag endpoints');
+    assert.deepEqual(events, [{ attach: 3 }], 'wait for approval before sending pointer input');
+  });
+  const pending = driver.pointer({ tabId: 3, check: async () => {}, start: async () => a, end: async () => b, approve });
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(200);
+  assert.equal((await pending).dispatched, true, 'dispatch the drag after approval');
+  assert.equal(approve.mock.callCount(), 1, 'approve the two endpoints once');
+});
+
 test('an aborted drag cancels before detaching and never dispatches a drop', async () => {
   const abort = new AbortController();
   const { events, driver } = fixture((params) => {
@@ -282,6 +356,22 @@ test('native Shift+Tab sends a bounded trusted sequence and allows the approved 
     ['keyUp', 'Tab', 'Tab', 8], ['keyUp', 'ShiftLeft', 'Shift', 0],
   ]);
   assert.deepEqual(events.at(-1), { detach: 7 });
+});
+
+test('native Space sends printable text only on keydown', async () => {
+  const { events, driver } = fixture();
+  const receipt = await driver.keyboard({
+    tabId: 7, key: 'Space', check: async () => {}, prepare: async () => {}, verify: async () => {},
+  });
+  assert.equal(receipt.dispatched, true, 'finish the Space key press');
+  assert.deepEqual(
+    events.filter(({ method }) => method === 'Input.dispatchKeyEvent').map(({ params }) => params),
+    [
+      { type: 'keyDown', code: 'Space', key: ' ', text: ' ', modifiers: 0, windowsVirtualKeyCode: 32 },
+      { type: 'keyUp', code: 'Space', key: ' ', modifiers: 0, windowsVirtualKeyCode: 32 },
+    ],
+    'send Chrome the Space code and literal space with text on keydown only',
+  );
 });
 
 test('native keys refuse unsupported input and changed focus before dispatch', async () => {
