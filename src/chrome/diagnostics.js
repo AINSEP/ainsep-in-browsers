@@ -79,14 +79,37 @@ function createDetailRecorder(detail) {
   };
 }
 
-function bindRuntimeEvents({ frames, rootId, origin, startedAt, detail, keep, console }) {
-  const contexts = new Map();
-  function observeConsole(level, event, contextId, source) {
+function bindConsoleEvents(contexts, { rootId, origin, startedAt, detail, keep, console }) {
+  function observeConsole(level, event, { contextId, source }) {
     if (detail && contexts.get(contextId) === rootId) {
       keep('console', { level, elapsedMs: elapsedMs(startedAt, event.timestamp), ...sourcePosition(source, origin) });
     }
   }
 
+  function isDuringSample(event) {
+    return !(event.timestamp < startedAt || !Number.isFinite(event.timestamp));
+  }
+
+  function consoleCalled(event) {
+    if (!isDuringSample(event) || !contexts.has(event.executionContextId)) return;
+    const level = consoleTypes.get(event.type) ?? 'other';
+    increment(console.levels, level);
+    observeConsole(level, event, { contextId: event.executionContextId, source: event.stackTrace?.callFrames?.[0] });
+  }
+
+  function exceptionThrown(event) {
+    const exception = event.exceptionDetails;
+    if (!isDuringSample(event) || !contexts.has(exception?.executionContextId)) return;
+    console.uncaughtExceptions++;
+    observeConsole('error', event, { contextId: exception.executionContextId, source: exception });
+  }
+
+  return { consoleCalled, exceptionThrown };
+}
+
+function bindRuntimeEvents({ frames, origin, ...options }) {
+  const contexts = new Map();
+  const { consoleCalled, exceptionThrown } = bindConsoleEvents(contexts, { origin, ...options });
   return function receiveRuntime(method, event) {
     switch (method) {
       case 'Runtime.executionContextCreated': {
@@ -102,20 +125,12 @@ function bindRuntimeEvents({ frames, rootId, origin, startedAt, detail, keep, co
       case 'Runtime.executionContextsCleared':
         contexts.clear();
         break;
-      case 'Runtime.consoleAPICalled': {
-        if (event.timestamp < startedAt || !Number.isFinite(event.timestamp) || !contexts.has(event.executionContextId)) break;
-        const level = consoleTypes.get(event.type) ?? 'other';
-        increment(console.levels, level);
-        observeConsole(level, event, event.executionContextId, event.stackTrace?.callFrames?.[0]);
+      case 'Runtime.consoleAPICalled':
+        consoleCalled(event);
         break;
-      }
-      case 'Runtime.exceptionThrown': {
-        const exception = event.exceptionDetails;
-        if (event.timestamp < startedAt || !Number.isFinite(event.timestamp) || !contexts.has(exception?.executionContextId)) break;
-        console.uncaughtExceptions++;
-        observeConsole('error', event, exception.executionContextId, exception);
+      case 'Runtime.exceptionThrown':
+        exceptionThrown(event);
         break;
-      }
     }
   };
 }
@@ -142,14 +157,17 @@ function bindNetworkEvents({ frames, rootId, origin, detail, keep, network, requ
     if (entry) entry.status = value;
   }
 
+  function recordRedirect(previous, event) {
+    if (!previous || !event.redirectResponse) return;
+    network.redirects++;
+    if (originOf(event.redirectResponse.url) === origin) status(event.redirectResponse.status, previous.entry);
+    finishRequest(previous, 'redirected', event.timestamp);
+  }
+
   function requestStarted(event) {
     const previous = requests.get(event.requestId);
     requests.delete(event.requestId);
-    if (previous && event.redirectResponse) {
-      network.redirects++;
-      if (originOf(event.redirectResponse.url) === origin) status(event.redirectResponse.status, previous.entry);
-      finishRequest(previous, 'redirected', event.timestamp);
-    }
+    recordRedirect(previous, event);
     if (!frames.has(event.frameId) || frames.get(event.frameId) !== event.loaderId || originOf(event.request?.url) !== origin) return;
     const method = httpMethods.has(event.request.method) ? event.request.method : 'OTHER';
     const resourceType = resourceTypes.has(event.type) ? event.type : 'Other';

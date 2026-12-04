@@ -51,7 +51,7 @@ async function fixture(t, extraPorts = {}) {
   control.connect(owner, 'Fixture sidebar');
   t.after(() => control.stop());
   await control.share({ tabId, owner, panel: owner, origin });
-  const call = (name, args = {}, signal) => control.call(owner, name, { tabId, ...args }, signal);
+  const call = (name, args = {}, signal) => control.call(owner, name, { args: { tabId, ...args }, signal });
   const snapshot = async () => {
     state.currentRef = (await call('browser_snapshot')).frames[0].elements[0].ref;
     return state.currentRef;
@@ -418,11 +418,14 @@ test('batches omit oversized observations and stop when a pending write has an u
   state.findOversize = true;
   state.actError = new Error('Fixture transport disconnected');
   const checkpoints = [];
-  const batch = control.call(owner, 'browser_batch', { steps: [
-    { name: 'browser_find', arguments: { tabId, query: 'a' } },
-    { name: 'browser_click', arguments: { tabId, ref } },
-    { name: 'browser_click', arguments: { tabId, ref } },
-  ] }, undefined, (entries) => checkpoints.push(entries));
+  const batch = control.call(owner, 'browser_batch', {
+    args: { steps: [
+      { name: 'browser_find', arguments: { tabId, query: 'a' } },
+      { name: 'browser_click', arguments: { tabId, ref } },
+      { name: 'browser_click', arguments: { tabId, ref } },
+    ] },
+    checkpoint: (entries) => checkpoints.push(entries),
+  });
   await approve();
   const result = await batch;
   assert.equal(result.complete, false);
@@ -441,8 +444,9 @@ for (const outcome of ['decline', 'cancel']) {
     const type = { name: 'browser_type', arguments: { tabId, ref, text: 'fixture' } };
     const signal = new AbortController();
     const checkpoints = [];
-    const batch = control.call(owner, 'browser_batch', { steps: [click, type, click] },
-      signal.signal, (entries) => checkpoints.push(entries));
+    const batch = control.call(owner, 'browser_batch', {
+      args: { steps: [click, type, click] }, signal: signal.signal, checkpoint: (entries) => checkpoints.push(entries),
+    });
     await approve();
     assert.match((await approval()).description, /Replace text/);
     const entries = [{ name: click.name, result: { tabId, action: 'click', dispatched: true } }];

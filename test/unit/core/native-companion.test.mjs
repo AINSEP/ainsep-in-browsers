@@ -15,6 +15,7 @@ function setup(initial = {}, { platform = 'chrome', get, open, post, rejectSessi
   const sessions = new Map();
   const ports = [];
   const changes = [];
+  const calls = [];
   let finishCall;
   let reportCheckpoint;
   const buildPorts = platform === 'firefox' ? createFirefoxPorts : createChromePorts;
@@ -52,8 +53,8 @@ function setup(initial = {}, { platform = 'chrome', get, open, post, rejectSessi
         sessions.set(owner, label);
       },
       disconnect: (owner) => sessions.delete(owner),
-      call(...args) {
-        const [, , , signal, checkpoint] = args;
+      call(owner, name, { args, signal, checkpoint } = {}) {
+        calls.push({ owner, name, args });
         return new Promise((resolve) => {
           signal.addEventListener('abort', () => events.emit('abort'));
           finishCall = resolve;
@@ -62,7 +63,7 @@ function setup(initial = {}, { platform = 'chrome', get, open, post, rejectSessi
       },
     },
   });
-  return { native, settings, sessions, events, ports, changes, complete: (result) => finishCall(result),
+  return { native, settings, sessions, events, ports, changes, calls, complete: (result) => finishCall(result),
     checkpoint: (entries) => reportCheckpoint(entries) };
 }
 
@@ -72,7 +73,7 @@ function sayHello(port, confirmsReady = true) {
 }
 
 test('a requested companion waits for the handshake, releases old sessions, and reconnects', { timeout: 3500 }, async (t) => {
-  const { native, settings, events, sessions, changes, complete, checkpoint } = setup();
+  const { native, settings, events, sessions, changes, calls, complete, checkpoint } = setup();
   t.after(() => native.setEnabled(false));
   await native.restore();
   assert.equal(native.status, 'Disconnected');
@@ -87,6 +88,8 @@ test('a requested companion waits for the handshake, releases old sessions, and 
   assert.equal(native.status, 'Connected');
   first.receive({ type: 'session-start', owner: 'original' });
   first.receive({ type: 'call', owner: 'original', id: 'call', name: 'browser_list_tabs' });
+  assert.deepEqual(calls, [{ owner: 'agent:original', name: 'browser_list_tabs', args: {} }],
+    'forward validated tool arguments to the controller');
   assert.equal(sessions.get('agent:original'), 'MCP session 1');
 
   const aborting = once(events, 'abort');

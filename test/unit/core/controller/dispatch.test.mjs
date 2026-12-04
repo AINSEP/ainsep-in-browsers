@@ -42,8 +42,8 @@ async function fixture() {
         status: () => ({ watching: true, dialog: dialogs.observed }),
         observed: () => dialogs.observed,
         opening: () => ({ result: dialogs.opened.promise, close: () => dialogs.closed++ }),
-        async respond(...args) {
-          dialogs.responses.push(args);
+        async respond(tabId, id, { accept, input }) {
+          dialogs.responses.push([tabId, id, { accept, input }]);
           dialogs.observed = undefined;
           dialogs.opened.resolve();
           return { handled: true };
@@ -59,7 +59,7 @@ async function fixture() {
       clearTimeout: (timer) => timers.delete(timer),
     },
   );
-  const call = (name, args) => control.call(owner, name, { tabId, ...args });
+  const call = (name, args) => control.call(owner, name, { args: { tabId, ...args } });
   const manageDialog = (action, text) => call('browser_dialog', { action, ...(text && { text }) });
   control.connect(owner, 'Fixture sidebar');
   await control.share({ tabId, owner, panel: owner, origin });
@@ -110,7 +110,7 @@ test('dialog review bypasses a busy action and an expired decision leaves the di
   const accept = manageDialog('accept', 'Fixture reply');
   control.finishApproval((await approval(control, 'Accept prompt “Fixture prompt” with “Fixture reply”')).id, true);
   assert.deepEqual(await accept, { tabId, handled: true });
-  assert.deepEqual(dialogs.responses, [[tabId, dialog.id, true, 'Fixture reply']]);
+  assert.deepEqual(dialogs.responses, [[tabId, dialog.id, { accept: true, input: 'Fixture reply' }]]);
   assert.deepEqual(await click, {
     tabId,
     action: 'click',

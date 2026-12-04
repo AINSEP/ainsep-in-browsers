@@ -46,11 +46,11 @@ test('tab ownership, approval, stale references and Stop in one shared controlle
   await controller.call('agent', 'browser_request_tab');
   await assert.rejects(controller.share({ owner: 'agent', panel: 'panel', tabId: 7, origin }), /already has an owner/);
   await controller.share({ owner: 'agent', panel: 'panel', tabId: 7, origin, transfer: true });
-  await assert.rejects(controller.call('panel', 'browser_snapshot', { tabId: 7 }), /not shared/);
-  const snapshot = await controller.call('agent', 'browser_snapshot', { tabId: 7 });
+  await assert.rejects(controller.call('panel', 'browser_snapshot', { args: { tabId: 7 } }), /not shared/);
+  const snapshot = await controller.call('agent', 'browser_snapshot', { args: { tabId: 7 } });
   const { ref } = snapshot.frames[0].elements[0];
 
-  const click = controller.call('agent', 'browser_click', { tabId: 7, ref });
+  const click = controller.call('agent', 'browser_click', { args: { tabId: 7, ref } });
   const pending = await waitFor(() => controller.stateFor('panel', active).approvals[0]);
   assert.equal(acted, 0);
   controller.finishApproval(pending.id, true);
@@ -59,10 +59,10 @@ test('tab ownership, approval, stale references and Stop in one shared controlle
 
   navigated = true;
   controller.tabChanged(7, { status: 'loading' });
-  const recent = await controller.call('agent', 'browser_snapshot', { tabId: 7 });
-  await assert.rejects(controller.call('agent', 'browser_click', { tabId: 7, ref }), /Stale/);
+  const recent = await controller.call('agent', 'browser_snapshot', { args: { tabId: 7 } });
+  await assert.rejects(controller.call('agent', 'browser_click', { args: { tabId: 7, ref } }), /Stale/);
 
-  const next = controller.call('agent', 'browser_click', { tabId: 7, ref: recent.frames[0].elements[0].ref });
+  const next = controller.call('agent', 'browser_click', { args: { tabId: 7, ref: recent.frames[0].elements[0].ref } });
   const rejected = assert.rejects(next, /cancelled/);
   await waitFor(() => controller.stateFor('panel', active).approvals[0]);
   controller.stop();
@@ -96,7 +96,7 @@ test('a document check rejects a tab released while Chrome is returning the fram
   });
   controller.connect('panel', 'Sidebar');
   await controller.share({ owner: 'panel', panel: 'panel', tabId: 7, origin });
-  const screenshot = assert.rejects(controller.call('panel', 'browser_screenshot', { tabId: 7 }), /page or session changed/);
+  const screenshot = assert.rejects(controller.call('panel', 'browser_screenshot', { args: { tabId: 7 } }), /page or session changed/);
   await waiting;
   controller.release(7);
   resume();
@@ -127,7 +127,7 @@ test('opening a tab does not grant it after the parent tab is released', async (
   });
   controller.connect('panel', 'Sidebar');
   await controller.share({ owner: 'panel', panel: 'panel', tabId: 7, origin });
-  const opened = controller.call('panel', 'browser_tab', { tabId: 7, action: 'open', url: child.url });
+  const opened = controller.call('panel', 'browser_tab', { args: { tabId: 7, action: 'open', url: child.url } });
   const approval = await waitFor(() => controller.stateFor('panel', parent).approvals[0]);
   controller.finishApproval(approval.id, true);
   await waiting;

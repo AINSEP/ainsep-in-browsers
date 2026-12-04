@@ -94,7 +94,7 @@ function bindRecordingStart(ports, { state, stop, onChange, setTimer, newId }) {
   };
 }
 
-async function updateRecordingScope({ browser, controller, ui }, session, now, signal) {
+async function updateRecordingScope({ browser, controller, ui }, session, { now, signal }) {
   if (now() >= session.navigationDeadline) throw new Error('The next page did not load in time.');
   const revision = session.navigationRevision;
   try {
@@ -120,18 +120,32 @@ async function updateRecordingScope({ browser, controller, ui }, session, now, s
   }
 }
 
+function currentRecording({ recording }, panel, id) {
+  if (!recording || recording.panel !== panel || recording.id !== id || recording.abort.signal.aborted) {
+    throw new Error('The recording ended.');
+  }
+  if (recording.inFlight) throw new Error('The previous recording frame is still processing.');
+  return recording;
+}
+
+function canRetryNavigation(session, now) {
+  return session.navigationDeadline && now() < session.navigationDeadline && !session.abort.signal.aborted;
+}
+
+function bindPointerReader(session, scope, pointer) {
+  return session.pointerOverlay ? () => pointer(session, scope, 'read') : undefined;
+}
+
 function bindRecordingFrames(ports, { state, stop, now }) {
   const { armPointer, pointer } = ports;
   return async function frame(panel, id) {
-    const session = state.recording;
-    if (!session || session.panel !== panel || session.id !== id || session.abort.signal.aborted) throw new Error('The recording ended.');
-    if (session.inFlight) throw new Error('The previous recording frame is still processing.');
+    const session = currentRecording(state, panel, id);
     session.inFlight = true;
     try {
       await session.ready;
       const { signal } = session.abort;
       if (session.navigationDeadline) {
-        const skip = await updateRecordingScope(ports, session, now, signal);
+        const skip = await updateRecordingScope(ports, session, { now, signal });
         if (skip || session.navigationDeadline) return { skipped: true };
         signal.throwIfAborted();
       }
@@ -140,7 +154,7 @@ function bindRecordingFrames(ports, { state, stop, now }) {
       await armPointer(session, scope);
       let image;
       try {
-        const readPointer = session.pointerOverlay ? () => pointer(session, scope, 'read') : undefined;
+        const readPointer = bindPointerReader(session, scope, pointer);
         image = await session.capture.frame(scope.documentId, readPointer);
       } catch (error) {
         if (error.name !== 'CaptureGeometryChanged') throw error;
@@ -150,7 +164,7 @@ function bindRecordingFrames(ports, { state, stop, now }) {
       if (session.navigationDeadline) return { skipped: true };
       return image ?? { skipped: true };
     } catch (error) {
-      if (session.navigationDeadline && now() < session.navigationDeadline && !session.abort.signal.aborted) return { skipped: true };
+      if (canRetryNavigation(session, now)) return { skipped: true };
       await stop(session);
       throw error;
     } finally {

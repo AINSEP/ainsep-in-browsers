@@ -108,9 +108,36 @@ test('an unqualified frame keeps its full viewport and masks', async (t) => {
   assert.deepEqual(operations.map(({ type }) => type), ['draw', 'mask', 'mask', 'encode', 'close']);
 });
 
+test('a viewport image reports pointer readiness and keeps only unmasked pointer samples', async (t) => {
+  fakeGraphics(t);
+  let ready = true;
+  const { api } = fixture(undefined, ({ pictureId }) => {
+    assert.equal(pictureId, 'fixture-picture', 'use the same picture scope for both mask reads');
+    return { ...geometry, picture: { ready } };
+  });
+  const session = await openTabCapture(api, { ...scope, pictureId: 'fixture-picture' });
+  t.after(() => session.close());
+  const position = { x: 0.5, y: 0.5, ageMs: 12 };
+  const click = { x: 0.12, y: 0.35, ageMs: 9 };
+  const image = await session.frame(scope.documentId, async () => ({ position, click }));
+  assert.equal(image.pointerReady, true, 'report pointer readiness when both reads confirm it');
+  assert.deepEqual(image.pointer, { position }, 'omit a click over a masked region');
+  ready = false;
+  const noOverlay = await session.frame();
+  assert.equal(Object.hasOwn(noOverlay, 'pointerReady'), false, 'omit readiness when the picture is not ready');
+  assert.equal(Object.hasOwn(noOverlay, 'pointer'), false, 'omit pointer data when it was not requested');
+});
+
 test('invalid or nonintersecting CSS bounds are rejected before requesting raw pixels', async (t) => {
   const { api, calls, listeners } = fixture();
-  await assert.rejects(openTabCapture(api, { ...scope, region: { x: -1, y: 0, width: 3, height: 8 } }), /integer viewport CSS/);
+  for (const invalid of [
+    null, { x: -1 }, { x: 32768 }, { y: -1 }, { y: 32768 },
+    { width: 0 }, { width: 32769 }, { height: 0 }, { height: 32769 }, { x: 0.5 },
+  ]) {
+    const region = invalid && { x: 0, y: 0, width: 3, height: 8, ...invalid };
+    await assert.rejects(openTabCapture(api, { ...scope, region }), /integer viewport CSS/,
+      'reject out-of-range or noninteger CSS coordinates and dimensions');
+  }
   const session = await openTabCapture(api, { ...scope, region: { x: 100, y: 0, width: 1, height: 8 } });
   t.after(() => session.close());
   await assert.rejects(session.frame(), /starts outside the visible viewport/);
@@ -188,15 +215,34 @@ test('a full-page frame masks document coordinates below the viewport before enc
 
 test('a full-page frame rejects geometry disagreement and mask movement before rendering', async (t) => {
   const { operations } = fakeGraphics(t, { width: 100, height: 240 });
-  let mismatch = true;
+  let layout;
   const { api, calls } = fixture(undefined, ({ fullPage }) => fullPage.phase === 'finish'
-    ? { ...fullGeometry, rects: [[8, 180, 8, 12]] } : fullGeometry, () => mismatch
-      ? { ...fullLayout, cssContentSize: { ...fullLayout.cssContentSize, height: 241 } } : fullLayout);
+    ? { ...fullGeometry, rects: [[8, 180, 8, 12]] } : fullGeometry, () => layout);
   const session = await openTabCapture(api, { ...scope, fullPage: true });
   t.after(() => session.close());
-  await assert.rejects(session.frame(), /reported different full-page geometry/);
-  assert.deepEqual(calls.map(({ method }) => method), ['Page.getLayoutMetrics']);
-  mismatch = false;
+  for (const [field, change] of [
+    ['cssContentSize', null],
+    ['cssContentSize', { x: 1 }],
+    ['cssContentSize', { y: 1 }],
+    ['cssContentSize', { width: 101 }],
+    ['cssContentSize', { height: 241 }],
+    ['cssLayoutViewport', { pageX: 1 }],
+    ['cssLayoutViewport', { pageY: 46 }],
+    ['cssLayoutViewport', { clientWidth: 101 }],
+    ['cssLayoutViewport', { clientHeight: 81 }],
+    ['cssVisualViewport', null],
+    ['cssVisualViewport', { offsetX: 1 }],
+    ['cssVisualViewport', { offsetY: 1 }],
+    ['cssVisualViewport', { scale: 2 }],
+    ['cssVisualViewport', { zoom: 2 }],
+  ]) {
+    layout = { ...fullLayout, [field]: change && { ...fullLayout[field], ...change } };
+    await assert.rejects(session.frame(), /reported different full-page geometry/,
+      'reject a mismatch between Chrome and page geometry');
+    assert.deepEqual(calls.splice(0).map(({ method }) => method), ['Page.getLayoutMetrics'],
+      'request no pixels when layout validation fails');
+  }
+  layout = fullLayout;
   await assert.rejects(session.frame(), /page shifted during capture/);
   assert.deepEqual(operations, []);
 });
@@ -221,8 +267,12 @@ test('full-page limits reject unsupported document and scroll geometry before re
     ['height', { documentSize: { width: 100, height: 12_001 } }],
     ['area', { documentSize: { width: 3000, height: 8001 } }],
     ['fractional document bounds', { documentSize: { width: 100.5, height: 240 } }],
-    ['negative scroll offset', { x: -1 }],
-    ['viewport outside the document', { y: 161 }],
+    ['nonfinite scroll offset', { x: Infinity }],
+    ['negative horizontal scroll offset', { x: -1 }],
+    ['negative vertical scroll offset', { y: -1 }],
+    ['viewport too far right', { x: 1 }],
+    ['viewport below the document', { y: 161 }],
+    ['nonfinite pixel ratio', { pixelRatio: NaN }],
     ['zero pixel ratio', { pixelRatio: 0 }],
     ['unsupported pixel ratio', { pixelRatio: 4.1 }],
   ];
@@ -292,7 +342,7 @@ test('a change in Chrome CSS geometry after capture reaches neither rendering no
   controller.connect(owner, 'Fixture client');
   await controller.share({ tabId: scope.tabId, origin: scope.origin, owner, panel: owner });
 
-  await assert.rejects(controller.call(owner, 'browser_screenshot', { tabId: scope.tabId, fullPage: true }), /reported different full-page geometry/);
+  await assert.rejects(controller.call(owner, 'browser_screenshot', { args: { tabId: scope.tabId, fullPage: true } }), /reported different full-page geometry/);
   assert.deepEqual(calls.map(({ method }) => method), ['Page.getLayoutMetrics', 'Page.captureScreenshot', 'Page.getLayoutMetrics']);
   assert.deepEqual(phases, ['position', 'start', 'cancel']);
   assert.deepEqual(operations, []);

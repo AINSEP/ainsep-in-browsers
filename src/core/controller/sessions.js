@@ -183,13 +183,12 @@ function assertValidAttachment(file) {
 }
 
 function hasValidAttachmentName(file) {
-  return (
-    typeof file?.name === 'string' &&
-    file.name &&
-    file.name.length <= 200 &&
-    !/[\\/]/.test(file.name) &&
-    !Array.from(file.name).some((character) => character.charCodeAt(0) <= 0x1f)
-  );
+  const name = file?.name;
+  if (typeof name !== 'string' || !name || name.length > 200 || /[\\/]/.test(name)) return false;
+  for (let index = 0; index < name.length; index++) {
+    if (name.charCodeAt(index) <= 0x1f) return false;
+  }
+  return true;
 }
 
 export async function handoff(context, owner, { tabId, action, reason, instructions }) {

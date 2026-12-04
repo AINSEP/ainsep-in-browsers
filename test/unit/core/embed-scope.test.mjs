@@ -30,22 +30,22 @@ test('cross-origin grants bind to the owner and both active documents', async ()
   controller.connect('tab-owner', 'Owner');
   controller.connect('other-panel', 'Other panel');
   await controller.share({ tabId: 7, origin, panel: 'tab-owner', owner: 'tab-owner' });
-  const before = await controller.call('tab-owner', 'browser_snapshot', { tabId: 7 });
+  const before = await controller.call('tab-owner', 'browser_snapshot', { args: { tabId: 7 } });
   assert.equal(before.frames.length, 1);
   const [available] = await controller.embeddedFrames(7);
   assert.equal(available.shared, false);
   assert.ok(reads.every(({ documentId }) => documentId === root));
   await controller.shareEmbedded({ tabId: 7, ...available, enabled: true });
-  const grant = await controller.call('tab-owner', 'browser_snapshot', { tabId: 7 });
+  const grant = await controller.call('tab-owner', 'browser_snapshot', { args: { tabId: 7 } });
   const ref = grant.frames[1].elements[0].ref;
-  assert.equal((await controller.call('tab-owner', 'browser_element', { tabId: 7, ref })).element.label, 'peer-a');
+  assert.equal((await controller.call('tab-owner', 'browser_element', { args: { tabId: 7, ref } })).element.label, 'peer-a');
   assert.ok(reads.some((read) => read.documentId === 'peer-a' && read.origin === peer));
-  await assert.rejects(controller.call('other-panel', 'browser_element', { tabId: 7, ref }), /not shared/);
+  await assert.rejects(controller.call('other-panel', 'browser_element', { args: { tabId: 7, ref } }), /not shared/);
 
   leaf = 'peer-b';
   controller.frameChanged({ tabId: 7, frameId: 2, documentId: leaf });
   assert.equal((await controller.embeddedFrames(7))[0].shared, false);
-  await assert.rejects(controller.call('tab-owner', 'browser_element', { tabId: 7, ref }), /Stale/);
+  await assert.rejects(controller.call('tab-owner', 'browser_element', { args: { tabId: 7, ref } }), /Stale/);
   await assert.rejects(controller.shareEmbedded({ tabId: 7, ...available, enabled: true }), /frame changed/);
 
   const [replacement] = await controller.embeddedFrames(7);
@@ -106,7 +106,7 @@ test('an approved embedded click still needs a verified path through its parent'
   await controller.share({ tabId: 7, origin: host, panel: 'sidebar', owner: 'sidebar' });
   const [frame] = await controller.embeddedFrames(7);
   await controller.shareEmbedded({ tabId: 7, ...frame, enabled: true });
-  const snapshot = await controller.call('sidebar', 'browser_snapshot', { tabId: 7 });
+  const snapshot = await controller.call('sidebar', 'browser_snapshot', { args: { tabId: 7 } });
   const ref = snapshot.frames[1].elements[0].ref;
 
   async function approve() {
@@ -121,11 +121,11 @@ test('an approved embedded click still needs a verified path through its parent'
     }
     assert.fail('The action did not request approval.');
   }
-  const allowed = controller.call('sidebar', 'browser_click', { tabId: 7, ref });
+  const allowed = controller.call('sidebar', 'browser_click', { args: { tabId: 7, ref } });
   await approve();
   assert.equal((await allowed).dispatched, true);
   covered = true;
-  const rejected = assert.rejects(controller.call('sidebar', 'browser_click', { tabId: 7, ref }), /frame is covered/);
+  const rejected = assert.rejects(controller.call('sidebar', 'browser_click', { args: { tabId: 7, ref } }), /frame is covered/);
   await approve();
   await rejected;
   assert.equal(clicks, 1);
@@ -153,7 +153,7 @@ async function embeddedFixture(t, nativeInput) {
   controller.connect(owner, 'Fixture sidebar');
   await controller.share({ tabId: tab.id, origin: new URL(tab.url).origin, owner, panel: owner });
   const grants = (await controller.embeddedFrames(tab.id)).map((frame) => ({ tabId: tab.id, ...frame, enabled: true }));
-  const call = (name, args = {}) => controller.call(owner, name, { tabId: tab.id, ...args });
+  const call = (name, args = {}) => controller.call(owner, name, { args: { tabId: tab.id, ...args } });
   async function approval() {
     for (let attempt = 0; attempt < 50; attempt++) {
       const [review] = controller.stateFor(owner, tab).approvals;
@@ -201,7 +201,10 @@ test('embedded grants enforce capacity again after the permission check', async 
   permission.resolve(true);
   await pending;
   await assert.rejects(controller.shareEmbedded(grants[4]), limit, 'reject a new grant immediately at capacity');
-  await controller.shareEmbedded(grants[0]);
+  await assert.doesNotReject(
+    controller.shareEmbedded(grants[0]),
+    'allow an existing embedded frame to be shared again at capacity',
+  );
 });
 
 test('embedded grants reject denied access and a frame change during the permission check', async (t) => {

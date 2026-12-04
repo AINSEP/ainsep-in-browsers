@@ -83,7 +83,7 @@ async function runCleanup(api, session, cleanup) {
   }
 }
 
-function createLease(api, session, kind, { signal, cleanup, onClose }) {
+function createLease(api, session, { kind, signal, cleanup, onClose }) {
   const { target, leases } = session;
   let closed = false;
   let closing;
@@ -142,7 +142,7 @@ export async function acquireDebugger(api, { tabId, kind = 'exclusive', signal, 
   const current = sessions.get(tabId);
   if (current && !canJoin(current, kind)) throw new Error(busyMessage);
   const session = current ?? createSession(api, sessions, tabId);
-  return createLease(api, session, kind, { signal, cleanup, onClose }).open();
+  return createLease(api, session, { kind, signal, cleanup, onClose }).open();
 }
 
 export async function withDebugger(api, scope, perform) {

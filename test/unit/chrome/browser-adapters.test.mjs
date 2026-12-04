@@ -182,7 +182,15 @@ test('diagnostics expose bounded same-origin metadata without reading or returni
       emit('Runtime.consoleAPICalled', { type: 'warning', timestamp: Date.now(), executionContextId: 1, args: [{ value: secret }] });
       emit('Runtime.consoleAPICalled', { type: 'error', timestamp: Date.now(), executionContextId: 2, args: [{ value: secret }] });
       emit('Runtime.consoleAPICalled', { type: 'info', timestamp: 1, executionContextId: 1 });
+      emit('Runtime.consoleAPICalled', { type: 'info', timestamp: NaN, executionContextId: 1 });
+      emit('Runtime.exceptionThrown', { timestamp: Date.now(), exceptionDetails: { executionContextId: 2 } });
+      emit('Runtime.exceptionThrown', { timestamp: Date.now() });
       emit('Runtime.exceptionThrown', { timestamp: Date.now(), exceptionDetails: { executionContextId: 1, text: secret } });
+      emit('Runtime.executionContextDestroyed', { executionContextId: 1 });
+      emit('Runtime.consoleAPICalled', { type: 'error', timestamp: Date.now(), executionContextId: 1 });
+      emit('Runtime.executionContextCreated', { context: { id: 1, origin, auxData: { frameId: 'main', isDefault: true } } });
+      emit('Runtime.executionContextsCleared');
+      emit('Runtime.consoleAPICalled', { type: 'error', timestamp: Date.now(), executionContextId: 1 });
     }
     if (method === 'Network.enable') {
       const request = (id, site = origin, loaderId = 'loader') => ({
@@ -203,7 +211,8 @@ test('diagnostics expose bounded same-origin metadata without reading or returni
   } });
 
   const result = await createChromePorts(api).diagnostics({ ...scope, durationMs: 250 });
-  assert.deepEqual(result.console, { levels: { warning: 1 }, uncaughtExceptions: 1 });
+  assert.deepEqual(result.console, { levels: { warning: 1 }, uncaughtExceptions: 1 },
+    'count only events from live same-origin contexts during the diagnostic sample');
   assert.deepEqual(result.network, {
     requests: 3, redirects: 1, httpErrors: 1, methods: { GET: 3 }, resourceTypes: { Fetch: 3 },
     responseClasses: { '4xx': 1, '3xx': 1 }, failures: { network: 1 }, pending: 0,

@@ -10,12 +10,12 @@ const nativeWriteError = 'The native companion stopped responding.';
 
 export function createNativeCompanion(ports, options = {}) {
   const state = { enabled: false, status: 'Disconnected' };
-  const { onChange } = options;
+  const { onChange, setTimeout, clearTimeout } = options;
   const show = (message) => {
     state.status = message;
     onChange();
   };
-  const deadline = (promise, message) => withBrowserDeadline(promise, message, undefined, options);
+  const deadline = (promise, message) => withBrowserDeadline(promise, message, { setTimeout, clearTimeout });
   const { storage: { local }, capabilities } = ports;
   async function profile() {
     const settings = await deadline(local.get(profileKey), 'Companion profile storage did not respond.');
@@ -148,9 +148,9 @@ function bindNativeChannel(channel, { isCurrent, lost, ready, state, sessions })
   });
 }
 
-function checkpointPoster(channel, message, call, isCurrent, lost) {
+function checkpointPoster(channel, message, { signal, isCurrent, lost }) {
   return (entries) => {
-    if (call.signal.aborted || !isCurrent(channel)) return;
+    if (signal.aborted || !isCurrent(channel)) return;
     try {
       channel.post({ type: 'checkpoint', id: message.id, owner: message.owner, progress: entries.length, entries });
     } catch {
@@ -180,14 +180,15 @@ function createSessions({ controller, capabilities, lost }) {
     owners.clear();
   }
 
-  async function run(channel, message, owner, isCurrent) {
+  async function run(channel, message, { owner, isCurrent }) {
     const call = new AbortController();
     calls.set(message.id, call);
-    const checkpoint = checkpointPoster(channel, message, call, isCurrent, lost);
+    const { signal } = call;
+    const checkpoint = checkpointPoster(channel, message, { signal, isCurrent, lost });
     let reply;
     try {
       const args = capabilities.validateCall(message.name, message.args);
-      reply = { result: await controller.call(owner, message.name, args, call.signal, checkpoint) };
+      reply = { result: await controller.call(owner, message.name, { args, signal, checkpoint }) };
     } catch (error) {
       reply = { error: error.message };
     } finally {
@@ -205,7 +206,7 @@ function createSessions({ controller, capabilities, lost }) {
     }
     if (message.type === 'cancel') calls.get(message.id)?.abort();
     if (message.type === 'call' && typeof message.id === 'string' && owners.has(owner) && !calls.has(message.id)) {
-      return run(channel, message, owner, isCurrent);
+      return run(channel, message, { owner, isCurrent });
     }
   }
 

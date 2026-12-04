@@ -120,7 +120,7 @@ async function downloadFile(scope, { fetcher, verify, save }) {
   }
   const file = await readResponse(response, signal);
   signal.throwIfAborted();
-  return save(scope, file, downloadName(url), 'application/octet-stream');
+  return save(scope, file, { filename: downloadName(url), mimeType: 'application/octet-stream' });
 }
 
 export function createFileExports(
@@ -129,7 +129,7 @@ export function createFileExports(
 ) {
   const track = trackDownloads(downloads, { setTimer, clearTimer });
 
-  async function save(scope, { chunks, bytes }, filename, mimeType) {
+  async function save(scope, { chunks, bytes }, { filename, mimeType }) {
     if (!bytes) throw new Error('There were no bytes to save.');
     await verify(scope);
     const file = await prepareUrl(chunks, bytes, mimeType);

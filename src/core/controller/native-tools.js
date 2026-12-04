@@ -345,7 +345,7 @@ export async function manageDialog(context, owner, { input: { tabId, action, tex
     throw new Error('Dialog action declined or cancelled.');
   await scope.check();
   signal?.throwIfAborted();
-  const receipt = await dialogs.respond(tabId, dialog.id, accept, text);
+  const receipt = await dialogs.respond(tabId, dialog.id, { accept, input: text });
   record(context, `Handled a Chrome dialog on ${url.origin}.`);
   return { tabId, ...receipt };
 }

@@ -27,7 +27,7 @@ async function call(request, { calls, controller, panel, capabilities, signal })
   calls.set(request.id, call);
   try {
     const args = capabilities.validateCall(request.name, request.args);
-    return await controller.call(panel, request.name, args, AbortSignal.any([signal, call.signal]));
+    return await controller.call(panel, request.name, { args, signal: AbortSignal.any([signal, call.signal]) });
   } finally {
     calls.delete(request.id);
   }
@@ -132,8 +132,8 @@ async function handleRequest(port, request, context) {
 }
 
 export function bindPanelConnections(events, services) {
-  const { panels, newId, controller, visual, timers } = services;
-  const deadline = (promise, message) => withBrowserDeadline(promise, message, undefined, timers);
+  const { panels, newId, controller, visual, timers: { setTimeout, clearTimeout } = {} } = services;
+  const deadline = (promise, message) => withBrowserDeadline(promise, message, { setTimeout, clearTimeout });
   events.onPanelConnect((port) => {
     const panel = `panel:${newId()}`;
     const abort = new AbortController();

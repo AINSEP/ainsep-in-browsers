@@ -56,7 +56,7 @@ async function setup({ beforeRun = () => {}, capture, pointer, keyboard, actResu
     }
     assert.fail('Expected an approval.');
   }
-  return { controller, operations, tab, pending, approval, call: (name, args, signal) => controller.call(owner, name, { tabId, ...args }, signal) };
+  return { controller, operations, tab, pending, approval, call: (name, args, signal) => controller.call(owner, name, { args: { tabId, ...args }, signal }) };
 }
 
 test('a manual handoff pauses the owner tab and only a user resume clears it', async () => {
@@ -70,7 +70,7 @@ test('a manual handoff pauses the owner tab and only a user resume clears it', a
   });
   assert.equal((await call('browser_handoff', { action: 'status' })).status, 'waiting_for_user');
   await assert.rejects(call('browser_snapshot'), /resume it in the sidebar/);
-  await assert.rejects(controller.call('other', 'browser_handoff', { tabId, action: 'status' }), /not shared/);
+  await assert.rejects(controller.call('other', 'browser_handoff', { args: { tabId, action: 'status' } }), /not shared/);
   await assert.rejects(controller.resumeHandoff(handoff.id, 8), /no longer waiting/);
   await controller.resumeHandoff(handoff.id, tabId);
   assert.equal((await call('browser_handoff', { action: 'status' })).status, 'ready');
@@ -146,8 +146,7 @@ test('form fields are preflighted together before any input is approved', async 
   assert.equal(operations.filter(({ kind }) => kind === 'act').length, 0);
   reject = false;
   const checkpoints = [];
-  const form = controller.call(owner, 'browser_fill_form', { tabId, fields }, undefined,
-    (entries) => checkpoints.push(entries));
+  const form = controller.call(owner, 'browser_fill_form', { args: { tabId, fields }, checkpoint: (entries) => checkpoints.push(entries) });
   controller.finishApproval((await approval()).id, true);
   const secondReview = await approval();
   assert.deepEqual(checkpoints, [[{ field: 1, dispatched: true, observed: 'Observed change.' }]]);
@@ -173,8 +172,7 @@ for (const [result, complete] of [
     await call('browser_snapshot');
     const fields = [{ kind: 'check', ref: refA, checked: true }];
     const checkpoints = [];
-    const form = controller.call(owner, 'browser_fill_form', { tabId, fields }, undefined,
-      (entries) => checkpoints.push(entries));
+    const form = controller.call(owner, 'browser_fill_form', { args: { tabId, fields }, checkpoint: (entries) => checkpoints.push(entries) });
     controller.finishApproval((await approval()).id, true);
     const outcome = await form;
     assert.equal(outcome.complete, complete);

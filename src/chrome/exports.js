@@ -78,10 +78,10 @@ export function createChromeExports(api, options = {}) {
     },
     options,
   );
-  return { exportPdf: (scope) => exportPdf(api, getFrames, save, scope), download };
+  return { exportPdf: (scope) => exportPdf(api, scope, { getFrames, save }), download };
 }
 
-async function exportPdf(api, getFrames, save, scope) {
+async function exportPdf(api, scope, { getFrames, save }) {
   const verify = () => verifyDocument(scope.getFrames === undefined ? getFrames : scope.getFrames, scope);
   await verify();
   const file = await withDebugger(api, scope, async ({ send }) => {
@@ -110,5 +110,5 @@ async function exportPdf(api, getFrames, save, scope) {
     }
     return { chunks, bytes };
   });
-  return save(scope, file, 'ainsep-page.pdf', 'application/pdf');
+  return save(scope, file, { filename: 'ainsep-page.pdf', mimeType: 'application/pdf' });
 }

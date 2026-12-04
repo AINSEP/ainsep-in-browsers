@@ -1,102 +1,7 @@
 {
-  "src/chrome/capture.js": {
-    "complexity": {
-      "count": 5
-    },
-    "max-params": {
-      "count": 4
-    },
-    "sonarjs/cognitive-complexity": {
-      "count": 1
-    }
-  },
-  "src/chrome/debugger-lease.js": {
-    "max-params": {
-      "count": 1
-    }
-  },
-  "src/chrome/diagnostics.js": {
-    "complexity": {
-      "count": 2
-    },
-    "max-params": {
-      "count": 1
-    }
-  },
-  "src/chrome/dialogs.js": {
-    "complexity": {
-      "count": 1
-    },
-    "max-params": {
-      "count": 1
-    },
-    "sonarjs/cognitive-complexity": {
-      "count": 1
-    }
-  },
-  "src/chrome/exports.js": {
-    "max-params": {
-      "count": 1
-    }
-  },
-  "src/chrome/interactions.js": {
-    "max-params": {
-      "count": 1
-    }
-  },
-  "src/chrome/offscreen/downloads.js": {
-    "complexity": {
-      "count": 1
-    }
-  },
-  "src/chrome/visual/visual-overlays.js": {
-    "complexity": {
-      "count": 2
-    }
-  },
-  "src/chrome/visual/visual-panel.js": {
-    "complexity": {
-      "count": 1
-    },
-    "max-depth": {
-      "count": 1
-    },
-    "max-params": {
-      "count": 3
-    },
-    "sonarjs/cognitive-complexity": {
-      "count": 1
-    }
-  },
   "src/chrome/visual/visual-pointer.js": {
     "complexity": {
       "count": 1
-    }
-  },
-  "src/chrome/visual/visual-recording.js": {
-    "complexity": {
-      "count": 1
-    },
-    "max-params": {
-      "count": 1
-    },
-    "sonarjs/cognitive-complexity": {
-      "count": 1
-    }
-  },
-  "src/core/browser-deadline.js": {
-    "max-params": {
-      "count": 1
-    }
-  },
-  "src/core/file-export.js": {
-    "max-params": {
-      "count": 1
-    }
-  },
-  "src/core/native-companion.js": {
-    "max-params": {
-      "count": 2
     }
   },
   "src/core/page/frame-geometry.js": {
@@ -119,38 +24,6 @@
     },
     "sonarjs/cognitive-complexity": {
       "count": 5
-    }
-  },
-  "src/core/panel/panel-core.js": {
-    "complexity": {
-      "count": 1
-    },
-    "no-empty": {
-      "count": 1
-    }
-  },
-  "src/core/panel/workflow-panel.js": {
-    "complexity": {
-      "count": 1
-    }
-  },
-  "src/core/providers.js": {
-    "complexity": {
-      "count": 2
-    },
-    "max-depth": {
-      "count": 1
-    },
-    "sonarjs/cognitive-complexity": {
-      "count": 1
-    }
-  },
-  "src/core/workflows.js": {
-    "complexity": {
-      "count": 4
-    },
-    "max-params": {
-      "count": 3
     }
   }
 }

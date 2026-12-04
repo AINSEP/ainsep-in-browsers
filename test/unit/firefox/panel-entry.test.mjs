@@ -79,6 +79,7 @@ async function firefoxPanel() {
 function fakeBrowser(t, view) {
   const requests = [];
   let receive;
+  let stateUnavailable = false;
   const channel = {
     onMessage: {
       addListener: (listener) => {
@@ -88,6 +89,8 @@ function fakeBrowser(t, view) {
     onDisconnect: { addListener() {} },
     postMessage(request) {
       requests.push(request);
+      if (stateUnavailable && request.type === 'cancel') throw new Error('Channel closed');
+      if (stateUnavailable && request.type === 'state') return;
       receive({
         id: request.id,
         result: {
@@ -99,6 +102,9 @@ function fakeBrowser(t, view) {
   };
   return {
     requests,
+    withholdState: () => {
+      stateUnavailable = true;
+    },
     api: {
       permissions: { request: t.mock.fn(async () => true) },
       runtime: {
@@ -181,7 +187,7 @@ test('the Firefox panel initializes its shared controls, renders approvals and h
   const { ids, document } = await firefoxPanel();
   const origin = 'https://fixture.test';
   const view = sharedView(origin);
-  const { api, requests } = fakeBrowser(t, view);
+  const { api, requests, withholdState } = fakeBrowser(t, view);
   mockGlobal(t, 'browser', api);
   mockGlobal(t, 'document', document);
   mockGlobal(t, 'window', { document, crypto, addEventListener() {} });
@@ -205,4 +211,23 @@ test('the Firefox panel initializes its shared controls, renders approvals and h
   assert.equal(control('activity').children.length, 1);
 
   await exerciseControls(control, requests, origin);
+
+  const deadline = new AbortController();
+  t.mock.method(AbortSignal, 'timeout', () => deadline.signal);
+  withholdState();
+  await control('retry-browser-status').trigger('click');
+  t.mock.timers.tick(30);
+  await setImmediate();
+  const refresh = requests.at(-1);
+  assert.equal(refresh.type, 'state', 'the sidebar retries the pending browser status');
+  deadline.abort(new DOMException('Fixture status timeout', 'TimeoutError'));
+  await setImmediate();
+  const { type, callId } = requests.at(-1);
+  assert.deepEqual({ type, callId }, { type: 'cancel', callId: refresh.id }, 'cancel the same background request');
+  assert.equal(control('browser-status-error').hidden, false, 'surface the timeout even when posting cancel fails');
+  assert.equal(
+    control('browser-status-message').textContent,
+    'The AINSEP background did not respond.',
+    'use the browser status timeout message',
+  );
 });

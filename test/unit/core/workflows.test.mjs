@@ -37,10 +37,9 @@ function fixture(data = {}) {
   };
   const controller = {
     stateFor: () => ({ active: { owner: state.owner } }),
-    async call(...callArgs) {
-      const [owner, name, args, signal] = callArgs;
-      assert.equal(owner, panel);
-      assert.equal(signal.aborted, false);
+    async call(owner, name, { args, signal } = {}) {
+      assert.equal(owner, panel, 'replay calls stay with the owning panel');
+      assert.equal(signal.aborted, false, 'replay passes a live cancellation signal');
       calls.push({ name, args });
       if (name === 'browser_navigate') tabs.get(args.tabId).url = args.url;
       if (name === 'browser_snapshot') return { frames: [{ elements: state.elements ?? [], omitted: state.omitted ?? false }] };
@@ -80,33 +79,47 @@ test('workflows bind recording to the current top document and persist only boun
   const sender = { tab: active, url: first, documentId: 'document-7', frameId: 0 };
   const step = { id, action: 'type', role: 'textbox', label: 'Display name', text: 'A value entered in the fixture' };
   for (const wrong of [
-    { ...sender, tab: { id: 8 } }, { ...sender, documentId: 'stale' }, { ...sender, frameId: 1 },
-    { ...sender, url: first + '#private' }, { ...sender, url: 'https://other.test/start' },
+    { ...sender, tab: { id: 8 } }, { ...sender, tab: undefined }, { ...sender, documentId: 'stale' },
+    { ...sender, frameId: 1 }, { ...sender, url: first + '#private' }, { ...sender, url: first + '?private=1' },
+    { ...sender, url: 'https://other.test/start' }, { ...sender, url: 'about:blank' },
   ]) workflows.receive(step, wrong);
-  workflows.receive({ ...step, action: 'script' }, sender);
-  workflows.receive({ ...step, label: '' }, sender);
-  workflows.receive({ ...step, action: 'select', option: '' }, sender);
-  assert.equal((await workflows.state()).recording.count, 0);
+  for (const change of [
+    { id: 'stale' }, { action: 'script' }, { role: null }, { label: null }, { label: '' },
+    { role: 'r'.repeat(81) }, { label: 'l'.repeat(161) },
+    ...[null, '', 'o'.repeat(161)].map((option) => ({ action: 'select', option })),
+  ]) workflows.receive({ ...step, ...change }, sender);
+  state.owner = undefined;
   workflows.receive(step, sender);
+  assert.equal((await workflows.state()).recording.count, 0, 'only accept valid steps from a shared top document');
+  state.owner = panel;
+  workflows.receive(step, sender);
+  workflows.receive({ ...step, action: 'select', role: 'combobox', label: 'Plan', option: 'Basic' }, sender);
   const path = '/second';
   tabs.get(7).url = origin + path;
   const navigation = { tabId: 7, documentId: 'second', frameId: 0, url: origin + path };
   await workflows.pageLoaded({ ...navigation, frameId: 1 });
+  await workflows.pageLoaded({ ...navigation, tabId: 8 });
+  await workflows.pageLoaded({ ...navigation, url: 'about:blank' });
+  await workflows.pageLoaded({ ...navigation, url: origin + '/second#private' });
   await workflows.pageLoaded({ ...navigation, url: origin + '/inconsistent' });
   await workflows.pageLoaded(navigation);
   await workflows.pageLoaded(navigation);
-  assert.equal((await workflows.state()).recording.count, 2);
+  assert.equal((await workflows.state()).recording.count, 3, 'keep the typed target, selected option, and navigation');
   await workflows.saveRecording(' Save display name ');
   const [item] = stored[storageKey].items;
   assert.equal(item.name, 'Save display name');
   assert.deepEqual(item.steps, [
     { action: 'type', path: '/start', role: 'textbox', label: 'Display name', option: undefined },
+    { action: 'select', path: '/start', role: 'combobox', label: 'Plan', option: 'Basic' },
     { action: 'navigate', path },
   ]);
   assert.deepEqual(probes.map(({ kind, documentId }) => [kind, documentId]), [
     ['record-start', 'document-7'], ['record-start', 'second'], ['record-stop', 'second'],
   ]);
   assert.equal((await workflows.state()).recording, undefined);
+  workflows.receive(step, sender);
+  await workflows.pageLoaded(navigation);
+  assert.equal(probes.length, 3, 'ignore document messages after the draft ends');
 });
 
 test('scheduled checks restore alarms, close their private tabs, and report only bounded outcomes', async () => {
@@ -194,4 +207,67 @@ test('replay uses current unique control references and stops after uncertain de
     { name: 'browser_upload', args: { tabId: 7, ref: 'fresh-upload', fileIds: ['explicit-attachment'] } },
   ]);
   assert.equal((await workflows.state()).items[0].outcome.status, 'Completed 4 steps.');
+});
+
+test('replay waits for the saved navigation and then resolves a fresh snapshot reference', async () => {
+  const item = { id: 'route', kind: 'recipe', name: 'Route', origin, path: '/start', steps: [
+    { action: 'navigate', path: '/next' },
+    { action: 'click', path: '/next', role: 'button', label: 'Continue' },
+  ] };
+  const { workflows, tabs, state, calls } = fixture({ [storageKey]: { items: [item] } });
+  for (const url of [origin + '/different', first + '#private', 'https://other.test/start']) {
+    tabs.get(7).url = url;
+    await assert.rejects(workflows.replay({ id: item.id, tabId: 7, panel }),
+      /Open and share the recorded start page/, 'require the recorded starting address');
+  }
+  assert.deepEqual(calls, [], 'reject a different address before dispatching a tool');
+  tabs.get(7).url = first;
+  state.elements = [{ role: 'button', label: 'Continue', ref: 'next-document-ref' }];
+  assert.deepEqual(await workflows.replay({ id: item.id, tabId: 7, panel }), { steps: 2 }, 'complete both steps');
+  assert.deepEqual(calls, [
+    { name: 'browser_navigate', args: { tabId: 7, url: origin + '/next' } },
+    { name: 'browser_snapshot', args: { tabId: 7 } },
+    { name: 'browser_click', args: { tabId: 7, ref: 'next-document-ref' } },
+  ], 'navigate before obtaining and using a fresh element reference');
+});
+
+test('checks skip missing, paused, and active workflows and always close redirected pages', { timeout: 3000 }, async () => {
+  const item = { id: 'check', kind: 'check', name: 'Check', origin, path: '/start', phrase: 'In stock' };
+  const other = { ...item, id: 'other' };
+  const { workflows, browser, probes, closed, notices } = fixture({
+    [storageKey]: { items: [item, other, { id: 'recipe', kind: 'recipe' }], paused: true },
+  });
+  await workflows.check('missing');
+  await workflows.check('recipe');
+  await workflows.check(item.id, { scheduled: true });
+  assert.deepEqual(probes, [], 'skip missing, other-kind, and paused scheduled checks');
+  await workflows.resume();
+
+  const open = browser.openBackgroundTab;
+  for (const destination of [origin + '/changed', first + '?private=1', first + '#private']) {
+    browser.openBackgroundTab = () => open(destination);
+    await workflows.check(item.id);
+    assert.match((await workflows.state()).items[0].outcome.status, /redirected away from the saved address/,
+      'reject a redirect before reading page content');
+  }
+  assert.deepEqual(closed, [8, 8, 8], 'close each redirected background tab');
+  assert.deepEqual(probes, [], 'make no page reads after a redirect');
+
+  const opening = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  browser.openBackgroundTab = async (url) => {
+    started.resolve();
+    await opening.promise;
+    return open(url);
+  };
+  const initialCheck = workflows.check(item.id);
+  await started.promise;
+  await workflows.check(item.id);
+  await workflows.check(other.id, { scheduled: true });
+  assert.match((await workflows.state()).items[1].outcome.status, /Another workflow was active/,
+    'stop a scheduled check when another check is active');
+  opening.resolve();
+  await initialCheck;
+  assert.equal(probes.length, 1, 'skip the duplicate and finish the first check');
+  assert.deepEqual(notices, [], 'omit notifications for skipped checks and manual runs');
 });

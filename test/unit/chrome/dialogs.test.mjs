@@ -60,14 +60,14 @@ test('dialog watch checks the scope, ignores child targets, and handles one curr
   assert.equal(dialog.manual, false);
   assert.match(dialog.message, /Continue\? \[masked\]\[masked\]/);
   waiting.close();
-  await assert.rejects(tracker.respond(tabId, 'stale', true), /changed/);
-  await assert.rejects(tracker.respond(tabId, dialog.id, true, 'extra text'), /only applies/);
-  assert.deepEqual(await tracker.respond(tabId, dialog.id, false), { dispatched: true, type: 'confirm', accepted: false });
+  await assert.rejects(tracker.respond(tabId, 'stale', { accept: true }), /changed/);
+  await assert.rejects(tracker.respond(tabId, dialog.id, { accept: true, input: 'extra text' }), /only applies/);
+  assert.deepEqual(await tracker.respond(tabId, dialog.id, { accept: false }), { dispatched: true, type: 'confirm', accepted: false });
   assert.deepEqual(calls.at(-1), ['command', { tabId }, 'Page.handleJavaScriptDialog', { accept: false }]);
   assert.equal(tracker.observed(tabId), undefined);
   open({ type: 'prompt', message: 'Name' });
   const prompt = tracker.observed(tabId);
-  assert.deepEqual(await tracker.respond(tabId, prompt.id, true, 'Fixture'), { dispatched: true, type: 'prompt', accepted: true });
+  assert.deepEqual(await tracker.respond(tabId, prompt.id, { accept: true, input: 'Fixture' }), { dispatched: true, type: 'prompt', accepted: true });
   assert.deepEqual(calls.at(-1), ['command', { tabId }, 'Page.handleJavaScriptDialog', { accept: true, promptText: 'Fixture' }]);
   open({ type: 'alert' });
   close();
@@ -98,7 +98,7 @@ test('dialog watch treats sensitive prompts and origin changes as manual and rel
   assert.equal(sensitive.type, 'prompt');
   assert.equal(sensitive.manual, true);
   assert.equal(sensitive.message, 'Handle this dialog directly in Chrome.');
-  await assert.rejects(tracker.respond(tabId, sensitive.id, true), /directly in Chrome/);
+  await assert.rejects(tracker.respond(tabId, sensitive.id, { accept: true }), /directly in Chrome/);
   open({ url: 'https://another.test/' });
   assert.equal(tracker.observed(tabId).type, 'unshared');
   assert.equal(tracker.observed(tabId).manual, true);
@@ -172,7 +172,7 @@ async function sharedController() {
       },
     },
   });
-  const call = (name, args) => controller.call(owner, name, { tabId, ...args });
+  const call = (name, args) => controller.call(owner, name, { args: { tabId, ...args } });
   const share = () => controller.share({ tabId, origin, owner, panel: owner });
   controller.connect(owner, 'Fixture');
   await share();
@@ -251,7 +251,7 @@ async function inputController(t, { duringRecheck = false } = {}) {
       },
     },
   });
-  const call = (name, args) => controller.call(owner, name, { tabId, ...args });
+  const call = (name, args) => controller.call(owner, name, { args: { tabId, ...args } });
   controller.connect(owner, 'Fixture');
   await controller.share({ tabId, origin, owner, panel: owner });
   const [embedded] = await controller.embeddedFrames(tabId);
