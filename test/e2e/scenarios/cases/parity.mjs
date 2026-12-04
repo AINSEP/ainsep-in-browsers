@@ -97,9 +97,14 @@ async function waitAndBatch(session) {
     { name: 'browser_element', arguments: { tabId, ref } },
   ];
   const continued = await mcp.call('browser_batch', { steps, continueOnError: true });
+  assert.equal(continued.complete, false);
   assert.match(continued.entries[0].error, /Stale/);
   assert.equal(continued.entries[1].result.element.checked, true);
-  assert.equal((await mcp.call('browser_batch', { steps })).entries.length, 1);
+  const stopped = await mcp.call('browser_batch', { steps });
+  assert.equal(stopped.complete, false);
+  assert.equal(stopped.failedTool, steps[0].name);
+  assert.match(stopped.error, /Stale or unknown element reference/);
+  assert.deepEqual(stopped.entries, []);
   await page.evaluate(
     "void (window.requestDone = false, fetch('/delayed').then(() => { window.requestDone = true; }))",
   );
