@@ -423,3 +423,56 @@ test('a watched tab uses the same transport for standalone and borrowed masked c
   await dialogs.stop(scope.tabId);
   assert.equal(detach.mock.callCount(), 1);
 });
+
+test('a collapsed or non-finite viewport is rejected before requesting raw pixels', async () => {
+  let dimensions;
+  const { api, calls, listeners } = fixture(undefined, () => ({ ...geometry, ...dimensions }));
+  const session = await openTabCapture(api, { ...scope, session: { send: api.debugger.sendCommand } });
+  try {
+    for (const viewport of [{ width: 0 }, { height: Infinity }]) {
+      dimensions = viewport;
+      await assert.rejects(session.frame(), /no visible viewport to capture/, 'reject invalid viewport dimensions');
+    }
+    assert.deepEqual(calls, [], 'no screenshot command was sent');
+    assert.equal(listeners.size, 0, 'each failed frame removes the navigation listener');
+  } finally {
+    await session.close();
+  }
+});
+
+test('capture closes its lease when the debugger detaches during the banner delay', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { api, calls } = fixture();
+  const bound = Promise.withResolvers();
+  const listeners = new Set();
+  api.debugger.onDetach = {
+    addListener: (listener) => {
+      listeners.add(listener);
+      bound.resolve();
+    },
+    removeListener: (listener) => listeners.delete(listener),
+  };
+  const starting = openTabCapture(api, scope);
+  const rejected = assert.rejects(starting, /debugger session ended/, 'a detached lease cannot start capture');
+  await bound.promise;
+  await new Promise((resolve) => setImmediate(resolve));
+  for (const listener of listeners) listener({ tabId: scope.tabId });
+  t.mock.timers.tick(200);
+  await rejected;
+  assert.deepEqual(calls, [], 'capture issued no debugger commands');
+  assert.equal(listeners.size, 0, 'the debugger listener was removed');
+});
+
+test('a failed full-page mask cleanup leaves the original capture failure intact', async () => {
+  const { api, listeners } = fixture(undefined, ({ fullPage }) => {
+    if (fullPage.phase === 'cancel') throw new Error('The previous document is gone.');
+    return { error: 'The page could not prepare capture masks.' };
+  });
+  const session = await openTabCapture(api, { ...scope, fullPage: true, session: {} });
+  try {
+    await assert.rejects(session.frame(), /could not prepare capture masks/, 'cleanup preserves the original failure');
+    assert.equal(listeners.size, 0, 'the navigation listener is still removed');
+  } finally {
+    await session.close();
+  }
+});

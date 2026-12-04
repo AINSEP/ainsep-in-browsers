@@ -6,6 +6,7 @@ const ownId = 'fixture-extension';
 const fixtureId = '00000000-0000-4000-8000-00000000000f';
 
 test('local download blobs require the extension sender, valid bytes, and one of four slots', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const previous = globalThis.chrome;
   let listener;
   const ids = Array.from({ length: 5 }, (_, index) => fixtureId.replace(/f$/, String(index)));
@@ -43,5 +44,9 @@ test('local download blobs require the extension sender, valid bytes, and one of
   assert.match(message({ id: ids[4] }).error, /Finish an existing local download/);
   assert.deepEqual(message({ id: ids[0], operation: 'revoke' }), {});
   await assert.rejects(fetch(url));
-  assert.match(message({ id: ids[4] }).url, /^blob:/);
+  const { url: expiring } = message({ id: ids[4] });
+  assert.match(expiring, /^blob:/, 'revocation frees the slot');
+  t.mock.timers.tick(120_000);
+  await assert.rejects(fetch(expiring), TypeError, 'expiry revokes a blob even without a download event');
+  assert.deepEqual(message({ id: ids[4], operation: 'revoke' }), {}, 'revocation is idempotent after expiry');
 });
