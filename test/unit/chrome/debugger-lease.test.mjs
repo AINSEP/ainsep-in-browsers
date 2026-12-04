@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { acquireDebugger } from '../../../src/chrome/debugger-lease.js';
+import { acquireDebugger, bindDebuggerDetach } from '../../../src/chrome/debugger-lease.js';
 
 const tabId = 7;
 const target = { tabId };
@@ -31,6 +31,7 @@ function fixture() {
     },
   };
   return {
+    api,
     acquire: (kind, options) => acquireDebugger(api, { tabId, kind, ...options }),
     emitDetach: (source = target) => [...listeners].forEach((listener) => listener(source)),
     transportCalls: () => calls.filter(([method]) => method === 'attach' || method === 'detach'),
@@ -232,4 +233,55 @@ test('a timed-out cleanup cannot send while a watch still owns the transport', a
   await watch.send('Page.handleJavaScriptDialog');
   assert.equal(transportCalls().length, 1);
   await watch.close();
+});
+
+test('the shared detach listener binds once and ignores untracked or child targets', async () => {
+  const { api, acquire, emitDetach, listeners, transportCalls } = fixture();
+  bindDebuggerDetach(api);
+  bindDebuggerDetach(api);
+  emitDetach();
+  assert.equal(listeners.size, 1, 'binding before any lease registers only one event listener');
+  const lease = await acquire();
+  emitDetach({ tabId: tabId + 1 });
+  emitDetach({ tabId, sessionId: 'child' });
+  await lease.send('Page.getFrameTree');
+  emitDetach();
+  assert.throws(() => lease.check(), ended, 'only a root detach for the leased tab closes the lease');
+  await lease.close();
+  assert.deepEqual(transportCalls(), [['attach', target, '1.3']], 'Chrome already detached the transport');
+  assert.equal(listeners.size, 1, 'the shared listener stays registered');
+});
+
+test('an external detach arriving before the scheduled detach skips the redundant command', async () => {
+  const { acquire, emitDetach, transportCalls, listeners } = fixture();
+  const lease = await acquire();
+  const closing = lease.close();
+  // The release enters detach and yields to the already-resolved attach promise.
+  await Promise.resolve();
+  emitDetach();
+  await closing;
+  assert.deepEqual(transportCalls(), [['attach', target, '1.3']], 'a detached transport receives no detach command');
+  assert.equal(listeners.size, 0, 'the standalone detach listener is removed');
+});
+
+test('an attach failure after external detach cannot forget the replacement lease', async () => {
+  const { acquire, emitDetach, pending, transportCalls } = fixture();
+  const attaching = Promise.withResolvers();
+  pending.attach = attaching.promise;
+  const stale = acquire();
+  const failure = new Error('Chrome rejected the retired attach.');
+  const rejected = assert.rejects(stale, failure, 'report the failure for the retired attach');
+  await Promise.resolve();
+  emitDetach();
+  delete pending.attach;
+  const replacement = await acquire();
+  attaching.reject(failure);
+  await rejected;
+  await assert.rejects(acquire(), busy, 'the replacement still owns the debugger');
+  await replacement.close();
+  assert.deepEqual(
+    transportCalls().map(([method]) => method),
+    ['attach', 'attach', 'detach'],
+    'the replacement alone detaches the live transport',
+  );
 });

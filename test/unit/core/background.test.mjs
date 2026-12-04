@@ -116,7 +116,7 @@ test('the extension worker binds only its own sidebar and releases session grant
   assert.equal(stopped.workflows.paused, true);
 });
 
-test('the Firefox event page binds only the exact sidebar path and opens it from the action click', async (t) => {
+for (const namespace of ['browser', 'chrome']) test(`the Firefox event page binds its sidebar using ${namespace}`, async (t) => {
   const addon = 'moz-extension://extension-fixture/';
   const onConnect = eventSource();
   const onClicked = eventSource();
@@ -134,13 +134,15 @@ test('the Firefox event page binds only the exact sidebar path and opens it from
     },
     webNavigation: { onCompleted: eventSource(), onCommitted: eventSource() },
   };
-  const previous = Object.getOwnPropertyDescriptor(globalThis, 'browser');
-  Object.defineProperty(globalThis, 'browser', { configurable: true, value: api });
-  t.after(() => {
-    if (previous) Object.defineProperty(globalThis, 'browser', previous);
-    else delete globalThis.browser;
-  });
-  await import('../../../src/firefox/background.js');
+  for (const name of ['browser', 'chrome']) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, value: name === namespace ? api : undefined });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, name, previous);
+      else delete globalThis[name];
+    });
+  }
+  await import(`../../../src/firefox/background.js?namespace=${namespace}`);
   const clicked = onClicked.emit();
   assert.equal(open.mock.callCount(), 1);
   await clicked;

@@ -124,7 +124,7 @@ async function watchDialog(api, { active, onChange, forget, stop, setTimer }, { 
     state.enabling = true;
     await lease.send('Page.enable');
     lease.check();
-    state.timer = setTimer(() => { void stop(tabId, state)?.catch(() => {}); }, lifetimeMs);
+    state.timer = setTimer(() => { void stop(tabId, state); }, lifetimeMs);
     onChange();
     return { watching: true, expiresInMs: lifetimeMs };
   } catch (error) {

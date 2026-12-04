@@ -30,6 +30,7 @@ function fixture(options) {
   const tracker = createDialogTracker(api, { onChange: () => { state.changes++; }, ...options });
   return {
     api, tracker, state, calls,
+    emit: (...args) => onEvent(...args),
     open(params = {}, source = { tabId }) {
       onEvent(source, 'Page.javascriptDialogOpening', { type: 'confirm', url: origin + '/', message: 'Continue?', ...params });
     },
@@ -118,6 +119,42 @@ test('concurrent watch scope checks preserve the first reservation and its origi
   assert.equal(calls.filter(([method]) => method === 'attach').length, 1);
   open();
   assert.equal(tracker.observed(tabId).type, 'confirm');
+});
+
+test('an idle dialog tracker can be constructed with default options', () => {
+  const { api } = fixture();
+  const idle = createDialogTracker(api);
+  assert.equal(idle.observed(tabId), undefined, 'an idle tracker can be constructed with default options');
+});
+
+test('dialog watches tolerate incomplete events and preserve a replacement during a pending response', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let sequence = 0;
+  const { tracker, state, open, emit } = fixture({ newId: () => String(++sequence) });
+  t.after(() => tracker.stop(tabId));
+  await tracker.watch({ ...scope, signal: new AbortController().signal });
+  emit({ tabId }, 'Page.javascriptDialogOpening');
+  assert.equal(tracker.observed(tabId).type, 'unshared', 'missing prompt metadata stays manual');
+  open({ type: 'unsupported', message: undefined });
+  assert.equal(tracker.observed(tabId).manual, true, 'an unknown same-origin dialog stays manual');
+  await assert.rejects(tracker.respond(tabId, 'stale'), /observed dialog changed/, 'omitted options are accepted');
+
+  open({ type: 'confirm', message: 'A token is required' });
+  const current = tracker.observed(tabId);
+  assert.equal(current.manual, false, 'a sensitive non-prompt still permits a yes or no response');
+  assert.equal(current.message, 'Handle this dialog directly in Chrome.', 'the sensitive message remains private');
+  const waiting = Promise.withResolvers();
+  state.onCommand = () => waiting.promise;
+  const response = tracker.respond(tabId, current.id, { accept: true });
+  open({ type: 'alert', message: 'A new alert' });
+  const replacement = tracker.observed(tabId);
+  waiting.resolve();
+  assert.deepEqual(
+    await response,
+    { dispatched: true, type: 'confirm', accepted: true },
+    'the receipt describes the dialog actually dispatched',
+  );
+  assert.equal(tracker.observed(tabId), replacement, 'the old reply leaves the newly opened dialog in place');
 });
 
 test('expiring a watch disables its events while an operation keeps the attach alive', async () => {

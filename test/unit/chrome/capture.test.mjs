@@ -128,6 +128,27 @@ test('a viewport image reports pointer readiness and keeps only unmasked pointer
   assert.equal(Object.hasOwn(noOverlay, 'pointer'), false, 'omit pointer data when it was not requested');
 });
 
+test('a viewport image omits pointer samples within eight pixels of a mask', async (t) => {
+  fakeGraphics(t);
+  const { api } = fixture();
+  const send = api.debugger.sendCommand.bind(api.debugger, { tabId: scope.tabId });
+  const session = await openTabCapture(api, { ...scope, session: { send } });
+  t.after(() => session.close());
+
+  const position = { x: 0.05, y: 0.35, ageMs: 12 };
+  const click = { x: 0.5, y: 0.5, ageMs: 9 };
+  const image = await session.frame(scope.documentId, async () => ({ position, click }));
+
+  assert.deepEqual(image.pointer, { click }, 'omit the position seven pixels from the mask and keep the click');
+
+  const outside = await session.frame(scope.documentId, async () => ({ position: { x: 1, y: 0.5, ageMs: 4 } }));
+  assert.deepEqual(
+    outside.pointer ?? {},
+    {},
+    'omit a missing click and a position on the right edge, outside the visible range',
+  );
+});
+
 test('invalid or nonintersecting CSS bounds are rejected before requesting raw pixels', async (t) => {
   const { api, calls, listeners } = fixture();
   for (const invalid of [
@@ -143,6 +164,28 @@ test('invalid or nonintersecting CSS bounds are rejected before requesting raw p
   await assert.rejects(session.frame(), /starts outside the visible viewport/);
   assert.equal(calls.length, 0);
   assert.equal(listeners.size, 0);
+});
+
+test('capture rejects missing or mismatched mask probe replies before requesting pixels', async () => {
+  const cases = [
+    ['a different document', [{ documentId: 'other-document', result: geometry }]],
+    ['an empty reply', []],
+    ['a reply with no result', [{ documentId: scope.documentId }]],
+  ];
+
+  for (const [label, reply] of cases) {
+    const { api, calls, listeners } = fixture();
+    api.scripting.executeScript = async () => reply;
+    const send = api.debugger.sendCommand.bind(api.debugger, { tabId: scope.tabId });
+
+    await assert.rejects(
+      captureTab(api, { ...scope, session: { send } }),
+      { message: 'The page changed before capture.' },
+      `report the page change for ${label}`,
+    );
+    assert.deepEqual(calls, [], `request no pixels for ${label}`);
+    assert.equal(listeners.size, 0, `remove the navigation listener for ${label}`);
+  }
 });
 
 test('regional capture rejects a transient replacement of the exact shared document', async (t) => {
@@ -259,6 +302,39 @@ test('a full-page capture rejects a scroll change across debugger attachment and
   api.debugger.detach = async () => { detached = true; };
   await assert.rejects(captureTab(api, { ...scope, fullPage: true }), /scroll position changed/);
   assert.deepEqual(phases, ['position', 'start', 'finish', 'cancel', 'position']);
+});
+
+test('a full-page capture returns the masked image when the scroll position stays stable', async (t) => {
+  fakeGraphics(t, { width: 100, height: 240 });
+  const scroll = { x: fullGeometry.x, y: fullGeometry.y };
+  const phases = [];
+  const { api } = fixture(
+    undefined,
+    ({ fullPage }) => {
+      phases.push(fullPage.phase);
+      return fullPage.phase === 'position' ? { ...scroll } : fullGeometry;
+    },
+    () => fullLayout,
+  );
+  const send = api.debugger.sendCommand.bind(api.debugger, { tabId: scope.tabId });
+
+  const image = await captureTab(api, { ...scope, fullPage: true, session: { send } });
+
+  assert.deepEqual(
+    image,
+    {
+      mimeType: 'image/jpeg',
+      data: btoa('masked jpeg'),
+      width: 100,
+      height: 240,
+      regionsMasked: 1,
+      viewport: { width: 100, height: 80 },
+      documentSize: fullGeometry.documentSize,
+      scroll,
+    },
+    'return the encoded full-page image with the verified scroll position',
+  );
+  assert.deepEqual(phases, ['position', 'start', 'finish', 'cancel', 'position'], 'probe scroll around capture');
 });
 
 test('full-page limits reject unsupported document and scroll geometry before requesting raw pixels', async (t) => {
@@ -422,4 +498,57 @@ test('a watched tab uses the same transport for standalone and borrowed masked c
   assert.equal(detach.mock.callCount(), 0);
   await dialogs.stop(scope.tabId);
   assert.equal(detach.mock.callCount(), 1);
+});
+
+test('a collapsed or non-finite viewport is rejected before requesting raw pixels', async () => {
+  let dimensions;
+  const { api, calls, listeners } = fixture(undefined, () => ({ ...geometry, ...dimensions }));
+  const session = await openTabCapture(api, { ...scope, session: { send: api.debugger.sendCommand } });
+  try {
+    for (const viewport of [{ width: 0 }, { height: Infinity }]) {
+      dimensions = viewport;
+      await assert.rejects(session.frame(), /no visible viewport to capture/, 'reject invalid viewport dimensions');
+    }
+    assert.deepEqual(calls, [], 'no screenshot command was sent');
+    assert.equal(listeners.size, 0, 'each failed frame removes the navigation listener');
+  } finally {
+    await session.close();
+  }
+});
+
+test('capture closes its lease when the debugger detaches during the banner delay', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { api, calls } = fixture();
+  const bound = Promise.withResolvers();
+  const listeners = new Set();
+  api.debugger.onDetach = {
+    addListener: (listener) => {
+      listeners.add(listener);
+      bound.resolve();
+    },
+    removeListener: (listener) => listeners.delete(listener),
+  };
+  const starting = openTabCapture(api, scope);
+  const rejected = assert.rejects(starting, /debugger session ended/, 'a detached lease cannot start capture');
+  await bound.promise;
+  await new Promise((resolve) => setImmediate(resolve));
+  for (const listener of listeners) listener({ tabId: scope.tabId });
+  t.mock.timers.tick(200);
+  await rejected;
+  assert.deepEqual(calls, [], 'capture issued no debugger commands');
+  assert.equal(listeners.size, 0, 'the debugger listener was removed');
+});
+
+test('a failed full-page mask cleanup leaves the original capture failure intact', async () => {
+  const { api, listeners } = fixture(undefined, ({ fullPage }) => {
+    if (fullPage.phase === 'cancel') throw new Error('The previous document is gone.');
+    return { error: 'The page could not prepare capture masks.' };
+  });
+  const session = await openTabCapture(api, { ...scope, fullPage: true, session: {} });
+  try {
+    await assert.rejects(session.frame(), /could not prepare capture masks/, 'cleanup preserves the original failure');
+    assert.equal(listeners.size, 0, 'the navigation listener is still removed');
+  } finally {
+    await session.close();
+  }
 });

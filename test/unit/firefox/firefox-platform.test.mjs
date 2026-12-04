@@ -133,3 +133,48 @@ test('Firefox saves a bounded same-site download from its background page', asyn
   assert.equal((await download({ ...scope, url })).bytes, content.length);
   await assert.rejects(fetch(objectUrl));
 });
+
+test('Firefox uses the vendor frame lookup and default export options', async (t) => {
+  const origin = 'https://fixture.test';
+  const tabId = 7;
+  const documentId = 'fixture-document';
+  const getAllFrames = t.mock.fn(async () => [{ frameId: 0, documentId, documentLifecycle: 'active', url: origin }]);
+  const api = { webNavigation: { getAllFrames } };
+  assert.equal(typeof createFirefoxExports(api).download, 'function', 'export options may be omitted');
+
+  const url = origin + '/file';
+  const response = Object.defineProperty(new Response('file'), 'url', { value: url });
+  api.downloads = {
+    download: t.mock.fn(async () => 9),
+    search: async () => [{ state: 'complete' }],
+  };
+  const { download } = createFirefoxExports(api, { fetcher: async () => response });
+  assert.deepEqual(
+    await download({ tabId, documentId, origin, url }),
+    { downloadId: 9, filename: 'ainsep-file', bytes: 4 },
+    'a verified top-level document can download a file',
+  );
+  assert.deepEqual(
+    getAllFrames.mock.calls.map((call) => call.arguments),
+    [[{ tabId }], [{ tabId }], [{ tabId }]],
+    'the default lookup revalidates the exact tab around download preparation',
+  );
+});
+
+test('Firefox forwards reported frame lifecycles and tolerates a rejected sidebar open', async (t) => {
+  const frame = { frameId: 0, documentId: 'doc', documentLifecycle: 'prerender' };
+  const getAllFrames = t.mock.fn(async () => [frame]);
+  const onClicked = { addListener: t.mock.fn() };
+  const open = t.mock.fn(async () => { throw new Error('The sidebar is unavailable'); });
+  const api = { action: { onClicked }, sidebarAction: { open }, webNavigation: { getAllFrames } };
+  const ports = createFirefoxPorts(api);
+  assert.deepEqual(await ports.browser.frames(7), [frame], 'a vendor lifecycle is preserved');
+  getAllFrames.mock.mockImplementation(async () => null);
+  assert.equal(await ports.browser.frames(7), undefined, 'a missing frame list stays unavailable');
+  assert.equal(ports.files, ports.files, 'the lazy file port is reused');
+  ports.ui.installActionBehavior();
+  const [click] = onClicked.addListener.mock.calls[0].arguments;
+  assert.equal(click(), undefined, 'the click handler starts sidebar opening synchronously');
+  assert.equal(open.mock.callCount(), 1, 'the user gesture is used for the sidebar attempt');
+  await Promise.resolve();
+});

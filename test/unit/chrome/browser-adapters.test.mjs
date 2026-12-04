@@ -346,6 +346,111 @@ test('diagnostics detect a document replacement that clears before the next scop
   assert.deepEqual(calls.at(-1), ['detach', { tabId }]);
 });
 
+test('diagnostics reject absent and foreign debugger frame trees before enabling domains', async () => {
+  for (const frameTree of [undefined, { frame: { id: 'main', url: 'https://foreign.test' } }]) {
+    const { api, calls } = fakeDebugger({ sendCommand: () => ({ frameTree }) });
+    await assert.rejects(
+      collectDiagnostics(api, scope),
+      /shared tab changed before diagnostics started/,
+      'the debugger tree must include a shared frame',
+    );
+    assert.deepEqual(
+      calls.map(([method]) => method),
+      ['attach', 'Page.getFrameTree', 'detach'],
+      'the debugger is released before any data collection',
+    );
+  }
+});
+
+function emitDiagnosticRequests(emit) {
+  const request = {
+    frameId: 'main', loaderId: 'loader', type: 'Fetch', request: { method: 'GET', url: origin }, timestamp: 10,
+  };
+  const start = (requestId, extra) => emit('Network.requestWillBeSent', { requestId, ...request, ...extra });
+  const response = (requestId, status) => emit('Network.responseReceived', { requestId, response: { url: origin, status } });
+  start('unknown-frame', { frameId: 'unshared' });
+  start('missing-url', { request: undefined });
+  emit('Network.loadingFailed', { requestId: 'unknown-frame' });
+  for (const [requestId, extra] of [
+    ['cancel', { canceled: true }],
+    ['cors', { corsErrorStatus: { corsError: 'Fixture' } }],
+    ['blocked', { blockedReason: 'other' }],
+  ]) {
+    start(requestId);
+    emit('Network.loadingFailed', { requestId, ...extra, timestamp: 9 });
+  }
+  for (const status of [99, 600, 200.5, 200]) {
+    start(String(status));
+    response(String(status), status);
+    response(String(status), 404);
+    emit('Network.loadingFinished', { requestId: String(status), timestamp: 10.125 });
+  }
+  start('redirect');
+  start('redirect');
+  start('redirect', { redirectResponse: { url: 'https://foreign.test', status: 302 }, timestamp: 999 });
+  emit('Network.loadingFinished', { requestId: 'redirect' });
+}
+
+test('diagnostics classify bounded events and disregard irrelevant and unshared debugger events', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10_000 });
+  const { api } = fakeDebugger({ sendCommand(method, { target, onEvent, onCommitted }) {
+    const emit = (name, details) => onEvent.emit(target, name, details);
+    if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', url: origin, loaderId: 'loader' } } };
+    if (method === 'Runtime.enable') {
+      const context = { id: 1, origin, auxData: { frameId: 'main', isDefault: true } };
+      const event = { type: 'info', timestamp: Date.now(), executionContextId: 1, stackTrace: {} };
+      emit('Runtime.executionContextCreated');
+      emit('Runtime.executionContextCreated', { context: { id: 2 } });
+      emit('Runtime.executionContextCreated', { context: { ...context, origin: 'https://foreign.test' } });
+      emit('Runtime.consoleAPICalled', event);
+      emit('Runtime.executionContextCreated', { context });
+      onEvent.emit({ tabId: tabId + 1 }, 'Runtime.consoleAPICalled', event);
+      onEvent.emit({ tabId, sessionId: 'child' }, 'Runtime.consoleAPICalled', event);
+      emit('Runtime.exceptionThrown', { timestamp: 1, exceptionDetails: { executionContextId: 1 } });
+      emit('Runtime.consoleAPICalled', event);
+    }
+    if (method === 'Network.enable') {
+      onCommitted.emit({ tabId, frameId: 1, documentId: 'foreign' });
+      emitDiagnosticRequests(emit);
+      emit('Debugger.unrelated');
+      for (let index = 0; index < 2_001; index++) emit('Runtime.executionContextsCleared');
+      emit('Network.requestWillBeSent', { requestId: 'after-limit', frameId: 'main', loaderId: 'loader', request: { url: origin } });
+    }
+  } });
+  const collecting = collectDiagnostics(api, { ...scope, durationMs: 10, detail: true });
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(200);
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(50);
+  const result = await collecting;
+  assert.equal(result.sampledMilliseconds, 250, 'the sampling delay is clamped to 250 ms');
+  assert.equal(result.truncated, true, 'the event limit flags truncation');
+  assert.deepEqual(result.console, { levels: { info: 1 }, uncaughtExceptions: 0 }, 'only the shared context counts');
+  assert.deepEqual(result.network.failures, { canceled: 1, cors: 1, blocked: 1 }, 'only tracked failures are classified');
+  assert.deepEqual(result.network.responseClasses, { '2xx': 1 }, 'ignore invalid, duplicate and foreign responses');
+  assert.equal(result.network.requests, 10, 'only shared requests before the limit count');
+  assert.equal(result.detail.network[0].elapsedMs, undefined, 'negative durations are omitted');
+  assert.equal(result.detail.network.at(-2).elapsedMs, 60_000, 'long durations are capped');
+});
+
+test('diagnostics release all listeners when a live sample is detached', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const abort = new AbortController();
+  const { api } = fakeDebugger({ sendCommand: (method) => method === 'Page.getFrameTree'
+    ? { frameTree: { frame: { id: 'main', url: origin } } } : {} });
+  const collecting = collectDiagnostics(api, { ...scope, signal: abort.signal });
+  const rejected = assert.rejects(collecting, /detached the debugger during diagnostics/, 'the sampling delay rejects');
+  await new Promise((resolve) => setImmediate(resolve));
+  api.debugger.onDetach.emit({ tabId: tabId + 1 });
+  assert.equal(api.debugger.onEvent.size(), 1, 'an unrelated detach leaves sampling active');
+  api.debugger.onDetach.emit({ tabId });
+  api.debugger.onEvent.emit({ tabId }, 'Runtime.executionContextsCleared');
+  await rejected;
+  assert.equal(api.debugger.onEvent.size(), 0, 'the canceled sample removes its event listener');
+  assert.equal(api.debugger.onDetach.size(), 0, 'the canceled sample removes its detach listeners');
+  assert.equal(api.webNavigation.onCommitted.size(), 0, 'the canceled sample removes its navigation listener');
+});
+
 function fakeExports(options) {
   const { api, calls } = fakeDebugger(options);
   const messages = [];
@@ -403,3 +508,100 @@ test('approved downloads fetch only the exact safe same-origin URL and enforce t
   await assert.rejects(exporter.download({ ...scope, url: origin + '/large' }), /8 MiB/);
   assert.equal(downloads.length, 1);
 });
+
+test('Chrome rejects unavailable download capabilities and invalid offscreen replies', async () => {
+  const { api, downloads } = fakeExports();
+  const url = origin + '/file';
+  const options = { fetcher: async () => Object.defineProperty(new Response('file'), 'url', { value: url }) };
+  const download = (api) => createChromeExports(api, options).download({ ...scope, url });
+  const needsAccess = { message: 'Chrome needs offscreen and downloads access to save local files.' };
+  await assert.rejects(download({ ...api, offscreen: undefined }), needsAccess, 'offscreen access is required');
+  await assert.rejects(download({ ...api, downloads: {} }), needsAccess, 'download access is required');
+
+  for (const [reply, message] of [
+    [{ error: 'Blob service failed.' }, 'Blob service failed.'],
+    [undefined, 'Chrome could not prepare a local download.'],
+    [{}, 'Chrome could not prepare a local download.'],
+    [{ url: 'blob:chrome-extension://another-extension/temporary' }, 'Chrome could not prepare a local download.'],
+  ]) {
+    api.runtime.sendMessage = async () => reply;
+    await assert.rejects(download(api), { message }, 'an offscreen reply must contain a local extension URL');
+  }
+  assert.deepEqual(downloads, [], 'a rejected reply never reaches the vendor download API');
+});
+
+test('concurrent downloads share offscreen creation and later reuse an open document', async (t) => {
+  const { api, messages, downloads } = fakeExports();
+  const entered = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const originalCreate = api.offscreen.createDocument;
+  const createDocument = t.mock.method(api.offscreen, 'createDocument', async () => {
+    entered.resolve();
+    await resume.promise;
+    await originalCreate();
+  });
+  const getContexts = t.mock.method(api.runtime, 'getContexts');
+  const url = origin + '/file';
+  const data = 'x'.repeat(8193);
+  let sequence = 0;
+  const { download } = createChromeExports(api, {
+    fetcher: async () => Object.defineProperty(new Response(data), 'url', { value: url }),
+    newId: () => String(++sequence),
+  });
+  const first = download({ ...scope, url });
+  await entered.promise;
+  const second = download({ ...scope, url });
+  await new Promise((resolve) => setImmediate(resolve));
+  resume.resolve();
+  await Promise.all([first, second]);
+  await download({ ...scope, url });
+  assert.equal(createDocument.mock.callCount(), 1, 'overlapping and later saves reuse the offscreen document');
+  assert.equal(getContexts.mock.callCount(), 2, 'the overlapping saves share one context query');
+  const created = messages.filter((message) => message.operation === 'create');
+  assert.deepEqual(created.map((message) => message.id), ['1', '2', '3'], 'each blob has an independent ID');
+  assert.equal(atob(created[0].data), data, 'base64 encoding retains bytes across chunk boundaries');
+  assert.equal(downloads.length, 3, 'all three approved files were saved');
+});
+
+test('PDF export accepts mixed stream encodings and keeps a save error when revocation fails', async (t) => {
+  const chunks = [{ data: '%PDF-', eof: false }, { data: btoa('fixture'), base64Encoded: true, eof: true }];
+  const { api, calls } = fakeExports({ sendCommand(method) {
+    if (method === 'Page.printToPDF') return { stream: 'pdf' };
+    if (method === 'IO.read') return chunks.shift();
+    if (method === 'IO.close') throw new Error('Chrome already closed the stream.');
+  } });
+  const vendorMessage = api.runtime.sendMessage;
+  const sendMessage = t.mock.method(api.runtime, 'sendMessage', async (message) => {
+    if (message.operation === 'revoke') throw new Error('The offscreen page closed.');
+    return vendorMessage(message);
+  });
+  const failure = new Error('The destination is unavailable.');
+  api.downloads.download = async () => { throw failure; };
+  const getFrames = t.mock.fn(async () => [{ frameId: 0, documentId: 'doc', documentLifecycle: 'active', url: origin }]);
+  const { exportPdf } = createChromeExports(api);
+  await assert.rejects(exportPdf({ ...scope, getFrames }), failure, 'a revocation rejection cannot replace the save error');
+  assert.equal(getFrames.mock.callCount(), 4, 'the scoped frame lookup verifies attachment and both stream reads');
+  assert.deepEqual(
+    calls.map(([method]) => method),
+    ['attach', 'Page.printToPDF', 'IO.read', 'IO.read', 'IO.close', 'detach'],
+    'a closed stream still releases the debugger before saving',
+  );
+  const [create, revoke] = sendMessage.mock.calls.map((call) => call.arguments[0]);
+  assert.equal(atob(create.data), '%PDF-fixture', 'the text and base64 chunks retain stream order');
+  assert.deepEqual(revoke, { type: create.type, operation: 'revoke', id: create.id }, 'save failure revokes its blob');
+});
+
+for (const [stream, message, expected] of [
+  [undefined, 'Chrome did not produce a printable PDF stream.', ['attach', 'Page.printToPDF', 'detach']],
+  ['pdf', 'Chrome returned an empty PDF stream chunk.', ['attach', 'Page.printToPDF', 'IO.read', 'IO.close', 'detach']],
+]) {
+  test(`PDF export rejects stream ${stream ?? 'absence'} without saving`, async () => {
+    const { api, calls, downloads } = fakeExports({ sendCommand(method) {
+      if (method === 'Page.printToPDF') return { stream };
+      if (method === 'IO.read') return { data: '', eof: false };
+    } });
+    await assert.rejects(createChromeExports(api).exportPdf(scope), { message }, 'reject invalid PDF stream progress');
+    assert.deepEqual(calls.map(([method]) => method), expected, 'close any open stream and release the debugger');
+    assert.deepEqual(downloads, [], 'invalid PDF bytes never reach downloads');
+  });
+}

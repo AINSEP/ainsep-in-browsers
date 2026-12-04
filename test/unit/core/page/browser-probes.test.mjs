@@ -141,6 +141,7 @@ function target() {
       signal.addEventListener('abort', () => listeners.delete(event), { once: true });
     },
     emit(event, args) { listeners.get(event)?.(args); },
+    listener: (event) => listeners.get(event),
     count: () => listeners.size,
   };
 }
@@ -194,8 +195,11 @@ test('pointer overlays accept only trusted public input on the current visible r
   assert.deepEqual(action('read'), {});
   document.visibilityState = 'visible';
   assert.deepEqual(action('read'), { position: undefined, click: undefined });
+  const stalePagehide = window.listener('pagehide');
   action('start', 'next');
   assert.equal(window.count(), 4);
+  stalePagehide();
+  assert.deepEqual(action('read', 'next'), { position: undefined, click: undefined }, 'a stale pagehide keeps the new session');
   assert.deepEqual(action('stop'), { stopped: true });
   assert.equal(window.count(), 4, 'stale stop leaves the active session connected');
   window.emit('pagehide');

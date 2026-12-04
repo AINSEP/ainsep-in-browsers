@@ -231,3 +231,24 @@ test('the Firefox panel initializes its shared controls, renders approvals and h
     'use the browser status timeout message',
   );
 });
+
+test('the Firefox panel falls back to the chrome namespace', async (t) => {
+  const { document } = await firefoxPanel();
+  const { api } = fakeBrowser(t, sharedView('https://fixture.test'));
+  // The shared panel module keeps its open channel across imports in this file, so the fallback is
+  // observed through the saved-settings read that every panel start makes through its own ports.
+  api.storage.session.get = t.mock.fn(async () => ({}));
+  mockGlobal(t, 'browser', undefined);
+  mockGlobal(t, 'chrome', api);
+  mockGlobal(t, 'document', document);
+  mockGlobal(t, 'window', { document, crypto, addEventListener() {} });
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  await import('../../../src/firefox/panel.js?namespace=chrome');
+  t.mock.timers.tick(30);
+  await setImmediate();
+  assert.deepEqual(
+    api.storage.session.get.mock.calls.map(({ arguments: args }) => args),
+    [['ainsepModel']],
+    'the panel reads saved settings through the chrome namespace when browser is missing',
+  );
+});
