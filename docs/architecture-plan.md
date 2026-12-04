@@ -239,3 +239,4 @@ These are the changes made after Gemini 4 Neon's review on 2026-12-02. Its verdi
   - three test folders instead of eight;
   - layer rules in ESLint only, not duplicated in the build;
   - a shallow manifest merge.
+- **Owner decision (2026-12-02, convention 8):** Keep the companion retry backoff (500/1500/3500 ms) and Firefox blob-URL revocation on in-memory timers. Alarms have a 30 s minimum, and these timers are short or self-healing.

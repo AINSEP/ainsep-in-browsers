@@ -91,7 +91,7 @@ function createConnection(ports, options) {
     const delay = retry && retryDelays[attempt++];
     if (!state.enabled || !delay) return show(message);
     show('Reconnecting…');
-    // Candidate for alarms once they can preserve the existing millisecond backoff.
+    // Companion retries stay on in-memory timers because the backoff is shorter than the 30 s alarm minimum.
     retryTimer = setTimer(() => { void open(); }, delay);
   }
 

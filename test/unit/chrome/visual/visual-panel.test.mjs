@@ -78,13 +78,13 @@ function fixture(t, reply = () => assert.fail('Unexpected request')) {
     }
   }
 
-  setGlobal(t, 'document', {
+  const document = {
     getElementById: (id) => nodes[id.replace(/^visual-/, '')],
     createElement: (name) => {
       assert.equal(name, 'canvas');
       return canvas;
     },
-  });
+  };
   setGlobal(t, 'MediaRecorder', Recorder);
   setGlobal(t, 'OffscreenCanvas', GifCanvas);
   setGlobal(t, 'createImageBitmap', async (blob) => {
@@ -111,6 +111,7 @@ function fixture(t, reply = () => assert.fail('Unexpected request')) {
     await setImmediate();
   };
   const panel = bindVisualPanel({
+    document,
     readView: () => state.view,
     send: async (operation, args, signal) => {
       requests.push({ operation, args, signal });

@@ -87,7 +87,7 @@ function trackDownloads(downloads, { setTimer, clearTimer }) {
   downloads.onStateChanged(releaseFinished);
 
   return (downloadId, revoke) => {
-    // Firefox blob revocation is a candidate for alarms once they can preserve this lifetime.
+    // Firefox blob revocation stays on an in-memory timer because it is self-healing and alarms have a 30 s minimum.
     pending.set(downloadId, { revoke, timer: setTimer(() => release(downloadId), lifetimeMs) });
     downloads.readState(downloadId, (state) => releaseFinished(downloadId, state));
   };
