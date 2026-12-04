@@ -81,6 +81,31 @@ jobs:
           "$AINSEP_CHROME" --version
           npm run smoke:release
 
+  panel-screenshots:
+    name: Sidebar screenshots
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Chrome for Testing
+        run: |
+          installed=$(npx --yes @puppeteer/browsers install chrome@stable --path "$RUNNER_TEMP/chrome-for-testing" | tail -n 1)
+          echo "AINSEP_CHROME=${installed#* }" >> "$GITHUB_ENV"
+      # Ubuntu 24.04 blocks the unprivileged user namespaces Chrome's sandbox needs.
+      - name: Allow the Chrome sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Capture the sidebar in dark and light
+        run: node test/e2e/panel-screenshots.mjs "$RUNNER_TEMP/panel-screenshots"
+      - name: Upload sidebar screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: panel-screenshots
+          path: ${{ runner.temp }}/panel-screenshots
+          retention-days: 14
+
   firefox-smoke:
     name: Headless Firefox smoke
     runs-on: ubuntu-24.04

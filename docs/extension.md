@@ -17,7 +17,7 @@ To chat from the sidebar, choose **Model settings** and enter an API model ID an
 
 ## Connect DoItForMe or another agent
 
-Follow the [companion setup](companion.md) and connect it from **External agents**. The agent calls `browser_request_tab` to ask for a page. Activate the page you want it to use and choose **Share with MCP session**. When another session owns the tab, the sidebar offers an explicit transfer. **Release** removes the current tab from the session. **Stop all** releases all tabs, ends visual recording, cancels pending actions, and pauses scheduled checks.
+Follow the [companion setup](companion.md) and connect it with **Connect companion** at the top of the sidebar. **Activity** lists recent tab shares, approvals and agent actions, newest first. The agent calls `browser_request_tab` to ask for a page. Activate the page you want it to use and choose **Share with MCP session**. When another session owns the tab, the sidebar offers an explicit transfer. **Release** removes the current tab from the session. **Stop all** releases all tabs, ends visual recording, cancels pending actions, and pauses scheduled checks.
 
 Expand **Embedded frames** to share a specific cross-origin frame in the current tab. The current tab owner can then inspect and interact with that frame. Grant additional cross-origin parents when interacting with a nested frame. Replacing the embedded document or the main page ends that frame grant.
 

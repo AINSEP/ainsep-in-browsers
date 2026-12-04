@@ -16,7 +16,7 @@
     "test/{archive-baseline,browser-package}.mjs",
     "test/unit/core/controller/fixture.mjs",
     "test/fixtures/*.mjs",
-    "test/e2e/{smoke,firefox-smoke,headed-demo}.mjs",
+    "test/e2e/{smoke,firefox-smoke,headed-demo,panel-screenshots}.mjs",
   ],
   "project": ["{src,apps,scripts,test}/**/*.{js,mjs,cjs}"],
   "prettier": { "config": [".prettierrc.json"] },

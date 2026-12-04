@@ -11,7 +11,7 @@ The companion connects the browser's Native Messaging stream to local MCP stdio 
    node src/companion/ainsep.mjs install YOUR_EXTENSION_ID
    ```
 
-3. Open the AINSEP sidebar, go to **Settings → External agents**, and choose **Connect companion**. If Chrome cannot find a newly registered host, restart Chrome.
+3. Open the AINSEP sidebar and choose **Connect companion** next to the companion status at the top. If Chrome cannot find a newly registered host, restart Chrome.
 
 Once enabled, the companion reconnects after a browser restart and retries brief disconnects. Every new MCP connection starts with its own empty set of tab grants. **Disconnect companion** disables automatic reconnection.
 
@@ -35,7 +35,7 @@ Load the Firefox build temporarily from `about:debugging#/runtime/this-firefox`.
 node src/companion/ainsep.mjs install ainsep-in-firefox@ainsep.local --browser firefox
 ```
 
-Open the AINSEP sidebar, go to **Settings → External agents**, and choose **Connect companion**. Add `--browser firefox` to the MCP command. Chrome and Firefox use separate host registrations and sockets.
+Open the AINSEP sidebar and choose **Connect companion** at the top. Add `--browser firefox` to the MCP command. Chrome and Firefox use separate host registrations and sockets.
 
 ### Connect multiple browser profiles
 

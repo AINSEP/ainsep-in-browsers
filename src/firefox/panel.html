@@ -8,30 +8,21 @@
 </head>
 <body>
   <header class="app-header">
-    <div class="identity"><img src="../core/icons/48.png" alt=""><h1>AINSEP in Browsers</h1></div>
-    <button id="stop" type="button" class="stop">Stop all</button>
-    <nav class="panel-tabs" role="tablist" aria-label="AINSEP views">
-      <button id="chat-tab" role="tab" type="button" aria-selected="true" aria-controls="pane-chat">Chat</button>
-      <button id="credentials-tab" class="icon-tab" role="tab" type="button" aria-selected="false" tabindex="-1"
-          aria-controls="pane-credentials" aria-label="API key" title="API key">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M14.8 13.1A5.5 5.5 0 1 0 11 9.3L3 17.4V21h3.6l1.8-1.8v-2.1h2.1l1.7-1.7v-2.1Z"/>
-          <path d="M16.8 7.2h.1" stroke-width="2.7"/>
-        </svg>
-      </button>
-      <button id="settings-tab" class="icon-tab" role="tab" type="button" aria-selected="false" tabindex="-1"
-          aria-controls="pane-settings" aria-label="Settings" title="Settings">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M10 3h4l.6 2.3 1.8 1 2.3-.6 2 3.4-1.7 1.7v2.4l1.7 1.7-2 3.4-2.3-.6-1.8 1L14 21h-4l-.6-2.3-1.8-1-2.3.6-2-3.4L5 13.2v-2.4L3.3 9.1l2-3.4 2.3.6 1.8-1Z"/>
-          <circle cx="12" cy="12" r="3"/>
-        </svg>
-      </button>
-    </nav>
+    <div class="brand"><img src="../core/icons/48.png" alt="" width="24" height="24"><h1>AINSEP</h1></div>
+    <button id="stop" type="button" class="stop" title="Release all tabs, end recording, cancel pending actions and pause schedules">Stop all</button>
+    <div class="companion" role="group" aria-labelledby="companion-name">
+      <span id="connection-light" class="connection" data-state="off" aria-hidden="true"></span>
+      <p class="companion-text">
+        <span id="companion-name" class="companion-name">Companion</span>
+        <span id="connection-status" role="status">Disconnected</span>
+      </p>
+      <button id="connect" type="button" disabled>Connect companion</button>
+    </div>
   </header>
   <div id="task-prompts" hidden>
     <section id="browser-status-error" class="review" hidden>
       <p id="browser-status-message" role="status"></p>
-      <button id="retry-browser-status" type="button">Retry browser status</button>
+      <div class="actions"><button id="retry-browser-status" type="button">Retry browser status</button></div>
     </section>
     <section id="share-request" class="review" aria-labelledby="share-request-title" hidden>
       <h2 id="share-request-title">Tab sharing requested</h2>
@@ -42,6 +33,24 @@
     <section id="handoffs" aria-label="Requests for you" hidden></section>
     <p id="notice" role="status" hidden></p>
   </div>
+  <nav class="panel-tabs" role="tablist" aria-label="AINSEP views">
+    <button id="chat-tab" role="tab" type="button" aria-selected="true" aria-controls="pane-chat">Chat</button>
+    <button id="activity-tab" role="tab" type="button" aria-selected="false" tabindex="-1" aria-controls="pane-activity">Activity</button>
+    <button id="credentials-tab" class="icon-tab" role="tab" type="button" aria-selected="false" tabindex="-1"
+        aria-controls="pane-credentials" aria-label="API key" title="API key">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M14.8 13.1A5.5 5.5 0 1 0 11 9.3L3 17.4V21h3.6l1.8-1.8v-2.1h2.1l1.7-1.7v-2.1Z"/>
+        <path d="M16.8 7.2h.1" stroke-width="2.7"/>
+      </svg>
+    </button>
+    <button id="settings-tab" class="icon-tab" role="tab" type="button" aria-selected="false" tabindex="-1"
+        aria-controls="pane-settings" aria-label="Settings" title="Settings">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M10 3h4l.6 2.3 1.8 1 2.3-.6 2 3.4-1.7 1.7v2.4l1.7 1.7-2 3.4-2.3-.6-1.8 1L14 21h-4l-.6-2.3-1.8-1-2.3.6-2-3.4L5 13.2v-2.4L3.3 9.1l2-3.4 2.3.6 1.8-1Z"/>
+        <circle cx="12" cy="12" r="3"/>
+      </svg>
+    </button>
+  </nav>
   <main>
     <section id="pane-chat" role="tabpanel" aria-labelledby="chat-tab" class="conversation">
       <div class="chat-header">
@@ -60,6 +69,11 @@
           <button id="send" class="primary" type="submit">Send</button>
         </div>
       </form>
+    </section>
+
+    <section id="pane-activity" role="tabpanel" aria-labelledby="activity-tab" class="activity-view" hidden>
+      <ul id="activity" class="activity-feed" aria-label="Recent activity"></ul>
+      <p class="activity-empty">No activity yet. Tab shares, approvals and agent actions appear here.</p>
     </section>
 
     <section id="pane-credentials" role="tabpanel" aria-labelledby="credentials-tab" class="settings-view" hidden>
@@ -128,7 +142,7 @@
         </form>
         <form id="replay-form" hidden></form>
         <div id="workflow-list"></div>
-        <details>
+        <details class="nested">
           <summary>New page check</summary>
           <form id="check-form">
             <label>Name <input id="check-name" required maxlength="80"></label>
@@ -139,20 +153,15 @@
       </details>
 
       <details class="settings" id="agent-settings">
-        <summary>External agents <span id="connection-light" class="connection"></span></summary>
-        <p id="connection-status" class="secondary">Disconnected</p>
+        <summary>External agents</summary>
+        <p class="secondary">The companion lets MCP agents use the tabs you share. Once connected, it reconnects when the browser restarts until you disconnect it.</p>
         <form id="companion-profile-form">
           <label for="companion-profile">Companion profile</label>
-          <input id="companion-profile" type="text" maxlength="24" placeholder="Default" pattern="[a-z][a-z0-9_]{0,23}" autocomplete="off">
-          <button id="save-companion-profile" type="submit">Save profile</button>
+          <div class="inline-field">
+            <input id="companion-profile" type="text" maxlength="24" placeholder="Default" pattern="[a-z][a-z0-9_]{0,23}" autocomplete="off">
+            <button id="save-companion-profile" type="submit">Save profile</button>
+          </div>
         </form>
-        <p class="secondary">Connect the local companion for MCP tools. It reconnects when the browser restarts until you disconnect it.</p>
-        <button id="connect" type="button" disabled>Connect companion</button>
-      </details>
-
-      <details class="settings">
-        <summary>Recent activity</summary>
-        <ul id="activity"></ul>
       </details>
     </section>
   </main>

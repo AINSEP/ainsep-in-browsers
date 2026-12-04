@@ -165,19 +165,30 @@ function renderHandoffs(active, handoffs, { $, button, document, notice, send })
   handoffCards = nextHandoffs;
 }
 
+function activityItem(document, { at, message }) {
+  const item = document.createElement('li');
+  const time = document.createElement('time');
+  time.className = 'activity-time';
+  time.dateTime = new Date(at).toISOString();
+  time.textContent = new Date(at).toLocaleTimeString();
+  const text = document.createElement('span');
+  text.textContent = message;
+  item.append(time, text);
+  return item;
+}
+
+function connectionState(nativeStatus, nativeEnabled) {
+  if (nativeStatus === 'Connected') return 'connected';
+  return nativeEnabled ? 'pending' : 'off';
+}
+
 export function renderStatus(next, { $, document, elements }) {
   const { activity, nativeStatus, nativeEnabled } = next;
-  elements.activity.replaceChildren(
-    ...activity.map(({ at, message }) => {
-      const item = document.createElement('li');
-      item.textContent = `${new Date(at).toLocaleTimeString()} · ${message}`;
-      return item;
-    }),
-  );
+  elements.activity.replaceChildren(...activity.map((entry) => activityItem(document, entry)));
   elements.status.textContent = nativeStatus;
   elements.connect.textContent = nativeEnabled ? 'Disconnect companion' : 'Connect companion';
   elements.connect.disabled = false;
-  elements.light.dataset.connected = String(nativeStatus === 'Connected');
+  elements.light.dataset.state = connectionState(nativeStatus, nativeEnabled);
   const profile = $('companion-profile');
   if (document.activeElement !== profile && next.companionProfile !== undefined) profile.value = next.companionProfile;
   profile.disabled = nativeEnabled || next.companionProfile === undefined;
