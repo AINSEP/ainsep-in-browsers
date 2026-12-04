@@ -391,7 +391,7 @@
     },
     {
       "name": "browser_upload",
-      "description": "Ask the user to provide their selected files to a file input from the latest snapshot. List attachments first. The website controls when the upload starts.",
+      "description": "Ask for approval to set files on a file input from the latest snapshot. Give exactly one source: fileIds from browser_list_attachments, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab's current viewport. The website controls when the upload starts.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -414,9 +414,24 @@
             "minItems": 1,
             "maxItems": 4,
             "uniqueItems": true
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "minItems": 1,
+            "maxItems": 10,
+            "description": "Absolute paths of local files that the companion reads and sends to the browser."
+          },
+          "screenshot": {
+            "type": "boolean",
+            "description": "Attach an image of the current viewport of this tab. Needs a browser with tab capture."
           }
         },
-        "required": ["tabId", "ref", "fileIds"],
+        "required": ["tabId", "ref"],
         "additionalProperties": false
       },
       "annotations": {
@@ -1727,7 +1742,7 @@
     },
     {
       "name": "browser_upload",
-      "description": "Ask the user to provide their selected files to a file input from the latest snapshot. List attachments first. The website controls when the upload starts.",
+      "description": "Ask for approval to set files on a file input from the latest snapshot. Give exactly one source: fileIds from browser_list_attachments, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab's current viewport. The website controls when the upload starts.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1750,9 +1765,24 @@
             "minItems": 1,
             "maxItems": 4,
             "uniqueItems": true
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "minItems": 1,
+            "maxItems": 10,
+            "description": "Absolute paths of local files that the companion reads and sends to the browser."
+          },
+          "screenshot": {
+            "type": "boolean",
+            "description": "Attach an image of the current viewport of this tab. Needs a browser with tab capture."
           }
         },
-        "required": ["tabId", "ref", "fileIds"],
+        "required": ["tabId", "ref"],
         "additionalProperties": false
       },
       "annotations": {

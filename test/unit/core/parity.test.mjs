@@ -376,6 +376,19 @@ test('attachment and form arrays validate their elements and keep uniqueness che
     { message: 'Invalid fileIds.' },
     'the attachment schema rejects duplicate IDs',
   );
+  const paths = { tabId, ref: refA, paths: ['/files/report.pdf'] };
+  assert.equal(validateCall('browser_upload', paths), paths, 'local paths are a source on their own');
+  const screenshot = { tabId, ref: refA, screenshot: true };
+  assert.equal(validateCall('browser_upload', screenshot), screenshot, 'a screenshot is a source on its own');
+  const oneSource = { message: 'Choose exactly one of fileIds, paths or screenshot.' };
+  for (const args of [
+    { tabId, ref: refA },
+    { tabId, ref: refA, screenshot: false },
+    { ...attach, paths: paths.paths },
+    { ...paths, screenshot: true },
+  ]) {
+    assert.throws(() => validateCall('browser_upload', args), oneSource, JSON.stringify(args));
+  }
   const field = { ref: refA, kind: 'check', checked: false };
   assert.throws(
     () => validateCall('browser_fill_form', { tabId, fields: [field, { ...field, checked: true }] }),

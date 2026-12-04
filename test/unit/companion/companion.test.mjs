@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { startCompanion } from '../../../src/companion/companion.mjs';
 import { encodeMessage, readMessages } from '../../../src/companion/wire.mjs';
 import { bridgeVersion } from '../../../src/protocol/tools.js';
@@ -24,11 +25,10 @@ async function temporaryDirectory(t) {
   return directory;
 }
 
-async function fixture(t) {
+async function fixture(t, { open, output = new PassThrough() } = {}) {
   const socket = join(await temporaryDirectory(t), 'bridge.sock');
   await writeFile(socket, '');
   const input = new PassThrough();
-  const output = new PassThrough();
   const messages = [];
   const timers = new Set();
   // A test that emits an output error on purpose allows it here, because this reader shares the stream.
@@ -50,6 +50,7 @@ async function fixture(t) {
       return run;
     },
     clearTimeout: (run) => timers.delete(run),
+    open,
   });
   const server = created.mock.calls[0].result;
   const closed = new Promise((resolve) => server.once('close', resolve));
@@ -266,3 +267,120 @@ for (const event of ['input end', 'output error', 'server error']) {
     assert.equal(closes, 1, 'closing an already stopped host does not close the server again');
   });
 }
+
+const uploadRef = '00000000-0000-4000-8000-000000000000:1';
+
+function fakeDisk(contents) {
+  const gates = new Map();
+  async function open(file) {
+    if (!Object.hasOwn(contents, file)) throw Object.assign(new Error('raw'), { code: 'ENOENT' });
+    let read = false;
+    return {
+      stat: async () => ({ isFile: () => true }),
+      async read({ buffer, offset }) {
+        await gates.get(file)?.promise;
+        if (read) return { bytesRead: 0 };
+        read = true;
+        return { bytesRead: Buffer.from(contents[file]).copy(buffer, offset) };
+      },
+      close: async () => {},
+    };
+  }
+  return { open, gates };
+}
+
+async function settle(predicate) {
+  for (let attempt = 0; attempt < 100 && !predicate(); attempt++) await setImmediate();
+  assert.ok(predicate(), 'the upload settled');
+}
+
+function uploadCall(client, id, paths) {
+  client.receive({ type: 'call', id, name: 'browser_upload', args: { tabId: 7, ref: uploadRef, paths } });
+}
+
+test('the host streams local files ahead of the upload call and waits for the output to drain', async (t) => {
+  const disk = fakeDisk({ '/files/notes.txt': 'fixture' });
+  // A one-byte buffer makes every write wait for a drain.
+  const output = new PassThrough({ writableHighWaterMark: 1 });
+  const { server, messages, ready } = await fixture(t, { open: disk.open, output });
+  ready();
+  const client = server.connect();
+  uploadCall(client, 'upload', ['/files/notes.txt']);
+  await settle(() => messages.some(({ type }) => type === 'call'));
+  const { owner } = messages.find(({ type }) => type === 'session-start');
+  const [file, chunk, call] = messages.slice(-3);
+  assert.deepEqual(file, {
+    type: 'upload-file',
+    index: 0,
+    name: 'notes.txt',
+    mimeType: 'text/plain',
+    owner,
+    id: call.id,
+  });
+  assert.deepEqual(chunk, {
+    type: 'upload-chunk',
+    index: 0,
+    data: Buffer.from('fixture').toString('base64'),
+    owner,
+    id: call.id,
+  });
+  assert.deepEqual(call.args.paths, ['/files/notes.txt'], 'the call follows its files');
+  assert.deepEqual(client.sent, []);
+});
+
+test('the host reports an unreadable path and cancels the staged upload', async (t) => {
+  const disk = fakeDisk({ '/files/notes.txt': 'fixture' });
+  const { server, messages, ready, timers } = await fixture(t, { open: disk.open });
+  ready();
+  const client = server.connect();
+  uploadCall(client, 'missing', ['/files/notes.txt', '/files/missing.txt']);
+  await settle(() => client.sent.length > 0);
+  assert.deepEqual(client.sent, [{ id: 'missing', error: 'No file exists at /files/missing.txt.' }]);
+  assert.deepEqual(
+    messages.slice(-1).map(({ type }) => type),
+    ['cancel'],
+    'the extension is told to drop the call',
+  );
+  assert.equal(
+    messages.some(({ type }) => type === 'call' || type === 'upload-file'),
+    false,
+    'no file or call reaches the extension',
+  );
+  assert.equal(timers.size, 0, 'the failed call retires its timer');
+  const fileIds = ['00000000-0000-4000-8000-000000000001'];
+  client.receive({ type: 'call', id: 'attached', name: 'browser_upload', args: { tabId: 7, ref: uploadRef, fileIds } });
+  assert.deepEqual(
+    messages.at(-1).args,
+    { tabId: 7, ref: uploadRef, fileIds },
+    'sidebar attachments go straight to the browser',
+  );
+});
+
+test('a cancelled upload stops streaming and a late failure is not reported', async (t) => {
+  const disk = fakeDisk({ '/files/notes.txt': 'fixture' });
+  disk.gates.set('/files/notes.txt', Promise.withResolvers());
+  const { server, messages, ready } = await fixture(t, { open: disk.open });
+  ready();
+  const client = server.connect();
+  uploadCall(client, 'stopped', ['/files/notes.txt']);
+  await settle(() => messages.some(({ type }) => type === 'upload-file'));
+  client.receive({ type: 'cancel', id: 'stopped' });
+  disk.gates.get('/files/notes.txt').resolve();
+  await settle(() => messages.at(-1).type === 'cancel');
+  for (let attempt = 0; attempt < 5; attempt++) await setImmediate();
+  assert.deepEqual(
+    messages.slice(-2).map(({ type }) => type),
+    ['upload-file', 'cancel'],
+    'no chunk or call follows the cancel',
+  );
+  assert.deepEqual(client.sent, []);
+
+  const failing = Promise.withResolvers();
+  disk.gates.set('/files/notes.txt', failing);
+  uploadCall(client, 'late', ['/files/notes.txt']);
+  await settle(() => messages.at(-1).type === 'upload-file');
+  client.receive({ type: 'cancel', id: 'late' });
+  failing.reject(new Error('raw read failure'));
+  for (let attempt = 0; attempt < 5; attempt++) await setImmediate();
+  assert.deepEqual(client.sent, [], 'a read failure after cancellation sends no second reply');
+});

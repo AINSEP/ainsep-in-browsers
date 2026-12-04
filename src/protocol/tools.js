@@ -9,7 +9,7 @@ const annotations = (readOnlyHint) => ({
 });
 
 export const nativeHostName = 'com.ainsep.browser';
-export const bridgeVersion = 5;
+export const bridgeVersion = 6;
 export const ainsepVersion = '0.6.0';
 export const maxImageBytes = 128_000;
 export const maxMessageBytes = 256 * 1024;
@@ -128,9 +128,14 @@ export const tools = [
   },
   {
     name: 'browser_upload',
-    description: 'Ask the user to provide their selected files to a file input from the latest snapshot. List attachments first. The website controls when the upload starts.',
-    inputSchema: body({ tabId, ref, fileIds: { type: 'array', items: { type: 'string', pattern: '^[a-f0-9-]{36}$', maxLength: 36 }, minItems: 1, maxItems: 4, uniqueItems: true } },
-      ['tabId', 'ref', 'fileIds']),
+    description: 'Ask for approval to set files on a file input from the latest snapshot. Give exactly one source: fileIds from browser_list_attachments, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab\'s current viewport. The website controls when the upload starts.',
+    // File IDs name up to four sidebar attachments. Ten paths cover multi-file inputs, and 4096 bytes is the usual
+    // PATH_MAX on Linux and macOS.
+    inputSchema: body({ tabId, ref, fileIds: { type: 'array', items: { type: 'string', pattern: '^[a-f0-9-]{36}$', maxLength: 36 }, minItems: 1, maxItems: 4, uniqueItems: true },
+      paths: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 4096 }, minItems: 1, maxItems: 10,
+        description: 'Absolute paths of local files that the companion reads and sends to the browser.' },
+      screenshot: { type: 'boolean', description: 'Attach an image of the current viewport of this tab. Needs a browser with tab capture.' } },
+    ['tabId', 'ref']),
     annotations: annotations(false),
   },
   {
@@ -372,6 +377,11 @@ const toolChecks = {
     if (!input.native && (!keys.includes(input.key) || Object.hasOwn(input, 'shift'))) throw new Error('This key or modifier requires native input.');
     if (input.shift && !['Tab', 'Home', 'End', ...keys.filter((key) => key.startsWith('Arrow'))].includes(input.key)) {
       throw new Error('Shift is available with Tab, arrows, Home and End.');
+    }
+  },
+  browser_upload(input) {
+    if ([input.fileIds, input.paths, input.screenshot].filter(Boolean).length !== 1) {
+      throw new Error('Choose exactly one of fileIds, paths or screenshot.');
     }
   },
   browser_pointer(input) {

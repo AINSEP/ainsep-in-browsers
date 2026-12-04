@@ -1,6 +1,7 @@
 import { validateProfileAlias } from '../protocol/profile.js';
 import { bridgeVersion } from '../protocol/tools.js';
 import { withBrowserDeadline } from './browser-deadline.js';
+import { createUploadStaging } from './native-uploads.js';
 
 const enabledKey = 'ainsep-companion-enabled';
 const profileKey = 'ainsep-companion-profile';
@@ -162,6 +163,7 @@ function checkpointPoster(channel, message, { signal, isCurrent, lost }) {
 function createSessions({ controller, capabilities, lost }) {
   const owners = new Set();
   const calls = new Map();
+  const uploads = createUploadStaging();
   let sessionNumber = 0;
 
   function start(channel, owner, id) {
@@ -176,39 +178,46 @@ function createSessions({ controller, capabilities, lost }) {
   function clear() {
     for (const call of calls.values()) call.abort();
     calls.clear();
+    uploads.clear();
     for (const owner of owners) controller.disconnect(owner);
     owners.clear();
   }
 
-  async function run(channel, message, { owner, isCurrent }) {
-    const call = new AbortController();
-    calls.set(message.id, call);
-    const { signal } = call;
-    const checkpoint = checkpointPoster(channel, message, { signal, isCurrent, lost });
-    let reply;
-    try {
-      const args = capabilities.validateCall(message.name, message.args);
-      reply = { result: await controller.call(owner, message.name, { args, signal, checkpoint }) };
-    } catch (error) {
-      reply = { error: error.message };
-    } finally {
-      if (calls.get(message.id) === call) calls.delete(message.id);
-    }
-    if (isCurrent(channel)) channel.post({ type: 'result', id: message.id, ...reply });
-  }
-
   function receive(channel, message, isCurrent) {
     const owner = `agent:${message.owner}`;
+    uploads.receive(message);
     if (message.type === 'session-start') start(channel, owner, message.owner);
     if (message.type === 'session-end') {
       controller.disconnect(owner);
       owners.delete(owner);
+      uploads.dropOwner(message.owner);
     }
-    if (message.type === 'cancel') calls.get(message.id)?.abort();
+    if (message.type === 'cancel') {
+      calls.get(message.id)?.abort();
+      uploads.drop(message.id);
+    }
     if (message.type === 'call' && typeof message.id === 'string' && owners.has(owner) && !calls.has(message.id)) {
-      return run(channel, message, { owner, isCurrent });
+      const upload = uploads.take(message.id, message.owner);
+      return runCall(channel, message, { owner, isCurrent, upload, calls, controller, capabilities, lost });
     }
   }
 
   return { clear, receive };
+}
+
+async function runCall(channel, message, { owner, isCurrent, upload, calls, controller, capabilities, lost }) {
+  const call = new AbortController();
+  calls.set(message.id, call);
+  const { signal } = call;
+  const checkpoint = checkpointPoster(channel, message, { signal, isCurrent, lost });
+  let reply;
+  try {
+    const args = capabilities.validateCall(message.name, message.args);
+    reply = { result: await controller.call(owner, message.name, { args, signal, checkpoint, upload }) };
+  } catch (error) {
+    reply = { error: error.message };
+  } finally {
+    if (calls.get(message.id) === call) calls.delete(message.id);
+  }
+  if (isCurrent(channel)) channel.post({ type: 'result', id: message.id, ...reply });
 }
