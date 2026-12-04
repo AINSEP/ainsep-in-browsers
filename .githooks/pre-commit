@@ -1,0 +1,17 @@
+#!/bin/sh
+# Checks only the staged files so the hook stays fast. CI still runs every gate on the whole tree.
+# The checks read the working-tree copy of each staged file, so stage the version you mean to commit.
+set -eu
+
+staged() {
+  git diff --cached --name-only --diff-filter=ACMR -z -- "$@"
+}
+
+# Prettier covers the same file types as npm run format:check.
+if [ -n "$(staged '*.js' '*.mjs' '*.json' '*.yml' | tr -d '\0')" ]; then
+  staged '*.js' '*.mjs' '*.json' '*.yml' | xargs -0 npx --no-install prettier --check --ignore-unknown
+fi
+
+if [ -n "$(staged '*.js' '*.mjs' '*.cjs' | tr -d '\0')" ]; then
+  staged '*.js' '*.mjs' '*.cjs' | xargs -0 npx --no-install eslint --no-warn-ignored
+fi
