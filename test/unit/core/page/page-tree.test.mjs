@@ -13,8 +13,10 @@ function treePage(t, markup) {
   // jsdom has no layout, so give rendered elements a nonzero box for visibility checks.
   const box = { left: 1, top: 1, right: 9, bottom: 9, width: 8, height: 8 };
   window.Element.prototype.getClientRects = () => [box];
+  window.Range.prototype.getClientRects = () => [box];
   const bindings = {
     window,
+    Event: window.Event,
     document,
     location: window.location,
     getComputedStyle(element) {
@@ -218,14 +220,14 @@ test('a page tree read filters actionable elements, limits depth and starts at a
     ],
     'include text and elements down to the requested depth',
   );
-  assert.equal(globalThis.__ainsepDocumentNodes.has(interactive.refs[1]), false, 'a fresh read prunes prior tree refs');
+  assert.equal(globalThis.__ainsepDocumentNodes.has(interactive.refs[1]), true, 'a fresh read retains live tree refs');
   const nextRef = read({ filter: 'interactive' }).refs[1];
   assert.equal(globalThis.__ainsepDocumentNodes.get(nextRef).el, get('next'));
   const subtree = read({ ref: nextRef, snapshotId: '00000000-0000-4000-8000-000000000009' });
   assert.deepEqual(subtree.tree, [
     { ref: '00000000-0000-4000-8000-000000000009:1', role: 'link', name: 'Next', href: `${origin}/next` },
   ]);
-  assert.equal(globalThis.__ainsepDocumentNodes.has(nextRef), false, 'a subtree read prunes obsolete refs');
+  assert.equal(globalThis.__ainsepDocumentNodes.has(nextRef), true, 'a subtree read retains live refs');
   const subtreeRef = subtree.refs[0];
   assert.deepEqual(read({ ref: `${readId}:999` }), {
     error: 'This reference is no longer available. Take a fresh snapshot.',
@@ -332,4 +334,112 @@ test('one oversized first node and continuation ancestors fit the tree budget', 
   assert.ok(next.nextOffset > beginning.nextOffset, 'the continuation can still advance');
   const serialized = JSON.stringify(next);
   assert.ok(Buffer.byteLength(serialized) + Buffer.byteLength(JSON.stringify(serialized)) < 256 * 1024);
+});
+
+test('ranked find uses roles, synonyms, placeholders, nearby text and live references', (t) => {
+  const { document, get, read } = treePage(
+    t,
+    `<section><h2>Billing</h2><button>Log in</button></section>
+    <section id="shipping"><h2>Shipping</h2><button>Log in</button></section>
+    <input placeholder="Track order"><button id="search">Search</button>
+    <input aria-label="Password" type="password"><button hidden>Log in</button>`,
+  );
+  const find = (query, options = {}) => read({ kind: 'rank-find', query, snapshotId: undefined, ...options });
+  const ranked = find('Find the shipping sign in button');
+  assert.equal(ranked.matches[0].context, 'Shipping');
+  assert.equal(ranked.matches[0].name, 'Log in');
+  assert.equal(ranked.matches[0].role, 'button');
+  const tied = find('sign in button', { snapshotId: 'tied' });
+  assert.equal(tied.matches.length, 2);
+  assert.equal(tied.matches[0].score, tied.matches[1].score);
+  assert.equal(find('track order field').matches[0].name, 'Track order');
+  assert.ok(!find('Password').matches.some(({ ref }) => ref));
+  assert.deepEqual(find('please the').matches, []);
+  const liveRef = ranked.matches[0].ref;
+  const button = get('shipping').querySelector('button');
+  button.textContent = 'Continue';
+  assert.equal(read({ kind: 'read-ref', ref: liveRef }).label, 'Continue');
+  assert.equal(read({ kind: 'inspect', action: 'click', ref: liveRef }).label, 'Continue');
+  assert.equal(read({ kind: 'wait-probe', ref: liveRef }).matched, true);
+  assert.deepEqual(find('track order', { ref: liveRef }).matches, []);
+  assert.match(find('Anything', { ref: 'unknown' }).error, /no longer available/);
+  document.body.append(button);
+  assert.equal(read({ kind: 'read-ref', ref: liveRef }).label, 'Continue');
+  button.remove();
+  read();
+  assert.match(read({ kind: 'read-ref', ref: liveRef }).error, /no longer visible/);
+});
+
+test('form fill handles typed controls, updates live state and preserves manual entry', (t) => {
+  const { get, read } = treePage(
+    t,
+    `<input id="name" aria-label="Name"><textarea id="notes" aria-label="Notes"></textarea>
+    <select id="select" aria-label="Select"><option value="a">First</option><option value="b">Second</option></select>
+    <fieldset><legend>Tier</legend><label><input id="radio" type="radio" name="tier" value="one"> One</label></fieldset>
+    <input id="check" type="checkbox" aria-label="Updates" checked>
+    <input id="date" type="date" aria-label="Date"><input id="range" type="range" aria-label="Volume">
+    <div id="draft" contenteditable="true" aria-label="Draft"></div>
+    <input id="pw" type="password" aria-label="Password"><input aria-label="Disabled" disabled>
+    <input aria-label="Repeated"><input aria-label="Repeated"><button id="other">Other</button>`,
+  );
+  editable(get('draft'));
+  const fill = (field) => read({ kind: 'form-field', ...field });
+  const ref = read().refs[0];
+  const events = [];
+  for (const type of ['input', 'change']) get('name').addEventListener(type, () => events.push(type));
+  assert.deepEqual(fill({ ref, value: 'Ada' }), { dispatched: true, verified: true });
+  assert.deepEqual(events, ['input', 'change']);
+  assert.equal(get('name').value, 'Ada');
+  for (const [label, id, value, key, expected] of [
+    ['Notes', 'notes', 'Some notes', 'value', 'Some notes'],
+    ['Select', 'select', 'Second', 'value', 'b'],
+    ['Select', 'select', 'a', 'value', 'a'],
+    ['Tier', 'radio', 'one', 'checked', true],
+    ['Updates', 'check', false, 'checked', false],
+    ['Date', 'date', '2030-03-05', 'value', '2030-03-05'],
+    ['Volume', 'range', 40, 'value', '40'],
+    ['Draft', 'draft', 'Draft entry', 'textContent', 'Draft entry'],
+  ]) {
+    assert.equal(fill({ label, value }).verified, true, label);
+    assert.equal(get(id)[key], expected);
+  }
+  assert.match(fill({ label: 'Password', value: 'blocked' }).error, /manually/);
+  assert.equal(get('pw').value, '');
+  assert.match(fill({ label: 'Disabled', value: 'blocked' }).error, /disabled/);
+  assert.match(fill({ label: 'Select', value: 'Unknown' }).error, /unique choice/);
+  assert.match(fill({ label: 'One', value: 'Unknown' }).error, /unique choice/);
+  assert.match(fill({ label: 'Updates', value: 'yes' }).error, /unique choice/);
+  assert.match(fill({ label: 'Repeated', value: 'ambiguous' }).error, /ambiguous/);
+  assert.equal(fill({ label: 'Date', value: 'invalid' }).verified, false);
+  get('name').addEventListener('input', () => get('name').remove());
+  assert.equal(fill({ ref, value: 'Removed' }).verified, false);
+  assert.match(fill({ ref, value: 'Detached' }).error, /missing/);
+});
+
+test('find preserves stable refs across snapshots and includes literal text matches', (t) => {
+  const { get, read } = treePage(t, '<button id="apply">Apply</button><p>Apply later</p><p>Ordinary prose.</p>');
+  const find = (query) =>
+    read({ kind: 'rank-find', query, snapshotId: undefined, origin: undefined, origins: [origin] });
+  const applied = find('Apply');
+  assert.ok(applied.matches.some(({ name, score }) => name === 'Apply' && score > 6));
+  assert.ok(applied.matches.some(({ text, score }) => text === 'Apply later' && score === 0));
+  assert.deepEqual(find('Ordinary prose').matches, [{ text: 'Ordinary prose.', score: 0 }]);
+  const { ref } = applied.matches[0];
+  read({ kind: 'snapshot', maxElements: 4, snapshotId: 'fresh' });
+  assert.equal(read({ kind: 'read-ref', ref }).label, 'Apply');
+  get('apply').remove();
+  read({ kind: 'snapshot', maxElements: 4, snapshotId: 'next' });
+  assert.match(read({ kind: 'read-ref', ref }).error, /no longer visible/);
+});
+
+test('form fill resolves a named radio without a legend and refuses a non-field ref', (t) => {
+  const { get, read } = treePage(
+    t,
+    '<label><input id="radio" type="radio" name="level" value="A"> Level A</label><button>Submit</button>',
+  );
+  const [radio, button] = read().refs;
+  assert.deepEqual(read({ kind: 'form-field', label: 'level', value: 'A' }), { dispatched: true, verified: true });
+  assert.equal(get('radio').checked, true);
+  assert.equal(read({ kind: 'form-field', ref: radio, value: false }).verified, true);
+  assert.match(read({ kind: 'form-field', ref: button, value: 'invalid' }).error, /writable field value/);
 });

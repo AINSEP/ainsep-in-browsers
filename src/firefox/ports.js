@@ -1,5 +1,6 @@
 import { capabilityProfile } from '../protocol/capabilities.js';
 import { createWebExtensionPorts } from '../webext/ports.js';
+import { collectDiagnostics } from './diagnostics.js';
 import { createFirefoxCapture } from './capture.js';
 import { createFirefoxExports } from './exports.js';
 import { createPageActivity } from './page-activity.js';
@@ -47,6 +48,7 @@ export function createFirefoxPorts(api, options = {}) {
       return (files ??= createFirefoxExports(api, { ...options, getFrames: shared.browser.frames }));
     },
     devtools: createDevtools(api, shared.browser.frames),
+    diagnostics: (scope) => collectDiagnostics(api, { ...scope, getFrames: shared.browser.frames }),
     nativeInput: createSyntheticInput(api),
     capture: createFirefoxCapture(api),
   };

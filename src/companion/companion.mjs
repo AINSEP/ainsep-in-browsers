@@ -103,7 +103,7 @@ function cancelCall(id, bridge) {
 
 function timeoutReply({ name, args, entries }) {
   const result = { complete: false, entries, status: 'inspect_before_continuing', error: partialTimeoutError };
-  if (name === 'browser_fill_form') {
+  if (name === 'browser_fill_form' || name === 'browser_form_fill') {
     result.tabId = args.tabId;
     if (entries.length < args.fields.length) result.failedField = entries.length + 1;
     return { result };
@@ -148,13 +148,17 @@ function bindClients(state, clients, bridge) {
 
 function matchesBatchEntry(entry, name) {
   if (entry?.name !== name) return false;
-  if (entry.omitted === true) {
-    const { tabId } = entry;
-    return tabId === undefined ? Object.keys(entry).length === 2
-      : Number.isSafeInteger(tabId) && tabId > 0 && Object.keys(entry).length === 3;
-  }
+  if (typeof entry.error === 'string') return Object.keys(entry).length === 2;
+  if (entry.omitted === true) return matchesOmittedBatchEntry(entry);
   return Object.keys(entry).length === 2 && entry.result && typeof entry.result === 'object'
     && !Array.isArray(entry.result) && Buffer.byteLength(JSON.stringify(entry.result)) <= maxCompoundReceiptBytes;
+}
+
+function matchesOmittedBatchEntry(entry) {
+  const { tabId } = entry;
+  // Omitted results carry only the tool name, omission marker and any known tab ID.
+  return tabId === undefined ? Object.keys(entry).length === 2
+    : Number.isSafeInteger(tabId) && tabId > 0 && Object.keys(entry).length === 3;
 }
 
 function matchesFormEntry(entry, field) {
@@ -167,6 +171,13 @@ function matchesFormEntry(entry, field) {
     && Buffer.byteLength(JSON.stringify(entry)) <= maxCompoundReceiptBytes;
 }
 
+function matchesFillEntry(entry, field) {
+  if (entry?.field !== field || Buffer.byteLength(JSON.stringify(entry)) > maxCompoundReceiptBytes) return false;
+  // Each outcome carries the field index, dispatch status and either verification or an error.
+  if (entry.dispatched === true) return typeof entry.verified === 'boolean' && Object.keys(entry).length === 3;
+  return [false, 'unknown'].includes(entry.dispatched) && typeof entry.error === 'string' && Object.keys(entry).length === 3;
+}
+
 function checkpointMatches(call, { owner, progress, entries }) {
   // The native decoder has already enforced the wire size limit.
   if (owner !== call.client.owner || !Array.isArray(entries) || progress !== entries.length
@@ -174,6 +185,9 @@ function checkpointMatches(call, { owner, progress, entries }) {
   const { name, args } = call;
   if (name === 'browser_batch') {
     return progress <= args.steps.length && entries.every((entry, index) => matchesBatchEntry(entry, args.steps[index].name));
+  }
+  if (name === 'browser_form_fill') {
+    return progress <= args.fields.length && entries.every((entry, index) => matchesFillEntry(entry, index + 1));
   }
   return name === 'browser_fill_form' && progress <= args.fields.length
     && entries.every((entry, index) => matchesFormEntry(entry, index + 1));

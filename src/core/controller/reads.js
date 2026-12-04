@@ -1,6 +1,6 @@
 import { frameChain } from '../frame-chain.js';
 import { safeUrl, webUrl } from '../urls.js';
-import { allowedFrame, documentScope, frameScope } from './scopes.js';
+import { allowedFrame, documentScope, frameScope, observationTargets } from './scopes.js';
 import { getShared } from './sessions.js';
 
 const snapshotBudget = 4_600;
@@ -9,7 +9,7 @@ const encoder = new TextEncoder();
 export async function snapshot(context, owner, { input: { tabId, includeText = false } }) {
   const { tabs, browser, newId } = context;
   const { state, url } = await getShared(context, owner, tabId);
-  const refs = new Map();
+  const refs = new Map([...state.refs].filter(([, entry]) => entry.stable));
   const identity = { state, refs };
   state.refs = refs;
   const candidates = (await browser.frames(tabId)) ?? [];
@@ -102,24 +102,73 @@ function packSnapshotFrame(read, frame, { frameUrl, embedded, includeText, main,
   return result;
 }
 
-export async function find(context, owner, { input: { tabId, query, frameId } }) {
-  const { browser, tabs } = context;
-  const scope = frameId
-    ? await frameScope(context, owner, { tabId, target: { frameId } })
-    : await documentScope(context, owner, tabId);
-  const { matches, ...facts } = await browser.runInPage(tabId, scope.documentId, {
-    kind: 'read-find',
-    origin: scope.origin,
-    query,
-  });
+// A short list keeps repeated controls useful without overcrowding the tool result.
+const findResults = 10;
+// One nearby token can break a tie, but a smaller margin leaves the result for the caller to choose.
+const winningMargin = 2;
+
+export async function find(context, owner, { input }) {
+  const { tabId, query, ref, frameId } = input;
+  const { browser, tabs, newId } = context;
+  const main = await documentScope(context, owner, tabId);
+  const registry = tabs.get(tabId).refs;
+  const { entry, target } = resolveReadTarget(tabs, input);
+  const operation = { kind: 'rank-find', query };
+  const read =
+    ref || frameId !== undefined
+      ? await findInScope(context, owner, {
+          main,
+          target,
+          entry,
+          operation: { ...operation, ref, snapshotId: newId() },
+        })
+      : await findInFrames(browser, main, operation);
+  await main.check();
+  const matches = read.matches.sort((a, b) => b.score - a.score).slice(0, findResults);
+  for (const { ref, frameId } of matches) {
+    const frame = read.targets.find((candidate) => candidate.frameId === frameId);
+    if (ref) registry.set(ref, { ...frame, stable: true });
+  }
+  const [first, second] = matches;
+  const best = first?.ref && first.score - (second?.score ?? 0) >= winningMargin ? first : undefined;
+  return { tabId, untrustedPageContent: true, matches, ...(best && { best }), omitted: read.omitted };
+}
+
+async function findInScope(context, owner, { main, target, entry, operation }) {
+  const { tabId } = main;
+  const scope = target
+    ? await frameScope(context, owner, { tabId, target: { ...target, observe: true }, preparedScope: main })
+    : main;
+  const targets = await observationTargets(context.browser, main);
+  const documentId = entry?.documentId ?? scope.documentId;
+  const frame = targets.find((candidate) => candidate.documentId === documentId);
+  if (!frame) throw new Error('The frame is no longer readable.');
+  const result = await context.browser.runInPage(tabId, documentId, { ...operation, origin: scope.origin });
   await scope.check();
-  const refs = tabs.get(tabId).refs;
-  return {
-    tabId,
-    untrustedPageContent: true,
-    ...facts,
-    matches: matches.map(({ ref, ...match }) => (ref && refs.has(ref) ? { ...match, ref } : match)),
-  };
+  return { targets, matches: frameMatches(result, frame), omitted: Boolean(result.omitted) };
+}
+
+function frameMatches(result, { frameId }) {
+  return result.matches.map((match) => ({ ...match, frameId }));
+}
+
+async function findInFrames(browser, main, operation) {
+  const targets = await observationTargets(browser, main);
+  const results = await browser.runInFrames(main.tabId, targets, operation);
+  const current = await observationTargets(browser, main);
+  const matches = [];
+  let omitted = false;
+  for (const frame of targets) {
+    const entry = results.find(({ documentId }) => documentId === frame.documentId);
+    if (!entry?.result?.matches || !current.some(({ documentId }) => documentId === frame.documentId)) {
+      if (frame.frameId === 0) throw new Error('The main document changed during the search.');
+      omitted = true;
+      continue;
+    }
+    matches.push(...frameMatches(entry.result, frame));
+    omitted ||= Boolean(entry.result.omitted);
+  }
+  return { targets, matches, omitted };
 }
 
 export async function readElement(context, owner, { input: { tabId, ref } }) {
@@ -127,7 +176,10 @@ export async function readElement(context, owner, { input: { tabId, ref } }) {
   const main = await documentScope(context, owner, tabId);
   const entry = tabs.get(tabId)?.refs.get(ref);
   if (!entry) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
-  const scope = entry.embedded ? await frameScope(context, owner, { tabId, target: entry, preparedScope: main }) : main;
+  const scope =
+    entry.frameId === 0
+      ? main
+      : await frameScope(context, owner, { tabId, target: { ...entry, observe: entry.stable }, preparedScope: main });
   const element = await browser.runInPage(tabId, entry.documentId, { kind: 'read-ref', origin: scope.origin, ref });
   await scope.check();
   return { tabId, element, untrustedPageContent: true };
@@ -179,31 +231,57 @@ export async function pageMetrics(context, owner, { input: { tabId } }) {
   return { tabId, ...metrics };
 }
 
-export async function waitForPage(
-  context,
-  owner,
-  { input: { tabId, query, ref, frameId, until = 'present', timeoutMs = 4000 }, signal },
-) {
-  const { browser, tabs, now, setTimer } = context;
-  const main = await documentScope(context, owner, tabId);
-  const { entry, target } = resolveReadTarget(tabs, { tabId, ref, frameId });
-  const scope = target ? await frameScope(context, owner, { tabId, target, preparedScope: main }) : main;
-  const documentId = entry?.documentId ?? scope.documentId;
+// Poll often enough to catch short UI transitions without flooding the browser with probes.
+const waitPollMs = 200;
+// A quiet interval separates the last request in a group from a momentary gap between requests.
+const quietNetworkMs = 500;
+// Allows a visible asynchronous transition while keeping a default wait short.
+const defaultWaitMs = 4000;
+
+export async function waitForPage(context, owner, { input, signal }) {
+  const { now, setTimer } = context;
+  const { tabId, until = 'present', timeoutMs = defaultWaitMs } = input;
+  const probe = ['url_changed', 'network_idle'].includes(until)
+    ? await tabWaitProbe(context, owner, { input, until })
+    : await pageWaitProbe(context, owner, { input, until });
   const deadline = now() + timeoutMs;
   let limited = false;
   do {
     signal?.throwIfAborted();
-    await scope.check();
-    const probe = await browser.runInPage(tabId, documentId, { kind: 'wait-probe', origin: scope.origin, query, ref });
-    await scope.check();
-    const matched = matchesWaitCondition(probe, until);
+    const { matched, omitted } = await probe();
     if (matched) return { tabId, conditionMet: true, until };
-    limited ||= Boolean(probe.omitted);
-    await new Promise((resolve) => setTimer(resolve, Math.min(200, Math.max(0, deadline - now()))));
+    limited ||= Boolean(omitted);
+    await new Promise((resolve) => setTimer(resolve, Math.min(waitPollMs, Math.max(0, deadline - now()))));
   } while (now() < deadline);
   return { tabId, conditionMet: false, until, timedOut: true, scanLimited: limited };
 }
 
-function matchesWaitCondition(probe, until) {
-  return probe.matched === (until === 'present') && (until === 'present' || !probe.omitted);
+async function tabWaitProbe(context, owner, { input, until }) {
+  const { tabId } = input;
+  const { state, url } = await getShared(context, owner, tabId);
+  const start = input.url ?? url.href;
+  return async () => {
+    const current = await getShared(context, owner, tabId);
+    if (current.state !== state) throw new Error('The tab share changed during the wait.');
+    if (until === 'url_changed') return { matched: current.url.href !== start };
+    const activity = state.network.read();
+    return { matched: activity.pending === 0 && context.now() - activity.changedAt >= quietNetworkMs };
+  };
+}
+
+async function pageWaitProbe(context, owner, { input, until }) {
+  const { tabId, query, ref, value } = input;
+  const { browser, tabs } = context;
+  const main = await documentScope(context, owner, tabId);
+  const { entry, target } = resolveReadTarget(tabs, input);
+  const scope = target ? await frameScope(context, owner, { tabId, target, preparedScope: main }) : main;
+  const documentId = entry?.documentId ?? scope.documentId;
+  const presence = until === 'present' || until === 'absent';
+  const request = presence ? { kind: 'wait-probe', query, ref } : { kind: 'verify-ref', ref, condition: until, value };
+  return async () => {
+    await scope.check();
+    const probe = await browser.runInPage(tabId, documentId, { ...request, origin: scope.origin });
+    await scope.check();
+    return until === 'absent' ? { ...probe, matched: !probe.matched && !probe.omitted } : probe;
+  };
 }

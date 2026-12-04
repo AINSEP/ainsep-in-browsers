@@ -1,3 +1,4 @@
+import { observeNetwork } from './network.js';
 import { createTabActions } from './tabs.js';
 import { operateOnDocument } from '../core/page/page.js';
 import { frameGeometry } from '../core/page/frame-geometry.js';
@@ -18,6 +19,34 @@ export async function injectDocument(api, tabId, { documentId, func, operation }
     throw error;
   }
   return entry.result;
+}
+
+async function runInFrames(api, tabId, { targets, operation }) {
+  const origins = [...new Set(targets.map(({ origin }) => origin))];
+  try {
+    return await api.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      func: operateOnDocument,
+      args: [{ ...operation, origins }],
+    });
+  } catch {
+    // Chromium can reject an all-frame injection when one of the frames lacks its host permission.
+    return observeExactFrames(api, tabId, { targets, operation });
+  }
+}
+
+async function observeExactFrames(api, tabId, { targets, operation }) {
+  const settled = await Promise.allSettled(
+    targets.map(async ({ documentId, origin }) => {
+      const result = await injectDocument(api, tabId, {
+        documentId,
+        func: operateOnDocument,
+        operation: { ...operation, origin },
+      });
+      return { documentId, result };
+    }),
+  );
+  return settled.flatMap((entry) => (entry.status === 'fulfilled' ? [entry.value] : []));
 }
 
 // A maximized or full-screen window ignores a size, so the window returns to its normal state first.
@@ -62,6 +91,7 @@ export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames 
     tab: (id) => api.tabs.get(id),
     activeTab: async (windowId) =>
       (await api.tabs.query(windowId ? { active: true, windowId } : { active: true, lastFocusedWindow: true }))[0],
+    observeNetwork: (tabId) => observeNetwork(api, tabId),
     hasAccess: (url) => api.permissions.contains({ origins: [permissionOrigin(url)] }),
     frames: async (tabId) => mapFrames(await api.webNavigation.getAllFrames({ tabId })),
     navigate: (tabId, url) => api.tabs.update(tabId, { url }),
@@ -73,6 +103,13 @@ export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames 
     setAgentGlow: createGlowPort(api),
     runInPage: (tabId, documentId, operation) =>
       injectDocument(api, tabId, { documentId, func: operateOnDocument, operation }),
+    runInFrames: (tabId, targets, operation) => runInFrames(api, tabId, { targets, operation }),
+    fillField: (tabId, documentId, operation) =>
+      injectDocument(api, tabId, {
+        documentId,
+        func: operateOnDocument,
+        operation: { ...operation, kind: 'form-field' },
+      }),
     frameGeometry: (tabId, documentId, operation) =>
       injectDocument(api, tabId, { documentId, func: frameGeometry, operation }),
     pageText: (tabId, documentId, operation) =>

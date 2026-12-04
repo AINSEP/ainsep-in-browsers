@@ -92,14 +92,23 @@ test('frame reads use current scopes for find, extract, verify and wait', async 
   const operations = [];
   browser.runInPage = async (_id, documentId, operation) => {
     operations.push({ documentId, ...operation });
-    if (operation.kind === 'read-find') return { matches: [{ value: 'Fixture', ref: childRef }, { value: 'Other' }] };
+    if (operation.kind === 'rank-find')
+      return {
+        matches: [
+          { value: 'Fixture', score: 4, ref: childRef },
+          { value: 'Other', score: 0 },
+        ],
+      };
     if (operation.kind === 'extract') return { fields: { topic: 'Fixture' } };
     return { matched: operation.kind !== 'verify-ref', omitted: false };
   };
   const frameInput = { frameId: child.frameId };
   assert.deepEqual(
     (await call('browser_find', { ...frameInput, query: 'Fixture' })).matches,
-    [{ value: 'Fixture', ref: childRef }, { value: 'Other' }],
+    [
+      { value: 'Fixture', score: 4, ref: childRef, frameId: child.frameId },
+      { value: 'Other', score: 0, frameId: child.frameId },
+    ],
     'return only current embedded references',
   );
   const fields = [{ name: 'topic', kind: 'title' }];
@@ -185,4 +194,83 @@ test('wait uses bounded polling and honors late success and cancellation without
   abort.abort(new Error('stop waiting'));
   fire();
   await rejected;
+});
+
+test('ranked find merges available frames and binds references to their live documents', async (t) => {
+  const { browser, call, child, state, root } = await controllerFixture(t);
+  const local = { ...child, frameId: 4, documentId: 'local', url: origin + '/frame' };
+  state.frames.push(local);
+  const matches = [{ ref: childRef, score: 9 }];
+  browser.runInFrames = async (_id, targets) => {
+    assert.deepEqual(
+      targets.map(({ documentId }) => documentId),
+      ['root', 'child', 'local'],
+    );
+    return [
+      { documentId: 'root', result: { matches: [{ ref, score: 6 }] } },
+      { documentId: 'child', result: { matches } },
+    ];
+  };
+  const result = await call('browser_find', { query: 'Continue shipping' });
+  assert.deepEqual(result.best, { ref: childRef, score: 9, frameId: child.frameId });
+  assert.equal(result.omitted, true);
+  browser.runInPage = async (_tabId, documentId, operation) => {
+    assert.equal(documentId, 'root');
+    assert.equal(operation.ref, ref);
+    return { matches: [{ ref, score: 1 }] };
+  };
+  const scoped = await call('browser_find', { query: 'Continue', ref });
+  assert.equal(scoped.best, undefined);
+  assert.equal(scoped.matches[0].frameId, 0);
+  browser.runInFrames = async () => [{ documentId: child.documentId, result: { matches } }];
+  await assert.rejects(call('browser_find', { query: 'Continue' }), /main document changed/);
+  state.frames = [root];
+});
+
+test('waits observe element state, URL change and a quiet network interval', async (t) => {
+  const { browser, call, tab, state, share, timers } = await controllerFixture(t);
+  const snapshot = await call('browser_snapshot');
+  const [
+    {
+      elements: [{ ref }],
+    },
+  ] = snapshot.frames;
+  browser.runInPage = async (_tabId, _documentId, { kind, condition, value }) => {
+    assert.deepEqual({ kind, condition, value }, { kind: 'verify-ref', condition: 'value', value: 'Ada' });
+    return { matched: true };
+  };
+  assert.equal((await call('browser_wait', { ref, until: 'value', value: 'Ada' })).conditionMet, true);
+  const initial = tab.url;
+  const waiting = call('browser_wait', { until: 'url_changed', url: initial });
+  const [timer, callback] = await nextTimer(timers, waiting);
+  timers.delete(timer);
+  tab.url = origin + '/new';
+  callback();
+  assert.equal((await waiting).conditionMet, true);
+  assert.equal((await call('browser_wait', { until: 'url_changed', url: initial })).conditionMet, true);
+  let active = 1;
+  browser.observeNetwork = () => ({ read: () => ({ pending: active, changedAt: 0 }), stop() {} });
+  await share();
+  const idle = call('browser_wait', { until: 'network_idle' });
+  const [idleTimer, finish] = await nextTimer(timers, idle);
+  timers.delete(idleTimer);
+  state.now = 600;
+  active = 0;
+  finish();
+  assert.equal((await idle).conditionMet, true);
+});
+
+test('find detects a frame that detaches after scope resolution and waits respect share changes', async (t) => {
+  const { browser, call, state, child, timers, share } = await controllerFixture(t);
+  let frameChecks = 0;
+  browser.hasAccess = async (url) => url.origin !== otherOrigin || ++frameChecks === 1;
+  await assert.rejects(call('browser_find', { query: 'Find', frameId: child.frameId }), /frame is no longer readable/);
+  browser.hasAccess = async () => true;
+  const waiting = call('browser_wait', { until: 'url_changed' });
+  const [timer, callback] = await nextTimer(timers, waiting);
+  await share();
+  timers.delete(timer);
+  state.now = 100;
+  callback();
+  await assert.rejects(waiting, /tab share changed/);
 });

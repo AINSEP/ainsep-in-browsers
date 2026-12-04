@@ -1,6 +1,8 @@
 // Chrome serializes this function and executes it in the extension's isolated world.
 export function operateOnDocument(operation) {
-  if (location.origin !== operation.origin) return { error: 'The page changed to a different site.' };
+  if (location.origin !== operation.origin && !operation.origins?.includes(location.origin)) {
+    return { error: 'The page changed to a different site.' };
+  }
 
   const textPattern = /\b(?:\d[ -]?){13,19}\b|\b(?:sk-[a-z0-9_-]{12,}|Bearer\s+[a-z0-9_.-]{12,})\b/gi;
   const fieldPattern = /(?:password|passcode|one.time.code|verification.code|security.code|card.number|cc-\w|cvv|cvc|credit.card|api.key|access.token|private.key|seed.phrase|routing.number|secret|(?:^|[\s_-])(?:pin|otp|ssn)(?:$|[\s_-]))/i;
@@ -350,7 +352,7 @@ export function operateOnDocument(operation) {
     return result + (result ? ' ' : '') + value;
   }
 
-  function textMatches(query, limit) {
+  function textMatches(query, limit, root = documentRoot) {
     const matches = [];
     const seen = new Set();
     const term = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu');
@@ -365,25 +367,26 @@ export function operateOnDocument(operation) {
     };
 
     const full = () => matches.length === limit;
-    const omitted = scanRefMatches(append, full) || scanTextMatches(append, full);
+    const omitted = scanRefMatches(append, full, root) || scanTextMatches(append, full, root);
     return { matches, omitted };
   }
 
-  function scanRefMatches(append, full) {
+  function scanRefMatches(append, full, root) {
     for (const [ref, { el, signature }] of globalThis.__ainsepDocumentNodes ?? []) {
       if (!visible(el) || sensitive(el) || signature !== JSON.stringify(description(el))) continue;
+      if (root !== documentRoot && !containsComposed(root, el)) continue;
       append(label(el), ref);
       if (full()) return true;
     }
     return false;
   }
 
-  function scanTextMatches(append, full) {
+  function scanTextMatches(append, full, root) {
     const scanLength = 1800;
     let omitted = false;
     let visited = 0;
     let textNodes = 0;
-    for (const { node } of walkTree(documentRoot)) {
+    for (const { node } of walkTree(root)) {
       if (++visited > 12_000) return true;
       if (node.nodeType !== 3) continue;
       if (++textNodes > 1800) return true;
@@ -532,11 +535,114 @@ export function operateOnDocument(operation) {
     return { title: clean(document.title), ...result };
   }
 
+  const searchSynonyms = [
+    ['sign in', 'log in', 'login', 'logon'],
+    ['sign up', 'register', 'create account'],
+    ['checkout', 'check out', 'purchase', 'buy'],
+    ['search', 'look up', 'find'],
+    ['delete', 'remove', 'discard'],
+    ['add', 'new', 'create'],
+    ['email', 'e mail', 'mail'],
+    ['textbox', 'field', 'input', 'text box'],
+    ['combobox', 'dropdown', 'drop down', 'selector'],
+    ['checkbox', 'check box', 'tick box'],
+  ];
+  const searchFiller = new Set(['the', 'a', 'an', 'to', 'for', 'in', 'on', 'with', 'of', 'and', 'please', 'click']);
+  // Keep top candidates compact on pages with many repeated controls.
+  const searchResults = 10;
+
+  function searchWords(value) {
+    // Use Unicode letters and numbers so punctuation and word boundaries work across scripts.
+    return clean(value).normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  }
+
+  function searchPhrase(value) {
+    let phrase = ' ' + searchWords(value).join(' ') + ' ';
+    for (const [canonical, ...aliases] of searchSynonyms) {
+      for (const alias of aliases) phrase = phrase.replaceAll(' ' + alias + ' ', ' ' + canonical + ' ');
+    }
+    return phrase.trim();
+  }
+
+  function nearbyText(el) {
+    const section = closestComposed(el, 'fieldset, section, article, form, [role=group], li, tr');
+    const heading = section?.querySelector('legend, h1, h2, h3, h4, h5, h6, th');
+    const near = el.previousElementSibling === heading ? null : el.previousElementSibling;
+    const parts = [section?.getAttribute('aria-label'), heading && labelText(heading), near && labelText(near)];
+    return clean(parts.filter(Boolean).join(' '));
+  }
+
+  function searchScore(terms, phrase, facets) {
+    let score = 0;
+    for (const term of terms) {
+      const weight = Math.max(...facets.map(({ words, weight }) => words.has(term) ? weight : 0));
+      if (!weight) return 0;
+      score += weight;
+    }
+    // Exact short names outrank matches assembled from a role and nearby text.
+    return score + (facets[0].phrase === phrase ? 10 : 0);
+  }
+
+  function rankedCandidate(el, query) {
+    if (!(el instanceof HTMLElement) || !el.matches(treeActionable) || !visible(el) || sensitive(el)) return undefined;
+    const role = treeRole(el);
+    const name = clean(treeName(el, treeContentRoles.has(role)).text);
+    const context = nearbyText(el);
+    // Names and associated labels are stronger evidence than placeholder, role or surrounding copy.
+    const facets = [[name, 6], [label(el), 6], [el.getAttribute('placeholder'), 4], [role, 4], [context, 2]]
+      .map(([value, weight]) => {
+        const phrase = searchPhrase(value);
+        return { phrase, words: new Set(phrase.split(' ')), weight: Number(weight) };
+      });
+    const score = searchScore(query.terms, query.phrase, facets);
+    return score ? { el, score, role, name, context } : undefined;
+  }
+
+  function rankFind() {
+    const root = operation.ref ? globalThis.__ainsepDocumentNodes?.get(operation.ref)?.el : documentRoot;
+    if (!root?.isConnected) return { error: 'The search reference is no longer available.' };
+    // An imperative opener describes the search action, except when the query is just that word.
+    const query = operation.query.replace(/^(?:find|locate|show me)\s+/iu, '');
+    const phrase = searchPhrase(query);
+    const terms = [...new Set(phrase.split(' ').filter((word) => word && !searchFiller.has(word)))];
+    const matches = [];
+    for (const { node } of walkTree(root)) {
+      if (!terms.length) break;
+      const match = rankedCandidate(node, { phrase, terms });
+      if (match) matches.push(match);
+    }
+    matches.sort((a, b) => b.score - a.score);
+    const id = operation.snapshotId ?? searchReferenceId();
+    const ranked = matches.slice(0, searchResults).map(({ el, ...candidate }, index) => ({
+      ...candidate,
+      ref: stableRef(el, `${id}:${index + 1}`),
+      text: candidate.name,
+    }));
+    const literal = textMatches(operation.query, searchResults, root);
+    const names = new Set(ranked.map(({ text }) => text));
+    const text = literal.matches.filter((match) => !names.has(match.text)).map(({ text }) => ({ text, score: 0 }));
+    return { title: clean(document.title), matches: [...ranked, ...text].slice(0, searchResults), omitted: literal.omitted };
+  }
+
+  function searchReferenceId() {
+    // getRandomValues works in HTTP documents. Four 32-bit words form the 128-bit reference prefix.
+    const words = crypto.getRandomValues(new Uint32Array(4));
+    // Render each word as eight hex digits so the same ref format works for per-frame results.
+    const [a, b, c, d] = Array.from(words, (word) => word.toString(16).padStart(8, '0'));
+    return `${a}-${b.slice(0, 4)}-${b.slice(4)}-${c.slice(0, 4)}-${c.slice(4)}${d}`;
+  }
+
+  function stableRef(el, ref) {
+    globalThis.__ainsepDocumentNodes ??= new Map();
+    globalThis.__ainsepDocumentNodes.set(ref, { el, signature: JSON.stringify(description(el)), stable: true });
+    return ref;
+  }
+
   function waitForRef() {
     const reference = globalThis.__ainsepDocumentNodes?.get(operation.ref);
     if (!reference) return { error: 'This reference is no longer available. Take a fresh snapshot.' };
     const matched = visible(reference.el);
-    if (matched && reference.signature !== JSON.stringify(description(reference.el))) {
+    if (matched && !reference.stable && reference.signature !== JSON.stringify(description(reference.el))) {
       return { error: 'The target changed. Take a fresh snapshot.' };
     }
     return { matched, omitted: false };
@@ -694,7 +800,7 @@ export function operateOnDocument(operation) {
     const info = description(el);
     // The requested state can change since the snapshot, so verify identity without requiring that state to match.
     const previous = JSON.parse(entry.signature);
-    if (refIdentity(info) !== refIdentity(previous)) return { error: 'The element changed. Take a fresh snapshot.' };
+    if (!entry.stable && refIdentity(info) !== refIdentity(previous)) return { error: 'The element changed. Take a fresh snapshot.' };
     return verifyRefState(el, info, condition);
   }
 
@@ -749,7 +855,7 @@ export function operateOnDocument(operation) {
     if (!entry?.el || !visible(entry.el)) return { error: 'The element is no longer visible. Take a fresh snapshot.' };
     const { el } = entry;
     const info = description(el);
-    if (entry.signature !== JSON.stringify(info)) return { error: 'The element changed. Take a fresh snapshot.' };
+    if (!entry.stable && entry.signature !== JSON.stringify(info)) return { error: 'The element changed. Take a fresh snapshot.' };
     const manual = info.sensitive || info.credentialForm;
     const data = { tag: el.tagName.toLowerCase(), role: info.role,
       label: manual ? 'Sensitive field' : info.label, disabled: info.disabled, manual };
@@ -1312,12 +1418,19 @@ export function operateOnDocument(operation) {
       nodes.set(ref, { el, signature: JSON.stringify(info) });
       elements.push(snapshotElement(el, ref, info));
     }
-    globalThis.__ainsepDocumentNodes = nodes;
+    keepStableNodes(nodes);
     return {
       title: clean(document.title), elements,
       omitted,
       ...(operation.includeText ? { text: excerpt() } : {}),
     };
+  }
+
+  function keepStableNodes(nodes) {
+    for (const [ref, entry] of globalThis.__ainsepDocumentNodes ?? []) {
+      if (entry.stable && entry.el.isConnected) nodes.set(ref, entry);
+    }
+    globalThis.__ainsepDocumentNodes = nodes;
   }
 
   function snapshotElement(el, ref, info) {
@@ -1466,7 +1579,7 @@ export function operateOnDocument(operation) {
   function verifyAction(el, current, { entry, choices }) {
     if (operation.kind === 'inspect') {
       const signature = JSON.stringify(current);
-      if (signature !== entry.signature) return { error: 'The target changed after the snapshot. Take a fresh snapshot.' };
+      if (!entry.stable && signature !== entry.signature) return { error: 'The target changed after the snapshot. Take a fresh snapshot.' };
       return { label: current.label, role: current.role, signature };
     }
     if (operation.signature !== JSON.stringify(current)) return { error: 'The target changed while approval was pending. Take a fresh snapshot.' };
@@ -1550,6 +1663,73 @@ export function operateOnDocument(operation) {
     const verified = (el.isContentEditable ? el.textContent : el.value) === operation.text;
     return { dispatched: true, verified, observed: verified
       ? 'The field reflects the requested value.' : 'No matching field value was observed.' };
+  }
+
+  const fillSelector = 'input, textarea, select, [contenteditable]:not([contenteditable=false])';
+
+  function fillTarget({ ref, label: name, value }) {
+    if (ref) return globalThis.__ainsepDocumentNodes?.get(ref)?.el;
+    const matches = [];
+    const wanted = treeCompact(name).toLowerCase();
+    for (const { node } of walkTree(documentRoot)) {
+      if (!(node instanceof HTMLElement) || !node.matches(fillSelector) || !visible(node)) continue;
+      if (label(node).toLowerCase() === wanted || radioChoice(node, { wanted, value })) matches.push(node);
+    }
+    return matches.length === 1 ? matches[0] : undefined;
+  }
+
+  function radioChoice(el, { wanted, value }) {
+    if (!(el instanceof HTMLInputElement) || el.type !== 'radio' || typeof value !== 'string') return false;
+    const legend = el.closest('fieldset')?.querySelector('legend');
+    const group = treeCompact(legend ? labelText(legend) : el.name).toLowerCase();
+    return group === wanted && [el.value, label(el)].includes(value);
+  }
+
+  function setFillText(el, value) {
+    if (el.isContentEditable) {
+      el.textContent = value;
+      return () => el.textContent === value;
+    }
+    const prototype = el instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+    Object.getOwnPropertyDescriptor(prototype, 'value').set.call(el, value);
+    return () => el.value === value;
+  }
+
+  function setFillChoice(el, value) {
+    const enabled = options(el);
+    const byValue = enabled.filter((option) => option.value === value);
+    const choices = byValue.length ? byValue : enabled.filter((option) => treeCompact(option.label) === value);
+    if (choices.length !== 1) return undefined;
+    const [choice] = choices;
+    el.selectedIndex = choice.index;
+    return () => el.options[el.selectedIndex] === choice;
+  }
+
+  function setFillChecked(el, value) {
+    const checked = typeof value === 'string' ? el.type === 'radio' && [el.value, label(el)].includes(value) : value;
+    if (typeof checked !== 'boolean' || (typeof value === 'string' && !checked)) return undefined;
+    el.indeterminate = false;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked').set.call(el, checked);
+    return () => el.checked === checked && !el.indeterminate;
+  }
+
+  function writeField(el, value) {
+    if (el instanceof HTMLSelectElement) return setFillChoice(el, value);
+    if (el instanceof HTMLInputElement && ['checkbox', 'radio'].includes(el.type)) return setFillChecked(el, value);
+    const dateOrRange = el instanceof HTMLInputElement && ['date', 'range'].includes(el.type) && !el.readOnly;
+    if (writable(el) || dateOrRange) return setFillText(el, String(value));
+  }
+
+  function fillField() {
+    const el = fillTarget(operation);
+    if (!el || !visible(el)) return { error: 'The field is missing, hidden or ambiguous. Use a current ref.' };
+    const error = actionError(actionTarget(el));
+    if (error) return { error };
+    const verify = writeField(el, operation.value);
+    if (!verify) return { error: 'The value does not identify a writable field value or a unique choice.' };
+    el.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return { dispatched: true, verified: el.isConnected && verify() };
   }
 
   function checkControl(el) {
@@ -1742,7 +1922,7 @@ export function operateOnDocument(operation) {
     globalThis.__ainsepDocumentNodes ??= new Map();
     const read = { id: operation.snapshotId, entries: [], nodes: globalThis.__ainsepDocumentNodes,
       filter: operation.filter, maxDepth: operation.depth ?? Infinity };
-    for (const [ref, entry] of read.nodes) if (entry.tree) read.nodes.delete(ref);
+    for (const [ref, entry] of read.nodes) if (entry.stable && !entry.el.isConnected) read.nodes.delete(ref);
     treeVisit(root, { depth: 0, named: false, flow: {}, text: false }, read);
     globalThis.__ainsepTreeRead = read;
     return read;
@@ -1800,12 +1980,12 @@ export function operateOnDocument(operation) {
     return { node, cut };
   }
 
-  function treeRegister(read, page, { el, ref }) {
+  function treeRegister(page, { el, ref }) {
     page.refs.push(ref);
-    read.nodes.set(ref, { el, signature: JSON.stringify(description(el)), tree: true });
+    stableRef(el, ref);
   }
 
-  function treeAdd(read, page, entry) {
+  function treeAdd(page, entry) {
     const usable = Boolean(entry.actionable) && visible(entry.el);
     if (usable && page.refs.length >= treeMaxRefs) return false;
     const ref = usable && `${operation.snapshotId}:${page.refs.length + 1}`;
@@ -1821,7 +2001,7 @@ export function operateOnDocument(operation) {
     page.added++;
     page.truncated ||= cut;
     page.list.push({ depth: entry.depth, node });
-    if (node.ref) treeRegister(read, page, { el: entry.el, ref: node.ref });
+    if (node.ref) treeRegister(page, { el: entry.el, ref: node.ref });
     return true;
   }
 
@@ -1841,7 +2021,7 @@ export function operateOnDocument(operation) {
     const page = { list: [], refs: [], added: 0, truncated: false, bytes: operation.budget - treeBytes(title) };
     treeAncestors(read.entries, offset, page);
     let next = offset;
-    while (next < read.entries.length && treeAdd(read, page, read.entries[next])) next++;
+    while (next < read.entries.length && treeAdd(page, read.entries[next])) next++;
     return {
       title, tree: treeNest(page.list), refs: page.refs, nodeCount: read.entries.length,
       ...(next < read.entries.length && { nextOffset: next }),
@@ -1856,8 +2036,10 @@ export function operateOnDocument(operation) {
   }
 
   const handlers = new Map([
+    ['form-field', fillField],
     ['read-tree', readTree],
     ['read-find', findText],
+    ['rank-find', rankFind],
     ['wait-probe', findText],
     ['extract', extract],
     ['verify-ref', verifyRef],

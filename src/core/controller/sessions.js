@@ -24,10 +24,15 @@ export function release(context, tabId) {
   if (!tabs.delete(tabId)) return;
   if (state.agent) void browser.setAgentGlow?.(tabId, 'off');
   state.documentAbort.abort(new Error('The tab was released.'));
+  state.network?.stop();
   clearPicture(context, state);
   onInvalidated(tabId, 'released');
   cancelTabApprovals(context, tabId);
   onChange();
+}
+
+function observeTabNetwork(browser, tabId) {
+  return browser.observeNetwork?.(tabId);
 }
 
 function releaseIfCurrent(context, tabId, state) {
@@ -122,6 +127,7 @@ export async function share(
     framesRevision: 0,
     documentAbort: new AbortController(),
     logReadingApproved: false,
+    network: observeTabNetwork(browser, tabId),
   });
   if (panel !== owner) requests.delete(owner);
   void syncAgentGlow(context, tabId);

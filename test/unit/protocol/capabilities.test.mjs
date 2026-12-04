@@ -22,9 +22,9 @@ test('capability profiles bind discovery and validation to the same browser', ()
   assert.deepEqual(firefox.tools(), platformTools('firefox'), 'the Firefox profile advertises its own catalogue');
   assert.equal(chrome.validateCall('browser_diagnostics', input), input, 'Chrome accepts its diagnostics arguments');
   assert.equal(firefox.validateCall('browser_screenshot', input), input, 'Firefox accepts its screenshot arguments');
+  assert.equal(firefox.validateCall('browser_diagnostics', input), input);
   assert.throws(
-    () => firefox.validateCall('browser_diagnostics', input),
-    { message: 'This tool is unavailable in Firefox.' },
-    'Firefox rejects diagnostics even when its arguments are otherwise valid',
+    () => firefox.validateCall('browser_dialog', { ...input, action: 'watch' }),
+    /Handle native JavaScript dialogs in the browser/,
   );
 });

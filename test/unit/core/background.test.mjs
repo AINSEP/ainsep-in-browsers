@@ -8,6 +8,7 @@ function eventSource() {
   const listeners = [];
   return {
     addListener: (handler) => listeners.push(handler),
+    removeListener: (handler) => listeners.splice(listeners.indexOf(handler), 1),
     emit: async (...args) => Promise.all(listeners.map((handler) => handler(...args))),
   };
 }
@@ -63,6 +64,7 @@ test('the extension worker binds only its own sidebar and releases session grant
       get: async (id) => { assert.equal(id, tab.id); return tab; },
       onRemoved: eventSource(), onReplaced: eventSource(), onUpdated: eventSource(), onActivated: eventSource(),
     },
+    webRequest: { onBeforeRequest: eventSource(), onCompleted: eventSource(), onErrorOccurred: eventSource() },
     webNavigation: {
       onCompleted: eventSource(), onCommitted: eventSource(),
       getAllFrames: async () => [{ frameId: 0, documentId: 'fixture-document', documentLifecycle: 'active', url: tab.url }],

@@ -48,6 +48,10 @@
     "ui": "Check the target fields, then enter text, select options, or set checkboxes directly on the page in order."
   },
   {
+    "tool": "browser_form_fill",
+    "ui": "Enter the individual values directly into fields on the page. The sidebar has no multi-field entry control."
+  },
+  {
     "tool": "browser_list_attachments",
     "ui": "Activate the shared tab and look for the staged filenames next to Clear files under Settings > Current tab. File IDs are used by the MCP session."
   },

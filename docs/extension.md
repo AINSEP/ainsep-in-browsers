@@ -19,7 +19,7 @@ To chat from the sidebar, choose the key icon (**API key**) and enter an API mod
 
 Follow the [companion setup](companion.md) and connect it with **Connect companion** at the top of the sidebar. **Activity** lists recent tab shares, releases and agent actions, newest first. The agent can call `browser_open` to open a site in a new background tab and share its committed page. The extension declares host access at installation, and shared tabs stay available when they navigate to a different site. To use a tab you already have, the agent calls `browser_request_tab` to ask for a page. Activate the page you want it to use and choose **Share with MCP session**. When another session owns the tab, the sidebar offers an explicit transfer. **Release** removes the current tab from the session. **Stop all** releases all tabs, ends visual recording, cancels pending actions, and pauses scheduled checks.
 
-Expand **Embedded frames** to share a specific cross-origin frame in the current tab. The current tab owner can then inspect and interact with that frame. Grant additional cross-origin parents when interacting with a nested frame. Replacing the embedded document or the main page ends that frame grant.
+Expand **Embedded frames** to share a specific cross-origin frame in the current tab. The current tab owner can then interact with that frame. Tree reads and ranked find can observe frames where the browser has host permission. Grant additional cross-origin parents when interacting with a nested frame. Replacing the embedded document or the main page ends that frame grant.
 
 | Tool | Behavior |
 | --- | --- |
@@ -29,10 +29,10 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_snapshot` | Read a bounded outline and optional rendered text |
 | `browser_extract` | Extract named fields as text, headings, links, or a table from the shared page or an element |
 | `browser_page_text` | Read the main readable text of the shared page in pages, like a reader view |
-| `browser_read_page` | Read the accessibility tree of the page, a frame or an element’s subtree with roles, names, values, states and references, in pages |
-| `browser_find` | Find visible text and named controls in the main page or an authorized snapshot frame |
+| `browser_read_page` | Read the accessibility tree across permitted frames and open shadow roots. Scope it by frame or subtree and filter by depth or interactivity |
+| `browser_find` | Rank controls by name, label, role, placeholder and nearby text. Returns scored refs and a best match when the score clearly wins |
 | `browser_element` | Read fixed metadata such as role, checked state or the path of a same-origin link |
-| `browser_wait` | Wait briefly for visible text or a referenced element to appear or disappear |
+| `browser_wait` | Wait for text presence or absence, an element state, URL change, or network idle |
 | `browser_click` | Click using a snapshot reference. Optional native gestures are `click`, `double`, and `right` |
 | `browser_type` | Replace the contents of a text field |
 | `browser_press` | Send a supported key to a referenced element. Chrome can use trusted input for more keys |
@@ -43,6 +43,7 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_history` | Reload or traverse browser history, including across origins |
 | `browser_select` | Select a dropdown option |
 | `browser_fill_form` | Preflight and update up to six referenced fields |
+| `browser_form_fill` | Set fields by ref or exact label, with per-field receipts for text, textarea, select, radio, checkbox, contenteditable, date, and range |
 | `browser_list_attachments` | List file IDs chosen by the user for the current tab |
 | `browser_upload` | Set files on a file input from sidebar attachments, local paths on the companion computer, or a masked screenshot of the tab in Chrome |
 | `browser_screenshot` | Capture a masked viewport, region, visible element, or stable full page. Regions and elements retain up to native resolution |
@@ -51,13 +52,13 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_navigate` | Open an HTTP(S) URL in the shared tab, including on another site |
 | `browser_tab` | Open a shared child tab or focus or close an owned tab |
 | `browser_resize` | Resize the browser window that holds the shared tab |
-| `browser_dialog` | Start watching before triggering a JavaScript dialog, then accept or dismiss it |
-| `browser_diagnostics` | Take a short sample of same-origin console and network counts. Optional detail includes top-level event timing, status and source positions |
+| `browser_dialog` | Chrome watches JavaScript alerts, confirms, prompts and beforeunload dialogs and can accept or dismiss them. Firefox requires browser interaction |
+| `browser_diagnostics` | Take a short sample of same-origin console and network counts. Optional detail includes timing and HTTP status. Chrome can also include source positions |
 | `browser_verify` | Check visible text or a referenced control's current state |
 | `browser_page_metrics` | Read aggregate page timings and resource categories |
 | `browser_pdf` | Print the shared page to PDF. Chrome saves to downloads and Firefox opens its save dialog |
 | `browser_download` | Fetch a file from an exact HTTP(S) URL and save it in browser downloads |
-| `browser_batch` | Execute up to six typed steps in order and stop at the first failure |
+| `browser_batch` | Execute typed steps with per-step receipts. Set `continueOnError` to keep going after a failure |
 | `browser_release_tab` | Release a tab and its element references |
 | `browser_evaluate` | Run JavaScript in the shared page and return its value or exception |
 | `browser_console` | Read console messages and uncaught exceptions from the shared site |
@@ -65,7 +66,7 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_keyboard` | Send key presses with modifiers or insert text at the current focus. Firefox sends synthetic events |
 | `browser_mouse` | Click, double-click, right-click, hover, drag or scroll at viewport coordinates. Firefox sends synthetic events |
 
-References expire when the document or snapshot changes. The extension checks the target's identity and whether it is covered before dispatch. History receipts report when the browser accepts the request. Take a fresh snapshot to confirm the destination. Receipts report the dispatch and observed page change separately. The in-page guards require user handoff for password fields and detected payment or credential actions.
+Tree and find references stay valid for live elements through DOM updates and expire on navigation. The extension checks the target's identity and whether it is covered before dispatch. History receipts report when the browser accepts the request. Take a fresh snapshot to confirm the destination. Receipts report the dispatch and observed page change separately. The in-page guards require user handoff for password fields and detected payment or credential actions.
 
 A Chrome dialog watch can run alongside one native pointer, native keyboard, or capture operation on the same tab. If a watched dialog interrupts native input, a queued receipt requires that the keydown, the first button press of a click or drag, or the move for a standalone hover has been issued. Diagnostics, PDF export and `browser_evaluate` also use the tab's one operation slot, so they can run alongside a dialog watch and console and network tracking. A visual recording holds that operation slot, so finish recording before starting native gestures, screenshots, diagnostics, a PDF export, or JavaScript. Console and network tracking keeps Chrome's debugger attached, with Chrome's debugging banner, until the tab is released or the banner is cancelled. It continues across navigations, and each read returns only entries from the current site.
 
