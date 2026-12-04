@@ -4,6 +4,8 @@ export function dynamicJavaScript(source, callback) {
   // ruleid: ainsep-dynamic-javascript
   window.eval(source);
   // ruleid: ainsep-dynamic-javascript
+  (0, eval)(source);
+  // ruleid: ainsep-dynamic-javascript
   new Function(source);
   // ruleid: ainsep-dynamic-javascript
   Function(source);
@@ -25,6 +27,8 @@ export function dynamicJavaScript(source, callback) {
   setTimeout(callback, 10);
   // ok: ainsep-dynamic-javascript
   window.setInterval(() => callback(), 10);
+  // ok: ainsep-dynamic-javascript
+  (0, callback)(source);
 }
 
 export function dynamicHtml(element, input) {
@@ -54,6 +58,60 @@ export function dynamicHtml(element, input) {
   element.textContent = input;
 }
 
+export function htmlParsingSinks(frame, range, element, parser, input) {
+  // ruleid: ainsep-dynamic-html
+  document.write('<p>', input, '</p>');
+  // ruleid: ainsep-dynamic-html
+  document.writeln(input);
+  // ruleid: ainsep-dynamic-html
+  range.createContextualFragment(input);
+  // ruleid: ainsep-dynamic-html
+  element.setHTMLUnsafe(input, { sanitizer: 'default' });
+  // ruleid: ainsep-dynamic-html
+  parser.parseFromString(input, 'text/html');
+  // ruleid: ainsep-dynamic-html
+  frame.srcdoc = input;
+  // ruleid: ainsep-dynamic-html
+  frame['srcdoc'] += input;
+  // ok: ainsep-dynamic-html
+  document.write('<p>', 'literal', '</p>');
+  // ok: ainsep-dynamic-html
+  document.writeln('<p>literal</p>');
+  // ok: ainsep-dynamic-html
+  range.createContextualFragment('<p>literal</p>');
+  // ok: ainsep-dynamic-html
+  element.setHTMLUnsafe('<p>literal</p>');
+  // ok: ainsep-dynamic-html
+  parser.parseFromString('<p>literal</p>', 'text/html');
+  // ok: ainsep-dynamic-html
+  frame.srcdoc = '<p>literal</p>';
+}
+
+export function debuggerCommands(debuggerApi, target, send, sendCommand, lease, parameters) {
+  // ruleid: ainsep-cdp-code-strings
+  debuggerApi.sendCommand(target, 'Runtime.evaluate', parameters);
+  // ruleid: ainsep-cdp-code-strings
+  debuggerApi.sendCommand(target, "Runtime.callFunctionOn");
+  // ruleid: ainsep-cdp-code-strings
+  send('Runtime.compileScript', parameters);
+  // ruleid: ainsep-cdp-code-strings
+  lease.send('Page.addScriptToEvaluateOnNewDocument', parameters);
+  // ruleid: ainsep-cdp-code-strings
+  sendCommand('Runtime.evaluate', parameters);
+  // ruleid: ainsep-cdp-code-strings
+  sendCommand(target, 'Runtime.compileScript', parameters);
+  // ruleid: ainsep-cdp-code-strings
+  lease.sendCommand('Runtime.callFunctionOn');
+  // ok: ainsep-cdp-code-strings
+  debuggerApi.sendCommand(target, 'Runtime.enable');
+  // ok: ainsep-cdp-code-strings
+  send('Page.getLayoutMetrics');
+  // ok: ainsep-cdp-code-strings
+  lease.send('Page.captureScreenshot', parameters);
+  // ok: ainsep-cdp-code-strings
+  sendCommand('Runtime.getIsolateId');
+}
+
 export function inject(api, target, source, files, func) {
   // ruleid: ainsep-bundled-script-injection
   api.tabs.executeScript({ code: source });
@@ -69,8 +127,6 @@ export function inject(api, target, source, files, func) {
   api.scripting.executeScript({ target, func: function () {} });
   // ruleid: ainsep-bundled-script-injection
   api.scripting.executeScript({ target, func: 'readTitle' });
-  // ruleid: ainsep-bundled-script-injection
-  api.scripting.executeScript({ target, func: api.readTitle });
   // ok: ainsep-bundled-script-injection
   api.scripting.executeScript({ target, func });
   // ok: ainsep-bundled-script-injection
@@ -79,6 +135,46 @@ export function inject(api, target, source, files, func) {
   api.scripting.executeScript({ target, files: ['page.js', 'frame.js'] });
   // ok: ainsep-bundled-script-injection
   api.scripting.executeScript({ target, files: [`page.js`] });
+}
+
+export function injectWithOptions(api, tabId, source, files) {
+  // ruleid: ainsep-bundled-script-injection
+  api.tabs.executeScript(tabId, { code: source }, () => {});
+  const script = { code: source };
+  // ruleid: ainsep-bundled-script-injection
+  api.tabs.executeScript(tabId, script);
+  const generatedFiles = { files: files.map(String) };
+  // ruleid: ainsep-bundled-script-injection
+  api.scripting.executeScript(generatedFiles);
+  const inline = { func: () => document.title };
+  // ruleid: ainsep-bundled-script-injection
+  api.scripting.executeScript(inline);
+  const bundled = { func: readTitle };
+  // ok: ainsep-bundled-script-injection
+  api.scripting.executeScript(bundled);
+  // ok: ainsep-bundled-script-injection
+  api.tabs.executeScript(tabId, { file: 'page.js' });
+}
+
+export function injectThroughWrapper(injectDocument, api, tabId, documentId, operation) {
+  // ruleid: ainsep-bundled-script-injection
+  injectDocument(api, tabId, { documentId, func: () => document.title, operation });
+  // ruleid: ainsep-bundled-script-injection
+  injectDocument(api, tabId, { documentId, func: () => { return document.title; }, operation });
+  // ruleid: ainsep-bundled-script-injection
+  injectDocument(api, tabId, { documentId, func: async () => document.title, operation });
+  // ruleid: ainsep-bundled-script-injection
+  injectDocument(api, tabId, { documentId, func: async () => { return document.title; }, operation });
+  // ruleid: ainsep-bundled-script-injection
+  injectDocument(api, tabId, { documentId, func: function () {}, operation });
+  // ruleid: ainsep-bundled-script-injection
+  injectDocument(api, tabId, { documentId, func: function pageFunction() {}, operation });
+  // ruleid: ainsep-bundled-script-injection
+  injectDocument(api, tabId, { documentId, func: async function () {}, operation });
+  // ruleid: ainsep-bundled-script-injection
+  injectDocument(api, tabId, { documentId, func: async function pageFunction() {}, operation });
+  // ok: ainsep-bundled-script-injection
+  injectDocument(api, tabId, { documentId, func: readTitle, operation });
 }
 
 function readTitle() {
@@ -162,6 +258,31 @@ export async function main(mode, launchNative, expected, caller, expectedId, exp
   }
 }
 
+export function nativeEntryVariants() {
+  async function main(launchNative, origin, sender, options) {
+    const platform = 'chrome';
+    if (!/^chrome-extension:\/\/[a-p]{32}\/$/.test(origin ?? '') || sender !== origin) {
+      throw new Error('Invalid Chrome caller.');
+    }
+    // ruleid: ainsep-native-launch-identity
+    await launchNative(platform, options, {});
+    if (!/^chrome-extension:\/\/[a-p]{32}\/$/.test(origin ?? '') || sender !== origin) {
+      throw new Error('Invalid Chrome caller.');
+    }
+    // ok: ainsep-native-launch-identity
+    await launchNative('chrome', options, {});
+  }
+  return main;
+}
+
+export async function secondaryEntry(launchNative, origin, sender, options) {
+  if (!/^chrome-extension:\/\/[a-p]{32}\/$/.test(origin ?? '') || sender !== origin) {
+    throw new Error('Invalid Chrome caller.');
+  }
+  // ruleid: ainsep-native-launch-identity
+  await launchNative('chrome', options);
+}
+
 export function createChannels(runtime, panelName, panelPath, listener, panelChannel) {
   runtime.onConnect.addListener((port) => {
     if (port.name === panelName) {
@@ -177,6 +298,24 @@ export function createChannels(runtime, panelName, panelPath, listener, panelCha
     }
     return undefined;
   });
+  return {
+    onPanelConnect(notify) {
+      runtime.onConnect.addListener((connection, metadata) => {
+        if (connection.name === panelName) {
+          // ruleid: ainsep-panel-sender-url
+          return notify(panelChannel(connection), metadata);
+        }
+        return undefined;
+      });
+      runtime.onConnect.addListener((connection, metadata) => {
+        if (connection.name === panelName && connection.sender?.url === runtime.getURL(panelPath)) {
+          // ok: ainsep-panel-sender-url
+          return notify(metadata);
+        }
+        return undefined;
+      });
+    },
+  };
 }
 
 export function createEvents(api, listen) {
@@ -188,12 +327,47 @@ export function createEvents(api, listen) {
     // ok: ainsep-recorded-step-sender
     if (message?.type === 'ainsep-recorded-step' && sender.id === api.runtime.id) listen(message, sender);
   });
+  return {
+    onRecordedStep(forward) {
+      api.runtime.onMessage.addListener((step, from, reply) => {
+        if (step?.type === 'ainsep-recorded-step') {
+          // ruleid: ainsep-recorded-step-sender
+          forward(step, from, reply);
+        }
+      });
+      api.runtime.onMessage.addListener((step, from, reply) => {
+        if (step?.type === 'ainsep-recorded-step' && from.id === api.runtime.id) {
+          // ok: ainsep-recorded-step-sender
+          forward(step, from, reply);
+        }
+      });
+    },
+  };
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (message?.type !== 'ainsep-local-file' || sender.tab) return;
   // ruleid: ainsep-offscreen-download-sender
   reply({});
+});
+
+chrome.runtime.onMessage.addListener((request, from, respond, metadata) => {
+  if (request?.type !== 'ainsep-local-file' || from.tab) return;
+  // ruleid: ainsep-offscreen-download-sender
+  respond({}, metadata);
+});
+
+chrome.runtime.onMessage.addListener((request, from, respond, metadata) => {
+  if (
+    request?.type !== 'ainsep-local-file' ||
+    from.id !== chrome.runtime.id ||
+    from.tab ||
+    typeof request.id !== 'string' ||
+    !/^[a-f0-9-]{36}$/.test(request.id)
+  )
+    return;
+  // ok: ainsep-offscreen-download-sender
+  respond({}, metadata);
 });
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {

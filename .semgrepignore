@@ -1,6 +1,5 @@
 dist/
 node_modules/
-AI-Dev-Shop/
 coverage/
 .nyc_output/
 /.semgrep/*.test.js

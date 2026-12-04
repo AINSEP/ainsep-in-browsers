@@ -10,7 +10,12 @@ const { version } = await readJson(new URL('package.json', checkout));
 const allowlist = await readJson(new URL(fixturePath, checkout));
 const keys = ['permissions', 'optional_permissions', 'host_permissions', 'optional_host_permissions'];
 
+function driftMessage(browser, key) {
+  return `Manifest drift in ${browser} ${key}. Update ${fixturePath} in the same PR after review`;
+}
+
 function assertPermissions(browser, key, actual, approved) {
+  assert.ok(Array.isArray(approved), driftMessage(browser, key));
   const generated = [...actual].sort();
   const expected = [...approved].sort();
   for (let index = 0; index < Math.max(generated.length, expected.length); index++) {
@@ -23,10 +28,23 @@ function assertPermissions(browser, key, actual, approved) {
   }
 }
 
+function assertManifestAccess(browser, manifest, approved) {
+  const access = {
+    content_scripts: manifest.content_scripts?.map(({ matches }) => ({ matches: matches ?? null })) ?? null,
+    externally_connectable: manifest.externally_connectable ?? null,
+    web_accessible_resources: manifest.web_accessible_resources ?? null,
+  };
+  for (const [key, actual] of Object.entries(access)) {
+    assert.deepEqual(actual, approved?.[key], driftMessage(browser, key));
+  }
+}
+
 for (const browser of ['chrome', 'firefox']) {
   test(`${browser} manifest permissions match the reviewed allowlist`, async () => {
     const manifest = await generateManifest(extension, browser, version);
-    for (const key of keys) assertPermissions(browser, key, manifest[key] ?? [], allowlist[browser][key]);
+    const approved = allowlist[browser];
+    for (const key of keys) assertPermissions(browser, key, manifest[key] ?? [], approved?.[key]);
+    assertManifestAccess(browser, manifest, approved);
   });
 }
 
@@ -43,4 +61,38 @@ test('manifest permission drift identifies the added or removed entry', () => {
       message: `Permission ${change} chrome permissions; update ${fixturePath} in the same PR after review`,
     });
   }
+});
+
+test('manifest permissions name a missing fixture key', () => {
+  assert.throws(() => assertPermissions('chrome', 'optional_permissions', [], undefined), {
+    message: `Manifest drift in chrome optional_permissions. Update ${fixturePath} in the same PR after review`,
+  });
+});
+
+test('manifest access pins match patterns, connections and resources', () => {
+  const approved = {
+    content_scripts: [{ matches: ['https://example.com/*'] }],
+    externally_connectable: { ids: ['abcdefghijklmnopabcdefghijklmnop'] },
+    web_accessible_resources: [{ resources: ['asset.js'], matches: ['https://example.com/*'] }],
+  };
+  const manifest = { ...approved, content_scripts: [{ ...approved.content_scripts[0], js: ['script.js'] }] };
+  assertManifestAccess('chrome', manifest, approved);
+
+  const changes = [
+    ['content_scripts', [{ matches: ['https://*/*'] }]],
+    ['content_scripts', [{ js: ['script.js'] }]],
+    ['externally_connectable', { ids: ['*'] }],
+    ['web_accessible_resources', [{ resources: ['asset.js'], matches: ['https://*/*'] }]],
+  ];
+  for (const [key, value] of changes) {
+    assert.throws(() => assertManifestAccess('chrome', { ...manifest, [key]: value }, approved), {
+      message: `Manifest drift in chrome ${key}. Update ${fixturePath} in the same PR after review`,
+    });
+  }
+});
+
+test('an absent manifest access field requires an explicit null in the fixture', () => {
+  assert.throws(() => assertManifestAccess('firefox', {}, { content_scripts: null, externally_connectable: null }), {
+    message: `Manifest drift in firefox web_accessible_resources. Update ${fixturePath} in the same PR after review`,
+  });
 });

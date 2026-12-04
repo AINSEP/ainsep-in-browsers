@@ -137,17 +137,23 @@ jobs:
         run: |
           git ls-files -z '*package-lock.json' | (
             failed=0
+            audited=0
             while IFS= read -r -d '' lockfile; do
               case "/$lockfile" in
-                */node_modules/*|*/dist/*|*/AI-Dev-Shop/*) continue ;;
+                */node_modules/*|*/dist/*) continue ;;
                 */package-lock.json) ;;
                 *) continue ;;
               esac
               printf '\nAuditing %s\n' "$lockfile"
+              audited=1
               if ! (cd -- "$(dirname -- "$lockfile")" && npm audit --audit-level=high); then
                 failed=1
               fi
             done
+            if [[ "$audited" == 0 ]]; then
+              echo 'No tracked package-lock.json was audited.' >&2
+              exit 1
+            fi
             exit "$failed"
           )
 
@@ -176,8 +182,32 @@ jobs:
           source "$RUNNER_TEMP/semgrep/bin/activate"
           # Semgrep's test discovery skips rules whose parent path starts with a dot.
           cd .semgrep
-          semgrep --test . --metrics=off --strict --json | tee "$RUNNER_TEMP/semgrep-tests.json"
-          jq -e 'any(.results[]; .checks | length > 0)' "$RUNNER_TEMP/semgrep-tests.json" > /dev/null
+          status=0
+          semgrep --test . --metrics=off --strict --json | tee "$RUNNER_TEMP/semgrep-tests.json" || status=$?
+          python3 - "$RUNNER_TEMP/semgrep-tests.json" <<'PY'
+          import json
+          import sys
+
+          from ruamel.yaml import YAML
+
+          with open('ainsep.yml', encoding='utf-8') as config:
+              rule_ids = {rule['id'] for rule in YAML(typ='safe').load(config)['rules']}
+          if not rule_ids:
+              sys.exit('No rules found in .semgrep/ainsep.yml.')
+
+          with open(sys.argv[1], encoding='utf-8') as report:
+              results = json.load(report)['results']
+          tested_ids = {
+              rule_id
+              for result in results.values()
+              for rule_id, check in result['checks'].items()
+              if any(match['expected_lines'] for match in check['matches'].values())
+          }
+          missing_ids = sorted(rule_ids - tested_ids)
+          if missing_ids:
+              sys.exit('Semgrep rules missing expected lines: ' + ', '.join(missing_ids))
+          PY
+          exit "$status"
 
       - name: Summarize quality gates
         if: always()

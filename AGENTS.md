@@ -36,9 +36,9 @@ The CI workflow runs on pull requests, pushes to `main`, and manual dispatch fro
 
 | Gate | What it guards | Policy | CI command |
 | --- | --- | --- | --- |
-| Gitleaks | Secrets in the full Git history | Blocking | `gitleaks git --redact --exit-code 1 --config .gitleaks.toml .` |
+| Gitleaks | Secrets in the full Git history | Blocking | `gitleaks git --redact --verbose --exit-code 1 --config .gitleaks.toml .` |
 | npm audit | High and critical advisories in tracked package locks | Blocking | `npm audit --audit-level=high` in each eligible package directory |
 | Semgrep | Dynamic JavaScript, unsafe HTML and script injection, and weakened browser/companion identity checks | Blocking | `semgrep --error --metrics=off --config .semgrep/` with `--baseline-commit` set to the PR base SHA on pull requests |
-| Semgrep rule tests | Expected matches and exceptions for every local rule | Blocking | From `.semgrep/`, run `semgrep --test . --metrics=off --strict --json`. CI also checks that tests were discovered. |
-| Manifest permissions | Additions or removals in the generated Chrome and Firefox permission lists | Blocking | `npm test` in the unit test job |
+| Semgrep rule tests | Expected matches and exceptions for every local rule | Blocking | From `.semgrep/`, run `semgrep --test . --metrics=off --strict --json`. CI checks that each rule has at least one expected match. |
+| Manifest permissions | Changes to generated Chrome and Firefox permissions, content script match patterns, external connections, or web-accessible resources | Blocking | `npm test` in the unit test job |
 | Firefox package lint | Packaging and WebExtension manifest errors | Blocking | `npm run lint:firefox` in the lint job |

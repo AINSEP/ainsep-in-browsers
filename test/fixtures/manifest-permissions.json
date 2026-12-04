@@ -15,7 +15,10 @@
     ],
     "optional_permissions": ["notifications"],
     "host_permissions": [],
-    "optional_host_permissions": ["http://*/*", "https://*/*"]
+    "optional_host_permissions": ["http://*/*", "https://*/*"],
+    "content_scripts": null,
+    "externally_connectable": null,
+    "web_accessible_resources": null
   },
   "firefox": {
     "permissions": [
@@ -30,6 +33,9 @@
     ],
     "optional_permissions": ["notifications"],
     "host_permissions": [],
-    "optional_host_permissions": ["http://*/*", "https://*/*"]
+    "optional_host_permissions": ["http://*/*", "https://*/*"],
+    "content_scripts": null,
+    "externally_connectable": null,
+    "web_accessible_resources": null
   }
 }

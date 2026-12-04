@@ -7,6 +7,7 @@ rules:
     pattern-either:
       - pattern: eval(...)
       - pattern: $GLOBAL.eval(...)
+      - pattern: (0, eval)(...)
       - pattern: Function(...)
       - pattern: new Function(...)
       - pattern: $GLOBAL.Function(...)
@@ -40,40 +41,87 @@ rules:
               - metavariable-regex:
                   metavariable: $TARGET
                   regex: |-
-                    (?sx).*(?:\.\s*(?:innerHTML|outerHTML)|\[\s*["'](?:innerHTML|outerHTML)["']\s*\])\z
+                    (?sx).*(?:\.\s*(?:innerHTML|outerHTML|srcdoc)|\[\s*["'](?:innerHTML|outerHTML|srcdoc)["']\s*\])\z
           - pattern: $NODE.insertAdjacentHTML($POSITION, $HTML)
           - pattern: $NODE['insertAdjacentHTML']($POSITION, $HTML)
+          - pattern: document.write(..., $HTML, ...)
+          - pattern: document.writeln(..., $HTML, ...)
+          - pattern: $RANGE.createContextualFragment($HTML, ...)
+          - pattern: $NODE.setHTMLUnsafe($HTML, ...)
+          - pattern: $PARSER.parseFromString($HTML, ...)
       - metavariable-regex:
           metavariable: $HTML
           # Allow raw template text and escaped dollars. The range may omit the closing backtick.
           regex: |-
             (?sx)\A(?!(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^$\x60\\]|\$(?!\{))*\x60?)\z)
 
+  - id: ainsep-cdp-code-strings
+    languages: [javascript]
+    severity: ERROR
+    message: Use bundled page functions instead of sending JavaScript source to the debugger.
+    paths:
+      include:
+        - src/
+        - ainsep.test.js
+    patterns:
+      - pattern-either:
+          - pattern: $X.sendCommand($TARGET, $METHOD, ...)
+          - pattern: $X.sendCommand($METHOD, ...)
+          - pattern: sendCommand($TARGET, $METHOD, ...)
+          - pattern: sendCommand($METHOD, ...)
+          - pattern: $X.send($METHOD, ...)
+          - pattern: send($METHOD, ...)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: \A(["'\x60])(?:Runtime\.(?:evaluate|callFunctionOn|compileScript)|Page\.addScriptToEvaluateOnNewDocument)\1\z
+
   - id: ainsep-bundled-script-injection
     languages: [javascript]
     severity: ERROR
     # Keep page code in named functions or static file lists that can be reviewed with the extension.
-    message: Pass a named function or a literal list of bundled files to executeScript.
+    # Options are checked inline and in preceding const initializers. Review property writes and options returned by helpers separately.
+    message: Pass a named function or a literal list of bundled files to executeScript or injectDocument.
     pattern-either:
-      - pattern: '$API.executeScript({..., code: $CODE, ...}, ...)'
-      - pattern: '$API.executeScript({..., files, ...}, ...)'
       - patterns:
-          - pattern: '$API.executeScript({..., files: $FILES, ...}, ...)'
-          - metavariable-regex:
-              metavariable: $FILES
-              regex: |-
-                (?sx)\A(?!\[\s*(?:
-                  (?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^$\x60\\]|\$(?!\{))*\x60)
-                  (?:\s*,\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^$\x60\\]|\$(?!\{))*\x60))*
-                  \s*,?\s*
-                )?\]\z)
-      # func must name a bundled function: flag inline functions, strings, members and call results.
-      - pattern: '$API.executeScript({..., func: (...) => $BODY, ...}, ...)'
-      - pattern: '$API.executeScript({..., func: function (...) { ... }, ...}, ...)'
-      - pattern: '$API.executeScript({..., func: function $NAME(...) { ... }, ...}, ...)'
-      - pattern: '$API.executeScript({..., func: "...", ...}, ...)'
-      - pattern: '$API.executeScript({..., func: $OBJ.$PROP, ...}, ...)'
-      - pattern: '$API.executeScript({..., func: $CALL(...), ...}, ...)'
+          - pattern-either:
+              - pattern: $API.executeScript($OPTIONS, ...)
+              - pattern: $API.tabs.executeScript($TAB, $OPTIONS, ...)
+          - pattern-either:
+              - pattern: $API.executeScript($INJECTION, ...)
+              - pattern: $API.tabs.executeScript($TAB, $INJECTION, ...)
+              - pattern-inside: |
+                  const $OPTIONS = $INJECTION;
+                  ...
+          - metavariable-pattern:
+              metavariable: $INJECTION
+              pattern-either:
+                - pattern: '({..., code: $CODE, ...})'
+                - pattern: '({..., files, ...})'
+                - patterns:
+                    - pattern: '({..., files: $FILES, ...})'
+                    - metavariable-regex:
+                        metavariable: $FILES
+                        regex: |-
+                          (?sx)\A(?!\[\s*(?:
+                            (?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^$\x60\\]|\$(?!\{))*\x60)
+                            (?:\s*,\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^$\x60\\]|\$(?!\{))*\x60))*
+                            \s*,?\s*
+                          )?\]\z)
+                # func must name a bundled function.
+                - pattern: '({..., func: (...) => $BODY, ...})'
+                - pattern: '({..., func: function (...) { ... }, ...})'
+                - pattern: '({..., func: function $NAME(...) { ... }, ...})'
+                - pattern: '({..., func: "...", ...})'
+                - pattern: '({..., func: $CALL(...), ...})'
+      - pattern: 'injectDocument($API, $TAB, {..., func: (...) => $BODY, ...})'
+      - pattern: 'injectDocument($API, $TAB, {..., func: (...) => { ... }, ...})'
+      - pattern: 'injectDocument($API, $TAB, {..., func: async (...) => $BODY, ...})'
+      - pattern: 'injectDocument($API, $TAB, {..., func: async (...) => { ... }, ...})'
+      - pattern: 'injectDocument($API, $TAB, {..., func: function (...) { ... }, ...})'
+      - pattern: 'injectDocument($API, $TAB, {..., func: function $NAME(...) { ... }, ...})'
+      - pattern: 'injectDocument($API, $TAB, {..., func: async function (...) { ... }, ...})'
+      - pattern: 'injectDocument($API, $TAB, {..., func: async function $NAME(...) { ... }, ...})'
+
   - id: ainsep-native-host-allowlist
     languages: [javascript]
     severity: ERROR
@@ -137,27 +185,28 @@ rules:
     severity: ERROR
     # Match the launch site so deleting or commenting out a rejection still produces a finding.
     message: Reject a mismatched caller and verify the Firefox host manifest before launching the native companion.
-    patterns:
-      - pattern-inside: |
-          async function main(...) {
-            ...
-          }
-      - pattern-either:
-          - patterns:
-              - pattern: launchNative('chrome', ...)
-              - pattern-not-inside: |
-                  if (!/^chrome-extension:\/\/[a-p]{32}\/$/.test(expected ?? '') || caller !== expected) {
-                    throw new Error(...);
-                  }
-                  await launchNative('chrome', ...);
-          - patterns:
-              - pattern: launchNative('firefox', ...)
-              - pattern-not-inside: |
-                  if (!/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/.test(expectedId ?? '') || caller !== expectedId
-                    || !expectedManifest?.startsWith('/') || manifest !== expectedManifest) {
-                    throw new Error(...);
-                  }
-                  await launchNative('firefox', ...);
+    options:
+      constant_propagation: false
+    pattern-either:
+      - patterns:
+          - pattern: launchNative(...)
+          - pattern-not-inside: |
+              async function main(...) {
+                ...
+              }
+      - patterns:
+          - pattern: launchNative(...)
+          - pattern-not-inside: |
+              if (!/^chrome-extension:\/\/[a-p]{32}\/$/.test($EXPECTED ?? '') || $CALLER !== $EXPECTED) {
+                throw new Error(...);
+              }
+              await launchNative('chrome', ...);
+          - pattern-not-inside: |
+              if (!/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/.test($EXPECTED_ID ?? '') || $CALLER !== $EXPECTED_ID
+                || !$EXPECTED_MANIFEST?.startsWith('/') || $MANIFEST !== $EXPECTED_MANIFEST) {
+                throw new Error(...);
+              }
+              await launchNative('firefox', ...);
 
   - id: ainsep-panel-sender-url
     languages: [javascript]
@@ -169,10 +218,18 @@ rules:
           function createChannels(...) {
             ...
           }
-      - pattern: listener(panelChannel($PORT))
+      - pattern-inside: |
+          $RUNTIME.onConnect.addListener(($PORT, ...) => {
+            ...
+          })
+      - pattern: $LISTENER(...)
+      - pattern-either:
+          - pattern: listener(...)
+          - pattern-inside: |
+              ({..., onPanelConnect($LISTENER, ...) { ... }, ...})
       - pattern-not-inside: |
-          if ($PORT.name === panelName && $PORT.sender?.url === runtime.getURL(panelPath)) {
-            return listener(panelChannel($PORT));
+          if ($PORT.name === panelName && $PORT.sender?.url === $RUNTIME.getURL(panelPath)) {
+            return $LISTENER(...);
           }
 
   - id: ainsep-recorded-step-sender
@@ -185,14 +242,22 @@ rules:
           function createEvents(...) {
             ...
           }
-      - pattern: listen($MESSAGE, $SENDER)
+      - pattern-inside: |
+          $API.runtime.onMessage.addListener(($MESSAGE, $SENDER, ...) => {
+            ...
+          })
+      - pattern: $LISTEN(...)
+      - pattern-either:
+          - pattern: listen(...)
+          - pattern-inside: |
+              ({..., onRecordedStep($LISTEN, ...) { ... }, ...})
       - pattern-not-inside: |
-          if ($MESSAGE?.type === 'ainsep-recorded-step' && $SENDER.id === api.runtime.id) {
-            listen($MESSAGE, $SENDER);
+          if ($MESSAGE?.type === 'ainsep-recorded-step' && $SENDER.id === $API.runtime.id) {
+            $LISTEN(...);
           }
       - pattern-not-inside: |
-          if ($MESSAGE?.type === 'ainsep-recorded-step' && $SENDER.id === api.runtime.id)
-            listen($MESSAGE, $SENDER);
+          if ($MESSAGE?.type === 'ainsep-recorded-step' && $SENDER.id === $API.runtime.id)
+            $LISTEN(...);
 
   - id: ainsep-offscreen-download-sender
     languages: [javascript]
@@ -201,12 +266,12 @@ rules:
     message: Reject other extension IDs and tab senders before handling an offscreen download.
     patterns:
       - pattern-inside: |
-          chrome.runtime.onMessage.addListener(($MESSAGE, $SENDER, $REPLY) => {
+          chrome.runtime.onMessage.addListener(($MESSAGE, $SENDER, $REPLY, ...) => {
             ...
           })
       - pattern: $REPLY(...)
       - pattern-not-inside: |
-          chrome.runtime.onMessage.addListener(($MESSAGE, $SENDER, $REPLY) => {
+          chrome.runtime.onMessage.addListener(($MESSAGE, $SENDER, $REPLY, ...) => {
             if ($MESSAGE?.type !== 'ainsep-local-file' || $SENDER.id !== chrome.runtime.id || $SENDER.tab
               || typeof $MESSAGE.id !== 'string' || !/^[a-f0-9-]{36}$/.test($MESSAGE.id)) return;
             ...
