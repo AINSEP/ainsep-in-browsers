@@ -11,6 +11,271 @@
     "functions": 100,
     "statements": 100
   },
-  "per-file": {},
+  "per-file": {
+    "apps/chrome-native-host/ainsep.mjs": {
+      "lines": 100,
+      "branches": 50,
+      "functions": 100,
+      "statements": 100
+    },
+    "scripts/build-files.mjs": {
+      "lines": 100,
+      "branches": 97.05,
+      "functions": 100,
+      "statements": 100
+    },
+    "scripts/build-manifest.mjs": {
+      "lines": 100,
+      "branches": 97.43,
+      "functions": 100,
+      "statements": 100
+    },
+    "src/chrome/capture.js": {
+      "lines": 98.19,
+      "branches": 96.77,
+      "functions": 97.5,
+      "statements": 96.92
+    },
+    "src/chrome/debugger-lease.js": {
+      "lines": 100,
+      "branches": 92.98,
+      "functions": 100,
+      "statements": 99.06
+    },
+    "src/chrome/diagnostics.js": {
+      "lines": 96.87,
+      "branches": 87.3,
+      "functions": 94.11,
+      "statements": 94.5
+    },
+    "src/chrome/dialogs.js": {
+      "lines": 100,
+      "branches": 92.06,
+      "functions": 95.45,
+      "statements": 100
+    },
+    "src/chrome/exports.js": {
+      "lines": 94.64,
+      "branches": 56,
+      "functions": 94.44,
+      "statements": 90.76
+    },
+    "src/chrome/interactions.js": {
+      "lines": 99.35,
+      "branches": 89.89,
+      "functions": 100,
+      "statements": 97.76
+    },
+    "src/chrome/offscreen/downloads.js": {
+      "lines": 100,
+      "branches": 100,
+      "functions": 80,
+      "statements": 96.87
+    },
+    "src/chrome/panel.js": {
+      "lines": 0,
+      "branches": 0,
+      "functions": 0,
+      "statements": 0
+    },
+    "src/chrome/ports.js": {
+      "lines": 100,
+      "branches": 100,
+      "functions": 84.61,
+      "statements": 93.75
+    },
+    "src/chrome/visual/visual-pointer.js": {
+      "lines": 100,
+      "branches": 97.87,
+      "functions": 100,
+      "statements": 100
+    },
+    "src/chrome/visual/visual-recording.js": {
+      "lines": 99.11,
+      "branches": 87.65,
+      "functions": 88.88,
+      "statements": 93.57
+    },
+    "src/companion/ainsep.mjs": {
+      "lines": 97.82,
+      "branches": 88.37,
+      "functions": 100,
+      "statements": 96.15
+    },
+    "src/companion/companion.mjs": {
+      "lines": 95.55,
+      "branches": 88.79,
+      "functions": 93.93,
+      "statements": 92.07
+    },
+    "src/companion/install.mjs": {
+      "lines": 97.36,
+      "branches": 95.12,
+      "functions": 100,
+      "statements": 95.65
+    },
+    "src/companion/mcp.mjs": {
+      "lines": 94.17,
+      "branches": 77.1,
+      "functions": 93.1,
+      "statements": 89.39
+    },
+    "src/companion/wire.mjs": {
+      "lines": 96.55,
+      "branches": 94.11,
+      "functions": 100,
+      "statements": 97.29
+    },
+    "src/core/background.js": {
+      "lines": 79.06,
+      "branches": 54.54,
+      "functions": 44.44,
+      "statements": 75.51
+    },
+    "src/core/controller/actions.js": {
+      "lines": 94.66,
+      "branches": 86.6,
+      "functions": 93.75,
+      "statements": 93.56
+    },
+    "src/core/controller/approvals.js": {
+      "lines": 100,
+      "branches": 75,
+      "functions": 100,
+      "statements": 96
+    },
+    "src/core/controller/composite.js": {
+      "lines": 97.77,
+      "branches": 88.46,
+      "functions": 100,
+      "statements": 95.65
+    },
+    "src/core/controller/dispatch.js": {
+      "lines": 97.72,
+      "branches": 97.29,
+      "functions": 100,
+      "statements": 96
+    },
+    "src/core/controller/native-tools.js": {
+      "lines": 97.39,
+      "branches": 89.72,
+      "functions": 94.44,
+      "statements": 94.36
+    },
+    "src/core/controller/reads.js": {
+      "lines": 94.59,
+      "branches": 84.7,
+      "functions": 100,
+      "statements": 92.5
+    },
+    "src/core/controller/scopes.js": {
+      "lines": 87.71,
+      "branches": 79.64,
+      "functions": 86.95,
+      "statements": 84.37
+    },
+    "src/core/controller/sessions.js": {
+      "lines": 98.63,
+      "branches": 89.43,
+      "functions": 96.29,
+      "statements": 94.18
+    },
+    "src/core/file-export.js": {
+      "lines": 89.04,
+      "branches": 70.73,
+      "functions": 82.35,
+      "statements": 84.52
+    },
+    "src/core/native-companion.js": {
+      "lines": 100,
+      "branches": 97.14,
+      "functions": 100,
+      "statements": 100
+    },
+    "src/core/page/frame-geometry.js": {
+      "lines": 100,
+      "branches": 89.04,
+      "functions": 100,
+      "statements": 98.14
+    },
+    "src/core/page/page.js": {
+      "lines": 66.44,
+      "branches": 60.59,
+      "functions": 60.67,
+      "statements": 61.15
+    },
+    "src/core/panel-router.js": {
+      "lines": 59.15,
+      "branches": 66.66,
+      "functions": 41.66,
+      "statements": 62.5
+    },
+    "src/core/panel/panel-core.js": {
+      "lines": 57.65,
+      "branches": 37.96,
+      "functions": 52.94,
+      "statements": 53.48
+    },
+    "src/core/panel/workflow-panel.js": {
+      "lines": 100,
+      "branches": 97.5,
+      "functions": 100,
+      "statements": 100
+    },
+    "src/core/providers.js": {
+      "lines": 100,
+      "branches": 98.68,
+      "functions": 100,
+      "statements": 100
+    },
+    "src/core/workflows.js": {
+      "lines": 98.04,
+      "branches": 89.4,
+      "functions": 94.8,
+      "statements": 92.47
+    },
+    "src/firefox/background.js": {
+      "lines": 100,
+      "branches": 50,
+      "functions": 100,
+      "statements": 100
+    },
+    "src/firefox/exports.js": {
+      "lines": 83.33,
+      "branches": 0,
+      "functions": 80,
+      "statements": 85.71
+    },
+    "src/firefox/panel.js": {
+      "lines": 100,
+      "branches": 50,
+      "functions": 100,
+      "statements": 100
+    },
+    "src/firefox/ports.js": {
+      "lines": 100,
+      "branches": 100,
+      "functions": 88.88,
+      "statements": 100
+    },
+    "src/webext/browser.js": {
+      "lines": 100,
+      "branches": 90,
+      "functions": 100,
+      "statements": 100
+    },
+    "src/webext/downloads.js": {
+      "lines": 100,
+      "branches": 100,
+      "functions": 71.42,
+      "statements": 83.33
+    },
+    "src/webext/ports.js": {
+      "lines": 70.58,
+      "branches": 66.66,
+      "functions": 64.28,
+      "statements": 70.58
+    }
+  },
   "ignore-directives": 0
 }
