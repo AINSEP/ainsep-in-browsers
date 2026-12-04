@@ -1,0 +1,263 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { syncBuiltinESMExports } from 'node:module';
+import net from 'node:net';
+import { PassThrough } from 'node:stream';
+import test from 'node:test';
+import { setImmediate as settle } from 'node:timers/promises';
+import { serveMcp } from '../../../src/companion/mcp.mjs';
+import { encodeMessage, readMessages } from '../../../src/companion/wire.mjs';
+import { FakeSocket } from '../../fixtures/companion-sockets.mjs';
+
+const offline = 'Open the Ainsep side panel and connect the local companion.';
+const disconnected = 'Ainsep disconnected. Inspect the tab before retrying an action.';
+
+function toolError(text) {
+  return { isError: true, content: [{ type: 'text', text }] };
+}
+
+function fixture(t) {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const channels = [];
+  const replies = new Map();
+  t.mock.method(net, 'createConnection', (socket) => {
+    assert.equal(socket, '/unused.sock', 'MCP opens the configured socket endpoint');
+    const channel = new FakeSocket();
+    channels.push(channel);
+    return channel;
+  });
+  const mcp = serveMcp({ input, output, socket: '/unused.sock' });
+  t.after(() => mcp.close());
+  // A test that emits an output error on purpose allows it here, because this reader shares the stream.
+  let outputErrorExpected = false;
+  readMessages(output, {
+    onMessage: ({ id, ...reply }) => replies.set(id, reply),
+    onError: (error) => {
+      if (!outputErrorExpected) assert.fail(error.message);
+    },
+  });
+  const expectOutputError = () => {
+    outputErrorExpected = true;
+  };
+  const send = (message) => input.write(encodeMessage({ jsonrpc: '2.0', ...message }));
+  const tool = (id) => send({ id, method: 'tools/call', params: { name: 'browser_list_tabs' } });
+  send({ id: 'init', method: 'initialize', params: { clientInfo: {} } });
+  return { input, output, channels, mcp, replies, send, tool, expectOutputError };
+}
+
+test('MCP shares a connection attempt and sends an unavailable error to every call on that channel', async (t) => {
+  const { tool, channels, replies } = fixture(t);
+  tool(1);
+  tool(2);
+  assert.equal(channels.length, 1, 'the pending calls share the connection attempt');
+  const [channel] = channels;
+  channel.emit('connect');
+  await settle();
+  assert.equal(channel.sent.length, 2, 'the calls are sent after connect');
+
+  tool(3);
+  channel.receive({ type: 'unavailable', error: 'The browser has too many sessions.' });
+  for (const id of [1, 2]) {
+    assert.deepEqual(
+      replies.get(id)?.result,
+      toolError('The browser has too many sessions.'),
+      'the unavailability reply retires each call assigned to the channel',
+    );
+  }
+  assert.equal(replies.has(3), false, 'a call still waiting to be written is skipped');
+  channel.destroy();
+  await settle();
+  assert.deepEqual(replies.get(3)?.result, toolError(offline), 'the unwritten call detects the closed socket');
+  assert.equal(channel.sent.length, 2, 'the late call is never written');
+});
+
+test('MCP ignores a matching call ID before the call is assigned to the channel', async (t) => {
+  const uuid = t.mock.method(crypto, 'randomUUID', () => 'fixture-call');
+  syncBuiltinESMExports();
+  try {
+    const { tool, channels, replies } = fixture(t);
+    tool(1);
+    const [channel] = channels;
+    channel.emit('connect');
+    await settle();
+    channel.receive({ id: 'fixture-call', result: { tabs: [] } });
+    assert.deepEqual(replies.get(1)?.result.structuredContent, { tabs: [] }, 'the first call completes');
+
+    tool(2);
+    channel.receive({ id: 'fixture-call', result: { tabs: ['stale'] } });
+    assert.equal(replies.has(2), false, 'the reply cannot complete a call that has not been assigned');
+    await settle();
+    channel.receive({ id: 'fixture-call', result: { tabs: ['current'] } });
+    assert.deepEqual(
+      replies.get(2)?.result.structuredContent,
+      { tabs: ['current'] },
+      'the reply after assignment completes the second call',
+    );
+  } finally {
+    uuid.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test('MCP limits pending calls and cancels a request before it reaches the socket', async (t) => {
+  const { tool, send, channels, replies } = fixture(t);
+  for (let id = 1; id <= 12; id++) tool(id);
+  tool(13);
+  assert.deepEqual(
+    replies.get(13)?.result,
+    toolError('Too many pending calls or duplicate request ID.'),
+    'a thirteenth call is refused before connect',
+  );
+  send({ method: 'notifications/initialized' });
+  send({ method: 'notifications/cancelled' });
+  send({ method: 'notifications/cancelled', params: { requestId: 1 } });
+  tool(14);
+  const [channel] = channels;
+  channel.emit('connect');
+  await settle();
+  assert.equal(channel.sent.length, 12, 'the cancelled request frees one slot');
+  assert.equal(
+    channel.sent.every(({ type }) => type === 'call'),
+    true,
+    'a request cancelled before assignment sends neither its call nor a cancel frame',
+  );
+  assert.equal(replies.has(1), false, 'the cancelled request has no JSON-RPC reply');
+});
+
+test('MCP returns JPEGs separately and leaves metadata in structured content', async (t) => {
+  const { tool, channels, replies } = fixture(t);
+  tool(1);
+  const [channel] = channels;
+  channel.emit('connect');
+  await settle();
+  channel.receive(null);
+  channel.receive({ id: 'unknown', result: { ignored: true } });
+  assert.equal(replies.size, 1, 'frames without a matching call do not produce replies');
+  const jpeg = { mimeType: 'image/jpeg', data: '/9j/' };
+  for (const [id, image] of [
+    [1, jpeg],
+    [2, { ...jpeg, mimeType: 'image/png' }],
+    [3, { ...jpeg, data: 42 }],
+    [4, null],
+  ]) {
+    if (id > 1) {
+      tool(id);
+      await settle();
+    }
+    const { id: call } = channel.sent.at(-1);
+    const metadata = { tabId: 7 };
+    channel.receive({ id: call, result: { ...metadata, image } });
+    const content = [{ type: 'text', text: JSON.stringify(metadata) }];
+    if (id === 1) content.push({ type: 'image', ...jpeg });
+    assert.deepEqual(
+      replies.get(id)?.result,
+      { structuredContent: metadata, content },
+      'only a JPEG with string data becomes an MCP image',
+    );
+  }
+});
+
+test('MCP destroys a channel after a decoding error and reports the lost in-flight call', async (t) => {
+  const { tool, channels, replies } = fixture(t);
+  tool(1);
+  const [channel] = channels;
+  channel.emit('connect');
+  await settle();
+  channel.emit('data', Buffer.from('\n'));
+  await settle();
+  assert.equal(channel.destroyed, true, 'a malformed frame destroys the channel');
+  assert.deepEqual(replies.get(1)?.result, toolError(disconnected), 'the call reports the disconnected channel');
+});
+
+test('MCP does not write when its just-connected socket has already been destroyed', async (t) => {
+  const { tool, channels, replies } = fixture(t);
+  tool(1);
+  const [channel] = channels;
+  channel.emit('connect');
+  channel.destroy();
+  await settle();
+  assert.deepEqual(channel.sent, [], 'no frame is written to the destroyed connection');
+  assert.deepEqual(replies.get(1)?.result, toolError(offline), 'the caller gets the connection failure');
+});
+
+test('MCP destroys a socket that opens after shutdown and suppresses connection failures', async (t) => {
+  const { tool, channels, mcp, replies } = fixture(t);
+  tool(1);
+  mcp.close();
+  const [channel] = channels;
+  channel.emit('connect');
+  await settle();
+  assert.equal(channel.destroyed, true, 'a late connection is destroyed');
+  assert.deepEqual(channel.sent, [], 'the stopped session sends no late requests');
+  assert.equal(replies.has(1), false, 'shutdown clears an already pending call');
+
+  tool(2);
+  channels[1].emit('error', new Error('not listening'));
+  await settle();
+  assert.equal(replies.has(2), false, 'connection errors from late input are also silent after shutdown');
+});
+
+for (const event of ['input end', 'output error']) {
+  test(`MCP shuts down on ${event}`, async (t) => {
+    const { input, output, tool, channels, replies, expectOutputError } = fixture(t);
+    tool(1);
+    const [channel] = channels;
+    channel.emit('connect');
+    await settle();
+    tool(2);
+    if (event === 'input end') input.emit('end');
+    else {
+      expectOutputError();
+      output.emit('error', new Error('output closed'));
+    }
+    await settle();
+    assert.equal(channel.destroyed, true, 'stream shutdown destroys the established connection');
+    assert.equal(replies.has(1), false, 'the transmitted pending call receives no error after shutdown');
+    assert.equal(replies.has(2), false, 'a call waiting to write is also silent after shutdown');
+    assert.equal(channel.sent.length, 1, 'shutdown wins before the second call writes');
+  });
+}
+
+test('MCP reports an internal dispatch failure only for requests with an ID on a live session', async (t) => {
+  const { input, output, mcp, replies, send } = fixture(t);
+  const write = output.write.bind(output);
+  const mock = t.mock.method(output, 'write', write).mock;
+  const failNextWrite = () => {
+    mock.mockImplementationOnce(() => {
+      throw new Error('write failed');
+    });
+  };
+  failNextWrite();
+  send({ id: 1, method: 'ping' });
+  await settle();
+  assert.deepEqual(
+    replies.get(1)?.error,
+    { code: -32603, message: 'Ainsep could not process the request.' },
+    'a failed request receives the JSON-RPC internal error',
+  );
+  failNextWrite();
+  send({ method: null });
+  failNextWrite();
+  input.write(encodeMessage(null));
+  await settle();
+  assert.equal(replies.has(null), false, 'a failed dispatch without an ID has no fallback reply');
+
+  failNextWrite();
+  send({ id: 2, method: 'ping' });
+  mcp.close();
+  await settle();
+  assert.equal(replies.has(2), false, 'a failed dispatch after shutdown has no fallback reply');
+});
+
+test('MCP closes the active channel on malformed input', async (t) => {
+  const { input, tool, channels, replies } = fixture(t);
+  tool(1);
+  const [channel] = channels;
+  channel.emit('connect');
+  await settle();
+  input.write(Buffer.from('\n'));
+  await settle();
+  assert.equal(channel.destroyed, true, 'the invalid request frame closes the connection');
+  assert.equal(replies.has(1), false, 'malformed input clears pending results');
+});

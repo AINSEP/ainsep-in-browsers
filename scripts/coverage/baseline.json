@@ -96,36 +96,6 @@
       "functions": 88.88,
       "statements": 93.57
     },
-    "src/companion/ainsep.mjs": {
-      "lines": 97.82,
-      "branches": 88.37,
-      "functions": 100,
-      "statements": 96.15
-    },
-    "src/companion/companion.mjs": {
-      "lines": 95.55,
-      "branches": 88.79,
-      "functions": 93.93,
-      "statements": 92.07
-    },
-    "src/companion/install.mjs": {
-      "lines": 97.36,
-      "branches": 95.12,
-      "functions": 100,
-      "statements": 95.65
-    },
-    "src/companion/mcp.mjs": {
-      "lines": 94.17,
-      "branches": 77.1,
-      "functions": 93.1,
-      "statements": 89.39
-    },
-    "src/companion/wire.mjs": {
-      "lines": 96.55,
-      "branches": 94.11,
-      "functions": 100,
-      "statements": 97.29
-    },
     "src/core/background.js": {
       "lines": 79.06,
       "branches": 54.54,

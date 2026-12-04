@@ -63,9 +63,10 @@ function bindCompanionConnection({ socket, pending, state, send, toolError }) {
     }).finally(() => { connecting = undefined; });
     channel.once('close', () => {
       if (connection === channel) connection = undefined;
-      clearPendingChannel(pending, channel, (id) => {
-        if (!state.stopped) toolError(id, 'Ainsep disconnected. Inspect the tab before retrying an action.');
-      });
+      // Shutdown clears pending calls before the socket emits 'close'.
+      clearPendingChannel(pending, channel, (id) =>
+        toolError(id, 'Ainsep disconnected. Inspect the tab before retrying an action.'),
+      );
     });
     readMessages(channel, {
       onError: () => channel.destroy(),

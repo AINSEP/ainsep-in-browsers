@@ -1,0 +1,268 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { once } from 'node:events';
+import { chmod, mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+import net from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
+import test from 'node:test';
+import { startCompanion } from '../../../src/companion/companion.mjs';
+import { encodeMessage, readMessages } from '../../../src/companion/wire.mjs';
+import { bridgeVersion } from '../../../src/protocol/tools.js';
+import { FakeServer } from '../../fixtures/companion-sockets.mjs';
+
+const unavailable = {
+  type: 'unavailable',
+  error: 'The Ainsep extension is not ready for another session.',
+};
+
+async function temporaryDirectory(t) {
+  const directory = await mkdtemp(join(tmpdir(), 'ainsep-host-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  return directory;
+}
+
+async function fixture(t) {
+  const socket = join(await temporaryDirectory(t), 'bridge.sock');
+  await writeFile(socket, '');
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const messages = [];
+  const timers = new Set();
+  // A test that emits an output error on purpose allows it here, because this reader shares the stream.
+  let outputErrorExpected = false;
+  const created = t.mock.method(net, 'createServer', (accept) => new FakeServer(accept));
+  readMessages(output, {
+    native: true,
+    onMessage: (message) => messages.push(message),
+    onError: (error) => {
+      if (!outputErrorExpected) assert.fail(error.message);
+    },
+  });
+  const host = await startCompanion({
+    input,
+    output,
+    socket,
+    setTimeout(run) {
+      timers.add(run);
+      return run;
+    },
+    clearTimeout: (run) => timers.delete(run),
+  });
+  const server = created.mock.calls[0].result;
+  const closed = new Promise((resolve) => server.once('close', resolve));
+  t.after(async () => {
+    host.close();
+    await closed;
+  });
+  const native = (message) => input.write(encodeMessage(message, true));
+  const ready = () => native({ type: 'ready', version: bridgeVersion });
+  const expectOutputError = () => {
+    outputErrorExpected = true;
+  };
+  return { input, output, socket, server, host, closed, messages, native, ready, timers, expectOutputError };
+}
+
+function call(client, id) {
+  client.receive({ type: 'call', id, name: 'browser_list_tabs' });
+}
+
+test('the host rejects early clients and caps open sessions', async (t) => {
+  const { socket, server, messages, native, ready } = await fixture(t);
+  assert.equal((await stat(socket)).mode & 0o777, 0o600, 'the listening endpoint gets private permissions');
+  const early = server.connect();
+  assert.deepEqual(early.sent, [unavailable], 'clients are refused before the extension is ready');
+  assert.equal(early.ended, true, 'a refused connection is ended');
+  native(null);
+  ready();
+  for (let count = 0; count < 16; count++) server.connect();
+  const extra = server.connect();
+  assert.deepEqual(extra.sent, [unavailable], 'the seventeenth ready client is refused');
+  assert.equal(
+    messages.filter(({ type }) => type === 'session-start').length,
+    16,
+    'only admitted clients open browser sessions',
+  );
+});
+
+test('the host ends only the named rejected session and drops a client with a malformed frame', async (t) => {
+  const { server, native, messages, ready, timers } = await fixture(t);
+  ready();
+  const rejected = server.connect();
+  const malformed = server.connect();
+  const [first, second] = messages.filter(({ type }) => type === 'session-start');
+  native({ type: 'session-rejected', owner: 'unknown-owner' });
+  assert.deepEqual(rejected.sent, [], 'an unknown owner gets no reply');
+  native({ type: 'session-rejected', owner: first.owner });
+  assert.deepEqual(
+    rejected.sent,
+    [{ type: 'unavailable', error: 'The browser has too many sessions.' }],
+    'the rejected client receives the browser session limit error',
+  );
+  assert.equal(rejected.ended, true, 'the rejected session is ended');
+  assert.equal(malformed.ended, false, 'another session stays open');
+
+  call(malformed, 'pending');
+  const pending = messages.at(-1);
+  const closed = once(malformed, 'close');
+  malformed.emit('data', Buffer.from('\n'));
+  await closed;
+  assert.equal(malformed.destroyed, true, 'the decoder destroys the malformed client');
+  assert.deepEqual(
+    messages.slice(-2),
+    [
+      { type: 'cancel', owner: second.owner, id: pending.id },
+      { type: 'session-end', owner: second.owner },
+    ],
+    'disconnect cancels in-flight calls before ending the session',
+  );
+  assert.equal(timers.size, 0, 'disconnect retires the call timer');
+});
+
+test('the host validates request IDs, deduplicates calls and releases pending slots', async (t) => {
+  const { server, messages, ready, timers } = await fixture(t);
+  ready();
+  const client = server.connect();
+  client.receive(null);
+  client.receive({ type: 'call', id: 1, name: 'browser_list_tabs' });
+  client.receive({ type: 'cancel', id: 'never-sent' });
+  for (let index = 0; index < 12; index++) call(client, String(index));
+  call(client, '0');
+  call(client, 'overflow');
+  assert.deepEqual(
+    client.sent,
+    [{ id: 'overflow', error: 'Too many pending browser tool calls.' }],
+    'only a new call past the limit receives the pending-limit error',
+  );
+  assert.equal(messages.filter(({ type }) => type === 'call').length, 12, 'only unique string IDs reach the browser');
+  client.receive({ type: 'cancel', id: '0' });
+  assert.equal(messages.at(-1).type, 'cancel', 'cancelling a known call is forwarded');
+  assert.equal(timers.size, 11, 'cancellation clears the timer');
+  call(client, 'overflow');
+  assert.equal(timers.size, 12, 'the freed slot admits a new call');
+});
+
+test('the host retires a reply without writing to a destroyed socket', async (t) => {
+  const { server, messages, native, ready, timers } = await fixture(t);
+  ready();
+  const client = server.connect();
+  call(client, 'read');
+  const { id, owner } = messages.at(-1);
+  const closed = once(client, 'close');
+  client.destroy();
+  native({ type: 'result', id, result: { tabs: [] } });
+  await closed;
+  assert.deepEqual(client.sent, [], 'a reply is not written after destruction');
+  assert.deepEqual(messages.at(-1), { type: 'session-end', owner }, 'the session still ends');
+  assert.equal(
+    messages.some(({ type }) => type === 'cancel'),
+    false,
+    'the retired call needs no cancel',
+  );
+  assert.equal(timers.size, 0, 'the reply cleared the timer before close');
+});
+
+for (const [name, args, entry] of [
+  [
+    'browser_batch',
+    { steps: [{ name: 'browser_list_tabs', arguments: {} }] },
+    { name: 'browser_list_tabs', omitted: true, tabId: 0 },
+  ],
+  [
+    'browser_fill_form',
+    { tabId: 7, fields: [{ ref: '00000000-0000-4000-8000-000000000000:1', kind: 'check', checked: true }] },
+    null,
+  ],
+]) {
+  test(`the host discards an invalid ${name} checkpoint receipt`, async (t) => {
+    const { server, messages, native, ready, timers } = await fixture(t);
+    ready();
+    const client = server.connect();
+    client.receive({ type: 'call', id: 'compound', name, args });
+    const { id, owner } = messages.at(-1);
+    native({ type: 'checkpoint', id, owner, progress: 1, entries: [entry] });
+    const [expire] = timers;
+    expire();
+    assert.deepEqual(client.sent[0]?.result.entries, [], 'the timeout reports only validated checkpoint entries');
+  });
+}
+
+test('the host posts only one session end if two sockets are assigned the same owner', async (t) => {
+  const uuid = t.mock.method(crypto, 'randomUUID', () => 'same-owner');
+  syncBuiltinESMExports();
+  try {
+    const { server, messages, ready } = await fixture(t);
+    ready();
+    const clients = [server.connect(), server.connect()];
+    const closed = clients.map((client) => once(client, 'close'));
+    for (const client of clients) client.destroy();
+    await Promise.all(closed);
+    assert.deepEqual(
+      messages.filter(({ type }) => type === 'session-end'),
+      [{ type: 'session-end', owner: 'same-owner' }],
+      'closing a socket whose owner was already retired does nothing',
+    );
+  } finally {
+    uuid.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test('the host refuses a symlink, a shared directory and a directory owned by another user', async (t) => {
+  const directory = await temporaryDirectory(t);
+  const linked = join(directory, 'linked');
+  const shared = join(directory, 'shared');
+  await symlink(directory, linked);
+  await mkdir(shared);
+  await chmod(shared, 0o755);
+  const error = { message: 'Ainsep socket directory must be owned by you and private.' };
+  const start = (parent) => startCompanion({ socket: join(parent, 'bridge.sock') });
+  await assert.rejects(start(linked), error, 'lstat rejects a symlink to a private directory');
+  await assert.rejects(start(shared), error, 'group and world permissions are rejected');
+  const uid = process.getuid();
+  t.mock.method(process, 'getuid', () => uid + 1);
+  await assert.rejects(start(directory), error, 'the directory must belong to the calling user');
+});
+
+test('listen failures propagate and chmod failures close the server', async (t) => {
+  const socket = join(await temporaryDirectory(t), 'missing.sock');
+  const create = t.mock.method(net, 'createServer', (accept) => {
+    const server = new FakeServer(accept);
+    server.listen = () => {
+      queueMicrotask(() => server.emit('error', new Error('listen failed')));
+      return server;
+    };
+    return server;
+  });
+  await assert.rejects(startCompanion({ socket }), { message: 'listen failed' }, 'listen errors reject startup');
+  create.mock.mockImplementation((accept) => new FakeServer(accept));
+  let closeCount = 0;
+  await assert.rejects(
+    startCompanion({ socket, onClose: () => closeCount++ }),
+    { code: 'ENOENT' },
+    'failure to set the endpoint permissions rejects startup',
+  );
+  assert.equal(closeCount, 1, 'a server that listened is closed before the failed start completes');
+});
+
+for (const event of ['input end', 'output error', 'server error']) {
+  test(`the host closes once on ${event}`, async (t) => {
+    const { server, input, output, closed, host, ready, expectOutputError } = await fixture(t);
+    ready();
+    const client = server.connect();
+    let closes = 0;
+    server.on('close', () => closes++);
+    if (event === 'input end') input.emit('end');
+    if (event === 'output error') {
+      expectOutputError();
+      output.emit('error', new Error(event));
+    }
+    if (event === 'server error') server.emit('error', new Error(event));
+    await closed;
+    host.close();
+    assert.equal(client.destroyed, true, 'closing the host also destroys its clients');
+    assert.equal(closes, 1, 'closing an already stopped host does not close the server again');
+  });
+}
