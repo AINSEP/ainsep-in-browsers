@@ -235,6 +235,7 @@ Run the same controlled flow in each listed client and record the client version
 | QA and aggregate metrics | **Implemented.** Ref visibility, availability, checked and editable value assertions, bounded literal text checks, navigation timings and aggregated resource categories. The verification output reports match status and limits, with no returned input values. |
 | Firefox parity | **Limited.** Firefox can use the shared scoped controller where its APIs support it. Chrome debugger features require Chrome, including trusted key input and screenshot-backed native gestures. The Firefox build’s README and platform capability catalogue describe the actual exposure. |
 | Browser smoke | The packaged tests cover agent-opened tabs, direct writes, cross-origin history, exact-document reads, stale references, reconnect and Stop. The Chrome test also checks trusted input, masked capture and replay. |
+| Historical Chrome 158 run | The unpacked 0.6.0 build in a regular Chrome 158 profile connected to the native companion. A local MCP client discovered 32 tools, shared a fixture, read its button, verified that Chrome delivered a trusted click after sidebar approval, and released the tab. The first share request appeared after one sidebar reopen. |
 
 ### Full-page capture verification
 

@@ -4,8 +4,6 @@ import { record } from './sessions.js';
 
 // Long enough to recognize the script on the approval card without filling the sidebar.
 const previewLength = 300;
-// The tab grants whose sessions started reading console messages and network requests.
-const logReaders = new WeakSet();
 
 function devtoolsPort({ devtools }) {
   if (!devtools) throw new Error('Developer tools are unavailable in this browser.');
@@ -39,11 +37,11 @@ export async function evaluate(context, owner, { input: { tabId, expression }, s
 
 async function startReading(context, { owner, scope, devtools, signal }) {
   const state = context.tabs.get(scope.tabId);
-  if (logReaders.has(state) && devtools.tracking(scope.tabId)) return;
+  if (state.logReadingApproved && devtools.tracking(scope.tabId)) return;
   const description = `Let this session read console messages and network requests on ${scope.origin}?`;
   await approve(context, { owner, scope, description, signal }, 'Console and network access declined or cancelled.');
   await devtools.startLog({ ...scope, signal });
-  logReaders.add(state);
+  state.logReadingApproved = true;
   record(context, `Started console and network tracking on ${scope.origin}.`);
 }
 

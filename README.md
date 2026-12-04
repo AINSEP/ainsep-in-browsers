@@ -59,6 +59,8 @@ If you previously installed from `apps/chrome-native-host/ainsep.mjs`, re-run `i
 
 Chrome advertises 40 MCP tools. Firefox advertises 28 MCP tools. The packaged smoke tests exercise agent-opened tabs, prompt-free clicks, cross-site history, stale references, reconnect, and Stop.
 
+In the earlier 0.6.0 live run with a regular Chrome 158 profile and the native companion, a local MCP client discovered 32 tools. The client shared a loopback fixture, read its button, verified that Chrome delivered a trusted click after sidebar approval, and released the tab. The first share request appeared after one sidebar reopen.
+
 ## Brand assets
 
 `assets/brand/ainsep-logo.png` is the 1216 × 1216 master of the AINSEP logo, with transparent corners. The extension icons in `src/core/icons/` (16, 32, 48 and 128 px) are downscaled from it. The 16 and 32 px icons enlarge the "A" slightly so it stays legible in the toolbar.
@@ -72,8 +74,8 @@ Chrome advertises 40 MCP tools. Firefox advertises 28 MCP tools. The packaged sm
 | Browser actions | Click, type, select, check, scroll, navigate, traverse history, resize the window, and preflight forms. Chrome supports reference-based native input, masked screenshot gestures, coordinate mouse input, focused keyboard input and JavaScript dialogs. The page-action guards require manual handoff for password fields and detected payment or credential actions. |
 | Multiple sites and profiles | Open a background tab with `browser_open` or open a child with `browser_tab`. Shared tabs retain ownership across origins and navigation invalidates references. Named companion profiles give separate browser profiles independent local MCP endpoints. |
 | Screenshots and recordings | Chrome captures masked viewport, regional, element, and stable full-page images. The sidebar exports WebM and GIF clips with optional pointer, click-time and caption overlays. Clips can follow navigation on the recording's site. |
-| Downloads and diagnostics | Save files from exact HTTP(S) URLs in Chrome and Firefox, and PDFs in Chrome. Diagnostics report counts and categories with optional timing, HTTP status and source positions. |
+| Downloads and diagnostics | Save files from exact HTTP(S) URLs in Chrome and Firefox, and PDFs in Chrome. Chrome diagnostics report counts and categories with optional event timing, HTTP status, and source positions. |
 | Workflows | Run typed batches and replay recorded workflows. Scheduled page checks are read-only. |
-| Developer tooling | Inspect aggregate browser timing and resource categories. Chrome also exposes JavaScript evaluation, console messages and request metadata. |
+| Developer tooling | Inspect aggregate browser timing and resource categories. Chrome evaluates JavaScript in the shared page and reads console messages, uncaught exceptions, and network request metadata such as URLs, methods, HTTP status, and timing. |
 
 The browser smokes use local fixtures and local MCP clients. The Chrome smoke also exercises sidebar Chat with a mock model. [Extension tools](docs/extension.md) · [Capability audit](docs/parity.md)
