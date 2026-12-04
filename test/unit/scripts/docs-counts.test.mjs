@@ -6,9 +6,10 @@ import { platformTools } from '../../../src/protocol/capabilities.js';
 const read = (path) => readFile(new URL(`../../../${path}`, import.meta.url), 'utf8');
 const names = (platform) => platformTools(platform).map(({ name }) => name);
 
-test('the parity audit and extension guide match the current tool catalog', async () => {
-  const [parity, extensionReadme, manifest] = await Promise.all([
+test('the parity audit and guides match the current tool catalog', async () => {
+  const [parity, readme, extensionReadme, manifest] = await Promise.all([
     read('docs/parity.md'),
+    read('README.md'),
     read('docs/extension.md'),
     read('package.json').then(JSON.parse),
   ]);
@@ -25,6 +26,9 @@ test('the parity audit and extension guide match the current tool catalog', asyn
     absent,
     chrome.filter((name) => !firefox.includes(name)),
   );
+
+  assert.ok(readme.includes(`Chrome advertises ${chrome.length} MCP tools`));
+  assert.ok(readme.includes(`Firefox advertises ${firefox.length} MCP tools`));
 
   const table = [...extensionReadme.matchAll(/^\| `(browser_\w+)` \|/gm)].map(([, name]) => name);
   assert.deepEqual([...table].sort(), [...chrome].sort());

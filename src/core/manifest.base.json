@@ -11,7 +11,7 @@
     "downloads",
     "tabGroups"
   ],
-  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "host_permissions": ["<all_urls>"],
   "optional_permissions": ["notifications"],
   "action": {
     "default_title": "Open AINSEP",

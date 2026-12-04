@@ -8,7 +8,8 @@ import { exportPage, manageDialog, movePointer, pointAtPicture, pressNative, scr
 import { pageText, resize } from './page-tools.js';
 import { extract, find, pageMetrics, readElement, snapshot, verify, waitForPage } from './reads.js';
 import { assertNoObservedDialog } from './scopes.js';
-import { getShared, handoff, listAttachments, release, releaseIfCurrent, requestTab } from './sessions.js';
+import { getShared, handoff, listAttachments, release, requestTab } from './sessions.js';
+import { openSite } from './sites.js';
 
 const tabTools = Object.freeze({
   browser_screenshot: screenshot,
@@ -47,6 +48,8 @@ export async function call(context, owner, { name, args, signal, checkpoint }) {
       return handoff(context, owner, input);
     case 'browser_request_tab':
       return requestTab(context, owner);
+    case 'browser_open':
+      return openSite(context, owner, { input, signal });
     case 'browser_list_tabs':
       return listTabs(context, owner);
     case 'browser_release_tab':
@@ -65,7 +68,7 @@ async function listTabs(context, owner) {
       const { url } = await getShared(context, owner, tabId);
       shared.push({ tabId, url: safeUrl(url.href) });
     } catch {
-      releaseIfCurrent(context, tabId, tab);
+      // Omit unavailable tabs, including tabs between documents that retain their share.
     }
   }
   return { tabs: shared, paused: context.paused };

@@ -1,7 +1,11 @@
 [
   {
     "tool": "browser_request_tab",
-    "ui": "Activate the page to share. In the sidebar's Tab sharing requested card, choose Share with MCP session or Transfer to MCP session for the requesting session. Grant site access if prompted."
+    "ui": "Activate the page to share. In the sidebar's Tab sharing requested card, choose Share with MCP session or Transfer to MCP session for the requesting session."
+  },
+  {
+    "tool": "browser_open",
+    "ui": "Open the page in a new tab yourself, then share it from the sidebar's Tab sharing requested card."
   },
   {
     "tool": "browser_list_tabs",
@@ -33,7 +37,7 @@
   },
   {
     "tool": "browser_history",
-    "ui": "Use the browser's Back, Forward, or Reload button while staying on the shared origin."
+    "ui": "Use the browser's Back, Forward, or Reload button in the shared tab."
   },
   {
     "tool": "browser_select",
@@ -53,11 +57,11 @@
   },
   {
     "tool": "browser_screenshot",
-    "ui": "In Chrome, share the tab with the sidebar, choose Settings > Current tab > Screenshot, and review the masked viewport preview. Choose Allow once to see the approved image in Chat, where Download screenshot saves it. Region, element, and full-page capture have no dedicated sidebar controls."
+    "ui": "In Chrome, share the tab with the sidebar, choose Settings > Current tab > Screenshot, to see the masked viewport image in Chat. Choose Download screenshot to save it. Region, element, and full-page capture have no dedicated sidebar controls."
   },
   {
     "tool": "browser_pointer",
-    "ui": "On the live page, move the pointer to the location shown in the screenshot and click, double-click, right-click, hover, or drag directly. The sidebar preview shows the proposed location for an agent-requested gesture."
+    "ui": "On the live page, move the pointer to the location shown in the screenshot and click, double-click, right-click, hover, or drag directly."
   },
   {
     "tool": "browser_handoff",
@@ -65,7 +69,7 @@
   },
   {
     "tool": "browser_navigate",
-    "ui": "Follow a link or enter the desired URL on the shared origin in the address bar of the same tab."
+    "ui": "Follow a link or enter the desired URL in the address bar of the same tab."
   },
   {
     "tool": "browser_hover",
@@ -101,7 +105,7 @@
   },
   {
     "tool": "browser_tab",
-    "ui": "Open a link on the shared site in a new tab, select an existing shared tab in the tab strip, or close it with the tab's close button."
+    "ui": "Open a link in a new tab, select an existing shared tab in the tab strip, or close it with the tab's close button."
   },
   {
     "tool": "browser_dialog",
@@ -117,7 +121,7 @@
   },
   {
     "tool": "browser_download",
-    "ui": "Open the file's URL on the same site to download it, or use Save link as on a link to the file."
+    "ui": "Open the file's URL to download it, or use Save link as on a link to the file."
   },
   {
     "tool": "browser_batch",

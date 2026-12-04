@@ -228,15 +228,14 @@ export function operateOnDocument(operation) {
     return { ...info, manualAction: needsManualAction(info.label) || manualCaption(el) };
   }
 
+  function isWebDestination(value) {
+    return ['http:', 'https:'].includes(new URL(value, location.href).protocol);
+  }
+
   function actionError(info, allowFileInput = false) {
     if (info.disabled) return 'The element is disabled.';
     if ((info.sensitive && !allowFileInput) || info.credentialForm) return 'Complete this sensitive action manually.';
-    if (info.destination) {
-      const destination = new URL(info.destination, location.href);
-      if (destination.origin !== location.origin || !['http:', 'https:'].includes(destination.protocol)) {
-        return 'Share the destination site separately or open it yourself.';
-      }
-    }
+    if (info.destination && !isWebDestination(info.destination)) return 'This action needs an HTTP(S) destination.';
     if (info.manualAction) return 'Complete this action manually.';
   }
 
@@ -1211,38 +1210,6 @@ export function operateOnDocument(operation) {
     return area;
   }
 
-  function history() {
-    const nav = window.navigation;
-    if (!nav?.currentEntry) return { error: 'Chrome history is unavailable on this page.' };
-    const direction = operation.direction;
-    function destination() {
-      const current = nav.currentEntry;
-      if (!current || location.origin !== operation.origin) return null;
-      const candidate = direction === 'reload' ? current : nav.entries()[current.index + (direction === 'back' ? -1 : 1)];
-      return candidate?.url && new URL(candidate.url).origin === operation.origin
-        ? { key: candidate.key, url: candidate.url, currentKey: current.key, currentUrl: location.href } : null;
-    }
-    function matchesEntry(first, second) {
-      return first && second && first.key === second.key && first.url === second.url
-        && first.currentKey === second.currentKey && first.currentUrl === second.currentUrl;
-    }
-    const entry = destination();
-    if (!entry) return { error: 'There is no accessible history entry on this site in that direction.' };
-    if (operation.kind === 'history-inspect') return entry;
-    if (!matchesEntry(entry, operation.entry)) {
-      return { error: 'Browser history changed while approval was pending.' };
-    }
-    // Reply before Chrome replaces this document and closes the script result channel.
-    setTimeout(() => {
-      if (!matchesEntry(destination(), entry)) return;
-      let result;
-      try { result = direction === 'reload' ? nav.reload() : nav.traverseTo(entry.key); } catch { return; }
-      result.committed.catch(() => {});
-      result.finished.catch(() => {});
-    }, 50);
-    return { dispatched: 'queued', observed: 'History navigation is queued. Verify the page after it loads.' };
-  }
-
   function act() {
     const entry = globalThis.__ainsepDocumentNodes?.get(operation.ref);
     const el = entry?.el;
@@ -1323,7 +1290,7 @@ export function operateOnDocument(operation) {
     }
     const submit = fields.find((field) => ['submit', 'image'].includes(field.type));
     if (submit) return actionError(actionTarget(submit));
-    if (form.action && new URL(form.action, location.href).origin !== location.origin) return 'Submit this form manually.';
+    if (form.action && !isWebDestination(form.action)) return 'Submit this form manually.';
   }
 
   function verifyNativeKeys(el, current) {
@@ -1483,8 +1450,6 @@ export function operateOnDocument(operation) {
     ['snapshot', snapshot],
     ['scroll-inspect', scroll],
     ['scroll', scroll],
-    ['history-inspect', history],
-    ['history', history],
   ]);
   return (handlers.get(operation.kind) ?? act)();
 }

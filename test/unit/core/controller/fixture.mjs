@@ -44,6 +44,7 @@ export async function controllerFixture(t, ports = {}, options = {}) {
   const controller = createController(
     { ...ports, browser },
     {
+      reviewActions: true,
       newId: () => `00000000-0000-4000-8000-${String(++sequence).padStart(12, '0')}`,
       setTimeout(callback, delay) {
         const timer = { delay };

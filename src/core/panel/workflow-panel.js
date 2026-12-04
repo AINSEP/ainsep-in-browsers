@@ -47,7 +47,7 @@ function workflowCard({ document, makeOption, button, dispatch, run, confirm }, 
   status.textContent = workflowStatus(item, running);
   const actions = document.createElement('div');
   actions.className = 'actions';
-  const activate = button(item.kind === 'recipe' ? 'Run with approval' : 'Check now', () => run(item), 'primary');
+  const activate = button(item.kind === 'recipe' ? 'Run workflow' : 'Check now', () => run(item), 'primary');
   activate.disabled = running.includes(item.id) || (item.kind === 'recipe' && (active?.owner !== panel || !!recording));
   actions.append(activate, button('Delete', () => {
     if (confirm(`Delete “${item.name}” and its schedule?`)) dispatch('workflow-remove', { workflowId: item.id });

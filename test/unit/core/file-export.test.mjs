@@ -102,14 +102,13 @@ test('download checks the exact destination before fetch and sanitizes names fro
   const invalid = [
     'bad URL',
     'ftp://fixture.test/',
-    'https://other.test/',
     origin + '/a#b',
     'https://user@fixture.test/',
     'https://:password@fixture.test/',
   ];
   const rejected = fixture(t);
   for (const url of invalid) {
-    await assert.rejects(rejected.exports.download({ origin, url }), /exact URL/, `reject ${url}`);
+    await assert.rejects(rejected.exports.download({ origin, url }), /exact HTTP\(S\) URL/, `reject ${url}`);
   }
   assert.equal(rejected.fetcher.mock.callCount(), 0, 'make no request to a rejected destination');
   const filenames = [
@@ -119,11 +118,11 @@ test('download checks the exact destination before fetch and sanitizes names fro
     ['/files/..ab%2Fc%3F.txt%20?private=1', 'ainsep-ab-c-.txt'],
   ];
   for (const [path, filename] of filenames) {
-    const url = origin + path;
+    const url = 'https://files.test' + path;
     const env = fixture(t, { response: reply(url, { chunks: [new Uint8Array(), bytes] }) });
     const result = await env.exports.download({ origin, url, signal: new AbortController().signal });
     const [[destination, init]] = env.fetcher.mock.calls.map(({ arguments: args }) => args);
-    assert.equal(destination, url, 'fetch the exact approved URL');
+    assert.equal(destination, url, 'fetch the exact URL on the other site');
     assert.deepEqual(
       { ...init, signal: Boolean(init.signal) },
       {
@@ -151,7 +150,7 @@ test('download preserves cancellation and rejects failed or redirected responses
   await assert.rejects(
     network.exports.download({ origin, url }),
     {
-      message: 'The exact download URL could not be fetched. Redirects require separate approval.',
+      message: 'The exact download URL could not be fetched. Use the final URL for a redirect.',
       cause: error,
     },
     'explain a non-abort network failure',
@@ -174,7 +173,11 @@ test('download preserves cancellation and rejects failed or redirected responses
   ];
   for (const response of invalid) {
     const env = fixture(t, { response });
-    await assert.rejects(env.exports.download({ origin, url }), /approved URL/, 'reject an unusable response');
+    await assert.rejects(
+      env.exports.download({ origin, url }),
+      /did not return a downloadable file/,
+      'reject an unusable response',
+    );
     assert.equal(env.downloads.save.mock.callCount(), 0, 'never save a rejected response');
   }
   assert.equal(cancel.mock.callCount(), 2, 'discard available response bodies despite cancel errors');

@@ -38,7 +38,7 @@ test('tab ownership, approval, stale references and Stop in one shared controlle
         return { title: 'Fixture', elements: [{ ref: operation.snapshotId + ':1', role: 'button', label: 'Add note' }], omitted: false };
       },
     },
-  });
+  }, { reviewActions: true });
   controller.connect('panel', 'Sidebar');
   controller.connect('agent', 'Agent');
   await controller.share({ owner: 'panel', panel: 'panel', tabId: 7, origin });
@@ -128,8 +128,6 @@ test('opening a tab does not grant it after the parent tab is released', async (
   controller.connect('panel', 'Sidebar');
   await controller.share({ owner: 'panel', panel: 'panel', tabId: 7, origin });
   const opened = controller.call('panel', 'browser_tab', { args: { tabId: 7, action: 'open', url: child.url } });
-  const approval = await waitFor(() => controller.stateFor('panel', parent).approvals[0]);
-  controller.finishApproval(approval.id, true);
   await waiting;
   controller.release(7);
   resume();

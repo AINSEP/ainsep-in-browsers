@@ -435,7 +435,7 @@ test('a change in Chrome CSS geometry after capture reaches neither rendering no
       frames: async () => [{ frameId: 0, documentLifecycle: 'active', documentId: scope.documentId, url: tab.url }],
     },
     capture: { screenshot: (target) => captureTab(api, target) },
-  }, { onChange: () => {
+  }, { reviewActions: true, onChange: () => {
     for (const review of controller.stateFor(owner, tab).approvals) {
       approvals.push(review);
       queueMicrotask(() => controller.finishApproval(review.id, false));

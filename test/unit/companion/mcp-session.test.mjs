@@ -72,6 +72,7 @@ test('MCP reports JSON-RPC errors, advertises its platform tools, and rejects in
   const initialized = (await request(3, 'initialize', { protocolVersion: 'unsupported' })).result;
   assert.equal(initialized.protocolVersion, '2025-11-25');
   assert.match(initialized.instructions, /browser_request_tab/);
+  assert.match(initialized.instructions, /browser_open/);
   assert.equal((await request(4, 'unknown/method')).error.code, -32601);
   const tools = (await request(5, 'tools/list')).result.tools;
   assert.ok(tools.some(({ name }) => name === 'browser_snapshot'));

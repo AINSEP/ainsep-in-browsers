@@ -16,10 +16,7 @@ function actionPage(browser, t) {
       case 'scroll-inspect':
         return { label: 'Fixture pane' };
       case 'scroll':
-      case 'history':
         return { dispatched: true };
-      case 'history-inspect':
-        return { url: origin + '/start' };
       default:
         return original(id, documentId, input);
     }
@@ -127,8 +124,9 @@ test('scroll, history, navigation and tab management decline without browser sid
   const { controller, browser, call, approve, child, root, tab } = await controllerFixture(t);
   const page = actionPage(browser, t);
   const navigate = t.mock.fn();
+  const reload = t.mock.fn();
   const focus = t.mock.fn();
-  Object.assign(browser, { navigate, focusTab: focus });
+  Object.assign(browser, { navigate, reload, focusTab: focus });
   const commands = [
     ['browser_scroll', { direction: 'down' }, 'Scrolling declined, cancelled, or timed out.'],
     ['browser_history', { direction: 'reload' }, 'Navigation declined, cancelled, or timed out.'],
@@ -142,6 +140,7 @@ test('scroll, history, navigation and tab management decline without browser sid
     await rejected;
   }
   assert.equal(navigate.mock.callCount(), 0, 'do not navigate after decline');
+  assert.equal(reload.mock.callCount(), 0, 'do not reload after decline');
   assert.equal(focus.mock.callCount(), 0, 'do not focus a tab after decline');
   assert.ok(
     page.execute.mock.calls.every(({ arguments: args }) => args[2].kind.endsWith('-inspect')),
@@ -218,7 +217,7 @@ test('approved same-origin navigation with private URL parts is never recorded f
   assert.deepEqual(operations, [], 'omit private addresses from recording');
   await assert.rejects(
     call('browser_navigate', { url: 'file:///fixture' }),
-    /limited to the shared site/,
+    { message: 'Navigation needs an HTTP(S) web page.' },
     'reject a non-web navigation target',
   );
 });
@@ -238,7 +237,7 @@ test('a newly opened tab stays unshared if parent identity changes during lookup
   assert.equal((await opened).shared, false, 'stop before committing a child for an invalidated parent');
   await assert.rejects(
     call('browser_tab', { action: 'open', url: 'file:///fixture' }),
-    /shared origin/,
+    { message: 'New tabs must open an HTTP(S) web page.' },
     'reject a non-web child destination',
   );
 });
