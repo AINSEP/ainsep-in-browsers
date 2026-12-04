@@ -71,3 +71,27 @@ jobs:
         run: |
           "$AINSEP_CHROME" --version
           npm run smoke:release
+
+  firefox-smoke:
+    name: Headless Firefox smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # Pin a version here (for example stable_150.0) to make a failure reproducible.
+      FIREFOX_VERSION: stable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install Firefox
+        run: |
+          installed=$(npx --yes @puppeteer/browsers install "firefox@${FIREFOX_VERSION}" --path "$RUNNER_TEMP/firefox" | tail -n 1)
+          echo "$installed"
+          echo "AINSEP_FIREFOX=${installed#* }" >> "$GITHUB_ENV"
+      - name: Smoke-test the packaged Firefox extension
+        run: |
+          "$AINSEP_FIREFOX" --version
+          npm run smoke:firefox
