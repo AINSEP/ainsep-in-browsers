@@ -47,7 +47,11 @@ tester.run('max-lines-per-function', architecture.rules['max-lines-per-function'
       options: sizeOptions,
       errors: [{ messageId: 'exceed', line: 2 }],
     },
-    { code: `{\n  function wrapper() ${longBody}\n}`, options: sizeOptions, errors: [{ messageId: 'exceed', line: 2 }] },
+    {
+      code: `{\n  function wrapper() ${longBody}\n}`,
+      options: sizeOptions,
+      errors: [{ messageId: 'exceed', line: 2 }],
+    },
     { code: `var wrapper = () => ${longBody};`, options: sizeOptions, errors: [{ messageId: 'exceed' }] },
     {
       code: `let wrapper; wrapper = function () ${longBody};`,
