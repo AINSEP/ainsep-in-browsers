@@ -12,7 +12,8 @@ const tabTools = Object.freeze({
   browser_pointer: pointAtPicture,
   browser_snapshot: snapshot,
   browser_extract: extract,
-  browser_fill_form: (context, owner, input, signal) => fillForm(context, owner, input, signal, dispatchTabTool),
+  browser_fill_form: (context, owner, input, signal, checkpoint) =>
+    fillForm(context, owner, input, signal, dispatchTabTool, checkpoint),
   browser_scroll: scroll,
   browser_history: history,
   browser_navigate: navigate,
@@ -24,37 +25,42 @@ const tabTools = Object.freeze({
   browser_tab: changeTab,
 });
 
-export async function call(context, owner, name, args, signal) {
-  const { clients, tabs, busy } = context;
-  if (!clients.has(owner) || signal?.aborted) throw new Error('The session is disconnected.');
+export async function call(context, owner, name, args, signal, checkpoint) {
+  if (!context.clients.has(owner) || signal?.aborted) throw new Error('The session is disconnected.');
   const input = validateCall(name, args);
   switch (name) {
     case 'browser_batch':
-      return batch(call.bind(null, context), owner, input.steps, signal);
+      return batch(call.bind(null, context, owner), input.steps, signal, checkpoint);
     case 'browser_handoff':
       return handoff(context, owner, input);
     case 'browser_request_tab':
       return requestTab(context, owner);
-    case 'browser_list_tabs': {
-      const shared = [];
-      for (const [tabId, tab] of tabs) {
-        if (tab.owner !== owner) continue;
-        try {
-          const { url } = await getShared(context, owner, tabId);
-          shared.push({ tabId, url: safeUrl(url.href) });
-        } catch {
-          releaseIfCurrent(context, tabId, tab);
-        }
-      }
-      return { tabs: shared, paused: context.paused };
-    }
+    case 'browser_list_tabs':
+      return listTabs(context, owner);
     case 'browser_release_tab':
       await getShared(context, owner, input.tabId);
       release(context, input.tabId);
       return { released: true };
   }
+  return callOnTab(context, owner, name, input, signal, checkpoint);
+}
 
-  const state = tabs.get(input.tabId);
+async function listTabs(context, owner) {
+  const shared = [];
+  for (const [tabId, tab] of context.tabs) {
+    if (tab.owner !== owner) continue;
+    try {
+      const { url } = await getShared(context, owner, tabId);
+      shared.push({ tabId, url: safeUrl(url.href) });
+    } catch {
+      releaseIfCurrent(context, tabId, tab);
+    }
+  }
+  return { tabs: shared, paused: context.paused };
+}
+
+async function callOnTab(context, owner, name, input, signal, checkpoint) {
+  const state = context.tabs.get(input.tabId);
   if (state?.owner === owner && state.handoff)
     throw new Error('The tab is waiting for you to resume it in the sidebar.');
   if (name === 'browser_list_attachments') {
@@ -65,9 +71,9 @@ export async function call(context, owner, name, args, signal) {
   if (name === 'browser_dialog') return manageDialog(context, owner, input, signal);
   claimTab(context, input);
   try {
-    return await dispatchTabTool(context, owner, name, input, signal);
+    return await dispatchTabTool(context, owner, name, input, signal, checkpoint);
   } finally {
-    busy.delete(input.tabId);
+    context.busy.delete(input.tabId);
   }
 }
 
@@ -77,7 +83,7 @@ function claimTab({ dialogs, busy }, input) {
   busy.add(input.tabId);
 }
 
-function dispatchTabTool(context, owner, name, input, signal) {
+function dispatchTabTool(context, owner, name, input, signal, checkpoint) {
   if (name === 'browser_press' && input.native) return pressNative(context, owner, input, signal);
   if (name === 'browser_hover' || name === 'browser_drag' || (name === 'browser_click' && input.gesture)) {
     return movePointer(context, owner, name, input, signal);
@@ -86,5 +92,5 @@ function dispatchTabTool(context, owner, name, input, signal) {
     return exportPage(context, owner, name, input, signal);
   }
   const tool = Object.hasOwn(tabTools, name) ? tabTools[name] : undefined;
-  return tool ? tool(context, owner, input, signal) : act(context, owner, name, input, signal);
+  return tool ? tool(context, owner, input, signal, checkpoint) : act(context, owner, name, input, signal);
 }

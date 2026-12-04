@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
+import { batch } from '../../../src/core/controller/composite.js';
 import { createController } from '../../../src/core/controller/index.js';
 
 const owner = 'fixture-panel';
@@ -157,11 +158,12 @@ test('batches omit oversized observations and stop when a pending write has an u
   const ref = await snapshot();
   state.findOversize = true;
   state.actError = new Error('Fixture transport disconnected');
+  const checkpoints = [];
   const batch = control.call(owner, 'browser_batch', { steps: [
     { name: 'browser_find', arguments: { tabId, query: 'a' } },
     { name: 'browser_click', arguments: { tabId, ref } },
     { name: 'browser_click', arguments: { tabId, ref } },
-  ] });
+  ] }, undefined, (entries) => checkpoints.push(entries));
   await approve();
   const result = await batch;
   assert.equal(result.complete, false);
@@ -169,4 +171,50 @@ test('batches omit oversized observations and stop when a pending write has an u
   assert.equal(result.entries[1].result.dispatched, 'unknown');
   assert.equal(result.status, 'inspect_before_continuing');
   assert.equal(log.filter(({ kind }) => kind === 'act').length, 1);
+  assert.deepEqual(checkpoints, [result.entries.slice(0, 1), result.entries]);
+});
+
+for (const outcome of ['decline', 'cancel']) {
+  test(`batch checkpoints only completed steps before a second-step ${outcome}`, async (t) => {
+    const { tab, control, snapshot, approve, approval, log } = await fixture(t);
+    const ref = await snapshot();
+    const click = { name: 'browser_click', arguments: { tabId, ref } };
+    const type = { name: 'browser_type', arguments: { tabId, ref, text: 'fixture' } };
+    const signal = new AbortController();
+    const checkpoints = [];
+    const batch = control.call(owner, 'browser_batch', { steps: [click, type, click] },
+      signal.signal, (entries) => checkpoints.push(entries));
+    await approve();
+    assert.match((await approval()).description, /Replace text/);
+    const entries = [{ name: click.name, result: { tabId, action: 'click', dispatched: true } }];
+    assert.deepEqual(checkpoints, [entries]);
+    if (outcome === 'cancel') signal.abort();
+    else await approve(false);
+    assert.deepEqual(await batch, { complete: false, entries, failedTool: type.name,
+      error: 'Action declined, cancelled, or timed out.' });
+    assert.deepEqual(checkpoints, [entries]);
+    assert.deepEqual(control.stateFor(owner, tab).approvals, []);
+    assert.equal(log.filter(({ kind }) => kind === 'act').length, 1);
+  });
+}
+
+test('batches checkpoint a stopping receipt and leave later steps untouched', async () => {
+  for (const [name, result] of [
+    ['browser_check', { checked: false }],
+    ['browser_navigate', { dispatched: true }],
+    ['browser_history', { dispatched: true }],
+    ['browser_click', { dispatched: 'queued' }],
+    ['browser_wait', { conditionMet: false }],
+    ['browser_click', { requiresDialog: true }],
+  ]) {
+    const step = { name, arguments: { checked: true } };
+    const visited = [];
+    const checkpoints = [];
+    const run = async (name) => { visited.push(name); return result; };
+    const entries = [{ name, result }];
+    assert.deepEqual(await batch(run, [step, step], undefined, (items) => checkpoints.push(items)),
+      { complete: false, entries, status: 'inspect_before_continuing' });
+    assert.deepEqual(visited, [name]);
+    assert.deepEqual(checkpoints, [entries]);
+  }
 });

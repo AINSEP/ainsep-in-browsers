@@ -16,6 +16,7 @@ function setup(initial = {}, { platform = 'chrome', get, open, post, rejectSessi
   const ports = [];
   const changes = [];
   let finishCall;
+  let reportCheckpoint;
   const buildPorts = platform === 'firefox' ? createFirefoxPorts : createChromePorts;
   const fakeApi = {
     runtime: { connectNative(name) {
@@ -51,13 +52,15 @@ function setup(initial = {}, { platform = 'chrome', get, open, post, rejectSessi
         sessions.set(owner, label);
       },
       disconnect: (owner) => sessions.delete(owner),
-      call: (_owner, _name, _args, signal) => new Promise((resolve) => {
+      call: (_owner, _name, _args, signal, checkpoint) => new Promise((resolve) => {
         signal.addEventListener('abort', () => events.emit('abort'));
         finishCall = resolve;
+        reportCheckpoint = checkpoint;
       }),
     },
   });
-  return { native, settings, sessions, events, ports, changes, complete: (result) => finishCall(result) };
+  return { native, settings, sessions, events, ports, changes, complete: (result) => finishCall(result),
+    checkpoint: (entries) => reportCheckpoint(entries) };
 }
 
 function sayHello(port, confirmsReady = true) {
@@ -66,7 +69,7 @@ function sayHello(port, confirmsReady = true) {
 }
 
 test('a requested companion waits for the handshake, releases old sessions, and reconnects', { timeout: 3500 }, async (t) => {
-  const { native, settings, events, sessions, changes, complete } = setup();
+  const { native, settings, events, sessions, changes, complete, checkpoint } = setup();
   t.after(() => native.setEnabled(false));
   await native.restore();
   assert.equal(native.status, 'Disconnected');
@@ -107,6 +110,8 @@ test('a requested companion waits for the handshake, releases old sessions, and 
   const cancelling = once(events, 'abort');
   second.receive({ type: 'cancel', owner: 'new', id: 'read' });
   await cancelling;
+  checkpoint([{ name: 'browser_list_tabs', result: { tabs: [] } }]);
+  assert.equal(second.messages.length, 1, 'a cancelled call sends no checkpoint');
   complete({ tabs: [] });
   await Promise.resolve();
   assert.deepEqual(second.messages.at(-1), { type: 'result', id: 'read', result: { tabs: [] } });
@@ -169,11 +174,70 @@ test('invalid protocol versions and exhausted reconnects leave the user in contr
   const retry = once(events, 'port');
   await native.setEnabled(true);
   const [mismatch] = await retry;
-  mismatch.receive({ type: 'hello', version: bridgeVersion + 1 });
+  assert.equal(bridgeVersion, 2);
+  mismatch.receive({ type: 'hello', version: 1 });
   assert.equal(native.status, 'Companion version mismatch');
   t.mock.timers.tick(30_000);
   assert.equal(ports.length, 5);
   await native.setEnabled(false);
+});
+
+const compoundRef = '00000000-0000-4000-8000-000000000000:1';
+
+for (const [name, args, entries] of [
+  ['browser_batch', { steps: [{ name: 'browser_list_tabs', arguments: {} }] },
+    [{ name: 'browser_list_tabs', result: { tabs: [] } }]],
+  ['browser_fill_form', { tabId: 7, fields: [{ kind: 'check', ref: compoundRef, checked: true }] },
+    [{ field: 1, dispatched: true, checked: true }]],
+]) {
+  test(`${name} checkpoints stay on the owner-correlated native call`, async (t) => {
+    const { native, events, checkpoint, complete } = setup({ [enabledKey]: true });
+    t.after(() => native.setEnabled(false));
+    const opening = once(events, 'port');
+    await native.restore();
+    const [port] = await opening;
+    sayHello(port);
+    port.receive({ type: 'ready-confirmed', version: 2 });
+    const owner = 'local-session-id';
+    const id = 'compound-call-id';
+    port.receive({ type: 'session-start', owner });
+    port.receive({ type: 'call', owner, id, name, args });
+    checkpoint(entries);
+    assert.deepEqual(port.messages.at(-1), { type: 'checkpoint', id, owner, progress: 1, entries });
+    const result = { complete: true, entries };
+    complete(result);
+    await Promise.resolve();
+    assert.deepEqual(port.messages.at(-1), { type: 'result', id, result });
+    await native.setEnabled(false);
+    checkpoint(entries);
+    assert.equal(port.messages.length, 3, 'a closed port receives no checkpoint');
+  });
+}
+
+test('a failed checkpoint write aborts the call through the native disconnect path', async (t) => {
+  const { native, events, sessions, checkpoint, complete } = setup({ [enabledKey]: true }, {
+    post(message) {
+      if (message.type === 'checkpoint') throw new Error('Native channel closed.');
+    },
+  });
+  t.after(() => native.setEnabled(false));
+  const opening = once(events, 'port');
+  await native.restore();
+  const [port] = await opening;
+  sayHello(port);
+  port.receive({ type: 'ready-confirmed', version: 2 });
+  port.receive({ type: 'session-start', owner: 'owner' });
+  const step = { name: 'browser_list_tabs', arguments: {} };
+  port.receive({ type: 'call', owner: 'owner', id: 'call', name: 'browser_batch', args: { steps: [step] } });
+  const aborting = once(events, 'abort');
+  checkpoint([{ name: step.name, result: { tabs: [] } }]);
+  await aborting;
+  assert.equal(port.disconnected, true);
+  assert.equal(sessions.size, 0);
+  assert.equal(native.status, 'Reconnecting…');
+  complete({ complete: true, entries: [] });
+  await Promise.resolve();
+  assert.equal(port.messages.length, 1);
 });
 
 test('startup tolerates a storage read error and protects against a late profile read after disconnect', async (t) => {

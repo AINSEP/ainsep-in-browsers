@@ -6,6 +6,7 @@ const enabledKey = 'ainsep-companion-enabled';
 const profileKey = 'ainsep-companion-profile';
 const retryDelays = [500, 1500, 3500];
 const handshakeTimeoutMs = 10_000;
+const nativeWriteError = 'The native companion stopped responding.';
 
 export function createNativeCompanion(ports, options = {}) {
   const state = { enabled: false, status: 'Disconnected' };
@@ -73,7 +74,7 @@ function createSettings(storage, { state, connection, show, onChange, deadline }
 function createConnection(ports, options) {
   const { nativeChannel } = ports;
   const { state, show, profile, hostName, setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout } = options;
-  const sessions = createSessions({ controller: options.controller, capabilities: ports.capabilities });
+  const sessions = createSessions({ controller: options.controller, capabilities: ports.capabilities, lost });
   let port, generation = 0, attempt = 0, retryTimer, handshakeTimer;
 
   function clear() {
@@ -142,12 +143,23 @@ function bindNativeChannel(channel, { isCurrent, lost, ready, state, sessions })
   });
   channel.onMessage((message) => {
     receive(message).catch(() => {
-      if (isCurrent(channel)) lost('The native companion stopped responding.');
+      if (isCurrent(channel)) lost(nativeWriteError);
     });
   });
 }
 
-function createSessions({ controller, capabilities }) {
+function checkpointPoster(channel, message, call, isCurrent, lost) {
+  return (entries) => {
+    if (call.signal.aborted || !isCurrent(channel)) return;
+    try {
+      channel.post({ type: 'checkpoint', id: message.id, owner: message.owner, progress: entries.length, entries });
+    } catch {
+      if (isCurrent(channel)) lost(nativeWriteError);
+    }
+  };
+}
+
+function createSessions({ controller, capabilities, lost }) {
   const owners = new Set();
   const calls = new Map();
   let sessionNumber = 0;
@@ -171,10 +183,11 @@ function createSessions({ controller, capabilities }) {
   async function run(channel, message, owner, isCurrent) {
     const call = new AbortController();
     calls.set(message.id, call);
+    const checkpoint = checkpointPoster(channel, message, call, isCurrent, lost);
     let reply;
     try {
       const args = capabilities.validateCall(message.name, message.args);
-      reply = { result: await controller.call(owner, message.name, args, call.signal) };
+      reply = { result: await controller.call(owner, message.name, args, call.signal, checkpoint) };
     } catch (error) {
       reply = { error: error.message };
     } finally {
