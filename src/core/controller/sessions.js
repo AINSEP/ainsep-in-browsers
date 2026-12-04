@@ -252,7 +252,7 @@ export function stateFor(context, panel, active) {
 export function requestTab({ requests, clients, onChange }, owner) {
   requests.set(owner, clients.get(owner));
   onChange();
-  return { status: 'waiting_for_user', next: 'Ask the user to open Ainsep and share a tab with this session.' };
+  return { status: 'waiting_for_user', next: 'Ask the user to open AINSEP and share a tab with this session.' };
 }
 
 export function listAttachments(state) {
