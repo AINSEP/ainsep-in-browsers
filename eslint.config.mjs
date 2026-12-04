@@ -31,8 +31,8 @@ export default [
     files: ['src/**/*.{js,mjs}'],
     plugins: { architecture },
     rules: {
-      'architecture/layer-imports': 'warn',
-      'architecture/no-browser-globals': 'warn',
+      'architecture/layer-imports': 'error',
+      'architecture/no-browser-globals': 'error',
     },
   },
   {
