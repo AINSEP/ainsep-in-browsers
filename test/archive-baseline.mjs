@@ -37,6 +37,8 @@ const sharedAdditions = [
   'core/controller/scopes.js',
   'core/controller/sessions.js',
   'core/frame-chain.js',
+  // Added after the Phase 1 baseline: Chrome's extensions page uses a 48 px icon.
+  'core/icons/48.png',
   // Phase 1.6 split the sidebar rendering out of panel-core.js.
   'core/panel/panel-render.js',
   'core/panel-router.js',

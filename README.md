@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/brand/ainsep-logo.png" width="96" height="96" alt="AINSEP logo"></p>
+
 # AINSEP in Browsers
 
 AINSEP brings a browser assistant to Chrome and Mozilla Firefox. The extension can work with a configured model from the sidebar or share its browser tools with a local MCP client. Tab ownership, site access, and action approvals apply to both paths.
@@ -70,6 +72,10 @@ If you previously installed from `apps/chrome-native-host/ainsep.mjs`, re-run `i
 The 0.6.0 Firefox package was tested in installed Firefox 161 with the native MCP companion. The run verified exact-document reads, approval-gated page changes, structured extraction, handoff and resume, stale-reference rejection after reload, and Stop.
 
 The unpacked 0.6.0 Chrome build was tested in a regular Chrome 158 profile with the native MCP companion. A local MCP client discovered 32 tools, requested and shared a loopback fixture, read its button, and verified that Chrome delivered a trusted click only after sidebar approval. The client released the tab. The first share request appeared after reopening the sidebar once.
+
+## Brand assets
+
+`assets/brand/ainsep-logo.png` is the 1216 × 1216 master of the AINSEP logo, with transparent corners. The extension icons in `src/core/icons/` (16, 32, 48 and 128 px) are downscaled from it. The 16 and 32 px icons enlarge the "A" slightly so it stays legible in the toolbar.
 
 ## Capabilities compared with the other tools
 

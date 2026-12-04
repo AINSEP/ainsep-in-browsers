@@ -137,6 +137,8 @@ for (const browser of browsers) {
       // Added after the Phase 1 baseline: AINSEP declares that it collects no data.
       baseline.browser_specific_settings.gecko.data_collection_permissions = { required: ['none'] };
     }
+    // Added after the Phase 1 baseline: Chrome's extensions page uses a 48 px icon.
+    baseline.icons = { ...baseline.icons, 48: 'icons/48.png' };
     for (const icons of [baseline.icons, baseline.action.default_icon]) {
       for (const size of Object.keys(icons)) icons[size] = 'core/' + icons[size];
     }
