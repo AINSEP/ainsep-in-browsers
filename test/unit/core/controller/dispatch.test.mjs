@@ -172,3 +172,45 @@ test('an embedded action rejects a dialog observed during point mapping', async 
   assert.equal(dialogs.observed, dialog);
   assert.deepEqual(requests, ['snapshot', 'snapshot', 'inspect', 'pointer-point']);
 });
+
+test('listing tabs releases a grant whose tab lookup fails and rejects disconnected calls', async () => {
+  const { control, browser } = await fixture();
+  const failed = new Error('The tab disappeared.');
+  const original = browser.tab;
+  browser.tab = async () => {
+    throw failed;
+  };
+  assert.deepEqual(
+    await control.call(owner, 'browser_list_tabs'),
+    { tabs: [], paused: false },
+    'omit inaccessible tabs',
+  );
+  browser.tab = original;
+  assert.equal(control.stateFor(owner, tab).active.owner, undefined, 'release the grant on a failed lookup');
+  await assert.rejects(
+    control.call(owner, 'browser_list_tabs', { signal: AbortSignal.abort() }),
+    /disconnected/,
+    'reject an already aborted tool call',
+  );
+  control.disconnect(owner);
+  await assert.rejects(control.call(owner, 'browser_list_tabs'), /disconnected/, 'require a connected session');
+});
+
+test('a successful batch completes with each ordered receipt and independent checkpoint snapshot', async () => {
+  const { control } = await fixture();
+  const name = 'browser_list_tabs';
+  const argumentsForTool = {};
+  const steps = [
+    { name, arguments: argumentsForTool },
+    { name, arguments: argumentsForTool },
+  ];
+  const checkpoints = [];
+  const receipt = await control.call(owner, 'browser_batch', {
+    args: { steps },
+    checkpoint: (entries) => checkpoints.push(entries),
+  });
+  const result = { paused: false, tabs: [{ tabId, url: tab.url }] };
+  const entry = { name, result };
+  assert.deepEqual(receipt, { complete: true, entries: [entry, entry] }, 'finish both batch steps');
+  assert.deepEqual(checkpoints, [[entry], [entry, entry]], 'publish a snapshot at each boundary');
+});

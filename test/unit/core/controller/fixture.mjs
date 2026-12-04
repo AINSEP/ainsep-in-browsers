@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import { setImmediate } from 'node:timers/promises';
+import { createController } from '../../../../src/core/controller/index.js';
+
+export const owner = 'owner';
+export const origin = 'https://fixture.test';
+export const tabId = 7;
+export const otherOrigin = 'https://frame.test';
+export const ref = '00000000-0000-4000-8000-000000000001:1';
+export const childRef = '00000000-0000-4000-8000-000000000002:1';
+
+export async function controllerFixture(t, ports = {}, options = {}) {
+  const tab = { id: tabId, url: origin + '/start' };
+  const root = { frameId: 0, documentId: 'root', documentLifecycle: 'active', url: tab.url };
+  const child = {
+    frameId: 3,
+    parentFrameId: root.frameId,
+    parentDocumentId: root.documentId,
+    documentId: 'child',
+    documentLifecycle: 'active',
+    url: otherOrigin + '/',
+  };
+  const state = { frames: [root, child], now: 0, reads: [] };
+  const browser = {
+    tab: async () => tab,
+    hasAccess: async () => true,
+    frames: async () => state.frames,
+    async runInPage(_id, documentId, operation) {
+      state.reads.push({ documentId, ...operation });
+      if (operation.kind === 'snapshot') {
+        return {
+          title: documentId,
+          text: 'Fixture contents',
+          omitted: false,
+          elements: [{ ref: documentId === root.documentId ? ref : childRef, role: 'textbox', label: 'Fixture' }],
+        };
+      }
+      assert.fail(`Unexpected page probe: ${operation.kind}`);
+    },
+    ...ports.browser,
+  };
+  const timers = new Map();
+  let sequence = 0;
+  const controller = createController(
+    { ...ports, browser },
+    {
+      newId: () => `00000000-0000-4000-8000-${String(++sequence).padStart(12, '0')}`,
+      setTimeout(callback, delay) {
+        const timer = { delay };
+        timers.set(timer, callback);
+        return timer;
+      },
+      clearTimeout: (timer) => timers.delete(timer),
+      now: () => state.now,
+      ...options,
+    },
+  );
+  const share = (other = {}) => controller.share({ owner, panel: owner, tabId, origin, ...other });
+  const call = (name, args = {}, signal) => controller.call(owner, name, { args: { tabId, ...args }, signal });
+  const panel = () => controller.stateFor(owner, tab);
+  async function approve(allow = true) {
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const [review] = panel().approvals;
+      if (!review) {
+        await setImmediate();
+        continue;
+      }
+      controller.finishApproval(review.id, allow);
+      return review;
+    }
+    assert.fail('The action did not request approval.');
+  }
+  controller.connect(owner, 'Fixture sidebar');
+  t.after(() => controller.stop());
+  await share();
+  return { controller, browser, tab, root, child, state, timers, share, call, panel, approve };
+}
