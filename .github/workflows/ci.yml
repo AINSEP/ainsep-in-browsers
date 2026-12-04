@@ -257,11 +257,38 @@ jobs:
             echo 'Why-comments guard skipped outside pull requests.'
           fi
 
+      # Reject console logging of raw errors and stack traces.
+      - name: Log safety
+        id: log-safety
+        continue-on-error: true
+        run: ./node_modules/.bin/eslint src apps scripts
+
+      # Require a documented UI equivalent or explanation for every MCP tool.
+      - name: Tool and UI parity
+        id: tool-ui-parity
+        continue-on-error: true
+        run: node --test test/unit/protocol/tool-ui-parity.test.mjs
+
+      # Report-only by design until the JSDoc types are cleaned up.
+      - name: JavaScript type check
+        id: ts-check
+        continue-on-error: true
+        run: |
+          report="$RUNNER_TEMP/ts-check.log"
+          status=0
+          npm run typecheck -- --pretty false 2>&1 | tee "$report" || status=$?
+          errors=$(awk '/(^|[[:space:]])error TS[0-9]+:/ { count++ } END { print count + 0 }' "$report")
+          printf 'TypeScript errors reported: %s\n' "$errors" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$status" != 0 && "$errors" == 0 ]]; then
+            printf 'Type check exited with status %s without TypeScript diagnostics.\n' "$status" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+
       - name: Summarize quality gates
         if: always()
         env:
           # Give every gate an id. Steps with ids outside this list are report-only.
-          BLOCKING_GATES: gitleaks npm-audit semgrep semgrep-tests coverage-baseline knip dependency-cruiser why-comments
+          BLOCKING_GATES: gitleaks npm-audit semgrep semgrep-tests coverage-baseline knip dependency-cruiser why-comments log-safety tool-ui-parity
           GATE_STEPS: ${{ toJSON(steps) }}
         run: |
           {
