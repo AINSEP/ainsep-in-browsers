@@ -32,10 +32,10 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_find` | Find visible text and named controls in the main page or an authorized snapshot frame |
 | `browser_element` | Read fixed metadata such as role, checked state or the path of a same-origin link |
 | `browser_wait` | Wait briefly for visible text or a referenced element to appear or disappear |
-| `browser_click` | Click using a snapshot reference. Optional native gestures are `click`, `double`, and `right` |
+| `browser_click` | Click using a snapshot reference. Optional native gestures are `click`, `double`, and `right`; Firefox sends them as synthetic events |
 | `browser_type` | Replace the contents of a text field |
-| `browser_press` | Send a supported key to a referenced element. Chrome can use trusted input for more keys |
-| `browser_hover` | Move Chrome's pointer to an element |
+| `browser_press` | Send a supported key to a referenced element. Native input adds more keys: trusted in Chrome, synthetic in Firefox |
+| `browser_hover` | Move the pointer to an element: Chrome's pointer, or synthetic events in Firefox |
 | `browser_drag` | Drag one visible element onto another |
 | `browser_check` | Set a checkbox or switch state |
 | `browser_scroll` | Scroll a viewport or the region around a referenced element |
@@ -44,8 +44,8 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_fill_form` | Preflight and update up to six referenced fields |
 | `browser_list_attachments` | List file IDs chosen by the user for the current tab |
 | `browser_upload` | Provide user-selected files to a file input |
-| `browser_screenshot` | Capture a masked viewport, region, visible element, or stable full page in Chrome. Regions and elements retain up to native resolution |
-| `browser_pointer` | Use a Chrome pointer gesture tied to the latest masked screenshot |
+| `browser_screenshot` | Capture a masked viewport, region, visible element, or stable full page. Regions and elements retain up to native resolution |
+| `browser_pointer` | Use a pointer gesture tied to the latest masked screenshot. Firefox sends synthetic events |
 | `browser_handoff` | Pause the agent for user input and resume from the sidebar |
 | `browser_navigate` | Open an HTTP(S) URL in the shared tab, including on another site |
 | `browser_tab` | Open a shared child tab or focus or close an owned tab |
@@ -54,15 +54,15 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_diagnostics` | Take a short sample of same-origin console and network counts. Optional detail includes top-level event timing, status and source positions |
 | `browser_verify` | Check visible text or a referenced control's current state |
 | `browser_page_metrics` | Read aggregate page timings and resource categories |
-| `browser_pdf` | Print the shared page into Chrome downloads |
+| `browser_pdf` | Print the shared page into Chrome downloads, or through Firefox's save dialog |
 | `browser_download` | Fetch a file from an exact HTTP(S) URL and save it in browser downloads |
 | `browser_batch` | Execute up to six typed steps in order and stop at the first failure |
 | `browser_release_tab` | Release a tab and its element references |
 | `browser_evaluate` | Run JavaScript in the shared Chrome page and return its value or exception |
 | `browser_console` | Read console messages and uncaught exceptions from the shared site in Chrome |
 | `browser_network` | List the shared site's request URLs, methods, status and timing in Chrome without headers or bodies |
-| `browser_keyboard` | Send Chrome key presses with modifiers or insert text at the current focus |
-| `browser_mouse` | Click, double-click, right-click, hover, drag or scroll at Chrome viewport coordinates |
+| `browser_keyboard` | Send key presses with modifiers or insert text at the current focus. Firefox sends synthetic events |
+| `browser_mouse` | Click, double-click, right-click, hover, drag or scroll at viewport coordinates. Firefox sends synthetic events |
 
 References expire when the document or snapshot changes. The extension checks the target's identity and whether it is covered before dispatch. History receipts report when the browser accepts the request. Take a fresh snapshot to confirm the destination. Receipts report the dispatch and observed page change separately. The in-page guards require user handoff for password fields and detected payment or credential actions.
 

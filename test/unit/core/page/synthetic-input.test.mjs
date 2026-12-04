@@ -1,0 +1,250 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { page, point } from '../../../fixtures/synthetic-page.mjs';
+
+test('a click moves the pointer, presses the button, focuses the control and reports the target', (t) => {
+  const { get, run, take, state, document } = page(t, '<button id="go" aria-label="  Go   now ">Go</button>');
+  state.hit = () => get('go');
+  assert.deepEqual(run({ kind: 'pointer', action: 'click', point }), {
+    target: { tag: 'button', label: 'Go now' },
+    canceled: false,
+    emulated: [],
+  });
+  assert.deepEqual(take(), [
+    'pointerover:go',
+    'pointerenter:go',
+    'mouseover:go',
+    'mouseenter:go',
+    'pointermove:go',
+    'mousemove:go',
+    'pointerdown:go',
+    'mousedown:go',
+    'pointerup:go',
+    'mouseup:go',
+    'click:go',
+  ]);
+  assert.equal(document.activeElement, get('go'));
+
+  run({ kind: 'pointer', action: 'double', point });
+  assert.deepEqual(
+    take(),
+    [
+      'pointermove:go',
+      'mousemove:go',
+      'pointerdown:go',
+      'mousedown:go',
+      'pointerup:go',
+      'mouseup:go',
+      'click:go',
+      'pointerdown:go',
+      'mousedown:go',
+      'pointerup:go',
+      'mouseup:go',
+      'click:go',
+      'dblclick:go',
+    ],
+    'the hovered target is not entered again',
+  );
+});
+
+test('hover leaves the previous target, right-click opens the context menu and blurs focus elsewhere', (t) => {
+  const { get, run, take, state, document } = page(t, '<button id="go">Go</button><p id="text">Some   text</p>');
+  state.hit = () => get('go');
+  run({ kind: 'pointer', action: 'click', point });
+  take();
+  state.hit = () => get('text');
+  assert.deepEqual(run({ kind: 'pointer', action: 'hover', point }), {
+    target: { tag: 'p', label: 'Some text' },
+    emulated: [],
+  });
+  assert.deepEqual(take().slice(0, 4), ['pointerout:go', 'pointerleave:go', 'mouseout:go', 'mouseleave:go']);
+  assert.deepEqual(run({ kind: 'pointer', action: 'right', point }), {
+    target: { tag: 'p', label: 'Some text' },
+    canceled: false,
+    emulated: [],
+  });
+  assert.equal(take().at(-1), 'contextmenu:text');
+  assert.equal(document.activeElement, document.body, 'pressing outside a control blurs the focused control');
+  run({ kind: 'pointer', action: 'click', point });
+  assert.equal(document.activeElement, document.body);
+  take();
+
+  get('text').remove();
+  state.hit = () => get('go');
+  run({ kind: 'pointer', action: 'hover', point });
+  assert.deepEqual(take().slice(0, 2), ['pointerover:go', 'pointerenter:go'], 'a removed target is not left');
+});
+
+test('cancelled pointer and mouse events keep focus and report a cancelled click', (t) => {
+  const { get, run, take, state, document } = page(t, '<button id="a">A</button><button id="b">B</button>');
+  get('a').addEventListener('pointerdown', (event) => event.preventDefault());
+  get('b').addEventListener('mousedown', (event) => event.preventDefault());
+  get('b').addEventListener('contextmenu', (event) => event.preventDefault());
+  state.hit = () => get('a');
+  assert.equal(run({ kind: 'pointer', action: 'click', point }).canceled, false);
+  assert.ok(!take().includes('mousedown:a'), 'a cancelled pointerdown suppresses mousedown');
+  assert.equal(document.activeElement, document.body);
+  state.hit = () => get('b');
+  assert.equal(run({ kind: 'pointer', action: 'right', point }).canceled, true);
+  assert.equal(document.activeElement, document.body);
+});
+
+test('pointer input reports a missing element, unsupported operations and nested frame coordinates', (t) => {
+  const { get, run, state, styles, frameIds, document } = page(t, '<iframe id="inner"></iframe>');
+  assert.deepEqual(run({ kind: 'pointer', action: 'click', point }), {
+    error: 'There is no element at that point in the page.',
+  });
+  assert.deepEqual(run({ kind: 'unknown' }), { error: 'Unsupported synthetic input.' });
+  const frame = get('inner');
+  frame.getBoundingClientRect = () => ({ left: 1, top: 2 });
+  styles.set(frame, { paddingLeft: '1px', paddingTop: '2px' });
+  frameIds.set(frame, 6);
+  state.hit = () => frame;
+  assert.deepEqual(run({ kind: 'pointer', action: 'click', point: { x: 10, y: 10 } }), {
+    frame: { frameId: 6, point: { x: 8, y: 6 } },
+  });
+  assert.deepEqual(run({ kind: 'pointer', action: 'drag', point: { x: 10, y: 10 }, end: { x: 20, y: 30 } }), {
+    frame: { frameId: 6, point: { x: 8, y: 6 }, end: { x: 18, y: 26 } },
+  });
+  const legacy = document.createElement('frame');
+  legacy.getBoundingClientRect = () => ({ left: 0, top: 0 });
+  frameIds.set(legacy, 8);
+  state.hit = () => legacy;
+  assert.deepEqual(run({ kind: 'pointer', action: 'hover', point }).frame.frameId, 8);
+});
+
+test('the chrome namespace stands in when the browser namespace is absent', (t) => {
+  const { get, run, state, frameIds } = page(t, '<iframe id="inner"></iframe>', { api: 'chrome' });
+  const frame = get('inner');
+  frame.getBoundingClientRect = () => ({ left: 0, top: 0 });
+  frameIds.set(frame, 3);
+  state.hit = () => frame;
+  assert.equal(run({ kind: 'pointer', action: 'hover', point }).frame.frameId, 3);
+});
+
+test('hit testing descends open shadow roots until a root reports no deeper element', (t) => {
+  const { get, run, state, document } = page(t, '<div id="host"></div><div id="other"></div>');
+  const host = get('host');
+  const root = host.attachShadow({ mode: 'open' });
+  root.innerHTML = '<button id="inside">Inside</button>';
+  const inside = root.getElementById('inside');
+  state.hit = () => host;
+  for (const [hit, tag] of [
+    [inside, 'button'],
+    [host, 'div'],
+    [null, 'div'],
+  ]) {
+    root.elementFromPoint = () => hit;
+    assert.equal(run({ kind: 'pointer', action: 'hover', point }).target.tag, tag);
+  }
+  assert.equal(document.activeElement, document.body);
+});
+
+test('dragging a draggable element runs HTML drag and drop onto the accepting target', (t) => {
+  const { get, run, take, state } = page(t, '<div id="card">Card</div><div id="zone">Zone</div>');
+  const card = get('card');
+  const zone = get('zone');
+  card.draggable = true;
+  zone.addEventListener('dragover', (event) => event.preventDefault());
+  zone.addEventListener('drop', (event) => event.preventDefault());
+  state.hit = (x) => (x === 30 ? null : x > 50 ? zone : card);
+  const result = run({ kind: 'pointer', action: 'drag', point: { x: 10, y: 10 }, end: { x: 90, y: 10 } });
+  assert.deepEqual(result, {
+    source: { tag: 'div', label: 'Card' },
+    dragged: true,
+    dropped: true,
+    target: { tag: 'div', label: 'Zone' },
+    emulated: [],
+  });
+  const events = take();
+  assert.ok(events.includes('dragstart:card'));
+  assert.ok(events.includes('dragleave:card'));
+  assert.ok(events.includes('dragenter:zone'));
+  assert.deepEqual(events.slice(-2), ['drop:zone', 'dragend:card']);
+});
+
+for (const [name, accepts] of [
+  ['a target that never accepts the drag', false],
+  ['a target that accepts the drag but ignores the drop', true],
+]) {
+  test(`HTML drag and drop reports no drop on ${name}`, (t) => {
+    const { get, run, state } = page(t, '<div id="card">Card</div><div id="zone">Zone</div>');
+    get('card').draggable = true;
+    if (accepts) get('zone').addEventListener('dragover', (event) => event.preventDefault());
+    state.hit = (x) => (x > 50 ? get('zone') : get('card'));
+    assert.equal(run({ kind: 'pointer', action: 'drag', point, end: { x: 90, y: 10 } }).dropped, false);
+  });
+}
+
+test('a cancelled drag start stops HTML drag and drop', (t) => {
+  const { get, run, state } = page(t, '<div id="card">Card</div>');
+  get('card').draggable = true;
+  get('card').addEventListener('dragstart', (event) => event.preventDefault());
+  state.hit = () => get('card');
+  assert.deepEqual(run({ kind: 'pointer', action: 'drag', point, end: { x: 9, y: 9 } }), {
+    source: { tag: 'div', label: 'Card' },
+    dragged: false,
+    canceled: true,
+    emulated: [],
+  });
+});
+
+test('dragging a plain element moves the pressed pointer and releases it over the final target', (t) => {
+  const { get, run, take, state } = page(t, '<div id="handle">Handle</div><div id="slot">Slot</div>');
+  state.hit = (x) => (x === 30 ? null : x > 50 ? get('slot') : get('handle'));
+  assert.deepEqual(run({ kind: 'pointer', action: 'drag', point: { x: 10, y: 10 }, end: { x: 90, y: 10 } }), {
+    source: { tag: 'div', label: 'Handle' },
+    dragged: true,
+    target: { tag: 'div', label: 'Slot' },
+    emulated: [],
+  });
+  assert.deepEqual(take().slice(-2), ['pointerup:slot', 'mouseup:slot']);
+  get('handle').addEventListener('pointerdown', (event) => event.preventDefault());
+  get('handle').draggable = true;
+  assert.equal(
+    run({ kind: 'pointer', action: 'drag', point: { x: 10, y: 10 }, end: { x: 20, y: 10 } }).dropped,
+    undefined,
+  );
+});
+
+test('wheel input scrolls the nearest scrollable ancestor unless the page cancels it', (t) => {
+  const { get, run, state, scrollable } = page(
+    t,
+    '<div id="outer"><div id="box"><div id="side"><span id="leaf">Leaf</span></div></div></div>',
+  );
+  scrollable(get('box'), { style: { overflowY: 'auto' } });
+  scrollable(get('side'), { size: 50, style: { overflowY: 'scroll', overflowX: 'scroll' } });
+  scrollable(get('outer'), { style: { overflowX: 'overlay' } });
+  state.hit = () => get('leaf');
+  assert.deepEqual(run({ kind: 'pointer', action: 'wheel', point, delta: { x: 0, y: 40 } }), {
+    target: { tag: 'span', label: 'Leaf' },
+    canceled: false,
+    scrolled: true,
+    emulated: ['scroll'],
+  });
+  assert.equal(get('box').scrollTop, 40);
+  assert.equal(run({ kind: 'pointer', action: 'wheel', point, delta: { x: 30, y: 0 } }).scrolled, true);
+  assert.equal(get('outer').scrollLeft, 30);
+  get('leaf').addEventListener('wheel', (event) => event.preventDefault());
+  assert.deepEqual(run({ kind: 'pointer', action: 'wheel', point, delta: { x: 0, y: 40 } }), {
+    target: { tag: 'span', label: 'Leaf' },
+    canceled: true,
+    scrolled: false,
+    emulated: [],
+  });
+});
+
+test('wheel input climbs out of shadow roots and falls back to the document scroller', (t) => {
+  const { get, run, take, state, document, scrollable } = page(t, '<div id="host"></div><main id="main"></main>');
+  const root = get('host').attachShadow({ mode: 'open' });
+  root.innerHTML = '<span id="inner">Inner</span>';
+  state.hit = () => get('host');
+  root.elementFromPoint = () => root.getElementById('inner');
+  assert.equal(run({ kind: 'pointer', action: 'wheel', point, delta: { x: 0, y: 10 } }).scrolled, false);
+  assert.ok(take().includes('scroll:html:0,10'), 'the document element scrolls when nothing else can');
+  const scroller = get('main');
+  scrollable(scroller);
+  document.scrollingElement = scroller;
+  root.elementFromPoint = () => null;
+  assert.equal(run({ kind: 'pointer', action: 'wheel', point, delta: { x: 0, y: 10 } }).scrolled, true);
+});

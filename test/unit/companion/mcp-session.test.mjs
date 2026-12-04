@@ -76,11 +76,12 @@ test('MCP reports JSON-RPC errors, advertises its platform tools, and rejects in
   assert.equal((await request(4, 'unknown/method')).error.code, -32601);
   const tools = (await request(5, 'tools/list')).result.tools;
   assert.ok(tools.some(({ name }) => name === 'browser_snapshot'));
-  assert.ok(!tools.some(({ name }) => name === 'browser_pointer'));
+  assert.ok(tools.some(({ name }) => name === 'browser_pointer'));
+  assert.ok(!tools.some(({ name }) => name === 'browser_diagnostics'));
   const tabId = 7;
   const ref = '00000000-0000-4000-8000-000000000000:1';
   for (const [id, params, reason] of [
-    [6, { name: 'browser_pdf', arguments: { tabId: 7 } }, /unavailable/],
+    [6, { name: 'browser_diagnostics', arguments: { tabId: 7 } }, /unavailable/],
     [7, { name: 'browser_snapshot', arguments: { unexpected: true } }, /invalid|unexpected|required/i],
     [8, { name: 'browser_press', arguments: { tabId, ref, key: 'Tab', shift: false } }, /^This key or modifier requires native input\.$/],
     [9, { name: 'browser_batch', arguments: { steps: [
