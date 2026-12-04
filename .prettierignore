@@ -70,3 +70,6 @@ scripts/test-browser.mjs
 
 # Written by ESLint (--suppress-all, --prune-suppressions).
 eslint-suppressions.json
+
+# Semgrep rule fixtures: their layout carries the ruleid/ok annotations.
+.semgrep/

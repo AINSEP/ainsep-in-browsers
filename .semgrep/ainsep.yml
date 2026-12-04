@@ -1,0 +1,214 @@
+rules:
+  - id: ainsep-dynamic-javascript
+    languages: [javascript]
+    severity: ERROR
+    # These APIs can execute strings as code in the extension.
+    message: Use a function callback instead of evaluating JavaScript from a string.
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: $GLOBAL.eval(...)
+      - pattern: Function(...)
+      - pattern: new Function(...)
+      - pattern: $GLOBAL.Function(...)
+      - pattern: new $GLOBAL.Function(...)
+      - patterns:
+          - pattern-either:
+              - pattern: setTimeout($HANDLER, ...)
+              - pattern: setInterval($HANDLER, ...)
+              - pattern: $GLOBAL.setTimeout($HANDLER, ...)
+              - pattern: $GLOBAL.setInterval($HANDLER, ...)
+          - metavariable-regex:
+              metavariable: $HANDLER
+              # The template expression range can omit the closing backtick.
+              regex: |-
+                (?sx)\A(?:(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')(?:\z|\s*\+)|\x60)
+
+  - id: ainsep-dynamic-html
+    languages: [javascript]
+    severity: ERROR
+    # Using DOM APIs for dynamic content keeps it from being interpreted as markup.
+    message: Use a DOM API such as textContent when the HTML value is dynamic.
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: $TARGET = $HTML
+                  - pattern: $TARGET += $HTML
+                  - pattern: $TARGET ||= $HTML
+                  - pattern: $TARGET &&= $HTML
+                  - pattern: $TARGET ??= $HTML
+              - metavariable-regex:
+                  metavariable: $TARGET
+                  regex: |-
+                    (?sx).*(?:\.\s*(?:innerHTML|outerHTML)|\[\s*["'](?:innerHTML|outerHTML)["']\s*\])\z
+          - pattern: $NODE.insertAdjacentHTML($POSITION, $HTML)
+          - pattern: $NODE['insertAdjacentHTML']($POSITION, $HTML)
+      - metavariable-regex:
+          metavariable: $HTML
+          # Allow raw template text and escaped dollars. The range may omit the closing backtick.
+          regex: |-
+            (?sx)\A(?!(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^$\x60\\]|\$(?!\{))*\x60?)\z)
+
+  - id: ainsep-bundled-script-injection
+    languages: [javascript]
+    severity: ERROR
+    # Keep page code in named functions or static file lists that can be reviewed with the extension.
+    message: Pass a named function or a literal list of bundled files to executeScript.
+    pattern-either:
+      - pattern: '$API.executeScript({..., code: $CODE, ...}, ...)'
+      - pattern: '$API.executeScript({..., files, ...}, ...)'
+      - patterns:
+          - pattern: '$API.executeScript({..., files: $FILES, ...}, ...)'
+          - metavariable-regex:
+              metavariable: $FILES
+              regex: |-
+                (?sx)\A(?!\[\s*(?:
+                  (?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^$\x60\\]|\$(?!\{))*\x60)
+                  (?:\s*,\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^$\x60\\]|\$(?!\{))*\x60))*
+                  \s*,?\s*
+                )?\]\z)
+      - patterns:
+          - pattern: '$API.executeScript({..., func: $FUNC, ...}, ...)'
+          - metavariable-regex:
+              metavariable: $FUNC
+              regex: |-
+                (*UTF)(?x)\A(?:(?:true|false|null|this|super)\z
+                |(?![\p{L}\p{Nl}$_][\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}$\x{200C}\x{200D}]*\z))
+
+  - id: ainsep-native-host-allowlist
+    languages: [javascript]
+    severity: ERROR
+    # A native host registration should admit one extension ID in the browser's expected format.
+    message: Use one exact extension origin or add-on ID in the native host allowlist.
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: '({..., allowed_origins: $ORIGINS, ...})'
+              - pattern: $CONFIG.allowed_origins = $ORIGINS
+              - pattern: $CONFIG['allowed_origins'] = $ORIGINS
+          - pattern-not: '({..., allowed_origins: [origin], ...})'
+          - metavariable-regex:
+              metavariable: $ORIGINS
+              regex: \A(?!\[\s*(["'])chrome-extension://[a-p]{32}/\1\s*,?\s*\]\z)
+      - patterns:
+          - pattern: '({..., allowed_origins: [origin], ...})'
+          - pattern-not-inside: |
+              function installPlan(...) {
+                ...
+                if (firefox ? !/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/.test(extensionId ?? '') : !/^[a-p]{32}$/.test(extensionId ?? '')) {
+                  throw new Error(...);
+                }
+                ...
+                const origin = `chrome-extension://${extensionId}/`;
+                ...
+              }
+      - patterns:
+          - pattern-either:
+              - pattern: '({..., allowed_extensions: $EXTENSIONS, ...})'
+              - pattern: $CONFIG.allowed_extensions = $EXTENSIONS
+              - pattern: $CONFIG['allowed_extensions'] = $EXTENSIONS
+          - pattern-not: '({..., allowed_extensions: [extensionId], ...})'
+          - metavariable-regex:
+              metavariable: $EXTENSIONS
+              regex: \A(?!\[\s*(["'])[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\1\s*,?\s*\]\z)
+      - patterns:
+          - pattern: '({..., allowed_extensions: [extensionId], ...})'
+          - pattern-not-inside: |
+              function installPlan(...) {
+                ...
+                if (firefox ? !/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/.test(extensionId ?? '') : !/^[a-p]{32}$/.test(extensionId ?? '')) {
+                  throw new Error(...);
+                }
+                ...
+              }
+
+  - id: ainsep-no-external-runtime-listeners
+    languages: [javascript]
+    severity: ERROR
+    # External runtime events expose extension handlers to callers outside AINSEP.
+    message: Keep runtime message and connection listeners internal to the extension.
+    pattern-either:
+      - pattern: $RUNTIME.onMessageExternal.addListener(...)
+      - pattern: $RUNTIME.onConnectExternal.addListener(...)
+      - pattern: $RUNTIME['onMessageExternal'].addListener(...)
+      - pattern: $RUNTIME['onConnectExternal'].addListener(...)
+
+  - id: ainsep-native-launch-identity
+    languages: [javascript]
+    severity: ERROR
+    # Match the launch site so deleting or commenting out a rejection still produces a finding.
+    message: Reject a mismatched caller and verify the Firefox host manifest before launching the native companion.
+    patterns:
+      - pattern-inside: |
+          async function main(...) {
+            ...
+          }
+      - pattern-either:
+          - patterns:
+              - pattern: launchNative('chrome', ...)
+              - pattern-not-inside: |
+                  if (!/^chrome-extension:\/\/[a-p]{32}\/$/.test(expected ?? '') || caller !== expected) {
+                    throw new Error(...);
+                  }
+                  await launchNative('chrome', ...);
+          - patterns:
+              - pattern: launchNative('firefox', ...)
+              - pattern-not-inside: |
+                  if (!/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/.test(expectedId ?? '') || caller !== expectedId
+                    || !expectedManifest?.startsWith('/') || manifest !== expectedManifest) {
+                    throw new Error(...);
+                  }
+                  await launchNative('firefox', ...);
+
+  - id: ainsep-panel-sender-url
+    languages: [javascript]
+    severity: ERROR
+    # The port name alone can be chosen by another extension context.
+    message: Check both the port name and the sender's exact panel URL before accepting a panel connection.
+    patterns:
+      - pattern-inside: |
+          function createChannels(...) {
+            ...
+          }
+      - pattern: listener(panelChannel($PORT))
+      - pattern-not-inside: |
+          if ($PORT.name === panelName && $PORT.sender?.url === runtime.getURL(panelPath)) {
+            return listener(panelChannel($PORT));
+          }
+
+  - id: ainsep-recorded-step-sender
+    languages: [javascript]
+    severity: ERROR
+    # Recorded steps can affect workflows and must come from this extension.
+    message: Check the runtime sender ID before forwarding a recorded step.
+    patterns:
+      - pattern-inside: |
+          function createEvents(...) {
+            ...
+          }
+      - pattern: listen($MESSAGE, $SENDER)
+      - pattern-not-inside: |
+          if ($MESSAGE?.type === 'ainsep-recorded-step' && $SENDER.id === api.runtime.id) {
+            listen($MESSAGE, $SENDER);
+          }
+      - pattern-not-inside: |
+          if ($MESSAGE?.type === 'ainsep-recorded-step' && $SENDER.id === api.runtime.id)
+            listen($MESSAGE, $SENDER);
+
+  - id: ainsep-offscreen-download-sender
+    languages: [javascript]
+    severity: ERROR
+    # The offscreen document handles file bytes and only serves internal extension pages.
+    message: Reject other extension IDs and tab senders before handling an offscreen download.
+    patterns:
+      - pattern-inside: |
+          chrome.runtime.onMessage.addListener(($MESSAGE, $SENDER, $REPLY) => {
+            ...
+          })
+      - pattern: $REPLY(...)
+      - pattern-not-inside: |
+          chrome.runtime.onMessage.addListener(($MESSAGE, $SENDER, $REPLY) => {
+            if ($MESSAGE?.type !== 'ainsep-local-file' || $SENDER.id !== chrome.runtime.id || $SENDER.tab
+              || typeof $MESSAGE.id !== 'string' || !/^[a-f0-9-]{36}$/.test($MESSAGE.id)) return;
+            ...
+          })

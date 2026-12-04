@@ -1,0 +1,8 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+paths = [
+  # This public RSA key fixes the unpacked Chrome extension ID. It cannot sign releases.
+  '''^scripts/chrome-dev-key\.json$''',
+]
