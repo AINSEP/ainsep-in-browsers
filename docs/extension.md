@@ -79,7 +79,7 @@ On Firefox, `browser_evaluate` uses page JavaScript in the main world. A page wh
 
 For MCP batches and forms, the companion sets an absolute deadline of 110 seconds per form field or batch action, with a 110-second minimum and a 660-second cap. If it expires, inspect the page before continuing from the [partial result](companion.md#tool-deadlines). Clients can impose their own shorter timeout.
 
-Batch results omit individual payloads over 1,100 bytes. Run a standalone snapshot when you need new element references. Every snapshot replaces the prior references for that tab. A fresh accessibility tree read replaces earlier tree refs for the same document. Continue with `nextCursor` to keep refs from earlier pages of that read.
+Batch results omit individual payloads over 1,100 bytes. By default, a tool error ends the batch and reports `failedTool` and `error` alongside the earlier receipts. With `continueOnError` enabled, errors appear among the per-step receipts. Run a standalone snapshot when you need new element references. Every snapshot replaces the prior references for that tab. A fresh accessibility tree read replaces earlier tree refs for the same document. Continue with `nextCursor` to keep refs from earlier pages of that read.
 
 ### Screenshots, visual recording, and attachments
 

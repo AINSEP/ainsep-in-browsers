@@ -12,6 +12,9 @@ export async function batch(run, steps, options = {}) {
   for (const step of steps) {
     if (signal?.aborted) return { complete: false, entries, failedTool: step.name, error: signal.reason.message };
     const outcome = await runStep(run, step, signal);
+    // A fail-fast reply keeps the failure at the top level and preserves earlier receipts.
+    if (!continueOnError && Object.hasOwn(outcome.entry, 'error'))
+      return { complete: false, entries, ...outcome.failure };
     entries.push(outcome.entry);
     checkpoint?.([...entries]);
     if (!outcome.failure) continue;

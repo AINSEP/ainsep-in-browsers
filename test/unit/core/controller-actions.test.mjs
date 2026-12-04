@@ -457,7 +457,7 @@ test('batches omit oversized observations and stop when a pending write has an u
 });
 
 for (const outcome of ['decline', 'cancel']) {
-  test(`batch records a second-step ${outcome}`, async (t) => {
+  test(`batch checkpoints only completed steps before a second-step ${outcome}`, async (t) => {
     const { tab, control, snapshot, approve, approval, log } = await fixture(t);
     const ref = await snapshot();
     const click = { name: 'browser_click', arguments: { tabId, ref } };
@@ -469,15 +469,13 @@ for (const outcome of ['decline', 'cancel']) {
     });
     await approve();
     assert.match((await approval()).description, /Replace text/);
-    const completed = [{ name: click.name, result: { tabId, action: 'click', dispatched: true } }];
-    const error = 'Action declined, cancelled, or timed out.';
-    const entries = [...completed, { name: type.name, error }];
-    assert.deepEqual(checkpoints, [completed]);
+    const entries = [{ name: click.name, result: { tabId, action: 'click', dispatched: true } }];
+    assert.deepEqual(checkpoints, [entries]);
     if (outcome === 'cancel') signal.abort();
     else await approve(false);
     assert.deepEqual(await batch, { complete: false, entries, failedTool: type.name,
       error: 'Action declined, cancelled, or timed out.' });
-    assert.deepEqual(checkpoints, [completed, entries]);
+    assert.deepEqual(checkpoints, [entries]);
     assert.deepEqual(control.stateFor(owner, tab).approvals, []);
     assert.equal(log.filter(({ kind }) => kind === 'act').length, 1);
   });

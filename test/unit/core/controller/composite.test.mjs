@@ -166,3 +166,20 @@ test('a batch can report failure and continue to later steps, while cancellation
   assert.equal(continued.complete, false);
   assert.deepEqual(continued.entries, result.entries);
 });
+
+test('a fail-fast batch keeps its completed receipts and reports the failed tool at the top level', async () => {
+  const read = { name: 'browser_list_tabs', arguments: {} };
+  const click = { name: 'browser_click', arguments: {} };
+  const result = { tabs: [] };
+  const run = test.mock.fn(async (name) => {
+    if (name === click.name) throw new Error('Failed');
+    return result;
+  });
+  assert.deepEqual(await batch(run, [read, click, read]), {
+    complete: false,
+    entries: [{ name: read.name, result }],
+    failedTool: click.name,
+    error: 'Failed',
+  });
+  assert.equal(run.mock.callCount(), 2);
+});
