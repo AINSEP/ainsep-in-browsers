@@ -97,7 +97,7 @@ test('screenshot pointer requires a reviewed recheck and consumes the picture', 
     },
     async pointer({ start, end, approve, check }) {
       await check();
-      await approve({ start: await start(), end: await end(), session: { send() {} } });
+      await approve({ start: await start(), end: await end(), session: { send() {} }, captureImage: (run) => run() });
       await check();
       await start();
       sent++;

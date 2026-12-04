@@ -211,10 +211,11 @@ function pointerPoints(point, end, bounds) {
 async function approvePicturePointer(
   context,
   { owner, scope, picture, bounds, gesture, points, check, signal },
-  { start, end: finish, session },
+  { start, end: finish, session, captureImage },
 ) {
   const { tabId } = scope;
-  const verifyImage = () => checkPictureImage(context.capture, { scope, picture, bounds, check, signal, session });
+  const verifyImage = () =>
+    checkPictureImage(context.capture, { scope, picture, bounds, check, signal, session, captureImage });
   await verifyImage();
   const verb = {
     click: 'Click',
@@ -248,18 +249,20 @@ async function approvePicturePointer(
   await verifyImage();
 }
 
-async function checkPictureImage(capture, { scope, picture, bounds, check, signal, session }) {
+async function checkPictureImage(port, { scope, picture, bounds, check, signal, session, captureImage }) {
   const { tabId } = scope;
-  const currentImage = await capture.screenshot({
-    tabId,
-    origin: scope.origin,
-    documentId: scope.documentId,
-    signal,
-    imageBytes: picture.imageBytes,
-    region: picture.region,
-    elementRef: picture.elementRef,
-    session,
-  });
+  const currentImage = await captureImage(() =>
+    port.screenshot({
+      tabId,
+      origin: scope.origin,
+      documentId: scope.documentId,
+      signal,
+      imageBytes: picture.imageBytes,
+      region: picture.region,
+      elementRef: picture.elementRef,
+      session,
+    }),
+  );
   if (
     currentImage.data !== picture.data ||
     (picture.elementRef && JSON.stringify(currentImage.region) !== JSON.stringify(bounds))
