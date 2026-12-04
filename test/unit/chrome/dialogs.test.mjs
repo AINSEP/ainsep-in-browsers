@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { acquireDebugger } from '../../../src/chrome/debugger-lease.js';
 import { createDialogTracker } from '../../../src/chrome/dialogs.js';
+import { createInteractionDriver } from '../../../src/chrome/interactions.js';
 import { createController } from '../../../src/core/controller/index.js';
 
 const origin = 'https://fixture.test';
@@ -22,6 +23,7 @@ function fixture(options) {
       async sendCommand(target, method, params) {
         calls.push(['command', target, method, params]);
         if (method === 'Page.enable' && !state.enabled) throw new Error('Fixture cannot enable dialog events');
+        return state.onCommand?.(method, params);
       },
     },
   };
@@ -198,5 +200,159 @@ for (const invalidate of ['lost grant', 'release', 'Stop all', 'navigation', 'co
     assert.deepEqual(calls.filter(([method]) => method === 'attach' || method === 'detach'), [
       ['attach', { tabId }], ['detach', { tabId }],
     ]);
+  });
+}
+
+const inputPoint = { x: 12, y: 30, role: 'button', label: 'Open dialog' };
+const inputTarget = { role: inputPoint.role, label: inputPoint.label, signature: 'same' };
+const inputTab = { id: tabId, url: origin + '/' };
+const dialogGuard = { message: 'Handle the Chrome dialog before using other tools in this tab.' };
+
+function inputPage(probes) {
+  return {
+    tab: async () => inputTab,
+    hasAccess: async () => true,
+    frames: async () => [
+      { frameId: 0, documentId: 'main', documentLifecycle: 'active', url: inputTab.url },
+      { frameId: 1, parentFrameId: 0, parentDocumentId: 'main', documentId: 'child', documentLifecycle: 'active', url: 'https://frame.test/' },
+    ],
+    async runInPage(_id, _documentId, { kind, snapshotId }) {
+      probes.push(kind);
+      if (kind === 'snapshot') return { title: 'Fixture', elements: [{ ...inputTarget, ref: snapshotId + ':1' }] };
+      if (kind === 'inspect' || kind === 'pointer-inspect') return inputTarget;
+      if (kind === 'pointer-point' || kind === 'picture-point') return inputPoint;
+      if (kind === 'key-focus' || kind === 'key-verify') return;
+      assert.fail(`Unexpected page operation: ${kind}`);
+    },
+  };
+}
+
+async function inputController(t, { duringRecheck = false } = {}) {
+  const env = fixture();
+  const { api, tracker, open } = env;
+  t.after(() => tracker.stop(tabId));
+  const probes = [];
+  let rechecks = 0;
+  const owner = 'sidebar';
+  const controller = createController({
+    dialogs: tracker,
+    nativeInput: createInteractionDriver(api),
+    browser: inputPage(probes),
+    capture: {
+      async screenshot({ pictureId, session }) {
+        if (session) {
+          assert.equal(tracker.observed(tabId), undefined, 'an open dialog can block the image recheck');
+          if (++rechecks === 2 && duringRecheck) open();
+        }
+        return {
+          width: 100, height: 100, viewport: { width: 100, height: 100 },
+          mimeType: 'image/jpeg', data: 'fixture', pointerReady: Boolean(pictureId),
+        };
+      },
+    },
+  });
+  const call = (name, args) => controller.call(owner, name, { tabId, ...args });
+  controller.connect(owner, 'Fixture');
+  await controller.share({ tabId, origin, owner, panel: owner });
+  const [embedded] = await controller.embeddedFrames(tabId);
+  await controller.shareEmbedded({ ...embedded, tabId, enabled: true });
+  await call('browser_dialog', { action: 'watch' });
+  const { frames } = await call('browser_snapshot');
+  const [ref, childRef] = frames.map((frame) => frame.elements[0].ref);
+  return { ...env, controller, call, ref, childRef, probes, owner };
+}
+
+async function approveInput({ controller, owner }, whilePending = () => {}) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const [review] = controller.stateFor(owner, inputTab).approvals;
+    if (review) {
+      whilePending();
+      controller.finishApproval(review.id, true);
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.fail('The action did not request approval.');
+}
+
+async function screenshotClick(env) {
+  const screenshot = env.call('browser_screenshot');
+  await approveInput(env);
+  const { screenshotId } = await screenshot;
+  const { x, y } = inputPoint;
+  return { screenshotId, gesture: 'click', point: { x, y } };
+}
+
+const inputActions = {
+  keyboard: ({ call, ref }) => call('browser_press', { ref, key: 'Enter', native: true }),
+  pointer: ({ call, ref }) => call('browser_click', { ref, gesture: 'click' }),
+  'DOM click': ({ call, ref }) => call('browser_click', { ref }),
+  'embedded DOM click': ({ call, childRef }) => call('browser_click', { ref: childRef }),
+};
+
+function inputCommands(calls) {
+  return calls.filter(([, , method]) => method?.startsWith('Input.'));
+}
+
+async function assertOnlyWatchRemains({ api, calls, tracker }) {
+  const status = tracker.status(tabId);
+  assert.equal(status.watching, true);
+  assert.equal(status.dialog.type, 'confirm');
+  assert.equal(status.dialog.message, 'Continue?');
+  const next = await acquireDebugger(api, { tabId, kind: 'operation' });
+  await next.close();
+  assert.deepEqual(calls.filter(([method]) => method === 'attach' || method === 'detach'), [['attach', { tabId }]]);
+}
+
+for (const input of [...Object.keys(inputActions), 'screenshot pointer']) {
+  test(`${input} rejects a dialog opened while approval is pending`, { timeout: 3_000 }, async (t) => {
+    const env = await inputController(t);
+    const opening = t.mock.method(env.tracker, 'opening');
+    const result = input === 'screenshot pointer'
+      ? env.call('browser_pointer', await screenshotClick(env))
+      : inputActions[input](env);
+    const rejected = assert.rejects(result, dialogGuard);
+    await approveInput(env, () => {
+      assert.equal(opening.mock.callCount(), 0, 'the approval must come before listening for action dialogs');
+      env.open();
+    });
+    await rejected;
+    assert.equal(opening.mock.callCount(), 0);
+    assert.deepEqual(inputCommands(env.calls), []);
+    assert.ok(!env.probes.includes('act'));
+    await assertOnlyWatchRemains(env);
+  });
+}
+
+test('screenshot pointer checks for dialogs again after rechecking the approved image', { timeout: 3_000 }, async (t) => {
+  const env = await inputController(t, { duringRecheck: true });
+  const result = env.call('browser_pointer', await screenshotClick(env));
+  const rejected = assert.rejects(result, dialogGuard);
+  await approveInput(env);
+  await rejected;
+  assert.deepEqual(inputCommands(env.calls), []);
+  await assertOnlyWatchRemains(env);
+});
+
+for (const [input, eventType] of [['keyboard', 'keyDown'], ['pointer', 'mousePressed']]) {
+  test(`approved native ${input} returns a queued dialog and keeps the real watch attached`, { timeout: 3_000 }, async (t) => {
+    const env = await inputController(t);
+    const reply = Promise.withResolvers();
+    t.after(() => reply.resolve());
+    env.state.onCommand = (_method, params) => {
+      if (params?.type === eventType) {
+        env.open();
+        return reply.promise;
+      }
+    };
+    const result = inputActions[input](env);
+    await approveInput(env);
+    const { dispatched, requiresDialog, observed } = await result;
+    assert.deepEqual({ dispatched, requiresDialog, observed }, {
+      dispatched: 'queued', requiresDialog: true,
+      observed: `A JavaScript dialog opened during ${input} input. Handle it before continuing.`,
+    });
+    assert.equal(inputCommands(env.calls).at(-1)[3].type, eventType);
+    await assertOnlyWatchRemains(env);
   });
 }

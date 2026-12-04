@@ -1,6 +1,6 @@
 import { safeUrl, webUrl } from '../urls.js';
 import { ask } from './approvals.js';
-import { documentScope, frameScope, mapPoint } from './scopes.js';
+import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
 import { getShared, record, release, share, tabChanged } from './sessions.js';
 
 export const actionNames = Object.freeze({
@@ -28,10 +28,12 @@ export async function act(context, owner, name, args, signal) {
   let requireLocalPoint;
   if (frame) {
     await frame.check();
+    assertNoObservedDialog(dialogs, tabId);
     requireLocalPoint = await browser.runInPage(tabId, entry.documentId, embeddedActionRequest(request, target));
     await mapPoint(context, frame, requireLocalPoint);
     signal?.throwIfAborted();
   }
+  assertNoObservedDialog(dialogs, tabId);
   const opening = dialogs?.opening(tabId);
   try {
     const dispatch = browser.runInPage(tabId, entry.documentId, {
