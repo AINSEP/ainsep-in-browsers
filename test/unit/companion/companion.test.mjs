@@ -421,3 +421,18 @@ test('cancelling after the last file chunk prevents the upload call from posting
     false,
   );
 });
+
+test('handoff wait uses no tool deadline and remains cancellable', async (t) => {
+  const { server, native, ready, messages, timers } = await fixture(t);
+  ready();
+  const client = server.connect({ type: 'invalid' });
+  client.receive(null);
+  assert.ok(!messages.some(({ type }) => type === 'session-start'));
+  client.receive({ type: 'call', id: 'handoff-wait', name: 'browser_handoff', args: { tabId: 7, action: 'wait' } });
+  const [{ id, owner }] = messages.filter(({ type }) => type === 'call');
+  assert.equal(timers.size, 0);
+  client.receive({ type: 'cancel', id: 'handoff-wait' });
+  assert.deepEqual(messages.at(-1), { type: 'cancel', id, owner });
+  native({ type: 'result', id, result: { tabId: 7, status: 'ready' } });
+  assert.deepEqual(client.sent, []);
+});

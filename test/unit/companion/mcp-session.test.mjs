@@ -77,11 +77,12 @@ test('MCP reports JSON-RPC errors, advertises its platform tools, and rejects in
   const tools = (await request(5, 'tools/list')).result.tools;
   assert.ok(tools.some(({ name }) => name === 'browser_snapshot'));
   assert.ok(tools.some(({ name }) => name === 'browser_pointer'));
-  assert.ok(!tools.some(({ name }) => name === 'browser_diagnostics'));
+  assert.ok(tools.some(({ name }) => name === 'browser_diagnostics'));
+  assert.ok(!tools.some(({ name }) => name === 'browser_dialog'));
   const tabId = 7;
   const ref = '00000000-0000-4000-8000-000000000000:1';
   for (const [id, params, reason] of [
-    [6, { name: 'browser_diagnostics', arguments: { tabId: 7 } }, /unavailable/],
+    [6, { name: 'browser_dialog', arguments: { tabId: 7, action: 'watch' } }, /unavailable/],
     [7, { name: 'browser_snapshot', arguments: { unexpected: true } }, /invalid|unexpected|required/i],
     [8, { name: 'browser_press', arguments: { tabId, ref, key: 'Tab', shift: false } }, /^This key or modifier requires native input\.$/],
     [9, { name: 'browser_batch', arguments: { steps: [
@@ -420,4 +421,39 @@ test('the host refuses an older extension handshake', async (t) => {
   assert.deepEqual(messages, [{ type: 'hello', version: bridgeVersion, confirmsReady: true }]);
   await request(1, 'initialize');
   assert.match((await request(2, 'tools/call', { name: readStep.name })).result.content[0].text, /connect the local companion/);
+});
+
+test('a timed-out typed form keeps each validated field outcome', async (t) => {
+  const fields = [{ label: 'One', value: 'text' }, { label: 'Two', value: false }, { label: 'Three', value: 10 }];
+  const { host, checkpoint, result, clock } = await timedCall(t, 'browser_form_fill', { args: { tabId, fields } });
+  const first = { field: 1, dispatched: true, verified: true };
+  const second = { field: 2, dispatched: 'unknown', error: 'The tab stopped responding.' };
+  const third = { field: 3, dispatched: false, error: 'Manual entry.' };
+  const entries = [first, second, third];
+  host.reply(checkpoint([first]));
+  host.reply(checkpoint([first, second]));
+  for (const invalid of [
+    { ...third, field: 4 },
+    { ...third, error: 'x'.repeat(1200) },
+    { ...third, error: false },
+    { ...third, value: 'unexpected' },
+    { field: 3, dispatched: 1, error: 'bad dispatch' },
+    { field: 3, dispatched: true, verified: 'yes' },
+    { field: 3, dispatched: true, verified: true, extra: true },
+  ]) host.reply(checkpoint([first, second, invalid]));
+  host.reply(checkpoint([...entries, third]));
+  host.reply(checkpoint(entries));
+  clock.advance(330_000);
+  assertStructured(await result(2), { complete: false, entries, status: 'inspect_before_continuing', error: partialError, tabId });
+});
+
+test('a batch timeout can report an attempt that returned an error', async (t) => {
+  const { host, checkpoint, result, clock } = await timedCall(t, 'browser_batch', { args: batchArgs });
+  const entries = [{ name: clickStep.name, error: 'Element disappeared.' }];
+  host.reply(checkpoint([{ ...entries[0], extra: true }]));
+  host.reply(checkpoint(entries));
+  clock.advance(220_000);
+  assertStructured(await result(2), {
+    complete: false, entries, status: 'inspect_before_continuing', error: partialError, failedTool: typeStep.name,
+  });
 });

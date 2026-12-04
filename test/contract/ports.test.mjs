@@ -23,6 +23,7 @@ const required = {
     'activeTab',
     'frames',
     'hasAccess',
+    'observeNetwork',
     'navigate',
     'goBack',
     'goForward',
@@ -35,6 +36,7 @@ const required = {
     'forgetOwner',
     'setAgentGlow',
     'runInPage',
+    'runInFrames',
     'frameGeometry',
     'pageText',
     'resizeWindow',
@@ -115,15 +117,37 @@ function verifyOptional(ports) {
   assert.equal(typeof ports.capture?.open === 'function', tools.has('browser_screenshot'));
   assert.equal(typeof ports.dialogs === 'function', tools.has('browser_dialog'));
   assert.equal(typeof ports.diagnostics === 'function', tools.has('browser_diagnostics'));
-  if (ports.recording) assert.ok(tools.has('browser_screenshot'), 'recording requires screenshots');
+  verifyAgentTools(ports, tools);
   assert.equal(typeof ports.files.exportPdf === 'function', tools.has('browser_pdf'));
   // The page tree read runs through the required page port, so every browser that can run page code advertises it.
   assert.equal(typeof ports.browser.runInPage === 'function', tools.has('browser_read_page'));
+  assert.equal(typeof ports.browser.fillField === 'function', tools.has('browser_form_fill'));
   const upload = tools.get('browser_upload');
   assert.ok(upload.inputSchema.properties.paths, 'both companion profiles accept local upload paths');
   verifyDevtools(ports.devtools, tools);
   // browser_open uses the required tab members, so every engine that loads must advertise it.
   assert.ok(tools.has('browser_open'), 'advertise agent-opened tabs');
+}
+
+function verifyAgentTools(ports, tools) {
+  assert.equal(typeof ports.recording?.create === 'function', tools.has('browser_record'));
+  if (ports.recording) {
+    assert.ok(tools.has('browser_screenshot'), 'recording requires masked capture');
+    for (const member of ['start', 'add', 'finish', 'discard', 'export']) {
+      assert.equal(typeof ports.recording.encode[member], 'function');
+    }
+  }
+  assert.equal(typeof ports.storage.local.set, 'function', 'shortcuts share the existing profile store');
+  assert.equal(typeof ports.browser.runInPage, 'function', 'handoff can verify the new document');
+  for (const name of [
+    'browser_shortcuts',
+    'browser_handoff',
+    'list_connected_browsers',
+    'select_browser',
+    'switch_browser',
+  ]) {
+    assert.ok(tools.has(name), name);
+  }
 }
 
 function verifyDevtools(devtools, tools) {
@@ -135,9 +159,9 @@ function verifyDevtools(devtools, tools) {
   }
 }
 
-for (const [name, label, buildPorts] of [
-  ['chrome', 'AINSEP in Chrome', createChromePorts],
-  ['firefox', 'AINSEP in Firefox', createFirefoxPorts],
+for (const [name, label, buildPorts, toolCount] of [
+  ['chrome', 'AINSEP in Chrome', createChromePorts, 47],
+  ['firefox', 'AINSEP in Firefox', createFirefoxPorts, 45],
 ]) {
   test(`${label} exposes the required ports and exactly its advertised browser capabilities`, () => {
     const { api } = fakeApi(name);
@@ -147,6 +171,7 @@ for (const [name, label, buildPorts] of [
     const ports = buildPorts(api);
     assert.equal(ports.label, label);
     assert.deepEqual(ports.capabilities.tools(), platformTools(name));
+    assert.equal(ports.capabilities.tools().length, toolCount);
     verifyRequired(ports);
     verifyOptional(ports);
   });
@@ -400,4 +425,39 @@ test('Firefox revokes a pending download URL on the injected 120-second timer', 
   );
   timers[0].callback();
   await assert.rejects(fetch(blobUrl));
+});
+
+test('permitted frame observation uses all-frame injection and can fall back to exact documents', async () => {
+  const { api } = fakeApi('chrome');
+  const { browser } = createChromePorts(api);
+  const targets = [
+    { documentId: 'main', origin: 'https://fixture.test' },
+    { documentId: 'frame', origin: 'https://other.test' },
+  ];
+  const operation = { kind: 'rank-find', query: 'Continue' };
+  const frame = { documentId: 'main', result: { matches: [] } };
+  const executeScript = test.mock.fn(async () => [frame]);
+  api.scripting = { executeScript };
+  assert.deepEqual(await browser.runInFrames(7, targets, operation), [frame]);
+  assert.deepEqual(executeScript.mock.calls[0].arguments, [
+    {
+      target: { tabId: 7, allFrames: true },
+      func: operateOnDocument,
+      args: [{ ...operation, origins: ['https://fixture.test', 'https://other.test'] }],
+    },
+  ]);
+  api.scripting.executeScript = async ({ target, args }) => {
+    if (target.allFrames || target.documentIds[0] === 'frame') throw new Error('Host access unavailable');
+    assert.equal(args[0].origin, 'https://fixture.test');
+    return [frame];
+  };
+  assert.deepEqual(await browser.runInFrames(7, targets, operation), [frame]);
+  api.scripting.executeScript = async ({ args }) => {
+    assert.deepEqual(args[0], { origin: 'https://fixture.test', label: 'Name', value: 'Ada', kind: 'form-field' });
+    return [{ documentId: 'main', result: { verified: true } }];
+  };
+  assert.deepEqual(
+    await browser.fillField(7, 'main', { origin: 'https://fixture.test', label: 'Name', value: 'Ada' }),
+    { verified: true },
+  );
 });

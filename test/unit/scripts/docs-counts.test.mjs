@@ -17,7 +17,7 @@ test('the parity audit and guides match the current tool catalog', async () => {
   const firefox = names('firefox');
 
   const gap = parity.match(
-    /Firefox advertises (\d+) of the ([\d.]+) Chrome build's (\d+) MCP tools\. The absent tools are ([^.]+)\./,
+    /Firefox advertises (\d+) of the ([\d.]+) Chrome build's (\d+) MCP tools\. The absent tools? (?:is|are) ([^.]+)\./,
   );
   assert.ok(gap, 'docs/parity.md states the Firefox tool gap');
   assert.deepEqual([Number(gap[1]), gap[2], Number(gap[3])], [firefox.length, manifest.version, chrome.length]);
@@ -30,7 +30,7 @@ test('the parity audit and guides match the current tool catalog', async () => {
   assert.ok(readme.includes(`Chrome advertises ${chrome.length} MCP tools`));
   assert.ok(readme.includes(`Firefox advertises ${firefox.length} MCP tools`));
 
-  const table = [...extensionReadme.matchAll(/^\| `(browser_\w+)` \|/gm)].map(([, name]) => name);
+  const table = [...extensionReadme.matchAll(/^\| `(\w+)` \|/gm)].map(([, name]) => name);
   assert.deepEqual([...table].sort(), [...chrome].sort());
 });
 

@@ -204,3 +204,42 @@ test('page tree reads choose one start and continue with only a cursor', () => {
     assert.throws(() => validateCall('browser_read_page', { tabId, [key]: value }), { message: `Invalid ${key}.` });
   }
 });
+
+test('form fill, ranked find and condition waits validate their typed argument combinations', () => {
+  const tabId = 7;
+  const ref = '00000000-0000-4000-8000-000000000001:1';
+  const fill = (field) => validateCall('browser_form_fill', { tabId, fields: [field] });
+  for (const field of [
+    { ref, value: true },
+    { label: 'Range', value: 42 },
+    { label: 'Notes', value: '' },
+  ]) {
+    assert.deepEqual(fill(field).fields, [field]);
+  }
+  for (const field of [{ value: 'x' }, { ref, label: 'Both', value: 'x' }, { ref, value: Infinity }]) {
+    assert.throws(() => fill(field), /either a ref or a label/);
+  }
+  assert.throws(() => fill({ ref, value: ['invalid'] }), /Invalid fields/);
+  const wait = (fields) => validateCall('browser_wait', { tabId, ...fields });
+  for (const fields of [
+    { until: 'url_changed', url: 'https://fixture.test/' },
+    { until: 'network_idle' },
+    { ref, until: 'checked' },
+    { ref, until: 'value', value: '' },
+    { query: 'Text', frameId: 0, until: 'absent' },
+  ])
+    assert.deepEqual(wait(fields), { tabId, ...fields });
+  for (const fields of [
+    { until: 'url_changed', query: 'Text' },
+    { until: 'url_changed', ref },
+    { until: 'url_changed', frameId: 0 },
+    { until: 'url_changed', value: 'text' },
+    { until: 'network_idle', url: 'https://fixture.test/' },
+  ])
+    assert.throws(() => wait(fields), /Tab waits/);
+  assert.throws(() => wait({ query: 'Text', until: 'enabled' }), /reference for element state/);
+  assert.throws(() => wait({ ref, until: 'value' }), /Provide a value/);
+  assert.throws(() => wait({ ref, value: 'unused' }), /Provide a value/);
+  assert.throws(() => wait({ ref, url: 'https://fixture.test/' }), /Provide a value/);
+  assert.throws(() => validateCall('browser_find', { tabId, query: 'Search', ref, frameId: 0 }), /element or a frame/);
+});

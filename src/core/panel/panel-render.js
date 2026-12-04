@@ -147,7 +147,11 @@ function renderHandoffs(active, handoffs, { $, button, document, notice, send })
         const request = document.createElement('article');
         request.className = 'review';
         const title = document.createElement('h2');
-        title.textContent = 'Your input is needed';
+        const steps = {
+          login: 'Sign in, then click Continue',
+          verification: 'Complete the verification, then click Continue',
+        };
+        title.textContent = steps[reason] ?? 'Complete the step, then click Continue';
         const site = document.createElement('p');
         site.className = 'secondary';
         site.textContent = `${label} · ${origin}`;
@@ -156,7 +160,7 @@ function renderHandoffs(active, handoffs, { $, button, document, notice, send })
         const actions = document.createElement('div');
         actions.className = 'actions';
         actions.append(
-          button('Resume session', () => send('resume-handoff', { handoffId: id, tabId }).catch(notice), 'primary'),
+          button('Continue', () => send('resume-handoff', { handoffId: id, tabId }).catch(notice), 'primary'),
         );
         request.append(title, site, details, actions);
         return request;
@@ -205,6 +209,7 @@ export function renderTab(next, controls) {
   screenshot?.render(own);
   renderAttachments($, active);
   elements.release.hidden = !active?.owner;
+  $('take-over').hidden = !active?.owner || handoffs.some(({ tabId }) => tabId === active.id);
   if (!own || readSnapshotTab() !== active?.id) elements.outline.hidden = true;
   renderShareRequests(active, requests, controls);
   renderEmbeddedFrames(active, embeds, controls);

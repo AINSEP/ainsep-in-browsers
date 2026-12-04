@@ -4,26 +4,35 @@ import { documentScope, frameScope } from './scopes.js';
 
 const encoder = new TextEncoder();
 
-export async function batch(
-  run,
-  steps,
-  /** @type {{signal?: AbortSignal, checkpoint?: (entries: object[]) => void}} */ { signal, checkpoint } = {},
-) {
+/** @param {{signal?: AbortSignal, checkpoint?: Function, continueOnError?: boolean}} [options] */
+export async function batch(run, steps, options = {}) {
+  const { signal, checkpoint, continueOnError } = options;
   const entries = [];
-  for (const { name, arguments: args } of steps) {
-    try {
-      signal?.throwIfAborted();
-      const result = await run(name, args, signal);
-      entries.push(batchReceipt(name, result));
-      checkpoint?.([...entries]);
-      if (stopsBatch(name, args, result)) {
-        return { complete: false, entries, status: 'inspect_before_continuing' };
-      }
-    } catch (error) {
-      return { complete: false, entries, failedTool: name, error: error.message };
-    }
+  let complete = true;
+  for (const step of steps) {
+    if (signal?.aborted) return { complete: false, entries, failedTool: step.name, error: signal.reason.message };
+    const outcome = await runStep(run, step, signal);
+    // A fail-fast reply keeps the failure at the top level and preserves earlier receipts.
+    if (!continueOnError && Object.hasOwn(outcome.entry, 'error'))
+      return { complete: false, entries, ...outcome.failure };
+    entries.push(outcome.entry);
+    checkpoint?.([...entries]);
+    if (!outcome.failure) continue;
+    complete = false;
+    if (!continueOnError) return { complete, entries, ...outcome.failure };
   }
-  return { complete: true, entries };
+  return { complete, entries };
+}
+
+async function runStep(run, { name, arguments: args }, signal) {
+  try {
+    const result = await run(name, args, signal);
+    const entry = batchReceipt(name, result);
+    const failure = stopsBatch(name, args, result) ? { status: 'inspect_before_continuing' } : undefined;
+    return { entry, failure };
+  } catch (error) {
+    return { entry: { name, error: error.message }, failure: { failedTool: name, error: error.message } };
+  }
 }
 
 function batchReceipt(name, result) {
@@ -97,4 +106,40 @@ export async function fillForm(context, owner, { input, signal, dispatchTabTool,
     }
   }
   return { tabId, complete: true, entries };
+}
+
+export async function fillFields(context, owner, { input, signal, checkpoint }) {
+  const { tabId, fields } = input;
+  const main = await documentScope(context, owner, tabId);
+  const state = context.tabs.get(tabId);
+  const entries = [];
+  for (const [index, field] of fields.entries()) {
+    signal?.throwIfAborted();
+    const outcome = await fillField(context, owner, { field, main, state });
+    entries.push({ field: index + 1, ...outcome });
+    checkpoint?.([...entries]);
+  }
+  return { tabId, complete: entries.every(({ verified }) => verified), entries };
+}
+
+async function fillField(context, owner, { field, main, state }) {
+  const { tabId } = main;
+  const entry = state.refs.get(field.ref);
+  if (field.ref && !entry) return { dispatched: false, error: 'Stale or unknown form reference.' };
+  let dispatched = false;
+  try {
+    await main.check();
+    const scope = entry?.embedded
+      ? await frameScope(context, owner, { tabId, target: entry, preparedScope: main })
+      : main;
+    dispatched = true;
+    const result = await context.browser.fillField(tabId, entry?.documentId ?? scope.documentId, {
+      ...field,
+      origin: scope.origin,
+    });
+    await scope.check();
+    return result;
+  } catch (error) {
+    return { dispatched: dispatched && error.name !== 'PageOperationError' ? 'unknown' : false, error: error.message };
+  }
 }

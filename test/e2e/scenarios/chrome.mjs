@@ -122,11 +122,13 @@ export async function startChrome(session, manifest) {
     entry: packageFiles.entry,
     home: scratch,
     browser: target,
+    profile: session.profileAlias,
     userDataDir: profile,
   });
   captureNativeStderr(plan, session);
   await registerBrowser(plan);
   const send = await startProtocol(executable, session);
   const views = await openTargets(send, { manifest, extensionId, session });
-  return { ...views, target };
+  await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: scratch });
+  return { ...views, target, profile: session.profileAlias };
 }

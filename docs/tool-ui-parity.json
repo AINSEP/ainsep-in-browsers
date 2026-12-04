@@ -48,6 +48,10 @@
     "ui": "Check the target fields, then enter text, select options, or set checkboxes directly on the page in order."
   },
   {
+    "tool": "browser_form_fill",
+    "ui": "Enter the individual values directly into fields on the page. The sidebar has no multi-field entry control."
+  },
+  {
     "tool": "browser_list_attachments",
     "ui": "Activate the shared tab and look for the staged filenames next to Clear files under Settings > Current tab. File IDs are used by the MCP session."
   },
@@ -64,8 +68,28 @@
     "ui": "On the live page, move the pointer to the location shown in the screenshot and click, double-click, right-click, hover, or drag directly."
   },
   {
+    "tool": "browser_record",
+    "ui": "In Chrome, use Settings > Visual recording to record, stop, preview and download a masked clip. The MCP tool also accepts a viewport region."
+  },
+  {
+    "tool": "browser_shortcuts",
+    "ui": "Open Settings > Shortcuts and workflows to save prompts, edit saved shortcuts, run them, or delete them."
+  },
+  {
+    "tool": "list_connected_browsers",
+    "reason": "The local companion discovers connected browser and profile aliases. Each sidebar shows the connection in its own browser."
+  },
+  {
+    "tool": "select_browser",
+    "reason": "Selects the destination for one MCP session. In the browser UI, open the sidebar in the desired browser profile."
+  },
+  {
+    "tool": "switch_browser",
+    "reason": "Changes the destination for one MCP session. In the browser UI, move to the desired browser profile."
+  },
+  {
     "tool": "browser_handoff",
-    "ui": "When the session requests a handoff, read the Your input is needed card, complete the step in the active tab, then choose Resume session. The card is the visible indication that the tab is paused."
+    "ui": "When the session requests a handoff, read the Your input is needed card, complete the step in the active tab, then choose Continue. The card is the visible indication that the tab is paused."
   },
   {
     "tool": "browser_navigate",

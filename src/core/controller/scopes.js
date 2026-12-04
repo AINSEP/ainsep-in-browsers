@@ -1,3 +1,4 @@
+import { withAgentGlowHidden } from './agent-glow.js';
 import { frameChain } from '../frame-chain.js';
 import { webUrl } from '../urls.js';
 import { getShared, record } from './sessions.js';
@@ -121,7 +122,7 @@ export async function documentScope(context, owner, tabId) {
 }
 
 /**
- * @typedef {{frameId?: number, documentId?: string, origin?: string, embedded?: boolean}} FrameTarget
+ * @typedef {{frameId?: number, documentId?: string, origin?: string, embedded?: boolean, observe?: boolean}} FrameTarget
  */
 export async function frameScope(
   context,
@@ -148,10 +149,14 @@ export async function frameScope(
     await scope.check();
     const current = (await browser.frames(tabId)) ?? [];
     const chain = frameChain(current, documentId);
-    const { root, leaf } = currentFrameChain(chain, state, { documentId: scope.documentId, origin });
+    const { root, leaf } = currentFrameChain(chain, state, {
+      documentId: scope.documentId,
+      origin,
+      observe: target.observe,
+    });
     for (const frame of forPointer ? chain : [leaf]) {
       const url = webUrl(frame.url);
-      if (!allowedFrame(state, frame, root) || !url || !(await browser.hasAccess(url))) {
+      if ((!target.observe && !allowedFrame(state, frame, root)) || !url || !(await browser.hasAccess(url))) {
         throw new Error('Share the embedded document and its parent frames before interacting.');
       }
     }
@@ -162,10 +167,14 @@ export async function frameScope(
   return { tabId, documentId, origin, check };
 }
 
-function currentFrameChain(chain, state, { documentId, origin }) {
+function currentFrameChain(chain, state, { documentId, origin, observe }) {
   const root = chain.at(-1);
   const leaf = chain[0];
-  if (root?.documentId !== documentId || webUrl(leaf?.url)?.origin !== origin || !allowedFrame(state, leaf, root))
+  if (
+    root?.documentId !== documentId ||
+    webUrl(leaf?.url)?.origin !== origin ||
+    (!observe && !allowedFrame(state, leaf, root))
+  )
     throw new Error('The embedded document changed or its access was released.');
   return { root, leaf };
 }
@@ -192,10 +201,12 @@ export async function mapPoint(context, scope, localPoint) {
   return point;
 }
 
-export async function visualScope(context, tabId) {
+export async function visualScope(context, tabId, owner) {
   const { tabs, browser } = context;
   const state = tabs.get(tabId);
   if (!state) throw new Error('Share this tab before recording.');
+  if (owner && state.owner !== owner) throw new Error('This tab is not shared with your session.');
+  if (state.handoff) throw new Error('Recording pauses while the user has control.');
   const scope = await documentScope(context, state.owner, tabId);
   // A new snapshot replaces element references without changing the recorded document.
   scope.check = async () => {
@@ -208,8 +219,30 @@ export async function visualScope(context, tabId) {
         frame.documentId === scope.documentId &&
         frame.url === current.url.href,
     );
-    if (state !== current.state || tabs.get(tabId) !== state || current.url.href !== scope.href || !samePage)
+    if (
+      state.handoff ||
+      state !== current.state ||
+      tabs.get(tabId) !== state ||
+      current.url.href !== scope.href ||
+      !samePage
+    )
       throw new Error('The recorded tab navigated or was released.');
   };
-  return { ...scope, grant: state };
+  return { ...scope, grant: state, capture: (run) => withAgentGlowHidden(context, tabId, run) };
+}
+
+// Read access follows browser host permissions while embedded writes use their existing grants.
+export async function observationTargets(browser, main) {
+  const frames = (await browser.frames(main.tabId)) ?? [];
+  const root = { documentId: main.documentId, frameId: 0, origin: main.origin, url: main.href, embedded: false };
+  const targets = [root];
+  for (const frame of frames) {
+    if (frame.frameId === 0 || !frame.documentId) continue;
+    const chain = frameChain(frames, frame.documentId);
+    const url = webUrl(frame.url);
+    if (chain.at(-1)?.documentId !== root.documentId || !url || !(await browser.hasAccess(url))) continue;
+    const embedded = chain.some((ancestor) => webUrl(ancestor.url)?.origin !== main.origin);
+    targets.push({ documentId: frame.documentId, frameId: frame.frameId, origin: url.origin, url: url.href, embedded });
+  }
+  return targets;
 }

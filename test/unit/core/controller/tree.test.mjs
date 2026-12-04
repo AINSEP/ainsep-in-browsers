@@ -30,10 +30,7 @@ test('a page tree read registers references and continues with a cursor in the s
     { ...local, frameId: 5, documentId: undefined },
     { ...local, frameId: 6, documentId: 'detached', parentFrameId: 99 },
   ];
-  const operations = treeReads(browser, [
-    { refs: [1, 2], nextOffset: 2 },
-    { refs: [1], truncated: true },
-  ]);
+  const operations = treeReads(browser, [{ refs: [1, 2], nextOffset: 2 }, { refs: [1], truncated: true }, {}, {}]);
   const first = await call('browser_read_page');
   const firstId = operations[0].snapshotId;
   assert.deepEqual(first, {
@@ -44,7 +41,11 @@ test('a page tree read registers references and continues with a cursor in the s
     tree: [{ role: 'text', name: 'root' }],
     nodeCount: 1,
     nextCursor: `${firstId}:2`,
-    frames: [{ frameId: 4, url: local.url }],
+    frameId: 0,
+    frames: [
+      { frameId: child.frameId, url: child.url },
+      { frameId: 4, url: local.url },
+    ],
   });
   assert.deepEqual(operations[0], {
     documentId: 'root',
@@ -58,7 +59,11 @@ test('a page tree read registers references and continues with a cursor in the s
   const next = await call('browser_read_page', { cursor: first.nextCursor });
   assert.deepEqual(operations[1].cursor, { id: firstId, offset: 2 }, 'continue the stored read');
   assert.notEqual(operations[1].snapshotId, firstId, 'number the next references under a new id');
-  assert.equal(next.nextCursor, undefined);
+  const embedded = await call('browser_read_page', { cursor: next.nextCursor });
+  assert.equal(embedded.frameId, child.frameId);
+  const last = await call('browser_read_page', { cursor: embedded.nextCursor });
+  assert.equal(last.frameId, local.frameId);
+  assert.equal(last.nextCursor, undefined);
   assert.equal(next.frames, undefined, 'list frames only on the first page of a main document read');
   assert.equal(next.truncated, true);
 
@@ -72,7 +77,7 @@ test('a page tree read registers references and continues with a cursor in the s
     /read expired/,
     'a newer read replaced it',
   );
-  await assert.rejects(call('browser_read_page', { ref: `${firstId}:2` }), /Stale or unknown/);
+  assert.equal((await call('browser_read_page', { ref: `${firstId}:2` })).url, root.url);
 });
 
 test('page tree reads pass filters, depth and element starts, and expire after a snapshot', async (t) => {
@@ -110,7 +115,7 @@ test('page tree reads target shared embedded frames by frame ID, reference and c
   await call('browser_read_page', { cursor: embedded.nextCursor });
   assert.equal(operations[1].documentId, child.documentId, 'continue in the embedded document');
   browser.hasAccess = async (url) => url.origin !== otherOrigin;
-  await assert.rejects(call('browser_read_page', { ref }), /Share the embedded document/);
+  await assert.rejects(call('browser_read_page', { ref }), /frame is no longer readable/);
   browser.hasAccess = async () => true;
   await call('browser_read_page', { ref });
   assert.equal(operations[2].documentId, child.documentId, 'start from an embedded element');
@@ -121,7 +126,7 @@ test('page tree reads target shared embedded frames by frame ID, reference and c
   assert.equal(main.url, root.url, 'frame 0 is the main document');
 });
 
-test('a page tree read in a same-origin frame keeps the main scope and tolerates a vanished frame list', async (t) => {
+test('a page tree read rejects a same-origin frame detached during the read', async (t) => {
   const { browser, state, root, call } = await controllerFixture(t);
   const local = { frameId: 4, parentFrameId: 0, parentDocumentId: 'root', documentId: 'local' };
   Object.assign(local, { documentLifecycle: 'active', url: origin + '/frame' });
@@ -137,8 +142,7 @@ test('a page tree read in a same-origin frame keeps the main scope and tolerates
     browser.frames = async () => (calls++ === 0 ? frames() : undefined);
     return { title: 'Local', tree: [], nodeCount: 0, refs: [] };
   };
-  const read = await call('browser_read_page', { ref });
-  assert.equal(read.url, '', 'report no URL once the frame is gone');
+  await assert.rejects(call('browser_read_page', { ref }), /embedded document changed/);
 });
 
 test('a tree reply fits in an MCP message with long document and frame URLs', async (t) => {
@@ -176,4 +180,11 @@ test('a fresh tree read preserves snapshot refs and tree refs from other documen
   // Replacing the main document tree leaves both types of unrelated refs alone.
   assert.equal((await call('browser_read_page', { ref: snapshotRef })).url, root.url);
   assert.equal((await call('browser_read_page', { ref: frameRef })).url, local.url);
+});
+
+test('page tree refuses a stale ref and a frame without host access', async (t) => {
+  const { browser, child, call } = await controllerFixture(t);
+  browser.hasAccess = async (url) => url.origin !== otherOrigin;
+  await assert.rejects(call('browser_read_page', { ref: `${id(99)}:1` }), /Stale or unknown/);
+  await assert.rejects(call('browser_read_page', { frameId: child.frameId }), /frame is no longer readable/);
 });

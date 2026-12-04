@@ -36,6 +36,17 @@ function visiblePointer(pointer, bounds) {
   return result;
 }
 
+function cropPointer(pointer, { viewport, clipped }) {
+  if (!pointer || !clipped) return pointer;
+  const result = {};
+  for (const [kind, sample] of Object.entries(pointer)) {
+    const x = (sample.x * viewport.width - clipped.x) / clipped.width;
+    const y = (sample.y * viewport.height - clipped.y) / clipped.height;
+    result[kind] = { ...sample, x, y };
+  }
+  return result;
+}
+
 function verifyFullPageImage(bitmap, clip, pixelRatio) {
   if (['width', 'height'].some((axis) => Math.abs(bitmap[axis] - clip[axis] * clip.scale * pixelRatio) > 1)) {
     throw new Error('Chrome returned unexpected full-page image dimensions. Try a viewport screenshot.');
@@ -78,7 +89,7 @@ async function captureFrame(api, target, frame) {
   const bitmap = await createImageBitmap(new Blob([bytes], { type: `image/${format}` }));
   const checkBitmap = fullPage ? (image) => verifyFullPageImage(image, clip, before.pixelRatio) : undefined;
   const rendered = await renderCapture(bitmap, { fullPage, before, clip, clipped, imageBytes, verify, checkBitmap });
-  return captureImage({ ...rendered, viewport, clipped, pointer }, { fullPage, before, initialPicture, finalPicture });
+  return captureImage({ ...rendered, viewport, clipped, pointer: cropPointer(pointer, { viewport, clipped }) }, { fullPage, before, initialPicture, finalPicture });
 }
 
 export async function openTabCapture(api, { tabId, origin, documentId, signal, imageBytes = maxImageBytes, region, pictureId, elementRef, fullPage, session }) {

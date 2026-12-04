@@ -7,11 +7,12 @@ function reportWorkflowAlarmError(error) {
   console.error(error instanceof Error ? error.message : 'Workflow alarm failed.');
 }
 
-function bindWorkflowEvents(events, workflows) {
+function bindWorkflowEvents(events, workflows, controller) {
   events.onAlarm((alarm) => {
     workflows.onAlarm(alarm).catch(reportWorkflowAlarmError);
   });
   events.onNavigationCompleted((event) => {
+    void controller.completeHandoffAfterNavigation(event);
     workflows.pageLoaded(event).catch(() => {});
   });
   events.onRecordedStep(workflows.receive);
@@ -45,6 +46,17 @@ function notifyPanels(panels) {
   }
 }
 
+function invalidateTab(tabId, reason, { visual, devtools, dialogs }) {
+  if (reason === 'navigating') {
+    void visual?.navigation(tabId);
+  } else {
+    void visual?.stopTab(tabId);
+    // Tracking continues across navigations of a shared tab. Reads filter by the current site.
+    void devtools?.stopLog(tabId).catch(() => {});
+  }
+  void dialogs?.stop(tabId)?.catch(() => {});
+}
+
 /** @param {import('./ports.js').Ports} ports */
 export function startBackground(ports, options = {}) {
   const { newId = () => crypto.randomUUID() } = options;
@@ -53,21 +65,18 @@ export function startBackground(ports, options = {}) {
   const notify = () => notifyPanels(panels);
   const dialogs = ports.dialogs?.(notify, options);
   const controller = createController(
-    { ...ports, dialogs },
+    {
+      ...ports,
+      dialogs,
+      shortcuts: { call: (input) => workflows.shortcut(input) },
+      recording: recording && { call: (input) => visual.call(input) },
+    },
     {
       ...options,
       onChange: notify,
+      onDisconnect: (owner) => visual?.disconnect?.(owner),
       onOperation: (event) => workflows.record(event),
-      onInvalidated: (tabId, reason) => {
-        if (reason === 'navigating') {
-          void visual?.navigation(tabId);
-        } else {
-          void visual?.stopTab(tabId);
-          // Tracking continues across navigations of a shared tab. Reads filter by the current site.
-          void ports.devtools?.stopLog(tabId).catch(() => {});
-        }
-        void dialogs?.stop(tabId)?.catch(() => {});
-      },
+      onInvalidated: (tabId, reason) => invalidateTab(tabId, reason, { visual, devtools: ports.devtools, dialogs }),
     },
   );
   const visual = recording?.create(controller, notify, options);
@@ -89,7 +98,7 @@ export function startBackground(ports, options = {}) {
     void visual?.stopTab(tabId);
   });
   bindTabEvents(events, { controller, notify, visual, dialogs });
-  bindWorkflowEvents(events, workflows);
+  bindWorkflowEvents(events, workflows, controller);
   ui.installActionBehavior();
   workflows.restoreAlarms().catch(reportWorkflowAlarmError);
   void native.restore();

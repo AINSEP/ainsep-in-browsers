@@ -39,6 +39,7 @@ const sharedAdditions = [
   'core/controller/composite.js',
   'core/controller/devtools.js',
   'core/controller/dispatch.js',
+  'core/controller/handoff.js',
   'core/controller/input-tools.js',
   'core/controller/native-tools.js',
   // Added for the page text and window resize tools.
@@ -56,6 +57,8 @@ const sharedAdditions = [
   'core/icons/48.png',
   // Phase 1.6 split the sidebar rendering out of panel-core.js.
   'core/panel/panel-render.js',
+  'core/panel/shortcut-editor.js',
+  'core/shortcuts.js',
   'core/page/page-text.js',
   'core/page/agent-glow.js',
   'core/panel-router.js',
@@ -97,6 +100,10 @@ const chromeChanges = {
     'platform/input-common.js',
     'platform/keyboard-input.js',
     'platform/wheel-input.js',
+    'platform/offscreen/clip-encoder.js',
+    'platform/offscreen/document.js',
+    'platform/visual/agent-recording.js',
+    'platform/visual/recording-files.js',
   ],
 };
 
@@ -154,6 +161,8 @@ const portableAdditions = [
   'src/package.json',
   'src/companion/ainsep.mjs',
   'src/companion/upload.mjs',
+  'src/companion/browser-discovery.mjs',
+  'src/companion/registration/socket-path.mjs',
   'src/protocol/capabilities.js',
   'src/protocol/keyboard.js',
   'src/protocol/limits.js',

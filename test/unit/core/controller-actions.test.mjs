@@ -20,6 +20,11 @@ async function fixture(t, extraPorts = {}) {
       async tab(id) { return active.get(id); },
       async hasAccess() { return state.access; },
       async frames(id) { return [{ frameId: 0, documentId: `doc-${id}`, documentLifecycle: 'active', url: active.get(id).url }]; },
+      async runInFrames(id, targets, operation) {
+        return Promise.all(targets.map(async ({ documentId }) => ({
+          documentId, result: await this.runInPage(id, documentId, operation),
+        })));
+      },
       async runInPage(id, documentId, operation) {
         assert.equal(id, tabId);
         assert.equal(documentId, 'doc-7');
@@ -32,9 +37,9 @@ async function fixture(t, extraPorts = {}) {
           if (state.actError) throw state.actError;
           return { dispatched: true };
         }
-        if (operation.kind === 'read-find') return { matches: state.findOversize
+        if (operation.kind === 'rank-find') return { matches: state.findOversize
           ? Array.from({ length: 10 }, () => ({ value: 'a'.repeat(120) }))
-          : [{ value: 'a', ref: state.currentRef }, { value: 'b', ref: 'invalid' }], omitted: false };
+          : [{ value: 'a', score: 3, ref: state.currentRef }, { value: 'b', score: 0 }], omitted: false };
         if (operation.kind === 'read-ref') return { role: 'button', enabled: true };
         if (operation.kind === 'wait-probe') return { matched: state.matched ?? false, omitted: state.scanLimited };
         assert.fail(`Unexpected ${operation.kind} page operation`);
@@ -75,7 +80,7 @@ async function fixture(t, extraPorts = {}) {
 test('the controller verifies current read refs and distinguishes a limited absence scan', async (t) => {
   const { state, call, snapshot, control } = await fixture(t);
   const ref = await snapshot();
-  assert.deepEqual((await call('browser_find', { query: 'Fixture' })).matches, [{ value: 'a', ref }, { value: 'b' }]);
+  assert.deepEqual((await call('browser_find', { query: 'Fixture' })).matches, [{ value: 'a', score: 3, ref, frameId: 0 }, { value: 'b', score: 0, frameId: 0 }]);
   assert.equal((await call('browser_element', { ref })).element.enabled, true);
   state.scanLimited = true;
   const limited = await call('browser_wait', { query: 'Fixture', until: 'absent', timeoutMs: 50 });

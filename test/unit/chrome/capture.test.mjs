@@ -578,3 +578,14 @@ test('a failed full-page mask cleanup leaves the original capture failure intact
     await session.close();
   }
 });
+
+test('recording capture translates pointer and click markers into the crop', async (t) => {
+  fakeGraphics(t);
+  const { api } = fixture();
+  const session = await openTabCapture(api, { ...scope, region: { x: 30, y: 10, width: 40, height: 40 } });
+  t.after(() => session.close());
+  const position = { x: 0.5, y: 0.375, ageMs: 30 };
+  const click = { x: 0.7, y: 0.375, ageMs: 90 };
+  const image = await session.frame(scope.documentId, async () => ({ position, click }));
+  assert.deepEqual(image.pointer, { position: { x: 0.5, y: 0.5, ageMs: 30 }, click: { x: 1, y: 0.5, ageMs: 90 } });
+});

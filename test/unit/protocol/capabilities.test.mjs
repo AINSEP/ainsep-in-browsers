@@ -22,9 +22,53 @@ test('capability profiles bind discovery and validation to the same browser', ()
   assert.deepEqual(firefox.tools(), platformTools('firefox'), 'the Firefox profile advertises its own catalogue');
   assert.equal(chrome.validateCall('browser_diagnostics', input), input, 'Chrome accepts its diagnostics arguments');
   assert.equal(firefox.validateCall('browser_screenshot', input), input, 'Firefox accepts its screenshot arguments');
+  assert.equal(firefox.validateCall('browser_diagnostics', input), input);
   assert.throws(
-    () => firefox.validateCall('browser_diagnostics', input),
-    { message: 'This tool is unavailable in Firefox.' },
-    'Firefox rejects diagnostics even when its arguments are otherwise valid',
+    () => firefox.validateCall('browser_dialog', { ...input, action: 'watch' }),
+    /Handle native JavaScript dialogs in the browser/,
   );
+});
+
+test('recording and shortcut action schemas keep their arguments tied to the operation', () => {
+  const chrome = capabilityProfile();
+  const firefox = capabilityProfile('firefox');
+  const id = '00000000-0000-4000-8000-000000000012';
+  const record = (input) => chrome.validateCall('browser_record', input);
+  const start = { action: 'start', tabId: 7, format: 'gif', region: { x: 0, y: 0, width: 20, height: 20 } };
+  assert.equal(record(start), start);
+  for (const input of [{ action: 'start' }, { ...start, recordingId: id }])
+    assert.throws(() => record(input), /tab ID/);
+  assert.throws(() => record({ action: 'export' }), /recording ID/);
+  assert.throws(() => record({ action: 'stop', recordingId: id, tabId: 7 }), /recording ID/);
+  assert.deepEqual(record({ action: 'stop', recordingId: id }), { action: 'stop', recordingId: id });
+  assert.throws(() => firefox.validateCall('browser_record', start), /Clip recording is unavailable in Firefox/);
+
+  const shortcut = (input) => firefox.validateCall('browser_shortcuts', input);
+  const recipe = (step) => ({ url: 'https://fixture.test/', steps: [{ path: '/', ...step }] });
+  const save = { action: 'save', name: 'Test' };
+  for (const input of [{ action: 'list', shortcutId: id }, { action: 'edit' }, { ...save, shortcutId: id }])
+    assert.throws(() => shortcut(input), /Provide a shortcut ID/);
+  for (const input of [{ ...save }, { ...save, name: undefined, prompt: 'text' }])
+    assert.throws(() => shortcut(input), /Provide a name|Invalid name/);
+  assert.throws(() => shortcut({ ...save, prompt: 'text', recipe: recipe({ action: 'navigate' }) }), /either a prompt/);
+  assert.throws(() => shortcut({ action: 'edit', shortcutId: id }), /name or content/);
+  assert.throws(() => shortcut({ action: 'list', name: 'name' }), /only when saving/);
+  assert.throws(() => shortcut({ action: 'list', tabId: 7 }), /only when running/);
+  assert.throws(() => shortcut({ ...save, recipe: recipe({ action: 'click', role: 'button' }) }), /role and label/);
+  assert.throws(() => shortcut({ ...save, recipe: recipe({ action: 'click' }) }), /role and label/);
+  assert.throws(
+    () => shortcut({ ...save, recipe: recipe({ action: 'select', role: 'combobox', label: 'Mode' }) }),
+    /option label/,
+  );
+  for (const step of [{ action: 'navigate' }, { action: 'select', role: 'combobox', label: 'Mode', option: 'Auto' }]) {
+    const input = { ...save, recipe: recipe(step) };
+    assert.equal(shortcut(input), input);
+  }
+  assert.deepEqual(shortcut({ ...save, prompt: 'Test' }), { ...save, prompt: 'Test' });
+  assert.deepEqual(shortcut({ action: 'run', shortcutId: id, tabId: 7, values: { 1: 'new' } }), {
+    action: 'run',
+    shortcutId: id,
+    tabId: 7,
+    values: { 1: 'new' },
+  });
 });

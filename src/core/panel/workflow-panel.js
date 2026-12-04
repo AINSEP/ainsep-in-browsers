@@ -1,3 +1,5 @@
+import { bindShortcutEditor } from './shortcut-editor.js';
+
 const frequencies = [[0, 'Unscheduled'], [60, 'Hourly'], [1440, 'Daily'], [10080, 'Weekly']];
 
 /**
@@ -9,10 +11,11 @@ const frequencies = [[0, 'Unscheduled'], [60, 'Hourly'], [1440, 'Daily'], [10080
  * @property {(type: string, fields?: object) => Promise<unknown>} [send]
  * @property {(error?: string | Error) => void} [notice]
  * @property {(label: string, handler: (event: MouseEvent) => void, className?: string) => HTMLButtonElement} [button]
+ * @property {(prompt: string) => void} [runPrompt]
  * @property {() => {active?: {id: number, owner?: string}}} [readView]
  */
 
-export function bindWorkflowPanel(ports, /** @type {WorkflowPanelOptions} */ { document, makeOption, readForm, confirm, send, notice, button, readView } = {}) {
+export function bindWorkflowPanel(ports, /** @type {WorkflowPanelOptions} */ { document, makeOption, readForm, confirm, send, notice, button, readView, runPrompt } = {}) {
   const $ = (id) => document.getElementById(id);
   const dispatch = (request, values = {}) => send(request, values).then(() => notice()).catch(notice);
   const resetForm = () => {
@@ -20,6 +23,7 @@ export function bindWorkflowPanel(ports, /** @type {WorkflowPanelOptions} */ { d
     $('replay-form').hidden = true;
   };
 
+  const edit = bindShortcutEditor({ $, readForm, send, notice });
   const run = bindReplayForm({ document, $, readForm, readView, button, resetForm, dispatch });
 
   function render({ active, panel, workflows }) {
@@ -31,7 +35,10 @@ export function bindWorkflowPanel(ports, /** @type {WorkflowPanelOptions} */ { d
     $('save-workflow').hidden = !recording;
     if (!workflows) resetForm();
     $('record-action').textContent = recording ? `Recording · ${recording.count} actions` : 'Record workflow';
-    const card = (item) => workflowCard({ document, makeOption, button, dispatch, run, confirm }, { active, panel, running, recording }, item);
+    const ui = { document, makeOption, button, dispatch, run, confirm, edit };
+    const card = (item) => item.kind === 'prompt'
+      ? promptCard({ ...ui, send, notice, runPrompt }, item)
+      : workflowCard(ui, { active, panel, running, recording }, item);
     $('workflow-list').replaceChildren(...items.map(card));
   }
 
@@ -39,7 +46,7 @@ export function bindWorkflowPanel(ports, /** @type {WorkflowPanelOptions} */ { d
   return { render };
 }
 
-function workflowCard({ document, makeOption, button, dispatch, run, confirm }, { active, panel, running, recording }, item) {
+function workflowCard({ document, makeOption, button, dispatch, run, confirm, edit }, { active, panel, running, recording }, item) {
   const card = document.createElement('article');
   card.className = 'workflow';
   const header = document.createElement('header');
@@ -61,10 +68,29 @@ function workflowCard({ document, makeOption, button, dispatch, run, confirm }, 
   actions.className = 'actions';
   const activate = button(item.kind === 'recipe' ? 'Run workflow' : 'Check now', () => run(item), 'primary');
   activate.disabled = running.includes(item.id) || (item.kind === 'recipe' && (active?.owner !== panel || !!recording));
-  actions.append(activate, button('Delete', () => {
+  actions.append(activate, button('Edit', () => edit(item)), button('Delete', () => {
     if (confirm(`Delete “${item.name}” and its schedule?`)) dispatch('workflow-remove', { workflowId: item.id });
   }));
   card.append(header, description, status, actions);
+  return card;
+}
+
+function promptCard({ document, button, edit, send, notice, runPrompt, dispatch }, item) {
+  const card = document.createElement('article');
+  card.className = 'workflow';
+  const title = document.createElement('h2');
+  title.textContent = item.name;
+  const actions = document.createElement('div');
+  actions.className = 'actions';
+  const invoke = () => send('call', {
+    name: 'browser_shortcuts', args: { action: 'run', shortcutId: item.id },
+  }).then(({ prompt }) => runPrompt(prompt)).catch(notice);
+  actions.append(
+    button('Run prompt', invoke, 'primary'),
+    button('Edit', () => edit(item)),
+    button('Delete', () => dispatch('call', { name: 'browser_shortcuts', args: { action: 'delete', shortcutId: item.id } })),
+  );
+  card.append(title, actions);
   return card;
 }
 

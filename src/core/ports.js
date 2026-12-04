@@ -20,6 +20,7 @@
  * @property {(tabId: number) => Promise<object>} tab
  * @property {(windowId?: number) => Promise<object | undefined>} activeTab
  * @property {(tabId: number) => Promise<object[] | null>} frames
+ * @property {(tabId: number) => {read: () => {pending: number, changedAt: number}, stop: () => void}} observeNetwork
  * @property {(url: URL) => Promise<boolean>} hasAccess
  * @property {(tabId: number, url: string) => Promise<object>} navigate
  * @property {(tabId: number) => Promise<void>} goBack
@@ -34,6 +35,8 @@
  * @property {(tabId: number, state: 'off' | 'hidden' | 'idle' | 'active') => Promise<void>} setAgentGlow
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} runInPage Run a page operation,
  *   such as a snapshot or an accessibility tree read, in one exact document.
+ * @property {(tabId: number, targets: object[], operation: object) => Promise<object[]>} runInFrames Observe permitted documents.
+ * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} fillField Fill a control in one exact document.
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} frameGeometry
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} pageText
  * @property {(tabId: number, size: { width: number, height: number }) => Promise<{ width: number, height: number }>} resizeWindow
@@ -72,7 +75,13 @@
  * @property {Function} [dialogs]
  * @property {Function} [diagnostics]
  * @property {DevTools} [devtools]
- * @property {{ create: Function, observePointer: Function }} [recording]
+ * @property {{ create: Function, observePointer: Function, encode: { start: Function, add: Function, finish: Function, discard: Function, export: Function } }} [recording]
+ */
+
+/**
+ * @typedef {object} AgentServices
+ * @property {{ call: (request: object) => Promise<object> }} [shortcuts]
+ * @property {{ call: (request: object) => Promise<object> }} [recording]
  */
 
 export {};

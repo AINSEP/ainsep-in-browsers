@@ -110,6 +110,7 @@
           <button id="inspect" type="button" disabled>Inspect</button>
           <button id="attach" type="button" hidden>Attach files</button>
           <input id="files" type="file" multiple hidden>
+          <button id="take-over" type="button" hidden>Take over</button>
           <button id="release" type="button" hidden>Release</button>
         </div>
         <details id="embedded-frames" hidden>
@@ -126,7 +127,7 @@
       </section>
 
       <details class="settings" id="workflow-settings">
-        <summary>Workflows</summary>
+        <summary>Shortcuts and workflows</summary>
         <p id="workflow-unavailable" class="secondary" hidden>Workflow storage is unavailable.</p>
         <p id="schedule-paused" class="secondary" hidden>Schedules paused. <button id="resume-schedule" type="button">Resume schedules</button></p>
         <div class="actions">
@@ -141,6 +142,21 @@
           </div>
         </form>
         <form id="replay-form" hidden></form>
+        <button id="new-shortcut" type="button">Save a prompt</button>
+        <form id="shortcut-editor" hidden>
+          <label>Name <input id="shortcut-name" name="name" required></label>
+          <label id="shortcut-prompt-field">Prompt
+            <textarea id="shortcut-prompt" name="prompt" rows="4"></textarea>
+          </label>
+          <div id="shortcut-recipe-fields" hidden>
+            <label>Start page <input id="shortcut-url" name="url" type="url"></label>
+            <label>Workflow steps (JSON) <textarea id="shortcut-steps" name="steps" rows="8"></textarea></label>
+          </div>
+          <div class="actions">
+            <button type="submit" class="primary">Save shortcut</button>
+            <button id="cancel-shortcut" type="button">Cancel</button>
+          </div>
+        </form>
         <div id="workflow-list"></div>
         <details class="nested">
           <summary>New page check</summary>

@@ -2,7 +2,7 @@ import { validateCall } from '../../protocol/tools.js';
 import { safeUrl } from '../urls.js';
 import { act, changeTab, history, navigate, scroll } from './actions.js';
 import { withAgentGlowActivity } from './agent-glow.js';
-import { batch, fillForm } from './composite.js';
+import { batch, fillFields, fillForm } from './composite.js';
 import { evaluate, readConsole, readNetwork } from './devtools.js';
 import { keyboardInput, mouseInput } from './input-tools.js';
 import { exportPage, manageDialog, movePointer, pointAtPicture, pressNative, screenshot } from './native-tools.js';
@@ -13,12 +13,18 @@ import { getShared, handoff, listAttachments, release, requestTab } from './sess
 import { openSite } from './sites.js';
 import { readPage } from './tree.js';
 
+const serviceTools = new Map([
+  ['browser_shortcuts', 'shortcuts'],
+  ['browser_record', 'recording'],
+]);
+
 const tabTools = Object.freeze({
   browser_screenshot: screenshot,
   browser_pointer: pointAtPicture,
   browser_snapshot: snapshot,
   browser_extract: extract,
   browser_fill_form: (context, owner, request) => fillForm(context, owner, { ...request, dispatchTabTool }),
+  browser_form_fill: fillFields,
   browser_scroll: scroll,
   browser_history: history,
   browser_navigate: navigate,
@@ -53,14 +59,30 @@ export async function call(
 ) {
   if (!context.clients.has(owner) || signal?.aborted) throw new Error('The session is disconnected.');
   const input = validateCall(name, args);
+  if (serviceTools.has(name)) return callService(context, owner, { name, input, signal });
+  return dispatchCall(context, owner, { name, input, signal, checkpoint, upload });
+}
+
+function callService(context, owner, { name, input, signal }) {
+  const service = context[serviceTools.get(name)];
+  if (!service) throw new Error('This tool is unavailable in this browser.');
+  return service.call({ input, owner, signal });
+}
+
+async function dispatchCall(context, owner, { name, input, signal, checkpoint, upload }) {
   switch (name) {
     case 'browser_batch':
       return batch((name, args, signal) => call(context, owner, { name, args, signal }), input.steps, {
         signal,
         checkpoint,
+        continueOnError: input.continueOnError,
       });
     case 'browser_handoff':
-      return handoff(context, owner, /** @type {Parameters<typeof handoff>[2]} */ (input));
+      return handoff(context, owner, {
+        .../** @type {Parameters<typeof handoff>[2]} */ (input),
+        signal,
+        interrupt: false,
+      });
     case 'browser_request_tab':
       return requestTab(context, owner);
     case 'browser_open':
@@ -93,7 +115,9 @@ async function callOnTab(context, owner, request) {
   const { name, input } = request;
   const state = context.tabs.get(input.tabId);
   if (state?.owner === owner && state.handoff)
-    throw new Error('The tab is waiting for you to resume it in the sidebar.');
+    throw new Error(
+      'The tab is waiting for you to resume it in the sidebar. Use browser_handoff wait to continue after takeover.',
+    );
   if (name === 'browser_list_attachments') {
     const { state } = await getShared(context, owner, input.tabId);
     return listAttachments(state);
