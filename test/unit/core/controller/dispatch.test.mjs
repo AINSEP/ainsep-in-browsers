@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { createController } from '../../../../src/core/controller.js';
+import { createController } from '../../../../src/core/controller/index.js';
 
 const tabId = 7;
 const owner = 'sidebar';

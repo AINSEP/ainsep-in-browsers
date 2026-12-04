@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createController } from '../../../src/core/controller.js';
+import { createController } from '../../../src/core/controller/index.js';
 
 test('cross-origin grants bind to the owner and both active documents', async () => {
   const origin = 'https://host.test';

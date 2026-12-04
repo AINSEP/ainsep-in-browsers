@@ -7,7 +7,6 @@ test/e2e/firefox-smoke.mjs
 test/e2e/headed-demo.mjs
 src/core/browser-deadline.js
 src/chrome/capture.js
-src/core/controller.js
 src/chrome/debugger-lease.js
 src/chrome/diagnostics.js
 src/chrome/dialogs.js

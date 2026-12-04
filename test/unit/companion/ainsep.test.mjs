@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createController } from '../../../src/core/controller.js';
+import { createController } from '../../../src/core/controller/index.js';
 import { capabilityProfile } from '../../../src/protocol/capabilities.js';
 import { runAssistant } from '../../../src/core/providers.js';
 import { ainsepVersion, validateCall } from '../../../src/protocol/tools.js';

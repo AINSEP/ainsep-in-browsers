@@ -1,0 +1,230 @@
+import { maxAttachmentBytes } from '../../protocol/limits.js';
+import { webUrl } from '../urls.js';
+import { cancelTabApprovals } from './approvals.js';
+
+const maxSessions = 24;
+
+export function record(context, message) {
+  const { now, activity, onChange } = context;
+  activity.unshift({ at: now(), message });
+  activity.splice(12);
+  onChange();
+}
+
+export function clearPicture(context, state) {
+  const { clearTimer } = context;
+  clearTimer(state?.picture?.timer);
+  if (state) state.picture = undefined;
+}
+
+export function release(context, tabId) {
+  const { tabs, onInvalidated, onChange } = context;
+  const state = tabs.get(tabId);
+  if (!tabs.delete(tabId)) return;
+  clearPicture(context, state);
+  onInvalidated(tabId, 'released');
+  cancelTabApprovals(context, tabId);
+  onChange();
+}
+
+export function releaseIfCurrent(context, tabId, state) {
+  if (context.tabs.get(tabId) === state) release(context, tabId);
+}
+
+export function disconnect(context, owner) {
+  const { clients, browser, requests, tabs, onChange } = context;
+  clients.delete(owner);
+  browser.forgetOwner?.(owner);
+  requests.delete(owner);
+  for (const [tabId, tab] of tabs) if (tab.owner === owner) release(context, tabId);
+  onChange();
+}
+
+export function connect(context, owner, label) {
+  const { clients, onChange } = context;
+  if (clients.size >= maxSessions && !clients.has(owner)) throw new Error('Ainsep has too many connected sessions.');
+  clients.set(owner, label);
+  onChange();
+}
+
+export function stop(context) {
+  const { requests, tabs } = context;
+  context.paused = true;
+  context.stopEpoch++;
+  requests.clear();
+  for (const id of tabs.keys()) release(context, id);
+  record(context, 'Stopped. All shared tabs were released.');
+}
+
+export async function getShared(context, owner, tabId) {
+  const { tabs, clients, browser } = context;
+  const state = tabs.get(tabId);
+  if (context.paused || !clients.has(owner) || state?.owner !== owner)
+    throw new Error('This tab is not shared with your session.');
+  const current = await browser.tab(tabId);
+  const url = webUrl(current.url);
+  if (!url || url.origin !== state.origin || !(await browser.hasAccess(url))) {
+    releaseIfCurrent(context, tabId, state);
+    throw new Error('The tab changed sites or access was revoked. Share it again in Ainsep.');
+  }
+  if (tabs.get(tabId) !== state || context.paused) throw new Error('The tab was released.');
+  return { state, url, tab: current };
+}
+
+export async function share(context, { tabId, origin, owner, panel, transfer }, canCommit) {
+  const { clients, requests, browser, tabs } = context;
+  const startedAt = context.stopEpoch;
+  if (!clients.has(owner) || (owner !== panel && !requests.has(owner)))
+    throw new Error('That connection is no longer waiting.');
+  const current = await browser.tab(tabId);
+  const url = webUrl(current.url);
+  if (!url || url.origin !== origin || !(await browser.hasAccess(url))) {
+    throw new Error('The selected tab changed or browser access was declined.');
+  }
+  if (canCommit && !canCommit()) return false;
+  const previous = tabs.get(tabId);
+  if (startedAt !== context.stopEpoch) throw new Error('Ainsep stopped while the share was pending.');
+  if (previous && previous.owner !== owner && !transfer)
+    throw new Error('This tab already has an owner. Use Transfer to move it.');
+  if (!clients.has(owner) || (owner !== panel && !requests.has(owner))) throw new Error('The connection closed.');
+  release(context, tabId);
+  context.paused = false;
+  tabs.set(tabId, { owner, origin, refs: new Map(), files: new Map(), embeds: new Map(), framesRevision: 0 });
+  requests.delete(owner);
+  record(context, `Shared ${url.origin} with ${clients.get(owner)}.`);
+  return true;
+}
+
+export function tabChanged(context, tabId, change) {
+  const { tabs, onInvalidated, onChange } = context;
+  const state = tabs.get(tabId);
+  if (!state || !(change.url || change.status === 'loading')) return;
+  if (change.url && webUrl(change.url)?.origin !== state.origin) {
+    release(context, tabId);
+    record(context, 'Released a tab that moved to a different site.');
+    return;
+  }
+  state.refs = new Map();
+  clearPicture(context, state);
+  onInvalidated(tabId, 'navigating');
+  cancelTabApprovals(context, tabId);
+  onChange();
+}
+
+export function frameChanged(context, { tabId, frameId, documentId }) {
+  const { tabs, onChange } = context;
+  const state = tabs.get(tabId);
+  if (!state) return;
+  state.framesRevision++;
+  if (frameId === 0) clearPicture(context, state);
+  for (const [id, grant] of state.embeds) {
+    if (frameId === 0 ? grant.rootDocumentId !== documentId : grant.frameId === frameId && id !== documentId)
+      state.embeds.delete(id);
+  }
+  if (
+    frameId === 0 ||
+    [...state.refs.values()].some((entry) => entry.frameId === frameId && entry.documentId !== documentId)
+  ) {
+    state.refs = new Map();
+  }
+  onChange();
+}
+
+export async function attachFiles(context, tabId, origin, files) {
+  const { tabs, newId, onChange } = context;
+  const state = tabs.get(tabId);
+  if (!state || state.origin !== origin) throw new Error('Share this tab before choosing attachments.');
+  await getShared(context, state.owner, tabId);
+  if (!Array.isArray(files) || files.length > 4) throw new Error('Select up to four files.');
+  let length = 0;
+  const stored = new Map();
+  for (const file of files) {
+    if (
+      typeof file?.name !== 'string' ||
+      !file.name ||
+      file.name.length > 200 ||
+      /[\\/\u0000-\u001f]/.test(file.name) ||
+      typeof file.data !== 'string' ||
+      !/^[A-Za-z0-9+/]*={0,2}$/.test(file.data) ||
+      file.data.length % 4 ||
+      typeof file.mimeType !== 'string' ||
+      file.mimeType.length > 120
+    ) {
+      throw new Error('An attachment could not be read.');
+    }
+    length += file.data.length;
+    if (length > Math.ceil((maxAttachmentBytes * 4) / 3) + 16) throw new Error('Attachments must total at most 6 MiB.');
+    stored.set(newId(), { name: file.name, mimeType: file.mimeType, data: file.data });
+  }
+  state.files = stored;
+  onChange();
+}
+
+export async function handoff(context, owner, { tabId, action, reason, instructions }) {
+  const { busy, newId, clients } = context;
+  const { state, url } = await getShared(context, owner, tabId);
+  if (action === 'status') return { tabId, status: state.handoff ? 'waiting_for_user' : 'ready' };
+  if (busy.has(tabId)) throw new Error('Finish the current tool call before handing over the tab.');
+  if (state.handoff) return { tabId, status: 'waiting_for_user' };
+  clearPicture(context, state);
+  state.refs = new Map();
+  state.handoff = { id: newId(), tabId, origin: url.origin, label: clients.get(owner), reason, instructions };
+  record(context, `Asked the user to take over ${url.origin}.`);
+  return {
+    tabId,
+    status: 'waiting_for_user',
+    next: 'Ask the user to complete the step in the tab and choose Resume in the sidebar.',
+  };
+}
+
+export async function resumeHandoff(context, id, tabId) {
+  const { tabs } = context;
+  const state = tabs.get(tabId);
+  if (!state?.handoff || state.handoff.id !== id) throw new Error('This handoff is no longer waiting.');
+  const { url } = await getShared(context, state.owner, tabId);
+  if (state.handoff?.id !== id) throw new Error('This handoff already resumed.');
+  state.handoff = undefined;
+  state.refs = new Map();
+  record(context, `Resumed the browser session on ${url.origin}.`);
+  return { tabId, status: 'ready' };
+}
+
+export function stateFor(context, panel, active) {
+  const { tabs, clients, requests, approvals, activity } = context;
+  const url = webUrl(active?.url);
+  const share = tabs.get(active?.id);
+  return {
+    paused: context.paused,
+    panel,
+    activity,
+    active: url && {
+      id: active.id,
+      origin: url.origin,
+      title: (active.title ?? url.hostname).slice(0, 160),
+      owner: share?.owner,
+      ownerLabel: clients.get(share?.owner),
+      attachments: [...(share?.files.values() ?? [])].map(({ name }) => name),
+    },
+    requests: [...requests].map(([id, label]) => ({ id, label })),
+    approvals: [...approvals].map(([id, { description, origin, label, preview, points }]) => ({
+      id,
+      description,
+      origin,
+      label,
+      preview,
+      points,
+    })),
+    handoffs: [...tabs.values()].flatMap((tab) => (tab.handoff ? [tab.handoff] : [])),
+  };
+}
+
+export function requestTab({ requests, clients, onChange }, owner) {
+  requests.set(owner, clients.get(owner));
+  onChange();
+  return { status: 'waiting_for_user', next: 'Ask the user to open Ainsep and share a tab with this session.' };
+}
+
+export function listAttachments(state) {
+  if (state.handoff) throw new Error('The tab is waiting for you to resume it in the sidebar.');
+  return { files: [...state.files].map(([id, { name, mimeType }]) => ({ id, name, mimeType })) };
+}

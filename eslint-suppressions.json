@@ -12,12 +12,9 @@
       "count": 1
     }
   },
-  "src/core/controller.js": {
+  "src/core/controller/sessions.js": {
     "no-control-regex": {
       "count": 1
-    },
-    "sonarjs/cognitive-complexity": {
-      "count": 4
     }
   },
   "src/chrome/debugger-lease.js": {

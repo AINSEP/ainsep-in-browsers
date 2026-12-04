@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { captureTab, openTabCapture } from '../../../src/chrome/capture.js';
-import { createController } from '../../../src/core/controller.js';
+import { createController } from '../../../src/core/controller/index.js';
 
 const scope = { tabId: 3, origin: 'https://fixture.test', documentId: 'fixture-document' };
 const geometry = {

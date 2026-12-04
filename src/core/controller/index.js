@@ -1,0 +1,73 @@
+import { finishApproval } from './approvals.js';
+import { call } from './dispatch.js';
+import { embeddedFrames, shareEmbedded, visualScope } from './scopes.js';
+import {
+  attachFiles,
+  connect,
+  disconnect,
+  frameChanged,
+  release,
+  resumeHandoff,
+  share,
+  stateFor,
+  stop,
+  tabChanged,
+} from './sessions.js';
+
+export function createController(
+  { browser, files, dialogs, nativeInput, capture, diagnostics },
+  {
+    onChange = () => {},
+    onOperation = () => {},
+    onInvalidated = () => {},
+    now = Date.now,
+    setTimeout: setTimer = setTimeout,
+    clearTimeout: clearTimer = clearTimeout,
+    newId = () => crypto.randomUUID(),
+  } = {},
+) {
+  const context = {
+    browser,
+    files,
+    dialogs,
+    nativeInput,
+    capture,
+    diagnostics,
+    onChange,
+    onOperation,
+    onInvalidated,
+    now,
+    setTimer,
+    clearTimer,
+    newId,
+    tabs: new Map(),
+    clients: new Map(),
+    requests: new Map(),
+    approvals: new Map(),
+    busy: new Set(),
+    activity: [],
+    paused: false,
+    stopEpoch: 0,
+  };
+  return bindController(context);
+}
+
+function bindController(context) {
+  return {
+    connect: connect.bind(null, context),
+    disconnect: disconnect.bind(null, context),
+    share: share.bind(null, context),
+    shareEmbedded: shareEmbedded.bind(null, context),
+    embeddedFrames: embeddedFrames.bind(null, context),
+    stop: stop.bind(null, context),
+    release: release.bind(null, context),
+    call: call.bind(null, context),
+    tabChanged: tabChanged.bind(null, context),
+    frameChanged: frameChanged.bind(null, context),
+    stateFor: stateFor.bind(null, context),
+    finishApproval: finishApproval.bind(null, context),
+    attachFiles: attachFiles.bind(null, context),
+    visualScope: visualScope.bind(null, context),
+    resumeHandoff: resumeHandoff.bind(null, context),
+  };
+}

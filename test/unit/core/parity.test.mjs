@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import { test } from 'node:test';
-import { createController } from '../../../src/core/controller.js';
+import { createController } from '../../../src/core/controller/index.js';
 import { validateCall } from '../../../src/protocol/tools.js';
 
 const tabId = 7;
