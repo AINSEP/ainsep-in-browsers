@@ -1,6 +1,7 @@
 import { createController } from './controller/index.js';
 import { createNativeCompanion } from './native-companion.js';
 import { createWorkflows } from './workflows.js';
+import { createTaskHistory } from './task-history.js';
 import { bindPanelConnections } from './panel-router.js';
 
 function reportWorkflowAlarmError(error) {
@@ -64,10 +65,12 @@ export function startBackground(ports, options = {}) {
   const panels = new Set();
   const notify = () => notifyPanels(panels);
   const dialogs = ports.dialogs?.(notify, options);
+  const taskHistory = createTaskHistory(ports.storage.local, { ...options, newId, onChange: notify });
   const controller = createController(
     {
       ...ports,
       dialogs,
+      taskHistory,
       shortcuts: { call: (input) => workflows.shortcut(input) },
       recording: recording && { call: (input) => visual.call(input) },
     },
@@ -89,6 +92,7 @@ export function startBackground(ports, options = {}) {
     browser,
     controller,
     capabilities,
+    taskHistory,
     workflows,
     native,
     visual,

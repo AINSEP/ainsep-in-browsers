@@ -124,7 +124,8 @@ function createLease(api, session, { kind, signal, cleanup, onClose }) {
       await session.ready;
       check();
       acquired = true;
-      return { send, check, close };
+      const hasActiveLease = (kind) => leases.get(kind)?.isActive();
+      return { send, check, close, hasActiveLease };
     } catch (error) {
       await close();
       throw error;

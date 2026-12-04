@@ -132,7 +132,7 @@
     },
     {
       "name": "browser_click",
-      "description": "Click an element from the latest snapshot. Set gesture to click, double, or right to use the native Chrome pointer.",
+      "description": "Click one element by current ref or CSS selector. Set gesture to click, double, or right to use the native Chrome pointer.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -145,12 +145,16 @@
             "pattern": "^[a-f0-9-]{36}:[1-9][0-9]{0,2}$",
             "maxLength": 40
           },
+          "selector": {
+            "type": "string",
+            "minLength": 1
+          },
           "gesture": {
             "type": "string",
             "enum": ["click", "double", "right"]
           }
         },
-        "required": ["tabId", "ref"],
+        "required": ["tabId"],
         "additionalProperties": false
       },
       "annotations": {
@@ -162,7 +166,7 @@
     },
     {
       "name": "browser_type",
-      "description": "Replace the contents of a text field from the latest snapshot. Sensitive fields require manual entry. This tool never presses Enter.",
+      "description": "Replace the contents of one text field by current ref or CSS selector. Sensitive fields require manual entry. This tool never presses Enter.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -175,11 +179,15 @@
             "pattern": "^[a-f0-9-]{36}:[1-9][0-9]{0,2}$",
             "maxLength": 40
           },
+          "selector": {
+            "type": "string",
+            "minLength": 1
+          },
           "text": {
             "type": "string"
           }
         },
-        "required": ["tabId", "ref", "text"],
+        "required": ["tabId", "text"],
         "additionalProperties": false
       },
       "annotations": {
@@ -276,7 +284,7 @@
     },
     {
       "name": "browser_history",
-      "description": "Reload the shared page or move one entry backward or forward in its browser history, including across sites. Take a fresh snapshot after the page loads.",
+      "description": "Reload the shared page or move one entry backward or forward in its browser history. Take a fresh snapshot afterward. Use action list_tasks without a tab or direction to read past sidebar tasks.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -287,9 +295,13 @@
           "direction": {
             "type": "string",
             "enum": ["back", "forward", "reload"]
+          },
+          "action": {
+            "type": "string",
+            "enum": ["list_tasks"]
           }
         },
-        "required": ["tabId", "direction"],
+        "required": [],
         "additionalProperties": false
       },
       "annotations": {
@@ -496,7 +508,7 @@
     },
     {
       "name": "browser_screenshot",
-      "description": "Capture a masked image of the viewport, a viewport CSS region, the visible part of a main-page snapshot ref, or a stable full page in Chrome. A region or ref returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions.",
+      "description": "Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a stable full page in Chrome. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -508,6 +520,10 @@
             "type": "string",
             "pattern": "^[a-f0-9-]{36}:[1-9][0-9]{0,2}$",
             "maxLength": 40
+          },
+          "selector": {
+            "type": "string",
+            "minLength": 1
           },
           "region": {
             "type": "object",
@@ -829,7 +845,7 @@
     },
     {
       "name": "browser_handoff",
-      "description": "Pause browser tools on a shared tab so the user can handle login, verification or another manual step directly. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation. Take a fresh snapshot.",
+      "description": "Pause browser tools on a shared tab so the user can handle login, verification or another manual step directly. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation. Take a fresh snapshot. Use pause_task or resume_task without a tabId to control the whole session.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -839,7 +855,7 @@
           },
           "action": {
             "type": "string",
-            "enum": ["request", "status", "wait"]
+            "enum": ["request", "status", "wait", "pause_task", "resume_task"]
           },
           "reason": {
             "type": "string",
@@ -850,7 +866,7 @@
             "minLength": 1
           }
         },
-        "required": ["tabId", "action"],
+        "required": ["action"],
         "additionalProperties": false
       },
       "annotations": {
@@ -887,7 +903,7 @@
     },
     {
       "name": "browser_hover",
-      "description": "Move the Chrome pointer over a referenced element from the latest snapshot.",
+      "description": "Move the Chrome pointer over one element by current ref or CSS selector.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -899,9 +915,13 @@
             "type": "string",
             "pattern": "^[a-f0-9-]{36}:[1-9][0-9]{0,2}$",
             "maxLength": 40
+          },
+          "selector": {
+            "type": "string",
+            "minLength": 1
           }
         },
-        "required": ["tabId", "ref"],
+        "required": ["tabId"],
         "additionalProperties": false
       },
       "annotations": {
@@ -973,7 +993,7 @@
     },
     {
       "name": "browser_find",
-      "description": "Rank controls across the page and permitted frames by role, name, label, placeholder and nearby text. Optional ref or frameId scopes the search. Returns scored matches with action refs and best when one match clearly wins.",
+      "description": "Find one element by CSS selector, or rank controls by role, name, label, placeholder and nearby text using query. Optional frameId scopes either search. For a query, ref can scope the search to an element. Returns matches with action refs and best when one match clearly wins.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -993,9 +1013,13 @@
             "type": "string",
             "pattern": "^[a-f0-9-]{36}:[1-9][0-9]{0,2}$",
             "maxLength": 40
+          },
+          "selector": {
+            "type": "string",
+            "minLength": 1
           }
         },
-        "required": ["tabId", "query"],
+        "required": ["tabId"],
         "additionalProperties": false
       },
       "annotations": {
@@ -1435,7 +1459,7 @@
     },
     {
       "name": "browser_network",
-      "description": "List requests made by pages of the shared site, newest last, with method, status, type and timing but no headers, bodies or cookies. The first call starts tracking subsequent requests. urlPattern matches a literal part of the URL.",
+      "description": "List requests made by pages of the shared site, newest last, with method, status, type and timing. Set detail to true before reproducing a request to collect redacted same-origin headers and JSON or URL-encoded bodies. Later detail reads include available payloads. urlPattern matches a literal part of the URL.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1452,6 +1476,9 @@
             "minimum": 1
           },
           "clear": {
+            "type": "boolean"
+          },
+          "detail": {
             "type": "boolean"
           }
         },
@@ -1796,7 +1823,7 @@
     },
     {
       "name": "browser_click",
-      "description": "Click an element from the latest snapshot. Set gesture to click, double, or right to dispatch synthetic pointer events at the element. Pages that ignore untrusted events may not react to them.",
+      "description": "Click one element by current ref or CSS selector. Set gesture to click, double, or right to dispatch synthetic pointer events at the element. Pages that ignore untrusted events may not react to them.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1809,12 +1836,16 @@
             "pattern": "^[a-f0-9-]{36}:[1-9][0-9]{0,2}$",
             "maxLength": 40
           },
+          "selector": {
+            "type": "string",
+            "minLength": 1
+          },
           "gesture": {
             "type": "string",
             "enum": ["click", "double", "right"]
           }
         },
-        "required": ["tabId", "ref"],
+        "required": ["tabId"],
         "additionalProperties": false
       },
       "annotations": {
@@ -1826,7 +1857,7 @@
     },
     {
       "name": "browser_type",
-      "description": "Replace the contents of a text field from the latest snapshot. Sensitive fields require manual entry. This tool never presses Enter.",
+      "description": "Replace the contents of one text field by current ref or CSS selector. Sensitive fields require manual entry. This tool never presses Enter.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1839,11 +1870,15 @@
             "pattern": "^[a-f0-9-]{36}:[1-9][0-9]{0,2}$",
             "maxLength": 40
           },
+          "selector": {
+            "type": "string",
+            "minLength": 1
+          },
           "text": {
             "type": "string"
           }
         },
-        "required": ["tabId", "ref", "text"],
+        "required": ["tabId", "text"],
         "additionalProperties": false
       },
       "annotations": {
@@ -1940,7 +1975,7 @@
     },
     {
       "name": "browser_history",
-      "description": "Reload the shared page or move one entry backward or forward in its browser history, including across sites. Take a fresh snapshot after the page loads.",
+      "description": "Reload the shared page or move one entry backward or forward in its browser history. Take a fresh snapshot afterward. Use action list_tasks without a tab or direction to read past sidebar tasks.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1951,9 +1986,13 @@
           "direction": {
             "type": "string",
             "enum": ["back", "forward", "reload"]
+          },
+          "action": {
+            "type": "string",
+            "enum": ["list_tasks"]
           }
         },
-        "required": ["tabId", "direction"],
+        "required": [],
         "additionalProperties": false
       },
       "annotations": {
@@ -2156,7 +2195,7 @@
     },
     {
       "name": "browser_screenshot",
-      "description": "Capture a masked image of the viewport, a viewport CSS region, the visible part of a main-page snapshot ref, or a stable full page. A region or ref returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions.",
+      "description": "Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a stable full page. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2168,6 +2207,10 @@
             "type": "string",
             "pattern": "^[a-f0-9-]{36}:[1-9][0-9]{0,2}$",
             "maxLength": 40
+          },
+          "selector": {
+            "type": "string",
+            "minLength": 1
           },
           "region": {
             "type": "object",
@@ -2420,7 +2463,7 @@
     },
     {
       "name": "browser_handoff",
-      "description": "Pause browser tools on a shared tab so the user can handle login, verification or another manual step directly. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation. Take a fresh snapshot.",
+      "description": "Pause browser tools on a shared tab so the user can handle login, verification or another manual step directly. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation. Take a fresh snapshot. Use pause_task or resume_task without a tabId to control the whole session.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2430,7 +2473,7 @@
           },
           "action": {
             "type": "string",
-            "enum": ["request", "status", "wait"]
+            "enum": ["request", "status", "wait", "pause_task", "resume_task"]
           },
           "reason": {
             "type": "string",
@@ -2441,7 +2484,7 @@
             "minLength": 1
           }
         },
-        "required": ["tabId", "action"],
+        "required": ["action"],
         "additionalProperties": false
       },
       "annotations": {
@@ -2478,7 +2521,7 @@
     },
     {
       "name": "browser_hover",
-      "description": "Hover over a referenced element from the latest snapshot with synthetic pointer events. Page hover handlers run, but CSS :hover styles do not change.",
+      "description": "Hover over one element by current ref or CSS selector with synthetic pointer events. Page hover handlers run, but CSS :hover styles do not change.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2490,9 +2533,13 @@
             "type": "string",
             "pattern": "^[a-f0-9-]{36}:[1-9][0-9]{0,2}$",
             "maxLength": 40
+          },
+          "selector": {
+            "type": "string",
+            "minLength": 1
           }
         },
-        "required": ["tabId", "ref"],
+        "required": ["tabId"],
         "additionalProperties": false
       },
       "annotations": {
@@ -2564,7 +2611,7 @@
     },
     {
       "name": "browser_find",
-      "description": "Rank controls across the page and permitted frames by role, name, label, placeholder and nearby text. Optional ref or frameId scopes the search. Returns scored matches with action refs and best when one match clearly wins.",
+      "description": "Find one element by CSS selector, or rank controls by role, name, label, placeholder and nearby text using query. Optional frameId scopes either search. For a query, ref can scope the search to an element. Returns matches with action refs and best when one match clearly wins.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2584,9 +2631,13 @@
             "type": "string",
             "pattern": "^[a-f0-9-]{36}:[1-9][0-9]{0,2}$",
             "maxLength": 40
+          },
+          "selector": {
+            "type": "string",
+            "minLength": 1
           }
         },
-        "required": ["tabId", "query"],
+        "required": ["tabId"],
         "additionalProperties": false
       },
       "annotations": {
@@ -2998,7 +3049,7 @@
     },
     {
       "name": "browser_network",
-      "description": "List requests made by pages of the shared site, newest last, with method, status, type and timing but no headers, bodies or cookies. The first call starts tracking. Only later requests are recorded, and only requests to sites AINSEP in Firefox has access to. urlPattern matches a literal part of the URL.",
+      "description": "List requests made by pages of the shared site, newest last, with method, status, type and timing. Set detail to true before reproducing a request to collect redacted same-origin headers and available JSON or URL-encoded bodies. Firefox can omit uploads, cached or failed responses, and browser-managed headers. urlPattern matches a literal part of the URL.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3015,6 +3066,9 @@
             "minimum": 1
           },
           "clear": {
+            "type": "boolean"
+          },
+          "detail": {
             "type": "boolean"
           }
         },

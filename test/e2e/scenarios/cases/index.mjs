@@ -10,10 +10,13 @@ import { browserSwitch } from './browser-switch.mjs';
 import { captureGeometry } from './capture-geometry.mjs';
 import { crossSiteNavigation } from './cross-site-navigation.mjs';
 import { loginHandoff } from './login-handoff.mjs';
+import { networkDetails } from './network-details.mjs';
 import { openAndClick } from './open-and-click.mjs';
 import { pageActions } from './page-actions.mjs';
 import { parity } from './parity.mjs';
+import { pauseTask } from './pause-task.mjs';
 import { recordClip } from './record-clip.mjs';
+import { selectors } from './selectors.mjs';
 import { shortcuts } from './shortcuts.mjs';
 
 export const scenarios = [
@@ -25,6 +28,9 @@ export const scenarios = [
   loginHandoff,
   browserSwitch,
   shortcuts,
+  selectors,
+  pauseTask,
+  networkDetails,
   ...parity,
   dialogsAndLeases,
   batchAndFormDeadlines,

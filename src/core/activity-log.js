@@ -3,7 +3,7 @@ import { encodedSize } from './bounded-text.js';
 // Keep recent history on a busy page while bounding the memory a long-shared tab can hold.
 export const maxEntries = 1000;
 // The companion repeats each result as text and as structured content in one 256 KiB MCP message.
-const maxReplyBytes = 64 * 1024;
+export const maxLogReplyBytes = 64 * 1024;
 // Default to a recent slice so routine reads fit alongside other tool results.
 const defaultLimit = 100;
 const stoppedMessage = 'Console and network tracking stopped for this tab. Call the tool again to restart it.';
@@ -32,7 +32,7 @@ function entryFilter({ kind, pattern, urlPattern, onlyErrors }) {
   return (entry) => (!onlyErrors || entry.level === 'error') && (!expression || expression.test(entry.text));
 }
 
-function newestEntries(matches, limit) {
+function newestEntries(matches, { limit, detail }) {
   const entries = [];
   let bytes = 0;
   for (let index = matches.length - 1; index >= 0 && entries.length < limit; index--) {
@@ -40,8 +40,9 @@ function newestEntries(matches, limit) {
     // Keep the matching origin and internal exception bookkeeping out of the reply.
     delete entry.origin;
     delete entry.exceptionSource;
+    if (!detail) delete entry.details;
     bytes += encodedSize(entry);
-    if (bytes > maxReplyBytes) break;
+    if (bytes > maxLogReplyBytes) break;
     entries.push(entry);
   }
   return entries.reverse();
@@ -57,7 +58,7 @@ export function readActivity(activity, query) {
   const buffer = activity[kind];
   const keep = entryFilter(query);
   const matches = buffer.entries.filter((entry) => entry.origin === origin && keep(entry));
-  const entries = newestEntries(matches, limit);
+  const entries = newestEntries(matches, { limit, detail: query.detail });
   const { discarded } = buffer;
   if (clear) {
     buffer.entries = [];

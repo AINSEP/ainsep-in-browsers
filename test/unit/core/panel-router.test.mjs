@@ -33,6 +33,7 @@ function fixture(t, { recording = true, setup } = {}) {
       'connect',
       'disconnect',
       'call',
+      'waitForTask',
       'share',
       'shareEmbedded',
       'attachFiles',
@@ -269,4 +270,65 @@ test('a panel whose session cannot connect is disconnected without being registe
   });
   assert.equal(port.disconnect.mock.callCount(), 1, 'disconnect the refused connection');
   assert.equal(panels.size, 0, 'leave refused panels out of the notification set');
+});
+
+test('panel task waits are cancellable like other panel requests', async (t) => {
+  const { port, controller } = fixture(t);
+  controller.waitForTask.mock.mockImplementation(
+    (_panel, signal) =>
+      new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason))),
+  );
+  const pending = port.request('wait-task', {}, 1);
+  const [[owner, signal]] = controller.waitForTask.mock.calls.map(({ arguments: args }) => args);
+  assert.equal(owner, panel);
+  await port.request('cancel', { callId: 1 }, 2);
+  assert.equal(signal.aborted, true);
+  assert.match((await pending).error, /aborted/);
+});
+
+test('panel task sessions persist step receipts without retaining tool arguments', async (t) => {
+  const taskHistory = {
+    begin: t.mock.fn(async () => 'task-id'),
+    finish: t.mock.fn(async () => {}),
+    list: t.mock.fn(async () => [{ prompt: 'Fixture' }]),
+    step: t.mock.fn(async () => {}),
+    disconnect: t.mock.fn(),
+  };
+  const { port, controller } = fixture(t, {
+    setup: (services) => {
+      services.taskHistory = taskHistory;
+    },
+  });
+  assert.equal((await port.request('begin-task', { prompt: 'Fixture' })).result, 'task-id');
+  assert.deepEqual((await port.request('state')).result.tasks, [{ prompt: 'Fixture' }]);
+  taskHistory.list.mock.mockImplementationOnce(async () => {
+    throw new Error('Offline');
+  });
+  assert.deepEqual((await port.request('state')).result.tasks, []);
+  const fields = { name: 'browser_type', taskId: 'task-id', args: { tabId: 7, text: 'private input' } };
+  controller.call.mock.mockImplementationOnce(async () => ({ tabId: 9, dispatched: 'unknown' }));
+  await port.request('call', fields);
+  controller.call.mock.mockImplementationOnce(async () => ({ tabId: 9, dispatched: true }));
+  taskHistory.step.mock.mockImplementationOnce(async () => {
+    throw new Error('Quota');
+  });
+  assert.equal((await port.request('call', fields)).result.dispatched, true);
+  controller.call.mock.mockImplementationOnce(async () => {
+    throw new Error('Disconnected');
+  });
+  assert.equal((await port.request('call', fields)).error, 'Disconnected');
+  taskHistory.step.mock.mockImplementationOnce(() => undefined);
+  await port.request('call', fields);
+  assert.deepEqual(
+    taskHistory.step.mock.calls.slice(0, 3).map(({ arguments: [entry] }) => entry),
+    ['unknown', 'completed', 'failed'].map((outcome) => ({
+      id: 'task-id',
+      owner: panel,
+      step: { name: 'browser_type', tabId: outcome === 'failed' ? 7 : 9, outcome },
+    })),
+  );
+  await port.request('finish-task', { taskId: 'task-id', outcome: 'completed' });
+  assert.deepEqual(taskHistory.finish.mock.calls[0].arguments, [{ id: 'task-id', owner: panel, outcome: 'completed' }]);
+  port.close();
+  assert.equal(taskHistory.disconnect.mock.calls[0].arguments[0], panel);
 });

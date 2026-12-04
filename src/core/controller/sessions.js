@@ -44,6 +44,7 @@ function releaseIfCurrent(context, tabId, state) {
 export function disconnect(context, owner) {
   const { clients, browser, requests, tabs, onChange } = context;
   clients.delete(owner);
+  resumeTask(context, owner);
   context.onDisconnect(owner);
   browser.forgetOwner?.(owner);
   requests.delete(owner);
@@ -63,8 +64,41 @@ export function stop(context) {
   context.paused = true;
   context.stopEpoch++;
   requests.clear();
+  for (const owner of context.taskPauses.keys()) resumeTask(context, owner);
   for (const id of tabs.keys()) release(context, id);
   record(context, 'Stopped. All shared tabs were released.');
+}
+
+function resumeTask(context, owner) {
+  const pause = context.taskPauses.get(owner);
+  context.taskPauses.delete(owner);
+  pause?.abort();
+}
+
+export function setTaskPaused(context, owner, paused) {
+  const isPaused = context.taskPauses.has(owner);
+  if (paused !== isPaused) {
+    if (paused) context.taskPauses.set(owner, new AbortController());
+    else resumeTask(context, owner);
+    const label = context.clients.get(owner);
+    record(context, paused ? `Paused the task for ${label}.` : `Resumed the task for ${label}.`);
+  }
+  return { paused };
+}
+
+function waitForResume(pause, signal) {
+  const gate = signal ? AbortSignal.any([pause.signal, signal]) : pause.signal;
+  return new Promise((resolve) => gate.addEventListener('abort', () => resolve(undefined), { once: true }));
+}
+
+export async function waitForTask(context, owner, signal) {
+  const { stopEpoch } = context;
+  for (let pause = context.taskPauses.get(owner); pause; pause = context.taskPauses.get(owner)) {
+    signal?.throwIfAborted();
+    await waitForResume(pause, signal);
+  }
+  signal?.throwIfAborted();
+  if (stopEpoch !== context.stopEpoch || !context.clients.has(owner)) throw new Error('The task stopped.');
 }
 
 export async function getShared(context, owner, tabId) {
@@ -309,6 +343,7 @@ export function stateFor(context, panel, active) {
   const share = tabs.get(active?.id);
   return {
     paused: context.paused,
+    ...(context.taskPauses.has(panel) && { taskPaused: true }),
     panel,
     activity,
     active: url && {

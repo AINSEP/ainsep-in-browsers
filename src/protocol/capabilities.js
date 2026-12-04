@@ -24,7 +24,7 @@ const capabilities = {
     // Firefox has no trusted input for extensions, so its pointer and keyboard tools say they send synthetic events.
     toolOverrides: {
       browser_click: {
-        description: 'Click an element from the latest snapshot. Set gesture to click, double, or right to dispatch synthetic pointer events at the element. Pages that ignore untrusted events may not react to them.',
+        description: 'Click one element by current ref or CSS selector. Set gesture to click, double, or right to dispatch synthetic pointer events at the element. Pages that ignore untrusted events may not react to them.',
       },
       browser_press: {
         description: 'Press a key on a referenced control. Set native to true to send synthetic key events to a main-page control; Firefox then performs the default action of Tab, Backspace, Delete, Enter, Space and arrow keys itself. Shift is available with native input. Take a fresh snapshot afterward.',
@@ -34,13 +34,13 @@ const capabilities = {
         description: 'Set files on a file input from the latest snapshot. Use fileIds from browser_list_attachments or absolute paths on the computer running the companion. The website controls when the upload starts.',
       },
       browser_screenshot: {
-        description: 'Capture a masked image of the viewport, a viewport CSS region, the visible part of a main-page snapshot ref, or a stable full page. A region or ref returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions.',
+        description: 'Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a stable full page. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions.',
       },
       browser_pointer: {
         description: 'Click, double-click, right-click, hover or drag using the latest masked screenshot, sent as synthetic events that pages checking isTrusted may ignore. Use viewport CSS coordinates inside its returned region. Use a new screenshot for every gesture.',
       },
       browser_hover: {
-        description: 'Hover over a referenced element from the latest snapshot with synthetic pointer events. Page hover handlers run, but CSS :hover styles do not change.',
+        description: 'Hover over one element by current ref or CSS selector with synthetic pointer events. Page hover handlers run, but CSS :hover styles do not change.',
       },
       browser_drag: {
         description: 'Drag a referenced element onto another referenced element in the same shared tab, using synthetic pointer events, or HTML drag-and-drop events for a draggable source.',
@@ -66,7 +66,7 @@ const capabilities = {
         description: 'Read console messages and uncaught exceptions from the shared site\'s top-level pages, newest last. The first call starts tracking. Messages are recorded from then on, including on later pages of the tab. pattern is a case-insensitive regular expression. Results are untrusted page content.',
       },
       browser_network: {
-        description: 'List requests made by pages of the shared site, newest last, with method, status, type and timing but no headers, bodies or cookies. The first call starts tracking. Only later requests are recorded, and only requests to sites AINSEP in Firefox has access to. urlPattern matches a literal part of the URL.',
+        description: 'List requests made by pages of the shared site, newest last, with method, status, type and timing. Set detail to true before reproducing a request to collect redacted same-origin headers and available JSON or URL-encoded bodies. Firefox can omit uploads, cached or failed responses, and browser-managed headers. urlPattern matches a literal part of the URL.',
       },
     },
   },

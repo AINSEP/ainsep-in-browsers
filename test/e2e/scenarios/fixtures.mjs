@@ -172,6 +172,7 @@ const pages = new Map([
   ['/', home],
   ['/form', form],
   ['/parity', parity],
+  ['/selector-frames', '<title>Selectors</title><iframe src="/local-frame"></iframe><input type="password">'],
   ['/local-frame', '<button>Local frame action</button>'],
   ['/outside-frame', '<button>Outside frame action</button>'],
   ['/dialogs', dialogs],
@@ -199,6 +200,17 @@ const pages = new Map([
 export async function startFixture(runtime) {
   runtime.signal.throwIfAborted();
   const server = createServer((request, response) => {
+    if (request.method === 'POST' && request.url === '/network-details') {
+      request.resume();
+      response
+        .writeHead(200, {
+          'Content-Type': 'application/json',
+          'X-Fixture-Response': 'trace-result',
+          'Set-Cookie': 'fixture=mock-cookie-value; Path=/',
+        })
+        .end(JSON.stringify({ result: 'trace-result', token: 'mock-response-token' }));
+      return;
+    }
     if (request.method === 'GET' && request.url === '/delayed') {
       // Let the scenario enter its network wait while this request is still outstanding.
       setTimeout(() => response.writeHead(200).end('delayed response'), 900);

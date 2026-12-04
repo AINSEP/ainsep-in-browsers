@@ -5,6 +5,7 @@ const tabId = { type: 'integer', minimum: 1 };
 const frameId = { type: 'integer', minimum: 0 };
 // References join the read ID and its numbered element slot.
 const ref = { type: 'string', pattern: '^[a-f0-9-]{36}:[1-9][0-9]{0,2}$', maxLength: 40 };
+const selector = { type: 'string', minLength: 1 };
 const body = (properties = {}, required = []) => ({
   type: 'object', properties, required, additionalProperties: false,
 });
@@ -13,8 +14,8 @@ const annotations = (readOnlyHint) => ({
 });
 
 export const nativeHostName = 'com.ainsep.browser';
-// Bridge 10 advertises the expanded input schemas on both ends of the companion connection.
-export const bridgeVersion = 10;
+// Bridge 11 accepts network details, CSS selectors and session-wide task controls.
+export const bridgeVersion = 11;
 export const ainsepVersion = '0.7.0';
 // Leave room for screenshot metadata and the MCP envelope in the shared message budget.
 export const maxImageBytes = 128_000;
@@ -98,14 +99,14 @@ export const tools = [
   },
   {
     name: 'browser_click',
-    description: 'Click an element from the latest snapshot. Set gesture to click, double, or right to use the native Chrome pointer.',
-    inputSchema: body({ tabId, ref, gesture: choice('click', 'double', 'right') }, ['tabId', 'ref']),
+    description: 'Click one element by current ref or CSS selector. Set gesture to click, double, or right to use the native Chrome pointer.',
+    inputSchema: body({ tabId, ref, selector, gesture: choice('click', 'double', 'right') }, ['tabId']),
     annotations: annotations(false),
   },
   {
     name: 'browser_type',
-    description: 'Replace the contents of a text field from the latest snapshot. Sensitive fields require manual entry. This tool never presses Enter.',
-    inputSchema: body({ tabId, ref, text: { type: 'string' } }, ['tabId', 'ref', 'text']),
+    description: 'Replace the contents of one text field by current ref or CSS selector. Sensitive fields require manual entry. This tool never presses Enter.',
+    inputSchema: body({ tabId, ref, selector, text: { type: 'string' } }, ['tabId', 'text']),
     annotations: annotations(false),
   },
   {
@@ -124,8 +125,8 @@ export const tools = [
   },
   {
     name: 'browser_history',
-    description: 'Reload the shared page or move one entry backward or forward in its browser history, including across sites. Take a fresh snapshot after the page loads.',
-    inputSchema: body({ tabId, direction: { type: 'string', enum: ['back', 'forward', 'reload'] } }, ['tabId', 'direction']),
+    description: 'Reload the shared page or move one entry backward or forward in its browser history. Take a fresh snapshot afterward. Use action list_tasks without a tab or direction to read past sidebar tasks.',
+    inputSchema: body({ tabId, direction: choice('back', 'forward', 'reload'), action: choice('list_tasks') }),
     annotations: annotations(false),
   },
   {
@@ -164,8 +165,8 @@ export const tools = [
   },
   {
     name: 'browser_screenshot',
-    description: 'Capture a masked image of the viewport, a viewport CSS region, the visible part of a main-page snapshot ref, or a stable full page in Chrome. A region or ref returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions.',
-    inputSchema: body({ tabId, ref, region: screenshotRegion, fullPage: { type: 'boolean',
+    description: 'Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a stable full page in Chrome. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions.',
+    inputSchema: body({ tabId, ref, selector, region: screenshotRegion, fullPage: { type: 'boolean',
       description: 'Capture the whole main page without scrolling. Use on static pages with no fixed or sticky content.' },
       // A very small budget cannot hold a useful masked screenshot.
       imageBytes: { type: 'integer', minimum: 4000, maximum: maxImageBytes,
@@ -215,10 +216,10 @@ export const tools = [
   },
   {
     name: 'browser_handoff',
-    description: 'Pause browser tools on a shared tab so the user can handle login, verification or another manual step directly. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation. Take a fresh snapshot.',
-    inputSchema: body({ tabId, action: choice('request', 'status', 'wait'),
+    description: 'Pause browser tools on a shared tab so the user can handle login, verification or another manual step directly. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation. Take a fresh snapshot. Use pause_task or resume_task without a tabId to control the whole session.',
+    inputSchema: body({ tabId, action: choice('request', 'status', 'wait', 'pause_task', 'resume_task'),
       reason: choice('login', 'verification', 'sensitive_input', 'payment', 'permission', 'manual'),
-      instructions: { type: 'string', minLength: 1 } }, ['tabId', 'action']),
+      instructions: { type: 'string', minLength: 1 } }, ['action']),
     annotations: annotations(false),
   },
   {
@@ -229,8 +230,8 @@ export const tools = [
   },
   {
     name: 'browser_hover',
-    description: 'Move the Chrome pointer over a referenced element from the latest snapshot.',
-    inputSchema: body({ tabId, ref }, ['tabId', 'ref']),
+    description: 'Move the Chrome pointer over one element by current ref or CSS selector.',
+    inputSchema: body({ tabId, ref, selector }, ['tabId']),
     annotations: annotations(false),
   },
   {
@@ -247,8 +248,8 @@ export const tools = [
   },
   {
     name: 'browser_find',
-    description: 'Rank controls across the page and permitted frames by role, name, label, placeholder and nearby text. Optional ref or frameId scopes the search. Returns scored matches with action refs and best when one match clearly wins.',
-    inputSchema: body({ tabId, query, frameId, ref }, ['tabId', 'query']),
+    description: 'Find one element by CSS selector, or rank controls by role, name, label, placeholder and nearby text using query. Optional frameId scopes either search. For a query, ref can scope the search to an element. Returns matches with action refs and best when one match clearly wins.',
+    inputSchema: body({ tabId, query, frameId, ref, selector }, ['tabId']),
     annotations: annotations(true),
   },
   {
@@ -337,8 +338,8 @@ export const tools = [
   },
   {
     name: 'browser_network',
-    description: 'List requests made by pages of the shared site, newest last, with method, status, type and timing but no headers, bodies or cookies. The first call starts tracking subsequent requests. urlPattern matches a literal part of the URL.',
-    inputSchema: body({ tabId, urlPattern: logFilter, limit: logLimit, clear: { type: 'boolean' } }, ['tabId']),
+    description: 'List requests made by pages of the shared site, newest last, with method, status, type and timing. Set detail to true before reproducing a request to collect redacted same-origin headers and JSON or URL-encoded bodies. Later detail reads include available payloads. urlPattern matches a literal part of the URL.',
+    inputSchema: body({ tabId, urlPattern: logFilter, limit: logLimit, clear: { type: 'boolean' }, detail: { type: 'boolean' } }, ['tabId']),
     annotations: annotations(true),
   },
   {
@@ -447,8 +448,17 @@ function validateRecipeSteps(steps) {
   }
 }
 
+function requireElementTarget({ ref, selector }) {
+  if (Boolean(ref) === Boolean(selector)) throw new Error('Choose one element ref or CSS selector.');
+}
+
 const toolChecks = {
+  browser_click: requireElementTarget,
+  browser_type: requireElementTarget,
+  browser_hover: requireElementTarget,
   browser_find(input) {
+    if (Boolean(input.query) === Boolean(input.selector)) throw new Error('Choose one query or CSS selector.');
+    if (input.ref && input.selector) throw new Error('Use ref only to scope a query.');
     if (input.ref && Object.hasOwn(input, 'frameId')) throw new Error('Choose an element or a frame to search.');
   },
   browser_read_page(input) {
@@ -468,8 +478,9 @@ const toolChecks = {
     if (Object.hasOwn(input, 'text') && input.action !== 'accept') throw new Error('Prompt text requires the accept action.');
   },
   browser_screenshot(input) {
-    if (input.fullPage && (input.ref || input.region)) throw new Error('Full-page capture cannot use a ref or region.');
-    if (input.ref && input.region) throw new Error('Choose an element or a viewport region.');
+    const targets = [input.ref, input.selector, input.region].filter(Boolean);
+    if (input.fullPage && targets.length) throw new Error('Full-page capture cannot use a ref or region.');
+    if (targets.length > 1) throw new Error('Choose an element or a viewport region. Provide only one ref, selector or region.');
   },
   browser_extract(input) {
     if (input.ref && Object.hasOwn(input, 'frameId')) throw new Error('Choose an element or a frame for extraction.');
@@ -524,7 +535,15 @@ const toolChecks = {
     else if (name || prompt || recipe) throw new Error('Use name and content only when saving or editing.');
     if ((tabId || values) && action !== 'run') throw new Error('Use a tab ID or values only when running a shortcut.');
   },
+  browser_history({ action, tabId, direction }) {
+    if (action ? (tabId !== undefined || direction !== undefined) : (tabId === undefined || direction === undefined)) {
+      throw new Error('Provide tabId and direction, or use list_tasks by itself.');
+    }
+  },
   browser_handoff(input) {
+    const task = input.action === 'pause_task' || input.action === 'resume_task';
+    if (task && input.tabId !== undefined) throw new Error('Task actions apply to the whole session. Omit tabId.');
+    if (!task && input.tabId === undefined) throw new Error('Invalid tool arguments.');
     if (input.action === 'request' ? !input.reason : (input.reason || input.instructions)) {
       throw new Error('Provide a reason and optional instructions only when requesting handoff.');
     }

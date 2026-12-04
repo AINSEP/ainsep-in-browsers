@@ -54,8 +54,8 @@ async function startLog(api, logs, { target, now, listen, stop }) {
   if (logs.has(tabId)) return trackingResult(logs.get(tabId));
   await verifyDocument(getFrames, target);
   if (logs.has(tabId)) return trackingResult(logs.get(tabId));
-  /** @type {ReturnType<typeof createActivity> & {requests: Map<number, object>, unwatch?: () => void}} */
-  const state = { ...createActivity(now()), requests: new Map() };
+  /** @type {ReturnType<typeof createActivity> & {requests: Map<number, object>, detailed: boolean, unwatch?: () => void}} */
+  const state = { ...createActivity(now()), requests: new Map(), detailed: false };
   listen();
   logs.set(tabId, state);
   state.unwatch = watchRequests(api, { tabId, state });
@@ -92,7 +92,11 @@ export function createPageActivity(api, options = {}) {
   }
   return {
     start: (target) => startLog(api, logs, { target, now, listen, stop }),
-    read: (tabId, query) => readActivity(logs.get(tabId), query),
+    read(tabId, query) {
+      const state = logs.get(tabId);
+      if (state && query.detail) state.detailed = true;
+      return readActivity(state, query);
+    },
     async stop(tabId) {
       const state = logs.get(tabId);
       if (state) stop(tabId, state);

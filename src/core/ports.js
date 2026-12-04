@@ -82,6 +82,7 @@
  * @typedef {object} AgentServices
  * @property {{ call: (request: object) => Promise<object> }} [shortcuts]
  * @property {{ call: (request: object) => Promise<object> }} [recording]
+ * @property {{ list: () => Promise<object[]> }} [taskHistory]
  */
 
 export {};

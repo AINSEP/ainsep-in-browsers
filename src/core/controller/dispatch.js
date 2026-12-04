@@ -9,7 +9,8 @@ import { exportPage, manageDialog, movePointer, pointAtPicture, pressNative, scr
 import { pageText, resize } from './page-tools.js';
 import { extract, find, pageMetrics, readElement, snapshot, verify, waitForPage } from './reads.js';
 import { assertNoObservedDialog } from './scopes.js';
-import { getShared, handoff, listAttachments, release, requestTab } from './sessions.js';
+import { resolveSelector } from './selectors.js';
+import { getShared, handoff, listAttachments, release, requestTab, setTaskPaused, waitForTask } from './sessions.js';
 import { openSite } from './sites.js';
 import { readPage } from './tree.js';
 
@@ -59,8 +60,21 @@ export async function call(
 ) {
   if (!context.clients.has(owner) || signal?.aborted) throw new Error('The session is disconnected.');
   const input = validateCall(name, args);
+  if (isTaskControl(name, input)) {
+    return setTaskPaused(context, owner, input.action === 'pause_task');
+  }
+  if (context.taskPauses.has(owner)) await waitForTask(context, owner, signal);
+  if (name === 'browser_history' && input.action === 'list_tasks') {
+    const tasks = await context.taskHistory?.list();
+    if (!tasks) throw new Error('Sidebar task history is unavailable.');
+    return { tasks, untrustedPageContent: true };
+  }
   if (serviceTools.has(name)) return callService(context, owner, { name, input, signal });
   return dispatchCall(context, owner, { name, input, signal, checkpoint, upload });
+}
+
+function isTaskControl(name, input) {
+  return name === 'browser_handoff' && ['pause_task', 'resume_task'].includes(input.action);
 }
 
 function callService(context, owner, { name, input, signal }) {
@@ -127,11 +141,24 @@ async function callOnTab(context, owner, request) {
   claimTab(context, input);
   try {
     return await withAgentGlowActivity(context, { tabId: input.tabId, owner }, () =>
-      dispatchTabTool(context, owner, request),
+      dispatchTargetedTool(context, owner, request),
     );
   } finally {
     context.busy.delete(input.tabId);
   }
+}
+
+async function dispatchTargetedTool(context, owner, request) {
+  const { name, input } = request;
+  if (!input.selector) return dispatchTabTool(context, owner, request);
+  const match = await resolveSelector(context, owner, request);
+  if (name === 'browser_find') {
+    return { tabId: input.tabId, matches: [match], best: match, untrustedPageContent: true, omitted: false };
+  }
+  return dispatchTabTool(context, owner, {
+    ...request,
+    input: { ...input, ref: match.ref, ...(match.frameId && { selectorFrame: match.frameId }) },
+  });
 }
 
 function claimTab({ dialogs, busy }, input) {

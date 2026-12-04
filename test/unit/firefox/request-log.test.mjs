@@ -17,7 +17,14 @@ function eventSource() {
 }
 
 function fakeWebRequest() {
-  const events = ['onBeforeRequest', 'onBeforeRedirect', 'onCompleted', 'onErrorOccurred'];
+  const events = [
+    'onBeforeRequest',
+    'onBeforeSendHeaders',
+    'onHeadersReceived',
+    'onBeforeRedirect',
+    'onCompleted',
+    'onErrorOccurred',
+  ];
   return { webRequest: Object.fromEntries(events.map((name) => [name, eventSource()])) };
 }
 
@@ -42,12 +49,19 @@ const started = (requestId, extra = {}) => ({
 test('requests are watched for the tab with response headers and stop cleanly', () => {
   const log = watch();
   const filter = { urls: ['<all_urls>'], tabId };
-  assert.deepEqual(log.onBeforeRequest.registrations(), [[filter]]);
+  assert.deepEqual(log.onBeforeRequest.registrations(), [[filter, ['blocking', 'requestBody']]]);
   assert.deepEqual(log.onBeforeRedirect.registrations(), [[filter, ['responseHeaders']]]);
   assert.deepEqual(log.onCompleted.registrations(), [[filter, ['responseHeaders']]]);
   assert.deepEqual(log.onErrorOccurred.registrations(), [[filter]]);
   log.stop();
-  for (const name of ['onBeforeRequest', 'onBeforeRedirect', 'onCompleted', 'onErrorOccurred']) {
+  for (const name of [
+    'onBeforeRequest',
+    'onBeforeSendHeaders',
+    'onHeadersReceived',
+    'onBeforeRedirect',
+    'onCompleted',
+    'onErrorOccurred',
+  ]) {
     assert.deepEqual(log[name].registrations(), []);
   }
 });
@@ -138,4 +152,94 @@ test('requests that never finish do not grow the pending map without bound', () 
   for (let index = 0; index < 1001; index++) log.onBeforeRequest.emit(started(`poll-${index}`));
   assert.equal(log.state.requests.size, 1000);
   assert.equal(log.state.requests.has('poll-0'), false);
+});
+
+test('request details preserve response bytes while masking form fields and headers', () => {
+  const log = watch();
+  log.state.detailed = true;
+  const writes = [];
+  const filter = {
+    write: (bytes) => writes.push(bytes),
+    close: () => writes.push('close'),
+    disconnect: () => writes.push('disconnect'),
+  };
+  log.api.webRequest.filterResponseData = () => filter;
+  log.onBeforeRequest.emit(started('form', { requestBody: { formData: { password: ['secret'], item: ['a', 'b'] } } }));
+  log.onBeforeSendHeaders.emit({ requestId: 'form', requestHeaders: [{ name: 'Cookie', value: 'secret' }] });
+  log.onHeadersReceived.emit({
+    requestId: 'form',
+    responseHeaders: [
+      { name: 'Set-Cookie', value: 'secret' },
+      { name: 'Content-Type', value: 'application/json' },
+    ],
+  });
+  const encoder = new TextEncoder();
+  const body = encoder.encode('{"token":"secret","status":"é"}');
+  const first = body.slice(0, -3);
+  const second = body.slice(-3);
+  filter.ondata({ data: first });
+  filter.ondata({ data: second });
+  filter.onstop();
+  assert.deepEqual(writes, [first, second, 'close']);
+  const [entry] = log.read({ detail: true });
+  assert.deepEqual(entry.details, {
+    requestHeaders: { Cookie: '[redacted]' },
+    requestBody: {
+      format: 'form',
+      body: [
+        ['password', '[redacted]'],
+        ['item', 'a'],
+        ['item', 'b'],
+      ],
+    },
+    responseHeaders: { 'Set-Cookie': '[redacted]', 'Content-Type': 'application/json' },
+    responseBody: { format: 'json', body: { token: '[redacted]', status: 'é' } },
+  });
+  const oversized = encoder.encode('x'.repeat(100_000));
+  filter.ondata({ data: oversized });
+  assert.deepEqual(writes.slice(-2), [oversized, 'disconnect']);
+  assert.equal(entry.details.responseBody.unavailable, 'exceeds diagnostic reply size');
+  filter.onerror();
+  assert.equal(log.read({ detail: true })[0].details.responseBody.unavailable, 'response stream ended without a body');
+  log.stop();
+});
+
+test('request details account for browser uploads and absent streams and omit other destinations', () => {
+  const log = watch();
+  log.state.detailed = true;
+  log.onBeforeSendHeaders.emit({ requestId: 'unknown' });
+  log.onHeadersReceived.emit({ requestId: 'unknown' });
+  const headerList = [{ name: 'Content-Type', value: 'application/json' }];
+  const bytes = new TextEncoder().encode('{"note":"ok"}');
+  log.onBeforeRequest.emit(started('json', { requestBody: { raw: [{ bytes }] } }));
+  log.onBeforeSendHeaders.emit({ requestId: 'json', requestHeaders: headerList });
+  log.onBeforeRequest.emit(started('upload', { requestBody: { raw: [{ file: 'attached-file' }] } }));
+  log.onBeforeSendHeaders.emit({ requestId: 'upload' });
+  log.onBeforeRequest.emit(started('foreign', { url: 'https://other.test/api' }));
+  log.onBeforeSendHeaders.emit({ requestId: 'foreign' });
+  log.onHeadersReceived.emit({ requestId: 'foreign' });
+  const [json, upload, foreign] = log.read({ detail: true });
+  assert.deepEqual(json.details.requestBody, { format: 'json', body: { note: 'ok' } });
+  assert.deepEqual(upload.details.requestBody, { unavailable: 'not captured' });
+  assert.deepEqual(json.details.responseBody, { unavailable: 'response stream is unavailable' });
+  assert.equal(foreign.details, undefined);
+  log.stop();
+});
+
+test('Firefox pairs a filtered response with late completion headers', () => {
+  const log = watch();
+  log.state.detailed = true;
+  const filter = { write() {}, close() {} };
+  log.api.webRequest.filterResponseData = () => filter;
+  log.onBeforeRequest.emit(started('late'));
+  filter.ondata({ data: new TextEncoder().encode('{"result":"ok"}') });
+  filter.onstop();
+  assert.equal(log.read({ detail: true })[0].details.responseBody.unavailable, 'pending');
+  log.onCompleted.emit({ requestId: 'late', responseHeaders: [{ name: 'Content-Type', value: 'application/json' }] });
+  assert.deepEqual(log.read({ detail: true })[0].details.responseBody.body, { result: 'ok' });
+  log.onBeforeRequest.emit(started('earlier'));
+  const responseHeaders = [{ name: 'Content-Type', value: 'application/json' }];
+  log.onHeadersReceived.emit({ requestId: 'earlier', responseHeaders });
+  log.onCompleted.emit({ requestId: 'earlier', responseHeaders });
+  log.stop();
 });

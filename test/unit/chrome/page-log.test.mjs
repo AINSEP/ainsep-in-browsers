@@ -3,6 +3,7 @@ import test from 'node:test';
 import { acquireDebugger } from '../../../src/chrome/debugger-lease.js';
 import { createPageLog } from '../../../src/chrome/page-log.js';
 import { createChromePorts } from '../../../src/chrome/ports.js';
+import { collectDiagnostics } from '../../../src/chrome/diagnostics.js';
 
 const tabId = 7;
 const origin = 'https://fixture.test';
@@ -448,4 +449,60 @@ test('stopping a running log disables its domains while the dialog watch stays a
   assert.ok(!methods().includes('detach'));
   await watch.close();
   assert.equal(methods().at(-1), 'detach');
+});
+
+test('network detail upgrades buffering and returns only redacted same-origin headers and bodies', async () => {
+  const { api, calls, emit } = fakeChrome((method) => {
+    if (method === 'Network.getResponseBody') return { body: '{"token":"secret","result":"ok"}' };
+  });
+  const logs = createPageLog(api);
+  await logs.start({ ...scope, getFrames: api.webNavigation.getAllFrames });
+  const query = { origin, kind: 'network', detail: true };
+  const enabled = await logs.read(tabId, query);
+  assert.deepEqual(enabled.entries, []);
+  assert.ok(calls.some(([method, args]) => method === 'Network.enable' && !args?.maxTotalBufferSize));
+  for (const url of [origin + '/data', foreign + '/hidden']) {
+    const start = request(url, {
+      request: {
+        url,
+        method: 'POST',
+        headers: { Authorization: 'secret', 'Content-Type': 'application/json' },
+        postData: '{"password":"secret","fixture":"yes"}',
+      },
+    });
+    emit('Network.requestWillBeSent', start);
+    emit('Network.responseReceived', {
+      ...start,
+      response: { status: 200, headers: { 'Set-Cookie': 'secret', 'Content-Type': 'application/json' } },
+    });
+    emit('Network.loadingFinished', { ...start, timestamp: 11 });
+  }
+  // The response fetch settles asynchronously after loadingFinished.
+  await new Promise((resolve) => setImmediate(resolve));
+  const [entry, crossOrigin] = logs.read(tabId, query).entries;
+  assert.deepEqual(entry.details, {
+    requestHeaders: { Authorization: '[redacted]', 'Content-Type': 'application/json' },
+    requestBody: { format: 'json', body: { password: '[redacted]', fixture: 'yes' } },
+    responseHeaders: { 'Set-Cookie': '[redacted]', 'Content-Type': 'application/json' },
+    responseBody: { format: 'json', body: { token: '[redacted]', result: 'ok' } },
+  });
+  assert.equal(crossOrigin.details, undefined);
+  assert.equal(logs.read(tabId, { ...query, detail: false }).entries[0].details, undefined);
+  await logs.stop(tabId);
+});
+
+test('a diagnostic sample preserves Network response buffers in a running page log', async () => {
+  const { api, calls } = fakeChrome((method) => {
+    if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'root', url: origin + '/' } } };
+  });
+  const { getAllFrames: getFrames } = api.webNavigation;
+  api.webNavigation.onCommitted = eventSource();
+  const target = { ...scope, getFrames };
+  const logs = createPageLog(api);
+  await logs.start(target);
+  await logs.read(tabId, { kind: 'network', origin, detail: true });
+  const before = calls.filter(([method]) => method === 'Network.enable').length;
+  await collectDiagnostics(api, { ...target, durationMs: 250 });
+  assert.equal(calls.filter(([method]) => method === 'Network.enable').length, before);
+  await logs.stop(tabId);
 });

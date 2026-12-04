@@ -647,6 +647,25 @@ export function operateOnDocument(operation) {
     return { title: clean(document.title), matches: [...ranked, ...text].slice(0, searchResults), omitted: literal.omitted };
   }
 
+  function selectElements() {
+    let elements;
+    try {
+      elements = document.querySelectorAll(operation.selector);
+    } catch {
+      // Return a stable error without echoing selectors that can contain form values.
+      return { invalid: true };
+    }
+    const matches = Array.from(elements, selectorDescription);
+    if (elements.length === 1) matches[0].ref = stableRef(elements[0], operation.matchRef);
+    return { matches };
+  }
+
+  function selectorDescription(element) {
+    const tag = element.localName;
+    if (sensitive(element) || closestComposed(element, privateText)) return { tag, label: 'Sensitive field' };
+    return { tag, label: clean(label(element)) };
+  }
+
   function searchReferenceId() {
     // getRandomValues works in HTTP documents. Four 32-bit words form the 128-bit reference prefix.
     const words = crypto.getRandomValues(new Uint32Array(4));
@@ -1226,9 +1245,10 @@ export function operateOnDocument(operation) {
     return { width, height, shiftX, shiftY };
   }
 
+  const maskSelector = 'input, textarea, select, [contenteditable], iframe, frame, fencedframe, object, embed, portal, canvas, video';
+
   /** @returns {PageResult<MaskMeasurement>} */
   function measureMasks(viewport, fullPage, { starting, documentSize }) {
-    const maskSelector = 'input, textarea, select, [contenteditable], iframe, frame, fencedframe, object, embed, portal, canvas, video';
     const bounds = maskBounds(viewport, fullPage, documentSize);
     const selection = operation.elementRef ? captureSelection(viewport, maskSelector) : undefined;
     if (selection?.error) return /** @type {{error: string}} */ (selection);
@@ -1243,6 +1263,14 @@ export function operateOnDocument(operation) {
     const error = scanMasks(state, { collectMasks, maskSelector, starting, fullPage, rects });
     if (error) return { error };
     return { ...state, rects, selection: /** @type {CaptureSelection | undefined} */ (selection) };
+  }
+
+  function embeddedCaptureSelection() {
+    const viewport = visualViewport;
+    if (viewport.scale !== 1 || viewport.offsetLeft || viewport.offsetTop) {
+      return { error: 'Capture the embedded element in an unzoomed viewport.' };
+    }
+    return captureSelection(viewport, maskSelector);
   }
 
   /** @returns {PageResult<CaptureSelection>} */
@@ -2092,6 +2120,7 @@ export function operateOnDocument(operation) {
     ['read-tree', readTree],
     ['read-find', findText],
     ['rank-find', rankFind],
+    ['select-elements', selectElements],
     ['wait-probe', findText],
     ['extract', extract],
     ['verify-ref', verifyRef],
@@ -2106,6 +2135,7 @@ export function operateOnDocument(operation) {
     ['check', checkPage],
     ['picture-point', picturePoint],
     ['mask', mask],
+    ['embedded-capture-selection', embeddedCaptureSelection],
     ['snapshot', snapshot],
     ['scroll-inspect', scroll],
     ['scroll', scroll],

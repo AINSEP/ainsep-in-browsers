@@ -30,6 +30,7 @@ const sharedAdditions = [
   // Added after the Phase 1 baseline: shared developer tool buffers and page functions.
   'core/activity-log.js',
   'core/bounded-text.js',
+  'core/network-details.js',
   'core/page/console-hook.js',
   'core/page/evaluate.js',
   'core/background.js',
@@ -46,6 +47,7 @@ const sharedAdditions = [
   'core/controller/page-tools.js',
   'core/controller/reads.js',
   'core/controller/scopes.js',
+  'core/controller/selectors.js',
   'core/controller/sessions.js',
   'core/controller/sites.js',
   // Added for uploads from local paths and screenshots.
@@ -59,6 +61,7 @@ const sharedAdditions = [
   'core/panel/panel-render.js',
   'core/panel/shortcut-editor.js',
   'core/shortcuts.js',
+  'core/task-history.js',
   'core/page/page-text.js',
   'core/page/agent-glow.js',
   'core/panel-router.js',
@@ -98,6 +101,7 @@ const chromeChanges = {
   additions: [
     'platform/evaluate.js',
     'platform/page-log.js',
+    'platform/network-details.js',
     'platform/input-common.js',
     'platform/keyboard-input.js',
     'platform/wheel-input.js',
@@ -114,6 +118,7 @@ const firefoxChanges = {
   additions: [
     'platform/page-activity.js',
     'platform/request-log.js',
+    'platform/network-details.js',
     'platform/run-script.js',
     // Firefox screenshots and synthetic pointer and keyboard input.
     'platform/capture.js',

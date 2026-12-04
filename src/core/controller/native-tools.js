@@ -53,26 +53,31 @@ export async function pressNative(context, owner, { input: { tabId, ref, key, sh
   }
 }
 
-export async function screenshot(context, owner, { input: { tabId, imageBytes, region, ref, fullPage }, signal }) {
+export async function screenshot(
+  context,
+  owner,
+  { input: { tabId, imageBytes, region, ref, fullPage, selectorFrame }, signal },
+) {
   const { tabs, nativeInput, now, newId } = context;
   const scope = await documentScope(context, owner, tabId);
   const { origin, documentId, check } = scope;
   signal = documentLifetime(scope, signal);
   const state = tabs.get(tabId);
-  assertScreenshotReference(state, ref, documentId);
+  const target = await screenshotTarget(context, owner, { scope, ref, region, selectorFrame });
   clearPicture(context, state);
-  const pictureId = nativeInput?.pointer && !fullPage ? newId() : undefined;
+  const pictureId = nativeInput?.pointer && !fullPage && !selectorFrame ? newId() : undefined;
   const image = await captureWithoutGlow(context, {
     tabId,
     origin,
     documentId,
     signal,
     imageBytes,
-    region,
-    elementRef: ref,
+    region: target.region,
+    elementRef: target.elementRef,
     pictureId,
     fullPage,
   });
+  await target.check?.();
   const expiresAt = now() + screenshotLifetimeMs;
   await check();
   const preview = `data:${image.mimeType};base64,${image.data}`;
@@ -89,6 +94,47 @@ export async function screenshot(context, owner, { input: { tabId, imageBytes, r
     });
   record(context, `Shared a screenshot of ${origin}.`);
   return screenshotReceipt(tabId, image, { fullPage, screenshotId });
+}
+
+async function screenshotTarget(context, owner, { scope, ref, region, selectorFrame }) {
+  if (selectorFrame) return embeddedScreenshot(context, owner, { scope, ref });
+  assertScreenshotReference(context.tabs.get(scope.tabId), ref, scope.documentId);
+  return { elementRef: ref, region };
+}
+
+async function embeddedScreenshot(context, owner, { scope, ref }) {
+  const { tabId } = scope;
+  const frame = await frameScope(context, owner, {
+    tabId,
+    target: context.tabs.get(tabId).refs.get(ref),
+    preparedScope: scope,
+  });
+  const getRegion = async () => {
+    const { selection } = await context.browser.runInPage(tabId, frame.documentId, {
+      kind: 'embedded-capture-selection',
+      origin: frame.origin,
+      elementRef: ref,
+    });
+    return embeddedRegion(context, frame, selection);
+  };
+  const region = await getRegion();
+  return {
+    region,
+    async check() {
+      if (JSON.stringify(region) !== JSON.stringify(await getRegion())) {
+        throw new Error('The embedded screenshot element moved. Try again.');
+      }
+    },
+  };
+}
+
+async function embeddedRegion(context, frame, { x, y, width, height }) {
+  // Probe the first and last pixel inside the crop, since frame hit tests reject points on the far edge.
+  const start = await mapPoint(context, frame, { x, y });
+  const end = await mapPoint(context, frame, { x: x + width - 1, y: y + height - 1 });
+  const left = Math.floor(start.x);
+  const top = Math.floor(start.y);
+  return { x: left, y: top, width: Math.ceil(end.x + 1) - left, height: Math.ceil(end.y + 1) - top };
 }
 
 function captureWithoutGlow(context, target) {

@@ -23,7 +23,14 @@ function fakeFirefox(inject = async () => [{ documentId: 'doc', frameId: 0, resu
   const state = { frames: [{ frameId: 0, documentId: 'doc', documentLifecycle: 'active', url: `${origin}/` }] };
   const injections = [];
   const webRequest = Object.fromEntries(
-    ['onBeforeRequest', 'onBeforeRedirect', 'onCompleted', 'onErrorOccurred'].map((name) => [name, eventSource()]),
+    [
+      'onBeforeRequest',
+      'onBeforeSendHeaders',
+      'onHeadersReceived',
+      'onBeforeRedirect',
+      'onCompleted',
+      'onErrorOccurred',
+    ].map((name) => [name, eventSource()]),
   );
   const api = {
     runtime: { id: 'ainsep', onMessage: eventSource() },
@@ -321,4 +328,23 @@ test('Firefox diagnostics releases the sample on cancellation and on scope chang
   assert.equal((await summary).detail, undefined);
   document.abort(new Error('document closed'));
   await assert.rejects(sample({}), /document closed/);
+});
+
+test('a detail read enables request details for subsequent Firefox events', async () => {
+  const { api } = fakeFirefox();
+  const activity = createPageActivity(api);
+  const getFrames = api.webNavigation.getAllFrames;
+  await activity.start({ tabId, documentId: 'doc', origin, getFrames });
+  assert.equal(activity.read(tabId, { kind: 'network', origin, detail: true }).total, 0);
+  api.webRequest.onBeforeRequest.emit({
+    requestId: 'detail',
+    url: origin + '/detail',
+    documentUrl: origin + '/',
+    type: 'xmlhttprequest',
+  });
+  assert.equal(
+    activity.read(tabId, { kind: 'network', origin, detail: true }).entries[0].details.responseBody.unavailable,
+    'response stream is unavailable',
+  );
+  await activity.stop(tabId);
 });
