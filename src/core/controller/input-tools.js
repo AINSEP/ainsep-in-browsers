@@ -1,3 +1,5 @@
+import { parseKeyboardKeys } from '../../protocol/keyboard.js';
+import { webUrl } from '../urls.js';
 import { ask } from './approvals.js';
 import { cancellation, documentLifetime, pointerDialogOpening } from './native-tools.js';
 import { assertNoObservedDialog, documentScope } from './scopes.js';
@@ -10,7 +12,8 @@ const defaultScrollPixels = 300;
 const gestures = new Set(['click', 'double', 'right']);
 const verbs = { click: 'Click', double: 'Double-click', right: 'Right-click', hover: 'Hover' };
 
-function describeText(text, origin) {
+function describeKeyboard({ keys, repeat, text }, origin) {
+  if (keys) return `Press ${keys.trim()}${repeat > 1 ? ` ×${repeat}` : ''} on ${origin}`;
   const characters = [...text];
   const count = `${characters.length} character${characters.length === 1 ? '' : 's'}`;
   const shown = characters.slice(0, textPreviewLength).join('');
@@ -18,27 +21,52 @@ function describeText(text, origin) {
   return `Type ${count} into the focused element on ${origin}: “${preview}”`;
 }
 
-function describeKeys(keys, repeat, origin) {
-  return `Press ${keys.trim()}${repeat > 1 ? ` ×${repeat}` : ''} on ${origin}`;
+async function focusedDocument(browser, scope, frameId) {
+  if (frameId === 0) return scope;
+  const frames = await browser.frames(scope.tabId);
+  const frame = frames?.find((candidate) => candidate.frameId === frameId);
+  const origin = webUrl(frame?.url)?.origin;
+  if (!origin || !frame.documentId) throw new Error('The focused document changed before input.');
+  return { documentId: frame.documentId, origin };
+}
+
+function keyboardVerifier(browser, scope) {
+  return async function verify(press, frameId = 0) {
+    const { documentId, origin } = await focusedDocument(browser, scope, frameId);
+    const key = press?.key;
+    if (key && !press.printable && key !== 'Enter') return documentId;
+    const { sensitive, editable } = await browser.runInPage(scope.tabId, documentId, {
+      kind: 'focus-sensitive',
+      origin,
+      ...(key === 'Enter' && { key }),
+    });
+    if (sensitive && key !== 'Enter') throw new Error('Complete this sensitive action manually.');
+    if (!key && editable === false) throw new Error('Focus a writable text field before inserting text.');
+    return documentId;
+  };
 }
 
 export async function keyboardInput(context, owner, { input: { tabId, keys, text, repeat = 1 }, signal }) {
-  const { nativeInput, dialogs } = context;
+  const { nativeInput, browser, dialogs } = context;
   if (!nativeInput?.keys || !nativeInput.insertText) throw new Error('Keyboard input is unavailable in this browser.');
   const scope = await documentScope(context, owner, tabId);
   signal = documentLifetime(scope, signal);
   const { origin, check } = scope;
-  const description = keys ? describeKeys(keys, repeat, origin) : describeText(text, origin);
+  const description = describeKeyboard({ keys, repeat, text }, origin);
   if (!(await ask(context, { owner, tabId, origin, description, signal })))
     throw new Error('Keyboard input declined or cancelled.');
   await check();
   signal.throwIfAborted();
   assertNoObservedDialog(dialogs, tabId);
+  const verify = keyboardVerifier(browser, scope);
+  await verify(keys ? parseKeyboardKeys(keys)[0] : undefined);
+  signal.throwIfAborted();
   const opening = dialogs?.opening(tabId);
   try {
+    const options = { tabId, signal, check, opening, verify };
     const receipt = keys
-      ? await nativeInput.keys({ tabId, signal, check, keys, repeat, opening })
-      : await nativeInput.insertText({ tabId, signal, check, text, opening });
+      ? await nativeInput.keys({ ...options, keys, repeat })
+      : await nativeInput.insertText({ ...options, text });
     record(context, `Keyboard input dispatched on ${origin}.`);
     return { tabId, action: keys ? 'keys' : 'text', ...receipt };
   } finally {
@@ -53,36 +81,46 @@ function describeMouse({ action, point, end, direction, pixels }, origin) {
   return `${verbs[action]} at ${at} on ${origin}`;
 }
 
-function dispatchMouse(nativeInput, input, options) {
+function dispatchMouse(nativeInput, input, { resolve, ...options }) {
   const { action, point, end, direction, pixels } = input;
-  if (action === 'scroll') return nativeInput.wheel({ ...options, point, direction, pixels });
+  if (action === 'scroll') {
+    const check = async () => {
+      await options.check();
+      await resolve(point);
+    };
+    return nativeInput.wheel({ ...options, check, point, direction, pixels });
+  }
   return nativeInput.pointer({
     ...options,
-    start: async () => point,
-    end: end && (async () => end),
+    start: () => resolve(point),
+    end: end && (() => resolve(end)),
     gesture: gestures.has(action) ? action : undefined,
   });
 }
 
 export async function mouseInput(context, owner, { input, signal }) {
   const { tabId, action, pixels = defaultScrollPixels } = input;
-  const { nativeInput, dialogs } = context;
+  const { nativeInput, browser, dialogs } = context;
   if (!(action === 'scroll' ? nativeInput?.wheel : nativeInput?.pointer))
     throw new Error('Coordinate pointer input is unavailable in this browser.');
   const scope = await documentScope(context, owner, tabId);
   const cancelSignal = cancellation(signal);
   signal = documentLifetime(scope, signal);
-  const { origin, check } = scope;
+  const { origin, documentId, check } = scope;
   const description = describeMouse({ ...input, pixels }, origin);
   if (!(await ask(context, { owner, tabId, origin, description, signal })))
     throw new Error('Mouse input declined or cancelled.');
   await check();
   signal.throwIfAborted();
   assertNoObservedDialog(dialogs, tabId);
+  const resolve = (point) => browser.runInPage(tabId, documentId, { kind: 'coordinate-point', origin, point });
+  await resolve(input.point);
+  if (input.end) await resolve(input.end);
+  signal.throwIfAborted();
   const receipt = await dispatchMouse(
     nativeInput,
     { ...input, pixels },
-    { tabId, signal, cancelSignal, check, dialogOpening: pointerDialogOpening(dialogs, tabId) },
+    { tabId, signal, cancelSignal, check, resolve, dialogOpening: pointerDialogOpening(dialogs, tabId) },
   );
   record(context, `Coordinate pointer input dispatched on ${origin}.`);
   return { tabId, action, ...receipt };

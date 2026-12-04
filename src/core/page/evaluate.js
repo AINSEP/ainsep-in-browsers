@@ -1,0 +1,106 @@
+// The only page function that runs requested JavaScript from a string. browser_evaluate exists so that an
+// agent can run page JavaScript after the user approves each script, like typing it into the DevTools
+// console. The Semgrep rule ainsep-page-requested-script-scope keeps its definition in this file.
+// It runs in the page's main world and is serialized into the page, so it must stay self-contained.
+async function evaluateRequestedPageScript(expression) {
+  // Object.prototype.toString returns "[object Tag]". The tag starts at index 8 and ends before the last character.
+  const tagStart = 8;
+  const subtypes = new Map([
+    ['Error', 'error'],
+    ['Date', 'date'],
+    ['RegExp', 'regexp'],
+    ['Map', 'map'],
+    ['Set', 'set'],
+    ['WeakMap', 'weakmap'],
+    ['WeakSet', 'weakset'],
+  ]);
+  const sized = (value, name) => `${name}(${value.size})`;
+  const counted = (value, name) => `${name}(${value.length})`;
+  const describers = {
+    error: (value) => (value.stack ? `${value}\n${value.stack}` : String(value)),
+    node: (value) => value.nodeName.toLowerCase(),
+    date: String,
+    regexp: String,
+    map: sized,
+    set: sized,
+    array: counted,
+    typedarray: counted,
+  };
+
+  function parses(source) {
+    try {
+      // Compile without running, so a script runs at most once. Page content security policy can refuse this.
+      new Function(source);
+      return true;
+    } catch (error) {
+      if (error instanceof SyntaxError) return false;
+      throw error;
+    }
+  }
+
+  // Run the script as the console would. With top-level await, return a single expression's value, or
+  // run statements inside an async function, where a return statement supplies the value.
+  function compile() {
+    if (parses(expression)) return expression;
+    // Drop trailing semicolons and spaces so one expression can sit inside parentheses.
+    const awaited = `(async () => (\n${expression.replace(/[\s;]+$/u, '')}\n))()`;
+    return parses(awaited) ? awaited : `(async () => {\n${expression}\n})()`;
+  }
+
+  function subtypeOf(value) {
+    if (value === null) return 'null';
+    if (Array.isArray(value)) return 'array';
+    if (ArrayBuffer.isView(value)) return 'typedarray';
+    if (typeof value.nodeType === 'number' && typeof value.nodeName === 'string') return 'node';
+    return subtypes.get(Object.prototype.toString.call(value).slice(tagStart, -1));
+  }
+
+  function serialize(value) {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      // Cyclic objects and BigInt members cannot be copied as JSON. Their description still identifies them.
+      return undefined;
+    }
+  }
+
+  function describePrimitive(value, type) {
+    if (type === 'bigint') return { type, description: `${value}n` };
+    if (type === 'number' && Object.is(value, -0)) return { type, description: '-0' };
+    if (type === 'symbol' || type === 'function' || (type === 'number' && !Number.isFinite(value))) {
+      return { type, description: String(value) };
+    }
+    return { type, value: JSON.stringify(value) };
+  }
+
+  function describe(value) {
+    const type = typeof value;
+    if (type === 'undefined') return { type };
+    if (type !== 'object') return describePrimitive(value, type);
+    const subtype = subtypeOf(value);
+    const json = ['null', 'array', undefined].includes(subtype) ? serialize(value) : undefined;
+    if (json !== undefined) return { type, value: json };
+    const name = value.constructor?.name || 'Object';
+    return { type, ...(subtype && { subtype }), description: describers[subtype]?.(value, name) ?? name };
+  }
+
+  function errorText(error) {
+    if (error instanceof Error) return describers.error(error);
+    const { description, value } = describe(error);
+    return `Uncaught ${description ?? value}`;
+  }
+
+  let source;
+  try {
+    source = compile();
+  } catch {
+    return { blocked: true };
+  }
+  try {
+    return describe(await (0, eval)(source));
+  } catch (error) {
+    return { exception: errorText(error) };
+  }
+}
+
+export { evaluateRequestedPageScript };

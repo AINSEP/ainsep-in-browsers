@@ -114,8 +114,12 @@ function verifyOptional(ports) {
   assert.equal(typeof ports.capture?.open === 'function', tools.has('browser_screenshot'));
   assert.equal(typeof ports.dialogs === 'function', tools.has('browser_dialog'));
   assert.equal(typeof ports.diagnostics === 'function', tools.has('browser_diagnostics'));
-  assert.equal(typeof ports.recording?.create === 'function', tools.has('browser_screenshot'));
+  if (ports.recording) assert.ok(tools.has('browser_screenshot'), 'recording requires screenshots');
   assert.equal(typeof ports.files.exportPdf === 'function', tools.has('browser_pdf'));
+  // The page tree read runs through the required page port, so every browser that can run page code advertises it.
+  assert.equal(typeof ports.browser.runInPage === 'function', tools.has('browser_read_page'));
+  const upload = tools.get('browser_upload');
+  assert.ok(upload.inputSchema.properties.paths, 'both companion profiles accept local upload paths');
   verifyDevtools(ports.devtools, tools);
   // browser_open uses the required tab members, so every engine that loads must advertise it.
   assert.ok(tools.has('browser_open'), 'advertise agent-opened tabs');

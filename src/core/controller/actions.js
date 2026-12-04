@@ -3,6 +3,7 @@ import { ask } from './approvals.js';
 import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
 import { getShared, record, release, tabChanged } from './sessions.js';
 import { shareLoadedTab, unsharedTabReceipt } from './sites.js';
+import { uploadFiles } from './upload-sources.js';
 
 export const actionNames = Object.freeze({
   browser_click: 'click',
@@ -13,17 +14,18 @@ export const actionNames = Object.freeze({
   browser_check: 'check',
 });
 
-export async function act(context, owner, { name, input: args, signal }) {
+export async function act(context, owner, toolCall) {
+  const { input: args, signal } = toolCall;
   const { browser, dialogs } = context;
   const { tabId, ref } = args;
   const { state, url } = await getShared(context, owner, tabId);
-  const resolved = resolveAction(state, ref, { name, args });
-  const { entry, action, files } = resolved;
+  const resolved = await resolveAction(context, owner, { state, toolCall });
+  const { entry, action, files, preview } = resolved;
   const frame = entry.embedded ? await frameScope(context, owner, { tabId, target: entry }) : undefined;
   const request = actionRequest(resolved, ref, args);
   const target = await browser.runInPage(tabId, entry.documentId, { ...request, kind: 'inspect' });
   const description = describeAction(resolved, target, args);
-  if (!(await ask(context, { owner, tabId, origin: entry.origin, description, signal })))
+  if (!(await ask(context, { owner, tabId, origin: entry.origin, description, preview, signal })))
     throw new Error('Action declined, cancelled, or timed out.');
   const current = await getShared(context, owner, tabId);
   checkApprovedAction(current, state, { ...resolved, args, signal });
@@ -62,14 +64,13 @@ export async function act(context, owner, { name, input: args, signal }) {
   }
 }
 
-function resolveAction(state, ref, { name, args }) {
+async function resolveAction(context, owner, { state, toolCall }) {
   const refs = state.refs;
-  const entry = refs.get(ref);
+  const entry = refs.get(toolCall.input.ref);
   if (!entry) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
-  const action = actionNames[name];
-  const files = action === 'upload' ? args.fileIds.map((id) => state.files.get(id)) : undefined;
-  if (files?.some((file) => !file)) throw new Error('Select files again in the side panel.');
-  return { refs, entry, action, files };
+  const action = actionNames[toolCall.name];
+  if (action !== 'upload') return { refs, entry, action };
+  return { refs, entry, action, ...(await uploadFiles(context, owner, { state, toolCall })) };
 }
 
 function actionRequest({ entry, action, files }, ref, args) {
@@ -81,7 +82,7 @@ function actionRequest({ entry, action, files }, ref, args) {
 function checkApprovedAction(current, state, { refs, files, args, signal }) {
   if (current.state !== state || state.refs !== refs || signal?.aborted)
     throw new Error('The page or session changed before the action.');
-  if (files && args.fileIds.some((id, index) => state.files.get(id) !== files[index])) {
+  if (args.fileIds?.some((id, index) => state.files.get(id) !== files[index])) {
     throw new Error('The attachments changed while approval was pending.');
   }
 }

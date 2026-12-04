@@ -53,7 +53,7 @@
   },
   {
     "tool": "browser_upload",
-    "ui": "Use the website's file picker to choose the files directly. The website controls when the upload starts. Use Settings > Current tab > Attach files to stage files for an agent-assisted upload."
+    "ui": "Choose files in the page’s file picker. The sidebar’s Attach files control can stage files for the agent."
   },
   {
     "tool": "browser_screenshot",
@@ -133,15 +133,15 @@
   },
   {
     "tool": "browser_evaluate",
-    "ui": "Open Chrome's developer tools on the page and run the script in the Console panel."
+    "ui": "Open the browser's developer tools on the page and run the script in the Console panel."
   },
   {
     "tool": "browser_console",
-    "ui": "Open Chrome's developer tools on the page and read the Console panel."
+    "ui": "Open the browser's developer tools on the page and read the Console panel."
   },
   {
     "tool": "browser_network",
-    "ui": "Open Chrome's developer tools on the page and read the Network panel."
+    "ui": "Open the browser's developer tools on the page and read the Network panel."
   },
   {
     "tool": "browser_page_text",
@@ -158,5 +158,9 @@
   {
     "tool": "browser_mouse",
     "ui": "Use the mouse or trackpad on the page to click, double-click, right-click, hover, drag or scroll at that position."
+  },
+  {
+    "tool": "browser_read_page",
+    "ui": "Open the browser's developer tools on the page and read its accessibility tree in the Accessibility pane or panel."
   }
 ]

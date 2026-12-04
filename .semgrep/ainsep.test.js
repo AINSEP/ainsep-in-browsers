@@ -136,6 +136,36 @@ export function renamedRequestedScript(send) {
   return evaluateRequestedScript;
 }
 
+export function requestedPageScriptElsewhere(source) {
+  // ruleid: ainsep-dynamic-javascript
+  new Function(source);
+  // ruleid: ainsep-dynamic-javascript
+  return (0, eval)(source);
+}
+
+// ruleid: ainsep-page-requested-script-scope
+async function evaluateRequestedPageScript(expression) {
+  function parses(source) {
+    // ok: ainsep-dynamic-javascript
+    new Function(source);
+    return true;
+  }
+  if (!parses(expression)) return undefined;
+  // ok: ainsep-dynamic-javascript
+  return (0, eval)(expression);
+}
+
+export function runRequestedPageScript(expression) {
+  // ok: ainsep-page-requested-script-scope
+  return evaluateRequestedPageScript(expression);
+}
+
+export function renamedRequestedPageScript(run) {
+  // ruleid: ainsep-page-requested-script-scope
+  const evaluateRequestedPageScript = run;
+  return evaluateRequestedPageScript;
+}
+
 export function inject(api, target, source, files, func) {
   // ruleid: ainsep-bundled-script-injection
   api.tabs.executeScript({ code: source });

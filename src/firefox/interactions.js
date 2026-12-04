@@ -1,0 +1,224 @@
+import { syntheticInput } from '../core/page/synthetic-input.js';
+import { modifierKeys, parseKeys, pressedKey } from '../webext/key-presses.js';
+
+// The largest viewport coordinate either browser lays out.
+const maxViewportCoordinate = 16_384;
+const gestures = new Set(['click', 'double', 'right']);
+// A positive deltaY scrolls down and a positive deltaX scrolls right, in CSS pixels.
+const wheelDirections = new Map([
+  ['up', { x: 0, y: -1 }],
+  ['down', { x: 0, y: 1 }],
+  ['left', { x: -1, y: 0 }],
+  ['right', { x: 1, y: 0 }],
+]);
+const untrusted =
+  'The events are synthetic (isTrusted is false), so a page that ignores untrusted input may not react. Check the page for its resulting state.';
+
+async function injectFrame(api, { target, operation }) {
+  const [entry] = await api.scripting.executeScript({
+    target,
+    func: syntheticInput,
+    args: [operation],
+  });
+  const result = entry?.result;
+  if (!result) throw new Error('The page did not accept the synthetic input.');
+  if (result.error) throw new Error(result.error);
+  return result;
+}
+
+// Starts in the main frame and follows each nested frame the page reports under the point or focus.
+async function runSynthetic(api, tabId, { beforeFrame, ...operation }) {
+  let frameId = 0;
+  const visited = new Set();
+  while (!visited.has(frameId)) {
+    visited.add(frameId);
+    const documentId = beforeFrame && (await beforeFrame(frameId));
+    const target = documentId ? { tabId, documentIds: [documentId] } : { tabId, frameIds: [frameId] };
+    const result = await injectFrame(api, { target, operation });
+    if (!result.frame) return result;
+    const { frameId: child, ...local } = result.frame;
+    if (!Number.isInteger(child) || child < 0) throw new Error('Firefox could not identify the nested frame.');
+    frameId = child;
+    operation = { ...operation, ...local };
+  }
+  throw new Error('Firefox reported a cycle in the nested frames.');
+}
+
+function guardWith(signal, check) {
+  return async function guard() {
+    signal?.throwIfAborted();
+    await check();
+    signal?.throwIfAborted();
+  };
+}
+
+function validPoint(point) {
+  return [point?.x, point?.y].every((value) => Number.isFinite(value) && value >= 0 && value <= maxViewportCoordinate);
+}
+
+function pointResolver(guard) {
+  return async function resolvePoint(resolve, reveal = false) {
+    await guard();
+    const point = await resolve(reveal);
+    if (!validPoint(point)) throw new Error('The pointer target is outside the supported viewport.');
+    await guard();
+    return { x: point.x, y: point.y };
+  };
+}
+
+function receipt(result, input) {
+  return {
+    ...result,
+    dispatched: result.inserted !== false,
+    trusted: false,
+    observed: `Firefox dispatched synthetic ${input} events. ${untrusted}`,
+  };
+}
+
+// A dialog opened by the page blocks the injected script, so its reply only arrives after the dialog closes.
+async function dispatch(opening, run) {
+  if (!opening) return run();
+  const dialog = opening.result.then(() => ({
+    dispatched: 'queued',
+    requiresDialog: true,
+    trusted: false,
+    observed: 'A JavaScript dialog opened during synthetic input. Handle it before continuing.',
+  }));
+  return Promise.race([run(), dialog]);
+}
+
+// Scrolls both targets into view, lets the controller review them, then reads where they finally are.
+async function resolveTargets(resolvePoint, { start, end, approve }) {
+  if (end) await resolvePoint(end, true);
+  await resolvePoint(start, true);
+  if (approve) {
+    const first = await resolvePoint(start);
+    const second = end && (await resolvePoint(end));
+    await approve({ start: first, end: second, captureImage: (capture) => capture() });
+  }
+  return { point: await resolvePoint(start), destination: end && (await resolvePoint(end)) };
+}
+
+async function pointer(api, { tabId, signal, check, start, end, gesture, approve, checkMotion, dialogOpening }) {
+  if (gesture !== undefined && (end || !gestures.has(gesture))) {
+    throw new Error('Choose a supported click gesture without a drag destination.');
+  }
+  const guard = guardWith(signal, check);
+  const { point, destination } = await resolveTargets(pointResolver(guard), { start, end, approve });
+  await checkMotion?.();
+  await guard();
+  const action = destination ? 'drag' : (gesture ?? 'hover');
+  const operation = { kind: 'pointer', action, point, end: destination };
+  const opening = dialogOpening?.();
+  try {
+    return await dispatch(opening, async () => receipt(await runSynthetic(api, tabId, operation), 'pointer'));
+  } finally {
+    opening?.close();
+  }
+}
+
+function syntheticPress(press) {
+  const { key, code, keyCode, text } = pressedKey(press);
+  const held = new Set(press.modifiers);
+  const modifiers = press.modifiers.map((name) => {
+    const { code: modifierCode, keyCode: modifierKeyCode } = modifierKeys.get(name);
+    return { key: name, code: modifierCode, keyCode: modifierKeyCode };
+  });
+  return {
+    key,
+    code,
+    keyCode,
+    text,
+    ctrl: held.has('Control'),
+    alt: held.has('Alt'),
+    shift: held.has('Shift'),
+    meta: held.has('Meta'),
+    command: held.has('Control') || held.has('Meta'),
+    modifiers,
+  };
+}
+
+async function sendKeys(api, { tabId, presses, opening }) {
+  const operation = { kind: 'keys', presses };
+  return dispatch(opening, async () => receipt(await runSynthetic(api, tabId, operation), 'keyboard'));
+}
+
+async function keyboard(api, { tabId, signal, check, prepare, verify, key, shift, opening }) {
+  const presses = parseKeys(`${shift ? 'shift+' : ''}${key}`).map(syntheticPress);
+  const guard = guardWith(signal, check);
+  await guard();
+  await prepare();
+  await guard();
+  await verify();
+  await guard();
+  return sendKeys(api, { tabId, presses, opening });
+}
+
+function checkFocus({ signal, check, verify }, press) {
+  const guard = guardWith(signal, check);
+  return async (frameId) => {
+    await guard();
+    const documentId = await verify?.(press, frameId);
+    signal?.throwIfAborted();
+    return documentId;
+  };
+}
+
+async function keySequence(api, presses, options) {
+  const { tabId, repeat } = options;
+  const result = { presses: 0, canceled: 0, emulated: new Set() };
+  try {
+    const sequence = Array.from({ length: repeat }, () => presses).flat();
+    for (const press of sequence) {
+      const step = await runSynthetic(api, tabId, {
+        kind: 'keys',
+        presses: [syntheticPress(press)],
+        beforeFrame: checkFocus(options, press),
+      });
+      result.target ??= step.target;
+      result.presses++;
+      result.canceled += step.canceled;
+      for (const emulation of step.emulated) result.emulated.add(emulation);
+    }
+  } catch (error) {
+    if (!result.presses) throw error;
+    return { dispatched: 'unknown', trusted: false, completedPresses: result.presses, error: error.message };
+  }
+  return receipt({ ...result, emulated: [...result.emulated] }, 'keyboard');
+}
+
+async function keys(api, options) {
+  const presses = parseKeys(options.keys);
+  return dispatch(options.opening, () => keySequence(api, presses, options));
+}
+
+async function insertText(api, options) {
+  const { tabId, text, opening } = options;
+  const operation = { kind: 'text', text, beforeFrame: checkFocus(options) };
+  return dispatch(opening, async () => receipt(await runSynthetic(api, tabId, operation), 'text input'));
+}
+
+async function wheel(api, { tabId, signal, check, point, direction, pixels, dialogOpening }) {
+  const unit = wheelDirections.get(direction);
+  if (!unit || !Number.isSafeInteger(pixels) || pixels < 1)
+    throw new Error('Choose a supported scroll direction and distance.');
+  if (!validPoint(point)) throw new Error('The pointer target is outside the supported viewport.');
+  await guardWith(signal, check)();
+  const operation = { kind: 'pointer', action: 'wheel', point, delta: { x: unit.x * pixels, y: unit.y * pixels } };
+  const opening = dialogOpening?.();
+  try {
+    return await dispatch(opening, async () => receipt(await runSynthetic(api, tabId, operation), 'wheel'));
+  } finally {
+    opening?.close();
+  }
+}
+
+export function createSyntheticInput(api) {
+  return {
+    pointer: (args) => pointer(api, args),
+    keyboard: (args) => keyboard(api, args),
+    keys: (args) => keys(api, args),
+    insertText: (args) => insertText(api, args),
+    wheel: (args) => wheel(api, args),
+  };
+}

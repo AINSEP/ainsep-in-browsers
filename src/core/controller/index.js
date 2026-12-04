@@ -64,8 +64,8 @@ function bindController(context) {
     embeddedFrames: embeddedFrames.bind(null, context),
     stop: stop.bind(null, context),
     release: release.bind(null, context),
-    call(owner, name, { args, signal, checkpoint } = {}) {
-      return call(context, owner, { name, args, signal, checkpoint });
+    call(owner, name, { args, signal, checkpoint, upload } = {}) {
+      return call(context, owner, { name, args, signal, checkpoint, upload });
     },
     tabChanged: tabChanged.bind(null, context),
     frameChanged: frameChanged.bind(null, context),

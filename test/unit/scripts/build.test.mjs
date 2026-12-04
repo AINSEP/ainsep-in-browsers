@@ -136,6 +136,8 @@ for (const browser of browsers) {
       baseline.sidebar_action.default_panel = 'platform/panel.html';
       // Added after the Phase 1 baseline: AINSEP declares that it collects no data.
       baseline.browser_specific_settings.gecko.data_collection_permissions = { required: ['none'] };
+      // Added after the Phase 1 baseline: Firefox lists requests for browser_network with webRequest.
+      baseline.permissions = ['webRequest', ...baseline.permissions];
     }
     // Added after the Phase 1 baseline: Chrome's extensions page uses a 48 px icon.
     baseline.icons = { ...baseline.icons, 48: 'icons/48.png' };
@@ -169,6 +171,24 @@ test('manifest generation keeps overlay permissions when the base omits permissi
     await generateManifest(root, 'chrome', { version }),
     { ...base, ...overlay, version, permissions: ['storage', 'tabs'] },
     'deduplicate the overlay permissions in order with no base permissions',
+  );
+});
+
+test('manifest generation keeps base permissions when the overlay omits permissions', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'ainsep-manifest-test-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const base = { manifest_version: 3, permissions: ['storage', 'tabs'] };
+  const overlay = { name: 'Fixture' };
+  await Promise.all([mkdir(join(root, 'core')), mkdir(join(root, 'chrome'))]);
+  await Promise.all([
+    writeFile(join(root, 'core/manifest.base.json'), JSON.stringify(base)),
+    writeFile(join(root, 'chrome/manifest.json'), JSON.stringify(overlay)),
+  ]);
+
+  assert.deepEqual(
+    await generateManifest(root, 'chrome', { version }),
+    { ...base, ...overlay, version },
+    'both real overlays now list permissions, so a fixture covers an overlay without them',
   );
 });
 

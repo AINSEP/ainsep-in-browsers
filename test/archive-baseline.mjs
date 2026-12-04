@@ -27,6 +27,11 @@ const sharedAdditions = [
   'platform/exports.js',
   'platform/panel.js',
   'platform/ports.js',
+  // Added after the Phase 1 baseline: shared developer tool buffers and page functions.
+  'core/activity-log.js',
+  'core/bounded-text.js',
+  'core/page/console-hook.js',
+  'core/page/evaluate.js',
   'core/background.js',
   'core/controller/actions.js',
   'core/controller/approvals.js',
@@ -41,6 +46,10 @@ const sharedAdditions = [
   'core/controller/scopes.js',
   'core/controller/sessions.js',
   'core/controller/sites.js',
+  // Added for uploads from local paths and screenshots.
+  'core/controller/upload-sources.js',
+  // Added for the accessibility tree read.
+  'core/controller/tree.js',
   'core/frame-chain.js',
   // Added after the Phase 1 baseline: Chrome's extensions page uses a 48 px icon.
   'core/icons/48.png',
@@ -48,13 +57,19 @@ const sharedAdditions = [
   'core/panel/panel-render.js',
   'core/page/page-text.js',
   'core/panel-router.js',
+  'core/native-uploads.js',
   'core/ports.js',
   'core/urls.js',
+  'protocol/keyboard.js',
   'protocol/limits.js',
   'webext/channels.js',
   'webext/downloads.js',
   'webext/events.js',
   'webext/ports.js',
+  // Added for Firefox screenshots and synthetic input: the page input function and the code both browsers share.
+  'core/page/synthetic-input.js',
+  'webext/capture.js',
+  'webext/key-presses.js',
 ];
 
 const chromeChanges = {
@@ -75,7 +90,6 @@ const chromeChanges = {
   removals: new Set(['background.html', 'lib/extension-api.js']),
   // Added after the Phase 1 baseline: JavaScript, console and network tools, and ref-free keyboard and wheel input.
   additions: [
-    'platform/bounded-text.js',
     'platform/evaluate.js',
     'platform/page-log.js',
     'platform/input-common.js',
@@ -86,6 +100,15 @@ const chromeChanges = {
 
 const firefoxChanges = {
   moves: new Map([['background.html', 'platform/background.html']]),
+  // Added after the Phase 1 baseline: JavaScript, console and network tools without a debugger.
+  additions: [
+    'platform/page-activity.js',
+    'platform/request-log.js',
+    'platform/run-script.js',
+    // Firefox screenshots and synthetic pointer and keyboard input.
+    'platform/capture.js',
+    'platform/interactions.js',
+  ],
   removals: new Set([
     'lib/capture.js',
     'lib/debugger-lease.js',
@@ -128,7 +151,9 @@ const portableAdditions = [
   'docs/extension.md',
   'src/package.json',
   'src/companion/ainsep.mjs',
+  'src/companion/upload.mjs',
   'src/protocol/capabilities.js',
+  'src/protocol/keyboard.js',
   'src/protocol/limits.js',
   'src/protocol/profile.js',
   'src/protocol/tools.js',

@@ -35,6 +35,8 @@ export async function controllerFixture(t, ports = {}, options = {}) {
           elements: [{ ref: documentId === root.documentId ? ref : childRef, role: 'textbox', label: 'Fixture' }],
         };
       }
+      if (operation.kind === 'focus-sensitive') return { sensitive: false, editable: true };
+      if (operation.kind === 'coordinate-point') return operation.point;
       assert.fail(`Unexpected page probe: ${operation.kind}`);
     },
     ...ports.browser,

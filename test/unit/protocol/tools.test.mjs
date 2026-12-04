@@ -105,6 +105,12 @@ test('console patterns must compile as case-insensitive regular expressions', ()
   assert.throws(() => validateCall('browser_evaluate', { tabId, expression: '' }), { message: 'Invalid expression.' });
 });
 
+test('local uploads accept more than ten absolute paths', () => {
+  const paths = Array.from({ length: 12 }, (_, index) => `/tmp/file-${index}`);
+  const input = { tabId, ref, paths };
+  assert.equal(validateCall('browser_upload', input), input);
+});
+
 test('keyboard input takes either keys or text, and repeat only with keys', () => {
   for (const input of [
     { tabId, keys: 'ctrl+a Backspace', repeat: 100 },
@@ -119,6 +125,16 @@ test('keyboard input takes either keys or text, and repeat only with keys', () =
     message: 'Use repeat only with keys.',
   });
   assert.throws(() => validateCall('browser_keyboard', { tabId, keys: 'a'.repeat(201) }), { message: 'Invalid keys.' });
+});
+
+test('keyboard input validates every token and accepts more than 500 presses', () => {
+  const valid = { tabId, keys: 'CTRL++\t Space\nshift+A eSC f12 Tab', repeat: 100 };
+  assert.equal(validateCall('browser_keyboard', valid), valid);
+  for (const token of ['ctrl+Foo', 'hyper+a', 'ctrl+', 'ctrl+++', 'F13', 'é']) {
+    assert.throws(() => validateCall('browser_keyboard', { tabId, keys: `Tab ${token}` }), {
+      message: `Unsupported key: ${token}.`,
+    });
+  }
 });
 
 test('coordinate mouse input takes an end only for a drag and a direction only for a scroll', () => {
@@ -144,5 +160,47 @@ test('coordinate mouse input takes an end only for a drag and a direction only f
     assert.throws(() => validateCall('browser_mouse', input), {
       message: 'Provide a direction and optional pixels only for a scroll.',
     });
+  }
+});
+
+test('coordinate mouse input matches the driver viewport and drag distance limits', () => {
+  const click = { tabId, action: 'click', point: { x: 16_384, y: 16_384 } };
+  const drag = { ...click, action: 'drag', end: { x: 16_378, y: 16_376 } };
+  assert.equal(validateCall('browser_mouse', click), click);
+  assert.equal(validateCall('browser_mouse', drag), drag, 'a diagonal drag of exactly 10 pixels is allowed');
+  for (const input of [
+    { ...click, point: { x: 16_385, y: 0 } },
+    { ...click, point: { x: 0, y: 16_385 } },
+    { ...drag, end: { x: 0, y: 16_385 } },
+  ]) {
+    assert.throws(() => validateCall('browser_mouse', input), {
+      message: 'The pointer target is outside the supported viewport.',
+    });
+  }
+  assert.throws(() => validateCall('browser_mouse', { ...drag, end: { x: 16_378, y: 16_377 } }), {
+    message: 'Choose a drag source and destination at different positions.',
+  });
+});
+
+test('page tree reads choose one start and continue with only a cursor', () => {
+  const cursor = `${snapshotId}:12`;
+  const plain = { tabId, filter: 'interactive', depth: 101, frameId: 0 };
+  assert.equal(validateCall('browser_read_page', plain), plain, 'a frame read accepts a filter and depth');
+  assert.deepEqual(validateCall('browser_read_page', { tabId, ref }), { tabId, ref }, 'an element read is valid');
+  assert.deepEqual(validateCall('browser_read_page', { tabId, cursor }), { tabId, cursor }, 'a cursor alone is valid');
+  assert.throws(() => validateCall('browser_read_page', { tabId, ref, frameId: 0 }), {
+    message: 'Choose an element or a frame to read.',
+  });
+  for (const extra of [{ depth: 2 }, { ref }, { filter: 'all' }]) {
+    assert.throws(() => validateCall('browser_read_page', { tabId, cursor, ...extra }), {
+      message: 'Continue a page read with only its cursor.',
+    });
+  }
+  for (const [key, value] of [
+    ['cursor', `${snapshotId}:0`],
+    ['depth', 0],
+    ['filter', 'text'],
+  ]) {
+    assert.throws(() => validateCall('browser_read_page', { tabId, [key]: value }), { message: `Invalid ${key}.` });
   }
 });

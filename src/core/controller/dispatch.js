@@ -10,6 +10,7 @@ import { extract, find, pageMetrics, readElement, snapshot, verify, waitForPage 
 import { assertNoObservedDialog } from './scopes.js';
 import { getShared, handoff, listAttachments, release, requestTab } from './sessions.js';
 import { openSite } from './sites.js';
+import { readPage } from './tree.js';
 
 const tabTools = Object.freeze({
   browser_screenshot: screenshot,
@@ -33,9 +34,10 @@ const tabTools = Object.freeze({
   browser_resize: resize,
   browser_keyboard: keyboardInput,
   browser_mouse: mouseInput,
+  browser_read_page: readPage,
 });
 
-export async function call(context, owner, { name, args, signal, checkpoint }) {
+export async function call(context, owner, { name, args, signal, checkpoint, upload }) {
   if (!context.clients.has(owner) || signal?.aborted) throw new Error('The session is disconnected.');
   const input = validateCall(name, args);
   switch (name) {
@@ -57,7 +59,7 @@ export async function call(context, owner, { name, args, signal, checkpoint }) {
       release(context, input.tabId);
       return { released: true };
   }
-  return callOnTab(context, owner, { name, input, signal, checkpoint });
+  return callOnTab(context, owner, { name, input, signal, checkpoint, upload });
 }
 
 async function listTabs(context, owner) {

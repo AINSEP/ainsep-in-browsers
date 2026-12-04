@@ -263,7 +263,8 @@ try {
   const { tools } = await rpc('tools/list');
   assert.ok(tools.some(({ name }) => name === 'browser_click'));
   assert.ok(tools.some(({ name }) => name === 'browser_open'));
-  assert.ok(tools.every(({ name }) => name !== 'browser_hover' && name !== 'browser_dialog'));
+  assert.ok(tools.some(({ name }) => name === 'browser_screenshot'));
+  assert.ok(tools.every(({ name }) => name !== 'browser_dialog'));
   assert.deepEqual((await call('browser_list_tabs', {})).tabs, []);
   const opened = await call('browser_open', { url: otherSite });
   assert.ok(opened.opened && opened.shared);
@@ -319,6 +320,17 @@ try {
   assert.equal(verified.conditionMet, true);
   const extracted = await call('browser_extract', { tabId, fields: [{ name: 'title', kind: 'title' }] });
   assert.equal(extracted.fields.title, title);
+  const evaluated = await call('browser_evaluate', { tabId, expression: 'await Promise.resolve(document.title)' });
+  assert.equal(evaluated.value, JSON.stringify(title));
+  assert.equal((await call('browser_console', { tabId })).tracking, true);
+  await protocol.evaluate(page, "console.warn('AINSEP fixture warning'); fetch('/ainsep-probe').then(() => true)");
+  const warning = await retry(async () => (await call('browser_console', { tabId })).entries
+    .find(({ text }) => text === 'AINSEP fixture warning'), 'the Firefox console hook');
+  assert.equal(warning.level, 'warning');
+  const probe = await retry(async () => (await call('browser_network', { tabId })).entries
+    .find(({ url }) => url === `${site}ainsep-probe`), 'the Firefox request log');
+  assert.deepEqual([probe.method, probe.status, probe.type], ['GET', 200, 'XHR']);
+  console.log('Firefox ran JavaScript and read console messages and requests without a debugger.');
   assert.equal((await call('browser_handoff', { tabId, action: 'request', reason: 'manual' })).status, 'waiting_for_user');
   await retry(() => ui("Boolean(document.querySelector('#handoffs button'))"), 'the Firefox handoff control');
   await assert.rejects(call('browser_snapshot', { tabId }), /handoff|waiting|manual/i);

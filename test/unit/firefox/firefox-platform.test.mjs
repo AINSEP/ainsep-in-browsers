@@ -7,60 +7,63 @@ import { browserPlatform, platformTools, validatePlatformCall } from '../../../s
 import { socketPath } from '../../../src/companion/companion.mjs';
 import { installPlan } from '../../../src/companion/install.mjs';
 
-test('Firefox advertises and accepts only available methods and input modes', () => {
+test('Firefox advertises its synthetic input, capture and PDF tools and rejects the Chrome-only ones', () => {
   const firefox = new Map(platformTools('firefox').map((tool) => [tool.name, tool]));
   const chrome = new Map(platformTools('chrome').map((tool) => [tool.name, tool]));
-  assert.ok(firefox.has('browser_snapshot'));
-  assert.ok(firefox.has('browser_download'));
-  assert.ok(!firefox.has('browser_screenshot'));
-  assert.ok(!firefox.has('browser_drag'));
-  assert.ok(!firefox.has('browser_diagnostics'));
-  assert.ok(chrome.has('browser_screenshot'));
-  assert.ok(chrome.get('browser_click').inputSchema.properties.gesture);
-  assert.ok(!firefox.get('browser_click').inputSchema.properties.gesture);
-  assert.ok(!firefox.get('browser_batch').inputSchema.properties.steps.items.properties.name.enum.includes('browser_drag'));
+  for (const name of ['browser_snapshot', 'browser_download', 'browser_screenshot', 'browser_pointer', 'browser_hover',
+    'browser_drag', 'browser_pdf', 'browser_keyboard', 'browser_mouse', 'browser_evaluate', 'browser_console',
+    'browser_network', 'browser_read_page']) {
+    assert.ok(firefox.has(name), name);
+  }
+  for (const name of ['browser_dialog', 'browser_diagnostics']) {
+    assert.ok(!firefox.has(name), name);
+    assert.ok(chrome.has(name), name);
+  }
+  assert.deepEqual(firefox.get('browser_click').inputSchema, chrome.get('browser_click').inputSchema);
+  assert.deepEqual(firefox.get('browser_press').inputSchema, chrome.get('browser_press').inputSchema);
+  for (const name of ['browser_click', 'browser_pointer', 'browser_hover', 'browser_keyboard', 'browser_mouse']) {
+    assert.match(firefox.get(name).description, /synthetic/, name);
+    assert.doesNotMatch(chrome.get(name).description, /synthetic/, name);
+  }
+  assert.match(firefox.get('browser_pdf').description, /save dialog/);
+  assert.deepEqual(
+    firefox.get('browser_batch').inputSchema.properties.steps.items.properties.name.enum,
+    chrome.get('browser_batch').inputSchema.properties.steps.items.properties.name.enum
+      .filter((name) => firefox.has(name)),
+  );
 
   const tabId = 7;
   const ref = '00000000-0000-0000-0000-000000000000:1';
-  assert.deepEqual(validatePlatformCall('firefox', 'browser_click', { tabId, ref }), { tabId, ref });
-  assert.throws(() => validatePlatformCall('firefox', 'browser_click', { tabId, ref, gesture: 'right' }), /unavailable/);
-  assert.throws(() => validatePlatformCall('firefox', 'browser_batch', {
-    steps: [{ name: 'browser_hover', arguments: { tabId, ref } }],
-  }), /unavailable/);
+  const upload = { tabId, ref, screenshot: true };
+  assert.ok(!Object.hasOwn(firefox.get('browser_upload').inputSchema.properties, 'screenshot'));
+  assert.equal(validatePlatformCall('chrome', 'browser_upload', upload), upload);
+  assert.throws(() => validatePlatformCall('firefox', 'browser_upload', upload), /input mode is unavailable/);
+  const paths = { tabId, ref, paths: ['/tmp/fixture'] };
+  assert.equal(validatePlatformCall('firefox', 'browser_upload', paths), paths);
+  const right = { tabId, ref, gesture: 'right' };
+  assert.deepEqual(validatePlatformCall('firefox', 'browser_click', right), right);
+  assert.throws(() => validatePlatformCall('firefox', 'browser_dialog', { tabId, action: 'watch' }), /tool is unavailable/);
 });
 
-test('platform defaults and Firefox filtering agree with native input validation', () => {
+test('Firefox accepts native key presses and batches of synthetic input steps', () => {
   assert.equal(browserPlatform(), 'chrome');
   assert.throws(() => platformTools('unsupported'), /Choose chrome or firefox/);
-
-  const chrome = new Map(platformTools().map((tool) => [tool.name, tool.inputSchema.properties]));
-  const firefox = new Map(platformTools('firefox').map((tool) => [tool.name, tool.inputSchema.properties]));
-  const firefoxPress = firefox.get('browser_press');
-  assert.equal(firefoxPress.native, undefined);
-  assert.equal(firefoxPress.shift, undefined);
-  assert.deepEqual(firefoxPress.key.enum, chrome.get('browser_press').key.enum.filter((key) => (
-    !['Tab', 'Backspace', 'Delete'].includes(key)
-  )));
-  assert.ok(chrome.get('browser_press').native);
-  assert.ok(chrome.get('browser_press').shift);
 
   const tabId = 7;
   const ref = '00000000-0000-0000-0000-000000000000:1';
   const enter = { tabId, ref, key: 'Enter' };
-  const native = { tabId, ref, key: 'ArrowDown', native: true, shift: true };
+  const native = { tabId, ref, key: 'Tab', native: true, shift: true };
   assert.deepEqual(validatePlatformCall('chrome', 'browser_press', native), native);
   assert.deepEqual(validatePlatformCall('firefox', 'browser_press', enter), enter);
-  assert.throws(() => validatePlatformCall('firefox', 'browser_press', { ...enter, native: false }), /native input mode is unavailable/);
-  assert.throws(() => validatePlatformCall('firefox', 'browser_press', native), /native input mode is unavailable/);
-  assert.throws(() => validatePlatformCall('firefox', 'browser_screenshot', { tabId }), /tool is unavailable/);
+  assert.deepEqual(validatePlatformCall('firefox', 'browser_press', native), native);
+  assert.deepEqual(validatePlatformCall('firefox', 'browser_screenshot', { tabId }), { tabId });
 
   const batch = { steps: [
     { name: 'browser_snapshot', arguments: { tabId } },
-    { name: 'browser_press', arguments: enter },
+    { name: 'browser_press', arguments: native },
+    { name: 'browser_hover', arguments: { tabId, ref } },
   ] };
   assert.deepEqual(validatePlatformCall('firefox', 'browser_batch', batch), batch);
-  batch.steps[1].arguments = native;
-  assert.throws(() => validatePlatformCall('firefox', 'browser_batch', batch), /native input mode is unavailable/);
 });
 
 test('Firefox keeps native host preparation and Unix socket routes separate from Chrome', () => {
@@ -99,7 +102,9 @@ test('Firefox uses exact document targeting and ignores frames that lack an iden
   }]);
   assert.equal((await browser.runInPage(7, 'root-document', { kind: 'snapshot', origin })).title, 'Fixture');
   assert.deepEqual(injectedInto, { tabId: 7, documentIds: ['root-document'] });
-  assert.equal(ports.capture, undefined);
+  assert.equal(typeof ports.capture.screenshot, 'function');
+  assert.equal(typeof ports.capture.open, 'function');
+  assert.deepEqual(Object.keys(ports.nativeInput), ['pointer', 'keyboard', 'keys', 'insertText', 'wheel']);
 });
 
 test('Firefox saves a bounded cross-site download from its background page', async () => {
