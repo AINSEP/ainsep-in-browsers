@@ -8,13 +8,6 @@ export async function fixtureRef(mcp, tabId, label) {
   return element.ref;
 }
 
-export function clickArguments(session, tabId, ref) {
-  const click = session.mcp.tools.find(({ name }) => name === 'browser_click');
-  const hasGesture = Object.hasOwn(click.inputSchema.properties, 'gesture');
-  assert.equal(hasGesture, session.browser === 'chrome', 'Unexpected native click capability for this browser.');
-  return { tabId, ref, ...(hasGesture && { gesture: 'click' }) };
-}
-
 export function buttonRef(mcp, tabId) {
   return fixtureRef(mcp, tabId, fixtureButton);
 }
@@ -35,9 +28,9 @@ export async function waitForPage({ page, waitFor }, url) {
 export async function clickFixture(session, { tabId, page }) {
   const { browser, mcp, waitFor } = session;
   const ref = await buttonRef(mcp, tabId);
-  const receipt = await mcp.call('browser_click', clickArguments(session, tabId, ref));
+  const receipt = await mcp.call('browser_click', { tabId, ref, gesture: 'click' });
   assert.equal(receipt.dispatched, true, 'The click was not dispatched.');
-  // Firefox uses a DOM click for element references. Chrome exposes a native gesture.
+  // Chrome dispatches trusted pointer events. Firefox dispatches synthetic pointer events.
   const trusted = String(browser === 'chrome');
   const output = await waitFor(async () => {
     const text = await page.evaluate("document.querySelector('#result').textContent");
