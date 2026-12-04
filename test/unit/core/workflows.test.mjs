@@ -160,6 +160,37 @@ test('scheduled checks restore alarms, close their private tabs, and report only
   assert.deepEqual((await workflows.state()).items, []);
 });
 
+test('pausing aborts a running workflow check and persists the paused state', async () => {
+  const item = { id: 'inventory', kind: 'check', name: 'Inventory', origin, path: '/start', phrase: 'in stock' };
+  const { workflows, stored, browser, closed } = fixture({ [storageKey]: { items: [item] } });
+  const entered = Promise.withResolvers();
+  const probe = Promise.withResolvers();
+  browser.runInPage = () => {
+    entered.resolve();
+    return probe.promise;
+  };
+
+  const checking = workflows.check(item.id);
+  await entered.promise;
+  const running = await workflows.state();
+  await workflows.pause();
+  const paused = await workflows.state();
+  probe.resolve({ matched: true });
+  await checking;
+  const finished = await workflows.state();
+
+  assert.deepEqual(running.running, [item.id], 'have a check in progress before pausing');
+  assert.equal(paused.paused, true, 'expose the paused state before the check settles');
+  assert.equal(stored[storageKey].paused, true, 'persist the paused state');
+  assert.equal(
+    finished.items[0].outcome.status,
+    'Check stopped. This operation was aborted',
+    'record the abort instead of the completed probe result',
+  );
+  assert.deepEqual(finished.running, [], 'clear the aborted run from the running list');
+  assert.deepEqual(closed, [8], 'close the check tab after aborting');
+});
+
 test('replay uses current unique control references and stops after uncertain delivery', async () => {
   const id = 'recipe';
   const steps = [
