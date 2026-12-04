@@ -48,6 +48,21 @@ export default [
     },
   },
   {
+    files: ['{src,apps}/**/*.{js,mjs,cjs}'],
+    ignores: [
+      'src/companion/ainsep.mjs',
+      // Preserve the existing defaults for AINSEP_SOCKET_DIR and XDG_CONFIG_HOME.
+      'src/companion/companion.mjs',
+      'src/companion/install.mjs',
+    ],
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        { object: 'process', property: 'env', message: 'Read environment variables in the companion CLI.' },
+      ],
+    },
+  },
+  {
     files: [
       'src/{chrome,firefox}/{background,panel}.js',
       'src/chrome/offscreen/*.js',

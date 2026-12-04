@@ -238,11 +238,17 @@ jobs:
         continue-on-error: true
         run: npm run lint:unused
 
+      # Enforce import boundaries and reject dependency cycles and unresolved imports.
+      - name: Dependency cruiser
+        id: dependency-cruiser
+        continue-on-error: true
+        run: npm run lint:deps
+
       - name: Summarize quality gates
         if: always()
         env:
           # Give every gate an id. Steps with ids outside this list are report-only.
-          BLOCKING_GATES: gitleaks npm-audit semgrep semgrep-tests coverage-baseline knip
+          BLOCKING_GATES: gitleaks npm-audit semgrep semgrep-tests coverage-baseline knip dependency-cruiser
           GATE_STEPS: ${{ toJSON(steps) }}
         run: |
           {
