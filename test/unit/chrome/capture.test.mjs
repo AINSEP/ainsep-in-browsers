@@ -100,8 +100,8 @@ test('a small region of a wide viewport keeps native pixels and a large one is s
   const wide = { x: 0, y: 0, width: 1920, height: 1080, rects: [[150, 150, 20, 10], [1700, 100, 40, 20]] };
   const { api, calls } = fixture(undefined, () => wide);
   const session = await openTabCapture(api, { ...scope, region: { x: 100, y: 100, width: 300, height: 200 } });
-  t.after(() => session.close());
   const zoomed = await session.frame();
+  await session.close();
   assert.equal(calls[0].params.clip.scale, 1, 'request the viewport at native resolution for a small region');
   assert.deepEqual([zoomed.width, zoomed.height, zoomed.regionsMasked], [300, 200, 1]);
   assert.deepEqual(operations[0].bounds, [100, 100, 300, 200, 0, 0, 300, 200]);

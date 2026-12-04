@@ -60,7 +60,7 @@ test('page text falls back to the longest visible article and then the body', (t
 test('page text reads the document root without a body and tolerates a root without innerText', (t) => {
   const { document, read } = textPage(t, '<title>Root</title><p>Paragraph</p>');
   document.body.remove();
-  assert.equal(read().text, 'RootParagraph');
+  assert.equal(read().text, 'Root', 'the head remains after the body is removed');
   Object.defineProperty(document.documentElement, 'innerText', { value: undefined });
   assert.deepEqual(read(), { title: 'Root', source: 'body', text: '', offset: 0, totalChars: 0, truncated: false });
 });
