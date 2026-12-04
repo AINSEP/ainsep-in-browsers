@@ -208,6 +208,7 @@ async function listen(server, socket, close) {
  * @property {import('node:stream').Writable} [output]
  * @property {string} [profile]
  * @property {string} [browser]
+ * @property {string} [socketDirectory]
  * @property {string} [socket]
  */
 
