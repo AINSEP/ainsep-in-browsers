@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { chmod, lstat, mkdir } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
@@ -8,6 +9,7 @@ import { bridgeVersion } from '../protocol/tools.js';
 import { approvalOpportunities, validatePlatformCall } from '../protocol/capabilities.js';
 import { approvalOpportunityMs, maxCompoundReceiptBytes } from '../protocol/limits.js';
 import { socketName, targetPlatform } from './registration/targets.mjs';
+import { sendFiles } from './upload.mjs';
 import { encodeMessage, readMessages } from './wire.mjs';
 
 const maxClients = 16;
@@ -36,8 +38,8 @@ async function verifyDirectory(socket) {
 }
 
 function response(destination, message, native = false) {
-  if (destination.destroyed) return;
-  destination.write(encodeMessage(message, native));
+  if (destination.destroyed) return true;
+  return destination.write(encodeMessage(message, native));
 }
 
 function receiveClientRequest(request, client, bridge) {
@@ -65,7 +67,23 @@ function acceptCall({ requestId, name, args }, client, bridge) {
   pending.set(id, call);
   client.requests.set(requestId, id);
   call.timer = setTimer(() => expireCall(id, bridge), budget);
-  post({ type: 'call', owner: client.owner, id, name, args });
+  const message = { type: 'call', owner: client.owner, id, name, args };
+  if (name === 'browser_upload' && args.paths) void forwardUpload(message, call, bridge);
+  else post(message);
+}
+
+// Local files travel ahead of the call in chunks, and the extension reassembles them by call ID.
+async function forwardUpload(message, call, bridge) {
+  const { id, owner, args } = message;
+  const isLive = () => bridge.pending.get(id) === call;
+  try {
+    const send = (part) => bridge.send({ ...part, owner, id });
+    if (await sendFiles(args.paths, { isLive, send, open: bridge.open })) bridge.post(message);
+  } catch (error) {
+    if (!isLive()) return;
+    cancelCall(id, bridge);
+    response(call.client.connection, { id: call.requestId, error: error.message });
+  }
 }
 
 function retireCall(id, { pending, clearTimer }) {
@@ -205,14 +223,18 @@ async function listen(server, socket, close) {
 // `browser` is an install target. Its engine decides which tool calls are valid.
 export async function startCompanion({ input = process.stdin, output = process.stdout, profile, browser = 'chrome',
   socketDirectory, socket = socketPath(profile, socketDirectory, browser), onClose = () => {},
-  now = () => performance.now(), setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout } = {}) {
+  now = () => performance.now(), setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout, open } = {}) {
   const platform = targetPlatform(browser);
   await verifyDirectory(socket);
   const clients = new Map();
   const state = { ready: false };
   let closed = false;
   const post = (message) => response(output, message, true);
-  const bridge = { platform, pending: new Map(), post, now, setTimer, clearTimer };
+  // Waiting for the browser to drain stdout keeps a large file from piling up in memory.
+  const send = async (message) => {
+    if (!post(message)) await once(output, 'drain');
+  };
+  const bridge = { platform, pending: new Map(), post, send, open, now, setTimer, clearTimer };
 
   const server = net.createServer(bindClients(state, clients, bridge));
 

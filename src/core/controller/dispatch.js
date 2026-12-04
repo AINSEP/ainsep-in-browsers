@@ -35,7 +35,7 @@ const tabTools = Object.freeze({
   browser_mouse: mouseInput,
 });
 
-export async function call(context, owner, { name, args, signal, checkpoint }) {
+export async function call(context, owner, { name, args, signal, checkpoint, upload }) {
   if (!context.clients.has(owner) || signal?.aborted) throw new Error('The session is disconnected.');
   const input = validateCall(name, args);
   switch (name) {
@@ -57,7 +57,7 @@ export async function call(context, owner, { name, args, signal, checkpoint }) {
       release(context, input.tabId);
       return { released: true };
   }
-  return callOnTab(context, owner, { name, input, signal, checkpoint });
+  return callOnTab(context, owner, { name, input, signal, checkpoint, upload });
 }
 
 async function listTabs(context, owner) {

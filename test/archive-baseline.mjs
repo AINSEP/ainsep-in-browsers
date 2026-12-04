@@ -41,6 +41,8 @@ const sharedAdditions = [
   'core/controller/scopes.js',
   'core/controller/sessions.js',
   'core/controller/sites.js',
+  // Added for uploads from local paths and screenshots.
+  'core/controller/upload-sources.js',
   'core/frame-chain.js',
   // Added after the Phase 1 baseline: Chrome's extensions page uses a 48 px icon.
   'core/icons/48.png',
@@ -48,6 +50,7 @@ const sharedAdditions = [
   'core/panel/panel-render.js',
   'core/page/page-text.js',
   'core/panel-router.js',
+  'core/native-uploads.js',
   'core/ports.js',
   'core/urls.js',
   'protocol/keyboard.js',
@@ -129,6 +132,7 @@ const portableAdditions = [
   'docs/extension.md',
   'src/package.json',
   'src/companion/ainsep.mjs',
+  'src/companion/upload.mjs',
   'src/protocol/capabilities.js',
   'src/protocol/keyboard.js',
   'src/protocol/limits.js',
