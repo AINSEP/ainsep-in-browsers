@@ -9,6 +9,7 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { main } from '../../../scripts/build.mjs';
 import { resolvePackagePath, verifyManifestFiles } from '../../../scripts/build-files.mjs';
 import { extensionPath, generateManifest, readBuildMetadata, readJson } from '../../../scripts/build-manifest.mjs';
 import { expectedBrowserFiles } from '../../archive-baseline.mjs';
@@ -20,6 +21,108 @@ const fixtures = new URL('test/fixtures/phase-1-baseline/', checkout);
 const extension = fileURLToPath(new URL(extensionPath, checkout));
 const { version } = await readJson(new URL('package.json', checkout));
 const browsers = ['chrome', 'firefox'];
+
+function buildPorts() {
+  const events = [];
+  const staging = join(fileURLToPath(checkout), 'dist/.build-fixture');
+  const ports = {
+    readBuildMetadata: async () => ({ version }),
+    verifyToolsVersion: async () => {},
+    extensionPaths: async () => ['core/index.js'],
+    mkdir: async (directory) => events.push(['mkdir', directory]),
+    mkdtemp: async () => staging,
+    generateManifest: async (_extension, browser, options) => ({ browser, ...options }),
+    writeExtension: async (directory, _extension, { manifest }) => {
+      events.push(['write', directory, manifest]);
+      return ['core/index.js'];
+    },
+    verifyPackageImports: async (directory) => events.push(['verify', directory]),
+    rm: async (directory) => events.push(['rm', directory]),
+    rename: async (source, destination) => events.push(['rename', source, destination]),
+    log: (destination) => events.push(['log', destination]),
+    error: (message) => events.push(['error', message]),
+  };
+  return { events, ports, staging };
+}
+
+test('the build command verifies both packages before publishing either one', async () => {
+  const { events, ports, staging } = buildPorts();
+  await main(['--browser', 'all', '--mode', 'dev'], ports);
+  const dist = join(fileURLToPath(checkout), 'dist');
+  const chrome = join(dist, 'chrome');
+  const firefox = join(dist, 'firefox');
+  assert.deepEqual(
+    events,
+    [
+      ['mkdir', dist],
+      ['write', join(staging, 'chrome'), { browser: 'chrome', version, mode: 'dev' }],
+      ['verify', join(staging, 'chrome')],
+      ['write', join(staging, 'firefox'), { browser: 'firefox', version, mode: 'dev' }],
+      ['verify', join(staging, 'firefox')],
+      ['rm', chrome],
+      ['rename', join(staging, 'chrome'), chrome],
+      ['log', chrome],
+      ['rm', firefox],
+      ['rename', join(staging, 'firefox'), firefox],
+      ['log', firefox],
+      ['rm', staging],
+    ],
+    'staging, validation, replacement, output and cleanup retain their order',
+  );
+});
+
+test('the build command rejects unsupported browsers and modes before building', async () => {
+  const usage = 'Usage: node scripts/build.mjs --browser chrome|firefox|all --mode dev|release [--watch]';
+  for (const args of [
+    ['--browser', 'safari', '--mode', 'dev'],
+    ['--browser', 'chrome', '--mode', 'unknown'],
+  ]) {
+    await assert.rejects(main(args), { message: usage }, `usage for ${args.join(' ')}`);
+  }
+});
+
+test('watch polls deterministically and cleans up failed builds before retrying', async () => {
+  const { events, ports, staging } = buildPorts();
+  const stop = new Error('end of test polls');
+  const errors = [
+    Object.assign(new Error('missing snapshot input'), { code: 'ENOENT' }),
+    Object.assign(new Error('unreadable snapshot input'), { code: 'EACCES' }),
+  ];
+  let poll = 0;
+  ports.stat = async (file) => {
+    if (file.endsWith('chrome-dev-key.json')) throw errors[0];
+    if ([2, 3].includes(poll) && file.endsWith('manifest.base.json')) throw errors[1];
+    return { ino: 1, mtimeMs: 2, ctimeMs: 3, size: 4 };
+  };
+  ports.verifyPackageImports = async () => {
+    if (poll === 2) throw new Error('invalid staged package');
+  };
+  ports.delay = async (interval) => {
+    assert.equal(interval, 250, 'watch uses the same poll interval');
+    if (++poll === 5) throw stop;
+  };
+  await assert.rejects(
+    main(['--browser', 'chrome', '--mode', 'release', '--watch'], ports),
+    (error) => error === stop,
+    'fake delay ends the watcher after five polls',
+  );
+  const chrome = join(fileURLToPath(checkout), 'dist/chrome');
+  assert.deepEqual(
+    events.filter(([kind]) => kind === 'log' || kind === 'error'),
+    [
+      ['log', chrome],
+      ['error', 'invalid staged package'],
+      ['log', chrome],
+    ],
+    'unchanged successful and failed snapshot reads do not repeat builds',
+  );
+  assert.equal(
+    events.filter(([kind, directory]) => kind === 'rm' && directory === staging).length,
+    3,
+    'all three attempts remove staging',
+  );
+  assert.equal(events.filter(([kind]) => kind === 'rename').length, 2, 'the failed package is never published');
+});
 
 for (const browser of browsers) {
   test(`${browser} release manifest matches the baseline and the source manifests`, async () => {
@@ -125,6 +228,7 @@ async function fixture(t) {
     'scripts/build-files.mjs',
     'scripts/build-imports.mjs',
     'scripts/build-manifest.mjs',
+    'scripts/cli-entry.mjs',
     'scripts/chrome-dev-key.json',
   ];
   await Promise.all(files.map((file) => cp(new URL(file, checkout), join(root, file), { recursive: true })));
