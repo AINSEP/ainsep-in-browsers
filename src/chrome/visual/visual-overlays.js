@@ -1,4 +1,5 @@
 export function clipCaption(text) {
+  // Collapse whitespace so line breaks in the caption do not distort the overlay layout.
   return text.replace(/\s+/gu, ' ').trim();
 }
 

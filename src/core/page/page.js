@@ -150,11 +150,14 @@ export function operateOnDocument(operation) {
       .map((id) => root.getElementById(id)).filter(Boolean);
   }
 
-  function labelText(el, allowHidden = false, maxChars = 240) {
+  // Use a short default sample because snapshots and sensitive-field checks read many labels.
+  const labelScanChars = 240;
+
+  function labelText(el, allowHidden = false, maxChars = labelScanChars) {
     return labelDetails(el, { allowHidden, maxChars }).text;
   }
 
-  function labelDetails(el, { allowHidden = false, omitAriaHidden = false, maxChars = 240 }) {
+  function labelDetails(el, { allowHidden = false, omitAriaHidden = false, maxChars = labelScanChars }) {
     let value = '';
     let visited = 0;
     let cut = false;
@@ -200,7 +203,7 @@ export function operateOnDocument(operation) {
 
   function label(el, limit = labelPreviewChars) {
     // Keep the existing scan size for short labels and read more when comparing a longer name.
-    const maxChars = Math.max(240, limit);
+    const maxChars = Math.max(labelScanChars, limit);
     return clean(labelReferences(el).map((reference) => labelText(reference, true, maxChars)).filter(Boolean).join(' ')
       || el.getAttribute('aria-label')
       || Array.from(el.labels ?? [], (reference) => labelText(reference, false, maxChars)).filter(Boolean).join(' ')

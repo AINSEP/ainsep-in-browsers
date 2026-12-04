@@ -238,6 +238,7 @@ function sample({ frames, rootId, origin, startedAt, includeDetail }) {
 
 export async function collectDiagnostics(api, scope) {
   const { tabId, origin, signal, durationMs, detail } = scope;
+  // Give delayed page events time to reach the listeners when no duration is supplied or the sample is very short.
   const duration = Number.isFinite(durationMs) ? Math.max(250, Math.trunc(durationMs)) : 1500;
   const { getFrames = (id) => api.webNavigation.getAllFrames({ tabId: id }) } = scope;
   await verifyDocument(getFrames, scope);

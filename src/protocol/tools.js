@@ -44,6 +44,7 @@ const fillField = body({
   value: { type: ['string', 'number', 'boolean'] },
 }, ['value']);
 const keys = ['Enter', 'Space', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'];
+// Make each text page useful because every read gathers and normalizes the full visible text again.
 const pageTextChars = { type: 'integer', minimum: 1000 };
 const pageTextOffset = { type: 'integer', minimum: 0 };
 const screenshotRegion = body({ x: regionOrigin, y: regionOrigin, width: regionSize, height: regionSize }, ['x', 'y', 'width', 'height']);
