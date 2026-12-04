@@ -1,0 +1,189 @@
+import { frameChain } from '../frame-chain.js';
+import { webUrl } from '../urls.js';
+import { getShared, record } from './sessions.js';
+
+const maxEmbeddedGrants = 5;
+
+export function allowedFrame(state, frame, root) {
+  const origin = webUrl(frame.url)?.origin;
+  if (!origin || frame.documentLifecycle !== 'active') return false;
+  if (origin === state.origin) return true;
+  const grant = state.embeds.get(frame.documentId);
+  return grant?.rootDocumentId === root.documentId && grant.origin === origin && grant.frameId === frame.frameId;
+}
+
+export async function embeddedFrames(context, tabId) {
+  const { tabs, browser } = context;
+  const state = tabs.get(tabId);
+  if (!state) return [];
+  const { documentId: rootId } = await documentScope(context, state.owner, tabId);
+  const frames = (await browser.frames(tabId)) ?? [];
+  const root = frames.find((frame) => frame.frameId === 0 && frame.documentId === rootId);
+  if (!root || tabs.get(tabId) !== state) return [];
+  return frames
+    .filter((frame) => frame.documentId && frame.frameId !== 0 && frame.documentLifecycle === 'active')
+    .map((frame) => ({
+      documentId: frame.documentId,
+      frameId: frame.frameId,
+      rootDocumentId: rootId,
+      origin: webUrl(frame.url)?.origin,
+      shared: Boolean(allowedFrame(state, frame, root)),
+    }))
+    .filter(({ origin }) => origin && origin !== state.origin)
+    .slice(0, 24);
+}
+
+export async function shareEmbedded(context, { tabId, rootDocumentId, documentId, origin, enabled }) {
+  const { tabs, browser, clients } = context;
+  const state = tabs.get(tabId);
+  if (!state) throw new Error('Share the tab before sharing one of its embedded frames.');
+  if (!enabled) {
+    const grant = state.embeds.get(documentId);
+    if (!grant || grant.rootDocumentId !== rootDocumentId || grant.origin !== origin) return;
+    state.embeds.delete(documentId);
+    state.refs = new Map();
+    record(context, `Released the embedded frame from ${origin}.`);
+    return;
+  }
+  if (state.embeds.size >= maxEmbeddedGrants && !state.embeds.has(documentId))
+    throw new Error('Share up to five embedded frames at a time.');
+  const { documentId: rootId } = await documentScope(context, state.owner, tabId);
+  if (rootId !== rootDocumentId) throw new Error('The main page changed. Choose the frame again.');
+  const revision = state.framesRevision;
+  const frames = (await browser.frames(tabId)) ?? [];
+  const chain = frameChain(frames, documentId);
+  const leaf = chain[0];
+  const root = chain.at(-1);
+  const url = webUrl(leaf?.url);
+  if (
+    chain.length < 2 ||
+    root.documentId !== rootDocumentId ||
+    !url ||
+    url.origin !== origin ||
+    origin === state.origin ||
+    !(await browser.hasAccess(url))
+  )
+    throw new Error('The embedded frame changed or site access was declined.');
+  if (context.paused || tabs.get(tabId) !== state || revision !== state.framesRevision)
+    throw new Error('The page or session changed before sharing the frame.');
+  if (state.embeds.size >= maxEmbeddedGrants && !state.embeds.has(documentId))
+    throw new Error('Share up to five embedded frames at a time.');
+  state.embeds.set(documentId, { rootDocumentId, origin, frameId: leaf.frameId });
+  state.refs = new Map();
+  record(context, `Shared the embedded frame from ${origin} with ${clients.get(state.owner)}.`);
+}
+
+export async function documentScope(context, owner, tabId) {
+  const { tabs, browser } = context;
+  const { state, url } = await getShared(context, owner, tabId);
+  const frames = await browser.frames(tabId);
+  const frame = frames?.find(({ frameId, documentLifecycle }) => frameId === 0 && documentLifecycle === 'active');
+  if (!frame?.documentId || frame.url !== url.href)
+    throw new Error('The page is still changing. Try again once it loads.');
+  const refs = state.refs;
+  async function check() {
+    const current = await getShared(context, owner, tabId);
+    const frames = await browser.frames(tabId);
+    const sameDocument = frames?.some(
+      (entry) =>
+        entry.frameId === 0 &&
+        entry.documentId === frame.documentId &&
+        entry.documentLifecycle === 'active' &&
+        entry.url === current.url.href,
+    );
+    if (
+      !sameDocument ||
+      tabs.get(tabId) !== state ||
+      state !== current.state ||
+      state.refs !== refs ||
+      current.url.href !== url.href
+    ) {
+      throw new Error('The page or session changed.');
+    }
+  }
+  await check();
+  return { tabId, origin: url.origin, href: url.href, documentId: frame.documentId, check };
+}
+
+export async function frameScope(context, owner, tabId, target, preparedScope) {
+  const { tabs, browser } = context;
+  const scope = preparedScope ?? (await documentScope(context, owner, tabId));
+  const state = tabs.get(tabId);
+  const frames = (await browser.frames(tabId)) ?? [];
+  const found = frames.find(
+    (frame) =>
+      frame.documentLifecycle === 'active' &&
+      (target.documentId ? frame.documentId === target.documentId : frame.frameId === target.frameId),
+  );
+  if (!found) throw new Error('That embedded document is no longer active.');
+  const { documentId } = found;
+  const origin = webUrl(found.url)?.origin;
+  async function check(forPointer = false) {
+    await scope.check();
+    const current = (await browser.frames(tabId)) ?? [];
+    const chain = frameChain(current, documentId);
+    const root = chain.at(-1);
+    const leaf = chain[0];
+    if (
+      root?.documentId !== scope.documentId ||
+      webUrl(leaf?.url)?.origin !== origin ||
+      !allowedFrame(state, leaf, root)
+    ) {
+      throw new Error('The embedded document changed or its access was released.');
+    }
+    for (const frame of forPointer ? chain : [leaf]) {
+      const url = webUrl(frame.url);
+      if (!allowedFrame(state, frame, root) || !url || !(await browser.hasAccess(url))) {
+        throw new Error('Share the embedded document and its parent frames before interacting.');
+      }
+    }
+    await scope.check();
+    return chain;
+  }
+  await check();
+  return { tabId, documentId, origin, check };
+}
+
+export async function mapPoint(context, scope, localPoint) {
+  const { browser } = context;
+  const chain = await scope.check(true);
+  let point = localPoint;
+  for (let index = 0; index + 1 < chain.length; index++) {
+    const child = chain[index];
+    const parent = chain[index + 1];
+    const { index: childIndex } = await browser.frameGeometry(scope.tabId, child.documentId, {
+      kind: 'parent-index',
+      origin: webUrl(child.url).origin,
+    });
+    point = await browser.frameGeometry(scope.tabId, parent.documentId, {
+      kind: 'owner-point',
+      origin: webUrl(parent.url).origin,
+      index: childIndex,
+      point,
+    });
+  }
+  await scope.check(true);
+  return point;
+}
+
+export async function visualScope(context, tabId) {
+  const { tabs, browser } = context;
+  const state = tabs.get(tabId);
+  if (!state) throw new Error('Share this tab before recording.');
+  const scope = await documentScope(context, state.owner, tabId);
+  // A new snapshot replaces element references without changing the recorded document.
+  scope.check = async () => {
+    const current = await getShared(context, state.owner, tabId);
+    const frames = await browser.frames(tabId);
+    const samePage = frames?.some(
+      (frame) =>
+        frame.frameId === 0 &&
+        frame.documentLifecycle === 'active' &&
+        frame.documentId === scope.documentId &&
+        frame.url === current.url.href,
+    );
+    if (state !== current.state || tabs.get(tabId) !== state || current.url.href !== scope.href || !samePage)
+      throw new Error('The recorded tab navigated or was released.');
+  };
+  return { ...scope, grant: state };
+}

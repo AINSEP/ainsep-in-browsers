@@ -1,4 +1,4 @@
-import { createController } from './controller.js';
+import { createController } from './controller/index.js';
 import { createNativeCompanion } from './native-companion.js';
 import { createWorkflows } from './workflows.js';
 import { bindPanelConnections } from './panel-router.js';
