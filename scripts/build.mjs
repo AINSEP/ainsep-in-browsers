@@ -20,8 +20,8 @@ async function build(browsers, mode) {
   try {
     for (const browser of browsers) {
       const directory = join(staging, browser);
-      const manifest = await generateManifest(extension, browser, version, mode);
-      const files = await writeExtension(directory, extension, inputs, manifest, browser);
+      const manifest = await generateManifest(extension, browser, { version, mode });
+      const files = await writeExtension(directory, extension, { inputs, manifest, browser });
       await verifyPackageImports(directory, files);
     }
     for (const browser of browsers) {

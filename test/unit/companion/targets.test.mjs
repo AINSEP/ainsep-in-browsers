@@ -182,14 +182,50 @@ test('the CLI installs, serves and refuses browser targets by name', () => {
       /Firefox has no per-profile/,
     ],
     [['mcp', '--browser', 'edge'], /Choose chrome, chromium/],
+    [['native', 'invalid', 'invalid'], /^Chrome did not identify the registered Ainsep extension\./],
+    [['native', origin, 'different-caller'], /^Chrome did not identify the registered Ainsep extension\./],
     [['native', origin, origin, '--browser', 'firefox'], /chrome host cannot serve firefox/],
     [['native-firefox', 'x@y', '/m.json', '/m.json', 'x@y', '--browser', 'chromium'], /Unknown option '--browser'/],
+    [
+      ['native-firefox', 'invalid', '/m.json', '/m.json', 'invalid'],
+      /^Firefox did not identify the registered Ainsep add-on and host manifest\./,
+    ],
+    [
+      ['native-firefox', 'x@y', '/m.json', '/m.json', 'other@y'],
+      /^Firefox did not identify the registered Ainsep add-on and host manifest\./,
+    ],
+    [
+      ['native-firefox', 'x@y', 'm.json', 'm.json', 'x@y'],
+      /^Firefox did not identify the registered Ainsep add-on and host manifest\./,
+    ],
+    [
+      ['native-firefox', 'x@y', '/m.json', '/other.json', 'x@y'],
+      /^Firefox did not identify the registered Ainsep add-on and host manifest\./,
+    ],
     [['unknown'], /--user-data-dir <dir>/],
   ]) {
     const result = run(...args);
     assert.equal(result.status, 1, args.join(' '));
-    assert.match(result.stderr, message);
+    assert.match(result.stderr, message, args.join(' '));
   }
+});
+
+test('the installer rejects invalid extension IDs before building a registration', () => {
+  assert.throws(
+    () => installPlan({ entry, platform: 'linux' }),
+    { message: 'Pass the 32-character Ainsep extension ID from chrome://extensions.' },
+    'Chrome requires a registered extension ID',
+  );
+  assert.throws(
+    () => installPlan({ entry, browser: 'firefox', platform: 'linux' }),
+    { message: 'Pass the Firefox add-on ID from about:debugging.' },
+    'Firefox requires an add-on ID',
+  );
+  assert.throws(
+    () => installPlan({ entry, extensionId, platform: 'win32' }),
+    { message: 'The Ainsep installer currently supports macOS and Linux.' },
+    'Native host installation requires a supported operating system',
+  );
 });
 
 test('Chrome and Chrome for Testing companions with the same alias run side by side', async (t) => {

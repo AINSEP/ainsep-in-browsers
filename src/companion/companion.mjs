@@ -54,10 +54,10 @@ function receiveClientRequest(request, client, bridge) {
     response(client.connection, { id: request.id, error: error.message });
     return;
   }
-  acceptCall(request, args, client, bridge);
+  acceptCall({ requestId: request.id, name: request.name, args }, client, bridge);
 }
 
-function acceptCall({ id: requestId, name }, args, client, bridge) {
+function acceptCall({ requestId, name, args }, client, bridge) {
   const { now, setTimer, pending, post } = bridge;
   const id = randomUUID();
   const budget = Math.max(1, approvalOpportunities(name, args)) * approvalOpportunityMs;
@@ -175,7 +175,7 @@ function receiveNativeReply(message, bridge) {
   response(call.client.connection, { id: call.requestId, result: message.result, error: message.error });
 }
 
-function receiveNativeMessage(message, state, clients, bridge, close) {
+function receiveNativeMessage(message, { state, clients, bridge, close }) {
   if (message?.type === 'ready') {
     if (message.version === bridgeVersion) {
       state.ready = true;
@@ -229,7 +229,7 @@ export async function startCompanion({ input = process.stdin, output = process.s
   readMessages(input, {
     native: true,
     onError: close,
-    onMessage: (message) => receiveNativeMessage(message, state, clients, bridge, close),
+    onMessage: (message) => receiveNativeMessage(message, { state, clients, bridge, close }),
   });
   post({ type: 'hello', version: bridgeVersion, confirmsReady: true });
   return { close };

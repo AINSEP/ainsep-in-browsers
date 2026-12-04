@@ -349,3 +349,39 @@ test('extraction fields must be distinct and bounded, with matches limited to te
     assert.throws(() => extract(fields), /Invalid fields/);
   }
 });
+
+test('schema validation preserves the order and wording of argument errors', () => {
+  const invalidArguments = { message: 'Invalid tool arguments.' };
+  assert.throws(() => validateCall('unknown', null), { message: 'Unknown Ainsep tool.' }, 'tool lookup precedes validation');
+  for (const args of [null, [], 1, { tabId, extra: true }, {}]) {
+    assert.throws(() => validateCall('browser_snapshot', args), invalidArguments, `argument shape ${JSON.stringify(args)}`);
+  }
+  const region = { x: 0, y: 0, width: 9, height: 9 };
+  assert.throws(
+    () => validateCall('browser_screenshot', { tabId, fullPage: true, ref: refA, region }),
+    { message: 'Full-page capture cannot use a ref or region.' },
+    'the full-page error takes precedence when both screenshot scopes are present',
+  );
+  const step = { name: 'browser_press', arguments: { tabId, ref: refA, key: 'ArrowLeft', native: true, shift: true } };
+  const batch = { steps: [step] };
+  assert.equal(validateCall('browser_batch', batch), batch, 'a valid nested call preserves the input object');
+  step.arguments.extra = true;
+  assert.throws(() => validateCall('browser_batch', batch), invalidArguments, 'nested calls apply their own argument schema');
+});
+
+test('attachment and form arrays validate their elements and keep uniqueness checks distinct', () => {
+  const fileId = '00000000-0000-4000-8000-000000000000';
+  const attach = { tabId, ref: refA, fileIds: [fileId, fileId.replace(/0$/, '1')] };
+  assert.equal(validateCall('browser_upload', attach), attach, 'unique attachment IDs pass their schema');
+  assert.throws(
+    () => validateCall('browser_upload', { ...attach, fileIds: [fileId, fileId] }),
+    { message: 'Invalid fileIds.' },
+    'the attachment schema rejects duplicate IDs',
+  );
+  const field = { ref: refA, kind: 'check', checked: false };
+  assert.throws(
+    () => validateCall('browser_fill_form', { tabId, fields: [field, { ...field, checked: true }] }),
+    { message: 'Use a different ref for every field and provide the value matching its kind.' },
+    'the form validator rejects duplicate refs even when the values differ',
+  );
+});

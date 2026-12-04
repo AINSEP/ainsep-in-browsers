@@ -245,24 +245,34 @@ export const tools = [
   },
 ];
 
+function matchesObject(value, schema) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const { required = [], properties = {} } = schema;
+  return required.every((key) => Object.hasOwn(value, key)) && Object.entries(value)
+    .every(([key, field]) => Object.hasOwn(properties, key) ? matches(field, properties[key]) : schema.additionalProperties === true);
+}
+
+function matchesArray(value, schema) {
+  return Array.isArray(value) && value.length >= schema.minItems && value.length <= schema.maxItems
+    && (!schema.uniqueItems || new Set(value).size === value.length)
+    && value.every((item) => matches(item, schema.items));
+}
+
+function matchesString(value, schema) {
+  return value.length >= (schema.minLength ?? 0) && value.length <= (schema.maxLength ?? Infinity)
+    && (!schema.pattern || new RegExp(schema.pattern).test(value));
+}
+
+function matchesInteger(value, schema) {
+  return Number.isSafeInteger(value) && value >= schema.minimum && value <= (schema.maximum ?? Number.MAX_SAFE_INTEGER);
+}
+
 function matches(value, schema) {
-  if (schema.type === 'object') {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-    const { required = [], properties = {} } = schema;
-    return required.every((key) => Object.hasOwn(value, key)) && Object.entries(value)
-      .every(([key, field]) => Object.hasOwn(properties, key) ? matches(field, properties[key]) : schema.additionalProperties === true);
-  }
-  if (schema.type === 'array') {
-    return Array.isArray(value) && value.length >= schema.minItems && value.length <= schema.maxItems
-      && (!schema.uniqueItems || new Set(value).size === value.length)
-      && value.every((item) => matches(item, schema.items));
-  }
-  if (schema.type === 'integer') return Number.isSafeInteger(value) && value >= schema.minimum && value <= (schema.maximum ?? Number.MAX_SAFE_INTEGER);
+  if (schema.type === 'object') return matchesObject(value, schema);
+  if (schema.type === 'array') return matchesArray(value, schema);
+  if (schema.type === 'integer') return matchesInteger(value, schema);
   if (typeof value !== schema.type || (schema.enum && !schema.enum.includes(value))) return false;
-  return typeof value !== 'string' || (
-    value.length >= (schema.minLength ?? 0) && value.length <= (schema.maxLength ?? Infinity)
-    && (!schema.pattern || new RegExp(schema.pattern).test(value))
-  );
+  return typeof value !== 'string' || matchesString(value, schema);
 }
 
 function validateToolArguments(input, { properties, required }) {
@@ -276,48 +286,64 @@ function validateToolArguments(input, { properties, required }) {
   }
 }
 
-export function validateCall(name, input = {}) {
-  const tool = tools.find((entry) => entry.name === name);
-  if (!tool) throw new Error('Unknown Ainsep tool.');
-  validateToolArguments(input, tool.inputSchema);
-  if (name === 'browser_wait' && (Boolean(input.query) === Boolean(input.ref))) throw new Error('Choose one query or reference.');
-  if (name === 'browser_wait' && input.ref && Object.hasOwn(input, 'frameId')) throw new Error('Use frameId only with a text query.');
-  if (name === 'browser_tab' && ((input.action === 'open') !== Boolean(input.url))) throw new Error('Provide a URL only for the open action.');
-  if (name === 'browser_dialog' && Object.hasOwn(input, 'text') && input.action !== 'accept') throw new Error('Prompt text is only accepted with an approval request.');
-  if (name === 'browser_screenshot' && input.fullPage && (input.ref || input.region)) throw new Error('Full-page capture cannot use a ref or region.');
-  if (name === 'browser_screenshot' && input.ref && input.region) throw new Error('Choose an element or a viewport region.');
-  if (name === 'browser_extract') {
+const toolChecks = {
+  browser_wait(input) {
+    if (Boolean(input.query) === Boolean(input.ref)) throw new Error('Choose one query or reference.');
+    if (input.ref && Object.hasOwn(input, 'frameId')) throw new Error('Use frameId only with a text query.');
+  },
+  browser_tab(input) {
+    if ((input.action === 'open') !== Boolean(input.url)) throw new Error('Provide a URL only for the open action.');
+  },
+  browser_dialog(input) {
+    if (Object.hasOwn(input, 'text') && input.action !== 'accept') throw new Error('Prompt text is only accepted with an approval request.');
+  },
+  browser_screenshot(input) {
+    if (input.fullPage && (input.ref || input.region)) throw new Error('Full-page capture cannot use a ref or region.');
+    if (input.ref && input.region) throw new Error('Choose an element or a viewport region.');
+  },
+  browser_extract(input) {
     if (input.ref && Object.hasOwn(input, 'frameId')) throw new Error('Choose an element or a frame for extraction.');
     if (new Set(input.fields.map(({ name }) => name)).size !== input.fields.length) throw new Error('Extraction field names must be unique.');
     if (input.fields.some(({ kind, match }) => match && (!match.trim() || kind === 'title'))) {
       throw new Error('Use a nonempty text match with text, headings, links or a table.');
     }
-  }
-  if (name === 'browser_press') {
+  },
+  browser_press(input) {
     if (!input.native && (!keys.includes(input.key) || Object.hasOwn(input, 'shift'))) throw new Error('This key or modifier requires native input.');
     if (input.shift && !['Tab', 'Home', 'End', ...keys.filter((key) => key.startsWith('Arrow'))].includes(input.key)) {
       throw new Error('Shift is available with Tab, arrows, Home and End.');
     }
-  }
-  if (name === 'browser_pointer' && ((input.gesture === 'drag') !== Boolean(input.end))) throw new Error('Provide a destination only for a drag.');
-  if (name === 'browser_handoff' && (input.action === 'request' ? !input.reason : (input.reason || input.instructions))) {
-    throw new Error('Provide a reason and optional instructions only when requesting handoff.');
-  }
-  if (name === 'browser_verify') {
+  },
+  browser_pointer(input) {
+    if ((input.gesture === 'drag') !== Boolean(input.end)) throw new Error('Provide a destination only for a drag.');
+  },
+  browser_handoff(input) {
+    if (input.action === 'request' ? !input.reason : (input.reason || input.instructions)) {
+      throw new Error('Provide a reason and optional instructions only when requesting handoff.');
+    }
+  },
+  browser_verify(input) {
     const text = input.condition.startsWith('text_');
     if (text ? (!input.query || input.ref) : (!input.ref || input.query || Object.hasOwn(input, 'frameId'))) {
       throw new Error('Use query and optional frameId for text, or an element reference for a control.');
     }
     if ((input.condition === 'value') !== Object.hasOwn(input, 'value')) throw new Error('Provide a value only for a value check.');
-  }
-  if (name === 'browser_fill_form') {
+  },
+  browser_fill_form(input) {
     const valueKeys = { text: 'text', select: 'label', check: 'checked' };
     if (new Set(input.fields.map((field) => field.ref)).size !== input.fields.length || input.fields.some(({ kind, ...field }) => {
       return Object.keys(field).length !== 2 || !Object.hasOwn(field, valueKeys[kind]);
     })) throw new Error('Use a different ref for every field and provide the value matching its kind.');
-  }
-  if (name === 'browser_batch') {
+  },
+  browser_batch(input) {
     for (const step of input.steps) validateCall(step.name, step.arguments);
-  }
+  },
+};
+
+export function validateCall(name, input = {}) {
+  const tool = tools.find((entry) => entry.name === name);
+  if (!tool) throw new Error('Unknown Ainsep tool.');
+  validateToolArguments(input, tool.inputSchema);
+  if (Object.hasOwn(toolChecks, name)) toolChecks[name](input);
   return input;
 }

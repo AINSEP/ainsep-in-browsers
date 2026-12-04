@@ -37,7 +37,8 @@ function fixture(data = {}) {
   };
   const controller = {
     stateFor: () => ({ active: { owner: state.owner } }),
-    async call(owner, name, args, signal) {
+    async call(...callArgs) {
+      const [owner, name, args, signal] = callArgs;
       assert.equal(owner, panel);
       assert.equal(signal.aborted, false);
       calls.push({ name, args });

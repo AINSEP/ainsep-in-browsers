@@ -29,7 +29,9 @@ export function createTabActions(api) {
           await api.tabs.group({ tabIds: [tab.id], groupId: existing });
           return true;
         }
-      } catch {}
+      } catch {
+        // The stored group may have closed. Try creating a new one below.
+      }
     }
     try {
       const groupId = await api.tabs.group({ tabIds: [tab.id], createProperties: { windowId: tab.windowId } });

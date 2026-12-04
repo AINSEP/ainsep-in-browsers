@@ -26,6 +26,21 @@ async function launchNative(platform, options) {
   process.once('SIGTERM', companion.close);
 }
 
+function launchChrome([expected, caller, ...options]) {
+  if (!/^chrome-extension:\/\/[a-p]{32}\/$/.test(expected ?? '') || caller !== expected) {
+    throw new Error('Chrome did not identify the registered Ainsep extension.');
+  }
+  return launchNative('chrome', options);
+}
+
+function launchFirefox([expectedId, expectedManifest, manifest, caller, ...options]) {
+  if (!/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/.test(expectedId ?? '') || caller !== expectedId
+    || !expectedManifest?.startsWith('/') || manifest !== expectedManifest) {
+    throw new Error('Firefox did not identify the registered Ainsep add-on and host manifest.');
+  }
+  return launchNative('firefox', options);
+}
+
 async function install(args) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true,
     options: { ...browserOptions, 'user-data-dir': { type: 'string' }, 'dry-run': { type: 'boolean' } } });
@@ -55,18 +70,9 @@ export async function main([mode, ...args] = process.argv.slice(2)) {
       profile = namedProfile(values.profile);
       serveMcp({ profile, browser: browserTarget(values.browser).name });
     } else if (mode === 'native') {
-      const [expected, caller, ...options] = args;
-      if (!/^chrome-extension:\/\/[a-p]{32}\/$/.test(expected ?? '') || caller !== expected) {
-        throw new Error('Chrome did not identify the registered Ainsep extension.');
-      }
-      await launchNative('chrome', options);
+      await launchChrome(args);
     } else if (mode === 'native-firefox') {
-      const [expectedId, expectedManifest, manifest, caller, ...options] = args;
-      if (!/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/.test(expectedId ?? '') || caller !== expectedId
-        || !expectedManifest?.startsWith('/') || manifest !== expectedManifest) {
-        throw new Error('Firefox did not identify the registered Ainsep add-on and host manifest.');
-      }
-      await launchNative('firefox', options);
+      await launchFirefox(args);
     } else if (mode === 'install') {
       await install(args);
     } else {

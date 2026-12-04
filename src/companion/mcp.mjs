@@ -85,6 +85,20 @@ function cancelRequest(pending, params) {
   }
 }
 
+function compactScreenshotArguments(args, params, state) {
+  if (state.compactImages && params.name === 'browser_screenshot') {
+    return { ...args, imageBytes: Math.min(args.imageBytes ?? 14_000, 14_000) };
+  }
+  return args;
+}
+
+function reportConnectionFailure(call, id, { pending, state, profile, toolError }) {
+  if (pending.delete(call) && !state.stopped) {
+    toolError(id, profile ? `Open the Ainsep side panel and connect the local companion for profile “${profile}”.`
+      : 'Open the Ainsep side panel and connect the local companion.');
+  }
+}
+
 async function callTool(id, params, { platform, profile, pending, state, connect, toolError }) {
   if (pending.size >= 12 || [...pending.values()].some((item) => item.id === id)) {
     toolError(id, 'Too many pending calls or duplicate request ID.');
@@ -92,7 +106,7 @@ async function callTool(id, params, { platform, profile, pending, state, connect
   }
   let args;
   try { args = validatePlatformCall(platform, params?.name, params?.arguments); } catch (failure) { toolError(id, failure.message); return; }
-  if (state.compactImages && params.name === 'browser_screenshot') args = { ...args, imageBytes: Math.min(args.imageBytes ?? 14_000, 14_000) };
+  args = compactScreenshotArguments(args, params, state);
   const call = randomUUID();
   const item = { id, channel: undefined };
   pending.set(call, item);
@@ -103,17 +117,30 @@ async function callTool(id, params, { platform, profile, pending, state, connect
     item.channel = channel;
     channel.write(encodeMessage({ type: 'call', id: call, name: params.name, args }));
   } catch {
-    if (pending.delete(call) && !state.stopped) {
-      toolError(id, profile ? `Open the Ainsep side panel and connect the local companion for profile “${profile}”.`
-        : 'Open the Ainsep side panel and connect the local companion.');
-    }
+    reportConnectionFailure(call, id, { pending, state, profile, toolError });
   }
+}
+
+function isRpcRequest(request, id, method) {
+  return request?.jsonrpc === '2.0' && typeof method === 'string'
+    && (id === undefined || ['string', 'number'].includes(typeof id));
+}
+
+function initialize(params, state) {
+  state.initialized = true;
+  state.compactImages = /do[ -.]*it[ -.]*for[ -.]*me/i.test(params?.clientInfo?.name ?? '');
+  return {
+    protocolVersion: versions.has(params?.protocolVersion) ? params.protocolVersion : '2025-11-25',
+    capabilities: { tools: {} },
+    serverInfo: { name: 'ainsep-browser', title: 'AINSEP in Browsers', version: ainsepVersion },
+    instructions: browserInstructions,
+  };
 }
 
 function bindDispatch({ platform, tools, profile, pending, state, connect, send, error, toolError }) {
   return async function dispatch(request) {
     const { id, method, params } = request ?? {};
-    if (request?.jsonrpc !== '2.0' || typeof method !== 'string' || (id !== undefined && !['string', 'number'].includes(typeof id))) {
+    if (!isRpcRequest(request, id, method)) {
       error(null, -32600, 'Invalid JSON-RPC request.');
       return;
     }
@@ -122,14 +149,7 @@ function bindDispatch({ platform, tools, profile, pending, state, connect, send,
       return;
     }
     if (method === 'initialize') {
-      state.initialized = true;
-      state.compactImages = /do[ -.]*it[ -.]*for[ -.]*me/i.test(params?.clientInfo?.name ?? '');
-      send(id, {
-        protocolVersion: versions.has(params?.protocolVersion) ? params.protocolVersion : '2025-11-25',
-        capabilities: { tools: {} },
-        serverInfo: { name: 'ainsep-browser', title: 'AINSEP in Browsers', version: ainsepVersion },
-        instructions: browserInstructions,
-      });
+      send(id, initialize(params, state));
       return;
     }
     if (method === 'ping') { send(id, {}); return; }

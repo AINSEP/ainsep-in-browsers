@@ -38,7 +38,11 @@ export function browserFiles(files, browser) {
 
 export const epoch = new Date('2000-01-01T00:00:00Z');
 
-export async function runtimePaths(directory, extensions, omissions = new Set(), prefix = '') {
+function isRuntimeFile(entry, extensions) {
+  return entry.isFile() && extensions.has(extname(entry.name)) && !/\.(?:test|spec)\./.test(entry.name);
+}
+
+export async function runtimePaths(directory, extensions, { omissions = new Set(), prefix = '' } = {}) {
   const entries = await readdir(join(directory, prefix), { withFileTypes: true });
   entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   const files = [];
@@ -47,8 +51,8 @@ export async function runtimePaths(directory, extensions, omissions = new Set(),
     const relative = join(prefix, entry.name);
     if (entry.isSymbolicLink()) throw new Error(`Resolve the symbolic link before packaging ${relative}.`);
     if (entry.isDirectory()) {
-      files.push(...(await runtimePaths(directory, extensions, omissions, relative)));
-    } else if (entry.isFile() && extensions.has(extname(entry.name)) && !/\.(?:test|spec)\./.test(entry.name)) {
+      files.push(...(await runtimePaths(directory, extensions, { omissions, prefix: relative })));
+    } else if (isRuntimeFile(entry, extensions)) {
       files.push(relative);
     }
   }
@@ -56,10 +60,10 @@ export async function runtimePaths(directory, extensions, omissions = new Set(),
 }
 
 export function extensionPaths(extension) {
-  return runtimePaths(extension, assets, extensionOmissions);
+  return runtimePaths(extension, assets, { omissions: extensionOmissions });
 }
 
-export async function copyFiles(destination, source, entries, destinationPath = (entry) => entry) {
+export async function copyFiles(destination, source, { entries, destinationPath = (entry) => entry }) {
   for (const entry of entries) {
     const file = join(destination, destinationPath(entry));
     await mkdir(dirname(file), { recursive: true });
@@ -68,12 +72,12 @@ export async function copyFiles(destination, source, entries, destinationPath = 
   }
 }
 
-export async function writeExtension(destination, extension, inputs, manifest, browser) {
+export async function writeExtension(destination, extension, { inputs, manifest, browser }) {
   const files = browserFiles(inputs, browser);
   const entries = files.map((file) => packageFile(file, browser));
   verifyManifestFiles(manifest, browser, entries);
   await mkdir(destination, { recursive: true });
-  await copyFiles(destination, extension, files, (file) => packageFile(file, browser));
+  await copyFiles(destination, extension, { entries: files, destinationPath: (file) => packageFile(file, browser) });
   const file = join(destination, 'manifest.json');
   await writeFile(file, JSON.stringify(manifest, null, 2) + '\n');
   await utimes(file, epoch, epoch);
@@ -93,15 +97,17 @@ function iconPaths(icon) {
   return typeof icon === 'string' ? [icon] : Object.values(icon ?? {});
 }
 
+function requiredManifestPaths(manifest, browser) {
+  const sidebarIcons = iconPaths(manifest.sidebar_action?.default_icon);
+  return browser === 'chrome'
+    ? [manifest.background?.service_worker, manifest.side_panel?.default_path]
+    : [manifest.background?.page, manifest.sidebar_action?.default_panel, sidebarIcons[0]];
+}
+
 function manifestPaths(manifest, browser) {
   const actions = [manifest.action, manifest.browser_action, manifest.page_action, manifest.sidebar_action];
-  const sidebarIcons = iconPaths(manifest.sidebar_action?.default_icon);
-  const required =
-    browser === 'chrome'
-      ? [manifest.background?.service_worker, manifest.side_panel?.default_path]
-      : [manifest.background?.page, manifest.sidebar_action?.default_panel, sidebarIcons[0]];
   return [
-    ...required,
+    ...requiredManifestPaths(manifest, browser),
     ...iconPaths(manifest.icons),
     ...actions.flatMap((action) => [...iconPaths(action?.default_icon), ...[action?.default_popup].filter(Boolean)]),
     ...Object.values(manifest.chrome_url_overrides ?? {}),

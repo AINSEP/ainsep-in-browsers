@@ -26,6 +26,20 @@ async function validate(configuredPath) {
   return binary;
 }
 
+function* chromiumCandidates(cache, { revisions, directories, executables }) {
+  for (const revision of revisions) {
+    for (const directory of directories) {
+      for (const executable of executables) {
+        yield join(cache, `chromium-${revision}`, directory, executable);
+      }
+    }
+  }
+}
+
+export function appendProbeSource(scripts, probe, source) {
+  if (source?.scriptSource) scripts.push({ ...probe, source: source.scriptSource });
+}
+
 export async function selectTestChromium(configuredPath = process.env.AINSEP_CHROME) {
   if (configuredPath) {
     try { return await validate(configuredPath); }
@@ -42,13 +56,9 @@ export async function selectTestChromium(configuredPath = process.env.AINSEP_CHR
     .sort((a, b) => b - a);
   const directories = mac ? [`chrome-mac-${process.arch}`, 'chrome-mac'] : ['chrome-linux64', 'chrome-linux-arm64', 'chrome-linux'];
   const executables = mac ? ['Google Chrome for Testing', 'Chromium'].map((name) => `${name}.app${sep}Contents${sep}MacOS${sep}${name}`) : ['chrome'];
-  for (const revision of revisions) {
-    for (const directory of directories) {
-      for (const executable of executables) {
-        const binary = await validate(join(cache, `chromium-${revision}`, directory, executable)).catch(() => undefined);
-        if (binary) return binary;
-      }
-    }
+  for (const candidate of chromiumCandidates(cache, { revisions, directories, executables })) {
+    const binary = await validate(candidate).catch(() => undefined);
+    if (binary) return binary;
   }
   throw new Error(`No Playwright Chromium browser was found. ${expectedBrowser}`);
 }

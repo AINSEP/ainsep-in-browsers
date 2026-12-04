@@ -12,12 +12,13 @@ These come from the approved [architecture plan](docs/architecture-plan.md#conve
 4. **Composition roots.** Only the per-browser background and panel entries and the companion CLI may touch globals.
 5. **Port language.** Ports use application language (`runInPage`, `frames`). Adapters translate vendor shapes and errors into stable errors.
 6. **Adding a capability.** One change adds the protocol profile entry, the port member, the contract-test expectation and the README tool table.
-7. **Injected page functions** live in `core/page/` or `chrome/visual/`. They are self-contained, never import, and use `(globalThis.browser ?? globalThis.chrome)`. They are exempt from size and global-usage rules.
+7. **Injected page functions** live in `core/page/` or `chrome/visual/`. They are self-contained, never import, and use `(globalThis.browser ?? globalThis.chrome)`. Only the outer wrappers are exempt from the function-size rule. Their inner functions obey every rule that applies to the file. The global-usage exemption still applies to the injected files.
 8. **Background listeners** are registered synchronously at top level. Timers that must survive suspension use `alarms`.
 9. **Size and complexity.**
-   - A function over 50 lines is a lint warning and needs a justification or a split by responsibility in review.
-   - A file over ~400 lines is a review prompt.
-   - Cognitive complexity of 15 or less and nesting depth of 4 or less are gated on new or worsened code.
+   - Lint errors enforce a maximum of 50 lines per function, excluding blank lines and comments. The size rule exempts `*.test.js` and `*.test.mjs` files, `test/unit/`, `test/contract/`, `test/fixtures/`, top-level `test/*.mjs` scripts, and the top-level injected wrappers `operateOnDocument`, `frameGeometry`, and `observeVisualPointer`.
+   - Lint errors enforce cyclomatic and cognitive complexity of at most 11, nesting depth of at most 3, and at most 3 parameters. When grouping additional arguments, use required arguments first, then one options object.
+   - Files over 500 lines, excluding blank lines and comments, trigger a lint warning.
+   - `eslint-suppressions.json` holds only legacy violations awaiting refactoring. It was regenerated once when the stricter limits were introduced and may only shrink from there.
 10. **Tests.** `test/unit/` mirrors `src/`, `test/contract/` holds the port contract, and `test/e2e/` runs built packages. Unit tests import `src/`, never `dist/`.
 11. **Core text is browser-neutral** or uses `ports.label`.
 12. **One version source:** the root `package.json`. Bump `bridgeVersion` on wire changes.
@@ -27,4 +28,4 @@ These come from the approved [architecture plan](docs/architecture-plan.md#conve
 
 ## Checks before committing
 
-Run `npm test`, `npm run lint` and `npm run format:check`. CI also runs `npm run test:coverage:check`, `npm run lint:firefox` and the Chrome for Testing smoke. ESLint gates rule 9 through `eslint-suppressions.json`: a new violation in a file fails, but a function already over the limit can grow without failing, so review catches that case. Format new files with Prettier; files listed in `.prettierignore` predate it and are not reformatted in bulk.
+Run `npm test`, `npm run lint` and `npm run format:check`. CI also runs `npm run test:coverage:check`, `npm run lint:firefox` and the Chrome for Testing smoke. ESLint treats the function size, complexity, nesting and parameter limits in convention 9 as errors. Format new files with Prettier. Files listed in `.prettierignore` predate it and are not reformatted in bulk.

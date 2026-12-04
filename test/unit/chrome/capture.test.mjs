@@ -37,7 +37,11 @@ function fixture(onCapture = () => {}, onMask = () => geometry, layout) {
   return { api, calls, listeners };
 }
 
-function fakeGraphics(t, width = 200, height = 160, encode = () => new Blob(['masked jpeg'], { type: 'image/jpeg' })) {
+function fakeGraphics(t, {
+  width = 200,
+  height = 160,
+  encode = () => new Blob(['masked jpeg'], { type: 'image/jpeg' }),
+} = {}) {
   const operations = [];
   const bitmap = { width, height, close: () => operations.push({ type: 'close' }) };
   const originalCanvas = Object.getOwnPropertyDescriptor(globalThis, 'OffscreenCanvas');
@@ -159,7 +163,7 @@ const fullLayout = {
 };
 
 test('a full-page frame masks document coordinates below the viewport before encoding', async (t) => {
-  const { operations } = fakeGraphics(t, 100, 240);
+  const { operations } = fakeGraphics(t, { width: 100, height: 240 });
   const phases = [];
   const { api, calls } = fixture(undefined, ({ fullPage }) => {
     phases.push(fullPage);
@@ -183,7 +187,7 @@ test('a full-page frame masks document coordinates below the viewport before enc
 });
 
 test('a full-page frame rejects geometry disagreement and mask movement before rendering', async (t) => {
-  const { operations } = fakeGraphics(t, 100, 240);
+  const { operations } = fakeGraphics(t, { width: 100, height: 240 });
   let mismatch = true;
   const { api, calls } = fixture(undefined, ({ fullPage }) => fullPage.phase === 'finish'
     ? { ...fullGeometry, rects: [[8, 180, 8, 12]] } : fullGeometry, () => mismatch
@@ -198,7 +202,7 @@ test('a full-page frame rejects geometry disagreement and mask movement before r
 });
 
 test('a full-page capture rejects a scroll change across debugger attachment and detachment', async (t) => {
-  fakeGraphics(t, 100, 240);
+  fakeGraphics(t, { width: 100, height: 240 });
   const phases = [];
   let detached = false;
   const { api } = fixture(undefined, ({ fullPage }) => {
@@ -241,7 +245,7 @@ test('full-page limits reject unsupported document and scroll geometry before re
 });
 
 test('full-page capture scales the PNG request for DPR and discards an unexpected bitmap before masking', async (t) => {
-  const { operations, bitmap } = fakeGraphics(t, 1102, 2200);
+  const { operations, bitmap } = fakeGraphics(t, { width: 1102, height: 2200 });
   const page = { ...fullGeometry, pixelRatio: 2, documentSize: { width: 1000, height: 2000 }, rects: [[100, 1000, 60, 100]] };
   const layout = { ...fullLayout, cssContentSize: { x: 0, y: 0, ...page.documentSize } };
   const { api, calls } = fixture(undefined, () => page, () => layout);
@@ -260,7 +264,7 @@ test('full-page capture scales the PNG request for DPR and discards an unexpecte
 });
 
 test('a change in Chrome CSS geometry after capture reaches neither rendering nor approval', async (t) => {
-  const { operations } = fakeGraphics(t, 100, 240);
+  const { operations } = fakeGraphics(t, { width: 100, height: 240 });
   let rawCaptured = false;
   const phases = [];
   const { api, calls } = fixture(() => { rawCaptured = true; }, ({ fullPage }) => {
@@ -296,7 +300,7 @@ test('a change in Chrome CSS geometry after capture reaches neither rendering no
 });
 
 test('cancelling a full-page capture discards raw bytes and releases capture state', async (t) => {
-  const { operations } = fakeGraphics(t, 100, 240);
+  const { operations } = fakeGraphics(t, { width: 100, height: 240 });
   const abort = new AbortController();
   const phases = [];
   const { api, calls, listeners } = fixture(() => abort.abort(new Error('Capture cancelled by user.')), ({ fullPage }) => {
@@ -315,8 +319,11 @@ test('cancelling a full-page capture discards raw bytes and releases capture sta
 });
 
 test('full-page byte retries resize only masked pixels and reject an image that stays over budget', async (t) => {
-  const { operations, bitmap } = fakeGraphics(t, 100, 240, ({ width }) =>
-    new Blob([new Uint8Array(width < 100 && !forceOversized ? 2000 : 3600)], { type: 'image/jpeg' }));
+  const { operations, bitmap } = fakeGraphics(t, {
+    width: 100,
+    height: 240,
+    encode: ({ width }) => new Blob([new Uint8Array(width < 100 && !forceOversized ? 2000 : 3600)], { type: 'image/jpeg' }),
+  });
   let forceOversized = false;
   const { api } = fixture(undefined, () => fullGeometry, () => fullLayout);
   const session = await openTabCapture(api, { ...scope, fullPage: true, imageBytes: 4000 });

@@ -73,7 +73,10 @@ function fixture(t, reply = () => assert.fail('Unexpected request')) {
           assert.equal(source, canvas);
           state.samples.push([now, ...rectangle]);
         },
-        getImageData: (_x, _y, width, height) => ({ data: new Uint8ClampedArray(width * height * 4) }),
+        getImageData(...args) {
+          const [, , width, height] = args;
+          return { data: new Uint8ClampedArray(width * height * 4) };
+        },
       };
     }
   }

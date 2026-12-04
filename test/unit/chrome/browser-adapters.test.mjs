@@ -230,13 +230,13 @@ test('detailed diagnostics report timing and bounded metadata for the shared mai
       for (const [id, frameId] of [[1, 'main'], [2, 'child']]) {
         emit('Runtime.executionContextCreated', { context: { id, origin, auxData: { frameId, isDefault: true } } });
       }
-      const log = (type, executionContextId, url, lineNumber) => ({
+      const log = (type, executionContextId, { url, lineNumber }) => ({
         type, executionContextId, timestamp: Date.now(), args: [{ value: secret }],
         stackTrace: { callFrames: [{ url, lineNumber, columnNumber: 0, functionName: secret }] },
       });
-      emit('Runtime.consoleAPICalled', log('warning', 1, `${origin}/${secret}`, 7));
-      emit('Runtime.consoleAPICalled', log('log', 2, `${origin}/${secret}`, 10));
-      emit('Runtime.consoleAPICalled', log(secret, 1, `${foreign}/${secret}`, 11));
+      emit('Runtime.consoleAPICalled', log('warning', 1, { url: `${origin}/${secret}`, lineNumber: 7 }));
+      emit('Runtime.consoleAPICalled', log('log', 2, { url: `${origin}/${secret}`, lineNumber: 10 }));
+      emit('Runtime.consoleAPICalled', log(secret, 1, { url: `${foreign}/${secret}`, lineNumber: 11 }));
       emit('Runtime.exceptionThrown', { timestamp: Date.now(), exceptionDetails: {
         executionContextId: 1, text: secret, url: `${origin}/${secret}`, lineNumber: 8, columnNumber: -1,
       } });
@@ -264,10 +264,13 @@ test('detailed diagnostics report timing and bounded metadata for the shared mai
   assert.deepEqual(console, { levels: { warning: 1, log: 1, other: 1 }, uncaughtExceptions: 1 });
   assert.equal(network.requests, 5);
   assert.equal(detail.truncated, false);
-  for (const { elapsedMs } of detail.console) assert.ok(Number.isSafeInteger(elapsedMs) && elapsedMs >= 0);
-  assert.deepEqual(detail.console.map(({ elapsedMs, ...source }) => source), [
+  const consoleSources = detail.console.map(({ elapsedMs, ...source }) => {
+    assert.ok(Number.isSafeInteger(elapsedMs) && elapsedMs >= 0, 'console elapsed time is a nonnegative integer');
+    return source;
+  });
+  assert.deepEqual(consoleSources, [
     { level: 'warning', line: 7, column: 0 }, { level: 'other' }, { level: 'error', line: 8 },
-  ]);
+  ], 'console metadata retains only the expected source fields and levels');
   assert.deepEqual(detail.network, [
     { method: 'GET', resourceType: 'Fetch', outcome: 'finished', status: 404, elapsedMs: 125 },
     { method: 'GET', resourceType: 'Fetch', outcome: 'redirected', status: 302, elapsedMs: 250 },

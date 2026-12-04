@@ -43,13 +43,13 @@ export async function verifyToolsVersion(extension, version) {
 
 function verifyManifestIdentity(browser, manifest, overlay) {
   const versionMatches = overlay.version === undefined || overlay.version === manifest.version;
+  const validVersion = manifest.manifest_version === 3 && versionMatches;
   if (browser === 'chrome') {
-    if (manifest.manifest_version !== 3 || !versionMatches) {
+    if (!validVersion) {
       throw new Error('Ainsep needs a versioned Manifest V3 manifest.');
     }
   } else if (
-    manifest.manifest_version !== 3 ||
-    !versionMatches ||
+    !validVersion ||
     typeof manifest.name !== 'string' ||
     !manifest.name.trim() ||
     manifest.browser_specific_settings?.gecko?.id !== firefoxId
@@ -58,7 +58,7 @@ function verifyManifestIdentity(browser, manifest, overlay) {
   }
 }
 
-export async function generateManifest(extension, browser, version, mode = 'release') {
+export async function generateManifest(extension, browser, { version, mode = 'release' }) {
   const [base, overlay] = await Promise.all([
     readJson(join(extension, 'core/manifest.base.json')),
     readJson(join(extension, browser, 'manifest.json')),

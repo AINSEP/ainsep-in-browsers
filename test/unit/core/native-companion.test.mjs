@@ -52,11 +52,14 @@ function setup(initial = {}, { platform = 'chrome', get, open, post, rejectSessi
         sessions.set(owner, label);
       },
       disconnect: (owner) => sessions.delete(owner),
-      call: (_owner, _name, _args, signal, checkpoint) => new Promise((resolve) => {
-        signal.addEventListener('abort', () => events.emit('abort'));
-        finishCall = resolve;
-        reportCheckpoint = checkpoint;
-      }),
+      call(...args) {
+        const [, , , signal, checkpoint] = args;
+        return new Promise((resolve) => {
+          signal.addEventListener('abort', () => events.emit('abort'));
+          finishCall = resolve;
+          reportCheckpoint = checkpoint;
+        });
+      },
     },
   });
   return { native, settings, sessions, events, ports, changes, complete: (result) => finishCall(result),
