@@ -279,15 +279,16 @@ test('accessibility names prefer visible content and mark shortened names', (t) 
     <button>${'x'.repeat(241)}<b>${'y'.repeat(323)}</b></button>
     <button>${'z'.repeat(321)}</button>
     <input type="password" value="secret">
+    <input type="button" value="Continue" title="Fallback">
   `,
   );
   const page = read();
   assert.deepEqual(
     page.tree.map(({ name }) => name),
-    ['Visible', 'Referenced text', 'x'.repeat(241), 'z'.repeat(320), undefined],
+    ['Visible', 'Referenced text', 'x'.repeat(241), 'z'.repeat(320), undefined, 'Continue'],
   );
   assert.equal(page.truncated, true);
-  assert.equal(page.tree.at(-1).value, undefined);
+  assert.equal(page.tree.at(-2).value, undefined);
 });
 
 test('one oversized first node and continuation ancestors fit the tree budget', (t) => {

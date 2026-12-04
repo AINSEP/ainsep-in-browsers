@@ -32,7 +32,7 @@ async function runSynthetic(api, tabId, { beforeFrame, ...operation }) {
   const visited = new Set();
   while (!visited.has(frameId)) {
     visited.add(frameId);
-    const documentId = await beforeFrame?.(frameId);
+    const documentId = beforeFrame && (await beforeFrame(frameId));
     const target = documentId ? { tabId, documentIds: [documentId] } : { tabId, frameIds: [frameId] };
     const result = await injectFrame(api, { target, operation });
     if (!result.frame) return result;

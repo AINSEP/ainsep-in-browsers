@@ -162,3 +162,18 @@ test('a tree reply fits in an MCP message with long document and frame URLs', as
   };
   assert.ok(Buffer.byteLength(JSON.stringify(envelope)) < 256 * 1024);
 });
+
+test('a fresh tree read preserves snapshot refs and tree refs from other documents', async (t) => {
+  const { browser, state, root, child, call } = await controllerFixture(t);
+  const local = { ...child, frameId: 4, documentId: 'local', url: origin + '/frame' };
+  state.frames = [root, local];
+  const snapshot = await call('browser_snapshot');
+  const snapshotRef = snapshot.frames[0].elements[0].ref;
+  const operations = treeReads(browser, [{ refs: [1] }, { refs: [1] }, { refs: [1] }]);
+  await call('browser_read_page', { frameId: local.frameId });
+  const frameRef = `${operations[0].snapshotId}:1`;
+  assert.equal((await call('browser_read_page', { ref: snapshotRef })).url, root.url);
+  // Replacing the main document tree leaves both types of unrelated refs alone.
+  assert.equal((await call('browser_read_page', { ref: snapshotRef })).url, root.url);
+  assert.equal((await call('browser_read_page', { ref: frameRef })).url, local.url);
+});

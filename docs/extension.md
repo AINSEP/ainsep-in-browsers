@@ -91,6 +91,6 @@ Batch results omit individual payloads over 1,100 bytes. Run a standalone snapsh
 
 ## Build scope
 
-The build covers HTTP(S) tabs, active shared embedded documents, and open shadow roots. Chrome provides native pointer gestures, debugger diagnostics, masked screenshots, recording, and PDF export. Firefox provides references, DOM input, tab controls, workflows, cross-site downloads, and the local companion. Covered or transformed frames may require repositioning. Signed-in production sites require separate verification.
+The build covers HTTP(S) tabs, active shared embedded documents, and open shadow roots. Both browsers provide accessibility tree reads, masked screenshots, PDF export, JavaScript evaluation, and console and network logs. Chrome also supports trusted input, debugger diagnostics and recording. Firefox sends synthetic pointer and keyboard events. Covered or transformed frames may require repositioning. Signed-in production sites require separate verification.
 
 Run `npm test` from the project root. The real-browser smoke command `npm run smoke` uses Playwright's bundled Chromium. Set `AINSEP_CHROME` to use a separate Chrome for Testing executable. The smoke test uses a disposable profile and loopback fixtures with the packaged manifest.

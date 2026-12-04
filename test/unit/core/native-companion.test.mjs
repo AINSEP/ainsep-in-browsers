@@ -432,3 +432,35 @@ test('a failed profile read after an explicit disconnect cannot schedule a recon
   assert.deepEqual(changes, ['Connecting…', 'Disconnected']);
   assert.equal(ports.length, 0);
 });
+
+test('an upload assembly failure leaves other companion calls connected', async (t) => {
+  const { native, events, sessions, calls } = setup();
+  t.after(() => native.setEnabled(false));
+  const opening = once(events, 'port');
+  await native.setEnabled(true);
+  const [port] = await opening;
+  sayHello(port, false);
+  port.receive({ type: 'session-start', owner: 'other' });
+  const owner = 'uploading';
+  const id = 'oversized-upload';
+  const part = 'dGVzdA==';
+  port.receive({ type: 'session-start', owner });
+  port.receive({ type: 'upload-file', owner, id, index: 0, name: 'fixture.txt', mimeType: 'text/plain' });
+  port.receive({ type: 'upload-chunk', owner, id, index: 0, data: part });
+  const args = { tabId: 7, ref: '00000000-0000-4000-8000-000000000000:1', paths: ['/files/fixture.txt'] };
+  const join = Array.prototype.join;
+  try {
+    Array.prototype.join = function (separator) {
+      if (this.length === 1 && this[0] === part) throw new RangeError('Invalid string length');
+      return join.call(this, separator);
+    };
+    port.receive({ type: 'call', owner, id, name: 'browser_upload', args });
+  } finally {
+    Array.prototype.join = join;
+  }
+  assert.deepEqual(port.messages.at(-1), { type: 'result', id, error: 'Invalid string length' });
+  assert.equal(native.status, 'Connected');
+  assert.equal(sessions.size, 2);
+  port.receive({ type: 'call', owner: 'other', id: 'next', name: 'browser_list_tabs', args: {} });
+  assert.equal(calls.at(-1).owner, 'agent:other');
+});

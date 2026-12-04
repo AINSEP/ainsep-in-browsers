@@ -4,6 +4,7 @@ import { encodedSize } from './bounded-text.js';
 export const maxEntries = 1000;
 // The companion repeats each result as text and as structured content in one 256 KiB MCP message.
 const maxReplyBytes = 64 * 1024;
+// Default to a recent slice so routine reads fit alongside other tool results.
 const defaultLimit = 100;
 const stoppedMessage = 'Console and network tracking stopped for this tab. Call the tool again to restart it.';
 
@@ -36,8 +37,9 @@ function newestEntries(matches, limit) {
   let bytes = 0;
   for (let index = matches.length - 1; index >= 0 && entries.length < limit; index--) {
     const entry = { ...matches[index] };
-    // Every match has the origin the caller asked for, so the reply leaves it out.
+    // Keep the matching origin and internal exception bookkeeping out of the reply.
     delete entry.origin;
+    delete entry.exceptionSource;
     bytes += encodedSize(entry);
     if (bytes > maxReplyBytes) break;
     entries.push(entry);
