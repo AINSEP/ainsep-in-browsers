@@ -140,6 +140,13 @@ test('a viewport image omits pointer samples within eight pixels of a mask', asy
   const image = await session.frame(scope.documentId, async () => ({ position, click }));
 
   assert.deepEqual(image.pointer, { click }, 'omit the position seven pixels from the mask and keep the click');
+
+  const outside = await session.frame(scope.documentId, async () => ({ position: { x: 1, y: 0.5, ageMs: 4 } }));
+  assert.deepEqual(
+    outside.pointer ?? {},
+    {},
+    'omit a missing click and a position on the right edge, outside the visible range',
+  );
 });
 
 test('invalid or nonintersecting CSS bounds are rejected before requesting raw pixels', async (t) => {
