@@ -15,8 +15,8 @@ export async function shareLoadedTab(context, owner, { tabId, canShare }) {
       if (!canShare()) return undefined;
       const url = webUrl(tab?.url);
       if (url) {
-        const shared = await share(context, { tabId, origin: url.origin, owner, panel: owner }, canShare);
-        return shared ? tab : undefined;
+        const shared = await share(context, { tabId, origin: url.origin, owner, panel: owner, opened: true }, canShare);
+        return shared || undefined;
       }
       await new Promise((resolve) => setTimer(resolve, loadPollMs));
     }
@@ -44,8 +44,8 @@ export async function openSite(context, owner, { input: { url: destination }, si
   const startedAt = context.stopEpoch;
   const canShare = () => !signal?.aborted && clients.has(owner) && startedAt === context.stopEpoch;
   const opened = await browser.openBackgroundTab(url.href);
-  const tab = await shareLoadedTab(context, owner, { tabId: opened.id, canShare });
-  if (!tab) return unsharedTabReceipt(opened.id);
-  const grouped = await browser.groupTab(tab, owner, clients.get(owner));
+  const shared = await shareLoadedTab(context, owner, { tabId: opened.id, canShare });
+  if (!shared) return unsharedTabReceipt(opened.id);
+  const { tab, grouped } = shared;
   return { tabId: tab.id, url: safeUrl(tab.url), opened: true, shared: true, grouped };
 }

@@ -2,6 +2,7 @@ import { createTabActions } from './tabs.js';
 import { operateOnDocument } from '../core/page/page.js';
 import { frameGeometry } from '../core/page/frame-geometry.js';
 import { readPageText } from '../core/page/page-text.js';
+import { agentGlowCss, renderAgentGlow } from '../core/page/agent-glow.js';
 import { permissionOrigin } from '../core/urls.js';
 
 export async function injectDocument(api, tabId, { documentId, func, operation }) {
@@ -32,6 +33,29 @@ async function resizeWindow(api, tabId, { width, height }) {
   return { width: resized.width, height: resized.height };
 }
 
+function createGlowPort(api) {
+  const pending = new Map();
+  return function setAgentGlow(tabId, state) {
+    // Sequence writes to a tab so an earlier show can't overtake release or capture.
+    const next = Promise.resolve(pending.get(tabId))
+      .then(() =>
+        api.scripting.executeScript({
+          target: { tabId, frameIds: [0] },
+          func: renderAgentGlow,
+          args: [{ state, css: agentGlowCss }],
+        }),
+      )
+      .catch(() => {
+        // The document may have closed or moved to a page where extensions can't inject.
+      })
+      .then(() => {
+        if (pending.get(tabId) === next) pending.delete(tabId);
+      });
+    pending.set(tabId, next);
+    return next;
+  };
+}
+
 export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames } = {}) {
   return {
     ...createTabActions(api),
@@ -46,6 +70,7 @@ export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames 
     reload: (tabId) => api.tabs.reload(tabId),
     openBackgroundTab: (url) => api.tabs.create({ url, active: false }),
     closeTab: (tabId) => api.tabs.remove(tabId),
+    setAgentGlow: createGlowPort(api),
     runInPage: (tabId, documentId, operation) =>
       injectDocument(api, tabId, { documentId, func: operateOnDocument, operation }),
     frameGeometry: (tabId, documentId, operation) =>

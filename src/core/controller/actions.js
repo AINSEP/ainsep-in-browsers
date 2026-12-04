@@ -216,7 +216,7 @@ export async function history(context, owner, { input: { tabId, direction }, sig
 }
 
 export async function changeTab(context, owner, { input: { tabId, action, url: destination }, signal }) {
-  const { browser, tabs, clients } = context;
+  const { browser, tabs } = context;
   const { state, url, tab } = await getShared(context, owner, tabId);
   const refs = state.refs;
   const { next, description } = prepareTabChange(action, url, destination);
@@ -236,9 +236,9 @@ export async function changeTab(context, owner, { input: { tabId, action, url: d
   const canShare = () => !signal?.aborted && !context.paused && tabs.get(tabId) === state && state.refs === refs;
   if (!canShare()) throw new Error('The parent tab changed before the action.');
   const opened = await browser.openTab(next.href, tab);
-  const child = await shareLoadedTab(context, owner, { tabId: opened.id, canShare });
-  if (!child) return unsharedTabReceipt(opened.id);
-  const grouped = await browser.groupTab(child, owner, clients.get(owner));
+  const shared = await shareLoadedTab(context, owner, { tabId: opened.id, canShare });
+  if (!shared) return unsharedTabReceipt(opened.id);
+  const { tab: child, grouped } = shared;
   return { tabId: child.id, opened: true, shared: true, grouped };
 }
 

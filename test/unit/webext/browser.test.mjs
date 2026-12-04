@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { agentGlowCss, renderAgentGlow } from '../../../src/core/page/agent-glow.js';
 import { createWebExtensionBrowser } from '../../../src/webext/browser.js';
 
 test('the shared browser adapter returns original frame data when constructed without options', async (t) => {
@@ -46,4 +47,32 @@ test('history operations use the browser tab API with the requested tab ID', asy
     await browser[name](7);
     assert.deepEqual(tabs[name].mock.calls[0].arguments, [7]);
   }
+});
+
+test('agent glow updates are ordered per tab and tolerate a lost document', async (t) => {
+  const started = Promise.withResolvers();
+  const first = Promise.withResolvers();
+  const executeScript = t.mock.fn(({ args }) => {
+    if (args[0].state === 'idle') {
+      started.resolve();
+      return first.promise;
+    }
+    return Promise.resolve([]);
+  });
+  const browser = createWebExtensionBrowser({ scripting: { executeScript } });
+  const show = browser.setAgentGlow(7, 'idle');
+  await started.promise;
+  const hide = browser.setAgentGlow(7, 'off');
+  await browser.setAgentGlow(8, 'active');
+  assert.equal(executeScript.mock.callCount(), 2);
+  first.reject(new Error('The document closed.'));
+  await Promise.all([show, hide]);
+  assert.deepEqual(
+    executeScript.mock.calls.map(({ arguments: [details] }) => details),
+    [
+      { target: { tabId: 7, frameIds: [0] }, func: renderAgentGlow, args: [{ state: 'idle', css: agentGlowCss }] },
+      { target: { tabId: 8, frameIds: [0] }, func: renderAgentGlow, args: [{ state: 'active', css: agentGlowCss }] },
+      { target: { tabId: 7, frameIds: [0] }, func: renderAgentGlow, args: [{ state: 'off', css: agentGlowCss }] },
+    ],
+  );
 });

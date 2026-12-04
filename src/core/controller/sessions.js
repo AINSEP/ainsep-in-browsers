@@ -1,5 +1,6 @@
 import { maxAttachmentBytes } from '../../protocol/limits.js';
 import { webUrl } from '../urls.js';
+import { syncAgentGlow } from './agent-glow.js';
 import { cancelTabApprovals } from './approvals.js';
 
 const maxSessions = 24;
@@ -18,9 +19,10 @@ export function clearPicture(context, state) {
 }
 
 export function release(context, tabId) {
-  const { tabs, onInvalidated, onChange } = context;
+  const { browser, tabs, onInvalidated, onChange } = context;
   const state = tabs.get(tabId);
   if (!tabs.delete(tabId)) return;
+  if (state.agent) void browser.setAgentGlow?.(tabId, 'off');
   state.documentAbort.abort(new Error('The tab was released.'));
   clearPicture(context, state);
   onInvalidated(tabId, 'released');
@@ -86,7 +88,7 @@ async function readSharedTab(context, tabId, state) {
   return { tab, url };
 }
 
-export async function share(context, { tabId, origin, owner, panel, transfer }, canCommit) {
+export async function share(context, { tabId, origin, owner, panel, transfer, opened }, canCommit) {
   const { clients, requests, browser, tabs } = context;
   const startedAt = context.stopEpoch;
   assertShareConnection(context, { owner, panel }, 'That connection is no longer waiting.');
@@ -103,8 +105,11 @@ export async function share(context, { tabId, origin, owner, panel, transfer }, 
   assertShareConnection(context, { owner, panel }, 'The connection closed.');
   release(context, tabId);
   context.paused = false;
+  // Native MCP sessions use the agent namespace. Sidebar shares stay available for manual use.
+  const agent = owner.startsWith('agent:');
   tabs.set(tabId, {
     owner,
+    agent,
     origin,
     refs: new Map(),
     files: new Map(),
@@ -114,8 +119,14 @@ export async function share(context, { tabId, origin, owner, panel, transfer }, 
     logReadingApproved: false,
   });
   if (panel !== owner) requests.delete(owner);
+  void syncAgentGlow(context, tabId);
   record(context, `Shared ${url.origin} with ${clients.get(owner)}.`);
-  return true;
+  return { tab: current, grouped: await groupSharedTab(context, current, { owner, agent, opened }) };
+}
+
+async function groupSharedTab({ browser, clients }, tab, { owner, agent, opened }) {
+  if (!agent && !opened) return false;
+  return Boolean(await browser.groupTab?.(tab, owner, clients.get(owner)));
 }
 
 function assertShareConnection({ clients, requests }, { owner, panel }, message) {
@@ -150,6 +161,7 @@ export function frameChanged(context, { tabId, frameId, documentId }) {
   if (frameId === 0) {
     invalidateDocument(state);
     clearPicture(context, state);
+    void syncAgentGlow(context, tabId);
   }
   for (const [id, grant] of state.embeds) {
     if (frameId === 0 ? grant.rootDocumentId !== documentId : grant.frameId === frameId && id !== documentId)

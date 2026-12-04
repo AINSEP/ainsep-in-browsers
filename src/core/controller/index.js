@@ -48,6 +48,7 @@ export function createController(
     requests: new Map(),
     approvals: new Map(),
     busy: new Set(),
+    hiddenGlow: new Set(),
     activity: [],
     paused: false,
     stopEpoch: 0,

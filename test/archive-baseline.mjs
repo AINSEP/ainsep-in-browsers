@@ -34,6 +34,7 @@ const sharedAdditions = [
   'core/page/evaluate.js',
   'core/background.js',
   'core/controller/actions.js',
+  'core/controller/agent-glow.js',
   'core/controller/approvals.js',
   'core/controller/composite.js',
   'core/controller/devtools.js',
@@ -56,6 +57,7 @@ const sharedAdditions = [
   // Phase 1.6 split the sidebar rendering out of panel-core.js.
   'core/panel/panel-render.js',
   'core/page/page-text.js',
+  'core/page/agent-glow.js',
   'core/panel-router.js',
   'core/native-uploads.js',
   'core/ports.js',
