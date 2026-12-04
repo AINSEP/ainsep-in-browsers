@@ -114,7 +114,7 @@ function verifyOptional(ports) {
   assert.equal(typeof ports.capture?.open === 'function', tools.has('browser_screenshot'));
   assert.equal(typeof ports.dialogs === 'function', tools.has('browser_dialog'));
   assert.equal(typeof ports.diagnostics === 'function', tools.has('browser_diagnostics'));
-  assert.equal(typeof ports.recording?.create === 'function', tools.has('browser_screenshot'));
+  if (ports.recording) assert.ok(tools.has('browser_screenshot'), 'recording requires screenshots');
   assert.equal(typeof ports.files.exportPdf === 'function', tools.has('browser_pdf'));
   verifyDevtools(ports.devtools, tools);
   // browser_open uses the required tab members, so every engine that loads must advertise it.

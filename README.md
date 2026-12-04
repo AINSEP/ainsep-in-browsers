@@ -19,7 +19,7 @@ On macOS and Linux, the companion uses Node.js 22 or later. [Extension guide](do
 
 Use Firefox 153 or later. Open `about:debugging#/runtime/this-firefox` and choose **Load Temporary Add-on**. Select `dist/firefox/manifest.json` from a checkout, the Firefox XPI from `dist/release/`, or `apps/firefox-extension/manifest.json` from the extracted ZIP. Open the AINSEP toolbar action to show the Firefox sidebar.
 
-Firefox supports tab sharing, snapshots, reference-based DOM actions, and the local companion. Its MCP tool list reflects the tools the Firefox build supports. For a separate Firefox connection, follow the [Firefox companion registration](docs/companion.md#register-for-mozilla-firefox).
+Firefox supports tab sharing, snapshots, reference-based DOM actions, screenshots, synthetic pointer and keyboard input, PDF export through its save dialog, and the local companion. Its MCP tool list reflects the tools the Firefox build supports. For a separate Firefox connection, follow the [Firefox companion registration](docs/companion.md#register-for-mozilla-firefox).
 
 ## Use another local AI client
 
@@ -57,7 +57,7 @@ The portable ZIP contains the unpacked packages under `apps/chrome-extension/` a
 
 If you previously installed from `apps/chrome-native-host/ainsep.mjs`, re-run `install` from `src/companion/ainsep.mjs` and update your MCP client configuration. The old entry keeps existing launchers working for one release.
 
-Chrome advertises 40 MCP tools. Firefox advertises 28 MCP tools. The packaged smoke tests exercise agent-opened tabs, prompt-free clicks, cross-site history, stale references, reconnect, and Stop.
+Chrome advertises 40 MCP tools. Firefox advertises 35 MCP tools. The packaged smoke tests exercise agent-opened tabs, prompt-free clicks, cross-site history, stale references, reconnect, and Stop.
 
 ## Brand assets
 
@@ -72,7 +72,7 @@ Chrome advertises 40 MCP tools. Firefox advertises 28 MCP tools. The packaged sm
 | Browser actions | Click, type, select, check, scroll, navigate, traverse history, resize the window, and preflight forms. Chrome supports reference-based native input, masked screenshot gestures, coordinate mouse input, focused keyboard input and JavaScript dialogs. The page-action guards require manual handoff for password fields and detected payment or credential actions. |
 | Multiple sites and profiles | Open a background tab with `browser_open` or open a child with `browser_tab`. Shared tabs retain ownership across origins and navigation invalidates references. Named companion profiles give separate browser profiles independent local MCP endpoints. |
 | Screenshots and recordings | Chrome captures masked viewport, regional, element, and stable full-page images. The sidebar exports WebM and GIF clips with optional pointer, click-time and caption overlays. Clips can follow navigation on the recording's site. |
-| Downloads and diagnostics | Save files from exact HTTP(S) URLs in Chrome and Firefox, and PDFs in Chrome. Diagnostics report counts and categories with optional timing, HTTP status and source positions. |
+| Downloads and diagnostics | Save files from exact HTTP(S) URLs in Chrome and Firefox, and PDFs in Chrome and Firefox. Diagnostics report counts and categories with optional timing, HTTP status and source positions. |
 | Workflows | Run typed batches and replay recorded workflows. Scheduled page checks are read-only. |
 | Developer tooling | Inspect aggregate browser timing and resource categories. Chrome also exposes JavaScript evaluation, console messages and request metadata. |
 
