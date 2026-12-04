@@ -296,6 +296,22 @@ test('native keys refuse unsupported input and changed focus before dispatch', a
   assert.deepEqual(events, [{ attach: 7 }, { detach: 7 }]);
 });
 
+for (const shift of [false, true]) {
+  test(`${shift ? 'Shift+ArrowLeft' : 'ArrowLeft'} verifies focus through normal release`, async () => {
+    const { events, driver } = fixture();
+    const verifiedAfter = [];
+    const receipt = await driver.keyboard({
+      tabId: 7, key: 'ArrowLeft', shift, check: async () => {}, prepare: async () => {},
+      verify: async () => { verifiedAfter.push(events.at(-1).params?.code); },
+    });
+    assert.equal(receipt.dispatched, true);
+    assert.deepEqual(verifiedAfter, shift ? [undefined, 'ShiftLeft', 'ArrowLeft', 'ArrowLeft'] : [undefined, 'ArrowLeft']);
+    const releases = events.filter(({ params }) => params?.type === 'keyUp').map(({ params }) => params.code);
+    assert.deepEqual(releases, shift ? ['ArrowLeft', 'ShiftLeft'] : ['ArrowLeft']);
+    assert.deepEqual(events.at(-1), { detach: 7 });
+  });
+}
+
 test('a trusted key reports partial delivery when its original document changes', async () => {
   let currentDocument = true;
   const { events, driver } = fixture((params) => {
@@ -421,6 +437,167 @@ for (const input of ['keyboard', 'pointer']) {
       dispatched: 'queued', requiresDialog: true,
       observed: `A JavaScript dialog opened during ${input} input. Handle it before continuing.`,
     });
+    if (input === 'keyboard') {
+      const { code, type } = events.at(-2).params;
+      assert.deepEqual({ code, type }, { code: 'ShiftLeft', type: 'keyUp' });
+    }
+    assert.deepEqual(events.at(-1), { detach: 7 });
+    const beforeReply = events.length;
+    command.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(events.length, beforeReply, 'late settlement cannot dispatch more input');
+  });
+}
+
+for (const probe of ['prepare', 'verify', 'pointer target']) {
+  test(`a dialog during the ${probe} probe rejects before sending native input`, { timeout: 3_000 }, async () => {
+    const opening = Promise.withResolvers();
+    const pendingProbe = Promise.withResolvers();
+    const receiptEvent = { result: opening.promise, close() {} };
+    const { events, driver } = fixture();
+    const scope = { tabId: 7, check: async () => {} };
+    function probeOpensDialog() {
+      opening.resolve();
+      return pendingProbe.promise;
+    }
+    const result = probe === 'pointer target'
+      ? driver.pointer({ ...scope, gesture: 'click', start: probeOpensDialog, dialogOpening: () => receiptEvent })
+      : driver.keyboard({
+        ...scope, key: 'Enter', opening: receiptEvent, prepare: async () => {}, verify: async () => {},
+        [probe]: probeOpensDialog,
+      });
+    const unsent = probe === 'pointer target' ? 'any pointer input was sent' : 'the key was sent';
+    await assert.rejects(result, { message: `A JavaScript dialog opened before ${unsent}. Handle it before continuing.` });
+    const onlyLease = [{ attach: 7 }, { detach: 7 }];
+    assert.deepEqual(events, onlyLease);
+    pendingProbe.resolve(a);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(events, onlyLease, 'late probe settlement cannot send input');
+  });
+}
+
+const shiftOnlyEvents = [
+  { attach: 7 },
+  {
+    tabId: 7, method: 'Input.dispatchKeyEvent',
+    params: { type: 'rawKeyDown', code: 'ShiftLeft', key: 'Shift', modifiers: 8, windowsVirtualKeyCode: 16 },
+  },
+  {
+    tabId: 7, method: 'Input.dispatchKeyEvent',
+    params: { type: 'keyUp', code: 'ShiftLeft', key: 'Shift', modifiers: 0, windowsVirtualKeyCode: 16 },
+  },
+  { detach: 7 },
+];
+
+for (const releaseHangs of [false, true]) {
+  const release = releaseHangs ? 'with a pending Shift release reply' : 'after issuing the Shift release';
+  test(`a dialog triggered by Shift keydown rejects ${release}`, { timeout: 3_000 }, async () => {
+    const opening = Promise.withResolvers();
+    const command = Promise.withResolvers();
+    const receiptEvent = { result: opening.promise, close() {} };
+    const { events, driver } = fixture(({ type }) => {
+      if (type === 'keyUp') return releaseHangs ? new Promise(() => {}) : undefined;
+      opening.resolve();
+      return command.promise;
+    });
+    await assert.rejects(driver.keyboard({
+      tabId: 7, shift: true, key: 'Tab', opening: receiptEvent,
+      check: async () => {}, prepare: async () => {}, verify: async () => {},
+    }), { message: 'A JavaScript dialog opened before the key was sent. Handle it before continuing.' });
+    assert.deepEqual(events, shiftOnlyEvents);
+    command.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(events, shiftOnlyEvents, 'a late reply cannot send Tab or release Shift again');
+  });
+}
+
+test('a failed key verification after Shift keydown releases Shift before detaching', async () => {
+  let shiftDown = false;
+  const { events, driver } = fixture(({ type }) => {
+    if (type === 'keyUp') throw new Error('Chrome refused the release.');
+    shiftDown = true;
+  });
+  await assert.rejects(driver.keyboard({
+    tabId: 7, shift: true, key: 'ArrowLeft', check: async () => {}, prepare: async () => {},
+    verify: async () => { if (shiftDown) throw new Error('Focus moved.'); },
+  }), { message: 'Focus moved.' });
+  assert.deepEqual(events, shiftOnlyEvents);
+});
+
+test('cancelling while Chrome owes the Shift keydown reply releases Shift before detaching', { timeout: 3_000 }, async () => {
+  const abort = new AbortController();
+  const pressed = Promise.withResolvers();
+  const command = Promise.withResolvers();
+  const released = Promise.withResolvers();
+  const { events, driver } = fixture(({ type }) => {
+    if (type === 'keyUp') {
+      released.resolve();
+      return;
+    }
+    pressed.resolve();
+    return command.promise;
+  });
+  const rejected = assert.rejects(driver.keyboard({
+    tabId: 7, shift: true, key: 'Tab', signal: abort.signal,
+    check: async () => {}, prepare: async () => {}, verify: async () => {},
+  }), { message: 'Stopped.' });
+  await pressed.promise;
+  abort.abort(new Error('Stopped.'));
+  await released.promise;
+  command.resolve();
+  await rejected;
+  assert.deepEqual(events, shiftOnlyEvents);
+});
+
+for (const gesture of ['click', 'double', 'right', 'drag']) {
+  test(`a dialog triggered by the preparatory move of a ${gesture} rejects`, { timeout: 3_000 }, async () => {
+    const opening = Promise.withResolvers();
+    const command = Promise.withResolvers();
+    const receiptEvent = { result: opening.promise, close() {} };
+    const { events, driver } = fixture(() => {
+      opening.resolve();
+      return command.promise;
+    });
+    await assert.rejects(driver.pointer({
+      tabId: 7, check: async () => {}, start: async () => a, dialogOpening: () => receiptEvent,
+      ...(gesture === 'drag' ? { end: async () => b } : { gesture }),
+    }), { message: 'A JavaScript dialog opened before any pointer input was sent. Handle it before continuing.' });
+    const movedOnly = [
+      { attach: 7 },
+      {
+        tabId: 7, method: 'Input.dispatchMouseEvent',
+        params: { type: 'mouseMoved', ...a, button: 'none', buttons: 0, clickCount: 0 },
+      },
+      { detach: 7 },
+    ];
+    assert.deepEqual(events, movedOnly);
+    command.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(events, movedOnly, 'a late reply cannot send a button press');
+  });
+}
+
+for (const [gesture, eventType] of [['hover', 'mouseMoved'], ['drag', 'mousePressed']]) {
+  test(`a dialog triggered by the approved ${gesture} input is queued`, { timeout: 3_000 }, async () => {
+    const opening = Promise.withResolvers();
+    const command = Promise.withResolvers();
+    const receiptEvent = { result: opening.promise, close() {} };
+    const { events, driver } = fixture((params) => {
+      if (params?.type === eventType) {
+        opening.resolve();
+        return command.promise;
+      }
+    });
+    const result = await driver.pointer({
+      tabId: 7, check: async () => {}, start: async () => a, dialogOpening: () => receiptEvent,
+      end: gesture === 'drag' ? async () => b : undefined,
+    });
+    assert.deepEqual(result, {
+      dispatched: 'queued', requiresDialog: true,
+      observed: 'A JavaScript dialog opened during pointer input. Handle it before continuing.',
+    });
+    const input = events.filter(({ params }) => params).map(({ params }) => params.type);
+    assert.deepEqual(input, gesture === 'drag' ? ['mouseMoved', eventType] : [eventType]);
     assert.deepEqual(events.at(-1), { detach: 7 });
     const beforeReply = events.length;
     command.resolve();

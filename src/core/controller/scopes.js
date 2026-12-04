@@ -4,6 +4,10 @@ import { getShared, record } from './sessions.js';
 
 const maxEmbeddedGrants = 5;
 
+export function assertNoObservedDialog(dialogs, tabId) {
+  if (dialogs?.observed(tabId)) throw new Error('Handle the Chrome dialog before using other tools in this tab.');
+}
+
 export function allowedFrame(state, frame, root) {
   const origin = webUrl(frame.url)?.origin;
   if (!origin || frame.documentLifecycle !== 'active') return false;

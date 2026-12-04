@@ -4,6 +4,7 @@ import { act, changeTab, history, navigate, scroll } from './actions.js';
 import { batch, fillForm } from './composite.js';
 import { exportPage, manageDialog, movePointer, pointAtPicture, pressNative, screenshot } from './native-tools.js';
 import { extract, find, pageMetrics, readElement, snapshot, verify, waitForPage } from './reads.js';
+import { assertNoObservedDialog } from './scopes.js';
 import { getShared, handoff, listAttachments, release, releaseIfCurrent, requestTab } from './sessions.js';
 
 const tabTools = Object.freeze({
@@ -71,7 +72,7 @@ export async function call(context, owner, name, args, signal) {
 }
 
 function claimTab({ dialogs, busy }, input) {
-  if (dialogs?.observed(input.tabId)) throw new Error('Handle the Chrome dialog before using other tools in this tab.');
+  assertNoObservedDialog(dialogs, input.tabId);
   if (busy.has(input.tabId)) throw new Error('This tab already has a tool call in progress.');
   busy.add(input.tabId);
 }

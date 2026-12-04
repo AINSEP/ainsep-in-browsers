@@ -1,6 +1,6 @@
 import { safeUrl, webUrl } from '../urls.js';
 import { ask } from './approvals.js';
-import { documentScope, frameScope, mapPoint } from './scopes.js';
+import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
 import { clearPicture, getShared, record } from './sessions.js';
 
 const screenshotLifetimeMs = 120_000;
@@ -31,6 +31,7 @@ export async function pressNative(context, owner, { tabId, ref, key, shift }, si
     throw new Error('Key press declined or cancelled.');
   await check();
   signal?.throwIfAborted();
+  assertNoObservedDialog(dialogs, tabId);
   const opening = dialogs?.opening(tabId);
   const probe = (kind) => browser.runInPage(tabId, documentId, { ...request, kind, signature: target.signature });
   try {
@@ -131,6 +132,14 @@ function pictureHit(browser, tabId, { documentId, origin }, pictureId) {
     browser.runInPage(tabId, documentId, { kind: 'picture-point', origin, pictureId, point, otherPoint, slot });
 }
 
+function pointerDialogOpening(dialogs, tabId) {
+  if (!dialogs) return;
+  return () => {
+    assertNoObservedDialog(dialogs, tabId);
+    return dialogs.opening(tabId);
+  };
+}
+
 export async function pointAtPicture(context, owner, { tabId, screenshotId, gesture, point, end }, signal) {
   const { nativeInput, tabs, now, browser, dialogs } = context;
   if (!nativeInput?.pointer) throw new Error('Screenshot pointer actions are unavailable in this browser.');
@@ -157,7 +166,7 @@ export async function pointAtPicture(context, owner, { tabId, screenshotId, gest
       end: end && (() => hit(end, point, 'end')),
       gesture: ['click', 'double', 'right'].includes(gesture) ? gesture : undefined,
       checkMotion: end && (() => hit(point, end, 'start')),
-      dialogOpening: dialogs && (() => dialogs.opening(tabId)),
+      dialogOpening: pointerDialogOpening(dialogs, tabId),
       approve: approvePicturePointer.bind(null, context, {
         owner,
         scope,
@@ -229,6 +238,8 @@ async function approvePicturePointer(
     throw new Error('Pointer action declined or cancelled.');
   }
   signal?.throwIfAborted();
+  await check();
+  assertNoObservedDialog(context.dialogs, tabId);
   await verifyImage();
 }
 
@@ -298,7 +309,7 @@ export async function movePointer(context, owner, name, { tabId, ref, targetRef,
     start: start.point,
     end: end?.point,
     gesture,
-    dialogOpening: dialogs && (() => dialogs.opening(tabId)),
+    dialogOpening: pointerDialogOpening(dialogs, tabId),
   });
   record(context, `Pointer action dispatched on ${scope.origin}.`);
   return { tabId, ...receipt };
