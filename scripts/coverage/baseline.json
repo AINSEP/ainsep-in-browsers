@@ -11,19 +11,6 @@
     "functions": 100,
     "statements": 100
   },
-  "per-file": {
-    "src/core/page/frame-geometry.js": {
-      "lines": 100,
-      "branches": 98.66,
-      "functions": 100,
-      "statements": 98.46
-    },
-    "src/core/page/page.js": {
-      "lines": 95.51,
-      "branches": 87.84,
-      "functions": 94.32,
-      "statements": 91.33
-    }
-  },
+  "per-file": {},
   "ignore-directives": 0
 }
