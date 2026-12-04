@@ -19,6 +19,7 @@
     "lint": "eslint .",
     "lint:prune": "eslint . --prune-suppressions",
     "lint:firefox": "node scripts/release.mjs",
+    "lint:unused": "knip",
     "format": "prettier --write \"**/*.{js,mjs,json,yml}\"",
     "format:check": "prettier --check \"**/*.{js,mjs,json,yml}\""
   },
@@ -33,6 +34,7 @@
     "istanbul-reports": "^3.2.0",
     "jsdom": "^29.1.1",
     "knip": "^6.51.1",
+    "parse5": "^7.3.0",
     "prettier": "^3.10.1",
     "v8-to-istanbul": "^9.3.0",
     "web-ext": "^10.8.0"
