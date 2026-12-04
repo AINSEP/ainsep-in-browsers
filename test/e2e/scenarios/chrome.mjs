@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { selectTestChromium } from '../../../scripts/test-browser.mjs';
+import { pointAt } from './controls.mjs';
+import { captureNativeStderr } from './package.mjs';
+import { openBrowserRpc } from './rpc.mjs';
+import { waitForSpawn } from './runtime.mjs';
+
+const target = 'chrome-for-testing';
+
+function chromeArgs({ profile, extension, dpr }) {
+  return [
+    '--headless=new',
+    '--disable-gpu',
+    '--enable-logging=stderr',
+    '--remote-debugging-port=0',
+    '--remote-debugging-address=127.0.0.1',
+    `--user-data-dir=${profile}`,
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-background-networking',
+    '--disable-background-timer-throttling',
+    '--disable-component-update',
+    '--disable-sync',
+    '--no-proxy-server',
+    '--window-size=1280,800',
+    `--force-device-scale-factor=${dpr}`,
+    // Chrome refuses to start its sandbox as root.
+    ...(process.getuid() === 0 ? ['--no-sandbox'] : []),
+    // Linux scrollbars otherwise take up viewport space in captures.
+    ...(process.platform === 'linux' ? ['--hide-scrollbars'] : []),
+    `--disable-extensions-except=${extension}`,
+    `--load-extension=${extension}`,
+    'about:blank',
+  ];
+}
+
+function unpackedId(manifest, extension) {
+  const identity = manifest.key ? Buffer.from(manifest.key, 'base64') : extension;
+  const digest = createHash('sha256').update(identity).digest('hex');
+  // Chrome uses the first 128 hash bits, mapping hexadecimal digits to letters a–p.
+  return [...digest.slice(0, 32)].map((digit) => 'abcdefghijklmnop'[Number.parseInt(digit, 16)]).join('');
+}
+
+async function attach(send, targetId) {
+  const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+  const command = (method, params) => send(method, params, { sessionId });
+  async function evaluate(expression) {
+    const { exceptionDetails, result } = await command('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (exceptionDetails) {
+      const message = exceptionDetails.exception?.description?.split('\n', 1)[0] ?? exceptionDetails.text;
+      throw new Error(message);
+    }
+    return result.value;
+  }
+  async function click(selector, options) {
+    const point = await evaluate(pointAt(selector, options));
+    const event = { ...point, button: 'left', clickCount: 1 };
+    await command('Input.dispatchMouseEvent', { ...event, type: 'mousePressed' });
+    await command('Input.dispatchMouseEvent', { ...event, type: 'mouseReleased' });
+  }
+  return { command, evaluate, click };
+}
+
+async function startProtocol(executable, session) {
+  const { runtime, profile } = session;
+  const child = runtime.launch(executable, chromeArgs(session), { stdio: ['ignore', 'ignore', 'pipe'] });
+  await waitForSpawn(child, runtime.signal);
+  const [port, endpoint] = (
+    await runtime.waitFor(
+      () => readFile(join(profile, 'DevToolsActivePort'), 'utf8'),
+      'Chrome Debugging startup',
+      45_000,
+    )
+  )
+    .trim()
+    .split('\n');
+  // Accept only the loopback browser endpoint written by the disposable Chrome profile.
+  assert.match(port, /^\d+$/);
+  assert.match(endpoint, /^\/devtools\/browser\/[a-f0-9-]+$/);
+  return openBrowserRpc(`ws://127.0.0.1:${port}${endpoint}`, runtime);
+}
+
+async function openTargets(send, { manifest, extensionId, session }) {
+  const { fixture, runtime } = session;
+  const findTarget = async (predicate) => (await send('Target.getTargets')).targetInfos.find(predicate);
+  const { targetId } = await runtime.waitFor(
+    () => findTarget((entry) => entry.type === 'page' && entry.url === 'about:blank'),
+    'the Chrome startup tab',
+  );
+  const page = await attach(send, targetId);
+  const { errorText } = await page.command('Page.navigate', { url: fixture.url('/') });
+  if (errorText) throw new Error(`Chrome fixture navigation failed: ${errorText}`);
+  const origin = `chrome-extension://${extensionId}`;
+  await runtime.waitFor(
+    () =>
+      findTarget(
+        (entry) => entry.type === 'service_worker' && entry.url === `${origin}/${manifest.background.service_worker}`,
+      ),
+    'the packaged Chrome service worker',
+  );
+  const panelTarget = await send('Target.createTarget', {
+    url: `${origin}/${manifest.side_panel.default_path}`,
+    background: true,
+  });
+  return { page, panel: await attach(send, panelTarget.targetId) };
+}
+
+export async function startChrome(session, manifest) {
+  const executable = await selectTestChromium();
+  const { packageFiles, extension, profile, scratch } = session;
+  const extensionId = unpackedId(manifest, extension);
+  const { installPlan, registerBrowser } = packageFiles.install;
+  const plan = installPlan({
+    extensionId,
+    entry: packageFiles.entry,
+    home: scratch,
+    browser: target,
+    userDataDir: profile,
+  });
+  captureNativeStderr(plan, session);
+  await registerBrowser(plan);
+  const send = await startProtocol(executable, session);
+  const views = await openTargets(send, { manifest, extensionId, session });
+  return { ...views, target };
+}

@@ -53,6 +53,15 @@ Choose **Connect companion** at the top of the sidebar. The agent can call `brow
 
 The Chromium checks use Playwright's bundled browser from its cache. `AINSEP_CHROME` can point to that executable or a separate Chrome for Testing build. Use a disposable test profile for hand-checks and reserve the regular Chrome app and profile for personal browsing.
 
+The agent scenario suite drives the packaged extensions through MCP and the native companion against local fixtures. It covers opening a page for the agent and acting on it, typing, scrolling, navigation and history, stale references, sensitive-field masking, and screenshot geometry at DPR 1 and 2 where supported. CI runs the scenarios headless and adds a pass, fail, or skip table to the job summary. After `npm ci` and `node scripts/release.mjs`, set `PORTABLE_ZIP` to the built archive and run either command with paths to the test browser binaries.
+
+```sh
+AINSEP_CHROME=/path/to/chrome-for-testing node test/e2e/scenarios/run.mjs "$PORTABLE_ZIP" --browser chrome --dpr 1,2
+AINSEP_FIREFOX=/path/to/firefox AINSEP_GECKODRIVER=/path/to/geckodriver node test/e2e/scenarios/run.mjs "$PORTABLE_ZIP" --browser firefox --dpr 1,2
+```
+
+The runner writes JSON and Markdown reports and tails of failed runs under `dist/scenarios/<browser>/`. Use `--out <dir>` to change that location or `--only <id,id>` to select scenarios.
+
 The portable ZIP contains the unpacked packages under `apps/chrome-extension/` and `apps/firefox-extension/`, the CLI and its protocol under `src/`, and the documentation and agent plugin sources. Extract it first and follow the local install steps above.
 
 If you previously installed from `apps/chrome-native-host/ainsep.mjs`, re-run `install` from `src/companion/ainsep.mjs` and update your MCP client configuration. The old entry keeps existing launchers working for one release.
