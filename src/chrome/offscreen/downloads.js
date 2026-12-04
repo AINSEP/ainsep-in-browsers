@@ -1,3 +1,5 @@
+import { createClipEncoder } from './clip-encoder.js';
+
 const files = new Map();
 const maxBase64Bytes = 4 * Math.ceil(8 * 1024 * 1024 / 3);
 
@@ -31,18 +33,19 @@ function createFile(message, reply) {
 }
 
 /**
- * @typedef {{type?: string, id?: string, operation?: string, mimeType?: string, data?: unknown}} LocalFileMessage
+ * @typedef {{type?: string, id?: string, operation?: string, mimeType?: string, data?: unknown, input?: object, frame?: object}} LocalFileMessage
  * @typedef {{id?: string, tab?: object}} MessageSender
- * @typedef {(result: {url?: string, error?: string}) => void} LocalFileReply
- * @typedef {(message: LocalFileMessage, sender: MessageSender, reply: LocalFileReply) => void} LocalFileListener
+ * @typedef {(result: {url?: string, error?: string, bytes?: number, mimeType?: string}) => void} LocalFileReply
+ * @typedef {(message: LocalFileMessage, sender: MessageSender, reply: LocalFileReply) => void | true} LocalFileListener
  * @typedef {{runtime: {id: string, onMessage: {addListener: (listener: LocalFileListener) => void}}}} OffscreenChrome
  */
 
 {
   // Keep the typed binding local to this listener.
   const chrome = /** @type {OffscreenChrome} */ (globalThis.chrome);
+  const encode = createClipEncoder({ document, MediaRecorder, createImageBitmap: (blob) => createImageBitmap(blob), url: URL, now: () => performance.now() });
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
-    // The sender uses UUIDs to identify local downloads.
+    // Match the background's UUID and accept requests only from internal extension pages.
     if (message?.type !== 'ainsep-local-file' || sender.id !== chrome.runtime.id || sender.tab
       || typeof message.id !== 'string' || !/^[a-f0-9-]{36}$/.test(message.id)) return;
     if (message.operation === 'revoke') {
@@ -52,4 +55,15 @@ function createFile(message, reply) {
     }
     if (message.operation === 'create') createFile(message, reply);
   });
+
+  /** @type {LocalFileListener} */
+  const onClipMessage = (message, sender, reply) => {
+    // Recording jobs use their own background-issued UUIDs on the same internal channel.
+    if (message?.type !== 'ainsep-clip-encoder' || sender.id !== chrome.runtime.id || sender.tab
+      || typeof message.id !== 'string' || !/^[a-f0-9-]{36}$/.test(message.id)) return;
+    const { operation, id, input, frame } = message;
+    encode({ operation, id, input, frame }).then(reply, (error) => reply({ error: error.message }));
+    return true; // Keep the reply channel open while decoding or flushing a clip.
+  };
+  chrome.runtime.onMessage.addListener(onClipMessage);
 }

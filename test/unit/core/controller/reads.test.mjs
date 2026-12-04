@@ -152,6 +152,10 @@ test('frame reads use current scopes for find, extract, verify and wait', async 
     /Stale or unknown/,
     'reject verification with an unknown reference',
   );
+  await controller.shareEmbedded({ ...frame, tabId, enabled: false });
+  await assert.rejects(call('browser_find', { ...frameInput, query: 'Fixture' }), {
+    message: 'The embedded document changed or its access was released.',
+  });
 });
 
 test('wait uses bounded polling and honors late success and cancellation without real time', async (t) => {
@@ -261,7 +265,9 @@ test('waits observe element state, URL change and a quiet network interval', asy
 });
 
 test('find detects a frame that detaches after scope resolution and waits respect share changes', async (t) => {
-  const { browser, call, state, child, timers, share } = await controllerFixture(t);
+  const { browser, call, controller, state, child, timers, share } = await controllerFixture(t);
+  const [frame] = await controller.embeddedFrames(tabId);
+  await controller.shareEmbedded({ ...frame, tabId, enabled: true });
   let frameChecks = 0;
   browser.hasAccess = async (url) => url.origin !== otherOrigin || ++frameChecks === 1;
   await assert.rejects(call('browser_find', { query: 'Find', frameId: child.frameId }), /frame is no longer readable/);

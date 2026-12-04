@@ -8,11 +8,19 @@ const fixtureId = '00000000-0000-4000-8000-00000000000f';
 test('local download blobs require the extension sender, valid bytes, and one of four slots', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const previous = globalThis.chrome;
-  let listener;
-  const ids = Array.from({ length: 5 }, (_, index) => fixtureId.replace(/f$/, String(index)));
-  globalThis.chrome = { runtime: { id: ownId, onMessage: { addListener: (value) => { listener = value; } } } };
+  globalThis.document = {};
+  globalThis.MediaRecorder = class {};
+  globalThis.createImageBitmap = async () => { throw new Error('Malformed frame.'); };
   t.after(() => {
-    if (listener) ids.forEach((id) => message({ id, operation: 'revoke' }));
+    delete globalThis.document;
+    delete globalThis.MediaRecorder;
+    delete globalThis.createImageBitmap;
+  });
+  const listeners = [];
+  const ids = Array.from({ length: 5 }, (_, index) => fixtureId.replace(/f$/, String(index)));
+  globalThis.chrome = { runtime: { id: ownId, onMessage: { addListener: (value) => listeners.push(value) } } };
+  t.after(() => {
+    ids.forEach((id) => message({ id, operation: 'revoke' }));
     if (previous === undefined) delete globalThis.chrome;
     else globalThis.chrome = previous;
   });
@@ -21,14 +29,31 @@ test('local download blobs require the extension sender, valid bytes, and one of
     const command = { type: 'ainsep-local-file', id: fixtureId, operation: 'create', mimeType: 'application/pdf',
       data: btoa('%PDF-fixture'), ...fields };
     let result;
-    listener(command, sender, (response) => { result = response; });
+    for (const listener of listeners) listener(command, sender, (response) => { result = response; });
     return result;
   }
 
   assert.equal(message({ type: 'other' }), undefined);
+  const [downloadListener, clipListener] = listeners;
+  for (const listener of listeners) assert.equal(listener(null, { id: ownId }, assert.fail), undefined);
+  async function encode(fields) {
+    const reply = Promise.withResolvers();
+    const command = { type: 'ainsep-clip-encoder', id: fixtureId, ...fields };
+    assert.equal(downloadListener(command, { id: ownId }, assert.fail), undefined);
+    assert.equal(clipListener(command, { id: ownId }, reply.resolve), true);
+    return reply.promise;
+  }
+  assert.deepEqual(await encode({ operation: 'start', input: { format: 'gif' } }), {});
+  assert.match((await encode({ operation: 'add', frame: { data: btoa('frame'), mimeType: 'image/jpeg' } })).error, /Malformed frame/);
+  assert.match((await encode({ operation: 'finish' })).error, /No recording frames/);
+  assert.deepEqual(await encode({ operation: 'discard' }), {});
   assert.equal(message({}, { id: 'another-extension' }), undefined);
   assert.equal(message({}, { id: ownId, tab: { id: 7 } }), undefined);
   assert.equal(message({ id: 'bad' }), undefined);
+  const clip = { type: 'ainsep-clip-encoder', id: fixtureId, operation: 'start', input: { format: 'gif' } };
+  assert.equal(clipListener(clip, { id: 'another-extension' }, assert.fail), undefined);
+  assert.equal(clipListener(clip, { id: ownId, tab: { id: 7 } }, assert.fail), undefined);
+  assert.equal(clipListener({ ...clip, id: 'bad' }, { id: ownId }, assert.fail), undefined);
   assert.equal(message({ operation: 'other' }), undefined);
   assert.match(message({ mimeType: 'text/plain' }).error, /unsupported size or format/);
   assert.match(message({ data: '' }).error, /unsupported size or format/);

@@ -218,6 +218,7 @@ function review(approvalId, allow) {
 function bindControls() {
   $('share').addEventListener('click', () => share());
   elements.chatShare.addEventListener('click', () => share());
+  $('take-over').addEventListener('click', () => send('take-over', { tabId: view.active.id }).catch(notice));
   $('release').addEventListener('click', () => send('release', { tabId: view.active.id }).catch(notice));
   $('connect').addEventListener('click', () => {
     notice();
@@ -452,6 +453,11 @@ function bindWorkflowControls(window) {
     notice,
     button,
     readView,
+    runPrompt: (prompt) => {
+      switchPane($('chat-tab'));
+      elements.prompt.value = prompt;
+      $('prompt-form').requestSubmit();
+    },
   });
 }
 

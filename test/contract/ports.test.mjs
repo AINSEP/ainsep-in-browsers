@@ -117,7 +117,7 @@ function verifyOptional(ports) {
   assert.equal(typeof ports.capture?.open === 'function', tools.has('browser_screenshot'));
   assert.equal(typeof ports.dialogs === 'function', tools.has('browser_dialog'));
   assert.equal(typeof ports.diagnostics === 'function', tools.has('browser_diagnostics'));
-  if (ports.recording) assert.ok(tools.has('browser_screenshot'), 'recording requires screenshots');
+  verifyAgentTools(ports, tools);
   assert.equal(typeof ports.files.exportPdf === 'function', tools.has('browser_pdf'));
   // The page tree read runs through the required page port, so every browser that can run page code advertises it.
   assert.equal(typeof ports.browser.runInPage === 'function', tools.has('browser_read_page'));
@@ -129,6 +129,27 @@ function verifyOptional(ports) {
   assert.ok(tools.has('browser_open'), 'advertise agent-opened tabs');
 }
 
+function verifyAgentTools(ports, tools) {
+  assert.equal(typeof ports.recording?.create === 'function', tools.has('browser_record'));
+  if (ports.recording) {
+    assert.ok(tools.has('browser_screenshot'), 'recording requires masked capture');
+    for (const member of ['start', 'add', 'finish', 'discard', 'export']) {
+      assert.equal(typeof ports.recording.encode[member], 'function');
+    }
+  }
+  assert.equal(typeof ports.storage.local.set, 'function', 'shortcuts share the existing profile store');
+  assert.equal(typeof ports.browser.runInPage, 'function', 'handoff can verify the new document');
+  for (const name of [
+    'browser_shortcuts',
+    'browser_handoff',
+    'list_connected_browsers',
+    'select_browser',
+    'switch_browser',
+  ]) {
+    assert.ok(tools.has(name), name);
+  }
+}
+
 function verifyDevtools(devtools, tools) {
   const members = ['evaluate', 'startLog', 'readLog', 'stopLog', 'tracking'];
   const complete = members.every((member) => typeof devtools?.[member] === 'function');
@@ -138,9 +159,9 @@ function verifyDevtools(devtools, tools) {
   }
 }
 
-for (const [name, label, buildPorts] of [
-  ['chrome', 'AINSEP in Chrome', createChromePorts],
-  ['firefox', 'AINSEP in Firefox', createFirefoxPorts],
+for (const [name, label, buildPorts, toolCount] of [
+  ['chrome', 'AINSEP in Chrome', createChromePorts, 47],
+  ['firefox', 'AINSEP in Firefox', createFirefoxPorts, 45],
 ]) {
   test(`${label} exposes the required ports and exactly its advertised browser capabilities`, () => {
     const { api } = fakeApi(name);
@@ -150,6 +171,7 @@ for (const [name, label, buildPorts] of [
     const ports = buildPorts(api);
     assert.equal(ports.label, label);
     assert.deepEqual(ports.capabilities.tools(), platformTools(name));
+    assert.equal(ports.capabilities.tools().length, toolCount);
     verifyRequired(ports);
     verifyOptional(ports);
   });

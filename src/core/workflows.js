@@ -1,7 +1,10 @@
+import { bindShortcuts } from './shortcuts.js';
 import { webUrl } from './urls.js';
 
 const storageKey = 'ainsepWorkflows';
 const alarmPrefix = 'ainsep.workflow.';
+// Preserve the existing capacity for recordings and scheduled checks as the catalog adds prompts.
+const maxSavedWorkflows = 24;
 const periods = new Set([60, 1440, 10080]);
 const actionTools = { click: 'browser_click', type: 'browser_type', select: 'browser_select', upload: 'browser_upload' };
 
@@ -29,7 +32,7 @@ export function createWorkflows(ports, options = {}) {
   const recording = createRecordingCommands({ activeShared, documentAt, store, recorder, newId, onChange });
   const replay = createReplay({ controller, activeShared, documentAt, store, onChange });
   const notify = (title, message) => notifications?.show(title, message);
-  const check = (...args) => runCheck({ browser, documentAt, store, onChange, notify }, ...args);
+  const check = (id, options) => runCheck({ browser, documentAt, store, onChange, notify }, id, options);
   const schedules = createSchedules({ alarms, store, check, notify, cancelRecording: recording.cancelRecording });
   return {
     ...recording,
@@ -37,6 +40,7 @@ export function createWorkflows(ports, options = {}) {
     receive: recorder.receive,
     pageLoaded: recorder.pageLoaded,
     ...schedules,
+    shortcut: bindShortcuts(store, { replay, check, remove: schedules.remove, newId, localPath }),
     check,
     replay,
     async state() {
@@ -57,17 +61,33 @@ function createStore(storage, { onChange, now }) {
   });
   const get = (id) => state.items.find((item) => item.id === id);
 
+  function enqueue(operation) {
+    const task = queue.then(ready).then(operation);
+    queue = task.catch(() => {});
+    return task;
+  }
+
+  function persist(items) {
+    return storage.set({ [storageKey]: { items, paused: state.paused } });
+  }
+
   function mutate(operation) {
-    const task = queue.then(async () => {
-      await ready();
+    return enqueue(async () => {
       const result = await operation();
-      const { items, paused } = state;
-      await storage.set({ [storageKey]: { items, paused } });
+      await persist(state.items);
       onChange();
       return result;
     });
-    queue = task.catch(() => {});
-    return task;
+  }
+
+  function replaceItems(update) {
+    return enqueue(async () => {
+      const { items, result } = update(state.items);
+      await persist(items);
+      state.items = items;
+      onChange();
+      return result;
+    });
   }
 
   function storeOutcome(id, status) {
@@ -80,7 +100,7 @@ function createStore(storage, { onChange, now }) {
     });
   }
 
-  return { state, get, mutate, ready, storeOutcome };
+  return { state, get, mutate, ready, storeOutcome, replaceItems };
 }
 
 async function findDocument({ browser, wait }, tabId, { origin, signal, expectedPath }) {
@@ -219,7 +239,7 @@ async function saveRecording({ state, mutate }, { newId, disarm }, name) {
   const item = { id: newId(), kind: 'recipe', name: title, origin: draft.origin, path: draft.startPath, steps: draft.steps };
   await mutate(() => {
     if (state.recording !== draft) throw new Error('Recording has already ended.');
-    if (state.items.length >= 24) throw new Error('Remove an older workflow first.');
+    if (state.items.filter((item) => item.kind !== 'prompt').length >= maxSavedWorkflows) throw new Error('Remove an older workflow first.');
     state.items = [...state.items, item];
     state.recording = undefined;
     disarm(draft);
@@ -234,7 +254,7 @@ async function createCheck({ state, mutate }, { activeShared, newId }, { tabId, 
     phrase: shortText(phrase, 180, 'a phrase to look for'), origin: url.origin, path: localPath(url.pathname),
   };
   await mutate(() => {
-    if (state.items.length >= 24) throw new Error('Remove an older workflow first.');
+    if (state.items.filter((item) => item.kind !== 'prompt').length >= maxSavedWorkflows) throw new Error('Remove an older workflow first.');
     state.items = [...state.items, item];
   });
 }
@@ -317,7 +337,8 @@ async function replayAction({ controller, documentAt }, /** @type {ReplayStepOpt
   if (receipt.dispatched !== true) throw new Error('Delivery could not be confirmed. Check the page before continuing.');
 }
 
-async function runCheck({ browser, documentAt, store, onChange, notify }, id, { scheduled = false } = {}) {
+async function runCheck({ browser, documentAt, store, onChange, notify }, id, options = /** @type {{scheduled?: boolean, signal?: AbortSignal}} */ ({})) {
+  const { scheduled = false, signal } = options;
   const { state, get, ready, storeOutcome } = store;
   const { running } = state;
   await ready();
@@ -325,20 +346,21 @@ async function runCheck({ browser, documentAt, store, onChange, notify }, id, { 
   if (!canRunCheck(item, state, { id, scheduled })) return;
   const url = new URL(localPath(item.path), item.origin);
   const abort = new AbortController();
+  const currentSignal = combineCheckSignals(abort.signal, signal);
   running.set(id, abort);
   onChange();
   let tab;
   try {
     assertCheckCanStart(running, scheduled);
     if (!await browser.hasAccess(url)) throw new Error('The site permission was revoked.');
-    abort.signal.throwIfAborted();
+    currentSignal.throwIfAborted();
     tab = await browser.openBackgroundTab(url.href);
-    const page = await documentAt(tab.id, { origin: url.origin, signal: abort.signal });
-    abort.signal.throwIfAborted();
+    const page = await documentAt(tab.id, { origin: url.origin, signal: currentSignal });
+    currentSignal.throwIfAborted();
     assertCheckAddress(page.url, url);
     if (!await browser.hasAccess(page.url)) throw new Error('The site permission was revoked.');
     const result = await browser.runInPage(tab.id, page.documentId, { kind: 'check', origin: url.origin, phrase: item.phrase });
-    abort.signal.throwIfAborted();
+    currentSignal.throwIfAborted();
     const status = result.matched ? 'Phrase found.' : 'Phrase not found in the first 80,000 page characters.';
     await storeOutcome(id, status);
     if (scheduled) await notify(item.name, status);
@@ -349,6 +371,10 @@ async function runCheck({ browser, documentAt, store, onChange, notify }, id, { 
     running.delete(id);
     onChange();
   }
+}
+
+function combineCheckSignals(abort, caller) {
+  return caller ? AbortSignal.any([abort, caller]) : abort;
 }
 
 function canRunCheck(item, { paused, running }, { id, scheduled }) {
@@ -377,7 +403,7 @@ function createSchedules({ alarms, store, check, notify, cancelRecording }) {
     if (minutes !== 0 && !periods.has(minutes)) throw new Error('Choose hourly, daily or weekly.');
     await mutate(async () => {
       const item = get(id);
-      if (!item) throw new Error('The workflow was removed.');
+      if (!item || item.kind === 'prompt') throw new Error('The workflow was removed.');
       if (minutes) {
         await alarms.create(alarmName(id), { delayInMinutes: minutes, periodInMinutes: minutes });
         item.minutes = minutes;

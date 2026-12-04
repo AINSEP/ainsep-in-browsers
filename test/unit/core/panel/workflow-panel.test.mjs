@@ -39,7 +39,8 @@ class Element {
 const elements = [
   'workflow-unavailable', 'record-action', 'save-check', 'schedule-paused',
   'save-workflow', 'replay-form', 'workflow-list', 'cancel-record', 'resume-schedule',
-  'workflow-alerts', 'workflow-name', 'check-form', 'check-name', 'check-phrase',
+  'new-shortcut', 'cancel-shortcut', 'shortcut-editor', 'shortcut-name', 'shortcut-prompt', 'shortcut-prompt-field',
+  'shortcut-recipe-fields', 'shortcut-url', 'shortcut-steps', 'workflow-alerts', 'workflow-name', 'check-form', 'check-name', 'check-phrase',
 ];
 
 const panel = 'panel-fixture';

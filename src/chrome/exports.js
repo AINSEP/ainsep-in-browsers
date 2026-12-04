@@ -3,7 +3,7 @@ import { withDebugger } from './debugger-lease.js';
 import { appendFileBytes, createFileExports } from '../core/file-export.js';
 import { verifyDocument } from '../core/scoped-document.js';
 
-const offscreenPage = 'platform/offscreen/downloads.html';
+import { createOffscreenDocument } from './offscreen/document.js';
 const channel = 'ainsep-local-file';
 const readSize = 256 * 1024;
 
@@ -20,37 +20,14 @@ function asBase64(chunks, size) {
   return btoa(binary);
 }
 
-function offscreenUrl(api, newId) {
-  let creatingDocument;
-
-  async function ensureDocument() {
-    if (!api.offscreen || !api.downloads?.download)
-      throw new Error('Chrome needs offscreen and downloads access to save local files.');
-    if (!creatingDocument) {
-      creatingDocument = (async () => {
-        const contexts = await api.runtime.getContexts({
-          contextTypes: ['OFFSCREEN_DOCUMENT'],
-          documentUrls: [api.runtime.getURL(offscreenPage)],
-        });
-        if (!contexts.length) {
-          await api.offscreen.createDocument({
-            url: offscreenPage,
-            reasons: ['BLOBS'],
-            justification: 'Create temporary local file URLs for user-approved downloads.',
-          });
-        }
-      })().finally(() => {
-        creatingDocument = undefined;
-      });
-    }
-    await creatingDocument;
-  }
-
+function offscreenUrl(api, newId, ensureDocument) {
   function revoke(id) {
     return api.runtime.sendMessage({ type: channel, operation: 'revoke', id }).catch(() => {});
   }
 
   return async function prepareUrl(chunks, bytes, mimeType) {
+    if (!api.offscreen || !api.downloads?.download)
+      throw new Error('Chrome needs offscreen and downloads access to save local files.');
     await ensureDocument();
     const id = newId();
     const response = await api.runtime.sendMessage({
@@ -74,7 +51,7 @@ export function createChromeExports(api, options = {}) {
     {
       downloads: createDownloadPort(api.downloads),
       verify: (scope) => verifyDocument(getFrames, scope),
-      prepareUrl: offscreenUrl(api, newId),
+      prepareUrl: offscreenUrl(api, newId, options.ensureOffscreen ?? createOffscreenDocument(api)),
     },
     options,
   );

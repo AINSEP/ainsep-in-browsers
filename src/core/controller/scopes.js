@@ -1,3 +1,4 @@
+import { withAgentGlowHidden } from './agent-glow.js';
 import { frameChain } from '../frame-chain.js';
 import { webUrl } from '../urls.js';
 import { getShared, record } from './sessions.js';
@@ -200,10 +201,12 @@ export async function mapPoint(context, scope, localPoint) {
   return point;
 }
 
-export async function visualScope(context, tabId) {
+export async function visualScope(context, tabId, owner) {
   const { tabs, browser } = context;
   const state = tabs.get(tabId);
   if (!state) throw new Error('Share this tab before recording.');
+  if (owner && state.owner !== owner) throw new Error('This tab is not shared with your session.');
+  if (state.handoff) throw new Error('Recording pauses while the user has control.');
   const scope = await documentScope(context, state.owner, tabId);
   // A new snapshot replaces element references without changing the recorded document.
   scope.check = async () => {
@@ -216,10 +219,16 @@ export async function visualScope(context, tabId) {
         frame.documentId === scope.documentId &&
         frame.url === current.url.href,
     );
-    if (state !== current.state || tabs.get(tabId) !== state || current.url.href !== scope.href || !samePage)
+    if (
+      state.handoff ||
+      state !== current.state ||
+      tabs.get(tabId) !== state ||
+      current.url.href !== scope.href ||
+      !samePage
+    )
       throw new Error('The recorded tab navigated or was released.');
   };
-  return { ...scope, grant: state };
+  return { ...scope, grant: state, capture: (run) => withAgentGlowHidden(context, tabId, run) };
 }
 
 // Read access follows browser host permissions while embedded writes use their existing grants.

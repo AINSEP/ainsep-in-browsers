@@ -315,3 +315,28 @@ test('workflow alarm logging uses a fixed message for a non-Error rejection', as
   assert.deepEqual(logged.mock.calls.map(({ arguments: args }) => args), [['Workflow alarm failed.']],
     'report a non-Error rejection without printing its value or treating it as an Error');
 });
+
+test('background routes the shortcut and recording services and a user takeover', async (t) => {
+  const reply = t.mock.fn(async ({ input }) => ({ status: input.action }));
+  const visual = { call: reply, active: () => false, stopPanel() {}, stopTab() {} };
+  const { ports, emitters, request, port, tab } = backgroundPorts(t, visual);
+  startBackground(ports);
+  await emitters.PanelConnect.emit(port);
+  const call = async (name, args) => (await request('call', { name, args })).result;
+  assert.deepEqual(await call('browser_shortcuts', { action: 'list' }), { shortcuts: [] });
+  assert.deepEqual(await call('browser_record', { action: 'start', tabId: tab.id }), { status: 'start' });
+  await request('share', { tabId: tab.id, origin: new URL(tab.url).origin });
+  assert.equal((await request('take-over', { tabId: tab.id + 1 })).error, 'The active tab changed.');
+  assert.equal((await request('take-over', { tabId: tab.id })).result.status, 'waiting_for_user');
+  const { handoffs: [card] } = (await request('state')).result;
+  assert.equal((await request('resume-handoff', { tabId: tab.id, handoffId: card.id })).error, undefined);
+  assert.deepEqual((await request('state')).result.handoffs, []);
+});
+
+test('a controller with no recording port reports that the operation is unavailable', async (t) => {
+  const { ports, emitters, request, port, tab } = backgroundPorts(t);
+  startBackground(ports);
+  await emitters.PanelConnect.emit(port);
+  assert.equal((await request('call', { name: 'browser_record', args: { action: 'start', tabId: tab.id } })).error,
+    'This tool is unavailable in this browser.');
+});

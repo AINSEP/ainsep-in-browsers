@@ -136,8 +136,9 @@ export async function find(context, owner, { input }) {
 
 async function findInScope(context, owner, { main, target, entry, operation }) {
   const { tabId } = main;
+  // Stable find references support host-permitted reads. Explicit frame IDs use the existing embedded grant.
   const scope = target
-    ? await frameScope(context, owner, { tabId, target: { ...target, observe: true }, preparedScope: main })
+    ? await frameScope(context, owner, { tabId, target: { ...target, observe: entry?.stable }, preparedScope: main })
     : main;
   const targets = await observationTargets(context.browser, main);
   const documentId = entry?.documentId ?? scope.documentId;

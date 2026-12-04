@@ -634,8 +634,227 @@
       }
     },
     {
+      "name": "browser_record",
+      "description": "Start a masked clip on a shared tab, stop it, then export the file. Choose GIF or WebM, a viewport CSS region, pointer and click markers, and a caption when starting.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["start", "stop", "export"]
+          },
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "recordingId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "format": {
+            "type": "string",
+            "enum": ["gif", "webm"]
+          },
+          "region": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32767
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32767
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 32768
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 32768
+              }
+            },
+            "required": ["x", "y", "width", "height"],
+            "additionalProperties": false
+          },
+          "pointer": {
+            "type": "boolean"
+          },
+          "clicks": {
+            "type": "boolean"
+          },
+          "caption": {
+            "type": "string"
+          },
+          "followNavigation": {
+            "type": "boolean"
+          }
+        },
+        "required": ["action"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "browser_shortcuts",
+      "description": "List saved prompts and workflows, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["list", "save", "edit", "delete", "run"]
+          },
+          "shortcutId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1
+          },
+          "recipe": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              },
+              "steps": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "enum": ["navigate", "click", "type", "select", "upload"]
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "option": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["action", "path"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["url", "steps"],
+            "additionalProperties": false
+          },
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "values": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": true
+          }
+        },
+        "required": ["action"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "list_connected_browsers",
+      "description": "List connected local browsers and profile aliases, and show which one this MCP session uses.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "select_browser",
+      "description": "Route subsequent MCP calls to a connected browser and profile alias. Omit profile for the default profile. Shares and references stay in their original browser.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "browser": {
+            "type": "string",
+            "enum": ["chrome", "chromium", "chrome-for-testing", "firefox"]
+          },
+          "profile": {
+            "type": "string"
+          }
+        },
+        "required": ["browser"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "switch_browser",
+      "description": "Switch the MCP session to a connected browser and profile alias, using the same arguments as select_browser.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "browser": {
+            "type": "string",
+            "enum": ["chrome", "chromium", "chrome-for-testing", "firefox"]
+          },
+          "profile": {
+            "type": "string"
+          }
+        },
+        "required": ["browser"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
       "name": "browser_handoff",
-      "description": "Pause browser tools on a shared tab so the user can handle login, verification or another manual step directly. Use status to check whether the user resumed the tab.",
+      "description": "Pause browser tools on a shared tab so the user can handle login, verification or another manual step directly. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation. Take a fresh snapshot.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -645,7 +864,7 @@
           },
           "action": {
             "type": "string",
-            "enum": ["request", "status"]
+            "enum": ["request", "status", "wait"]
           },
           "reason": {
             "type": "string",
@@ -2130,8 +2349,154 @@
       }
     },
     {
+      "name": "browser_shortcuts",
+      "description": "List saved prompts and workflows, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["list", "save", "edit", "delete", "run"]
+          },
+          "shortcutId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1
+          },
+          "recipe": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              },
+              "steps": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "enum": ["navigate", "click", "type", "select", "upload"]
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "option": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["action", "path"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["url", "steps"],
+            "additionalProperties": false
+          },
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "values": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": true
+          }
+        },
+        "required": ["action"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "list_connected_browsers",
+      "description": "List connected local browsers and profile aliases, and show which one this MCP session uses.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "select_browser",
+      "description": "Route subsequent MCP calls to a connected browser and profile alias. Omit profile for the default profile. Shares and references stay in their original browser.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "browser": {
+            "type": "string",
+            "enum": ["chrome", "chromium", "chrome-for-testing", "firefox"]
+          },
+          "profile": {
+            "type": "string"
+          }
+        },
+        "required": ["browser"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "switch_browser",
+      "description": "Switch the MCP session to a connected browser and profile alias, using the same arguments as select_browser.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "browser": {
+            "type": "string",
+            "enum": ["chrome", "chromium", "chrome-for-testing", "firefox"]
+          },
+          "profile": {
+            "type": "string"
+          }
+        },
+        "required": ["browser"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
       "name": "browser_handoff",
-      "description": "Pause browser tools on a shared tab so the user can handle login, verification or another manual step directly. Use status to check whether the user resumed the tab.",
+      "description": "Pause browser tools on a shared tab so the user can handle login, verification or another manual step directly. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation. Take a fresh snapshot.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2141,7 +2506,7 @@
           },
           "action": {
             "type": "string",
-            "enum": ["request", "status"]
+            "enum": ["request", "status", "wait"]
           },
           "reason": {
             "type": "string",

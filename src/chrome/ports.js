@@ -9,6 +9,8 @@ import { createInteractionDriver } from './interactions.js';
 import { createPageLog } from './page-log.js';
 import { observeVisualPointer } from './visual/visual-pointer.js';
 import { createVisualRecording } from './visual/visual-recording.js';
+import { createOffscreenDocument } from './offscreen/document.js';
+import { createRecordingFiles } from './visual/recording-files.js';
 import { createChromeExports } from './exports.js';
 
 function createDevtools(api, getFrames) {
@@ -34,6 +36,8 @@ export function createChromePorts(api, options = {}) {
   };
   const observePointer = (tabId, documentId, operation) =>
     injectDocument(api, tabId, { documentId, func: observeVisualPointer, operation });
+  const ensureOffscreen = createOffscreenDocument(api);
+  const encode = createRecordingFiles(api, ensureOffscreen);
   let files;
   return {
     ...shared,
@@ -48,7 +52,7 @@ export function createChromePorts(api, options = {}) {
       onTabDetached: (listen) => api.debugger?.onDetach.addListener(({ tabId }) => listen(tabId)),
     },
     get files() {
-      return (files ??= createChromeExports(api, { ...options, getFrames: browser.frames }));
+      return (files ??= createChromeExports(api, { ...options, getFrames: browser.frames, ensureOffscreen }));
     },
     nativeInput: createInteractionDriver(api),
     capture,
@@ -57,9 +61,10 @@ export function createChromePorts(api, options = {}) {
     dialogs: (onChange, timers) => createDialogTracker(api, { ...timers, onChange }),
     recording: {
       observePointer,
+      encode,
       create: (controller, onChange, timers) =>
         createVisualRecording(
-          { browser, controller, ui, capture, observePointer },
+          { browser, controller, ui, capture, observePointer, encode },
           {
             ...timers,
             onChange,

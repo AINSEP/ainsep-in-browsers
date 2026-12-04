@@ -14,10 +14,13 @@ const capabilities = {
       'browser_evaluate', 'browser_console', 'browser_network',
       'browser_read_page',
       'browser_screenshot', 'browser_pointer', 'browser_hover', 'browser_drag', 'browser_pdf', 'browser_keyboard',
-      'browser_mouse',
+      'browser_mouse', 'browser_shortcuts', 'list_connected_browsers', 'select_browser', 'switch_browser',
     ]),
-    // WebExtensions have no interface for observing or responding to native page dialogs.
-    unavailableTool: 'This tool is unavailable in Firefox. Handle native JavaScript dialogs in the browser.',
+    unavailableTools: {
+      // WebExtensions have no interface for observing or responding to native page dialogs.
+      browser_dialog: 'This tool is unavailable in Firefox. Handle native JavaScript dialogs in the browser.',
+      browser_record: 'Clip recording is unavailable in Firefox.',
+    },
     unavailableInputMode: 'This input mode is unavailable in Firefox.',
     // Firefox has no trusted input for extensions, so its pointer and keyboard tools say they send synthetic events.
     toolOverrides: {
@@ -103,7 +106,7 @@ export function validatePlatformCall(platform, name, input) {
   const args = validateCall(name, input);
   const profile = capabilities[browserPlatform(platform)];
   if (!profile.toolNames) return args;
-  if (!profile.toolNames.has(name)) throw new Error(profile.unavailableTool);
+  if (!profile.toolNames.has(name)) throw new Error(profile.unavailableTools[name]);
   const overrides = profile.toolOverrides[name];
   if (overrides?.hiddenArguments?.some((key) => Object.hasOwn(args, key))) {
     throw new Error(profile.unavailableInputMode);
@@ -123,6 +126,9 @@ export function approvalOpportunities(name, args) {
   const approvals = args.steps.filter((step) => batchApprovalTools.has(step.name)).length;
   return Math.min(approvals, maxApprovalOpportunities);
 }
+
+// Connection routing belongs to the MCP process, which sees all local companions.
+export const companionTools = new Set(['list_connected_browsers', 'select_browser', 'switch_browser']);
 
 export function capabilityProfile(platform) {
   const name = browserPlatform(platform);

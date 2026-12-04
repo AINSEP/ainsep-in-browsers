@@ -77,6 +77,15 @@ const pages = new Map([
   ['/local-frame', '<button>Local frame action</button>'],
   ['/outside-frame', '<button>Outside frame action</button>'],
   ['/dialogs', dialogs],
+  [
+    '/login',
+    '<title>Fixture sign-in</title><h1>Sign in</h1><label>Password <input type="password"></label><a id="signed-in" href="/signed-in">Finish fixture sign-in</a>',
+  ],
+  ['/signed-in', '<title>Fixture account</title><h1>Welcome to the fixture account</h1><button>Sign out</button>'],
+  [
+    '/record',
+    '<title>Recording fixture</title><body style="margin:0;background:#0033ff;min-height:100vh"><button style="position:absolute;left:50%;top:48px;transform:translateX(-50%)" id="marker">Marker</button>',
+  ],
   ['/next', '<title>AINSEP next fixture</title><h1>Next fixture page</h1><a href="/">Back to fixture</a>'],
 ]);
 

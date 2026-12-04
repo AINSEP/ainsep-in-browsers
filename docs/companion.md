@@ -67,6 +67,12 @@ codex mcp add ainsep -- /absolute/path/to/node "/absolute/path/to/ainsep-in-brow
 claude mcp add --transport stdio ainsep -- /absolute/path/to/node "/absolute/path/to/ainsep-in-browsers/src/companion/ainsep.mjs" mcp
 ```
 
+## Browser selection
+
+Connect AINSEP in each browser profile you want to use. From a single MCP session, call `list_connected_browsers` to see the live browser targets and profile aliases in the local companion socket directory. Call `select_browser` or `switch_browser` with a browser target and, for a named connection, its profile alias. Each profile retains its own tab shares and references. When switching engines, call `tools/list` again to see the selected browser's capabilities.
+
+After requesting a login or verification handoff, call `browser_handoff` with `action: "wait"` on the same tab. The call resolves when the user chooses **Continue** or the extension recognizes the completed sign-in after a document change. A client can use `status` if its own request timeout ends the wait.
+
 ## Tool deadlines
 
 The companion sets an absolute deadline when it accepts a call. It allows 110 seconds per action in `browser_batch` or field in `browser_fill_form`, with a 110-second minimum and a 660-second cap. Other calls use the 110-second deadline. A client may end the call sooner with its own timeout.

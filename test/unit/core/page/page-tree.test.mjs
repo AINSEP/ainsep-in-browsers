@@ -443,3 +443,25 @@ test('form fill resolves a named radio without a legend and refuses a non-field 
   assert.equal(read({ kind: 'form-field', ref: radio, value: false }).verified, true);
   assert.match(read({ kind: 'form-field', ref: button, value: 'invalid' }).error, /writable field value/);
 });
+
+test('the handoff probe reports authentication signals without reading field values', (t) => {
+  const { document, read, get } = treePage(
+    t,
+    `
+    <button style="display:none">Sign out</button>
+    <a id="account" href="/account">Account</a>
+    <input type="password" value="private" id="password">
+    <iframe title="CAPTCHA" id="challenge" style="display:none"></iframe>
+  `,
+  );
+  const auth = () => read({ kind: 'auth-state' });
+  assert.deepEqual(auth(), { challenge: true, signedIn: false });
+  get('password').remove();
+  assert.deepEqual(auth(), { challenge: false, signedIn: false });
+  get('challenge').style.display = 'block';
+  assert.deepEqual(auth(), { challenge: true, signedIn: false });
+  get('challenge').remove();
+  document.defaultView.history.replaceState({}, '', '/login');
+  get('account').setAttribute('aria-label', 'Log out');
+  assert.deepEqual(auth(), { challenge: true, signedIn: true });
+});

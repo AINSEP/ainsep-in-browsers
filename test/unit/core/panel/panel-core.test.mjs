@@ -368,7 +368,7 @@ test('workflow controls use the real select, confirmation, and replay forms', as
   );
   select.value = '1440';
   select.dispatchEvent(new ui.window.Event('change'));
-  const [run, remove] = list.querySelectorAll('button');
+  const [run, , remove] = list.querySelectorAll('button');
   run.click();
   const form = ui.node('replay-form');
   const input = form.querySelector('input');
@@ -417,4 +417,65 @@ test('workflow controls use the real select, confirmation, and replay forms', as
     [{ type: 'workflow-save', name: 'A saved recipe' }, { type: 'workflow-cancel' }],
     'Recording can be saved or discarded from the form',
   );
+});
+
+test('the sidebar can save, edit, run and delete shortcuts, and take over a tab', async (t) => {
+  const ui = await panel(t);
+  await ui.clock.run(30);
+  const prompt = { id: 'prompt', kind: 'prompt', name: 'Read heading', prompt: 'Read the heading.' };
+  const recipe = { id: 'recipe', kind: 'recipe', name: 'Run steps', origin: ownedTab.origin, path: '/', steps: [] };
+  const check = { id: 'check', kind: 'check', name: 'Check', origin: ownedTab.origin, path: '/', phrase: 'Welcome' };
+  await ui.refresh(panelState({ workflows: { items: [prompt, recipe, check], running: [] } }));
+  ui.click('settings-tab');
+  ui.click('take-over');
+  assert.deepEqual(ui.commands().at(-1), { type: 'take-over', tabId: ownedTab.id });
+
+  ui.click('new-shortcut');
+  ui.node('shortcut-name').value = 'A new prompt';
+  ui.node('shortcut-prompt').value = 'Search the page.';
+  ui.event('shortcut-editor', 'submit');
+  await settle();
+  assert.deepEqual(ui.commands().at(-1).args, { action: 'save', name: 'A new prompt', prompt: 'Search the page.' });
+  assert.equal(ui.node('shortcut-editor').hidden, true);
+
+  const shortcutButton = (index, name) =>
+    [...ui.node('workflow-list').children[index].querySelectorAll('button')].find(
+      (button) => button.textContent === name,
+    );
+  shortcutButton(0, 'Edit').click();
+  assert.equal(ui.node('shortcut-prompt').value, prompt.prompt);
+  ui.node('shortcut-prompt').value = 'Read the whole page.';
+  ui.event('shortcut-editor', 'submit');
+  await settle();
+  assert.equal(ui.commands().at(-1).args.shortcutId, prompt.id);
+
+  shortcutButton(1, 'Edit').click();
+  assert.equal(ui.node('shortcut-recipe-fields').hidden, false);
+  assert.equal(ui.node('shortcut-url').value, recipe.origin + recipe.path);
+  ui.node('shortcut-steps').value = '{bad json';
+  ui.event('shortcut-editor', 'submit');
+  await settle();
+  assert.match(ui.text('notice'), /JSON|property/);
+  ui.node('shortcut-steps').value = '[{"action":"navigate","path":"/next"}]';
+  ui.event('shortcut-editor', 'submit');
+  await settle();
+  assert.deepEqual(ui.commands().at(-1).args.recipe.steps, [{ action: 'navigate', path: '/next' }]);
+
+  shortcutButton(2, 'Edit').click();
+  ui.event('shortcut-editor', 'submit');
+  await settle();
+  assert.deepEqual(ui.commands().at(-1).args, { action: 'edit', shortcutId: check.id, name: check.name });
+  shortcutButton(2, 'Edit').click();
+  ui.click('cancel-shortcut');
+  assert.equal(ui.node('shortcut-editor').hidden, true);
+
+  ui.env.respond = (message) =>
+    message.args?.action === 'run' ? { result: { prompt: prompt.prompt } } : ui.defaultReply(message);
+  shortcutButton(0, 'Run prompt').click();
+  await settle();
+  assert.equal(ui.node('prompt').value, prompt.prompt);
+  assert.equal(ui.node('pane-credentials').hidden, false, 'a run opens model setup when no model is configured');
+  shortcutButton(0, 'Delete').click();
+  await settle();
+  assert.deepEqual(ui.commands().at(-1).args, { action: 'delete', shortcutId: prompt.id });
 });

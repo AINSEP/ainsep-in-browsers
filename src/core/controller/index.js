@@ -4,6 +4,7 @@ import { embeddedFrames, shareEmbedded, visualScope } from './scopes.js';
 import {
   attachFiles,
   connect,
+  completeHandoffAfterNavigation,
   disconnect,
   frameChanged,
   release,
@@ -12,15 +13,17 @@ import {
   stateFor,
   stop,
   tabChanged,
+  takeOver,
 } from './sessions.js';
 
-/** @param {Pick<import('../ports.js').Ports, 'browser' | 'files' | 'dialogs' | 'nativeInput' | 'capture' | 'diagnostics' | 'devtools'>} ports */
+/** @param {Pick<import('../ports.js').Ports, 'browser' | 'files' | 'dialogs' | 'nativeInput' | 'capture' | 'diagnostics' | 'devtools'> & import('../ports.js').AgentServices} ports */
 export function createController(
-  { browser, files, dialogs, nativeInput, capture, diagnostics, devtools },
+  { browser, files, dialogs, nativeInput, capture, diagnostics, devtools, shortcuts, recording },
   {
     onChange = () => {},
     onOperation = () => {},
     onInvalidated = () => {},
+    onDisconnect = () => {},
     reviewActions = false,
     now = Date.now,
     setTimeout: setTimer = setTimeout,
@@ -36,9 +39,12 @@ export function createController(
     capture,
     diagnostics,
     devtools,
+    shortcuts,
+    recording,
     onChange,
     onOperation,
     onInvalidated,
+    onDisconnect,
     reviewActions,
     now,
     setTimer,
@@ -49,7 +55,7 @@ export function createController(
     requests: new Map(),
     approvals: new Map(),
     busy: new Set(),
-    hiddenGlow: new Set(),
+    hiddenGlow: new Map(),
     activity: [],
     paused: false,
     stopEpoch: 0,
@@ -75,6 +81,8 @@ function bindController(context) {
     finishApproval: finishApproval.bind(null, context),
     attachFiles: (tabId, origin, files) => attachFiles(context, tabId, { origin, files }),
     visualScope: visualScope.bind(null, context),
+    completeHandoffAfterNavigation: completeHandoffAfterNavigation.bind(null, context),
+    takeOver: takeOver.bind(null, context),
     resumeHandoff: resumeHandoff.bind(null, context),
   };
 }

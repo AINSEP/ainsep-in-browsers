@@ -68,8 +68,28 @@
     "ui": "On the live page, move the pointer to the location shown in the screenshot and click, double-click, right-click, hover, or drag directly."
   },
   {
+    "tool": "browser_record",
+    "ui": "In Chrome, use Settings > Visual recording to record, stop, preview and download a masked clip. The MCP tool also accepts a viewport region."
+  },
+  {
+    "tool": "browser_shortcuts",
+    "ui": "Open Settings > Shortcuts and workflows to save prompts, edit saved shortcuts, run them, or delete them."
+  },
+  {
+    "tool": "list_connected_browsers",
+    "reason": "The local companion discovers connected browser and profile aliases. Each sidebar shows the connection in its own browser."
+  },
+  {
+    "tool": "select_browser",
+    "reason": "Selects the destination for one MCP session. In the browser UI, open the sidebar in the desired browser profile."
+  },
+  {
+    "tool": "switch_browser",
+    "reason": "Changes the destination for one MCP session. In the browser UI, move to the desired browser profile."
+  },
+  {
     "tool": "browser_handoff",
-    "ui": "When the session requests a handoff, read the Your input is needed card, complete the step in the active tab, then choose Resume session. The card is the visible indication that the tab is paused."
+    "ui": "When the session requests a handoff, read the Your input is needed card, complete the step in the active tab, then choose Continue. The card is the visible indication that the tab is paused."
   },
   {
     "tool": "browser_navigate",

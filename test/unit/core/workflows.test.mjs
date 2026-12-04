@@ -566,3 +566,46 @@ test('concurrent navigation completion arms one workflow document and discards a
   await interrupted;
   assert.equal(probes.at(-1).kind, 'record-stop', 'do not arm a next document after cancellation');
 });
+
+test('saved prompts and recipes share durable workflow storage and enforce replay ownership', async () => {
+  const items = [{ id: 'check', kind: 'check', origin, path: '/start', name: 'Check', phrase: 'Found' }];
+  const { workflows, state, stored } = fixture({ [storageKey]: { items } });
+  const call = (action, fields, signal) => workflows.shortcut({ input: { action, ...fields }, owner: panel, signal });
+  const { id } = await call('save', { name: ' Read fixture ', prompt: 'Read and report.' });
+  assert.deepEqual((await call('list')).shortcuts, [
+    { id: 'check', kind: 'check', name: 'Check', url: first },
+    { id, kind: 'prompt', name: 'Read fixture' },
+  ]);
+  await call('edit', { shortcutId: id, prompt: 'Read twice.' });
+  await call('edit', { shortcutId: id, name: 'Read fixture again' });
+  assert.equal((await call('run', { shortcutId: id })).prompt, 'Read twice.');
+  assert.equal((await call('run', { shortcutId: 'check' }, new AbortController().signal)).outcome.status, 'Phrase found.');
+
+  const recipe = { url: first, steps: [{ action: 'click', path: '/start', label: 'Apply', role: 'button' }] };
+  const saved = await call('save', { name: 'Test replay', recipe });
+  await call('edit', { shortcutId: saved.id, name: 'Edited replay', recipe });
+  await assert.rejects(call('run', { shortcutId: saved.id }), /Choose a shared tab/);
+  state.owner = 'other';
+  await assert.rejects(call('run', { shortcutId: saved.id, tabId: 7 }), /Share this tab/);
+  state.owner = panel;
+  state.elements = [{ ref: 'fixture-ref', label: 'Apply', role: 'button' }];
+  assert.deepEqual(await call('run', { shortcutId: saved.id, tabId: 7 }), { steps: 1 });
+
+  await assert.rejects(call('edit', { shortcutId: saved.id, prompt: 'wrong kind' }), /existing shortcut kind/);
+  await assert.rejects(call('edit', { shortcutId: id, recipe }), /existing shortcut kind/);
+  await assert.rejects(call('save', { name: ' ', prompt: 'text' }), /shortcut name/);
+  await assert.rejects(call('edit', { shortcutId: id, prompt: ' ' }), /Enter a prompt/);
+  for (const url of ['javascript:alert(0)', first + '?query=1', first + '#fragment']) {
+    await assert.rejects(call('save', { name: 'Bad recipe', recipe: { ...recipe, url } }), /HTTP\(S\) start page/);
+  }
+  await assert.rejects(workflows.schedule(id, 60), /workflow was removed/);
+  assert.deepEqual(await call('delete', { shortcutId: id }), { deleted: true });
+  await assert.rejects(call('edit', { shortcutId: id, name: 'Missing' }), /shortcut was removed/);
+  await assert.rejects(call('run', { shortcutId: id }), /shortcut was removed/);
+  assert.deepEqual(stored[storageKey].items.map(({ name }) => name), ['Check', 'Edited replay']);
+
+  const restarted = fixture(stored).workflows;
+  const listed = await restarted.shortcut({ input: { action: 'list' }, owner: panel });
+  assert.equal(listed.shortcuts[1].name, 'Edited replay');
+  assert.deepEqual(await call('delete', { shortcutId: saved.id }), { deleted: true });
+});
