@@ -14,7 +14,7 @@ function driftMessage(browser, key) {
   return `Manifest drift in ${browser} ${key}. Update ${fixturePath} in the same PR after review`;
 }
 
-function assertPermissions(browser, key, actual, approved) {
+function assertPermissions({ browser, key }, actual, approved) {
   assert.ok(Array.isArray(approved), driftMessage(browser, key));
   const generated = [...actual].sort();
   const expected = [...approved].sort();
@@ -43,7 +43,7 @@ for (const browser of ['chrome', 'firefox']) {
   test(`${browser} manifest permissions match the reviewed allowlist`, async () => {
     const manifest = await generateManifest(extension, browser, version);
     const approved = allowlist[browser];
-    for (const key of keys) assertPermissions(browser, key, manifest[key] ?? [], approved?.[key]);
+    for (const key of keys) assertPermissions({ browser, key }, manifest[key] ?? [], approved?.[key]);
     assertManifestAccess(browser, manifest, approved);
   });
 }
@@ -57,14 +57,14 @@ test('manifest permission drift identifies the added or removed entry', () => {
     [['tabs'], ['tabs', 'webNavigation'], 'webNavigation removed from'],
   ];
   for (const [actual, approved, change] of cases) {
-    assert.throws(() => assertPermissions('chrome', 'permissions', actual, approved), {
+    assert.throws(() => assertPermissions({ browser: 'chrome', key: 'permissions' }, actual, approved), {
       message: `Permission ${change} chrome permissions; update ${fixturePath} in the same PR after review`,
     });
   }
 });
 
 test('manifest permissions name a missing fixture key', () => {
-  assert.throws(() => assertPermissions('chrome', 'optional_permissions', [], undefined), {
+  assert.throws(() => assertPermissions({ browser: 'chrome', key: 'optional_permissions' }, [], undefined), {
     message: `Manifest drift in chrome optional_permissions. Update ${fixturePath} in the same PR after review`,
   });
 });

@@ -200,13 +200,44 @@ export function unsafeAllowlist(origin, extensionId, config) {
   Object.assign(config, { allowed_extensions: ['ainsep-in-firefox@ainsep.local'] });
 }
 
-export function installPlan({ extensionId, firefox }) {
+// ok: ainsep-native-host-allowlist
+function verifyInstallTarget(extensionId, firefox, platform) {
   if (firefox ? !/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/.test(extensionId ?? '') : !/^[a-p]{32}$/.test(extensionId ?? '')) {
     throw new Error('Invalid extension ID.');
   }
+  if (!['darwin', 'linux'].includes(platform)) throw new Error('Unsupported platform.');
+}
+
+export function installPlan({ extensionId, firefox, platform }) {
+  verifyInstallTarget(extensionId, firefox, platform);
   const origin = `chrome-extension://${extensionId}/`;
-  // ok: ainsep-native-host-allowlist
-  return firefox ? { allowed_extensions: [extensionId] } : { allowed_origins: [origin] };
+  return {
+    // ok: ainsep-native-host-allowlist
+    ...(firefox ? { allowed_extensions: [extensionId] } : { allowed_origins: [origin] }),
+  };
+}
+
+export function installerWithoutVerification() {
+  function installPlan({ extensionId, firefox }) {
+    const origin = `chrome-extension://${extensionId}/`;
+    return firefox
+      // ruleid: ainsep-native-host-allowlist
+      ? { allowed_extensions: [extensionId] }
+      // ruleid: ainsep-native-host-allowlist
+      : { allowed_origins: [origin] };
+  }
+  return installPlan;
+}
+
+export function installerWithWeakenedVerification() {
+  // ruleid: ainsep-native-host-allowlist
+  function verifyInstallTarget(extensionId, firefox, platform) {
+    if (firefox ? !/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/.test(extensionId ?? '') : !/^[a-p]+$/.test(extensionId ?? '')) {
+      throw new Error('Invalid extension ID.');
+    }
+    if (!['darwin', 'linux'].includes(platform)) throw new Error('Unsupported platform.');
+  }
+  return verifyInstallTarget;
 }
 
 export function externalListeners(runtime, listener) {
@@ -224,63 +255,72 @@ export function externalListeners(runtime, listener) {
   runtime.onConnect.addListener(listener);
 }
 
-export async function main(mode, launchNative, expected, caller, expectedId, expectedManifest, manifest, options) {
-  if (mode === 'native') {
-    if (!/^chrome-extension:\/\/[a-p]{32}\/$/.test(expected ?? '')) {
-      // || caller !== expected
-      throw new Error('Invalid Chrome origin.');
-    }
+export function launchChrome([expected, caller, ...options]) {
+  if (!/^chrome-extension:\/\/[a-p]{32}\/$/.test(expected ?? '') || caller !== expected) {
+    throw new Error('Invalid Chrome caller.');
+  }
+  // ok: ainsep-native-launch-identity
+  return launchNative('chrome', options);
+}
+
+export function launchFirefox([expectedId, expectedManifest, manifest, caller, ...options]) {
+  if (!/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/.test(expectedId ?? '') || caller !== expectedId
+    || !expectedManifest?.startsWith('/') || manifest !== expectedManifest) {
+    throw new Error('Invalid Firefox caller or manifest.');
+  }
+  // ok: ainsep-native-launch-identity
+  return launchNative('firefox', options);
+}
+
+export function nativeEntryWithoutGuard() {
+  function launchChrome([expected, caller, ...options]) {
     // ruleid: ainsep-native-launch-identity
-    await launchNative('chrome', options);
-  } else if (mode === 'native-firefox') {
-    if (!/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/.test(expectedId ?? '') || caller !== expectedId) {
-      throw new Error('Invalid Firefox caller.');
-    }
-    // ruleid: ainsep-native-launch-identity
-    await launchNative('firefox', options);
-  } else if (mode === 'verified-native') {
-    if (!/^chrome-extension:\/\/[a-p]{32}\/$/.test(expected ?? '') || caller !== expected) {
+    return launchNative('chrome', options);
+  }
+  return launchChrome;
+}
+
+export function nativeEntryWithWeakenedChromeGuard() {
+  function launchChrome([expected, caller, ...options]) {
+    if (!/^chrome-extension:\/\/[a-p]{32}\/$/.test(expected ?? '') && caller !== expected) {
       throw new Error('Invalid Chrome caller.');
     }
-    // ok: ainsep-native-launch-identity
-    await launchNative('chrome', options);
-  } else if (mode === 'verified-native-firefox') {
-    if (
-      !/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/.test(expectedId ?? '') ||
-      caller !== expectedId ||
-      !expectedManifest?.startsWith('/') ||
-      manifest !== expectedManifest
-    ) {
+    // ruleid: ainsep-native-launch-identity
+    return launchNative('chrome', options);
+  }
+  return launchChrome;
+}
+
+export function nativeEntryWithWeakenedFirefoxGuard() {
+  function launchFirefox([expectedId, expectedManifest, manifest, caller, ...options]) {
+    if (!/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/.test(expectedId ?? '') || caller !== expectedId
+      || manifest !== expectedManifest) {
       throw new Error('Invalid Firefox caller or manifest.');
     }
-    // ok: ainsep-native-launch-identity
-    await launchNative('firefox', options);
+    // ruleid: ainsep-native-launch-identity
+    return launchNative('firefox', options);
   }
+  return launchFirefox;
 }
 
-export function nativeEntryVariants() {
-  async function main(launchNative, origin, sender, options) {
-    const platform = 'chrome';
+export function nativeEntryWithVariablePlatform() {
+  const platform = 'chrome';
+  function launchChrome([origin, sender, ...options]) {
     if (!/^chrome-extension:\/\/[a-p]{32}\/$/.test(origin ?? '') || sender !== origin) {
       throw new Error('Invalid Chrome caller.');
     }
     // ruleid: ainsep-native-launch-identity
-    await launchNative(platform, options, {});
-    if (!/^chrome-extension:\/\/[a-p]{32}\/$/.test(origin ?? '') || sender !== origin) {
-      throw new Error('Invalid Chrome caller.');
-    }
-    // ok: ainsep-native-launch-identity
-    await launchNative('chrome', options, {});
+    return launchNative(platform, options);
   }
-  return main;
+  return launchChrome;
 }
 
-export async function secondaryEntry(launchNative, origin, sender, options) {
+export function secondaryEntry([origin, sender, ...options]) {
   if (!/^chrome-extension:\/\/[a-p]{32}\/$/.test(origin ?? '') || sender !== origin) {
     throw new Error('Invalid Chrome caller.');
   }
   // ruleid: ainsep-native-launch-identity
-  await launchNative('chrome', options);
+  return launchNative('chrome', options);
 }
 
 export function createChannels(runtime, panelName, panelPath, listener, panelChannel) {

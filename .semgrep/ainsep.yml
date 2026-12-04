@@ -138,18 +138,6 @@ rules:
               metavariable: $ORIGINS
               regex: \A(?!\[\s*(["'])chrome-extension://[a-p]{32}/\1\s*,?\s*\]\z)
       - patterns:
-          - pattern: '({..., allowed_origins: [origin], ...})'
-          - pattern-not-inside: |
-              function installPlan(...) {
-                ...
-                if (firefox ? !/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/.test(extensionId ?? '') : !/^[a-p]{32}$/.test(extensionId ?? '')) {
-                  throw new Error(...);
-                }
-                ...
-                const origin = `chrome-extension://${extensionId}/`;
-                ...
-              }
-      - patterns:
           - pattern-either:
               - pattern: '({..., allowed_extensions: $EXTENSIONS, ...})'
               - pattern: $CONFIG.allowed_extensions = $EXTENSIONS
@@ -159,11 +147,26 @@ rules:
               metavariable: $EXTENSIONS
               regex: \A(?!\[\s*(["'])[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\1\s*,?\s*\]\z)
       - patterns:
-          - pattern: '({..., allowed_extensions: [extensionId], ...})'
+          - pattern-either:
+              - pattern: '({..., allowed_origins: [origin], ...})'
+              - pattern: '({..., allowed_extensions: [extensionId], ...})'
           - pattern-not-inside: |
               function installPlan(...) {
                 ...
-                if (firefox ? !/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/.test(extensionId ?? '') : !/^[a-p]{32}$/.test(extensionId ?? '')) {
+                verifyInstallTarget(extensionId, ...);
+                ...
+                const origin = `chrome-extension://${extensionId}/`;
+                ...
+              }
+      - patterns:
+          - pattern: |
+              function verifyInstallTarget(...) {
+                ...
+              }
+          - pattern-not: |
+              function verifyInstallTarget($EXTENSION_ID, $FIREFOX, ...) {
+                ...
+                if ($FIREFOX ? !/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/.test($EXTENSION_ID ?? '') : !/^[a-p]{32}$/.test($EXTENSION_ID ?? '')) {
                   throw new Error(...);
                 }
                 ...
@@ -187,26 +190,23 @@ rules:
     message: Reject a mismatched caller and verify the Firefox host manifest before launching the native companion.
     options:
       constant_propagation: false
-    pattern-either:
-      - patterns:
-          - pattern: launchNative(...)
-          - pattern-not-inside: |
-              async function main(...) {
-                ...
-              }
-      - patterns:
-          - pattern: launchNative(...)
-          - pattern-not-inside: |
-              if (!/^chrome-extension:\/\/[a-p]{32}\/$/.test($EXPECTED ?? '') || $CALLER !== $EXPECTED) {
-                throw new Error(...);
-              }
-              await launchNative('chrome', ...);
-          - pattern-not-inside: |
-              if (!/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/.test($EXPECTED_ID ?? '') || $CALLER !== $EXPECTED_ID
-                || !$EXPECTED_MANIFEST?.startsWith('/') || $MANIFEST !== $EXPECTED_MANIFEST) {
-                throw new Error(...);
-              }
-              await launchNative('firefox', ...);
+    patterns:
+      - pattern: launchNative(...)
+      - pattern-not-inside: |
+          function launchChrome(...) {
+            if (!/^chrome-extension:\/\/[a-p]{32}\/$/.test($EXPECTED ?? '') || $CALLER !== $EXPECTED) {
+              throw new Error(...);
+            }
+            return launchNative('chrome', ...);
+          }
+      - pattern-not-inside: |
+          function launchFirefox(...) {
+            if (!/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/.test($EXPECTED_ID ?? '') || $CALLER !== $EXPECTED_ID
+              || !$EXPECTED_MANIFEST?.startsWith('/') || $MANIFEST !== $EXPECTED_MANIFEST) {
+              throw new Error(...);
+            }
+            return launchNative('firefox', ...);
+          }
 
   - id: ainsep-panel-sender-url
     languages: [javascript]
