@@ -1,6 +1,6 @@
 import { relative, sep } from 'node:path';
 
-// Coverage ratchet: every measured report must stay at or above its recorded baseline.
+// Aggregate reports must stay at or above their baselines. Per-file floors must match coverage.
 const metrics = ['lines', 'branches', 'functions', 'statements'];
 const fullCoverage = Object.fromEntries(metrics.map((metric) => [metric, 100]));
 
@@ -9,13 +9,21 @@ function percentages(summary) {
   return Object.fromEntries(
     metrics.map((metric) => {
       const { total, covered } = summary[metric];
-      return [metric, total ? Math.floor((covered / total) * 10_000) / 100 : 100];
+      return [metric, total ? Math.floor((covered * 10_000) / total) / 100 : 100];
     }),
   );
 }
 
 export function measuredPercentages(map) {
   return percentages(map.getCoverageSummary());
+}
+
+export function parseBaseline(source) {
+  const baseline = JSON.parse(source);
+  if (!Object.hasOwn(baseline ?? {}, 'per-file')) {
+    throw new Error('Coverage baseline in scripts/coverage/baseline.json must include a "per-file" key.');
+  }
+  return baseline;
 }
 
 export function ratchetFailures(measured, baseline) {
@@ -55,25 +63,51 @@ export function perFileCoverageLine(measured) {
   return `PER-FILE-COVERAGE-JSON ${JSON.stringify(incomplete)}`;
 }
 
+function isValidFloor(floor) {
+  if (!floor || typeof floor !== 'object' || Object.keys(floor).length !== metrics.length) return false;
+  const valid = metrics.every((metric) => {
+    const value = floor[metric];
+    return Object.hasOwn(floor, metric) && typeof value === 'number' && value >= 0 && value <= 100;
+  });
+  // An entry exists only for a file that is still below 100% on at least one metric.
+  return valid && !isFullyCovered(floor);
+}
+
+function coverageFloorFailures(file, values, floor) {
+  return metrics.flatMap((metric) => {
+    const actual = values[metric];
+    const expected = floor[metric];
+    if (actual < expected) {
+      return [`${file}: ${metric} coverage is ${actual}%, below the ${expected}% per-file floor.`];
+    }
+    if (actual > expected) {
+      return [
+        `${file}: ${metric} rose to ${actual}% from the ${expected}% floor. Run npm run test:coverage:baseline or set the floor to ${actual}.`,
+      ];
+    }
+    return [];
+  });
+}
+
 export function perFileFailures(measured, floors) {
-  const failures = Object.entries(measured).flatMap(([file, values]) => {
+  const files = new Set([...Object.keys(measured), ...Object.keys(floors)]);
+  return [...files].flatMap((file) => {
     const listed = Object.hasOwn(floors, file);
+    const floor = listed ? floors[file] : fullCoverage;
+    if (listed && !isValidFloor(floor)) {
+      return [
+        `${file}: invalid per-file baseline entry. Expected exactly lines, branches, functions, and statements, each a number from 0 to 100, with at least one below 100.`,
+      ];
+    }
+    if (!Object.hasOwn(measured, file)) {
+      return [`${file}: stale per-file baseline entry. The file is no longer measured.`];
+    }
+    const values = measured[file];
     if (listed && isFullyCovered(values)) {
       return [`${file}: reached 100% on all metrics. Remove its entry from the per-file baseline.`];
     }
-    const floor = listed ? floors[file] : fullCoverage;
-    return metrics
-      .filter((metric) => values[metric] < floor[metric])
-      .map(
-        (metric) => `${file}: ${metric} coverage is ${values[metric]}%, below the ${floor[metric]}% per-file floor.`,
-      );
+    return coverageFloorFailures(file, values, floor);
   });
-  for (const file of Object.keys(floors)) {
-    if (!Object.hasOwn(measured, file)) {
-      failures.push(`${file}: stale per-file baseline entry. The file is no longer measured.`);
-    }
-  }
-  return failures;
 }
 
 export function raisedPerFile(measured, floors) {

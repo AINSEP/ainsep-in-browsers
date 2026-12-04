@@ -14,6 +14,7 @@ import v8toIstanbul from 'v8-to-istanbul';
 import { releaseSources, runtimeFiles } from './inventory.mjs';
 import {
   measuredPercentages,
+  parseBaseline,
   perFileCoverageLine,
   perFileFailures,
   perFilePercentages,
@@ -28,13 +29,14 @@ const { values } = parseArgs({ options: {
   check: { type: 'boolean' }, chrome: { type: 'boolean' }, 'chrome-data': { type: 'string' },
   'update-baseline': { type: 'boolean' },
 } });
+const baselineFile = fileURLToPath(new URL('./baseline.json', import.meta.url));
+let baseline = parseBaseline(await readFile(baselineFile, 'utf8'));
 const testChromium = values.chrome && !values['chrome-data'] ? await selectTestChromium() : undefined;
 const { createCoverageMap } = coverage;
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const output = join(root, 'dist/coverage');
 const runtime = runtimeFiles(root);
 const buildFiles = new Set(releaseSources.map((file) => join(root, file)));
-const baselineFile = fileURLToPath(new URL('./baseline.json', import.meta.url));
 const scratch = await realpath(await mkdtemp(join(tmpdir(), 'ainsep-coverage-')));
 const nodeOptions = [process.env.NODE_OPTIONS, '--enable-source-maps', `--import=${new URL('./register.mjs', import.meta.url).href}`]
   .filter(Boolean).join(' ');
@@ -191,7 +193,6 @@ try {
   if (values.chrome || values['chrome-data']) measured['chrome-smoke-v8'] = await measureChrome();
 
   const perFile = { ...perFilePercentages(tests, root), ...perFilePercentages(build, root) };
-  let baseline = JSON.parse(await readFile(baselineFile, 'utf8'));
   if (values['update-baseline']) {
     baseline = raisedBaseline(measured, baseline);
     baseline['per-file'] = raisedPerFile(perFile, baseline['per-file']);
