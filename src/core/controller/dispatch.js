@@ -48,7 +48,7 @@ const tabTools = Object.freeze({
  * @typedef {object} CallOptions
  * @property {object} [args]
  * @property {AbortSignal} [signal]
- * @property {(entries: object[]) => void} [checkpoint]
+ * @property {(progress: number, entry: object) => void} [checkpoint]
  * @property {import('./actions.js').ActionFile[]} [upload]
  */
 

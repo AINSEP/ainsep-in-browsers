@@ -120,7 +120,7 @@ test('Gemini adapter omits internal thoughts, preserves call association, and ho
   })), /empty reply/);
 });
 
-test('model runs return errors for failed requests, batched overflows, and repeated tool calls', async () => {
+test('model runs report failed requests and continue through large tool batches and long runs', async () => {
   await assert.rejects(runAssistant(input({ config: { provider: 'anthropic', model: 'fixture' } })), /Enter an API key/);
   await assert.rejects(runAssistant(input({ fetcher: async () => response({}) })), /empty reply/);
   await assert.rejects(runAssistant(input({ fetcher: async () => new Response(null, { status: 401 }) })), /HTTP 401/);
@@ -130,14 +130,23 @@ test('model runs return errors for failed requests, batched overflows, and repea
 
   const tool = { id: 'fixture', type: 'function', function: { name: 'browser_list_tabs', arguments: 'no JSON' } };
   const reply = (toolCalls) => response({ choices: [{ message: { tool_calls: toolCalls } }] });
-  await assert.rejects(runAssistant(input({ fetcher: async () => reply(Array(9).fill(tool)) })), /too many actions/);
+  let turns = 0;
   let calls = 0;
-  await assert.rejects(runAssistant(input({ fetcher: async () => reply([tool]), async call(_name, args) {
-    assert.equal(args, null);
-    calls++;
-    throw new Error('Fixture denied');
-  } })), /tool step limit/);
-  assert.equal(calls, 10);
+  await runAssistant(input({
+    fetcher: async () => {
+      turns++;
+      if (turns === 1) return reply(Array(9).fill(tool));
+      if (turns <= 11) return reply([tool]);
+      return response({ choices: [{ message: { content: 'Finished' } }] });
+    },
+    async call(_name, args) {
+      assert.equal(args, null);
+      calls++;
+      throw new Error('Fixture denied');
+    },
+  }));
+  assert.equal(calls, 19);
+  assert.equal(turns, 12);
 });
 
 test('a loopback OpenAI-compatible endpoint accepts requests without a key and receives screenshot pixels separately', async (t) => {

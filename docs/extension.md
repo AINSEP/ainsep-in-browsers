@@ -42,7 +42,7 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_scroll` | Scroll a viewport or the region around a referenced element |
 | `browser_history` | Reload or traverse browser history, including across origins |
 | `browser_select` | Select a dropdown option |
-| `browser_fill_form` | Preflight and update up to six referenced fields |
+| `browser_fill_form` | Preflight and update referenced fields in order |
 | `browser_form_fill` | Set fields by ref or exact label, with per-field receipts for text, textarea, select, radio, checkbox, contenteditable, date, and range |
 | `browser_list_attachments` | List file IDs chosen by the user for the current tab |
 | `browser_upload` | Set files on a file input from sidebar attachments, local paths on the companion computer, or a masked screenshot of the tab in Chrome |
@@ -77,7 +77,7 @@ A Chrome dialog watch can run alongside one native pointer, native keyboard, or 
 
 On Firefox, `browser_evaluate` uses page JavaScript in the main world. A page whose content security policy blocks eval refuses it, and Firefox cannot interrupt a script that is already running. Console tracking starts when the hook is installed on each top-level page. Firefox reports network requests when the extension can access both the page and request sites.
 
-For MCP batches and forms, the companion sets an absolute deadline of 110 seconds per form field or batch action, with a 110-second minimum and a 660-second cap. If it expires, inspect the page before continuing from the [partial result](companion.md#tool-deadlines). Clients can impose their own shorter timeout.
+For MCP batches and forms, the companion sets an absolute deadline of 110 seconds per form field or batch step. If it expires, inspect the page before continuing from the [partial result](companion.md#tool-deadlines). Clients can impose their own shorter timeout.
 
 Batch results omit individual payloads over 1,100 bytes. By default, a tool error ends the batch and reports `failedTool` and `error` alongside the earlier receipts. With `continueOnError` enabled, errors appear among the per-step receipts. Run a standalone snapshot when you need new element references. Every snapshot replaces the prior references for that tab. A fresh accessibility tree read replaces earlier tree refs for the same document. Continue with `nextCursor` to keep refs from earlier pages of that read.
 
@@ -87,11 +87,13 @@ Batch results omit individual payloads over 1,100 bytes. By default, a tool erro
 - Set `fullPage: true` in `browser_screenshot` to capture a stable shared page from top to bottom. The browser keeps the current scroll position and masks off-screen regions before returning the image. The result includes the document's CSS dimensions. Pointer actions require a viewport-based screenshot. Full-page capture requires a visible, unzoomed document without layout-affecting scrollbars, fixed or sticky content, running animations, or deferred layout. Documents can measure up to 4,096 CSS pixels wide and 12,000 tall, with a maximum area of 24 million CSS pixels. Images scale to at most 2,200 pixels on the longest edge and may shrink further to fit the image byte limit.
 - **Record clip** records masked tab frames at about two frames per second for up to two minutes. The tab shows a red **REC** badge. Choose **Show pointer and click times** or enter a caption before recording to draw them on the exported clip. Use **Stop recording** to preview and download WebM or GIF. Enable **Continue across pages on this site** to follow the tab through same-origin navigation. Tab release, a site change, or **Stop all** ends recording. The sidebar keeps the clip in memory until you discard it, replace it, or close the panel.
 - **Agent recording** uses `browser_record` with `action: "start"`, a `tabId`, an optional CSS-pixel `region`, `format: "gif"` or `"webm"`, and optional `pointer`, `clicks`, and `caption` overlays. `stop` and `export` use the returned `recordingId`. Export returns the absolute path of the completed local browser download, along with its byte count and MIME type. The glow and pill stay out of every frame.
-- **Attach files** lets the user stage up to four files totaling 6 MiB. Each attachment is scoped to the current tab and session. The site may start an upload when its file input changes.
+- **Attach files** lets the user stage files totaling up to 6 MiB. Each attachment is scoped to the current tab and session. The site may start an upload when its file input changes.
 - Pass absolute `paths` on the computer running the companion to upload local files. The companion infers MIME types from extensions and streams files in chunks below the message size limit. Pass `screenshot: true` in Chrome to attach the masked image of the shared tab’s viewport.
 - **PDF and file downloads** save up to 8 MiB in browser downloads. PDF export in Firefox opens the save dialog. A tool returns a save receipt.
 
 ### Shortcuts and workflows
+
+Saved workflows use the available browser extension storage. A quota failure reports the browser error and keeps an unsaved recording available to retry.
 
 - **Save a prompt** saves instructions for reuse. **Run prompt** sends them to the sidebar's configured model. An MCP agent can call `browser_shortcuts` with `action: "list"`, then `"run"` with a `shortcutId` to retrieve and follow a saved prompt, or replay a workflow with a shared `tabId` and any fresh input `values`. The catalog also supports `save`, `edit` and `delete`.
 

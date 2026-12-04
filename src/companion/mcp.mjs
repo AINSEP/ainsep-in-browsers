@@ -1,6 +1,7 @@
 import net from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
+import { fitsMessage, fitToolReply } from '../protocol/replies.js';
 import { ainsepVersion } from '../protocol/tools.js';
 import { companionTools, platformTools, validatePlatformCall } from '../protocol/capabilities.js';
 import { validateProfileAlias } from '../protocol/profile.js';
@@ -40,10 +41,21 @@ function receiveToolResult(message, { pending, channel, send, toolError }) {
     toolError(item.id, message.error);
     return;
   }
-  const { image, ...metadata } = message.result;
+  const reply = formatToolReply(item.id, message.result);
+  if (reply.error) toolError(item.id, reply.error);
+  else send(item.id, reply.result);
+}
+
+function formatToolReply(id, { image, ...metadata }) {
   const content = [{ type: 'text', text: JSON.stringify(metadata) }];
   if (image?.mimeType === 'image/jpeg' && typeof image.data === 'string') content.push({ type: 'image', ...image });
-  send(item.id, { content, structuredContent: metadata });
+  const wrap = ({ result }) => ({ jsonrpc: '2.0', id, result: { content, structuredContent: result } });
+  const reply = wrap({ result: metadata });
+  if (fitsMessage(reply)) return reply;
+  // MCP carries metadata twice for client compatibility. Drop the redundant full text when needed.
+  content[0].text = 'See structuredContent for the browser result.';
+  const fitted = fitToolReply({ result: metadata }, wrap);
+  return fitted.error ? fitted : wrap(fitted);
 }
 
 function bindCompanionConnection({ socket, pending, state, send, toolError }) {
@@ -110,10 +122,15 @@ async function callTool(id, params, { platform, profile, pending, state, connect
     toolError(id, 'Too many pending calls or duplicate request ID.');
     return;
   }
-  let args;
-  try { args = validatePlatformCall(platform, params?.name, params?.arguments); } catch (failure) { toolError(id, failure.message); return; }
-  args = compactScreenshotArguments(args, params, state);
   const call = randomUUID();
+  let frame;
+  try {
+    const args = validatePlatformCall(platform, params?.name, params?.arguments);
+    frame = encodeMessage({ type: 'call', id: call, name: params.name, args: compactScreenshotArguments(args, params, state) });
+  } catch (failure) {
+    toolError(id, failure.message);
+    return;
+  }
   const item = { id, channel: undefined };
   pending.set(call, item);
   try {
@@ -121,7 +138,7 @@ async function callTool(id, params, { platform, profile, pending, state, connect
     if (state.stopped || !pending.has(call)) return;
     if (channel.destroyed) throw new Error('Disconnected');
     item.channel = channel;
-    channel.write(encodeMessage({ type: 'call', id: call, name: params.name, args }));
+    channel.write(frame);
   } catch {
     reportConnectionFailure(call, id, { pending, state, profile, toolError });
   }

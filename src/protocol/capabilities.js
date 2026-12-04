@@ -1,4 +1,3 @@
-import { maxApprovalOpportunities } from './limits.js';
 import { nativeHostName, tools, validateCall } from './tools.js';
 
 const capabilities = {
@@ -117,14 +116,11 @@ export function validatePlatformCall(platform, name, input) {
   return args;
 }
 
-// Only steps admitted by the batch schema are counted. Its read-only tools never prompt.
-const batchApprovalTools = new Set(tools.filter(({ annotations }) => !annotations.readOnlyHint).map(({ name }) => name));
-
-export function approvalOpportunities(name, args) {
-  if (name === 'browser_fill_form' || name === 'browser_form_fill') return Math.min(args.fields.length, maxApprovalOpportunities);
-  if (name !== 'browser_batch') return 1;
-  const approvals = args.steps.filter((step) => batchApprovalTools.has(step.name)).length;
-  return Math.min(approvals, maxApprovalOpportunities);
+// Read steps can also wait for page state, so every compound step contributes to the call deadline.
+export function callWorkUnits(name, args) {
+  if (name === 'browser_fill_form' || name === 'browser_form_fill') return args.fields.length;
+  if (name === 'browser_batch') return args.steps.length;
+  return 1;
 }
 
 // Connection routing belongs to the MCP process, which sees all local companions.

@@ -461,3 +461,28 @@ test('permitted frame observation uses all-frame injection and can fall back to 
     { verified: true },
   );
 });
+
+test('both browser ports expose the bridge 9 compound schemas and accept larger requests', () => {
+  const tabId = 7;
+  const snapshotId = '00000000-0000-4000-8000-000000000000';
+  const fields = Array.from({ length: 8 }, (_, index) => ({ ref: `${snapshotId}:${index + 1}` }));
+  const samples = {
+    browser_extract: { tabId, fields: fields.map((_, index) => ({ name: `title${index}`, kind: 'title' })) },
+    browser_fill_form: { tabId, fields: fields.map(({ ref }) => ({ ref, kind: 'text', text: 'Example' })) },
+    browser_form_fill: { tabId, fields: fields.map(({ ref }) => ({ ref, value: 'Example' })) },
+    browser_batch: { steps: fields.map(() => ({ name: 'browser_snapshot', arguments: { tabId } })) },
+  };
+  for (const [browser, createPorts] of [
+    ['chrome', createChromePorts],
+    ['firefox', createFirefoxPorts],
+  ]) {
+    const { api } = fakeApi(browser);
+    const { capabilities } = createPorts(api);
+    const catalogue = new Map(capabilities.tools().map((tool) => [tool.name, tool.inputSchema.properties]));
+    for (const [name, input] of Object.entries(samples)) {
+      const collection = name === 'browser_batch' ? 'steps' : 'fields';
+      assert.equal(catalogue.get(name)[collection].maxItems, undefined, `${browser} ${name} schema`);
+      assert.deepEqual(capabilities.validateCall(name, input), input, `${browser} ${name} validation`);
+    }
+  }
+});

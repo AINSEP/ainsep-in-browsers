@@ -234,7 +234,7 @@ test('handoff cannot start during a pending tool, and attachments require an arr
   const { controller, browser, call, approve } = await controllerFixture(t);
   await assert.rejects(
     controller.attachFiles(tabId, origin, {}),
-    /Select up to four files/,
+    /Provide a list of attachments/,
     'require an actual file selection array',
   );
   const original = browser.runInPage;

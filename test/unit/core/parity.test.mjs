@@ -148,10 +148,10 @@ test('form fields are preflighted together before any input is approved', async 
   assert.equal(operations.filter(({ kind }) => kind === 'act').length, 0);
   reject = false;
   const checkpoints = [];
-  const form = controller.call(owner, 'browser_fill_form', { args: { tabId, fields }, checkpoint: (entries) => checkpoints.push(entries) });
+  const form = controller.call(owner, 'browser_fill_form', { args: { tabId, fields }, checkpoint: (progress, entry) => checkpoints.push([progress, entry]) });
   controller.finishApproval((await approval()).id, true);
   const secondReview = await approval();
-  assert.deepEqual(checkpoints, [[{ field: 1, dispatched: true, observed: 'Observed change.' }]]);
+  assert.deepEqual(checkpoints, [[1, { field: 1, dispatched: true, observed: 'Observed change.' }]]);
   controller.finishApproval(secondReview.id, false);
   const result = await form;
   assert.equal(result.complete, false);
@@ -160,7 +160,7 @@ test('form fields are preflighted together before any input is approved', async 
   assert.equal(result.entries[0].dispatched, true);
   assert.equal(operations.filter(({ kind }) => kind === 'act').length, 1);
   assert.equal(JSON.stringify(result).includes('First'), false);
-  assert.deepEqual(checkpoints, [result.entries]);
+  assert.deepEqual(checkpoints, [[1, result.entries[0]]]);
 });
 
 for (const [result, complete] of [
@@ -174,14 +174,14 @@ for (const [result, complete] of [
     await call('browser_snapshot');
     const fields = [{ kind: 'check', ref: refA, checked: true }];
     const checkpoints = [];
-    const form = controller.call(owner, 'browser_fill_form', { args: { tabId, fields }, checkpoint: (entries) => checkpoints.push(entries) });
+    const form = controller.call(owner, 'browser_fill_form', { args: { tabId, fields }, checkpoint: (progress, entry) => checkpoints.push([progress, entry]) });
     controller.finishApproval((await approval()).id, true);
     const outcome = await form;
     assert.equal(outcome.complete, complete);
     assert.equal(outcome.status, complete ? undefined : 'inspect_before_continuing');
-    assert.deepEqual(checkpoints, [[{ field: 1, dispatched: result.dispatched, observed: undefined,
+    assert.deepEqual(checkpoints, [[1, { field: 1, dispatched: result.dispatched, observed: undefined,
       ...(result.checked !== undefined && { checked: result.checked }) }]]);
-    assert.deepEqual(outcome.entries, checkpoints[0]);
+    assert.deepEqual(outcome.entries, [checkpoints[0][1]]);
   });
 }
 
@@ -336,7 +336,7 @@ test('workflow-facing tool arguments require action-specific URLs, prompt respon
   assert.throws(() => validateCall('browser_handoff', { tabId, action: 'status', instructions: 'Unused' }), /only when requesting handoff/);
 });
 
-test('extraction fields must be distinct and bounded, with matches limited to text-bearing fields', () => {
+test('extraction accepts many distinct fields and limits matches to text-bearing fields', () => {
   const extract = (fields) => validateCall('browser_extract', { tabId, fields });
   const title = { name: 'title', kind: 'title' };
   const filteredText = { name: 'summary', kind: 'text', match: '  Ready  ' };
@@ -344,8 +344,9 @@ test('extraction fields must be distinct and bounded, with matches limited to te
   assert.throws(() => extract([title, { ...filteredText, name: 'title' }]), /field names must be unique/);
   assert.throws(() => extract([{ ...title, match: 'Ready' }]), /Use a nonempty text match/);
   assert.throws(() => extract([{ ...filteredText, match: '   ' }]), /Use a nonempty text match/);
-  for (const fields of [[], [null], [[]], [{ kind: 'text' }], [{ ...title, unknown: 'value' }],
-    Array.from({ length: 7 }, (_, index) => ({ name: `text${index}`, kind: 'text' }))]) {
+  const manyFields = Array.from({ length: 12 }, (_, index) => ({ name: `text${index}`, kind: 'text' }));
+  assert.deepEqual(extract(manyFields).fields, manyFields);
+  for (const fields of [[], [null], [[]], [{ kind: 'text' }], [{ ...title, unknown: 'value' }]]) {
     assert.throws(() => extract(fields), /Invalid fields/);
   }
 });

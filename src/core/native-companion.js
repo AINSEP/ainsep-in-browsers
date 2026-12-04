@@ -1,4 +1,5 @@
 import { validateProfileAlias } from '../protocol/profile.js';
+import { fitToolReply } from '../protocol/replies.js';
 import { bridgeVersion } from '../protocol/tools.js';
 import { withBrowserDeadline } from './browser-deadline.js';
 import { createUploadStaging } from './native-uploads.js';
@@ -150,10 +151,10 @@ function bindNativeChannel(channel, { isCurrent, lost, ready, state, sessions })
 }
 
 function checkpointPoster(channel, message, { signal, isCurrent, lost }) {
-  return (entries) => {
+  return (progress, entry) => {
     if (signal.aborted || !isCurrent(channel)) return;
     try {
-      channel.post({ type: 'checkpoint', id: message.id, owner: message.owner, progress: entries.length, entries });
+      channel.post({ type: 'checkpoint', id: message.id, owner: message.owner, progress, entries: [entry] });
     } catch {
       if (isCurrent(channel)) lost(nativeWriteError);
     }
@@ -219,5 +220,5 @@ async function runCall(channel, message, { owner, isCurrent, uploads, calls, con
   } finally {
     if (calls.get(message.id) === call) calls.delete(message.id);
   }
-  if (isCurrent(channel)) channel.post({ type: 'result', id: message.id, ...reply });
+  if (isCurrent(channel)) channel.post(fitToolReply({ type: 'result', id: message.id, ...reply }));
 }

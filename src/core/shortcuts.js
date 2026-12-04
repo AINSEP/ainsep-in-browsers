@@ -1,7 +1,7 @@
 import { webUrl } from './urls.js';
 
-function shortcutSummary({ id, name, kind, origin, path }) {
-  return { id, name, kind, ...(origin && { url: origin + path }) };
+function shortcutSummary({ id, name, kind, origin, path, outcome }) {
+  return { id, name, kind, ...(origin && { url: origin + path }), ...(outcome && { outcome }) };
 }
 
 function recipeContent(recipe, localPath) {

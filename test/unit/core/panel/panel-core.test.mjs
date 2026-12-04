@@ -240,14 +240,8 @@ test('validates, reads, sends, and clears files attached to the active tab', asy
   assert.equal(fileClicks, 1, 'Attach opens the input once');
   selectFiles(ui);
   assert.deepEqual(ui.commands(), [], 'An empty file selection is ignored');
-  selectFiles(ui, file, file, file, file, file);
-  assert.equal(ui.text('notice'), 'Choose up to four files totaling no more than 6 MiB.', 'Five files are rejected');
   selectFiles(ui, oversized);
-  assert.equal(
-    ui.text('notice'),
-    'Choose up to four files totaling no more than 6 MiB.',
-    'Oversized files are rejected',
-  );
+  assert.equal(ui.text('notice'), 'Choose files totaling no more than 6 MiB.', 'Oversized files are rejected');
   assert.deepEqual(ui.commands(), [], 'Attachment limits are checked before sending files');
 
   readError = new Error('Cannot read attachment');

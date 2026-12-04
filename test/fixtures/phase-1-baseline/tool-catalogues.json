@@ -100,7 +100,6 @@
           "fields": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 6,
             "items": {
               "type": "object",
               "properties": {
@@ -338,7 +337,7 @@
     },
     {
       "name": "browser_fill_form",
-      "description": "Preflight and update up to six different form controls using the latest snapshot. Stops on failure and returns which fields ran.",
+      "description": "Preflight and update different form controls using the latest snapshot. Stops on failure and returns which fields ran.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -376,8 +375,7 @@
               "required": ["ref", "kind"],
               "additionalProperties": false
             },
-            "minItems": 1,
-            "maxItems": 6
+            "minItems": 1
           }
         },
         "required": ["tabId", "fields"],
@@ -479,7 +477,6 @@
               "maxLength": 36
             },
             "minItems": 1,
-            "maxItems": 4,
             "uniqueItems": true
           },
           "paths": {
@@ -708,7 +705,7 @@
     },
     {
       "name": "browser_shortcuts",
-      "description": "List saved prompts and workflows, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values.",
+      "description": "List saved prompts and workflows with their latest saved outcomes, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1344,7 +1341,6 @@
           "steps": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 6,
             "items": {
               "type": "object",
               "properties": {
@@ -1457,8 +1453,7 @@
           },
           "limit": {
             "type": "integer",
-            "minimum": 1,
-            "maximum": 500
+            "minimum": 1
           },
           "clear": {
             "type": "boolean"
@@ -1491,8 +1486,7 @@
           },
           "limit": {
             "type": "integer",
-            "minimum": 1,
-            "maximum": 500
+            "minimum": 1
           },
           "clear": {
             "type": "boolean"
@@ -1582,18 +1576,15 @@
           },
           "keys": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 200
+            "minLength": 1
           },
           "text": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 5000
+            "minLength": 1
           },
           "repeat": {
             "type": "integer",
-            "minimum": 1,
-            "maximum": 100
+            "minimum": 1
           }
         },
         "required": ["tabId"],
@@ -1819,7 +1810,6 @@
           "fields": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 6,
             "items": {
               "type": "object",
               "properties": {
@@ -2057,7 +2047,7 @@
     },
     {
       "name": "browser_fill_form",
-      "description": "Preflight and update up to six different form controls using the latest snapshot. Stops on failure and returns which fields ran.",
+      "description": "Preflight and update different form controls using the latest snapshot. Stops on failure and returns which fields ran.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2095,8 +2085,7 @@
               "required": ["ref", "kind"],
               "additionalProperties": false
             },
-            "minItems": 1,
-            "maxItems": 6
+            "minItems": 1
           }
         },
         "required": ["tabId", "fields"],
@@ -2198,7 +2187,6 @@
               "maxLength": 36
             },
             "minItems": 1,
-            "maxItems": 4,
             "uniqueItems": true
           },
           "paths": {
@@ -2350,7 +2338,7 @@
     },
     {
       "name": "browser_shortcuts",
-      "description": "List saved prompts and workflows, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values.",
+      "description": "List saved prompts and workflows with their latest saved outcomes, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2957,7 +2945,6 @@
           "steps": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 6,
             "items": {
               "type": "object",
               "properties": {
@@ -3070,8 +3057,7 @@
           },
           "limit": {
             "type": "integer",
-            "minimum": 1,
-            "maximum": 500
+            "minimum": 1
           },
           "clear": {
             "type": "boolean"
@@ -3104,8 +3090,7 @@
           },
           "limit": {
             "type": "integer",
-            "minimum": 1,
-            "maximum": 500
+            "minimum": 1
           },
           "clear": {
             "type": "boolean"
@@ -3195,18 +3180,15 @@
           },
           "keys": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 200
+            "minLength": 1
           },
           "text": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 5000
+            "minLength": 1
           },
           "repeat": {
             "type": "integer",
-            "minimum": 1,
-            "maximum": 100
+            "minimum": 1
           }
         },
         "required": ["tabId"],

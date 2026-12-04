@@ -1,5 +1,5 @@
 import { syntheticInput } from '../core/page/synthetic-input.js';
-import { modifierKeys, parseKeys, pressedKey } from '../webext/key-presses.js';
+import { modifierKeys, parseKeys, pressedKey, repeatSequence } from '../webext/key-presses.js';
 
 // The largest viewport coordinate either browser lays out.
 const maxViewportCoordinate = 16_384;
@@ -172,8 +172,7 @@ async function keySequence(api, presses, options) {
   const { tabId, repeat } = options;
   const result = { presses: 0, canceled: 0, emulated: new Set() };
   try {
-    const sequence = Array.from({ length: repeat }, () => presses).flat();
-    for (const press of sequence) {
+    for (const press of repeatSequence(presses, repeat)) {
       const step = await runSynthetic(api, tabId, {
         kind: 'keys',
         presses: [syntheticPress(press)],

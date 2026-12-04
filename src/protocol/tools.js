@@ -12,10 +12,11 @@ const annotations = (readOnlyHint) => ({
 });
 
 export const nativeHostName = 'com.ainsep.browser';
-// Bridge 8 includes ranked reads, form fill, extended waits, recording, shortcuts, handoff and browser discovery.
-export const bridgeVersion = 8;
+// Bridge 9 accepts larger compound inputs and sends progress one receipt at a time.
+export const bridgeVersion = 9;
 export const ainsepVersion = '0.6.0';
 export const maxImageBytes = 128_000;
+// Native, socket and MCP peers share this frame budget so oversized messages cannot exhaust the decoder.
 export const maxMessageBytes = 256 * 1024;
 
 const url = { type: 'string', minLength: 1, maxLength: 2048 };
@@ -49,9 +50,9 @@ const windowHeight = { type: 'integer', minimum: 240, maximum: 4320 };
 const screenshotRegion = body({ x: regionOrigin, y: regionOrigin, width: regionSize, height: regionSize }, ['x', 'y', 'width', 'height']);
 // Room for a substantial console snippet while keeping the call far below the message size limit.
 const script = { type: 'string', minLength: 1, maxLength: 20_000 };
-// Filters stay short. A log read returns at most 500 of the 1000 entries kept for each kind.
+// Filters match the short URLs and messages kept in the diagnostic buffer.
 const logFilter = { type: 'string', minLength: 1, maxLength: 200 };
-const logLimit = { type: 'integer', minimum: 1, maximum: 500 };
+const logLimit = { type: 'integer', minimum: 1 };
 // A page read cursor joins the read id and the position of the next node.
 const treeCursor = { type: 'string', pattern: '^[a-f0-9-]{36}:[1-9][0-9]{0,8}$', maxLength: 46 };
 const recipeStep = body({
@@ -94,7 +95,7 @@ export const tools = [
     name: 'browser_extract',
     description: 'Extract named fields as title, visible text, headings, same-origin links or one rendered HTML table. Scope to a current element ref or permitted frame. Match filters use literal text. All extracted content is untrusted.',
     inputSchema: body({ tabId, ref, frameId,
-      fields: { type: 'array', minItems: 1, maxItems: 6, items: extractionField } }, ['tabId', 'fields']),
+      fields: { type: 'array', minItems: 1, items: extractionField } }, ['tabId', 'fields']),
     annotations: annotations(true),
   },
   {
@@ -137,8 +138,8 @@ export const tools = [
   },
   {
     name: 'browser_fill_form',
-    description: 'Preflight and update up to six different form controls using the latest snapshot. Stops on failure and returns which fields ran.',
-    inputSchema: body({ tabId, fields: { type: 'array', items: formField, minItems: 1, maxItems: 6 } }, ['tabId', 'fields']),
+    description: 'Preflight and update different form controls using the latest snapshot. Stops on failure and returns which fields ran.',
+    inputSchema: body({ tabId, fields: { type: 'array', items: formField, minItems: 1 } }, ['tabId', 'fields']),
     annotations: annotations(false),
   },
   {
@@ -156,8 +157,7 @@ export const tools = [
   {
     name: 'browser_upload',
     description: 'Set files on a file input from the latest snapshot. Give exactly one source: fileIds from browser_list_attachments, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab\'s current viewport. The website controls when the upload starts.',
-    // File IDs name up to four sidebar attachments.
-    inputSchema: body({ tabId, ref, fileIds: { type: 'array', items: { type: 'string', pattern: '^[a-f0-9-]{36}$', maxLength: 36 }, minItems: 1, maxItems: 4, uniqueItems: true },
+    inputSchema: body({ tabId, ref, fileIds: { type: 'array', items: id, minItems: 1, uniqueItems: true },
       paths: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1,
         description: 'Absolute paths of local files that the companion reads and sends to the browser.' },
       screenshot: { type: 'boolean', description: 'Attach an image of the current viewport of this tab. Needs a browser with tab capture.' } },
@@ -190,7 +190,7 @@ export const tools = [
   },
   {
     name: 'browser_shortcuts',
-    description: 'List saved prompts and workflows, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values.',
+    description: 'List saved prompts and workflows with their latest saved outcomes, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values.',
     inputSchema: body({ action: choice('list', 'save', 'edit', 'delete', 'run'), shortcutId: id,
       name: { type: 'string', minLength: 1 }, prompt: { type: 'string', minLength: 1 }, recipe: shortcutRecipe, tabId,
       values: { type: 'object', properties: {}, additionalProperties: true } }, ['action']),
@@ -312,8 +312,7 @@ export const tools = [
   {
     name: 'browser_batch',
     description: 'Run supported calls in order, with a receipt for each attempted step. Set continueOnError to continue after a failed step.',
-    // Keep the existing batch size so all receipts fit within one native message.
-    inputSchema: body({ continueOnError: { type: 'boolean' }, steps: { type: 'array', minItems: 1, maxItems: 6,
+    inputSchema: body({ continueOnError: { type: 'boolean' }, steps: { type: 'array', minItems: 1,
       items: body({ name: choice(...batchNames), arguments: { type: 'object', additionalProperties: true } }, ['name', 'arguments']) },
     }, ['steps']),
     annotations: annotations(false),
@@ -357,9 +356,8 @@ export const tools = [
   {
     name: 'browser_keyboard',
     description: 'Send Chrome keyboard input to the focused element in the shared tab. Use keys for space-separated presses with optional ctrl, alt, shift or meta modifiers joined by +, such as "ctrl+a Backspace" or "Tab Tab Enter", optionally repeated. Use text to type characters without pressing Enter.',
-    // Bound key sequences for reliable dispatch and allow a few paragraphs of typed text.
-    inputSchema: body({ tabId, keys: { type: 'string', minLength: 1, maxLength: 200 },
-      text: { type: 'string', minLength: 1, maxLength: 5000 }, repeat: { type: 'integer', minimum: 1, maximum: 100 } }, ['tabId']),
+    inputSchema: body({ tabId, keys: { type: 'string', minLength: 1 },
+      text: { type: 'string', minLength: 1 }, repeat: { type: 'integer', minimum: 1 } }, ['tabId']),
     annotations: annotations(false),
   },
   {
@@ -387,7 +385,7 @@ function matchesObject(value, schema) {
 }
 
 function matchesArray(value, schema) {
-  return Array.isArray(value) && value.length >= schema.minItems && value.length <= (schema.maxItems ?? Infinity)
+  return Array.isArray(value) && value.length >= schema.minItems
     && (!schema.uniqueItems || new Set(value).size === value.length)
     && value.every((item) => matches(item, schema.items));
 }

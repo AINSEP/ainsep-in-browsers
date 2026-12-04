@@ -94,3 +94,8 @@ export function pressedKey({ entry, key, modifiers, printable }) {
     text: typing ? shifted || entry.text : undefined,
   };
 }
+
+export function* repeatSequence(sequence, repeat) {
+  // Stream repetitions to dispatch and check focus without allocating every event up front.
+  for (let index = 0; index < repeat; index++) yield* sequence;
+}

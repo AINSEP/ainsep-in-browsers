@@ -70,6 +70,7 @@ function selectSnapshotFrames(candidates, state, url) {
       frameChain(candidates, frame.documentId).at(-1)?.documentId === main.documentId &&
       allowedFrame(state, frame, main),
   );
+  // A snapshot probes frames serially. Keep the walk short and report all skipped frames.
   return { main, selected: [main, ...eligible].slice(0, 6) };
 }
 

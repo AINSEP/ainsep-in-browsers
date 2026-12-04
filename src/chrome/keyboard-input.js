@@ -1,4 +1,4 @@
-import { modifierKeys, parseKeys, pressedKey } from '../webext/key-presses.js';
+import { modifierKeys, parseKeys, pressedKey, repeatSequence } from '../webext/key-presses.js';
 import { withDebugger } from './debugger-lease.js';
 import { inputGuard, raceNativeInput } from './input-common.js';
 
@@ -69,7 +69,7 @@ async function dispatchPress({ press, events }, { dispatch, verify }) {
   }
 }
 
-async function sendSequence({ send, sendApproved }, { steps, guard, held, verify }) {
+async function sendSequence({ send, sendApproved }, { sequence, repeat, guard, held, verify }) {
   let sent = false;
   let completedPresses = 0;
   function dispatch(event) {
@@ -79,7 +79,7 @@ async function sendSequence({ send, sendApproved }, { steps, guard, held, verify
     return reply;
   }
   try {
-    for (const step of steps) {
+    for (const step of repeatSequence(sequence, repeat)) {
       await guard();
       await dispatchPress(step, { dispatch, verify });
       completedPresses++;
@@ -96,7 +96,7 @@ async function sendSequence({ send, sendApproved }, { steps, guard, held, verify
     // Release whatever is still down without waiting, so a stalled reply cannot hold the call open.
     void releaseHeld(held, send);
   }
-  const presses = steps.length === 1 ? 'key press' : `${steps.length} key presses`;
+  const presses = completedPresses === 1 ? 'key press' : `${completedPresses} key presses`;
   return { dispatched: true, observed: `Chrome received the approved ${presses}. Check the page for its result.` };
 }
 
@@ -104,7 +104,6 @@ export async function pressKeys(api, { tabId, signal, check, keys, repeat, openi
   const presses = parseKeys(keys);
   const { os } = await api.runtime.getPlatformInfo();
   const sequence = presses.map((press) => ({ press, events: pressEvents(press, os === 'mac') }));
-  const steps = Array.from({ length: repeat }, () => sequence).flat();
   const guard = inputGuard(signal, check);
   await guard();
   const held = new Map();
@@ -118,7 +117,7 @@ export async function pressKeys(api, { tabId, signal, check, keys, repeat, openi
     };
     return raceNativeInput(
       session,
-      (send, sendApproved) => sendSequence({ send, sendApproved }, { steps, guard: guarded, held, verify }),
+      (send, sendApproved) => sendSequence({ send, sendApproved }, { sequence, repeat, guard: guarded, held, verify }),
       {
         opening,
         input: 'keyboard',
