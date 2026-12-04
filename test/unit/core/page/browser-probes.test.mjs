@@ -3,6 +3,7 @@ import test from 'node:test';
 import { frameChain } from '../../../../src/core/frame-chain.js';
 import { frameGeometry } from '../../../../src/core/page/frame-geometry.js';
 import { operateOnDocument } from '../../../../src/core/page/page.js';
+import { createInteractionDriver } from '../../../../src/chrome/interactions.js';
 import { observeVisualPointer } from '../../../../src/chrome/visual/visual-pointer.js';
 
 const origin = 'https://fixture.test';
@@ -188,17 +189,274 @@ class PageInput extends PageElement {
   }
 }
 
-function pageFixture(t, children) {
+function pageFixture(t, children, extra = {}) {
   const body = new PageElement('body', { children });
-  const document = { body, title: 'Fixture  Bearer abcdefghijklmno' };
+  const document = {
+    body, title: 'Fixture  Bearer abcdefghijklmno',
+    createRange() {
+      let node;
+      return {
+        selectNodeContents(selected) { node = selected; },
+        getClientRects: () => node.rects ?? [{ width: 10, height: 10 }],
+      };
+    },
+  };
   globals(t, {
     document, location: { origin, href: `${origin}/start` }, getComputedStyle: (node) => node.style,
     HTMLElement: PageElement, HTMLInputElement: PageInput, HTMLSelectElement: class {},
     HTMLButtonElement: class {}, HTMLTextAreaElement: class {}, HTMLOptionElement: class {},
     __ainsepDocumentNodes: undefined,
+    ...extra,
   });
   return (kind, values) => operateOnDocument({ kind, origin, ...values });
 }
+
+const manualAction = 'Complete this action manually.';
+
+function actionButton(label, children) {
+  return new PageElement('button', { attrs: { 'aria-label': label }, children });
+}
+
+function snapshotRefs(operate) {
+  const { elements } = operate('snapshot', { snapshotId: 'actions', maxElements: 20 });
+  return Object.fromEntries(elements.map(({ label, ref }) => [label, ref]));
+}
+
+test('the manual guard checks names, rendered captions, and slotted text independently', (t) => {
+  const split = new PageElement('span', { matches: ['[aria-hidden="true"]'], children: ['Pay', ' now'] });
+  const slotted = actionButton('Preview', ['Place order']);
+  const slot = new PageElement('slot');
+  const assigned = slotted.childNodes[0];
+  assigned.assignedSlot = slot;
+  slot.assignedNodes = () => [assigned];
+  slot.parentNode = slotted.shadowRoot = { mode: 'open', host: slotted, childNodes: [slot] };
+  const controls = [
+    actionButton('Review', [split]), actionButton('Grant access', ['Continue']), slotted,
+    actionButton('Details', [new PageElement('span', { children: ['Pa'] }), 'y now']),
+    ...['submit', 'button', 'reset'].map((type) => new PageInput(type, { 'aria-label': type }, 'Confirm purchase')),
+  ];
+  const operate = pageFixture(t, controls);
+  const refs = snapshotRefs(operate);
+  for (const [label, ref] of Object.entries(refs)) {
+    assert.deepEqual(operate('inspect', { action: 'click', ref }), { error: manualAction });
+    assert.equal(operate('read-ref', { ref }).label, label);
+    assert.equal(operate('read-ref', { ref }).manual, false);
+  }
+  assert.equal(Object.keys(refs).length, controls.length);
+});
+
+function hiddenCaption(style = {}) {
+  const span = new PageElement('span', { children: ['Pay now'] });
+  Object.assign(span.style, style);
+  return span;
+}
+
+test('the visible caption excludes hidden text and editable values', (t) => {
+  const noArea = hiddenCaption();
+  noArea.childNodes[0].rects = [{ width: 0, height: 10 }, { width: 10, height: 0 }];
+  const disconnected = hiddenCaption();
+  disconnected.isConnected = false;
+  const unparented = hiddenCaption();
+  unparented.childNodes[0].parentElement = null;
+  const hiddenInput = new PageInput('button', {}, 'Pay now');
+  hiddenInput.style.display = 'none';
+  const zeroSizeInput = new PageInput('button', {}, 'Pay now');
+  zeroSizeInput.getClientRects = () => [];
+  const button = actionButton('Open details', [
+    'Details', hiddenCaption({ visibility: 'hidden' }), hiddenCaption({ display: 'none' }),
+    hiddenCaption({ opacity: '0' }), hiddenCaption({ contentVisibility: 'hidden' }),
+    noArea, disconnected, unparented, hiddenInput, zeroSizeInput,
+    new PageElement('span', { attrs: { contenteditable: 'true' }, children: ['Pay now'] }),
+  ]);
+  const field = new PageInput('text', { 'aria-label': 'Note' }, 'Pay now');
+  const operate = pageFixture(t, [button, field]);
+  for (const [label, ref] of Object.entries(snapshotRefs(operate))) {
+    assert.equal(operate('inspect', { action: 'click', ref }).label, label);
+  }
+});
+
+test('visible caption scanning is bounded by nodes and text length', (t) => {
+  const manyNodes = actionButton('Many nodes', [...Array.from({ length: 500 }, () => new PageElement('span')), 'Buy now']);
+  const longText = actionButton('Long text', ['a'.repeat(240), 'Buy now']);
+  const operate = pageFixture(t, [manyNodes, longText]);
+  for (const [label, ref] of Object.entries(snapshotRefs(operate))) {
+    assert.equal(operate('inspect', { action: 'click', ref }).label, label);
+  }
+});
+
+test('whitespace padding and zero-width characters do not hide a manual caption', (t) => {
+  const padded = actionButton('Padded', [' \n\t'.repeat(200), 'Buy now']);
+  const indented = actionButton('Indented', [...Array.from({ length: 120 }, () => '   '), 'Pay', ' now']);
+  const zeroWidth = actionButton('Zero width', ['Pa\u200By\u2060 n\uFEFFow']);
+  const labelled = actionButton('Pa\u200Dy now', ['Details']);
+  const operate = pageFixture(t, [padded, indented, zeroWidth, labelled]);
+  const refs = Object.values(snapshotRefs(operate));
+  assert.equal(refs.length, 4);
+  for (const ref of refs) {
+    assert.deepEqual(operate('inspect', { action: 'click', ref }), { error: manualAction });
+  }
+});
+
+test('a caption changed during approval blocks DOM, embedded and native clicks without changing the read ref', async (t) => {
+  const button = actionButton('Review order', ['View details']);
+  const operate = pageFixture(t, [button]);
+  const ref = snapshotRefs(operate)['Review order'];
+  const { label, signature } = operate('inspect', { action: 'click', ref });
+  const native = operate('pointer-inspect', { action: 'click', ref });
+  assert.equal(label, 'Review order');
+  assert.equal(native.label, label);
+  button.childNodes[0].nodeValue = 'Place order';
+  button.click = () => assert.fail('DOM click dispatched');
+  assert.deepEqual(operate('act', { action: 'click', ref, signature }), { error: manualAction });
+  assert.deepEqual(operate('pointer-point', { action: 'click', ref, signature, forAct: true, frameLocal: true }), { error: manualAction });
+  assert.deepEqual(operate('pointer-inspect', { action: 'click', ref }), { error: manualAction });
+  assert.equal(operate('read-ref', { ref }).label, label);
+
+  const driver = createInteractionDriver({ debugger: {
+    async attach() {}, async detach() {},
+    async sendCommand(tab, method) { assert.fail(`Unexpected native input: ${method}`); },
+  } });
+  await assert.rejects(driver.pointer({
+    tabId: 7, gesture: 'click', check: async () => {},
+    start: async () => {
+      const point = operate('pointer-point', { action: 'click', ref, signature: native.signature });
+      assert.equal(point.error, manualAction);
+      throw new Error(point.error);
+    },
+  }), { message: manualAction });
+});
+
+test('the recorder excludes manual captions while saving a trusted ordinary click', async (t) => {
+  const manual = actionButton('Review', ['Pay now']);
+  const sensitive = actionButton('API key', ['Open']);
+  const ordinary = actionButton('Open details', ['Open']);
+  const recorded = [];
+  const runtime = { async sendMessage(message) { recorded.push(message); throw new Error('Recorder disconnected'); } };
+  const operate = pageFixture(t, [manual, sensitive, ordinary], {
+    Element: PageElement, __ainsepRecorder: undefined,
+    browser: { runtime }, chrome: { runtime },
+  });
+  const listeners = new Map();
+  document.addEventListener = (name, handler) => listeners.set(name, handler);
+  operate('record-start', { recordingId: 'workflow' });
+  const click = (target) => listeners.get('click')({ isTrusted: true, composedPath: () => [target] });
+  click(manual);
+  click(sensitive);
+  assert.deepEqual(recorded, []);
+  click(ordinary);
+  globalThis.browser = undefined;
+  click(ordinary);
+  const step = {
+    type: 'ainsep-recorded-step', id: 'workflow', action: 'click', role: 'button', label: 'Open details', option: undefined,
+  };
+  assert.deepEqual(recorded, [step, step]);
+  await Promise.resolve();
+  operate('record-stop', { recordingId: 'workflow' });
+});
+
+function inputPage(t, children, hit) {
+  const visualViewport = { width: 100, height: 100, scale: 1, offsetLeft: 0, offsetTop: 0, pageLeft: 0, pageTop: 0 };
+  const window = { visualViewport };
+  window.top = window;
+  const operate = pageFixture(t, children, {
+    window, visualViewport, innerWidth: 100, innerHeight: 100, HTMLLabelElement: class {},
+    KeyboardEvent: class { constructor(type) { this.type = type; } },
+  });
+  window.document = document;
+  document.visibilityState = 'visible';
+  document.elementFromPoint = () => hit;
+  hit.getBoundingClientRect = () => ({ left: 1, right: 9, top: 1, bottom: 9 });
+  hit.contains = (node) => node === hit;
+  hit.scrollIntoView = () => {};
+  hit.focus = () => { document.activeElement = hit; };
+  return operate;
+}
+
+test('screenshot points check both actionable ancestors and the hit element', (t) => {
+  const hit = new PageElement('span', { attrs: { 'aria-label': 'Details' }, children: ['Save'] });
+  const button = actionButton('Review', [hit, 'Pay now']);
+  const picture = {
+    id: 'picture', rects: [], geometry: [100, 100, 0, 0],
+    observer: { takeRecords: () => [] }, points: new Map(),
+  };
+  globals(t, { __ainsepPicture: picture });
+  const operate = inputPage(t, [button], hit);
+  const point = () => operate('picture-point', { pictureId: 'picture', point: { x: 5, y: 5 }, slot: 'start' });
+  assert.deepEqual(point(), { error: manualAction });
+  assert.equal(picture.points.size, 0);
+  hit.parentElement = document.body;
+  assert.deepEqual(point(), { label: 'Details', role: 'control', x: 5, y: 5 });
+  assert.equal(JSON.parse(picture.points.get('start').signature).manualAction, false);
+  hit.childNodes[0].nodeValue = 'Pay now';
+  assert.deepEqual(point(), { error: manualAction });
+});
+
+test('native Enter rechecks the default submit caption before sending any key', async (t) => {
+  const field = new PageInput('text', { 'aria-label': 'Note' });
+  const submit = new PageInput('submit', { 'aria-label': 'Continue' }, 'Save note');
+  field.form = { elements: [field, submit], action: origin };
+  const operate = inputPage(t, [field, submit], field);
+  const request = { ref: snapshotRefs(operate).Note, key: 'Enter', native: true, action: 'press' };
+  const { signature } = operate('inspect', request);
+  assert.match(operate('key-verify', { ...request, signature }).error, /Focus moved/);
+  assert.deepEqual(operate('key-focus', { ...request, signature }), { focused: true });
+  const driver = createInteractionDriver({ debugger: {
+    async attach() {}, async detach() {},
+    async sendCommand(tab, method) { assert.fail(`Unexpected native input: ${method}`); },
+  } });
+  await assert.rejects(driver.keyboard({
+    tabId: 7, key: 'Enter', check: async () => {},
+    prepare: async () => {
+      assert.deepEqual(operate('key-focus', { ...request, signature }), { focused: true });
+      submit.value = 'Pay now';
+    },
+    verify: async () => {
+      const result = operate('key-verify', { ...request, signature });
+      assert.equal(result.error, manualAction);
+      throw new Error(result.error);
+    },
+  }), { message: manualAction });
+  assert.deepEqual(operate('inspect', request), { error: manualAction });
+});
+
+test('synthetic Enter rechecks a caption after focus and before its click', (t) => {
+  const button = actionButton('Review', ['Open details']);
+  const operate = inputPage(t, [button], button);
+  const request = { ref: snapshotRefs(operate).Review, key: 'Enter', action: 'press' };
+  const { signature } = operate('inspect', request);
+  const caption = button.childNodes[0];
+  const focus = button.focus;
+  button.focus = () => { focus(); caption.nodeValue = 'Buy now'; };
+  button.dispatchEvent = () => assert.fail('DOM key dispatched after focus changed the caption');
+  button.click = () => assert.fail('DOM click dispatched on a manual caption');
+  assert.match(operate('act', { ...request, signature }).error, /changed before keyboard input/);
+
+  caption.nodeValue = 'Open details';
+  button.focus = focus;
+  button.dispatchEvent = ({ type }) => {
+    if (type === 'keyup') caption.nodeValue = 'Buy now';
+    return true;
+  };
+  assert.equal(operate('act', { ...request, signature }).dispatched, true);
+
+  let clicks = 0;
+  caption.nodeValue = 'Open details';
+  button.dispatchEvent = () => true;
+  button.click = () => { clicks++; };
+  assert.equal(operate('act', { ...request, signature }).dispatched, true);
+  assert.equal(clicks, 1);
+});
+
+test('inspect and embedded point verification still allow an ordinary file input', (t) => {
+  const input = new PageInput('file', { 'aria-label': 'Attachment' });
+  input.accept = '';
+  const operate = inputPage(t, [input], input);
+  const ref = snapshotRefs(operate).Attachment;
+  const request = { ref, action: 'upload', files: [{ name: 'note.txt', mimeType: 'text/plain' }] };
+  const { label, signature } = operate('inspect', request);
+  assert.equal(label, 'Attachment');
+  assert.deepEqual(operate('pointer-point', { ...request, signature, forAct: true, frameLocal: true }), { x: 5, y: 5 });
+});
 
 test('page text observation searches literally and distinguishes absent, incomplete, and changed targets', (t) => {
   const button = new PageElement('button', { attrs: { 'aria-label': 'Stock [blue]+' }, children: ['Stock [blue]+'] });
