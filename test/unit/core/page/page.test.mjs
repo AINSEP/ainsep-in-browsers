@@ -183,7 +183,7 @@ test('ref reads suppress unsupported link destinations and submit controls honor
     <a href="https://other.test/reports">External</a>
     <a href="blob:https://fixture.test/example">Local blob</a>
     <form action="/save"><button id="submit" type="submit" formaction="https://other.test/submit">Save</button></form>
-    <form action="/login"><input type="password"><button type="submit">Sign in</button></form>
+    <form action="https://other.test/login"><input type="password"><button type="submit">Sign in</button></form>
   `,
   );
   const submit = get('submit');
@@ -193,11 +193,9 @@ test('ref reads suppress unsupported link destinations and submit controls honor
   for (const link of [external, blob]) {
     assert.equal(run('read-ref', { ref: link.ref }).href, undefined, `suppresses the path for ${link.label}`);
   }
-  assert.deepEqual(
-    run('inspect', { ref: save.ref, action: 'click' }),
-    { error: 'Share the destination site separately or open it yourself.' },
-    'the submit control uses its own destination for origin checks',
-  );
+  assert.equal(run('inspect', { ref: external.ref, action: 'click' }).label, 'External');
+  assert.equal(run('inspect', { ref: save.ref, action: 'click' }).label, 'Save');
+  assert.equal(run('inspect', { ref: blob.ref, action: 'click' }).error, 'This action needs an HTTP(S) destination.');
   assert.deepEqual(
     run('inspect', { ref: login.ref, action: 'click' }),
     { error: 'Complete this sensitive action manually.' },

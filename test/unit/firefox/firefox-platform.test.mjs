@@ -102,9 +102,9 @@ test('Firefox uses exact document targeting and ignores frames that lack an iden
   assert.equal(ports.capture, undefined);
 });
 
-test('Firefox saves a bounded same-site download from its background page', async () => {
+test('Firefox saves a bounded cross-site download from its background page', async () => {
   const origin = 'https://fixture.test';
-  const url = origin + '/file.txt';
+  const url = 'https://other.test/file.txt';
   const content = 'Firefox fixture bytes';
   let objectUrl;
   const { download } = createFirefoxExports({
@@ -129,7 +129,6 @@ test('Firefox saves a bounded same-site download from its background page', asyn
     },
   });
   const scope = { tabId: 7, documentId: 'fixture-document', origin };
-  await assert.rejects(download({ ...scope, url: 'https://other.test/file.txt' }), /shared site/);
   assert.equal((await download({ ...scope, url })).bytes, content.length);
   await assert.rejects(fetch(objectUrl));
 });

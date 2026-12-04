@@ -6,7 +6,7 @@ const capabilities = {
   firefox: {
     nativeHostName: 'com.ainsep.firefox',
     toolNames: new Set([
-      'browser_request_tab', 'browser_list_tabs', 'browser_release_tab', 'browser_snapshot', 'browser_element',
+      'browser_request_tab', 'browser_open', 'browser_list_tabs', 'browser_release_tab', 'browser_snapshot', 'browser_element',
       'browser_find', 'browser_wait', 'browser_click', 'browser_type', 'browser_press', 'browser_scroll',
       'browser_select', 'browser_check', 'browser_navigate', 'browser_history', 'browser_tab', 'browser_batch',
       'browser_list_attachments', 'browser_upload', 'browser_download', 'browser_handoff', 'browser_verify',
@@ -17,12 +17,12 @@ const capabilities = {
     toolOverrides: {
       browser_click: {
         hiddenArguments: ['gesture'],
-        description: 'Ask the user to approve clicking an element from the latest snapshot.',
+        description: 'Click an element from the latest snapshot.',
       },
       browser_press: {
         hiddenArguments: ['native', 'shift'],
         excludedKeys: ['Tab', 'Backspace', 'Delete'],
-        description: 'Request approval to send a supported key to an element from the latest snapshot.',
+        description: 'Send a supported key to an element from the latest snapshot.',
       },
       browser_batch: { filterBatchSteps: true },
     },

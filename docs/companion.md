@@ -58,9 +58,7 @@ Configure any local MCP client with the absolute Node executable as the command 
 }
 ```
 
-In DoItForMe, open **Integrations → External MCP**, add a **Stdio** server named **Ainsep**, and enter the same command and arguments. Grant read access to `browser_list_tabs` and `browser_snapshot`. Add `browser_find`, `browser_element`, and the other reads as needed. Grant write access to `browser_request_tab` and the actions you want the agent to use. Granting `browser_batch` lets it request any action listed in that tool's schema. Each browser write still prompts for review. Select Claude Code in DoItForMe and ask it to request a tab through Ainsep. Approve requested page actions in the Ainsep side panel. If the client times out, inspect the page state before retrying. Ainsep compresses screenshots to 14 KB of base64 data for the DoItForMe client so its MCP media limit admits them.
-
-DoItForMe currently gives each MCP tool call 30 seconds, including a batch and its approval prompts.
+Add AINSEP as a **Stdio** server in your client's MCP settings. Enable `browser_list_tabs` and `browser_snapshot` for basic reads, `browser_open` for new tabs, and `browser_request_tab` for existing tabs. Enable the action tools you want the agent to use. `browser_batch` can run any step listed in its schema. Page actions on shared tabs run without AINSEP approval prompts. If a call times out, inspect the page state before retrying. The companion caps screenshot media at 14 KB of base64 data for client compatibility.
 
 For Codex or Claude Code, register the same command from your terminal. Replace the paths with your local paths.
 
@@ -71,6 +69,6 @@ claude mcp add --transport stdio ainsep -- /absolute/path/to/node "/absolute/pat
 
 ## Tool deadlines
 
-The companion sets an absolute deadline when it accepts a call. It allows 110 seconds per approval opportunity, with a 110-second minimum and a six-opportunity cap. `browser_batch` counts steps that can prompt for approval. `browser_fill_form` counts fields. Each approval still expires after 100 seconds. A client may end the call sooner with its own timeout.
+The companion sets an absolute deadline when it accepts a call. It allows 110 seconds per action in `browser_batch` or field in `browser_fill_form`, with a 110-second minimum and a 660-second cap. Other calls use the 110-second deadline. A client may end the call sooner with its own timeout.
 
 At the companion deadline, a batch or form returns a normal MCP `structuredContent` result with `complete: false`, `status: 'inspect_before_continuing'`, the completed `entries` (or `[]`), and an `error` explaining the uncertain delivery. When another step remains, the result includes `failedTool` for a batch or the one-based `failedField` for a form. Forms also return `tabId`. Inspect the page before continuing or retrying. Other tools return an MCP timeout error.

@@ -204,7 +204,7 @@ test('replay uses current unique control references and stops after uncertain de
   } });
   await workflows.onAlarm({ name: scheduleName(id) });
   assert.equal((await workflows.state()).items[0].due, true);
-  assert.deepEqual(notices, [['Setup', 'Scheduled workflow is ready to run with your approval.']]);
+  assert.deepEqual(notices, [['Setup', 'Scheduled workflow is ready to run.']]);
 
   await assert.rejects(workflows.replay({ id: 'missing', tabId: 7, panel }), /removed/);
   state.owner = 'agent';

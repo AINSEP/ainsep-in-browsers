@@ -298,7 +298,7 @@ async function inputController(t, { afterRecheck = false, recheck, watch = true 
         };
       },
     },
-  });
+  }, { reviewActions: true });
   const call = (name, args) => controller.call(owner, name, { args: { tabId, ...args } });
   controller.connect(owner, 'Fixture');
   await controller.share({ tabId, origin, owner, panel: owner });

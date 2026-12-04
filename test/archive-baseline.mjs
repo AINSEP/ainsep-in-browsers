@@ -40,6 +40,7 @@ const sharedAdditions = [
   'core/controller/reads.js',
   'core/controller/scopes.js',
   'core/controller/sessions.js',
+  'core/controller/sites.js',
   'core/frame-chain.js',
   // Added after the Phase 1 baseline: Chrome's extensions page uses a 48 px icon.
   'core/icons/48.png',

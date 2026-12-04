@@ -62,16 +62,19 @@ test('sharing interrupted by Stop preserves the paused state and refuses the old
 });
 
 test('session grant rechecks distinguish URL changes, revocation and an in-flight release', async (t) => {
-  const { controller, browser, tab, share, call, panel } = await controllerFixture(t);
+  const { controller, browser, tab, share, call, panel, root } = await controllerFixture(t);
   const before = tab.url;
-  for (const changed of ['about:blank', 'https://other.test/']) {
-    tab.url = changed;
-    await assert.rejects(share(), /selected tab changed/, 'reject a changed location before committing a grant');
-    await assert.rejects(call('browser_list_attachments'), /access was revoked/, 'invalidate an existing grant');
-    assert.equal(panel().active?.owner, undefined, 'drop the invalid grant');
-    tab.url = before;
-    await share();
-  }
+  await call('browser_snapshot');
+  tab.url = 'https://other.test/';
+  root.url = tab.url;
+  await assert.rejects(share(), /selected tab changed/, 'reject a changed location before committing a manual share');
+  await assert.rejects(call('browser_element', { ref }), /Stale/, 'invalidate old refs even before the URL event');
+  assert.equal(panel().active.owner, owner, 'keep the existing share at its new origin');
+  tab.url = 'about:blank';
+  await assert.rejects(call('browser_list_attachments'), /access was revoked/, 'invalidate a non-web grant');
+  assert.equal(panel().active, null);
+  tab.url = before;
+  await share();
   browser.hasAccess = async () => false;
   await assert.rejects(share(), /browser access was declined/, 'refuse a declined site permission');
   await assert.rejects(call('browser_list_attachments'), /access was revoked/, 'release the grant after revocation');
@@ -106,7 +109,7 @@ test('a stale access denial leaves the replacement tab grant active', async (t) 
   };
   const stale = assert.rejects(
     call('browser_list_attachments'),
-    { message: 'The tab changed sites or access was revoked. Share it again in Ainsep.' },
+    { message: 'The tab left the web or access was revoked. Share it again in AINSEP.' },
     'reject the call whose access check failed',
   );
   await entered.promise;
@@ -116,6 +119,24 @@ test('a stale access denial leaves the replacement tab grant active', async (t) 
   await stale;
   assert.equal(panel().active.owner, owner, 'retain the owner of the replacement grant');
   assert.deepEqual(await call('browser_list_attachments'), { files: [] }, 'allow a new call on the replacement grant');
+});
+
+test('a provisional non-web URL leaves navigation free to finish without dropping the share', async (t) => {
+  const { controller, tab, root, call, panel } = await controllerFixture(t);
+  await call('browser_snapshot');
+  controller.tabChanged(tabId, { status: 'loading' });
+  tab.url = 'about:blank';
+  tab.status = 'loading';
+  assert.deepEqual((await controller.call(owner, 'browser_list_tabs')).tabs, []);
+  await assert.rejects(call('browser_snapshot'), /page is still changing/);
+
+  tab.url = 'https://other.test/landing';
+  tab.status = 'complete';
+  root.url = tab.url;
+  assert.deepEqual((await controller.call(owner, 'browser_list_tabs')).tabs, [{ tabId, url: tab.url }]);
+  assert.equal(panel().active.owner, owner);
+  await assert.rejects(call('browser_element', { ref }), /Stale/);
+  assert.equal((await call('browser_snapshot')).frames[0].title, 'root');
 });
 
 test('frame changes preserve grants for the same documents and skip released tabs', async (t) => {
@@ -137,7 +158,7 @@ test('frame changes preserve grants for the same documents and skip released tab
 });
 
 test('tab changes and concurrent sidebar resumes preserve the handoff rules', async (t) => {
-  const { controller, browser, call, tab, panel, share } = await controllerFixture(t);
+  const { controller, browser, call, tab, root, panel } = await controllerFixture(t);
   assert.deepEqual(
     await call('browser_handoff', { action: 'status' }),
     { tabId, status: 'ready' },
@@ -169,14 +190,25 @@ test('tab changes and concurrent sidebar resumes preserve the handoff rules', as
   gate.resolve(tab);
   assert.deepEqual(await first, { tabId, status: 'ready' }, 'resume once');
   await second;
-  controller.tabChanged(tabId, { url: origin + '/another' });
+  browser.tab = async () => tab;
+  tab.url = origin + '/another';
+  root.url = tab.url;
+  controller.tabChanged(tabId, { url: tab.url });
   assert.equal(panel().active.owner, owner, 'retain the grant after same-origin navigation');
+  await call('browser_snapshot');
+  tab.url = 'https://other.test/';
+  root.url = tab.url;
+  controller.tabChanged(tabId, { url: tab.url });
+  assert.equal(panel().active.owner, owner, 'retain the grant after cross-origin navigation');
+  await assert.rejects(call('browser_element', { ref }), /Stale/);
+  assert.deepEqual((await controller.call(owner, 'browser_list_tabs')).tabs, [{ tabId, url: tab.url }]);
+  tab.url = 'about:blank';
   controller.tabChanged(tabId, { url: 'about:blank' });
-  assert.equal(panel().active.owner, undefined, 'release the grant after non-web navigation');
-  assert.match(panel().activity[0].message, /moved to a different site/, 'record the cross-site release');
-  await share();
-  controller.tabChanged(tabId, { url: 'https://other.test/' });
-  assert.equal(panel().active.owner, undefined, 'release after a different web origin too');
+  assert.deepEqual(
+    (await controller.call(owner, 'browser_list_tabs')).tabs,
+    [],
+    'release the grant after non-web navigation',
+  );
 });
 
 test('attachment access is blocked during handoff and empty picture cleanup is safe', (t) => {

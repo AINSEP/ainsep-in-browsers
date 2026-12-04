@@ -25,8 +25,8 @@ if (!archive || positionals.length !== 1 || !Number.isInteger(holdMs) || holdMs 
 }
 const chromeBinary = await selectTestChromium();
 const title = 'Ainsep Live Demo';
-const untouched = 'Waiting for an approved Ainsep click.';
-const changed = 'Approved click received.';
+const untouched = 'Waiting for an AINSEP click.';
+const changed = 'Click received.';
 const fixtureHtml = `<!doctype html><html lang="en"><meta charset="utf-8"><title>${title}</title>
     <style>
       :root{color-scheme:light;font-family:system-ui,sans-serif;color:#182927;background:#f7f7f0}
@@ -36,7 +36,7 @@ const fixtureHtml = `<!doctype html><html lang="en"><meta charset="utf-8"><title
       button{color:white;background:#185c54;border:0;border-radius:8px;padding:12px 16px;font:600 17px system-ui;cursor:pointer}
       output{display:block;margin-top:24px;background:#e8f1e9;border-radius:8px;padding:14px;font-weight:600}
     </style>
-    <main><h1>${title}</h1><p>Ainsep requests approval in the sidebar before clicking this demo button.</p>
+    <main><h1>${title}</h1><p>AINSEP clicks this demo button through its local companion.</p>
     <button id="apply">Apply demo change</button><output>${untouched}</output></main>
     <script>
       document.querySelector('#apply').addEventListener('click', (event) => {
@@ -215,8 +215,7 @@ try {
   const manifestPath = join(extension, 'manifest.json');
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
   assert.ok(['AINSEP in Chrome', 'AINSEP in Firefox'].includes(manifest.name));
-  // A local-only pregrant keeps Chrome’s separate site-permission prompt out of this repeatable demo.
-  await writeFile(manifestPath, JSON.stringify({ ...manifest, host_permissions: ['http://127.0.0.1/*'] }));
+  assert.deepEqual(manifest.host_permissions, ['<all_urls>']);
 
   fixture.listen(0, '127.0.0.1');
   await once(fixture, 'listening');
@@ -353,23 +352,19 @@ try {
   assert.equal(snapshot.frames[0].title, title);
   const match = snapshot.frames[0].elements.find(({ label }) => label === 'Apply demo change');
   assert.ok(match?.ref, 'Ainsep found the fixture button through the native MCP snapshot.');
-  const action = call('browser_click', { tabId, ref: match.ref, gesture: 'click' });
-  void action.catch(() => {});
-  await retry(() => panel.evaluate("document.querySelector('#reviews').textContent.includes('Apply demo change')"), 'the sidebar action review');
   assert.equal(await page.evaluate("document.querySelector('output').textContent"), untouched);
-  console.log('Native MCP read the page. Chrome waited for sidebar approval before clicking.');
-  if (evidence && browserPid) await captureWindow(browserPid, join(evidence, '01-approval.png'));
-  await panel.evaluate("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Allow once').click()", true);
-  const receipt = await action;
+  if (evidence && browserPid) await captureWindow(browserPid, join(evidence, '01-before-click.png'));
+  const receipt = await call('browser_click', { tabId, ref: match.ref, gesture: 'click' });
   assert.equal(receipt.dispatched, true);
   await retry(() => page.evaluate("document.querySelector('output').dataset.trusted === 'true'"), 'Chrome’s trusted page click');
+  assert.equal(await panel.evaluate("document.querySelector('#reviews').hidden"), true);
   const pageOutcome = await page.evaluate("document.querySelector('output').textContent");
   assert.ok(pageOutcome.startsWith(changed));
 
   const facts = { browser: product, extensionVersion: manifest.version,
     panel: values['panel-tab'] ? 'extension-tab' : 'docked-side-panel',
     fixtureResponse: values['intercept-fixture'] ? 'test-intercepted' : 'loopback-http',
-    extensionId, nativeMcpTools: tools.length, unchangedBeforeApproval: true, trustedClick: true, pageOutcome };
+    extensionId, nativeMcpTools: tools.length, trustedClick: true, pageOutcome };
   console.log(JSON.stringify(facts, null, 2));
   if (evidence) {
     if (!browserPid || !await captureWindow(browserPid, join(evidence, '02-applied.png'))) {

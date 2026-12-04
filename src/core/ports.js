@@ -22,6 +22,9 @@
  * @property {(tabId: number) => Promise<object[] | null>} frames
  * @property {(url: URL) => Promise<boolean>} hasAccess
  * @property {(tabId: number, url: string) => Promise<object>} navigate
+ * @property {(tabId: number) => Promise<void>} goBack
+ * @property {(tabId: number) => Promise<void>} goForward
+ * @property {(tabId: number) => Promise<void>} reload
  * @property {(url: string, opener: object) => Promise<object>} openTab
  * @property {(url: string) => Promise<object>} openBackgroundTab
  * @property {(tabId: number) => Promise<object>} focusTab

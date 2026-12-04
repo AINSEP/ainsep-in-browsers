@@ -38,3 +38,12 @@ test('the shared browser adapter reports a stable error when the browser refuses
     message: 'The browser refused that window size. Choose a size that fits the screen.',
   });
 });
+
+test('history operations use the browser tab API with the requested tab ID', async (t) => {
+  const tabs = { goBack: t.mock.fn(), goForward: t.mock.fn(), reload: t.mock.fn() };
+  const browser = createWebExtensionBrowser({ tabs });
+  for (const name of Object.keys(tabs)) {
+    await browser[name](7);
+    assert.deepEqual(tabs[name].mock.calls[0].arguments, [7]);
+  }
+});

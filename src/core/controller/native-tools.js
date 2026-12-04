@@ -392,7 +392,6 @@ export async function exportPage(context, owner, { name, input: { tabId, url, du
 
 function describeSave(download, file, scope) {
   if (!download) return `Save a PDF of ${safeUrl(scope.href)}`;
-  if (!file || file.origin !== scope.origin || file.hash)
-    throw new Error('Download URLs must be on the shared origin and omit fragments.');
+  if (!file || file.hash) throw new Error('Download URLs must use HTTP(S) and omit fragments.');
   return `Save the file from ${safeUrl(file.href)}${file.search ? ' (includes query parameters)' : ''}`;
 }

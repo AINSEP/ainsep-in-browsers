@@ -511,7 +511,7 @@ test('native Enter rechecks the default submit caption before sending any key', 
   assert.deepEqual(operate('inspect', request), { error: manualAction });
 });
 
-test('native Enter guards sensitive, oversized, and cross-origin forms without a submit control', (t) => {
+test('native Enter guards sensitive, oversized, and non-web forms without a submit control', (t) => {
   const field = new PageInput('text', { 'aria-label': 'Note' });
   const password = new PageInput('password', {});
   const form = { elements: [field, password], action: `${origin}/notes` };
@@ -528,10 +528,12 @@ test('native Enter guards sensitive, oversized, and cross-origin forms without a
   assert.equal(inspect().error, manualSubmit, 'a form with 161 ordinary controls requires manual submission');
   form.elements = [field];
   form.action = 'https://other.test/notes';
-  assert.equal(inspect().error, manualSubmit, 'a cross-origin form without a submit control requires manual submission');
+  assert.equal(inspect().label, 'Note', 'allow a cross-origin web form');
+  form.action = 'mailto:notes@example.test';
+  assert.equal(inspect().error, manualSubmit, 'a non-web form requires manual submission');
 });
 
-test('native Enter follows the same-origin submit control guard', (t) => {
+test('native Enter follows the submit control guard', (t) => {
   const field = new PageInput('text', { 'aria-label': 'Note' });
   const submit = new PageInput('submit', { 'aria-label': 'Save note' }, 'Save note');
   const form = new PageElement('form', { children: [field, submit] });
@@ -1188,75 +1190,6 @@ test('scroll probes revalidate the label and fall back to the document scroller'
   document.scrollingElement = null;
   assert.match(operate('scroll', { direction: 'up', pixels: 12, label: 'the page' }).error, /no scrollable area/,
     'reports the missing document scroller');
-});
-
-test('queued history navigation verifies the current and destination entries before dispatch', (t) => {
-  const before = { index: 0, key: 'before', url: `${origin}/before` };
-  const current = { index: 1, key: 'current', url: `${origin}/start` };
-  const calls = [];
-  const result = { committed: Promise.resolve(), finished: Promise.resolve() };
-  const nav = {
-    currentEntry: current, entries: () => [before, current],
-    reload() { calls.push('reload'); return result; },
-    traverseTo(key) { calls.push(key); return result; },
-  };
-  const queued = [];
-  const operate = pageFixture(t, [], { window: { navigation: nav }, setTimeout: (fn, delay) => { queued.push({ fn, delay }); } });
-  const entry = operate('history-inspect', { direction: 'back' });
-  assert.deepEqual(entry, { key: 'before', url: before.url, currentKey: 'current', currentUrl: current.url },
-    'inspection includes the current entry and the same-site destination');
-  assert.match(operate('history', { direction: 'back', entry: { ...entry, key: 'stale' } }).error, /approval was pending/,
-    'rejects changes before queuing navigation');
-  assert.equal(operate('history', { direction: 'back', entry }).dispatched, 'queued', 'reports dispatch before traversing');
-  assert.equal(queued[0].delay, 50, 'preserves the delay before navigation');
-  assert.deepEqual(calls, [], 'the document stays alive while returning the result');
-  location.href = `${origin}/changed`;
-  queued.shift().fn();
-  assert.deepEqual(calls, [], 'rechecks the current URL immediately before traversing');
-  location.href = current.url;
-  operate('history', { direction: 'back', entry });
-  queued.shift().fn();
-  const reload = operate('history-inspect', { direction: 'reload' });
-  operate('history', { direction: 'reload', entry: reload });
-  queued.shift().fn();
-  assert.deepEqual(calls, ['before', 'reload'], 'traverses or reloads only the verified entry');
-  assert.match(operate('history-inspect', { direction: 'forward' }).error, /no accessible history entry/,
-    'reports an unavailable destination');
-  operate('history', { direction: 'back', entry });
-  nav.currentEntry = null;
-  queued.shift().fn();
-  assert.deepEqual(calls, ['before', 'reload'], 'does not traverse when the current entry disappears after queuing');
-  assert.deepEqual(operate('history-inspect', { direction: 'back' }),
-    { error: 'Chrome history is unavailable on this page.' }, 'reports the missing current entry before inspecting history');
-  nav.currentEntry = current;
-  nav.traverseTo = () => { throw new Error('Navigation unavailable'); };
-  operate('history', { direction: 'back', entry });
-  assert.doesNotThrow(() => queued.shift().fn(), 'handles navigation throwing after returning the queued result');
-});
-
-test('queued history navigation handles both rejected navigation promises', async (t) => {
-  const queued = [];
-  const failures = [];
-  const currentEntry = { index: 0, key: 'start', url: `${origin}/start` };
-  function rejected(phase) {
-    const result = Promise.reject(new Error(phase));
-    const handleRejection = result.catch.bind(result);
-    t.mock.method(result, 'catch', (handle) => {
-      const handled = handleRejection(handle);
-      failures.push(handled);
-      return handled;
-    });
-    return result;
-  }
-  const navigation = { currentEntry, reload: () => ({ committed: rejected('commit'), finished: rejected('finish') }) };
-  const operate = pageFixture(t, [], {
-    window: { navigation }, setTimeout: (callback) => { queued.push(callback); },
-  });
-  const entry = operate('history-inspect', { direction: 'reload' });
-  assert.equal(operate('history', { direction: 'reload', entry }).dispatched, 'queued', 'returns before attempting the reload');
-  queued.shift()();
-  assert.equal(failures.length, 2, 'installs a rejection handler for both navigation promises');
-  assert.deepEqual(await Promise.all(failures), [undefined, undefined], 'absorbs the commit and finish rejections');
 });
 
 test('recording observes existing and focused open roots and deduplicates trusted change events', (t) => {

@@ -43,7 +43,7 @@ async function setup({ beforeRun = () => {}, capture, pointer, keyboard, actResu
     capture: { screenshot: capture },
     nativeInput: { pointer, keyboard },
   };
-  const controller = createController(ports);
+  const controller = createController(ports, { reviewActions: true });
   controller.connect(owner, 'Test MCP client');
   controller.connect('other', 'Other client');
   await controller.share({ tabId, origin, owner, panel: owner });
@@ -79,8 +79,10 @@ test('a manual handoff pauses the owner tab and only a user resume clears it', a
 
   await call('browser_handoff', { action: 'request', reason: 'verification' });
   const [second] = controller.stateFor(owner, tab).handoffs;
-  controller.tabChanged(tabId, { url: 'https://unshared.test/' });
-  await assert.rejects(controller.resumeHandoff(second.id, tabId), /no longer waiting/);
+  tab.url = 'https://other.test/';
+  controller.tabChanged(tabId, { url: tab.url });
+  assert.equal((await call('browser_handoff', { action: 'status' })).status, 'waiting_for_user');
+  assert.equal((await controller.resumeHandoff(second.id, tabId)).status, 'ready');
 });
 
 test('screenshot pointer requires a reviewed recheck and consumes the picture', async () => {
@@ -326,7 +328,7 @@ test('workflow-facing tool arguments require action-specific URLs, prompt respon
 
   const prompt = { tabId, action: 'accept', text: '' };
   assert.deepEqual(validateCall('browser_dialog', prompt), prompt);
-  assert.throws(() => validateCall('browser_dialog', { tabId, action: 'dismiss', text: 'Unused' }), /Prompt text is only accepted/);
+  assert.throws(() => validateCall('browser_dialog', { tabId, action: 'dismiss', text: 'Unused' }), /Prompt text requires the accept action/);
 
   const request = { tabId, action: 'request', reason: 'manual', instructions: 'Please review.' };
   assert.deepEqual(validateCall('browser_handoff', request), request);

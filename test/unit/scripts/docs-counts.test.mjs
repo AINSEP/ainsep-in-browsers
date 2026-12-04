@@ -27,9 +27,8 @@ test('the parity audit and READMEs state the tool counts that platformTools() ad
     chrome.filter((name) => !firefox.includes(name)),
   );
 
-  const offered = [...parity.matchAll(/offered (\d+) MCP tools/g), ...readme.matchAll(/discovered (\d+) tools/g)];
-  assert.equal(offered.length, 2);
-  for (const [, count] of offered) assert.equal(Number(count), chrome.length);
+  assert.match(readme, new RegExp(`Chrome advertises ${chrome.length} MCP tools`));
+  assert.match(readme, new RegExp(`Firefox advertises ${firefox.length}`));
 
   const table = [...extensionReadme.matchAll(/^\| `(browser_\w+)` \|/gm)].map(([, name]) => name);
   assert.deepEqual([...table].sort(), [...chrome].sort());

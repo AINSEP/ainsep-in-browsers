@@ -24,6 +24,9 @@ const required = {
     'frames',
     'hasAccess',
     'navigate',
+    'goBack',
+    'goForward',
+    'reload',
     'openTab',
     'openBackgroundTab',
     'focusTab',
@@ -114,6 +117,8 @@ function verifyOptional(ports) {
   assert.equal(typeof ports.recording?.create === 'function', tools.has('browser_screenshot'));
   assert.equal(typeof ports.files.exportPdf === 'function', tools.has('browser_pdf'));
   verifyDevtools(ports.devtools, tools);
+  // browser_open uses the required tab members, so every engine that loads must advertise it.
+  assert.ok(tools.has('browser_open'), 'advertise agent-opened tabs');
 }
 
 function verifyDevtools(devtools, tools) {
