@@ -10,13 +10,22 @@ const quote = (value) => "'" + value.replaceAll("'", "'\\''") + "'";
 // same browser and alias in another user data directory cannot silently replace it.
 const manifestMarker = '# ainsep-host-manifest: ';
 
-export function installPlan({ extensionId, entry, profile, browser = 'chrome', userDataDir, node = process.execPath, home = homedir(), platform = process.platform, configHome = process.env.XDG_CONFIG_HOME }) {
-  const target = browserTarget(browser);
-  const firefox = target.platform === 'firefox';
+function verifyInstallTarget(extensionId, firefox, platform) {
   if (firefox ? !/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/.test(extensionId ?? '') : !/^[a-p]{32}$/.test(extensionId ?? '')) {
     throw new Error(firefox ? 'Pass the Firefox add-on ID from about:debugging.' : 'Pass the 32-character Ainsep extension ID from chrome://extensions.');
   }
   if (!['darwin', 'linux'].includes(platform)) throw new Error('The Ainsep installer currently supports macOS and Linux.');
+}
+
+function launcherArguments(target, alias, firefox) {
+  // Chrome keeps the arguments of earlier releases. Other targets name their socket.
+  return (target === 'chrome' || firefox ? '' : ` --browser ${target}`) + (alias ? ` --profile ${quote(alias)}` : '');
+}
+
+export function installPlan({ extensionId, entry, profile, browser = 'chrome', userDataDir, node = process.execPath, home = homedir(), platform = process.platform, configHome = process.env.XDG_CONFIG_HOME }) {
+  const target = browserTarget(browser);
+  const firefox = target.platform === 'firefox';
+  verifyInstallTarget(extensionId, firefox, platform);
   const alias = validateProfileAlias(profile);
   const name = profileNativeHostName(alias, target.platform);
   const manifest = path.join(nativeHostDirectory(target.name, { home, platform, configHome, userDataDir }), `${name}.json`);
@@ -24,8 +33,7 @@ export function installPlan({ extensionId, entry, profile, browser = 'chrome', u
   if (/[\x00-\x1f\x7f]/.test(manifest)) throw new Error('The Native Messaging path cannot contain control characters.');
   const origin = `chrome-extension://${extensionId}/`;
   const launcher = path.join(home, '.local/share/ainsep', launcherName(target.name, alias));
-  // Chrome keeps the arguments of earlier releases. Other targets name their socket.
-  const args = (target.name === 'chrome' || firefox ? '' : ` --browser ${target.name}`) + (alias ? ` --profile ${quote(alias)}` : '');
+  const args = launcherArguments(target.name, alias, firefox);
   return {
     browser: target.name,
     label: target.label,

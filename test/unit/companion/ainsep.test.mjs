@@ -179,9 +179,16 @@ test('native framing and MCP advertise and route validated calls', async (t) => 
   assert.equal((await rpc(3, 'tools/call', { name: 'browser_snapshot', arguments: { tabId: 1, code: 'x' } })).isError, true);
   assert.deepEqual((await rpc(4, 'tools/call', { name: 'browser_list_tabs' })).structuredContent, { tabs: [] });
   await rpc(5, 'tools/call', { name: 'browser_screenshot', arguments: { tabId: 7, imageBytes: 128_000 } });
+  await rpc(6, 'tools/call', { name: 'browser_screenshot', arguments: { tabId: 7 } });
+  await rpc(7, 'tools/call', { name: 'browser_screenshot', arguments: { tabId: 7, imageBytes: 4000 } });
+  await rpc(8, 'initialize', { clientInfo: { name: 'Fixture' } });
+  await rpc(9, 'tools/call', { name: 'browser_screenshot', arguments: { tabId: 7, imageBytes: 128_000 } });
   const calls = chromeMessages.filter((message) => message.type === 'call');
-  assert.equal(calls.length, 2);
-  assert.deepEqual(calls[1].args, { tabId: 7, imageBytes: 14_000 });
+  assert.equal(calls.length, 5, 'valid list and screenshot calls reach the host');
+  assert.deepEqual(calls[1].args, { tabId: 7, imageBytes: 14_000 }, 'compact clients get the lower limit');
+  assert.deepEqual(calls[2].args, { tabId: 7, imageBytes: 14_000 }, 'compact clients get the default limit when omitted');
+  assert.deepEqual(calls[3].args, { tabId: 7, imageBytes: 4000 }, 'compact clients retain smaller requested limits');
+  assert.deepEqual(calls[4].args, { tabId: 7, imageBytes: 128_000 }, 'other clients retain their requested limits');
 });
 
 test('the sidebar returns browser observations through a provider tool round trip', async () => {

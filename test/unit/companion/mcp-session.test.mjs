@@ -19,7 +19,7 @@ async function find(read) {
   assert.fail('The fixture did not deliver the expected bridge message.');
 }
 
-async function fixture(t, browser = 'chrome', timing = {}) {
+async function fixture(t, browser = 'chrome', { profile, timing = {} } = {}) {
   const directory = await mkdtemp('/tmp/ainsep-mcp-session-');
   const socket = directory + '/test.sock';
   const mcpIn = new PassThrough();
@@ -30,7 +30,7 @@ async function fixture(t, browser = 'chrome', timing = {}) {
     received.push(message);
     replies.set(message.id, message);
   } });
-  const mcp = serveMcp({ input: mcpIn, output: mcpOut, socket, browser });
+  const mcp = serveMcp({ input: mcpIn, output: mcpOut, socket, browser, profile });
   const messages = [];
   const send = (request) => mcpIn.write(encodeMessage(request));
   let instance;
@@ -128,6 +128,26 @@ test('MCP cancellation, disconnect, and recovery never replay pending writes', a
   assert.equal(messages.filter(({ name }) => name === 'browser_click').length, 1);
 });
 
+test('MCP reports invalid request shapes and a named offline connection without replying to cancelled calls', async (t) => {
+  const { request, send, tool, received } = await fixture(t, 'chrome', { profile: 'fixture' });
+  send({ jsonrpc: '2.0', id: 1, method: null });
+  send({ jsonrpc: '2.0', id: true, method: 'ping' });
+  await request('init', 'initialize');
+  const invalid = { code: -32600, message: 'Invalid JSON-RPC request.' };
+  assert.deepEqual(received.slice(0, 2).map(({ id, error }) => ({ id, error })), [
+    { id: null, error: invalid }, { id: null, error: invalid },
+  ], 'malformed methods and IDs receive JSON-RPC errors with no request ID');
+
+  tool('cancelled', 'browser_list_tabs', {});
+  send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 'cancelled' } });
+  const { result } = await request('offline', 'tools/call', { name: 'browser_list_tabs' });
+  assert.deepEqual(result, {
+    isError: true,
+    content: [{ type: 'text', text: 'Open the Ainsep side panel and connect the local companion for profile “fixture”.' }],
+  }, 'a failed connection identifies the configured alias');
+  assert.ok(received.every(({ id }) => id !== 'cancelled'), 'a cancelled call receives no connection error');
+});
+
 const ref = '00000000-0000-4000-8000-000000000000:1';
 const tabId = 7;
 const readStep = { name: 'browser_list_tabs', arguments: {} };
@@ -166,9 +186,9 @@ function fakeClock() {
   } };
 }
 
-async function timedCall(t, name, args, browser) {
+async function timedCall(t, name, { args, browser }) {
   const clock = fakeClock();
-  const session = await fixture(t, browser, clock.timing);
+  const session = await fixture(t, browser, { timing: clock.timing });
   const host = await session.start();
   await session.request(1, 'initialize');
   session.tool(2, name, args);
@@ -195,7 +215,7 @@ function assertTerminal(session, expectedCancels) {
 }
 
 test('a two-approval call can finish after 110 seconds and takes its final result before the timer', async (t) => {
-  const session = await timedCall(t, 'browser_batch', batchArgs);
+  const session = await timedCall(t, 'browser_batch', { args: batchArgs });
   const { host, checkpoint, finish, result, clock } = session;
   assert.equal(clock.scheduled[0].delayMs, 220_000);
   clock.advance(95_000);
@@ -211,7 +231,7 @@ test('a two-approval call can finish after 110 seconds and takes its final resul
 });
 
 test('a second-step decline keeps the extension partial result through MCP', async (t) => {
-  const { host, checkpoint, finish, result } = await timedCall(t, 'browser_batch', batchArgs);
+  const { host, checkpoint, finish, result } = await timedCall(t, 'browser_batch', { args: batchArgs });
   host.reply(checkpoint([batchEntry]));
   const declined = { complete: false, entries: [batchEntry], failedTool: typeStep.name,
     error: 'Action declined, cancelled, or timed out.' };
@@ -222,7 +242,7 @@ test('a second-step decline keeps the extension partial result through MCP', asy
 for (const resultFirst of [true, false]) {
   test(`the host sends a single terminal frame when the ${resultFirst ? 'result' : 'deadline'} wins`, async (t) => {
     const clock = fakeClock();
-    const { start, messages, socket } = await fixture(t, 'chrome', clock.timing);
+    const { start, messages, socket } = await fixture(t, 'chrome', { timing: clock.timing });
     const host = await start();
     const channel = net.createConnection(socket);
     const received = [];
@@ -254,7 +274,7 @@ for (const [name, args, entry, failure] of [
   ['browser_fill_form', formArgs, formEntry, { tabId, failedField: 2 }],
 ]) {
   test(`${name} times out at its original deadline with only the confirmed entry`, async (t) => {
-    const session = await timedCall(t, name, args, 'firefox');
+    const session = await timedCall(t, name, { args, browser: 'firefox' });
     const { host, checkpoint, finish, result, clock } = session;
     assert.equal(clock.scheduled[0].delayMs, 220_000);
     clock.advance(219_999);
@@ -276,7 +296,7 @@ for (const [name, args, failure] of [
   ['browser_fill_form', { ...formArgs, fields: formArgs.fields.slice(0, 1) }, { tabId, failedField: 1 }],
 ]) {
   test(`${name} times out before its first completed step with ${JSON.stringify(failure)}`, async (t) => {
-    const session = await timedCall(t, name, args);
+    const session = await timedCall(t, name, { args });
     const { finish, result, clock } = session;
     assert.equal(clock.scheduled[0].delayMs, 110_000);
     clock.advance(110_000, false);
@@ -288,7 +308,7 @@ for (const [name, args, failure] of [
 }
 
 test('a non-compound deadline keeps the existing MCP error and ignores checkpoints', async (t) => {
-  const session = await timedCall(t, clickStep.name, clickStep.arguments);
+  const session = await timedCall(t, clickStep.name, { args: clickStep.arguments });
   const { host, checkpoint, result, clock } = session;
   host.reply(checkpoint([batchEntry]));
   assert.equal(clock.scheduled[0].delayMs, 110_000);
@@ -301,7 +321,7 @@ test('a non-compound deadline keeps the existing MCP error and ignores checkpoin
 
 test('the host keeps the latest valid batch prefix and rejects unrelated or invalid checkpoints', async (t) => {
   const steps = [readStep, clickStep, typeStep];
-  const { host, checkpoint, result, clock } = await timedCall(t, 'browser_batch', { steps });
+  const { host, checkpoint, result, clock } = await timedCall(t, 'browser_batch', { args: { steps } });
   const readEntry = { name: readStep.name, omitted: true };
   host.reply(checkpoint([readEntry]));
   const longer = [readEntry, { name: clickStep.name, omitted: true, tabId }];
@@ -328,7 +348,7 @@ test('the host keeps the latest valid batch prefix and rejects unrelated or inva
 });
 
 test('invalid form checkpoints cannot replace prior receipts', async (t) => {
-  const { host, checkpoint, result, clock } = await timedCall(t, 'browser_fill_form', formArgs);
+  const { host, checkpoint, result, clock } = await timedCall(t, 'browser_fill_form', { args: formArgs });
   host.reply(checkpoint([formEntry]));
   for (const second of [
     { field: 3, dispatched: true }, { field: 2, dispatched: 1 }, { field: 2, dispatched: false, observed: 3 },
@@ -346,7 +366,7 @@ test('invalid form checkpoints cannot replace prior receipts', async (t) => {
 });
 
 test('a checkpoint arriving at the deadline is included in the single partial result', async (t) => {
-  const session = await timedCall(t, 'browser_fill_form', formArgs);
+  const session = await timedCall(t, 'browser_fill_form', { args: formArgs });
   const { host, checkpoint, result, clock } = session;
   const [timer] = clock.scheduled;
   clock.advance(timer.at, false);
@@ -359,7 +379,7 @@ test('a checkpoint arriving at the deadline is included in the single partial re
 });
 
 test('all six maximum-size batch receipts fit the native and MCP wire limits', async (t) => {
-  const { host, checkpoint, result, clock } = await timedCall(t, 'browser_batch', { steps: Array(6).fill(clickStep) });
+  const { host, checkpoint, result, clock } = await timedCall(t, 'browser_batch', { args: { steps: Array(6).fill(clickStep) } });
   const receipt = { text: '🌲'.repeat(272) + 'x' };
   assert.equal(Buffer.byteLength(JSON.stringify(receipt)), 1100);
   const entries = Array(6).fill({ name: clickStep.name, result: receipt });
@@ -372,7 +392,7 @@ test('all six maximum-size batch receipts fit the native and MCP wire limits', a
 });
 
 test('a form deadline after all fields were checkpointed has no failedField', async (t) => {
-  const { host, checkpoint, result, clock } = await timedCall(t, 'browser_fill_form', formArgs);
+  const { host, checkpoint, result, clock } = await timedCall(t, 'browser_fill_form', { args: formArgs });
   const entries = [formEntry, { field: 2, dispatched: false, checked: true }];
   host.reply(checkpoint(entries));
   clock.advance(220_000);
@@ -380,7 +400,7 @@ test('a form deadline after all fields were checkpointed has no failedField', as
 });
 
 test('an oversized native frame follows the existing disconnect path', async (t) => {
-  const { host, result, clock } = await timedCall(t, 'browser_batch', batchArgs);
+  const { host, result, clock } = await timedCall(t, 'browser_batch', { args: batchArgs });
   const header = Buffer.alloc(4);
   if (endianness() === 'LE') header.writeUInt32LE(maxMessageBytes + 1);
   else header.writeUInt32BE(maxMessageBytes + 1);
