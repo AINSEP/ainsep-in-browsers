@@ -31,11 +31,15 @@ async function fixture(t) {
   const output = new PassThrough();
   const messages = [];
   const timers = new Set();
+  // A test that emits an output error on purpose allows it here, because this reader shares the stream.
+  let outputErrorExpected = false;
   const created = t.mock.method(net, 'createServer', (accept) => new FakeServer(accept));
   readMessages(output, {
     native: true,
     onMessage: (message) => messages.push(message),
-    onError: (error) => assert.fail(error.message),
+    onError: (error) => {
+      if (!outputErrorExpected) assert.fail(error.message);
+    },
   });
   const host = await startCompanion({
     input,
@@ -55,7 +59,10 @@ async function fixture(t) {
   });
   const native = (message) => input.write(encodeMessage(message, true));
   const ready = () => native({ type: 'ready', version: bridgeVersion });
-  return { input, output, socket, server, host, closed, messages, native, ready, timers };
+  const expectOutputError = () => {
+    outputErrorExpected = true;
+  };
+  return { input, output, socket, server, host, closed, messages, native, ready, timers, expectOutputError };
 }
 
 function call(client, id) {
@@ -242,13 +249,16 @@ test('listen failures propagate and chmod failures close the server', async (t) 
 
 for (const event of ['input end', 'output error', 'server error']) {
   test(`the host closes once on ${event}`, async (t) => {
-    const { server, input, output, closed, host, ready } = await fixture(t);
+    const { server, input, output, closed, host, ready, expectOutputError } = await fixture(t);
     ready();
     const client = server.connect();
     let closes = 0;
     server.on('close', () => closes++);
     if (event === 'input end') input.emit('end');
-    if (event === 'output error') output.emit('error', new Error(event));
+    if (event === 'output error') {
+      expectOutputError();
+      output.emit('error', new Error(event));
+    }
     if (event === 'server error') server.emit('error', new Error(event));
     await closed;
     host.close();

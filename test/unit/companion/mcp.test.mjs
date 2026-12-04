@@ -29,14 +29,21 @@ function fixture(t) {
   });
   const mcp = serveMcp({ input, output, socket: '/unused.sock' });
   t.after(() => mcp.close());
+  // A test that emits an output error on purpose allows it here, because this reader shares the stream.
+  let outputErrorExpected = false;
   readMessages(output, {
     onMessage: ({ id, ...reply }) => replies.set(id, reply),
-    onError: (error) => assert.fail(error.message),
+    onError: (error) => {
+      if (!outputErrorExpected) assert.fail(error.message);
+    },
   });
+  const expectOutputError = () => {
+    outputErrorExpected = true;
+  };
   const send = (message) => input.write(encodeMessage({ jsonrpc: '2.0', ...message }));
   const tool = (id) => send({ id, method: 'tools/call', params: { name: 'browser_list_tabs' } });
   send({ id: 'init', method: 'initialize', params: { clientInfo: {} } });
-  return { input, output, channels, mcp, replies, send, tool };
+  return { input, output, channels, mcp, replies, send, tool, expectOutputError };
 }
 
 test('MCP shares a connection attempt and sends an unavailable error to every call on that channel', async (t) => {
@@ -193,14 +200,17 @@ test('MCP destroys a socket that opens after shutdown and suppresses connection 
 
 for (const event of ['input end', 'output error']) {
   test(`MCP shuts down on ${event}`, async (t) => {
-    const { input, output, tool, channels, replies } = fixture(t);
+    const { input, output, tool, channels, replies, expectOutputError } = fixture(t);
     tool(1);
     const [channel] = channels;
     channel.emit('connect');
     await settle();
     tool(2);
     if (event === 'input end') input.emit('end');
-    else output.emit('error', new Error('output closed'));
+    else {
+      expectOutputError();
+      output.emit('error', new Error('output closed'));
+    }
     await settle();
     assert.equal(channel.destroyed, true, 'stream shutdown destroys the established connection');
     assert.equal(replies.has(1), false, 'the transmitted pending call receives no error after shutdown');
