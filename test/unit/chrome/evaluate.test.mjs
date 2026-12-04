@@ -60,7 +60,11 @@ test('plain objects and arrays are copied by value without running the script ag
   });
   assert.deepEqual(await run('({ a: [1, null] })'), { type: 'object', value: '{"a":[1,null]}' });
   const [, copy] = calls.find(([method]) => method === 'Runtime.callFunctionOn');
-  assert.deepEqual(copy, { objectId: 'object-1', functionDeclaration: 'function () { return this; }', returnByValue: true });
+  assert.deepEqual(copy, {
+    objectId: 'object-1',
+    functionDeclaration: 'function () { return this; }',
+    returnByValue: true,
+  });
   assert.equal(methods().filter((method) => method === 'Runtime.evaluate').length, 1);
 });
 
@@ -81,10 +85,22 @@ test('objects that cannot be copied fall back to their description', async () =>
 test('other values report their type and description', async () => {
   for (const [result, expected] of [
     [{ type: 'undefined' }, { type: 'undefined' }],
-    [{ type: 'number', unserializableValue: 'NaN', description: 'NaN' }, { type: 'number', description: 'NaN' }],
-    [{ type: 'function', objectId: 'f', description: 'function f() {}' }, { type: 'function', description: 'function f() {}' }],
-    [{ type: 'object', subtype: 'node', objectId: 'n', description: 'div#main' }, { type: 'object', subtype: 'node', description: 'div#main' }],
-    [{ type: 'symbol', objectId: 's' }, { type: 'symbol', description: 'symbol' }],
+    [
+      { type: 'number', unserializableValue: 'NaN', description: 'NaN' },
+      { type: 'number', description: 'NaN' },
+    ],
+    [
+      { type: 'function', objectId: 'f', description: 'function f() {}' },
+      { type: 'function', description: 'function f() {}' },
+    ],
+    [
+      { type: 'object', subtype: 'node', objectId: 'n', description: 'div#main' },
+      { type: 'object', subtype: 'node', description: 'div#main' },
+    ],
+    [
+      { type: 'symbol', objectId: 's' },
+      { type: 'symbol', description: 'symbol' },
+    ],
   ]) {
     const { methods, run } = fakeChrome(evaluating({ result }));
     assert.deepEqual(await run(), expected);
@@ -94,7 +110,10 @@ test('other values report their type and description', async () => {
 
 test('page exceptions are returned as results', async () => {
   for (const [exceptionDetails, exception] of [
-    [{ text: 'Uncaught', exception: { description: 'ReferenceError: x is not defined' } }, 'ReferenceError: x is not defined'],
+    [
+      { text: 'Uncaught', exception: { description: 'ReferenceError: x is not defined' } },
+      'ReferenceError: x is not defined',
+    ],
     [{ text: 'Uncaught SyntaxError' }, 'Uncaught SyntaxError'],
     [{}, 'Uncaught'],
   ]) {
@@ -143,6 +162,6 @@ test('cancelling a running script terminates it before detaching and tolerates a
   await setImmediate();
   assert.deepEqual(methods(), ['attach', 'Runtime.evaluate', 'Runtime.terminateExecution', 'detach']);
   finished.resolve({ exceptionDetails: { text: 'Execution was terminated' } });
-  assert.deepEqual(await running, { exception: 'Execution was terminated', navigated: true });
+  await assert.rejects(running, /Cancelled/, 'report the cancellation instead of the terminated run');
   assert.equal(methods().includes('Runtime.releaseObjectGroup'), false, 'a closed lease sends nothing more');
 });

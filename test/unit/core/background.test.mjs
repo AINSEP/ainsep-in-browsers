@@ -219,6 +219,10 @@ test('background routes tab invalidations and tolerates failed dialog cleanup an
   const error = new Error('watch already stopped');
   const stop = t.mock.fn(async () => { throw error; });
   const { ports, emitters, request, port, tab } = backgroundPorts(t, visual, { stop, observed: () => undefined });
+  const stopLog = t.mock.fn(async () => {
+    throw new Error('tracking already stopped');
+  });
+  ports.devtools = { stopLog };
   startBackground(ports);
   await emitters.PanelConnect.emit(port);
   assert.equal(ports.ui.installActionBehavior.mock.callCount(), 1, 'configure the action during startup');
@@ -236,6 +240,11 @@ test('background routes tab invalidations and tolerates failed dialog cleanup an
   assert.equal(visual.navigation.mock.callCount(), 2, 'notify recording of commits and loading');
   assert.equal(visual.stopTab.mock.callCount(), 3, 'stop recording on detach, removal and replacement');
   assert.equal(stop.mock.callCount(), 4, 'attempt dialog cleanup for each top-level invalidation');
+  assert.deepEqual(
+    stopLog.mock.calls.map(({ arguments: [id] }) => id),
+    [tab.id, tab.id],
+    'stop console and network tracking on removal and replacement, not on navigation',
+  );
   port.post.mock.mockImplementation(() => { throw new Error('panel disconnected'); });
   await emitters.TabActivated.emit();
   const before = port.post.mock.callCount();

@@ -89,13 +89,33 @@ test('tracking starts once, restarts Runtime and records replayed console messag
     type: 'warning',
     executionContextId: 1,
     timestamp: 1001,
-    args: [{ type: 'number', value: 2 }, { type: 'number', unserializableValue: 'NaN' }, { type: 'object', description: 'Object' }, { type: 'undefined' }],
+    args: [
+      { type: 'number', value: 2 },
+      { type: 'number', unserializableValue: 'NaN' },
+      { type: 'object', description: 'Object' },
+      { type: 'undefined' },
+    ],
     stackTrace: { callFrames: [frame] },
   });
   emit('Runtime.consoleAPICalled', { type: 'assert', executionContextId: 1, timestamp: 1002 });
-  emit('Runtime.consoleAPICalled', log('trace call', { type: 'trace', timestamp: 1003, stackTrace: { callFrames: [{ lineNumber: 1.5 }] } }));
-  emit('Runtime.exceptionThrown', { timestamp: 1004, exceptionDetails: { executionContextId: 1, text: 'Uncaught', exception: { description: 'TypeError: boom' }, url: `${origin}/app.js`, lineNumber: 0 } });
-  emit('Runtime.exceptionThrown', { timestamp: 1005, exceptionDetails: { executionContextId: 1, text: 'Uncaught SyntaxError' } });
+  emit(
+    'Runtime.consoleAPICalled',
+    log('trace call', { type: 'trace', timestamp: 1003, stackTrace: { callFrames: [{ lineNumber: 1.5 }] } }),
+  );
+  emit('Runtime.exceptionThrown', {
+    timestamp: 1004,
+    exceptionDetails: {
+      executionContextId: 1,
+      text: 'Uncaught',
+      exception: { description: 'TypeError: boom' },
+      url: `${origin}/app.js`,
+      lineNumber: 0,
+    },
+  });
+  emit('Runtime.exceptionThrown', {
+    timestamp: 1005,
+    exceptionDetails: { executionContextId: 1, text: 'Uncaught SyntaxError' },
+  });
   emit('Runtime.exceptionThrown', { timestamp: 1006, exceptionDetails: { executionContextId: 1 } });
   emit('Runtime.exceptionThrown', { timestamp: 1007 });
   emit('Runtime.consoleAPICalled', log('foreign', { executionContextId: 2, timestamp: 1008 }));
@@ -136,10 +156,19 @@ test('console reads filter, limit, clear and drop messages replayed by a Runtime
   emit('Runtime.consoleAPICalled', log('Request FAILED', { type: 'error', timestamp: 1001 }));
   emit('Runtime.consoleAPICalled', log('request ok', { timestamp: 1002 }));
   const read = (query) => pageLog.read(tabId, { origin, kind: 'console', ...query });
-  assert.deepEqual(read({ pattern: 'request' }).entries.map(({ text }) => text), ['Request FAILED', 'request ok']);
-  assert.deepEqual(read({ onlyErrors: true }).entries.map(({ text }) => text), ['Request FAILED']);
+  assert.deepEqual(
+    read({ pattern: 'request' }).entries.map(({ text }) => text),
+    ['Request FAILED', 'request ok'],
+  );
+  assert.deepEqual(
+    read({ onlyErrors: true }).entries.map(({ text }) => text),
+    ['Request FAILED'],
+  );
   const limited = read({ limit: 1 });
-  assert.deepEqual([limited.entries.map(({ text }) => text), limited.total, limited.truncated], [['request ok'], 3, true]);
+  assert.deepEqual(
+    [limited.entries.map(({ text }) => text), limited.total, limited.truncated],
+    [['request ok'], 3, true],
+  );
 
   // Another lease restarted Runtime: Chrome clears contexts, reports them again and replays stored messages.
   emit('Runtime.executionContextsCleared');
@@ -150,7 +179,10 @@ test('console reads filter, limit, clear and drop messages replayed by a Runtime
   emit('Runtime.consoleAPICalled', log('request ok', { timestamp: 1002 }));
   emit('Runtime.executionContextDestroyed', { executionContextId: 1 });
   emit('Runtime.consoleAPICalled', log('after destroy', { timestamp: 1004 }));
-  assert.deepEqual(read({ clear: true }).entries.map(({ text }) => text), ['Loaded', 'Request FAILED', 'request ok', 'during restart']);
+  assert.deepEqual(
+    read({ clear: true }).entries.map(({ text }) => text),
+    ['Loaded', 'Request FAILED', 'request ok', 'during restart'],
+  );
   assert.deepEqual(read().entries, [], 'clear empties the buffer');
   await pageLog.stop(tabId);
   await pageLog.stop(tabId);
@@ -161,10 +193,16 @@ test('network tracking records request metadata, redirects and failures for page
   const { devtools } = createChromePorts(api);
   await devtools.startLog(scope);
   emit('Network.requestWillBeSent', request('fetch'));
-  emit('Network.responseReceived', { requestId: 'fetch', response: { status: 201, statusText: 'Created', mimeType: 'application/json' } });
+  emit('Network.responseReceived', {
+    requestId: 'fetch',
+    response: { status: 201, statusText: 'Created', mimeType: 'application/json' },
+  });
   emit('Network.loadingFinished', { requestId: 'fetch', timestamp: 10.25 });
   emit('Network.requestWillBeSent', request('moved', { request: { url: `${origin}/old` }, type: undefined }));
-  emit('Network.requestWillBeSent', request('moved', { timestamp: 10.5, redirectResponse: { status: 301, statusText: 'Moved' } }));
+  emit(
+    'Network.requestWillBeSent',
+    request('moved', { timestamp: 10.5, redirectResponse: { status: 301, statusText: 'Moved' } }),
+  );
   emit('Network.responseReceived', { requestId: 'moved' });
   emit('Network.loadingFinished', { requestId: 'moved' });
   emit('Network.requestWillBeSent', request('cancel', { request: { url: `${foreign}/pixel`, method: 'GET' } }));
@@ -183,7 +221,15 @@ test('network tracking records request metadata, redirects and failures for page
 
   const read = (query) => devtools.readLog(tabId, { origin, kind: 'network', ...query }).entries;
   assert.deepEqual(read(), [
-    { url: `${origin}/fetch`, method: 'POST', type: 'Fetch', status: 201, statusText: 'Created', mimeType: 'application/json', durationMs: 250 },
+    {
+      url: `${origin}/fetch`,
+      method: 'POST',
+      type: 'Fetch',
+      status: 201,
+      statusText: 'Created',
+      mimeType: 'application/json',
+      durationMs: 250,
+    },
     { url: `${origin}/old`, method: 'GET', type: 'Other', status: 301, statusText: 'Moved', durationMs: 500 },
     { url: `${origin}/moved`, method: 'POST', type: 'Fetch' },
     { url: `${foreign}/pixel`, method: 'GET', type: 'Fetch', failed: 'canceled' },
@@ -191,9 +237,15 @@ test('network tracking records request metadata, redirects and failures for page
     { url: `${origin}/unknown`, method: 'POST', type: 'Fetch', failed: 'failed' },
     { url: `${origin}/redirect-unknown`, method: 'POST', type: 'Fetch' },
   ]);
-  assert.deepEqual(read({ urlPattern: 'third-party' }).map(({ url }) => url), [`${foreign}/pixel`]);
+  assert.deepEqual(
+    read({ urlPattern: 'third-party' }).map(({ url }) => url),
+    [`${foreign}/pixel`],
+  );
   assert.deepEqual(read({ urlPattern: 'THIRD' }), [], 'URL patterns are literal and case-sensitive');
-  assert.deepEqual(devtools.readLog(tabId, { origin: foreign, kind: 'network' }).entries.map(({ url }) => url), [`${origin}/foreign-page`]);
+  assert.deepEqual(
+    devtools.readLog(tabId, { origin: foreign, kind: 'network' }).entries.map(({ url }) => url),
+    [`${origin}/foreign-page`],
+  );
   await devtools.stopLog(tabId);
 });
 
@@ -202,7 +254,8 @@ test('buffers, pending requests, text and replies stay bounded', async () => {
   const { devtools } = createChromePorts(api);
   await devtools.startLog(scope);
   emit('Runtime.executionContextCreated', context(1));
-  for (let index = 0; index < 1005; index++) emit('Runtime.consoleAPICalled', log(`message ${index}`, { timestamp: 1000 + index }));
+  for (let index = 0; index < 1005; index++)
+    emit('Runtime.consoleAPICalled', log(`message ${index}`, { timestamp: 1000 + index }));
   const capped = devtools.readLog(tabId, { origin, kind: 'console', limit: 500 });
   assert.equal(capped.total, 1000, 'keep the newest thousand messages');
   assert.equal(capped.discarded, 5, 'report discarded older messages');
@@ -213,7 +266,8 @@ test('buffers, pending requests, text and replies stay bounded', async () => {
   const [long] = devtools.readLog(tabId, { origin, kind: 'console', limit: 1 }).entries;
   assert.equal(long.text.length, 2001, 'clip long text and mark the cut');
   assert.ok(long.text.endsWith('…'));
-  for (let index = 0; index < 100; index++) emit('Runtime.consoleAPICalled', log('y'.repeat(3000), { timestamp: 6000 + index }));
+  for (let index = 0; index < 100; index++)
+    emit('Runtime.consoleAPICalled', log('y'.repeat(3000), { timestamp: 6000 + index }));
   const budget = devtools.readLog(tabId, { origin, kind: 'console', limit: 500 });
   assert.equal(budget.truncated, true, 'the reply budget ends the read early');
   assert.ok(Buffer.byteLength(JSON.stringify(budget.entries)) <= 64 * 1024);

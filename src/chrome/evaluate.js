@@ -91,6 +91,8 @@ export async function evaluateInPage(api, target) {
     await verify();
     try {
       const outcome = describeOutcome(await evaluateRequestedScript(send, expression));
+      // A cancelled call reports the cancellation, not a terminated script or a changed page.
+      signal?.throwIfAborted();
       return { ...outcome, ...(await pageChanged(verify)) };
     } finally {
       await releaseObjects(send);

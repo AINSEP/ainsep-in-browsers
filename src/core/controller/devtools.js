@@ -15,7 +15,9 @@ function devtoolsPort({ devtools }) {
 function scriptPreview(expression) {
   // Show the script on one line so line breaks cannot hide part of it on the approval card.
   const line = expression.replace(/\s+/gu, ' ').trim();
-  return line.length > previewLength ? `${line.slice(0, previewLength)}…` : line;
+  if (line.length <= previewLength) return line;
+  // Say how much is hidden so the user can decline a script they cannot read in full.
+  return `${line.slice(0, previewLength)}… (${line.length - previewLength} more characters not shown)`;
 }
 
 async function approve(context, { owner, scope, description, signal }, declined) {

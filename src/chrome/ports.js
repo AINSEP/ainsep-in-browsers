@@ -11,6 +11,17 @@ import { observeVisualPointer } from './visual/visual-pointer.js';
 import { createVisualRecording } from './visual/visual-recording.js';
 import { createChromeExports } from './exports.js';
 
+function createDevtools(api, getFrames) {
+  const pageLog = createPageLog(api);
+  return {
+    evaluate: (target) => evaluateInPage(api, { ...target, getFrames }),
+    startLog: (target) => pageLog.start({ ...target, getFrames }),
+    readLog: pageLog.read,
+    stopLog: pageLog.stop,
+    tracking: pageLog.tracking,
+  };
+}
+
 export function createChromePorts(api, options = {}) {
   const shared = createWebExtensionPorts(api, {
     panelPath: 'platform/panel.html',
@@ -23,7 +34,6 @@ export function createChromePorts(api, options = {}) {
   };
   const observePointer = (tabId, documentId, operation) =>
     injectDocument(api, tabId, { documentId, func: observeVisualPointer, operation });
-  const pageLog = createPageLog(api);
   let files;
   return {
     ...shared,
@@ -43,13 +53,7 @@ export function createChromePorts(api, options = {}) {
     nativeInput: createInteractionDriver(api),
     capture,
     diagnostics: (scope) => collectDiagnostics(api, scope),
-    devtools: {
-      evaluate: (target) => evaluateInPage(api, { ...target, getFrames: browser.frames }),
-      startLog: (target) => pageLog.start({ ...target, getFrames: browser.frames }),
-      readLog: pageLog.read,
-      stopLog: pageLog.stop,
-      tracking: pageLog.tracking,
-    },
+    devtools: createDevtools(api, browser.frames),
     dialogs: (onChange, timers) => createDialogTracker(api, { ...timers, onChange }),
     recording: {
       observePointer,

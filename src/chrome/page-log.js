@@ -127,7 +127,12 @@ function requestStarted(state, event) {
   const origin = originOf(event.documentURL);
   const url = event.request?.url;
   if (!origin || !url) return;
-  const entry = { origin, url: clip(url, maxUrlLength), method: event.request.method ?? 'GET', type: event.type ?? 'Other' };
+  const entry = {
+    origin,
+    url: clip(url, maxUrlLength),
+    method: event.request.method ?? 'GET',
+    type: event.type ?? 'Other',
+  };
   state.requests.set(event.requestId, { entry, startedAt: event.timestamp });
   // Requests that never finish, such as long polls, must not keep the map growing.
   if (state.requests.size > maxEntries) state.requests.delete(state.requests.keys().next().value);
@@ -136,7 +141,8 @@ function requestStarted(state, event) {
 
 function requestFailed(state, event) {
   const request = finish(state, event.requestId, event.timestamp);
-  if (request) request.entry.failed = event.canceled ? 'canceled' : clip(String(event.errorText ?? 'failed'), maxUrlLength);
+  if (request)
+    request.entry.failed = event.canceled ? 'canceled' : clip(String(event.errorText ?? 'failed'), maxUrlLength);
 }
 
 const handlers = {
@@ -169,7 +175,9 @@ function newestEntries(matches, limit) {
   const entries = [];
   let bytes = 0;
   for (let index = matches.length - 1; index >= 0 && entries.length < limit; index--) {
-    const { origin, ...entry } = matches[index];
+    const entry = { ...matches[index] };
+    // Every match has the origin the caller asked for, so the reply leaves it out.
+    delete entry.origin;
     bytes += encodedSize(entry);
     if (bytes > maxReplyBytes) break;
     entries.push(entry);

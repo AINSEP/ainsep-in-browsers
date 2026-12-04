@@ -107,6 +107,16 @@ function verifyOptional(ports) {
   assert.equal(typeof ports.diagnostics === 'function', tools.has('browser_diagnostics'));
   assert.equal(typeof ports.recording?.create === 'function', tools.has('browser_screenshot'));
   assert.equal(typeof ports.files.exportPdf === 'function', tools.has('browser_pdf'));
+  verifyDevtools(ports.devtools, tools);
+}
+
+function verifyDevtools(devtools, tools) {
+  const members = ['evaluate', 'startLog', 'readLog', 'stopLog', 'tracking'];
+  const complete = members.every((member) => typeof devtools?.[member] === 'function');
+  assert.equal(Boolean(devtools), complete, 'the developer tools port is complete or absent');
+  for (const name of ['browser_evaluate', 'browser_console', 'browser_network']) {
+    assert.equal(complete, tools.has(name), name);
+  }
 }
 
 for (const [name, label, buildPorts] of [

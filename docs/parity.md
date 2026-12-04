@@ -117,7 +117,7 @@ Run the same controlled flow in each listed client and record the client version
 | `upload`, `screenshot`, `pdf`, `download` | **Limited.** Explicit attachments, approved masked viewport and bounded full-page shots, and download receipts in Chrome and Firefox. PDF export is Chrome-only. Automatic paths, unmasked output and client-workspace file writes are blocked by the file or screenshot boundary. |
 | `wait`, `dialog` | **Limited.** Condition-based waits and Chrome dialog watch/status/approved response. Arbitrary sleeps and blanket dialog handling remain open. |
 | `console`, `requests`, `request` | **Limited.** Chrome returns approved console messages and request metadata. Request and response bodies and headers are blocked. |
-| `eval`, `cdp` | **Blocked.** Chrome uses selected internal protocol methods under tab ownership and document checks. |
+| `eval`, `cdp` | **Limited.** Chrome's `browser_evaluate` runs each user-approved script in the shared page. Raw CDP is blocked. Chrome uses selected internal protocol methods under tab ownership and document checks. |
 | `help`, sequence/batch syntax | **Limited.** MCP exposes schemas and bounded typed sequential batches. Command-language interactive help remains open. |
 | Background visibility, cursor overlay, connection recovery, signed pairing, shared daemon, extension-frame workaround | **Limited.** Native messaging with user sharing, tab ownership, Chrome overlays on user recordings, named endpoints and opt-in reconnect. Signed WebSocket pairing, hidden-tab rehabilitation, shared profile discovery and invasive extension-frame workarounds remain open or outside the grant model. |
 
