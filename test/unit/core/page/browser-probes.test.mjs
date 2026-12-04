@@ -76,6 +76,63 @@ test('frame geometry verifies location, untransformed ancestry, coverage, paddin
   assert.match(frameGeometry({ kind: 'parent-index', origin }).error, /could not be located/);
 });
 
+test('frame geometry rejects unsafe ancestor styles and points outside either viewport', (t) => {
+  const viewport = { scale: 1, offsetLeft: 0, offsetTop: 0 };
+  const parent = { matches: () => false, getRootNode: () => ({}) };
+  const child = {};
+  const bounds = { left: 20, top: 30 };
+  const owner = {
+    assignedSlot: parent, contentWindow: child, clientWidth: 250, clientHeight: 250, clientLeft: 0, clientTop: 0,
+    matches: (selector) => selector === 'iframe, frame', getBoundingClientRect: () => bounds,
+  };
+  const document = {
+    createTreeWalker() {
+      const nodes = [owner].values();
+      return { nextNode: () => nodes.next().value };
+    },
+    elementFromPoint: () => owner,
+  };
+  const frames = [child];
+  const baseStyle = { visibility: 'visible', opacity: '1', transform: 'none' };
+  let parentStyle = baseStyle;
+  globals(t, { window: { frames }, document, visualViewport: viewport, location: { origin },
+    NodeFilter: { SHOW_ELEMENT: 1 }, innerWidth: 100, innerHeight: 100,
+    getComputedStyle: (node) => node === owner ? baseStyle : parentStyle });
+  const probe = (x = 1, y = 2) => frameGeometry({ origin, index: 0, point: { x, y } });
+  assert.deepEqual(probe(), { x: 21, y: 32 }, 'missing CSS padding contributes zero on every side');
+  for (const [property, value] of Object.entries({
+    visibility: 'hidden', opacity: '0', transform: 'matrix(1, 0, 0, 1, 1, 1)', scale: '2',
+    translate: '1px', offsetPath: 'path("M 0 0 L 1 1")', zoom: '2',
+  })) {
+    parentStyle = { ...baseStyle, [property]: value };
+    assert.match(probe().error, /hidden or transformed/, `rejects ancestor ${property}`);
+  }
+  parentStyle = baseStyle;
+  const matches = parent.matches;
+  parent.matches = () => true;
+  assert.match(probe().error, /hidden or transformed/, 'rejects a hidden or inert ancestor');
+  parent.matches = matches;
+  for (const offset of ['offsetLeft', 'offsetTop']) {
+    viewport[offset] = 1;
+    assert.match(probe().error, /zoomed viewport/, `rejects a shifted ${offset}`);
+    viewport[offset] = 0;
+  }
+  for (const [x, y] of [[-1, 0], [0, -1], [250, 0], [0, 250], [80, 0], [0, 70]]) {
+    assert.match(probe(x, y).error, /outside the viewport/, `rejects out-of-bounds coordinates ${x}, ${y}`);
+  }
+  bounds.left = -2;
+  assert.match(probe().error, /outside the viewport/, 'rejects a projected point left of the parent viewport');
+  bounds.top = -3;
+  bounds.left = 20;
+  assert.match(probe().error, /outside the viewport/, 'rejects a projected point above the parent viewport');
+  bounds.top = 30;
+  document.elementFromPoint = () => {
+    frames[0] = {};
+    return owner;
+  };
+  assert.match(probe().error, /covered or moved/, 'rechecks the indexed window after hit testing');
+});
+
 function target() {
   const listeners = new Map();
   return {
@@ -146,6 +203,31 @@ test('pointer overlays accept only trusted public input on the current visible r
   action('start');
   assert.deepEqual(action('stop'), { stopped: true });
   assert.equal(window.count(), 0);
+});
+
+test('pointer sample reads reject height and scale changes and enforce the rounded age window', (t) => {
+  let clock = 100;
+  const window = target();
+  const document = { ...target(), visibilityState: 'visible' };
+  const viewport = { width: 100, height: 80, offsetLeft: 0, offsetTop: 0, scale: 1 };
+  globals(t, { window, document, visualViewport: viewport, Element: class {}, performance: { now: () => clock },
+    location: { origin }, __ainsepVisualPointer: undefined });
+  const probe = (kind) => observeVisualPointer({ kind, origin, id: 'age' });
+  probe('start');
+  window.emit('pointermove', { isTrusted: true, clientX: 50, clientY: 20, composedPath: () => [document] });
+  for (const dimension of ['height', 'scale']) {
+    viewport[dimension]++;
+    assert.equal(probe('read').position, undefined, `rejects a changed viewport ${dimension}`);
+    viewport[dimension]--;
+  }
+  clock = 99.4;
+  assert.equal(probe('read').position, undefined, 'rejects a sample in the future');
+  clock = 1900.4;
+  assert.deepEqual(probe('read').position, { x: 0.5, y: 0.25, ageMs: 1800 }, 'includes the upper rounded age boundary');
+  clock = 1900.6;
+  assert.equal(probe('read').position, undefined, 'rejects a sample beyond the rounded age boundary');
+  probe('stop');
+  assert.deepEqual(probe('read'), {}, 'a stopped session has no readable state');
 });
 
 class PageElement {
@@ -571,4 +653,493 @@ test('page assertions read permitted live control state while detecting a replac
   assert.match(assertState(second, 'value', 'Example').error, /element changed/);
   assert.match(assertState(third, 'value', 'test-only value').error, /manual verification/);
   assert.match(assertState('missing', 'visible').error, /fresh snapshot/);
+});
+
+test('extraction applies byte and item limits and skips hidden or invalid candidates', (t) => {
+  const hiddenHeading = new PageElement('h1', { matches: ['[hidden]'], children: ['Hidden'] });
+  const customHeading = new PageElement('div', { matches: ['[role=heading]'],
+    attrs: { 'aria-level': '9', 'aria-label': 'Custom heading' } });
+  const headings = Array.from({ length: 12 }, (_, i) => new PageElement('h2', { children: [`Heading ${i}`] }));
+  const privateLink = Object.assign(new PageElement('a', { matches: ['a[href]'], children: ['Account link'] }),
+    { href: 'https://name:pass@fixture.test/account' });
+  const badLink = Object.assign(new PageElement('a', { matches: ['a[href]'], children: ['Invalid link'] }),
+    { href: 'https://[' });
+  const prose = new PageElement('p', { children: Array.from({ length: 5 }, () => '文'.repeat(401)) });
+  const operate = pageFixture(t, [hiddenHeading, customHeading, ...headings, privateLink, badLink, prose]);
+  const read = (kind) => operate('extract', { fields: [{ name: 'content', kind }] });
+  const result = read('headings');
+  assert.equal(result.fields.content.length, 12, 'stops after twelve structured items');
+  assert.deepEqual(result.fields.content[0], { text: 'Custom heading' }, 'drops an out-of-range level and skips the hidden heading');
+  assert.deepEqual(result.omitted, ['content'], 'reports the structured item limit');
+  assert.deepEqual(read('links'), { fields: { content: [] }, omitted: [] }, 'omits URLs with credentials or invalid syntax');
+  const text = operate('extract', { fields: [{ name: 'content', kind: 'text', match: '文' }] });
+  assert.equal(text.fields.content, Array(3).fill('文'.repeat(400)).join(' '),
+    'counts encoded bytes and keeps only whole text parts within budget');
+  assert.deepEqual(text.omitted, ['content'], 'reports truncated or over-budget text');
+});
+
+test('reference identity ignores expanded state changes but keeps the current public state', (t) => {
+  const link = Object.assign(new PageElement('a', { matches: ['a[href]'], attrs: {
+    'aria-label': 'Reports', 'aria-expanded': 'false', 'aria-selected': 'true', 'aria-required': 'false',
+  } }), { href: `${origin}/reports?session=value#top`, readOnly: true });
+  const operate = pageFixture(t, [link]);
+  const ref = snapshotRefs(operate).Reports;
+  assert.deepEqual(operate('read-ref', { ref }), {
+    tag: 'a', role: 'link', label: 'Reports', disabled: false, manual: false, href: '/reports',
+    selected: true, required: false, readOnly: true, checked: undefined, expanded: false, inputType: undefined,
+  }, 'public reference state includes only the same-origin path and supported state');
+  link.attrs['aria-expanded'] = 'true';
+  assert.deepEqual(operate('verify-ref', { ref, condition: 'enabled' }), { matched: true },
+    'a change in the expanded state does not change the identity');
+  assert.match(operate('read-ref', { ref }).error, /element changed/, 'a normal read still requires the whole snapshot signature');
+  assert.match(operate('verify-ref', { ref, condition: 'value' }).error, /Choose an editable text field/,
+    'an unchanged control identity does not make it an editable field');
+});
+
+function box(left, top, right, bottom) {
+  return { left, top, right, bottom, width: right - left, height: bottom - top };
+}
+
+function capturePage(t, children) {
+  const window = new EventTarget();
+  const viewport = Object.assign(new EventTarget(), {
+    width: 100, height: 100, offsetLeft: 0, offsetTop: 0, scale: 1, pageLeft: 0, pageTop: 0,
+  });
+  const timers = new Map();
+  const observers = [];
+  class MutationObserver {
+    roots = [];
+    pending = [];
+
+    constructor(invalidate) {
+      this.invalidate = invalidate;
+      observers.push(this);
+    }
+
+    observe(root) { this.roots.push(root); }
+    takeRecords() { return this.pending.splice(0); }
+    disconnect() { this.roots.length = 0; }
+  }
+  const operate = pageFixture(t, children, {
+    window, visualViewport: viewport, innerWidth: 100, innerHeight: 100, scrollX: 0, scrollY: 0, devicePixelRatio: 2,
+    MutationObserver, __ainsepPicture: undefined, __ainsepFullPageCapture: undefined, chrome: undefined,
+    setTimeout: (callback, delay) => { timers.set(callback, delay); return callback; },
+    clearTimeout: (callback) => { timers.delete(callback); },
+    getComputedStyle: (node, pseudo) => pseudo ? node[pseudo] ?? { content: 'none' } : node.style,
+  });
+  document.documentElement = document.body;
+  document.scrollingElement = { scrollWidth: 100, scrollHeight: 300 };
+  document.visibilityState = 'visible';
+  document.getAnimations = () => [];
+  document.fonts = Object.assign(new EventTarget(), { status: 'loaded' });
+  document.body.getClientRects = () => [box(0, 0, 100, 300)];
+  return { operate, viewport, window, observers, timers };
+}
+
+test('screenshot masking clips and deduplicates private boxes and protects the pointer path', (t) => {
+  const publicButton = actionButton('Details', []);
+  publicButton.getBoundingClientRect = () => box(-3.5, 8.5, 20.2, 30.2);
+  const input = new PageInput('text', { 'aria-label': 'Notes' });
+  input.getClientRects = () => [box(42, 40, 48, 45)];
+  const host = new PageElement('private-widget');
+  host.getClientRects = () => [box(40, 38, 55, 52), box(40, 38, 55, 52), box(105, 20, 109, 30)];
+  const text = new PageElement('p', { children: ['Bearer abcdefghijklmno'] });
+  text.childNodes[0].rects = [box(90, 91, 109, 110)];
+  const { operate, window, observers, timers } = capturePage(t, [publicButton, input, host, text]);
+  const refs = snapshotRefs(operate);
+  const args = { pictureId: 'capture', elementRef: refs.Details };
+  assert.deepEqual(operate('mask', args), {
+    rects: [[40, 38, 15, 14], [90, 91, 10, 9]], width: 100, height: 100, x: 0, y: 0,
+    picture: { ready: true }, selection: { x: 0, y: 8, width: 21, height: 23 },
+    elementGeometry: [-3.5, 8.5, 20.2, 30.2], target: { role: 'button', label: 'Details' },
+  }, 'returns clipped masks and preserves element selection coordinates');
+  assert.match(operate('mask', { elementRef: refs.Notes }).error, /outside a masked region/, 'a selected element cannot be inside a mask');
+  assert.match(operate('picture-point', {
+    pictureId: 'capture', slot: 'drag', point: { x: 1, y: 44 }, otherPoint: { x: 80, y: 44 },
+  }).error, /masked part/, 'rejects a drag which crosses a mask between its endpoints');
+  assert.match(operate('picture-point', {
+    pictureId: 'capture', slot: 'start', point: { x: -1, y: 44 },
+  }).error, /outside the viewport/, 'rejects an out-of-bounds screenshot point before hit testing');
+  assert.deepEqual(operate('mask', args).picture, { ready: true }, 'reuses the existing picture observer');
+  assert.equal(observers.length, 1, 'the picture id installs a single observer');
+  window.dispatchEvent(new Event('scroll'));
+  assert.equal(timers.size, 0, 'a scroll cancels the picture expiry timer');
+  assert.match(operate('picture-point', {
+    pictureId: 'capture', slot: 'start', point: { x: 5, y: 5 },
+  }).error, /screenshot or viewport changed/, 'scroll invalidates the screenshot coordinates');
+});
+
+test('full-page masking keeps the capture watch through stable resizes and closes it on finish', (t) => {
+  const input = new PageInput('text', { 'aria-label': 'Notes' });
+  input.getClientRects = () => [box(10, 150, 25, 170)];
+  const host = new PageElement('div');
+  host.shadowRoot = { mode: 'open', childNodes: [] };
+  const { operate, window, observers, timers } = capturePage(t, [input, host]);
+  const phase = (phase, id = 'full') => operate('mask', { fullPage: { phase, id } });
+  assert.deepEqual(phase('position'), { x: 0, y: 0 }, 'position reads the document scroll coordinates');
+  assert.deepEqual(phase('start'), {
+    rects: [[10, 150, 15, 20]], width: 100, height: 100, x: 0, y: 0,
+    documentSize: { width: 100, height: 300 }, pixelRatio: 2,
+  }, 'full-page masks use document bounds outside the viewport');
+  assert.deepEqual(observers[0].roots, [document, host.shadowRoot], 'watches both the document and open shadow roots');
+  window.dispatchEvent(new Event('resize'));
+  assert.equal(globalThis.__ainsepFullPageCapture.changed, false, 'a resize with stable mask geometry does not invalidate the capture');
+  assert.deepEqual(phase('finish').rects, [[10, 150, 15, 20]], 'a stable capture can finish');
+  assert.equal(globalThis.__ainsepFullPageCapture, undefined, 'finish removes the capture state');
+  assert.equal(timers.size, 0, 'finish clears the capture timeout');
+  phase('start');
+  assert.deepEqual(phase('cancel', 'other'), { cancelled: true }, 'a mismatched cancel remains idempotent');
+  assert.equal(timers.size, 1, 'a mismatched cancel keeps the active capture');
+  input.getClientRects = () => [box(10, 151, 25, 171)];
+  window.dispatchEvent(new Event('resize'));
+  assert.match(phase('finish').error, /page shifted/, 'a resize with moved masks invalidates the capture');
+  assert.deepEqual(phase('cancel'), { cancelled: true }, 'a matching cancel closes the capture');
+  assert.equal(timers.size, 0, 'matching cancellation clears the capture timeout');
+});
+
+test('full-page masking rejects unstable layouts and changed finish geometry', (t) => {
+  const node = new PageElement('div');
+  node.getClientRects = () => [box(10, 10, 15, 15)];
+  const { operate, viewport, observers } = capturePage(t, [node]);
+  const phase = (phase) => operate('mask', { fullPage: { phase, id: 'unstable' } });
+  viewport.offsetTop = 1;
+  assert.match(phase('start').error, /visible, unzoomed document/, 'rejects a shifted viewport');
+  viewport.offsetTop = 0;
+  document.fonts.status = 'loading';
+  assert.match(phase('start').error, /running animations or loading fonts/, 'rejects loading fonts');
+  document.fonts.status = 'loaded';
+  document.getAnimations = () => [{ playState: 'running' }];
+  assert.match(phase('start').error, /running animations or loading fonts/, 'rejects an animation in progress');
+  document.getAnimations = () => [];
+  node.style.position = 'sticky';
+  assert.match(phase('start').error, /fixed, sticky or deferred content/, 'rejects sticky elements');
+  delete node.style.position;
+  node['::after'] = { content: '"Overlay"', position: 'fixed' };
+  assert.match(phase('start').error, /fixed, sticky or deferred content/, 'rejects fixed generated content');
+  delete node['::after'];
+  phase('start');
+  observers[0].pending.push({});
+  assert.match(phase('finish').error, /page shifted/, 'pending mutation records invalidate finish');
+  phase('start');
+  node.getClientRects = () => [box(10, 11, 15, 16)];
+  assert.match(phase('finish').error, /page shifted/, 'finish rejects changed layout geometry without a pending mutation');
+  assert.equal(globalThis.__ainsepFullPageCapture, undefined, 'the observer is closed before comparing finish geometry');
+});
+
+test('pointer verification checks the original hit before translating through a native frame', (t) => {
+  const field = new PageInput('password', { 'aria-label': 'Password' });
+  const nested = actionButton('Other action', []);
+  const boundary = new PageElement('iframe');
+  const button = actionButton('Main action', [field, nested, boundary]);
+  const operate = inputPage(t, [button], button);
+  const ref = snapshotRefs(operate)['Main action'];
+  const action = 'click';
+  const { signature } = operate('pointer-inspect', { ref, action });
+  const point = (options) => operate('pointer-point', { ref, action, signature, ...options });
+
+  document.elementFromPoint = () => boundary;
+  assert.match(point().error, /without a verified target/, 'the initial native hit cannot cross a frame boundary');
+  document.elementFromPoint = () => field;
+  assert.match(point().error, /sensitive control/, 'a sensitive descendant blocks the native pointer');
+  document.elementFromPoint = () => nested;
+  assert.match(point().error, /different control/, 'a different interactive descendant cannot receive the click');
+
+  const frame = new PageElement('iframe');
+  frame.getBoundingClientRect = () => box(30, 40, 80, 90);
+  frame.clientLeft = 1;
+  frame.clientTop = 2;
+  frame.contains = (node) => node === frame;
+  frame.style.transform = 'none';
+  const parent = {
+    visualViewport,
+    document: { elementFromPoint: () => frame },
+    getComputedStyle: (node) => node.style,
+  };
+  parent.top = parent;
+  window.top = parent;
+  window.parent = parent;
+  document.elementFromPoint = () => button;
+  assert.match(point().error, /covered, out of view/, 'a missing frame owner cannot be translated');
+  window.frameElement = frame;
+  assert.deepEqual(point({ frameLocal: true }), { x: 5, y: 5 }, 'local coordinates stay in the current frame');
+  assert.deepEqual(point(), { x: 36, y: 47 }, 'adds frame position and border before checking the parent hit');
+  frame.style.scale = '2';
+  assert.match(point().error, /transformed frame/, 'a scaled frame cannot use native viewport coordinates');
+  frame.style.scale = 'none';
+  visualViewport.offsetLeft = 1;
+  assert.match(point().error, /transformed frame/, 'a shifted visual viewport blocks the native pointer');
+});
+
+test('approved checkbox actions recheck the local point before dispatching', (t) => {
+  const input = new PageInput('checkbox', { 'aria-label': 'Include notes' });
+  const operate = inputPage(t, [input], input);
+  let clicks = 0;
+  input.click = () => { clicks++; input.checked = true; };
+  const request = { ref: snapshotRefs(operate)['Include notes'], action: 'check', checked: true };
+  const { signature } = operate('inspect', request);
+  assert.match(operate('act', { ...request, signature, requireLocalPoint: { x: 1, y: 5 } }).error,
+    /moved after its position was verified/, 'a stale local point prevents the click');
+  assert.match(operate('act', { ...request, signature, requireLocalPoint: { x: 5, y: NaN } }).error,
+    /moved after its position was verified/, 'non-finite coordinates do not qualify as an approved point');
+  assert.equal(clicks, 0, 'the local point guards run before side effects');
+  assert.deepEqual(operate('act', { ...request, signature, requireLocalPoint: { x: 5, y: 5 } }), {
+    dispatched: true, checked: true, observed: 'The control reports the requested state.',
+  }, 'an approved point clicks and reports the live state');
+  const current = operate('snapshot', { snapshotId: 'checked-now', maxElements: 1 }).elements[0].ref;
+  const approved = operate('inspect', { ...request, ref: current }).signature;
+  assert.deepEqual(operate('act', { ...request, ref: current, signature: approved }), {
+    dispatched: false, checked: true, observed: 'The control already has the requested state.',
+  }, 'an already checked box needs no dispatch');
+  assert.equal(clicks, 1, 'the box was clicked only to change its state');
+});
+
+test('uploads enforce file count and accept rules before dispatching input and change', (t) => {
+  const input = new PageInput('file', { 'aria-label': 'Attachment' });
+  input.accept = '.txt, image/*, application/pdf';
+  const operate = inputPage(t, [input], input);
+  class DataTransfer {
+    files = [];
+    items = { add: (file) => {
+      this.files.push(file);
+      return { kind: 'file', type: file.type, getAsFile: () => file };
+    } };
+  }
+  globals(t, { DataTransfer });
+  const events = [];
+  input.dispatchEvent = (event) => { events.push(event.type); return true; };
+  const request = { ref: snapshotRefs(operate).Attachment, action: 'upload' };
+  const txt = { name: 'Readme.TXT', mimeType: 'text/plain', data: 'aGk=' };
+  const png = { name: 'diagram.png', mimeType: 'image/png', data: 'aGk=' };
+  const pdf = { name: 'report.pdf', mimeType: 'application/pdf', data: 'aGk=' };
+  const inspect = (files) => operate('inspect', { ...request, files });
+  assert.match(inspect([]).error, /number of files/, 'rejects an empty upload');
+  assert.match(inspect([txt, pdf]).error, /number of files/, 'a single-file control rejects multiple attachments');
+  assert.match(inspect([{ ...pdf, mimeType: 'application/json' }]).error, /selected file types/, 'rejects a MIME type outside the rules');
+  input.multiple = true;
+  assert.match(inspect([txt]).error, /target changed/, 'enabling multiple files also changes the snapshot signature');
+  request.ref = snapshotRefs(operate).Attachment;
+  const files = [txt, png, pdf];
+  const { signature } = inspect(files);
+  assert.deepEqual(operate('act', { ...request, files, signature }), {
+    dispatched: true, observed: 'The file input reflects the selected attachments.',
+  }, 'matches extension, wildcard MIME and exact MIME rules and dispatches the selected files');
+  assert.deepEqual(input.files.map(({ name, type }) => [name, type]), files.map(({ name, mimeType }) => [name, mimeType]),
+    'preserves file order, names and MIME types');
+  assert.deepEqual(events, ['input', 'change'], 'dispatches input before change');
+});
+
+test('select actions dispatch the unique enabled option and report the live selection', (t) => {
+  const selectOption = (label, index, disabled = false) => ({
+    label, index, disabled, value: String(index), closest: () => null,
+  });
+  class Select extends PageElement {
+    options = [selectOption('First', 0), selectOption('Second', 1, true), selectOption('Second', 2)];
+    selectedIndex = 0;
+    get selectedOptions() { return [this.options[this.selectedIndex]]; }
+  }
+  const select = new Select('select', { attrs: { 'aria-label': 'Format' } });
+  const operate = inputPage(t, [select], select);
+  globalThis.HTMLSelectElement = Select;
+  const actions = [];
+  select.dispatchEvent = (event) => { actions.push([event.type, select.selectedIndex]); return true; };
+  const request = { ref: snapshotRefs(operate).Format, action: 'select', label: 'Second' };
+  assert.match(operate('inspect', { ...request, label: 'Missing' }).error, /unique option/, 'rejects an absent option');
+  const { signature } = operate('inspect', request);
+  assert.deepEqual(operate('act', { ...request, signature }), {
+    dispatched: true, verified: true, observed: 'The requested option is selected.',
+  }, 'verifies the unique enabled choice after dispatch');
+  assert.deepEqual(actions, [['input', 2], ['change', 2]], 'selects the enabled option before both DOM events');
+});
+
+test('typing updates approved editable content before sending an input event', (t) => {
+  const field = new PageElement('div', { attrs: { 'aria-label': 'Note' } });
+  field.isContentEditable = true;
+  field.textContent = 'Before';
+  const operate = inputPage(t, [field], field);
+  globals(t, { InputEvent: class extends Event {
+    constructor(type, options) {
+      super(type, options);
+      this.inputType = options.inputType;
+      this.data = options.data;
+    }
+  } });
+  const events = [];
+  field.dispatchEvent = (event) => {
+    events.push([event.type, event.inputType, event.data, field.textContent]);
+    return true;
+  };
+  const request = { ref: snapshotRefs(operate).Note, action: 'type', text: 'After' };
+  const { signature } = operate('inspect', request);
+  assert.deepEqual(operate('act', { ...request, signature }), {
+    dispatched: true, verified: true, observed: 'The field reflects the requested value.',
+  }, 'reports verified content after writing the text');
+  assert.deepEqual(events, [['input', 'insertText', 'After', 'After']], 'the input listener sees the requested text already written');
+  field.isContentEditable = false;
+  assert.match(operate('inspect', request).error, /not a writable text field/, 'a changed editing mode blocks another write');
+});
+
+test('page metrics report bounded resource groups and optional navigation timings', (t) => {
+  const navigation = [{ responseStart: 12.8, domInteractive: 0, domContentLoadedEventEnd: 4_000_000, loadEventEnd: Infinity }];
+  const resources = ['script', 'css', 'img', 'fetch', 'frame', '__proto__'].map((initiatorType) => ({ initiatorType }));
+  resources.push(...Array.from({ length: 495 }, () => ({ initiatorType: 'other' })));
+  const operate = pageFixture(t, [], {
+    performance: { getEntriesByType: (type) => type === 'navigation' ? navigation : resources },
+    visualViewport: { width: 99.6 }, innerWidth: 90, innerHeight: 80,
+  });
+  document.readyState = 'complete';
+  assert.deepEqual(operate('page-metrics'), {
+    readyState: 'complete', viewport: { width: 100, height: 80 },
+    timingMs: { responseStart: 13, domInteractive: undefined, domContentLoaded: 3_600_000, load: undefined },
+    resourceTypes: { script: 1, stylesheet: 1, image: 1, request: 1, frame: 1, other: 495 },
+    sampledResources: 500, sampleLimited: true,
+  }, 'bounds grouped resources and normalizes only positive finite timings');
+  navigation.length = 0;
+  resources.length = 0;
+  globalThis.visualViewport = undefined;
+  assert.deepEqual(operate('page-metrics'), {
+    readyState: 'complete', viewport: { width: 90, height: 80 },
+    resourceTypes: { script: 0, stylesheet: 0, image: 0, request: 0, frame: 0, other: 0 },
+    sampledResources: 0, sampleLimited: false,
+  }, 'uses the layout viewport and omits timing when navigation data is absent');
+});
+
+function scrollable(element, overflow) {
+  return Object.assign(element, {
+    clientWidth: 100, clientHeight: 100, scrollWidth: 200, scrollHeight: 200, scrollLeft: 50, scrollTop: 60,
+    style: { ...element.style, overflowX: overflow, overflowY: overflow },
+    scrollBy({ left, top, behavior }) {
+      assert.equal(behavior, 'instant', 'scroll dispatch uses instant behavior');
+      this.scrollLeft += left;
+      this.scrollTop += top;
+    },
+  });
+}
+
+test('scroll probes revalidate the label and fall back to the document scroller', (t) => {
+  const item = actionButton('Details', []);
+  const panel = scrollable(new PageElement('section', { children: [item] }), 'scroll');
+  const scroller = scrollable(new PageElement('html'), 'auto');
+  const operate = pageFixture(t, [panel]);
+  document.scrollingElement = scroller;
+  const ref = snapshotRefs(operate).Details;
+  const request = { ref, direction: 'left', pixels: 20 };
+  assert.deepEqual(operate('scroll-inspect', request), { label: 'near “Details”' }, 'scoped inspection labels the original target');
+  assert.match(operate('scroll', { ...request, label: 'old label' }).error, /approval was pending/, 'rejects the stale approved label');
+  assert.deepEqual(operate('scroll', { ...request, label: 'near “Details”' }), { dispatched: true, deltaX: -20, deltaY: 0 },
+    'finds and moves the nearest horizontal scroller');
+  assert.deepEqual(operate('scroll', { direction: 'down', pixels: 12, label: 'the page' }), {
+    dispatched: true, deltaX: 0, deltaY: 12,
+  }, 'scrolls the document when there is no reference');
+  item.isConnected = false;
+  assert.match(operate('scroll-inspect', request).error, /scroll target changed/, 'rejects a stale reference before scrolling');
+  document.scrollingElement = null;
+  assert.match(operate('scroll', { direction: 'up', pixels: 12, label: 'the page' }).error, /no scrollable area/,
+    'reports the missing document scroller');
+});
+
+test('queued history navigation verifies the current and destination entries before dispatch', (t) => {
+  const before = { index: 0, key: 'before', url: `${origin}/before` };
+  const current = { index: 1, key: 'current', url: `${origin}/start` };
+  const calls = [];
+  const result = { committed: Promise.resolve(), finished: Promise.resolve() };
+  const nav = {
+    currentEntry: current, entries: () => [before, current],
+    reload() { calls.push('reload'); return result; },
+    traverseTo(key) { calls.push(key); return result; },
+  };
+  const queued = [];
+  const operate = pageFixture(t, [], { window: { navigation: nav }, setTimeout: (fn, delay) => { queued.push({ fn, delay }); } });
+  const entry = operate('history-inspect', { direction: 'back' });
+  assert.deepEqual(entry, { key: 'before', url: before.url, currentKey: 'current', currentUrl: current.url },
+    'inspection includes the current entry and the same-site destination');
+  assert.match(operate('history', { direction: 'back', entry: { ...entry, key: 'stale' } }).error, /approval was pending/,
+    'rejects changes before queuing navigation');
+  assert.equal(operate('history', { direction: 'back', entry }).dispatched, 'queued', 'reports dispatch before traversing');
+  assert.equal(queued[0].delay, 50, 'preserves the delay before navigation');
+  assert.deepEqual(calls, [], 'the document stays alive while returning the result');
+  location.href = `${origin}/changed`;
+  queued.shift().fn();
+  assert.deepEqual(calls, [], 'rechecks the current URL immediately before traversing');
+  location.href = current.url;
+  operate('history', { direction: 'back', entry });
+  queued.shift().fn();
+  const reload = operate('history-inspect', { direction: 'reload' });
+  operate('history', { direction: 'reload', entry: reload });
+  queued.shift().fn();
+  assert.deepEqual(calls, ['before', 'reload'], 'traverses or reloads only the verified entry');
+  assert.match(operate('history-inspect', { direction: 'forward' }).error, /no accessible history entry/,
+    'reports an unavailable destination');
+});
+
+test('recording observes existing and focused open roots and deduplicates trusted change events', (t) => {
+  class ShadowRoot {
+    childNodes = [];
+    mode = 'open';
+    events = target();
+    addEventListener(name, handler, options) { this.events.addEventListener(name, handler, options); }
+    emitChange(event) { this.events.emit('change', event); }
+  }
+  class Select extends PageElement {
+    selectedOptions = [{ label: '  Public choice  ' }];
+    options = [];
+  }
+  const field = new PageInput('text', { 'aria-label': 'Note' }, 'private value');
+  const file = new PageInput('file', { 'aria-label': 'Attachment' });
+  const select = new Select('select', { attrs: { 'aria-label': 'Format' } });
+  const host = new PageElement('div');
+  host.shadowRoot = new ShadowRoot();
+  const focusedRoot = new ShadowRoot();
+  const recorded = [];
+  const operate = pageFixture(t, [field, file, select, host], {
+    ShadowRoot, Element: PageElement, __ainsepRecorder: undefined,
+    browser: { runtime: { sendMessage: async (message) => { recorded.push(message); } } },
+  });
+  globalThis.HTMLSelectElement = Select;
+  const listeners = target();
+  document.addEventListener = listeners.addEventListener;
+  const change = (element, isTrusted = true) => ({ isTrusted, composedPath: () => [element] });
+  assert.deepEqual(operate('record-start', { recordingId: 'workflow' }), { recording: true }, 'starts one recording');
+  const selection = change(select);
+  host.shadowRoot.emitChange(selection);
+  listeners.emit('change', selection);
+  host.shadowRoot.emitChange(change(field, false));
+  listeners.emit('focusin', { isTrusted: true, composedPath: () => [focusedRoot] });
+  focusedRoot.emitChange(change(file));
+  listeners.emit('change', change(field));
+  assert.deepEqual(recorded.map(({ action, label, option }) => [action, label, option]), [
+    ['select', 'Format', 'Public choice'], ['upload', 'Attachment', undefined], ['type', 'Note', undefined],
+  ], 'captures a trusted change once and never includes a typed value');
+  operate('record-stop', { recordingId: 'wrong' });
+  assert.equal(listeners.count(), 3, 'a stale stop keeps the active listeners');
+  operate('record-stop', { recordingId: 'workflow' });
+  assert.equal(listeners.count(), 0, 'matching stop removes the document listeners');
+  focusedRoot.emitChange(change(file));
+  assert.equal(recorded.length, 3, 'matching stop removes listeners from discovered shadow roots');
+});
+
+test('text search reports the match limit without scanning page text after references fill it', (t) => {
+  const buttons = Array.from({ length: 10 }, (_, i) => actionButton(`Search result ${i}`, []));
+  const operate = pageFixture(t, buttons);
+  const snapshot = operate('snapshot', { snapshotId: 'limited-find', maxElements: 10 });
+  Object.defineProperty(document.body, 'childNodes', {
+    get() { assert.fail('the reference matches fill the limit before traversing the body'); },
+  });
+  assert.deepEqual(operate('read-find', { query: 'Search result' }), {
+    title: 'Fixture [masked]', matches: snapshot.elements.map(({ label, ref }) => ({ text: label, ref })), omitted: true,
+  }, 'the tenth reference reports omitted results without scanning page text');
+});
+
+test('text probes distinguish text-node and traversal limits from a complete miss', (t) => {
+  const nodes = Array(1801).fill('ordinary text');
+  const operate = pageFixture(t, []);
+  document.body.childNodes = nodes.map((nodeValue) => ({ nodeType: 3, nodeValue, parentElement: document.body }));
+  assert.deepEqual(operate('wait-probe', { query: 'missing' }), { matched: false, omitted: true },
+    'exhausting the text-node budget marks the search incomplete');
+  const comment = { nodeType: 8 };
+  document.body.childNodes = Array(12_000).fill(comment);
+  assert.deepEqual(operate('wait-probe', { query: 'missing' }), { matched: false, omitted: true },
+    'exhausting the traversal budget also marks the search incomplete');
+  document.body.childNodes = [{ nodeType: 3, nodeValue: 'First match', parentElement: document.body }];
+  assert.deepEqual(operate('wait-probe', { query: 'first' }), { matched: true, omitted: false },
+    'an immediate page-text match satisfies a wait probe');
 });
