@@ -98,6 +98,62 @@ it('lints the coverage scripts and ignores the root coverage output', async () =
   assert.equal(await eslint.isPathIgnored('coverage/generated.mjs'), true, 'root coverage output is ignored');
 });
 
+it('rejects raw errors and stacks in console arguments while allowing messages', async () => {
+  const eslint = new ESLint({ cwd: root });
+  const blocked = [
+    'console.error(err);',
+    'console.warn("Failed", error);',
+    'console["warn"](e);',
+    'console?.warn(reason);',
+    'console.log(cause);',
+    'console.info(exception);',
+    'console.error(fault.stack);',
+    'console.error(`Failed ${fault?.["stack"]}`);',
+    'console.error(`Failed ${error}`);',
+    'console.error("Failed " + ("because " + reason));',
+    'console.error(JSON.stringify(exception));',
+    'console.error([cause]);',
+    'console.error(...error);',
+    'console.error({ cause });',
+    'console.error(fault ? error : "Failed");',
+    'console.error(err ?? "Failed");',
+    'Promise.reject(error).catch(console.error);',
+  ];
+  const allowed = [
+    'console.error(error.message);',
+    'console.error(`Failed ${err?.message}`);',
+    'console.error("Failed " + reason.message);',
+    'console.error(error.code ? error.message : "Failed");',
+    'console.error({ reason: "Failed" });',
+    'console.error(error ? "Failed" : "Unknown failure");',
+    'console.error("Failed");',
+    'report(error.stack);',
+  ];
+  const source = [...blocked, ...allowed].join('\n');
+  const [result] = await eslint.lintText(source, { filePath: 'src/core/log-safety.js' });
+  const reports = result.messages.filter(({ ruleId }) => ruleId === 'no-restricted-syntax');
+  assert.deepEqual(
+    reports.map(({ line, severity }) => [line, severity]),
+    blocked.map((_, index) => [index + 1, 2]),
+    'report each unsafe example as an error and accept all safe examples',
+  );
+});
+
+it('enforces log safety in application and script code, with tests excluded', async () => {
+  const eslint = new ESLint({ cwd: root });
+  const scopes = {
+    'apps/example/log.cjs': 1,
+    'scripts/log.mjs': 1,
+    'scripts/log.test.mjs': 0,
+    'test/unit/core/log.test.mjs': 0,
+  };
+  for (const [filePath, count] of Object.entries(scopes)) {
+    const [result] = await eslint.lintText('console.error(error);', { filePath });
+    const reports = result.messages.filter(({ ruleId }) => ruleId === 'no-restricted-syntax');
+    assert.equal(reports.length, count, `apply log safety rule according to the scope of ${filePath}`);
+  }
+});
+
 function invalidImport(file, code, { layer, specifier }) {
   return { ...fixture(file, code), errors: [{ messageId: 'layer', data: { layer, specifier } }] };
 }

@@ -21,6 +21,7 @@
     "lint:prune": "eslint . --prune-suppressions",
     "lint:firefox": "node scripts/release.mjs",
     "lint:unused": "knip",
+    "typecheck": "tsc -p tsconfig.json",
     "format": "prettier --write \"**/*.{js,mjs,json,yml}\"",
     "format:check": "prettier --check \"**/*.{js,mjs,json,yml}\""
   },
@@ -38,6 +39,7 @@
     "knip": "^6.51.1",
     "parse5": "^7.3.0",
     "prettier": "^3.10.1",
+    "typescript": "^6.0.3",
     "v8-to-istanbul": "^9.3.0",
     "web-ext": "^10.8.0"
   }

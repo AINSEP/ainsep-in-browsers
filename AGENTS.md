@@ -11,7 +11,7 @@ These come from the approved [architecture plan](docs/architecture-plan.md#conve
 3. **Dependency injection.** Core factories take `(ports, options = {})`. Core never touches `chrome.*`, `browser.*` or `globalThis` directly. Timers and IDs come from injectable defaults in `options`.
 4. **Composition roots.** Only the per-browser background and panel entries and the companion CLI may touch globals.
 5. **Port language.** Ports use application language (`runInPage`, `frames`). Adapters translate vendor shapes and errors into stable errors.
-6. **Adding a capability.** One change adds the protocol profile entry, the port member, the contract-test expectation and the README tool table.
+6. **Adding a capability.** One change adds the protocol profile entry, the port member, the contract-test expectation and the README tool table. Adding an MCP tool also requires an entry in protocol order in the [tool and UI parity list](docs/tool-ui-parity.json).
 7. **Injected page functions** live in `core/page/` or `chrome/visual/`. They are self-contained, never import, and use `(globalThis.browser ?? globalThis.chrome)`. Only the outer wrappers are exempt from the function-size rule. Their inner functions obey every rule that applies to the file. The global-usage exemption still applies to the injected files.
 8. **Background listeners** are registered synchronously at top level. Timers that must survive suspension use `alarms`.
 9. **Size and complexity.**
@@ -46,3 +46,6 @@ The CI workflow runs on pull requests, pushes to `main`, and manual dispatch fro
 | Firefox package lint | Packaging and WebExtension manifest errors | Blocking | `npm run lint:firefox` in the lint job |
 | Knip | Unused files, exports, dependencies and devDependencies | Blocking | `npm run lint:unused` |
 | Why-comments | Regular expressions, literal delays, and magic numbers on added JavaScript source lines | Blocking on pull requests | `node scripts/why-comments.mjs "origin/$BASE_REF"` |
+| Log safety | Raw error objects and stack traces in console output from source, apps and scripts | Blocking | `./node_modules/.bin/eslint src apps scripts` |
+| Tool and UI parity | One sidebar or browser equivalent or a reason for each MCP tool, in protocol order | Blocking | `node --test test/unit/protocol/tool-ui-parity.test.mjs` |
+| JavaScript type check | TypeScript diagnostics in `src` and `apps` | Report-only | `npm run typecheck` |

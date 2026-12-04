@@ -15,6 +15,21 @@ const injectedPageFunctions = [
 const injectedWrappers = ['operateOnDocument', 'frameGeometry', 'observeVisualPointer'];
 const functionSize = { max: 50, skipBlankLines: true, skipComments: true, IIFEs: true };
 const tests = ['**/*.test.{js,mjs}', 'test/unit/**', 'test/contract/**', 'test/fixtures/**', 'test/*.mjs'];
+const consoleArgument = 'CallExpression[callee.type="MemberExpression"][callee.object.name="console"] > .arguments';
+const errorIdentifier = 'Identifier[name=/^(err|error|e|reason|cause|exception)$/]';
+const stackAccess =
+  'MemberExpression:matches([computed=false][property.name="stack"], [computed=true][property.value="stack"])';
+const embeddedErrors = [
+  `:matches(TemplateLiteral, BinaryExpression[operator="+"]) > ${errorIdentifier}`,
+  `:matches(CallExpression, NewExpression) > ${errorIdentifier}.arguments`,
+  `:matches(SpreadElement, ArrayExpression, LogicalExpression) > ${errorIdentifier}`,
+  `ConditionalExpression > ${errorIdentifier}:matches(.consequent, .alternate)`,
+  `Property > ${errorIdentifier}.value`,
+].join(', ');
+const rawConsoleArguments = [
+  `${consoleArgument}:matches(${errorIdentifier}, ${stackAccess})`,
+  `${consoleArgument} :matches(${stackAccess}, ${embeddedErrors})`,
+].join(', ');
 
 export default [
   { ignores: ['dist/', 'node_modules/', 'coverage/', 'AI-Dev-Shop/', '.semgrep/'] },
@@ -59,6 +74,24 @@ export default [
       'no-restricted-properties': [
         'error',
         { object: 'process', property: 'env', message: 'Read environment variables in the companion CLI.' },
+      ],
+    },
+  },
+  {
+    files: ['{src,apps,scripts}/**/*.{js,mjs,cjs}'],
+    ignores: tests,
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: rawConsoleArguments,
+          message:
+            'Log a plain error message or a fixed sentence. Raw errors and stack traces can contain private details.',
+        },
+        {
+          selector: 'CallExpression[callee.property.name="catch"] > MemberExpression.arguments[object.name="console"]',
+          message: 'Handle the rejection and log a plain error message or a fixed sentence.',
+        },
       ],
     },
   },
