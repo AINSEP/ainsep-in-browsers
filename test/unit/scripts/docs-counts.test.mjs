@@ -6,10 +6,9 @@ import { platformTools } from '../../../src/protocol/capabilities.js';
 const read = (path) => readFile(new URL(`../../../${path}`, import.meta.url), 'utf8');
 const names = (platform) => platformTools(platform).map(({ name }) => name);
 
-test('the parity audit and READMEs state the tool counts that platformTools() advertises', async () => {
-  const [parity, readme, extensionReadme, manifest] = await Promise.all([
+test('the parity audit and extension guide match the current tool catalog', async () => {
+  const [parity, extensionReadme, manifest] = await Promise.all([
     read('docs/parity.md'),
-    read('README.md'),
     read('docs/extension.md'),
     read('package.json').then(JSON.parse),
   ]);
@@ -27,12 +26,14 @@ test('the parity audit and READMEs state the tool counts that platformTools() ad
     chrome.filter((name) => !firefox.includes(name)),
   );
 
-  const offered = [...parity.matchAll(/offered (\d+) MCP tools/g), ...readme.matchAll(/discovered (\d+) tools/g)];
-  assert.equal(offered.length, 2);
-  for (const [, count] of offered) assert.equal(Number(count), chrome.length);
-
   const table = [...extensionReadme.matchAll(/^\| `(browser_\w+)` \|/gm)].map(([, name]) => name);
   assert.deepEqual([...table].sort(), [...chrome].sort());
+});
+
+test('the Chrome 158 live run retains its observed tool count', async () => {
+  const documents = await Promise.all([read('README.md'), read('docs/parity.md')]);
+  // Match the historical run's report, which records the count at the time of that run.
+  for (const document of documents) assert.match(document, /Chrome 158 profile[^\n]*\bdiscovered 32 tools\b/u);
 });
 
 test('the parity audit describes every screenshot pointer gesture and the Firefox download tool', async () => {

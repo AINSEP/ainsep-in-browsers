@@ -16,6 +16,8 @@ export function fitEncoded(text, maxBytes) {
   let end = text.length;
   while (size > maxBytes) {
     end = Math.min(end - 1, Math.floor((end * maxBytes) / size));
+    // A code point above the BMP uses two UTF-16 units. Cut before the pair if the endpoint falls inside it.
+    if (text.codePointAt(end - 1) > 0xffff) end--;
     size = encodedSize(text.slice(0, end));
   }
   return { text: text.slice(0, end), truncated: true };

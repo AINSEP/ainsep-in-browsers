@@ -45,7 +45,7 @@ function fakeChrome(reply = () => {}) {
 }
 
 const context = (id, contextOrigin = origin, isDefault = true) => ({
-  context: { id, origin: contextOrigin, auxData: { isDefault, frameId: `frame-${id}` } },
+  context: { id, uniqueId: `context-${id}`, origin: contextOrigin, auxData: { isDefault, frameId: `frame-${id}` } },
 });
 const log = (text, extra = {}) => ({
   type: 'log',
@@ -188,6 +188,54 @@ test('console reads filter, limit, clear and drop messages replayed by a Runtime
   await pageLog.stop(tabId);
 });
 
+test('console reads remove handled rejections while retaining errors from a previous renderer', async () => {
+  const { api, emit } = fakeChrome();
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  emit('Runtime.executionContextCreated', context(1));
+  const reject = (text, exceptionId, timestamp) =>
+    emit('Runtime.exceptionThrown', { timestamp, exceptionDetails: { executionContextId: 1, exceptionId, text } });
+  const revoke = (exceptionId) => emit('Runtime.exceptionRevoked', { exceptionId });
+  const read = () => devtools.readLog(tabId, { origin, kind: 'console', onlyErrors: true }).entries;
+
+  reject('handled', 1, 1000);
+  reject('older error', 2, 1001);
+  emit('Runtime.consoleAPICalled', log('ordinary error', { type: 'error', timestamp: 1002 }));
+  revoke(undefined);
+  assert.deepEqual(
+    read().map(({ text }) => text),
+    ['handled', 'older error', 'ordinary error'],
+  );
+  revoke(1);
+  emit('Runtime.executionContextsCleared');
+  revoke(2);
+  const replacement = context(1);
+  replacement.context.uniqueId = 'replacement';
+  emit('Runtime.executionContextCreated', replacement);
+  revoke(2);
+  reject('handled in replacement', 2, 1003);
+  revoke(2);
+  assert.deepEqual(read(), [
+    { level: 'error', exception: true, text: 'older error', timestamp: 1001 },
+    { level: 'error', text: 'ordinary error', timestamp: 1002 },
+  ]);
+  await devtools.stopLog(tabId);
+});
+
+test('each console and network read releases the console object group', async () => {
+  const { api, calls } = fakeChrome((method) => {
+    if (method === 'Runtime.releaseObjectGroup') throw new Error('Chrome detached before releasing console objects');
+  });
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  for (const kind of ['console', 'network']) assert.deepEqual(devtools.readLog(tabId, { origin, kind }).entries, []);
+  assert.deepEqual(calls.slice(-2), [
+    ['Runtime.releaseObjectGroup', { objectGroup: 'console' }],
+    ['Runtime.releaseObjectGroup', { objectGroup: 'console' }],
+  ]);
+  await devtools.stopLog(tabId);
+});
+
 test('network tracking records request metadata, redirects and failures for pages of the shared site', async () => {
   const { api, emit } = fakeChrome();
   const { devtools } = createChromePorts(api);
@@ -311,4 +359,93 @@ test('stopping, external detach and failed starts forget the tracker and its lis
   await assert.rejects(devtools.startLog(scope), /current Chrome debugger activity/);
   assert.equal(devtools.tracking(tabId), false);
   await exclusive.close();
+});
+
+test('an already cancelled start preserves any existing tracker', async () => {
+  const { api, methods } = fakeChrome();
+  const { devtools } = createChromePorts(api);
+  const cancel = new AbortController();
+  cancel.abort(new Error('Cancelled'));
+  await assert.rejects(devtools.startLog({ ...scope, signal: cancel.signal }), /Cancelled/);
+  assert.deepEqual(methods(), []);
+  const started = new AbortController();
+  await devtools.startLog({ ...scope, signal: started.signal });
+  started.abort(new Error('The original read ended'));
+  assert.equal(devtools.tracking(tabId), true, 'a successful start outlives the initiating read');
+  await assert.rejects(devtools.startLog({ ...scope, signal: cancel.signal }), /Cancelled/);
+  assert.equal(devtools.tracking(tabId), true);
+  await devtools.stopLog(tabId);
+});
+
+test('cancelling during attach leaves no tracker and sends no log commands', async () => {
+  const { api, methods, onEvent } = fakeChrome();
+  const attaching = Promise.withResolvers();
+  const pending = Promise.withResolvers();
+  const attach = api.debugger.attach;
+  api.debugger.attach = async () => {
+    await attach();
+    attaching.resolve();
+    await pending.promise;
+  };
+  const { devtools } = createChromePorts(api);
+  const abort = new AbortController();
+  const opening = devtools.startLog({ ...scope, signal: abort.signal });
+  await attaching.promise;
+  abort.abort(new Error('Startup cancelled'));
+  pending.resolve();
+  await assert.rejects(opening, /Startup cancelled/);
+  assert.equal(devtools.tracking(tabId), false);
+  assert.equal(onEvent.size(), 0);
+  assert.deepEqual(methods(), ['attach', 'detach']);
+});
+
+test('cancelling startup tears down logging even while a command is pending and a dialog watch is active', async () => {
+  const enabling = Promise.withResolvers();
+  const pending = Promise.withResolvers();
+  const { api, methods, onEvent } = fakeChrome((method) => {
+    if (method !== 'Network.enable') return;
+    enabling.resolve();
+    return pending.promise;
+  });
+  const { devtools } = createChromePorts(api);
+  const watch = await acquireDebugger(api, { tabId, kind: 'watch' });
+  const abort = new AbortController();
+  const opening = devtools.startLog({ ...scope, signal: abort.signal });
+  await enabling.promise;
+  abort.abort(new Error('Startup cancelled'));
+  await assert.rejects(opening, /Startup cancelled/);
+  assert.equal(devtools.tracking(tabId), false);
+  assert.equal(onEvent.size(), 0);
+  assert.deepEqual(methods().slice(-3), ['Runtime.disable', 'Network.disable', 'Runtime.releaseObjectGroup']);
+  assert.ok(!methods().includes('detach'), 'the dialog watch still owns the debugger');
+  pending.resolve();
+  await watch.close();
+  assert.equal(methods().at(-1), 'detach');
+});
+
+test('stopping a running log disables its domains while the dialog watch stays attached', async () => {
+  const { api, methods } = fakeChrome();
+  const { devtools } = createChromePorts(api);
+  const watch = await acquireDebugger(api, { tabId, kind: 'watch' });
+  await watch.send('Page.enable');
+
+  let checks = 0;
+  await assert.rejects(
+    devtools.startLog({
+      ...scope,
+      check: () => {
+        if (++checks === 2) throw new Error('Shared page changed');
+      },
+    }),
+    /Shared page changed/,
+  );
+  assert.deepEqual(methods(), ['attach', 'Page.enable'], 'there are no log domains to clean up before enable');
+
+  await devtools.startLog(scope);
+  await devtools.stopLog(tabId);
+  assert.deepEqual(methods().slice(-3), ['Runtime.disable', 'Network.disable', 'Runtime.releaseObjectGroup']);
+  await watch.send('Page.handleJavaScriptDialog', { accept: true });
+  assert.ok(!methods().includes('detach'));
+  await watch.close();
+  assert.equal(methods().at(-1), 'detach');
 });

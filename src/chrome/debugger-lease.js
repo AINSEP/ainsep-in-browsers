@@ -69,7 +69,11 @@ async function runCleanup(api, session, cleanup) {
   try {
     await Promise.race([
       Promise.resolve().then(() =>
-        cleanup({ send, shared: [...session.leases.values()].some((lease) => lease.isActive()) }),
+        cleanup({
+          send,
+          shared: [...session.leases.values()].some((lease) => lease.isActive()),
+          hasActiveLease: (kind) => session.leases.get(kind)?.isActive(),
+        }),
       ),
       new Promise((resolve) => {
         timeout = setTimeout(resolve, 500);

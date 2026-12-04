@@ -71,7 +71,7 @@ If you previously installed from `apps/chrome-native-host/ainsep.mjs`, re-run `i
 
 The 0.6.0 Firefox package was tested in installed Firefox 161 with the native MCP companion. The run verified exact-document reads, approval-gated page changes, structured extraction, handoff and resume, stale-reference rejection after reload, and Stop.
 
-The unpacked 0.6.0 Chrome build was tested in a regular Chrome 158 profile with the native MCP companion. A local MCP client discovered 39 tools, requested and shared a loopback fixture, read its button, and verified that Chrome delivered a trusted click only after sidebar approval. The client released the tab. The first share request appeared after reopening the sidebar once.
+The unpacked 0.6.0 Chrome build was tested in a regular Chrome 158 profile with the native MCP companion. A local MCP client discovered 32 tools, requested and shared a loopback fixture, read its button, and verified that Chrome delivered a trusted click only after sidebar approval. The client released the tab. The first share request appeared after reopening the sidebar once.
 
 ## Brand assets
 
@@ -90,8 +90,8 @@ The [feature-by-feature audit](docs/parity.md) records the tools compared, the c
 | Browser actions | Click, type, key, select, check, form preflight, scroll, navigation, history, tab groups, and manual handoff. Controls whose accessible name or visible caption calls for a manual step, such as payment or granting access, require direct user interaction. Chrome can submit approved native input against a current ref or an approved screenshot and handle JavaScript dialogs. |
 | Multiple sites and profiles | A session can own tabs the user shares from multiple sites. Crossing to a different origin requires a fresh grant. Named companion profiles give separate Chrome profiles independent local MCP endpoints. |
 | Screenshots and recordings | Masked viewport and regional screenshots with a share preview. The sidebar exports WebM and GIF clips with optional pointer, click-time and caption overlays. Clips can follow navigation on the same shared site. Agent-controlled recording and cross-site clips remain gaps. |
-| Downloads and diagnostics | Approved same-origin file downloads save to the browser's downloads in Chrome and Firefox. Approved PDFs save to Chrome. Diagnostics report counts and categories, with optional event timing, HTTP status and source positions. Browser MCP also exposes log text and request content. |
+| Downloads and diagnostics | Approved same-origin file downloads save to the browser's downloads in Chrome and Firefox. Chrome also saves approved PDFs and reports diagnostic counts and categories, with optional event timing, HTTP status, and source positions. |
 | Workflows | Typed batches stop at a failed step or navigation. Recorded workflows replay with approvals. Scheduled page checks are read-only. |
-| Developer tooling | AINSEP exposes aggregate browser timing and resource categories. Chrome DevTools MCP also provides performance traces, emulation, and profiling. [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp) |
+| Developer tooling | Chrome runs approved JavaScript in the shared page and reads console messages, uncaught exceptions, and network request metadata such as URLs, methods, HTTP status, and timing. |
 
 The browser smoke uses Chrome for Testing and a local fixture, a mock sidebar model, and a local MCP client. Signed-in production sites and live vendor clients require separate verification. See the [extension guide](docs/extension.md) for the tool list and current scope.

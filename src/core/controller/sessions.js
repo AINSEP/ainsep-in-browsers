@@ -97,6 +97,7 @@ export async function share(context, { tabId, origin, owner, panel, transfer }, 
     embeds: new Map(),
     framesRevision: 0,
     documentAbort: new AbortController(),
+    logReadingApproved: false,
   });
   requests.delete(owner);
   record(context, `Shared ${url.origin} with ${clients.get(owner)}.`);

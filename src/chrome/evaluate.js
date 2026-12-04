@@ -10,22 +10,64 @@ const objectGroup = 'ainsep-evaluate';
 // Plain objects and arrays are copied as JSON. Nodes, maps, errors and other objects keep Chrome's description.
 const copiedSubtypes = new Set([undefined, 'array']);
 
+function watchMainContext(events, { tabId, frameId }) {
+  let current;
+  const created = ({ context }) => {
+    if (context.auxData?.isDefault && context.auxData.frameId === frameId) current = context;
+  };
+  const listener = (source, method, params) => {
+    if (source.tabId !== tabId || source.sessionId) return;
+    if (method === 'Runtime.executionContextCreated') created(params);
+    if (method === 'Runtime.executionContextsCleared') current = undefined;
+    if (method === 'Runtime.executionContextDestroyed' && current?.id === params.executionContextId)
+      current = undefined;
+  };
+  events.addListener(listener);
+  return { id: () => current?.uniqueId, close: () => events.removeListener(listener) };
+}
+
+async function verifiedContext(events, { tabId, verify, state }, send) {
+  const { frameTree } = await send('Page.getFrameTree');
+  const context = watchMainContext(events, { tabId, frameId: frameTree.frame.id });
+  try {
+    // Runtime.enable only announces existing contexts when the domain was disabled.
+    await send('Runtime.disable');
+    state.enablingRuntime = true;
+    await send('Runtime.enable');
+    // Capture the context before verifying the document so a later navigation cannot replace the target.
+    const id = context.id();
+    await verify();
+    if (!id || id !== context.id()) throw new Error("Chrome could not identify the shared page's JavaScript context.");
+    return id;
+  } finally {
+    context.close();
+  }
+}
+
 // The only adapter function that may send requested page JavaScript to Chrome's debugger.
 // The Semgrep rule ainsep-cdp-requested-script-scope keeps its definition in this file.
-async function evaluateRequestedScript(send, expression) {
-  const { result, exceptionDetails } = await send('Runtime.evaluate', {
-    expression,
-    objectGroup,
-    // Behave like the DevTools console: return the last expression, allow top-level await and redeclarations.
-    replMode: true,
-    awaitPromise: true,
-    returnByValue: false,
-    // Allow APIs that need user activation, as a command the user types into the console can.
-    userGesture: true,
-    // The DevTools console still works on pages whose content security policy blocks eval.
-    allowUnsafeEvalBlockedByCSP: true,
-    timeout: evaluationTimeoutMs,
-  });
+async function evaluateRequestedScript(send, { expression, uniqueContextId }, state) {
+  let outcome;
+  state.running = true;
+  try {
+    outcome = await send('Runtime.evaluate', {
+      expression,
+      uniqueContextId,
+      objectGroup,
+      // Behave like the DevTools console: return the last expression, allow top-level await and redeclarations.
+      replMode: true,
+      awaitPromise: true,
+      returnByValue: false,
+      // Allow APIs that need user activation, as a command the user types into the console can.
+      userGesture: true,
+      // The DevTools console still works on pages whose content security policy blocks eval.
+      allowUnsafeEvalBlockedByCSP: true,
+      timeout: evaluationTimeoutMs,
+    });
+  } finally {
+    state.running = false;
+  }
+  const { result, exceptionDetails } = outcome;
   if (exceptionDetails) return { exceptionDetails };
   if (!result.objectId || result.type !== 'object' || !copiedSubtypes.has(result.subtype)) return { result };
   try {
@@ -56,10 +98,14 @@ function bounded(key, text) {
   return { [key]: fitted.text, ...(fitted.truncated && { truncated: true }) };
 }
 
+function describeException({ exception, text }) {
+  if (exception?.description != null) return exception.description;
+  if (exception && Object.hasOwn(exception, 'value')) return String(exception.value);
+  return text ?? 'Uncaught';
+}
+
 function describeOutcome({ result, exceptionDetails }) {
-  if (exceptionDetails) {
-    return bounded('exception', exceptionDetails.exception?.description ?? exceptionDetails.text ?? 'Uncaught');
-  }
+  if (exceptionDetails) return bounded('exception', describeException(exceptionDetails));
   const { type, subtype } = result;
   if (type === 'undefined') return { type };
   if (Object.hasOwn(result, 'value')) return { type, ...bounded('value', JSON.stringify(result.value)) };
@@ -84,18 +130,27 @@ export async function evaluateInPage(api, target) {
   const { tabId, signal, expression, getFrames } = target;
   const verify = () => verifyDocument(getFrames, target);
   await verify();
-  // Stop a script that is still running when the call is cancelled. Never terminate after a finished run,
-  // because Chrome would then terminate the page's next script.
-  const cleanup = ({ send }) => (signal?.aborted ? send('Runtime.terminateExecution') : undefined);
-  return withDebugger(api, { tabId, signal, kind: 'operation', cleanup }, async ({ send }) => {
-    await verify();
+  const state = { enablingRuntime: false, running: false };
+  const cleanup = async ({ send, shared, hasActiveLease }) => {
     try {
-      const outcome = describeOutcome(await evaluateRequestedScript(send, expression));
-      // A cancelled call reports the cancellation, not a terminated script or a changed page.
-      signal?.throwIfAborted();
-      return { ...outcome, ...(await pageChanged(verify)) };
+      // Chrome terminates the renderer's current script, so only send this while our evaluation is pending.
+      if (state.running) await send('Runtime.terminateExecution');
     } finally {
-      await releaseObjects(send);
+      if (state.enablingRuntime && shared && !hasActiveLease('log')) await send('Runtime.disable');
     }
-  });
+  };
+  try {
+    return await withDebugger(api, { tabId, signal, kind: 'operation', cleanup }, async ({ send }) => {
+      const uniqueContextId = await verifiedContext(api.debugger.onEvent, { tabId, verify, state }, send);
+      try {
+        const outcome = describeOutcome(await evaluateRequestedScript(send, { expression, uniqueContextId }, state));
+        return { ...outcome, ...(await pageChanged(verify)) };
+      } finally {
+        await releaseObjects(send);
+      }
+    });
+  } finally {
+    // Chrome can report a termination error when the caller needs the cancellation reason.
+    signal?.throwIfAborted();
+  }
 }
