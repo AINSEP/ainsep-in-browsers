@@ -32,14 +32,14 @@ function fakeChrome(reply = () => {}) {
       onDetach,
       attach: async () => calls.push(['attach']),
       detach: async () => calls.push(['detach']),
-      async sendCommand(_target, method, params) {
+      async sendCommand(target, method, params) {
         calls.push([method, params]);
-        return (await reply(method, emit, state)) ?? {};
+        return (await reply(method, emit, { state, target })) ?? {};
       },
     },
   };
-  function emit(method, params) {
-    onEvent.emit({ tabId }, method, params);
+  function emit(method, params, sessionId) {
+    onEvent.emit({ tabId, sessionId }, method, params);
   }
   const methods = () => calls.map(([method]) => method);
   return { api, calls, state, methods, emit, onEvent, onDetach };
@@ -451,7 +451,7 @@ test('stopping a running log disables its domains while the dialog watch stays a
   assert.equal(methods().at(-1), 'detach');
 });
 
-test('network detail upgrades buffering and returns only redacted same-origin headers and bodies', async () => {
+test('network detail upgrades buffering and returns redacted headers and bodies across origins', async () => {
   const { api, calls, emit } = fakeChrome((method) => {
     if (method === 'Network.getResponseBody') return { body: '{"token":"secret","result":"ok"}' };
   });
@@ -486,7 +486,7 @@ test('network detail upgrades buffering and returns only redacted same-origin he
     responseHeaders: { 'Set-Cookie': '[redacted]', 'Content-Type': 'application/json' },
     responseBody: { format: 'json', body: { token: '[redacted]', result: 'ok' } },
   });
-  assert.equal(crossOrigin.details, undefined);
+  assert.deepEqual(crossOrigin.details, entry.details);
   assert.equal(logs.read(tabId, { ...query, detail: false }).entries[0].details, undefined);
   await logs.stop(tabId);
 });
@@ -504,5 +504,67 @@ test('a diagnostic sample preserves Network response buffers in a running page l
   const before = calls.filter(([method]) => method === 'Network.enable').length;
   await collectDiagnostics(api, { ...target, durationMs: 250 });
   assert.equal(calls.filter(([method]) => method === 'Network.enable').length, before);
+  await logs.stop(tabId);
+});
+
+test('detailed logging uses each child target session and removes its observers on detach', async () => {
+  const { api, emit, calls } = fakeChrome((method, _emit, { target: { sessionId } }) => {
+    if (method === 'Network.enable' && sessionId === 'vanished') throw new Error('Target closed');
+    if (method === 'Network.getResponseBody') return { body: JSON.stringify({ sessionId }) };
+  });
+  const logs = createPageLog(api);
+  await logs.start({ ...scope, getFrames: api.webNavigation.getAllFrames });
+  emit('Target.attachedToTarget', { sessionId: 'ignored' });
+  const query = { origin, kind: 'network', detail: true };
+  await logs.read(tabId, query);
+  emit('Target.attachedToTarget', { sessionId: 'frame' });
+  emit('Target.attachedToTarget', { sessionId: 'nested' }, 'frame');
+  emit('Target.attachedToTarget', { sessionId: 'vanished' });
+  await new Promise((resolve) => setImmediate(resolve));
+  const emitRequest = (sessionId) => {
+    const started = request('same-id', {
+      documentURL: foreign + '/frame',
+      request: { url: foreign + '/body', headers: { 'Content-Type': 'application/json' } },
+    });
+    emit('Network.requestWillBeSent', started, sessionId);
+    emit(
+      'Network.responseReceived',
+      { ...started, response: { headers: { 'Content-Type': 'application/json' } } },
+      sessionId,
+    );
+    emit('Network.loadingFinished', started, sessionId);
+  };
+  emit('Runtime.executionContextCreated', context(1), 'frame');
+  emitRequest('frame');
+  emitRequest('nested');
+  emitRequest('vanished');
+  emit('Target.detachedFromTarget', { sessionId: 'frame' });
+  emitRequest('frame');
+  await new Promise((resolve) => setImmediate(resolve));
+  const { entries } = await logs.read(tabId, query);
+  assert.deepEqual(
+    entries.map(({ details }) => details.responseBody.body),
+    [{ sessionId: 'frame' }, { sessionId: 'nested' }],
+  );
+  const sibling = await acquireDebugger(api, { tabId, kind: 'watch' });
+  await logs.stop(tabId);
+  assert.ok(calls.some(([method, args]) => method === 'Target.setAutoAttach' && !args.autoAttach));
+  await sibling.close();
+});
+
+test('detailed logging can retry a failed browser attachment', async () => {
+  let failures = 0;
+  const { api } = fakeChrome((method) => {
+    if (method === 'Target.setAutoAttach' && failures++ === 0) throw new Error('Temporary browser error');
+  });
+  const logs = createPageLog(api);
+  await logs.start({ ...scope, getFrames: api.webNavigation.getAllFrames });
+  const query = { origin, kind: 'network', detail: true };
+  await Promise.all([
+    assert.rejects(logs.read(tabId, query), /Temporary browser error/),
+    assert.rejects(logs.read(tabId, query), /Temporary browser error/),
+  ]);
+  assert.equal(failures, 1, 'concurrent reads share one debugger setup');
+  assert.equal((await logs.read(tabId, query)).tracking, true);
   await logs.stop(tabId);
 });

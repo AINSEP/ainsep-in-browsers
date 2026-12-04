@@ -126,13 +126,58 @@ function readModelReply(response) {
   return response.json();
 }
 
-function appendModelReply(messages, step, onText) {
-  if (step.text) onText(step.text);
-  messages.push(step.assistant);
-}
-
 function assertToolAvailable(browserTools, name) {
   if (!browserTools.some((tool) => tool.name === name)) throw new Error('This tool is unavailable in the sidebar.');
+}
+
+function modelRequest({ fetcher, url, adapter, browserTools }, { config, signal }, messages) {
+  return fetcher(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...adapter.headers(config.key) },
+    body: JSON.stringify(adapter.body(config.model, messages, browserTools)),
+    // Allow a slow model response while bounding a stalled endpoint.
+    signal: AbortSignal.any([signal, AbortSignal.timeout(55_000)]),
+    redirect: 'error',
+    credentials: 'omit',
+  });
+}
+
+async function runTool({ browserTools, checkpoint }, { call, onTool, signal, save }, { cursor, tool }) {
+  const { name, args } = tool;
+  await checkpoint();
+  onTool(name);
+  if (cursor.pending) {
+    // A suspended worker cannot tell whether the browser already received this action.
+    return { error: 'The browser action was interrupted and may have run. Verify the page before retrying.', dispatched: 'unknown' };
+  }
+  cursor.pending = true;
+  await save(cursor);
+  let output;
+  try {
+    assertToolAvailable(browserTools, name);
+    output = await call(name, args);
+  } catch (error) {
+    output = { error: error.message };
+  }
+  signal.throwIfAborted();
+  return output;
+}
+
+async function finishTools(context, options, cursor) {
+  const { adapter } = context;
+  while (cursor.results.length < cursor.step.calls.length) {
+    const tool = cursor.step.calls[cursor.results.length];
+    const output = await runTool(context, options, { cursor, tool });
+    const { id, name, args } = tool;
+    cursor.results.push({ id, name, output });
+    delete cursor.pending;
+    options.onReceipt?.({ name, args, output });
+    await options.save(cursor);
+  }
+  cursor.messages.push(...adapter.toolReplies(cursor.results));
+  delete cursor.step;
+  delete cursor.results;
+  await options.save(cursor);
 }
 
 /**
@@ -144,49 +189,42 @@ function assertToolAvailable(browserTools, name) {
  * @property {(name: string, args: unknown) => Promise<unknown>} [call]
  * @property {(text: string) => void} [onText]
  * @property {(name: string) => void} [onTool]
+ * @property {(receipt: object) => void} [onReceipt]
  * @property {() => Promise<unknown>} [beforeStep]
  * @property {typeof fetch} [fetcher]
+ * @property {object} [resume]
+ * @property {(cursor: object) => Promise<void>} [save]
  */
 
-export async function runAssistant({ capabilities }, /** @type {AssistantOptions} */ { config, prompt, history, signal, call, onText, onTool, beforeStep, fetcher = fetch } = {}) {
+export async function runAssistant({ capabilities }, /** @type {AssistantOptions} */ options = {}) {
+  const { config, signal, beforeStep, fetcher = fetch, save = async () => {} } = options;
   const { provider, endpoint, model, key } = config;
   const url = providerUrl(provider, endpoint, model);
   if (provider !== 'openai' && !key) throw new Error('Enter an API key in Model settings.');
   const adapter = adapters[provider];
   const browserTools = capabilities.tools().filter(({ name }) => name !== 'browser_request_tab' && name !== 'browser_release_tab' && !companionTools.has(name));
-  const messages = [...history, adapter.user(prompt)];
+  const cursor = options.resume ?? { messages: [...options.history, adapter.user(options.prompt)] };
   const checkpoint = async () => {
     await beforeStep?.();
     signal.throwIfAborted();
   };
+  const context = { adapter, browserTools, checkpoint, fetcher, url };
   for (;;) {
-    await checkpoint();
-    const response = await fetcher(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...adapter.headers(key) },
-      body: JSON.stringify(adapter.body(model, messages, browserTools)),
-      signal: AbortSignal.any([signal, AbortSignal.timeout(55_000)]),
-      redirect: 'error',
-      credentials: 'omit',
-    });
-    const step = adapter.reply(await readModelReply(response));
-    await checkpoint();
-    appendModelReply(messages, step, onText);
-    if (!step.calls.length) return messages;
-    const results = [];
-    for (const { id, name, args } of step.calls) {
-      await checkpoint();
-      onTool(name);
-      let output;
-      try {
-        assertToolAvailable(browserTools, name);
-        output = await call(name, args);
-      } catch (error) {
-        output = { error: error.message };
-      }
-      signal.throwIfAborted();
-      results.push({ id, name, output });
-    }
-    messages.push(...adapter.toolReplies(results));
+    if (!cursor.step) await askModel(context, { config, signal, onText: options.onText, save }, cursor);
+    if (!cursor.step.calls.length) return cursor.messages;
+    await finishTools(context, { ...options, save }, cursor);
   }
+}
+
+async function askModel(context, { config, signal, onText, save }, cursor) {
+  const { adapter, checkpoint } = context;
+  await checkpoint();
+  const response = await modelRequest(context, { config, signal }, cursor.messages);
+  const step = adapter.reply(await readModelReply(response));
+  await checkpoint();
+  if (step.text) onText(step.text);
+  cursor.messages.push(step.assistant);
+  cursor.step = step;
+  cursor.results = [];
+  await save(cursor);
 }

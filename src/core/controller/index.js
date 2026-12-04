@@ -1,5 +1,6 @@
 import { finishApproval } from './approvals.js';
 import { call } from './dispatch.js';
+import { restoreSidebar, sidebarCheckpoint } from './sidebar-session.js';
 import { embeddedFrames, shareEmbedded, visualScope } from './scopes.js';
 import {
   attachFiles,
@@ -71,6 +72,8 @@ function bindController(context) {
     connect: connect.bind(null, context),
     waitForTask: waitForTask.bind(null, context),
     disconnect: disconnect.bind(null, context),
+    sidebarCheckpoint: sidebarCheckpoint.bind(null, context),
+    restoreSidebar: restoreSidebar.bind(null, context),
     share: share.bind(null, context),
     shareEmbedded: shareEmbedded.bind(null, context),
     embeddedFrames: embeddedFrames.bind(null, context),

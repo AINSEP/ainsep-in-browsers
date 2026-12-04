@@ -43,7 +43,7 @@
  */
 
 /**
- * Developer tools on the shared page. Log reads return only entries recorded for the given origin.
+ * Developer tools on the shared page. Detailed network reads include all origins observed on the tracked tab.
  * @typedef {object} DevTools
  * @property {(target: object) => Promise<object>} evaluate Run a requested script in the page's main world.
  * @property {(target: object) => Promise<object>} startLog Start recording console messages and network requests.

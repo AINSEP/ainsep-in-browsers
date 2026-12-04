@@ -1,0 +1,247 @@
+import { runAssistant } from './providers.js';
+
+const storageKey = 'ainsepSidebarTasks';
+const alarmName = 'ainsep.sidebar.tasks';
+// One minute is supported by both browser alarm APIs and wakes a suspended background without a panel.
+const alarmMinutes = 1;
+
+function blankChat() {
+  return { messages: [], history: [] };
+}
+
+function snapshot(windows, controller) {
+  return Object.fromEntries(
+    [...windows].map(([windowId, chat]) => [
+      windowId,
+      chat.run ? { ...chat, grant: controller.sidebarCheckpoint(chat.run.owner) } : chat,
+    ]),
+  );
+}
+
+function receipt({ name, args, output }) {
+  const { dispatched, error, tabId } = output;
+  const outcome = dispatched === 'unknown' ? 'unknown' : error ? 'failed' : 'completed';
+  return { name, outcome, tabId: tabId ?? args?.tabId };
+}
+
+function finishReply(chat, signal, error) {
+  if (!error && !signal.aborted) {
+    const result = chat.messages
+      .slice(chat.run.firstReply)
+      .map(({ text }) => text)
+      .join('\n\n');
+    return { outcome: 'completed', result };
+  }
+  const outcome = signal.aborted ? 'stopped' : 'failed';
+  const result = signal.aborted ? 'Run stopped.' : error.message;
+  chat.messages.push({ role: 'error', text: result });
+  return { outcome, result };
+}
+
+function saveCursor({ persist, history }, run) {
+  let reported = 0;
+  return async (cursor) => {
+    run.cursor = cursor;
+    await persist();
+    if (run.steps.length === reported) return;
+    // Session storage is the source of truth for resumption. A history write failure cannot repeat a browser action.
+    reported = run.steps.length;
+    await history.progress(run).catch(() => {});
+  };
+}
+
+async function execute(context, chat, signal) {
+  const { session, capabilities, controller, fetcher } = context;
+  const { run } = chat;
+  try {
+    const { ainsepModel: config } = await session.get('ainsepModel');
+    if (!config || modelIdentity(config) !== run.model)
+      throw new Error('The model settings changed. Start a new task.');
+    chat.history = await runAssistant(
+      { capabilities },
+      {
+        config,
+        history: chat.history,
+        prompt: run.prompt,
+        resume: run.cursor,
+        fetcher,
+        signal,
+        beforeStep: () => controller.waitForTask(run.owner, signal),
+        save: saveCursor(context, run),
+        call: (name, args) => controller.call(run.owner, name, { args: capabilities.validateCall(name, args), signal }),
+        onText: (text) => chat.messages.push({ role: 'assistant', text }),
+        onTool: (name) => {
+          run.tool = name;
+        },
+        onReceipt: (result) => run.steps.push(receipt(result)),
+      },
+    );
+    return finishReply(chat, signal);
+  } catch (error) {
+    return finishReply(chat, signal, error);
+  }
+}
+
+function modelIdentity({ provider, endpoint, model }) {
+  return JSON.stringify([provider, endpoint, model]);
+}
+
+function runInBackground({ context, active, history, onIdle }, chat, abort = new AbortController()) {
+  const { run } = chat;
+  if (active.has(run.owner)) return;
+  const work = (async () => {
+    run.final ??= await execute(context, chat, abort.signal);
+    await context.persist();
+    await history.finish({ id: run.id, owner: run.owner, steps: run.steps, ...run.final });
+    delete chat.run;
+    delete chat.grant;
+    await context.persist();
+  })();
+  active.set(run.owner, { abort, work });
+  void work
+    .catch(() => {})
+    .finally(() => {
+      active.delete(run.owner);
+      if (!chat.run) onIdle(run.owner);
+    });
+}
+
+async function restoreChat({ history, controller }, chat) {
+  const { run, grant } = chat;
+  if (!run) return;
+  if (!(await history.restore(run))) {
+    delete chat.run;
+    delete chat.grant;
+    return;
+  }
+  controller.connect(run.owner, 'Ainsep sidebar');
+  await controller.restoreSidebar(run.owner, grant);
+}
+
+function makeStore(session, controller, notify) {
+  const windows = new Map();
+  let tail = Promise.resolve();
+  function persist() {
+    const saved = structuredClone(snapshot(windows, controller));
+    const next = tail.then(() => session.set({ [storageKey]: saved }));
+    tail = next.catch(() => {});
+    return next.then(notify);
+  }
+  async function load(restore) {
+    const stored = await session.get(storageKey);
+    for (const [windowId, chat] of Object.entries(stored[storageKey] ?? {})) {
+      windows.set(Number(windowId), chat);
+      await restore(chat);
+    }
+  }
+  return { windows, persist, load };
+}
+
+function taskAlarm(alarms, windows) {
+  return [...windows.values()].some(({ run }) => run)
+    ? alarms.create(alarmName, { delayInMinutes: alarmMinutes, periodInMinutes: alarmMinutes })
+    : alarms.clear(alarmName);
+}
+
+async function startTask({ windows, history, session, alarms, persist, launch }, { windowId, owner, prompt }) {
+  const { ainsepModel: config } = await session.get('ainsepModel');
+  if (!config) throw new Error('Choose a model before sending a message.');
+  const chat = windows.get(windowId) ?? blankChat();
+  const original = { ...chat, messages: [...chat.messages] };
+  const run = { owner, prompt, firstReply: chat.messages.length + 1, model: modelIdentity(config), steps: [] };
+  chat.run = run;
+  windows.set(windowId, chat);
+  try {
+    run.id = await history.begin({ owner, prompt });
+    chat.messages.push({ role: 'user', text: prompt });
+    await taskAlarm(alarms, windows);
+    await persist();
+  } catch (error) {
+    windows.set(windowId, original);
+    if (run.id) await history.finish({ id: run.id, owner, outcome: 'failed', result: error.message });
+    throw error;
+  }
+  launch(chat);
+}
+
+function currentChat(windows, windowId) {
+  const chat = windows.get(windowId);
+  if (!chat) return undefined;
+  return { messages: chat.messages, running: Boolean(chat.run), tool: chat.run?.tool };
+}
+
+function startTaskOnce({ windows, starting, launch, onIdle, history, session, alarms, persist }, input) {
+  const { windowId, owner } = input;
+  if (starting.has(windowId) || windows.get(windowId)?.run)
+    return Promise.reject(new Error('This sidebar already has a running task.'));
+  const abort = new AbortController();
+  // Reserve the owner before the first storage read so closing the panel cannot disconnect a starting run.
+  const work = startTask({ windows, history, session, alarms, persist, launch: (chat) => launch(chat, abort) }, input);
+  starting.set(windowId, { abort, owner, work });
+  return work.finally(() => {
+    starting.delete(windowId);
+    if (!windows.get(windowId)?.run) onIdle(owner);
+  });
+}
+
+function taskOwners({ windows, starting }, owner) {
+  return (
+    [...starting.values()].some((task) => task.owner === owner) ||
+    [...windows.values()].some(({ run }) => run?.owner === owner)
+  );
+}
+
+async function clearTask({ windows, starting, active, persist }, windowId) {
+  const pending = starting.get(windowId);
+  pending?.abort.abort();
+  await pending?.work.catch(() => {});
+  const owner = windows.get(windowId)?.run?.owner;
+  const work = active.get(owner);
+  work?.abort.abort();
+  await work?.work;
+  windows.delete(windowId);
+  await persist();
+}
+
+export function createSidebarTasks({ storage: { session }, alarms, capabilities }, options) {
+  const { controller, history, notify, onIdle, fetcher } = options;
+  const { windows, persist, load } = makeStore(session, controller, notify);
+  const active = new Map();
+  const starting = new Map();
+  const services = { history, controller };
+  const context = { session, capabilities, controller, persist, fetcher, history };
+  const launch = (chat, abort) => runInBackground({ context, active, history, onIdle }, chat, abort);
+  const resume = () => {
+    for (const [windowId, chat] of windows) if (!starting.has(windowId) && chat.run) launch(chat);
+  };
+  let hydrated = false;
+  const ready = load((chat) => restoreChat(services, chat)).then(() => {
+    hydrated = true;
+  });
+  const state = { windows, starting };
+  return {
+    ready,
+    hasOwner: (owner) => taskOwners(state, owner),
+    owner: (windowId) => windows.get(windowId)?.run?.owner ?? starting.get(windowId)?.owner,
+    state: (windowId) => currentChat(windows, windowId),
+    start: (input) => startTaskOnce({ ...state, history, session, alarms, persist, launch, onIdle }, input),
+    clear: (windowId) => clearTask({ ...state, active, persist }, windowId),
+    stop: () => {
+      for (const { abort } of [...starting.values(), ...active.values()]) abort.abort();
+    },
+    checkpoint() {
+      if (hydrated && [...windows.values()].some(({ run }) => run?.id)) return persist();
+    },
+    async restore() {
+      await ready;
+      await taskAlarm(alarms, windows);
+      resume();
+    },
+    async onAlarm({ name }) {
+      if (name !== alarmName) return;
+      await ready;
+      resume();
+      if (!active.size) await taskAlarm(alarms, windows);
+    },
+  };
+}

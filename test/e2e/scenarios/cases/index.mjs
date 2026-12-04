@@ -6,6 +6,7 @@ import { manualActionGuard } from './manual-action-guard.mjs';
 import { pageRecording } from './page-recording.mjs';
 import { staleElementIdentity } from './stale-element-identity.mjs';
 
+import { backgroundSidebar } from './background-sidebar.mjs';
 import { browserSwitch } from './browser-switch.mjs';
 import { captureGeometry } from './capture-geometry.mjs';
 import { crossSiteNavigation } from './cross-site-navigation.mjs';
@@ -31,6 +32,7 @@ export const scenarios = [
   selectors,
   pauseTask,
   networkDetails,
+  backgroundSidebar,
   ...parity,
   dialogsAndLeases,
   batchAndFormDeadlines,

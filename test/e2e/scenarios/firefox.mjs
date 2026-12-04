@@ -125,7 +125,7 @@ function bindContext(send, context) {
       ],
     });
   }
-  return { evaluate, click, navigate };
+  return { evaluate, click, navigate, close: () => send('browsingContext.close', { context }) };
 }
 
 async function openContext(send, url) {
@@ -161,7 +161,9 @@ export async function startFirefox(session, manifest) {
   const send = await startProtocol(session);
   const installed = await send('webExtension.install', { extensionData: { type: 'path', path: session.extension } });
   assert.equal(installed.extension, extensionId, 'Firefox installed an unexpected extension.');
-  const panel = await openContext(send, `moz-extension://${extensionUuid}/${manifest.sidebar_action.default_panel}`);
+  const openPanel = () =>
+    openContext(send, `moz-extension://${extensionUuid}/${manifest.sidebar_action.default_panel}`);
+  const panel = await openPanel();
   async function findPage(url) {
     const { context } = await session.runtime.waitFor(async () => {
       const { contexts } = await send('browsingContext.getTree', {});
@@ -169,5 +171,5 @@ export async function startFirefox(session, manifest) {
     }, 'the agent-opened Firefox tab');
     return bindContext(send, context);
   }
-  return { findPage, panel, target: 'firefox', profile, nativeHost: nativeHost(session, profile) };
+  return { findPage, panel, openPanel, target: 'firefox', profile, nativeHost: nativeHost(session, profile) };
 }

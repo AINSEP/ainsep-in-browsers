@@ -2,7 +2,7 @@ import { append, createActivity, maxEntries, readActivity, trackingResult } from
 import { clip } from '../core/bounded-text.js';
 import { acquireDebugger } from './debugger-lease.js';
 import { verifyDocument } from '../core/scoped-document.js';
-import { describeRequest, describeResponse, enableNetworkDetails, readResponseBody } from './network-details.js';
+import { describeRequest, describeResponse, readResponseBody } from './network-details.js';
 
 // Long enough for a typical message with its stack trace.
 const maxTextLength = 2000;
@@ -35,6 +35,7 @@ function createState(startedAt) {
     latestConsole: -Infinity,
     replayCutoff: -Infinity,
     detailed: false,
+    childTargets: new Map(),
   };
 }
 
@@ -172,6 +173,9 @@ const handlers = {
   'Runtime.consoleAPICalled': (state, event) => recordConsole(state, event.executionContextId, consoleEntry(event)),
   'Runtime.exceptionThrown': exceptionThrown,
   'Runtime.exceptionRevoked': exceptionRevoked,
+};
+
+const networkHandlers = {
   'Network.requestWillBeSent': requestStarted,
   'Network.responseReceived': (state, event) => {
     const request = state.requests.get(event.requestId);
@@ -192,11 +196,66 @@ async function releaseConsoleObjects({ send }) {
   }
 }
 
+const autoAttach = {
+  autoAttach: true,
+  flatten: true,
+  waitForDebuggerOnStart: false,
+  // Keep network capture in the shared tab, including its out-of-process frames and dedicated workers.
+  filter: [{ type: 'iframe' }, { type: 'worker' }, { exclude: true }],
+};
+
+async function enableNetworkDetails(state) {
+  if (state.enablingDetails) return state.enablingDetails;
+  state.enablingDetails = (async () => {
+    // Chrome applies its default body buffers when enabled without a size override.
+    await state.lease.send('Network.enable');
+    state.detailed = true;
+    await state.lease.send('Target.setAutoAttach', autoAttach);
+    state.detailsReady = true;
+  })().catch((error) => {
+    state.enablingDetails = undefined;
+    throw error;
+  });
+  return state.enablingDetails;
+}
+
+async function attachNetworkChild(state, sessionId) {
+  const send = (method, params) => state.lease.send(method, params, sessionId);
+  state.childTargets.set(sessionId, {
+    network: state.network,
+    requests: new Map(),
+    detailed: true,
+    lease: { send },
+  });
+  try {
+    await send('Network.enable');
+    await send('Target.setAutoAttach', autoAttach);
+  } catch {
+    // A frame or worker can exit before Chrome processes the enable commands.
+    state.childTargets.delete(sessionId);
+  }
+}
+
+function trackDebuggerEvent(state, { sessionId }, { method, params }) {
+  const target = sessionId ? state.childTargets.get(sessionId) : state;
+  if (!target) return;
+  if (method === 'Target.attachedToTarget' && state.detailed) {
+    void attachNetworkChild(state, params.sessionId);
+  } else if (method === 'Target.detachedFromTarget') {
+    state.childTargets.delete(params.sessionId);
+  } else if (Object.hasOwn(networkHandlers, method)) {
+    networkHandlers[method](target, params);
+  } else if (!sessionId && Object.hasOwn(handlers, method)) {
+    handlers[method](state, params);
+  }
+}
+
 function cleanupLog(state, { send, shared }) {
   if (!shared) return;
   return Promise.all([
     state.enablingRuntime && send('Runtime.disable'),
     state.enablingNetwork && send('Network.disable'),
+    state.detailed && send('Target.setAutoAttach', { ...autoAttach, autoAttach: false }),
     state.enablingRuntime && releaseConsoleObjects({ send }),
   ]);
 }
@@ -222,9 +281,7 @@ async function startLog(api, logs, { target, now }) {
   /** @type {ReturnType<typeof createState> & {lease?: Awaited<ReturnType<typeof acquireDebugger>>}} */
   const state = createState(now());
   const listener = (debuggee, method, params) => {
-    if (debuggee.tabId === tabId && !debuggee.sessionId && Object.hasOwn(handlers, method)) {
-      handlers[method](state, params ?? {});
-    }
+    if (debuggee.tabId === tabId) trackDebuggerEvent(state, debuggee, { method, params: params ?? {} });
   };
   const forget = () => {
     api.debugger.onEvent.removeListener(listener);
@@ -265,7 +322,7 @@ async function startLog(api, logs, { target, now }) {
 function readLog(state, query) {
   // The tracker copies text as events arrive, so the remote console objects can be released on every read.
   if (state) void releaseConsoleObjects(state.lease);
-  if (query.detail && state && !state.detailed) {
+  if (query.detail && state && !state.detailsReady) {
     return enableNetworkDetails(state).then(() => readActivity(state, query));
   }
   return readActivity(state, query);

@@ -25,13 +25,15 @@ test('task history serializes concurrent owners and restores prompts, steps, tab
     history.begin({ owner: 'two', prompt: 'Second' }),
   ]);
   const step = { name: 'browser_open', tabId: 7, outcome: 'completed' };
-  await history.step({ id: one, owner: 'one', step });
-  assert.equal(history.step({ id: one, owner: 'two', step }), undefined);
-  await history.step({ id: one, owner: 'one', step });
   const failed = { name: 'browser_list_tabs', outcome: 'failed' };
-  await history.step({ id: one, owner: 'one', step: failed });
   assert.equal((await history.list())[0].outcome, 'running');
-  await history.finish({ id: one, owner: 'one', outcome: 'completed' });
+  await history.finish({
+    id: one,
+    owner: 'one',
+    outcome: 'completed',
+    result: 'Saved reply',
+    steps: [step, step, failed],
+  });
   await assert.rejects(history.finish({ id: one, owner: 'two', outcome: 'completed' }), /no longer running/);
   await assert.rejects(history.finish({ id: two, owner: 'one', outcome: 'invalid' }), /Invalid task outcome/);
   const [interrupted, completed] = await open().list();
@@ -43,6 +45,7 @@ test('task history serializes concurrent owners and restores prompts, steps, tab
     steps: [step, step, failed],
     tabs: [7],
     outcome: 'completed',
+    result: 'Saved reply',
   });
   assert.deepEqual(interrupted, {
     id: two,
@@ -56,7 +59,7 @@ test('task history serializes concurrent owners and restores prompts, steps, tab
   assert.equal((await history.list())[0].outcome, 'running');
   history.disconnect('two');
   assert.equal((await history.list())[0].outcome, 'interrupted');
-  assert.equal(onChange.mock.callCount(), 6);
+  assert.equal(onChange.mock.callCount(), 3);
 });
 
 test('storage failure leaves the queue usable and an invalid prompt never persists', async (t) => {

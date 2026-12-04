@@ -41,7 +41,7 @@ test('the extension worker binds only its own sidebar and releases session grant
   const settings = {};
   const api = {
     action: {},
-    alarms: { onAlarm: eventSource() },
+    alarms: { onAlarm: eventSource(), clear: async () => {} },
     debugger: { onEvent: eventSource(), onDetach: eventSource() },
     permissions: { contains: async () => true, onRemoved: eventSource() },
     runtime: {
@@ -54,6 +54,7 @@ test('the extension worker binds only its own sidebar and releases session grant
     },
     sidePanel: { setPanelBehavior: t.mock.fn(async () => {}) },
     storage: {
+      session: { get: async () => ({}) },
       local: {
         get: async (key) => ({ [key]: settings[key] }),
         set: async (update) => Object.assign(settings, update),
@@ -129,10 +130,10 @@ for (const namespace of ['browser', 'chrome']) test(`the Firefox event page bind
   const api = {
     action: { onClicked },
     sidebarAction: { open },
-    alarms: { onAlarm: eventSource() },
+    alarms: { onAlarm: eventSource(), clear: async () => {} },
     permissions: { onRemoved: eventSource() },
     runtime: { getURL: (file) => addon + file, onConnect, onStartup: eventSource(), onMessage: eventSource() },
-    storage: { local: { get: async () => ({}) } },
+    storage: { session: { get: async () => ({}) }, local: { get: async () => ({}) } },
     tabs: {
       onRemoved: eventSource(), onUpdated: eventSource(), onActivated: eventSource(),
       query: async () => [],
@@ -190,18 +191,21 @@ function backgroundPorts(t, visual, dialogs) {
     },
     events,
     capabilities: capabilityProfile('chrome'),
-    storage: { local: { get: async () => ({}), set: async () => {} } },
+    storage: { session: { get: async () => ({}) }, local: { get: async () => ({}), set: async () => {} } },
+    alarms: { clear: async () => {} },
     ui: { installActionBehavior: t.mock.fn() },
     recording: visual && { create: () => visual },
     dialogs: dialogs && (() => dialogs),
   };
   const onMessage = eventSource();
   const messages = [];
+  const onClose = eventSource();
   let sequence = 0;
   const port = {
     post: t.mock.fn((message) => messages.push(message)),
     onMessage: onMessage.addListener,
-    onClose: eventSource().addListener,
+    onClose: onClose.addListener,
+    close: () => onClose.emit(),
   };
   const request = async (type, fields = {}) => {
     const id = ++sequence;
@@ -339,4 +343,47 @@ test('a controller with no recording port reports that the operation is unavaila
   await emitters.PanelConnect.emit(port);
   assert.equal((await request('call', { name: 'browser_record', args: { action: 'start', tabId: tab.id } })).error,
     'This tool is unavailable in this browser.');
+});
+
+test('logs a task alarm failure without exposing a thrown value', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const { ports } = backgroundPorts(t);
+  ports.storage.session.get = async () => { throw null; };
+  startBackground(ports);
+  await setImmediate();
+  assert.deepEqual(logged.mock.calls.map(({ arguments: args }) => args), [['Sidebar task storage failed.']]);
+});
+
+test('the background releases detached task owners and preserves attached ones', async (t) => {
+  const { ports, emitters, request, port, tab } = backgroundPorts(t);
+  const model = { provider: 'openai', endpoint: 'https://fixture.test/model', model: 'fixture' };
+  const local = {};
+  ports.storage.local = {
+    get: async (key) => ({ [key]: structuredClone(local[key]) }),
+    set: async (items) => Object.assign(local, structuredClone(items)),
+  };
+  ports.storage.session = { get: async () => ({ ainsepModel: model }), set: async () => {} };
+  ports.alarms.create = async () => {};
+  const followUp = Promise.withResolvers();
+  const fetcher = t.mock.fn(async () => new Response('{"choices":[{"message":{"content":"Done"}}]}'));
+  fetcher.mock.mockImplementationOnce(() => followUp.promise, 1);
+  let n = 0;
+  startBackground(ports, { fetcher, newId: () => String(++n) });
+  await emitters.PanelConnect.emit(port);
+  await request('share', { tabId: tab.id, origin: new URL(tab.url).origin });
+  await request('start-chat', { prompt: 'Complete while open', windowId: 7 });
+  await setImmediate();
+  const { result: state } = await request('state', { windowId: 7 });
+  assert.equal(state.tasks[0].outcome, 'completed');
+  assert.equal(state.active.owner, state.panel);
+
+  await request('start-chat', { prompt: 'Complete while closed', windowId: 7 });
+  port.close();
+  followUp.resolve(new Response('{"choices":[{"message":{"content":"Done while closed"}}]}'));
+  await setImmediate();
+  const next = backgroundPorts(t);
+  await emitters.PanelConnect.emit(next.port);
+  const { result: reopened } = await next.request('state', { windowId: 7 });
+  assert.equal(reopened.active.owner, undefined);
+  assert.equal(reopened.tasks[0].result, 'Done while closed');
 });

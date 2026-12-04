@@ -116,8 +116,6 @@ for (const storageOutcome of ['saved settings', 'storage error']) {
   });
 }
 
-const completion = (message) => ({ ok: true, json: async () => ({ choices: [{ message }] }) });
-
 function chatRows(ui) {
   return [...ui.node('messages').children].map((row) => [row.dataset.role, row.textContent]);
 }
@@ -127,243 +125,100 @@ function prompt(ui, text) {
   ui.event('prompt-form', 'submit');
 }
 
-test('chat submits on Enter, renders tool progress and replies, and retains then clears history', async (t) => {
-  const fetch = t.mock.method(globalThis, 'fetch', async () => completion({ content: 'Second answer' }));
-  fetch.mock.mockImplementationOnce(async () =>
-    completion({
-      content: 'Checking the tab',
-      tool_calls: [{ id: 'tool-1', function: { name: 'browser_snapshot', arguments: '{"tabId":17}' } }],
-    }),
-  );
-  fetch.mock.mockImplementationOnce(async () => completion({ content: 'First answer' }), 1);
+test('chat sends prompts to the background and renders progress, pause, stop and Clear', async (t) => {
   const ui = await panel(t, { ports: { storage: { session: { get: async () => ({ ainsepModel: model }) } } } });
   await ui.clock.run(30);
-  assert.equal(ui.node('model').value, model.model, 'Restoration fills the model field');
-  assert.equal(ui.node('endpoint').value, model.endpoint, 'Restoration fills the compatible endpoint');
-  ui.env.respond = ({ type }) => (type === 'call' ? undefined : ui.defaultReply({ type }));
-
+  assert.equal(ui.node('model').value, model.model);
   ui.node('prompt').value = '  What is on the tab?  ';
-  assert.equal(ui.key('prompt', 'a'), true, 'Ordinary editing keystrokes are left alone');
-  assert.equal(ui.key('prompt', 'Enter', { shiftKey: true }), true, 'Shift+Enter can insert a newline');
-  assert.equal(ui.key('prompt', 'Enter', { isComposing: true }), true, 'Enter can finish an IME composition');
-  assert.equal(ui.key('prompt', 'Enter', { repeat: true }), false, 'Repeated Enter does not insert a newline');
-  assert.equal(fetch.mock.callCount(), 0, 'Editing, composition and repeats do not submit');
+  assert.equal(ui.key('prompt', 'a'), true);
+  assert.equal(ui.key('prompt', 'Enter', { shiftKey: true }), true);
+  assert.equal(ui.key('prompt', 'Enter', { isComposing: true }), true);
+  assert.equal(ui.key('prompt', 'Enter', { repeat: true }), false);
+  assert.deepEqual(ui.commands(), []);
 
-  assert.equal(ui.key('prompt', 'Enter'), false, 'Plain Enter submits without inserting a newline');
-  assert.equal(ui.text('chat-status'), 'Waiting for the model…', 'A pending model request shows progress');
-  assert.equal(ui.node('send').disabled, true, 'Sending is disabled during the run');
+  assert.equal(ui.key('prompt', 'Enter'), false);
+  assert.equal(ui.text('chat-status'), 'Waiting for the model…');
+  assert.equal(ui.node('send').disabled, true);
   await settle();
-  assert.equal(ui.text('chat-status'), 'snapshot', 'Tool progress is shown without the browser prefix');
-  assert.deepEqual(
-    ui.commands(),
-    [{ type: 'call', name: 'browser_snapshot', args: { tabId: 17 } }],
-    'The model call is forwarded through the panel channel',
-  );
-  const { id } = ui.messages.at(-1);
+  assert.deepEqual(ui.commands(), [{ type: 'start-chat', prompt: 'What is on the tab?' }]);
+  assert.equal(ui.node('prompt').value, '');
+  const messages = [
+    { role: 'user', text: 'What is on the tab?' },
+    { role: 'assistant', text: 'Looking' },
+  ];
+  await ui.refresh({ ...ui.env.state, chat: { messages, running: true } });
+  assert.equal(ui.text('chat-status'), 'Waiting for the model…');
+  await ui.refresh({ ...ui.env.state, chat: { messages, running: true, tool: 'browser_page_text' } });
+  assert.equal(ui.text('chat-status'), 'page text');
+  prompt(ui, 'Another question');
   ui.event('clear', 'click');
-  ui.node('prompt').value = 'Another question';
-  assert.equal(ui.key('prompt', 'Enter'), false, 'Enter while busy is consumed without submitting');
-  assert.equal(ui.event('prompt-form', 'submit'), false, 'The submit handler also guards an active run');
-  assert.equal(fetch.mock.callCount(), 1, 'Neither submit path starts another run while busy');
-  assert.deepEqual(
-    chatRows(ui),
-    [
-      ['user', 'What is on the tab?'],
-      ['assistant', 'Checking the tab'],
-    ],
-    'Clearing during a run preserves the question and partial answer',
-  );
-
-  ui.channels[0].receive({ id, result: { frames: [] } });
-  await settle();
-  assert.equal(ui.text('chat-status'), model.model, 'Completion restores the selected model status');
-  assert.equal(ui.node('send').disabled, false, 'Completion enables sending');
-  assert.equal(ui.node('clear').disabled, false, 'Completion enables clearing messages');
-  assert.deepEqual(
-    chatRows(ui).at(-1),
-    ['assistant', 'First answer'],
-    'The completed answer is added to the transcript',
-  );
-
-  ui.event('prompt-form', 'submit');
-  await settle();
-  const followUp = JSON.parse(fetch.mock.calls.at(-1).arguments[1].body).messages;
-  assert.equal(followUp[1].content, 'What is on the tab?', 'Follow-up requests include prior chat history');
-  assert.equal(followUp.at(-1).content, 'Another question', 'The pending question was preserved while chat was busy');
-  ui.click('clear');
-  assert.deepEqual(chatRows(ui), [], 'Clear empties the transcript');
-  assert.equal(ui.node('clear').disabled, true, 'Clear is disabled once the transcript is empty');
-  prompt(ui, 'Fresh question');
-  await settle();
-  const fresh = JSON.parse(fetch.mock.calls.at(-1).arguments[1].body).messages;
-  assert.deepEqual(
-    fresh.slice(1),
-    [{ role: 'user', content: 'Fresh question' }],
-    'Clear also discards history sent to the model',
-  );
-});
-
-test('stopping chat cancels an in-flight tool even when the cancel post fails', async (t) => {
-  const fetch = t.mock.method(globalThis, 'fetch', async () =>
-    completion({
-      tool_calls: [{ id: 'tool-1', function: { name: 'browser_snapshot', arguments: '{}' } }],
-    }),
-  );
-  const ui = await panel(t, { ports: { storage: { session: { get: async () => ({ ainsepModel: model }) } } } });
-  await ui.clock.run(30);
-  ui.env.respond = ({ type }) => {
-    if (type === 'call') return undefined;
-    if (type === 'cancel') throw new Error('Channel rejected cancel');
-    return ui.defaultReply({ type });
-  };
-  prompt(ui, 'Inspect the tab');
-  await settle();
-  const { id } = ui.messages.at(-1);
-  ui.click('stop');
-  await settle();
-  assert.deepEqual(
-    ui.commands().slice(-2),
-    [{ type: 'cancel', callId: id }, { type: 'stop' }],
-    'Stop cancels the tool request before sending the general stop',
-  );
-  assert.equal(fetch.mock.calls[0].arguments[1].signal.aborted, true, 'The provider request signal is aborted');
-  assert.deepEqual(chatRows(ui).at(-1), ['error', 'Run stopped.'], 'Cancel post failure still ends the local run');
-  assert.equal(ui.node('send').disabled, false, 'Stopping restores the chat controls');
-  ui.channels[0].receive({ id, result: {} });
-  assert.equal(fetch.mock.callCount(), 1, 'The cancelled run ignores any late tool response');
-});
-
-test('saving a model aborts the old provider request and uses the replacement model', async (t) => {
-  const fetch = t.mock.method(globalThis, 'fetch', async () => completion({ content: 'Replacement answer' }));
-  fetch.mock.mockImplementationOnce(
-    (_url, { signal }) =>
-      new Promise((_resolve, reject) => {
-        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-      }),
-  );
-  const set = t.mock.fn(async () => {});
-  const ui = await panel(t, { ports: { storage: { session: { get: async () => ({ ainsepModel: model }), set } } } });
-  await ui.clock.run(30);
-  prompt(ui, 'Old request');
-  await settle();
-  enterModel(ui, { model: 'replacement' });
-  await settle();
-  assert.equal(fetch.mock.calls[0].arguments[1].signal.aborted, true, 'Saving aborts the active provider request');
-  assert.equal(set.mock.callCount(), 1, 'Saving persists the replacement credentials once');
-  prompt(ui, 'New request');
-  await settle();
-  const sent = JSON.parse(fetch.mock.calls.at(-1).arguments[1].body);
-  assert.equal(sent.model, 'replacement', 'The next request uses the replacement model');
-  assert.deepEqual(
-    sent.messages.slice(1),
-    [{ role: 'user', content: 'New request' }],
-    'Model changes reset prior history',
-  );
-});
-
-test('reports a failed model response and an incomplete saved configuration', async (t) => {
-  const fetch = t.mock.method(globalThis, 'fetch', async () => ({ ok: false, status: 503 }));
-  const ui = await panel(t, {
-    ports: {
-      storage: {
-        session: {
-          get: async () => ({ ainsepModel: { ...model, model: undefined } }),
-          set: async () => {},
-        },
-      },
-    },
-  });
-  await ui.clock.run(30);
-  prompt(ui, 'Try the saved model');
-  await settle();
-  assert.deepEqual(
-    chatRows(ui).at(-1),
-    ['error', 'Enter a model ID.'],
-    'An incomplete saved configuration fails before fetching',
-  );
-  assert.equal(ui.text('chat-status'), '', 'An absent model name leaves the status blank after the run');
-  assert.equal(fetch.mock.callCount(), 0, 'An invalid configuration never calls a provider');
-  enterModel(ui);
-  await settle();
-  prompt(ui, 'Retry with settings');
-  await settle();
-  assert.deepEqual(
-    chatRows(ui).at(-1),
-    ['error', 'Model request failed (HTTP 503). Check the model and credentials.'],
-    'Provider failures surface without a cancellation message',
-  );
-});
-
-test('pause and resume keep an active sidebar task waiting at its next checkpoint', async (t) => {
-  const completed = deferred();
-  const fetch = t.mock.method(globalThis, 'fetch', () => completed.promise);
-  const ui = await panel(t, { ports: { storage: { session: { get: async () => ({ ainsepModel: model }) } } } });
-  await ui.clock.run(30);
-  let paused = false;
-  ui.env.respond = ({ type, args }) => {
-    if (type === 'wait-task' && paused) return undefined;
-    if (type !== 'call') return ui.defaultReply({ type });
-    paused = args.action === 'pause_task';
-    return { result: { paused } };
-  };
-  prompt(ui, 'Wait for me');
-  await settle();
-  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(ui.commands().length, 1);
   assert.equal(ui.node('pause-task').hidden, false);
-  ui.event('pause-task', 'click');
+
+  ui.env.respond = ({ type, args }) =>
+    type === 'call' ? { result: { paused: args.action === 'pause_task' } } : ui.defaultReply({ type });
+  ui.click('pause-task');
   await settle();
   assert.equal(ui.text('pause-task'), 'Resume task');
-  completed.resolve(completion({ content: 'Completed after resume' }));
-  await settle();
-  assert.equal(ui.node('send').disabled, true);
-  const checkpoint = ui.messages.at(-1);
-  assert.equal(checkpoint.type, 'wait-task');
-  ui.event('pause-task', 'click');
+  ui.click('pause-task');
   await settle();
   assert.equal(ui.text('pause-task'), 'Pause task');
-  ui.channels[0].receive({ id: checkpoint.id });
+  ui.click('stop');
   await settle();
-  assert.equal(ui.node('pause-task').hidden, true);
-  assert.deepEqual(chatRows(ui).at(-1), ['assistant', 'Completed after resume']);
-});
-
-test('sidebar records task state and renders prior tasks in Activity', async (t) => {
-  const fetch = t.mock.method(globalThis, 'fetch', async () => completion({ content: 'Result' }));
-  fetch.mock.mockImplementationOnce(async () =>
-    completion({ tool_calls: [{ id: 'fixture', function: { name: 'browser_list_tabs', arguments: '{}' } }] }),
-  );
-  const ui = await panel(t, { ports: { storage: { session: { get: async () => ({ ainsepModel: model }) } } } });
-  await ui.clock.run(30);
-  ui.env.respond = ({ type }) => {
-    if (type === 'begin-task') return { result: 'task' };
-    if (type === 'call') return { result: { tabs: [] } };
-    return ui.defaultReply({ type });
-  };
-  prompt(ui, 'Remember my task');
-  await settle();
-  const call = ui.messages.find(({ type }) => type === 'call');
-  assert.equal(call.taskId, 'task');
-  const finish = ui.messages.find(({ type }) => type === 'finish-task');
-  assert.equal(finish.taskId, 'task');
-  assert.equal(finish.outcome, 'completed');
+  assert.equal(ui.commands().at(-1).type, 'stop');
   await ui.refresh({
     ...ui.env.state,
+    chat: { messages: [...messages, { role: 'error', text: 'Run stopped.' }], running: false },
+  });
+  assert.deepEqual(chatRows(ui), [
+    ['user', 'What is on the tab?'],
+    ['assistant', 'Looking'],
+    ['error', 'Run stopped.'],
+  ]);
+  assert.equal(ui.node('send').disabled, false);
+  assert.equal(ui.node('pause-task').hidden, true);
+  ui.click('clear');
+  await settle();
+  assert.equal(ui.commands().at(-1).type, 'clear-chat');
+  await ui.refresh({ ...ui.env.state, chat: undefined });
+  assert.deepEqual(chatRows(ui), []);
+  assert.equal(ui.node('clear').disabled, true);
+});
+
+test('restores a completed transcript and durable task history when the sidebar reopens', async (t) => {
+  const ui = await panel(t, { ports: { storage: { session: { get: async () => ({ ainsepModel: model }) } } } });
+  await ui.clock.run(30);
+  await ui.refresh({
+    ...ui.env.state,
+    chat: { messages: [{ role: 'assistant', text: 'Saved reply' }], running: false },
     tasks: [
       {
         prompt: '<strong>Prior task A</strong>',
         outcome: 'completed',
+        result: 'Saved reply',
         tabs: [7],
         steps: [{ name: 'browser_click', outcome: 'completed' }],
       },
       { prompt: 'Prior task B', outcome: 'interrupted', tabs: [], steps: [] },
     ],
   });
+  assert.deepEqual(chatRows(ui), [['assistant', 'Saved reply']]);
+  await ui.refresh({
+    ...ui.env.state,
+    chat: { messages: [{ role: 'assistant', text: 'Updated reply' }], running: false },
+  });
+  assert.deepEqual(chatRows(ui), [['assistant', 'Updated reply']]);
   const list = ui.node('task-history');
-  assert.match(list.textContent, /<strong>Prior task A<\/strong> · completedTabs 7browser_click · completed/);
+  assert.match(
+    list.textContent,
+    /<strong>Prior task A<\/strong> · completedTabs 7browser_click · completedSaved reply/,
+  );
   assert.match(list.textContent, /Prior task B · interruptedNo tabs used/);
   assert.equal(list.querySelector('strong'), null);
-  ui.env.respond = ({ type }) => (type === 'begin-task' ? { error: 'Storage' } : ui.defaultReply({ type }));
+  ui.env.respond = ({ type }) => (type === 'start-chat' ? { error: 'Storage' } : ui.defaultReply({ type }));
   prompt(ui, 'Continue after storage failure');
   await settle();
+  assert.equal(ui.text('notice'), 'Storage');
+  assert.equal(ui.node('prompt').value, 'Continue after storage failure');
   assert.equal(ui.node('send').disabled, false);
 });

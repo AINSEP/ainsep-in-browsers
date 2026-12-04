@@ -181,7 +181,7 @@ function activityItem(document, { at, message }) {
   return item;
 }
 
-function historyItem(document, { prompt, tabs, steps, outcome }) {
+function historyItem(document, { prompt, tabs, steps, outcome, result }) {
   const item = document.createElement('li');
   const details = document.createElement('details');
   const summary = document.createElement('summary');
@@ -195,6 +195,11 @@ function historyItem(document, { prompt, tabs, steps, outcome }) {
     list.append(step);
   }
   details.append(summary, scope, list);
+  if (result) {
+    const reply = document.createElement('p');
+    reply.textContent = result;
+    details.append(reply);
+  }
   item.append(details);
   return item;
 }

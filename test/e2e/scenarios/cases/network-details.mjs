@@ -4,21 +4,35 @@ function readHeader(headers, name) {
   return Object.entries(headers).find(([key]) => key.toLowerCase() === name)?.[1];
 }
 
-async function run({ mcp, openFixture, waitFor }) {
-  const { page, tabId } = await openFixture();
-  const input = { tabId, urlPattern: '/network-details' };
-  assert.equal((await mcp.call('browser_network', { ...input, detail: true })).total, 0);
-  const raw = await page.evaluate(`fetch('/network-details', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: 'mock-authorization', 'X-Fixture': 'trace-request' },
-    body: JSON.stringify({ note: 'trace-request', password: 'mock-request-password' }),
-  }).then((response) => response.json())`);
+const post = {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', Authorization: 'mock-authorization', 'X-Fixture': 'trace-request' },
+  body: JSON.stringify({ note: 'trace-request', password: 'mock-request-password' }),
+};
+
+function fetchInFrame(page, { url, frame }) {
+  const request = JSON.stringify({ url, options: post });
+  const origin = JSON.stringify(new URL(frame).origin);
+  return page.evaluate(`new Promise((resolve) => {
+    const iframe = document.createElement('iframe');
+    iframe.src = ${JSON.stringify(frame)};
+    iframe.addEventListener('load', () => iframe.contentWindow.postMessage(${request}, ${origin}), { once: true });
+    addEventListener('message', ({ data }) => resolve(data), { once: true });
+    document.body.append(iframe);
+  })`);
+}
+
+async function verifyRequest({ mcp, waitFor }, { page, tabId }, { url, frame }) {
+  const input = { tabId, urlPattern: url };
+  const raw = await (frame
+    ? fetchInFrame(page, { url, frame })
+    : page.evaluate(`fetch(${JSON.stringify(url)}, ${JSON.stringify(post)}).then(response => response.json())`));
   assert.equal(raw.result, 'trace-result', 'the response stream must reach the page unchanged');
 
   const entry = await waitFor(async () => {
     const { entries } = await mcp.call('browser_network', { ...input, detail: true });
-    const detail = entries[0]?.details;
-    return detail?.responseBody?.unavailable !== 'pending' && detail;
+    const detail = entries.find(({ method }) => method === 'POST')?.details;
+    return detail?.responseBody?.unavailable !== 'pending' && detail?.requestBody && detail;
   }, 'the redacted network details');
   assert.equal(readHeader(entry.requestHeaders, 'x-fixture'), 'trace-request');
   assert.equal(readHeader(entry.requestHeaders, 'authorization'), '[redacted]');
@@ -31,7 +45,23 @@ async function run({ mcp, openFixture, waitFor }) {
     { result: 'trace-result', token: '[redacted]' },
     JSON.stringify(entry.responseBody),
   );
-  assert.equal((await mcp.call('browser_network', input)).entries[0].details, undefined);
+  const { entries } = await mcp.call('browser_network', input);
+  if (!frame) assert.ok(entries.length, 'the metadata read includes requests initiated by the main page');
+  assert.ok(entries.every(({ details }) => details === undefined));
+}
+
+async function run(context) {
+  const { mcp, openFixture, fixture } = context;
+  const tab = await openFixture();
+  const path = '/network-details';
+  const input = { tabId: tab.tabId, urlPattern: path, detail: true };
+  assert.equal((await mcp.call('browser_network', input)).total, 0);
+  await verifyRequest(context, tab, { url: fixture.url(path) });
+  await verifyRequest(context, tab, { url: fixture.otherUrl(path) });
+  await verifyRequest(context, tab, {
+    url: fixture.url(path + '?embedded'),
+    frame: fixture.otherUrl('/network-frame'),
+  });
 }
 
 export const networkDetails = {

@@ -29,6 +29,23 @@ async function begin({ active, edit, newId, now }, { owner, prompt }) {
   return id;
 }
 
+function applySteps(record, steps) {
+  record.steps = steps;
+  record.tabs = [...new Set(steps.map(({ tabId }) => tabId).filter(Boolean))];
+}
+
+async function finish({ active, edit, now }, { id, owner, outcome, result, steps }) {
+  if (!terminalOutcomes.has(outcome)) throw new Error('Invalid task outcome.');
+  await edit((records) => {
+    const index = ownedRun(records, { id, owner });
+    const record = { ...records[index], outcome, finishedAt: now() };
+    if (result) record.result = result;
+    if (steps) applySteps(record, steps);
+    records[index] = record;
+  });
+  active.delete(id);
+}
+
 export function createTaskHistory(storage, { newId, now = Date.now, onChange }) {
   const active = new Map();
   let queue = Promise.resolve();
@@ -49,22 +66,15 @@ export function createTaskHistory(storage, { newId, now = Date.now, onChange }) 
 
   return {
     begin: (input) => begin({ active, edit, newId, now }, input),
-    step({ id, owner, step }) {
-      if (active.get(id) !== owner) return;
-      return edit((records) => {
-        const record = records[ownedRun(records, { id, owner })];
-        record.steps.push(step);
-        if (step.tabId && !record.tabs.includes(step.tabId)) record.tabs.push(step.tabId);
-      });
+    async restore({ id, owner }) {
+      await queue;
+      const records = await readStored();
+      if (!records.some((item) => item.id === id && item.owner === owner && item.outcome === 'running')) return false;
+      active.set(id, owner);
+      return true;
     },
-    async finish({ id, owner, outcome }) {
-      if (!terminalOutcomes.has(outcome)) throw new Error('Invalid task outcome.');
-      await edit((records) => {
-        const index = ownedRun(records, { id, owner });
-        records[index] = { ...records[index], outcome, finishedAt: now() };
-      });
-      active.delete(id);
-    },
+    progress: ({ id, owner, steps }) => edit((records) => applySteps(records[ownedRun(records, { id, owner })], steps)),
+    finish: (input) => finish({ active, edit, now }, input),
     disconnect(owner) {
       for (const [id, panel] of active) {
         if (panel === owner) active.delete(id);
