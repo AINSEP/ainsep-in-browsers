@@ -30,11 +30,12 @@ function pagePort(actionStarted, pageResponse) {
 async function fixture() {
   const actionStarted = Promise.withResolvers();
   const pageResponse = Promise.withResolvers();
+  const browser = pagePort(actionStarted, pageResponse);
   const dialogs = { responses: [], opened: Promise.withResolvers(), observed: undefined, closed: 0 };
   const timers = new Map();
   const control = createController(
     {
-      browser: pagePort(actionStarted, pageResponse),
+      browser,
       dialogs: {
         watch: async () => ({ watching: true }),
         stop: async () => {},
@@ -62,7 +63,7 @@ async function fixture() {
   const manageDialog = (action, text) => call('browser_dialog', { action, ...(text && { text }) });
   control.connect(owner, 'Fixture sidebar');
   await control.share({ tabId, owner, panel: owner, origin });
-  return { control, call, manageDialog, actionStarted, pageResponse, timers, dialogs };
+  return { control, call, manageDialog, actionStarted, pageResponse, timers, dialogs, browser };
 }
 
 async function approval(control, description) {
@@ -121,4 +122,53 @@ test('dialog review bypasses a busy action and an expired decision leaves the di
   assert.equal(dialogs.closed, 1);
   assert.deepEqual(await manageDialog('stop'), { tabId, watching: false });
   assert.equal((await call('browser_snapshot')).tabId, tabId);
+});
+
+test('an embedded action rejects a dialog observed during point mapping', async () => {
+  const { control, call, manageDialog, dialogs, browser } = await fixture();
+  const [root] = await browser.frames();
+  const childOrigin = 'https://embedded.test';
+  const child = {
+    frameId: 1,
+    parentFrameId: root.frameId,
+    parentDocumentId: root.documentId,
+    documentId: 'embedded',
+    documentLifecycle: 'active',
+    url: childOrigin + '/',
+  };
+  browser.frames = async () => [root, child];
+  const point = { x: 10, y: 20 };
+  const requests = [];
+  const { runInPage } = browser;
+  browser.runInPage = async (id, documentId, operation) => {
+    requests.push(operation.kind);
+    if (operation.kind === 'pointer-point') return point;
+    if (operation.kind === 'act') return { dispatched: true };
+    return runInPage(id, documentId, operation);
+  };
+  browser.frameGeometry = async (id, documentId, operation) => {
+    assert.equal(id, tabId);
+    if (documentId === child.documentId) {
+      assert.deepEqual(operation, { kind: 'parent-index', origin: childOrigin });
+      return { index: 0 };
+    }
+    assert.equal(documentId, root.documentId);
+    assert.deepEqual(operation, { kind: 'owner-point', origin, index: 0, point });
+    assert.equal(dialogs.observed, undefined);
+    dialogs.observed = dialog;
+    return { x: 30, y: 50 };
+  };
+  const [embedded] = await control.embeddedFrames(tabId);
+  await control.shareEmbedded({ ...embedded, tabId, enabled: true });
+  await manageDialog('watch');
+  const { frames } = await call('browser_snapshot');
+  const [{ ref }] = frames.find(({ frameId }) => frameId === child.frameId).elements;
+
+  const rejected = assert.rejects(call('browser_click', { ref }), {
+    message: 'Handle the Chrome dialog before using other tools in this tab.',
+  });
+  control.finishApproval((await approval(control, 'Click button “Open prompt”')).id, true);
+  await rejected;
+  assert.equal(dialogs.observed, dialog);
+  assert.deepEqual(requests, ['snapshot', 'snapshot', 'inspect', 'pointer-point']);
 });
