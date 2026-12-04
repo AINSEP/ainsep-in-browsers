@@ -3,9 +3,13 @@ import { createNativeCompanion } from './native-companion.js';
 import { createWorkflows } from './workflows.js';
 import { bindPanelConnections } from './panel-router.js';
 
+function reportWorkflowAlarmError(error) {
+  console.error(error instanceof Error ? error.message : 'Workflow alarm failed.');
+}
+
 function bindWorkflowEvents(events, workflows) {
   events.onAlarm((alarm) => {
-    workflows.onAlarm(alarm).catch(console.error);
+    workflows.onAlarm(alarm).catch(reportWorkflowAlarmError);
   });
   events.onNavigationCompleted((event) => {
     workflows.pageLoaded(event).catch(() => {});
@@ -82,6 +86,6 @@ export function startBackground(ports, options = {}) {
   bindTabEvents(events, { controller, notify, visual, dialogs });
   bindWorkflowEvents(events, workflows);
   ui.installActionBehavior();
-  workflows.restoreAlarms().catch(console.error);
+  workflows.restoreAlarms().catch(reportWorkflowAlarmError);
   void native.restore();
 }

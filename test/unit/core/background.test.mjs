@@ -289,10 +289,21 @@ test('background handles rejected workflow storage, alarms and navigation record
   await emitters.NavigationCompleted.emit({ tabId: tab.id, frameId: 0, documentId: 'new', url: tab.url });
   await emitters.Alarm.emit({ name: 'ainsep.workflow.check' });
   await setImmediate();
-  assert.deepEqual(logged.mock.calls.map(({ arguments: args }) => args), [[fault], [fault]],
-    'log rejected alarm restore and handling while tolerating a vanished recording tab');
+  assert.deepEqual(logged.mock.calls.map(({ arguments: args }) => args), [[fault.message], [fault.message]],
+    'log only the messages when alarm restore and handling reject while tolerating a vanished recording tab');
   ports.browser.tab = browserTab;
   await emitters.NavigationCommitted.emit({ tabId: tab.id, frameId: 0, documentId: 'doc' });
   await emitters.TabRemoved.emit(tab.id);
   assert.equal((await request('state')).result.active.owner, undefined, 'allow dialog cleanup without a pending promise');
+});
+
+test('workflow alarm logging uses a fixed message for a non-Error rejection', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const { ports } = backgroundPorts(t);
+  const readSetting = ports.storage.local.get;
+  ports.storage.local.get = (key) => key === 'ainsepWorkflows' ? Promise.reject(null) : readSetting(key);
+  startBackground(ports);
+  await setImmediate();
+  assert.deepEqual(logged.mock.calls.map(({ arguments: args }) => args), [['Workflow alarm failed.']],
+    'report a non-Error rejection without printing its value or treating it as an Error');
 });
