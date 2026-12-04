@@ -128,7 +128,7 @@ jobs:
             | sha256sum --check
           tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
           export PATH="$RUNNER_TEMP:$PATH"
-          gitleaks git --redact --exit-code 1 --config .gitleaks.toml .
+          gitleaks git --redact --verbose --exit-code 1 --config .gitleaks.toml .
 
       # Reject high or critical advisories in dependencies recorded by any package lock.
       - name: npm audit
@@ -160,7 +160,8 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/semgrep"
           source "$RUNNER_TEMP/semgrep/bin/activate"
-          python3 -m pip install semgrep==1.120.0
+          # Semgrep's tracing imports pkg_resources, which newer setuptools releases dropped.
+          python3 -m pip install 'setuptools<80' semgrep==1.120.0
           baseline=()
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             baseline=(--baseline-commit "${BASELINE_COMMIT:?Missing pull request base SHA}")
