@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, extname, join, relative, sep } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Linter } from 'eslint';
@@ -134,11 +134,19 @@ test('coverage measures all repository modules in scripts apart from the three h
     ['scripts/build-files.mjs', 'scripts/build-imports.mjs', 'scripts/build-manifest.mjs', 'scripts/release.mjs'],
     'the four release sources retain their separate report',
   );
-  const excluded = [...exclusions, ...releaseSources].map((file) => join(root, file));
+  const excluded = exclusions.map((file) => join(root, file));
   const scripts = join(root, 'scripts');
-  const expected = filesIn(scripts).filter((file) => file.endsWith('.mjs') && !excluded.includes(file));
+  const expected = filesIn(scripts).filter(
+    (file) => ['.mjs', '.js', '.cjs'].includes(extname(file)) && !excluded.includes(file),
+  );
   const runtime = runtimeFiles(root).filter((file) => file.startsWith(scripts + sep));
-  assert.deepEqual(runtime, expected.sort(), 'the runtime report measures every other script exactly once');
+  assert.deepEqual(runtime, runtime.toSorted(), 'the runtime script inventory is sorted');
+  const measured = [...runtime, ...releaseSources.map((file) => join(root, file))];
+  assert.deepEqual(
+    measured.sort(),
+    expected.sort(),
+    'the runtime and release reports measure every other script exactly once',
+  );
 });
 
 test('the runtime coverage inventory discovers app files and skips installed dependencies', (t) => {
@@ -153,6 +161,7 @@ test('the runtime coverage inventory discovers app files and skips installed dep
     'apps/first/node_modules/local.js',
     'apps/node_modules/shared.mjs',
     'apps/README.md',
+    'scripts/nested/tool.cjs',
     'scripts/nested/tool.mjs',
     'scripts/nested/tool.js',
     'scripts/release.mjs',
@@ -167,9 +176,14 @@ test('the runtime coverage inventory discovers app files and skips installed dep
 
   assert.deepEqual(
     runtimeFiles(directory),
-    ['apps/first/helper.spec.mjs', 'apps/second/nested/tool.js', 'scripts/nested/tool.mjs', 'src/run.js'].map((file) =>
-      join(directory, file),
-    ),
+    [
+      'apps/first/helper.spec.mjs',
+      'apps/second/nested/tool.js',
+      'scripts/nested/tool.cjs',
+      'scripts/nested/tool.js',
+      'scripts/nested/tool.mjs',
+      'src/run.js',
+    ].map((file) => join(directory, file)),
     'the sorted inventory includes nested app and script modules and skips dependencies, symlinks and release sources',
   );
 });
