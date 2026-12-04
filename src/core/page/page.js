@@ -171,8 +171,8 @@ export function operateOnDocument(operation) {
       || el.getAttribute('name') || role(el));
   }
 
-  function labelContent(el) {
-    return (el.isContentEditable || el instanceof HTMLSelectElement ? '' : labelText(el))
+  function labelContent(el, allowHidden = false) {
+    return (el.isContentEditable || el instanceof HTMLSelectElement ? '' : labelText(el, allowHidden))
       || (el instanceof HTMLInputElement && ['submit', 'button', 'reset'].includes(el.type) ? el.value : '');
   }
 
@@ -1540,7 +1540,14 @@ export function operateOnDocument(operation) {
   }
 
   function treeName(el, fromContent) {
-    return treeCompact(treeExplicitName(el) || (fromContent ? labelContent(el) : ''));
+    return treeCompact(treeExplicitName(el) || (fromContent ? treeContentName(el) : ''));
+  }
+
+  function treeContentName(el) {
+    // Option text sits inside its select, which the label reader skips as field content.
+    if (el instanceof HTMLOptionElement) return el.label;
+    // Like an accessibility tree, a transparent control keeps its name. The tree walk already drops hidden elements.
+    return labelContent(el, true);
   }
 
   function treeValue(el) {

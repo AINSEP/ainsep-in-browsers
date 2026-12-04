@@ -484,6 +484,8 @@ test('schema-shaped DOM reads exclude private controls, off-scope text and cross
   assert.deepEqual(report.omitted, []);
 });
 function runOnDocument(environment) {
+  // Pages provide TextEncoder, which the page tree read sizes its replies with, but a bare VM context does not.
+  environment.TextEncoder ??= TextEncoder;
   return runPageProbe(operateOnDocument, '../../../src/core/page/page.js', environment);
 }
 
