@@ -75,7 +75,10 @@ tester.run('layer-imports', architecture.rules['layer-imports'], {
       layer: 'protocol',
       specifier: '../core/ports.js',
     }),
-    invalidImport('src/core/ports.js', 'import "../webext/ports.js";', { layer: 'core', specifier: '../webext/ports.js' }),
+    invalidImport('src/core/ports.js', 'import "../webext/ports.js";', {
+      layer: 'core',
+      specifier: '../webext/ports.js',
+    }),
     invalidImport('src/webext/ports.js', 'export * from "../firefox/ports.js";', {
       layer: 'webext',
       specifier: '../firefox/ports.js',
@@ -88,7 +91,10 @@ tester.run('layer-imports', architecture.rules['layer-imports'], {
       layer: 'firefox',
       specifier: '../core/../chrome/ports.js',
     }),
-    invalidImport('src/core/ports.js', 'import(`../chrome/ports.js`);', { layer: 'core', specifier: '../chrome/ports.js' }),
+    invalidImport('src/core/ports.js', 'import(`../chrome/ports.js`);', {
+      layer: 'core',
+      specifier: '../chrome/ports.js',
+    }),
     invalidImport('src/core/panel/panel.js', 'import("./%2e%2e/%2e%2e/chrome/panel.js");', {
       layer: 'core',
       specifier: './%2e%2e/%2e%2e/chrome/panel.js',
