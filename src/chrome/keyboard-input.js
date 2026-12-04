@@ -13,7 +13,11 @@ const macCommands = new Map([
   ['Meta+KeyZ', 'undo'],
   ['Meta+Shift+KeyZ', 'redo'],
 ]);
-function keyEvent(type, { key, code, keyCode, text }, modifiers) {
+function keyEvent(
+  type,
+  /** @type {{key: string, code: string, keyCode: number, text?: string}} */ { key, code, keyCode, text },
+  modifiers,
+) {
   return { type, key, code, windowsVirtualKeyCode: keyCode, modifiers, ...(type === 'keyDown' && { text }) };
 }
 

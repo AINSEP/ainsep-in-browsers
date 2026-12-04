@@ -1,9 +1,18 @@
 export const maxClipDuration = 120_000;
 const maxNavigationWait = 8_000;
 
+/**
+ * @typedef {object} VisualRecordingOptions
+ * @property {() => void} [onChange]
+ * @property {() => number} [now]
+ * @property {typeof setTimeout} [setTimeout]
+ * @property {typeof clearTimeout} [clearTimeout]
+ * @property {() => string} [newId]
+ */
+
 export function createVisualRecording(
   { browser, controller, ui, capture, observePointer },
-  { onChange, now = () => Date.now(), setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout, newId = () => crypto.randomUUID() } = {},
+  /** @type {VisualRecordingOptions} */ { onChange, now = () => Date.now(), setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout, newId = () => crypto.randomUUID() } = {},
 ) {
   const state = { recording: undefined };
   const ports = { browser, controller, ui, capture, armPointer, pointer };

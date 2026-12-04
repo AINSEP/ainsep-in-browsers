@@ -37,11 +37,12 @@ export function operateOnDocument(operation) {
   // Text inside these inline elements continues the surrounding line, so adjacent pieces merge into one text node.
   const treePhrasing = new Set(['a', 'abbr', 'b', 'bdi', 'bdo', 'cite', 'code', 'data', 'del', 'dfn', 'em', 'font', 'i',
     'ins', 'kbd', 'label', 'mark', 'q', 's', 'samp', 'small', 'span', 'strong', 'sub', 'sup', 'time', 'u', 'var']);
+  /** @type {[string, (element: Element) => boolean][]} */
   const treeFlags = [
     ['disabled', (el) => el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true'],
     ['selected', (el) => el.getAttribute('aria-selected') === 'true' || (el instanceof HTMLOptionElement && el.selected)],
     ['focused', (el) => hasFocus(el)],
-    ['required', (el) => el.required === true || el.getAttribute('aria-required') === 'true'],
+    ['required', (el) => /** @type {HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement} */ (el).required === true || el.getAttribute('aria-required') === 'true'],
   ];
   // MCP replies carry the result twice, as text and as structured content, under the 256 KiB message limit.
   // Covers the children array punctuation that nesting adds around a node in both copies.
@@ -95,7 +96,7 @@ export function operateOnDocument(operation) {
         continue;
       }
       const node = next.value;
-      if (!node) continue;
+      if (!pageNode(node)) continue;
       const shadow = elementShadow(node);
       const closed = shadow?.mode === 'closed';
       yield { node, privateScope: level.privateScope, closed };
@@ -103,6 +104,11 @@ export function operateOnDocument(operation) {
       const children = composedChildren(node, shadow);
       if (children?.length) stack.push({ nodes: children.values(), privateScope: level.privateScope || closed });
     }
+  }
+
+  function pageNode(node) {
+    // The agent indicator must not count toward page reads, masks, or layout stability checks.
+    return node && node !== globalThis.__ainsepAgentGlow?.host;
   }
 
   function elementShadow(node) {
@@ -418,7 +424,7 @@ export function operateOnDocument(operation) {
         el = nested;
         continue;
       }
-      const child = el.matches(embeddedFrame) && el.contentDocument;
+      const child = el.matches(embeddedFrame) && /** @type {HTMLIFrameElement | HTMLFrameElement} */ (el).contentDocument;
       if (!child) break;
       el = child.activeElement;
     }
@@ -432,7 +438,7 @@ export function operateOnDocument(operation) {
     if (error) return { error };
     // An opaque frame exposes its host as the active element but cannot expose the focused control.
     const editable = el.matches(embeddedFrame) ? null : writable(el) && !disabled(el);
-    return { sensitive: sensitive(el) || credentialForm(el.form ?? closestComposed(el, 'form')), editable };
+    return { sensitive: sensitive(el) || credentialForm(/** @type {Element & {form?: HTMLFormElement}} */ (el).form ?? closestComposed(el, 'form')), editable };
   }
 
   function approvedKeyTarget(el, signature) {
@@ -495,11 +501,12 @@ export function operateOnDocument(operation) {
     return hit && containsComposed(target, hit) ? hit : null;
   }
 
-  function hitPoint(el, { clickGesture, frameLocal, native, forAct }) {
+  function hitPoint(el, /** @type {{clickGesture?: boolean, frameLocal?: boolean, native?: boolean, forAct?: boolean}} */ { clickGesture, frameLocal, native, forAct }) {
     const center = viewportCenter(el);
     if (!center) return null;
     let { x, y } = center;
     let target = el;
+    /** @type {Window} */
     let owner = window;
     while (true) {
       const hit = hitAtPoint(target, owner, { x, y, native });
@@ -718,12 +725,12 @@ export function operateOnDocument(operation) {
   }
 
   function pageMetrics() {
-    const navigation = performance.getEntriesByType('navigation')[0];
+    const navigation = /** @type {PerformanceNavigationTiming | undefined} */ (performance.getEntriesByType('navigation')[0]);
     const metric = (value) => Number.isFinite(value) && value > 0 ? Math.min(3_600_000, Math.round(value)) : undefined;
     const resourceTypes = { script: 0, stylesheet: 0, image: 0, request: 0, frame: 0, other: 0 };
     const group = { script: 'script', css: 'stylesheet', link: 'stylesheet', img: 'image', image: 'image',
       fetch: 'request', xmlhttprequest: 'request', iframe: 'frame', frame: 'frame' };
-    const resources = performance.getEntriesByType('resource');
+    const resources = /** @type {PerformanceResourceTiming[]} */ (performance.getEntriesByType('resource'));
     for (const entry of resources.slice(0, 500)) {
       resourceTypes[Object.hasOwn(group, entry.initiatorType) ? group[entry.initiatorType] : 'other']++;
     }
@@ -937,6 +944,12 @@ export function operateOnDocument(operation) {
       || (el instanceof HTMLLabelElement && el.control) || sensitive(el);
   }
 
+  /**
+   * @template T
+   * @typedef {{error: string} | (T & {error?: never})} PageResult
+   */
+
+  /** @returns {PageResult<ReturnType<typeof actionTarget>>} */
   function pictureTarget(hit) {
     let target;
     for (let el = hit; el; el = composedParent(el)) {
@@ -999,6 +1012,23 @@ export function operateOnDocument(operation) {
     return captureMasks(viewport, fullPage, previous);
   }
 
+  /**
+   * @typedef {object} CaptureSelection
+   * @property {{x: number, y: number, width: number, height: number}} selection
+   * @property {number[]} elementGeometry
+   * @property {{role: string, label: string}} target
+   *
+   * @typedef {object} MaskMeasurement
+   * @property {number[][]} rects
+   * @property {number[][][]} geometry
+   * @property {ShadowRoot[]} roots
+   * @property {{read: () => DOMRectList, coordinates: string}[]} watchedMasks
+   * @property {ReturnType<typeof preparePicture>} [picture]
+   * @property {CaptureSelection} [selection]
+   *
+   * @typedef {MaskMeasurement & {documentSize?: {width: number, height: number}, x: number, y: number}} CaptureMeasurement
+   */
+
   function captureMasks(viewport, fullPage, previous) {
     const changed = 'The page shifted during full-page capture. Try a viewport screenshot.';
     const phase = prepareFullPage(fullPage, previous);
@@ -1006,12 +1036,13 @@ export function operateOnDocument(operation) {
     const { starting, finishing } = phase;
     const measured = measureCapture(viewport, fullPage, starting);
     if (measured.error) return measured;
-    if (starting) watchFullPage(fullPage.id, viewport, measured);
+    const capture = /** @type {CaptureMeasurement} */ (measured);
+    if (starting) watchFullPage(fullPage.id, viewport, capture);
     if (finishing) {
       previous.close();
-      if (previous.geometry !== JSON.stringify(measured.geometry)) return { error: changed };
+      if (previous.geometry !== JSON.stringify(capture.geometry)) return { error: changed };
     }
-    return maskResult(measured, viewport);
+    return maskResult(capture, viewport);
   }
 
   function prepareFullPage(fullPage, previous) {
@@ -1021,6 +1052,7 @@ export function operateOnDocument(operation) {
     return { starting, finishing, changed: finishing && captureChanged(previous, fullPage) };
   }
 
+  /** @returns {PageResult<CaptureMeasurement>} */
   function measureCapture(viewport, fullPage, starting) {
     const scroller = fullPage && document.scrollingElement;
     const documentSize = scroller && { width: scroller.scrollWidth, height: scroller.scrollHeight };
@@ -1031,8 +1063,8 @@ export function operateOnDocument(operation) {
       if (error) return { error };
     }
     const measured = measureMasks(viewport, fullPage, { starting, documentSize });
-    if (measured.error) return measured;
-    return { ...measured, documentSize, x, y };
+    if (measured.error) return /** @type {{error: string}} */ (measured);
+    return { .../** @type {MaskMeasurement} */ (measured), documentSize, x, y };
   }
 
   function captureChanged(previous, fullPage) {
@@ -1061,11 +1093,12 @@ export function operateOnDocument(operation) {
     return { width, height, shiftX, shiftY };
   }
 
+  /** @returns {PageResult<MaskMeasurement>} */
   function measureMasks(viewport, fullPage, { starting, documentSize }) {
     const maskSelector = 'input, textarea, select, [contenteditable], iframe, frame, fencedframe, object, embed, portal, canvas, video';
     const bounds = maskBounds(viewport, fullPage, documentSize);
     const selection = operation.elementRef ? captureSelection(viewport, maskSelector) : undefined;
-    if (selection?.error) return selection;
+    if (selection?.error) return /** @type {{error: string}} */ (selection);
     const rects = [];
     const picture = operation.pictureId ? preparePicture() : undefined;
     const state = { picture, geometry: [], watchedMasks: [], roots: [], layoutBoxes: 0, textNodes: 0 };
@@ -1076,9 +1109,10 @@ export function operateOnDocument(operation) {
     };
     const error = scanMasks(state, { collectMasks, maskSelector, starting, fullPage, rects });
     if (error) return { error };
-    return { ...state, rects, selection };
+    return { ...state, rects, selection: /** @type {CaptureSelection | undefined} */ (selection) };
   }
 
+  /** @returns {PageResult<CaptureSelection>} */
   function captureSelection(viewport, maskSelector) {
     const entry = globalThis.__ainsepDocumentNodes?.get(operation.elementRef);
     if (!entry?.el || !visible(entry.el)) return { error: 'The screenshot element is no longer visible. Take a fresh snapshot.' };
@@ -1254,6 +1288,7 @@ export function operateOnDocument(operation) {
       && viewport.scale === 1 && !viewport.offsetLeft && !viewport.offsetTop };
   }
 
+  /** @param {CaptureMeasurement} capture */
   function maskResult({ rects, picture, selection, documentSize, x, y }, viewport) {
     const pointer = picture ? pictureReadiness(picture, viewport, rects) : undefined;
     return { rects, width: viewport.width, height: viewport.height, x, y,
@@ -1663,6 +1698,7 @@ export function operateOnDocument(operation) {
   }
 
   function treeVisit(node, scope, read) {
+    if (!pageNode(node)) return undefined;
     // Node type 3 is text and 1 is an element.
     if (node.nodeType === 3) return treeText(node, scope, read);
     if (node.nodeType !== 1 || node.matches(treeSkipped)) return undefined;
@@ -1751,7 +1787,7 @@ export function operateOnDocument(operation) {
     }
   }
 
-  function treeOutput(entry, ref, { short }) {
+    function treeOutput(entry, ref, /** @type {{short?: boolean}} */ { short }) {
     const node = ref ? { ref, ...entry.node } : { ...entry.node };
     const limit = short ? treeStubLimit : treeTextLimit;
     let cut = entry.cut;

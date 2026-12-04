@@ -120,7 +120,18 @@ export async function documentScope(context, owner, tabId) {
   return { tabId, origin: url.origin, href: url.href, documentId: frame.documentId, documentSignal, check };
 }
 
-export async function frameScope(context, owner, { tabId, target, preparedScope }) {
+/**
+ * @typedef {{frameId?: number, documentId?: string, origin?: string, embedded?: boolean}} FrameTarget
+ */
+export async function frameScope(
+  context,
+  owner,
+  /** @type {{tabId: number, target: FrameTarget, preparedScope?: Awaited<ReturnType<typeof documentScope>>}} */ {
+    tabId,
+    target,
+    preparedScope,
+  },
+) {
   const { tabs, browser } = context;
   const scope = preparedScope ?? (await documentScope(context, owner, tabId));
   const state = tabs.get(tabId);

@@ -685,6 +685,9 @@ try {
   assert.deepEqual((await tool('browser_list_tabs')).structuredContent.tabs, []);
   const openedSite = (await tool('browser_open', { url: web + '/fixture-redirect' })).structuredContent;
   assert.ok(openedSite?.opened && openedSite.shared && openedSite.grouped);
+  const agentGroup = await panel(`chrome.tabs.get(${openedSite.tabId}).then(({ groupId }) => chrome.tabGroups.get(groupId))`);
+  assert.equal(agentGroup.color, 'yellow');
+  assert.match(agentGroup.title, /^AINSEP · MCP session/);
   await retry(async () => {
     const result = await tool('browser_list_tabs');
     return result.structuredContent.tabs.some(({ tabId, url }) => tabId === openedSite.tabId && url === otherSite + '/');
@@ -708,6 +711,12 @@ try {
   await page("clearInterval(globalThis.titleNoise); document.title = 'Ainsep fixture'; true");
   await panel("document.querySelector('#requests button').click()", true);
   await retry(() => panel("document.querySelector('#tab-badge').textContent.startsWith('MCP session')"), 'share with external client');
+  const indicator = 'html > div[aria-hidden="true"]';
+  const hasIndicator = () => page(`Boolean(document.querySelector(${JSON.stringify(indicator)}))`);
+  await retry(hasIndicator, 'indicator on the shared tab');
+  assert.equal(await page(`window.find('AINSEP is working here')`), false, 'the indicator stays out of browser find');
+  const axTree = await page.command('Accessibility.getFullAXTree');
+  assert.doesNotMatch(JSON.stringify(axTree), /AINSEP is working here/);
   const remoteSnapshot = (await tool('browser_snapshot', { tabId })).structuredContent;
   const remoteRef = remoteSnapshot.frames[0].elements.find((element) => element.label === 'Save note').ref;
   const remoteBatch = await tool('browser_batch', { steps: [
@@ -737,8 +746,10 @@ try {
     return [(rect.left + rect.width / 2) / visualViewport.width, (rect.top + rect.height / 2) / visualViewport.height];
   })()`);
   const captured = await tool('browser_screenshot', { tabId, imageBytes: 128_000 });
-  const [color] = await screenshotPixels(panel, captured, [field]);
+  // Sample the centre just below the top edge, where the yellow pill would be on the white page.
+  const [color, pillArea] = await screenshotPixels(panel, captured, [field, [0.5, 0.01]]);
   assert.ok(color.every((channel, index) => Math.abs(channel - [20, 32, 30][index]) < 18), 'password region is masked in the actual image');
+  assert.ok(pillArea.every((channel) => channel > 240), 'the indicator is absent from the actual image');
   assert.ok(captured.structuredContent.regionsMasked >= 4);
   assert.ok(captured.content.some((block) => block.type === 'image' && block.mimeType === 'image/jpeg' && block.data.length > 100));
   assert.equal(Object.hasOwn(captured.structuredContent, 'image'), false);
@@ -892,6 +903,7 @@ try {
   await retry(async () => Number(await readFile(hostPidFile, 'utf8')) !== oldHost
     && await panel("document.querySelector('#connection-status').textContent === 'Connected'"), 'a new native companion after a disconnect');
   assert.deepEqual((await tool('browser_list_tabs')).structuredContent.tabs, [], 'reconnect does not inherit a grant');
+  await retry(async () => !(await hasIndicator()), 'indicator removed after disconnect');
   assert.equal((await tool('browser_request_tab')).structuredContent.status, 'waiting_for_user');
   await retry(() => panel("!document.querySelector('#share-request').hidden"), 'a new share request after reconnecting');
   await panel("document.querySelector('#requests button').click()", true);

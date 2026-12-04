@@ -177,7 +177,18 @@ async function shrinkToBudget(canvas, { imageBytes, verify }) {
 }
 
 // Masks, scales and encodes a captured bitmap whose pixels cover clip. The bitmap is closed afterwards.
-export async function renderCapture(bitmap, { fullPage, before, clip, clipped, imageBytes, verify, checkBitmap }) {
+export async function renderCapture(
+  bitmap,
+  /** @type {{fullPage: boolean, before: object, clip: object, clipped: object, imageBytes: number, verify: Function, checkBitmap?: Function}} */ {
+    fullPage,
+    before,
+    clip,
+    clipped,
+    imageBytes,
+    verify,
+    checkBitmap,
+  },
+) {
   try {
     checkBitmap?.(bitmap);
     const drawn = drawMaskedImage(bitmap, { fullPage, before, clip, clipped });
@@ -207,6 +218,7 @@ export function verifyCaptureGeometry(before, after) {
   }
 }
 
+/** @param {{canvas: OffscreenCanvas, regionsMasked: number, encoded: string, viewport: object, clipped: object, pointer?: object}} rendered */
 export function captureImage(
   { canvas, regionsMasked, encoded, viewport, clipped, pointer },
   { fullPage, before, initialPicture, finalPicture },
@@ -236,7 +248,18 @@ export function maskCapture(api, { tabId, origin, pictureId, elementRef }, { cur
 }
 
 // Runs one capture of the shared document and fails it if the main frame commits another document meanwhile.
-export function bindCaptureFrame(api, { tabId, documentId, origin, fullPage, signal, checkLease }, capture) {
+export function bindCaptureFrame(
+  api,
+  /** @type {{tabId: number, documentId: string, origin: string, fullPage: boolean, signal?: AbortSignal, checkLease?: () => void}} */ {
+    tabId,
+    documentId,
+    origin,
+    fullPage,
+    signal,
+    checkLease,
+  },
+  capture,
+) {
   return async function frame(currentDocument = documentId, readPointer) {
     let replaced = false;
     const captureId = fullPage ? crypto.randomUUID() : undefined;

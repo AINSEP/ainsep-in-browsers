@@ -1,6 +1,7 @@
 import { validateCall } from '../../protocol/tools.js';
 import { safeUrl } from '../urls.js';
 import { act, changeTab, history, navigate, scroll } from './actions.js';
+import { withAgentGlowActivity } from './agent-glow.js';
 import { batch, fillForm } from './composite.js';
 import { evaluate, readConsole, readNetwork } from './devtools.js';
 import { keyboardInput, mouseInput } from './input-tools.js';
@@ -37,7 +38,19 @@ const tabTools = Object.freeze({
   browser_read_page: readPage,
 });
 
-export async function call(context, owner, { name, args, signal, checkpoint, upload }) {
+/**
+ * @typedef {object} CallOptions
+ * @property {object} [args]
+ * @property {AbortSignal} [signal]
+ * @property {(entries: object[]) => void} [checkpoint]
+ * @property {import('./actions.js').ActionFile[]} [upload]
+ */
+
+export async function call(
+  context,
+  owner,
+  /** @type {CallOptions & {name: string}} */ { name, args, signal, checkpoint, upload },
+) {
   if (!context.clients.has(owner) || signal?.aborted) throw new Error('The session is disconnected.');
   const input = validateCall(name, args);
   switch (name) {
@@ -47,11 +60,11 @@ export async function call(context, owner, { name, args, signal, checkpoint, upl
         checkpoint,
       });
     case 'browser_handoff':
-      return handoff(context, owner, input);
+      return handoff(context, owner, /** @type {Parameters<typeof handoff>[2]} */ (input));
     case 'browser_request_tab':
       return requestTab(context, owner);
     case 'browser_open':
-      return openSite(context, owner, { input, signal });
+      return openSite(context, owner, { input: /** @type {{url: string}} */ (input), signal });
     case 'browser_list_tabs':
       return listTabs(context, owner);
     case 'browser_release_tab':
@@ -89,7 +102,9 @@ async function callOnTab(context, owner, request) {
   if (name === 'browser_dialog') return manageDialog(context, owner, request);
   claimTab(context, input);
   try {
-    return await dispatchTabTool(context, owner, request);
+    return await withAgentGlowActivity(context, { tabId: input.tabId, owner }, () =>
+      dispatchTabTool(context, owner, request),
+    );
   } finally {
     context.busy.delete(input.tabId);
   }

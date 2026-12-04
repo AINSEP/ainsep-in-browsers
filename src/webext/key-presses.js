@@ -14,6 +14,12 @@ const functionKeyCount = 12; // The standard F1 through F12 keys have consecutiv
 // The US layout supplies each digit's shifted character, from 0 to 9.
 const digitShifts = ')!@#$%^&*(';
 
+/**
+ * @param {string} code
+ * @param {number} keyCode
+ * @param {{key?: string, text?: string}} [options]
+ * @returns {[string, {key: string, code: string, keyCode: number, text?: string}]}
+ */
 function namedKey(code, keyCode, { key = code, text } = {}) {
   return [code.toLowerCase(), { key, code, keyCode, text }];
 }

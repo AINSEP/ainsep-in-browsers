@@ -104,6 +104,7 @@ function describeException({ exception, text }) {
   return text ?? 'Uncaught';
 }
 
+/** @param {Awaited<ReturnType<typeof evaluateRequestedScript>>} outcome */
 function describeOutcome({ result, exceptionDetails }) {
   if (exceptionDetails) return bounded('exception', describeException(exceptionDetails));
   const { type, subtype } = result;

@@ -162,6 +162,7 @@ function bindDispatch({ platform, tools, profile, pending, state, connect, send,
   };
 }
 
+/** @param {import('./companion.mjs').CompanionEndpointOptions} [options] */
 export function serveMcp({ input = process.stdin, output = process.stdout, profile, browser = 'chrome',
   socketDirectory, socket = socketPath(profile, socketDirectory, browser) } = {}) {
   const platform = targetPlatform(browser);

@@ -12,7 +12,7 @@ const keyCodes = {
 };
 const shiftKeys = ['Tab', 'Home', 'End', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
 
-function keyEvent(code, virtualKey, { shift = false, key, text, release = false }) {
+function keyEvent(code, virtualKey, /** @type {{key: string, shift?: boolean, text?: string, release?: boolean}} */ { shift = false, key, text, release = false }) {
   return { type: release ? 'keyUp' : text ? 'keyDown' : 'rawKeyDown',
     code, key, modifiers: shift ? 8 : 0, windowsVirtualKeyCode: virtualKey, ...(text !== undefined && { text }) };
 }
@@ -45,6 +45,11 @@ async function releaseShiftEarly(modifier, send) {
     // The debugger may have detached or refused the release.
   }
 }
+
+/**
+ * @typedef {import('./input-common.js').DialogOpening} DialogOpening
+ * @typedef {import('./input-common.js').DebuggerSession} DebuggerSession
+ */
 
 async function dispatchKeyPress({ send, sendApproved, signal, guard, prepare, verify, key, virtualKey, keyName, text, shift, modifier }) {
   await guard();
@@ -174,7 +179,25 @@ async function dragPointer({ mouse, resolvePoint, start, end, guard, signal, che
   return { dispatched: true, observed: 'Chrome received the drag and release. Check the page for its resulting state.' };
 }
 
-async function dispatchPointer(send, sendApproved, { resolvePoint, start, end, gesture, signal, cancelSignal, guard, checkMotion, drag }) {
+/**
+ * @typedef {{x: number, y: number}} Point
+ * @typedef {(reveal: boolean) => Point | Promise<Point>} PointReader
+ * @typedef {object} PointerDispatchOptions
+ * @property {ReturnType<typeof bindPointResolver>} resolvePoint
+ * @property {PointReader} start
+ * @property {PointReader} [end]
+ * @property {'click' | 'double' | 'right'} [gesture]
+ * @property {AbortSignal} [signal]
+ * @property {AbortSignal} [cancelSignal]
+ * @property {() => Promise<void>} guard
+ * @property {() => void | Promise<void>} [checkMotion]
+ * @property {{pressed: boolean}} drag
+ */
+
+async function dispatchPointer(
+  send, sendApproved,
+  /** @type {PointerDispatchOptions} */ { resolvePoint, start, end, gesture, signal, cancelSignal, guard, checkMotion, drag },
+) {
   function mouse(type, point, { button = 'none', buttons = 0, clickCount = 0, approved = false }) {
     const dispatch = approved ? sendApproved : send;
     return dispatch('Input.dispatchMouseEvent', { type, x: point.x, y: point.y, button, buttons, clickCount });
@@ -206,7 +229,20 @@ async function captureWithDialog(dialogOpening, capture) {
   }
 }
 
-async function movePointer(session, { approve, dialogOpening, ...options }) {
+/**
+ * @typedef {object} PointerApproval
+ * @property {Point} start
+ * @property {Point} [end]
+ * @property {DebuggerSession} session
+ * @property {(capture: () => unknown) => Promise<unknown>} captureImage
+ *
+ * @typedef {PointerDispatchOptions & {
+ *   approve?: (approval: PointerApproval) => unknown,
+ *   dialogOpening?: () => DialogOpening | undefined,
+ * }} PointerMoveOptions
+ */
+
+async function movePointer(session, /** @type {PointerMoveOptions} */ { approve, dialogOpening, ...options }) {
   const { resolvePoint, start, end } = options;
   if (approve) {
     // Let the Chrome debugger banner settle before comparing the captured viewport.

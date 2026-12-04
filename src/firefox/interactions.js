@@ -27,7 +27,11 @@ async function injectFrame(api, { target, operation }) {
 }
 
 // Starts in the main frame and follows each nested frame the page reports under the point or focus.
-async function runSynthetic(api, tabId, { beforeFrame, ...operation }) {
+async function runSynthetic(
+  api,
+  tabId,
+  /** @type {{beforeFrame?: Function, kind: string, [key: string]: unknown}} */ { beforeFrame, ...operation },
+) {
   let frameId = 0;
   const visited = new Set();
   while (!visited.has(frameId)) {

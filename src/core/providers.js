@@ -140,7 +140,19 @@ function assertToolAvailable(browserTools, name) {
   if (!browserTools.some((tool) => tool.name === name)) throw new Error('This tool is unavailable in the sidebar.');
 }
 
-export async function runAssistant({ capabilities }, { config, prompt, history, signal, call, onText, onTool, fetcher = fetch } = {}) {
+/**
+ * @typedef {object} AssistantOptions
+ * @property {{provider: string, endpoint: string, model: string, key?: string}} [config]
+ * @property {string} [prompt]
+ * @property {object[]} [history]
+ * @property {AbortSignal} [signal]
+ * @property {(name: string, args: unknown) => Promise<unknown>} [call]
+ * @property {(text: string) => void} [onText]
+ * @property {(name: string) => void} [onTool]
+ * @property {typeof fetch} [fetcher]
+ */
+
+export async function runAssistant({ capabilities }, /** @type {AssistantOptions} */ { config, prompt, history, signal, call, onText, onTool, fetcher = fetch } = {}) {
   const { provider, endpoint, model, key } = config;
   const url = providerUrl(provider, endpoint, model);
   if (provider !== 'openai' && !key) throw new Error('Enter an API key in Model settings.');

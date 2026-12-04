@@ -22,7 +22,7 @@ These come from the approved [architecture plan](docs/architecture-plan.md#conve
 10. **Tests.** `test/unit/` mirrors `src/`, `test/contract/` holds the port contract, and `test/e2e/` runs built packages. Unit tests import `src/`, never `dist/`. Every measured file must reach 100% coverage for lines, branches, functions and statements. Coverage measures JavaScript files under `src/**` and `apps/**` and all `.mjs`, `.js` and `.cjs` files under `scripts/**`, with release-builder scripts reported separately. The three coverage harness files `scripts/coverage/coverage.mjs`, `scripts/coverage/loader.mjs` and `scripts/coverage/register.mjs` run outside the measured code to install and collect instrumentation. The baseline requires 100% in both aggregate reports and forbids per-file floors. Each coverage-ignore directive requires a reason after ` -- ` in the same comment. The ignore count must match the baseline and can only shrink.
 11. **Core text is browser-neutral** or uses `ports.label`.
 12. **One version source:** the root `package.json`. Bump `bridgeVersion` on wire changes.
-13. **No bundler, TypeScript, DI container or new runtime dependency** without a recorded decision. `jsdom` is a recorded test-only devDependency for DOM unit tests, and TypeScript is a recorded devDependency for the report-only type check (see the architecture plan's decisions). Neither ships, and source files stay JavaScript.
+13. **No bundler, TypeScript, DI container or new runtime dependency** without a recorded decision. `jsdom` is a recorded test-only devDependency for DOM unit tests, and TypeScript is a recorded devDependency for the blocking JavaScript type check (see the architecture plan's decisions). Neither ships, and source files stay JavaScript.
 14. **Why-comments.** Explain why a regular expression, magic number, timing choice, or browser workaround is needed. Put the comment at the end of the line or on a comment line within the preceding three lines.
 
 `npm run lint` enforces the layer and global rules through `scripts/eslint/architecture.mjs`.
@@ -41,6 +41,7 @@ The CI workflow runs on pull requests, pushes to `main`, and manual dispatch fro
 | Unit tests and coverage | Every unit test passes and every measured file has 100% line, branch, function and statement coverage | Blocking (unit job) | `npm test`, `npm run test:coverage:check` |
 | Coverage baseline | Lowered aggregate floors, a re-added per-file map, or more coverage-ignore directives | Blocking on pull requests | `node scripts/coverage/baseline-guard.mjs "origin/$BASE_REF"` |
 | Chrome and Firefox smoke | The packaged extensions load and work in headless Chrome for Testing and Firefox | Blocking (smoke jobs) | See the smoke jobs in `.github/workflows/ci.yml` |
+| Agent scenarios | Packaged extensions driven headless through the companion and MCP against fixture pages | Blocking | See the scenario jobs in `.github/workflows/ci.yml` |
 | Gitleaks | Secrets in the full Git history | Blocking | `gitleaks git --redact --verbose --exit-code 1 --config .gitleaks.toml .` |
 | npm audit | High and critical advisories in tracked package locks | Blocking | `npm audit --audit-level=high` in each eligible package directory |
 | Semgrep | Dynamic JavaScript, unsafe HTML and script injection, and weakened browser/companion identity checks | Blocking | `semgrep --error --metrics=off --config .semgrep/` with `--baseline-commit` set to the PR base SHA on pull requests |
@@ -52,5 +53,5 @@ The CI workflow runs on pull requests, pushes to `main`, and manual dispatch fro
 | Why-comments | Regular expressions, literal delays, and magic numbers on added JavaScript source lines | Blocking on pull requests | `node scripts/why-comments.mjs "origin/$BASE_REF"` |
 | Log safety | Raw error objects and stack traces in console output from source, apps and scripts | Blocking | `./node_modules/.bin/eslint src apps scripts` |
 | Tool and UI parity | One sidebar or browser equivalent or a reason for each MCP tool, in protocol order | Blocking | `node --test test/unit/protocol/tool-ui-parity.test.mjs` |
-| JavaScript type check | TypeScript diagnostics in `src` and `apps` | Report-only | `npm run typecheck` |
+| JavaScript type check | TypeScript diagnostics in `src` and `apps` | Blocking | `npm run typecheck` |
 | Pre-commit hook | Prettier and ESLint on staged files | Local only, before each commit | `.githooks/pre-commit` |

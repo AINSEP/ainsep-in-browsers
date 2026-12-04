@@ -18,10 +18,11 @@ export function readPageText({ origin, offset = 0, maxChars = 20_000 }) {
 
   function readableRoot() {
     const main = [...document.querySelectorAll('main, [role="main"]')].find(visible);
-    if (main) return { source: 'main', text: main.innerText };
+    if (main) return { source: 'main', text: /** @type {HTMLElement} */ (main).innerText };
     const article = longestArticle();
     if (article) return { source: 'article', text: article.text };
-    return { source: 'body', text: (document.body ?? document.documentElement).innerText };
+    const body = /** @type {Element & {innerText?: string}} */ (document.body ?? document.documentElement);
+    return { source: 'body', text: body.innerText };
   }
 
   // Elements outside HTML, such as an SVG document root, have no innerText.

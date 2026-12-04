@@ -9,6 +9,7 @@ function storageArea(getArea) {
   };
 }
 
+/** @param {import('./channels.js').ChannelOptions & Parameters<typeof createWebExtensionBrowser>[1]} [options] */
 export function createWebExtensionPorts(api, options = {}) {
   const { nativeChannel, panelChannel, onPanelConnect } = createChannels(api.runtime, options);
   return {

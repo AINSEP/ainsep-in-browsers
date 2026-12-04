@@ -134,6 +134,94 @@ jobs:
           "$AINSEP_GECKODRIVER" --version | head -n 1
           npm run smoke:firefox
 
+  chrome-scenarios:
+    name: Chrome for Testing agent scenarios
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # Pin a version here (for example 158.0.8127.36) to make a failure reproducible.
+      CFT_VERSION: stable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install Chrome for Testing
+        run: |
+          installed=$(npx --yes @puppeteer/browsers install "chrome@${CFT_VERSION}" --path "$RUNNER_TEMP/chrome-for-testing" | tail -n 1)
+          echo "$installed"
+          echo "AINSEP_CHROME=${installed#* }" >> "$GITHUB_ENV"
+      # Ubuntu 24.04 blocks the unprivileged user namespaces Chrome's sandbox needs.
+      - name: Allow the Chrome sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Build the portable package
+        run: node scripts/release.mjs
+      - name: Run headless agent scenarios
+        shell: bash
+        run: |
+          shopt -s nullglob
+          archives=(dist/release/ainsep-in-browsers-*-portable.zip)
+          if [[ ${#archives[@]} -ne 1 ]]; then
+            echo "Expected exactly one portable release ZIP, found ${#archives[@]}." >&2
+            exit 1
+          fi
+          node test/e2e/scenarios/run.mjs "${archives[0]}" --browser chrome --dpr 1,2 --out "$RUNNER_TEMP/scenarios"
+      - name: Upload Chrome scenario reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chrome-scenarios-report
+          path: |
+            ${{ runner.temp }}/scenarios/report.json
+            ${{ runner.temp }}/scenarios/report.md
+            ${{ runner.temp }}/scenarios/logs/
+          retention-days: 14
+
+  firefox-scenarios:
+    name: Firefox agent scenarios
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # Pin a version here (for example stable_150.0) to make a failure reproducible.
+      FIREFOX_VERSION: stable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install Firefox
+        run: |
+          installed=$(npx --yes @puppeteer/browsers install "firefox@${FIREFOX_VERSION}" --path "$RUNNER_TEMP/firefox" | tail -n 1)
+          echo "$installed"
+          echo "AINSEP_FIREFOX=${installed#* }" >> "$GITHUB_ENV"
+      - name: Build the portable package
+        run: node scripts/release.mjs
+      - name: Run headless agent scenarios
+        shell: bash
+        run: |
+          export AINSEP_GECKODRIVER="$GECKOWEBDRIVER/geckodriver"
+          shopt -s nullglob
+          archives=(dist/release/ainsep-in-browsers-*-portable.zip)
+          if [[ ${#archives[@]} -ne 1 ]]; then
+            echo "Expected exactly one portable release ZIP, found ${#archives[@]}." >&2
+            exit 1
+          fi
+          node test/e2e/scenarios/run.mjs "${archives[0]}" --browser firefox --dpr 1,2 --out "$RUNNER_TEMP/scenarios"
+      - name: Upload Firefox scenario reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: firefox-scenarios-report
+          path: |
+            ${{ runner.temp }}/scenarios/report.json
+            ${{ runner.temp }}/scenarios/report.md
+            ${{ runner.temp }}/scenarios/logs/
+          retention-days: 14
+
   quality-gates:
     name: Quality gates
     runs-on: ubuntu-24.04
@@ -294,10 +382,10 @@ jobs:
         continue-on-error: true
         run: node --test test/unit/protocol/tool-ui-parity.test.mjs
 
-      # Report-only by design until the JSDoc types are cleaned up.
       - name: JavaScript type check
         id: ts-check
         continue-on-error: true
+        shell: bash
         run: |
           report="$RUNNER_TEMP/ts-check.log"
           status=0
@@ -313,7 +401,7 @@ jobs:
         if: always()
         env:
           # Give every gate an id. Steps with ids outside this list are report-only.
-          BLOCKING_GATES: gitleaks npm-audit semgrep semgrep-tests coverage-baseline knip dependency-cruiser why-comments log-safety tool-ui-parity
+          BLOCKING_GATES: gitleaks npm-audit semgrep semgrep-tests coverage-baseline knip dependency-cruiser why-comments log-safety tool-ui-parity ts-check
           GATE_STEPS: ${{ toJSON(steps) }}
         run: |
           {

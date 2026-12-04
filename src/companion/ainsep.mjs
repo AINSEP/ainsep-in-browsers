@@ -7,8 +7,8 @@ import { installPlan, registerBrowser } from './install.mjs';
 import { serveMcp } from './mcp.mjs';
 import { browserTarget, browserTargetNames } from './registration/targets.mjs';
 
-const profileOption = { profile: { type: 'string' } };
-const browserOptions = { ...profileOption, browser: { type: 'string' } };
+const profileOption = /** @type {const} */ ({ profile: { type: 'string' } });
+const browserOptions = /** @type {const} */ ({ ...profileOption, browser: { type: 'string' } });
 let profile = '';
 
 function namedProfile(value) {
@@ -21,7 +21,8 @@ function configuredSocketDirectory() {
 }
 
 async function launchNative(platform, options) {
-  const { values } = parseArgs({ args: options, options: platform === 'chrome' ? browserOptions : profileOption });
+  const { values } = parseArgs({ args: options,
+    options: /** @type {Partial<typeof browserOptions>} */ (platform === 'chrome' ? browserOptions : profileOption) });
   profile = namedProfile(values.profile);
   const browser = values.browser ?? platform;
   if (browserTarget(browser).platform !== platform) throw new Error(`The ${platform} host cannot serve ${browser}.`);
@@ -31,6 +32,7 @@ async function launchNative(platform, options) {
   process.once('SIGTERM', companion.close);
 }
 
+/** @param {string[]} args */
 function launchChrome([expected, caller, ...options]) {
   if (!/^chrome-extension:\/\/[a-p]{32}\/$/.test(expected ?? '') || caller !== expected) {
     throw new Error('Chrome did not identify the registered Ainsep extension.');
@@ -38,6 +40,7 @@ function launchChrome([expected, caller, ...options]) {
   return launchNative('chrome', options);
 }
 
+/** @param {string[]} args */
 function launchFirefox([expectedId, expectedManifest, manifest, caller, ...options]) {
   if (!/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/.test(expectedId ?? '') || caller !== expectedId
     || !expectedManifest?.startsWith('/') || manifest !== expectedManifest) {
@@ -51,7 +54,7 @@ async function install(args) {
     options: { ...browserOptions, 'user-data-dir': { type: 'string' }, 'dry-run': { type: 'boolean' } } });
   if (positionals.length > 1) throw new Error('Pass one Ainsep extension ID.');
   profile = namedProfile(values.profile);
-  const plan = installPlan({ extensionId: positionals[0], profile, browser: values.browser, userDataDir: values['user-data-dir'],
+  const plan = installPlan({ extensionId: positionals[0], profile, browser: /** @type {string | undefined} */ (values.browser), userDataDir: /** @type {string | undefined} */ (values['user-data-dir']),
     entry: fileURLToPath(import.meta.url), configHome: process.env.XDG_CONFIG_HOME });
   if (values['dry-run']) console.log(JSON.stringify({ manifest: plan.manifest, launcher: plan.launcher, config: plan.config }, null, 2));
   else {
@@ -73,7 +76,7 @@ export async function main([mode, ...args] = process.argv.slice(2)) {
     if (mode === 'mcp') {
       const { values } = parseArgs({ args, options: browserOptions });
       profile = namedProfile(values.profile);
-      serveMcp({ profile, browser: browserTarget(values.browser).name, socketDirectory: configuredSocketDirectory() });
+      serveMcp({ profile, browser: browserTarget(/** @type {string | undefined} */ (values.browser)).name, socketDirectory: configuredSocketDirectory() });
     } else if (mode === 'native') {
       await launchChrome(args);
     } else if (mode === 'native-firefox') {

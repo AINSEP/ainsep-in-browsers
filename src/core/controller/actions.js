@@ -64,6 +64,13 @@ export async function act(context, owner, toolCall) {
   }
 }
 
+/**
+ * @typedef {{name: string, mimeType: string, data: string}} ActionFile
+ * @typedef {{refs: Map<string, ActionReference>, entry: ActionReference, action: string, files?: ActionFile[], preview?: string}} ResolvedAction
+ * @typedef {{origin: string, documentId: string, embedded?: boolean}} ActionReference
+ */
+
+/** @returns {Promise<ResolvedAction>} */
 async function resolveAction(context, owner, { state, toolCall }) {
   const refs = state.refs;
   const entry = refs.get(toolCall.input.ref);
@@ -73,13 +80,23 @@ async function resolveAction(context, owner, { state, toolCall }) {
   return { refs, entry, action, ...(await uploadFiles(context, owner, { state, toolCall })) };
 }
 
+/** @param {Pick<ResolvedAction, 'entry' | 'action' | 'files'>} resolved */
 function actionRequest({ entry, action, files }, ref, args) {
   const request = { origin: entry.origin, action, ref, label: args.label, key: args.key, checked: args.checked };
   if (files) request.files = files.map(({ name, mimeType }) => ({ name, mimeType }));
   return request;
 }
 
-function checkApprovedAction(current, state, { refs, files, args, signal }) {
+function checkApprovedAction(
+  current,
+  state,
+  /** @type {Pick<ResolvedAction, 'refs' | 'files'> & {args: {fileIds?: string[]}, signal?: AbortSignal}} */ {
+    refs,
+    files,
+    args,
+    signal,
+  },
+) {
   if (current.state !== state || state.refs !== refs || signal?.aborted)
     throw new Error('The page or session changed before the action.');
   if (args.fileIds?.some((id, index) => state.files.get(id) !== files[index])) {
@@ -98,6 +115,7 @@ function embeddedActionRequest(request, target) {
   };
 }
 
+/** @param {Pick<ResolvedAction, 'action' | 'files'>} resolved */
 function describeAction({ action, files }, target, args) {
   const element = `${target.role} “${target.label}”`;
   return {
@@ -216,7 +234,7 @@ export async function history(context, owner, { input: { tabId, direction }, sig
 }
 
 export async function changeTab(context, owner, { input: { tabId, action, url: destination }, signal }) {
-  const { browser, tabs, clients } = context;
+  const { browser, tabs } = context;
   const { state, url, tab } = await getShared(context, owner, tabId);
   const refs = state.refs;
   const { next, description } = prepareTabChange(action, url, destination);
@@ -236,9 +254,9 @@ export async function changeTab(context, owner, { input: { tabId, action, url: d
   const canShare = () => !signal?.aborted && !context.paused && tabs.get(tabId) === state && state.refs === refs;
   if (!canShare()) throw new Error('The parent tab changed before the action.');
   const opened = await browser.openTab(next.href, tab);
-  const child = await shareLoadedTab(context, owner, { tabId: opened.id, canShare });
-  if (!child) return unsharedTabReceipt(opened.id);
-  const grouped = await browser.groupTab(child, owner, clients.get(owner));
+  const shared = await shareLoadedTab(context, owner, { tabId: opened.id, canShare });
+  if (!shared) return unsharedTabReceipt(opened.id);
+  const { tab: child, grouped } = shared;
   return { tabId: child.id, opened: true, shared: true, grouped };
 }
 

@@ -28,7 +28,11 @@ export async function readPage(context, owner, { input }) {
   return treeReply({ tabId, read, frames }, { readId, plan, state });
 }
 
-function registerRefs(registry, refs, { target, cursor }) {
+function registerRefs(
+  registry,
+  refs,
+  /** @type {{target: import('./scopes.js').FrameTarget, cursor?: {id: string, offset: number}}} */ { target, cursor },
+) {
   if (!cursor) {
     for (const [ref, entry] of registry) {
       if (entry.tree && entry.documentId === target.documentId) registry.delete(ref);
@@ -56,6 +60,7 @@ function treeReply({ tabId, read, frames }, { readId, plan, state }) {
 }
 
 function treeMetadata(url, frames) {
+  /** @type {{url: string, frames?: ReturnType<typeof readableFrames>, truncated?: boolean}} */
   const header = { url, ...(frames && { frames: [] }) };
   if (replyBytes(header) > metadataBudget) {
     // The escaped text copy can take up to twice the size of the first encoding.

@@ -8,13 +8,18 @@ export function frameGeometry({ kind, origin, index, point }) {
     return { error: 'The embedded frame could not be located in its parent.' };
   }
 
+  /** @returns {HTMLIFrameElement | HTMLFrameElement | undefined} */
   function findOwner(target) {
     let visited = 0;
+    /** @type {(Document | ShadowRoot)[]} */
     const roots = [document];
     while (roots.length && visited < 3000) {
-      const walker = document.createTreeWalker(roots.pop(), NodeFilter.SHOW_ELEMENT);
+      // SHOW_ELEMENT yields only elements, even though the DOM type permits other nodes.
+      const walker = /** @type {{nextNode(): Element | null}} */ (
+        /** @type {unknown} */ (document.createTreeWalker(roots.pop(), NodeFilter.SHOW_ELEMENT))
+      );
       for (let element = walker.nextNode(); element && visited++ < 3000; element = walker.nextNode()) {
-        if (ownsFrame(element, target)) return element;
+        if (ownsFrame(element, target)) return /** @type {HTMLIFrameElement | HTMLFrameElement} */ (element);
         if (element.shadowRoot) roots.push(element.shadowRoot);
       }
     }
@@ -102,7 +107,10 @@ export function frameGeometry({ kind, origin, index, point }) {
   }
   const position = positionInViewport(owner);
   if (position.error) return position;
-  if (hitAt(position) !== owner || owner.contentWindow !== window.frames[index])
+  if (
+    hitAt(/** @type {{ x: number, y: number }} */ (position)) !== owner ||
+    owner.contentWindow !== window.frames[index]
+  )
     return { error: 'The embedded frame is covered or moved.' };
   return position;
 }

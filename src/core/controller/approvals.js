@@ -10,7 +10,18 @@ export function finishApproval(context, id, answer) {
   onChange();
 }
 
-export function ask(context, { owner, tabId, origin, description, preview, points, signal }) {
+/**
+ * @typedef {object} Review
+ * @property {string} owner
+ * @property {number} tabId
+ * @property {string} origin
+ * @property {string} description
+ * @property {string} [preview]
+ * @property {{x: number, y: number}[]} [points]
+ * @property {AbortSignal} [signal]
+ */
+
+export function ask(context, /** @type {Review} */ { owner, tabId, origin, description, preview, points, signal }) {
   if (!context.reviewActions) return Promise.resolve(!signal?.aborted);
   const { newId, setTimer, approvals, clients, onChange } = context;
   if (signal?.aborted || context.paused) return Promise.resolve(false);
