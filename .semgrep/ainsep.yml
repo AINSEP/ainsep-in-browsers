@@ -67,14 +67,13 @@ rules:
                   (?:\s*,\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^$\x60\\]|\$(?!\{))*\x60))*
                   \s*,?\s*
                 )?\]\z)
-      - patterns:
-          - pattern: '$API.executeScript({..., func: $FUNC, ...}, ...)'
-          - metavariable-regex:
-              metavariable: $FUNC
-              regex: |-
-                (*UTF)(?x)\A(?:(?:true|false|null|this|super)\z
-                |(?![\p{L}\p{Nl}$_][\p{L}\p{Nl}\p{M}\p{Nd}\p{Pc}$\x{200C}\x{200D}]*\z))
-
+      # func must name a bundled function: flag inline functions, strings, members and call results.
+      - pattern: '$API.executeScript({..., func: (...) => $BODY, ...}, ...)'
+      - pattern: '$API.executeScript({..., func: function (...) { ... }, ...}, ...)'
+      - pattern: '$API.executeScript({..., func: function $NAME(...) { ... }, ...}, ...)'
+      - pattern: '$API.executeScript({..., func: "...", ...}, ...)'
+      - pattern: '$API.executeScript({..., func: $OBJ.$PROP, ...}, ...)'
+      - pattern: '$API.executeScript({..., func: $CALL(...), ...}, ...)'
   - id: ainsep-native-host-allowlist
     languages: [javascript]
     severity: ERROR

@@ -6,3 +6,11 @@ paths = [
   # This public RSA key fixes the unpacked Chrome extension ID. It cannot sign releases.
   '''^scripts/chrome-dev-key\.json$''',
 ]
+
+[[allowlists]]
+# The Chrome smoke serves this made-up canary as a URL token and checks that it never
+# reaches a screenshot, log or export. It grants access to nothing.
+regexTarget = "secret"
+regexes = [
+  '''^fixture_private_canary_297$''',
+]
