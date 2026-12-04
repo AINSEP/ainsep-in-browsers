@@ -187,7 +187,8 @@ async function stopLaunchedBrowser(profile) {
   const owned = stdout.split('\n').find((line) => line.includes(`--user-data-dir=${profile} `) && line.includes(chromeBinary + ' '));
   const pid = Number(owned?.trim().split(/\s+/, 1)[0]);
   if (pid) {
-    try { process.kill(pid, 'SIGTERM'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+    // This runs from the demo's finally block, so report a failure instead of throwing past the rest of cleanup.
+    try { process.kill(pid, 'SIGTERM'); } catch (error) { if (error.code !== 'ESRCH') console.error(`Could not stop the demo browser: ${error.message}`); }
   }
 }
 
