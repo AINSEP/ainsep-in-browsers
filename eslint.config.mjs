@@ -14,7 +14,7 @@ const injectedPageFunctions = [
 // The outer wrappers exempt from the size limit, by name. Keep in step with AGENTS.md.
 const injectedWrappers = ['operateOnDocument', 'frameGeometry', 'observeVisualPointer'];
 const functionSize = { max: 50, skipBlankLines: true, skipComments: true, IIFEs: true };
-const tests = ['**/*.test.{js,mjs}', 'test/**'];
+const tests = ['**/*.test.{js,mjs}', 'test/unit/**', 'test/contract/**', 'test/fixtures/**', 'test/*.mjs'];
 
 export default [
   { ignores: ['dist/', 'node_modules/', '**/coverage/', 'AI-Dev-Shop/'] },

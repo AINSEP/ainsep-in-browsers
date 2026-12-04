@@ -19,10 +19,14 @@ const longBody = '{\n  work();\n  work();\n}';
 
 tester.run('max-lines-per-function', architecture.rules['max-lines-per-function'], {
   valid: [
+    { code: `function wrapper() ${longBody}`, options: sizeOptions },
     { code: `export function wrapper() ${longBody}`, options: sizeOptions },
     { code: `const wrapper = () => ${longBody};`, options: sizeOptions },
-    { code: `let wrapper; wrapper = function () ${longBody};`, options: sizeOptions },
+    { code: `let wrapper = function () ${longBody};`, options: sizeOptions },
+    { code: `export const wrapper = () => ${longBody};`, options: sizeOptions },
+    { code: `const probe = function wrapper() ${longBody};`, options: sizeOptions },
     { code: `export default function () ${longBody}`, options: sizeOptions },
+    { code: `export default function wrapper() ${longBody}`, options: [{ max: 3, exempt: ['wrapper'] }] },
     { code: 'function small() {}', options: sizeOptions },
     { code: 'function short() {\n  // Comment\n\n  work();\n}', options: sizeOptions },
     { code: `(() => ${longBody})();`, options: [{ max: 3 }] },
@@ -32,6 +36,23 @@ tester.run('max-lines-per-function', architecture.rules['max-lines-per-function'
       code: 'function wrapper() {\n  function inner() {\n    work();\n    work();\n  }\n}',
       options: sizeOptions,
       errors: [{ messageId: 'exceed', line: 2, data: { name: "Function 'inner'", lineCount: 4, maxLines: 3 } }],
+    },
+    {
+      code: 'function wrapper() {\n  function wrapper() {\n    work();\n    work();\n  }\n}',
+      options: sizeOptions,
+      errors: [{ messageId: 'exceed', line: 2, data: { name: "Function 'wrapper'", lineCount: 4, maxLines: 3 } }],
+    },
+    {
+      code: `function wrapper() {\n  const wrapper = () => ${longBody};\n}`,
+      options: sizeOptions,
+      errors: [{ messageId: 'exceed', line: 2 }],
+    },
+    { code: `{\n  function wrapper() ${longBody}\n}`, options: sizeOptions, errors: [{ messageId: 'exceed', line: 2 }] },
+    { code: `var wrapper = () => ${longBody};`, options: sizeOptions, errors: [{ messageId: 'exceed' }] },
+    {
+      code: `let wrapper; wrapper = function () ${longBody};`,
+      options: sizeOptions,
+      errors: [{ messageId: 'exceed' }],
     },
     { code: `function ordinary() ${longBody}`, options: sizeOptions, errors: [{ messageId: 'exceed' }] },
     { code: `const ordinary = () => ${longBody};`, options: sizeOptions, errors: [{ messageId: 'exceed' }] },
@@ -44,6 +65,24 @@ tester.run('max-lines-per-function', architecture.rules['max-lines-per-function'
       errors: [{ messageId: 'exceed' }],
     },
   ],
+});
+
+it('enforces the function-size rule in e2e scripts', async () => {
+  const eslint = new ESLint({ cwd: root });
+  const severities = {
+    'test/e2e/firefox-smoke.mjs': 2,
+    'test/e2e/headed-demo.mjs': 2,
+    'test/e2e/smoke.mjs': 2,
+    'test/browser-package.mjs': 0,
+    'test/unit/helper.mjs': 0,
+    'test/contract/helper.mjs': 0,
+    'test/fixtures/helper.mjs': 0,
+    'src/core/ports.test.js': 0,
+  };
+  for (const [file, severity] of Object.entries(severities)) {
+    const { rules } = await eslint.calculateConfigForFile(file);
+    assert.equal(rules['max-lines-per-function'][0], severity, file);
+  }
 });
 
 function invalidImport(file, code, { layer, specifier }) {

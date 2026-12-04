@@ -1,16 +1,30 @@
 import { relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+// This entry point is the only way to reuse the core rule. The RuleTester cases in
+// test/unit/scripts/architecture.test.mjs catch ESLint changes that break it.
 import { builtinRules } from 'eslint/use-at-your-own-risk';
 
 const functionSize = builtinRules.get('max-lines-per-function');
 const [objectOption, integerOption] = functionSize.meta.schema[0].oneOf;
 
+function isTopLevelDeclaration({ parent }) {
+  if (parent.type === 'Program') return true;
+  return parent.type === 'ExportNamedDeclaration' && parent.parent.type === 'Program';
+}
+
 function isExemptFunction(node, exempt) {
-  if (exempt.has(node.id?.name)) return true;
   const { parent } = node;
-  if (parent.type === 'VariableDeclarator') return exempt.has(parent.id.name);
-  if (parent.type === 'AssignmentExpression') return exempt.has(parent.left.name);
-  return parent.type === 'ExportDefaultDeclaration' && exempt.has('default');
+  const name = node.id?.name;
+  if (parent.type === 'ExportDefaultDeclaration') return exempt.has(name ?? 'default');
+  if (node.type === 'FunctionDeclaration') return isTopLevelDeclaration(node) && exempt.has(name);
+  if (parent.type !== 'VariableDeclarator') return false;
+
+  const declaration = parent.parent;
+  return (
+    (declaration.kind === 'const' || declaration.kind === 'let') &&
+    isTopLevelDeclaration(declaration) &&
+    (exempt.has(name) || exempt.has(parent.id.name))
+  );
 }
 
 const functionSizeWithExemptions = {

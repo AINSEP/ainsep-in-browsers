@@ -12,13 +12,13 @@ These come from the approved [architecture plan](docs/architecture-plan.md#conve
 4. **Composition roots.** Only the per-browser background and panel entries and the companion CLI may touch globals.
 5. **Port language.** Ports use application language (`runInPage`, `frames`). Adapters translate vendor shapes and errors into stable errors.
 6. **Adding a capability.** One change adds the protocol profile entry, the port member, the contract-test expectation and the README tool table.
-7. **Injected page functions** live in `core/page/` or `chrome/visual/`. They are self-contained, never import, and use `(globalThis.browser ?? globalThis.chrome)`. They are exempt from size and global-usage rules.
+7. **Injected page functions** live in `core/page/` or `chrome/visual/`. They are self-contained, never import, and use `(globalThis.browser ?? globalThis.chrome)`. Only the outer wrappers are exempt from the function-size rule. Their inner functions obey every rule that applies to the file. The global-usage exemption still applies to the injected files.
 8. **Background listeners** are registered synchronously at top level. Timers that must survive suspension use `alarms`.
 9. **Size and complexity.**
-   - Lint errors enforce a maximum of 50 lines per function, excluding blank lines and comments. Tests and the named injected wrappers `operateOnDocument`, `frameGeometry`, and `observeVisualPointer` are exempt from this limit. The wrappers' inner functions follow the limit.
-   - Lint errors enforce cyclomatic and cognitive complexity of at most 11, nesting depth of at most 3, and at most 3 parameters. Use required arguments followed by `options = {}` when grouping additional arguments.
+   - Lint errors enforce a maximum of 50 lines per function, excluding blank lines and comments. The size rule exempts `*.test.js` and `*.test.mjs` files, `test/unit/`, `test/contract/`, `test/fixtures/`, top-level `test/*.mjs` scripts, and the top-level injected wrappers `operateOnDocument`, `frameGeometry`, and `observeVisualPointer`.
+   - Lint errors enforce cyclomatic and cognitive complexity of at most 11, nesting depth of at most 3, and at most 3 parameters. When grouping additional arguments, use required arguments first, then one options object.
    - Files over 500 lines, excluding blank lines and comments, trigger a lint warning.
-   - `eslint-suppressions.json` holds only legacy violations awaiting refactoring. It must never grow and is being emptied.
+   - `eslint-suppressions.json` holds only legacy violations awaiting refactoring. It was regenerated once when the stricter limits were introduced and may only shrink from there.
 10. **Tests.** `test/unit/` mirrors `src/`, `test/contract/` holds the port contract, and `test/e2e/` runs built packages. Unit tests import `src/`, never `dist/`.
 11. **Core text is browser-neutral** or uses `ports.label`.
 12. **One version source:** the root `package.json`. Bump `bridgeVersion` on wire changes.
