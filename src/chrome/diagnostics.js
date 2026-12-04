@@ -68,50 +68,26 @@ function sourcePosition(source, origin) {
   return position;
 }
 
-function sample({ frames, rootId, origin, startedAt, includeDetail }) {
-  const contexts = new Map();
-  const requests = new Map();
-  const console = { levels: {}, uncaughtExceptions: 0 };
-  const network = { requests: 0, redirects: 0, httpErrors: 0, methods: {}, resourceTypes: {}, responseClasses: {}, failures: {} };
-  const detail = includeDetail ? { console: [], network: [], truncated: false } : undefined;
-  let processed = 0;
-  let truncated = false;
-
-  function keep(kind, entry) {
+function createDetailRecorder(detail) {
+  return function keep(kind, entry) {
     if (detail[kind].length >= maxDetailEntries) {
       detail.truncated = true;
       return undefined;
     }
     detail[kind].push(entry);
     return entry;
-  }
+  };
+}
 
+function bindRuntimeEvents({ frames, rootId, origin, startedAt, detail, keep, console }) {
+  const contexts = new Map();
   function observeConsole(level, event, contextId, source) {
     if (detail && contexts.get(contextId) === rootId) {
       keep('console', { level, elapsedMs: elapsedMs(startedAt, event.timestamp), ...sourcePosition(source, origin) });
     }
   }
 
-  function status(value, entry) {
-    if (!Number.isInteger(value) || value < 100 || value > 599) return;
-    increment(network.responseClasses, `${Math.floor(value / 100)}xx`);
-    if (value >= 400) network.httpErrors++;
-    if (entry) entry.status = value;
-  }
-
-  function finish(request, outcome, timestamp) {
-    if (!request?.entry) return;
-    request.entry.outcome = outcome;
-    const elapsed = elapsedMs(request.timestamp, timestamp, 1000);
-    if (elapsed !== undefined) request.entry.elapsedMs = elapsed;
-  }
-
-  function receive(method, event = {}) {
-    if (!relevant.has(method)) return;
-    if (++processed > maxEvents) {
-      truncated = true;
-      return;
-    }
+  return function receiveRuntime(method, event) {
     switch (method) {
       case 'Runtime.executionContextCreated': {
         const context = event.context;
@@ -140,24 +116,55 @@ function sample({ frames, rootId, origin, startedAt, includeDetail }) {
         observeConsole('error', event, exception.executionContextId, exception);
         break;
       }
-      case 'Network.requestWillBeSent': {
-        const previous = requests.get(event.requestId);
-        requests.delete(event.requestId);
-        if (previous && event.redirectResponse) {
-          network.redirects++;
-          if (originOf(event.redirectResponse.url) === origin) status(event.redirectResponse.status, previous.entry);
-          finish(previous, 'redirected', event.timestamp);
-        }
-        if (!frames.has(event.frameId) || frames.get(event.frameId) !== event.loaderId || originOf(event.request?.url) !== origin) break;
-        const method = httpMethods.has(event.request.method) ? event.request.method : 'OTHER';
-        const resourceType = resourceTypes.has(event.type) ? event.type : 'Other';
-        const entry = detail && event.frameId === rootId ? keep('network', { method, resourceType, outcome: 'pending' }) : undefined;
-        requests.set(event.requestId, { responded: false, entry, timestamp: event.timestamp });
-        network.requests++;
-        increment(network.methods, method);
-        increment(network.resourceTypes, resourceType);
+    }
+  };
+}
+
+function finishRequest(request, outcome, timestamp) {
+  if (!request?.entry) return;
+  request.entry.outcome = outcome;
+  const elapsed = elapsedMs(request.timestamp, timestamp, 1000);
+  if (elapsed !== undefined) request.entry.elapsedMs = elapsed;
+}
+
+function failRequest(requests, network, event) {
+  finishRequest(requests.get(event.requestId), 'failed', event.timestamp);
+  if (requests.delete(event.requestId)) {
+    increment(network.failures, event.canceled ? 'canceled' : event.corsErrorStatus ? 'cors' : event.blockedReason ? 'blocked' : 'network');
+  }
+}
+
+function bindNetworkEvents({ frames, rootId, origin, detail, keep, network, requests }) {
+  function status(value, entry) {
+    if (!Number.isInteger(value) || value < 100 || value > 599) return;
+    increment(network.responseClasses, `${Math.floor(value / 100)}xx`);
+    if (value >= 400) network.httpErrors++;
+    if (entry) entry.status = value;
+  }
+
+  function requestStarted(event) {
+    const previous = requests.get(event.requestId);
+    requests.delete(event.requestId);
+    if (previous && event.redirectResponse) {
+      network.redirects++;
+      if (originOf(event.redirectResponse.url) === origin) status(event.redirectResponse.status, previous.entry);
+      finishRequest(previous, 'redirected', event.timestamp);
+    }
+    if (!frames.has(event.frameId) || frames.get(event.frameId) !== event.loaderId || originOf(event.request?.url) !== origin) return;
+    const method = httpMethods.has(event.request.method) ? event.request.method : 'OTHER';
+    const resourceType = resourceTypes.has(event.type) ? event.type : 'Other';
+    const entry = detail && event.frameId === rootId ? keep('network', { method, resourceType, outcome: 'pending' }) : undefined;
+    requests.set(event.requestId, { responded: false, entry, timestamp: event.timestamp });
+    network.requests++;
+    increment(network.methods, method);
+    increment(network.resourceTypes, resourceType);
+  }
+
+  return function receiveNetwork(method, event) {
+    switch (method) {
+      case 'Network.requestWillBeSent':
+        requestStarted(event);
         break;
-      }
       case 'Network.responseReceived': {
         const request = requests.get(event.requestId);
         if (request && !request.responded && originOf(event.response?.url) === origin) {
@@ -167,16 +174,36 @@ function sample({ frames, rootId, origin, startedAt, includeDetail }) {
         break;
       }
       case 'Network.loadingFailed':
-        finish(requests.get(event.requestId), 'failed', event.timestamp);
-        if (requests.delete(event.requestId)) {
-          increment(network.failures, event.canceled ? 'canceled' : event.corsErrorStatus ? 'cors' : event.blockedReason ? 'blocked' : 'network');
-        }
+        failRequest(requests, network, event);
         break;
       case 'Network.loadingFinished':
-        finish(requests.get(event.requestId), 'finished', event.timestamp);
+        finishRequest(requests.get(event.requestId), 'finished', event.timestamp);
         requests.delete(event.requestId);
         break;
     }
+  };
+}
+
+function sample({ frames, rootId, origin, startedAt, includeDetail }) {
+  const requests = new Map();
+  const console = { levels: {}, uncaughtExceptions: 0 };
+  const network = { requests: 0, redirects: 0, httpErrors: 0, methods: {}, resourceTypes: {}, responseClasses: {}, failures: {} };
+  const detail = includeDetail ? { console: [], network: [], truncated: false } : undefined;
+  let processed = 0;
+  let truncated = false;
+
+  const keep = createDetailRecorder(detail);
+  const receiveRuntime = bindRuntimeEvents({ frames, rootId, origin, startedAt, detail, keep, console });
+  const receiveNetwork = bindNetworkEvents({ frames, rootId, origin, detail, keep, network, requests });
+
+  function receive(method, event = {}) {
+    if (!relevant.has(method)) return;
+    if (++processed > maxEvents) {
+      truncated = true;
+      return;
+    }
+    receiveRuntime(method, event);
+    receiveNetwork(method, event);
   }
   return { receive, result: () => ({ console, network: { ...network, pending: requests.size }, truncated, ...(detail && { detail }) }) };
 }
