@@ -24,12 +24,6 @@
       "functions": 100,
       "statements": 100
     },
-    "src/chrome/capture.js": {
-      "lines": 100,
-      "branches": 99.35,
-      "functions": 100,
-      "statements": 99.48
-    },
     "src/chrome/interactions.js": {
       "lines": 99.35,
       "branches": 89.89,
