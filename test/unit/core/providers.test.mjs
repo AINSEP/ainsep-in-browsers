@@ -110,7 +110,7 @@ test('Gemini adapter omits internal thoughts, preserves call association, and ho
       ] : [{ text: 'Fixture found.' }] } }] });
     },
   }));
-  assert.ok(!sent[0].tools[0].functionDeclarations.some(({ name }) => name === 'browser_pointer'));
+  assert.ok(!sent[0].tools[0].functionDeclarations.some(({ name }) => name === 'browser_dialog'));
   assert.deepEqual(sent[1].contents.at(-1), { role: 'user', parts: [{ functionResponse: {
     id: 'fixture-id', name: 'browser_snapshot', response: { title: 'Fixture' },
   } }] });
