@@ -705,6 +705,13 @@ li {
   font-size: var(--text-small);
   font-weight: 600;
 }
+/* Fields nested in a label keep body text rather than the label's small bold style. */
+label > input,
+label > select,
+label > textarea {
+  font-size: var(--text-body);
+  font-weight: 400;
+}
 #model-form button,
 #workflow-settings form button {
   justify-self: start;

@@ -153,7 +153,7 @@ function fillCurrentTab({ title, origin, badge }) {
 
 const connected = { state: 'connected', status: 'Connected', action: 'Disconnect companion' };
 const scenes = {
-  idle: [],
+  idle: [[setCompanion, { state: 'off', status: 'Disconnected', action: 'Connect companion' }]],
   driving: [
     [setCompanion, connected],
     [showDriving, 'An agent is acting on example.com'],
