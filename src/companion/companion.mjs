@@ -202,7 +202,24 @@ async function listen(server, socket, close) {
   try { await chmod(socket, 0o600); } catch (error) { close(); throw error; }
 }
 
+/**
+ * @typedef {object} CompanionEndpointOptions
+ * @property {import('node:stream').Readable} [input]
+ * @property {import('node:stream').Writable} [output]
+ * @property {string} [profile]
+ * @property {string} [browser]
+ * @property {string} [socket]
+ */
+
 // `browser` is an install target. Its engine decides which tool calls are valid.
+/**
+ * @param {CompanionEndpointOptions & {
+ *   onClose?: () => void,
+ *   now?: () => number,
+ *   setTimeout?: typeof setTimeout,
+ *   clearTimeout?: typeof clearTimeout,
+ * }} [options]
+ */
 export async function startCompanion({ input = process.stdin, output = process.stdout, profile, browser = 'chrome',
   socketDirectory, socket = socketPath(profile, socketDirectory, browser), onClose = () => {},
   now = () => performance.now(), setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout } = {}) {
