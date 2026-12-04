@@ -300,8 +300,15 @@ function uploadCall(client, id, paths) {
 
 test('the host streams local files ahead of the upload call and waits for the output to drain', async (t) => {
   const disk = fakeDisk({ '/files/notes.txt': 'fixture' });
-  // A one-byte buffer makes every write wait for a drain.
-  const output = new PassThrough({ writableHighWaterMark: 1 });
+  // Node computes backpressure after a PassThrough has already passed the chunk on, so report a full buffer
+  // on every write and drain right after, as a slow browser would.
+  const output = new PassThrough();
+  const write = output.write.bind(output);
+  output.write = (chunk) => {
+    write(chunk);
+    queueMicrotask(() => output.emit('drain'));
+    return false;
+  };
   const { server, messages, ready } = await fixture(t, { open: disk.open, output });
   ready();
   const client = server.connect();
