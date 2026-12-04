@@ -13,11 +13,12 @@ import reporters from 'istanbul-reports';
 import v8toIstanbul from 'v8-to-istanbul';
 import { releaseSources, runtimeFiles } from './inventory.mjs';
 import {
+  combinedPerFilePercentages,
   measuredPercentages,
   parseBaseline,
+  partitionTestCoverage,
   perFileCoverageLine,
   perFileFailures,
-  perFilePercentages,
   raisedBaseline,
   raisedPerFile,
   ratchetFailures,
@@ -175,11 +176,10 @@ try {
   await Promise.all([mkdir(testsRaw), mkdir(buildRaw), mkdir(join(buildSource, 'scripts'), { recursive: true })]);
   const inventory = await prepareInstrumentation(prepared, [...runtime, ...buildFiles]);
   run('npm', ['test'], { cwd: root, env: { ...instrumentedEnv, AINSEP_COVERAGE_RAW: testsRaw } });
-  const tests = await rawMap(testsRaw);
-  const releaseTests = createCoverageMap(tests.toJSON());
-  releaseTests.filter((file) => buildFiles.has(file));
-  tests.filter((file) => !buildFiles.has(file));
-  for (const file of runtime) if (!tests.data[file]) tests.addFileCoverage(inventory.fileCoverageFor(file));
+  const { tests, releaseTests } = partitionTestCoverage(await rawMap(testsRaw), runtime, {
+    buildFiles,
+    fileCoverageFor: (file) => inventory.fileCoverageFor(file),
+  });
   writeReport(tests, 'node-runtime');
   const measured = { 'node-runtime': measuredPercentages(tests) };
 
@@ -221,7 +221,7 @@ try {
   measured['release-build'] = measuredPercentages(build);
   if (values.chrome || values['chrome-data']) measured['chrome-smoke-v8'] = await measureChrome();
 
-  const perFile = { ...perFilePercentages(tests, root), ...perFilePercentages(build, root) };
+  const perFile = combinedPerFilePercentages(tests, build, root);
   if (values['update-baseline']) {
     baseline = raisedBaseline(measured, baseline);
     baseline['per-file'] = raisedPerFile(perFile, baseline['per-file']);

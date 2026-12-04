@@ -1,8 +1,21 @@
 import { relative, sep } from 'node:path';
+import coverage from 'istanbul-lib-coverage';
 
 // Aggregate reports must stay at or above their baselines. Per-file floors must match coverage.
 const metrics = ['lines', 'branches', 'functions', 'statements'];
 const fullCoverage = Object.fromEntries(metrics.map((metric) => [metric, 100]));
+
+export function partitionTestCoverage(rawTests, runtime, { buildFiles, fileCoverageFor }) {
+  const raw = rawTests.toJSON();
+  const releaseTests = coverage.createCoverageMap(raw);
+  const tests = coverage.createCoverageMap(raw);
+  releaseTests.filter((file) => buildFiles.has(file));
+  tests.filter((file) => !buildFiles.has(file));
+  for (const file of runtime) {
+    if (!tests.data[file]) tests.addFileCoverage(fileCoverageFor(file));
+  }
+  return { tests, releaseTests };
+}
 
 // Percentages are floored to two decimals, so the ratchet never rounds a drop up to the baseline.
 function percentages(summary) {
@@ -52,6 +65,10 @@ export function perFilePercentages(map, root) {
       .toSorted()
       .map((file) => [relative(root, file).split(sep).join('/'), percentages(map.fileCoverageFor(file).toSummary())]),
   );
+}
+
+export function combinedPerFilePercentages(tests, build, root) {
+  return { ...perFilePercentages(tests, root), ...perFilePercentages(build, root) };
 }
 
 function isFullyCovered(values) {

@@ -5,8 +5,10 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import coverage from 'istanbul-lib-coverage';
 import {
+  combinedPerFilePercentages,
   measuredPercentages,
   parseBaseline,
+  partitionTestCoverage,
   perFileCoverageLine,
   perFileFailures,
   perFilePercentages,
@@ -18,6 +20,45 @@ import {
 const summary = (counts) => ({ getCoverageSummary: () => counts });
 const counts = (covered, total) => ({ covered, total });
 const fullCoverage = { lines: 100, branches: 100, functions: 100, statements: 100 };
+
+function statementCoverage(path, hits) {
+  const location = { start: { line: 1, column: 0 }, end: { line: 1, column: 1 } };
+  return {
+    path,
+    statementMap: { 0: location },
+    fnMap: {},
+    branchMap: {},
+    s: { 0: hits },
+    f: {},
+    b: {},
+  };
+}
+
+test('test coverage fills unloaded runtime files and separates release sources', () => {
+  const loaded = 'src/loaded.js';
+  const missing = 'src/missing.js';
+  const release = 'scripts/release.mjs';
+  const raw = coverage.createCoverageMap({
+    [loaded]: statementCoverage(loaded, 2),
+    [release]: statementCoverage(release, 1),
+  });
+  const inventory = coverage.createCoverageMap({ [missing]: statementCoverage(missing, 0) });
+
+  const { tests, releaseTests } = partitionTestCoverage(raw, [loaded, missing], {
+    buildFiles: new Set([release]),
+    fileCoverageFor: (file) => {
+      assert.equal(file, missing, 'only the unloaded runtime file needs inventory coverage');
+      return inventory.fileCoverageFor(file);
+    },
+  });
+
+  assert.deepEqual(tests.files(), [loaded, missing], 'runtime coverage includes loaded and unloaded runtime files');
+  assert.deepEqual(tests.fileCoverageFor(loaded).s, { 0: 2 }, 'loaded runtime coverage keeps its hits');
+  assert.deepEqual(tests.fileCoverageFor(missing).s, { 0: 0 }, 'unloaded runtime coverage starts at zero hits');
+  assert.deepEqual(releaseTests.files(), [release], 'release test coverage contains only build files');
+  assert.deepEqual(releaseTests.fileCoverageFor(release).s, { 0: 1 }, 'release test coverage keeps its hits');
+  assert.deepEqual(raw.files(), [loaded, release], 'partitioning leaves the input map intact');
+});
 
 test('coverage percentages are floored so a drop never rounds up to the baseline', () => {
   assert.deepEqual(
@@ -130,6 +171,31 @@ test('per-file percentages use repo-relative paths and preserve all four metrics
       'scripts/empty.mjs': fullCoverage,
     },
     'branch percentages floor, uncovered statements on covered lines still count, and empty totals are 100%',
+  );
+});
+
+test('combined per-file percentages keep both reports and use release results for shared paths', () => {
+  const root = fileURLToPath(new URL('../../../', import.meta.url));
+  const runtime = join(root, 'src', 'runtime.js');
+  const release = join(root, 'scripts', 'release.mjs');
+  const shared = join(root, 'scripts', 'shared.mjs');
+  const tests = coverage.createCoverageMap({
+    [runtime]: statementCoverage(runtime, 1),
+    [shared]: statementCoverage(shared, 1),
+  });
+  const build = coverage.createCoverageMap({
+    [release]: statementCoverage(release, 1),
+    [shared]: statementCoverage(shared, 0),
+  });
+
+  assert.deepEqual(
+    combinedPerFilePercentages(tests, build, root),
+    {
+      'src/runtime.js': fullCoverage,
+      'scripts/release.mjs': fullCoverage,
+      'scripts/shared.mjs': { ...fullCoverage, lines: 0, statements: 0 },
+    },
+    'release percentages take precedence for a file present in both reports',
   );
 });
 
