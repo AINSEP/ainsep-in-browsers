@@ -171,6 +171,24 @@ test('manifest generation keeps overlay permissions when the base omits permissi
   );
 });
 
+test('manifest generation keeps base permissions when the overlay omits permissions', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'ainsep-manifest-test-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const base = { manifest_version: 3, permissions: ['storage', 'tabs'] };
+  const overlay = { name: 'Fixture' };
+  await Promise.all([mkdir(join(root, 'core')), mkdir(join(root, 'chrome'))]);
+  await Promise.all([
+    writeFile(join(root, 'core/manifest.base.json'), JSON.stringify(base)),
+    writeFile(join(root, 'chrome/manifest.json'), JSON.stringify(overlay)),
+  ]);
+
+  assert.deepEqual(
+    await generateManifest(root, 'chrome', { version }),
+    { ...base, ...overlay, version },
+    'both real overlays now list permissions, so a fixture covers an overlay without them',
+  );
+});
+
 test('the Chrome dev public key pins the documented extension ID', async () => {
   const { key, ...manifest } = await generateManifest(extension, 'chrome', { version, mode: 'dev' });
   const der = Buffer.from(key, 'base64');
