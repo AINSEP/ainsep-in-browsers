@@ -41,7 +41,7 @@ const scratch = await realpath(await mkdtemp(join(tmpdir(), 'ainsep-coverage-'))
 const nodeOptions = [process.env.NODE_OPTIONS, '--enable-source-maps', `--import=${new URL('./register.mjs', import.meta.url).href}`]
   .filter(Boolean).join(' ');
 
-function run(command, args, cwd, env) {
+function run(command, args, { cwd, env }) {
   const child = spawnSync(command, args, { cwd, env: { ...process.env, ...env }, stdio: 'inherit' });
   if (child.error) throw child.error;
   if (child.status !== 0) throw new Error(`${command} ${args.join(' ')} failed (${child.status ?? child.signal}).`);
@@ -101,16 +101,31 @@ async function mergeProbe(map, script, sourceFiles) {
   return true;
 }
 
-async function measureChrome() {
+async function readChromeRecordings() {
   const recordings = values['chrome-data'] ?? join(scratch, 'chrome.json');
   if (!values['chrome-data']) {
-    run(process.execPath, ['scripts/build.mjs', '--browser', 'chrome', '--mode', 'release'], root);
-    run(process.execPath, ['test/e2e/smoke.mjs'], root, { AINSEP_CHROME_COVERAGE: recordings, AINSEP_CHROME: testChromium });
+    run(process.execPath, ['scripts/build.mjs', '--browser', 'chrome', '--mode', 'release'], { cwd: root });
+    run(process.execPath, ['test/e2e/smoke.mjs'], {
+      cwd: root,
+      env: { AINSEP_CHROME_COVERAGE: recordings, AINSEP_CHROME: testChromium },
+    });
   }
-  const { contexts, missingContexts, unmappedScripts } = JSON.parse(await readFile(recordings, 'utf8'));
+  return JSON.parse(await readFile(recordings, 'utf8'));
+}
+
+function chromeScriptFile(url, files) {
+  if (url.startsWith('chrome-extension://')) return files.get(new URL(url).pathname);
+}
+
+async function mergeChromeModule(map, file, functions) {
+  const converter = v8toIstanbul(file);
+  await converter.load();
+  converter.applyCoverage(functions);
+  map.merge(converter.toIstanbul());
+}
+
+async function collectChromeCoverage(contexts, chromeFiles, extension) {
   const map = createCoverageMap({});
-  const extension = join(root, 'src');
-  const chromeFiles = runtime.filter((file) => /^(chrome|core|protocol|webext)\//.test(relative(extension, file)));
   const files = new Map(chromeFiles.map((file) => ['/' + packageFile(relative(extension, file), 'chrome'), file]));
   const sourceFiles = new Map([
     ['operateOnDocument', join(extension, 'core/page/page.js')],
@@ -120,20 +135,22 @@ async function measureChrome() {
   let mappedProbes = 0;
   for (const { scripts } of contexts) {
     for (const script of scripts) {
-      const { url, functions, source } = script;
-      if (source) {
-        if (await mergeProbe(map, script, sourceFiles)) mappedProbes++;
+      if (script.source) {
+        mappedProbes += Number(await mergeProbe(map, script, sourceFiles));
         continue;
       }
-      if (!url.startsWith('chrome-extension://')) continue;
-      const file = files.get(new URL(url).pathname);
-      if (!file) continue;
-      const converter = v8toIstanbul(file);
-      await converter.load();
-      converter.applyCoverage(functions);
-      map.merge(converter.toIstanbul());
+      const file = chromeScriptFile(script.url, files);
+      if (file) await mergeChromeModule(map, file, script.functions);
     }
   }
+  return { map, mappedProbes };
+}
+
+async function measureChrome() {
+  const { contexts, missingContexts, unmappedScripts } = await readChromeRecordings();
+  const extension = join(root, 'src');
+  const chromeFiles = runtime.filter((file) => /^(chrome|core|protocol|webext)\//.test(relative(extension, file)));
+  const { map, mappedProbes } = await collectChromeCoverage(contexts, chromeFiles, extension);
   assert.ok(map.files().length > 0, 'Chrome smoke collected no extension-module coverage.');
   writeReport(map, 'chrome-smoke-v8');
   const absent = chromeFiles.filter((file) => !map.data[file]).map((file) => relative(root, file));
@@ -157,7 +174,7 @@ try {
   const instrumentedEnv = { NODE_OPTIONS: nodeOptions, AINSEP_COVERAGE_INSTRUMENTED: prepared };
   await Promise.all([mkdir(testsRaw), mkdir(buildRaw), mkdir(join(buildSource, 'scripts'), { recursive: true })]);
   const inventory = await prepareInstrumentation(prepared, [...runtime, ...buildFiles]);
-  run('npm', ['test'], root, { ...instrumentedEnv, AINSEP_COVERAGE_RAW: testsRaw });
+  run('npm', ['test'], { cwd: root, env: { ...instrumentedEnv, AINSEP_COVERAGE_RAW: testsRaw } });
   const tests = await rawMap(testsRaw);
   const releaseTests = createCoverageMap(tests.toJSON());
   releaseTests.filter((file) => buildFiles.has(file));
@@ -166,13 +183,25 @@ try {
   writeReport(tests, 'node-runtime');
   const measured = { 'node-runtime': measuredPercentages(tests) };
 
-  const releaseCheckout = ['apps', 'src', 'agent-plugin', 'docs', 'package.json', 'README.md',
-    'scripts/test-browser.mjs', 'scripts/lint-firefox.mjs', ...releaseSources];
-  await Promise.all(releaseCheckout.map((source) =>
-    cp(join(root, source), join(buildSource, source), { recursive: true })));
+  const releaseCheckout = [
+    'apps',
+    'src',
+    'agent-plugin',
+    'docs',
+    'package.json',
+    'README.md',
+    'scripts/test-browser.mjs',
+    'scripts/lint-firefox.mjs',
+    'scripts/cli-entry.mjs',
+    ...releaseSources,
+  ];
+  await Promise.all(
+    releaseCheckout.map((source) => cp(join(root, source), join(buildSource, source), { recursive: true })),
+  );
   await symlink(join(root, 'node_modules'), join(buildSource, 'node_modules'), 'dir');
-  run(process.execPath, ['scripts/release.mjs'], buildSource, {
-    ...instrumentedEnv, AINSEP_COVERAGE_RAW: buildRaw, AINSEP_COVERAGE_SOURCE: buildSource,
+  run(process.execPath, ['scripts/release.mjs'], {
+    cwd: buildSource,
+    env: { ...instrumentedEnv, AINSEP_COVERAGE_RAW: buildRaw, AINSEP_COVERAGE_SOURCE: buildSource },
   });
   const dist = join(buildSource, 'dist/release');
   const version = JSON.parse(await readFile(join(buildSource, 'package.json'), 'utf8')).version;

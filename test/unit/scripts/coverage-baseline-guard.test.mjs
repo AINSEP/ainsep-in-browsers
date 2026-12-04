@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { baselineGuardFailures } from '../../../scripts/coverage/baseline-guard.mjs';
+import { baselineGuardFailures, main } from '../../../scripts/coverage/baseline-guard.mjs';
 
 const metrics = { lines: 90, branches: 80, functions: 95, statements: 85 };
 
@@ -82,5 +82,49 @@ test('the baseline guard rejects added entries once the base branch has a per-fi
     baselineGuardFailures(base, current),
     ['src/new.js: added a per-file baseline entry.'],
     'an empty per-file map on the base branch allows no new entries',
+  );
+});
+
+test('the guard CLI reads the base via git and reports only regressions', () => {
+  const refs = [];
+  const errors = [];
+  const process = {};
+  let current = {};
+  const io = {
+    process,
+    execFileSync(command, args, options) {
+      assert.equal(command, 'git', 'the base is read using git');
+      assert.deepEqual(args.slice(0, 2), ['show', '--end-of-options'], 'ref names cannot act as options');
+      assert.equal(options.cwd.href, new URL('../../../', import.meta.url).href, 'git runs in the checkout');
+      assert.equal(options.encoding, 'utf8', 'git returns a JSON string');
+      refs.push(args[2]);
+      return JSON.stringify({ 'per-file': {} });
+    },
+    readFileSync(file, encoding) {
+      assert.equal(
+        file.href,
+        new URL('../../../scripts/coverage/baseline.json', import.meta.url).href,
+        'current baseline',
+      );
+      assert.equal(encoding, 'utf8', 'the current baseline is read as text');
+      return JSON.stringify(current);
+    },
+    error: (message) => errors.push(message),
+  };
+  main([], io);
+  assert.deepEqual(errors, [], 'a passing comparison is silent');
+  assert.equal(process.exitCode, undefined, 'a passing comparison leaves the exit code alone');
+  current = { 'per-file': { 'new.mjs': metrics } };
+  main(['origin/topic'], io);
+  assert.deepEqual(
+    refs,
+    ['origin/main:scripts/coverage/baseline.json', 'origin/topic:scripts/coverage/baseline.json'],
+    'default and explicit base refs',
+  );
+  assert.equal(process.exitCode, 1, 'regressions fail the CLI');
+  assert.deepEqual(
+    errors,
+    ['Coverage baseline regressed relative to origin/topic.\nnew.mjs: added a per-file baseline entry.'],
+    'the diagnostic reports the selected ref and the failing floor',
   );
 });

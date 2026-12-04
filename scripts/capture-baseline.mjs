@@ -7,6 +7,7 @@ import coverage from 'istanbul-lib-coverage';
 import * as prettier from 'prettier';
 import { platformTools } from '../src/protocol/capabilities.js';
 import { ainsepVersion } from '../src/protocol/tools.js';
+import { runAsEntryPoint } from './cli-entry.mjs';
 import { measuredPercentages } from './coverage/ratchet.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -37,8 +38,8 @@ The browser smokes are not part of this capture. Run them separately with dispos
 The Firefox harness checks sidebar navigation, tab sharing, approval and decline, manual handoff, stale references, native reconnect with a fresh share, and Stop.
 `;
 
-function run(command, args, env = process.env) {
-  const result = spawnSync(command, args, {
+function runCommand(command, args, { env, io }) {
+  const result = io.spawnSync(command, args, {
     cwd: root,
     env,
     encoding: 'utf8',
@@ -47,7 +48,7 @@ function run(command, args, env = process.env) {
   });
   if (result.error) throw result.error;
   if (result.status !== 0) {
-    process.stderr.write(result.stdout);
+    io.process.stderr.write(result.stdout);
     throw new Error(`${command} ${args.join(' ')} failed (${result.status ?? result.signal}).`);
   }
   return result.stdout;
@@ -57,7 +58,7 @@ function releaseArchive(suffix) {
   return join('dist/release', `${archivePrefix}-${suffix}`);
 }
 
-function archiveFiles() {
+function archiveFiles(run) {
   return Object.fromEntries(
     archiveSuffixes.map((suffix) => {
       const entries = run('unzip', ['-Z1', releaseArchive(suffix)]).split('\n');
@@ -67,7 +68,7 @@ function archiveFiles() {
   );
 }
 
-function releasedManifest(suffix) {
+function releasedManifest(suffix, run) {
   return JSON.parse(run('unzip', ['-p', releaseArchive(suffix), 'manifest.json']));
 }
 
@@ -81,8 +82,8 @@ function testResults(output) {
   return { total, topLevel, nested: total - topLevel, ...results };
 }
 
-async function coverageResults(report) {
-  const raw = await readFile(join(root, 'dist/coverage', report, 'coverage-final.json'), 'utf8');
+async function coverageResults(report, readReport) {
+  const raw = await readReport(join(root, 'dist/coverage', report, 'coverage-final.json'), 'utf8');
   const map = coverage.createCoverageMap(JSON.parse(raw));
   const summary = map.getCoverageSummary();
   const percentages = measuredPercentages(map);
@@ -99,7 +100,7 @@ async function coverageResults(report) {
   };
 }
 
-function lintResults() {
+function lintResults(run) {
   const reports = JSON.parse(run('npm', ['run', 'lint', '--silent', '--', '--format', 'json']));
   const warnings = reports.reduce((total, { warningCount }) => total + warningCount, 0);
   const functions = reports.flatMap(({ filePath, messages }) =>
@@ -116,31 +117,41 @@ function lintResults() {
   return { warnings, maxLinesPerFunction: functions };
 }
 
-async function writeFixture(name, contents) {
+async function writeFixture(name, contents, io) {
   const filepath = join(fixtures, name);
-  const config = await prettier.resolveConfig(filepath);
-  await writeFile(filepath, await prettier.format(contents, { ...config, filepath }));
+  const config = await io.prettier.resolveConfig(filepath);
+  await io.writeFile(filepath, await io.prettier.format(contents, { ...config, filepath }));
 }
 
-console.log('Building the four release archives');
-run(process.execPath, ['scripts/release.mjs']);
-console.log('Running the test suite with coverage');
-const nodeOptions = [process.env.NODE_OPTIONS, '--test-reporter=tap'].filter(Boolean).join(' ');
-const tests = testResults(run('npm', ['run', 'test:coverage:check'], { ...process.env, NODE_OPTIONS: nodeOptions }));
-const [nodeRuntime, releaseBuild] = await Promise.all(['node-runtime', 'release-build'].map(coverageResults));
-console.log('Collecting ESLint warnings');
-const lint = lintResults();
+export async function main(_args, options) {
+  const io = { spawnSync, mkdir, readFile, writeFile, prettier, process, log: console.log, ...options };
+  const run = (command, args, env = io.process.env) => runCommand(command, args, { env, io });
+  io.log('Building the four release archives');
+  run(io.process.execPath, ['scripts/release.mjs']);
+  io.log('Running the test suite with coverage');
+  const nodeOptions = [io.process.env.NODE_OPTIONS, '--test-reporter=tap'].filter(Boolean).join(' ');
+  const tests = testResults(
+    run('npm', ['run', 'test:coverage:check'], { ...io.process.env, NODE_OPTIONS: nodeOptions }),
+  );
+  const [nodeRuntime, releaseBuild] = await Promise.all(
+    ['node-runtime', 'release-build'].map((report) => coverageResults(report, io.readFile)),
+  );
+  io.log('Collecting ESLint warnings');
+  const lint = lintResults(run);
 
-const snapshots = {
-  'chrome-manifest.json': releasedManifest('chrome.zip'),
-  'firefox-manifest.json': releasedManifest('firefox.xpi'),
-  'archive-files.json': archiveFiles(),
-  'checks.json': { tests, coverage: { 'node-runtime': nodeRuntime, 'release-build': releaseBuild }, lint },
-  'tool-catalogues.json': { chrome: platformTools('chrome'), firefox: platformTools('firefox') },
-};
-await mkdir(fixtures, { recursive: true });
-await Promise.all([
-  writeFixture('README.md', readme),
-  ...Object.entries(snapshots).map(([name, value]) => writeFixture(name, JSON.stringify(value, null, 2))),
-]);
-console.log(`Wrote ${relative(root, fixtures)}`);
+  const snapshots = {
+    'chrome-manifest.json': releasedManifest('chrome.zip', run),
+    'firefox-manifest.json': releasedManifest('firefox.xpi', run),
+    'archive-files.json': archiveFiles(run),
+    'checks.json': { tests, coverage: { 'node-runtime': nodeRuntime, 'release-build': releaseBuild }, lint },
+    'tool-catalogues.json': { chrome: platformTools('chrome'), firefox: platformTools('firefox') },
+  };
+  await io.mkdir(fixtures, { recursive: true });
+  await Promise.all([
+    writeFixture('README.md', readme, io),
+    ...Object.entries(snapshots).map(([name, value]) => writeFixture(name, JSON.stringify(value, null, 2), io)),
+  ]);
+  io.log(`Wrote ${relative(root, fixtures)}`);
+}
+
+await runAsEntryPoint(import.meta.url, main);

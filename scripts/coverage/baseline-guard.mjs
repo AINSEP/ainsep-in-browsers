@@ -1,7 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { runAsEntryPoint } from '../cli-entry.mjs';
 
 function loweredFloors(name, base, current) {
   return Object.entries(base).flatMap(([metric, before]) => {
@@ -33,19 +32,18 @@ export function baselineGuardFailures(base, current) {
   return failures;
 }
 
-function main(ref = 'origin/main') {
-  const source = execFileSync('git', ['show', '--end-of-options', `${ref}:scripts/coverage/baseline.json`], {
+export function main([ref = 'origin/main'], options) {
+  const io = { execFileSync, readFileSync, process, error: console.error, ...options };
+  const source = io.execFileSync('git', ['show', '--end-of-options', `${ref}:scripts/coverage/baseline.json`], {
     cwd: new URL('../../', import.meta.url),
     encoding: 'utf8',
   });
-  const current = JSON.parse(readFileSync(new URL('./baseline.json', import.meta.url), 'utf8'));
+  const current = JSON.parse(io.readFileSync(new URL('./baseline.json', import.meta.url), 'utf8'));
   const failures = baselineGuardFailures(JSON.parse(source), current);
   if (failures.length === 0) return;
 
-  console.error(`Coverage baseline regressed relative to ${ref}.\n${failures.join('\n')}`);
-  process.exitCode = 1;
+  io.error(`Coverage baseline regressed relative to ${ref}.\n${failures.join('\n')}`);
+  io.process.exitCode = 1;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main(process.argv[2]);
-}
+runAsEntryPoint(import.meta.url, main);

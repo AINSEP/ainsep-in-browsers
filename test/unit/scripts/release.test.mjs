@@ -262,7 +262,7 @@ test('release archive file lists match the Phase 1 baselines', async (t) => {
   t.after(() => rm(root, { recursive: true, force: true }));
   const checkout = new URL('../../../', import.meta.url);
   const paths = ['README.md', 'package.json', 'apps', 'src', 'agent-plugin', 'docs', browserHelper,
-    'scripts/lint-firefox.mjs', ...releaseScripts];
+    'scripts/lint-firefox.mjs', 'scripts/cli-entry.mjs', ...releaseScripts];
   await Promise.all(paths.map((path) => cp(new URL(path, checkout), join(root, path), { recursive: true })));
   await symlink(fileURLToPath(new URL('node_modules', checkout)), join(root, 'node_modules'), 'dir');
   await runFile(process.execPath, [releaseScript], {
