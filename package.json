@@ -23,7 +23,8 @@
     "lint:unused": "knip",
     "typecheck": "tsc -p tsconfig.json",
     "format": "prettier --write \"**/*.{js,mjs,json,yml}\"",
-    "format:check": "prettier --check \"**/*.{js,mjs,json,yml}\""
+    "format:check": "prettier --check \"**/*.{js,mjs,json,yml}\"",
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

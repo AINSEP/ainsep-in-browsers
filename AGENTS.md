@@ -18,18 +18,18 @@ These come from the approved [architecture plan](docs/architecture-plan.md#conve
    - Lint errors enforce a maximum of 50 lines per function, excluding blank lines and comments. The size rule exempts `*.test.js` and `*.test.mjs` files, `test/unit/`, `test/contract/`, `test/fixtures/`, top-level `test/*.mjs` scripts, and the top-level injected wrappers `operateOnDocument`, `frameGeometry`, and `observeVisualPointer`.
    - Lint errors enforce cyclomatic and cognitive complexity of at most 11, nesting depth of at most 3, and at most 3 parameters. When grouping additional arguments, use required arguments first, then one options object.
    - Files over 500 lines, excluding blank lines and comments, trigger a lint warning.
-   - `eslint-suppressions.json` holds only legacy violations awaiting refactoring. It was regenerated once when the stricter limits were introduced and may only shrink from there.
-10. **Tests.** `test/unit/` mirrors `src/`, `test/contract/` holds the port contract, and `test/e2e/` runs built packages. Unit tests import `src/`, never `dist/`. Every measured file must reach 100% coverage for lines, branches, functions and statements. Coverage measures JavaScript files under `src/**` and `apps/**` and all `scripts/**/*.mjs` files, with release-builder scripts reported separately. The three coverage harness files `scripts/coverage/coverage.mjs`, `scripts/coverage/loader.mjs` and `scripts/coverage/register.mjs` run outside the measured code to install and collect instrumentation. The baseline requires 100% in both aggregate reports and forbids per-file floors. Each coverage-ignore directive requires a reason after ` -- ` in the same comment. The ignore count must match the baseline and can only shrink.
+   - `eslint-suppressions.json` is empty and must stay empty. Fix a violation instead of suppressing it, and do not add `eslint-disable` comments.
+10. **Tests.** `test/unit/` mirrors `src/`, `test/contract/` holds the port contract, and `test/e2e/` runs built packages. Unit tests import `src/`, never `dist/`. Every measured file must reach 100% coverage for lines, branches, functions and statements. Coverage measures JavaScript files under `src/**` and `apps/**` and all `.mjs`, `.js` and `.cjs` files under `scripts/**`, with release-builder scripts reported separately. The three coverage harness files `scripts/coverage/coverage.mjs`, `scripts/coverage/loader.mjs` and `scripts/coverage/register.mjs` run outside the measured code to install and collect instrumentation. The baseline requires 100% in both aggregate reports and forbids per-file floors. Each coverage-ignore directive requires a reason after ` -- ` in the same comment. The ignore count must match the baseline and can only shrink.
 11. **Core text is browser-neutral** or uses `ports.label`.
 12. **One version source:** the root `package.json`. Bump `bridgeVersion` on wire changes.
-13. **No bundler, TypeScript, DI container or new runtime dependency** without a recorded decision. `jsdom` is a recorded test-only devDependency for DOM unit tests (see the architecture plan's decisions). It never ships.
+13. **No bundler, TypeScript, DI container or new runtime dependency** without a recorded decision. `jsdom` is a recorded test-only devDependency for DOM unit tests, and TypeScript is a recorded devDependency for the report-only type check (see the architecture plan's decisions). Neither ships, and source files stay JavaScript.
 14. **Why-comments.** Explain why a regular expression, magic number, timing choice, or browser workaround is needed. Put the comment at the end of the line or on a comment line within the preceding three lines.
 
 `npm run lint` enforces the layer and global rules through `scripts/eslint/architecture.mjs`.
 
 ## Checks before committing
 
-Run `npm test`, `npm run lint` and `npm run format:check`. CI also runs `npm run test:coverage:check`, `npm run lint:firefox` and the Chrome for Testing smoke. ESLint treats the function size, complexity, nesting and parameter limits in convention 9 as errors. Format new files with Prettier. Files listed in `.prettierignore` predate it and are not reformatted in bulk.
+Run `npm test`, `npm run lint` and `npm run format:check`. `npm install` sets `core.hooksPath` to `.githooks`, whose pre-commit hook runs Prettier and ESLint on the staged files only. CI also runs `npm run test:coverage:check`, `npm run lint:firefox` and the Chrome for Testing smoke. ESLint treats the function size, complexity, nesting and parameter limits in convention 9 as errors. Format new files with Prettier. Files listed in `.prettierignore` predate it and are not reformatted in bulk.
 
 ## Quality gates
 
@@ -37,6 +37,10 @@ The CI workflow runs on pull requests, pushes to `main`, and manual dispatch fro
 
 | Gate | What it guards | Policy | CI command |
 | --- | --- | --- | --- |
+| ESLint and Prettier | Layer and global rules, function size and complexity limits, and formatting | Blocking (lint job) | `npm run lint`, `npm run format:check` |
+| Unit tests and coverage | Every unit test passes and every measured file has 100% line, branch, function and statement coverage | Blocking (unit job) | `npm test`, `npm run test:coverage:check` |
+| Coverage baseline | Lowered aggregate floors, a re-added per-file map, or more coverage-ignore directives | Blocking on pull requests | `node scripts/coverage/baseline-guard.mjs "origin/$BASE_REF"` |
+| Chrome and Firefox smoke | The packaged extensions load and work in headless Chrome for Testing and Firefox | Blocking (smoke jobs) | See the smoke jobs in `.github/workflows/ci.yml` |
 | Gitleaks | Secrets in the full Git history | Blocking | `gitleaks git --redact --verbose --exit-code 1 --config .gitleaks.toml .` |
 | npm audit | High and critical advisories in tracked package locks | Blocking | `npm audit --audit-level=high` in each eligible package directory |
 | Semgrep | Dynamic JavaScript, unsafe HTML and script injection, and weakened browser/companion identity checks | Blocking | `semgrep --error --metrics=off --config .semgrep/` with `--baseline-commit` set to the PR base SHA on pull requests |
@@ -49,3 +53,4 @@ The CI workflow runs on pull requests, pushes to `main`, and manual dispatch fro
 | Log safety | Raw error objects and stack traces in console output from source, apps and scripts | Blocking | `./node_modules/.bin/eslint src apps scripts` |
 | Tool and UI parity | One sidebar or browser equivalent or a reason for each MCP tool, in protocol order | Blocking | `node --test test/unit/protocol/tool-ui-parity.test.mjs` |
 | JavaScript type check | TypeScript diagnostics in `src` and `apps` | Report-only | `npm run typecheck` |
+| Pre-commit hook | Prettier and ESLint on staged files | Local only, before each commit | `.githooks/pre-commit` |
