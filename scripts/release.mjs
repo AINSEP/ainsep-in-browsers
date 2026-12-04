@@ -19,8 +19,8 @@ const smokeFirefox = process.argv.includes('--smoke-firefox');
 const testChromium = smoke ? await selectTestChromium() : undefined;
 const { version } = await readBuildMetadata(root);
 const [manifest, firefoxManifest] = await Promise.all([
-  generateManifest(extension, 'chrome', version),
-  generateManifest(extension, 'firefox', version),
+  generateManifest(extension, 'chrome', { version }),
+  generateManifest(extension, 'firefox', { version }),
 ]);
 
 async function normalizeDirectories(directory) {
@@ -30,7 +30,7 @@ async function normalizeDirectories(directory) {
   await utimes(directory, epoch, epoch);
 }
 
-function run(command, args, cwd, extraEnv = {}) {
+function run(command, args, { cwd, extraEnv = {} }) {
   const child = spawnSync(command, args, { cwd, stdio: 'inherit', env: { ...process.env, TZ: 'UTC', ...extraEnv } });
   if (child.error) throw child.error;
   if (child.status !== 0) throw new Error(`${command} exited with status ${child.status}.`);
@@ -39,19 +39,22 @@ function run(command, args, cwd, extraEnv = {}) {
 async function archive(parent, directory, name) {
   await normalizeDirectories(directory);
   const file = join(parent, name);
-  run('zip', ['-X', '-q', '-r', file, '.'], directory);
-  run('unzip', ['-tq', file], directory);
+  run('zip', ['-X', '-q', '-r', file, '.'], { cwd: directory });
+  run('unzip', ['-tq', file], { cwd: directory });
   return `${createHash('sha256').update(await readFile(file)).digest('hex')}  ${name}`;
 }
 
 async function smokeArchives(staging, storeName, localName) {
   const installed = join(staging, 'Unpacked Chrome extension');
   const portable = join(staging, 'Unpacked portable companion');
-  run('unzip', ['-q', join(staging, storeName), '-d', installed], staging);
-  run('unzip', ['-q', join(staging, localName), '-d', portable], staging);
+  run('unzip', ['-q', join(staging, storeName), '-d', installed], { cwd: staging });
+  run('unzip', ['-q', join(staging, localName), '-d', portable], { cwd: staging });
   const test = join(portable, 'test/e2e/smoke.mjs');
-  await copyFiles(portable, root, ['test/e2e/smoke.mjs', 'scripts/test-browser.mjs']);
-  run(process.execPath, [test], portable, { AINSEP_EXTENSION_DIR: installed, AINSEP_CHROME: testChromium });
+  await copyFiles(portable, root, { entries: ['test/e2e/smoke.mjs', 'scripts/test-browser.mjs'] });
+  run(process.execPath, [test], {
+    cwd: portable,
+    extraEnv: { AINSEP_EXTENSION_DIR: installed, AINSEP_CHROME: testChromium },
+  });
 }
 
 const extensionFiles = await extensionPaths(extension);
@@ -79,28 +82,33 @@ try {
   const firefox = join(staging, 'firefox');
   const agent = join(staging, 'agent');
   const local = join(staging, 'local');
-  const chromeFiles = await writeExtension(store, extension, extensionFiles, manifest, 'chrome');
-  const firefoxFiles = await writeExtension(firefox, extension, extensionFiles, firefoxManifest, 'firefox');
+  const chromeFiles = await writeExtension(store, extension, { inputs: extensionFiles, manifest, browser: 'chrome' });
+  const firefoxFiles = await writeExtension(firefox, extension, {
+    inputs: extensionFiles,
+    manifest: firefoxManifest,
+    browser: 'firefox',
+  });
   await verifyPackageImports(store, chromeFiles);
   await verifyPackageImports(firefox, firefoxFiles);
-  run(process.execPath, [join(root, 'scripts/lint-firefox.mjs'), firefox], root);
-  await copyFiles(agent, agentPlugin, agentPluginFiles);
-  await copyFiles(join(local, 'apps/chrome-extension'), store, [...chromeFiles, 'manifest.json']);
-  await copyFiles(join(local, 'apps/firefox-extension'), firefox, [...firefoxFiles, 'manifest.json']);
-  await copyFiles(join(local, 'src/companion'), companion, companionFiles);
-  await copyFiles(join(local, 'src'), extension, [
-    'package.json',
-    ...extensionFiles.filter((file) => file.startsWith('protocol/')),
-  ]);
-  await copyFiles(local, root, [
-    'README.md',
-    'docs/companion.md',
-    'docs/extension.md',
-    'docs/parity.md',
-    'apps/chrome-native-host/ainsep.mjs',
-    'apps/chrome-native-host/README.md',
-    ...portablePluginFiles,
-  ]);
+  run(process.execPath, [join(root, 'scripts/lint-firefox.mjs'), firefox], { cwd: root });
+  await copyFiles(agent, agentPlugin, { entries: agentPluginFiles });
+  await copyFiles(join(local, 'apps/chrome-extension'), store, { entries: [...chromeFiles, 'manifest.json'] });
+  await copyFiles(join(local, 'apps/firefox-extension'), firefox, { entries: [...firefoxFiles, 'manifest.json'] });
+  await copyFiles(join(local, 'src/companion'), companion, { entries: companionFiles });
+  await copyFiles(join(local, 'src'), extension, {
+    entries: ['package.json', ...extensionFiles.filter((file) => file.startsWith('protocol/'))],
+  });
+  await copyFiles(local, root, {
+    entries: [
+      'README.md',
+      'docs/companion.md',
+      'docs/extension.md',
+      'docs/parity.md',
+      'apps/chrome-native-host/ainsep.mjs',
+      'apps/chrome-native-host/README.md',
+      ...portablePluginFiles,
+    ],
+  });
   if (extensionFiles.includes('protocol/tools.js')) {
     await verifyToolsVersion(extension, version);
   }
@@ -108,7 +116,9 @@ try {
   const checksums = await Promise.all(packages.map(([directory, name]) => archive(staging, directory, name)));
   await writeFile(join(staging, checksumName), checksums.join('\n') + '\n');
   if (smoke) await smokeArchives(staging, storeName, localName);
-  if (smokeFirefox) run(process.execPath, [join(root, 'test/e2e/firefox-smoke.mjs'), join(staging, localName)], root);
+  if (smokeFirefox) {
+    run(process.execPath, [join(root, 'test/e2e/firefox-smoke.mjs'), join(staging, localName)], { cwd: root });
+  }
   await mkdir(dist, { recursive: true });
   for (const file of [...packages.map(([, name]) => name), checksumName]) {
     const temporary = join(dist, '.' + file + '.' + process.pid + '.tmp');

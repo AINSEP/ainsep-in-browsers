@@ -149,6 +149,7 @@ test('release archives are reproducible, contain the right manifests, and exclud
 test('release builder rejects invalid manifest identity, versions, and package settings', { concurrency: 3 }, async (t) => {
   const cases = [
     ['Chrome V2', chromeOverlay, { ...chromeManifest, manifest_version: 2 }, /versioned Manifest V3/],
+    ['Chrome version mismatch', chromeOverlay, { ...chromeManifest, version: '2.0.0' }, /versioned Manifest V3/],
     ['missing root version', 'package.json', {}, /versioned Manifest V3/],
     ['invalid root version', 'package.json', { version: 'next' }, /versioned Manifest V3/],
     ['package version mismatch', extension + '/package.json', { ...packageMetadata, version: '2.0.0' }, /source package must use module type/],

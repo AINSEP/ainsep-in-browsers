@@ -23,7 +23,7 @@ const browsers = ['chrome', 'firefox'];
 
 for (const browser of browsers) {
   test(`${browser} release manifest matches the baseline and the source manifests`, async () => {
-    const generated = await generateManifest(extension, browser, version);
+    const generated = await generateManifest(extension, browser, { version });
     const baseline = await readJson(new URL(`${browser}-manifest.json`, fixtures));
     if (browser === 'chrome') {
       baseline.background.service_worker = 'platform/background.js';
@@ -47,7 +47,7 @@ for (const browser of browsers) {
 }
 
 test('the Chrome dev public key pins the documented extension ID', async () => {
-  const { key, ...manifest } = await generateManifest(extension, 'chrome', version, 'dev');
+  const { key, ...manifest } = await generateManifest(extension, 'chrome', { version, mode: 'dev' });
   const der = Buffer.from(key, 'base64');
   const publicKey = createPublicKey({ key: der, format: 'der', type: 'spki' });
   assert.equal(publicKey.asymmetricKeyType, 'rsa');
@@ -59,10 +59,15 @@ test('the Chrome dev public key pins the documented extension ID', async () => {
     .replace(/[0-9a-f]/g, (digit) => 'abcdefghijklmnop'[Number.parseInt(digit, 16)]);
   const readme = await readFile(new URL('docs/extension.md', checkout), 'utf8');
   assert.equal(readme.match(/fixed dev extension ID is `([a-p]{32})`/)?.[1], id);
-  assert.deepEqual(manifest, await generateManifest(extension, 'chrome', version));
   assert.deepEqual(
-    await generateManifest(extension, 'firefox', version, 'dev'),
-    await generateManifest(extension, 'firefox', version),
+    manifest,
+    await generateManifest(extension, 'chrome', { version }),
+    'the dev key is the only difference in the Chrome manifest',
+  );
+  assert.deepEqual(
+    await generateManifest(extension, 'firefox', { version, mode: 'dev' }),
+    await generateManifest(extension, 'firefox', { version }),
+    'the Firefox manifest is identical in dev and release modes',
   );
 });
 
@@ -153,7 +158,8 @@ test('dev and release unpacked builds use the extension archive file lists', asy
       await assertBrowserPackage(directory, files, browser);
       assert.deepEqual(
         await readJson(join(directory, 'manifest.json')),
-        await generateManifest(extension, browser, version, mode),
+        await generateManifest(extension, browser, { version, mode }),
+        `${browser} ${mode} build writes the generated manifest`,
       );
     }
     if (mode === 'dev') await build.put('dist/chrome/stale.js', '// old output');
