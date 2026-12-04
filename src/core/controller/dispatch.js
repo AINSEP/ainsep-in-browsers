@@ -12,8 +12,7 @@ const tabTools = Object.freeze({
   browser_pointer: pointAtPicture,
   browser_snapshot: snapshot,
   browser_extract: extract,
-  browser_fill_form: (context, owner, input, signal, checkpoint) =>
-    fillForm(context, owner, input, signal, dispatchTabTool, checkpoint),
+  browser_fill_form: (context, owner, request) => fillForm(context, owner, { ...request, dispatchTabTool }),
   browser_scroll: scroll,
   browser_history: history,
   browser_navigate: navigate,
@@ -25,12 +24,15 @@ const tabTools = Object.freeze({
   browser_tab: changeTab,
 });
 
-export async function call(context, owner, name, args, signal, checkpoint) {
+export async function call(context, owner, { name, args, signal, checkpoint }) {
   if (!context.clients.has(owner) || signal?.aborted) throw new Error('The session is disconnected.');
   const input = validateCall(name, args);
   switch (name) {
     case 'browser_batch':
-      return batch(call.bind(null, context, owner), input.steps, signal, checkpoint);
+      return batch((name, args, signal) => call(context, owner, { name, args, signal }), input.steps, {
+        signal,
+        checkpoint,
+      });
     case 'browser_handoff':
       return handoff(context, owner, input);
     case 'browser_request_tab':
@@ -42,7 +44,7 @@ export async function call(context, owner, name, args, signal, checkpoint) {
       release(context, input.tabId);
       return { released: true };
   }
-  return callOnTab(context, owner, name, input, signal, checkpoint);
+  return callOnTab(context, owner, { name, input, signal, checkpoint });
 }
 
 async function listTabs(context, owner) {
@@ -59,7 +61,8 @@ async function listTabs(context, owner) {
   return { tabs: shared, paused: context.paused };
 }
 
-async function callOnTab(context, owner, name, input, signal, checkpoint) {
+async function callOnTab(context, owner, request) {
+  const { name, input } = request;
   const state = context.tabs.get(input.tabId);
   if (state?.owner === owner && state.handoff)
     throw new Error('The tab is waiting for you to resume it in the sidebar.');
@@ -68,10 +71,10 @@ async function callOnTab(context, owner, name, input, signal, checkpoint) {
     return listAttachments(state);
   }
   // A tool can be waiting for the dialog that this call will answer.
-  if (name === 'browser_dialog') return manageDialog(context, owner, input, signal);
+  if (name === 'browser_dialog') return manageDialog(context, owner, request);
   claimTab(context, input);
   try {
-    return await dispatchTabTool(context, owner, name, input, signal, checkpoint);
+    return await dispatchTabTool(context, owner, request);
   } finally {
     context.busy.delete(input.tabId);
   }
@@ -83,14 +86,15 @@ function claimTab({ dialogs, busy }, input) {
   busy.add(input.tabId);
 }
 
-function dispatchTabTool(context, owner, name, input, signal, checkpoint) {
-  if (name === 'browser_press' && input.native) return pressNative(context, owner, input, signal);
+function dispatchTabTool(context, owner, request) {
+  const { name, input } = request;
+  if (name === 'browser_press' && input.native) return pressNative(context, owner, request);
   if (name === 'browser_hover' || name === 'browser_drag' || (name === 'browser_click' && input.gesture)) {
-    return movePointer(context, owner, name, input, signal);
+    return movePointer(context, owner, request);
   }
   if (['browser_diagnostics', 'browser_download', 'browser_pdf'].includes(name)) {
-    return exportPage(context, owner, name, input, signal);
+    return exportPage(context, owner, request);
   }
   const tool = Object.hasOwn(tabTools, name) ? tabTools[name] : undefined;
-  return tool ? tool(context, owner, input, signal, checkpoint) : act(context, owner, name, input, signal);
+  return tool ? tool(context, owner, request) : act(context, owner, request);
 }

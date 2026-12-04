@@ -4,7 +4,7 @@ import { documentScope, frameScope } from './scopes.js';
 
 const encoder = new TextEncoder();
 
-export async function batch(run, steps, signal, checkpoint) {
+export async function batch(run, steps, { signal, checkpoint } = {}) {
   const entries = [];
   for (const { name, arguments: args } of steps) {
     try {
@@ -39,7 +39,7 @@ function stopsBatch(name, args, result) {
   );
 }
 
-async function preflightForm(context, { tabId, fields }, scope, owner, signal) {
+async function preflightForm(context, owner, { input: { tabId, fields }, scope, signal }) {
   const { tabs, browser } = context;
   // Each field tool reaches act() through dispatchTabTool; a native or gesture kind would route elsewhere.
   const fieldTools = { text: 'browser_type', select: 'browser_select', check: 'browser_check' };
@@ -49,7 +49,9 @@ async function preflightForm(context, { tabId, fields }, scope, owner, signal) {
     signal?.throwIfAborted();
     const entry = state.refs.get(ref);
     if (!entry) throw new Error('Stale or unknown form reference. Take a fresh snapshot.');
-    const frame = entry.embedded ? await frameScope(context, owner, tabId, entry, scope) : scope;
+    const frame = entry.embedded
+      ? await frameScope(context, owner, { tabId, target: entry, preparedScope: scope })
+      : scope;
     const name = fieldTools[kind];
     await browser.runInPage(tabId, entry.documentId, {
       kind: 'inspect',
@@ -65,17 +67,17 @@ async function preflightForm(context, { tabId, fields }, scope, owner, signal) {
   return prepared;
 }
 
-export async function fillForm(context, owner, input, signal, dispatchTabTool, checkpoint) {
+export async function fillForm(context, owner, { input, signal, dispatchTabTool, checkpoint }) {
   const { tabId } = input;
   const scope = await documentScope(context, owner, tabId);
-  const prepared = await preflightForm(context, input, scope, owner, signal);
+  const prepared = await preflightForm(context, owner, { input, scope, signal });
   const entries = [];
   for (const [index, { name, args }] of prepared.entries()) {
     try {
       signal?.throwIfAborted();
       await scope.check();
       // Each field uses the action path while the form holds the tab’s busy slot.
-      const result = await dispatchTabTool(context, owner, name, args, signal);
+      const result = await dispatchTabTool(context, owner, { name, input: args, signal });
       const { dispatched, checked, observed, requiresDialog, verified } = result;
       entries.push({ field: index + 1, dispatched, observed, ...(checked !== undefined && { checked }) });
       checkpoint?.([...entries]);

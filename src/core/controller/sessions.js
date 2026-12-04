@@ -75,8 +75,7 @@ export async function getShared(context, owner, tabId) {
 export async function share(context, { tabId, origin, owner, panel, transfer }, canCommit) {
   const { clients, requests, browser, tabs } = context;
   const startedAt = context.stopEpoch;
-  if (!clients.has(owner) || (owner !== panel && !requests.has(owner)))
-    throw new Error('That connection is no longer waiting.');
+  assertShareConnection(context, { owner, panel }, 'That connection is no longer waiting.');
   const current = await browser.tab(tabId);
   const url = webUrl(current.url);
   if (!url || url.origin !== origin || !(await browser.hasAccess(url))) {
@@ -87,7 +86,7 @@ export async function share(context, { tabId, origin, owner, panel, transfer }, 
   if (startedAt !== context.stopEpoch) throw new Error('Ainsep stopped while the share was pending.');
   if (previous && previous.owner !== owner && !transfer)
     throw new Error('This tab already has an owner. Use Transfer to move it.');
-  if (!clients.has(owner) || (owner !== panel && !requests.has(owner))) throw new Error('The connection closed.');
+  assertShareConnection(context, { owner, panel }, 'The connection closed.');
   release(context, tabId);
   context.paused = false;
   tabs.set(tabId, {
@@ -102,6 +101,10 @@ export async function share(context, { tabId, origin, owner, panel, transfer }, 
   requests.delete(owner);
   record(context, `Shared ${url.origin} with ${clients.get(owner)}.`);
   return true;
+}
+
+function assertShareConnection({ clients, requests }, { owner, panel }, message) {
+  if (!clients.has(owner) || (owner !== panel && !requests.has(owner))) throw new Error(message);
 }
 
 export function tabChanged(context, tabId, change) {
@@ -148,7 +151,7 @@ function invalidateDocument(state) {
   state.documentAbort = new AbortController();
 }
 
-export async function attachFiles(context, tabId, origin, files) {
+export async function attachFiles(context, tabId, { origin, files }) {
   const { tabs, newId, onChange } = context;
   const state = tabs.get(tabId);
   if (!state || state.origin !== origin) throw new Error('Share this tab before choosing attachments.');
@@ -157,25 +160,36 @@ export async function attachFiles(context, tabId, origin, files) {
   let length = 0;
   const stored = new Map();
   for (const file of files) {
-    if (
-      typeof file?.name !== 'string' ||
-      !file.name ||
-      file.name.length > 200 ||
-      /[\\/\u0000-\u001f]/.test(file.name) ||
-      typeof file.data !== 'string' ||
-      !/^[A-Za-z0-9+/]*={0,2}$/.test(file.data) ||
-      file.data.length % 4 ||
-      typeof file.mimeType !== 'string' ||
-      file.mimeType.length > 120
-    ) {
-      throw new Error('An attachment could not be read.');
-    }
+    assertValidAttachment(file);
     length += file.data.length;
     if (length > Math.ceil((maxAttachmentBytes * 4) / 3) + 16) throw new Error('Attachments must total at most 6 MiB.');
     stored.set(newId(), { name: file.name, mimeType: file.mimeType, data: file.data });
   }
   state.files = stored;
   onChange();
+}
+
+function assertValidAttachment(file) {
+  if (
+    !hasValidAttachmentName(file) ||
+    typeof file.data !== 'string' ||
+    !/^[A-Za-z0-9+/]*={0,2}$/.test(file.data) ||
+    file.data.length % 4 ||
+    typeof file.mimeType !== 'string' ||
+    file.mimeType.length > 120
+  ) {
+    throw new Error('An attachment could not be read.');
+  }
+}
+
+function hasValidAttachmentName(file) {
+  return (
+    typeof file?.name === 'string' &&
+    file.name &&
+    file.name.length <= 200 &&
+    !/[\\/]/.test(file.name) &&
+    !Array.from(file.name).some((character) => character.charCodeAt(0) <= 0x1f)
+  );
 }
 
 export async function handoff(context, owner, { tabId, action, reason, instructions }) {
