@@ -684,3 +684,18 @@ test('checkbox and select actions report if the requested state did not persist'
     'detects a listener undoing the option selection',
   );
 });
+
+test('form fill matches a long label and distinguishes controls that share its prefix', (t) => {
+  const label = 'Long visible form label '.repeat(20).trim();
+  const value = 'Extended input '.repeat(200);
+  const { get, run } = domPage(
+    t,
+    `
+    <label>${label}<input id="target"></label>
+    <label>${label} extension<input id="other"></label>
+  `,
+  );
+  assert.deepEqual(run('form-field', { label, value }), { dispatched: true, verified: true });
+  assert.equal(get('target').value, value);
+  assert.equal(get('other').value, '');
+});

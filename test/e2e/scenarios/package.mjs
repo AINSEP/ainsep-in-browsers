@@ -3,6 +3,7 @@ import { cp, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { companionDeadlinePreload } from './companion-clock.mjs';
 
 const runFile = promisify(execFile);
 
@@ -24,10 +25,16 @@ export async function copyExtension(packageFiles, browser, extension) {
   return JSON.parse(await readFile(file, 'utf8'));
 }
 
-export function captureNativeStderr(plan, { socketDir, nativeLog }) {
+export function configureNativeLauncher(
+  plan,
+  { socketDir, nativeLog, nativePidFile, shortCompanionDeadline, packageFiles },
+) {
   const quote = (value) => "'" + value.replaceAll("'", "'\\''") + "'";
-  plan.script = plan.script.replace(
-    '#!/bin/sh\n',
-    () => `#!/bin/sh\nexport AINSEP_SOCKET_DIR=${quote(socketDir)}\nexec 2>>${quote(nativeLog)}\n`,
-  );
+  const setup = ['#!/bin/sh', `export AINSEP_SOCKET_DIR=${quote(socketDir)}`, `exec 2>>${quote(nativeLog)}`];
+  if (nativePidFile) setup.push(`printf '%s\\n' "$$" > ${quote(nativePidFile)}`);
+  if (shortCompanionDeadline) {
+    const preload = companionDeadlinePreload(packageFiles.entry);
+    setup.push(`export NODE_OPTIONS="\${NODE_OPTIONS:+$NODE_OPTIONS }--import=${preload}"`);
+  }
+  plan.script = plan.script.replace('#!/bin/sh\n', () => setup.join('\n') + '\n');
 }

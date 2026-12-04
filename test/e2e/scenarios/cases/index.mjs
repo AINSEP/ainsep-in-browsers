@@ -1,3 +1,11 @@
+import { batchAndFormDeadlines } from './batch-and-form-deadlines.mjs';
+import { closedShadowRoot } from './closed-shadow-root.mjs';
+import { dialogsAndLeases } from './dialogs-and-leases.mjs';
+import { firefoxNativeReconnect } from './firefox-native-reconnect.mjs';
+import { manualActionGuard } from './manual-action-guard.mjs';
+import { pageRecording } from './page-recording.mjs';
+import { staleElementIdentity } from './stale-element-identity.mjs';
+
 import { browserSwitch } from './browser-switch.mjs';
 import { captureGeometry } from './capture-geometry.mjs';
 import { crossSiteNavigation } from './cross-site-navigation.mjs';
@@ -18,4 +26,11 @@ export const scenarios = [
   browserSwitch,
   shortcuts,
   ...parity,
+  dialogsAndLeases,
+  batchAndFormDeadlines,
+  manualActionGuard,
+  pageRecording,
+  firefoxNativeReconnect,
+  closedShadowRoot,
+  staleElementIdentity,
 ];

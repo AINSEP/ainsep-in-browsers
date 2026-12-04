@@ -1,12 +1,7 @@
-import { maxNativePointerCoordinate } from '../protocol/limits.js';
-
 const unsentInput = { keyboard: 'the key was sent', text: 'the text was sent' };
 
 export function validPoint(point) {
-  return (
-    point &&
-    [point.x, point.y].every((value) => Number.isFinite(value) && value >= 0 && value <= maxNativePointerCoordinate)
-  );
+  return point && [point.x, point.y].every((value) => Number.isFinite(value) && value >= 0);
 }
 
 export function inputGuard(signal, check) {

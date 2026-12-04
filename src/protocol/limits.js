@@ -1,11 +1,11 @@
-// Stage sidebar data in memory per shared tab. The companion streams local-file contents separately.
+// Bound assembled attachment data in memory because each transport chunk fits the frame but the file spans many chunks.
 export const maxAttachmentBytes = 6 * 1024 * 1024;
 // Give each operation time for browser replies while still recovering from a stalled companion.
 export const callWorkUnitMs = 110_000;
+// JavaScript timers above the signed 32-bit delay range can fire immediately. Schedule long waits in chunks.
+export const maxTimerDelayMs = 2 ** 31 - 1;
 // Keep a large snapshot or other individual result from crowding out the rest of the batch receipts.
 export const maxCompoundReceiptBytes = 1_100;
 
-// Cap native input at a viewport coordinate large enough for high-resolution displays in CSS pixels.
-export const maxNativePointerCoordinate = 16_384;
 // A drag must travel far enough to distinguish it from a click with slight pointer movement.
 export const minNativeDragDistance = 10;

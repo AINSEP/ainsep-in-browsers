@@ -1,8 +1,9 @@
 import { parseKeyboardKeys } from './keyboard.js';
-import { maxNativePointerCoordinate, minNativeDragDistance } from './limits.js';
+import { minNativeDragDistance } from './limits.js';
 
 const tabId = { type: 'integer', minimum: 1 };
 const frameId = { type: 'integer', minimum: 0 };
+// References join the read ID and its numbered element slot.
 const ref = { type: 'string', pattern: '^[a-f0-9-]{36}:[1-9][0-9]{0,2}$', maxLength: 40 };
 const body = (properties = {}, required = []) => ({
   type: 'object', properties, required, additionalProperties: false,
@@ -12,46 +13,43 @@ const annotations = (readOnlyHint) => ({
 });
 
 export const nativeHostName = 'com.ainsep.browser';
-// Bridge 9 accepts larger compound inputs and sends progress one receipt at a time.
-export const bridgeVersion = 9;
-export const ainsepVersion = '0.6.0';
+// Bridge 10 advertises the expanded input schemas on both ends of the companion connection.
+export const bridgeVersion = 10;
+export const ainsepVersion = '0.7.0';
+// Leave room for screenshot metadata and the MCP envelope in the shared message budget.
 export const maxImageBytes = 128_000;
 // Native, socket and MCP peers share this frame budget so oversized messages cannot exhaust the decoder.
 export const maxMessageBytes = 256 * 1024;
 
-const url = { type: 'string', minLength: 1, maxLength: 2048 };
-const query = { type: 'string', minLength: 1, maxLength: 160 };
-const boundedTime = { type: 'integer', minimum: 50, maximum: 8000 };
+const url = { type: 'string', minLength: 1 };
+const query = { type: 'string', minLength: 1 };
+// Keep a positive interval long enough for the browser to perform its first wait probe.
+const waitTime = { type: 'integer', minimum: 50 };
 const choice = (...values) => ({ type: 'string', enum: values });
-const regionOrigin = { type: 'integer', minimum: 0, maximum: 32_767 };
-const regionSize = { type: 'integer', minimum: 1, maximum: 32_768 };
+const regionOrigin = { type: 'integer', minimum: 0 };
+const regionSize = { type: 'integer', minimum: 1 };
 const extractionField = body({
-  name: { type: 'string', pattern: '^[A-Za-z][A-Za-z0-9_]{0,31}$', maxLength: 32 },
+  // Field names become result keys. Require a letter followed by letters, digits or underscores.
+  name: { type: 'string', pattern: '^[A-Za-z][A-Za-z0-9_]*$' },
   kind: choice('title', 'text', 'headings', 'links', 'table'),
-  match: { type: 'string', minLength: 1, maxLength: 120 },
+  match: { type: 'string', minLength: 1 },
 }, ['name', 'kind']);
 const viewportPoint = body({ x: regionOrigin, y: regionOrigin }, ['x', 'y']);
+// IDs use the same fixed length and character set as the generated UUIDs.
 const id = { type: 'string', pattern: '^[a-f0-9-]{36}$', maxLength: 36 };
-const formField = body({ ref, kind: choice('text', 'select', 'check'), text: { type: 'string', maxLength: 2048 },
-  label: { type: 'string', minLength: 1, maxLength: 160 }, checked: { type: 'boolean' } }, ['ref', 'kind']);
+const formField = body({ ref, kind: choice('text', 'select', 'check'), text: { type: 'string' },
+  label: { type: 'string', minLength: 1 }, checked: { type: 'boolean' } }, ['ref', 'kind']);
 const fillField = body({
   ref, label: query,
   value: { type: ['string', 'number', 'boolean'] },
 }, ['value']);
 const keys = ['Enter', 'Space', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'];
-// An MCP reply carries page text twice, as JSON text and as structuredContent, so one CJK, quote or backslash
-// character can take six bytes. 30,000 characters stay near 180 KB, below the 256 KiB message limit.
-const pageTextChars = { type: 'integer', minimum: 1000, maximum: 30_000 };
-// Ten million characters is far beyond the text of any real page, so larger offsets are mistakes.
-const pageTextOffset = { type: 'integer', minimum: 0, maximum: 10_000_000 };
-// From a small phone-sized window up to an 8K display (7680×4320), in CSS pixels.
-const windowWidth = { type: 'integer', minimum: 320, maximum: 7680 };
-const windowHeight = { type: 'integer', minimum: 240, maximum: 4320 };
+// Make each text page useful because every read gathers and normalizes the full visible text again.
+const pageTextChars = { type: 'integer', minimum: 1000 };
+const pageTextOffset = { type: 'integer', minimum: 0 };
 const screenshotRegion = body({ x: regionOrigin, y: regionOrigin, width: regionSize, height: regionSize }, ['x', 'y', 'width', 'height']);
-// Room for a substantial console snippet while keeping the call far below the message size limit.
-const script = { type: 'string', minLength: 1, maxLength: 20_000 };
-// Filters match the short URLs and messages kept in the diagnostic buffer.
-const logFilter = { type: 'string', minLength: 1, maxLength: 200 };
+const script = { type: 'string', minLength: 1 };
+const logFilter = { type: 'string', minLength: 1 };
 const logLimit = { type: 'integer', minimum: 1 };
 // A page read cursor joins the read id and the position of the next node.
 const treeCursor = { type: 'string', pattern: '^[a-f0-9-]{36}:[1-9][0-9]{0,8}$', maxLength: 46 };
@@ -107,7 +105,7 @@ export const tools = [
   {
     name: 'browser_type',
     description: 'Replace the contents of a text field from the latest snapshot. Sensitive fields require manual entry. This tool never presses Enter.',
-    inputSchema: body({ tabId, ref, text: { type: 'string', maxLength: 2048 } }, ['tabId', 'ref', 'text']),
+    inputSchema: body({ tabId, ref, text: { type: 'string' } }, ['tabId', 'ref', 'text']),
     annotations: annotations(false),
   },
   {
@@ -121,7 +119,7 @@ export const tools = [
     name: 'browser_scroll',
     description: 'Scroll the viewport or the scrollable area surrounding an element from the latest snapshot.',
     inputSchema: body({ tabId, ref, direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] },
-      pixels: { type: 'integer', minimum: 1, maximum: 2000 } }, ['tabId', 'direction']),
+      pixels: { type: 'integer', minimum: 1 } }, ['tabId', 'direction']),
     annotations: annotations(false),
   },
   {
@@ -133,7 +131,7 @@ export const tools = [
   {
     name: 'browser_select',
     description: 'Select a dropdown option by its displayed label. Snapshot the page first.',
-    inputSchema: body({ tabId, ref, label: { type: 'string', minLength: 1, maxLength: 160 } }, ['tabId', 'ref', 'label']),
+    inputSchema: body({ tabId, ref, label: { type: 'string', minLength: 1 } }, ['tabId', 'ref', 'label']),
     annotations: annotations(false),
   },
   {
@@ -169,6 +167,7 @@ export const tools = [
     description: 'Capture a masked image of the viewport, a viewport CSS region, the visible part of a main-page snapshot ref, or a stable full page in Chrome. A region or ref returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions.',
     inputSchema: body({ tabId, ref, region: screenshotRegion, fullPage: { type: 'boolean',
       description: 'Capture the whole main page without scrolling. Use on static pages with no fixed or sticky content.' },
+      // A very small budget cannot hold a useful masked screenshot.
       imageBytes: { type: 'integer', minimum: 4000, maximum: maxImageBytes,
       description: 'Optional maximum size of the returned base64 image.' } }, ['tabId']),
     annotations: annotations(true),
@@ -219,13 +218,13 @@ export const tools = [
     description: 'Pause browser tools on a shared tab so the user can handle login, verification or another manual step directly. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation. Take a fresh snapshot.',
     inputSchema: body({ tabId, action: choice('request', 'status', 'wait'),
       reason: choice('login', 'verification', 'sensitive_input', 'payment', 'permission', 'manual'),
-      instructions: { type: 'string', minLength: 1, maxLength: 240 } }, ['tabId', 'action']),
+      instructions: { type: 'string', minLength: 1 } }, ['tabId', 'action']),
     annotations: annotations(false),
   },
   {
     name: 'browser_navigate',
     description: 'Navigate a shared tab to an HTTP(S) URL. The tab stays shared across sites. Take a fresh snapshot after the page loads.',
-    inputSchema: body({ tabId, url: { type: 'string', minLength: 1, maxLength: 2048 } }, ['tabId', 'url']),
+    inputSchema: body({ tabId, url }, ['tabId', 'url']),
     annotations: annotations(false),
   },
   {
@@ -263,13 +262,13 @@ export const tools = [
     description: 'Wait for text to appear or disappear, a ref to reach a state, the tab URL to change, or network requests to become idle. For url_changed, optionally supply the starting URL.',
     inputSchema: body({ tabId, query, ref, frameId, url, value: { type: 'string' },
       until: choice('present', 'absent', 'visible', 'hidden', 'enabled', 'disabled', 'checked', 'unchecked', 'value', 'url_changed', 'network_idle'),
-      timeoutMs: boundedTime }, ['tabId']),
+      timeoutMs: waitTime }, ['tabId']),
     annotations: annotations(true),
   },
   {
     name: 'browser_verify',
     description: 'Check whether a referenced element is visible, enabled, checked or has an expected editable value, or verify literal page text. Values and page text are never echoed.',
-    inputSchema: body({ tabId, ref, query, frameId, value: { type: 'string', maxLength: 2048 },
+    inputSchema: body({ tabId, ref, query, frameId, value: { type: 'string' },
       condition: choice('visible', 'hidden', 'enabled', 'disabled', 'checked', 'unchecked', 'value', 'text_present', 'text_absent') }, ['tabId', 'condition']),
     annotations: annotations(true),
   },
@@ -288,13 +287,14 @@ export const tools = [
   {
     name: 'browser_dialog',
     description: 'Watch a shared tab for JavaScript alerts, confirms and prompts before triggering them. Check status, accept or dismiss the observed dialog.',
-    inputSchema: body({ tabId, action: choice('watch', 'status', 'accept', 'dismiss', 'stop'), text: { type: 'string', maxLength: 500 } }, ['tabId', 'action']),
+    inputSchema: body({ tabId, action: choice('watch', 'status', 'accept', 'dismiss', 'stop'), text: { type: 'string' } }, ['tabId', 'action']),
     annotations: annotations(false),
   },
   {
     name: 'browser_diagnostics',
     description: 'Observe console and network event counts on the shared tab. Enable detail to include bounded individual timing and status events.',
-    inputSchema: body({ tabId, detail: { type: 'boolean' }, durationMs: { type: 'integer', minimum: 250, maximum: 4000 } }, ['tabId']),
+    // A minimum sample gives event listeners time to observe delayed page activity.
+    inputSchema: body({ tabId, detail: { type: 'boolean' }, durationMs: { type: 'integer', minimum: 250 } }, ['tabId']),
     annotations: annotations(true),
   },
   {
@@ -350,7 +350,7 @@ export const tools = [
   {
     name: 'browser_resize',
     description: 'Resize the browser window that holds a shared tab to an outer width and height in CSS pixels. The screen or operating system can limit the size, so check the returned window size and use browser_page_metrics for the new viewport.',
-    inputSchema: body({ tabId, width: windowWidth, height: windowHeight }, ['tabId', 'width', 'height']),
+    inputSchema: body({ tabId, width: regionSize, height: regionSize }, ['tabId', 'width', 'height']),
     annotations: annotations(false),
   },
   {
@@ -365,7 +365,7 @@ export const tools = [
     description: 'Click, double-click, right-click, hover, drag or wheel-scroll at viewport CSS coordinates in the shared Chrome tab. A drag needs end. A scroll needs direction and optional pixels.',
     inputSchema: body({ tabId, action: choice('click', 'double', 'right', 'hover', 'drag', 'scroll'), point: viewportPoint,
       // One scroll can move several viewports, like a long wheel gesture.
-      end: viewportPoint, direction: choice('up', 'down', 'left', 'right'), pixels: { type: 'integer', minimum: 1, maximum: 5000 } },
+      end: viewportPoint, direction: choice('up', 'down', 'left', 'right'), pixels: { type: 'integer', minimum: 1 } },
     ['tabId', 'action', 'point']),
     annotations: annotations(false),
   },
@@ -417,10 +417,6 @@ function validateToolArguments(input, { properties, required }) {
   for (const [key, value] of Object.entries(input)) {
     if (!matches(value, properties[key])) throw new Error(`Invalid ${key}.`);
   }
-}
-
-function beyondNativeViewport({ x, y }) {
-  return x > maxNativePointerCoordinate || y > maxNativePointerCoordinate;
 }
 
 function validateTabWait({ until, query, ref, frameId, url, value }) {
@@ -508,9 +504,6 @@ const toolChecks = {
     const scroll = input.action === 'scroll';
     if (scroll !== Boolean(input.direction) || (!scroll && Object.hasOwn(input, 'pixels'))) {
       throw new Error('Provide a direction and optional pixels only for a scroll.');
-    }
-    if (beyondNativeViewport(input.point) || (input.end && beyondNativeViewport(input.end))) {
-      throw new Error('The pointer target is outside the supported viewport.');
     }
     if (input.end && Math.hypot(input.end.x - input.point.x, input.end.y - input.point.y) < minNativeDragDistance) {
       throw new Error('Choose a drag source and destination at different positions.');

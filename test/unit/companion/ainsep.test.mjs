@@ -170,7 +170,7 @@ test('native framing and MCP advertise and route validated calls', async (t) => 
     mcpIn.write(encodeMessage({ jsonrpc: '2.0', id, method, params }));
     return (await waitFor(() => replies.get(id))).result;
   };
-  const initialized = await rpc(1, 'initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'DoItForMe', version: '1.0.0' } });
+  const initialized = await rpc(1, 'initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'example-mcp-client', version: '1.0.0' } });
   assert.equal(initialized.protocolVersion, '2025-06-18');
   assert.equal(initialized.serverInfo.version, ainsepVersion);
   assert.equal((await rpc(2, 'tools/list')).tools.length, platformTools('chrome').length);
@@ -183,9 +183,9 @@ test('native framing and MCP advertise and route validated calls', async (t) => 
   await rpc(9, 'tools/call', { name: 'browser_screenshot', arguments: { tabId: 7, imageBytes: 128_000 } });
   const calls = chromeMessages.filter((message) => message.type === 'call');
   assert.equal(calls.length, 5, 'valid list and screenshot calls reach the host');
-  assert.deepEqual(calls[1].args, { tabId: 7, imageBytes: 14_000 }, 'compact clients get the lower limit');
-  assert.deepEqual(calls[2].args, { tabId: 7, imageBytes: 14_000 }, 'compact clients get the default limit when omitted');
-  assert.deepEqual(calls[3].args, { tabId: 7, imageBytes: 4000 }, 'compact clients retain smaller requested limits');
+  assert.deepEqual(calls[1].args, { tabId: 7, imageBytes: 128_000 }, 'the client gets the requested image budget');
+  assert.deepEqual(calls[2].args, { tabId: 7 }, 'an omitted image budget uses the browser default');
+  assert.deepEqual(calls[3].args, { tabId: 7, imageBytes: 4000 }, 'clients retain smaller requested limits');
   assert.deepEqual(calls[4].args, { tabId: 7, imageBytes: 128_000 }, 'other clients retain their requested limits');
 });
 
@@ -217,13 +217,14 @@ test('the sidebar returns browser observations through a provider tool round tri
   assert.deepEqual(output, ['The page has one visible button.']);
 });
 
-test('bounded keyboard, scroll, history and screenshot inputs accept their documented values', () => {
+test('keyboard, scroll, history and screenshot inputs accept their documented values', () => {
   const ref = '00000000-0000-0000-0000-000000000000:1';
   assert.deepEqual(validateCall('browser_press', { tabId: 7, ref, key: 'Enter' }), { tabId: 7, ref, key: 'Enter' });
   assert.deepEqual(validateCall('browser_scroll', { tabId: 7, direction: 'down' }), { tabId: 7, direction: 'down' });
   assert.deepEqual(validateCall('browser_history', { tabId: 7, direction: 'reload' }), { tabId: 7, direction: 'reload' });
   assert.throws(() => validateCall('browser_press', { tabId: 7, ref, key: 'Control+C' }), /Invalid key/);
-  assert.throws(() => validateCall('browser_scroll', { tabId: 7, direction: 'down', pixels: 2001 }), /Invalid pixels/);
+  const scroll = { tabId: 7, direction: 'down', pixels: 12_000 };
+  assert.equal(validateCall('browser_scroll', scroll), scroll);
   assert.throws(() => validateCall('browser_history', { tabId: 7, direction: 'external' }), /Invalid direction/);
   assert.throws(() => validateCall('browser_screenshot', { tabId: 7, imageBytes: 3999 }), /Invalid imageBytes/);
   const region = { x: 30, y: 40, width: 60, height: 80 };

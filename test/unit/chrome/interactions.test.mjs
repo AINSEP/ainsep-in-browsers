@@ -106,7 +106,7 @@ test('double-click withholds the second press when the target moves between clic
 test('a pointer target outside the supported viewport is rejected before input', async () => {
   const { events, driver } = fixture();
   await assert.rejects(
-    driver.pointer({ tabId: 7, check: async () => {}, start: async () => ({ ...a, x: 16_385 }) }),
+    driver.pointer({ tabId: 7, check: async () => {}, start: async () => ({ ...a, x: -1 }) }),
     { message: 'The pointer target is outside the supported viewport.' },
     'reject an out-of-bounds coordinate with the viewport error',
   );

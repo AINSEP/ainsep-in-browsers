@@ -297,11 +297,11 @@ test('wait and verify accept a single observation target and reject mixed scopes
   assert.deepEqual(wait({ query, frameId: 0, until: 'absent', timeoutMs: 50 }), {
     tabId, query, frameId: 0, until: 'absent', timeoutMs: 50,
   });
-  assert.deepEqual(wait({ ref: refA, timeoutMs: 8000 }), { tabId, ref: refA, timeoutMs: 8000 });
+  assert.deepEqual(wait({ ref: refA, timeoutMs: 120_000 }), { tabId, ref: refA, timeoutMs: 120_000 });
   assert.throws(() => wait({ query, ref: refA }), /Choose one query or reference/);
   assert.throws(() => wait({}), /Choose one query or reference/);
   assert.throws(() => wait({ ref: refA, frameId: 0 }), /frameId only with a text query/);
-  for (const timeoutMs of [49, 8001, 150.5]) {
+  for (const timeoutMs of [49, 150.5]) {
     assert.throws(() => wait({ query, timeoutMs }), /Invalid timeoutMs/);
   }
 

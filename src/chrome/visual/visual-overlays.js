@@ -1,7 +1,6 @@
-export const maxClipCaptionLength = 100;
-
 export function clipCaption(text) {
-  return text.replace(/\s+/gu, ' ').trim().slice(0, maxClipCaptionLength);
+  // Collapse whitespace so line breaks in the caption do not distort the overlay layout.
+  return text.replace(/\s+/gu, ' ').trim();
 }
 
 function point(sample, maxAge, frame) {

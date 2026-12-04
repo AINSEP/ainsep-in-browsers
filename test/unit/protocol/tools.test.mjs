@@ -7,9 +7,9 @@ const snapshotId = '00000000-0000-4000-8000-000000000000';
 const ref = `${snapshotId}:1`;
 
 test('the tool schema enforces identifier, integer, string and boolean bounds', () => {
-  const type = { tabId, ref, text: 'x'.repeat(2048) };
+  const type = { tabId, ref, text: 'x'.repeat(8192) };
   const snapshot = { tabId: Number.MAX_SAFE_INTEGER, includeText: false };
-  assert.equal(validateCall('browser_type', type), type, 'text at its maximum length is valid');
+  assert.equal(validateCall('browser_type', type), type, 'text longer than the previous ceiling is valid');
   assert.equal(validateCall('browser_snapshot', snapshot), snapshot, 'a safe integer and false are valid');
   assert.deepEqual(validateCall('browser_list_tabs'), {}, 'a tool with no arguments accepts omitted input');
 
@@ -29,11 +29,6 @@ test('the tool schema enforces identifier, integer, string and boolean bounds', 
     () => validateCall('browser_type', { ...type, ref: `${snapshotId}:0` }),
     { message: 'Invalid ref.' },
     'a correctly sized reference with a zero element index fails the pattern',
-  );
-  assert.throws(
-    () => validateCall('browser_type', { ...type, text: `${type.text}x` }),
-    { message: 'Invalid text.' },
-    'text one character past the maximum is invalid',
   );
   assert.throws(
     () => validateCall('browser_wait', { tabId, query: '' }),
@@ -150,7 +145,7 @@ test('coordinate mouse input takes an end only for a drag and a direction only f
   for (const input of [
     { tabId, action: 'click', point },
     { tabId, action: 'drag', point, end: { x: 30, y: 40 } },
-    { tabId, action: 'scroll', point, direction: 'down', pixels: 5000 },
+    { tabId, action: 'scroll', point, direction: 'down', pixels: 9000 },
   ]) {
     assert.equal(validateCall('browser_mouse', input), input);
   }
@@ -171,21 +166,12 @@ test('coordinate mouse input takes an end only for a drag and a direction only f
   }
 });
 
-test('coordinate mouse input matches the driver viewport and drag distance limits', () => {
-  const click = { tabId, action: 'click', point: { x: 16_384, y: 16_384 } };
-  const drag = { ...click, action: 'drag', end: { x: 16_378, y: 16_376 } };
+test('coordinate mouse input accepts large coordinates and enforces the minimum drag distance', () => {
+  const click = { tabId, action: 'click', point: { x: 40_000, y: 40_000 } };
+  const drag = { ...click, action: 'drag', end: { x: 39_994, y: 39_992 } };
   assert.equal(validateCall('browser_mouse', click), click);
   assert.equal(validateCall('browser_mouse', drag), drag, 'a diagonal drag of exactly 10 pixels is allowed');
-  for (const input of [
-    { ...click, point: { x: 16_385, y: 0 } },
-    { ...click, point: { x: 0, y: 16_385 } },
-    { ...drag, end: { x: 0, y: 16_385 } },
-  ]) {
-    assert.throws(() => validateCall('browser_mouse', input), {
-      message: 'The pointer target is outside the supported viewport.',
-    });
-  }
-  assert.throws(() => validateCall('browser_mouse', { ...drag, end: { x: 16_378, y: 16_377 } }), {
+  assert.throws(() => validateCall('browser_mouse', { ...drag, end: { x: 39_994, y: 39_993 } }), {
     message: 'Choose a drag source and destination at different positions.',
   });
 });

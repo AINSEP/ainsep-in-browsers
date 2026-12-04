@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "ainsep-browser",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Use AINSEP to inspect and act in Chrome or Firefox tabs shared with a local agent.",
   "extensions": {
     "difm": {

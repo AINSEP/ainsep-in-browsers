@@ -1,6 +1,6 @@
 {
-  "ainsep-in-browsers-0.6.0-agent-plugin.zip": ["plugin.json", "skills/ainsep-browser/SKILL.md"],
-  "ainsep-in-browsers-0.6.0-chrome.zip": [
+  "ainsep-in-browsers-0.7.0-agent-plugin.zip": ["plugin.json", "skills/ainsep-browser/SKILL.md"],
+  "ainsep-in-browsers-0.7.0-chrome.zip": [
     "background.html",
     "background.js",
     "icons/128.png",
@@ -40,7 +40,7 @@
     "panel.js",
     "webext/network.js"
   ],
-  "ainsep-in-browsers-0.6.0-firefox.xpi": [
+  "ainsep-in-browsers-0.7.0-firefox.xpi": [
     "background.html",
     "background.js",
     "icons/128.png",
@@ -81,7 +81,7 @@
     "platform/diagnostics.js",
     "webext/network.js"
   ],
-  "ainsep-in-browsers-0.6.0-portable.zip": [
+  "ainsep-in-browsers-0.7.0-portable.zip": [
     "README.md",
     "agent-plugin/.agents/plugins/marketplace.json",
     "agent-plugin/README.md",
