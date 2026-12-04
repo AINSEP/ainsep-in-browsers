@@ -21,6 +21,15 @@ function input(extra = {}) {
   };
 }
 
+test('assistant uses the default fetch when omitted and requires a configuration', async (t) => {
+  const capabilities = capabilityProfile('chrome');
+  await assert.rejects(runWithPorts({ capabilities }), TypeError, 'require a configuration before making a request');
+  const fetcher = t.mock.method(globalThis, 'fetch', async () => response({ choices: [{ message: { content: 'Done' } }] }));
+  const history = await runWithPorts({ capabilities }, input({ fetcher: undefined }));
+  assert.equal(fetcher.mock.callCount(), 1, 'send the request through the default fetch');
+  assert.deepEqual(history.at(-1), { role: 'assistant', content: 'Done' }, 'use the default fetch response');
+});
+
 test('provider endpoints allow HTTPS or loopback and reject credentials and unsupported model IDs', () => {
   for (const url of ['http://127.0.0.1:3000/model', 'http://localhost/model', 'http://[::1]/model', 'https://fixture.test/model']) {
     assert.equal(providerUrl('openai', url, 'fixture').href, url);
