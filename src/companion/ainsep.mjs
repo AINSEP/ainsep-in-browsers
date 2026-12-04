@@ -7,8 +7,8 @@ import { installPlan, registerBrowser } from './install.mjs';
 import { serveMcp } from './mcp.mjs';
 import { browserTarget, browserTargetNames } from './registration/targets.mjs';
 
-const profileOption = { profile: { type: 'string' } };
-const browserOptions = { ...profileOption, browser: { type: 'string' } };
+const profileOption = /** @type {const} */ ({ profile: { type: 'string' } });
+const browserOptions = /** @type {const} */ ({ ...profileOption, browser: { type: 'string' } });
 let profile = '';
 
 function namedProfile(value) {
@@ -21,7 +21,8 @@ function configuredSocketDirectory() {
 }
 
 async function launchNative(platform, options) {
-  const { values } = parseArgs({ args: options, options: platform === 'chrome' ? browserOptions : profileOption });
+  const { values } = parseArgs({ args: options,
+    options: /** @type {Partial<typeof browserOptions>} */ (platform === 'chrome' ? browserOptions : profileOption) });
   profile = namedProfile(values.profile);
   const browser = values.browser ?? platform;
   if (browserTarget(browser).platform !== platform) throw new Error(`The ${platform} host cannot serve ${browser}.`);
@@ -31,6 +32,7 @@ async function launchNative(platform, options) {
   process.once('SIGTERM', companion.close);
 }
 
+/** @param {string[]} args */
 function launchChrome([expected, caller, ...options]) {
   if (!/^chrome-extension:\/\/[a-p]{32}\/$/.test(expected ?? '') || caller !== expected) {
     throw new Error('Chrome did not identify the registered Ainsep extension.');
@@ -38,6 +40,7 @@ function launchChrome([expected, caller, ...options]) {
   return launchNative('chrome', options);
 }
 
+/** @param {string[]} args */
 function launchFirefox([expectedId, expectedManifest, manifest, caller, ...options]) {
   if (!/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/.test(expectedId ?? '') || caller !== expectedId
     || !expectedManifest?.startsWith('/') || manifest !== expectedManifest) {

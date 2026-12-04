@@ -276,7 +276,18 @@ function createReplay({ controller, activeShared, documentAt, store, onChange })
   };
 }
 
-async function replayNavigation({ controller, documentAt }, { tabId, panel, item, step, currentSignal }) {
+/**
+ * @typedef {object} ReplayStepOptions
+ * @property {number} tabId
+ * @property {string} panel
+ * @property {{origin: string}} item
+ * @property {{action: string, path: string, role?: string, label?: string, option?: string}} step
+ * @property {AbortSignal} currentSignal
+ * @property {Record<string, unknown>} values
+ * @property {number} index
+ */
+
+async function replayNavigation({ controller, documentAt }, /** @type {ReplayStepOptions} */ { tabId, panel, item, step, currentSignal }) {
   const next = new URL(localPath(step.path), item.origin);
   const page = await documentAt(tabId, { origin: item.origin, signal: currentSignal });
   if (page.url.href !== next.href) {
@@ -285,7 +296,7 @@ async function replayNavigation({ controller, documentAt }, { tabId, panel, item
   }
 }
 
-async function replayAction({ controller, documentAt }, { tabId, panel, item, step, currentSignal, values, index }) {
+async function replayAction({ controller, documentAt }, /** @type {ReplayStepOptions} */ { tabId, panel, item, step, currentSignal, values, index }) {
   const page = await documentAt(tabId, { origin: item.origin, signal: currentSignal, expectedPath: step.path });
   if (page.url.search || page.url.hash) throw new Error('The tab is outside the recorded page.');
   const snapshot = await controller.call(panel, 'browser_snapshot', { args: { tabId }, signal: currentSignal });

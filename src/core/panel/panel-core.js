@@ -82,6 +82,7 @@ async function send(type, fields = {}, signal) {
   });
 }
 
+/** @param {string | Error} [error] */
 function notice(error = '') {
   elements.notice.textContent = error instanceof Error ? error.message : error;
   elements.notice.hidden = !error;
@@ -477,7 +478,24 @@ function watchPanel(window, setRefreshInterval) {
   }, 12_000);
 }
 
-/** @param {import('../ports.js').Ports} panelPorts */
+/**
+ * @typedef {{send: typeof send, readView: typeof readView}} PanelBinding
+ * @typedef {PanelBinding & {notice: typeof notice, appendMessage: (block: HTMLElement) => void}} ScreenshotBinding
+ * @typedef {object} PanelOptions
+ * @property {Window} [window]
+ * @property {(controls: PanelBinding) => {render: (view: object) => void, stop: () => void}} [bindVisualPanel]
+ * @property {(controls: ScreenshotBinding) => {
+ *   render: (own: boolean) => void,
+ *   approvalPreview: (preview: string, points: {x: number, y: number}[]) => HTMLElement,
+ * }} [bindScreenshot]
+ * @property {() => string} [newId]
+ * @property {typeof setTimeout} [setTimeout]
+ * @property {typeof clearTimeout} [clearTimeout]
+ * @property {typeof setInterval} [setRefreshInterval]
+ *
+ * @param {import('../ports.js').Ports} panelPorts
+ * @param {PanelOptions} [options]
+ */
 export function startPanel(
   panelPorts,
   {
