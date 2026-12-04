@@ -4,9 +4,14 @@ import { setImmediate } from 'node:timers/promises';
 import { childRef, controllerFixture, origin, otherOrigin, ref, tabId } from './fixture.mjs';
 
 // Lets pending promise chains settle until the code under test schedules its next poll.
-async function nextTimer(timers) {
+async function nextTimer(timers, pending) {
+  let settled;
+  pending?.then(
+    (value) => (settled = `returned ${JSON.stringify(value)}`),
+    (error) => (settled = `failed: ${error.message}`),
+  );
   for (let turn = 0; turn < 50 && timers.size === 0; turn += 1) await setImmediate();
-  assert.ok(timers.size > 0, 'the wait schedules its next poll');
+  assert.ok(timers.size > 0, `the wait schedules its next poll (the call ${settled ?? 'is still pending'})`);
   return [...timers][0];
 }
 
@@ -146,7 +151,7 @@ test('wait uses bounded polling and honors late success and cancellation without
   browser.runInPage = async () => outcomes.shift();
   const waiting = call('browser_wait', { query: 'Fixture', until: 'absent', timeoutMs: 225 });
   for (const delay of [200, 25]) {
-    const [timer, fire] = await nextTimer(timers);
+    const [timer, fire] = await nextTimer(timers, waiting);
     assert.equal(timer.delay, delay, 'bound polling by the remaining deadline');
     timers.delete(timer);
     state.now += delay;
@@ -161,7 +166,7 @@ test('wait uses bounded polling and honors late success and cancellation without
   const matching = [{ matched: false }, { matched: true }];
   browser.runInPage = async () => matching.shift();
   const late = call('browser_wait', { query: 'Fixture' });
-  const [retry, poll] = await nextTimer(timers);
+  const [retry, poll] = await nextTimer(timers, late);
   timers.delete(retry);
   state.now += retry.delay;
   poll();
