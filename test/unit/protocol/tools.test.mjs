@@ -105,6 +105,12 @@ test('console patterns must compile as case-insensitive regular expressions', ()
   assert.throws(() => validateCall('browser_evaluate', { tabId, expression: '' }), { message: 'Invalid expression.' });
 });
 
+test('local uploads accept more than ten absolute paths', () => {
+  const paths = Array.from({ length: 12 }, (_, index) => `/tmp/file-${index}`);
+  const input = { tabId, ref, paths };
+  assert.equal(validateCall('browser_upload', input), input);
+});
+
 test('keyboard input takes either keys or text, and repeat only with keys', () => {
   for (const input of [
     { tabId, keys: 'ctrl+a Backspace', repeat: 100 },
@@ -121,12 +127,9 @@ test('keyboard input takes either keys or text, and repeat only with keys', () =
   assert.throws(() => validateCall('browser_keyboard', { tabId, keys: 'a'.repeat(201) }), { message: 'Invalid keys.' });
 });
 
-test('keyboard input validates every token and caps presses including repeats', () => {
-  const valid = { tabId, keys: 'CTRL++\t Space\nshift+A eSC f12', repeat: 100 };
-  assert.equal(validateCall('browser_keyboard', valid), valid, '500 presses are allowed');
-  assert.throws(() => validateCall('browser_keyboard', { ...valid, keys: `${valid.keys} Tab` }), {
-    message: 'Send at most 500 key presses per call.',
-  });
+test('keyboard input validates every token and accepts more than 500 presses', () => {
+  const valid = { tabId, keys: 'CTRL++\t Space\nshift+A eSC f12 Tab', repeat: 100 };
+  assert.equal(validateCall('browser_keyboard', valid), valid);
   for (const token of ['ctrl+Foo', 'hyper+a', 'ctrl+', 'ctrl+++', 'F13', 'é']) {
     assert.throws(() => validateCall('browser_keyboard', { tabId, keys: `Tab ${token}` }), {
       message: `Unsupported key: ${token}.`,

@@ -107,7 +107,8 @@ test('the keyboard probe reports writable focus and leaves opaque frames to the 
 test('focused Enter reuses the default submit action guard in a same-origin frame', (t) => {
   const { get, run } = domPage(t, '<iframe id="frame"></iframe>');
   const child = get('frame').contentDocument;
-  child.body.innerHTML = `<form action="${origin}/save"><input id="note"><input type="submit" value="Save"></form>`;
+  child.body.innerHTML = '<form><input id="note"><input type="submit" value="Save"></form>';
+  child.querySelector('form').action = `${origin}/save`;
   const submit = child.querySelector('input[type="submit"]');
   const box = { width: 10, height: 10 };
   submit.getClientRects = () => [box];

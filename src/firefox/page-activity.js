@@ -53,6 +53,7 @@ async function startLog(api, logs, { target, now, listen, stop }) {
   const { tabId, documentId, getFrames } = target;
   if (logs.has(tabId)) return trackingResult(logs.get(tabId));
   await verifyDocument(getFrames, target);
+  if (logs.has(tabId)) return trackingResult(logs.get(tabId));
   const state = { ...createActivity(now()), requests: new Map() };
   listen();
   logs.set(tabId, state);

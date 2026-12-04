@@ -59,7 +59,7 @@ export function hookPageConsole(eventName) {
 
   for (const [method, level] of levels) if (typeof pageConsole[method] === 'function') wrap(method, level);
   globalThis.addEventListener('error', (event) => {
-    const text = event.error === undefined ? event.message : describe(event.error);
+    const text = event.error == null ? event.message : describe(event.error);
     post({ level: 'error', exception: true, text: String(text), url: event.filename, line: event.lineno });
   });
   globalThis.addEventListener('unhandledrejection', (event) => {

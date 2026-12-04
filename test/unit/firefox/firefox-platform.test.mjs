@@ -11,10 +11,11 @@ test('Firefox advertises its synthetic input, capture and PDF tools and rejects 
   const firefox = new Map(platformTools('firefox').map((tool) => [tool.name, tool]));
   const chrome = new Map(platformTools('chrome').map((tool) => [tool.name, tool]));
   for (const name of ['browser_snapshot', 'browser_download', 'browser_screenshot', 'browser_pointer', 'browser_hover',
-    'browser_drag', 'browser_pdf', 'browser_keyboard', 'browser_mouse']) {
+    'browser_drag', 'browser_pdf', 'browser_keyboard', 'browser_mouse', 'browser_evaluate', 'browser_console',
+    'browser_network', 'browser_read_page']) {
     assert.ok(firefox.has(name), name);
   }
-  for (const name of ['browser_dialog', 'browser_diagnostics', 'browser_evaluate', 'browser_console', 'browser_network']) {
+  for (const name of ['browser_dialog', 'browser_diagnostics']) {
     assert.ok(!firefox.has(name), name);
     assert.ok(chrome.has(name), name);
   }
@@ -33,6 +34,12 @@ test('Firefox advertises its synthetic input, capture and PDF tools and rejects 
 
   const tabId = 7;
   const ref = '00000000-0000-0000-0000-000000000000:1';
+  const upload = { tabId, ref, screenshot: true };
+  assert.ok(!Object.hasOwn(firefox.get('browser_upload').inputSchema.properties, 'screenshot'));
+  assert.equal(validatePlatformCall('chrome', 'browser_upload', upload), upload);
+  assert.throws(() => validatePlatformCall('firefox', 'browser_upload', upload), /input mode is unavailable/);
+  const paths = { tabId, ref, paths: ['/tmp/fixture'] };
+  assert.equal(validatePlatformCall('firefox', 'browser_upload', paths), paths);
   const right = { tabId, ref, gesture: 'right' };
   assert.deepEqual(validatePlatformCall('firefox', 'browser_click', right), right);
   assert.throws(() => validatePlatformCall('firefox', 'browser_dialog', { tabId, action: 'watch' }), /tool is unavailable/);

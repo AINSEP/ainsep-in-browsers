@@ -49,6 +49,7 @@ test('a page tree read registers references and continues with a cursor in the s
   assert.deepEqual(operations[0], {
     documentId: 'root',
     kind: 'read-tree',
+    budget: 160 * 1024,
     origin,
     snapshotId: firstId,
     filter: 'all',
@@ -71,7 +72,7 @@ test('a page tree read registers references and continues with a cursor in the s
     /read expired/,
     'a newer read replaced it',
   );
-  await assert.rejects(call('browser_read_page', { ref: `${id(99)}:1` }), /Stale or unknown/);
+  await assert.rejects(call('browser_read_page', { ref: `${firstId}:2` }), /Stale or unknown/);
 });
 
 test('page tree reads pass filters, depth and element starts, and expire after a snapshot', async (t) => {
@@ -108,10 +109,11 @@ test('page tree reads target shared embedded frames by frame ID, reference and c
   const ref = `${operations[0].snapshotId}:1`;
   await call('browser_read_page', { cursor: embedded.nextCursor });
   assert.equal(operations[1].documentId, child.documentId, 'continue in the embedded document');
-  await call('browser_read_page', { ref });
-  assert.equal(operations[2].documentId, child.documentId, 'start from an embedded element');
   browser.hasAccess = async (url) => url.origin !== otherOrigin;
   await assert.rejects(call('browser_read_page', { ref }), /Share the embedded document/);
+  browser.hasAccess = async () => true;
+  await call('browser_read_page', { ref });
+  assert.equal(operations[2].documentId, child.documentId, 'start from an embedded element');
 
   browser.hasAccess = async () => true;
   treeReads(browser, []);
@@ -137,4 +139,26 @@ test('a page tree read in a same-origin frame keeps the main scope and tolerates
   };
   const read = await call('browser_read_page', { ref });
   assert.equal(read.url, '', 'report no URL once the frame is gone');
+});
+
+test('a tree reply fits in an MCP message with long document and frame URLs', async (t) => {
+  const { browser, state, root, child, call, tab } = await controllerFixture(t);
+  tab.url = root.url = origin + '/' + 'a'.repeat(140_000);
+  state.frames = [
+    root,
+    { ...child, frameId: 4, documentId: 'local', url: origin + '/frame' },
+    { ...child, frameId: 5, documentId: 'long', url: origin + '/' + 'b'.repeat(140_000) },
+  ];
+  treeReads(browser, [{ tree: [{ role: 'text', name: '"'.repeat(30_000) }] }]);
+  const result = await call('browser_read_page');
+  assert.equal(result.truncated, true);
+  assert.ok(root.url.startsWith(result.url));
+  assert.ok(result.url.length < root.url.length);
+  assert.deepEqual(result.frames, [{ frameId: 4, url: origin + '/frame' }]);
+  const envelope = {
+    jsonrpc: '2.0',
+    id: 'tree',
+    result: { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result },
+  };
+  assert.ok(Buffer.byteLength(JSON.stringify(envelope)) < 256 * 1024);
 });

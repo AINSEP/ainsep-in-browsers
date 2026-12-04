@@ -44,8 +44,6 @@ export function operateOnDocument(operation) {
     ['required', (el) => el.required === true || el.getAttribute('aria-required') === 'true'],
   ];
   // MCP replies carry the result twice, as text and as structured content, under the 256 KiB message limit.
-  // Each page of the tree leaves the rest of that limit for the envelope, title, URL and frame list.
-  const treeBudget = 160 * 1024;
   // Covers the children array punctuation that nesting adds around a node in both copies.
   const treeNesting = 32;
   // Keeps any single node, even with long text in both copies, well inside one page.
@@ -116,11 +114,11 @@ export function operateOnDocument(operation) {
     return assigned?.length ? assigned : (shadow ?? node).childNodes;
   }
 
-  function displayAllowed(el) {
+  function displayAllowed(el, { transparent = false } = {}) {
     if (!el.isConnected || getComputedStyle(el).visibility !== 'visible') return false;
     for (let ancestor = el; ancestor; ancestor = composedParent(ancestor)) {
       const style = getComputedStyle(ancestor);
-      if (ancestor.matches('[hidden], [inert], [aria-hidden="true"]') || style.opacity === '0' || style.display === 'none') return false;
+      if (ancestor.matches('[hidden], [inert], [aria-hidden="true"]') || (!transparent && style.opacity === '0') || style.display === 'none') return false;
     }
     return true;
   }
@@ -144,16 +142,33 @@ export function operateOnDocument(operation) {
   }
 
   function labelText(el, allowHidden = false) {
+    return labelDetails(el, { allowHidden }).text;
+  }
+
+  function labelDetails(el, { allowHidden = false, omitAriaHidden = false }) {
     let value = '';
     let visited = 0;
+    let cut = false;
     for (const { node } of walkTree(el)) {
-      if (++visited > 500 || value.length >= 240) break;
+      // This work bound also applies to repeated form and sensitivity checks.
+      if (++visited > 500 || value.length >= 240) {
+        cut = true;
+        break;
+      }
       if (node.nodeType !== 3) continue;
       const parent = composedParent(node);
-      if (!parent || closestComposed(parent, privateText) || (!allowHidden && !displayAllowed(parent))) continue;
+      if (!labelParent(parent, { allowHidden, omitAriaHidden })) continue;
+      // Keep enough of a text node to identify the label without copying a long description.
       value += ' ' + node.nodeValue.slice(0, 320);
+      cut ||= node.nodeValue.length > 320;
     }
-    return value.trim();
+    return { text: value.trim(), cut };
+  }
+
+  function labelParent(parent, { allowHidden, omitAriaHidden }) {
+    if (!parent || closestComposed(parent, privateText)) return false;
+    if (omitAriaHidden && closestComposed(parent, '[aria-hidden="true"]')) return false;
+    return allowHidden || displayAllowed(parent, { transparent: omitAriaHidden });
   }
 
   function sensitive(el) {
@@ -1391,6 +1406,7 @@ export function operateOnDocument(operation) {
     const form = el.form ?? closestComposed(el, 'form');
     if (!form) return;
     const fields = [...form.elements];
+    // Fall back to manual submission when the existing form safety scan would be too large.
     if (fields.length > 160 || fields.some((field) => field.matches('input, textarea') && sensitive(field))) {
       return 'Submit this form manually.';
     }
@@ -1541,7 +1557,7 @@ export function operateOnDocument(operation) {
 
   function treeCompact(text) {
     // Collapse whitespace runs the way rendered text reads.
-    return String(text).replace(/\s+/g, ' ').trim();
+    return String(text).replace(/\s+/g, ' ').trim().replace(textPattern, '[masked]');
   }
 
   function treeRole(el) {
@@ -1560,25 +1576,36 @@ export function operateOnDocument(operation) {
     return Object.hasOwn(treeRoles, el.localName) ? treeRoles[el.localName] : 'generic';
   }
 
-  function treeExplicitName(el) {
-    return labelReferences(el).map((reference) => labelText(reference, true)).filter(Boolean).join(' ')
-      || el.getAttribute('aria-label')
-      || Array.from(el.labels ?? [], (reference) => labelText(reference)).filter(Boolean).join(' ')
-      || el.getAttribute('alt') || el.getAttribute('title') || el.getAttribute('placeholder') || '';
+  function treeLabels(labels, allowHidden) {
+    const names = Array.from(labels, (el) => labelDetails(el, {
+      allowHidden: allowHidden && !displayAllowed(el, { transparent: true }),
+      omitAriaHidden: true,
+    }));
+    return { text: names.map(({ text }) => text).filter(Boolean).join(' '), cut: names.some(({ cut }) => cut) };
   }
 
   function treeName(el, fromContent) {
-    return treeCompact(treeExplicitName(el) || (fromContent ? treeContentName(el) : ''));
+    const referenced = treeLabels(labelReferences(el), true);
+    if (referenced.text) return referenced;
+    const aria = treeCompact(el.getAttribute('aria-label') ?? '');
+    if (aria) return { text: aria };
+    const labels = treeLabels(el.labels ?? [], false);
+    if (labels.text) return labels;
+    const alt = el.getAttribute('alt');
+    if (alt) return { text: alt };
+    const content = fromContent ? treeContentName(el) : {};
+    return content.text ? content : { text: el.getAttribute('title') || el.getAttribute('placeholder') || '' };
   }
 
   function treeContentName(el) {
-    // Option text sits inside its select, which the label reader skips as field content.
-    if (el instanceof HTMLOptionElement) return el.label;
-    // Like an accessibility tree, a transparent control keeps its name. The tree walk already drops hidden elements.
-    return labelContent(el, true);
+    // Options and button-like inputs have native names outside their text descendants.
+    if (el instanceof HTMLOptionElement) return { text: el.label };
+    if (el instanceof HTMLInputElement && ['submit', 'button', 'reset'].includes(el.type)) return { text: el.value };
+    return labelDetails(el, { omitAriaHidden: true });
   }
 
   function treeValue(el) {
+    if (sensitive(el)) return '';
     if (el instanceof HTMLSelectElement) return Array.from(el.selectedOptions, (option) => option.label).join(', ');
     if (el instanceof HTMLTextAreaElement) return el.value;
     if (el instanceof HTMLInputElement) return treeValueless.has(el.type) ? '' : el.value;
@@ -1615,7 +1642,7 @@ export function operateOnDocument(operation) {
     const node = { role };
     if (name) node.name = name;
     const value = treeValue(el);
-    if (value) node.value = value;
+    if (value) node.value = value.replace(textPattern, '[masked]');
     const state = treeState(el);
     if (state) node.state = state;
     const level = role === 'heading' ? headingLevel(el) : Number(el.getAttribute('aria-level'));
@@ -1629,9 +1656,10 @@ export function operateOnDocument(operation) {
     if (read.filter === 'interactive' && !actionable) return undefined;
     const role = treeRole(el);
     const contentNamed = treeContentRoles.has(role);
-    const name = treeName(el, contentNamed);
+    const { text, cut } = treeName(el, contentNamed);
+    const name = treeCompact(text);
     if (!actionable && treeQuiet.has(role) && !name) return undefined;
-    return { actionable, contentNamed, node: treeElementNode(el, { role, name }) };
+    return { actionable, contentNamed, cut, node: treeElementNode(el, { role, name }) };
   }
 
   function treeVisit(node, scope, read) {
@@ -1678,6 +1706,7 @@ export function operateOnDocument(operation) {
     globalThis.__ainsepDocumentNodes ??= new Map();
     const read = { id: operation.snapshotId, entries: [], nodes: globalThis.__ainsepDocumentNodes,
       filter: operation.filter, maxDepth: operation.depth ?? Infinity };
+    for (const [ref, entry] of read.nodes) if (entry.tree) read.nodes.delete(ref);
     treeVisit(root, { depth: 0, named: false, flow: {}, text: false }, read);
     globalThis.__ainsepTreeRead = read;
     return read;
@@ -1697,26 +1726,38 @@ export function operateOnDocument(operation) {
   }
 
   function treeStub(node) {
-    return { role: node.role, ...(node.name && { name: node.name.slice(0, treeStubLimit) }), continued: true };
+    return {
+      role: node.role.slice(0, treeStubLimit),
+      ...(node.name && { name: node.name.slice(0, treeStubLimit) }),
+      continued: true,
+    };
   }
 
-  function treeAncestors(entries, offset) {
-    const stubs = [];
+  function treeAncestors(entries, offset, page) {
     let depth = entries[offset]?.depth ?? 0;
+    // Reserve half the tree budget for fresh nodes so every continuation can advance.
+    const remaining = page.bytes / 2;
     for (let index = offset - 1; index >= 0 && depth > 0; index--) {
       if (entries[index].depth >= depth) continue;
       depth = entries[index].depth;
-      stubs.unshift({ depth, node: treeStub(entries[index].node) });
+      const node = treeStub(entries[index].node);
+      const bytes = treeBytes(node);
+      if (page.bytes - bytes < remaining) {
+        page.truncated = true;
+        break;
+      }
+      page.bytes -= bytes;
+      page.list.unshift({ depth, node });
     }
-    return stubs;
   }
 
-  function treeOutput(entry, ref) {
+  function treeOutput(entry, ref, { short }) {
     const node = ref ? { ref, ...entry.node } : { ...entry.node };
-    let cut = false;
-    for (const key of ['name', 'value', 'href']) {
-      if (node[key]?.length > treeTextLimit) {
-        node[key] = node[key].slice(0, treeTextLimit);
+    const limit = short ? treeStubLimit : treeTextLimit;
+    let cut = entry.cut;
+    for (const key of ['role', 'name', 'value', 'href']) {
+      if (node[key]?.length > limit) {
+        node[key] = node[key].slice(0, limit);
         cut = true;
       }
     }
@@ -1725,15 +1766,21 @@ export function operateOnDocument(operation) {
 
   function treeRegister(read, page, { el, ref }) {
     page.refs.push(ref);
-    read.nodes.set(ref, { el, signature: JSON.stringify(description(el)) });
+    read.nodes.set(ref, { el, signature: JSON.stringify(description(el)), tree: true });
   }
 
   function treeAdd(read, page, entry) {
     const usable = Boolean(entry.actionable) && visible(entry.el);
     if (usable && page.refs.length >= treeMaxRefs) return false;
-    const { node, cut } = treeOutput(entry, usable && `${operation.snapshotId}:${page.refs.length + 1}`);
-    const bytes = treeBytes(node);
-    if (page.added > 0 && bytes > page.bytes) return false;
+    const ref = usable && `${operation.snapshotId}:${page.refs.length + 1}`;
+    let output = treeOutput(entry, ref, {});
+    let bytes = treeBytes(output.node);
+    if (bytes > page.bytes) {
+      if (page.added) return false;
+      output = treeOutput(entry, ref, { short: true });
+      bytes = treeBytes(output.node);
+    }
+    const { node, cut } = output;
     page.bytes -= bytes;
     page.added++;
     page.truncated ||= cut;
@@ -1754,13 +1801,13 @@ export function operateOnDocument(operation) {
   }
 
   function treePage(read, offset) {
-    const page = { list: treeAncestors(read.entries, offset), refs: [], added: 0, truncated: false };
-    page.bytes = page.list.reduce((bytes, { node }) => bytes - treeBytes(node), treeBudget);
+    const title = treeCompact(document.title).slice(0, treeTitleLimit);
+    const page = { list: [], refs: [], added: 0, truncated: false, bytes: operation.budget - treeBytes(title) };
+    treeAncestors(read.entries, offset, page);
     let next = offset;
     while (next < read.entries.length && treeAdd(read, page, read.entries[next])) next++;
     return {
-      title: treeCompact(document.title).slice(0, treeTitleLimit),
-      tree: treeNest(page.list), refs: page.refs, nodeCount: read.entries.length,
+      title, tree: treeNest(page.list), refs: page.refs, nodeCount: read.entries.length,
       ...(next < read.entries.length && { nextOffset: next }),
       ...(page.truncated && { truncated: true }),
     };

@@ -197,21 +197,21 @@ function createSessions({ controller, capabilities, lost }) {
       uploads.drop(message.id);
     }
     if (message.type === 'call' && typeof message.id === 'string' && owners.has(owner) && !calls.has(message.id)) {
-      const upload = uploads.take(message.id, message.owner);
-      return runCall(channel, message, { owner, isCurrent, upload, calls, controller, capabilities, lost });
+      return runCall(channel, message, { owner, isCurrent, uploads, calls, controller, capabilities, lost });
     }
   }
 
   return { clear, receive };
 }
 
-async function runCall(channel, message, { owner, isCurrent, upload, calls, controller, capabilities, lost }) {
+async function runCall(channel, message, { owner, isCurrent, uploads, calls, controller, capabilities, lost }) {
   const call = new AbortController();
   calls.set(message.id, call);
   const { signal } = call;
   const checkpoint = checkpointPoster(channel, message, { signal, isCurrent, lost });
   let reply;
   try {
+    const upload = uploads.take(message.id, message.owner);
     const args = capabilities.validateCall(message.name, message.args);
     reply = { result: await controller.call(owner, message.name, { args, signal, checkpoint, upload }) };
   } catch (error) {

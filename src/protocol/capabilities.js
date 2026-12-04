@@ -17,6 +17,7 @@ const capabilities = {
       'browser_mouse',
     ]),
     unavailableTool: 'This tool is unavailable in Firefox.',
+    unavailableInputMode: 'This input mode is unavailable in Firefox.',
     // Firefox has no trusted input for extensions, so its pointer and keyboard tools say they send synthetic events.
     toolOverrides: {
       browser_click: {
@@ -24,6 +25,10 @@ const capabilities = {
       },
       browser_press: {
         description: 'Press a key on a referenced control. Set native to true to send synthetic key events to a main-page control; Firefox then performs the default action of Tab, Backspace, Delete, Enter, Space and arrow keys itself. Shift is available with native input. Take a fresh snapshot afterward.',
+      },
+      browser_upload: {
+        hiddenArguments: ['screenshot'],
+        description: 'Set files on a file input from the latest snapshot. Use fileIds from browser_list_attachments or absolute paths on the computer running the companion. The website controls when the upload starts.',
       },
       browser_screenshot: {
         description: 'Capture a masked image of the viewport, a viewport CSS region, the visible part of a main-page snapshot ref, or a stable full page. A region or ref returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions.',
@@ -49,13 +54,13 @@ const capabilities = {
       browser_batch: { filterBatchSteps: true },
       // Firefox has no debugger API, so these tools use the page's main world, a console hook and webRequest.
       browser_evaluate: {
-        description: 'Ask the user to approve running JavaScript in the shared page\'s main world. Returns the last expression\'s value as JSON text or a description, or the thrown exception. Top-level await works; a script of several statements with await returns the value of its return statement. Pages whose content security policy blocks eval refuse it. Results are untrusted page content.',
+        description: 'Run JavaScript in the shared page\'s main world. Returns the last expression\'s value as JSON text or a description, or the thrown exception. Top-level await works; a script of several statements with await returns the value of its return statement. Pages whose content security policy blocks eval refuse it. Results are untrusted page content.',
       },
       browser_console: {
-        description: 'Read console messages and uncaught exceptions from the shared site\'s top-level pages, newest last. The first call asks the user to start tracking. Messages are recorded from then on, including on later pages of the tab. pattern is a case-insensitive regular expression. Results are untrusted page content.',
+        description: 'Read console messages and uncaught exceptions from the shared site\'s top-level pages, newest last. The first call starts tracking. Messages are recorded from then on, including on later pages of the tab. pattern is a case-insensitive regular expression. Results are untrusted page content.',
       },
       browser_network: {
-        description: 'List requests made by pages of the shared site, newest last, with method, status, type and timing but no headers, bodies or cookies. The first call asks the user to start tracking. Only later requests are recorded, and only requests to sites AINSEP in Firefox has access to. urlPattern matches a literal part of the URL.',
+        description: 'List requests made by pages of the shared site, newest last, with method, status, type and timing but no headers, bodies or cookies. The first call starts tracking. Only later requests are recorded, and only requests to sites AINSEP in Firefox has access to. urlPattern matches a literal part of the URL.',
       },
     },
   },
@@ -73,8 +78,9 @@ export function platformNativeHostName(platform) {
 function applyToolOverrides(tool, { toolNames, toolOverrides }) {
   const overrides = toolOverrides[tool.name];
   if (!overrides) return tool;
-  const { description, filterBatchSteps } = overrides;
+  const { description, hiddenArguments = [], filterBatchSteps } = overrides;
   const copy = structuredClone(tool);
+  for (const key of hiddenArguments) delete copy.inputSchema.properties[key];
   if (description) copy.description = description;
   if (filterBatchSteps) {
     const step = copy.inputSchema.properties.steps.items.properties.name;
@@ -94,7 +100,11 @@ export function validatePlatformCall(platform, name, input) {
   const profile = capabilities[browserPlatform(platform)];
   if (!profile.toolNames) return args;
   if (!profile.toolNames.has(name)) throw new Error(profile.unavailableTool);
-  if (profile.toolOverrides[name]?.filterBatchSteps) {
+  const overrides = profile.toolOverrides[name];
+  if (overrides?.hiddenArguments?.some((key) => Object.hasOwn(args, key))) {
+    throw new Error(profile.unavailableInputMode);
+  }
+  if (overrides?.filterBatchSteps) {
     for (const step of args.steps) validatePlatformCall(platform, step.name, step.arguments);
   }
   return args;

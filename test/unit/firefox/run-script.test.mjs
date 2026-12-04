@@ -79,6 +79,13 @@ test('Firefox reports navigation after or during the script', async () => {
     return [];
   });
   assert.deepEqual(await lost.run(), { navigated: true });
+  const rejected = (frames) =>
+    fakeFirefox(async (_options, state) => {
+      state.frames = frames ?? state.frames;
+      throw new Error('Firefox failed to inject.');
+    });
+  assert.deepEqual(await rejected([]).run(), { navigated: true });
+  await assert.rejects(rejected().run(), { message: 'The script did not return a result.' });
   const failed = fakeFirefox(async () => [{ documentId: 'doc', frameId: 0, error: new Error('failed') }]);
   await assert.rejects(failed.run(), /did not return a result/);
 });
@@ -105,7 +112,9 @@ test('Firefox checks the document before running and stops waiting when cancelle
 
   const aborted = new AbortController();
   aborted.abort(new Error('Already cancelled.'));
-  await assert.rejects(fakeFirefox(returning({ type: 'undefined' })).run('1', { signal: aborted.signal }), /Already/);
+  const already = fakeFirefox(returning({ type: 'undefined' }));
+  await assert.rejects(already.run('1', { signal: aborted.signal }), /Already/);
+  assert.equal(already.calls.length, 0, 'an already cancelled call never injects');
 
   const late = new AbortController();
   const settled = fakeFirefox(async () => {

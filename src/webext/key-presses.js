@@ -1,3 +1,5 @@
+import { parseKeyboardKeys } from '../protocol/keyboard.js';
+
 // Key names, US-layout characters and modifiers shared by the Chrome and Firefox keyboard adapters.
 // Chrome's Input.dispatchKeyEvent modifier flags are Alt=1, Ctrl=2, Meta=4 and Shift=8. The Windows
 // virtual-key codes let Chrome run each modifier's own key events.
@@ -7,19 +9,8 @@ export const modifierKeys = new Map([
   ['Meta', { bit: 4, code: 'MetaLeft', keyCode: 91 }], // VK_LWIN
   ['Shift', { bit: 8, code: 'ShiftLeft', keyCode: 16 }], // VK_SHIFT
 ]);
-const modifierNames = new Map([
-  ['ctrl', 'Control'],
-  ['control', 'Control'],
-  ['alt', 'Alt'],
-  ['option', 'Alt'],
-  ['shift', 'Shift'],
-  ['meta', 'Meta'],
-  ['cmd', 'Meta'],
-  ['command', 'Meta'],
-]);
-const commandModifiers = new Set(['Control', 'Alt', 'Meta']);
 const firstFunctionKeyCode = 112; // VK_F1. Chrome numbers F2 to F12 consecutively after it.
-const functionKeyCount = 12;
+const functionKeyCount = 12; // The standard F1 through F12 keys have consecutive codes.
 // The US layout supplies each digit's shifted character, from 0 to 9.
 const digitShifts = ')!@#$%^&*(';
 
@@ -46,7 +37,6 @@ const namedKeys = new Map([
   namedKey('Delete', 46), // VK_DELETE
   ...Array.from({ length: functionKeyCount }, (_, index) => namedKey(`F${index + 1}`, firstFunctionKeyCode + index)),
 ]);
-namedKeys.set('esc', namedKeys.get('escape'));
 
 // US layout punctuation: base character, shifted character, key code and Windows virtual-key code.
 const punctuationKeys = [
@@ -81,30 +71,20 @@ function characterKeys() {
 
 const characters = characterKeys();
 
-function splitToken(token) {
-  if (token === '+') return { name: '+', modifiers: [] };
-  // A doubled trailing plus, as in ctrl++, names the plus key after its modifiers.
-  const plusKey = token.endsWith('++');
-  const parts = (plusKey ? token.slice(0, -2) : token).split('+');
-  return plusKey ? { name: '+', modifiers: parts } : { name: parts.pop(), modifiers: parts };
-}
-
-function parsePress(token) {
-  const { name, modifiers } = splitToken(token);
-  const entry = characters.get(name) ?? namedKeys.get(name.toLowerCase());
-  const held = modifiers.map((part) => modifierNames.get(part.toLowerCase()));
-  if (!entry || held.includes(undefined)) throw new Error(`Unsupported key: ${token}.`);
-  return { entry, modifiers: [...modifierKeys.keys()].filter((modifier) => held.includes(modifier)) };
-}
-
 export function parseKeys(keys) {
-  // Presses are separated by any run of whitespace.
-  return keys.trim().split(/\s+/u).map(parsePress);
+  return parseKeyboardKeys(keys).map((press) => ({
+    ...press,
+    entry: characters.get(press.key) ?? namedKeys.get(press.key.toLowerCase()),
+  }));
 }
 
-export function pressedKey({ entry, modifiers }) {
+export function pressedKey({ entry, key, modifiers, printable }) {
   const shifted = modifiers.includes('Shift') && entry.shifted;
-  const typing = entry.text !== undefined && !modifiers.some((name) => commandModifiers.has(name));
-  const key = shifted || entry.key;
-  return { key, code: entry.code, keyCode: entry.keyCode, text: typing ? shifted || entry.text : undefined };
+  const typing = printable || (key === 'Enter' && modifiers.every((name) => name === 'Shift'));
+  return {
+    key: shifted || entry.key,
+    code: entry.code,
+    keyCode: entry.keyCode,
+    text: typing ? shifted || entry.text : undefined,
+  };
 }

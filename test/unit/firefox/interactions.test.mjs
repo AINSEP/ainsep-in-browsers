@@ -137,14 +137,14 @@ test('synthetic input follows nested frames by frame ID with their local coordin
   assert.deepEqual(receipt.target, { tag: 'a', label: 'Inner' });
 });
 
-test('synthetic input rejects unknown frames, endless nesting and failed injections', async () => {
+test('synthetic input rejects unknown frames, nested frame cycles and failed injections', async () => {
   for (const frameId of [-1, 1.5, undefined]) {
     const { input } = fixture([{ frame: { frameId } }]);
     await assert.rejects(input.pointer({ tabId, check, start: point(1, 1) }), /could not identify the nested frame/);
   }
   const deep = fixture([{ frame: { frameId: 1 } }]);
-  await assert.rejects(deep.input.pointer({ tabId, check, start: point(1, 1) }), /nested in too many frames/);
-  assert.equal(deep.calls.length, 17, 'the main frame and sixteen nested frames are tried');
+  await assert.rejects(deep.input.pointer({ tabId, check, start: point(1, 1) }), /cycle in the nested frames/);
+  assert.equal(deep.calls.length, 2, 'the adapter stops before revisiting a frame');
   const failed = fixture([{ error: 'There is no element at that point in the page.' }]);
   await assert.rejects(failed.input.pointer({ tabId, check, start: point(1, 1) }), /no element at that point/);
   const empty = fixture([undefined]);
@@ -218,9 +218,13 @@ test('keyboard presses parse key names and modifiers into synthetic presses', as
 });
 
 test('key sequences repeat and mark command shortcuts, and text is inserted as one operation', async () => {
-  const { input, calls } = fixture([{ target: { tag: 'input', label: '' } }, { target: {}, inserted: false }]);
-  await input.keys({ tabId, check, keys: 'ctrl+a meta+z', repeat: 2 });
-  const presses = calls[0].operation.presses;
+  const { input, calls } = fixture([
+    ...Array(4).fill({ target: { tag: 'input', label: '' }, presses: 1, canceled: 0, emulated: ['selectAll'] }),
+    { target: {}, inserted: false },
+  ]);
+  const keys = await input.keys({ tabId, check, keys: 'ctrl+a meta+z', repeat: 2 });
+  assert.deepEqual([keys.presses, keys.canceled, keys.emulated], [4, 0, ['selectAll']]);
+  const presses = calls.flatMap(({ operation }) => operation.presses);
   assert.deepEqual(
     presses.map(({ key, command, ctrl, meta, text }) => [key, command, ctrl, meta, text]),
     [
@@ -231,7 +235,7 @@ test('key sequences repeat and mark command shortcuts, and text is inserted as o
     ],
   );
   const typed = await input.insertText({ tabId, check, text: 'Hello' });
-  assert.deepEqual(calls[1].operation, { kind: 'text', text: 'Hello' });
+  assert.deepEqual(calls[4].operation, { kind: 'text', text: 'Hello' });
   assert.equal(typed.dispatched, false, 'a field that refuses the text reports no dispatch');
   assert.match(typed.observed, /synthetic text input events/);
   await assert.rejects(input.keys({ tabId, check, keys: 'hyper+a', repeat: 1 }), /Unsupported key/);
@@ -266,4 +270,44 @@ test('wheel input scrolls in CSS pixels after validating direction, distance and
     /outside the supported viewport/,
   );
   assert.equal(calls.length, 5);
+});
+
+test('Firefox rechecks focus before each press and uses the checked document in a nested frame', async () => {
+  const { input, calls } = fixture([{ frame: { frameId: 5 } }, { target: {}, canceled: 0, emulated: [] }]);
+  const checked = [];
+  const verify = async ({ key }, frame) => {
+    checked.push([key, frame]);
+    if (key === 'a') throw new Error('Complete this sensitive action manually.');
+    return `document-${frame}`;
+  };
+  assert.deepEqual(await input.keys({ tabId, check, keys: 'Tab a', repeat: 1, verify }), {
+    dispatched: 'unknown',
+    trusted: false,
+    completedPresses: 1,
+    error: 'Complete this sensitive action manually.',
+  });
+  assert.deepEqual(checked, [
+    ['Tab', 0],
+    ['Tab', 5],
+    ['a', 0],
+  ]);
+  assert.deepEqual(
+    calls.map(({ target }) => target),
+    [
+      { tabId, documentIds: ['document-0'] },
+      { tabId, documentIds: ['document-5'] },
+    ],
+  );
+  await assert.rejects(input.keys({ tabId, check, keys: 'a', repeat: 1, verify }), /sensitive action/);
+  await assert.rejects(
+    input.insertText({
+      tabId,
+      check,
+      text: 'a',
+      verify: async () => {
+        throw new Error('sensitive action');
+      },
+    }),
+    /sensitive action/,
+  );
 });

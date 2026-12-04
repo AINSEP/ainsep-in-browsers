@@ -12,7 +12,7 @@ const annotations = (readOnlyHint) => ({
 });
 
 export const nativeHostName = 'com.ainsep.browser';
-export const bridgeVersion = 6;
+export const bridgeVersion = 7;
 export const ainsepVersion = '0.6.0';
 export const maxImageBytes = 128_000;
 export const maxMessageBytes = 256 * 1024;
@@ -33,8 +33,6 @@ const id = { type: 'string', pattern: '^[a-f0-9-]{36}$', maxLength: 36 };
 const formField = body({ ref, kind: choice('text', 'select', 'check'), text: { type: 'string', maxLength: 2048 },
   label: { type: 'string', minLength: 1, maxLength: 160 }, checked: { type: 'boolean' } }, ['ref', 'kind']);
 const keys = ['Enter', 'Space', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'];
-// Bound the number of native events and focus checks that follow a single approval.
-const maxKeyboardPresses = 500;
 // An MCP reply carries page text twice, as JSON text and as structuredContent, so one CJK, quote or backslash
 // character can take six bytes. 30,000 characters stay near 180 KB, below the 256 KiB message limit.
 const pageTextChars = { type: 'integer', minimum: 1000, maximum: 30_000 };
@@ -142,10 +140,9 @@ export const tools = [
   {
     name: 'browser_upload',
     description: 'Set files on a file input from the latest snapshot. Give exactly one source: fileIds from browser_list_attachments, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab\'s current viewport. The website controls when the upload starts.',
-    // File IDs name up to four sidebar attachments. Ten paths cover multi-file inputs, and 4096 bytes is the usual
-    // PATH_MAX on Linux and macOS.
+    // File IDs name up to four sidebar attachments.
     inputSchema: body({ tabId, ref, fileIds: { type: 'array', items: { type: 'string', pattern: '^[a-f0-9-]{36}$', maxLength: 36 }, minItems: 1, maxItems: 4, uniqueItems: true },
-      paths: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 4096 }, minItems: 1, maxItems: 10,
+      paths: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1,
         description: 'Absolute paths of local files that the companion reads and sends to the browser.' },
       screenshot: { type: 'boolean', description: 'Attach an image of the current viewport of this tab. Needs a browser with tab capture.' } },
     ['tabId', 'ref']),
@@ -337,7 +334,7 @@ function matchesObject(value, schema) {
 }
 
 function matchesArray(value, schema) {
-  return Array.isArray(value) && value.length >= schema.minItems && value.length <= schema.maxItems
+  return Array.isArray(value) && value.length >= schema.minItems && value.length <= (schema.maxItems ?? Infinity)
     && (!schema.uniqueItems || new Set(value).size === value.length)
     && value.every((item) => matches(item, schema.items));
 }
@@ -421,9 +418,7 @@ const toolChecks = {
       throw new Error('Provide either keys or text.');
     }
     if (Object.hasOwn(input, 'repeat') && !input.keys) throw new Error('Use repeat only with keys.');
-    if (input.keys && parseKeyboardKeys(input.keys).length * (input.repeat ?? 1) > maxKeyboardPresses) {
-      throw new Error(`Send at most ${maxKeyboardPresses} key presses per call.`);
-    }
+    if (input.keys) parseKeyboardKeys(input.keys);
   },
   browser_mouse(input) {
     if ((input.action === 'drag') !== Boolean(input.end)) throw new Error('Provide an end point only for a drag.');

@@ -78,7 +78,7 @@ async function forwardUpload(message, call, bridge) {
   const isLive = () => bridge.pending.get(id) === call;
   try {
     const send = (part) => bridge.send({ ...part, owner, id });
-    if (await sendFiles(args.paths, { isLive, send, open: bridge.open })) bridge.post(message);
+    if ((await sendFiles(args.paths, { isLive, send, open: bridge.open })) && isLive()) bridge.post(message);
   } catch (error) {
     if (!isLive()) return;
     cancelCall(id, bridge);

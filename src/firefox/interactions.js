@@ -1,8 +1,6 @@
 import { syntheticInput } from '../core/page/synthetic-input.js';
 import { modifierKeys, parseKeys, pressedKey } from '../webext/key-presses.js';
 
-// Real pages nest frames a few levels deep. The bound only ends a loop if a frame keeps reporting another frame.
-const maxFrameDepth = 16;
 // The largest viewport coordinate either browser lays out.
 const maxViewportCoordinate = 16_384;
 const gestures = new Set(['click', 'double', 'right']);
@@ -16,9 +14,9 @@ const wheelDirections = new Map([
 const untrusted =
   'The events are synthetic (isTrusted is false), so a page that ignores untrusted input may not react. Check the page for its resulting state.';
 
-async function injectFrame(api, { tabId, frameId, operation }) {
+async function injectFrame(api, { target, operation }) {
   const [entry] = await api.scripting.executeScript({
-    target: { tabId, frameIds: [frameId] },
+    target,
     func: syntheticInput,
     args: [operation],
   });
@@ -29,17 +27,21 @@ async function injectFrame(api, { tabId, frameId, operation }) {
 }
 
 // Starts in the main frame and follows each nested frame the page reports under the point or focus.
-async function runSynthetic(api, tabId, operation) {
+async function runSynthetic(api, tabId, { beforeFrame, ...operation }) {
   let frameId = 0;
-  for (let depth = 0; depth <= maxFrameDepth; depth++) {
-    const result = await injectFrame(api, { tabId, frameId, operation });
+  const visited = new Set();
+  while (!visited.has(frameId)) {
+    visited.add(frameId);
+    const documentId = await beforeFrame?.(frameId);
+    const target = documentId ? { tabId, documentIds: [documentId] } : { tabId, frameIds: [frameId] };
+    const result = await injectFrame(api, { target, operation });
     if (!result.frame) return result;
     const { frameId: child, ...local } = result.frame;
     if (!Number.isInteger(child) || child < 0) throw new Error('Firefox could not identify the nested frame.');
     frameId = child;
     operation = { ...operation, ...local };
   }
-  throw new Error('The target is nested in too many frames.');
+  throw new Error('Firefox reported a cycle in the nested frames.');
 }
 
 function guardWith(signal, check) {
@@ -152,16 +154,47 @@ async function keyboard(api, { tabId, signal, check, prepare, verify, key, shift
   return sendKeys(api, { tabId, presses, opening });
 }
 
-async function keys(api, { tabId, signal, check, keys: sequence, repeat, opening }) {
-  const parsed = parseKeys(sequence).map(syntheticPress);
-  const presses = Array.from({ length: repeat }, () => parsed).flat();
-  await guardWith(signal, check)();
-  return sendKeys(api, { tabId, presses, opening });
+function checkFocus({ signal, check, verify }, press) {
+  const guard = guardWith(signal, check);
+  return async (frameId) => {
+    await guard();
+    const documentId = await verify?.(press, frameId);
+    signal?.throwIfAborted();
+    return documentId;
+  };
 }
 
-async function insertText(api, { tabId, signal, check, text, opening }) {
-  await guardWith(signal, check)();
-  const operation = { kind: 'text', text };
+async function keySequence(api, presses, options) {
+  const { tabId, repeat } = options;
+  const result = { presses: 0, canceled: 0, emulated: new Set() };
+  try {
+    const sequence = Array.from({ length: repeat }, () => presses).flat();
+    for (const press of sequence) {
+      const step = await runSynthetic(api, tabId, {
+        kind: 'keys',
+        presses: [syntheticPress(press)],
+        beforeFrame: checkFocus(options, press),
+      });
+      result.target ??= step.target;
+      result.presses++;
+      result.canceled += step.canceled;
+      for (const emulation of step.emulated) result.emulated.add(emulation);
+    }
+  } catch (error) {
+    if (!result.presses) throw error;
+    return { dispatched: 'unknown', trusted: false, completedPresses: result.presses, error: error.message };
+  }
+  return receipt({ ...result, emulated: [...result.emulated] }, 'keyboard');
+}
+
+async function keys(api, options) {
+  const presses = parseKeys(options.keys);
+  return dispatch(options.opening, () => keySequence(api, presses, options));
+}
+
+async function insertText(api, options) {
+  const { tabId, text, opening } = options;
+  const operation = { kind: 'text', text, beforeFrame: checkFocus(options) };
   return dispatch(opening, async () => receipt(await runSynthetic(api, tabId, operation), 'text input'));
 }
 

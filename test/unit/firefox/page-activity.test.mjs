@@ -210,3 +210,14 @@ test('a start that fails after the tab was released leaves the release in place'
   await assert.rejects(starting, /tab closed/);
   assert.equal(activity.tracking(tabId), false);
 });
+
+test('concurrent starts for one Firefox tab register a single set of request listeners', async () => {
+  const { api, injections } = fakeFirefox();
+  const { devtools } = createFirefoxPorts(api);
+  const [first, second] = await Promise.all([devtools.startLog(scope), devtools.startLog(scope)]);
+  assert.deepEqual(second, first);
+  assert.equal(injections.length, 2, 'only one relay and one console hook were injected');
+  assert.equal(api.webRequest.onCompleted.size(), 1);
+  await devtools.stopLog(tabId);
+  assert.equal(api.webRequest.onCompleted.size(), 0);
+});

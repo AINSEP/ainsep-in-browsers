@@ -53,8 +53,8 @@ function setup(initial = {}, { platform = 'chrome', get, open, post, rejectSessi
         sessions.set(owner, label);
       },
       disconnect: (owner) => sessions.delete(owner),
-      call(owner, name, { args, signal, checkpoint } = {}) {
-        calls.push({ owner, name, args });
+      call(owner, name, { args, signal, checkpoint, upload } = {}) {
+        calls.push({ owner, name, args, ...(upload && { upload }) });
         return new Promise((resolve) => {
           signal.addEventListener('abort', () => events.emit('abort'));
           finishCall = resolve;
@@ -132,6 +132,40 @@ test('a requested companion waits for the handshake, releases old sessions, and 
   assert.equal(second.disconnected, true);
 });
 
+test('files staged by the companion reach their call and are dropped with a cancel or session end', async (t) => {
+  const { native, events, calls } = setup();
+  t.after(() => native.setEnabled(false));
+  const opening = once(events, 'port');
+  await native.setEnabled(true);
+  const [port] = await opening;
+  sayHello(port, false);
+  const args = { tabId: 7, ref: '00000000-0000-4000-8000-000000000000:1', paths: ['/files/fixture.txt'] };
+  const stage = (id, owner = 'agent') => {
+    port.receive({ type: 'upload-file', owner, id, index: 0, name: 'fixture.txt', mimeType: 'text/plain' });
+    port.receive({ type: 'upload-chunk', owner, id, index: 0, data: 'Zml4' });
+    port.receive({ type: 'upload-chunk', owner, id, index: 0, data: 'dHVyZQ==' });
+  };
+  const upload = (id) => port.receive({ type: 'call', owner: 'agent', id, name: 'browser_upload', args });
+  port.receive({ type: 'session-start', owner: 'agent' });
+  stage('staged');
+  upload('staged');
+  assert.deepEqual(
+    calls.at(-1).upload,
+    [{ name: 'fixture.txt', mimeType: 'text/plain', data: 'Zml4dHVyZQ==' }],
+    'the call receives the reassembled file',
+  );
+  stage('cancelled');
+  port.receive({ type: 'cancel', owner: 'agent', id: 'cancelled' });
+  upload('cancelled');
+  assert.equal(calls.at(-1).upload, undefined, 'a cancel drops the staged file');
+  stage('ended');
+  port.receive({ type: 'session-end', owner: 'agent' });
+  port.receive({ type: 'session-start', owner: 'agent' });
+  upload('ended');
+  assert.equal(calls.at(-1).upload, undefined, 'a session end drops its staged files');
+  assert.equal(calls.length, 3);
+});
+
 test('a new background restores an opted-in named profile and supports old companions', async (t) => {
   const { native, events, settings, ports } = setup({ [enabledKey]: true, [profileKey]: 'work' });
   t.after(() => native.setEnabled(false));
@@ -180,7 +214,8 @@ test('invalid protocol versions and exhausted reconnects leave the user in contr
   const retry = once(events, 'port');
   await native.setEnabled(true);
   const [mismatch] = await retry;
-  mismatch.receive({ type: 'hello', version: bridgeVersion - 1 });
+  assert.equal(bridgeVersion, 7);
+  mismatch.receive({ type: 'hello', version: 6 });
   assert.equal(native.status, 'Companion version mismatch');
   t.mock.timers.tick(30_000);
   assert.equal(ports.length, 5);

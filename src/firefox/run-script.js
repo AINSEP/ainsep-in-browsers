@@ -41,23 +41,32 @@ async function pageChanged(verify) {
 }
 
 export async function runRequestedScript(api, target) {
-  const { tabId, documentId, signal, expression, getFrames } = target;
+  const { signal, getFrames } = target;
   const verify = () => verifyDocument(getFrames, target);
   await verify();
-  const injection = api.scripting.executeScript({
-    target: { tabId, documentIds: [documentId] },
-    world: 'MAIN',
-    func: evaluateRequestedPageScript,
-    args: [expression],
-  });
-  const [entry] = await untilAborted(injection, signal);
+  signal?.throwIfAborted();
+  const [entry] = await injectScript(api, target);
   signal?.throwIfAborted();
   const changed = await pageChanged(verify);
+  signal?.throwIfAborted();
   if (entry?.result?.blocked) throw new Error(blockedMessage);
-  if (!entry?.result) {
-    // The document went away before the script returned, for example because the script navigated.
-    if (changed.navigated) return changed;
-    throw new Error('The script did not return a result.');
+  if (entry?.result) return { ...describeOutcome(entry.result), ...changed };
+  if (changed.navigated) return changed;
+  throw new Error('The script did not return a result.');
+}
+
+async function injectScript(api, { tabId, documentId, expression, signal }) {
+  try {
+    const injection = api.scripting.executeScript({
+      target: { tabId, documentIds: [documentId] },
+      world: 'MAIN',
+      func: evaluateRequestedPageScript,
+      args: [expression],
+    });
+    return await untilAborted(injection, signal);
+  } catch {
+    // Firefox rejects the injection when its document unloads. The caller checks the document again.
+    signal?.throwIfAborted();
+    return [];
   }
-  return { ...describeOutcome(entry.result), ...changed };
 }

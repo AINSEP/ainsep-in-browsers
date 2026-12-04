@@ -1,4 +1,5 @@
 import { parseKeyboardKeys } from '../../protocol/keyboard.js';
+import { webUrl } from '../urls.js';
 import { ask } from './approvals.js';
 import { cancellation, documentLifetime, pointerDialogOpening } from './native-tools.js';
 import { assertNoObservedDialog, documentScope } from './scopes.js';
@@ -20,17 +21,28 @@ function describeKeyboard({ keys, repeat, text }, origin) {
   return `Type ${count} into the focused element on ${origin}: “${preview}”`;
 }
 
-function keyboardVerifier(browser, { tabId, documentId, origin }) {
-  return async function verify(press) {
-    const enter = press?.key === 'Enter';
-    if (press && !press.printable && !enter) return;
-    const { sensitive, editable } = await browser.runInPage(tabId, documentId, {
+async function focusedDocument(browser, scope, frameId) {
+  if (frameId === 0) return scope;
+  const frames = await browser.frames(scope.tabId);
+  const frame = frames?.find((candidate) => candidate.frameId === frameId);
+  const origin = webUrl(frame?.url)?.origin;
+  if (!origin || !frame.documentId) throw new Error('The focused document changed before input.');
+  return { documentId: frame.documentId, origin };
+}
+
+function keyboardVerifier(browser, scope) {
+  return async function verify(press, frameId = 0) {
+    const { documentId, origin } = await focusedDocument(browser, scope, frameId);
+    const key = press?.key;
+    if (key && !press.printable && key !== 'Enter') return documentId;
+    const { sensitive, editable } = await browser.runInPage(scope.tabId, documentId, {
       kind: 'focus-sensitive',
       origin,
-      ...(enter && { key: 'Enter' }),
+      ...(key === 'Enter' && { key }),
     });
-    if (sensitive && (!press || press.printable)) throw new Error('Complete this sensitive action manually.');
-    if (!press && editable === false) throw new Error('Focus a writable text field before inserting text.');
+    if (sensitive && key !== 'Enter') throw new Error('Complete this sensitive action manually.');
+    if (!key && editable === false) throw new Error('Focus a writable text field before inserting text.');
+    return documentId;
   };
 }
 

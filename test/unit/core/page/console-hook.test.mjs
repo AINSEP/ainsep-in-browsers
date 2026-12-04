@@ -121,7 +121,7 @@ test('the hook reports uncaught errors and unhandled rejections', (t) => {
     }),
   );
   page.target.dispatchEvent(
-    Object.assign(new Event('error'), { error: undefined, message: 'Script error.', filename: '', lineno: 0 }),
+    Object.assign(new Event('error'), { error: null, message: 'Script error.', filename: '', lineno: 0 }),
   );
   page.target.dispatchEvent(Object.assign(new Event('unhandledrejection'), { reason: 'nope' }));
   const [thrown, opaque, rejected] = page.entries;

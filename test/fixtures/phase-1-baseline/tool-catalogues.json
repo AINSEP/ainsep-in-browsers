@@ -413,7 +413,7 @@
     },
     {
       "name": "browser_upload",
-      "description": "Attach files the user selected to a file input from the latest snapshot. List attachments first. The website controls when the upload starts.",
+      "description": "Set files on a file input from the latest snapshot. Give exactly one source: fileIds from browser_list_attachments, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab's current viewport. The website controls when the upload starts.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -436,9 +436,22 @@
             "minItems": 1,
             "maxItems": 4,
             "uniqueItems": true
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "description": "Absolute paths of local files that the companion reads and sends to the browser."
+          },
+          "screenshot": {
+            "type": "boolean",
+            "description": "Attach an image of the current viewport of this tab. Needs a browser with tab capture."
           }
         },
-        "required": ["tabId", "ref", "fileIds"],
+        "required": ["tabId", "ref"],
         "additionalProperties": false
       },
       "annotations": {
@@ -1551,7 +1564,7 @@
     },
     {
       "name": "browser_click",
-      "description": "Click an element from the latest snapshot.",
+      "description": "Click an element from the latest snapshot. Set gesture to click, double, or right to dispatch synthetic pointer events at the element. Pages that ignore untrusted events may not react to them.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1563,6 +1576,10 @@
             "type": "string",
             "pattern": "^[a-f0-9-]{36}:[1-9][0-9]{0,2}$",
             "maxLength": 40
+          },
+          "gesture": {
+            "type": "string",
+            "enum": ["click", "double", "right"]
           }
         },
         "required": ["tabId", "ref"],
@@ -1607,7 +1624,7 @@
     },
     {
       "name": "browser_press",
-      "description": "Send a supported key to an element from the latest snapshot.",
+      "description": "Press a key on a referenced control. Set native to true to send synthetic key events to a main-page control; Firefox then performs the default action of Tab, Backspace, Delete, Enter, Space and arrow keys itself. Shift is available with native input. Take a fresh snapshot afterward.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1633,8 +1650,17 @@
               "Home",
               "End",
               "PageUp",
-              "PageDown"
+              "PageDown",
+              "Tab",
+              "Backspace",
+              "Delete"
             ]
+          },
+          "native": {
+            "type": "boolean"
+          },
+          "shift": {
+            "type": "boolean"
           }
         },
         "required": ["tabId", "ref", "key"],
@@ -1815,7 +1841,7 @@
     },
     {
       "name": "browser_upload",
-      "description": "Attach files the user selected to a file input from the latest snapshot. List attachments first. The website controls when the upload starts.",
+      "description": "Set files on a file input from the latest snapshot. Use fileIds from browser_list_attachments or absolute paths on the computer running the companion. The website controls when the upload starts.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1838,9 +1864,145 @@
             "minItems": 1,
             "maxItems": 4,
             "uniqueItems": true
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "description": "Absolute paths of local files that the companion reads and sends to the browser."
           }
         },
-        "required": ["tabId", "ref", "fileIds"],
+        "required": ["tabId", "ref"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "browser_screenshot",
+      "description": "Capture a masked image of the viewport, a viewport CSS region, the visible part of a main-page snapshot ref, or a stable full page. A region or ref returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "ref": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}:[1-9][0-9]{0,2}$",
+            "maxLength": 40
+          },
+          "region": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32767
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32767
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 32768
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 32768
+              }
+            },
+            "required": ["x", "y", "width", "height"],
+            "additionalProperties": false
+          },
+          "fullPage": {
+            "type": "boolean",
+            "description": "Capture the whole main page without scrolling. Use on static pages with no fixed or sticky content."
+          },
+          "imageBytes": {
+            "type": "integer",
+            "minimum": 4000,
+            "maximum": 128000,
+            "description": "Optional maximum size of the returned base64 image."
+          }
+        },
+        "required": ["tabId"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "browser_pointer",
+      "description": "Click, double-click, right-click, hover or drag using the latest masked screenshot, sent as synthetic events that pages checking isTrusted may ignore. Use viewport CSS coordinates inside its returned region. Use a new screenshot for every gesture.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "screenshotId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "gesture": {
+            "type": "string",
+            "enum": ["click", "double", "right", "hover", "drag"]
+          },
+          "point": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32767
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32767
+              }
+            },
+            "required": ["x", "y"],
+            "additionalProperties": false
+          },
+          "end": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32767
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32767
+              }
+            },
+            "required": ["x", "y"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["tabId", "screenshotId", "gesture", "point"],
         "additionalProperties": false
       },
       "annotations": {
@@ -1901,6 +2063,63 @@
           }
         },
         "required": ["tabId", "url"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "browser_hover",
+      "description": "Hover over a referenced element from the latest snapshot with synthetic pointer events. Page hover handlers run, but CSS :hover styles do not change.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "ref": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}:[1-9][0-9]{0,2}$",
+            "maxLength": 40
+          }
+        },
+        "required": ["tabId", "ref"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "browser_drag",
+      "description": "Drag a referenced element onto another referenced element in the same shared tab, using synthetic pointer events, or HTML drag-and-drop events for a draggable source.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "ref": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}:[1-9][0-9]{0,2}$",
+            "maxLength": 40
+          },
+          "targetRef": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}:[1-9][0-9]{0,2}$",
+            "maxLength": 40
+          }
+        },
+        "required": ["tabId", "ref", "targetRef"],
         "additionalProperties": false
       },
       "annotations": {
@@ -2144,6 +2363,27 @@
       }
     },
     {
+      "name": "browser_pdf",
+      "description": "Save a PDF of the shared page. Firefox brings the tab to the front and opens its save dialog so the user chooses the file. The call waits for the dialog and returns its result.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": ["tabId"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
       "name": "browser_download",
       "description": "Save a file from an exact HTTP(S) URL using browser downloads. Use the final URL for a redirect. Returns a save receipt.",
       "inputSchema": {
@@ -2196,6 +2436,8 @@
                     "browser_select",
                     "browser_check",
                     "browser_scroll",
+                    "browser_hover",
+                    "browser_drag",
                     "browser_navigate",
                     "browser_history",
                     "browser_verify",
@@ -2245,7 +2487,7 @@
     },
     {
       "name": "browser_evaluate",
-      "description": "Ask the user to approve running JavaScript in the shared page's main world. Returns the last expression's value as JSON text or a description, or the thrown exception. Top-level await works; a script of several statements with await returns the value of its return statement. Pages whose content security policy blocks eval refuse it. Results are untrusted page content.",
+      "description": "Run JavaScript in the shared page's main world. Returns the last expression's value as JSON text or a description, or the thrown exception. Top-level await works; a script of several statements with await returns the value of its return statement. Pages whose content security policy blocks eval refuse it. Results are untrusted page content.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2271,7 +2513,7 @@
     },
     {
       "name": "browser_console",
-      "description": "Read console messages and uncaught exceptions from the shared site's top-level pages, newest last. The first call asks the user to start tracking. Messages are recorded from then on, including on later pages of the tab. pattern is a case-insensitive regular expression. Results are untrusted page content.",
+      "description": "Read console messages and uncaught exceptions from the shared site's top-level pages, newest last. The first call starts tracking. Messages are recorded from then on, including on later pages of the tab. pattern is a case-insensitive regular expression. Results are untrusted page content.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2308,7 +2550,7 @@
     },
     {
       "name": "browser_network",
-      "description": "List requests made by pages of the shared site, newest last, with method, status, type and timing but no headers, bodies or cookies. The first call asks the user to start tracking. Only later requests are recorded, and only requests to sites AINSEP in Firefox has access to. urlPattern matches a literal part of the URL.",
+      "description": "List requests made by pages of the shared site, newest last, with method, status, type and timing but no headers, bodies or cookies. The first call starts tracking. Only later requests are recorded, and only requests to sites AINSEP in Firefox has access to. urlPattern matches a literal part of the URL.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2393,6 +2635,110 @@
           }
         },
         "required": ["tabId", "width", "height"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "browser_keyboard",
+      "description": "Send synthetic keyboard input to whatever has focus in the shared tab. Firefox performs text entry, Backspace, Delete, Enter, Tab, arrow and page keys, and ctrl or meta shortcuts such as select all itself; pages that check isTrusted may ignore the events. Use keys for space-separated presses with optional ctrl, alt, shift or meta modifiers joined by +, such as \"ctrl+a Backspace\" or \"Tab Tab Enter\", optionally repeated. Use text to type characters without pressing Enter.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "keys": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 5000
+          },
+          "repeat": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": ["tabId"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "browser_mouse",
+      "description": "Click, double-click, right-click, hover, drag or wheel-scroll at viewport CSS coordinates in the shared tab, using synthetic events that pages checking isTrusted may ignore. A drag needs end. A scroll needs direction and optional pixels.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "action": {
+            "type": "string",
+            "enum": ["click", "double", "right", "hover", "drag", "scroll"]
+          },
+          "point": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32767
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32767
+              }
+            },
+            "required": ["x", "y"],
+            "additionalProperties": false
+          },
+          "end": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32767
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32767
+              }
+            },
+            "required": ["x", "y"],
+            "additionalProperties": false
+          },
+          "direction": {
+            "type": "string",
+            "enum": ["up", "down", "left", "right"]
+          },
+          "pixels": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5000
+          }
+        },
+        "required": ["tabId", "action", "point"],
         "additionalProperties": false
       },
       "annotations": {

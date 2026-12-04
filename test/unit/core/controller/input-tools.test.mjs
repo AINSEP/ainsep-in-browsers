@@ -284,3 +284,31 @@ test('declined mouse input sends nothing', async (t) => {
   await declined;
   assert.equal(pointer.mock.callCount(), 0);
 });
+
+test('focused keyboard guards check the document identified by the browser adapter', async (t) => {
+  const checks = [];
+  const keys = async ({ verify }) => {
+    assert.equal(await verify({ key: 'a', printable: true }, 4), 'local');
+    await assert.rejects(verify({ key: 'Enter' }, 5), /focused document changed/);
+    await assert.rejects(verify({ key: 'Enter' }, 6), /focused document changed/);
+    await assert.rejects(verify({ key: 'Enter' }, 7), /focused document changed/);
+    return { dispatched: true };
+  };
+  const { browser, state, root, child, call, approve } = await controllerFixture(t, {
+    nativeInput: { keys, insertText: t.mock.fn() },
+  });
+  state.frames = [
+    root,
+    { ...child, frameId: 4, documentId: 'local', url: origin + '/frame' },
+    { ...child, frameId: 5, url: 'about:blank' },
+    { ...child, frameId: 6, documentId: undefined },
+  ];
+  browser.runInPage = async (_tabId, documentId) => {
+    checks.push(documentId);
+    return { sensitive: false, editable: true };
+  };
+  const result = call('browser_keyboard', { keys: 'Tab a' });
+  await approve();
+  assert.equal((await result).dispatched, true);
+  assert.deepEqual(checks, ['local']);
+});

@@ -300,18 +300,20 @@ function uploadCall(client, id, paths) {
 
 test('the host streams local files ahead of the upload call and waits for the output to drain', async (t) => {
   const disk = fakeDisk({ '/files/notes.txt': 'fixture' });
-  // Node computes backpressure after a PassThrough has already passed the chunk on, so report a full buffer
-  // on every write and drain right after, as a slow browser would.
   const output = new PassThrough();
   const write = output.write.bind(output);
-  output.write = (chunk) => {
-    write(chunk);
-    queueMicrotask(() => output.emit('drain'));
-    return false;
-  };
   const { server, messages, ready } = await fixture(t, { open: disk.open, output });
   ready();
   const client = server.connect();
+  // A slow browser can fill the output buffer on a file chunk before it drains.
+  let drained = false;
+  t.mock.method(output, 'write', (chunk) => {
+    const writable = write(chunk);
+    if (drained) return writable;
+    drained = true;
+    queueMicrotask(() => output.emit('drain'));
+    return false;
+  });
   uploadCall(client, 'upload', ['/files/notes.txt']);
   await settle(() => messages.some(({ type }) => type === 'call'));
   const { owner } = messages.find(({ type }) => type === 'session-start');
@@ -331,6 +333,7 @@ test('the host streams local files ahead of the upload call and waits for the ou
     owner,
     id: call.id,
   });
+  assert.ok(drained);
   assert.deepEqual(call.args.paths, ['/files/notes.txt'], 'the call follows its files');
   assert.deepEqual(client.sent, []);
 });
@@ -390,4 +393,31 @@ test('a cancelled upload stops streaming and a late failure is not reported', as
   failing.reject(new Error('raw read failure'));
   for (let attempt = 0; attempt < 5; attempt++) await setImmediate();
   assert.deepEqual(client.sent, [], 'a read failure after cancellation sends no second reply');
+});
+
+test('cancelling after the last file chunk prevents the upload call from posting', async (t) => {
+  const disk = fakeDisk({ '/files/notes.txt': 'fixture' });
+  const closing = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const open = async (file) => ({
+    ...(await disk.open(file)),
+    async close() {
+      closing.resolve();
+      await release.promise;
+    },
+  });
+  const { server, messages, ready } = await fixture(t, { open });
+  ready();
+  const client = server.connect();
+  uploadCall(client, 'late-cancel', ['/files/notes.txt']);
+  await closing.promise;
+  assert.equal(messages.at(-1).type, 'upload-chunk');
+  client.receive({ type: 'cancel', id: 'late-cancel' });
+  release.resolve();
+  await setImmediate();
+  assert.equal(messages.at(-1).type, 'cancel');
+  assert.equal(
+    messages.some(({ type }) => type === 'call'),
+    false,
+  );
 });

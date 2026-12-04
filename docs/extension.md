@@ -44,9 +44,9 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_select` | Select a dropdown option |
 | `browser_fill_form` | Preflight and update up to six referenced fields |
 | `browser_list_attachments` | List file IDs chosen by the user for the current tab |
-| `browser_upload` | Set files on a file input from sidebar attachments, local paths on the companion computer, or a screenshot of the tab |
-| `browser_screenshot` | Capture a masked viewport, region, visible element, or stable full page in Chrome. Regions and elements retain up to native resolution |
-| `browser_pointer` | Use a Chrome pointer gesture tied to the latest masked screenshot |
+| `browser_upload` | Set files on a file input from sidebar attachments, local paths on the companion computer, or a masked screenshot of the tab in Chrome |
+| `browser_screenshot` | Capture a masked viewport, region, visible element, or stable full page. Regions and elements retain up to native resolution |
+| `browser_pointer` | Use a pointer gesture tied to the latest masked screenshot. Firefox sends synthetic events |
 | `browser_handoff` | Pause the agent for user input and resume from the sidebar |
 | `browser_navigate` | Open an HTTP(S) URL in the shared tab, including on another site |
 | `browser_tab` | Open a shared child tab or focus or close an owned tab |
@@ -55,15 +55,15 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_diagnostics` | Take a short sample of same-origin console and network counts. Optional detail includes top-level event timing, status and source positions |
 | `browser_verify` | Check visible text or a referenced control's current state |
 | `browser_page_metrics` | Read aggregate page timings and resource categories |
-| `browser_pdf` | Print the shared page into Chrome downloads |
+| `browser_pdf` | Print the shared page to PDF. Chrome saves to downloads and Firefox opens its save dialog |
 | `browser_download` | Fetch a file from an exact HTTP(S) URL and save it in browser downloads |
 | `browser_batch` | Execute up to six typed steps in order and stop at the first failure |
 | `browser_release_tab` | Release a tab and its element references |
 | `browser_evaluate` | Run JavaScript in the shared page and return its value or exception |
 | `browser_console` | Read console messages and uncaught exceptions from the shared site |
 | `browser_network` | List the shared site's request URLs, methods, status and timing without headers or bodies |
-| `browser_keyboard` | Send Chrome key presses with modifiers or insert text at the current focus |
-| `browser_mouse` | Click, double-click, right-click, hover, drag or scroll at Chrome viewport coordinates |
+| `browser_keyboard` | Send key presses with modifiers or insert text at the current focus. Firefox sends synthetic events |
+| `browser_mouse` | Click, double-click, right-click, hover, drag or scroll at viewport coordinates. Firefox sends synthetic events |
 
 References expire when the document or snapshot changes. The extension checks the target's identity and whether it is covered before dispatch. History receipts report when the browser accepts the request. Take a fresh snapshot to confirm the destination. Receipts report the dispatch and observed page change separately. The in-page guards require user handoff for password fields and detected payment or credential actions.
 
@@ -73,16 +73,16 @@ On Firefox, `browser_evaluate` uses page JavaScript in the main world. A page wh
 
 For MCP batches and forms, the companion sets an absolute deadline of 110 seconds per form field or batch action, with a 110-second minimum and a 660-second cap. If it expires, inspect the page before continuing from the [partial result](companion.md#tool-deadlines). Clients can impose their own shorter timeout.
 
-Batch results omit individual payloads over 1,100 bytes. Run a standalone snapshot when you need new element references. Every snapshot replaces the prior references for that tab.
+Batch results omit individual payloads over 1,100 bytes. Run a standalone snapshot when you need new element references. Every snapshot replaces the prior references for that tab. A fresh accessibility tree read replaces earlier tree refs for the same document. Continue with `nextCursor` to keep refs from earlier pages of that read.
 
 ### Screenshots, visual recording, and attachments
 
-- **Screenshot** captures the viewport in Chrome and shows the masked image in Chat. AINSEP masks visible form regions, embeds and detected sensitive text. Use **Download screenshot** to save the image.
-- Set `fullPage: true` in `browser_screenshot` to capture a stable shared page from top to bottom. Chrome keeps the current scroll position and masks off-screen regions before returning the image. The result includes the document's CSS dimensions. Pointer actions require a viewport-based screenshot. Full-page capture requires a visible, unzoomed document without layout-affecting scrollbars, fixed or sticky content, running animations, or deferred layout. Documents can measure up to 4,096 CSS pixels wide and 12,000 tall, with a maximum area of 24 million CSS pixels. Images scale to at most 2,200 pixels on the longest edge and may shrink further to fit the image byte limit.
+- **Screenshot** captures the viewport and shows the masked image in Chat. AINSEP masks visible form regions, embeds and detected sensitive text. Use **Download screenshot** to save the image.
+- Set `fullPage: true` in `browser_screenshot` to capture a stable shared page from top to bottom. The browser keeps the current scroll position and masks off-screen regions before returning the image. The result includes the document's CSS dimensions. Pointer actions require a viewport-based screenshot. Full-page capture requires a visible, unzoomed document without layout-affecting scrollbars, fixed or sticky content, running animations, or deferred layout. Documents can measure up to 4,096 CSS pixels wide and 12,000 tall, with a maximum area of 24 million CSS pixels. Images scale to at most 2,200 pixels on the longest edge and may shrink further to fit the image byte limit.
 - **Record clip** records masked tab frames at about two frames per second for up to two minutes. The tab shows a red **REC** badge. Choose **Show pointer and click times** or enter a caption before recording to draw them on the exported clip. Use **Stop recording** to preview and download WebM or GIF. Enable **Continue across pages on this site** to follow the tab through same-origin navigation. Tab release, a site change, or **Stop all** ends recording. The sidebar keeps the clip in memory until you discard it, replace it, or close the panel.
 - **Attach files** lets the user stage up to four files totaling 6 MiB. Each attachment is scoped to the current tab and session. The site may start an upload when its file input changes.
 - Pass absolute `paths` on the computer running the companion to upload local files. The companion infers MIME types from extensions and streams files in chunks below the message size limit. Pass `screenshot: true` in Chrome to attach the masked image of the shared tab’s viewport.
-- **PDF and file downloads** save up to 8 MiB in browser downloads. PDF export uses Chrome. A tool returns a save receipt.
+- **PDF and file downloads** save up to 8 MiB in browser downloads. PDF export in Firefox opens the save dialog. A tool returns a save receipt.
 
 ### Workflows
 

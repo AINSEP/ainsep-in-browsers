@@ -101,7 +101,14 @@ const chromeChanges = {
 const firefoxChanges = {
   moves: new Map([['background.html', 'platform/background.html']]),
   // Added after the Phase 1 baseline: JavaScript, console and network tools without a debugger.
-  additions: ['platform/page-activity.js', 'platform/request-log.js', 'platform/run-script.js'],
+  additions: [
+    'platform/page-activity.js',
+    'platform/request-log.js',
+    'platform/run-script.js',
+    // Firefox screenshots and synthetic pointer and keyboard input.
+    'platform/capture.js',
+    'platform/interactions.js',
+  ],
   removals: new Set([
     'lib/capture.js',
     'lib/debugger-lease.js',
@@ -117,8 +124,6 @@ const firefoxChanges = {
     'lib/visual-pointer.js',
     'lib/visual-recording.js',
   ]),
-  // Added after the Phase 1 baseline: Firefox screenshots and synthetic pointer and keyboard input.
-  additions: ['platform/capture.js', 'platform/interactions.js'],
 };
 
 function updateBrowserPaths(files, { moves, removals, additions = [] }) {

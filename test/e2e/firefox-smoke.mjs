@@ -320,21 +320,9 @@ try {
   assert.equal(verified.conditionMet, true);
   const extracted = await call('browser_extract', { tabId, fields: [{ name: 'title', kind: 'title' }] });
   assert.equal(extracted.fields.title, title);
-  async function allowReview(text) {
-    await retry(() => ui(`(() => {
-      const review = document.querySelector('#reviews');
-      return review.textContent.includes(${JSON.stringify(text)}) && review.getClientRects().length > 0;
-    })()`), `Firefox approval to ${text}`);
-    await ui("[...document.querySelectorAll('#reviews button')].find(button => button.textContent === 'Allow once').click(); true", true);
-  }
-  const evaluated = call('browser_evaluate', { tabId, expression: 'await Promise.resolve(document.title)' });
-  void evaluated.catch(() => {});
-  await allowReview('Run JavaScript');
-  assert.equal((await evaluated).value, JSON.stringify(title));
-  const firstConsoleRead = call('browser_console', { tabId });
-  void firstConsoleRead.catch(() => {});
-  await allowReview('read console messages and network requests');
-  assert.equal((await firstConsoleRead).tracking, true);
+  const evaluated = await call('browser_evaluate', { tabId, expression: 'await Promise.resolve(document.title)' });
+  assert.equal(evaluated.value, JSON.stringify(title));
+  assert.equal((await call('browser_console', { tabId })).tracking, true);
   await protocol.evaluate(page, "console.warn('AINSEP fixture warning'); fetch('/ainsep-probe').then(() => true)");
   const warning = await retry(async () => (await call('browser_console', { tabId })).entries
     .find(({ text }) => text === 'AINSEP fixture warning'), 'the Firefox console hook');
@@ -342,7 +330,7 @@ try {
   const probe = await retry(async () => (await call('browser_network', { tabId })).entries
     .find(({ url }) => url === `${site}ainsep-probe`), 'the Firefox request log');
   assert.deepEqual([probe.method, probe.status, probe.type], ['GET', 200, 'XHR']);
-  console.log('Firefox ran approved JavaScript and read console messages and requests without a debugger.');
+  console.log('Firefox ran JavaScript and read console messages and requests without a debugger.');
   assert.equal((await call('browser_handoff', { tabId, action: 'request', reason: 'manual' })).status, 'waiting_for_user');
   await retry(() => ui("Boolean(document.querySelector('#handoffs button'))"), 'the Firefox handoff control');
   await assert.rejects(call('browser_snapshot', { tabId }), /handoff|waiting|manual/i);

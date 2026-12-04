@@ -40,7 +40,7 @@ function treePage(t, markup) {
   globals(t, bindings);
   t.after(() => window.close());
   const read = (options = {}) =>
-    operateOnDocument({ kind: 'read-tree', origin, snapshotId: readId, filter: 'all', ...options });
+    operateOnDocument({ kind: 'read-tree', origin, snapshotId: readId, filter: 'all', budget: 160 * 1024, ...options });
   return { document, read, get: (id) => document.getElementById(id) };
 }
 
@@ -205,18 +205,22 @@ test('a page tree read filters actionable elements, limits depth and starts at a
     ],
     'include text and elements down to the requested depth',
   );
-  const nextRef = interactive.refs[1];
+  assert.equal(globalThis.__ainsepDocumentNodes.has(interactive.refs[1]), false, 'a fresh read prunes prior tree refs');
+  const nextRef = read({ filter: 'interactive' }).refs[1];
   assert.equal(globalThis.__ainsepDocumentNodes.get(nextRef).el, get('next'));
   const subtree = read({ ref: nextRef, snapshotId: '00000000-0000-4000-8000-000000000009' });
   assert.deepEqual(subtree.tree, [
     { ref: '00000000-0000-4000-8000-000000000009:1', role: 'link', name: 'Next', href: `${origin}/next` },
   ]);
-  assert.equal(globalThis.__ainsepDocumentNodes.get(nextRef).el, get('next'), 'keep earlier references valid');
+  assert.equal(globalThis.__ainsepDocumentNodes.has(nextRef), false, 'a subtree read prunes obsolete refs');
+  const subtreeRef = subtree.refs[0];
   assert.deepEqual(read({ ref: `${readId}:999` }), {
     error: 'This reference is no longer available. Take a fresh snapshot.',
   });
   get('next').remove();
-  assert.deepEqual(read({ ref: nextRef }), { error: 'This reference is no longer available. Take a fresh snapshot.' });
+  assert.deepEqual(read({ ref: subtreeRef }), {
+    error: 'This reference is no longer available. Take a fresh snapshot.',
+  });
 });
 
 test('a long page tree read continues from a cursor with its ancestors and caps single strings', (t) => {
@@ -263,4 +267,55 @@ test('a page tree read starts a new page once it has numbered the most reference
 test('an empty page tree read returns no nodes', (t) => {
   const { read } = treePage(t, '<div style="display:none"><button>Hidden</button></div>');
   assert.deepEqual(read(), { title: '', tree: [], refs: [], nodeCount: 0 });
+});
+
+test('accessibility names prefer visible content and mark shortened names', (t) => {
+  const { read } = treePage(
+    t,
+    `
+    <button title="Fallback" placeholder="Other">Visible<span aria-hidden="true"> muted</span><span hidden> hidden</span></button>
+    <span id="label" hidden>Referenced text<span aria-hidden="true"> muted</span></span>
+    <input aria-labelledby="label" value="Ordinary">
+    <button>${'x'.repeat(241)}<b>${'y'.repeat(323)}</b></button>
+    <button>${'z'.repeat(321)}</button>
+    <input type="password" value="secret">
+  `,
+  );
+  const page = read();
+  assert.deepEqual(
+    page.tree.map(({ name }) => name),
+    ['Visible', 'Referenced text', 'x'.repeat(241), 'z'.repeat(320), undefined],
+  );
+  assert.equal(page.truncated, true);
+  assert.equal(page.tree.at(-1).value, undefined);
+});
+
+test('one oversized first node and continuation ancestors fit the tree budget', (t) => {
+  const { document, read } = treePage(t, '<input id="large">');
+  const large = document.getElementById('large');
+  const text = '\u0001'.repeat(12_000);
+  large.setAttribute('role', text);
+  large.setAttribute('aria-label', text);
+  large.value = text;
+  const first = read();
+  assert.equal(first.truncated, true);
+  assert.equal(first.tree[0].role.length, 200);
+  assert.equal(first.nextOffset, undefined);
+
+  large.remove();
+  let node = document.body;
+  for (let index = 0; index < 150; index++) {
+    const child = document.createElement('div');
+    child.setAttribute('role', text.slice(0, 300));
+    child.setAttribute('aria-label', text.slice(0, 300));
+    node.append(child);
+    node = child;
+  }
+  const beginning = read();
+  assert.ok(beginning.nextOffset);
+  const next = read({ cursor: { id: readId, offset: beginning.nextOffset } });
+  assert.equal(next.truncated, true, 'continued ancestors share the byte budget');
+  assert.ok(next.nextOffset > beginning.nextOffset, 'the continuation can still advance');
+  const serialized = JSON.stringify(next);
+  assert.ok(Buffer.byteLength(serialized) + Buffer.byteLength(JSON.stringify(serialized)) < 256 * 1024);
 });
