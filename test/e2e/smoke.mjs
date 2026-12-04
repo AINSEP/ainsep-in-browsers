@@ -180,6 +180,7 @@ function respondWithMainFixture(request, response) {
   response.end(`<!doctype html><title>Ainsep fixture</title><style>body {background: ${backdrop}}</style>
     <h1>Test page</h1>
     <button onclick="document.querySelector('output').textContent = 'Saved'">Save note</button>
+    <button id="review-order" aria-label="Review order" onclick="this.dataset.clicked = 'yes'"><span aria-hidden="true">Pay</span> now</button>
     <label>Email <input type="email"></label><label>Password <input type="password" value="example-secret"></label>
     <label>Attachment <input type="file"></label>
     <label>Team <select><option>Design</option><option>Engineering</option></select></label>
@@ -266,6 +267,31 @@ async function stopChrome(browser) {
   browser.kill();
   const forceExit = setTimeout(() => { browser.kill('SIGKILL'); }, 3000).unref();
   try { await exited; } finally { clearTimeout(forceExit); }
+}
+
+async function clickFixtureButton(page, selector) {
+  const point = await page(`(() => {
+    const rect = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  })()`);
+  await page.command('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+  await page.command('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+}
+
+async function verifyManualCaption({ run, panel, page, ref }) {
+  const selector = "document.querySelector('#review-order')";
+  const message = /Complete this action manually/;
+  assert.match((await run('browser_click', { ref })).error, message);
+  assert.match((await run('browser_click', { ref, gesture: 'click' })).error, message);
+  assert.equal(await page(`${selector}.dataset.clicked`), undefined);
+
+  await page(`${selector}.textContent = 'View details'`);
+  const pending = run('browser_click', { ref });
+  await retry(() => panel("document.querySelector('#reviews').textContent.includes('Review order')"), 'caption change approval');
+  await page(`${selector}.textContent = 'Place order'`);
+  await panel("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Allow once').click()");
+  assert.match((await pending).error, message);
+  assert.equal(await page(`${selector}.dataset.clicked`), undefined);
 }
 
 let chrome = startChrome('about:blank');
@@ -431,6 +457,7 @@ try {
   }
   const latest = (await run('browser_snapshot')).result.frames[0].elements;
   const lookup = (label) => latest.find((element) => element.label === label).ref;
+  await verifyManualCaption({ run, panel, page, ref: lookup('Review order') });
   const preference = await run('browser_element', { ref: lookup('Use saved preference') });
   assert.equal(preference.result?.element.checked, false, preference.error);
   assert.equal((await approve('Check checkbox', run('browser_check', { ref: lookup('Use saved preference'), checked: true }))).checked, true);
@@ -565,15 +592,13 @@ try {
   await panel(`chrome.tabs.update(${tabId},{active:true})`);
 
   assert.equal((await request('workflow-record', { tabId })).error, undefined);
-  const point = await page(`(() => {
-    const rect = document.querySelector('button').getBoundingClientRect();
-    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-  })()`);
-  await page.command('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
-  await page.command('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+  await clickFixtureButton(page, '#review-order');
+  assert.equal(await page("document.querySelector('#review-order').dataset.clicked"), 'yes');
+  await clickFixtureButton(page, 'button');
   await retry(async () => (await request('state')).result.workflows.recording?.count === 1, 'trusted click recording');
   assert.equal((await request('workflow-save', { name: 'Save a note' })).error, undefined);
   const recipe = (await request('state')).result.workflows.items.find(({ name }) => name === 'Save a note');
+  assert.equal(recipe.steps.length, 1);
   assert.equal(recipe.steps[0].label, 'Save note');
   await page("document.querySelector('output').textContent = 'Ready'");
   const replay = request('workflow-run', { workflowId: recipe.id, tabId });
@@ -582,6 +607,12 @@ try {
   await panel("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Allow once').click()");
   assert.equal((await replay).result.steps, 1);
   assert.equal(await page("document.querySelector('output').textContent"), 'Saved');
+
+  assert.equal((await run('browser_handoff', { action: 'request', reason: 'manual' })).result.status, 'waiting_for_user');
+  assert.match((await run('browser_snapshot')).error, /resume it in the sidebar/);
+  await retry(() => panel("Boolean(document.querySelector('#handoffs button'))"), 'manual handoff in the sidebar');
+  await panel("document.querySelector('#handoffs button').click()", true);
+  await retry(async () => (await run('browser_handoff', { action: 'status' })).result?.status === 'ready', 'manual handoff resume');
 
   assert.equal((await request('workflow-check-create', { tabId, name: 'Page canary', phrase: 'Test page' })).error, undefined);
   const check = (await request('state')).result.workflows.items.find(({ name }) => name === 'Page canary');

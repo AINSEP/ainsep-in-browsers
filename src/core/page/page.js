@@ -157,7 +157,51 @@ export function operateOnDocument(operation) {
   }
 
   function needsManualAction(label) {
+    // Zero-width characters could otherwise split a phrase that still reads as one.
+    label = String(label ?? '').replace(/[\u200B-\u200D\u2060\uFEFF]/g, '');
     return /\b(pay now|buy now|place order|send money|(?:confirm|make|submit) (?:a )?payment|(?:confirm|complete) (?:purchase|checkout)|grant access|authorize app)\b/i.test(label);
+  }
+
+  function captionDisplayed(el) {
+    if (!el.isConnected || getComputedStyle(el).visibility !== 'visible') return false;
+    for (let ancestor = el; ancestor; ancestor = composedParent(ancestor)) {
+      const style = getComputedStyle(ancestor);
+      if (style.display === 'none' || style.opacity === '0' || style.contentVisibility === 'hidden') return false;
+    }
+    return true;
+  }
+
+  function captionPart(node) {
+    const hasArea = (rect) => rect.width > 0 && rect.height > 0;
+    if (node instanceof HTMLInputElement && ['submit', 'button', 'reset'].includes(node.type)) {
+      if (captionDisplayed(node) && [...node.getClientRects()].some(hasArea)) return node.value;
+    }
+    if (node.nodeType !== 3) return '';
+    const parent = composedParent(node);
+    if (!parent || closestComposed(parent, privateText) || !captionDisplayed(parent)) return '';
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    return [...range.getClientRects()].some(hasArea) ? node.nodeValue : '';
+  }
+
+  function manualCaption(el) {
+    const parts = [];
+    let length = 0;
+    let visited = 0;
+    for (const { node } of walkTree(el, true)) {
+      if (++visited > 500 || length >= 240) break;
+      // Collapse whitespace first so indentation or padding cannot use up the text budget.
+      const part = captionPart(node).replace(/[\u200B-\u200D\u2060\uFEFF]/g, '').replace(/\s+/g, ' ').slice(0, 240);
+      if (!part.trim()) continue;
+      parts.push(part);
+      length += part.length + 1;
+    }
+    // Text runs can split either words or their separators.
+    return needsManualAction(clean(parts.join(' '), 240)) || needsManualAction(clean(parts.join(''), 240));
+  }
+
+  function actionTarget(el, info = description(el)) {
+    return { ...info, manualAction: needsManualAction(info.label) || manualCaption(el) };
   }
 
   function actionError(info, allowFileInput = false) {
@@ -169,7 +213,7 @@ export function operateOnDocument(operation) {
         return 'Share the destination site separately or open it yourself.';
       }
     }
-    if (needsManualAction(info.label)) return 'Complete this action manually.';
+    if (info.manualAction) return 'Complete this action manually.';
   }
 
   function readableText(node) {
@@ -254,6 +298,12 @@ export function operateOnDocument(operation) {
 
   function hasFocus(el) {
     return (el.getRootNode?.() ?? document).activeElement === el && !shadowRoot(el)?.activeElement;
+  }
+
+  function approvedKeyTarget(el, signature) {
+    if (!hasFocus(el) || !el.isConnected) return false;
+    const info = description(el);
+    return signature === JSON.stringify(info) && !actionTarget(el, info).manualAction;
   }
 
   function hitPoint(el, { clickGesture = false, frameLocal = false, native = false, forAct = false } = {}) {
@@ -506,7 +556,7 @@ export function operateOnDocument(operation) {
     }
     const forAct = operation.forAct === true;
     const clickGesture = !forAct && ['click', 'double', 'right'].includes(operation.action);
-    const error = clickGesture || forAct ? actionError(info, forAct && operation.action === 'upload' && entry.el.type === 'file')
+    const error = clickGesture || forAct ? actionError(actionTarget(entry.el, info), forAct && operation.action === 'upload' && entry.el.type === 'file')
       : (info.disabled || info.sensitive || info.credentialForm ? 'This pointer target requires manual interaction.' : undefined);
     if (error) return { error };
     if (!forAct && isPointerBoundary(entry.el, false)) return { error: 'Select a specific control instead of its frame or container.' };
@@ -533,9 +583,9 @@ export function operateOnDocument(operation) {
     const selector = 'a[href], button, input, textarea, select, summary, [contenteditable=true], [role=button], [role=link], [role=checkbox], [role=radio], [role=menuitem], [role=tab], [role=textbox]';
     const report = (el, action, option) => {
       if (!visible(el) || shadowRoot(el)?.mode === 'closed') return;
-      const info = description(el);
-      if ((info.sensitive && el.type !== 'file') || info.credentialForm || needsManualAction(info.label)) return;
-      chrome.runtime.sendMessage({ type: 'ainsep-recorded-step', id, action, role: info.role, label: info.label, option }).catch(() => {});
+      const info = actionTarget(el);
+      if ((info.sensitive && el.type !== 'file') || info.credentialForm || info.manualAction) return;
+      (globalThis.browser ?? globalThis.chrome).runtime.sendMessage({ type: 'ainsep-recorded-step', id, action, role: info.role, label: info.label, option }).catch(() => {});
     };
     document.addEventListener('click', (event) => {
       const target = event.composedPath()[0];
@@ -627,13 +677,13 @@ export function operateOnDocument(operation) {
         return { error: 'The screenshot point requires manual interaction.' };
       }
       if (el.matches('a, area, button, summary, [role], [draggable=true]')) {
-        const info = description(el);
+        const info = actionTarget(el);
         const error = actionError(info);
         if (error) return { error };
         target ??= info;
       }
     }
-    const info = target ?? description(hit);
+    const info = target ?? actionTarget(hit);
     const error = actionError(info);
     if (error) return { error };
     const signature = JSON.stringify(info);
@@ -931,7 +981,7 @@ export function operateOnDocument(operation) {
   const el = entry?.el;
   if (!el || !visible(el)) return { error: 'The element is no longer visible. Take a fresh snapshot.' };
   const current = description(el);
-  const error = actionError(current, operation.action === 'upload' && el.type === 'file');
+  const error = actionError(actionTarget(el, current), operation.action === 'upload' && el.type === 'file');
   if (error) return { error };
   const editable = el.isContentEditable || (el instanceof HTMLTextAreaElement && !el.readOnly)
     || (el instanceof HTMLInputElement && !el.readOnly && ['text', 'search', 'email', 'url', 'tel', 'number'].includes(el.type));
@@ -969,7 +1019,7 @@ export function operateOnDocument(operation) {
         }
         const submit = fields.find((field) => ['submit', 'image'].includes(field.type));
         if (submit) {
-          const error = actionError(description(submit));
+          const error = actionError(actionTarget(submit));
           if (error) return { error };
         } else if (form.action && new URL(form.action, location.href).origin !== location.origin) {
           return { error: 'Submit this form manually.' };
@@ -983,7 +1033,7 @@ export function operateOnDocument(operation) {
         if (!hitPoint(el, { native: true, forAct: true })) return { error: 'The key target is covered or out of view.' };
         el.focus({ preventScroll: true });
       }
-      if (!hasFocus(el) || !el.isConnected || operation.signature !== JSON.stringify(description(el))) {
+      if (!approvedKeyTarget(el, operation.signature)) {
         return { error: 'Focus moved or the element changed before keyboard input.' };
       }
       return { focused: true };
@@ -1010,7 +1060,7 @@ export function operateOnDocument(operation) {
     const keyName = operation.key;
     const key = keyName === 'Space' ? ' ' : keyName;
     el.focus({ preventScroll: true });
-    if (!hasFocus(el) || !el.isConnected || operation.signature !== JSON.stringify(description(el))) {
+    if (!approvedKeyTarget(el, operation.signature)) {
       return { error: 'Focus moved or the element changed before keyboard input.' };
     }
     const keyboard = (type) => new KeyboardEvent(type, { key, code: keyName, bubbles: true, cancelable: true, composed: true });
@@ -1020,8 +1070,7 @@ export function operateOnDocument(operation) {
     const button = el.matches('button, summary, input[type=button], input[type=submit], input[type=reset], input[type=image]');
     const activate = keyName === 'Enter' ? button || el.matches('a[href]')
       : keyName === 'Space' && (button || el.matches('input[type=checkbox], input[type=radio]'));
-    if (down && up && activate && el.isConnected && hasFocus(el)
-      && location.href === href && operation.signature === JSON.stringify(description(el))) el.click();
+    if (down && up && activate && location.href === href && approvedKeyTarget(el, operation.signature)) el.click();
     return {
       dispatched: true,
       observed: before === `${location.href}\n${document.title}\n${excerpt()}` && operation.signature === JSON.stringify(description(el))
