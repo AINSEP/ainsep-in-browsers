@@ -1431,8 +1431,10 @@ test('workflow checks match a masked title, rendered body, or a visible referenc
 test('recording ignores unsuitable trusted targets and avoids registering duplicate root listeners', (t) => {
   const hidden = actionButton('Hidden', []);
   hidden.style.visibility = 'hidden';
-  const closed = actionButton('Closed', []);
-  closed.shadowRoot = { mode: 'closed', childNodes: [] };
+  const closed = new PageElement('div', { attrs: { 'aria-label': 'Closed', role: 'button' }, matches: ['[role=button]'] });
+  const closedRoot = { ...target(), mode: 'closed', host: closed, childNodes: [] };
+  const host = new PageElement('div');
+  host.shadowRoot = { ...target(), mode: 'open', host, childNodes: [] };
   const text = new PageInput('text', { 'aria-label': 'Note' });
   const textarea = new PageElement('textarea');
   const other = new PageElement('span');
@@ -1450,10 +1452,11 @@ test('recording ignores unsuitable trusted targets and avoids registering duplic
   }
   const root = new ShadowRoot();
   const lookups = [];
-  const operate = pageFixture(t, [hidden, closed, text, textarea, other, input], {
+  const operate = pageFixture(t, [hidden, closed, host, text, textarea, other, input], {
     ShadowRoot,
     Element: PageElement,
     __ainsepRecorder: undefined,
+    chrome: { dom: { openOrClosedShadowRoot: (element) => element === closed ? closedRoot : null } },
     browser: {
       runtime: {
         async sendMessage(message) {
@@ -1476,6 +1479,8 @@ test('recording ignores unsuitable trusted targets and avoids registering duplic
   const event = (path, isTrusted = true) => ({ isTrusted, composedPath: () => path });
   operate('record-start', { recordingId: 'trusted' });
   assert.deepEqual(lookups, [], 'recording does not discover roots after the traversal limit');
+  assert.equal(host.shadowRoot.count(), 1, 'recording observes an existing open root');
+  assert.equal(closedRoot.count(), 0, 'recording does not observe a closed root through the public DOM');
   listeners.emit('click', event([input], false));
   for (const element of [other, text, textarea, hidden, closed, { nodeType: 3 }]) {
     listeners.emit('click', event([element]));

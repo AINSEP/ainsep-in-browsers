@@ -55,26 +55,29 @@ test('snapshot labels honor ARIA references and native labels while masking sens
     `
     <span id="public-name" hidden>Referenced details</span>
     <button id="named" aria-labelledby="missing public-name">Fallback</button>
-    <label for="search">Search <span hidden>Hidden text</span><span contenteditable="true">Draft</span></label>
+    <label for="search">Search <span hidden>Hidden text</span><span id="draft" contenteditable="true">Draft</span></label>
     <input id="search">
     <label for="verification" hidden>Verification code</label><input id="verification" aria-label="Verify details">
     <input type="button" value="Show summary">
     <svg><text>Graphic label</text></svg>
   `,
   );
+  Object.defineProperty(get('draft'), 'isContentEditable', { value: true });
   const { elements, text } = snapshot();
   assert.deepEqual(
     elements.map(({ label, manual }) => [label, manual]),
     [
       ['Referenced details', false],
+      ['textbox', false],
       ['Search', false],
       ['Sensitive field', true],
       ['Show summary', false],
     ],
     'uses referenced, rendered native, and input captions while redacting a field with a sensitive native label',
   );
+  assert.ok(!text.includes('Draft'), 'omits editable text from the page excerpt');
   assert.ok(text.includes('Graphic label'), 'reads visible SVG text without requiring an HTML shadow-root API');
-  const sensitive = elements[2].ref;
+  const sensitive = elements[3].ref;
   assert.deepEqual(
     run('read-ref', { ref: sensitive }),
     { tag: 'input', role: 'textbox', label: 'Sensitive field', disabled: false, manual: true },
@@ -131,7 +134,11 @@ test('snapshot and ref reads report ARIA check states, native radios, and select
     <div role="menuitemcheckbox" aria-label="Third" aria-checked="mixed"></div>
     <div role="checkbox" aria-label="Fourth"></div>
     <input type="radio" aria-label="Fifth" checked>
-    <select id="select"><option role="option" selected>One</option><option disabled>Two</option></select>
+    <select><option selected>One</option><option disabled>Two</option></select>
+    <select size="2">
+      <option role="option" aria-label="One" selected>One</option>
+      <option>Two</option>
+    </select>
   `,
   );
   const { elements } = snapshot();
@@ -144,12 +151,13 @@ test('snapshot and ref reads report ARIA check states, native radios, and select
       ['Fourth', undefined],
       ['Fifth', true],
       ['combobox', undefined],
+      ['listbox', undefined],
       ['One', undefined],
     ],
-    'reports explicit and mixed ARIA states, the native radio state, and the select fallback label',
+    'reports ARIA and native check states, select fallback labels, and the visible option label',
   );
   assert.deepEqual(elements[5].options, ['One'], 'omits disabled options from the select summary');
-  assert.equal(run('read-ref', { ref: elements[6].ref }).selected, true, 'reports the live native option selection');
+  assert.equal(run('read-ref', { ref: elements[7].ref }).selected, true, 'reports the live native option selection');
   assert.deepEqual(
     run('inspect', { ref: elements[3].ref, action: 'check', checked: true }),
     { error: 'Choose a checkbox or switch with an observable checked state.' },
