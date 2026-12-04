@@ -22,7 +22,13 @@ export async function injectDocument(api, tabId, { documentId, func, operation }
 // A maximized or full-screen window ignores a size, so the window returns to its normal state first.
 async function resizeWindow(api, tabId, { width, height }) {
   const { windowId } = await api.tabs.get(tabId);
-  const resized = await api.windows.update(windowId, { state: 'normal', width, height });
+  try {
+    await api.windows.update(windowId, { state: 'normal', width, height });
+  } catch {
+    throw new Error('The browser refused that window size. Choose a size that fits the screen.');
+  }
+  // The size update returns can be stale while a window leaves full screen, so read it back.
+  const resized = await api.windows.get(windowId);
   return { width: resized.width, height: resized.height };
 }
 

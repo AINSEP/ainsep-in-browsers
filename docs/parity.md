@@ -70,7 +70,7 @@ Run the same controlled flow in each listed client and record the client version
 | --- | --- |
 | Codex local | The plugin was installed and enabled, and the Chrome companion was registered at the renamed path. A model-driven browser flow in a fresh Codex session remains unchecked. |
 | Claude Code | Local plugin validation recognized the skill. Live skill use, real MCP calls and browser approval remain unchecked. |
-| DoItForMe | An isolated loader accepted the ZIP and discovered the skill. Verify both Claude Code and Codex agent paths plus the client's approval timeout and screenshot-media cap. |
+| Local agent client with plugin loader | An isolated loader accepted the ZIP and discovered the skill. Verify both Claude Code and Codex agent paths plus the client's approval timeout and screenshot-media cap. |
 | OpenCode | V1 and V2 setup is documented. Verify skill discovery, the V2 `legacy` handshake, and the fixture flow in each supported client version. |
 | Gemini CLI and Antigravity | Local registration and portable skill setup are documented. Verify Gemini CLI, Antigravity CLI and the Antigravity app or IDE independently. |
 | Standalone extension sidebar | The Chrome smoke uses a mock model. Verify actual Anthropic, Gemini and OpenAI-compatible calls with controlled accounts or a local provider, including a user review and provider failure. |
@@ -85,11 +85,9 @@ Run the same controlled flow in each listed client and record the client version
 - Chrome DevTools MCP `597b029`, package `1.14.0`. [Pinned DevTools tool reference](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/597b029/docs/tool-reference.md)
 - Hangwin MCP Chrome `f48e717`. [Pinned project README](https://github.com/hangwin/mcp-chrome/blob/f48e71751e00bc09725c7e173423cff4f2ccd12a/README.md) · [Pinned tool reference](https://github.com/hangwin/mcp-chrome/blob/f48e71751e00bc09725c7e173423cff4f2ccd12a/docs/TOOLS.md)
 - Browserbase Stagehand v3. The comparison uses the maintained v3 documentation. [Stagehand v3 reference](https://docs.stagehand.dev/v3/)
-- Browser Use `1.0.0` (`070be98`), also referenced in the DoItForMe ecosystem review. [Pinned Browser Use README](https://github.com/browser-use/browser-use/blob/070be98109c03f04a95f704533e8f6e9868d0525/README.md)
+- Browser Use `1.0.0` (`070be98`). [Pinned Browser Use README](https://github.com/browser-use/browser-use/blob/070be98109c03f04a95f704533e8f6e9868d0525/README.md)
 
 ## Claude in Chrome
-
-The [Claude in Chrome parity matrix](parity-claude-in-chrome.md) maps each capability to the AINSEP tool that covers it and the pull request that closed each gap.
 
 | Reference capability | AINSEP coverage and remaining gap |
 | --- | --- |
@@ -101,7 +99,7 @@ The [Claude in Chrome parity matrix](parity-claude-in-chrome.md) maps each capab
 | `upload_image`, `file_upload` | **Limited.** User-selected files can reach page file inputs. Dedicated screenshot-to-page, agent-selected paths and sidebar multimodal upload are open or blocked by the explicit file boundary. |
 | `gif_creator` | **Limited.** User-controlled WebM/GIF capture and optional pointer/click/caption overlays in Chrome. Agent-controlled recording, selected-area recording, screenshot to caller workspace and multi-origin clips remain open. |
 | `read_console_messages`, `read_network_requests` | **Implemented on Chrome.** After one approval per shared tab, `browser_console` reads console messages and uncaught exceptions from the shared site with a regular-expression filter, and `browser_network` lists its requests with method, status, type and timing. Request headers, bodies and cookies are never returned. |
-| `resize_window` | **Implemented.** `browser_resize` asks for approval and then sets the outer size of the window that holds the shared tab in Chrome and Firefox. It is window sizing, not device emulation, and the screen or operating system can limit the result. |
+| `resize_window` | **Implemented.** `browser_resize` sets the outer size of the window that holds the shared tab in Chrome and Firefox. It is window sizing, not device emulation, and the screen or operating system can limit the result. |
 | `shortcuts_list`, `shortcuts_execute` and saved/scheduled prompts | **Limited.** Sidebar workflow recording/replay and scheduled read-only text checks. Saved prompt templates, agent discovery/replay of saved workflows, and scheduled model execution remain open. |
 | `plan_approval`, per-site permission choices and manual/auto/skip modes | **Limited.** Visible tab grants and individual action review. Declarative plan grants, durable Allow/Ask/Block rules and modes remain open. |
 | Login/CAPTCHA handoff, `submit_credentials`, `request_access`, `request_full_control`, `request_teach_access` | **Limited.** Structured tab-level handoff pauses tools until the user resumes in the sidebar. Site access and sensitive actions require direct user interaction. Backend semantics of the named modes are unchecked. |

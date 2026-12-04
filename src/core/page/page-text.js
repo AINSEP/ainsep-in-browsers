@@ -1,6 +1,6 @@
 // Chrome and Firefox execute this fixed reader in the isolated world of the verified shared document. It reads
-// innerText, which follows rendering: hidden content is skipped and form field values, including passwords, are
-// never part of it.
+// innerText, which follows rendering: hidden content is skipped, input values are not part of it, and editable
+// regions contribute their visible text.
 export function readPageText({ origin, offset = 0, maxChars = 20_000 }) {
   function visible(element) {
     return element.getClientRects().length > 0;
@@ -28,6 +28,8 @@ export function readPageText({ origin, offset = 0, maxChars = 20_000 }) {
   function normalize(text = '') {
     return (
       text
+        // A lone surrogate would grow to a long escape in each JSON hop and could push the reply over the message cap.
+        .toWellFormed()
         // Drop control characters other than tab and newline. JSON would expand each one to a six-byte escape.
         .replace(/[^\P{Cc}\t\n]/gu, '')
         // Remove spaces that trail a line, then keep at most one blank line between paragraphs.
@@ -50,9 +52,9 @@ export function readPageText({ origin, offset = 0, maxChars = 20_000 }) {
   const truncated = end < text.length;
   return {
     // Long titles are rare; 300 characters keep the receipt small.
-    title: document.title.slice(0, 300),
+    title: document.title.slice(0, 300).toWellFormed(),
     source,
-    text: text.slice(offset, end),
+    text: text.slice(offset, end).toWellFormed(),
     offset,
     totalChars: text.length,
     truncated,

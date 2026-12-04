@@ -79,7 +79,7 @@ The unpacked 0.6.0 Chrome build was tested in a regular Chrome 158 profile with 
 
 ## Capabilities compared with the other tools
 
-The comparison uses the installed Claude in Chrome 1.0.109 bundle and the versions in DoItForMe's `docs/research/browser-extensions-how-they-work.md`. The Browser MCP checkout reviewed was revision `a51ddc4`. [Claude Code Chrome guide](https://code.claude.com/docs/en/chrome#capabilities) · [Browser MCP](https://github.com/BrowserMCP/mcp)
+The comparison uses the installed Claude in Chrome 1.0.109 bundle and the pinned versions listed in the [feature-by-feature audit](docs/parity.md#sources-and-scope). The Browser MCP checkout reviewed was revision `a51ddc4`. [Claude Code Chrome guide](https://code.claude.com/docs/en/chrome#capabilities) · [Browser MCP](https://github.com/BrowserMCP/mcp)
 
 The [feature-by-feature audit](docs/parity.md) records the tools compared, the coverage in each browser, and the remaining gaps.
 
