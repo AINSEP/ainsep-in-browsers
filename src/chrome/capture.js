@@ -78,99 +78,113 @@ function visiblePointer(pointer, bounds) {
   return result;
 }
 
-export async function openTabCapture(api, { tabId, origin, documentId, signal, imageBytes = maxImageBytes, region, pictureId, elementRef, fullPage, session }) {
-  signal?.throwIfAborted();
-  const selection = validateRegion(region);
-  const debuggerSession = session ?? await acquireDebugger(api, { tabId, signal });
-  const { send } = debuggerSession;
-  const close = session ? async () => {} : debuggerSession.close;
-
-  async function captureFrame(currentDocument, verify, readPointer, captureId) {
-    const mask = (phase) => maskRegions(api, tabId, currentDocument, { origin, pictureId, elementRef,
-      ...(captureId && { fullPage: { id: captureId, phase } }) });
-    verify();
-    const { picture: initialPicture, ...before } = await mask('start');
-    const viewport = { width: before.width, height: before.height };
-    if (Object.values(viewport).some((size) => !Number.isFinite(size) || size <= 0)) {
-      throw new Error('There is no visible viewport to capture.');
-    }
-    const clipped = visibleRegion(before.selection ?? selection, viewport);
-    const clip = fullPage ? fullPageClip(before) : { x: before.x, y: before.y, ...viewport,
-      scale: Math.min(1, 960 / Math.max(before.width, before.height)) };
-    if (fullPage) await verifyFullPageLayout(send, before);
-    verify();
-    const format = fullPage ? 'png' : 'jpeg';
-    const { data } = await send('Page.captureScreenshot', { format, ...(format === 'jpeg' && { quality: 68 }),
-      fromSurface: true, captureBeyondViewport: Boolean(fullPage), clip });
-    verify();
-    if (fullPage) await verifyFullPageLayout(send, before);
-    const { picture: finalPicture, ...after } = await mask('finish');
-    const pointer = readPointer ? visiblePointer(await readPointer(), after) : undefined;
-    verify();
-    if (JSON.stringify(before) !== JSON.stringify(after)) {
-      const error = new Error('The page shifted during capture. Try again when it settles.');
-      error.name = 'CaptureGeometryChanged';
-      throw error;
-    }
-    const bytes = Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
-    const bitmap = await createImageBitmap(new Blob([bytes], { type: `image/${format}` }));
-    try {
-      if (fullPage && ['width', 'height'].some((axis) => Math.abs(bitmap[axis] - clip[axis] * clip.scale * before.pixelRatio) > 1)) {
-        throw new Error('Chrome returned unexpected full-page image dimensions. Try a viewport screenshot.');
-      }
-      const maxDimension = fullPage ? maxFullPageImageDimension : 900;
-      const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
-      let canvas = new OffscreenCanvas(Math.ceil(bitmap.width * scale), Math.ceil(bitmap.height * scale));
-      const context = canvas.getContext('2d');
-      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      const xScale = canvas.width / clip.width;
-      const yScale = canvas.height / clip.height;
-      const pixels = clipped && cropPixels(clipped, canvas, xScale, yScale);
-      let regionsMasked = 0;
-      context.fillStyle = '#14201e';
-      for (const [x, y, width, height] of before.rects) {
-        const left = Math.floor(x * xScale) - 4;
-        const top = Math.floor(y * yScale) - 4;
-        const right = Math.ceil((x + width) * xScale) + 4;
-        const bottom = Math.ceil((y + height) * yScale) + 4;
-        context.fillRect(left, top, right - left, bottom - top);
-        if (!pixels || (left < pixels.right && top < pixels.bottom && right > pixels.left && bottom > pixels.top)) regionsMasked++;
-      }
-      if (pixels) {
-        const width = pixels.right - pixels.left;
-        const height = pixels.bottom - pixels.top;
-        const crop = new OffscreenCanvas(width, height);
-        crop.getContext('2d').drawImage(canvas, pixels.left, pixels.top, width, height, 0, 0, width, height);
-        canvas = crop;
-      }
-      verify();
-      let blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.58 });
-      for (let attempt = 0; 4 * Math.ceil(blob.size / 3) > imageBytes && attempt < 6; attempt++) {
-        verify();
-        const ratio = Math.min(0.82, Math.sqrt(imageBytes / (4 * Math.ceil(blob.size / 3))) * 0.95);
-        const smaller = new OffscreenCanvas(Math.max(1, Math.floor(canvas.width * ratio)), Math.max(1, Math.floor(canvas.height * ratio)));
-        smaller.getContext('2d').drawImage(canvas, 0, 0, smaller.width, smaller.height);
-        canvas = smaller;
-        blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.48 });
-      }
-      if (4 * Math.ceil(blob.size / 3) > imageBytes) throw new Error('The masked image exceeds the tool size limit.');
-      const masked = new Uint8Array(await blob.arrayBuffer());
-      let encoded = '';
-      for (let index = 0; index < masked.length; index += 8192) {
-        encoded += String.fromCharCode(...masked.subarray(index, index + 8192));
-      }
-      verify();
-      return { mimeType: 'image/jpeg', data: btoa(encoded), width: canvas.width, height: canvas.height, regionsMasked,
-        viewport, ...(fullPage && { documentSize: before.documentSize, scroll: { x: before.x, y: before.y } }),
-        ...(clipped && { region: clipped }), ...(pointer && { pointer }),
-        ...(!fullPage && initialPicture?.ready && finalPicture?.ready && { pointerReady: true }),
-        ...(before.target && { target: before.target }) };
-    } finally {
-      bitmap.close();
-    }
+function drawMaskedImage(bitmap, { fullPage, before, clip, clipped }) {
+  if (fullPage && ['width', 'height'].some((axis) => Math.abs(bitmap[axis] - clip[axis] * clip.scale * before.pixelRatio) > 1)) {
+    throw new Error('Chrome returned unexpected full-page image dimensions. Try a viewport screenshot.');
   }
+  const maxDimension = fullPage ? maxFullPageImageDimension : 900;
+  const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
+  let canvas = new OffscreenCanvas(Math.ceil(bitmap.width * scale), Math.ceil(bitmap.height * scale));
+  const context = canvas.getContext('2d');
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const xScale = canvas.width / clip.width;
+  const yScale = canvas.height / clip.height;
+  const pixels = clipped && cropPixels(clipped, canvas, xScale, yScale);
+  let regionsMasked = 0;
+  context.fillStyle = '#14201e';
+  for (const [x, y, width, height] of before.rects) {
+    const left = Math.floor(x * xScale) - 4;
+    const top = Math.floor(y * yScale) - 4;
+    const right = Math.ceil((x + width) * xScale) + 4;
+    const bottom = Math.ceil((y + height) * yScale) + 4;
+    context.fillRect(left, top, right - left, bottom - top);
+    if (!pixels || (left < pixels.right && top < pixels.bottom && right > pixels.left && bottom > pixels.top)) regionsMasked++;
+  }
+  if (pixels) {
+    const width = pixels.right - pixels.left;
+    const height = pixels.bottom - pixels.top;
+    const crop = new OffscreenCanvas(width, height);
+    crop.getContext('2d').drawImage(canvas, pixels.left, pixels.top, width, height, 0, 0, width, height);
+    canvas = crop;
+  }
+  return { canvas, regionsMasked };
+}
 
-  async function frame(currentDocument = documentId, readPointer) {
+function encodeImageBytes(masked) {
+  let encoded = '';
+  for (let index = 0; index < masked.length; index += 8192) {
+    encoded += String.fromCharCode(...masked.subarray(index, index + 8192));
+  }
+  return encoded;
+}
+
+function captureViewport(before) {
+  const viewport = { width: before.width, height: before.height };
+  if (Object.values(viewport).some((size) => !Number.isFinite(size) || size <= 0)) {
+    throw new Error('There is no visible viewport to capture.');
+  }
+  return viewport;
+}
+
+function verifyCaptureGeometry(before, after) {
+  if (JSON.stringify(before) !== JSON.stringify(after)) {
+    const error = new Error('The page shifted during capture. Try again when it settles.');
+    error.name = 'CaptureGeometryChanged';
+    throw error;
+  }
+}
+
+async function captureFrame(api, { tabId, origin, pictureId, elementRef, fullPage, selection, imageBytes, send },
+  currentDocument, verify, readPointer, captureId) {
+  const mask = (phase) => maskRegions(api, tabId, currentDocument, { origin, pictureId, elementRef,
+    ...(captureId && { fullPage: { id: captureId, phase } }) });
+  verify();
+  const { picture: initialPicture, ...before } = await mask('start');
+  const viewport = captureViewport(before);
+  const clipped = visibleRegion(before.selection ?? selection, viewport);
+  const clip = fullPage ? fullPageClip(before) : { x: before.x, y: before.y, ...viewport,
+    scale: Math.min(1, 960 / Math.max(before.width, before.height)) };
+  if (fullPage) await verifyFullPageLayout(send, before);
+  verify();
+  const format = fullPage ? 'png' : 'jpeg';
+  const { data } = await send('Page.captureScreenshot', { format, ...(format === 'jpeg' && { quality: 68 }),
+    fromSurface: true, captureBeyondViewport: Boolean(fullPage), clip });
+  verify();
+  if (fullPage) await verifyFullPageLayout(send, before);
+  const { picture: finalPicture, ...after } = await mask('finish');
+  const pointer = readPointer ? visiblePointer(await readPointer(), after) : undefined;
+  verify();
+  verifyCaptureGeometry(before, after);
+  const bytes = Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: `image/${format}` }));
+  try {
+    let { canvas, regionsMasked } = drawMaskedImage(bitmap, { fullPage, before, clip, clipped });
+    verify();
+    let blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.58 });
+    for (let attempt = 0; 4 * Math.ceil(blob.size / 3) > imageBytes && attempt < 6; attempt++) {
+      verify();
+      const ratio = Math.min(0.82, Math.sqrt(imageBytes / (4 * Math.ceil(blob.size / 3))) * 0.95);
+      const smaller = new OffscreenCanvas(Math.max(1, Math.floor(canvas.width * ratio)), Math.max(1, Math.floor(canvas.height * ratio)));
+      smaller.getContext('2d').drawImage(canvas, 0, 0, smaller.width, smaller.height);
+      canvas = smaller;
+      blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.48 });
+    }
+    if (4 * Math.ceil(blob.size / 3) > imageBytes) throw new Error('The masked image exceeds the tool size limit.');
+    const masked = new Uint8Array(await blob.arrayBuffer());
+    const encoded = encodeImageBytes(masked);
+    verify();
+    return { mimeType: 'image/jpeg', data: btoa(encoded), width: canvas.width, height: canvas.height, regionsMasked,
+      viewport, ...(fullPage && { documentSize: before.documentSize, scroll: { x: before.x, y: before.y } }),
+      ...(clipped && { region: clipped }), ...(pointer && { pointer }),
+      ...(!fullPage && initialPicture?.ready && finalPicture?.ready && { pointerReady: true }),
+      ...(before.target && { target: before.target }) };
+  } finally {
+    bitmap.close();
+  }
+}
+
+function bindCaptureFrame(api, { tabId, documentId, origin, fullPage, signal }, capture) {
+  return async function frame(currentDocument = documentId, readPointer) {
     let replaced = false;
     const captureId = fullPage ? crypto.randomUUID() : undefined;
     function onCommitted(details) {
@@ -183,14 +197,27 @@ export async function openTabCapture(api, { tabId, origin, documentId, signal, i
     api.webNavigation.onCommitted.addListener(onCommitted);
     let image;
     try {
-      image = await captureFrame(currentDocument, verify, readPointer, captureId);
+      image = await capture(currentDocument, verify, readPointer, captureId);
     } finally {
       if (captureId) await maskRegions(api, tabId, currentDocument, { origin, fullPage: { id: captureId, phase: 'cancel' } }).catch(() => {});
       api.webNavigation.onCommitted.removeListener(onCommitted);
     }
     verify();
     return image;
-  }
+  };
+}
+
+export async function openTabCapture(api, { tabId, origin, documentId, signal, imageBytes = maxImageBytes, region, pictureId, elementRef, fullPage, session }) {
+  signal?.throwIfAborted();
+  const selection = validateRegion(region);
+  const debuggerSession = session ?? await acquireDebugger(api, { tabId, signal });
+  const { send } = debuggerSession;
+  const close = session ? async () => {} : debuggerSession.close;
+
+  const capture = (currentDocument, verify, readPointer, captureId) => captureFrame(api,
+    { tabId, origin, pictureId, elementRef, fullPage, selection, imageBytes, send },
+    currentDocument, verify, readPointer, captureId);
+  const frame = bindCaptureFrame(api, { tabId, documentId, origin, fullPage, signal }, capture);
 
   try {
     // Chrome may resize the viewport when it shows the debugger banner.

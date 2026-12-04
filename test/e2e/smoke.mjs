@@ -24,14 +24,10 @@ async function retry(fn, description, attempts = 120) {
   throw new Error(`Timed out waiting for ${description}`, { cause: lastError });
 }
 
-async function devtools(url) {
-  const socket = new WebSocket(url);
-  await once(socket, 'open');
+function bindDevToolsSocket(socket) {
   let count = 0;
   const pending = new Map();
   const errors = [];
-  const profiling = new Map();
-  let coverageWritten = false;
   socket.addEventListener('message', (event) => {
     const response = JSON.parse(event.data);
     if (response.method === 'Runtime.exceptionThrown') {
@@ -62,24 +58,12 @@ async function devtools(url) {
       socket.send(JSON.stringify({ id, method, params, sessionId }));
     });
   };
-  const attach = async (targetId, label) => {
-    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
-    await send('Runtime.enable', {}, sessionId);
-    if (coverageFile && label) {
-      await send('Profiler.enable', {}, sessionId);
-      if (label === 'Loopback fixture') await send('Debugger.enable', {}, sessionId);
-      await send('Profiler.startPreciseCoverage', { callCount: true, detailed: true }, sessionId);
-      profiling.set(sessionId, label);
-    }
-    const evaluate = async (expression, userGesture = false) => {
-      const response = await send('Runtime.evaluate', { expression, userGesture, awaitPromise: true, returnByValue: true }, sessionId);
-      if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text);
-      return response.result.value;
-    };
-    evaluate.command = (method, params) => send(method, params, sessionId);
-    return evaluate;
-  };
-  const recordCoverage = async () => {
+  return { send, errors };
+}
+
+function bindCoverageRecorder(send, profiling) {
+  let coverageWritten = false;
+  return async function recordCoverage() {
     if (coverageWritten || !profiling.size) return;
     const contexts = [];
     const missingContexts = [];
@@ -105,6 +89,31 @@ async function devtools(url) {
     await writeFile(coverageFile, JSON.stringify({ contexts, missingContexts, unmappedScripts }));
     coverageWritten = true;
   };
+}
+
+async function devtools(url) {
+  const socket = new WebSocket(url);
+  await once(socket, 'open');
+  const { send, errors } = bindDevToolsSocket(socket);
+  const profiling = new Map();
+  const attach = async (targetId, label) => {
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+    await send('Runtime.enable', {}, sessionId);
+    if (coverageFile && label) {
+      await send('Profiler.enable', {}, sessionId);
+      if (label === 'Loopback fixture') await send('Debugger.enable', {}, sessionId);
+      await send('Profiler.startPreciseCoverage', { callCount: true, detailed: true }, sessionId);
+      profiling.set(sessionId, label);
+    }
+    const evaluate = async (expression, userGesture = false) => {
+      const response = await send('Runtime.evaluate', { expression, userGesture, awaitPromise: true, returnByValue: true }, sessionId);
+      if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text);
+      return response.result.value;
+    };
+    evaluate.command = (method, params) => send(method, params, sessionId);
+    return evaluate;
+  };
+  const recordCoverage = bindCoverageRecorder(send, profiling);
   return { send, attach, errors, recordCoverage, close: () => socket.close() };
 }
 
@@ -129,44 +138,27 @@ const embeddedFixture = http.createServer((request, response) => {
 embeddedFixture.listen(0, '127.0.0.1');
 await once(embeddedFixture, 'listening');
 const peer = `http://127.0.0.1:${embeddedFixture.address().port}`;
-const fixture = http.createServer((request, response) => {
-  if (request.url === '/mock/chat/completions' && request.method === 'POST') {
-    let body = '';
-    request.setEncoding('utf8');
-    request.on('data', (chunk) => { body += chunk; });
-    request.on('end', () => {
-      const last = JSON.parse(body).messages.at(-1);
-      response.setHeader('Content-Type', 'application/json');
-      response.end(JSON.stringify({ choices: [{ message: last.role === 'tool'
-        ? { content: JSON.parse(last.content).tabs.length === 1 ? 'One tab is shared.' : 'Unexpected observation.' }
-        : { tool_calls: [{ id: 'fixture-tool', type: 'function', function: { name: 'browser_list_tabs', arguments: '{}' } }] } }] }));
-    });
-    return;
-  }
-  if (request.url === '/fixture-download') {
-    response.writeHead(200, {'Content-Type': 'text/plain', 'Content-Disposition': 'attachment; filename=ainsep-fixture.txt'});
-    response.end('Ainsep controlled fixture bytes');
-    return;
-  }
-  if (request.url.startsWith('/fixture-missing')) {
-    response.writeHead(404, {'Content-Type': 'text/plain'});
-    response.end('Not present');
-    return;
-  }
-  if (request.url === '/fixture-redirect') {
-    response.writeHead(302, { Location: `http://localhost:${fixture.address().port}/` });
-    response.end();
-    return;
-  }
-  response.setHeader('Content-Type', 'text/html; charset=utf-8');
-  if (request.url.startsWith('/full-page-capture/')) {
-    const variant = request.url.split('/').at(-1);
-    const styles = {
-      fixed: '#control { position: fixed; }',
-      sticky: '#control { position: sticky; top: 0; }',
-      animated: '@keyframes move { to { transform: translateY(100px); } } #offscreen-secret { animation: move 1s infinite alternate; }',
-    };
-    response.end(`<!doctype html><title>Full-page capture fixture</title>
+function respondToMockChat(request, response) {
+  let body = '';
+  request.setEncoding('utf8');
+  request.on('data', (chunk) => { body += chunk; });
+  request.on('end', () => {
+    const last = JSON.parse(body).messages.at(-1);
+    response.setHeader('Content-Type', 'application/json');
+    response.end(JSON.stringify({ choices: [{ message: last.role === 'tool'
+      ? { content: JSON.parse(last.content).tabs.length === 1 ? 'One tab is shared.' : 'Unexpected observation.' }
+      : { tool_calls: [{ id: 'fixture-tool', type: 'function', function: { name: 'browser_list_tabs', arguments: '{}' } }] } }] }));
+  });
+}
+
+function respondWithFullPageFixture(request, response) {
+  const variant = request.url.split('/').at(-1);
+  const styles = {
+    fixed: '#control { position: fixed; }',
+    sticky: '#control { position: sticky; top: 0; }',
+    animated: '@keyframes move { to { transform: translateY(100px); } } #offscreen-secret { animation: move 1s infinite alternate; }',
+  };
+  response.end(`<!doctype html><title>Full-page capture fixture</title>
       <style>
         body { margin: 0; min-height: 2100px; background: white; }
         #offscreen-secret, #control { position: absolute; top: 1430px; width: 150px; height: 75px; box-sizing: border-box; }
@@ -180,12 +172,9 @@ const fixture = http.createServer((request, response) => {
         const field = document.querySelector('#offscreen-secret');
         setInterval(() => { field.style.top = field.style.top === '1570px' ? '1430px' : '1570px'; }, 10);
       </script>` : ''}`);
-    return;
-  }
-  if (request.url === '/frame') {
-    response.end('<button>Inside frame</button>');
-    return;
-  }
+}
+
+function respondWithMainFixture(request, response) {
   const backdrop = request.url === '/after-recording' ? 'rgb(0,0,255)'
     : request.url === '/continued-recording' ? 'rgb(0,255,0)' : 'white';
   response.end(`<!doctype html><title>Ainsep fixture</title><style>body {background: ${backdrop}}</style>
@@ -217,6 +206,38 @@ const fixture = http.createServer((request, response) => {
         if (e.origin === ${JSON.stringify(peer)} && e.data?.pressed) document.body.dataset.peer = e.data.trusted ? 'trusted' : 'clicked';
       });
     </script>`);
+}
+
+const fixture = http.createServer((request, response) => {
+  if (request.url === '/mock/chat/completions' && request.method === 'POST') {
+    respondToMockChat(request, response);
+    return;
+  }
+  if (request.url === '/fixture-download') {
+    response.writeHead(200, {'Content-Type': 'text/plain', 'Content-Disposition': 'attachment; filename=ainsep-fixture.txt'});
+    response.end('Ainsep controlled fixture bytes');
+    return;
+  }
+  if (request.url.startsWith('/fixture-missing')) {
+    response.writeHead(404, {'Content-Type': 'text/plain'});
+    response.end('Not present');
+    return;
+  }
+  if (request.url === '/fixture-redirect') {
+    response.writeHead(302, { Location: `http://localhost:${fixture.address().port}/` });
+    response.end();
+    return;
+  }
+  response.setHeader('Content-Type', 'text/html; charset=utf-8');
+  if (request.url.startsWith('/full-page-capture/')) {
+    respondWithFullPageFixture(request, response);
+    return;
+  }
+  if (request.url === '/frame') {
+    response.end('<button>Inside frame</button>');
+    return;
+  }
+  respondWithMainFixture(request, response);
 });
 fixture.listen(0, '127.0.0.1');
 await once(fixture, 'listening');
