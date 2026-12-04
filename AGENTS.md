@@ -29,3 +29,16 @@ These come from the approved [architecture plan](docs/architecture-plan.md#conve
 ## Checks before committing
 
 Run `npm test`, `npm run lint` and `npm run format:check`. CI also runs `npm run test:coverage:check`, `npm run lint:firefox` and the Chrome for Testing smoke. ESLint treats the function size, complexity, nesting and parameter limits in convention 9 as errors. Format new files with Prettier. Files listed in `.prettierignore` predate it and are not reformatted in bulk.
+
+## Quality gates
+
+The CI workflow runs on pull requests, pushes to `main`, and manual dispatch from GitHub Actions. The Quality gates job reports each step's outcome and fails if a gate listed in `BLOCKING_GATES` did not succeed.
+
+| Gate | What it guards | Policy | CI command |
+| --- | --- | --- | --- |
+| Gitleaks | Secrets in the full Git history | Blocking | `gitleaks git --redact --verbose --exit-code 1 --config .gitleaks.toml .` |
+| npm audit | High and critical advisories in tracked package locks | Blocking | `npm audit --audit-level=high` in each eligible package directory |
+| Semgrep | Dynamic JavaScript, unsafe HTML and script injection, and weakened browser/companion identity checks | Blocking | `semgrep --error --metrics=off --config .semgrep/` with `--baseline-commit` set to the PR base SHA on pull requests |
+| Semgrep rule tests | Expected matches and exceptions for every local rule | Blocking | From `.semgrep/`, run `semgrep --test . --metrics=off --strict --json`. CI checks that each rule has at least one expected match. |
+| Manifest permissions | Changes to generated Chrome and Firefox permissions, content script match patterns, external connections, or web-accessible resources | Blocking | `npm test` in the unit test job |
+| Firefox package lint | Packaging and WebExtension manifest errors | Blocking | `npm run lint:firefox` in the lint job |

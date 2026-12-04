@@ -17,7 +17,7 @@ const functionSize = { max: 50, skipBlankLines: true, skipComments: true, IIFEs:
 const tests = ['**/*.test.{js,mjs}', 'test/unit/**', 'test/contract/**', 'test/fixtures/**', 'test/*.mjs'];
 
 export default [
-  { ignores: ['dist/', 'node_modules/', '**/coverage/', 'AI-Dev-Shop/'] },
+  { ignores: ['dist/', 'node_modules/', '**/coverage/', 'AI-Dev-Shop/', '.semgrep/'] },
   js.configs.recommended,
   {
     files: ['**/*.{js,mjs}'],

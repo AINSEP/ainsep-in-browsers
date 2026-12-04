@@ -1,0 +1,27 @@
+[extend]
+useDefault = true
+
+# Report any replacement for the reviewed public key, even a low-entropy value.
+[[rules]]
+id = "chrome-dev-key-changed"
+description = "Unreviewed value in the Chrome development key file"
+path = '''^scripts/chrome-dev-key\.json$'''
+regex = '''(?m)^[\t ]*(\S([^\r\n]*\S)?)[\t \r]*$'''
+secretGroup = 1
+
+# This public RSA key fixes the unpacked Chrome extension ID. It cannot sign releases.
+[[allowlists]]
+condition = "AND"
+paths = ['''^scripts/chrome-dev-key\.json$''']
+regexTarget = "secret"
+regexes = [
+  '''^"MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA070rvSgG3S6\+OF6AGnN54g3q6I4TJCVgT3woq1Hp7l4Lb5rcAmEOLkRNLO1k1quNrmlaSpw4mmrDY9GByFdPPUubwOkEIz00JLYIE4R79S2E8MzqCQ148DxgiN/rjnyL20Z10XHhVz0zPoL\+GFd6k1Q0v3SZHOEUOtGqgtRyKr22HZTp51edOdvb7XgesxwkSbi7tK6nELfwIk3ZuXFbzohAnOJwf2j5OzbjbJ2Qnv2ZMVWYxpHP72lm7cM8EJSw7Lpvh8uPgju9loSWXpFr9kJwlGUaH606fFT4sUL8GG1Tb3Iju3USfhPF9AvGarC0NngUc8qRCge6dRHCX2PTWwIDAQAB"$''',
+]
+
+[[allowlists]]
+# The Chrome smoke serves this made-up canary as a URL token and checks that it never
+# reaches a screenshot, log or export. It grants access to nothing.
+regexTarget = "secret"
+regexes = [
+  '''^fixture_private_canary_297$''',
+]
