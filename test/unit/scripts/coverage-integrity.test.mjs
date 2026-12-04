@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Linter } from 'eslint';
@@ -8,7 +18,7 @@ import { releaseSources, runtimeFiles } from '../../../scripts/coverage/inventor
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const linter = new Linter();
-const directive = /^([\s*]*)(?:istanbul|c8|v8)\s+ignore\b/gmu;
+const directive = /^([\s*]*)(?:(?:istanbul|c8|v8)\s+ignore|node:coverage\s+(?:ignore|disable|enable))\b/gmu;
 
 function filesIn(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -34,7 +44,7 @@ function ignoreDirectives(source, file) {
   return linter.getSourceCode().getAllComments().flatMap(commentDirectives);
 }
 
-test('coverage-ignore directives require reasons and their count can only shrink', () => {
+test('coverage-ignore directives require reasons and their count must match the baseline', () => {
   const baseline = JSON.parse(readFileSync(join(root, 'scripts/coverage/baseline.json'), 'utf8'));
   const files = ['src', 'apps', 'scripts'].flatMap((directory) => filesIn(join(root, directory)));
   const directives = files
@@ -49,9 +59,10 @@ test('coverage-ignore directives require reasons and their count can only shrink
 
   const missingReasons = directives.filter(({ hasReason }) => !hasReason).map(({ location }) => location);
   assert.deepEqual(missingReasons, [], 'Each listed coverage-ignore directive needs a reason after " -- ".');
-  assert.ok(
-    directives.length <= baseline['ignore-directives'],
-    `The coverage-ignore directive count can only shrink (${directives.length} found, ${baseline['ignore-directives']} allowed).`,
+  assert.equal(
+    directives.length,
+    baseline['ignore-directives'],
+    `The coverage-ignore directive count must match the baseline (${directives.length} found, ${baseline['ignore-directives']} recorded).`,
   );
 });
 
@@ -82,12 +93,64 @@ test('the directive scanner reports exact comment lines and checks the reason in
   );
 });
 
+test('the directive scanner counts Node coverage directives in comments', () => {
+  const source = [
+    'const label = "/* node:coverage ignore next */";',
+    '/* node:coverage ignore next 2 -- exercised by the browser smoke */',
+    '/* node:coverage disable */',
+    '/*',
+    ' * node:coverage enable -- resume after the smoke-only setup',
+    ' */',
+    '// node:coverage ignore next',
+    '/* node:coverage enabled */',
+  ].join('\n');
+
+  assert.deepEqual(
+    ignoreDirectives(source, 'fixture.js'),
+    [
+      { line: 2, hasReason: true },
+      { line: 3, hasReason: false },
+      { line: 5, hasReason: true },
+      { line: 7, hasReason: false },
+    ],
+    'Node ignore, disable and enable directives count, with reasons required in their own comments',
+  );
+});
+
 test('the runtime coverage inventory includes every JavaScript source file', () => {
   const measured = new Set(runtimeFiles(root));
-  const omitted = filesIn(join(root, 'src'))
+  const omitted = ['src', 'apps']
+    .flatMap((directory) => filesIn(join(root, directory)))
     .filter((file) => /\.m?js$/.test(file) && !measured.has(file))
     .map((file) => relative(root, file));
-  assert.deepEqual(omitted, [], 'runtimeFiles must include every .js and .mjs file under src/.');
+  assert.deepEqual(omitted, [], 'runtimeFiles must include every .js and .mjs file under src/ and apps/.');
+});
+
+test('the runtime coverage inventory discovers app files and skips installed dependencies', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'ainsep-coverage-inventory-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+
+  const files = [
+    'src/run.js',
+    'src/run.test.mjs',
+    'apps/second/nested/tool.js',
+    'apps/first/helper.spec.mjs',
+    'apps/first/node_modules/local.js',
+    'apps/node_modules/shared.mjs',
+    'apps/README.md',
+  ];
+  for (const name of files) {
+    const file = join(directory, name);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, '');
+  }
+  symlinkSync('README.md', join(directory, 'apps', 'linked.js'));
+
+  assert.deepEqual(
+    runtimeFiles(directory),
+    ['apps/first/helper.spec.mjs', 'apps/second/nested/tool.js', 'src/run.js'].map((file) => join(directory, file)),
+    'the sorted inventory includes nested app scripts and excludes dependencies, symlinks and other file types',
+  );
 });
 
 test('every release coverage inventory entry is an existing file', () => {
