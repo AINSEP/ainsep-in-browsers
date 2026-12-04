@@ -8,19 +8,19 @@ Approval-free use comes from autonomous mode, which is a separate change. Every 
 | --- | --- | --- |
 | Read the page structure with element references | `browser_snapshot`, `browser_element` | Have |
 | Find elements and text | `browser_find` | Have. Matching is literal. The calling model supplies the natural-language interpretation. |
-| Main readable text of the page | `browser_page_text` | Closed by PR #TBD-VIEW. `browser_extract` stays the structured, bounded reader. |
+| Main readable text of the page | `browser_page_text` | Closed by PR #43. `browser_extract` stays the structured, bounded reader. |
 | Fill form controls | `browser_type`, `browser_select`, `browser_check`, `browser_fill_form` | Have |
 | Click, hover and drag an element | `browser_click`, `browser_hover`, `browser_drag` | Have |
 | Click, double-click, right-click, hover, drag and scroll at viewport coordinates | `browser_mouse` | Closed by PR #TBD-INPUT. Chrome-only. `browser_pointer` keeps its screenshot-checked mode. |
 | Screenshot | `browser_screenshot` | Have |
-| Zoom into a region at higher detail | `browser_screenshot` with `region` | Closed by PR #TBD-VIEW. A region is now cropped from the full-resolution capture before scaling. |
+| Zoom into a region at higher detail | `browser_screenshot` with `region` | Closed by PR #43. A region is now cropped from the full-resolution capture before scaling. |
 | Press keys and key combinations without an element | `browser_keyboard` with `keys` and `repeat` | Closed by PR #TBD-INPUT. Chrome-only. |
 | Type into the focused element | `browser_keyboard` with `text` | Closed by PR #TBD-INPUT. Chrome-only. |
 | Scroll the page or an element | `browser_scroll` | Have |
 | Wait for text or an element | `browser_wait` | Have |
 | Navigate, go back, go forward, reload | `browser_navigate`, `browser_history` | Have. Crossing origins without a new grant comes with autonomous mode. |
 | List, open, focus and close tabs | `browser_list_tabs`, `browser_tab` | Have. Opening an unshared site in a new tab comes with autonomous mode. |
-| Resize the browser window | `browser_resize` | Closed by PR #TBD-VIEW. |
+| Resize the browser window | `browser_resize` | Closed by PR #43. |
 | Run JavaScript in the page and return the result | `browser_evaluate` | Closed by PR #TBD-DEV. Chrome-only. |
 | Read console messages, filtered by pattern or errors | `browser_console` | Closed by PR #TBD-DEV. Chrome-only. |
 | Read network requests, filtered by URL | `browser_network` | Closed by PR #TBD-DEV. Chrome-only. |
