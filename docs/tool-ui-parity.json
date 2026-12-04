@@ -133,15 +133,15 @@
   },
   {
     "tool": "browser_evaluate",
-    "ui": "Open Chrome's developer tools on the page and run the script in the Console panel."
+    "ui": "Open the browser's developer tools on the page and run the script in the Console panel."
   },
   {
     "tool": "browser_console",
-    "ui": "Open Chrome's developer tools on the page and read the Console panel."
+    "ui": "Open the browser's developer tools on the page and read the Console panel."
   },
   {
     "tool": "browser_network",
-    "ui": "Open Chrome's developer tools on the page and read the Network panel."
+    "ui": "Open the browser's developer tools on the page and read the Network panel."
   },
   {
     "tool": "browser_page_text",

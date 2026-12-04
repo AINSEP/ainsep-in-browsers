@@ -1,4 +1,4 @@
-import { clip, encodedSize } from './bounded-text.js';
+import { clip, encodedSize } from '../core/bounded-text.js';
 import { acquireDebugger } from './debugger-lease.js';
 import { verifyDocument } from '../core/scoped-document.js';
 

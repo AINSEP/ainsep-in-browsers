@@ -10,10 +10,18 @@ const injectedPageFunctions = [
   'src/core/page/page.js',
   'src/core/page/frame-geometry.js',
   'src/core/page/page-text.js',
+  'src/core/page/evaluate.js',
+  'src/core/page/console-hook.js',
   'src/chrome/visual/visual-pointer.js',
 ];
 // The outer wrappers exempt from the size limit, by name. Keep in step with AGENTS.md.
-const injectedWrappers = ['operateOnDocument', 'frameGeometry', 'observeVisualPointer'];
+const injectedWrappers = [
+  'operateOnDocument',
+  'frameGeometry',
+  'observeVisualPointer',
+  'evaluateRequestedPageScript',
+  'hookPageConsole',
+];
 const functionSize = { max: 50, skipBlankLines: true, skipComments: true, IIFEs: true };
 const tests = ['**/*.test.{js,mjs}', 'test/unit/**', 'test/contract/**', 'test/fixtures/**', 'test/*.mjs'];
 const consoleArgument = 'CallExpression[callee.type="MemberExpression"][callee.object.name="console"] > .arguments';

@@ -58,15 +58,17 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_download` | Fetch a file from an exact HTTP(S) URL and save it in browser downloads |
 | `browser_batch` | Execute up to six typed steps in order and stop at the first failure |
 | `browser_release_tab` | Release a tab and its element references |
-| `browser_evaluate` | Run JavaScript in the shared Chrome page and return its value or exception |
-| `browser_console` | Read console messages and uncaught exceptions from the shared site in Chrome |
-| `browser_network` | List the shared site's request URLs, methods, status and timing in Chrome without headers or bodies |
+| `browser_evaluate` | Run JavaScript in the shared page and return its value or exception |
+| `browser_console` | Read console messages and uncaught exceptions from the shared site |
+| `browser_network` | List the shared site's request URLs, methods, status and timing without headers or bodies |
 | `browser_keyboard` | Send Chrome key presses with modifiers or insert text at the current focus |
 | `browser_mouse` | Click, double-click, right-click, hover, drag or scroll at Chrome viewport coordinates |
 
 References expire when the document or snapshot changes. The extension checks the target's identity and whether it is covered before dispatch. History receipts report when the browser accepts the request. Take a fresh snapshot to confirm the destination. Receipts report the dispatch and observed page change separately. The in-page guards require user handoff for password fields and detected payment or credential actions.
 
 A Chrome dialog watch can run alongside one native pointer, native keyboard, or capture operation on the same tab. If a watched dialog interrupts native input, a queued receipt requires that the keydown, the first button press of a click or drag, or the move for a standalone hover has been issued. Diagnostics, PDF export and `browser_evaluate` also use the tab's one operation slot, so they can run alongside a dialog watch and console and network tracking. A visual recording holds that operation slot, so finish recording before starting native gestures, screenshots, diagnostics, a PDF export, or JavaScript. Console and network tracking keeps Chrome's debugger attached, with Chrome's debugging banner, until the tab is released or the banner is cancelled. It continues across navigations, and each read returns only entries from the current site.
+
+On Firefox, `browser_evaluate` uses page JavaScript in the main world. A page whose content security policy blocks eval refuses it, and Firefox cannot interrupt a script that is already running. Console tracking starts when the hook is installed on each top-level page. Firefox reports network requests when the extension can access both the page and request sites.
 
 For MCP batches and forms, the companion sets an absolute deadline of 110 seconds per form field or batch action, with a 110-second minimum and a 660-second cap. If it expires, inspect the page before continuing from the [partial result](companion.md#tool-deadlines). Clients can impose their own shorter timeout.
 
