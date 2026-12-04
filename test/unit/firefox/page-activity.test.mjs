@@ -19,7 +19,8 @@ function eventSource() {
 }
 
 function fakeFirefox(inject = async () => [{ documentId: 'doc', frameId: 0, result: undefined }]) {
-  const state = { frames: [{ frameId: 0, documentId: 'doc', url: `${origin}/` }] };
+  // The Firefox ports add the active lifecycle that webNavigation omits; tests that call the activity directly need it.
+  const state = { frames: [{ frameId: 0, documentId: 'doc', documentLifecycle: 'active', url: `${origin}/` }] };
   const injections = [];
   const webRequest = Object.fromEntries(
     ['onBeforeRequest', 'onBeforeRedirect', 'onCompleted', 'onErrorOccurred'].map((name) => [name, eventSource()]),
@@ -165,7 +166,7 @@ test('a failed start forgets the tab and its listeners', async () => {
   assert.equal(firefox.api.webRequest.onBeforeRequest.size(), 0);
 
   const changed = fakeFirefox(async (_options, state) => {
-    state.frames = [{ frameId: 0, documentId: 'next', url: `${origin}/` }];
+    state.frames = [{ frameId: 0, documentId: 'next', documentLifecycle: 'active', url: `${origin}/` }];
     return [];
   });
   const next = createPageActivity(changed.api);
