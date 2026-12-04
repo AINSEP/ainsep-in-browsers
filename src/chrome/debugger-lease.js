@@ -132,7 +132,16 @@ function createLease(api, session, { kind, signal, cleanup, onClose }) {
   return lease;
 }
 
-export async function acquireDebugger(api, { tabId, kind = 'exclusive', signal, cleanup, onClose }) {
+/**
+ * @typedef {object} DebuggerScope
+ * @property {number} tabId
+ * @property {'exclusive' | 'operation' | 'watch'} [kind]
+ * @property {AbortSignal} [signal]
+ * @property {(lease: { send: (method: string, params?: object) => Promise<unknown>, shared: boolean }) => void | Promise<unknown>} [cleanup]
+ * @property {() => void} [onClose]
+ */
+
+export async function acquireDebugger(api, /** @type {DebuggerScope} */ { tabId, kind = 'exclusive', signal, cleanup, onClose }) {
   signal?.throwIfAborted();
   let sessions = sessionsByApi.get(api);
   if (!sessions) {

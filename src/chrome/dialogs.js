@@ -10,7 +10,15 @@ function display(text) {
     .replace(/\b(?:sk-[a-z0-9_-]{12,}|Bearer\s+[a-z0-9_.-]{12,})\b/gi, '[masked]');
 }
 
-export function createDialogTracker(api, { onChange, setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout, newId = () => crypto.randomUUID() } = {}) {
+/**
+ * @typedef {object} DialogTrackerOptions
+ * @property {() => void} [onChange]
+ * @property {typeof setTimeout} [setTimeout]
+ * @property {typeof clearTimeout} [clearTimeout]
+ * @property {() => string} [newId]
+ */
+
+export function createDialogTracker(api, /** @type {DialogTrackerOptions} */ { onChange, setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout, newId = () => crypto.randomUUID() } = {}) {
   const active = new Map();
 
   function forget(tabId, watch) {
@@ -48,7 +56,8 @@ export function createDialogTracker(api, { onChange, setTimeout: setTimer = setT
   return {
     watch: (scope) => watchDialog(api, { active, onChange, forget, stop, setTimer }, scope),
     stop, observed, opening,
-    respond: (tabId, id, { accept, input } = {}) => respond({ active, onChange }, { tabId, id, accept, input }),
+    respond: (tabId, id, /** @type {{accept?: boolean, input?: string}} */ { accept, input } = {}) =>
+      respond({ active, onChange }, { tabId, id, accept, input }),
     status: (tabId) => ({ watching: active.has(tabId), dialog: observed(tabId) ?? null, untrustedPageContent: true }),
   };
 }

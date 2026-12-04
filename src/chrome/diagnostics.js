@@ -107,6 +107,16 @@ function bindConsoleEvents(contexts, { rootId, origin, startedAt, detail, keep, 
   return { consoleCalled, exceptionThrown };
 }
 
+/**
+ * @param {object} sample
+ * @param {Map<string, string>} sample.frames
+ * @param {string} sample.rootId
+ * @param {string} sample.origin
+ * @param {number} sample.startedAt
+ * @param {object | undefined} sample.detail
+ * @param {ReturnType<typeof createDetailRecorder>} sample.keep
+ * @param {{levels: Record<string, number>, uncaughtExceptions: number}} sample.console
+ */
 function bindRuntimeEvents({ frames, origin, ...options }) {
   const contexts = new Map();
   const { consoleCalled, exceptionThrown } = bindConsoleEvents(contexts, { origin, ...options });

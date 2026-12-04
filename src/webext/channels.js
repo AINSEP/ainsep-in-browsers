@@ -15,7 +15,13 @@ function panelChannel(port) {
   };
 }
 
-export function createChannels(runtime, { panelPath, nativeError }) {
+/**
+ * @typedef {object} ChannelOptions
+ * @property {string} [panelPath]
+ * @property {(port: {error?: {message?: string}}) => string | undefined} [nativeError]
+ */
+
+export function createChannels(runtime, /** @type {ChannelOptions} */ { panelPath, nativeError }) {
   return {
     panelChannel: {
       connect: () => panelChannel(runtime.connect({ name: panelName })),
