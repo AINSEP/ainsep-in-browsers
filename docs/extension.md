@@ -27,6 +27,7 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_list_tabs` | List tabs shared with the caller |
 | `browser_snapshot` | Read a bounded outline and optional rendered text |
 | `browser_extract` | Extract named fields as text, headings, links, or a table from the shared page or an element |
+| `browser_page_text` | Read the main readable text of the shared page in pages, like a reader view |
 | `browser_find` | Find visible text and named controls in the main page or an authorized snapshot frame |
 | `browser_element` | Read fixed metadata such as role, checked state or the path of a same-origin link |
 | `browser_wait` | Wait briefly for visible text or a referenced element to appear or disappear |
@@ -42,11 +43,12 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_fill_form` | Verify up to six referenced fields and request approval for each change |
 | `browser_list_attachments` | List file IDs chosen by the user for the current tab |
 | `browser_upload` | Request approval to provide the selected files to a file input |
-| `browser_screenshot` | Capture a masked, user-reviewed viewport, region, visible element, or stable full page in Chrome |
+| `browser_screenshot` | Capture a masked, user-reviewed viewport, region, visible element, or stable full page in Chrome. A region or element keeps up to its native resolution |
 | `browser_pointer` | Review a Chrome pointer gesture tied to the last approved screenshot |
 | `browser_handoff` | Pause the agent for user input and resume from the sidebar |
 | `browser_navigate` | Request approval to open a URL on the shared origin |
 | `browser_tab` | Request approval to open and group a same-origin tab, or focus or close a shared tab |
+| `browser_resize` | Request approval to resize the browser window that holds the shared tab |
 | `browser_dialog` | Start watching before triggering a JavaScript dialog, then request approval to accept or dismiss it |
 | `browser_diagnostics` | Take a short sample of same-origin console and network counts. Request approval to add top-level event timing, status and source positions |
 | `browser_verify` | Check visible text or a referenced control's current state |

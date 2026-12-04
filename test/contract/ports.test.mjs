@@ -4,6 +4,7 @@ import { createDialogTracker } from '../../src/chrome/dialogs.js';
 import { createChromePorts } from '../../src/chrome/ports.js';
 import { observeVisualPointer } from '../../src/chrome/visual/visual-pointer.js';
 import { frameGeometry } from '../../src/core/page/frame-geometry.js';
+import { readPageText } from '../../src/core/page/page-text.js';
 import { operateOnDocument } from '../../src/core/page/page.js';
 import { createFirefoxPorts } from '../../src/firefox/ports.js';
 import { platformTools } from '../../src/protocol/capabilities.js';
@@ -31,6 +32,8 @@ const required = {
     'forgetOwner',
     'runInPage',
     'frameGeometry',
+    'pageText',
+    'resizeWindow',
   ],
   files: ['download'],
   nativeChannel: ['connect'],
@@ -143,6 +146,7 @@ for (const [name, label, buildPorts] of [
     const probes = [
       [browser.runInPage, operateOnDocument, { kind: 'snapshot' }],
       [browser.frameGeometry, frameGeometry, { kind: 'measure' }],
+      [browser.pageText, readPageText, { origin: 'https://fixture.test', maxChars: 1000 }],
     ];
     if (recording) probes.push([recording.observePointer, observeVisualPointer, { kind: 'pointer' }]);
     for (const [run, func, operation] of probes) {

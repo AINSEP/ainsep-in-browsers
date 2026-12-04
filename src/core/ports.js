@@ -30,6 +30,8 @@
  * @property {(owner: string) => void} forgetOwner
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} runInPage
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} frameGeometry
+ * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} pageText
+ * @property {(tabId: number, size: { width: number, height: number }) => Promise<{ width: number, height: number }>} resizeWindow
  */
 
 /**
