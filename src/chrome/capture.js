@@ -183,7 +183,7 @@ async function captureFrame(api, { tabId, origin, pictureId, elementRef, fullPag
   }
 }
 
-function bindCaptureFrame(api, { tabId, documentId, origin, fullPage, signal }, capture) {
+function bindCaptureFrame(api, { tabId, documentId, origin, fullPage, signal, checkLease }, capture) {
   return async function frame(currentDocument = documentId, readPointer) {
     let replaced = false;
     const captureId = fullPage ? crypto.randomUUID() : undefined;
@@ -193,6 +193,7 @@ function bindCaptureFrame(api, { tabId, documentId, origin, fullPage, signal }, 
     function verify() {
       signal?.throwIfAborted();
       if (replaced) throw new Error('The shared page changed during capture.');
+      checkLease?.();
     }
     api.webNavigation.onCommitted.addListener(onCommitted);
     let image;
@@ -210,19 +211,20 @@ function bindCaptureFrame(api, { tabId, documentId, origin, fullPage, signal }, 
 export async function openTabCapture(api, { tabId, origin, documentId, signal, imageBytes = maxImageBytes, region, pictureId, elementRef, fullPage, session }) {
   signal?.throwIfAborted();
   const selection = validateRegion(region);
-  const debuggerSession = session ?? await acquireDebugger(api, { tabId, signal });
-  const { send } = debuggerSession;
+  const debuggerSession = session ?? await acquireDebugger(api, { tabId, signal, kind: 'operation' });
+  const { send, check: checkLease } = debuggerSession;
   const close = session ? async () => {} : debuggerSession.close;
 
   const capture = (currentDocument, verify, readPointer, captureId) => captureFrame(api,
     { tabId, origin, pictureId, elementRef, fullPage, selection, imageBytes, send },
     currentDocument, verify, readPointer, captureId);
-  const frame = bindCaptureFrame(api, { tabId, documentId, origin, fullPage, signal }, capture);
+  const frame = bindCaptureFrame(api, { tabId, documentId, origin, fullPage, signal, checkLease }, capture);
 
   try {
     // Chrome may resize the viewport when it shows the debugger banner.
     if (!session) await new Promise((resolve) => setTimeout(resolve, 200));
     signal?.throwIfAborted();
+    checkLease?.();
     return { frame, close };
   } catch (error) {
     await close();

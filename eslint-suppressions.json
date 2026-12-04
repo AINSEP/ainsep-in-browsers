@@ -4,11 +4,6 @@
       "count": 1
     }
   },
-  "src/chrome/debugger-lease.js": {
-    "no-empty": {
-      "count": 1
-    }
-  },
   "src/companion/wire.mjs": {
     "sonarjs/cognitive-complexity": {
       "count": 1

@@ -469,6 +469,9 @@ try {
   assert.equal(readings.entries.length, 2);
 
   assert.equal((await run('browser_dialog', { action: 'watch' })).result.watching, true);
+  const watchedCapture = await approve('Share this masked screenshot', run('browser_screenshot'));
+  assert.ok(watchedCapture.regionsMasked >= 4);
+  assert.ok(watchedCapture.image.data.length > 100);
   await page(`document.querySelector('button').onclick = () => {
     document.querySelector('output').textContent = confirm('Keep this fixture note?') ? 'Dialog approved' : 'Dialog dismissed';
   }; true`);
@@ -477,6 +480,19 @@ try {
   await retry(async () => (await run('browser_dialog', { action: 'status' })).result?.dialog?.type === 'confirm', 'native confirm opened');
   assert.equal((await approve('Accept confirm', run('browser_dialog', { action: 'accept' }))).accepted, true);
   await retry(() => page("document.querySelector('output').textContent === 'Dialog approved'"), 'native confirm accepted');
+  for (const [tool, args, review] of [
+    ['browser_click', { gesture: 'click' }, 'Click “Save note”'],
+    ['browser_press', { key: 'Enter', native: true }, 'using native keyboard input'],
+  ]) {
+    const receipt = await approve(review, run(tool, { ref: lookup('Save note'), ...args }));
+    assert.equal(receipt.dispatched, 'queued');
+    assert.equal(receipt.requiresDialog, true);
+    assert.equal((await run('browser_dialog', { action: 'status' })).result.dialog?.type, 'confirm');
+    assert.equal((await approve('Dismiss confirm', run('browser_dialog', { action: 'dismiss' }))).accepted, false);
+    await retry(() => page("document.querySelector('output').textContent === 'Dialog dismissed'"), 'native input dialog dismissed');
+    assert.equal((await run('browser_dialog', { action: 'status' })).result.watching, true);
+    await page("document.querySelector('output').textContent = 'Ready'");
+  }
   assert.equal((await run('browser_dialog', { action: 'stop' })).result.watching, false);
   await page("document.querySelector('button').onclick = () => { document.querySelector('output').textContent = 'Saved'; }; true");
 

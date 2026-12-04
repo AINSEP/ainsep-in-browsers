@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { acquireDebugger } from '../../../src/chrome/debugger-lease.js';
 import { createDialogTracker } from '../../../src/chrome/dialogs.js';
+import { createController } from '../../../src/core/controller/index.js';
 
 const origin = 'https://fixture.test';
 const tabId = 7;
 const scope = { tabId, origin, check: async () => {} };
 
-function fixture() {
+function fixture(options) {
   const calls = [];
   const state = { enabled: true, changes: 0 };
   let onEvent;
@@ -14,7 +16,7 @@ function fixture() {
   const api = {
     debugger: {
       onEvent: { addListener(fn) { onEvent = fn; } },
-      onDetach: { addListener(fn) { onDetach = fn; } },
+      onDetach: { addListener(fn) { onDetach = fn; }, removeListener(fn) { if (onDetach === fn) onDetach = undefined; } },
       async attach(target) { calls.push(['attach', target]); await state.attachWait; },
       async detach(target) { calls.push(['detach', target]); },
       async sendCommand(target, method, params) {
@@ -23,9 +25,9 @@ function fixture() {
       },
     },
   };
-  const tracker = createDialogTracker(api, { onChange: () => { state.changes++; } });
+  const tracker = createDialogTracker(api, { onChange: () => { state.changes++; }, ...options });
   return {
-    tracker, state, calls,
+    api, tracker, state, calls,
     open(params = {}, source = { tabId }) {
       onEvent(source, 'Page.javascriptDialogOpening', { type: 'confirm', url: origin + '/', message: 'Continue?', ...params });
     },
@@ -99,3 +101,102 @@ test('dialog watch treats sensitive prompts and origin changes as manual and rel
   assert.equal(tracker.observed(tabId).type, 'unshared');
   assert.equal(tracker.observed(tabId).manual, true);
 });
+
+test('concurrent watch scope checks preserve the first reservation and its origin', async (t) => {
+  const { tracker, calls, open } = fixture();
+  t.after(() => tracker.stop(tabId));
+  const allowFirst = Promise.withResolvers();
+  const allowSecond = Promise.withResolvers();
+  const first = tracker.watch({ ...scope, check: () => allowFirst.promise });
+  const second = tracker.watch({ ...scope, origin: 'https://another.test', check: () => allowSecond.promise });
+  allowFirst.resolve();
+  allowSecond.resolve();
+  assert.ok((await first).expiresInMs > 0);
+  assert.deepEqual(await second, { watching: true });
+  assert.equal(calls.filter(([method]) => method === 'attach').length, 1);
+  open();
+  assert.equal(tracker.observed(tabId).type, 'confirm');
+});
+
+test('expiring a watch disables its events while an operation keeps the attach alive', async () => {
+  const timeouts = [];
+  const { api, tracker, calls, open } = fixture({
+    setTimeout: (callback) => timeouts.push(callback),
+    clearTimeout() {},
+  });
+  await tracker.watch(scope);
+  const operation = await acquireDebugger(api, { tabId, kind: 'operation' });
+  timeouts[0]();
+  assert.equal(tracker.status(tabId).watching, false);
+  // Wait for expiry cleanup to release the watch slot before starting its replacement.
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls.at(-1), ['command', { tabId }, 'Page.disable', undefined]);
+  assert.equal(calls.some(([method]) => method === 'detach'), false);
+
+  await tracker.watch(scope);
+  timeouts[0]();
+  assert.equal(tracker.status(tabId).watching, true);
+  await operation.close();
+  open();
+  assert.equal(tracker.observed(tabId).type, 'confirm');
+  await tracker.stop(tabId);
+  assert.deepEqual(calls.filter(([method]) => method === 'attach' || method === 'detach'), [
+    ['attach', { tabId }], ['detach', { tabId }],
+  ]);
+});
+
+async function sharedController() {
+  const { api, tracker, calls } = fixture();
+  const captureReady = Promise.withResolvers();
+  const tab = { id: tabId, url: origin + '/' };
+  const owner = 'fixture';
+  let access = true;
+  const controller = createController({
+    dialogs: tracker,
+    browser: {
+      tab: async () => tab,
+      hasAccess: async () => access,
+      frames: async () => [{ frameId: 0, documentLifecycle: 'active', documentId: 'a', url: tab.url }],
+    },
+    capture: {
+      async screenshot({ signal }) {
+        const lease = await acquireDebugger(api, { tabId, signal, kind: 'operation' });
+        captureReady.resolve();
+        try {
+          await new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+        } finally {
+          await lease.close();
+        }
+      },
+    },
+  });
+  const call = (name, args) => controller.call(owner, name, { tabId, ...args });
+  const share = () => controller.share({ tabId, origin, owner, panel: owner });
+  controller.connect(owner, 'Fixture');
+  await share();
+  return { controller, tracker, calls, call, share, captureReady, revoke: () => { access = false; } };
+}
+
+for (const invalidate of ['lost grant', 'release', 'Stop all', 'navigation', 'committed navigation']) {
+  test(`${invalidate} closes both leases and clears the dialog watch`, async () => {
+    const { controller, tracker, calls, call, captureReady, revoke } = await sharedController();
+    await call('browser_dialog', { action: 'watch' });
+    const capture = call('browser_screenshot');
+    await captureReady.promise;
+    const cancelled = assert.rejects(capture, /tab was released|page or session changed/);
+    if (invalidate === 'lost grant') {
+      revoke();
+      await assert.rejects(call('browser_dialog', { action: 'status' }), /access was revoked/);
+    }
+    if (invalidate === 'release') await call('browser_release_tab');
+    if (invalidate === 'Stop all') controller.stop();
+    if (invalidate === 'navigation') controller.tabChanged(tabId, { status: 'loading' });
+    if (invalidate === 'committed navigation') controller.frameChanged({ tabId, frameId: 0, documentId: 'b' });
+    await cancelled;
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(tracker.status(tabId).watching, false);
+    assert.deepEqual(calls.filter(([method]) => method === 'attach' || method === 'detach'), [
+      ['attach', { tabId }], ['detach', { tabId }],
+    ]);
+  });
+}

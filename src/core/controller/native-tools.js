@@ -6,10 +6,20 @@ import { clearPicture, getShared, record } from './sessions.js';
 const screenshotLifetimeMs = 120_000;
 const stalePictureMessage = 'That screenshot is stale or belongs to another tab. Take a new screenshot.';
 
+function documentLifetime({ documentSignal }, signal) {
+  return signal ? AbortSignal.any([documentSignal, signal]) : documentSignal;
+}
+
+// The caller's own cancellation, apart from document invalidation, so a click receipt survives navigation.
+function cancellation(signal) {
+  return signal ?? new AbortController().signal;
+}
+
 export async function pressNative(context, owner, { tabId, ref, key, shift }, signal) {
   const { nativeInput, tabs, browser, dialogs } = context;
   if (!nativeInput?.keyboard) throw new Error('Native keys are unavailable in this browser.');
   const scope = await documentScope(context, owner, tabId);
+  signal = documentLifetime(scope, signal);
   const { origin, documentId, check } = scope;
   const entry = tabs.get(tabId)?.refs.get(ref);
   if (!entry) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
@@ -43,7 +53,9 @@ export async function pressNative(context, owner, { tabId, ref, key, shift }, si
 
 export async function screenshot(context, owner, { tabId, imageBytes, region, ref, fullPage }, signal) {
   const { tabs, nativeInput, capture, now, newId } = context;
-  const { origin, documentId, check } = await documentScope(context, owner, tabId);
+  const scope = await documentScope(context, owner, tabId);
+  const { origin, documentId, check } = scope;
+  signal = documentLifetime(scope, signal);
   const state = tabs.get(tabId);
   const entry = ref && state.refs.get(ref);
   if (ref && entry?.documentId !== documentId)
@@ -114,10 +126,17 @@ function rememberPicture(context, state, details, image) {
   state.picture = picture;
 }
 
+function pictureHit(browser, tabId, { documentId, origin }, pictureId) {
+  return (point, otherPoint, slot) =>
+    browser.runInPage(tabId, documentId, { kind: 'picture-point', origin, pictureId, point, otherPoint, slot });
+}
+
 export async function pointAtPicture(context, owner, { tabId, screenshotId, gesture, point, end }, signal) {
-  const { nativeInput, tabs, now, browser } = context;
+  const { nativeInput, tabs, now, browser, dialogs } = context;
   if (!nativeInput?.pointer) throw new Error('Screenshot pointer actions are unavailable in this browser.');
   const scope = await documentScope(context, owner, tabId);
+  const cancelSignal = cancellation(signal);
+  signal = documentLifetime(scope, signal);
   const state = tabs.get(tabId);
   const picture = state.picture;
   assertPictureCurrent(picture, screenshotId, scope, now);
@@ -127,24 +146,18 @@ export async function pointAtPicture(context, owner, { tabId, screenshotId, gest
     await scope.check();
     if (state.picture !== picture || now() >= picture.expiresAt) throw new Error(stalePictureMessage);
   }
-  const hit = (selection, otherPoint, slot) =>
-    browser.runInPage(tabId, scope.documentId, {
-      kind: 'picture-point',
-      origin: scope.origin,
-      pictureId: screenshotId,
-      point: selection,
-      otherPoint,
-      slot,
-    });
+  const hit = pictureHit(browser, tabId, scope, screenshotId);
   try {
     const receipt = await nativeInput.pointer({
       tabId,
       signal,
+      cancelSignal,
       check,
       start: () => hit(point, end, 'start'),
       end: end && (() => hit(end, point, 'end')),
       gesture: ['click', 'double', 'right'].includes(gesture) ? gesture : undefined,
       checkMotion: end && (() => hit(point, end, 'start')),
+      dialogOpening: dialogs && (() => dialogs.opening(tabId)),
       approve: approvePicturePointer.bind(null, context, {
         owner,
         scope,
@@ -241,8 +254,10 @@ async function checkPictureImage(capture, { scope, picture, bounds, check, signa
 }
 
 export async function movePointer(context, owner, name, { tabId, ref, targetRef, gesture }, signal) {
-  const { tabs, browser, nativeInput } = context;
+  const { tabs, browser, nativeInput, dialogs } = context;
   const scope = await documentScope(context, owner, tabId);
+  const cancelSignal = cancellation(signal);
+  signal = documentLifetime(scope, signal);
   const action = gesture ?? (name === 'browser_drag' ? 'drag' : 'hover');
   async function locate(reference) {
     const entry = tabs.get(tabId)?.refs.get(reference);
@@ -278,10 +293,12 @@ export async function movePointer(context, owner, name, { tabId, ref, targetRef,
   const receipt = await nativeInput.pointer({
     tabId,
     signal,
+    cancelSignal,
     check: scope.check,
     start: start.point,
     end: end?.point,
     gesture,
+    dialogOpening: dialogs && (() => dialogs.opening(tabId)),
   });
   record(context, `Pointer action dispatched on ${scope.origin}.`);
   return { tabId, ...receipt };
@@ -296,7 +313,8 @@ export async function manageDialog(context, owner, { tabId, action, text }, sign
     return { tabId, watching: false };
   }
   const scope = await documentScope(context, owner, tabId);
-  if (action === 'watch') return { tabId, ...(await dialogs.watch({ ...scope, signal })) };
+  if (action === 'watch')
+    return { tabId, ...(await dialogs.watch({ ...scope, signal: documentLifetime(scope, signal) })) };
   const dialog = dialogs.observed(tabId);
   if (!dialog) throw new Error('There is no observed dialog in this tab.');
   if (dialog.manual) throw new Error('Handle this dialog directly in Chrome.');

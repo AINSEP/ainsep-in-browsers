@@ -40,7 +40,19 @@ async function releaseShift({ guard, key, verify, dispatch }) {
   }
 }
 
-async function dispatchKeyPress({ send, signal, guard, prepare, verify, key, virtualKey, keyName, text, shift, opening }) {
+function raceNativeInput(opening, close, perform, input) {
+  if (!opening) return perform();
+  const dialog = opening.result.then(() => {
+    void close();
+    return {
+      dispatched: 'queued', requiresDialog: true,
+      observed: `A JavaScript dialog opened during ${input} input. Handle it before continuing.`,
+    };
+  });
+  return Promise.race([perform(), dialog]);
+}
+
+async function dispatchKeyPress({ send, signal, guard, prepare, verify, key, virtualKey, keyName, text, shift }) {
   await guard();
   await prepare();
   await guard();
@@ -58,11 +70,7 @@ async function dispatchKeyPress({ send, signal, guard, prepare, verify, key, vir
     }
     signal?.throwIfAborted();
     started = true;
-    const down = dispatch(keyEvent(key, virtualKey, { shift, key: keyName, text }));
-    if (opening) {
-      const dialogOpened = await Promise.race([down.then(() => false), opening.result.then(() => true)]);
-      if (dialogOpened) return { dispatched: 'queued', requiresDialog: true, observed: 'A JavaScript dialog opened during keyboard input. Handle it before continuing.' };
-    } else await down;
+    await dispatch(keyEvent(key, virtualKey, { shift, key: keyName, text }));
     await guard();
     if (key !== 'Tab') await verify();
     signal?.throwIfAborted();
@@ -86,8 +94,16 @@ async function keyboard(api, { tabId, signal, check, prepare, verify, key, shift
   const text = key === 'Space' ? ' ' : key === 'Enter' ? '\r' : undefined;
   const guard = inputGuard(signal, check);
   await guard();
-  return withDebugger(api, { tabId, signal }, ({ send }) =>
-    dispatchKeyPress({ send, signal, guard, prepare, verify, key, virtualKey, keyName, text, shift, opening }));
+  return withDebugger(api, { tabId, signal, kind: 'operation' }, (session) => {
+    const guarded = async () => {
+      session.check();
+      await guard();
+      session.check();
+    };
+    return raceNativeInput(opening, session.close, () => dispatchKeyPress({
+      send: session.send, signal, guard: guarded, prepare, verify, key, virtualKey, keyName, text, shift,
+    }), 'keyboard');
+  });
 }
 
 function bindPointResolver(guard) {
@@ -100,7 +116,7 @@ function bindPointResolver(guard) {
   };
 }
 
-async function clickPointer({ gesture, mouse, resolvePoint, start, signal }) {
+async function clickPointer({ gesture, mouse, resolvePoint, start, cancelSignal }) {
   const button = gesture === 'right' ? 'right' : 'left';
   const buttons = gesture === 'right' ? 2 : 1;
   const count = gesture === 'double' ? 2 : 1;
@@ -121,51 +137,62 @@ async function clickPointer({ gesture, mouse, resolvePoint, start, signal }) {
       completed++;
     }
   } catch (error) {
-    if (!started || signal?.aborted) throw error;
+    // Only the caller's own cancellation skips the receipt; a navigation abort after a press still reports it.
+    if (!started || cancelSignal?.aborted) throw error;
     const receipt = completed ? 'Chrome received the first click.' : 'Chrome may have received a button press.';
     throw new Error(`${receipt} ${error.message} Inspect the page before retrying.`, { cause: error });
   }
   return { dispatched: true, observed: `Chrome received the approved ${name}. Check the page for its resulting state.` };
 }
 
-async function dragPointer({ mouse, resolvePoint, start, end, guard, signal, checkMotion, drag, cancelDrag, target }) {
+async function dragPointer({ mouse, resolvePoint, start, end, guard, signal, checkMotion, drag }) {
   const from = await resolvePoint(start);
   const to = await resolvePoint(end);
   if (distance(from, to) < 10) throw new Error('Choose a drag source and destination at different positions.');
   await guard();
 
-  try {
-    drag.pressed = true;
-    await mouse('mousePressed', from, { button: 'left', buttons: 1, clickCount: 1 });
-    for (let step = 1; step < motionSteps; step++) {
-      await guard();
-      await checkMotion?.();
-      signal?.throwIfAborted();
-      await mouse('mouseMoved', {
-        x: from.x + (to.x - from.x) * step / motionSteps,
-        y: from.y + (to.y - from.y) * step / motionSteps,
-      }, { button: 'left', buttons: 1 });
-    }
-
-    const arrival = await resolvePoint(end);
-    await mouse('mouseMoved', arrival, { button: 'left', buttons: 1 });
-    const final = await resolvePoint(end);
-    if (distance(arrival, final) > maxTargetMovement) throw new Error('The destination moved during the drag.');
+  drag.pressed = true;
+  await mouse('mousePressed', from, { button: 'left', buttons: 1, clickCount: 1 });
+  for (let step = 1; step < motionSteps; step++) {
     await guard();
-    await mouse('mouseReleased', final, { button: 'left', clickCount: 1 });
-    drag.pressed = false;
-    return { dispatched: true, observed: 'Chrome received the drag and release. Check the page for its resulting state.' };
-  } finally {
-    await cancelDrag({ target });
+    await checkMotion?.();
+    signal?.throwIfAborted();
+    await mouse('mouseMoved', {
+      x: from.x + (to.x - from.x) * step / motionSteps,
+      y: from.y + (to.y - from.y) * step / motionSteps,
+    }, { button: 'left', buttons: 1 });
   }
+
+  const arrival = await resolvePoint(end);
+  await mouse('mouseMoved', arrival, { button: 'left', buttons: 1 });
+  const final = await resolvePoint(end);
+  if (distance(arrival, final) > maxTargetMovement) throw new Error('The destination moved during the drag.');
+  await guard();
+  await mouse('mouseReleased', final, { button: 'left', clickCount: 1 });
+  drag.pressed = false;
+  return { dispatched: true, observed: 'Chrome received the drag and release. Check the page for its resulting state.' };
 }
 
-async function movePointer(session, { approve, resolvePoint, start, end, gesture, signal, guard, checkMotion, drag, cancelDrag }) {
-  const { target, send } = session;
+async function dispatchPointer(send, { resolvePoint, start, end, gesture, signal, cancelSignal, guard, checkMotion, drag }) {
   function mouse(type, point, { button = 'none', buttons = 0, clickCount = 0 } = {}) {
     return send('Input.dispatchMouseEvent', { type, x: point.x, y: point.y, button, buttons, clickCount });
   }
 
+  if (end) await resolvePoint(end, true);
+  await resolvePoint(start, true);
+  if (end) await resolvePoint(end);
+  const initial = await resolvePoint(start);
+  await mouse('mouseMoved', initial);
+  if (gesture) return clickPointer({ gesture, mouse, resolvePoint, start, cancelSignal });
+  if (!end) {
+    await guard();
+    return { dispatched: true, observed: 'Chrome received a hover at the approved target.' };
+  }
+  return dragPointer({ mouse, resolvePoint, start, end, guard, signal, checkMotion, drag });
+}
+
+async function movePointer(session, { approve, dialogOpening, ...options }) {
+  const { resolvePoint, start, end } = options;
   if (approve) {
     // Let the Chrome debugger banner settle before comparing the captured viewport.
     await new Promise((resolve) => setTimeout(resolve, 200));
@@ -173,36 +200,30 @@ async function movePointer(session, { approve, resolvePoint, start, end, gesture
     const second = end && await resolvePoint(end);
     await approve({ start: first, end: second, session });
   }
-  if (end) await resolvePoint(end, true);
-  await resolvePoint(start, true);
-  if (end) await resolvePoint(end);
-  const initial = await resolvePoint(start);
-  await mouse('mouseMoved', initial);
-  if (gesture) return clickPointer({ gesture, mouse, resolvePoint, start, signal });
-  if (!end) {
-    await guard();
-    return { dispatched: true, observed: 'Chrome received a hover at the approved target.' };
+  const opening = dialogOpening?.();
+  try {
+    return await raceNativeInput(opening, session.close, () => dispatchPointer(session.send, options), 'pointer');
+  } finally {
+    opening?.close();
   }
-  return dragPointer({ mouse, resolvePoint, start, end, guard, signal, checkMotion, drag, cancelDrag, target });
 }
 
-async function pointer(api, { tabId, signal, check, start, end, gesture, approve, checkMotion }) {
+async function pointer(api, { tabId, signal, cancelSignal = signal, check, start, end, gesture, approve, checkMotion, dialogOpening }) {
   if (gesture !== undefined && (end || !['click', 'double', 'right'].includes(gesture))) {
     throw new Error('Choose a supported click gesture without a drag destination.');
   }
 
   const guard = inputGuard(signal, check);
   const resolvePoint = bindPointResolver(guard);
-  const drag = { pressed: false, cancelling: undefined };
-  function cancelDrag({ target }) {
+  const drag = { pressed: false };
+  function cancelDrag({ send }) {
     // A stale target or cancelled session must end an active drag without sending a drop.
-    if (drag.pressed) drag.cancelling ??= api.debugger.sendCommand(target, 'Input.cancelDragging').catch(() => {});
-    return drag.cancelling;
+    if (drag.pressed) return send('Input.cancelDragging');
   }
 
   await guard();
-  return withDebugger(api, { tabId, signal, beforeAbort: end ? cancelDrag : undefined }, (session) =>
-    movePointer(session, { approve, resolvePoint, start, end, gesture, signal, guard, checkMotion, drag, cancelDrag }));
+  return withDebugger(api, { tabId, signal, kind: 'operation', cleanup: end ? cancelDrag : undefined }, (session) =>
+    movePointer(session, { approve, resolvePoint, start, end, gesture, signal, cancelSignal, guard, checkMotion, drag, dialogOpening }));
 }
 
 export function createInteractionDriver(api) {

@@ -148,11 +148,23 @@ test('lease cancellation runs a registered input cleanup before detaching', asyn
   const abort = new AbortController();
   const lease = await acquireDebugger(api, {
     ...scope, signal: abort.signal,
-    beforeAbort: ({ target }) => api.debugger.sendCommand(target, 'Input.cancelDragging'),
+    cleanup: ({ send }) => send('Input.cancelDragging'),
   });
   abort.abort();
   await lease.close();
   assert.deepEqual(calls.map(([method]) => method), ['attach', 'Input.cancelDragging', 'detach']);
+});
+
+test('diagnostics and PDF fail while a dialog watch holds the debugger', async (t) => {
+  const { api, calls } = fakeDebugger();
+  const ports = createChromePorts(api);
+  const dialogs = ports.dialogs(() => {});
+  t.after(() => dialogs.stop(tabId));
+  await dialogs.watch({ ...scope, check: async () => {} });
+  await assert.rejects(ports.diagnostics(scope), /current Chrome debugger activity/);
+  await assert.rejects(ports.files.exportPdf(scope), /current Chrome debugger activity/);
+  assert.deepEqual(calls.map(([method]) => method), ['attach', 'Page.enable']);
+  assert.equal(dialogs.status(tabId).watching, true);
 });
 
 test('diagnostics expose bounded same-origin metadata without reading or returning page payloads', async () => {
