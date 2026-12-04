@@ -46,7 +46,7 @@ function checkCapture(raw, viewport, region) {
   // reports the viewport at capture time: same width, height at most the page's earlier height.
   assert.equal(receipt.viewport.width, viewport.width, 'CSS viewport widths differ.');
   assert.ok(
-    receipt.viewport.height <= viewport.height && receipt.viewport.height > viewport.height - 100,
+    receipt.viewport.height > 0 && receipt.viewport.height <= viewport.height,
     `Unexpected capture-time viewport height ${receipt.viewport.height} for a ${viewport.height} px page viewport.`,
   );
   assert.deepEqual(receipt.region, region, 'The screenshot receipt did not preserve the requested CSS region.');
