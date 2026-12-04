@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { startCompanion } from '../../../src/companion/companion.mjs';
 import { serveMcp } from '../../../src/companion/mcp.mjs';
 import { encodeMessage, readMessages } from '../../../src/companion/wire.mjs';
-import { maxMessageBytes } from '../../../src/protocol/tools.js';
+import { bridgeVersion, maxMessageBytes } from '../../../src/protocol/tools.js';
 
 async function find(read) {
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -411,11 +411,11 @@ test('an oversized native frame follows the existing disconnect path', async (t)
   assert.equal(clock.active.size, 0);
 });
 
-test('the v2 host refuses a v1 extension handshake', async (t) => {
+test('the host refuses an older extension handshake', async (t) => {
   const { start, messages, request } = await fixture(t);
   const host = await start(1);
   await host.closed;
-  assert.deepEqual(messages, [{ type: 'hello', version: 2, confirmsReady: true }]);
+  assert.deepEqual(messages, [{ type: 'hello', version: bridgeVersion, confirmsReady: true }]);
   await request(1, 'initialize');
   assert.match((await request(2, 'tools/call', { name: readStep.name })).result.content[0].text, /connect the local companion/);
 });
