@@ -1,0 +1,275 @@
+/** The sole variable contract. Products override it through AdminTheme data. */
+:root, [data-admin-theme], [data-color-scheme="light"] {
+  color-scheme: light;
+  --jini-bg: var(--jini-theme-light-bg, #ffffff);
+  --jini-surface: var(--jini-theme-light-surface, #f5f5f5);
+  --jini-text: var(--jini-theme-light-text, #202020);
+  --jini-muted: var(--jini-theme-light-muted, #666666);
+  --jini-border: var(--jini-theme-light-border, #d9d9d9);
+  --jini-primary: var(--jini-theme-light-primary, #363636);
+  --jini-primary-ink: var(--jini-theme-light-primary-ink, #ffffff);
+  --jini-danger: var(--jini-theme-light-danger, #b42318);
+  --jini-success: var(--jini-theme-light-success, #18763b);
+  --jini-warning: var(--jini-theme-light-warning, #845800);
+}
+
+[data-color-scheme="dark"] {
+  color-scheme: dark;
+  --jini-bg: var(--jini-theme-dark-bg, #171717);
+  --jini-surface: var(--jini-theme-dark-surface, #242424);
+  --jini-text: var(--jini-theme-dark-text, #f0f0f0);
+  --jini-muted: var(--jini-theme-dark-muted, #b3b3b3);
+  --jini-border: var(--jini-theme-dark-border, #454545);
+  --jini-primary: var(--jini-theme-dark-primary, #e0e0e0);
+  --jini-primary-ink: var(--jini-theme-dark-primary-ink, #202020);
+  --jini-danger: var(--jini-theme-dark-danger, #ff8b80);
+  --jini-success: var(--jini-theme-dark-success, #79d69b);
+  --jini-warning: var(--jini-theme-dark-warning, #ebc36b);
+}
+
+/* Default chart palette — what `--jini-chart-1`..`-6` fall back to when a host sets none.
+   Separate `-default-` names, so a host's own
+   `--jini-chart-N` always wins regardless of cascade order. Series 1 is the warm Claude orange, not
+   the near-black `--jini-primary` ("Claude orange should be the default color", owner, 2026-10-05);
+   2-6 are fixed-order categorical hues at matched lightness. Each mode was run through the dataviz
+   palette validator against Jini's own surfaces (light #ffffff/#f5f5f5, dark #171717/#242424):
+   lightness band, chroma floor, CVD >= 8 (worst 10.1 deutan light, 10.9 dark), normal-vision >= 15,
+   >= 3:1 contrast — all pass. Dark is stepped for the dark surface, not a flip of light: dark
+   series 1 sits a step lighter, because the light orange's chroma reads grey as a large fill on a
+   near-black surface. This was an adopting admin shell's palette first (host commit b183ca5a8). */
+:root, [data-color-scheme="light"], [data-theme="light"] {
+  --jini-chart-default-1: oklch(55.29% 0.1129 43.4);
+  --jini-chart-default-2: oklch(50% 0.11 240);
+  --jini-chart-default-3: oklch(64% 0.13 88);
+  --jini-chart-default-4: oklch(58% 0.15 350);
+  --jini-chart-default-5: oklch(50% 0.11 155);
+  --jini-chart-default-6: oklch(48% 0.12 295);
+}
+
+/* Both dark attributes: the base tokens above flip on `data-color-scheme`, while hosts that follow
+   this package's `data-theme` convention on <html> (sketch-editor, shiki, host admin shells) flip that. */
+[data-color-scheme="dark"], [data-theme="dark"] {
+  --jini-chart-default-1: oklch(62% 0.11 44);
+  --jini-chart-default-2: oklch(64% 0.11 240);
+  --jini-chart-default-3: oklch(66% 0.13 88);
+  --jini-chart-default-4: oklch(65% 0.14 350);
+  --jini-chart-default-5: oklch(56% 0.12 155);
+  --jini-chart-default-6: oklch(64% 0.12 295);
+}
+
+:root {
+  --jini-font-body: system-ui, sans-serif;
+  --jini-font-heading: system-ui, sans-serif;
+  --jini-font-mono: ui-monospace, monospace;
+  --jini-radius: 8px;
+  --jini-density: 1;
+}
+
+:root, [data-admin-theme], [data-color-scheme] {
+  --jini-bg-panel: var(--jini-surface);
+  --jini-bg-subtle: color-mix(in srgb, var(--jini-surface) 75%, var(--jini-bg));
+  --jini-bg-elevated: var(--jini-surface);
+  --jini-border-soft: var(--jini-border);
+  --jini-border-strong: color-mix(in srgb, var(--jini-border) 75%, var(--jini-text));
+  --jini-backdrop: color-mix(in srgb, var(--jini-text) 42%, transparent);
+  --jini-text-strong: var(--jini-text);
+  --jini-text-secondary: color-mix(in srgb, var(--jini-text) 80%, var(--jini-bg));
+  --jini-text-muted: var(--jini-muted);
+  --jini-text-faint: color-mix(in srgb, var(--jini-muted) 75%, var(--jini-bg));
+  --jini-text-disabled: color-mix(in srgb, var(--jini-muted) 60%, var(--jini-bg));
+  --jini-accent: var(--jini-primary);
+  --jini-accent-hover: color-mix(in srgb, var(--jini-primary) 88%, var(--jini-text));
+  --jini-accent-strong: color-mix(in srgb, var(--jini-primary) 85%, var(--jini-bg));
+  --jini-accent-ink: var(--jini-primary-ink);
+  --jini-accent-soft: color-mix(in srgb, var(--jini-primary) 10%, transparent);
+  --jini-accent-ring: color-mix(in srgb, var(--jini-primary) 22%, transparent);
+  --jini-neutral-accent: var(--jini-text);
+  --jini-neutral-accent-hover: var(--jini-muted);
+  --jini-neutral-accent-ink: var(--jini-bg);
+  --jini-neutral-accent-text: var(--jini-text);
+  --jini-neutral-accent-soft: color-mix(in srgb, var(--jini-text) 7%, transparent);
+  --jini-neutral-accent-ring: color-mix(in srgb, var(--jini-text) 16%, transparent);
+  --jini-link: var(--jini-primary);
+  --jini-link-ink: var(--jini-primary-ink);
+  --jini-success-bg: color-mix(in srgb, var(--jini-success) 12%, var(--jini-bg));
+  --jini-success-solid: var(--jini-success);
+  --jini-success-solid-ink: var(--jini-bg);
+  --jini-danger-bg: color-mix(in srgb, var(--jini-danger) 12%, var(--jini-bg));
+  --jini-warning-bg: color-mix(in srgb, var(--jini-warning) 12%, var(--jini-bg));
+  --jini-font-ui: var(--jini-font-body);
+  --jini-font-display: var(--jini-font-heading);
+  --jini-shadow-xs: 0 1px 0 color-mix(in srgb, var(--jini-text) 4%, transparent);
+  --jini-shadow-sm: 0 1px 3px color-mix(in srgb, var(--jini-text) 10%, transparent);
+  --jini-shadow-md: 0 6px 24px color-mix(in srgb, var(--jini-text) 15%, transparent);
+  --jini-shadow-lg: 0 24px 60px color-mix(in srgb, var(--jini-text) 22%, transparent);
+  --jini-radius-xs: calc(var(--jini-radius) * 0.5);
+  --jini-radius-sm: calc(var(--jini-radius) * 0.75);
+  /* The middle radius keeps compact rows/popovers distinct from generic cards and modal chrome:
+     at the default 8px base it is 10px, between the 8px card and 12px modal steps. */
+  --jini-radius-md: calc(var(--jini-radius) * 1.25);
+  --jini-radius-lg: calc(var(--jini-radius) * 1.5);
+  --jini-radius-pill: 999px;
+  --jini-space-1: calc(0.25rem * var(--jini-density));
+  --jini-space-2: calc(0.5rem * var(--jini-density));
+  --jini-space-3: calc(0.75rem * var(--jini-density));
+  --jini-space-4: calc(1rem * var(--jini-density));
+  --jini-space-5: calc(1.25rem * var(--jini-density));
+  --jini-space-6: calc(1.5rem * var(--jini-density));
+  --jini-space-7: calc(2rem * var(--jini-density));
+  --jini-space-8: calc(2.5rem * var(--jini-density));
+  --jini-font-size-2xs: 0.6875rem;
+  --jini-font-size-xs: 0.75rem;
+  --jini-font-size-sm: 0.8125rem;
+  --jini-font-size-base: 0.875rem;
+  --jini-font-size-md: 0.95rem;
+  --jini-font-size-lg: 1.05rem;
+  --jini-font-size-xl: 1.65rem;
+  --jini-font-weight-normal: 400;
+  --jini-font-weight-medium: 500;
+  --jini-font-weight-semibold: 600;
+  --jini-font-weight-bold: 700;
+  --jini-line-tight: 1.25;
+  --jini-line-normal: 1.5;
+  --jini-line-relaxed: 1.7;
+  --jini-duration-fast: 120ms;
+  --jini-duration-base: 200ms;
+  --jini-duration-slow: 320ms;
+  --jini-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --jini-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --jini-transition-base: var(--jini-duration-base) var(--jini-ease-out);
+  --jini-z-dropdown: 100;
+  --jini-z-sticky: 200;
+  --jini-z-overlay: 300;
+  --jini-z-modal: 400;
+  --jini-z-toast: 500;
+  --jini-modal-padding: 24px;
+  --jini-sidebar-width: 240px;
+}
+
+/* Material/role contract (ADR-069). Theme inputs are owned by admin's default theme or
+   a host theme. Structural consumers opt into these roles at their existing paint owners.
+   Existing palette fallbacks above remain for hosts that have not imported a theme yet. */
+:root, [data-admin-theme], [data-color-scheme] {
+  --jini-app-bg: var(--jini-theme-app-bg, var(--jini-default-app-bg)); /* Application canvas background. */
+  --jini-shell-bg: var(--jini-theme-shell-bg, var(--jini-bg)); /* Shell over the application canvas. */
+  --jini-panel-bg: var(--jini-theme-panel-bg, var(--jini-default-panel-bg)); /* Card/panel fill. */
+  --jini-panel-border: var(--jini-theme-panel-border, var(--jini-default-panel-border)); /* Card/panel border color. */
+  --jini-panel-shadow: var(--jini-theme-panel-shadow, var(--jini-default-panel-shadow)); /* Card/panel elevation. */
+  --jini-panel-backdrop: var(--jini-theme-panel-backdrop); /* Panel backdrop-filter. */
+  --jini-panel-texture: var(--jini-theme-panel-texture); /* Panel background-image layer. */
+  --jini-rail-bg: var(--jini-theme-rail-bg, var(--jini-panel-bg)); /* Navigation rail fill. */
+  --jini-rail-border: var(--jini-theme-rail-border, var(--jini-panel-border)); /* Navigation rail edge. */
+  --jini-rail-shadow: var(--jini-theme-rail-shadow, none); /* Navigation rail elevation. */
+  --jini-rail-backdrop: var(--jini-theme-rail-backdrop, var(--jini-panel-backdrop, none)); /* Rail frost layer. */
+  --jini-overlay-bg: var(--jini-theme-overlay-bg, var(--jini-default-overlay-bg)); /* Modal scrim background. */
+  --jini-overlay-backdrop: var(--jini-theme-overlay-backdrop); /* Modal scrim backdrop-filter. */
+  --jini-overlay-shadow: var(--jini-theme-overlay-shadow, var(--jini-default-overlay-shadow)); /* Floating dialog elevation. */
+  --jini-control-preview-backdrop: var(--jini-theme-control-preview-backdrop, blur(6px)); /* Preview action filter. */
+  --jini-control-bg: var(--jini-theme-control-bg, var(--jini-default-control-bg)); /* Neutral input/control fill. */
+  --jini-control-border: var(--jini-theme-control-border, var(--jini-default-control-border)); /* Neutral input/control border color. */
+  --jini-control-shadow: var(--jini-theme-control-shadow); /* Resting control shadow. */
+  --jini-control-shadow-hover: var(--jini-theme-control-shadow-hover); /* Hovered control shadow. */
+  --jini-control-shadow-pressed: var(--jini-theme-control-shadow-pressed); /* Pressed control shadow. */
+  --jini-control-shadow-inset: var(--jini-theme-control-shadow-inset); /* Inset control shadow. */
+  --jini-border-width: var(--jini-theme-border-width); /* Standard primitive border width. */
+}
+
+/* Additive paint/elevation roles (ADR-069 step 2). New roles have exact compatibility
+   fallbacks here; existing material defaults remain admin-owned and unchanged. Theme inputs
+   win over fallbacks, including when inherited. Keep complete shadows and SVG images intact:
+   custom properties cannot interpolate into a data-URL SVG's stroke attribute. */
+:root, [data-admin-theme], [data-color-scheme] {
+  --jini-control-chevron-image: var(--jini-theme-control-chevron-image, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14' fill='none'%3E%3Cpath d='M3.5 5.5 7 9l3.5-3.5' stroke='%23666C75' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"));
+  --jini-overlay-tooltip-bg: var(--jini-theme-overlay-tooltip-bg, #fff);
+  --jini-overlay-tooltip-text: var(--jini-theme-overlay-tooltip-text, #111);
+  --jini-overlay-tooltip-border: var(--jini-theme-overlay-tooltip-border, rgba(0, 0, 0, 0.1));
+  --jini-overlay-bg-preview: var(--jini-theme-overlay-bg-preview, oklch(0% 0 0 / 0.55));
+  --jini-overlay-bg-navigation: var(--jini-theme-overlay-bg-navigation, oklch(0% 0 0 / 0.4));
+  --jini-code-string: var(--jini-theme-code-string, #4caf7a);
+  --jini-code-number: var(--jini-theme-code-number, #d1975a);
+  --jini-control-thumb-bg: var(--jini-theme-control-thumb-bg, #fff);
+  --jini-control-solid-ink: var(--jini-theme-control-solid-ink, #fff);
+  --jini-overlay-bg-lightbox: var(--jini-theme-overlay-bg-lightbox, oklch(0% 0 0 / 0.6));
+  --jini-lightbox-bg: var(--jini-theme-lightbox-bg, oklch(23% 0.005 256));
+  --jini-lightbox-ink: var(--jini-theme-lightbox-ink, oklch(97% 0 0));
+  --jini-lightbox-ink-muted: var(--jini-theme-lightbox-ink-muted, oklch(97% 0 0 / 0.58));
+  --jini-lightbox-media-bg: var(--jini-theme-lightbox-media-bg, oklch(0% 0 0 / 0.25));
+  --jini-lightbox-document-bg: var(--jini-theme-lightbox-document-bg, #fff);
+  --jini-lightbox-button-border: var(--jini-theme-lightbox-button-border, oklch(100% 0 0 / 0.16));
+  --jini-lightbox-button-bg: var(--jini-theme-lightbox-button-bg, oklch(100% 0 0 / 0.07));
+  --jini-lightbox-button-bg-hover: var(--jini-theme-lightbox-button-bg-hover, oklch(100% 0 0 / 0.15));
+  --jini-lightbox-button-border-hover: var(--jini-theme-lightbox-button-border-hover, oklch(100% 0 0 / 0.28));
+  --jini-control-media-bg: var(--jini-theme-control-media-bg, oklch(0% 0 0 / 0.55));
+  --jini-control-media-ink: var(--jini-theme-control-media-ink, oklch(100% 0 0));
+  --jini-control-media-border: var(--jini-theme-control-media-border, oklch(100% 0 0 / 0.35));
+  --jini-control-media-bg-hover: var(--jini-theme-control-media-bg-hover, oklch(0% 0 0 / 0.72));
+  --jini-overlay-bg-source: var(--jini-theme-overlay-bg-source, oklch(0% 0 0 / 0.48));
+  --jini-file-icon-folder: var(--jini-theme-file-icon-folder, oklch(72% 0.12 75));
+  --jini-file-icon-json: var(--jini-theme-file-icon-json, oklch(72% 0.13 90));
+  --jini-file-icon-markdown: var(--jini-theme-file-icon-markdown, oklch(62% 0.12 245));
+  --jini-file-icon-javascript: var(--jini-theme-file-icon-javascript, oklch(76% 0.15 95));
+  --jini-file-icon-typescript: var(--jini-theme-file-icon-typescript, oklch(60% 0.13 250));
+  --jini-file-icon-config: var(--jini-theme-file-icon-config, oklch(62% 0.14 20));
+  --jini-file-icon-html: var(--jini-theme-file-icon-html, oklch(64% 0.17 40));
+  --jini-file-icon-css: var(--jini-theme-file-icon-css, oklch(62% 0.13 280));
+  --jini-file-icon-image: var(--jini-theme-file-icon-image, oklch(64% 0.12 160));
+  --jini-file-icon-shell: var(--jini-theme-file-icon-shell, oklch(64% 0.12 145));
+  --jini-status-complete-ink-fallback: var(--jini-theme-status-complete-ink-fallback, oklch(99% 0 none));
+  --jini-control-preview-ink: var(--jini-theme-control-preview-ink, #fff);
+  --jini-control-preview-bg: var(--jini-theme-control-preview-bg, rgba(17, 17, 17, 0.42));
+  --jini-control-preview-bg-hover: var(--jini-theme-control-preview-bg-hover, rgba(17, 17, 17, 0.72));
+  --jini-control-preview-tip-bg: var(--jini-theme-control-preview-tip-bg, rgba(17, 17, 17, 0.88));
+  --jini-panel-border-muted: var(--jini-theme-panel-border-muted, #d9d9d9);
+  --jini-control-composer-border-focus: var(--jini-theme-control-composer-border-focus, oklch(70% 0.012 255));
+  --jini-overlay-bg-chat: var(--jini-theme-overlay-bg-chat, rgb(0 0 0 / 45%));
+  --jini-control-hover-neutral-bg: var(--jini-theme-control-hover-neutral-bg, rgba(127, 127, 127, 0.15));
+  --jini-control-recording-bg: var(--jini-theme-control-recording-bg, #dc2626);
+  --jini-control-recording-ink: var(--jini-theme-control-recording-ink, #ffffff);
+  --jini-control-recording-bg-hover: var(--jini-theme-control-recording-bg-hover, #b91c1c);
+  --jini-control-shadow-focus: var(--jini-theme-control-shadow-focus, 0 0 0 3px var(--jini-accent-ring));
+  --jini-overlay-tooltip-shadow: var(--jini-theme-overlay-tooltip-shadow, 0 4px 16px rgba(0, 0, 0, 0.25));
+  --jini-control-shadow-focus-subtle: var(--jini-theme-control-shadow-focus-subtle, 0 0 0 2px var(--jini-neutral-accent-soft));
+  --jini-overlay-toast-shadow: var(--jini-theme-overlay-toast-shadow, 0 8px 24px rgb(0 0 0 / 22%));
+  --jini-status-danger-shadow: var(--jini-theme-status-danger-shadow, inset 3px 0 0 var(--jini-danger));
+  --jini-control-thumb-shadow-strong: var(--jini-theme-control-thumb-shadow-strong, 0 1px 2px rgba(28, 27, 26, 0.28));
+  --jini-panel-shadow-divider: var(--jini-theme-panel-shadow-divider, inset 0 -1px 0 var(--jini-border));
+  --jini-control-shadow-focus-accent: var(--jini-theme-control-shadow-focus-accent, 0 0 0 3px color-mix(in srgb, var(--jini-accent) 18%, transparent));
+  --jini-overlay-menu-shadow-above: var(--jini-theme-overlay-menu-shadow-above, 0 -4px 14px rgba(20,28,45,0.09), 0 -1px 4px rgba(20,28,45,0.06));
+  --jini-control-shadow-selected: var(--jini-theme-control-shadow-selected, 0 0 0 1px var(--jini-accent));
+  --jini-control-shadow-swatch-selected: var(--jini-theme-control-shadow-swatch-selected, 0 0 0 2px var(--jini-bg-panel), 0 0 0 4px var(--jini-accent));
+  --jini-control-shadow-segment: var(--jini-theme-control-shadow-segment, 0 1px 2px rgb(0 0 0 / 8%));
+  --jini-panel-shadow-sticky: var(--jini-theme-panel-shadow-sticky, 0 6px 8px -6px rgb(0 0 0 / 0.14));
+  --jini-overlay-menu-shadow: var(--jini-theme-overlay-menu-shadow, 0 12px 32px rgb(0 0 0 / 12%));
+  --jini-control-shadow-segment-raised: var(--jini-theme-control-shadow-segment-raised, 0 1px 2px rgb(0 0 0 / 12%));
+  --jini-control-thumb-shadow: var(--jini-theme-control-thumb-shadow, 0 1px 2px rgb(0 0 0 / 25%));
+  --jini-panel-shadow-banner: var(--jini-theme-panel-shadow-banner, 0 2px 8px rgb(0 0 0 / 0.12));
+  --jini-status-warning-shadow: var(--jini-theme-status-warning-shadow, inset 2px 0 0 var(--jini-warning));
+  --jini-panel-shadow-flat: var(--jini-theme-panel-shadow-flat, none);
+}
+
+/* Chat uses its own stylesheet so hosts can load it independently of the admin palette.
+   Aliases live on :root only so nested theme/scheme scopes inherit ChatPane's component-local
+   values. Moving that component wiring is a later step. Classic retains its existing scoped
+   host application bridge. */
+:root {
+  --jini-chat-font-body: var(--jini-theme-chat-font-body, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", "Noto Sans", Roboto, "Helvetica Neue", Arial, sans-serif);
+  --jini-chat-font-mono: var(--jini-theme-chat-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  --jini-chat-popover-shadow: var(--jini-theme-chat-popover-shadow, 0 18px 46px rgba(13, 12, 10, .15), 0 2px 8px rgba(13, 12, 10, .06));
+  --jini-chat-bg: var(--jini-theme-chat-bg);
+  --jini-chat-panel: var(--jini-theme-chat-panel);
+  --jini-chat-text: var(--jini-theme-chat-text);
+  --jini-chat-text-strong: var(--jini-theme-chat-text-strong);
+  --jini-chat-muted: var(--jini-theme-chat-muted);
+  --jini-chat-faint: var(--jini-theme-chat-faint);
+  --jini-chat-border: var(--jini-theme-chat-border);
+  --jini-chat-border-strong: var(--jini-theme-chat-border-strong);
+  --jini-chat-border-soft: var(--jini-theme-chat-border-soft);
+  --jini-chat-subtle: var(--jini-theme-chat-subtle);
+  --jini-chat-accent: var(--jini-theme-chat-accent);
+  --jini-chat-accent-soft: var(--jini-theme-chat-accent-soft);
+  --jini-chat-danger: var(--jini-theme-chat-danger);
+  --jini-chat-radius: var(--jini-theme-chat-radius);
+  --jini-chat-radius-lg: var(--jini-theme-chat-radius-lg);
+  --jini-chat-user-bubble: var(--jini-theme-chat-user-bubble);
+  --jini-chat-user-bubble-ink: var(--jini-theme-chat-user-bubble-ink);
+}

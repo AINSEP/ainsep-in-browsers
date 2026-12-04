@@ -14,7 +14,7 @@
       <span id="connection-light" class="connection" data-state="off" aria-hidden="true"></span>
       <p class="companion-text">
         <span id="companion-name" class="companion-name">Companion</span>
-        <span id="connection-status" role="status">Disconnected</span>
+        <span id="connection-status" class="secondary" role="status">Disconnected</span>
       </p>
       <button id="connect" type="button" disabled>Connect companion</button>
     </div>
@@ -58,7 +58,7 @@
         <button id="clear" class="quiet" type="button" disabled>Clear chat</button>
       </div>
       <div class="chat-history">
-        <div id="messages" role="log" aria-label="Chat messages" aria-live="polite"></div>
+        <div id="messages" role="log" aria-label="Chat messages" aria-live="polite" tabindex="0"></div>
         <p class="chat-empty">What can I help you with?</p>
       </div>
       <form id="prompt-form">
@@ -71,7 +71,7 @@
       </form>
     </section>
 
-    <section id="pane-activity" role="tabpanel" aria-labelledby="activity-tab" class="activity-view" hidden>
+    <section id="pane-activity" role="tabpanel" aria-labelledby="activity-tab" class="activity-view" tabindex="0" hidden>
       <ul id="activity" class="activity-feed" aria-label="Recent activity"></ul>
       <p class="activity-empty">No activity yet. Tab shares, releases and agent actions appear here.</p>
     </section>

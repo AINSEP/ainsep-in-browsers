@@ -1,0 +1,12 @@
+Jini
+Copyright 2026 Leona Burime
+
+This product includes software derived from Open Design
+(https://github.com/nexu-io/open-design), Copyright its contributors,
+used under the Apache License, Version 2.0.
+
+Portions of the @jini/* engine packages are extracted from Open Design.
+Per-package provenance (original path, origin commit, transform) is recorded
+in each package's source-map.md, indexed by ADS-memory/reports/jini-port/extraction-plan.md.
+
+Modified files carry prominent notices per Apache-2.0 section 4(b).
