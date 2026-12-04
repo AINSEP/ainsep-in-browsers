@@ -2,6 +2,7 @@ import { validateCall } from '../../protocol/tools.js';
 import { safeUrl } from '../urls.js';
 import { act, changeTab, history, navigate, scroll } from './actions.js';
 import { batch, fillForm } from './composite.js';
+import { evaluate, readConsole, readNetwork } from './devtools.js';
 import { exportPage, manageDialog, movePointer, pointAtPicture, pressNative, screenshot } from './native-tools.js';
 import { extract, find, pageMetrics, readElement, snapshot, verify, waitForPage } from './reads.js';
 import { assertNoObservedDialog } from './scopes.js';
@@ -22,6 +23,9 @@ const tabTools = Object.freeze({
   browser_verify: verify,
   browser_page_metrics: pageMetrics,
   browser_tab: changeTab,
+  browser_evaluate: evaluate,
+  browser_console: readConsole,
+  browser_network: readNetwork,
 });
 
 export async function call(context, owner, { name, args, signal, checkpoint }) {

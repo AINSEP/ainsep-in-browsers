@@ -94,3 +94,13 @@ test('keyboard modifiers and pointer destinations require their corresponding mo
     'a click cannot carry a drag destination',
   );
 });
+
+test('console patterns must compile as case-insensitive regular expressions', () => {
+  const plain = { tabId, onlyErrors: true };
+  const pattern = { tabId, pattern: 'failed|timeout' };
+  assert.equal(validateCall('browser_console', plain), plain, 'a read without a pattern needs no compilation');
+  assert.equal(validateCall('browser_console', pattern), pattern, 'a valid pattern is preserved');
+  assert.throws(() => validateCall('browser_console', { tabId, pattern: '(' }), { message: 'Invalid pattern.' });
+  assert.throws(() => validateCall('browser_network', { tabId, urlPattern: '' }), { message: 'Invalid urlPattern.' });
+  assert.throws(() => validateCall('browser_evaluate', { tabId, expression: '' }), { message: 'Invalid expression.' });
+});

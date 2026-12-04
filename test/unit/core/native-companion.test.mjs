@@ -180,7 +180,7 @@ test('invalid protocol versions and exhausted reconnects leave the user in contr
   const retry = once(events, 'port');
   await native.setEnabled(true);
   const [mismatch] = await retry;
-  assert.equal(bridgeVersion, 2);
+  assert.equal(bridgeVersion, 3);
   mismatch.receive({ type: 'hello', version: 1 });
   assert.equal(native.status, 'Companion version mismatch');
   t.mock.timers.tick(30_000);
@@ -203,7 +203,7 @@ for (const [name, args, entries] of [
     await native.restore();
     const [port] = await opening;
     sayHello(port);
-    port.receive({ type: 'ready-confirmed', version: 2 });
+    port.receive({ type: 'ready-confirmed', version: bridgeVersion });
     const owner = 'local-session-id';
     const id = 'compound-call-id';
     port.receive({ type: 'session-start', owner });
@@ -231,7 +231,7 @@ test('a failed checkpoint write aborts the call through the native disconnect pa
   await native.restore();
   const [port] = await opening;
   sayHello(port);
-  port.receive({ type: 'ready-confirmed', version: 2 });
+  port.receive({ type: 'ready-confirmed', version: bridgeVersion });
   port.receive({ type: 'session-start', owner: 'owner' });
   const step = { name: 'browser_list_tabs', arguments: {} };
   port.receive({ type: 'call', owner: 'owner', id: 'call', name: 'browser_batch', args: { steps: [step] } });

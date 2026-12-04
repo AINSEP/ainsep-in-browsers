@@ -73,6 +73,38 @@ for (const [first, second] of [
   });
 }
 
+test('a log, a watch and an operation share one session, one lease of each kind', async () => {
+  const { acquire, transportCalls } = fixture();
+  const log = await acquire('log');
+  await assert.rejects(acquire('log'), busy, 'a second log lease waits for the first');
+  await assert.rejects(acquire(), busy, 'an exclusive lease cannot join a shared session');
+  const watch = await acquire('watch');
+  const operation = await acquire('operation');
+  await assert.rejects(acquire('operation'), busy, 'a second operation waits for the first');
+  await Promise.all([watch.close(), operation.close()]);
+  const next = await acquire('operation');
+  await next.send('Runtime.evaluate');
+  await next.close();
+  assert.deepEqual(transportCalls(), [['attach', target, '1.3']], 'the log lease keeps one attached session');
+  await log.close();
+  assert.deepEqual(transportCalls().at(-1), ['detach', target], 'the last lease detaches');
+});
+
+test('a lease cannot join a session whose only lease is closing or exclusive', async () => {
+  const { acquire, pending, transportCalls } = fixture();
+  const exclusive = await acquire();
+  await assert.rejects(acquire('log'), busy, 'an exclusive session admits no log');
+  await exclusive.close();
+  const detaching = Promise.withResolvers();
+  pending.detach = detaching.promise;
+  const log = await acquire('log');
+  const closing = log.close();
+  await assert.rejects(acquire('operation'), busy, 'a closing log admits no operation');
+  detaching.resolve();
+  await closing;
+  assert.equal(transportCalls().length, 4);
+});
+
 test('an exclusive lease rejects a watch and holds the tab until detach settles', async () => {
   const { acquire, pending, emitDetach, listeners, transportCalls } = fixture();
   const detaching = Promise.withResolvers();

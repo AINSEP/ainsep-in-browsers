@@ -53,10 +53,10 @@ function createSession(api, sessions, tabId) {
   return session;
 }
 
+// Non-exclusive kinds share one attached session, one lease of each kind at a time, while another lease is live.
 function canJoin({ leases, ended, detaching }, kind) {
-  if (ended || detaching || kind === 'exclusive') return false;
-  const compatible = leases.get(kind === 'watch' ? 'operation' : 'watch');
-  return compatible?.isActive() && !leases.has(kind);
+  if (ended || detaching || kind === 'exclusive' || leases.has(kind) || leases.has('exclusive')) return false;
+  return [...leases.values()].some((lease) => lease.isActive());
 }
 
 async function runCleanup(api, session, cleanup) {

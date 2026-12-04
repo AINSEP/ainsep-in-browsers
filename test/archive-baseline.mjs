@@ -31,6 +31,7 @@ const sharedAdditions = [
   'core/controller/actions.js',
   'core/controller/approvals.js',
   'core/controller/composite.js',
+  'core/controller/devtools.js',
   'core/controller/dispatch.js',
   'core/controller/native-tools.js',
   'core/controller/reads.js',
@@ -67,6 +68,8 @@ const chromeChanges = {
     ['lib/visual-recording.js', 'platform/visual/visual-recording.js'],
   ]),
   removals: new Set(['background.html', 'lib/extension-api.js']),
+  // Added after the Phase 1 baseline: JavaScript, console and network tools.
+  additions: ['platform/bounded-text.js', 'platform/evaluate.js', 'platform/page-log.js'],
 };
 
 const firefoxChanges = {
@@ -88,10 +91,11 @@ const firefoxChanges = {
   ]),
 };
 
-function updateBrowserPaths(files, { moves, removals }) {
+function updateBrowserPaths(files, { moves, removals, additions = [] }) {
   return [
     ...files.filter((file) => !removals.has(file)).map((file) => moves.get(file) ?? sharedMoves.get(file) ?? file),
     ...sharedAdditions,
+    ...additions,
   ];
 }
 

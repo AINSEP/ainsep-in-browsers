@@ -59,8 +59,13 @@ export function startBackground(ports, options = {}) {
       onChange: notify,
       onOperation: (event) => workflows.record(event),
       onInvalidated: (tabId, reason) => {
-        if (reason === 'navigating') void visual?.navigation(tabId);
-        else void visual?.stopTab(tabId);
+        if (reason === 'navigating') {
+          void visual?.navigation(tabId);
+        } else {
+          void visual?.stopTab(tabId);
+          // Tracking continues across navigations of a shared tab. Reads filter by the current site.
+          void ports.devtools?.stopLog(tabId).catch(() => {});
+        }
         void dialogs?.stop(tabId)?.catch(() => {});
       },
     },

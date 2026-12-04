@@ -4,10 +4,23 @@ import { createWebExtensionPorts } from '../webext/ports.js';
 import { captureTab, openTabCapture } from './capture.js';
 import { collectDiagnostics } from './diagnostics.js';
 import { createDialogTracker } from './dialogs.js';
+import { evaluateInPage } from './evaluate.js';
 import { createInteractionDriver } from './interactions.js';
+import { createPageLog } from './page-log.js';
 import { observeVisualPointer } from './visual/visual-pointer.js';
 import { createVisualRecording } from './visual/visual-recording.js';
 import { createChromeExports } from './exports.js';
+
+function createDevtools(api, getFrames) {
+  const pageLog = createPageLog(api);
+  return {
+    evaluate: (target) => evaluateInPage(api, { ...target, getFrames }),
+    startLog: (target) => pageLog.start({ ...target, getFrames }),
+    readLog: pageLog.read,
+    stopLog: pageLog.stop,
+    tracking: pageLog.tracking,
+  };
+}
 
 export function createChromePorts(api, options = {}) {
   const shared = createWebExtensionPorts(api, {
@@ -40,6 +53,7 @@ export function createChromePorts(api, options = {}) {
     nativeInput: createInteractionDriver(api),
     capture,
     diagnostics: (scope) => collectDiagnostics(api, scope),
+    devtools: createDevtools(api, browser.frames),
     dialogs: (onChange, timers) => createDialogTracker(api, { ...timers, onChange }),
     recording: {
       observePointer,

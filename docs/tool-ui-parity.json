@@ -126,5 +126,17 @@
   {
     "tool": "browser_release_tab",
     "ui": "Activate the shared tab, then choose Settings > Current tab > Release in the sidebar."
+  },
+  {
+    "tool": "browser_evaluate",
+    "ui": "Open Chrome's developer tools on the page and run the script in the Console panel."
+  },
+  {
+    "tool": "browser_console",
+    "ui": "Open Chrome's developer tools on the page and read the Console panel."
+  },
+  {
+    "tool": "browser_network",
+    "ui": "Open Chrome's developer tools on the page and read the Network panel."
   }
 ]

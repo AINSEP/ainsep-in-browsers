@@ -15,7 +15,7 @@ import {
 } from './sessions.js';
 
 export function createController(
-  { browser, files, dialogs, nativeInput, capture, diagnostics },
+  { browser, files, dialogs, nativeInput, capture, diagnostics, devtools },
   {
     onChange = () => {},
     onOperation = () => {},
@@ -33,6 +33,7 @@ export function createController(
     nativeInput,
     capture,
     diagnostics,
+    devtools,
     onChange,
     onOperation,
     onInvalidated,
