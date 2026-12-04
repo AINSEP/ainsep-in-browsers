@@ -244,11 +244,24 @@ jobs:
         continue-on-error: true
         run: npm run lint:deps
 
+      # Require why-comments for non-obvious code added by a pull request.
+      - name: Why-comments
+        id: why-comments
+        continue-on-error: true
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            node scripts/why-comments.mjs "origin/$BASE_REF"
+          else
+            echo 'Why-comments guard skipped outside pull requests.'
+          fi
+
       - name: Summarize quality gates
         if: always()
         env:
           # Give every gate an id. Steps with ids outside this list are report-only.
-          BLOCKING_GATES: gitleaks npm-audit semgrep semgrep-tests coverage-baseline knip dependency-cruiser
+          BLOCKING_GATES: gitleaks npm-audit semgrep semgrep-tests coverage-baseline knip dependency-cruiser why-comments
           GATE_STEPS: ${{ toJSON(steps) }}
         run: |
           {

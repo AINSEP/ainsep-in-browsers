@@ -23,6 +23,7 @@ These come from the approved [architecture plan](docs/architecture-plan.md#conve
 11. **Core text is browser-neutral** or uses `ports.label`.
 12. **One version source:** the root `package.json`. Bump `bridgeVersion` on wire changes.
 13. **No bundler, TypeScript, DI container or new runtime dependency** without a recorded decision. `jsdom` is a recorded test-only devDependency for DOM unit tests (see the architecture plan's decisions). It never ships.
+14. **Why-comments.** Explain why a regular expression, magic number, timing choice, or browser workaround is needed. Put the comment at the end of the line or on a comment line within the preceding three lines.
 
 `npm run lint` enforces the layer and global rules through `scripts/eslint/architecture.mjs`.
 
@@ -44,3 +45,4 @@ The CI workflow runs on pull requests, pushes to `main`, and manual dispatch fro
 | Manifest permissions | Changes to generated Chrome and Firefox permissions, content script match patterns, external connections, or web-accessible resources | Blocking | `npm test` in the unit test job |
 | Firefox package lint | Packaging and WebExtension manifest errors | Blocking | `npm run lint:firefox` in the lint job |
 | Knip | Unused files, exports, dependencies and devDependencies | Blocking | `npm run lint:unused` |
+| Why-comments | Regular expressions, literal delays, and magic numbers on added JavaScript source lines | Blocking on pull requests | `node scripts/why-comments.mjs "origin/$BASE_REF"` |
