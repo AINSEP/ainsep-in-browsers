@@ -1,6 +1,18 @@
 const frequencies = [[0, 'Unscheduled'], [60, 'Hourly'], [1440, 'Daily'], [10080, 'Weekly']];
 
-export function bindWorkflowPanel(ports, { document, makeOption, readForm, confirm, send, notice, button, readView } = {}) {
+/**
+ * @typedef {object} WorkflowPanelOptions
+ * @property {Document} [document]
+ * @property {(name: string, value: number) => HTMLOptionElement} [makeOption]
+ * @property {(form: HTMLFormElement) => Record<string, FormDataEntryValue>} [readForm]
+ * @property {(message: string) => boolean} [confirm]
+ * @property {(type: string, fields?: object) => Promise<unknown>} [send]
+ * @property {(error?: string | Error) => void} [notice]
+ * @property {(label: string, handler: (event: MouseEvent) => void, className?: string) => HTMLButtonElement} [button]
+ * @property {() => {active?: {id: number, owner?: string}}} [readView]
+ */
+
+export function bindWorkflowPanel(ports, /** @type {WorkflowPanelOptions} */ { document, makeOption, readForm, confirm, send, notice, button, readView } = {}) {
   const $ = (id) => document.getElementById(id);
   const dispatch = (request, values = {}) => send(request, values).then(() => notice()).catch(notice);
   const resetForm = () => {
@@ -13,8 +25,8 @@ export function bindWorkflowPanel(ports, { document, makeOption, readForm, confi
   function render({ active, panel, workflows }) {
     const { paused, items, running, recording } = workflows ?? { items: [], running: [] };
     $('workflow-unavailable').hidden = Boolean(workflows);
-    $('record-action').disabled = !workflows || !active?.owner || !!recording || !!running.length;
-    $('save-check').disabled = !workflows || !active?.owner;
+    /** @type {HTMLButtonElement} */ ($('record-action')).disabled = !workflows || !active?.owner || !!recording || !!running.length;
+    /** @type {HTMLButtonElement} */ ($('save-check')).disabled = !workflows || !active?.owner;
     $('schedule-paused').hidden = !paused;
     $('save-workflow').hidden = !recording;
     if (!workflows) resetForm();

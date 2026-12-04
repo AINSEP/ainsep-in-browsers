@@ -23,7 +23,7 @@ function approvalPreview(preview, points) {
 }
 
 function bindScreenshot({ send, notice, readView, appendMessage }) {
-  const capture = document.getElementById('capture');
+  const capture = /** @type {HTMLButtonElement} */ (document.getElementById('capture'));
   capture.addEventListener('click', async () => {
     notice();
     try {
