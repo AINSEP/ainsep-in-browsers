@@ -20,7 +20,7 @@ export function createChromePorts(api, options = {}) {
     open: (target) => openTabCapture(api, target),
   };
   const observePointer = (tabId, documentId, operation) =>
-    injectDocument(api, tabId, documentId, observeVisualPointer, operation);
+    injectDocument(api, tabId, { documentId, func: observeVisualPointer, operation });
   let files;
   return {
     ...shared,

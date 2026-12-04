@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createDialogTracker } from '../../src/chrome/dialogs.js';
 import { createChromePorts } from '../../src/chrome/ports.js';
+import { observeVisualPointer } from '../../src/chrome/visual/visual-pointer.js';
+import { frameGeometry } from '../../src/core/page/frame-geometry.js';
+import { operateOnDocument } from '../../src/core/page/page.js';
 import { createFirefoxPorts } from '../../src/firefox/ports.js';
 import { platformTools } from '../../src/protocol/capabilities.js';
 
@@ -120,6 +123,26 @@ for (const [name, label, buildPorts] of [
     assert.deepEqual(ports.capabilities.tools(), platformTools(name));
     verifyRequired(ports);
     verifyOptional(ports);
+  });
+
+  test(`${label} passes probe functions and operations to the exact document`, async () => {
+    const { api } = fakeApi(name);
+    const result = { fixture: true };
+    api.scripting = { executeScript: test.mock.fn(async () => [{ documentId: 'fixture-document', result }]) };
+    const { browser, recording } = buildPorts(api);
+    const probes = [
+      [browser.runInPage, operateOnDocument, { kind: 'snapshot' }],
+      [browser.frameGeometry, frameGeometry, { kind: 'measure' }],
+    ];
+    if (recording) probes.push([recording.observePointer, observeVisualPointer, { kind: 'pointer' }]);
+    for (const [run, func, operation] of probes) {
+      assert.equal(await run(7, 'fixture-document', operation), result, `${func.name} returns the page result`);
+      assert.deepEqual(
+        api.scripting.executeScript.mock.calls.at(-1).arguments,
+        [{ target: { tabId: 7, documentIds: ['fixture-document'] }, func, args: [operation] }],
+        `${func.name} targets the shared document with its original operation`,
+      );
+    }
   });
 }
 

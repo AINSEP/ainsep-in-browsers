@@ -3,7 +3,7 @@ import { operateOnDocument } from '../core/page/page.js';
 import { frameGeometry } from '../core/page/frame-geometry.js';
 import { permissionOrigin } from '../core/urls.js';
 
-export async function injectDocument(api, tabId, documentId, func, operation) {
+export async function injectDocument(api, tabId, { documentId, func, operation }) {
   const [entry] = await api.scripting.executeScript({
     target: { tabId, documentIds: [documentId] },
     func,
@@ -29,7 +29,9 @@ export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames 
     navigate: (tabId, url) => api.tabs.update(tabId, { url }),
     openBackgroundTab: (url) => api.tabs.create({ url, active: false }),
     closeTab: (tabId) => api.tabs.remove(tabId),
-    runInPage: (tabId, documentId, operation) => injectDocument(api, tabId, documentId, operateOnDocument, operation),
-    frameGeometry: (tabId, documentId, operation) => injectDocument(api, tabId, documentId, frameGeometry, operation),
+    runInPage: (tabId, documentId, operation) =>
+      injectDocument(api, tabId, { documentId, func: operateOnDocument, operation }),
+    frameGeometry: (tabId, documentId, operation) =>
+      injectDocument(api, tabId, { documentId, func: frameGeometry, operation }),
   };
 }

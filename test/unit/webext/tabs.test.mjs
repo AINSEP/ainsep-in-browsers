@@ -51,25 +51,25 @@ test('tab creation retains the opener and window and focus tolerates a closed wi
 
 test('tab groups reuse a valid alias within one window and owner only', async () => {
   const { actions, calls, groups, state } = fixture();
-  const group = (id, windowId, owner, label = 'Fixture') => actions.groupTab({ id, windowId }, owner, label);
-  assert.equal(await group(1, 2, 'owner-1', 'x'.repeat(200)), true);
+  const group = (tab, owner, label = 'Fixture') => actions.groupTab(tab, owner, label);
+  assert.equal(await group({ id: 1, windowId: 2 }, 'owner-1', 'x'.repeat(200)), true, 'a long label is accepted');
   assert.equal(calls[1][2].title.length, 54);
   assert.deepEqual(calls[0], ['group', { tabIds: [1], createProperties: { windowId: 2 } }]);
-  assert.equal(await group(2, 2, 'owner-1'), true);
+  assert.equal(await group({ id: 2, windowId: 2 }, 'owner-1'), true, 'the same owner and window reuse the group');
   assert.deepEqual(calls.at(-1), ['group', { tabIds: [2], groupId: 41 }]);
-  assert.equal(await group(3, 3, 'owner-1'), true);
+  assert.equal(await group({ id: 3, windowId: 3 }, 'owner-1'), true, 'a different window gets its own group');
   assert.deepEqual(calls.at(-2), ['group', { tabIds: [3], createProperties: { windowId: 3 } }]);
-  assert.equal(await group(4, 2, 'owner-2'), true);
+  assert.equal(await group({ id: 4, windowId: 2 }, 'owner-2'), true, 'a different owner gets its own group');
   assert.deepEqual(calls.at(-2), ['group', { tabIds: [4], createProperties: { windowId: 2 } }]);
   groups.set(41, { windowId: 8 });
-  assert.equal(await group(5, 2, 'owner-1'), true);
+  assert.equal(await group({ id: 5, windowId: 2 }, 'owner-1'), true, 'a group moved to another window is replaced');
   assert.deepEqual(calls.at(-2), ['group', { tabIds: [5], createProperties: { windowId: 2 } }]);
   groups.delete(44);
-  assert.equal(await group(6, 2, 'owner-1'), true);
+  assert.equal(await group({ id: 6, windowId: 2 }, 'owner-1'), true, 'a closed group is replaced');
   assert.deepEqual(calls.at(-2), ['group', { tabIds: [6], createProperties: { windowId: 2 } }]);
   actions.forgetOwner('owner-1');
   state.failGroup = true;
-  assert.equal(await group(7, 2, 'owner-1'), false);
+  assert.equal(await group({ id: 7, windowId: 2 }, 'owner-1'), false, 'failure to create a group is reported');
 });
 
 
