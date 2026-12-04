@@ -211,7 +211,7 @@ test('native click checks the effective control and known navigation before disp
   }
   const snapshot = run({ kind: 'snapshot', snapshotId: 'check', maxElements: 10 });
   const [wrapperRef, linkRef] = snapshot.elements.map(({ ref }) => ref);
-  assert.match(run({ kind: 'pointer-inspect', ref: linkRef }).error, /Share the destination site separately/);
+  assert.equal(run({ kind: 'pointer-inspect', ref: linkRef }).label, 'External link');
   const inspected = run({ kind: 'pointer-inspect', ref: wrapperRef });
   const point = run({ kind: 'pointer-point', ref: wrapperRef, signature: inspected.signature });
   assert.match(point.error, /activate a different control/);

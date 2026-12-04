@@ -14,6 +14,7 @@ const request = {
 function fixture(t) {
   let sequence = 0;
   return {
+    reviewActions: true,
     approvals: new Map(),
     clients: new Map([[request.owner, 'Sidebar']]),
     paused: false,
@@ -32,6 +33,16 @@ test('approval rejects suspended or aborted requests without allocating pending 
   assert.equal(context.approvals.size, 0, 'create no approval entry');
   assert.equal(context.setTimer.mock.callCount(), 0, 'schedule no expiry');
   assert.equal(context.onChange.mock.callCount(), 0, 'publish no approval');
+});
+
+test('production actions return immediately without publishing a review', async (t) => {
+  const context = fixture(t);
+  delete context.reviewActions;
+  assert.equal(await ask(context, request), true);
+  assert.equal(await ask(context, { ...request, signal: AbortSignal.abort() }), false);
+  assert.equal(context.approvals.size, 0);
+  assert.equal(context.setTimer.mock.callCount(), 0);
+  assert.equal(context.onChange.mock.callCount(), 0);
 });
 
 test('approval preserves review metadata, and only the first decision counts', async (t) => {

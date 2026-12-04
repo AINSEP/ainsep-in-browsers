@@ -139,6 +139,9 @@ for (const browser of browsers) {
     }
     // Added after the Phase 1 baseline: Chrome's extensions page uses a 48 px icon.
     baseline.icons = { ...baseline.icons, 48: 'icons/48.png' };
+    // AINSEP uses manifest host access for agent-opened tabs and cross-site navigation.
+    delete baseline.optional_host_permissions;
+    baseline.host_permissions = ['<all_urls>'];
     for (const icons of [baseline.icons, baseline.action.default_icon]) {
       for (const size of Object.keys(icons)) icons[size] = 'core/' + icons[size];
     }

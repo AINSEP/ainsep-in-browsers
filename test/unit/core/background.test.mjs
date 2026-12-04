@@ -261,14 +261,11 @@ test('background connects recording to workflow events and handles absent visual
   await request('workflow-record', { tabId: tab.id });
   const snapshot = await request('call', { name: 'browser_snapshot', args: { tabId: tab.id } });
   const [{ ref }] = snapshot.result.frames[0].elements;
-  const call = request('call', { name: 'browser_click', args: { tabId: tab.id, ref } });
-  await setImmediate();
-  const [approval] = (await request('state')).result.approvals;
-  assert.ok(approval, 'stage the recorded action for user review');
-  await request('review', { approvalId: approval.id, allow: true });
-  assert.ok((await call).result.dispatched, 'dispatch the approved action');
+  const call = await request('call', { name: 'browser_click', args: { tabId: tab.id, ref } });
+  assert.ok(call.result.dispatched, 'dispatch the action directly');
+  assert.deepEqual((await request('state')).result.approvals, []);
   await emitters.RecordedStep.emit({ id: 'stale' }, { url: tab.url });
-  assert.equal((await request('state')).result.workflows.recording.count, 1, 'record the approved action');
+  assert.equal((await request('state')).result.workflows.recording.count, 1, 'record the dispatched action');
   await emitters.NavigationCommitted.emit({ tabId: tab.id, frameId: 0, documentId: 'doc' });
   await emitters.NavigationCompleted.emit({ tabId: tab.id, frameId: 0, documentId: 'doc', url: tab.url });
   await emitters.Alarm.emit({ name: 'skip' });

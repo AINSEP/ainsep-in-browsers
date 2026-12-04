@@ -40,7 +40,7 @@ test('each script needs its own approval and returns untrusted page content', as
   assert.equal(target.expression, '  1 +\n\t1  ', 'the page receives the script exactly as requested');
   assert.equal(target.origin, origin);
   assert.equal(target.documentId, 'root');
-  assert.match(panel().activity[0].message, /Ran approved JavaScript/);
+  assert.match(panel().activity[0].message, /Ran JavaScript/);
 
   const long = `return ${'x'.repeat(400)}`;
   const second = call('browser_evaluate', { expression: long });

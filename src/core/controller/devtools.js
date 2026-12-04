@@ -4,7 +4,7 @@ import { record } from './sessions.js';
 
 // Long enough to recognize the script on the approval card without filling the sidebar.
 const previewLength = 300;
-// The tab grants whose session the user allowed to read console messages and network requests.
+// The tab grants whose sessions started reading console messages and network requests.
 const logReaders = new WeakSet();
 
 function devtoolsPort({ devtools }) {
@@ -33,7 +33,7 @@ export async function evaluate(context, owner, { input: { tabId, expression }, s
   const description = `Run JavaScript on ${scope.origin}: ${scriptPreview(expression)}`;
   await approve(context, { owner, scope, description, signal }, 'JavaScript run declined or cancelled.');
   const result = await devtools.evaluate({ ...scope, signal, expression });
-  record(context, `Ran approved JavaScript on ${scope.origin}.`);
+  record(context, `Ran JavaScript on ${scope.origin}.`);
   return { tabId, ...result, untrustedPageContent: true };
 }
 

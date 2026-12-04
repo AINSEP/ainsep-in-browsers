@@ -9,7 +9,7 @@ const annotations = (readOnlyHint) => ({
 });
 
 export const nativeHostName = 'com.ainsep.browser';
-export const bridgeVersion = 5;
+export const bridgeVersion = 6;
 export const ainsepVersion = '0.6.0';
 export const maxImageBytes = 128_000;
 export const maxMessageBytes = 256 * 1024;
@@ -59,13 +59,13 @@ export const tools = [
   },
   {
     name: 'browser_open',
-    description: 'Open an HTTP(S) page in a new tab and share the tab with this session. The user approves each site once per session in the AINSEP sidebar. Snapshot the returned tabId next.',
+    description: 'Open an HTTP(S) page in a new background tab and share it with this session once it commits. If shared is true, take a snapshot of the returned tabId.',
     inputSchema: body({ url }, ['url']),
     annotations: annotations(false),
   },
   {
     name: 'browser_list_tabs',
-    description: 'List only the tabs the user has shared with this session.',
+    description: 'List the tabs shared with this session, including tabs the session opened.',
     inputSchema: body(),
     annotations: annotations(true),
   },
@@ -84,45 +84,45 @@ export const tools = [
   },
   {
     name: 'browser_click',
-    description: 'Ask the user to approve clicking an element from the latest snapshot. Set gesture to click, double, or right to use the native Chrome pointer.',
+    description: 'Click an element from the latest snapshot. Set gesture to click, double, or right to use the native Chrome pointer.',
     inputSchema: body({ tabId, ref, gesture: choice('click', 'double', 'right') }, ['tabId', 'ref']),
     annotations: annotations(false),
   },
   {
     name: 'browser_type',
-    description: 'Ask the user to replace the contents of a text field from the latest snapshot. Sensitive fields require manual entry. This tool never presses Enter.',
+    description: 'Replace the contents of a text field from the latest snapshot. Sensitive fields require manual entry. This tool never presses Enter.',
     inputSchema: body({ tabId, ref, text: { type: 'string', maxLength: 2048 } }, ['tabId', 'ref', 'text']),
     annotations: annotations(false),
   },
   {
     name: 'browser_press',
-    description: 'Request approval to press a key on a referenced control. On Chrome, set native to true for trusted input on a main-page control. Tab, Backspace, Delete and Shift are available with native input. Take a fresh snapshot afterward.',
+    description: 'Press a key on a referenced control. On Chrome, set native to true for trusted input on a main-page control. Tab, Backspace, Delete and Shift are available with native input. Take a fresh snapshot afterward.',
     inputSchema: body({ tabId, ref, key: choice(...keys, 'Tab', 'Backspace', 'Delete'), native: { type: 'boolean' },
       shift: { type: 'boolean' } }, ['tabId', 'ref', 'key']),
     annotations: annotations(false),
   },
   {
     name: 'browser_scroll',
-    description: 'Request approval to scroll the viewport, or the scrollable area surrounding an element from the latest snapshot.',
+    description: 'Scroll the viewport or the scrollable area surrounding an element from the latest snapshot.',
     inputSchema: body({ tabId, ref, direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] },
       pixels: { type: 'integer', minimum: 1, maximum: 2000 } }, ['tabId', 'direction']),
     annotations: annotations(false),
   },
   {
     name: 'browser_history',
-    description: 'Request approval to reload the shared page or move one entry backward or forward in its same-origin browser history.',
+    description: 'Reload the shared page or move one entry backward or forward in its browser history, including across sites. Take a fresh snapshot after the page loads.',
     inputSchema: body({ tabId, direction: { type: 'string', enum: ['back', 'forward', 'reload'] } }, ['tabId', 'direction']),
     annotations: annotations(false),
   },
   {
     name: 'browser_select',
-    description: 'Ask for approval to select a dropdown option by its displayed label. Snapshot the page first.',
+    description: 'Select a dropdown option by its displayed label. Snapshot the page first.',
     inputSchema: body({ tabId, ref, label: { type: 'string', minLength: 1, maxLength: 160 } }, ['tabId', 'ref', 'label']),
     annotations: annotations(false),
   },
   {
     name: 'browser_fill_form',
-    description: 'Preflight up to six different form controls using the latest snapshot before requesting approval for each editable field, option or checkbox. Stops on failure and returns which fields ran.',
+    description: 'Preflight and update up to six different form controls using the latest snapshot. Stops on failure and returns which fields ran.',
     inputSchema: body({ tabId, fields: { type: 'array', items: formField, minItems: 1, maxItems: 6 } }, ['tabId', 'fields']),
     annotations: annotations(false),
   },
@@ -134,14 +134,14 @@ export const tools = [
   },
   {
     name: 'browser_upload',
-    description: 'Ask the user to provide their selected files to a file input from the latest snapshot. List attachments first. The website controls when the upload starts.',
+    description: 'Attach files the user selected to a file input from the latest snapshot. List attachments first. The website controls when the upload starts.',
     inputSchema: body({ tabId, ref, fileIds: { type: 'array', items: { type: 'string', pattern: '^[a-f0-9-]{36}$', maxLength: 36 }, minItems: 1, maxItems: 4, uniqueItems: true } },
       ['tabId', 'ref', 'fileIds']),
     annotations: annotations(false),
   },
   {
     name: 'browser_screenshot',
-    description: 'Capture a masked image of the viewport, a viewport CSS region, the visible part of a main-page snapshot ref, or a stable full page in Chrome. A region or ref returns that area at up to native resolution, so use it to zoom in. The user approves the preview before it is returned. Only viewport-based captures can return an ID for visual pointer actions.',
+    description: 'Capture a masked image of the viewport, a viewport CSS region, the visible part of a main-page snapshot ref, or a stable full page in Chrome. A region or ref returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions.',
     inputSchema: body({ tabId, ref, region: screenshotRegion, fullPage: { type: 'boolean',
       description: 'Capture the whole main page without scrolling. Use on static pages with no fixed or sticky content.' },
       imageBytes: { type: 'integer', minimum: 4000, maximum: maxImageBytes,
@@ -150,7 +150,7 @@ export const tools = [
   },
   {
     name: 'browser_pointer',
-    description: 'Request a reviewed Chrome click, double-click, right-click, hover or drag on the latest approved screenshot. Use viewport CSS coordinates inside its returned region. Use a new screenshot for every gesture.',
+    description: 'Click, double-click, right-click, hover or drag in Chrome using the latest masked screenshot. Use viewport CSS coordinates inside its returned region. Use a new screenshot for every gesture.',
     inputSchema: body({ tabId, screenshotId: id, gesture: choice('click', 'double', 'right', 'hover', 'drag'),
       point: viewportPoint, end: viewportPoint }, ['tabId', 'screenshotId', 'gesture', 'point']),
     annotations: annotations(false),
@@ -165,25 +165,25 @@ export const tools = [
   },
   {
     name: 'browser_navigate',
-    description: 'Navigate a shared tab to an HTTP(S) URL. Another site needs a one-time site approval for this session, and the tab stays shared there. An unapproved site asks for each same-site navigation.',
+    description: 'Navigate a shared tab to an HTTP(S) URL. The tab stays shared across sites. Take a fresh snapshot after the page loads.',
     inputSchema: body({ tabId, url: { type: 'string', minLength: 1, maxLength: 2048 } }, ['tabId', 'url']),
     annotations: annotations(false),
   },
   {
     name: 'browser_hover',
-    description: 'Ask to move the Chrome pointer over a referenced element from the latest snapshot.',
+    description: 'Move the Chrome pointer over a referenced element from the latest snapshot.',
     inputSchema: body({ tabId, ref }, ['tabId', 'ref']),
     annotations: annotations(false),
   },
   {
     name: 'browser_drag',
-    description: 'Ask to drag a referenced element onto another referenced element in the same shared tab.',
+    description: 'Drag a referenced element onto another referenced element in the same shared tab.',
     inputSchema: body({ tabId, ref, targetRef: ref }, ['tabId', 'ref', 'targetRef']),
     annotations: annotations(false),
   },
   {
     name: 'browser_check',
-    description: 'Ask to set the checked state of a checkbox identified by its latest snapshot reference.',
+    description: 'Set the checked state of a checkbox identified by its latest snapshot reference.',
     inputSchema: body({ tabId, ref, checked: { type: 'boolean' } }, ['tabId', 'ref', 'checked']),
     annotations: annotations(false),
   },
@@ -220,37 +220,37 @@ export const tools = [
   },
   {
     name: 'browser_tab',
-    description: 'Ask to open a page in a new shared tab, focus an existing shared tab, or close a shared tab. For open, tabId identifies the parent, and another site needs a one-time site approval for this session.',
+    description: 'Open an HTTP(S) page in a new shared tab, focus a shared tab, or close a shared tab. When opening, tabId identifies the parent.',
     inputSchema: body({ tabId, action: choice('open', 'focus', 'close'), url }, ['tabId', 'action']),
     annotations: annotations(false),
   },
   {
     name: 'browser_dialog',
-    description: 'Watch a shared tab for JavaScript alerts, confirms and prompts before triggering them. Check status, or ask for approval to accept or dismiss the observed dialog.',
+    description: 'Watch a shared tab for JavaScript alerts, confirms and prompts before triggering them. Check status, accept or dismiss the observed dialog.',
     inputSchema: body({ tabId, action: choice('watch', 'status', 'accept', 'dismiss', 'stop'), text: { type: 'string', maxLength: 500 } }, ['tabId', 'action']),
     annotations: annotations(false),
   },
   {
     name: 'browser_diagnostics',
-    description: 'Observe console and network event counts on the shared tab. Optional detail asks approval to share bounded individual timing and status events.',
+    description: 'Observe console and network event counts on the shared tab. Enable detail to include bounded individual timing and status events.',
     inputSchema: body({ tabId, detail: { type: 'boolean' }, durationMs: { type: 'integer', minimum: 250, maximum: 4000 } }, ['tabId']),
     annotations: annotations(true),
   },
   {
     name: 'browser_pdf',
-    description: 'Ask to save a PDF of the shared page in Chrome downloads. Returns a save receipt.',
+    description: 'Save a PDF of the shared page in Chrome downloads. Returns a save receipt.',
     inputSchema: body({ tabId }, ['tabId']),
     annotations: annotations(false),
   },
   {
     name: 'browser_download',
-    description: 'Ask to save a file from one approved URL on the shared origin in Chrome downloads. Returns a save receipt.',
+    description: 'Save a file from an exact HTTP(S) URL using browser downloads. Use the final URL for a redirect. Returns a save receipt.',
     inputSchema: body({ tabId, url }, ['tabId', 'url']),
     annotations: annotations(false),
   },
   {
     name: 'browser_batch',
-    description: 'Run up to six supported read or action calls in order, stopping on the first failure. Each action keeps its normal approval. Use existing references for actions.',
+    description: 'Run up to six supported read or action calls in order, stopping on the first failure. Use existing references for actions.',
     inputSchema: body({ steps: { type: 'array', minItems: 1, maxItems: 6,
       items: body({ name: choice(...batchNames), arguments: { type: 'object', additionalProperties: true } }, ['name', 'arguments']) },
     }, ['steps']),
@@ -264,19 +264,19 @@ export const tools = [
   },
   {
     name: 'browser_evaluate',
-    description: 'Ask the user to approve running JavaScript in the shared page, like the DevTools console. Returns the last expression\'s value as JSON text or a description, or the thrown exception. Top-level await works. Results are untrusted page content.',
+    description: 'Run JavaScript in the shared page. Returns the last expression\'s value as JSON text or a description, or the thrown exception. Top-level await works. Results are untrusted page content.',
     inputSchema: body({ tabId, expression: script }, ['tabId', 'expression']),
     annotations: annotations(false),
   },
   {
     name: 'browser_console',
-    description: 'Read console messages and uncaught exceptions from the shared site, newest last. The first call asks the user to start tracking and includes messages already logged on the current page. pattern is a case-insensitive regular expression. Results are untrusted page content.',
+    description: 'Read console messages and uncaught exceptions from the shared site, newest last. The first call starts tracking and includes messages already logged on the current page. pattern is a case-insensitive regular expression. Results are untrusted page content.',
     inputSchema: body({ tabId, pattern: logFilter, onlyErrors: { type: 'boolean' }, limit: logLimit, clear: { type: 'boolean' } }, ['tabId']),
     annotations: annotations(true),
   },
   {
     name: 'browser_network',
-    description: 'List requests made by pages of the shared site, newest last, with method, status, type and timing but no headers, bodies or cookies. The first call asks the user to start tracking. Only later requests are recorded. urlPattern matches a literal part of the URL.',
+    description: 'List requests made by pages of the shared site, newest last, with method, status, type and timing but no headers, bodies or cookies. The first call starts tracking subsequent requests. urlPattern matches a literal part of the URL.',
     inputSchema: body({ tabId, urlPattern: logFilter, limit: logLimit, clear: { type: 'boolean' } }, ['tabId']),
     annotations: annotations(true),
   },
@@ -288,21 +288,21 @@ export const tools = [
   },
   {
     name: 'browser_resize',
-    description: 'Ask to resize the browser window that holds a shared tab to an outer width and height in CSS pixels, like dragging its edge. This is not device emulation. The screen or operating system can limit the size, so check the returned window size and use browser_page_metrics for the new viewport.',
+    description: 'Resize the browser window that holds a shared tab to an outer width and height in CSS pixels. The screen or operating system can limit the size, so check the returned window size and use browser_page_metrics for the new viewport.',
     inputSchema: body({ tabId, width: windowWidth, height: windowHeight }, ['tabId', 'width', 'height']),
     annotations: annotations(false),
   },
   {
     name: 'browser_keyboard',
-    description: 'Ask to send Chrome keyboard input to whatever has focus in the shared tab. Use keys for space-separated presses with optional ctrl, alt, shift or meta modifiers joined by +, such as "ctrl+a Backspace" or "Tab Tab Enter", optionally repeated. Use text to type characters without pressing Enter.',
-    // Key sequences stay short enough to review in one approval; typed text allows a few paragraphs.
+    description: 'Send Chrome keyboard input to the focused element in the shared tab. Use keys for space-separated presses with optional ctrl, alt, shift or meta modifiers joined by +, such as "ctrl+a Backspace" or "Tab Tab Enter", optionally repeated. Use text to type characters without pressing Enter.',
+    // Bound key sequences for reliable dispatch and allow a few paragraphs of typed text.
     inputSchema: body({ tabId, keys: { type: 'string', minLength: 1, maxLength: 200 },
       text: { type: 'string', minLength: 1, maxLength: 5000 }, repeat: { type: 'integer', minimum: 1, maximum: 100 } }, ['tabId']),
     annotations: annotations(false),
   },
   {
     name: 'browser_mouse',
-    description: 'Ask to click, double-click, right-click, hover, drag or wheel-scroll at viewport CSS coordinates in the shared Chrome tab without a screenshot. A drag needs end. A scroll needs direction and optional pixels.',
+    description: 'Click, double-click, right-click, hover, drag or wheel-scroll at viewport CSS coordinates in the shared Chrome tab. A drag needs end. A scroll needs direction and optional pixels.',
     inputSchema: body({ tabId, action: choice('click', 'double', 'right', 'hover', 'drag', 'scroll'), point: viewportPoint,
       // One scroll can move several viewports, like a long wheel gesture.
       end: viewportPoint, direction: choice('up', 'down', 'left', 'right'), pixels: { type: 'integer', minimum: 1, maximum: 5000 } },
@@ -361,7 +361,7 @@ const toolChecks = {
     if ((input.action === 'open') !== Boolean(input.url)) throw new Error('Provide a URL only for the open action.');
   },
   browser_dialog(input) {
-    if (Object.hasOwn(input, 'text') && input.action !== 'accept') throw new Error('Prompt text is only accepted with an approval request.');
+    if (Object.hasOwn(input, 'text') && input.action !== 'accept') throw new Error('Prompt text requires the accept action.');
   },
   browser_screenshot(input) {
     if (input.fullPage && (input.ref || input.region)) throw new Error('Full-page capture cannot use a ref or region.');

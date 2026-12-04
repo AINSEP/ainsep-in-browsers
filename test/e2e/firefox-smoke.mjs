@@ -99,12 +99,10 @@ try {
   const entry = join(native, 'ainsep.mjs');
   const { installPlan, registerBrowser } = await import(pathToFileURL(join(native, 'install.mjs')));
   const { encodeMessage, readMessages } = await import(pathToFileURL(join(native, 'wire.mjs')));
-  const manifestPath = join(extension, 'manifest.json');
-  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  const manifest = JSON.parse(await readFile(join(extension, 'manifest.json'), 'utf8'));
   const extensionId = manifest.browser_specific_settings.gecko.id;
   assert.equal(manifest.name, 'AINSEP in Firefox');
-  // The two grants in use are the fixture host pregrant and the sidebar's explicit tab share.
-  await writeFile(manifestPath, JSON.stringify({ ...manifest, host_permissions: ['http://127.0.0.1/*'] }));
+  assert.deepEqual(manifest.host_permissions, ['<all_urls>']);
 
   const preferences = {
     'extensions.webextensions.uuids': JSON.stringify({ [extensionId]: extensionUuid }),
@@ -129,6 +127,7 @@ try {
   fixture.listen(0, '127.0.0.1');
   await once(fixture, 'listening');
   const site = `http://127.0.0.1:${fixture.address().port}/`;
+  const otherSite = site.replace('127.0.0.1', 'localhost');
   const args = ['--no-remote', '--profile', profile];
   if (process.env.AINSEP_FIREFOX_VISIBLE !== '1') args.unshift('--headless');
   firefox = geckodriver
@@ -263,8 +262,30 @@ try {
   assert.equal(serverInfo.version, manifest.version);
   const { tools } = await rpc('tools/list');
   assert.ok(tools.some(({ name }) => name === 'browser_click'));
+  assert.ok(tools.some(({ name }) => name === 'browser_open'));
   assert.ok(tools.every(({ name }) => name !== 'browser_hover' && name !== 'browser_dialog'));
   assert.deepEqual((await call('browser_list_tabs', {})).tabs, []);
+  const opened = await call('browser_open', { url: otherSite });
+  assert.ok(opened.opened && opened.shared);
+  const openedId = opened.tabId;
+  const openedRef = await retry(async () => {
+    const snapshot = await call('browser_snapshot', { tabId: openedId });
+    return snapshot.frames[0].elements.find(({ label }) => label === 'Apply fixture change')?.ref;
+  }, 'snapshot the agent-opened Firefox tab');
+  assert.equal((await call('browser_click', { tabId: openedId, ref: openedRef })).dispatched, true);
+  assert.equal((await call('browser_verify', {
+    tabId: openedId, condition: 'text_present', query: 'AINSEP changed the page',
+  })).conditionMet, true);
+  const moved = site + 'other';
+  assert.equal((await call('browser_navigate', { tabId: openedId, url: moved })).dispatched, true);
+  const sharedAt = async (url) => (await call('browser_list_tabs', {})).tabs.some(({ tabId, url: current }) =>
+    tabId === openedId && current === url);
+  await retry(() => sharedAt(moved), 'Firefox navigation across origins');
+  for (const [direction, url] of [['back', otherSite], ['forward', moved], ['reload', moved]]) {
+    assert.equal((await call('browser_history', { tabId: openedId, direction })).dispatched, true);
+    await retry(() => sharedAt(url), `Firefox history ${direction}`);
+  }
+  assert.equal((await call('browser_tab', { tabId: openedId, action: 'close' })).disposed, true);
   await retry(() => ui(`(async () => {
     const target = (await browser.tabs.query({})).find(tab => tab.url === ${JSON.stringify(site)});
     if (!target) return false;
@@ -291,16 +312,8 @@ try {
   const snapshot = await call('browser_snapshot', { tabId });
   const target = snapshot.frames[0].elements.find(({ label }) => label === 'Apply fixture change');
   assert.ok(target?.ref);
-  const click = call('browser_click', { tabId, ref: target.ref });
-  void click.catch(() => {});
-  const clickReviewVisible = () => ui(`(() => {
-    const review = document.querySelector('#reviews');
-    return review.textContent.includes('Apply fixture change') && review.getClientRects().length > 0;
-  })()`);
-  await retry(clickReviewVisible, 'Firefox click approval');
   assert.equal(await protocol.evaluate(page, "document.querySelector('output').textContent"), 'Waiting');
-  await ui("[...document.querySelectorAll('#reviews button')].find(button => button.textContent === 'Allow once').click(); true", true);
-  assert.equal((await click).dispatched, true);
+  assert.equal((await call('browser_click', { tabId, ref: target.ref })).dispatched, true);
   assert.equal(await protocol.evaluate(page, "document.querySelector('output').textContent"), 'AINSEP changed the page');
   const verified = await call('browser_verify', { tabId, condition: 'text_present', query: 'AINSEP changed the page' });
   assert.equal(verified.conditionMet, true);
@@ -313,20 +326,15 @@ try {
   await retry(async () => (await call('browser_handoff', { tabId, action: 'status' })).status === 'ready', 'resume the Firefox session');
   await protocol.send('browsingContext.reload', { context: page, wait: 'complete' });
   await assert.rejects(call('browser_click', { tabId, ref: target.ref }), /reference|changed/);
-  const nextSnapshot = await call('browser_snapshot', { tabId });
-  const nextRef = nextSnapshot.frames[0].elements.find(({ label }) => label === 'Apply fixture change').ref;
-  const interruptedClick = assert.rejects(call('browser_click', { tabId, ref: nextRef }), /disconnect|cancel|closed/i);
-  await retry(clickReviewVisible, 'a pending approval before the native host exits');
   assert.equal(await protocol.evaluate(page, "document.querySelector('output').textContent"), 'Waiting');
   const hostProcess = spawnSync('ps', ['-ww', '-p', String(firstNativePid), '-o', 'command='], { encoding: 'utf8' });
   assert.equal(hostProcess.status, 0);
   assert.ok(hostProcess.stdout.includes(entry) && hostProcess.stdout.includes(profileAlias));
   process.kill(firstNativePid, 'SIGTERM');
-  await interruptedClick;
   const reconnected = await retry(async () => {
     const nextNativePid = Number(await readFile(nativePidFile, 'utf8'));
     if (!Number.isSafeInteger(nextNativePid) || nextNativePid <= 1 || nextNativePid === firstNativePid) return;
-    if (!await ui("document.querySelector('#connection-status').textContent === 'Connected' && document.querySelector('#reviews').hidden")) return;
+    if (!await ui("document.querySelector('#connection-status').textContent === 'Connected'")) return;
     return call('browser_list_tabs', {});
   }, 'the Firefox native host to reconnect');
   assert.deepEqual(reconnected.tabs, []);
@@ -334,14 +342,12 @@ try {
   await openPane('credentials');
   assert.equal((await shareFixture()).tabId, tabId);
   await assertPane('credentials');
-  console.log('Firefox reconnected after its native host exited, cleared the pending review, and required a fresh share.');
+  console.log('Firefox reconnected after its native host exited and accepted a fresh share.');
   const repeatSnapshot = await call('browser_snapshot', { tabId });
   const repeatRef = repeatSnapshot.frames[0].elements.find(({ label }) => label === 'Apply fixture change').ref;
-  const declinedClick = assert.rejects(call('browser_click', { tabId, ref: repeatRef }), /declin|cancel/i);
-  await retry(clickReviewVisible, 'Firefox click approval while credentials are shown');
-  await ui("[...document.querySelectorAll('#reviews button')].find(button => button.textContent === 'Decline').click(); true", true);
-  await declinedClick;
-  assert.equal(await protocol.evaluate(page, "document.querySelector('output').textContent"), 'Waiting');
+  assert.equal((await call('browser_click', { tabId, ref: repeatRef })).dispatched, true);
+  assert.equal(await protocol.evaluate(page, "document.querySelector('output').textContent"), 'AINSEP changed the page');
+  assert.equal(await ui("document.querySelector('#reviews').hidden"), true);
   await ui("document.querySelector('#stop').click(); true", true);
   await retry(async () => !(await call('browser_list_tabs', {})).tabs.length, 'Firefox Stop releases the tab');
   await openPane('settings');
@@ -349,7 +355,7 @@ try {
   await retry(() => ui(`browser.storage.local.get('ainsep-companion-enabled').then(settings =>
     settings['ainsep-companion-enabled'] === false && document.querySelector('#connection-status').textContent === 'Disconnected')`),
     'Firefox to turn off companion reconnect');
-  console.log(`Firefox smoke passed. ${tools.length} MCP tools, sidebar navigation, native reconnect, tab sharing, approved and declined writes, stale reference rejection, and Stop.`);
+  console.log(`Firefox smoke passed. ${tools.length} MCP tools, sidebar navigation, native reconnect, agent-opened tabs, cross-site history, writes, stale reference rejection, and Stop.`);
 } catch (error) {
   if (logs) console.error(logs);
   throw error;

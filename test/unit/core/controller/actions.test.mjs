@@ -16,10 +16,7 @@ function actionPage(browser, t) {
       case 'scroll-inspect':
         return { label: 'Fixture pane' };
       case 'scroll':
-      case 'history':
         return { dispatched: true };
-      case 'history-inspect':
-        return { url: origin + '/start' };
       default:
         return original(id, documentId, input);
     }
@@ -127,8 +124,9 @@ test('scroll, history, navigation and tab management decline without browser sid
   const { controller, browser, call, approve, child, root, tab } = await controllerFixture(t);
   const page = actionPage(browser, t);
   const navigate = t.mock.fn();
+  const reload = t.mock.fn();
   const focus = t.mock.fn();
-  Object.assign(browser, { navigate, focusTab: focus });
+  Object.assign(browser, { navigate, reload, focusTab: focus });
   const commands = [
     ['browser_scroll', { direction: 'down' }, 'Scrolling declined, cancelled, or timed out.'],
     ['browser_history', { direction: 'reload' }, 'Navigation declined, cancelled, or timed out.'],
@@ -142,6 +140,7 @@ test('scroll, history, navigation and tab management decline without browser sid
     await rejected;
   }
   assert.equal(navigate.mock.callCount(), 0, 'do not navigate after decline');
+  assert.equal(reload.mock.callCount(), 0, 'do not reload after decline');
   assert.equal(focus.mock.callCount(), 0, 'do not focus a tab after decline');
   assert.ok(
     page.execute.mock.calls.every(({ arguments: args }) => args[2].kind.endsWith('-inspect')),

@@ -17,12 +17,12 @@ const capabilities = {
     toolOverrides: {
       browser_click: {
         hiddenArguments: ['gesture'],
-        description: 'Ask the user to approve clicking an element from the latest snapshot.',
+        description: 'Click an element from the latest snapshot.',
       },
       browser_press: {
         hiddenArguments: ['native', 'shift'],
         excludedKeys: ['Tab', 'Backspace', 'Delete'],
-        description: 'Request approval to send a supported key to an element from the latest snapshot.',
+        description: 'Send a supported key to an element from the latest snapshot.',
       },
       browser_batch: { filterBatchSteps: true },
     },

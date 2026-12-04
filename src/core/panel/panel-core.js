@@ -210,20 +210,8 @@ async function shareEmbedded(tabId, frame) {
   }
 }
 
-// A site approval asks for host access inside the click, because browsers grant it only during a user gesture.
-async function review(approvalId, allow, siteOrigin) {
-  try {
-    const approved = allow && siteOrigin ? await requestSiteAccess(siteOrigin) : allow;
-    await send('review', { approvalId, allow: approved });
-  } catch (error) {
-    notice(error);
-  }
-}
-
-async function requestSiteAccess(origin) {
-  const granted = await ports.permissions.request({ origins: [permissionOrigin(new URL(origin))] });
-  if (!granted) notice('The browser did not grant access to this site.');
-  return granted === true;
+function review(approvalId, allow) {
+  send('review', { approvalId, allow }).catch(notice);
 }
 
 function bindControls() {

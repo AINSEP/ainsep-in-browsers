@@ -1,6 +1,6 @@
 import { maxAttachmentBytes } from '../../protocol/limits.js';
 import { webUrl } from '../urls.js';
-import { cancelApprovals, cancelTabApprovals } from './approvals.js';
+import { cancelTabApprovals } from './approvals.js';
 
 const maxSessions = 24;
 
@@ -28,18 +28,16 @@ export function release(context, tabId) {
   onChange();
 }
 
-export function releaseIfCurrent(context, tabId, state) {
+function releaseIfCurrent(context, tabId, state) {
   if (context.tabs.get(tabId) === state) release(context, tabId);
 }
 
 export function disconnect(context, owner) {
-  const { clients, browser, requests, tabs, siteGrants, onChange } = context;
+  const { clients, browser, requests, tabs, onChange } = context;
   clients.delete(owner);
   browser.forgetOwner?.(owner);
   requests.delete(owner);
-  siteGrants.delete(owner);
   for (const [tabId, tab] of tabs) if (tab.owner === owner) release(context, tabId);
-  cancelApprovals(context, (pending) => pending.owner === owner);
   onChange();
 }
 
@@ -51,14 +49,12 @@ export function connect(context, owner, label) {
 }
 
 export function stop(context) {
-  const { requests, tabs, siteGrants } = context;
+  const { requests, tabs } = context;
   context.paused = true;
   context.stopEpoch++;
   requests.clear();
-  siteGrants.clear();
   for (const id of tabs.keys()) release(context, id);
-  cancelApprovals(context, () => true);
-  record(context, 'Stopped. All shared tabs and site approvals were released.');
+  record(context, 'Stopped. All shared tabs were released.');
 }
 
 export async function getShared(context, owner, tabId) {
@@ -66,14 +62,28 @@ export async function getShared(context, owner, tabId) {
   const state = tabs.get(tabId);
   if (context.paused || !clients.has(owner) || state?.owner !== owner)
     throw new Error('This tab is not shared with your session.');
-  const current = await browser.tab(tabId);
-  const url = webUrl(current.url);
-  if (!url || url.origin !== state.origin || !(await browser.hasAccess(url))) {
+  const { tab, url } = await readSharedTab(context, tabId, state);
+  if (!url || !(await browser.hasAccess(url))) {
     releaseIfCurrent(context, tabId, state);
-    throw new Error('The tab changed sites or access was revoked. Share it again in Ainsep.');
+    throw new Error('The tab left the web or access was revoked. Share it again in AINSEP.');
   }
   if (tabs.get(tabId) !== state || context.paused) throw new Error('The tab was released.');
-  return { state, url, tab: current };
+  if (url.origin !== state.origin) tabChanged(context, tabId, { url: url.href });
+  return { state, url, tab };
+}
+
+async function readSharedTab(context, tabId, state) {
+  let tab;
+  try {
+    tab = await context.browser.tab(tabId);
+  } catch (error) {
+    releaseIfCurrent(context, tabId, state);
+    throw error;
+  }
+  const url = webUrl(tab.url);
+  // Firefox can report a provisional about:blank while switching processes for a web navigation.
+  if (!url && tab.status === 'loading') throw new Error('The page is still changing. Try again once it loads.');
+  return { tab, url };
 }
 
 export async function share(context, { tabId, origin, owner, panel, transfer }, canCommit) {
@@ -102,7 +112,7 @@ export async function share(context, { tabId, origin, owner, panel, transfer }, 
     framesRevision: 0,
     documentAbort: new AbortController(),
   });
-  requests.delete(owner);
+  if (panel !== owner) requests.delete(owner);
   record(context, `Shared ${url.origin} with ${clients.get(owner)}.`);
   return true;
 }
@@ -115,10 +125,13 @@ export function tabChanged(context, tabId, change) {
   const { tabs, onInvalidated, onChange } = context;
   const state = tabs.get(tabId);
   if (!state || !(change.url || change.status === 'loading')) return;
-  if (change.url && webUrl(change.url)?.origin !== state.origin) {
-    release(context, tabId);
-    record(context, 'Released a tab that moved to a different site.');
-    return;
+  if (change.url) {
+    const url = webUrl(change.url);
+    if (!url) {
+      release(context, tabId);
+      return;
+    }
+    state.origin = url.origin;
   }
   invalidateDocument(state);
   state.refs = new Map();
@@ -241,14 +254,13 @@ export function stateFor(context, panel, active) {
       attachments: [...(share?.files.values() ?? [])].map(({ name }) => name),
     },
     requests: [...requests].map(([id, label]) => ({ id, label })),
-    approvals: [...approvals].map(([id, { description, origin, label, preview, points, site }]) => ({
+    approvals: [...approvals].map(([id, { description, origin, label, preview, points }]) => ({
       id,
       description,
       origin,
       label,
       preview,
       points,
-      ...(site && { site }),
     })),
     handoffs: [...tabs.values()].flatMap((tab) => (tab.handoff ? [tab.handoff] : [])),
   };

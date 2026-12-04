@@ -121,15 +121,13 @@ const directory = await realpath(await mkdtemp('/tmp/ainsep-chrome-'));
 const profile = directory + '/profile';
 const extension = directory + '/extension';
 await cp(process.env.AINSEP_EXTENSION_DIR ?? fileURLToPath(new URL('../../dist/chrome', import.meta.url)), extension, { recursive: true });
-// The isolated fixture has a pre-granted origin. Real users get Chrome's permission dialog.
 const manifest = JSON.parse(await readFile(extension + '/manifest.json', 'utf8'));
+assert.deepEqual(manifest.host_permissions, ['<all_urls>']);
 // Chrome derives an unpacked extension's ID from its path. Some Chromium builds run
 // component extensions whose workers are also named background.js, so match by ID.
 const identity = manifest.key ? Buffer.from(manifest.key, 'base64') : extension;
 const unpackedId = [...createHash('sha256').update(identity).digest('hex').slice(0, 32)]
   .map((digit) => String.fromCharCode(97 + Number.parseInt(digit, 16))).join('');
-manifest.host_permissions = ['http://127.0.0.1/*'];
-await writeFile(extension + '/manifest.json', JSON.stringify(manifest));
 const embeddedFixture = http.createServer((request, response) => {
   response.setHeader('Content-Type', 'text/html; charset=utf-8');
   response.end(`<!doctype html><title>Peer Frame</title><button onclick="parent.postMessage({pressed:true,trusted:event.isTrusted}, '*')">Peer frame button</button>
@@ -243,6 +241,7 @@ const fixture = http.createServer((request, response) => {
 fixture.listen(0, '127.0.0.1');
 await once(fixture, 'listening');
 const web = `http://127.0.0.1:${fixture.address().port}`;
+const otherSite = web.replace('127.0.0.1', 'localhost');
 const chromeArgs = [
   ...(process.env.AINSEP_CHROME_VISIBLE === '1' ? [] : ['--headless=new']),
   '--disable-gpu', '--enable-logging=stderr', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run',
@@ -278,7 +277,7 @@ async function clickFixtureButton(page, selector) {
   await page.command('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
 }
 
-async function verifyManualCaption({ run, panel, page, ref }) {
+async function verifyManualCaption({ run, page, ref }) {
   const selector = "document.querySelector('#review-order')";
   const message = /Complete this action manually/;
   assert.match((await run('browser_click', { ref })).error, message);
@@ -286,12 +285,26 @@ async function verifyManualCaption({ run, panel, page, ref }) {
   assert.equal(await page(`${selector}.dataset.clicked`), undefined);
 
   await page(`${selector}.textContent = 'View details'`);
-  const pending = run('browser_click', { ref });
-  await retry(() => panel("document.querySelector('#reviews').textContent.includes('Review order')"), 'caption change approval');
+  assert.equal((await run('browser_click', { ref })).result.dispatched, true);
+  await page(`delete ${selector}.dataset.clicked`);
   await page(`${selector}.textContent = 'Place order'`);
-  await panel("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Allow once').click()");
-  assert.match((await pending).error, message);
+  assert.match((await run('browser_click', { ref })).error, message);
   assert.equal(await page(`${selector}.dataset.clicked`), undefined);
+}
+
+async function screenshotPixels(panel, capture, points) {
+  const image = capture.content.find(({ type }) => type === 'image');
+  assert.ok(image, 'the MCP result contains the masked image');
+  return panel(`(async () => {
+    const bytes = Uint8Array.from(atob(${JSON.stringify(image.data)}), character => character.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: ${JSON.stringify(image.mimeType)} }));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    context.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    return ${JSON.stringify(points)}.map(([x, y]) =>
+      [...context.getImageData(Math.floor(x * canvas.width), Math.floor(y * canvas.height), 1, 1).data].slice(0, 3));
+  })()`);
 }
 
 let chrome = startChrome('about:blank');
@@ -393,11 +406,9 @@ try {
   assert.equal((await request('share', { tabId, origin: web, transfer: true })).error, undefined);
   const snapshot = (await request('call', { name: 'browser_snapshot', args: { tabId } })).result;
   const ref = snapshot.frames[0].elements.find((element) => element.label === 'Save note').ref;
-  const click = request('call', { name: 'browser_click', args: { tabId, ref } });
-  await retry(() => panel("document.querySelector('#reviews').textContent.includes('Save note')"), 'action review');
   assert.equal(await page("document.querySelector('output').textContent"), 'Ready');
-  await panel("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Allow once').click()");
-  assert.equal((await click).result.dispatched, true);
+  const click = await request('call', { name: 'browser_click', args: { tabId, ref } });
+  assert.equal(click.result?.dispatched, true, click.error);
   assert.equal(await page("document.querySelector('output').textContent"), 'Saved');
 
   await panel(`(() => {
@@ -410,27 +421,21 @@ try {
   await retry(() => panel("document.querySelector('#attachment-names').textContent === 'note.txt'"), 'file selected from the sidebar');
   const attachments = (await request('call', { name: 'browser_list_attachments', args: { tabId } })).result.files;
   const fileRef = snapshot.frames[0].elements.find((element) => element.role === 'file input').ref;
-  const attach = request('call', { name: 'browser_upload', args: { tabId, ref: fileRef, fileIds: [attachments[0].id] } });
-  await retry(() => panel("document.querySelector('#reviews').textContent.includes('Attach note.txt')"), 'attachment review');
   assert.equal(await page('document.querySelector("input[type=file]").files.length'), 0);
-  await panel("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Allow once').click()");
-  assert.equal((await attach).result.dispatched, true);
+  const attach = await request('call', { name: 'browser_upload', args: { tabId, ref: fileRef, fileIds: [attachments[0].id] } });
+  assert.equal(attach.result?.dispatched, true, attach.error);
   assert.equal(await page('document.querySelector("input[type=file]").files[0].name'), 'note.txt');
   assert.equal(await page('document.querySelector("input[type=file]").files[0].text()'), 'example');
   const dropdown = snapshot.frames[0].elements.find((element) => element.role === 'combobox');
   assert.deepEqual(dropdown.options, ['Design', 'Engineering']);
-  const selection = request('call', { name: 'browser_select', args: { tabId, ref: dropdown.ref, label: 'Engineering' } });
-  await retry(() => panel("document.querySelector('#reviews').textContent.includes('Engineering')"), 'dropdown review');
-  await panel("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Allow once').click()");
-  assert.equal((await selection).result.dispatched, true);
+  const selection = await request('call', { name: 'browser_select', args: { tabId, ref: dropdown.ref, label: 'Engineering' } });
+  assert.equal(selection.result?.dispatched, true, selection.error);
   assert.equal(await page('document.querySelector("select").value'), 'Engineering');
 
   const scrollRef = snapshot.frames[0].elements.find(({ label }) => label === 'Scroll marker').ref;
-  const scroll = request('call', { name: 'browser_scroll', args: { tabId, ref: scrollRef, direction: 'down', pixels: 150 } });
-  await retry(() => panel("document.querySelector('#reviews').textContent.includes('Scroll near')"), 'scroll approval');
   assert.equal(await page("document.querySelector('#scroll-area').scrollTop"), 0);
-  await panel("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Allow once').click()");
-  assert.equal((await scroll).result.deltaY, 150);
+  const scroll = await request('call', { name: 'browser_scroll', args: { tabId, ref: scrollRef, direction: 'down', pixels: 150 } });
+  assert.equal(scroll.result?.deltaY, 150, scroll.error);
   assert.equal(await page("document.querySelector('#scroll-area').scrollTop"), 150);
 
   await page(`(() => {
@@ -440,39 +445,35 @@ try {
       document.querySelector('output').textContent = 'Pressed ' + event.key;
     }, { once: true });
   })()`);
-  const press = request('call', { name: 'browser_press', args: { tabId, ref, key: 'Enter' } });
-  await retry(() => panel("document.querySelector('#reviews').textContent.includes('Press Enter')"), 'keyboard approval');
   assert.equal(await page("document.querySelector('output').textContent"), 'Waiting for key');
-  await panel("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Allow once').click()");
-  assert.equal((await press).result.dispatched, true);
+  const press = await request('call', { name: 'browser_press', args: { tabId, ref, key: 'Enter' } });
+  assert.equal(press.result?.dispatched, true, press.error);
   assert.equal(await page("document.querySelector('output').textContent"), 'Pressed Enter');
 
   const run = (name, args = {}, target = tabId) => request('call', { name, args: { tabId: target, ...args } });
-  async function approve(label, pending) {
-    await retry(() => panel(`document.querySelector('#reviews').textContent.includes(${JSON.stringify(label)})`), label + ' approval');
-    await panel("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Allow once').click()");
+  async function toolResult(pending) {
     const reply = await pending;
     if (reply.error) throw new Error(reply.error);
     return reply.result;
   }
   const latest = (await run('browser_snapshot')).result.frames[0].elements;
   const lookup = (label) => latest.find((element) => element.label === label).ref;
-  await verifyManualCaption({ run, panel, page, ref: lookup('Review order') });
+  await verifyManualCaption({ run, page, ref: lookup('Review order') });
   const preference = await run('browser_element', { ref: lookup('Use saved preference') });
   assert.equal(preference.result?.element.checked, false, preference.error);
-  assert.equal((await approve('Check checkbox', run('browser_check', { ref: lookup('Use saved preference'), checked: true }))).checked, true);
+  assert.equal((await toolResult(run('browser_check', { ref: lookup('Use saved preference'), checked: true }))).checked, true);
   assert.equal(await page("document.querySelector('input[type=checkbox]').checked"), true);
-  await approve('Hover over', run('browser_hover', { ref: lookup('Hover marker') }));
+  await toolResult(run('browser_hover', { ref: lookup('Hover marker') }));
   assert.equal(await page("document.querySelector('#hover-marker').dataset.over"), 'yes');
-  for (const [gesture, verb] of [['click', 'Click'], ['double', 'Double-click'], ['right', 'Right-click']]) {
-    await approve(verb, run('browser_click', { ref: lookup('Hover marker'), gesture }));
+  for (const gesture of ['click', 'double', 'right']) {
+    await toolResult(run('browser_click', { ref: lookup('Hover marker'), gesture }));
     assert.equal(await page(`document.querySelector('#hover-marker').dataset[${JSON.stringify(gesture)}]`), 'yes');
   }
-  await approve('Drag', run('browser_drag', { ref: lookup('Card'), targetRef: lookup('Drop marker') }));
+  await toolResult(run('browser_drag', { ref: lookup('Card'), targetRef: lookup('Drop marker') }));
   await retry(() => page("document.querySelector('#drop-marker').dataset.drop === 'card'"), 'trusted HTML5 drop');
-  await approve('Click', run('browser_click', { ref: lookup('Shadow action'), gesture: 'click' }));
+  await toolResult(run('browser_click', { ref: lookup('Shadow action'), gesture: 'click' }));
   assert.equal(await page("document.body.dataset.shadow"), 'trusted');
-  await approve('Replace text', run('browser_type', { ref: lookup('Shadow entry'), text: 'Ainsep shadow fixture' }));
+  await toolResult(run('browser_type', { ref: lookup('Shadow entry'), text: 'Ainsep shadow fixture' }));
   assert.equal(await page("document.querySelector('#open-shadow').shadowRoot.querySelector('input').value"), 'Ainsep shadow fixture');
 
   const found = (await run('browser_find', { query: 'Save note' })).result;
@@ -496,26 +497,26 @@ try {
   assert.equal(readings.entries.length, 2);
 
   assert.equal((await run('browser_dialog', { action: 'watch' })).result.watching, true);
-  const watchedCapture = await approve('Share this masked screenshot', run('browser_screenshot'));
+  const watchedCapture = await toolResult(run('browser_screenshot'));
   assert.ok(watchedCapture.regionsMasked >= 4);
   assert.ok(watchedCapture.image.data.length > 100);
   await page(`document.querySelector('button').onclick = () => {
     document.querySelector('output').textContent = confirm('Keep this fixture note?') ? 'Dialog approved' : 'Dialog dismissed';
   }; true`);
-  const dialogClick = await approve('Click button', run('browser_click', { ref: lookup('Save note') }));
+  const dialogClick = await toolResult(run('browser_click', { ref: lookup('Save note') }));
   assert.equal(dialogClick.requiresDialog, true);
   await retry(async () => (await run('browser_dialog', { action: 'status' })).result?.dialog?.type === 'confirm', 'native confirm opened');
-  assert.equal((await approve('Accept confirm', run('browser_dialog', { action: 'accept' }))).accepted, true);
+  assert.equal((await toolResult(run('browser_dialog', { action: 'accept' }))).accepted, true);
   await retry(() => page("document.querySelector('output').textContent === 'Dialog approved'"), 'native confirm accepted');
-  for (const [tool, args, review] of [
-    ['browser_click', { gesture: 'click' }, 'Click “Save note”'],
-    ['browser_press', { key: 'Enter', native: true }, 'using native keyboard input'],
+  for (const [tool, args] of [
+    ['browser_click', { gesture: 'click' }],
+    ['browser_press', { key: 'Enter', native: true }],
   ]) {
-    const receipt = await approve(review, run(tool, { ref: lookup('Save note'), ...args }));
+    const receipt = await toolResult(run(tool, { ref: lookup('Save note'), ...args }));
     assert.equal(receipt.dispatched, 'queued');
     assert.equal(receipt.requiresDialog, true);
     assert.equal((await run('browser_dialog', { action: 'status' })).result.dialog?.type, 'confirm');
-    assert.equal((await approve('Dismiss confirm', run('browser_dialog', { action: 'dismiss' }))).accepted, false);
+    assert.equal((await toolResult(run('browser_dialog', { action: 'dismiss' }))).accepted, false);
     await retry(() => page("document.querySelector('output').textContent === 'Dialog dismissed'"), 'native input dialog dismissed');
     assert.equal((await run('browser_dialog', { action: 'status' })).result.watching, true);
     await page("document.querySelector('output').textContent = 'Ready'");
@@ -532,12 +533,12 @@ try {
   const peerRef = embedded.elements.find(({ label }) => label === 'Peer frame button').ref;
   const scopedText = (await run('browser_find', { frameId: embedded.frameId, query: 'Peer frame text' })).result;
   assert.ok(scopedText.matches.length);
-  await approve('Click button', run('browser_click', { ref: peerRef }));
-  await retry(() => page("document.body.dataset.peer === 'clicked'"), 'approved input in embedded frame');
-  await approve('Click', run('browser_click', { ref: peerRef, gesture: 'click' }));
+  await toolResult(run('browser_click', { ref: peerRef }));
+  await retry(() => page("document.body.dataset.peer === 'clicked'"), 'input in embedded frame');
+  await toolResult(run('browser_click', { ref: peerRef, gesture: 'click' }));
   await retry(() => page("document.body.dataset.peer === 'trusted'"), 'trusted input in embedded frame');
   await page("document.querySelector('#peer-frame').style.opacity = '0'; true");
-  await assert.rejects(approve('Click button', run('browser_click', { ref: peerRef })), /hidden or transformed/);
+  await assert.rejects(toolResult(run('browser_click', { ref: peerRef })), /hidden or transformed/);
   await page("document.querySelector('#peer-frame').style.opacity = ''; true");
   await page(`document.querySelector('#peer-frame').src = ${JSON.stringify(peer + '/replacement')}; true`);
   await retry(async () => (await request('state')).result.embeds.some((entry) => entry.origin === peer
@@ -555,12 +556,11 @@ try {
   assert.ok(Object.values(observed.result.console.levels).some((count) => count > 0));
   assert.doesNotMatch(JSON.stringify(observed), /fixture_private_canary_297/);
   const detailed = run('browser_diagnostics', { detail: true, durationMs: 1200 });
-  await retry(() => panel("document.querySelector('#reviews').textContent.includes('individual console')"), 'detailed diagnostics approval');
   await page(`(() => {
     const timer = setInterval(() => { console.info('fixture_detail_canary'); void fetch('/fixture-missing?secret=fixture_detail_canary'); }, 150);
     setTimeout(() => clearInterval(timer), 1500);
   })()`);
-  const detailResult = await approve('individual console', detailed);
+  const detailResult = await toolResult(detailed);
   assert.ok(detailResult.detail.console.some(({ level, elapsedMs }) => level === 'info' && elapsedMs >= 0));
   assert.ok(detailResult.detail.network.some(({ status }) => status === 404));
   assert.doesNotMatch(JSON.stringify(detailResult), /fixture_detail_canary|fixture-missing/);
@@ -576,34 +576,19 @@ try {
     assert.ok((await realpath(info.filename)).startsWith(await realpath(downloadDir) + '/'), 'Chrome writes the artifact inside the isolated fixture');
     return readFile(info.filename);
   }
-  const file = await approve('Save the file', run('browser_download', { url: web + '/fixture-download' }));
+  const file = await toolResult(run('browser_download', { url: otherSite + '/fixture-download' }));
   assert.equal((await verifyDownload(file)).toString(), 'Ainsep controlled fixture bytes');
-  const pdf = await approve('Save a PDF', run('browser_pdf'));
+  const pdf = await toolResult(run('browser_pdf'));
   const printed = await verifyDownload(pdf);
   assert.equal(printed.subarray(0, 4).toString(), '%PDF');
   assert.ok(printed.length > 500);
 
-  const siteReview = "document.querySelector('#reviews').textContent.includes('let this session open other pages')";
-  const protectedOpen = run('browser_tab', { action: 'open', url: web.replace('127.0.0.1', 'localhost') });
-  await retry(() => panel(siteReview), 'cross-site approval');
-  await panel("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Decline').click()");
-  assert.match((await protectedOpen).error, /Site approval declined/);
-  const opened = await approve('in an AINSEP tab', run('browser_tab', { action: 'open', url: web + '/new-tab' }));
+  const opened = await toolResult(run('browser_tab', { action: 'open', url: otherSite + '/new-tab' }));
   assert.ok(opened.shared && opened.grouped);
-  assert.equal((await approve('Focus', run('browser_tab', { action: 'focus' }, opened.tabId))).focused, true);
-  assert.equal((await approve('Close', run('browser_tab', { action: 'close' }, opened.tabId))).disposed, true);
-  // An agent opens a site by itself. The first open asks once for the site, and Allow site requests host access in the click.
-  const agentOpen = request('call', { name: 'browser_open', args: { url: web + '/new-tab' } });
-  await retry(() => panel(siteReview), 'site approval');
-  await panel("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Allow site').click()", true);
-  const agentTab = await agentOpen;
-  assert.ok(agentTab.result?.shared && agentTab.result.grouped, agentTab.error);
-  assert.ok((await run('browser_snapshot', {}, agentTab.result.tabId)).result.frames.length > 0);
-  const reopened = await request('call', { name: 'browser_open', args: { url: web + '/new-tab' } });
-  assert.ok(reopened.result?.shared, 'an approved site opens again without another review');
-  for (const id of [agentTab.result.tabId, reopened.result.tabId]) {
-    assert.equal((await approve('Close', run('browser_tab', { action: 'close' }, id))).disposed, true);
-  }
+  const listing = await toolResult(request('call', { name: 'browser_list_tabs' }));
+  assert.deepEqual(listing.tabs.find(({ tabId }) => tabId === opened.tabId), { tabId: opened.tabId, url: otherSite + '/new-tab' });
+  assert.equal((await toolResult(run('browser_tab', { action: 'focus' }, opened.tabId))).focused, true);
+  assert.equal((await toolResult(run('browser_tab', { action: 'close' }, opened.tabId))).disposed, true);
   await panel(`chrome.tabs.update(${tabId},{active:true})`);
 
   assert.equal((await request('workflow-record', { tabId })).error, undefined);
@@ -616,11 +601,9 @@ try {
   assert.equal(recipe.steps.length, 1);
   assert.equal(recipe.steps[0].label, 'Save note');
   await page("document.querySelector('output').textContent = 'Ready'");
-  const replay = request('workflow-run', { workflowId: recipe.id, tabId });
-  await retry(() => panel("document.querySelector('#reviews').textContent.includes('Save note')"), 'recorded workflow approval');
   assert.equal(await page("document.querySelector('output').textContent"), 'Ready');
-  await panel("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Allow once').click()");
-  assert.equal((await replay).result.steps, 1);
+  const replay = await request('workflow-run', { workflowId: recipe.id, tabId });
+  assert.equal(replay.result?.steps, 1, replay.error);
   assert.equal(await page("document.querySelector('output').textContent"), 'Saved');
 
   assert.equal((await run('browser_handoff', { action: 'request', reason: 'manual' })).result.status, 'waiting_for_user');
@@ -643,23 +626,24 @@ try {
   const changedRef = changedSnapshot.frames[0].elements.find(({ label }) => label === 'Different action').ref;
   await page("document.querySelector('button').textContent = 'Changed again'");
   assert.match((await request('call', { name: 'browser_click', args: { tabId, ref: changedRef } })).error, /target changed/);
-  await page("location.href = '/other'; true").catch(() => {});
-  await retry(() => page("location.pathname === '/other' && document.readyState === 'complete'"), 'navigation');
+  const navigation = await toolResult(run('browser_navigate', { url: otherSite + '/other' }));
+  assert.equal(navigation.dispatched, true);
+  await retry(() => page(`location.href === ${JSON.stringify(otherSite + '/other')} && document.readyState === 'complete'`), 'cross-site navigation');
   assert.match((await request('call', { name: 'browser_click', args: { tabId, ref } })).error, /Stale/);
-  for (const [direction, path] of [['back', '/'], ['forward', '/other'], ['reload', '/other']]) {
-    const oldDocument = await page('performance.timeOrigin');
-    const command = request('call', { name: 'browser_history', args: { tabId, direction } });
-    await retry(() => panel(`document.querySelector('#reviews').textContent.includes(${JSON.stringify(direction === 'reload' ? 'Reload' : 'Go ' + direction)})`),
-      `history ${direction} approval`);
-    await panel("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Allow once').click()");
-    const completed = await command;
-    assert.equal(completed.result?.dispatched, 'queued', completed.error);
-    await retry(() => page(`location.pathname === ${JSON.stringify(path)} && document.readyState === 'complete'
-      && performance.timeOrigin !== ${oldDocument}`), `history ${direction}`);
+  for (const [direction, url] of [['back', web + '/'], ['forward', otherSite + '/other'], ['reload', otherSite + '/other']]) {
+    if (direction === 'reload') await page('globalThis.beforeReload = true');
+    const completed = await toolResult(run('browser_history', { direction }));
+    assert.equal(completed.dispatched, true);
+    await retry(() => page(`location.href === ${JSON.stringify(url)} && document.readyState === 'complete'
+      && !globalThis.beforeReload`), `history ${direction}`);
+    const shared = await toolResult(request('call', { name: 'browser_list_tabs' }));
+    assert.deepEqual(shared.tabs, [{ tabId, url }], 'retain the share through history traversal');
   }
   await panel("document.querySelector('#stop').click()");
   await retry(async () => (await request('call', { name: 'browser_list_tabs' })).result.paused, 'Stop');
   assert.deepEqual((await request('call', { name: 'browser_list_tabs' })).result.tabs, []);
+  await page.command('Page.navigate', { url: web + '/other' });
+  await retry(() => page(`location.href === ${JSON.stringify(web + '/other')} && document.readyState === 'complete'`), 'native-client fixture');
 
   const companion = fileURLToPath(new URL('../../src/companion/ainsep.mjs', import.meta.url));
   const extensionId = new URL(worker.url).hostname;
@@ -699,6 +683,22 @@ try {
   await rpc('initialize', { protocolVersion: '2025-11-25', clientInfo: { name: 'DoItForMe', version: '1.0.0' } });
   assert.equal((await rpc('tools/list')).tools.length, platformTools('chrome').length);
   assert.deepEqual((await tool('browser_list_tabs')).structuredContent.tabs, []);
+  const openedSite = (await tool('browser_open', { url: web + '/fixture-redirect' })).structuredContent;
+  assert.ok(openedSite?.opened && openedSite.shared && openedSite.grouped);
+  await retry(async () => {
+    const result = await tool('browser_list_tabs');
+    return result.structuredContent.tabs.some(({ tabId, url }) => tabId === openedSite.tabId && url === otherSite + '/');
+  }, 'the agent-opened tab follows the redirect');
+  const openedRef = await retry(async () => {
+    const result = await tool('browser_snapshot', { tabId: openedSite.tabId });
+    return result.structuredContent?.frames[0]?.elements.find(({ label }) => label === 'Save note')?.ref;
+  }, 'snapshot the agent-opened tab');
+  const openedClick = await tool('browser_click', { tabId: openedSite.tabId, ref: openedRef });
+  assert.equal(openedClick.structuredContent?.dispatched, true, openedClick.content[0].text);
+  const written = await tool('browser_verify', { tabId: openedSite.tabId, condition: 'text_present', query: 'Saved' });
+  assert.equal(written.structuredContent.conditionMet, true);
+  const closed = await tool('browser_tab', { tabId: openedSite.tabId, action: 'close' });
+  assert.equal(closed.structuredContent.disposed, true);
   await panel("document.querySelector('#chat-tab').click()");
   await page("globalThis.titleNoise = setInterval(() => { document.title = 'Ainsep fixture ' + performance.now(); }, 20); true");
   assert.equal((await tool('browser_request_tab')).structuredContent.status, 'waiting_for_user');
@@ -716,45 +716,29 @@ try {
   ] });
   assert.equal(remoteBatch.structuredContent?.complete, true, JSON.stringify(remoteBatch));
   assert.equal(remoteBatch.structuredContent.entries[0].result.element.label, 'Save note');
-  const remoteClick = tool('browser_click', { tabId, ref: remoteRef });
-  await retry(() => panel("document.querySelector('#reviews').textContent.includes('Save note')"), 'external action review');
-  await panel("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Allow once').click()");
-  assert.equal((await remoteClick).structuredContent.dispatched, true);
+  const remoteClick = await tool('browser_click', { tabId, ref: remoteRef });
+  assert.equal(remoteClick.structuredContent.dispatched, true);
   assert.equal(await page("document.querySelector('output').textContent"), 'Saved');
-  const checkboxRef = remoteSnapshot.frames[0].elements.find((element) => element.label === 'Use saved preference').ref;
+  const unknownRef = remoteRef.replace(/:\d+$/, ':999');
   await page("document.querySelector('output').textContent = 'Ready'; document.querySelector('input[type=checkbox]').checked = false");
-  const partialBatch = tool('browser_batch', { steps: [
+  const partialBatch = await tool('browser_batch', { steps: [
     { name: 'browser_click', arguments: { tabId, ref: remoteRef } },
-    { name: 'browser_check', arguments: { tabId, ref: checkboxRef, checked: true } },
+    { name: 'browser_check', arguments: { tabId, ref: unknownRef, checked: true } },
   ] });
-  await retry(() => panel("document.querySelector('#reviews').textContent.includes('Save note')"), 'first MCP batch review');
-  await panel("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Allow once').click()");
-  await retry(() => panel("document.querySelector('#reviews').textContent.includes('Use saved preference')"), 'second MCP batch review');
-  await panel("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Decline').click()");
-  const declinedBatch = await partialBatch;
-  assert.equal(declinedBatch.isError, undefined);
-  assert.equal(declinedBatch.structuredContent.complete, false);
-  assert.equal(declinedBatch.structuredContent.failedTool, 'browser_check');
-  assert.equal(declinedBatch.structuredContent.error, 'Action declined, cancelled, or timed out.');
-  assert.deepEqual(declinedBatch.structuredContent.entries.map(({ name, result }) => [name, result.dispatched]), [['browser_click', true]]);
+  assert.equal(partialBatch.isError, undefined);
+  assert.equal(partialBatch.structuredContent.complete, false);
+  assert.equal(partialBatch.structuredContent.failedTool, 'browser_check');
+  assert.match(partialBatch.structuredContent.error, /Stale or unknown element reference/);
+  assert.deepEqual(partialBatch.structuredContent.entries.map(({ name, result }) => [name, result.dispatched]), [['browser_click', true]]);
   assert.equal(await page("document.querySelector('output').textContent"), 'Saved');
   assert.equal(await page("document.querySelector('input[type=checkbox]').checked"), false);
-  const screenshot = tool('browser_screenshot', { tabId, imageBytes: 128_000 });
-  await retry(() => panel("document.querySelector('#reviews img')?.naturalWidth > 0"), 'masked screenshot preview');
   const field = await page(`(() => {
     const rect = document.querySelector('input[type=password]').getBoundingClientRect();
-    return { x: (rect.left + rect.width / 2) / visualViewport.width, y: (rect.top + rect.height / 2) / visualViewport.height };
+    return [(rect.left + rect.width / 2) / visualViewport.width, (rect.top + rect.height / 2) / visualViewport.height];
   })()`);
-  const color = await panel(`(() => {
-    const image = document.querySelector('#reviews img');
-    const canvas = new OffscreenCanvas(image.naturalWidth, image.naturalHeight);
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(image, 0, 0);
-    return [...ctx.getImageData(${field.x} * canvas.width, ${field.y} * canvas.height, 1, 1).data];
-  })()`);
-  assert.ok(color.slice(0, 3).every((channel, index) => Math.abs(channel - [20, 32, 30][index]) < 18), 'password region is masked in the actual image');
-  await panel("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Allow once').click()");
-  const captured = await screenshot;
+  const captured = await tool('browser_screenshot', { tabId, imageBytes: 128_000 });
+  const [color] = await screenshotPixels(panel, captured, [field]);
+  assert.ok(color.every((channel, index) => Math.abs(channel - [20, 32, 30][index]) < 18), 'password region is masked in the actual image');
   assert.ok(captured.structuredContent.regionsMasked >= 4);
   assert.ok(captured.content.some((block) => block.type === 'image' && block.mimeType === 'image/jpeg' && block.data.length > 100));
   assert.equal(Object.hasOwn(captured.structuredContent, 'image'), false);
@@ -763,19 +747,11 @@ try {
     const r = document.querySelector('input[type=password]').getBoundingClientRect();
     return { x: Math.round(r.left + r.width / 2) - 10, y: Math.round(r.top + r.height / 2) - 10, width:20, height:20 };
   })()`);
-  const crop = tool('browser_screenshot', { tabId, region: cropBounds });
-  await retry(() => panel("document.querySelector('#reviews img')?.naturalWidth > 0"), 'regional screenshot preview');
-  const croppedCenter = await panel(`(() => {
-    const image = document.querySelector('#reviews img');
-    const canvas = new OffscreenCanvas(1, 1);
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(image, Math.floor(image.naturalWidth / 2), Math.floor(image.naturalHeight / 2), 1, 1, 0, 0, 1, 1);
-    return [...ctx.getImageData(0, 0, 1, 1).data];
-  })()`);
-  assert.ok(croppedCenter.slice(0, 3).every((channel, index) => Math.abs(channel - [20, 32, 30][index]) < 18),
-    'the cropped preview still masks the password region');
-  await panel("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Allow once').click()");
-  const cropped = (await crop).structuredContent;
+  const crop = await tool('browser_screenshot', { tabId, region: cropBounds });
+  const [croppedCenter] = await screenshotPixels(panel, crop, [[0.5, 0.5]]);
+  assert.ok(croppedCenter.every((channel, index) => Math.abs(channel - [20, 32, 30][index]) < 18),
+    'the cropped image still masks the password region');
+  const cropped = crop.structuredContent;
   assert.deepEqual(cropped.region, cropBounds);
   assert.ok(cropped.width < captured.structuredContent.width);
   // Font metrics decide whether a neighbouring field's padded mask also touches the crop.
@@ -799,32 +775,16 @@ try {
       beyondViewport: document.querySelector('#offscreen-secret').getBoundingClientRect().top > innerHeight };
   })()`);
   assert.equal(offscreen.beyondViewport, true);
-  const fullPage = tool('browser_screenshot', { tabId, fullPage: true });
-  await Promise.race([
-    retry(() => panel("document.querySelector('#reviews img')?.naturalWidth > 0"), 'masked full-page screenshot preview'),
-    fullPage.then((result) => assert.fail(`Full-page capture finished before approval: ${JSON.stringify(result.structuredContent ?? result.content)}`)),
-  ]);
-  const fullPreview = await panel(`(() => {
-    const image = document.querySelector('#reviews img');
-    const canvas = new OffscreenCanvas(image.naturalWidth, image.naturalHeight);
-    const context = canvas.getContext('2d', { willReadFrequently: true });
-    context.drawImage(image, 0, 0);
-    const colors = ${JSON.stringify([offscreen.field, offscreen.control])}
-      .map(([x, y]) => [...context.getImageData(Math.floor(x * canvas.width), Math.floor(y * canvas.height), 1, 1).data].slice(0, 3));
-    return { colors, data: image.src.split(',')[1] };
-  })()`);
+  const fullImage = await tool('browser_screenshot', { tabId, fullPage: true });
+  const fullColors = await screenshotPixels(panel, fullImage, [offscreen.field, offscreen.control]);
   for (const [index, expected] of [[20, 32, 30], [0, 0, 255]].entries()) {
-    assert.ok(fullPreview.colors[index].every((channel, component) => Math.abs(channel - expected[component]) < 18),
-      `full-page offscreen sample ${index}: ${fullPreview.colors[index]} expected ${expected}`);
+    assert.ok(fullColors[index].every((channel, component) => Math.abs(channel - expected[component]) < 18),
+      `full-page offscreen sample ${index}: ${fullColors[index]} expected ${expected}`);
   }
-  assert.deepEqual(await page('[scrollX, scrollY]'), [0, 117]);
-  await panel("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Allow once').click()");
-  const fullImage = await fullPage;
   assert.equal(fullImage.structuredContent.fullPage, true);
   assert.equal(fullImage.structuredContent.documentSize.height, 2100);
   assert.equal(fullImage.structuredContent.regionsMasked, 1);
   assert.equal(Object.hasOwn(fullImage.structuredContent, 'screenshotId'), false);
-  assert.equal(fullImage.content.find(({ type }) => type === 'image').data, fullPreview.data);
   assert.deepEqual(await page('[scrollX, scrollY]'), [0, 117]);
 
   for (const [variant, expected] of [['fixed', /without fixed, sticky/], ['sticky', /without fixed, sticky/],
@@ -835,7 +795,7 @@ try {
     assert.match(rejected.content[0].text, expected);
     assert.equal(await panel("document.querySelector('#reviews img') === null"), true);
   }
-  console.log(`Chrome full-page capture passed off-screen pixel checks ${JSON.stringify(fullPreview.colors)}, unchanged scroll, and layout rejection before review.`);
+  console.log(`Chrome full-page capture passed off-screen pixel checks ${JSON.stringify(fullColors)}, unchanged scroll, and layout rejection.`);
   await openCaptureFixture('/other');
 
   await panel("document.querySelector('#visual-pointer').checked = true; document.querySelector('#visual-caption').value = 'Ainsep fixture caption'; document.querySelector('#visual-start').click()");
@@ -951,7 +911,7 @@ try {
   }, 'Chrome to restore the companion on browser startup', 240);
   assert.deepEqual(afterRestart.tabs, [], 'a full restart has no inherited tab grant');
   mcp.stdin.end();
-  console.log('Chrome smoke passed: Chat and settings, native reconnect, browser restart, MCP approvals, trusted gestures, scoped reads, diagnostics, exports, masked capture, recording, workflows, and Stop.');
+  console.log('Chrome smoke passed: Chat and settings, native reconnect, browser restart, agent-opened tabs, cross-site history, trusted gestures, scoped reads, diagnostics, exports, masked capture, recording, workflows, and Stop.');
 } catch (error) {
   console.error(error);
   console.error(logs);

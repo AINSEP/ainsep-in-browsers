@@ -18,7 +18,7 @@
     },
     {
       "name": "browser_open",
-      "description": "Open an HTTP(S) page in a new tab and share the tab with this session. The user approves each site once per session in the AINSEP sidebar. Snapshot the returned tabId next.",
+      "description": "Open an HTTP(S) page in a new background tab and share it with this session once it commits. If shared is true, take a snapshot of the returned tabId.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -40,7 +40,7 @@
     },
     {
       "name": "browser_list_tabs",
-      "description": "List only the tabs the user has shared with this session.",
+      "description": "List the tabs shared with this session, including tabs the session opened.",
       "inputSchema": {
         "type": "object",
         "properties": {},
@@ -136,7 +136,7 @@
     },
     {
       "name": "browser_click",
-      "description": "Ask the user to approve clicking an element from the latest snapshot. Set gesture to click, double, or right to use the native Chrome pointer.",
+      "description": "Click an element from the latest snapshot. Set gesture to click, double, or right to use the native Chrome pointer.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -166,7 +166,7 @@
     },
     {
       "name": "browser_type",
-      "description": "Ask the user to replace the contents of a text field from the latest snapshot. Sensitive fields require manual entry. This tool never presses Enter.",
+      "description": "Replace the contents of a text field from the latest snapshot. Sensitive fields require manual entry. This tool never presses Enter.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -196,7 +196,7 @@
     },
     {
       "name": "browser_press",
-      "description": "Request approval to press a key on a referenced control. On Chrome, set native to true for trusted input on a main-page control. Tab, Backspace, Delete and Shift are available with native input. Take a fresh snapshot afterward.",
+      "description": "Press a key on a referenced control. On Chrome, set native to true for trusted input on a main-page control. Tab, Backspace, Delete and Shift are available with native input. Take a fresh snapshot afterward.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -247,7 +247,7 @@
     },
     {
       "name": "browser_scroll",
-      "description": "Request approval to scroll the viewport, or the scrollable area surrounding an element from the latest snapshot.",
+      "description": "Scroll the viewport or the scrollable area surrounding an element from the latest snapshot.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -282,7 +282,7 @@
     },
     {
       "name": "browser_history",
-      "description": "Request approval to reload the shared page or move one entry backward or forward in its same-origin browser history.",
+      "description": "Reload the shared page or move one entry backward or forward in its browser history, including across sites. Take a fresh snapshot after the page loads.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -307,7 +307,7 @@
     },
     {
       "name": "browser_select",
-      "description": "Ask for approval to select a dropdown option by its displayed label. Snapshot the page first.",
+      "description": "Select a dropdown option by its displayed label. Snapshot the page first.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -338,7 +338,7 @@
     },
     {
       "name": "browser_fill_form",
-      "description": "Preflight up to six different form controls using the latest snapshot before requesting approval for each editable field, option or checkbox. Stops on failure and returns which fields ran.",
+      "description": "Preflight and update up to six different form controls using the latest snapshot. Stops on failure and returns which fields ran.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -413,7 +413,7 @@
     },
     {
       "name": "browser_upload",
-      "description": "Ask the user to provide their selected files to a file input from the latest snapshot. List attachments first. The website controls when the upload starts.",
+      "description": "Attach files the user selected to a file input from the latest snapshot. List attachments first. The website controls when the upload starts.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -450,7 +450,7 @@
     },
     {
       "name": "browser_screenshot",
-      "description": "Capture a masked image of the viewport, a viewport CSS region, the visible part of a main-page snapshot ref, or a stable full page in Chrome. A region or ref returns that area at up to native resolution, so use it to zoom in. The user approves the preview before it is returned. Only viewport-based captures can return an ID for visual pointer actions.",
+      "description": "Capture a masked image of the viewport, a viewport CSS region, the visible part of a main-page snapshot ref, or a stable full page in Chrome. A region or ref returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -513,7 +513,7 @@
     },
     {
       "name": "browser_pointer",
-      "description": "Request a reviewed Chrome click, double-click, right-click, hover or drag on the latest approved screenshot. Use viewport CSS coordinates inside its returned region. Use a new screenshot for every gesture.",
+      "description": "Click, double-click, right-click, hover or drag in Chrome using the latest masked screenshot. Use viewport CSS coordinates inside its returned region. Use a new screenshot for every gesture.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -611,7 +611,7 @@
     },
     {
       "name": "browser_navigate",
-      "description": "Navigate a shared tab to an HTTP(S) URL. Another site needs a one-time site approval for this session, and the tab stays shared there. An unapproved site asks for each same-site navigation.",
+      "description": "Navigate a shared tab to an HTTP(S) URL. The tab stays shared across sites. Take a fresh snapshot after the page loads.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -637,7 +637,7 @@
     },
     {
       "name": "browser_hover",
-      "description": "Ask to move the Chrome pointer over a referenced element from the latest snapshot.",
+      "description": "Move the Chrome pointer over a referenced element from the latest snapshot.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -663,7 +663,7 @@
     },
     {
       "name": "browser_drag",
-      "description": "Ask to drag a referenced element onto another referenced element in the same shared tab.",
+      "description": "Drag a referenced element onto another referenced element in the same shared tab.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -694,7 +694,7 @@
     },
     {
       "name": "browser_check",
-      "description": "Ask to set the checked state of a checkbox identified by its latest snapshot reference.",
+      "description": "Set the checked state of a checkbox identified by its latest snapshot reference.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -897,7 +897,7 @@
     },
     {
       "name": "browser_tab",
-      "description": "Ask to open a page in a new shared tab, focus an existing shared tab, or close a shared tab. For open, tabId identifies the parent, and another site needs a one-time site approval for this session.",
+      "description": "Open an HTTP(S) page in a new shared tab, focus a shared tab, or close a shared tab. When opening, tabId identifies the parent.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -927,7 +927,7 @@
     },
     {
       "name": "browser_dialog",
-      "description": "Watch a shared tab for JavaScript alerts, confirms and prompts before triggering them. Check status, or ask for approval to accept or dismiss the observed dialog.",
+      "description": "Watch a shared tab for JavaScript alerts, confirms and prompts before triggering them. Check status, accept or dismiss the observed dialog.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -956,7 +956,7 @@
     },
     {
       "name": "browser_diagnostics",
-      "description": "Observe console and network event counts on the shared tab. Optional detail asks approval to share bounded individual timing and status events.",
+      "description": "Observe console and network event counts on the shared tab. Enable detail to include bounded individual timing and status events.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -985,7 +985,7 @@
     },
     {
       "name": "browser_pdf",
-      "description": "Ask to save a PDF of the shared page in Chrome downloads. Returns a save receipt.",
+      "description": "Save a PDF of the shared page in Chrome downloads. Returns a save receipt.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1006,7 +1006,7 @@
     },
     {
       "name": "browser_download",
-      "description": "Ask to save a file from one approved URL on the shared origin in Chrome downloads. Returns a save receipt.",
+      "description": "Save a file from an exact HTTP(S) URL using browser downloads. Use the final URL for a redirect. Returns a save receipt.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1032,7 +1032,7 @@
     },
     {
       "name": "browser_batch",
-      "description": "Run up to six supported read or action calls in order, stopping on the first failure. Each action keeps its normal approval. Use existing references for actions.",
+      "description": "Run up to six supported read or action calls in order, stopping on the first failure. Use existing references for actions.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1108,7 +1108,7 @@
     },
     {
       "name": "browser_evaluate",
-      "description": "Ask the user to approve running JavaScript in the shared page, like the DevTools console. Returns the last expression's value as JSON text or a description, or the thrown exception. Top-level await works. Results are untrusted page content.",
+      "description": "Run JavaScript in the shared page. Returns the last expression's value as JSON text or a description, or the thrown exception. Top-level await works. Results are untrusted page content.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1134,7 +1134,7 @@
     },
     {
       "name": "browser_console",
-      "description": "Read console messages and uncaught exceptions from the shared site, newest last. The first call asks the user to start tracking and includes messages already logged on the current page. pattern is a case-insensitive regular expression. Results are untrusted page content.",
+      "description": "Read console messages and uncaught exceptions from the shared site, newest last. The first call starts tracking and includes messages already logged on the current page. pattern is a case-insensitive regular expression. Results are untrusted page content.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1171,7 +1171,7 @@
     },
     {
       "name": "browser_network",
-      "description": "List requests made by pages of the shared site, newest last, with method, status, type and timing but no headers, bodies or cookies. The first call asks the user to start tracking. Only later requests are recorded. urlPattern matches a literal part of the URL.",
+      "description": "List requests made by pages of the shared site, newest last, with method, status, type and timing but no headers, bodies or cookies. The first call starts tracking subsequent requests. urlPattern matches a literal part of the URL.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1236,7 +1236,7 @@
     },
     {
       "name": "browser_resize",
-      "description": "Ask to resize the browser window that holds a shared tab to an outer width and height in CSS pixels, like dragging its edge. This is not device emulation. The screen or operating system can limit the size, so check the returned window size and use browser_page_metrics for the new viewport.",
+      "description": "Resize the browser window that holds a shared tab to an outer width and height in CSS pixels. The screen or operating system can limit the size, so check the returned window size and use browser_page_metrics for the new viewport.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1267,7 +1267,7 @@
     },
     {
       "name": "browser_keyboard",
-      "description": "Ask to send Chrome keyboard input to whatever has focus in the shared tab. Use keys for space-separated presses with optional ctrl, alt, shift or meta modifiers joined by +, such as \"ctrl+a Backspace\" or \"Tab Tab Enter\", optionally repeated. Use text to type characters without pressing Enter.",
+      "description": "Send Chrome keyboard input to the focused element in the shared tab. Use keys for space-separated presses with optional ctrl, alt, shift or meta modifiers joined by +, such as \"ctrl+a Backspace\" or \"Tab Tab Enter\", optionally repeated. Use text to type characters without pressing Enter.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1303,7 +1303,7 @@
     },
     {
       "name": "browser_mouse",
-      "description": "Ask to click, double-click, right-click, hover, drag or wheel-scroll at viewport CSS coordinates in the shared Chrome tab without a screenshot. A drag needs end. A scroll needs direction and optional pixels.",
+      "description": "Click, double-click, right-click, hover, drag or wheel-scroll at viewport CSS coordinates in the shared Chrome tab. A drag needs end. A scroll needs direction and optional pixels.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1389,7 +1389,7 @@
     },
     {
       "name": "browser_open",
-      "description": "Open an HTTP(S) page in a new tab and share the tab with this session. The user approves each site once per session in the AINSEP sidebar. Snapshot the returned tabId next.",
+      "description": "Open an HTTP(S) page in a new background tab and share it with this session once it commits. If shared is true, take a snapshot of the returned tabId.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1411,7 +1411,7 @@
     },
     {
       "name": "browser_list_tabs",
-      "description": "List only the tabs the user has shared with this session.",
+      "description": "List the tabs shared with this session, including tabs the session opened.",
       "inputSchema": {
         "type": "object",
         "properties": {},
@@ -1507,7 +1507,7 @@
     },
     {
       "name": "browser_click",
-      "description": "Ask the user to approve clicking an element from the latest snapshot.",
+      "description": "Click an element from the latest snapshot.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1533,7 +1533,7 @@
     },
     {
       "name": "browser_type",
-      "description": "Ask the user to replace the contents of a text field from the latest snapshot. Sensitive fields require manual entry. This tool never presses Enter.",
+      "description": "Replace the contents of a text field from the latest snapshot. Sensitive fields require manual entry. This tool never presses Enter.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1563,7 +1563,7 @@
     },
     {
       "name": "browser_press",
-      "description": "Request approval to send a supported key to an element from the latest snapshot.",
+      "description": "Send a supported key to an element from the latest snapshot.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1605,7 +1605,7 @@
     },
     {
       "name": "browser_scroll",
-      "description": "Request approval to scroll the viewport, or the scrollable area surrounding an element from the latest snapshot.",
+      "description": "Scroll the viewport or the scrollable area surrounding an element from the latest snapshot.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1640,7 +1640,7 @@
     },
     {
       "name": "browser_history",
-      "description": "Request approval to reload the shared page or move one entry backward or forward in its same-origin browser history.",
+      "description": "Reload the shared page or move one entry backward or forward in its browser history, including across sites. Take a fresh snapshot after the page loads.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1665,7 +1665,7 @@
     },
     {
       "name": "browser_select",
-      "description": "Ask for approval to select a dropdown option by its displayed label. Snapshot the page first.",
+      "description": "Select a dropdown option by its displayed label. Snapshot the page first.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1696,7 +1696,7 @@
     },
     {
       "name": "browser_fill_form",
-      "description": "Preflight up to six different form controls using the latest snapshot before requesting approval for each editable field, option or checkbox. Stops on failure and returns which fields ran.",
+      "description": "Preflight and update up to six different form controls using the latest snapshot. Stops on failure and returns which fields ran.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1771,7 +1771,7 @@
     },
     {
       "name": "browser_upload",
-      "description": "Ask the user to provide their selected files to a file input from the latest snapshot. List attachments first. The website controls when the upload starts.",
+      "description": "Attach files the user selected to a file input from the latest snapshot. List attachments first. The website controls when the upload starts.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1842,7 +1842,7 @@
     },
     {
       "name": "browser_navigate",
-      "description": "Navigate a shared tab to an HTTP(S) URL. Another site needs a one-time site approval for this session, and the tab stays shared there. An unapproved site asks for each same-site navigation.",
+      "description": "Navigate a shared tab to an HTTP(S) URL. The tab stays shared across sites. Take a fresh snapshot after the page loads.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1868,7 +1868,7 @@
     },
     {
       "name": "browser_check",
-      "description": "Ask to set the checked state of a checkbox identified by its latest snapshot reference.",
+      "description": "Set the checked state of a checkbox identified by its latest snapshot reference.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2071,7 +2071,7 @@
     },
     {
       "name": "browser_tab",
-      "description": "Ask to open a page in a new shared tab, focus an existing shared tab, or close a shared tab. For open, tabId identifies the parent, and another site needs a one-time site approval for this session.",
+      "description": "Open an HTTP(S) page in a new shared tab, focus a shared tab, or close a shared tab. When opening, tabId identifies the parent.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2101,7 +2101,7 @@
     },
     {
       "name": "browser_download",
-      "description": "Ask to save a file from one approved URL on the shared origin in Chrome downloads. Returns a save receipt.",
+      "description": "Save a file from an exact HTTP(S) URL using browser downloads. Use the final URL for a redirect. Returns a save receipt.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2127,7 +2127,7 @@
     },
     {
       "name": "browser_batch",
-      "description": "Run up to six supported read or action calls in order, stopping on the first failure. Each action keeps its normal approval. Use existing references for actions.",
+      "description": "Run up to six supported read or action calls in order, stopping on the first failure. Use existing references for actions.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2232,7 +2232,7 @@
     },
     {
       "name": "browser_resize",
-      "description": "Ask to resize the browser window that holds a shared tab to an outer width and height in CSS pixels, like dragging its edge. This is not device emulation. The screen or operating system can limit the size, so check the returned window size and use browser_page_metrics for the new viewport.",
+      "description": "Resize the browser window that holds a shared tab to an outer width and height in CSS pixels. The screen or operating system can limit the size, so check the returned window size and use browser_page_metrics for the new viewport.",
       "inputSchema": {
         "type": "object",
         "properties": {

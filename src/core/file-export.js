@@ -1,22 +1,15 @@
 const maxFileBytes = 8 * 1024 * 1024;
 const lifetimeMs = 120_000;
 
-function checkedDestination(value, origin) {
+function checkedDestination(value) {
   let url;
   try {
     url = new URL(value);
   } catch {
     url = undefined;
   }
-  if (
-    !url ||
-    !['http:', 'https:'].includes(url.protocol) ||
-    url.origin !== origin ||
-    url.username ||
-    url.password ||
-    url.hash
-  ) {
-    throw new Error('Download requires an exact URL on the shared site, with no fragment.');
+  if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.hash) {
+    throw new Error('Download requires an exact HTTP(S) URL with no fragment.');
   }
   return url;
 }
@@ -94,7 +87,7 @@ function trackDownloads(downloads, { setTimer, clearTimer }) {
 }
 
 async function downloadFile(scope, { fetcher, verify, save }) {
-  const url = checkedDestination(scope.url, scope.origin);
+  const url = checkedDestination(scope.url);
   await verify(scope);
   const timeout = AbortSignal.timeout(30_000);
   const signal = scope.signal ? AbortSignal.any([scope.signal, timeout]) : timeout;
@@ -110,13 +103,13 @@ async function downloadFile(scope, { fetcher, verify, save }) {
     });
   } catch (error) {
     signal.throwIfAborted();
-    throw new Error('The exact download URL could not be fetched. Redirects require separate approval.', {
+    throw new Error('The exact download URL could not be fetched. Use the final URL for a redirect.', {
       cause: error,
     });
   }
   if (response.redirected || response.url !== url.href || !response.ok) {
     await response.body?.cancel().catch(() => {});
-    throw new Error('The approved URL did not return a downloadable file.');
+    throw new Error('The URL did not return a downloadable file.');
   }
   const file = await readResponse(response, signal);
   signal.throwIfAborted();

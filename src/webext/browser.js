@@ -41,6 +41,9 @@ export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames 
     hasAccess: (url) => api.permissions.contains({ origins: [permissionOrigin(url)] }),
     frames: async (tabId) => mapFrames(await api.webNavigation.getAllFrames({ tabId })),
     navigate: (tabId, url) => api.tabs.update(tabId, { url }),
+    goBack: (tabId) => api.tabs.goBack(tabId),
+    goForward: (tabId) => api.tabs.goForward(tabId),
+    reload: (tabId) => api.tabs.reload(tabId),
     openBackgroundTab: (url) => api.tabs.create({ url, active: false }),
     closeTab: (tabId) => api.tabs.remove(tabId),
     runInPage: (tabId, documentId, operation) =>

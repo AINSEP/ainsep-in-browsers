@@ -51,6 +51,7 @@ async function fixture() {
       },
     },
     {
+      reviewActions: true,
       setTimeout(callback, delay) {
         const timer = Symbol('timer');
         timers.set(timer, { callback, delay });

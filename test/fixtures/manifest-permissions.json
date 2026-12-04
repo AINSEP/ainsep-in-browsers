@@ -14,8 +14,8 @@
       "webNavigation"
     ],
     "optional_permissions": ["notifications"],
-    "host_permissions": [],
-    "optional_host_permissions": ["http://*/*", "https://*/*"],
+    "host_permissions": ["<all_urls>"],
+    "optional_host_permissions": [],
     "content_scripts": null,
     "externally_connectable": null,
     "web_accessible_resources": null
@@ -32,8 +32,8 @@
       "webNavigation"
     ],
     "optional_permissions": ["notifications"],
-    "host_permissions": [],
-    "optional_host_permissions": ["http://*/*", "https://*/*"],
+    "host_permissions": ["<all_urls>"],
+    "optional_host_permissions": [],
     "content_scripts": null,
     "externally_connectable": null,
     "web_accessible_resources": null

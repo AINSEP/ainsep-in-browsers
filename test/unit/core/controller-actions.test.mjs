@@ -47,7 +47,7 @@ async function fixture(t, extraPorts = {}) {
     files: { async download({ documentId, url }) { log.push(['download', documentId, url]); return { saved: true }; }, async exportPdf({ documentId }) { log.push(['pdf', documentId]); return { saved: true }; } },
     ...extraPorts,
   };
-  const control = createController(ports, { now: () => { state.clock += 50; return state.clock; }, onOperation: (record) => recorded.push(record) });
+  const control = createController(ports, { reviewActions: true, now: () => { state.clock += 50; return state.clock; }, onOperation: (record) => recorded.push(record) });
   control.connect(owner, 'Fixture sidebar');
   t.after(() => control.stop());
   await control.share({ tabId, owner, panel: owner, origin });
@@ -184,18 +184,9 @@ test('sharing checks the connection before and after browser access', async (t) 
   assert.deepEqual(lookedUp, [tabId], 'verify browser access before the second connection check');
 });
 
-test('exports, tab changes, and navigations preserve approval and shared-origin rules', async (t) => {
+test('optional action reviews protect dispatch and scrub private URL parts', async (t) => {
   const { control, call, snapshot, approve, log, recorded } = await fixture(t);
-  await assert.rejects(call('browser_download', { url: 'https://other.test/archive' }), /shared origin/);
   await assert.rejects(call('browser_download', { url: origin + '/archive#fragment' }), /omit fragments/);
-  for (const [name, input] of [
-    ['browser_navigate', { url: 'https://other.test/' }],
-    ['browser_tab', { action: 'open', url: 'https://other.test/' }],
-  ]) {
-    const declined = assert.rejects(call(name, input), { message: 'Site approval declined, cancelled, or timed out.' });
-    assert.equal((await approve(false)).site, true, 'ask for the other site before leaving the shared one');
-    await declined;
-  }
   assert.deepEqual(log, []);
   assert.deepEqual(await call('browser_diagnostics'), { tabId, requests: 3 });
   const partial = assert.rejects(call('browser_diagnostics', { detail: true }), /declined/);
@@ -205,11 +196,13 @@ test('exports, tab changes, and navigations preserve approval and shared-origin 
   await approve();
   assert.equal((await detailed).requests, 3);
 
-  const download = call('browser_download', { url: origin + '/archive?token=test-fixture-only' });
+  const downloadUrl = 'https://files.test/archive?token=test-fixture-only';
+  const download = call('browser_download', { url: downloadUrl });
   const prompt = await approve();
   assert.match(prompt.description, /includes query parameters/);
   assert.ok(!prompt.description.includes('test-fixture-only'));
   assert.equal((await download).saved, true);
+  assert.deepEqual(log.at(-1), ['download', 'doc-7', downloadUrl]);
   const pdf = call('browser_pdf');
   await approve();
   assert.equal((await pdf).saved, true);
@@ -250,7 +243,7 @@ test('plain downloads omit the query notice and a declined save never reaches th
   const { call, approve, log } = await fixture(t);
   await assert.rejects(
     call('browser_download', { url: 'file:///tmp/example' }),
-    { message: 'Download URLs must be on the shared origin and omit fragments.' },
+    { message: 'Download URLs must use HTTP(S) and omit fragments.' },
     'reject a non-web URL before approval',
   );
   const url = origin + '/archive';
@@ -287,17 +280,16 @@ test('screenshot approval after pointer expiry returns the image without a point
   assert.deepEqual(result.image, { mimeType: 'image/jpeg', data: 'masked' }, 'return the approved image');
 });
 
-test('an approved child tab waits for completion before sharing and grouping', async (t) => {
+test('a child tab with a committed web URL can share before it finishes loading', async (t) => {
   const { control, ports, call, approve, tab } = await fixture(t);
-  const child = { id: tabId + 1, url: origin + '/child', status: 'complete' };
+  const child = { id: tabId + 1, url: origin + '/child', status: 'loading' };
   const originalTab = ports.browser.tab;
   const operations = [];
-  let childReads = 0;
   Object.assign(ports.browser, {
     async tab(id) {
       if (id !== child.id) return originalTab(id);
       operations.push('lookup');
-      return ++childReads === 1 ? { ...child, status: 'loading' } : child;
+      return child;
     },
     async openTab(url, parent) {
       operations.push('open');
@@ -316,23 +308,22 @@ test('an approved child tab waits for completion before sharing and grouping', a
   const opened = call('browser_tab', { action: 'open', url: child.url });
   await approve();
   assert.deepEqual(await opened, { tabId: child.id, opened: true, shared: true, grouped: true }, 'return the share receipt');
-  assert.deepEqual(operations, ['open', 'lookup', 'lookup', 'lookup', 'group'], 'poll, then recheck access before grouping');
+  assert.deepEqual(operations, ['open', 'lookup', 'lookup', 'group'], 'look up the child and recheck access before grouping');
   const shared = await control.call(owner, 'browser_list_tabs');
   assert.deepEqual(shared.tabs, [{ tabId, url: tab.url }, { tabId: child.id, url: child.url }], 'share both tabs');
 });
 
-test('a child tab is left unshared after a redirect, failed lookup, or expired polling window', async (t) => {
+test('a child tab is left unshared after a failed lookup or expired polling window', async (t) => {
   const { control, ports, state, call, approve, tab } = await fixture(t);
   const childId = tabId + 1;
   const originalTab = ports.browser.tab;
   ports.browser.openTab = async () => ({ id: childId });
   ports.browser.groupTab = () => assert.fail('An unshared child must never be grouped.');
   const lookups = [
-    async () => ({ id: childId, url: 'https://other.test/', status: 'complete' }),
     async () => { throw new Error('Tab disappeared'); },
     async () => {
       state.clock += 4500;
-      return { id: childId, url: origin + '/child', status: 'loading' };
+      return { id: childId, url: 'about:blank', status: 'loading' };
     },
   ];
   for (const lookup of lookups) {
@@ -343,7 +334,7 @@ test('a child tab is left unshared after a redirect, failed lookup, or expired p
       tabId: childId,
       opened: true,
       shared: false,
-      observed: 'Chrome opened the tab. Share it directly if access is still needed.',
+      observed: 'The browser opened the tab but could not share it. Share the tab directly if access is still needed.',
     }, 'return an unshared receipt when polling cannot authorize the child');
     assert.deepEqual((await control.call(owner, 'browser_list_tabs')).tabs, [{ tabId, url: tab.url }], 'retain only the parent grant');
   }
@@ -378,15 +369,12 @@ test('opening a child tab rechecks the parent before opening and before committi
   assert.equal((await opened).shared, false, 'leave the child unshared when the parent changes during access');
 });
 
-test('scroll and history use the approved probe on the current document', async (t) => {
+test('scroll uses the inspected target on the current document', async (t) => {
   const { ports, call, snapshot, approve, log } = await fixture(t);
   const originalRun = ports.browser.runInPage;
-  const entry = { url: origin + '/previous', index: 1 };
   const responses = {
     'scroll-inspect': { label: 'Fixture pane' },
     scroll: { dispatched: true },
-    'history-inspect': entry,
-    history: { dispatched: true },
   };
   ports.browser.runInPage = async (id, documentId, operation) => {
     if (!Object.hasOwn(responses, operation.kind)) return originalRun(id, documentId, operation);
@@ -411,11 +399,32 @@ test('scroll and history use the approved probe on the current document', async 
       { origin, ref: target, ...args, kind: 'scroll', label: 'Fixture pane' },
     ], 'send the inspected scroll target and label to the page');
   }
-  const history = call('browser_history', { direction: 'back' });
-  const prompt = await approve();
-  assert.equal(prompt.description, 'Go back to ' + entry.url, 'describe the inspected history entry');
-  assert.deepEqual(await history, { tabId, dispatched: true }, 'dispatch the approved history action');
-  assert.equal(log.at(-1).entry, entry, 'pass the inspected entry through to dispatch');
+});
+
+test('browser history uses the tab port and keeps sharing across origins', async (t) => {
+  const { ports, call, snapshot, approve, tab, control, log } = await fixture(t);
+  const elsewhere = 'https://elsewhere.test/previous';
+  const history = [
+    ['back', 'goBack', elsewhere],
+    ['forward', 'goForward', tab.url],
+    ['reload', 'reload', tab.url],
+  ];
+  for (const [direction, method, landed] of history) {
+    const from = tab.url;
+    ports.browser[method] = t.mock.fn(async (id) => {
+      assert.equal(id, tabId);
+      tab.url = landed;
+    });
+    const ref = await snapshot();
+    const pending = call('browser_history', { direction });
+    const prompt = await approve();
+    assert.equal(prompt.description, direction === 'reload' ? 'Reload ' + from : `Go ${direction} from ${from}`);
+    assert.equal((await pending).dispatched, true);
+    assert.equal(ports.browser[method].mock.callCount(), 1);
+    assert.deepEqual((await control.call(owner, 'browser_list_tabs')).tabs, [{ tabId, url: landed }]);
+    await assert.rejects(call('browser_element', { ref }), /Stale/);
+  }
+  assert.deepEqual(log, [], 'use no history probes in the page');
 });
 
 test('batches omit oversized observations and stop when a pending write has an uncertain receipt', async (t) => {

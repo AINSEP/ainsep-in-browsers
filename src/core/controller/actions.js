@@ -2,7 +2,7 @@ import { safeUrl, webUrl } from '../urls.js';
 import { ask } from './approvals.js';
 import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
 import { getShared, record, release, tabChanged } from './sessions.js';
-import { approveSite, navigateToSite, shareLoadedTab, siteApproved } from './sites.js';
+import { shareLoadedTab, unsharedTabReceipt } from './sites.js';
 
 export const actionNames = Object.freeze({
   browser_click: 'click',
@@ -147,34 +147,19 @@ export async function navigate(context, owner, { input: { tabId, url: destinatio
   const { state, url } = await getShared(context, owner, tabId);
   const next = webUrl(destination);
   if (!next) throw new Error('Navigation needs an HTTP(S) web page.');
-  await approveDestination(context, owner, {
-    tabId,
-    from: url,
-    to: next,
-    signal,
-    review: { description: `Open ${safeUrl(next.href)}`, declined: 'Navigation declined, cancelled, or timed out.' },
-  });
+  const description = `Open ${safeUrl(next.href)}`;
+  if (!(await ask(context, { owner, tabId, origin: url.origin, description, signal })))
+    throw new Error('Navigation declined, cancelled, or timed out.');
   const current = await getShared(context, owner, tabId);
   if (current.state !== state || current.url.href !== url.href || signal?.aborted) {
     throw new Error('The page or session changed before navigation.');
   }
-  if (next.origin !== url.origin) return navigateToSite(context, owner, { tabId, from: url, to: next, signal });
   tabChanged(context, tabId, { status: 'loading' });
   await browser.navigate(tabId, next.href);
-  record(context, `Navigation requested on ${url.origin}.`);
-  if (!next.search && !next.hash) onOperation({ tabId, origin: url.origin, action: 'navigate', path: next.pathname });
+  record(context, `Navigation requested to ${next.origin}.`);
+  if (next.origin === url.origin && !next.search && !next.hash)
+    onOperation({ tabId, origin: url.origin, action: 'navigate', path: next.pathname });
   return { tabId, dispatched: true, observed: 'The browser accepted the navigation. Take a snapshot after it loads.' };
-}
-
-// Another or already approved site uses the site approval. Same-site pages and other tab actions keep their review.
-async function approveDestination(context, owner, { tabId, from, to, signal, review }) {
-  if (to && (to.origin !== from.origin || siteApproved(context, owner, to.origin))) {
-    await approveSite(context, owner, { url: to, tabId, signal });
-    return;
-  }
-  if (!(await ask(context, { owner, tabId, origin: from.origin, description: review.description, signal }))) {
-    throw new Error(review.declined);
-  }
 }
 
 export async function scroll(context, owner, { input: { tabId, direction, pixels = 700, ref }, signal }) {
@@ -213,21 +198,20 @@ function scrollReference(tabs, tabId, ref) {
   return reference;
 }
 
+const historyMethods = { back: 'goBack', forward: 'goForward', reload: 'reload' };
+
 export async function history(context, owner, { input: { tabId, direction }, signal }) {
   const { browser } = context;
-  const { origin, documentId, check } = await documentScope(context, owner, tabId);
-  const request = { origin, direction };
-  const entry = await browser.runInPage(tabId, documentId, { ...request, kind: 'history-inspect' });
-  const description =
-    direction === 'reload' ? `Reload ${safeUrl(entry.url)}` : `Go ${direction} to ${safeUrl(entry.url)}`;
+  const { origin, href, check } = await documentScope(context, owner, tabId);
+  const description = direction === 'reload' ? `Reload ${safeUrl(href)}` : `Go ${direction} from ${safeUrl(href)}`;
   if (!(await ask(context, { owner, tabId, origin, description, signal })))
     throw new Error('Navigation declined, cancelled, or timed out.');
   await check();
   signal?.throwIfAborted();
-  const result = await browser.runInPage(tabId, documentId, { ...request, kind: 'history', entry });
   tabChanged(context, tabId, { status: 'loading' });
+  await browser[historyMethods[direction]](tabId);
   record(context, `History navigation requested on ${origin}.`);
-  return { tabId, ...result };
+  return { tabId, dispatched: true, observed: 'The browser accepted the navigation. Take a snapshot after it loads.' };
 }
 
 export async function changeTab(context, owner, { input: { tabId, action, url: destination }, signal }) {
@@ -235,8 +219,8 @@ export async function changeTab(context, owner, { input: { tabId, action, url: d
   const { state, url, tab } = await getShared(context, owner, tabId);
   const refs = state.refs;
   const { next, description } = prepareTabChange(action, url, destination);
-  const review = { description, declined: 'Tab action declined or cancelled.' };
-  await approveDestination(context, owner, { tabId, from: url, to: next, signal, review });
+  if (!(await ask(context, { owner, tabId, origin: url.origin, description, signal })))
+    throw new Error('Tab action declined or cancelled.');
   const current = await getShared(context, owner, tabId);
   checkTabChange(current, { state, url }, signal);
   if (action === 'close') {
@@ -251,37 +235,22 @@ export async function changeTab(context, owner, { input: { tabId, action, url: d
   const canShare = () => !signal?.aborted && !context.paused && tabs.get(tabId) === state && state.refs === refs;
   if (!canShare()) throw new Error('The parent tab changed before the action.');
   const opened = await browser.openTab(next.href, tab);
-  const child = await shareLoadedTab(context, owner, {
-    tabId: opened.id,
-    origin: next.origin,
-    canShare,
-    requireComplete: true,
-  });
+  const child = await shareLoadedTab(context, owner, { tabId: opened.id, canShare });
   if (!child) return unsharedTabReceipt(opened.id);
   const grouped = await browser.groupTab(child, owner, clients.get(owner));
   return { tabId: child.id, opened: true, shared: true, grouped };
 }
 
 function prepareTabChange(action, url, destination) {
-  const next = destination && webUrl(destination);
-  if (action === 'open' && !next) throw new Error('New tabs must open an HTTP(S) web page.');
-  const description =
-    action === 'open'
-      ? `Open ${safeUrl(next.href)} in an AINSEP tab`
-      : `${action === 'focus' ? 'Focus' : 'Close'} the shared tab at ${safeUrl(url.href)}`;
-  return { next, description };
+  if (action !== 'open') {
+    return { description: `${action === 'focus' ? 'Focus' : 'Close'} the shared tab at ${safeUrl(url.href)}` };
+  }
+  const next = webUrl(destination);
+  if (!next) throw new Error('New tabs must open an HTTP(S) web page.');
+  return { next, description: `Open ${safeUrl(next.href)} in an AINSEP tab` };
 }
 
 function checkTabChange(current, { state, url }, signal) {
   if (current.state !== state || current.url.href !== url.href) throw new Error('The shared tab changed.');
   signal?.throwIfAborted();
-}
-
-function unsharedTabReceipt(tabId) {
-  return {
-    tabId,
-    opened: true,
-    shared: false,
-    observed: 'Chrome opened the tab. Share it directly if access is still needed.',
-  };
 }

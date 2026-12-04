@@ -387,7 +387,7 @@ function createSchedules({ alarms, store, check, notify, cancelRecording }) {
     if (!item?.minutes) return;
     if (item.kind === 'check') return check(id, { scheduled: true });
     await mutate(() => { item.due = true; });
-    await notify(item.name, 'Scheduled workflow is ready to run with your approval.');
+    await notify(item.name, 'Scheduled workflow is ready to run.');
   }
 
   return {

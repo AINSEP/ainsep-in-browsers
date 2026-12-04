@@ -117,18 +117,18 @@ test('workflow controls reflect storage availability, tab ownership, recording, 
   assert.equal(ui.node('workflow-unavailable').hidden, true);
   assert.equal(ui.node('record-action').disabled, true);
   assert.equal(ui.node('save-check').disabled, true);
-  assert.equal(action(ui.card(0), 'Run with approval').disabled, true);
+  assert.equal(action(ui.card(0), 'Run workflow').disabled, true);
   assert.equal(action(ui.card(1), 'Check now').disabled, false);
 
   ui.render({ active: { id: 22, owner: 'different-panel' } });
-  assert.equal(action(ui.card(0), 'Run with approval').disabled, true);
+  assert.equal(action(ui.card(0), 'Run workflow').disabled, true);
 
   ui.render({ workflows: { paused: true, items: [recipe, check], recording: { count: 2 }, running: [] } });
   assert.equal(ui.node('schedule-paused').hidden, false);
   assert.equal(ui.node('record-action').textContent, 'Recording · 2 actions');
   assert.equal(ui.node('record-action').disabled, true);
   assert.equal(ui.node('save-workflow').hidden, false);
-  assert.equal(action(ui.card(0), 'Run with approval').disabled, true);
+  assert.equal(action(ui.card(0), 'Run workflow').disabled, true);
 
   ui.render({ workflows: { items: [recipe, check], running: [check.id] } });
   assert.equal(ui.node('record-action').disabled, true);
@@ -141,7 +141,7 @@ test('workflow controls reflect storage availability, tab ownership, recording, 
   assert.equal(ui.node('save-check').disabled, false);
   assert.equal(ui.node('schedule-paused').hidden, true);
   assert.equal(ui.node('save-workflow').hidden, true);
-  assert.equal(action(ui.card(0), 'Run with approval').disabled, false);
+  assert.equal(action(ui.card(0), 'Run workflow').disabled, false);
 });
 
 test('saved items show their scope and scheduled status, and ask before removing a schedule', async () => {
@@ -162,7 +162,7 @@ test('saved items show their scope and scheduled status, and ask before removing
   frequency.value = '0';
   await frequency.onchange();
   await action(ui.card(1), 'Check now').onclick();
-  await action(ui.card(0), 'Run with approval').onclick();
+  await action(ui.card(0), 'Run workflow').onclick();
   action(ui.card(1), 'Delete').onclick();
   assert.equal(ui.requests.length, 3);
   ui.state.confirm = true;
@@ -186,7 +186,7 @@ test('typed workflow replay collects fresh values using the original step indexe
     { action: 'type', label: 'Last name' },
   ] };
   ui.render({ workflows: { items: [withTyping], running: [] } });
-  const run = action(ui.card(0), 'Run with approval');
+  const run = action(ui.card(0), 'Run workflow');
   const form = ui.node('replay-form');
   run.onclick();
   assert.equal(form.hidden, false);

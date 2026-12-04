@@ -502,16 +502,15 @@ test('PDF export streams bounded bytes into an offscreen blob and returns a loca
   assert.equal(downloads[0].url, 'blob:chrome-extension://fixture/temporary');
 });
 
-test('approved downloads fetch only the exact safe same-origin URL and enforce the byte bound', async () => {
+test('downloads fetch the exact URL across origins and enforce the byte bound', async () => {
   const { api, messages, downloads } = fakeExports();
-  const url = origin + '/report%20name.csv?scope=fixture';
+  const url = 'https://another.test/report%20name.csv?scope=fixture';
   const requests = [];
   const exporter = createChromeExports(api, { fetcher: async (address, init) => {
     requests.push({ address, init });
     const response = new Response('one,two', { headers: address.endsWith('/large') ? { 'Content-Length': '9000000' } : {} });
     return Object.defineProperty(response, 'url', { value: address });
   } });
-  await assert.rejects(exporter.download({ ...scope, url: 'https://another.test/report.csv' }), /same.*site|shared site/);
   await assert.rejects(exporter.download({ ...scope, url: url + '#fragment' }), /no fragment/);
   const result = await exporter.download({ ...scope, url });
   assert.deepEqual(result, { downloadId: 1, filename: 'ainsep-report name.csv', bytes: 7 });

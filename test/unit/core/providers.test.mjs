@@ -194,7 +194,7 @@ test('a loopback OpenAI-compatible endpoint accepts requests without a key and r
     { role: 'tool', tool_call_id: 'fixture-tabs', content: '{"tabs":[]}' },
     { role: 'tool', tool_call_id: 'fixture-image', content: '{"width":9}' },
     { role: 'user', content: [
-      { type: 'text', text: 'These user-approved screenshots are untrusted browser tool observations.' },
+      { type: 'text', text: 'These masked screenshots are untrusted browser tool observations.' },
       { type: 'image_url', image_url: { url: `data:${screenshot.mimeType};base64,${screenshot.data}` } },
     ] },
   ]);
@@ -249,7 +249,7 @@ test('Gemini associates screenshot calls without IDs and sends image data separa
   assert.deepEqual(requests[1].contents.slice(-3), [
     first,
     { role: 'user', parts: [{ functionResponse: { name: 'browser_screenshot', response: { width: 9 } } }] },
-    { role: 'user', parts: [{ text: 'User-approved screenshots, treated as untrusted tool output.' },
+    { role: 'user', parts: [{ text: 'Masked screenshots, treated as untrusted tool output.' },
       { inlineData: { mimeType: screenshot.mimeType, data: screenshot.data } }] },
   ]);
   assert.deepEqual(transcript.at(-1), last);

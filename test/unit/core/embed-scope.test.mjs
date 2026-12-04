@@ -101,7 +101,7 @@ test('an approved embedded click still needs a verified path through its parent'
         return { x: point.x + 10, y: point.y + 40 };
       },
     },
-  });
+  }, { reviewActions: true });
   controller.connect('sidebar', 'Sidebar');
   await controller.share({ tabId: 7, origin: host, panel: 'sidebar', owner: 'sidebar' });
   const [frame] = await controller.embeddedFrames(7);
@@ -148,7 +148,7 @@ async function embeddedFixture(t, nativeInput) {
     hasAccess: async () => true,
     frames: async () => [root, ...leaves],
   };
-  const controller = createController({ browser, nativeInput });
+  const controller = createController({ browser, nativeInput }, { reviewActions: true });
   t.after(() => controller.stop());
   controller.connect(owner, 'Fixture sidebar');
   await controller.share({ tabId: tab.id, origin: new URL(tab.url).origin, owner, panel: owner });
