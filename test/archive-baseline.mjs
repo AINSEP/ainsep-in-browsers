@@ -27,6 +27,11 @@ const sharedAdditions = [
   'platform/exports.js',
   'platform/panel.js',
   'platform/ports.js',
+  // Added after the Phase 1 baseline: shared developer tool buffers and page functions.
+  'core/activity-log.js',
+  'core/bounded-text.js',
+  'core/page/console-hook.js',
+  'core/page/evaluate.js',
   'core/background.js',
   'core/controller/actions.js',
   'core/controller/approvals.js',
@@ -74,7 +79,6 @@ const chromeChanges = {
   removals: new Set(['background.html', 'lib/extension-api.js']),
   // Added after the Phase 1 baseline: JavaScript, console and network tools, and ref-free keyboard and wheel input.
   additions: [
-    'platform/bounded-text.js',
     'platform/evaluate.js',
     'platform/page-log.js',
     'platform/input-common.js',
@@ -85,6 +89,8 @@ const chromeChanges = {
 
 const firefoxChanges = {
   moves: new Map([['background.html', 'platform/background.html']]),
+  // Added after the Phase 1 baseline: JavaScript, console and network tools without a debugger.
+  additions: ['platform/page-activity.js', 'platform/request-log.js', 'platform/run-script.js'],
   removals: new Set([
     'lib/capture.js',
     'lib/debugger-lease.js',

@@ -1,4 +1,4 @@
-import { fitEncoded } from './bounded-text.js';
+import { fitEncoded } from '../core/bounded-text.js';
 import { withDebugger } from './debugger-lease.js';
 import { verifyDocument } from '../core/scoped-document.js';
 

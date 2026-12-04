@@ -9,7 +9,7 @@ const annotations = (readOnlyHint) => ({
 });
 
 export const nativeHostName = 'com.ainsep.browser';
-export const bridgeVersion = 5;
+export const bridgeVersion = 6;
 export const ainsepVersion = '0.6.0';
 export const maxImageBytes = 128_000;
 export const maxMessageBytes = 256 * 1024;

@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { evaluateRequestedPageScript } from '../../../src/core/page/evaluate.js';
+import { createFirefoxPorts } from '../../../src/firefox/ports.js';
+
+const tabId = 7;
+const origin = 'https://fixture.test';
+const scope = { tabId, origin, documentId: 'doc' };
+
+function fakeFirefox(reply) {
+  const state = { frames: [{ frameId: 0, documentId: 'doc', url: `${origin}/` }] };
+  const calls = [];
+  const api = {
+    webNavigation: { getAllFrames: async () => state.frames },
+    scripting: {
+      async executeScript(options) {
+        calls.push(options);
+        return reply(options, state);
+      },
+    },
+  };
+  const run = (expression = '1 + 1', options = {}) =>
+    createFirefoxPorts(api).devtools.evaluate({ ...scope, expression, ...options });
+  return { api, calls, state, run };
+}
+
+const returning = (result) => async () => [{ documentId: 'doc', frameId: 0, result }];
+
+test('Firefox runs the requested script once in the main world of the shared document', async () => {
+  const { calls, run } = fakeFirefox(returning({ type: 'number', value: '2' }));
+  assert.deepEqual(await run('1 + 1'), { type: 'number', value: '2' });
+  assert.deepEqual(calls, [
+    {
+      target: { tabId, documentIds: ['doc'] },
+      world: 'MAIN',
+      func: evaluateRequestedPageScript,
+      args: ['1 + 1'],
+    },
+  ]);
+});
+
+test('Firefox reports descriptions, undefined and exceptions in the Chrome shape', async () => {
+  const cases = [
+    [{ type: 'undefined' }, { type: 'undefined' }],
+    [
+      { type: 'object', subtype: 'map', description: 'Map(1)' },
+      { type: 'object', subtype: 'map', description: 'Map(1)' },
+    ],
+    [
+      { type: 'object', description: 'Point' },
+      { type: 'object', description: 'Point' },
+    ],
+    [{ exception: 'Uncaught 7' }, { exception: 'Uncaught 7' }],
+  ];
+  for (const [result, expected] of cases) {
+    assert.deepEqual(await fakeFirefox(returning(result)).run(), expected);
+  }
+});
+
+test('Firefox shortens values to the reply budget', async () => {
+  const long = JSON.stringify('x'.repeat(100_000));
+  const result = await fakeFirefox(returning({ type: 'string', value: long })).run();
+  assert.equal(result.truncated, true);
+  assert.ok(result.value.length < long.length);
+});
+
+test('Firefox names a page policy that blocks the script', async () => {
+  await assert.rejects(fakeFirefox(returning({ blocked: true })).run(), /content security policy/);
+});
+
+test('Firefox reports navigation after or during the script', async () => {
+  const navigated = fakeFirefox(async (_options, state) => {
+    state.frames = [{ frameId: 0, documentId: 'next', url: `${origin}/next` }];
+    return [{ documentId: 'doc', frameId: 0, result: { type: 'undefined' } }];
+  });
+  assert.deepEqual(await navigated.run(), { type: 'undefined', navigated: true });
+  const lost = fakeFirefox(async (_options, state) => {
+    state.frames = [];
+    return [];
+  });
+  assert.deepEqual(await lost.run(), { navigated: true });
+  const failed = fakeFirefox(async () => [{ documentId: 'doc', frameId: 0, error: new Error('failed') }]);
+  await assert.rejects(failed.run(), /did not return a result/);
+});
+
+test('Firefox checks the document before running and stops waiting when cancelled', async () => {
+  const changed = fakeFirefox(returning({ type: 'undefined' }));
+  changed.state.frames = [{ frameId: 0, documentId: 'other', url: `${origin}/` }];
+  await assert.rejects(changed.run(), /shared page changed/);
+  assert.equal(changed.calls.length, 0);
+
+  const controller = new AbortController();
+  let finish;
+  const pending = fakeFirefox(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const running = pending.run('while (true) {}', { signal: controller.signal });
+  await new Promise((resolve) => setImmediate(resolve));
+  controller.abort(new Error('Cancelled by the caller.'));
+  await assert.rejects(running, /Cancelled by the caller/);
+  finish([]);
+
+  const aborted = new AbortController();
+  aborted.abort(new Error('Already cancelled.'));
+  await assert.rejects(fakeFirefox(returning({ type: 'undefined' })).run('1', { signal: aborted.signal }), /Already/);
+
+  const late = new AbortController();
+  const settled = fakeFirefox(async () => {
+    late.abort(new Error('Cancelled after the script.'));
+    return [{ documentId: 'doc', frameId: 0, result: { type: 'undefined' } }];
+  });
+  await assert.rejects(settled.run('1', { signal: late.signal }), /Cancelled after the script/);
+
+  const quick = new AbortController();
+  assert.deepEqual(await fakeFirefox(returning({ type: 'number', value: '1' })).run('1', { signal: quick.signal }), {
+    type: 'number',
+    value: '1',
+  });
+});

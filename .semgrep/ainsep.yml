@@ -4,25 +4,39 @@ rules:
     severity: ERROR
     # These APIs can execute strings as code in the extension.
     message: Use a function callback instead of evaluating JavaScript from a string.
-    pattern-either:
-      - pattern: eval(...)
-      - pattern: $GLOBAL.eval(...)
-      - pattern: (0, eval)(...)
-      - pattern: Function(...)
-      - pattern: new Function(...)
-      - pattern: $GLOBAL.Function(...)
-      - pattern: new $GLOBAL.Function(...)
-      - patterns:
-          - pattern-either:
-              - pattern: setTimeout($HANDLER, ...)
-              - pattern: setInterval($HANDLER, ...)
-              - pattern: $GLOBAL.setTimeout($HANDLER, ...)
-              - pattern: $GLOBAL.setInterval($HANDLER, ...)
-          - metavariable-regex:
-              metavariable: $HANDLER
-              # The template expression range can omit the closing backtick.
-              regex: |-
-                (?sx)\A(?:(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')(?:\z|\s*\+)|\x60)
+    patterns:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: $GLOBAL.eval(...)
+          - pattern: (0, eval)(...)
+          - pattern: Function(...)
+          - pattern: new Function(...)
+          - pattern: $GLOBAL.Function(...)
+          - pattern: new $GLOBAL.Function(...)
+          - patterns:
+              - pattern-either:
+                  - pattern: setTimeout($HANDLER, ...)
+                  - pattern: setInterval($HANDLER, ...)
+                  - pattern: $GLOBAL.setTimeout($HANDLER, ...)
+                  - pattern: $GLOBAL.setInterval($HANDLER, ...)
+              - metavariable-regex:
+                  metavariable: $HANDLER
+                  # The template expression range can omit the closing backtick.
+                  regex: |-
+                    (?sx)\A(?:(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')(?:\z|\s*\+)|\x60)
+      # One narrow exception: browser_evaluate exists so that an agent can run page JavaScript after the user
+      # approves each script, like typing it into the DevTools console. Firefox has no debugger API, so the
+      # bundled page function evaluateRequestedPageScript compiles and evaluates that script in the page's main
+      # world. ainsep-page-requested-script-scope keeps its only definition in src/core/page/evaluate.js, so the
+      # name cannot be reused to widen the exception.
+      - pattern-not-inside: |
+          async function evaluateRequestedPageScript(...) {
+            ...
+          }
+      - pattern-not-inside: |
+          function evaluateRequestedPageScript(...) {
+            ...
+          }
 
   - id: ainsep-dynamic-html
     languages: [javascript]
@@ -107,6 +121,27 @@ rules:
       - pattern: const evaluateRequestedScript = $VALUE;
       - pattern: let evaluateRequestedScript = $VALUE;
       - pattern: var evaluateRequestedScript = $VALUE;
+
+  - id: ainsep-page-requested-script-scope
+    languages: [javascript]
+    severity: ERROR
+    # ainsep-dynamic-javascript trusts this function name. A definition anywhere else would extend that trust.
+    message: Define evaluateRequestedPageScript only in src/core/page/evaluate.js, the reviewed page function for the JavaScript tool.
+    paths:
+      exclude:
+        - src/core/page/evaluate.js
+    pattern-either:
+      - pattern: |
+          async function evaluateRequestedPageScript(...) {
+            ...
+          }
+      - pattern: |
+          function evaluateRequestedPageScript(...) {
+            ...
+          }
+      - pattern: const evaluateRequestedPageScript = $VALUE;
+      - pattern: let evaluateRequestedPageScript = $VALUE;
+      - pattern: var evaluateRequestedPageScript = $VALUE;
 
   - id: ainsep-bundled-script-injection
     languages: [javascript]

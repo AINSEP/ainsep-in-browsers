@@ -1,19 +1,14 @@
-import { clip, encodedSize } from './bounded-text.js';
+import { append, createActivity, maxEntries, readActivity, trackingResult } from '../core/activity-log.js';
+import { clip } from '../core/bounded-text.js';
 import { acquireDebugger } from './debugger-lease.js';
 import { verifyDocument } from '../core/scoped-document.js';
 
-// Keep recent history on a busy page while bounding the memory a long-shared tab can hold.
-const maxEntries = 1000;
 // Long enough for a typical message with its stack trace.
 const maxTextLength = 2000;
 // Data and tracking URLs can be very long. Their start identifies them.
 const maxUrlLength = 1000;
-// The companion repeats each result as text and as structured content in one 256 KiB MCP message.
-const maxReplyBytes = 64 * 1024;
-const defaultLimit = 100;
 // Chrome reports network times in seconds.
 const millisecondsPerSecond = 1000;
-const stoppedMessage = 'Console and network tracking stopped for this tab. Call the tool again to restart it.';
 const consoleLevels = new Map([
   ['assert', 'error'],
   ['error', 'error'],
@@ -33,22 +28,12 @@ function originOf(value) {
 
 function createState(startedAt) {
   return {
-    startedAt,
+    ...createActivity(startedAt),
     contexts: new Map(),
     requests: new Map(),
-    console: { entries: [], discarded: 0 },
-    network: { entries: [], discarded: 0 },
     latestConsole: -Infinity,
     replayCutoff: -Infinity,
   };
-}
-
-function append(buffer, entry) {
-  buffer.entries.push(entry);
-  if (buffer.entries.length > maxEntries) {
-    buffer.entries.shift();
-    buffer.discarded++;
-  }
 }
 
 function location(url, lineNumber) {
@@ -164,31 +149,6 @@ const handlers = {
   'Network.loadingFailed': requestFailed,
 };
 
-function entryFilter({ kind, pattern, urlPattern, onlyErrors }) {
-  if (kind === 'network') return (entry) => !urlPattern || entry.url.includes(urlPattern);
-  // The protocol validated the pattern. Matching ignores case like the DevTools console filter.
-  const expression = pattern && new RegExp(pattern, 'i');
-  return (entry) => (!onlyErrors || entry.level === 'error') && (!expression || expression.test(entry.text));
-}
-
-function newestEntries(matches, limit) {
-  const entries = [];
-  let bytes = 0;
-  for (let index = matches.length - 1; index >= 0 && entries.length < limit; index--) {
-    const entry = { ...matches[index] };
-    // Every match has the origin the caller asked for, so the reply leaves it out.
-    delete entry.origin;
-    bytes += encodedSize(entry);
-    if (bytes > maxReplyBytes) break;
-    entries.push(entry);
-  }
-  return entries.reverse();
-}
-
-function trackingResult(state) {
-  return { tracking: true, startedAt: state.startedAt };
-}
-
 async function startLog(api, logs, { target, now }) {
   const { tabId, getFrames } = target;
   if (logs.has(tabId)) return trackingResult(logs.get(tabId));
@@ -222,33 +182,12 @@ async function startLog(api, logs, { target, now }) {
   return trackingResult(state);
 }
 
-function readLog(state, query) {
-  if (!state) throw new Error(stoppedMessage);
-  const { origin, kind, limit = defaultLimit, clear } = query;
-  const buffer = state[kind];
-  const keep = entryFilter(query);
-  const matches = buffer.entries.filter((entry) => entry.origin === origin && keep(entry));
-  const entries = newestEntries(matches, limit);
-  const { discarded } = buffer;
-  if (clear) {
-    buffer.entries = [];
-    buffer.discarded = 0;
-  }
-  return {
-    ...trackingResult(state),
-    entries,
-    total: matches.length,
-    truncated: entries.length < matches.length,
-    ...(discarded && { discarded }),
-  };
-}
-
 export function createPageLog(api, options = {}) {
   const { now = Date.now } = options;
   const logs = new Map();
   return {
     start: (target) => startLog(api, logs, { target, now }),
-    read: (tabId, query) => readLog(logs.get(tabId), query),
+    read: (tabId, query) => readActivity(logs.get(tabId), query),
     async stop(tabId) {
       await logs.get(tabId)?.close();
     },

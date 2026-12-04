@@ -1,11 +1,25 @@
 import { capabilityProfile } from '../protocol/capabilities.js';
 import { createWebExtensionPorts } from '../webext/ports.js';
 import { createFirefoxExports } from './exports.js';
+import { createPageActivity } from './page-activity.js';
+import { runRequestedScript } from './run-script.js';
 
 function firefoxFrames(frames) {
   return frames
     ?.filter((entry) => typeof entry.documentId === 'string')
     .map((entry) => ({ ...entry, documentLifecycle: entry.documentLifecycle ?? 'active' }));
+}
+
+// Firefox has no debugger API. Scripts run in the page's main world, and the log uses webRequest and a console hook.
+function createDevtools(api, getFrames) {
+  const activity = createPageActivity(api);
+  return {
+    evaluate: (target) => runRequestedScript(api, { ...target, getFrames }),
+    startLog: (target) => activity.start({ ...target, getFrames }),
+    readLog: activity.read,
+    stopLog: activity.stop,
+    tracking: activity.tracking,
+  };
 }
 
 export function createFirefoxPorts(api, options = {}) {
@@ -30,5 +44,6 @@ export function createFirefoxPorts(api, options = {}) {
     get files() {
       return (files ??= createFirefoxExports(api, { ...options, getFrames: shared.browser.frames }));
     },
+    devtools: createDevtools(api, shared.browser.frames),
   };
 }

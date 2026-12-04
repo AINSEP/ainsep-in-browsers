@@ -57,15 +57,17 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_download` | Request approval to fetch an exact same-origin URL and save the file locally |
 | `browser_batch` | Execute up to six typed steps in order with approval for each write |
 | `browser_release_tab` | Release a tab and its element references |
-| `browser_evaluate` | Request approval to run JavaScript in the shared Chrome page and return its value or exception |
-| `browser_console` | After one approval, read console messages and uncaught exceptions from the shared site in Chrome |
-| `browser_network` | After one approval, list the shared site's request URLs, methods, status and timing in Chrome without headers or bodies |
+| `browser_evaluate` | Request approval to run JavaScript in the shared page and return its value or exception |
+| `browser_console` | After one approval, read console messages and uncaught exceptions from the shared site |
+| `browser_network` | After one approval, list the shared site's request URLs, methods, status and timing without headers or bodies |
 | `browser_keyboard` | Request approval to send Chrome key presses with modifiers, or typed text, to whatever has focus |
 | `browser_mouse` | Request approval for a Chrome click, double-click, right-click, hover, drag or wheel scroll at viewport coordinates |
 
 References expire when the document or snapshot changes. The extension checks the target's identity and whether it is covered before dispatch. History requests return a queued receipt. Take a fresh snapshot to confirm the destination. Receipts report the dispatch and observed page change separately. Password fields and detected payment or credential actions require user handoff.
 
 A Chrome dialog watch can run alongside one native pointer, native keyboard, or capture operation on the same tab. If a watched dialog interrupts native input, a queued receipt requires that the approved keydown, the first button press of a click or drag, or the move for a standalone hover has been issued. Accepting or dismissing the dialog requires separate approval. Diagnostics, PDF export and `browser_evaluate` also use the tab's one operation slot, so they can run alongside a dialog watch and console and network tracking. A visual recording holds that operation slot, so finish recording before starting native gestures, screenshots, diagnostics, a PDF export, or JavaScript. Console and network tracking keeps Chrome's debugger attached, with Chrome's debugging banner, until the tab is released or the banner is cancelled. It continues across same-site navigations, and each read returns only entries from the current site.
+
+Firefox has no debugger API. Its `browser_evaluate` runs the script as page JavaScript in the main world, so a page whose content security policy blocks eval refuses it, and Firefox cannot stop a script that is already running. Its console tracking hooks the console of each top-level page of the tracked tab from the time tracking starts, so messages logged earlier, or before the hook is installed on a new page, are missing. Its network tracking uses `webRequest`, which reports a request only when the add-on has access to both the request's site and the page's site.
 
 For MCP batches and forms, the companion sets an absolute deadline of 110 seconds per approval opportunity, with a 110-second minimum and a six-opportunity cap. If it expires, inspect the page before continuing from the [partial result](companion.md#tool-deadlines). Clients can impose their own shorter timeout.
 
@@ -86,6 +88,6 @@ Batch results omit individual payloads over 1,100 bytes. Run a standalone snapsh
 
 ## Build scope
 
-The build covers HTTP(S) tabs, active shared embedded documents, and open shadow roots. Chrome provides native pointer gestures, debugger diagnostics, masked screenshots, recording, and PDF export. Firefox provides references, DOM input, tab controls, workflows, same-origin downloads, and the local companion. Covered or transformed frames may require repositioning. Signed-in production sites require separate verification.
+The build covers HTTP(S) tabs, active shared embedded documents, and open shadow roots. Chrome provides native pointer gestures, debugger diagnostics, masked screenshots, recording, and PDF export. Firefox provides references, DOM input, tab controls, workflows, same-origin downloads, JavaScript, console and network tools, and the local companion. Covered or transformed frames may require repositioning. Signed-in production sites require separate verification.
 
 Run `npm test` from the project root. The real-browser smoke command `npm run smoke` uses Playwright's bundled Chromium. Set `AINSEP_CHROME` to use a separate Chrome for Testing executable. The smoke test uses a disposable profile and a loopback fixture with its permission pre-granted.
