@@ -25,76 +25,16 @@
       "statements": 100
     },
     "src/chrome/interactions.js": {
-      "lines": 99.35,
-      "branches": 89.89,
+      "lines": 99.38,
+      "branches": 90.09,
       "functions": 100,
-      "statements": 97.76
-    },
-    "src/core/background.js": {
-      "lines": 79.06,
-      "branches": 54.54,
-      "functions": 44.44,
-      "statements": 75.51
-    },
-    "src/core/controller/actions.js": {
-      "lines": 94.66,
-      "branches": 86.6,
-      "functions": 93.75,
-      "statements": 93.56
-    },
-    "src/core/controller/approvals.js": {
-      "lines": 100,
-      "branches": 75,
-      "functions": 100,
-      "statements": 96
-    },
-    "src/core/controller/composite.js": {
-      "lines": 97.77,
-      "branches": 88.46,
-      "functions": 100,
-      "statements": 95.65
-    },
-    "src/core/controller/dispatch.js": {
-      "lines": 97.72,
-      "branches": 97.29,
-      "functions": 100,
-      "statements": 96
-    },
-    "src/core/controller/native-tools.js": {
-      "lines": 97.39,
-      "branches": 89.72,
-      "functions": 94.44,
-      "statements": 94.36
-    },
-    "src/core/controller/reads.js": {
-      "lines": 94.59,
-      "branches": 84.7,
-      "functions": 100,
-      "statements": 92.5
-    },
-    "src/core/controller/scopes.js": {
-      "lines": 87.71,
-      "branches": 79.64,
-      "functions": 86.95,
-      "statements": 84.37
+      "statements": 97.88
     },
     "src/core/controller/sessions.js": {
-      "lines": 98.63,
-      "branches": 89.43,
-      "functions": 96.29,
-      "statements": 94.18
-    },
-    "src/core/file-export.js": {
-      "lines": 91.78,
-      "branches": 73.17,
-      "functions": 82.35,
-      "statements": 86.9
-    },
-    "src/core/native-companion.js": {
       "lines": 100,
-      "branches": 97.14,
+      "branches": 97.56,
       "functions": 100,
-      "statements": 100
+      "statements": 99.41
     },
     "src/core/page/frame-geometry.js": {
       "lines": 100,
@@ -108,23 +48,11 @@
       "functions": 94.32,
       "statements": 91.33
     },
-    "src/core/panel-router.js": {
-      "lines": 59.15,
-      "branches": 66.66,
-      "functions": 41.66,
-      "statements": 62.5
-    },
-    "src/core/providers.js": {
-      "lines": 100,
-      "branches": 98.68,
-      "functions": 100,
-      "statements": 100
-    },
     "src/core/workflows.js": {
-      "lines": 98.04,
-      "branches": 89.4,
-      "functions": 94.8,
-      "statements": 92.47
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "statements": 99.68
     }
   },
   "ignore-directives": 0
