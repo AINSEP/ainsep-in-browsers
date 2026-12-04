@@ -22,7 +22,7 @@ These come from the approved [architecture plan](docs/architecture-plan.md#conve
 10. **Tests.** `test/unit/` mirrors `src/`, `test/contract/` holds the port contract, and `test/e2e/` runs built packages. Unit tests import `src/`, never `dist/`. Every measured file must reach 100% coverage for lines, branches, functions and statements. Coverage measures JavaScript files under `src/**` and `apps/**` and the release-builder scripts. The remaining scripts are being brought under measurement in Phase 1.6. The `per-file` map in `scripts/coverage/baseline.json` lists the files still below 100%. On pull requests, CI compares the baseline with the base branch and rejects added per-file entries, lowered floors and increases in ignore directives.
 11. **Core text is browser-neutral** or uses `ports.label`.
 12. **One version source:** the root `package.json`. Bump `bridgeVersion` on wire changes.
-13. **No bundler, TypeScript, DI container or new runtime dependency** without a recorded decision.
+13. **No bundler, TypeScript, DI container or new runtime dependency** without a recorded decision. `jsdom` is a recorded test-only devDependency for DOM unit tests (see the architecture plan's decisions). It never ships.
 
 `npm run lint` enforces the layer and global rules through `scripts/eslint/architecture.mjs`.
 

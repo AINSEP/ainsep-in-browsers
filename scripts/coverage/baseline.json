@@ -30,12 +30,6 @@
       "functions": 100,
       "statements": 97.76
     },
-    "src/chrome/panel.js": {
-      "lines": 0,
-      "branches": 0,
-      "functions": 0,
-      "statements": 0
-    },
     "src/core/background.js": {
       "lines": 79.06,
       "branches": 54.54,
@@ -119,18 +113,6 @@
       "branches": 66.66,
       "functions": 41.66,
       "statements": 62.5
-    },
-    "src/core/panel/panel-core.js": {
-      "lines": 57.65,
-      "branches": 37.96,
-      "functions": 52.94,
-      "statements": 53.48
-    },
-    "src/core/panel/workflow-panel.js": {
-      "lines": 100,
-      "branches": 97.5,
-      "functions": 100,
-      "statements": 100
     },
     "src/core/providers.js": {
       "lines": 100,
