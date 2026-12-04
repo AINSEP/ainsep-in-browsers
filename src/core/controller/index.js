@@ -45,6 +45,7 @@ export function createController(
     clients: new Map(),
     requests: new Map(),
     approvals: new Map(),
+    siteGrants: new Map(),
     busy: new Set(),
     activity: [],
     paused: false,

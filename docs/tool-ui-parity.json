@@ -4,6 +4,10 @@
     "ui": "Activate the page to share. In the sidebar's Tab sharing requested card, choose Share with MCP session or Transfer to MCP session for the requesting session. Grant site access if prompted."
   },
   {
+    "tool": "browser_open",
+    "ui": "Open the page in a new tab yourself, then share it from the sidebar's Tab sharing requested card. When an agent opens a site, its approval card offers Allow site or Decline."
+  },
+  {
     "tool": "browser_list_tabs",
     "reason": "The sidebar shows ownership for the current tab under Settings > Current tab. It has no combined list of tabs shared with a session."
   },
@@ -65,7 +69,7 @@
   },
   {
     "tool": "browser_navigate",
-    "ui": "Follow a link or enter the desired URL on the shared origin in the address bar of the same tab."
+    "ui": "Follow a link or enter the desired URL in the address bar of the same tab. Share the tab again after it reaches another site."
   },
   {
     "tool": "browser_hover",
@@ -101,7 +105,7 @@
   },
   {
     "tool": "browser_tab",
-    "ui": "Open a link on the shared site in a new tab, select an existing shared tab in the tab strip, or close it with the tab's close button."
+    "ui": "Open a link in a new tab, select an existing shared tab in the tab strip, or close it with the tab's close button."
   },
   {
     "tool": "browser_dialog",

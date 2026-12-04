@@ -48,7 +48,7 @@ function fixture() {
     elements,
     readSnapshotTab: () => 7,
     button: (text, click) => ({ text, click }),
-    review: (id, allow) => reviews.push({ id, allow }),
+    review: (id, allow, site) => reviews.push(site ? { id, allow, site } : { id, allow }),
     screenshot: {
       render: (own) => screenshotCalls.push(own),
       approvalPreview: (preview, points) => {
@@ -182,4 +182,38 @@ test('activity entries render a machine-readable time beside the message', () =>
   assert.equal(time.dateTime, '2026-01-02T03:04:05.000Z');
   assert.equal(time.textContent, new Date(at).toLocaleTimeString());
   assert.equal(text.textContent, 'Tab shared');
+});
+
+test('site approvals explain their scope and pass the site origin only when allowed', () => {
+  const { $, controls, reviews } = fixture();
+  const approval = {
+    id: 'site',
+    label: 'MCP session 1',
+    origin: 'https://news.test',
+    description: 'Open https://news.test/ and let this session open other pages on https://news.test',
+    site: true,
+  };
+  renderTab({ panel: 'panel', paused: false, requests: [], approvals: [approval] }, controls);
+  const [card] = $('reviews').children;
+  assert.deepEqual(
+    card.children.slice(0, 3).map(({ textContent }) => textContent),
+    [
+      approval.description,
+      'MCP session 1 · https://news.test',
+      'Lets this session open and navigate pages on this site until it disconnects. Clicks, typing and other actions still ask.',
+    ],
+    'describe the site, the session and what the approval covers',
+  );
+  const [allow, decline] = card.children[3].children;
+  assert.deepEqual([allow.text, decline.text], ['Allow site', 'Decline'], 'label the site decision');
+  allow.click();
+  decline.click();
+  assert.deepEqual(
+    reviews,
+    [
+      { id: 'site', allow: true, site: 'https://news.test' },
+      { id: 'site', allow: false },
+    ],
+    'request host access only for an allowed site',
+  );
 });

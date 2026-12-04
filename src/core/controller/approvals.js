@@ -10,9 +10,10 @@ export function finishApproval(context, id, answer) {
   onChange();
 }
 
-export function ask(context, { owner, tabId, origin, description, preview, points, signal }) {
+// A site approval stands in for a share request, so it may appear after Stop. Other reviews may not.
+export function ask(context, { owner, tabId, origin, description, preview, points, site, signal }) {
   const { newId, setTimer, approvals, clients, onChange } = context;
-  if (signal?.aborted || context.paused) return Promise.resolve(false);
+  if (signal?.aborted || (context.paused && !site)) return Promise.resolve(false);
   const id = newId();
   return new Promise((resolve) => {
     const cancel = () => finishApproval(context, id, false);
@@ -24,6 +25,7 @@ export function ask(context, { owner, tabId, origin, description, preview, point
       description,
       preview,
       points,
+      ...(site && { site: true }),
       label: clients.get(owner),
       timer,
       resolve: (answer) => {
@@ -36,8 +38,12 @@ export function ask(context, { owner, tabId, origin, description, preview, point
   });
 }
 
-export function cancelTabApprovals(context, tabId) {
+export function cancelApprovals(context, matches) {
   for (const [id, pending] of context.approvals) {
-    if (pending.tabId === tabId) finishApproval(context, id, false);
+    if (matches(pending)) finishApproval(context, id, false);
   }
+}
+
+export function cancelTabApprovals(context, tabId) {
+  cancelApprovals(context, (pending) => pending.tabId === tabId);
 }

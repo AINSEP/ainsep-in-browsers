@@ -109,31 +109,42 @@ function renderEmbeddedFrames(active, embeds, { $, button, shareEmbedded }) {
   );
 }
 
-function renderApprovals(approvals, { button, document, elements, review, screenshot }) {
+function approvalCard({ id, label, origin, description, preview, points = [], site }, controls) {
+  const { button, document, review, screenshot } = controls;
+  const block = document.createElement('article');
+  block.className = 'review';
+  const heading = document.createElement('h2');
+  heading.textContent = description;
+  const details = document.createElement('p');
+  details.className = 'secondary';
+  details.textContent = `${label} · ${origin}`;
+  block.append(heading, details);
+  if (site) {
+    const scope = document.createElement('p');
+    scope.className = 'secondary';
+    scope.textContent =
+      'Lets this session open and navigate pages on this site until it disconnects. Clicks, typing and other actions still ask.';
+    block.append(scope);
+  }
+  if (preview && screenshot) block.append(screenshot.approvalPreview(preview, points));
+  const actions = document.createElement('div');
+  actions.className = 'actions';
+  actions.append(
+    site
+      ? button('Allow site', () => review(id, true, origin), 'primary')
+      : button('Allow once', () => review(id, true), 'primary'),
+    button('Decline', () => review(id, false)),
+  );
+  block.append(actions);
+  return block;
+}
+
+function renderApprovals(approvals, controls) {
+  const { elements } = controls;
   elements.reviews.hidden = approvals.length === 0;
   const nextApprovals = approvals.map(({ id }) => id).join();
   if (nextApprovals !== approvalCards)
-    elements.reviews.replaceChildren(
-      ...approvals.map(({ id, label, origin, description, preview, points = [] }) => {
-        const block = document.createElement('article');
-        block.className = 'review';
-        const heading = document.createElement('h2');
-        heading.textContent = description;
-        const details = document.createElement('p');
-        details.className = 'secondary';
-        details.textContent = `${label} · ${origin}`;
-        const actions = document.createElement('div');
-        actions.className = 'actions';
-        actions.append(
-          button('Allow once', () => review(id, true), 'primary'),
-          button('Decline', () => review(id, false)),
-        );
-        block.append(heading, details);
-        if (preview && screenshot) block.append(screenshot.approvalPreview(preview, points));
-        block.append(actions);
-        return block;
-      }),
-    );
+    elements.reviews.replaceChildren(...approvals.map((approval) => approvalCard(approval, controls)));
   approvalCards = nextApprovals;
 }
 

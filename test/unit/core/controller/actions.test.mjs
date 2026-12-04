@@ -218,7 +218,7 @@ test('approved same-origin navigation with private URL parts is never recorded f
   assert.deepEqual(operations, [], 'omit private addresses from recording');
   await assert.rejects(
     call('browser_navigate', { url: 'file:///fixture' }),
-    /limited to the shared site/,
+    { message: 'Navigation needs an HTTP(S) web page.' },
     'reject a non-web navigation target',
   );
 });
@@ -238,7 +238,7 @@ test('a newly opened tab stays unshared if parent identity changes during lookup
   assert.equal((await opened).shared, false, 'stop before committing a child for an invalidated parent');
   await assert.rejects(
     call('browser_tab', { action: 'open', url: 'file:///fixture' }),
-    /shared origin/,
+    { message: 'New tabs must open an HTTP(S) web page.' },
     'reject a non-web child destination',
   );
 });

@@ -114,6 +114,12 @@ function verifyOptional(ports) {
   assert.equal(typeof ports.recording?.create === 'function', tools.has('browser_screenshot'));
   assert.equal(typeof ports.files.exportPdf === 'function', tools.has('browser_pdf'));
   verifyDevtools(ports.devtools, tools);
+  // browser_open uses the required tab members, so every engine that loads must advertise it.
+  assert.ok(tools.has('browser_open'), 'advertise agent-opened tabs');
+  for (const member of ['openBackgroundTab', 'navigate', 'groupTab', 'hasAccess']) {
+    assert.equal(typeof ports.browser[member], 'function', `browser_open needs browser.${member}`);
+  }
+  assert.equal(typeof ports.permissions.request, 'function', 'site approval requests host access');
 }
 
 function verifyDevtools(devtools, tools) {

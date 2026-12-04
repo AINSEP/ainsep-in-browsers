@@ -585,7 +585,7 @@ try {
 
   const protectedOpen = await run('browser_tab', { action: 'open', url: web.replace('127.0.0.1', 'localhost') });
   assert.match(protectedOpen.error, /shared origin/);
-  const opened = await approve('in an Ainsep tab', run('browser_tab', { action: 'open', url: web + '/new-tab' }));
+  const opened = await approve('in an AINSEP tab', run('browser_tab', { action: 'open', url: web + '/new-tab' }));
   assert.ok(opened.shared && opened.grouped);
   assert.equal((await approve('Focus', run('browser_tab', { action: 'focus' }, opened.tabId))).focused, true);
   assert.equal((await approve('Close', run('browser_tab', { action: 'close' }, opened.tabId))).disposed, true);

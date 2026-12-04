@@ -188,8 +188,14 @@ test('exports, tab changes, and navigations preserve approval and shared-origin 
   const { control, call, snapshot, approve, log, recorded } = await fixture(t);
   await assert.rejects(call('browser_download', { url: 'https://other.test/archive' }), /shared origin/);
   await assert.rejects(call('browser_download', { url: origin + '/archive#fragment' }), /omit fragments/);
-  await assert.rejects(call('browser_navigate', { url: 'https://other.test/' }), /limited to the shared site/);
-  await assert.rejects(call('browser_tab', { action: 'open', url: 'https://other.test/' }), /shared origin/);
+  for (const [name, input] of [
+    ['browser_navigate', { url: 'https://other.test/' }],
+    ['browser_tab', { action: 'open', url: 'https://other.test/' }],
+  ]) {
+    const declined = assert.rejects(call(name, input), { message: 'Site approval declined, cancelled, or timed out.' });
+    assert.equal((await approve(false)).site, true, 'ask for the other site before leaving the shared one');
+    await declined;
+  }
   assert.deepEqual(log, []);
   assert.deepEqual(await call('browser_diagnostics'), { tabId, requests: 3 });
   const partial = assert.rejects(call('browser_diagnostics', { detail: true }), /declined/);

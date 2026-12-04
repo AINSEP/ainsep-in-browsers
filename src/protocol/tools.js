@@ -58,6 +58,12 @@ export const tools = [
     annotations: annotations(false),
   },
   {
+    name: 'browser_open',
+    description: 'Open an HTTP(S) page in a new tab and share the tab with this session. The user approves each site once per session in the AINSEP sidebar. Snapshot the returned tabId next.',
+    inputSchema: body({ url }, ['url']),
+    annotations: annotations(false),
+  },
+  {
     name: 'browser_list_tabs',
     description: 'List only the tabs the user has shared with this session.',
     inputSchema: body(),
@@ -159,7 +165,7 @@ export const tools = [
   },
   {
     name: 'browser_navigate',
-    description: 'Ask the user to navigate a shared tab to an HTTP(S) URL on its currently shared origin.',
+    description: 'Navigate a shared tab to an HTTP(S) URL. Another site needs a one-time site approval for this session, and the tab stays shared there. An unapproved site asks for each same-site navigation.',
     inputSchema: body({ tabId, url: { type: 'string', minLength: 1, maxLength: 2048 } }, ['tabId', 'url']),
     annotations: annotations(false),
   },
@@ -214,7 +220,7 @@ export const tools = [
   },
   {
     name: 'browser_tab',
-    description: 'Ask to open a page on the shared site in a new tab, focus an existing shared tab, or close a shared tab. For open, tabId identifies the parent.',
+    description: 'Ask to open a page in a new shared tab, focus an existing shared tab, or close a shared tab. For open, tabId identifies the parent, and another site needs a one-time site approval for this session.',
     inputSchema: body({ tabId, action: choice('open', 'focus', 'close'), url }, ['tabId', 'action']),
     annotations: annotations(false),
   },

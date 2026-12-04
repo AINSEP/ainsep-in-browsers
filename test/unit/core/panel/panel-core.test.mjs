@@ -205,6 +205,45 @@ test('switches panes and sends share, transfer, companion profile, handoff, and 
   assert.equal(ui.text('notice'), 'Profile rejected', 'Profile submission surfaces background errors');
 });
 
+test('site approvals request host access inside the click before answering', async (t) => {
+  const ui = await panel(t);
+  await ui.clock.run(30);
+  const approval = {
+    id: 'site',
+    label: 'MCP session 1',
+    origin: 'https://news.test',
+    description: 'Open https://news.test/',
+    site: true,
+  };
+  await ui.refresh(panelState({ approvals: [approval] }));
+  const request = ui.ports.permissions.request;
+  const button = (label) =>
+    [...ui.node('reviews').querySelectorAll('button')].find((element) => element.textContent === label);
+  button('Allow site').click();
+  assert.deepEqual(
+    request.mock.calls.at(-1).arguments[0],
+    { origins: ['https://news.test/*'] },
+    'Host access is requested synchronously in the click',
+  );
+  await settle();
+  request.mock.mockImplementation(async () => false);
+  button('Allow site').click();
+  await settle();
+  assert.equal(ui.text('notice'), 'The browser did not grant access to this site.', 'A refused prompt is visible');
+  button('Decline').click();
+  await settle();
+  assert.deepEqual(
+    ui.commands().filter(({ type }) => type === 'review'),
+    [
+      { type: 'review', approvalId: 'site', allow: true },
+      { type: 'review', approvalId: 'site', allow: false },
+      { type: 'review', approvalId: 'site', allow: false },
+    ],
+    'Only granted host access approves the site',
+  );
+  assert.equal(request.mock.callCount(), 2, 'Declining needs no permission prompt');
+});
+
 function selectFiles(ui, ...files) {
   Object.defineProperty(ui.node('files'), 'files', { configurable: true, value: files });
   ui.event('files', 'change');

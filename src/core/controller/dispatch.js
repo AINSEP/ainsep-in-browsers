@@ -9,6 +9,7 @@ import { pageText, resize } from './page-tools.js';
 import { extract, find, pageMetrics, readElement, snapshot, verify, waitForPage } from './reads.js';
 import { assertNoObservedDialog } from './scopes.js';
 import { getShared, handoff, listAttachments, release, releaseIfCurrent, requestTab } from './sessions.js';
+import { openSite } from './sites.js';
 
 const tabTools = Object.freeze({
   browser_screenshot: screenshot,
@@ -47,6 +48,8 @@ export async function call(context, owner, { name, args, signal, checkpoint }) {
       return handoff(context, owner, input);
     case 'browser_request_tab':
       return requestTab(context, owner);
+    case 'browser_open':
+      return openSite(context, owner, { input, signal });
     case 'browser_list_tabs':
       return listTabs(context, owner);
     case 'browser_release_tab':

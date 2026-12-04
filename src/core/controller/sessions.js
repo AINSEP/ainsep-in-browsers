@@ -1,6 +1,6 @@
 import { maxAttachmentBytes } from '../../protocol/limits.js';
 import { webUrl } from '../urls.js';
-import { cancelTabApprovals } from './approvals.js';
+import { cancelApprovals, cancelTabApprovals } from './approvals.js';
 
 const maxSessions = 24;
 
@@ -33,11 +33,13 @@ export function releaseIfCurrent(context, tabId, state) {
 }
 
 export function disconnect(context, owner) {
-  const { clients, browser, requests, tabs, onChange } = context;
+  const { clients, browser, requests, tabs, siteGrants, onChange } = context;
   clients.delete(owner);
   browser.forgetOwner?.(owner);
   requests.delete(owner);
+  siteGrants.delete(owner);
   for (const [tabId, tab] of tabs) if (tab.owner === owner) release(context, tabId);
+  cancelApprovals(context, (pending) => pending.owner === owner);
   onChange();
 }
 
@@ -49,12 +51,14 @@ export function connect(context, owner, label) {
 }
 
 export function stop(context) {
-  const { requests, tabs } = context;
+  const { requests, tabs, siteGrants } = context;
   context.paused = true;
   context.stopEpoch++;
   requests.clear();
+  siteGrants.clear();
   for (const id of tabs.keys()) release(context, id);
-  record(context, 'Stopped. All shared tabs were released.');
+  cancelApprovals(context, () => true);
+  record(context, 'Stopped. All shared tabs and site approvals were released.');
 }
 
 export async function getShared(context, owner, tabId) {
@@ -237,13 +241,14 @@ export function stateFor(context, panel, active) {
       attachments: [...(share?.files.values() ?? [])].map(({ name }) => name),
     },
     requests: [...requests].map(([id, label]) => ({ id, label })),
-    approvals: [...approvals].map(([id, { description, origin, label, preview, points }]) => ({
+    approvals: [...approvals].map(([id, { description, origin, label, preview, points, site }]) => ({
       id,
       description,
       origin,
       label,
       preview,
       points,
+      ...(site && { site }),
     })),
     handoffs: [...tabs.values()].flatMap((tab) => (tab.handoff ? [tab.handoff] : [])),
   };

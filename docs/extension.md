@@ -17,13 +17,14 @@ To chat from the sidebar, choose the key icon (**API key**) and enter an API mod
 
 ## Connect DoItForMe or another agent
 
-Follow the [companion setup](companion.md) and connect it with **Connect companion** at the top of the sidebar. **Activity** lists recent tab shares, releases and agent actions, newest first. The agent calls `browser_request_tab` to ask for a page. Activate the page you want it to use and choose **Share with MCP session**. When another session owns the tab, the sidebar offers an explicit transfer. **Release** removes the current tab from the session. **Stop all** releases all tabs, ends visual recording, cancels pending actions, and pauses scheduled checks.
+Follow the [companion setup](companion.md) and connect it with **Connect companion** at the top of the sidebar. **Activity** lists recent tab shares, releases and agent actions, newest first. The agent can call `browser_open` to open a site in a new tab. The sidebar asks once per site and session. To use a tab you already have, the agent calls `browser_request_tab` to ask for a page. Activate the page you want it to use and choose **Share with MCP session**. When another session owns the tab, the sidebar offers an explicit transfer. **Release** removes the current tab from the session. **Stop all** releases all tabs, ends visual recording, cancels pending actions, and pauses scheduled checks.
 
 Expand **Embedded frames** to share a specific cross-origin frame in the current tab. The current tab owner can then inspect and interact with that frame. Grant additional cross-origin parents when interacting with a nested frame. Replacing the embedded document or the main page ends that frame grant.
 
 | Tool | Behavior |
 | --- | --- |
 | `browser_request_tab` | Ask the user to share a page |
+| `browser_open` | Open a URL in a new tab and share it with the caller. Each site needs one approval per session |
 | `browser_list_tabs` | List tabs shared with the caller |
 | `browser_snapshot` | Read a bounded outline and optional rendered text |
 | `browser_extract` | Extract named fields as text, headings, links, or a table from the shared page or an element |
@@ -46,8 +47,8 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_screenshot` | Capture a masked, user-reviewed viewport, region, visible element, or stable full page in Chrome. A region or element keeps up to its native resolution |
 | `browser_pointer` | Review a Chrome pointer gesture tied to the last approved screenshot |
 | `browser_handoff` | Pause the agent for user input and resume from the sidebar |
-| `browser_navigate` | Request approval to open a URL on the shared origin |
-| `browser_tab` | Request approval to open and group a same-origin tab, or focus or close a shared tab |
+| `browser_navigate` | Open a URL in the shared tab. Another site needs its one-time site approval, and same-site pages on an unapproved site ask each time |
+| `browser_tab` | Request approval to open and group a tab, or focus or close a shared tab. Opening another site needs its one-time site approval |
 | `browser_resize` | Request approval to resize the browser window that holds the shared tab |
 | `browser_dialog` | Start watching before triggering a JavaScript dialog, then request approval to accept or dismiss it |
 | `browser_diagnostics` | Take a short sample of same-origin console and network counts. Request approval to add top-level event timing, status and source positions |
