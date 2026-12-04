@@ -225,3 +225,21 @@ test('request details account for browser uploads and absent streams and omit ot
   assert.equal(foreign.details, undefined);
   log.stop();
 });
+
+test('Firefox pairs a filtered response with late completion headers', () => {
+  const log = watch();
+  log.state.detailed = true;
+  const filter = { write() {}, close() {} };
+  log.api.webRequest.filterResponseData = () => filter;
+  log.onBeforeRequest.emit(started('late'));
+  filter.ondata({ data: new TextEncoder().encode('{"result":"ok"}') });
+  filter.onstop();
+  assert.equal(log.read({ detail: true })[0].details.responseBody.unavailable, 'pending');
+  log.onCompleted.emit({ requestId: 'late', responseHeaders: [{ name: 'Content-Type', value: 'application/json' }] });
+  assert.deepEqual(log.read({ detail: true })[0].details.responseBody.body, { result: 'ok' });
+  log.onBeforeRequest.emit(started('earlier'));
+  const responseHeaders = [{ name: 'Content-Type', value: 'application/json' }];
+  log.onHeadersReceived.emit({ requestId: 'earlier', responseHeaders });
+  log.onCompleted.emit({ requestId: 'earlier', responseHeaders });
+  log.stop();
+});

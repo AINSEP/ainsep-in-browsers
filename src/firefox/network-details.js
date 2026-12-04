@@ -5,12 +5,18 @@ function headerObject(headers = []) {
   return Object.fromEntries(headers.map(({ name, value }) => [name, value]));
 }
 
-function writeResponseBody(entry, body) {
-  const mime = headerValue(entry.details.responseHeaders ?? {}, 'content-type');
-  entry.details.responseBody = redactBody(body, mime);
+function writeResponseBody(request, body) {
+  const { details } = request.entry;
+  // Firefox can deliver the stream callbacks before its background header event.
+  if (!details.responseHeaders) {
+    request.responseBody = body;
+    return;
+  }
+  details.responseBody = redactBody(body, headerValue(details.responseHeaders, 'content-type'));
 }
 
-function watchBody(filter, entry) {
+function watchBody(filter, request) {
+  const { entry } = request;
   const decoder = new TextDecoder();
   let body = '';
   let bytes = 0;
@@ -26,7 +32,7 @@ function watchBody(filter, entry) {
   };
   filter.onstop = () => {
     filter.close();
-    writeResponseBody(entry, body + decoder.decode());
+    writeResponseBody(request, body + decoder.decode());
   };
   filter.onerror = () => {
     entry.details.responseBody = unavailableBody('response stream ended without a body');
@@ -39,7 +45,7 @@ export function watchRequestDetails(webRequest, state, { entry, url, requestId, 
   const request = state.requests.get(requestId);
   request.requestBody = requestBody;
   try {
-    watchBody(webRequest.filterResponseData(requestId), entry);
+    watchBody(webRequest.filterResponseData(requestId), request);
   } catch {
     entry.details.responseBody = unavailableBody('response stream is unavailable');
   }
@@ -72,5 +78,11 @@ function readRequestBytes(parts) {
 }
 
 export function responseHeaders(request, headers) {
-  if (request?.entry.details) request.entry.details.responseHeaders = redactHeaders(headerObject(headers));
+  const details = request?.entry.details;
+  if (!details) return;
+  details.responseHeaders = redactHeaders(headerObject(headers));
+  if (request.responseBody !== undefined) {
+    writeResponseBody(request, request.responseBody);
+    delete request.responseBody;
+  }
 }

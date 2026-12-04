@@ -3,6 +3,7 @@ import test from 'node:test';
 import { acquireDebugger } from '../../../src/chrome/debugger-lease.js';
 import { createPageLog } from '../../../src/chrome/page-log.js';
 import { createChromePorts } from '../../../src/chrome/ports.js';
+import { collectDiagnostics } from '../../../src/chrome/diagnostics.js';
 
 const tabId = 7;
 const origin = 'https://fixture.test';
@@ -487,5 +488,21 @@ test('network detail upgrades buffering and returns only redacted same-origin he
   });
   assert.equal(crossOrigin.details, undefined);
   assert.equal(logs.read(tabId, { ...query, detail: false }).entries[0].details, undefined);
+  await logs.stop(tabId);
+});
+
+test('a diagnostic sample preserves Network response buffers in a running page log', async () => {
+  const { api, calls } = fakeChrome((method) => {
+    if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'root', url: origin + '/' } } };
+  });
+  const { getAllFrames: getFrames } = api.webNavigation;
+  api.webNavigation.onCommitted = eventSource();
+  const target = { ...scope, getFrames };
+  const logs = createPageLog(api);
+  await logs.start(target);
+  await logs.read(tabId, { kind: 'network', origin, detail: true });
+  const before = calls.filter(([method]) => method === 'Network.enable').length;
+  await collectDiagnostics(api, { ...target, durationMs: 250 });
+  assert.equal(calls.filter(([method]) => method === 'Network.enable').length, before);
   await logs.stop(tabId);
 });

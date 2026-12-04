@@ -243,7 +243,7 @@ export async function collectDiagnostics(api, scope) {
   const { getFrames = (id) => api.webNavigation.getAllFrames({ tabId: id }) } = scope;
   await verifyDocument(getFrames, scope);
   // Console and network tracking can hold the same tab session, so join it as an operation.
-  return withDebugger(api, { ...scope, kind: 'operation' }, async ({ send }) => {
+  return withDebugger(api, { ...scope, kind: 'operation' }, async ({ send, hasActiveLease }) => {
     await verifyDocument(getFrames, scope);
     const { frameTree } = await send('Page.getFrameTree');
     const frames = sameOriginFrames(frameTree, origin);
@@ -272,7 +272,10 @@ export async function collectDiagnostics(api, scope) {
       // the current execution contexts that same-origin filtering needs.
       await send('Runtime.disable');
       await send('Runtime.enable');
-      await send('Network.enable', { maxTotalBufferSize: 0, maxResourceBufferSize: 0, maxPostDataSize: 0 });
+      // A log lease may already buffer response bodies. Reuse its domain settings while sampling.
+      if (!hasActiveLease('log')) {
+        await send('Network.enable', { maxTotalBufferSize: 0, maxResourceBufferSize: 0, maxPostDataSize: 0 });
+      }
       const samplingStarted = Date.now();
       while (Date.now() - samplingStarted < duration) {
         await delay(Math.min(200, Math.max(0, duration - (Date.now() - samplingStarted))), lifetime);

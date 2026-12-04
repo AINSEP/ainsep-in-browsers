@@ -30,30 +30,30 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_extract` | Extract named fields as text, headings, links, or a table from the shared page or an element |
 | `browser_page_text` | Read the main readable text of the shared page in pages, like a reader view |
 | `browser_read_page` | Read the accessibility tree across permitted frames and open shadow roots. Scope it by frame or subtree and filter by depth or interactivity |
-| `browser_find` | Rank controls by name, label, role, placeholder and nearby text. Returns scored refs and a best match when the score clearly wins |
+| `browser_find` | Find one element by CSS selector or rank controls by name, label, role, placeholder and nearby text |
 | `browser_element` | Read fixed metadata such as role, checked state or the path of a same-origin link |
 | `browser_wait` | Wait for text presence or absence, an element state, URL change, or network idle |
-| `browser_click` | Click using a snapshot reference. Optional native gestures are `click`, `double`, and `right` |
-| `browser_type` | Replace the contents of a text field |
+| `browser_click` | Click by snapshot reference or CSS selector. Optional native gestures are `click`, `double`, and `right` |
+| `browser_type` | Replace the contents of a text field by reference or CSS selector |
 | `browser_press` | Send a supported key to a referenced element. Chrome can use trusted input for more keys |
-| `browser_hover` | Move Chrome's pointer to an element |
+| `browser_hover` | Move the pointer to an element by reference or CSS selector |
 | `browser_drag` | Drag one visible element onto another |
 | `browser_check` | Set a checkbox or switch state |
 | `browser_scroll` | Scroll a viewport or the region around a referenced element |
-| `browser_history` | Reload or traverse browser history, including across origins |
+| `browser_history` | Reload or traverse browser history, including across origins. Use `{ "action": "list_tasks" }` to list saved sidebar tasks |
 | `browser_select` | Select a dropdown option |
 | `browser_fill_form` | Preflight and update referenced fields in order |
 | `browser_form_fill` | Set fields by ref or exact label, with per-field receipts for text, textarea, select, radio, checkbox, contenteditable, date, and range |
 | `browser_list_attachments` | List file IDs chosen by the user for the current tab |
 | `browser_upload` | Set files on a file input from sidebar attachments, local paths on the companion computer, or a masked screenshot of the tab in Chrome |
-| `browser_screenshot` | Capture a masked viewport, region, visible element, or stable full page. Regions and elements retain up to native resolution |
+| `browser_screenshot` | Capture a masked viewport, region, visible element by reference or CSS selector, or stable full page. Regions and elements retain up to native resolution |
 | `browser_pointer` | Use a pointer gesture tied to the latest masked screenshot. Firefox sends synthetic events |
 | `browser_record` | Start, stop and export a masked GIF or WebM in Chrome with a viewport region and overlays |
 | `browser_shortcuts` | List, save, edit, delete and run saved prompts and workflows |
 | `list_connected_browsers` | List connected local browser/profile aliases and the current MCP selection |
 | `select_browser` | Route subsequent MCP calls to the selected browser and alias |
 | `switch_browser` | Switch the MCP session to another connected browser/profile |
-| `browser_handoff` | Request a tab pause, check status, or wait for the user to continue or sign in |
+| `browser_handoff` | Request a manual tab handoff or use `pause_task` and `resume_task` to control all tabs in the session |
 | `browser_navigate` | Open an HTTP(S) URL in the shared tab, including on another site |
 | `browser_tab` | Open a shared child tab or focus or close an owned tab |
 | `browser_resize` | Resize the browser window that holds the shared tab |
@@ -67,7 +67,7 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_release_tab` | Release a tab and its element references |
 | `browser_evaluate` | Run JavaScript in the shared page and return its value or exception |
 | `browser_console` | Read console messages and uncaught exceptions from the shared site |
-| `browser_network` | List the shared site's request URLs, methods, status and timing without headers or bodies |
+| `browser_network` | List the shared site’s request URLs, methods, status and timing. Use `detail: true` for available same-origin headers and structured bodies |
 | `browser_keyboard` | Send key presses with modifiers or insert text at the current focus. Firefox sends synthetic events |
 | `browser_mouse` | Click, double-click, right-click, hover, drag or scroll at viewport coordinates. Firefox sends synthetic events |
 
@@ -84,6 +84,9 @@ Batch results omit individual payloads over 1,100 bytes. By default, a tool erro
 ### Screenshots, visual recording, and attachments
 
 - **Screenshot** captures the viewport and shows the masked image in Chat. AINSEP masks visible form regions, embeds and detected sensitive text. Use **Download screenshot** to save the image.
+- Use `selector` as an alternative to `ref` for click, type, hover and screenshot, or as an alternative to the text query in find. A selector must match exactly one element. Errors identify the matching element labels and frames. `browser_find` can search a single permitted frame with `frameId`. Existing sensitive-field and screenshot masking rules apply, including masks over embedded documents.
+- Call `browser_network` with `detail: true` before reproducing a request. Later detail reads include the same-origin request and response headers and available structured bodies. Credential headers and password, card and token fields are redacted. Bodies are returned as values parsed from JSON or URL-encoded form data. Firefox may omit browser-managed headers, multipart file bytes, or bodies for blocked, cached or failed requests. Opaque or oversized bodies report why they are unavailable.
+- In Chat, **Pause task** pauses at the next checkpoint and **Resume task** releases queued work. An operation already dispatched can finish. For MCP, call `browser_handoff` with `pause_task` or `resume_task` and omit `tabId`. Sidebar **Activity** and `browser_history` with `action: "list_tasks"` show saved prompts, tabs, step names and outcomes. Closing the sidebar during a task records it as interrupted.
 - Set `fullPage: true` in `browser_screenshot` to capture a stable shared page from top to bottom. The browser keeps the current scroll position and masks off-screen regions before returning the image. The result includes the document's CSS dimensions. Pointer actions require a viewport-based screenshot. Full-page capture requires a visible, unzoomed document without layout-affecting scrollbars, fixed or sticky content, running animations, or deferred layout. Documents can measure up to 4,096 CSS pixels wide and 12,000 tall, with a maximum area of 24 million CSS pixels. Images scale to at most 2,200 pixels on the longest edge and may shrink further to fit the image byte limit.
 - **Record clip** records masked tab frames at about two frames per second for up to two minutes. The tab shows a red **REC** badge. Choose **Show pointer and click times** or enter a caption before recording to draw them on the exported clip. Use **Stop recording** to preview and download WebM or GIF. Enable **Continue across pages on this site** to follow the tab through same-origin navigation. Tab release, a site change, or **Stop all** ends recording. The sidebar keeps the clip in memory until you discard it, replace it, or close the panel.
 - **Agent recording** uses `browser_record` with `action: "start"`, a `tabId`, an optional CSS-pixel `region`, `format: "gif"` or `"webm"`, and optional `pointer`, `clicks`, and `caption` overlays. `stop` and `export` use the returned `recordingId`. Export returns the absolute path of the completed local browser download, along with its byte count and MIME type. The glow and pill stay out of every frame.

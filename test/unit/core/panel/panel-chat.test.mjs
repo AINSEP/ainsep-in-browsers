@@ -328,12 +328,21 @@ test('pause and resume keep an active sidebar task waiting at its next checkpoin
 });
 
 test('sidebar records task state and renders prior tasks in Activity', async (t) => {
-  t.mock.method(globalThis, 'fetch', async () => completion({ content: 'Result' }));
+  const fetch = t.mock.method(globalThis, 'fetch', async () => completion({ content: 'Result' }));
+  fetch.mock.mockImplementationOnce(async () =>
+    completion({ tool_calls: [{ id: 'fixture', function: { name: 'browser_list_tabs', arguments: '{}' } }] }),
+  );
   const ui = await panel(t, { ports: { storage: { session: { get: async () => ({ ainsepModel: model }) } } } });
   await ui.clock.run(30);
-  ui.env.respond = ({ type }) => (type === 'begin-task' ? { result: 'task' } : ui.defaultReply({ type }));
+  ui.env.respond = ({ type }) => {
+    if (type === 'begin-task') return { result: 'task' };
+    if (type === 'call') return { result: { tabs: [] } };
+    return ui.defaultReply({ type });
+  };
   prompt(ui, 'Remember my task');
   await settle();
+  const call = ui.messages.find(({ type }) => type === 'call');
+  assert.equal(call.taskId, 'task');
   const finish = ui.messages.find(({ type }) => type === 'finish-task');
   assert.equal(finish.taskId, 'task');
   assert.equal(finish.outcome, 'completed');

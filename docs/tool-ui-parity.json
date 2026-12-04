@@ -37,7 +37,7 @@
   },
   {
     "tool": "browser_history",
-    "ui": "Use the browser's Back, Forward, or Reload button in the shared tab."
+    "ui": "Use the browser's Back, Forward, or Reload button in the shared tab. Open sidebar Activity for saved task history."
   },
   {
     "tool": "browser_select",
@@ -89,7 +89,7 @@
   },
   {
     "tool": "browser_handoff",
-    "ui": "When the session requests a handoff, read the Your input is needed card, complete the step in the active tab, then choose Continue. The card is the visible indication that the tab is paused."
+    "ui": "When the session requests a handoff, read the Your input is needed card, complete the step in the active tab, then choose Continue. The card is the visible indication that the tab is paused. Use Pause task and Resume task in Chat to control the entire sidebar task."
   },
   {
     "tool": "browser_navigate",

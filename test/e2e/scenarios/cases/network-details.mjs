@@ -26,7 +26,11 @@ async function run({ mcp, openFixture, waitFor }) {
   const cookie = readHeader(entry.responseHeaders, 'set-cookie');
   if (cookie !== undefined) assert.equal(cookie, '[redacted]');
   assert.deepEqual(entry.requestBody.body, { note: 'trace-request', password: '[redacted]' });
-  assert.deepEqual(entry.responseBody.body, { result: 'trace-result', token: '[redacted]' });
+  assert.deepEqual(
+    entry.responseBody.body,
+    { result: 'trace-result', token: '[redacted]' },
+    JSON.stringify(entry.responseBody),
+  );
   assert.equal((await mcp.call('browser_network', input)).entries[0].details, undefined);
 }
 

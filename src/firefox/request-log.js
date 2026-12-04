@@ -76,6 +76,10 @@ function finish(state, details) {
   if (!request) return undefined;
   state.requests.delete(details.requestId);
   respond(request, details);
+  // The terminal event also reports headers if Firefox skipped the earlier headers event.
+  if (details.responseHeaders && !request.entry.details?.responseHeaders) {
+    responseHeaders(request, details.responseHeaders);
+  }
   const elapsed = details.timeStamp - request.startedAt;
   if (elapsed >= 0) request.entry.durationMs = Math.round(elapsed);
   return request;

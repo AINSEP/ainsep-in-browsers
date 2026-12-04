@@ -3,7 +3,7 @@ import { encodedSize } from './bounded-text.js';
 
 // Match credential headers and common sensitive form names, regardless of case, spaces or separators.
 const privateName =
-  /authorization|cookie|password|passwd|passcode|secret|token|api.?key|card.?number|cc.?num|cvv|cvc|one.?time|security.?code/i;
+  /authorization|cookie|password|passwd|passcode|secret|token|api.?key|private.?key|seed.?phrase|routing.?number|credit.?card|card.?number|cc[-_]\w|cvv|cvc|one.?time|security.?code|verification.?code|(?:^|[\s_-])(?:pin|otp|ssn)(?:$|[\s_-])/i;
 const masked = '[redacted]';
 
 export function redactHeaders(headers) {
