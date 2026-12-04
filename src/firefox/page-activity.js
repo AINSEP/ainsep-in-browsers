@@ -98,5 +98,13 @@ export function createPageActivity(api, options = {}) {
       if (state) stop(tabId, state);
     },
     tracking: (tabId) => logs.has(tabId),
+    snapshot(tabId, origin) {
+      const { console, network } = logs.get(tabId);
+      return {
+        console: console.entries.filter((entry) => entry.origin === origin),
+        network: network.entries.filter((entry) => entry.origin === origin),
+        truncated: console.discarded > 0 || network.discarded > 0,
+      };
+    },
   };
 }

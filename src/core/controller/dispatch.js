@@ -2,7 +2,7 @@ import { validateCall } from '../../protocol/tools.js';
 import { safeUrl } from '../urls.js';
 import { act, changeTab, history, navigate, scroll } from './actions.js';
 import { withAgentGlowActivity } from './agent-glow.js';
-import { batch, fillForm } from './composite.js';
+import { batch, fillFields, fillForm } from './composite.js';
 import { evaluate, readConsole, readNetwork } from './devtools.js';
 import { keyboardInput, mouseInput } from './input-tools.js';
 import { exportPage, manageDialog, movePointer, pointAtPicture, pressNative, screenshot } from './native-tools.js';
@@ -19,6 +19,7 @@ const tabTools = Object.freeze({
   browser_snapshot: snapshot,
   browser_extract: extract,
   browser_fill_form: (context, owner, request) => fillForm(context, owner, { ...request, dispatchTabTool }),
+  browser_form_fill: fillFields,
   browser_scroll: scroll,
   browser_history: history,
   browser_navigate: navigate,
@@ -58,6 +59,7 @@ export async function call(
       return batch((name, args, signal) => call(context, owner, { name, args, signal }), input.steps, {
         signal,
         checkpoint,
+        continueOnError: input.continueOnError,
       });
     case 'browser_handoff':
       return handoff(context, owner, /** @type {Parameters<typeof handoff>[2]} */ (input));

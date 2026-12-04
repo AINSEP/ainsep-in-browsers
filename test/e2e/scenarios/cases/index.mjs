@@ -3,4 +3,6 @@ import { crossSiteNavigation } from './cross-site-navigation.mjs';
 import { openAndClick } from './open-and-click.mjs';
 import { pageActions } from './page-actions.mjs';
 
-export const scenarios = [openAndClick, crossSiteNavigation, pageActions, captureGeometry];
+import { parity } from './parity.mjs';
+
+export const scenarios = [openAndClick, crossSiteNavigation, pageActions, captureGeometry, ...parity];

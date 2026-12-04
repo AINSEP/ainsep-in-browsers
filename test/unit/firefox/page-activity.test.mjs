@@ -221,3 +221,88 @@ test('concurrent starts for one Firefox tab register a single set of request lis
   await devtools.stopLog(tabId);
   assert.equal(api.webRequest.onCompleted.size(), 0);
 });
+
+test('Firefox diagnostics samples only the shared page and returns redacted aggregate and detail receipts', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 100 });
+  const { api, sender, message } = fakeFirefox();
+  const { diagnostics, devtools } = createFirefoxPorts(api);
+  const documentSignal = new AbortController().signal;
+  await devtools.startLog(scope);
+  const call = diagnostics({ ...scope, documentSignal, detail: true, durationMs: 250 });
+  await new Promise((resolve) => setImmediate(resolve));
+  for (let count = 0; count < 27; count++) {
+    api.runtime.onMessage.emit(message({ level: 'warning', timestamp: 110, text: 'private console text' }), sender());
+  }
+  api.runtime.onMessage.emit(message({ level: 'error', timestamp: 90, exception: true }), sender());
+  api.runtime.onMessage.emit(message({ level: 'error' }), sender({ url: 'https://unshared.test/' }));
+  const request = (requestId, url = origin + '/private-path') => ({
+    requestId,
+    url,
+    method: 'GET',
+    type: 'xmlhttprequest',
+    documentUrl: origin + '/page',
+    timeStamp: 100,
+  });
+  const requests = ['done', 'error', 'canceled', 'pending', 'success'].map((id) => request(id));
+  for (const details of [...requests, request('other', 'https://unshared.test/')]) {
+    api.webRequest.onBeforeRequest.emit(details);
+  }
+  api.webRequest.onCompleted.emit({ ...requests[0], statusCode: 404, timeStamp: 120 });
+  api.webRequest.onErrorOccurred.emit({ ...requests[1], error: 'NS_ERROR_FAILURE', timeStamp: 122 });
+  api.webRequest.onErrorOccurred.emit({ ...requests[2], error: 'NS_BINDING_ABORTED', timeStamp: 124 });
+  api.webRequest.onCompleted.emit({ ...requests[4], statusCode: 200, timeStamp: 126 });
+  t.mock.timers.tick(250);
+  const { detail, ...summary } = await call;
+  assert.deepEqual(summary, {
+    sampledMilliseconds: 250,
+    console: { levels: { warning: 27 }, uncaughtExceptions: 1 },
+    network: {
+      requests: 5,
+      pending: 1,
+      httpErrors: 1,
+      methods: { GET: 5 },
+      resourceTypes: { XHR: 5 },
+      responseClasses: { '4xx': 1, '2xx': 1 },
+      failures: { network: 1, canceled: 1 },
+    },
+    truncated: false,
+  });
+  assert.equal(detail.console.length, 24);
+  assert.equal(detail.truncated, true);
+  assert.deepEqual(
+    detail.network.map(({ outcome }) => outcome),
+    ['finished', 'failed', 'failed', 'pending', 'finished'],
+  );
+  assert.doesNotMatch(JSON.stringify(detail), /private/);
+  assert.equal(api.runtime.onMessage.size(), 1, 'the concurrent developer log remains active');
+  await devtools.stopLog(tabId);
+  assert.equal(api.runtime.onMessage.size(), 0);
+});
+
+test('Firefox diagnostics releases the sample on cancellation and on scope changes', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1 });
+  const { api, state } = fakeFirefox();
+  const { diagnostics } = createFirefoxPorts(api);
+  const document = new AbortController();
+  const signal = new AbortController();
+  const sample = (options) => diagnostics({ ...scope, documentSignal: document.signal, ...options });
+  const canceled = assert.rejects(sample({ signal: signal.signal }), /canceled/);
+  await new Promise((resolve) => setImmediate(resolve));
+  signal.abort(new Error('canceled'));
+  await canceled;
+  assert.equal(api.webRequest.onCompleted.size(), 0);
+  const changed = assert.rejects(sample({ durationMs: 250 }), /page changed|shared.*changed/i);
+  await new Promise((resolve) => setImmediate(resolve));
+  state.frames = [];
+  t.mock.timers.tick(250);
+  await changed;
+  assert.equal(api.webRequest.onCompleted.size(), 0);
+
+  state.frames = [{ frameId: 0, documentId: 'doc', documentLifecycle: 'active', url: origin + '/' }];
+  const summary = sample({});
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(1500);
+  assert.equal((await summary).detail, undefined);
+  document.abort(new Error('document closed'));
+  await assert.rejects(sample({}), /document closed/);
+});

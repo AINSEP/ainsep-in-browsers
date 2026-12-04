@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { allowedFrame } from '../../../../src/core/controller/scopes.js';
+import { allowedFrame, observationTargets } from '../../../../src/core/controller/scopes.js';
 import { controllerFixture, origin, otherOrigin, owner, tabId } from './fixture.mjs';
 
 test('embedded listing requires a current root and filters inactive, anonymous and same-origin frames', async (t) => {
@@ -176,4 +176,18 @@ test('visual scope survives refreshed refs but rejects replacement, location and
     'reject a superseded grant on later checks',
   );
   assert.equal(controller.stateFor(owner, tab).active.owner, owner, 'retain the replacement share');
+});
+
+test('observation can synthesize the shared root when the browser returns no frame list', async () => {
+  const browser = { frames: async () => null };
+  const main = { tabId: 7, documentId: 'root', origin: 'https://fixture.test', href: 'https://fixture.test/start' };
+  assert.deepEqual(await observationTargets(browser, main), [
+    {
+      documentId: 'root',
+      frameId: 0,
+      origin: main.origin,
+      url: main.href,
+      embedded: false,
+    },
+  ]);
 });

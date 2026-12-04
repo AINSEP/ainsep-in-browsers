@@ -12,13 +12,11 @@ test('Firefox advertises its synthetic input, capture and PDF tools and rejects 
   const chrome = new Map(platformTools('chrome').map((tool) => [tool.name, tool]));
   for (const name of ['browser_snapshot', 'browser_download', 'browser_screenshot', 'browser_pointer', 'browser_hover',
     'browser_drag', 'browser_pdf', 'browser_keyboard', 'browser_mouse', 'browser_evaluate', 'browser_console',
-    'browser_network', 'browser_read_page']) {
+    'browser_network', 'browser_read_page', 'browser_form_fill', 'browser_diagnostics']) {
     assert.ok(firefox.has(name), name);
   }
-  for (const name of ['browser_dialog', 'browser_diagnostics']) {
-    assert.ok(!firefox.has(name), name);
-    assert.ok(chrome.has(name), name);
-  }
+  assert.ok(!firefox.has('browser_dialog'));
+  assert.ok(chrome.has('browser_dialog'));
   assert.deepEqual(firefox.get('browser_click').inputSchema, chrome.get('browser_click').inputSchema);
   assert.deepEqual(firefox.get('browser_press').inputSchema, chrome.get('browser_press').inputSchema);
   for (const name of ['browser_click', 'browser_pointer', 'browser_hover', 'browser_keyboard', 'browser_mouse']) {

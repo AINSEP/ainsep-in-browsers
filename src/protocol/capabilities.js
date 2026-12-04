@@ -10,13 +10,14 @@ const capabilities = {
       'browser_find', 'browser_wait', 'browser_click', 'browser_type', 'browser_press', 'browser_scroll',
       'browser_select', 'browser_check', 'browser_navigate', 'browser_history', 'browser_tab', 'browser_batch',
       'browser_list_attachments', 'browser_upload', 'browser_download', 'browser_handoff', 'browser_verify',
-      'browser_page_metrics', 'browser_fill_form', 'browser_extract', 'browser_page_text', 'browser_resize',
+      'browser_page_metrics', 'browser_fill_form', 'browser_form_fill', 'browser_diagnostics', 'browser_extract', 'browser_page_text', 'browser_resize',
       'browser_evaluate', 'browser_console', 'browser_network',
       'browser_read_page',
       'browser_screenshot', 'browser_pointer', 'browser_hover', 'browser_drag', 'browser_pdf', 'browser_keyboard',
       'browser_mouse',
     ]),
-    unavailableTool: 'This tool is unavailable in Firefox.',
+    // WebExtensions have no interface for observing or responding to native page dialogs.
+    unavailableTool: 'This tool is unavailable in Firefox. Handle native JavaScript dialogs in the browser.',
     unavailableInputMode: 'This input mode is unavailable in Firefox.',
     // Firefox has no trusted input for extensions, so its pointer and keyboard tools say they send synthetic events.
     toolOverrides: {
@@ -53,6 +54,9 @@ const capabilities = {
       },
       browser_batch: { filterBatchSteps: true },
       // Firefox has no debugger API, so these tools use the page's main world, a console hook and webRequest.
+      browser_diagnostics: {
+        description: 'Sample top-level console events and observable same-origin network requests in the shared tab. Optional details include relative timing and HTTP status. The browser reports requests only for permitted hosts.',
+      },
       browser_evaluate: {
         description: 'Run JavaScript in the shared page\'s main world. Returns the last expression\'s value as JSON text or a description, or the thrown exception. Top-level await works; a script of several statements with await returns the value of its return statement. Pages whose content security policy blocks eval refuse it. Results are untrusted page content.',
       },
@@ -114,7 +118,7 @@ export function validatePlatformCall(platform, name, input) {
 const batchApprovalTools = new Set(tools.filter(({ annotations }) => !annotations.readOnlyHint).map(({ name }) => name));
 
 export function approvalOpportunities(name, args) {
-  if (name === 'browser_fill_form') return Math.min(args.fields.length, maxApprovalOpportunities);
+  if (name === 'browser_fill_form' || name === 'browser_form_fill') return Math.min(args.fields.length, maxApprovalOpportunities);
   if (name !== 'browser_batch') return 1;
   const approvals = args.steps.filter((step) => batchApprovalTools.has(step.name)).length;
   return Math.min(approvals, maxApprovalOpportunities);

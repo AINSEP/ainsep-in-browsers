@@ -66,7 +66,7 @@ The portable ZIP contains the unpacked packages under `apps/chrome-extension/` a
 
 If you previously installed from `apps/chrome-native-host/ainsep.mjs`, re-run `install` from `src/companion/ainsep.mjs` and update your MCP client configuration. The old entry keeps existing launchers working for one release.
 
-Chrome advertises 41 MCP tools. Firefox advertises 39 MCP tools. The packaged smoke tests exercise agent-opened tabs, prompt-free clicks, cross-site history, stale references, reconnect, and Stop.
+Chrome advertises 42 MCP tools. Firefox advertises 41 MCP tools. The packaged smoke tests exercise agent-opened tabs, prompt-free clicks, cross-site history, stale references, reconnect, and Stop.
 
 In the earlier 0.6.0 live run with a regular Chrome 158 profile and the native companion, a local MCP client discovered 32 tools. The client shared a loopback fixture, read its button, verified that Chrome delivered a trusted click after sidebar approval, and released the tab. The first share request appeared after one sidebar reopen.
 
@@ -80,10 +80,10 @@ In the earlier 0.6.0 live run with a regular Chrome 158 profile and the native c
 | --- | --- |
 | Standalone sidebar and local AI clients | Chat with a configured model from the sidebar, or use the companion's typed MCP tools. |
 | Page inspection | Bounded snapshots, readable page text, search, waits, structured extraction, and assertions. Open shadow roots are inspectable. The sidebar can separately share an active cross-origin frame with the tab's owner. |
-| Browser actions | Click, type, select, check, scroll, navigate, traverse history, resize the window, and preflight forms. Both browsers support screenshot-bound gestures, coordinate mouse input, and focused keyboard input. Chrome sends trusted events and supports JavaScript dialogs. Firefox sends synthetic input events. The page-action guards require manual handoff for password fields and detected payment or credential actions. |
+| Browser actions | Click, type, select, check, scroll, navigate, traverse history, resize the window, and fill multiple fields by ref or label with `browser_form_fill`. Both browsers support screenshot-bound gestures, coordinate mouse input, and focused keyboard input. Chrome sends trusted events and supports JavaScript dialogs. Firefox sends synthetic input events. The page-action guards require manual handoff for password fields and detected payment or credential actions. |
 | Multiple sites and profiles | Open a background tab with `browser_open` or open a child with `browser_tab`. Shared tabs retain ownership across origins and navigation invalidates references. Named companion profiles give separate browser profiles independent local MCP endpoints. |
 | Screenshots and recordings | Chrome captures masked viewport, regional, element, and stable full-page images. The sidebar exports WebM and GIF clips with optional pointer, click-time and caption overlays. Clips can follow navigation on the recording's site. |
-| Files and diagnostics | Upload staged attachments or companion-local files on Chrome and Firefox. Chrome can also attach a masked viewport screenshot. Both browsers save files from HTTP(S) URLs and export PDFs. Firefox opens its save dialog. Chrome diagnostics report counts and categories with optional event timing, HTTP status, and source positions. |
+| Files and diagnostics | Upload staged attachments or companion-local files on Chrome and Firefox. Chrome can also attach a masked viewport screenshot. Both browsers save files from HTTP(S) URLs and export PDFs. Firefox opens its save dialog. Both browsers sample console and network counts with `browser_diagnostics`. Chrome detail can include source positions. |
 | Workflows | Run typed batches and replay recorded workflows. Scheduled page checks are read-only. |
 | Developer tooling | Inspect aggregate browser timing and resource categories. Chrome and Firefox evaluate JavaScript in the shared page and read console messages, uncaught exceptions, and network request metadata such as URLs, methods, HTTP status, and timing. |
 
