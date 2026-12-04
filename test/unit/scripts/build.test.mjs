@@ -31,6 +31,8 @@ for (const browser of browsers) {
     } else {
       baseline.background.page = 'platform/background.html';
       baseline.sidebar_action.default_panel = 'platform/panel.html';
+      // Added after the Phase 1 baseline: AINSEP declares that it collects no data.
+      baseline.browser_specific_settings.gecko.data_collection_permissions = { required: ['none'] };
     }
     for (const icons of [baseline.icons, baseline.action.default_icon]) {
       for (const size of Object.keys(icons)) icons[size] = 'core/' + icons[size];

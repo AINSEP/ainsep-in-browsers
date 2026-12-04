@@ -91,7 +91,11 @@ jobs:
           installed=$(npx --yes @puppeteer/browsers install "firefox@${FIREFOX_VERSION}" --path "$RUNNER_TEMP/firefox" | tail -n 1)
           echo "$installed"
           echo "AINSEP_FIREFOX=${installed#* }" >> "$GITHUB_ENV"
+      # Firefox refuses BiDi navigation to moz-extension:// pages outside a WebDriver
+      # session, so the smoke drives Firefox through the runner's preinstalled geckodriver.
       - name: Smoke-test the packaged Firefox extension
         run: |
+          export AINSEP_GECKODRIVER="$GECKOWEBDRIVER/geckodriver"
           "$AINSEP_FIREFOX" --version
+          "$AINSEP_GECKODRIVER" --version | head -n 1
           npm run smoke:firefox
