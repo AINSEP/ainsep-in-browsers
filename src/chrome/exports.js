@@ -84,7 +84,8 @@ export function createChromeExports(api, options = {}) {
 async function exportPdf(api, scope, { getFrames, save }) {
   const verify = () => verifyDocument(scope.getFrames === undefined ? getFrames : scope.getFrames, scope);
   await verify();
-  const file = await withDebugger(api, scope, async ({ send }) => {
+  // Console and network tracking can hold the same tab session, so join it as an operation.
+  const file = await withDebugger(api, { ...scope, kind: 'operation' }, async ({ send }) => {
     await verify();
     const { stream } = await send('Page.printToPDF', { printBackground: true, transferMode: 'ReturnAsStream' });
     if (!stream) throw new Error('Chrome did not produce a printable PDF stream.');

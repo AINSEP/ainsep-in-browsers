@@ -231,7 +231,8 @@ export async function collectDiagnostics(api, scope) {
   const duration = Number.isFinite(durationMs) ? Math.max(250, Math.min(4000, Math.trunc(durationMs))) : 1500;
   const { getFrames = (id) => api.webNavigation.getAllFrames({ tabId: id }) } = scope;
   await verifyDocument(getFrames, scope);
-  return withDebugger(api, scope, async ({ send }) => {
+  // Console and network tracking can hold the same tab session, so join it as an operation.
+  return withDebugger(api, { ...scope, kind: 'operation' }, async ({ send }) => {
     await verifyDocument(getFrames, scope);
     const { frameTree } = await send('Page.getFrameTree');
     const frames = sameOriginFrames(frameTree, origin);
@@ -256,6 +257,9 @@ export async function collectDiagnostics(api, scope) {
     api.webNavigation.onCommitted.addListener(onCommitted);
     try {
       await verifyDocument(getFrames, scope);
+      // Runtime.enable is a no-op when another lease already enabled it, so restart the domain to receive
+      // the current execution contexts that same-origin filtering needs.
+      await send('Runtime.disable');
       await send('Runtime.enable');
       await send('Network.enable', { maxTotalBufferSize: 0, maxResourceBufferSize: 0, maxPostDataSize: 0 });
       const samplingStarted = Date.now();

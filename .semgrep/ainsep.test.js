@@ -112,6 +112,30 @@ export function debuggerCommands(debuggerApi, target, send, sendCommand, lease, 
   sendCommand('Runtime.getIsolateId');
 }
 
+export async function requestedScriptElsewhere(send, expression) {
+  // ruleid: ainsep-cdp-code-strings
+  await send('Runtime.evaluate', { expression, replMode: true });
+}
+
+// ruleid: ainsep-cdp-requested-script-scope
+async function evaluateRequestedScript(send, expression) {
+  // ok: ainsep-cdp-code-strings
+  const { result } = await send('Runtime.evaluate', { expression, replMode: true });
+  // ok: ainsep-cdp-code-strings
+  return send('Runtime.callFunctionOn', { objectId: result.objectId, functionDeclaration: 'function () { return this; }' });
+}
+
+export function runRequestedScript(send, expression) {
+  // ok: ainsep-cdp-requested-script-scope
+  return evaluateRequestedScript(send, expression);
+}
+
+export function renamedRequestedScript(send) {
+  // ruleid: ainsep-cdp-requested-script-scope
+  const evaluateRequestedScript = send;
+  return evaluateRequestedScript;
+}
+
 export function inject(api, target, source, files, func) {
   // ruleid: ainsep-bundled-script-injection
   api.tabs.executeScript({ code: source });

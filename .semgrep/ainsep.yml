@@ -74,6 +74,39 @@ rules:
       - metavariable-regex:
           metavariable: $METHOD
           regex: \A(["'\x60])(?:Runtime\.(?:evaluate|callFunctionOn|compileScript)|Page\.addScriptToEvaluateOnNewDocument)\1\z
+      # One narrow exception: browser_evaluate exists so that an agent can run page JavaScript after the user
+      # approves each script, like typing it into the DevTools console. Only the adapter function named
+      # evaluateRequestedScript may send these commands. ainsep-cdp-requested-script-scope keeps its only
+      # definition in src/chrome/evaluate.js, so the name cannot be reused to widen the exception.
+      - pattern-not-inside: |
+          async function evaluateRequestedScript(...) {
+            ...
+          }
+      - pattern-not-inside: |
+          function evaluateRequestedScript(...) {
+            ...
+          }
+
+  - id: ainsep-cdp-requested-script-scope
+    languages: [javascript]
+    severity: ERROR
+    # ainsep-cdp-code-strings trusts this function name. A definition anywhere else would extend that trust.
+    message: Define evaluateRequestedScript only in src/chrome/evaluate.js, the reviewed JavaScript tool adapter.
+    paths:
+      exclude:
+        - src/chrome/evaluate.js
+    pattern-either:
+      - pattern: |
+          async function evaluateRequestedScript(...) {
+            ...
+          }
+      - pattern: |
+          function evaluateRequestedScript(...) {
+            ...
+          }
+      - pattern: const evaluateRequestedScript = $VALUE;
+      - pattern: let evaluateRequestedScript = $VALUE;
+      - pattern: var evaluateRequestedScript = $VALUE;
 
   - id: ainsep-bundled-script-injection
     languages: [javascript]

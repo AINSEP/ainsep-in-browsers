@@ -155,15 +155,30 @@ test('lease cancellation runs a registered input cleanup before detaching', asyn
   assert.deepEqual(calls.map(([method]) => method), ['attach', 'Input.cancelDragging', 'detach']);
 });
 
-test('diagnostics and PDF fail while a dialog watch holds the debugger', async (t) => {
+test('diagnostics and PDF fail while an exclusive lease holds the debugger', async () => {
   const { api, calls } = fakeDebugger();
+  const ports = createChromePorts(api);
+  const exclusive = await acquireDebugger(api, scope);
+  await assert.rejects(ports.diagnostics(scope), /current Chrome debugger activity/);
+  await assert.rejects(ports.files.exportPdf(scope), /current Chrome debugger activity/);
+  assert.deepEqual(calls.map(([method]) => method), ['attach']);
+  await exclusive.close();
+});
+
+test('diagnostics and PDF share the debugger with a dialog watch', async (t) => {
+  const { api, calls } = fakeDebugger({ sendCommand: (method) => method === 'Page.getFrameTree'
+    ? { frameTree: { frame: { id: 'main', url: origin } } } : {} });
   const ports = createChromePorts(api);
   const dialogs = ports.dialogs(() => {});
   t.after(() => dialogs.stop(tabId));
   await dialogs.watch({ ...scope, check: async () => {} });
-  await assert.rejects(ports.diagnostics(scope), /current Chrome debugger activity/);
-  await assert.rejects(ports.files.exportPdf(scope), /current Chrome debugger activity/);
-  assert.deepEqual(calls.map(([method]) => method), ['attach', 'Page.enable']);
+  const sample = await ports.diagnostics({ ...scope, durationMs: 250 });
+  assert.equal(sample.network.requests, 0, 'diagnostics run as an operation beside the watch');
+  await assert.rejects(ports.files.exportPdf(scope), /printable PDF stream/, 'PDF export reaches Chrome beside the watch');
+  const methods = calls.map(([method]) => method);
+  assert.deepEqual(methods.slice(0, 3), ['attach', 'Page.enable', 'Page.getFrameTree']);
+  assert.deepEqual(methods.slice(3, 5), ['Runtime.disable', 'Runtime.enable'], 'restart Runtime to list contexts');
+  assert.equal(methods.includes('detach'), false, 'the watch keeps the session attached');
   assert.equal(dialogs.status(tabId).watching, true);
 });
 
