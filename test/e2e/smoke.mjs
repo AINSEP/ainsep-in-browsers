@@ -649,7 +649,8 @@ try {
   const companion = fileURLToPath(new URL('../../src/companion/ainsep.mjs', import.meta.url));
   const extensionId = new URL(worker.url).hostname;
   // Register the way `install --browser chrome-for-testing --user-data-dir <profile>` does.
-  const plan = installPlan({ extensionId, entry: companion, home: directory, browser: 'chrome-for-testing', userDataDir: profile });
+  const plan = installPlan({ extensionId, entry: companion, home: directory, browser: 'chrome-for-testing',
+    userDataDir: profile, configHome: process.env.XDG_CONFIG_HOME });
   assert.equal(plan.manifest, `${profile}/NativeMessagingHosts/${plan.config.name}.json`);
   const launcher = directory + '/run-native.sh';
   const hostPidFile = directory + '/native.pid';

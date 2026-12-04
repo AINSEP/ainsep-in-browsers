@@ -16,12 +16,17 @@ function namedProfile(value) {
   return validateProfileAlias(value);
 }
 
+function configuredSocketDirectory() {
+  return process.env.AINSEP_SOCKET_DIR || undefined;
+}
+
 async function launchNative(platform, options) {
   const { values } = parseArgs({ args: options, options: platform === 'chrome' ? browserOptions : profileOption });
   profile = namedProfile(values.profile);
   const browser = values.browser ?? platform;
   if (browserTarget(browser).platform !== platform) throw new Error(`The ${platform} host cannot serve ${browser}.`);
-  const companion = await startCompanion({ profile, browser, onClose: () => process.stdin.pause() });
+  const companion = await startCompanion({ profile, browser, socketDirectory: configuredSocketDirectory(),
+    onClose: () => process.stdin.pause() });
   process.once('SIGINT', companion.close);
   process.once('SIGTERM', companion.close);
 }
@@ -47,7 +52,7 @@ async function install(args) {
   if (positionals.length > 1) throw new Error('Pass one Ainsep extension ID.');
   profile = namedProfile(values.profile);
   const plan = installPlan({ extensionId: positionals[0], profile, browser: values.browser, userDataDir: values['user-data-dir'],
-    entry: fileURLToPath(import.meta.url) });
+    entry: fileURLToPath(import.meta.url), configHome: process.env.XDG_CONFIG_HOME });
   if (values['dry-run']) console.log(JSON.stringify({ manifest: plan.manifest, launcher: plan.launcher, config: plan.config }, null, 2));
   else {
     await registerBrowser(plan);
@@ -68,7 +73,7 @@ export async function main([mode, ...args] = process.argv.slice(2)) {
     if (mode === 'mcp') {
       const { values } = parseArgs({ args, options: browserOptions });
       profile = namedProfile(values.profile);
-      serveMcp({ profile, browser: browserTarget(values.browser).name });
+      serveMcp({ profile, browser: browserTarget(values.browser).name, socketDirectory: configuredSocketDirectory() });
     } else if (mode === 'native') {
       await launchChrome(args);
     } else if (mode === 'native-firefox') {

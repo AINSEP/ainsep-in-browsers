@@ -22,7 +22,6 @@ const origin = `chrome-extension://${extensionId}/`;
 const entry = fileURLToPath(new URL('../../../src/companion/ainsep.mjs', import.meta.url));
 const shim = fileURLToPath(new URL('../../../apps/chrome-native-host/ainsep.mjs', import.meta.url));
 const chromiumFamily = ['chrome', 'chromium', 'chrome-for-testing'];
-// configHome '' ignores the caller's XDG_CONFIG_HOME, which CI runners set.
 const plan = (options) =>
   installPlan({ extensionId, entry, home: '/home/user', platform: 'linux', configHome: '', ...options });
 
@@ -126,7 +125,6 @@ test('--user-data-dir registers inside that Chromium profile and is refused for 
 
 test('a second user data directory cannot take over a registered browser and alias', async (t) => {
   const home = await mkdtemp('/tmp/ainsep-targets-');
-  // Keep every write inside the fixture, whatever XDG_CONFIG_HOME the caller has.
   const configHome = path.join(home, '.config');
   t.after(() => rm(home, { recursive: true, force: true }));
   const register = (userDataDir, profile = '') =>

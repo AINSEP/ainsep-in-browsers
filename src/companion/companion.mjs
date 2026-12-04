@@ -17,7 +17,7 @@ const timeoutError = 'The browser call timed out. Inspect the page before retryi
 const partialTimeoutError = 'The browser call timed out. Delivery of the in-flight step is uncertain. Inspect the page before retrying.';
 
 // `browser` is an install target (see targets.mjs), so each browser build and alias gets its own socket.
-export function socketPath(profile, directory = process.env.AINSEP_SOCKET_DIR || `/tmp/ainsep-${process.getuid?.()}`, browser = 'chrome') {
+export function socketPath(profile, directory = `/tmp/ainsep-${process.getuid?.()}`, browser = 'chrome') {
   const alias = validateProfileAlias(profile);
   const name = socketName(browser, alias);
   if (!path.isAbsolute(directory) || process.getuid === undefined) throw new Error('Ainsep requires a local Unix socket directory.');
@@ -204,7 +204,7 @@ async function listen(server, socket, close) {
 
 // `browser` is an install target. Its engine decides which tool calls are valid.
 export async function startCompanion({ input = process.stdin, output = process.stdout, profile, browser = 'chrome',
-  socket = socketPath(profile, undefined, browser), onClose = () => {},
+  socketDirectory, socket = socketPath(profile, socketDirectory, browser), onClose = () => {},
   now = () => performance.now(), setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout } = {}) {
   const platform = targetPlatform(browser);
   await verifyDirectory(socket);

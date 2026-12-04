@@ -114,7 +114,7 @@ test('the Firefox native entry and default services start and close against fake
       import { serveMcp } from ${JSON.stringify(mcp.href)};
       import { FakeServer } from ${JSON.stringify(fakes.href)};
       net.createServer = (accept) => new FakeServer(accept);
-      (await startCompanion()).close();
+      (await startCompanion({ socketDirectory: process.env.AINSEP_SOCKET_DIR })).close();
       serveMcp().close();
       const manifest = ${JSON.stringify(manifest)};
       const addon = ${JSON.stringify(addon)};
@@ -136,15 +136,67 @@ test('the Firefox native entry and default services start and close against fake
   assert.deepEqual(messages, [hello, hello], 'both the default and the Firefox hosts send a native hello frame');
 });
 
-test('the default socket path uses the Unix UID and fails when the OS supplies none', () => {
+test('the MCP CLI uses the Unix UID for both an unset and an empty socket directory', () => {
+  for (const unset of [false, true]) {
+    const result = evaluate(`
+      import assert from 'node:assert/strict';
+      import net from 'node:net';
+      import { PassThrough } from 'node:stream';
+      import { main } from ${JSON.stringify(entry.href)};
+      ${unset ? 'delete process.env.AINSEP_SOCKET_DIR;' : ''}
+      const input = new PassThrough();
+      Object.defineProperty(process, 'stdin', { value: input });
+      const sockets = [];
+      net.createConnection = (socket) => {
+        sockets.push(socket);
+        throw new Error('Fixture stops before opening a socket');
+      };
+      await main(['mcp']);
+      for (const request of [
+        { method: 'initialize', id: 1 },
+        { method: 'tools/call', id: 2, params: { name: 'browser_list_tabs', arguments: {} } },
+      ]) {
+        input.emit('data', Buffer.from(JSON.stringify({ jsonrpc: '2.0', ...request }) + '\\n'));
+      }
+      assert.deepEqual(sockets, ['/tmp/ainsep-' + process.getuid() + '/bridge.sock']);
+    `);
+    assert.equal(result.status, 0, result.stderr);
+  }
+});
+
+test('the companion and CLI fail when the OS supplies no Unix UID', () => {
   const result = evaluate(`
     import assert from 'node:assert/strict';
-    import { socketPath } from ${JSON.stringify(companion.href)};
-    assert.equal(socketPath(), '/tmp/ainsep-' + process.getuid() + '/bridge.sock', 'the default path uses the UID');
+    import { main } from ${JSON.stringify(entry.href)};
+    import { startCompanion } from ${JSON.stringify(companion.href)};
     delete process.getuid;
-    assert.throws(() => socketPath(), {
-      message: 'Ainsep requires a local Unix socket directory.',
-    }, 'socket selection requires a Unix UID');
+    await assert.rejects(startCompanion(), { message: 'Ainsep requires a local Unix socket directory.' });
+    await main(['mcp']);
   `);
-  assert.equal(result.status, 0, result.stderr || 'the isolated path assertions passed');
+  assert.equal(result.status, 1, 'socket selection requires a Unix UID');
+  assert.equal(result.stderr, 'Ainsep requires a local Unix socket directory.\n');
+});
+
+test('the Linux install CLI uses XDG_CONFIG_HOME or the home config directory', () => {
+  const result = evaluate(`
+    import { main } from ${JSON.stringify(entry.href)};
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+    process.env.HOME = '/fixture/home';
+    const plans = [];
+    console.log = (message) => plans.push(JSON.parse(message));
+    for (const configHome of [undefined, '', '/fixture/xdg']) {
+      if (configHome === undefined) delete process.env.XDG_CONFIG_HOME;
+      else process.env.XDG_CONFIG_HOME = configHome;
+      await main(['install', ${JSON.stringify(extensionId)}, '--dry-run']);
+    }
+    process.stdout.write(JSON.stringify(plans));
+  `);
+  assert.equal(result.status, 0, result.stderr);
+  const plans = JSON.parse(result.stdout);
+  const manifest = 'google-chrome/NativeMessagingHosts/com.ainsep.browser.json';
+  assert.deepEqual(
+    plans.map((plan) => plan.manifest),
+    [`/fixture/home/.config/${manifest}`, `/fixture/home/.config/${manifest}`, `/fixture/xdg/${manifest}`],
+  );
+  for (const plan of plans) assert.equal(plan.launcher, '/fixture/home/.local/share/ainsep/chrome-native-host');
 });

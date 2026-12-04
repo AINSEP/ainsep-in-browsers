@@ -117,7 +117,7 @@ try {
   await writeFile(join(profile, 'user.js'), Object.entries(preferences)
     .map(([key, value]) => `user_pref(${JSON.stringify(key)}, ${JSON.stringify(value)});`).join('\n'));
   // Firefox resolves native hosts outside the profile. Register a unique test-only alias.
-  plan = installPlan({ extensionId, entry, profile: profileAlias, browser: 'firefox' });
+  plan = installPlan({ extensionId, entry, profile: profileAlias, browser: 'firefox', configHome: process.env.XDG_CONFIG_HOME });
   for (const file of [plan.manifest, plan.launcher]) {
     await assert.rejects(access(file), { code: 'ENOENT' });
   }
