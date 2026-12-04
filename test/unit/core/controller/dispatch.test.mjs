@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import { createController } from '../../../../src/core/controller.js';
+
+const tabId = 7;
+const owner = 'sidebar';
+const origin = 'https://fixture.test';
+const tab = { id: tabId, url: origin + '/' };
+const dialog = { id: 'dialog', type: 'prompt', message: 'Fixture prompt' };
+
+function pagePort(actionStarted, pageResponse) {
+  const frame = { frameId: 0, documentId: 'doc', documentLifecycle: 'active', url: tab.url };
+  return {
+    tab: async () => tab,
+    hasAccess: async () => true,
+    frames: async () => [frame],
+    async runInPage(_id, _documentId, { kind, snapshotId }) {
+      if (kind === 'snapshot') {
+        return { title: 'Fixture', elements: [{ ref: `${snapshotId}:1`, role: 'button', label: 'Open prompt' }] };
+      }
+      if (kind === 'inspect') return { role: 'button', label: 'Open prompt', signature: 'fixture' };
+      assert.equal(kind, 'act');
+      actionStarted.resolve();
+      return pageResponse.promise;
+    },
+  };
+}
+
+async function fixture() {
+  const actionStarted = Promise.withResolvers();
+  const pageResponse = Promise.withResolvers();
+  const dialogs = { responses: [], opened: Promise.withResolvers(), observed: undefined, closed: 0 };
+  const timers = new Map();
+  const control = createController(
+    {
+      browser: pagePort(actionStarted, pageResponse),
+      dialogs: {
+        watch: async () => ({ watching: true }),
+        stop: async () => {},
+        status: () => ({ watching: true, dialog: dialogs.observed }),
+        observed: () => dialogs.observed,
+        opening: () => ({ result: dialogs.opened.promise, close: () => dialogs.closed++ }),
+        async respond(...args) {
+          dialogs.responses.push(args);
+          dialogs.observed = undefined;
+          dialogs.opened.resolve();
+          return { handled: true };
+        },
+      },
+    },
+    {
+      setTimeout(callback, delay) {
+        const timer = Symbol('timer');
+        timers.set(timer, { callback, delay });
+        return timer;
+      },
+      clearTimeout: (timer) => timers.delete(timer),
+    },
+  );
+  const call = (name, args) => control.call(owner, name, { tabId, ...args });
+  const manageDialog = (action, text) => call('browser_dialog', { action, ...(text && { text }) });
+  control.connect(owner, 'Fixture sidebar');
+  await control.share({ tabId, owner, panel: owner, origin });
+  return { control, call, manageDialog, actionStarted, pageResponse, timers, dialogs };
+}
+
+async function approval(control, description) {
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const [review] = control.stateFor(owner, tab).approvals;
+    if (review) {
+      assert.equal(review.description, description);
+      return review;
+    }
+    await setImmediate();
+  }
+  assert.fail('The action did not request approval.');
+}
+
+test('dialog review bypasses a busy action and an expired decision leaves the dialog pending', async () => {
+  const { control, call, manageDialog, actionStarted, pageResponse, timers, dialogs } = await fixture();
+  const snapshot = await call('browser_snapshot');
+  const [{ ref }] = snapshot.frames[0].elements;
+  assert.deepEqual(await manageDialog('watch'), { tabId, watching: true });
+  await assert.rejects(manageDialog('dismiss'), { message: 'There is no observed dialog in this tab.' });
+
+  const click = call('browser_click', { ref });
+  control.finishApproval((await approval(control, 'Click button “Open prompt”')).id, true);
+  await actionStarted.promise;
+  assert.equal(timers.size, 0);
+  await assert.rejects(call('browser_snapshot'), { message: 'This tab already has a tool call in progress.' });
+
+  dialogs.observed = dialog;
+  await assert.rejects(call('browser_snapshot'), {
+    message: 'Handle the Chrome dialog before using other tools in this tab.',
+  });
+  assert.deepEqual(await manageDialog('status'), { tabId, watching: true, dialog });
+  const dismiss = assert.rejects(manageDialog('dismiss'), { message: 'Dialog action declined or cancelled.' });
+  const expired = await approval(control, 'Dismiss prompt “Fixture prompt”');
+  const [timer] = timers.values();
+  assert.equal(timer.delay, 100_000);
+  timer.callback();
+  await dismiss;
+  control.finishApproval(expired.id, true);
+  assert.deepEqual(dialogs.responses, []);
+  assert.deepEqual(control.stateFor(owner, tab).approvals, []);
+  assert.equal(timers.size, 0);
+
+  const accept = manageDialog('accept', 'Fixture reply');
+  control.finishApproval((await approval(control, 'Accept prompt “Fixture prompt” with “Fixture reply”')).id, true);
+  assert.deepEqual(await accept, { tabId, handled: true });
+  assert.deepEqual(dialogs.responses, [[tabId, dialog.id, true, 'Fixture reply']]);
+  assert.deepEqual(await click, {
+    tabId,
+    action: 'click',
+    dispatched: 'queued',
+    requiresDialog: true,
+    observed: 'Chrome opened a JavaScript dialog. Handle it before continuing.',
+  });
+  pageResponse.resolve({ dispatched: true });
+  assert.equal(dialogs.closed, 1);
+  assert.deepEqual(await manageDialog('stop'), { tabId, watching: false });
+  assert.equal((await call('browser_snapshot')).tabId, tabId);
+});
