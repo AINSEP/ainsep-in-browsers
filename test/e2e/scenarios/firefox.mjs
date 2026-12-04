@@ -143,7 +143,7 @@ export async function startFirefox(session, manifest) {
   const panel = await openContext(send, `moz-extension://${extensionUuid}/${manifest.sidebar_action.default_panel}`);
   async function findPage(url) {
     const { context } = await session.runtime.waitFor(async () => {
-      const { contexts } = await send('browsingContext.getTree');
+      const { contexts } = await send('browsingContext.getTree', {});
       return contexts.find((entry) => entry.url === url);
     }, 'the agent-opened Firefox tab');
     return bindContext(send, context);

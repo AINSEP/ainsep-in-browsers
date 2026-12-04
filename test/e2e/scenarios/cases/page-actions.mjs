@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { toolContent } from '../mcp.mjs';
-import { assertToolError, fixtureRef, waitForPage } from './helpers.mjs';
+import { assertToolError, clickFixture, fixtureRef, waitForPage } from './helpers.mjs';
 
 async function typeAndScroll({ mcp }, { tabId, page }) {
   const ref = await fixtureRef(mcp, tabId, 'Fixture note');
@@ -27,6 +27,8 @@ async function navigate(session, { tabId, page }, path) {
 }
 
 async function verifyHistory(session, tab) {
+  // Chrome can skip history entries that never received a user gesture.
+  await clickFixture(session, tab);
   await navigate(session, tab, '/next');
   const history = await session.mcp.call('browser_history', { tabId: tab.tabId, direction: 'back' });
   assert.equal(history.dispatched, true, 'The browser did not accept the history action.');

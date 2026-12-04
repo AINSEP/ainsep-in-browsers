@@ -51,9 +51,9 @@ function checkCapture(raw, viewport, region) {
   );
   assert.deepEqual(receipt.region, region, 'The screenshot receipt did not preserve the requested CSS region.');
   const { width, height } = region ?? receipt.viewport;
-  // src/chrome/capture.js scales the viewport bitmap so its longest edge is at most this many pixels.
+  // The shared renderer crops first, then caps the longest edge of the resulting image.
   const longestEdge = 900;
-  const scale = Math.min(1, longestEdge / (Math.max(receipt.viewport.width, receipt.viewport.height) * viewport.dpr));
+  const scale = Math.min(1, longestEdge / (Math.max(width, height) * viewport.dpr));
   const expected = { width: width * viewport.dpr * scale, height: height * viewport.dpr * scale };
   // Two pixels allow for rounding of the scaled canvas and the crop boundaries.
   const rounded = Math.abs(actual.width - expected.width) <= 2 && Math.abs(actual.height - expected.height) <= 2;
@@ -74,6 +74,8 @@ async function capture(session, { tabId, page }, region) {
 
 async function run(session) {
   const tab = await session.openFixture();
+  // Keep the compositor painting the fixture while successive screenshot requests attach and detach.
+  await session.mcp.call('browser_tab', { tabId: tab.tabId, action: 'focus' });
   // An odd-sized in-bounds rectangle exercises both axes at DPR 2.
   const captures = [undefined, { x: 24, y: 24, width: 173, height: 91 }];
   const errors = [];
