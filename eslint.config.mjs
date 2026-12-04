@@ -10,6 +10,7 @@ const injectedPageFunctions = [
   'src/core/page/page.js',
   'src/core/page/frame-geometry.js',
   'src/core/page/page-text.js',
+  'src/core/page/agent-glow.js',
   'src/chrome/visual/visual-pointer.js',
 ];
 // The outer wrappers exempt from the size limit, by name. Keep in step with AGENTS.md.

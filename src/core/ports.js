@@ -31,6 +31,7 @@
  * @property {(tabId: number) => Promise<void>} closeTab
  * @property {(tab: object, owner: string, label: string) => Promise<boolean>} groupTab
  * @property {(owner: string) => void} forgetOwner
+ * @property {(tabId: number, state: 'off' | 'hidden' | 'idle' | 'active') => Promise<void>} setAgentGlow
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} runInPage
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} frameGeometry
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} pageText

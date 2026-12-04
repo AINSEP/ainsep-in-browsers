@@ -54,6 +54,21 @@ function domPage(t, markup) {
   return { document, run, snapshot, get, closedRoots };
 }
 
+test('page probes skip the indicator host and everything below it', (t) => {
+  const { get, run, snapshot } = domPage(
+    t,
+    '<button>Page control</button><div id="indicator"><button>AINSEP is working here</button></div>',
+  );
+  globals(t, { __ainsepAgentGlow: { host: get('indicator') } });
+  const result = snapshot();
+  assert.deepEqual(
+    result.elements.map(({ label }) => label),
+    ['Page control'],
+  );
+  assert.equal(result.text, 'Page control');
+  assert.deepEqual(run('read-find', { query: 'AINSEP is working here' }).matches, []);
+});
+
 test('snapshot labels honor ARIA references and native labels while masking sensitive fields', (t) => {
   const { get, run, snapshot } = domPage(
     t,

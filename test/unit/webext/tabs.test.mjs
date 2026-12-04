@@ -54,6 +54,7 @@ test('tab groups reuse a valid alias within one window and owner only', async ()
   const group = (tab, owner, label = 'Fixture') => actions.groupTab(tab, owner, label);
   assert.equal(await group({ id: 1, windowId: 2 }, 'owner-1', 'x'.repeat(200)), true, 'a long label is accepted');
   assert.equal(calls[1][2].title.length, 54);
+  assert.deepEqual(calls[1], ['updateGroup', 41, { title: 'AINSEP · ' + 'x'.repeat(45), color: 'yellow' }]);
   assert.deepEqual(calls[0], ['group', { tabIds: [1], createProperties: { windowId: 2 } }]);
   assert.equal(await group({ id: 2, windowId: 2 }, 'owner-1'), true, 'the same owner and window reuse the group');
   assert.deepEqual(calls.at(-1), ['group', { tabIds: [2], groupId: 41 }]);
@@ -70,6 +71,25 @@ test('tab groups reuse a valid alias within one window and owner only', async ()
   actions.forgetOwner('owner-1');
   state.failGroup = true;
   assert.equal(await group({ id: 7, windowId: 2 }, 'owner-1'), false, 'failure to create a group is reported');
+});
+
+test('tab grouping skips engines without the required APIs', async () => {
+  const group = () => assert.fail('Grouping should be skipped');
+  const tab = { id: 1, windowId: 2 };
+  for (const api of [{ tabs: { group } }, { tabs: {}, tabGroups: {} }]) {
+    assert.equal(await createTabActions(api).groupTab(tab, 'owner', 'Fixture'), false);
+  }
+});
+
+test('concurrent tabs for the same owner and window join one group', async () => {
+  const { actions, calls } = fixture();
+  const group = (id) => actions.groupTab({ id, windowId: 2 }, 'owner', 'Fixture');
+  assert.deepEqual(await Promise.all([group(1), group(2)]), [true, true]);
+  assert.deepEqual(calls, [
+    ['group', { tabIds: [1], createProperties: { windowId: 2 } }],
+    ['updateGroup', 41, { title: 'AINSEP · Fixture', color: 'yellow' }],
+    ['group', { tabIds: [2], groupId: 41 }],
+  ]);
 });
 
 

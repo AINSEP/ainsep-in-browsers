@@ -1,4 +1,5 @@
 import { safeUrl, webUrl } from '../urls.js';
+import { withAgentGlowHidden } from './agent-glow.js';
 import { ask } from './approvals.js';
 import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
 import { clearPicture, getShared, record } from './sessions.js';
@@ -53,7 +54,7 @@ export async function pressNative(context, owner, { input: { tabId, ref, key, sh
 }
 
 export async function screenshot(context, owner, { input: { tabId, imageBytes, region, ref, fullPage }, signal }) {
-  const { tabs, nativeInput, capture, now, newId } = context;
+  const { tabs, nativeInput, now, newId } = context;
   const scope = await documentScope(context, owner, tabId);
   const { origin, documentId, check } = scope;
   signal = documentLifetime(scope, signal);
@@ -61,7 +62,7 @@ export async function screenshot(context, owner, { input: { tabId, imageBytes, r
   assertScreenshotReference(state, ref, documentId);
   clearPicture(context, state);
   const pictureId = nativeInput?.pointer && !fullPage ? newId() : undefined;
-  const image = await capture.screenshot({
+  const image = await captureWithoutGlow(context, {
     tabId,
     origin,
     documentId,
@@ -88,6 +89,10 @@ export async function screenshot(context, owner, { input: { tabId, imageBytes, r
     });
   record(context, `Shared a screenshot of ${origin}.`);
   return screenshotReceipt(tabId, image, { fullPage, screenshotId });
+}
+
+function captureWithoutGlow(context, target) {
+  return withAgentGlowHidden(context, target.tabId, () => context.capture.screenshot(target));
 }
 
 function assertScreenshotReference(state, ref, documentId) {
@@ -215,7 +220,7 @@ async function approvePicturePointer(
 ) {
   const { tabId } = scope;
   const verifyImage = () =>
-    checkPictureImage(context.capture, { scope, picture, bounds, check, signal, session, captureImage });
+    checkPictureImage(context, { scope, picture, bounds, check, signal, session, captureImage });
   await verifyImage();
   const verb = {
     click: 'Click',
@@ -249,10 +254,10 @@ async function approvePicturePointer(
   await verifyImage();
 }
 
-async function checkPictureImage(port, { scope, picture, bounds, check, signal, session, captureImage }) {
+async function checkPictureImage(context, { scope, picture, bounds, check, signal, session, captureImage }) {
   const { tabId } = scope;
   const currentImage = await captureImage(() =>
-    port.screenshot({
+    captureWithoutGlow(context, {
       tabId,
       origin: scope.origin,
       documentId: scope.documentId,
@@ -385,7 +390,7 @@ export async function exportPage(context, owner, { name, input: { tabId, url, du
   signal?.throwIfAborted();
   const receipt = download
     ? await files.download({ ...scope, signal, url: file.href })
-    : await files.exportPdf({ ...scope, signal });
+    : await withAgentGlowHidden(context, tabId, () => files.exportPdf({ ...scope, signal }));
   record(context, `Requested a ${download ? 'file' : 'PDF'} save from ${scope.origin}.`);
   return { tabId, ...receipt };
 }

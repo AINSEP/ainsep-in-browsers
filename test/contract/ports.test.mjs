@@ -33,6 +33,7 @@ const required = {
     'closeTab',
     'groupTab',
     'forgetOwner',
+    'setAgentGlow',
     'runInPage',
     'frameGeometry',
     'pageText',

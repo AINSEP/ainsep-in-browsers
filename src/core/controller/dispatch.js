@@ -1,6 +1,7 @@
 import { validateCall } from '../../protocol/tools.js';
 import { safeUrl } from '../urls.js';
 import { act, changeTab, history, navigate, scroll } from './actions.js';
+import { withAgentGlowActivity } from './agent-glow.js';
 import { batch, fillForm } from './composite.js';
 import { evaluate, readConsole, readNetwork } from './devtools.js';
 import { keyboardInput, mouseInput } from './input-tools.js';
@@ -87,7 +88,9 @@ async function callOnTab(context, owner, request) {
   if (name === 'browser_dialog') return manageDialog(context, owner, request);
   claimTab(context, input);
   try {
-    return await dispatchTabTool(context, owner, request);
+    return await withAgentGlowActivity(context, { tabId: input.tabId, owner }, () =>
+      dispatchTabTool(context, owner, request),
+    );
   } finally {
     context.busy.delete(input.tabId);
   }

@@ -46,7 +46,7 @@ export function operateOnDocument(operation) {
         continue;
       }
       const node = next.value;
-      if (!node) continue;
+      if (!pageNode(node)) continue;
       const shadow = elementShadow(node);
       const closed = shadow?.mode === 'closed';
       yield { node, privateScope: level.privateScope, closed };
@@ -54,6 +54,11 @@ export function operateOnDocument(operation) {
       const children = composedChildren(node, shadow);
       if (children?.length) stack.push({ nodes: children.values(), privateScope: level.privateScope || closed });
     }
+  }
+
+  function pageNode(node) {
+    // The agent indicator must not count toward page reads, masks, or layout stability checks.
+    return node && node !== globalThis.__ainsepAgentGlow?.host;
   }
 
   function elementShadow(node) {
