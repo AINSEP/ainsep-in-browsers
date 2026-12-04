@@ -532,8 +532,13 @@ export function operateOnDocument(operation) {
   function extractHeading(node, { field, matches }) {
     if (!visible(node) || sensitive(node)) return 'skip';
     const text = clean(node.getAttribute('aria-label') || labelReferences(node).map((el) => labelText(el)).join(' ') || labelText(node), 160);
+    const level = headingLevel(node);
+    if (text && matches(text) && !field.add({ text, ...(level && { level }) })) return 'stop';
+  }
+
+  function headingLevel(node) {
     const level = Number(node.getAttribute('aria-level') ?? node.localName.slice(1));
-    if (text && matches(text) && !field.add({ text, ...(level >= 1 && level <= 6 && Number.isInteger(level) && { level }) })) return 'stop';
+    return level >= 1 && level <= 6 && Number.isInteger(level) ? level : undefined;
   }
 
   function safeExtractedPath(url) {

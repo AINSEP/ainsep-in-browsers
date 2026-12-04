@@ -770,7 +770,8 @@ test('reference identity ignores expanded state changes but keeps the current pu
     'an unchanged control identity does not make it an editable field');
 });
 
-function box(left, top, right, bottom) {
+function box(...edges) {
+  const [left, top, right, bottom] = edges;
   return { left, top, right, bottom, width: right - left, height: bottom - top };
 }
 
@@ -1248,7 +1249,7 @@ test('text search reports the match limit without scanning page text after refer
   const operate = pageFixture(t, buttons);
   const snapshot = operate('snapshot', { snapshotId: 'limited-find', maxElements: 10 });
   Object.defineProperty(document.body, 'childNodes', {
-    get() { assert.fail('the reference matches fill the limit before traversing the body'); },
+    get() { return assert.fail('the reference matches fill the limit before traversing the body'); },
   });
   assert.deepEqual(operate('read-find', { query: 'Search result' }), {
     title: 'Fixture [masked]', matches: snapshot.elements.map(({ label, ref }) => ({ text: label, ref })), omitted: true,
