@@ -20,10 +20,11 @@ test('capability profiles bind discovery and validation to the same browser', ()
   const input = { tabId: 1 };
   assert.deepEqual(chrome.tools(), platformTools(), 'the default profile advertises the Chrome catalogue');
   assert.deepEqual(firefox.tools(), platformTools('firefox'), 'the Firefox profile advertises its own catalogue');
-  assert.equal(chrome.validateCall('browser_screenshot', input), input, 'Chrome accepts its screenshot arguments');
+  assert.equal(chrome.validateCall('browser_diagnostics', input), input, 'Chrome accepts its diagnostics arguments');
+  assert.equal(firefox.validateCall('browser_screenshot', input), input, 'Firefox accepts its screenshot arguments');
   assert.throws(
-    () => firefox.validateCall('browser_screenshot', input),
+    () => firefox.validateCall('browser_diagnostics', input),
     { message: 'This tool is unavailable in Firefox.' },
-    'Firefox rejects a screenshot even when its arguments are otherwise valid',
+    'Firefox rejects diagnostics even when its arguments are otherwise valid',
   );
 });

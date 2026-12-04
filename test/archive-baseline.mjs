@@ -66,6 +66,10 @@ const sharedAdditions = [
   'webext/downloads.js',
   'webext/events.js',
   'webext/ports.js',
+  // Added for Firefox screenshots and synthetic input: the page input function and the code both browsers share.
+  'core/page/synthetic-input.js',
+  'webext/capture.js',
+  'webext/key-presses.js',
 ];
 
 const chromeChanges = {
@@ -113,6 +117,8 @@ const firefoxChanges = {
     'lib/visual-pointer.js',
     'lib/visual-recording.js',
   ]),
+  // Added after the Phase 1 baseline: Firefox screenshots and synthetic pointer and keyboard input.
+  additions: ['platform/capture.js', 'platform/interactions.js'],
 };
 
 function updateBrowserPaths(files, { moves, removals, additions = [] }) {

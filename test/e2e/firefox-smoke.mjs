@@ -263,7 +263,8 @@ try {
   const { tools } = await rpc('tools/list');
   assert.ok(tools.some(({ name }) => name === 'browser_click'));
   assert.ok(tools.some(({ name }) => name === 'browser_open'));
-  assert.ok(tools.every(({ name }) => name !== 'browser_hover' && name !== 'browser_dialog'));
+  assert.ok(tools.some(({ name }) => name === 'browser_screenshot'));
+  assert.ok(tools.every(({ name }) => name !== 'browser_dialog'));
   assert.deepEqual((await call('browser_list_tabs', {})).tabs, []);
   const opened = await call('browser_open', { url: otherSite });
   assert.ok(opened.opened && opened.shared);

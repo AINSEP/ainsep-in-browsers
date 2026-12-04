@@ -16,6 +16,8 @@ const sharedAdapterImporters = [
 const sharedPorts = '^src/webext/ports[.]js$';
 const sharedBrowser = '^src/webext/browser[.]js$';
 const sharedDownloads = '^src/webext/downloads[.]js$';
+const sharedCapture = '^src/webext/capture[.]js$';
+const sharedKeys = '^src/webext/key-presses[.]js$';
 const companionEntry = '^src/companion/ainsep[.]mjs$';
 const controller = '^src/core/controller/';
 
@@ -58,7 +60,7 @@ export default {
       severity: 'error',
       comment: 'Keep shared adapter internals within WebExtension code and browser entry points.',
       from: { pathNot: sharedAdapterImporters },
-      to: { path: '^src/webext/', pathNot: [sharedPorts, sharedBrowser, sharedDownloads] },
+      to: { path: '^src/webext/', pathNot: [sharedPorts, sharedBrowser, sharedDownloads, sharedCapture, sharedKeys] },
     },
     {
       name: 'webext-ports-stay-in-composition',
@@ -80,6 +82,20 @@ export default {
       comment: 'Each browser exports adapter assembles its file exports with the shared download port.',
       from: { pathNot: [...sharedAdapterImporters, '^src/(?:chrome|firefox)/exports[.]js$'] },
       to: { path: sharedDownloads },
+    },
+    {
+      name: 'webext-capture-stays-in-capture-adapters',
+      severity: 'error',
+      comment: 'Each browser capture adapter renders its pixels with the shared mask and image pipeline.',
+      from: { pathNot: [...sharedAdapterImporters, '^src/(?:chrome|firefox)/capture[.]js$'] },
+      to: { path: sharedCapture },
+    },
+    {
+      name: 'webext-keys-stay-in-keyboard-adapters',
+      severity: 'error',
+      comment: 'The Chrome and Firefox keyboard adapters parse key names with the shared table.',
+      from: { pathNot: [...sharedAdapterImporters, '^src/(?:chrome/keyboard-input|firefox/interactions)[.]js$'] },
+      to: { path: sharedKeys },
     },
     {
       name: 'companion-internals-stay-in-companion',

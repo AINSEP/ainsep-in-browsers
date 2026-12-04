@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createFirefoxExports } from '../../../src/firefox/exports.js';
+
+const origin = 'https://fixture.test';
+const scope = { tabId: 7, documentId: 'fixture-document', origin };
+const frame = { frameId: 0, documentId: scope.documentId, documentLifecycle: 'active', url: origin + '/' };
+
+function fixture(t, { status = 'saved', front = scope.tabId, frames = [frame] } = {}) {
+  const steps = [];
+  const api = {
+    tabs: {
+      update: t.mock.fn(async (tabId, change) => {
+        steps.push(['activate', tabId, change]);
+        return { id: tabId, windowId: 2 };
+      }),
+      query: t.mock.fn(async (query) => {
+        steps.push(['query', query]);
+        return front === null ? [] : [{ id: front }];
+      }),
+      saveAsPDF: t.mock.fn(async (settings) => {
+        steps.push(['save', settings]);
+        return status;
+      }),
+    },
+    windows: {
+      update: t.mock.fn(async (windowId, change) => steps.push(['focus', windowId, change])),
+    },
+  };
+  const getFrames = t.mock.fn(async () => frames);
+  return { files: createFirefoxExports(api, { getFrames }), steps, getFrames };
+}
+
+test('Firefox brings the shared tab to the front and saves it through the PDF dialog', async (t) => {
+  const { files, steps, getFrames } = fixture(t);
+  assert.deepEqual(await files.exportPdf(scope), {
+    saved: true,
+    status: 'saved',
+    observed: 'Firefox asked the user where to save the PDF in a file dialog and reported the dialog result.',
+  });
+  assert.deepEqual(steps, [
+    ['activate', 7, { active: true }],
+    ['focus', 2, { focused: true }],
+    ['query', { active: true, lastFocusedWindow: true }],
+    ['save', { toFileName: 'ainsep-page.pdf', showBackgroundColors: true }],
+  ]);
+  assert.equal(getFrames.mock.callCount(), 2, 'the document is verified before activation and before saving');
+});
+
+test('Firefox reports a replaced, cancelled or unsaved PDF dialog result', async (t) => {
+  for (const [status, saved] of [
+    ['replaced', true],
+    ['canceled', false],
+    ['not_saved', false],
+  ]) {
+    const { files } = fixture(t, { status });
+    assert.deepEqual([(await files.exportPdf(scope)).saved, (await files.exportPdf(scope)).status], [saved, status]);
+  }
+});
+
+test('Firefox refuses to save a PDF of another tab or a changed document', async (t) => {
+  for (const front of [99, null]) {
+    const { files, steps } = fixture(t, { front });
+    await assert.rejects(files.exportPdf(scope), /could not bring the shared tab to the front/);
+    assert.ok(!steps.some(([step]) => step === 'save'));
+  }
+  const changed = fixture(t, { frames: [{ ...frame, documentId: 'other-document' }] });
+  await assert.rejects(changed.files.exportPdf(scope), /shared page changed/);
+  assert.deepEqual(changed.steps, []);
+});

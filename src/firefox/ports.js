@@ -1,8 +1,10 @@
 import { capabilityProfile } from '../protocol/capabilities.js';
 import { createWebExtensionPorts } from '../webext/ports.js';
+import { createFirefoxCapture } from './capture.js';
 import { createFirefoxExports } from './exports.js';
 import { createPageActivity } from './page-activity.js';
 import { runRequestedScript } from './run-script.js';
+import { createSyntheticInput } from './interactions.js';
 
 function firefoxFrames(frames) {
   return frames
@@ -45,5 +47,7 @@ export function createFirefoxPorts(api, options = {}) {
       return (files ??= createFirefoxExports(api, { ...options, getFrames: shared.browser.frames }));
     },
     devtools: createDevtools(api, shared.browser.frames),
+    nativeInput: createSyntheticInput(api),
+    capture: createFirefoxCapture(api),
   };
 }

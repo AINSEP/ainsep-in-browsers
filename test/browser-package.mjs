@@ -5,7 +5,7 @@ import { readJson } from '../scripts/build-manifest.mjs';
 import { join } from 'node:path';
 
 const chromeOnly =
-  /^platform\/(?:offscreen\/|visual\/|(?:capture|debugger-lease|diagnostics|dialogs|evaluate|interactions|page-log)\.js$)/;
+  /^platform\/(?:offscreen\/|visual\/|(?:debugger-lease|diagnostics|dialogs|evaluate|page-log)\.js$)/;
 const firefoxOnly = /^platform\/(?:background\.html|page-activity\.js|request-log\.js|run-script\.js)$/;
 
 export async function assertBrowserPackage(directory, files, browser) {
