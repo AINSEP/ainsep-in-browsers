@@ -56,7 +56,8 @@ function bindClipPreview({ preview, download, discard, gifDownload }, clip) {
   return { clearClip, showClip };
 }
 
-function renderRecording(view, { startButton, stopButton, followNavigation, pointerOverlay, caption, discard, status }, { current }, clip, setStatus) {
+function renderRecording(view, { startButton, stopButton, followNavigation, pointerOverlay, caption, discard, status },
+  { current, clip, setStatus }) {
   const shared = Boolean(view?.active?.owner);
   startButton.disabled = !shared || Boolean(current) || Boolean(view?.visualActive);
   followNavigation.disabled = startButton.disabled;
@@ -97,7 +98,7 @@ function startEncoders(media, image, stop) {
   media.stopped = finished;
 }
 
-function drawRecordingFrame(media, image, next, run, timeStarted) {
+function drawRecordingFrame(media, image, { next, run, timeStarted }) {
   const { canvas } = media;
   const context = canvas.getContext('2d');
   context.fillStyle = '#14201e';
@@ -119,7 +120,27 @@ function drawRecordingFrame(media, image, next, run, timeStarted) {
   }
 }
 
-async function recordClip(tabId, run, media, { send, setStatus, stop, showClip, finishRecording }) {
+function useRecordingImage(media, image, { next, run, timeStarted, stop, signal }) {
+  try {
+    signal.throwIfAborted();
+    if (!media.recorder) startEncoders(media, image, stop);
+    drawRecordingFrame(media, image, { next, run, timeStarted });
+  } finally {
+    image.close();
+  }
+}
+
+function stopEncoder(media) {
+  if (media.recorder?.state === 'recording') media.recorder.stop();
+}
+
+function publishRecording(media, { showClip, finishRecording }) {
+  media.stream?.getTracks().forEach((track) => track.stop());
+  if (media.chunks.length) showClip(media.chunks, media.gif);
+  finishRecording(media);
+}
+
+async function recordClip(tabId, { run, media }, { send, setStatus, stop, showClip, finishRecording }) {
   try {
     const { id, origin } = await send('visual-start', {
       tabId, followNavigation: run.followNavigation, ...(run.pointerOverlay && { pointerOverlay: true }),
@@ -137,24 +158,16 @@ async function recordClip(tabId, run, media, { send, setStatus, stop, showClip, 
       }
       const jpeg = Uint8Array.from(atob(next.data), (character) => character.charCodeAt(0));
       const image = await createImageBitmap(new Blob([jpeg], { type: next.mimeType }));
-      try {
-        signal.throwIfAborted();
-        if (!media.recorder) startEncoders(media, image, stop);
-        drawRecordingFrame(media, image, next, run, timeStarted);
-      } finally {
-        image.close();
-      }
+      useRecordingImage(media, image, { next, run, timeStarted, stop, signal });
       await wait(captureInterval);
     }
   } catch (error) {
     if (!run.abort.signal.aborted) media.outcome = error.message || 'Recording ended.';
   } finally {
     if (run.id) await send('visual-stop', { recordingId: run.id }).catch(() => {});
-    if (media.recorder?.state === 'recording') media.recorder.stop();
+    stopEncoder(media);
     if (media.stopped) await media.stopped;
-    media.stream?.getTracks().forEach((track) => track.stop());
-    if (media.chunks.length) showClip(media.chunks, media.gif);
-    finishRecording(media);
+    publishRecording(media, { showClip, finishRecording });
   }
 }
 
@@ -170,7 +183,7 @@ export function bindVisualPanel({ document, send, readView }) {
   const state = { current: undefined };
   const { clearClip, showClip } = bindClipPreview(controls, clip);
   const setStatus = (message, recording) => setRecordingStatus(status, message, recording);
-  const render = (view) => renderRecording(view, controls, state, clip, setStatus);
+  const render = (view) => renderRecording(view, controls, { current: state.current, clip, setStatus });
 
   function stop() {
     const { current } = state;
@@ -204,7 +217,7 @@ export function bindVisualPanel({ document, send, readView }) {
     setStatus('Starting recording…', true);
     const media = { canvas: document.createElement('canvas'), chunks: [], bytes: 0, gifSampleAt: -Infinity,
       outcome: 'Clip ready to download.' };
-    return recordClip(tabId, run, media, { send, setStatus, stop, showClip, finishRecording });
+    return recordClip(tabId, { run, media }, { send, setStatus, stop, showClip, finishRecording });
   }
 
   startButton.onclick = start;

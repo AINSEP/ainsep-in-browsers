@@ -2,6 +2,7 @@ import { maxAttachmentBytes } from '../../protocol/limits.js';
 import { permissionOrigin } from '../urls.js';
 import { providerDefaults, providerUrl, runAssistant } from '../providers.js';
 import { bindWorkflowPanel } from './workflow-panel.js';
+import { bindPanelTabs, readElements, renderStatus, renderTab, selectPane } from './panel-render.js';
 import { withBrowserDeadline } from '../browser-deadline.js';
 
 let document;
@@ -26,41 +27,8 @@ let refreshQueued = false;
 let currentRun;
 let history = [];
 let config;
-let requestButtons;
-let approvalCards;
-let handoffCards;
 const pending = new Map();
 const $ = (id) => document.getElementById(id);
-
-function readElements() {
-  return {
-    stop: $('stop'),
-    badge: $('tab-badge'),
-    title: $('tab-title'),
-    origin: $('tab-origin'),
-    share: $('share'),
-    release: $('release'),
-    inspect: $('inspect'),
-    outline: $('page-outline'),
-    chatShare: $('chat-share'),
-    requests: $('requests'),
-    reviews: $('reviews'),
-    activity: $('activity'),
-    notice: $('notice'),
-    connect: $('connect'),
-    status: $('connection-status'),
-    light: $('connection-light'),
-    messages: $('messages'),
-    chatStatus: $('chat-status'),
-    send: $('send'),
-    clear: $('clear'),
-    prompt: $('prompt'),
-    provider: $('provider'),
-    model: $('model'),
-    key: $('key'),
-    endpoint: $('endpoint'),
-  };
-}
 
 function connect() {
   const channel = ports.panelChannel.connect();
@@ -96,7 +64,9 @@ async function send(type, fields = {}, signal) {
       pending.delete(id);
       try {
         channel.post({ type: 'cancel', callId: id });
-      } catch {}
+      } catch {
+        // The channel may already be closed. The local abort still rejects the request.
+      }
       reject(signal.reason);
     };
     const cleanup = () => signal?.removeEventListener('abort', cancel);
@@ -128,31 +98,7 @@ function syncTaskPrompts() {
   ].every((section) => section.hidden);
 }
 
-function switchPane(selected) {
-  for (const tab of tabs) {
-    tab.setAttribute('aria-selected', String(tab === selected));
-    tab.tabIndex = tab === selected ? 0 : -1;
-    $(tab.getAttribute('aria-controls')).hidden = tab !== selected;
-  }
-}
-
-function bindTabs() {
-  for (const [index, tab] of tabs.entries()) {
-    tab.addEventListener('click', () => switchPane(tab));
-    tab.addEventListener('keydown', (event) => {
-      const target = {
-        ArrowLeft: (index + tabs.length - 1) % tabs.length,
-        ArrowRight: (index + 1) % tabs.length,
-        Home: 0,
-        End: tabs.length - 1,
-      }[event.key];
-      if (!Number.isInteger(target)) return;
-      event.preventDefault();
-      switchPane(tabs[target]);
-      tabs[target].focus();
-    });
-  }
-}
+const switchPane = (selected) => selectPane(selected, tabs, $);
 
 function button(label, handler, className) {
   const element = document.createElement('button');
@@ -163,139 +109,23 @@ function button(label, handler, className) {
   return element;
 }
 
-function renderActive(active, own, paused) {
-  elements.title.textContent = active?.title ?? 'Open a web page to share it.';
-  elements.origin.textContent = active?.origin ?? '';
-  elements.badge.textContent = active?.ownerLabel ?? (paused ? 'Stopped' : 'Unshared');
-  elements.share.disabled = !active || own;
-  elements.share.textContent = active?.owner ? 'Transfer to sidebar' : 'Share with sidebar';
-  elements.chatShare.disabled = !active || own;
-  elements.chatShare.textContent = own ? 'Tab shared' : active?.owner ? 'Transfer to chat' : 'Share tab';
-  elements.chatShare.title = active?.title ?? 'Open a web page to share it.';
-  elements.inspect.disabled = !own;
-  screenshot?.render(own);
-  $('attach').hidden = !active?.owner;
-  $('attachments').hidden = !active?.attachments.length;
-  $('attachment-names').textContent = active?.attachments.join(', ') ?? '';
-  elements.release.hidden = !active?.owner;
-  if (!own || snapshotTab !== active?.id) elements.outline.hidden = true;
-}
-
-function renderShareRequests(active, requests) {
-  $('share-request').hidden = requests.length === 0;
-  $('share-request-site').textContent = active
-    ? `${active.title} · ${active.origin}`
-    : 'Open the web page you want to share.';
-  const nextRequests = JSON.stringify([active?.id, active?.owner, requests]);
-  if (nextRequests !== requestButtons) {
-    requestButtons = nextRequests;
-    elements.requests.replaceChildren(
-      ...requests.map(({ id, label }) => {
-        const labelText = active?.owner && active.owner !== id ? 'Transfer to' : 'Share with';
-        const element = button(`${labelText} ${label}`, () => share(id));
-        element.disabled = !active;
-        return element;
-      }),
-    );
-  }
-}
-
-function renderEmbeddedFrames(active, embeds) {
-  $('embedded-frames').hidden = !active?.owner || !embeds.length;
-  $('embedded-frame-actions').replaceChildren(
-    ...embeds.map((frame) => {
-      const duplicates = embeds.filter(({ origin }) => frame.origin === origin).length > 1;
-      const source = duplicates ? `${frame.origin} (frame ${frame.frameId})` : frame.origin;
-      return button(`${frame.shared ? 'Release' : 'Share'} ${source}`, () => shareEmbedded(active.id, frame));
-    }),
-  );
-}
-
-function renderApprovals(approvals) {
-  elements.reviews.hidden = approvals.length === 0;
-  const nextApprovals = approvals.map(({ id }) => id).join();
-  if (nextApprovals !== approvalCards)
-    elements.reviews.replaceChildren(
-      ...approvals.map(({ id, label, origin, description, preview, points = [] }) => {
-        const block = document.createElement('article');
-        block.className = 'review';
-        const heading = document.createElement('h2');
-        heading.textContent = description;
-        const details = document.createElement('p');
-        details.className = 'secondary';
-        details.textContent = `${label} · ${origin}`;
-        const actions = document.createElement('div');
-        actions.className = 'actions';
-        actions.append(
-          button('Allow once', () => review(id, true), 'primary'),
-          button('Decline', () => review(id, false)),
-        );
-        block.append(heading, details);
-        if (preview && screenshot) block.append(screenshot.approvalPreview(preview, points));
-        block.append(actions);
-        return block;
-      }),
-    );
-  approvalCards = nextApprovals;
-}
-
-function renderHandoffs(active, handoffs) {
-  const activeHandoffs = handoffs.filter(({ tabId }) => tabId === active?.id);
-  $('handoffs').hidden = !activeHandoffs.length;
-  const nextHandoffs = activeHandoffs.map(({ id }) => id).join();
-  if (nextHandoffs !== handoffCards)
-    $('handoffs').replaceChildren(
-      ...activeHandoffs.map(({ id, tabId, origin, label, reason, instructions }) => {
-        const request = document.createElement('article');
-        request.className = 'review';
-        const title = document.createElement('h2');
-        title.textContent = 'Your input is needed';
-        const site = document.createElement('p');
-        site.className = 'secondary';
-        site.textContent = `${label} · ${origin}`;
-        const details = document.createElement('p');
-        details.textContent = instructions || reason;
-        const actions = document.createElement('div');
-        actions.className = 'actions';
-        actions.append(
-          button('Resume session', () => send('resume-handoff', { handoffId: id, tabId }).catch(notice), 'primary'),
-        );
-        request.append(title, site, details, actions);
-        return request;
-      }),
-    );
-  handoffCards = nextHandoffs;
-}
-
-function renderStatus(next) {
-  const { activity, nativeStatus, nativeEnabled } = next;
-  elements.activity.replaceChildren(
-    ...activity.map(({ at, message }) => {
-      const item = document.createElement('li');
-      item.textContent = `${new Date(at).toLocaleTimeString()} · ${message}`;
-      return item;
-    }),
-  );
-  elements.status.textContent = nativeStatus;
-  elements.connect.textContent = nativeEnabled ? 'Disconnect companion' : 'Connect companion';
-  elements.connect.disabled = false;
-  elements.light.dataset.connected = String(nativeStatus === 'Connected');
-  const profile = $('companion-profile');
-  if (document.activeElement !== profile && next.companionProfile !== undefined) profile.value = next.companionProfile;
-  profile.disabled = nativeEnabled || next.companionProfile === undefined;
-  $('save-companion-profile').disabled = profile.disabled;
-}
-
 function render(next) {
   view = next;
-  const { active, panel, paused, requests, approvals, embeds = [], handoffs = [] } = next;
-  renderActive(active, active?.owner === panel, paused);
-  renderShareRequests(active, requests);
-  renderEmbeddedFrames(active, embeds);
-  renderApprovals(approvals);
-  renderHandoffs(active, handoffs);
+  renderTab(next, {
+    $,
+    document,
+    elements,
+    screenshot,
+    readSnapshotTab: () => snapshotTab,
+    button,
+    share,
+    shareEmbedded,
+    review,
+    send,
+    notice,
+  });
   syncTaskPrompts();
-  renderStatus(next);
+  renderStatus(next, { $, document, elements });
   workflowPanel.render(next);
   visualPanel?.render(next);
 }
@@ -662,7 +492,8 @@ export function startPanel(
 ) {
   ports = panelPorts;
   deadline = (promise, message, milliseconds) =>
-    withBrowserDeadline(promise, message, milliseconds, {
+    withBrowserDeadline(promise, message, {
+      milliseconds,
       setTimeout: setTimer,
       clearTimeout: clearTimer,
     });
@@ -670,11 +501,11 @@ export function startPanel(
   document = window.document;
   makeId = newId;
   schedule = setTimer;
-  elements = readElements();
+  elements = readElements($);
   tabs = [...document.querySelectorAll('[role="tab"]')];
   bindWorkflowControls(window);
   visualPanel = bindVisualPanel?.({ send, readView });
-  bindTabs();
+  bindPanelTabs(tabs, switchPane);
   $('retry-browser-status').addEventListener('click', queueRefresh);
   bindControls();
   bindAttachments();

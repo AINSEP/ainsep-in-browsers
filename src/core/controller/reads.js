@@ -42,7 +42,7 @@ export async function snapshot(context, owner, { input: { tabId, includeText = f
       }
       frames.push(result);
     } catch (error) {
-      assertSkippableFrame(frame, main, error);
+      rethrowMainFrameFailure(frame, main, error);
       skipped++;
     }
   }
@@ -50,7 +50,7 @@ export async function snapshot(context, owner, { input: { tabId, includeText = f
   return { tabId, untrustedPageContent: true, frames, skippedFrames: skipped };
 }
 
-function assertSkippableFrame(frame, main, error) {
+function rethrowMainFrameFailure(frame, main, error) {
   if (frame === main) throw error;
 }
 

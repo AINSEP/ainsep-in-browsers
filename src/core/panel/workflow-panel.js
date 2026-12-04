@@ -44,8 +44,7 @@ function workflowCard({ document, makeOption, button, dispatch, run, confirm }, 
   description.textContent = `${item.origin}${item.path} · ${item.kind === 'recipe' ? `${item.steps.length} actions` : `Check for “${item.phrase}”`}`;
   const status = document.createElement('p');
   status.className = 'secondary';
-  status.textContent = running.includes(item.id) ? 'Running…'
-    : item.due ? 'Scheduled run ready. Open and share the start page to run it.' : item.outcome?.status ?? '';
+  status.textContent = workflowStatus(item, running);
   const actions = document.createElement('div');
   actions.className = 'actions';
   const activate = button(item.kind === 'recipe' ? 'Run with approval' : 'Check now', () => run(item), 'primary');
@@ -55,6 +54,12 @@ function workflowCard({ document, makeOption, button, dispatch, run, confirm }, 
   }));
   card.append(header, description, status, actions);
   return card;
+}
+
+function workflowStatus(item, running) {
+  if (running.includes(item.id)) return 'Running…';
+  if (item.due) return 'Scheduled run ready. Open and share the start page to run it.';
+  return item.outcome?.status ?? '';
 }
 
 function bindWorkflowControls(permissions, { $, dispatch, notice, readView }) {

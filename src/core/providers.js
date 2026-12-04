@@ -12,16 +12,20 @@ export function providerUrl(provider, endpoint, model) {
   if (!Object.hasOwn(providerDefaults, provider)) throw new Error('Choose a model provider.');
   if (!model?.trim() || model.length > 150) throw new Error('Enter a model ID.');
   const url = new URL(provider === 'openai' ? endpoint : providerDefaults[provider]);
-  const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
-  if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && local))
-      || url.username || url.password || url.search || url.hash) {
-    throw new Error('Use an HTTPS endpoint or a local HTTP endpoint.');
-  }
+  assertProviderEndpoint(url);
   if (provider === 'gemini') {
     if (!/^[a-zA-Z0-9._-]+$/.test(model)) throw new Error('Enter the Gemini model ID without a path.');
     url.pathname = `/v1beta/models/${model}:generateContent`;
   }
   return url;
+}
+
+function assertProviderEndpoint(url) {
+  const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+  if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && local))
+      || url.username || url.password || url.search || url.hash) {
+    throw new Error('Use an HTTPS endpoint or a local HTTP endpoint.');
+  }
 }
 
 function responseParts(results) {
@@ -116,6 +120,26 @@ const adapters = {
   },
 };
 
+function readModelReply(response) {
+  if (!response.ok) throw new Error(`Model request failed (HTTP ${response.status}). Check the model and credentials.`);
+  return response.json();
+}
+
+function appendModelReply(messages, step, onText) {
+  if (step.text) onText(step.text);
+  messages.push(step.assistant);
+}
+
+function hasToolCalls(calls) {
+  if (!calls.length) return false;
+  if (calls.length > 8) throw new Error('The model requested too many actions at once.');
+  return true;
+}
+
+function assertToolAvailable(browserTools, name) {
+  if (!browserTools.some((tool) => tool.name === name)) throw new Error('This tool is unavailable in the sidebar.');
+}
+
 export async function runAssistant({ capabilities }, { config, prompt, history, signal, call, onText, onTool, fetcher = fetch } = {}) {
   const { provider, endpoint, model, key } = config;
   const url = providerUrl(provider, endpoint, model);
@@ -133,19 +157,16 @@ export async function runAssistant({ capabilities }, { config, prompt, history, 
       redirect: 'error',
       credentials: 'omit',
     });
-    if (!response.ok) throw new Error(`Model request failed (HTTP ${response.status}). Check the model and credentials.`);
-    const step = adapter.reply(await response.json());
-    if (step.text) onText(step.text);
-    messages.push(step.assistant);
-    if (!step.calls.length) return messages;
-    if (step.calls.length > 8) throw new Error('The model requested too many actions at once.');
+    const step = adapter.reply(await readModelReply(response));
+    appendModelReply(messages, step, onText);
+    if (!hasToolCalls(step.calls)) return messages;
     const results = [];
     for (const { id, name, args } of step.calls) {
       signal.throwIfAborted();
       onTool(name);
       let output;
       try {
-        if (!browserTools.some((tool) => tool.name === name)) throw new Error('This tool is unavailable in the sidebar.');
+        assertToolAvailable(browserTools, name);
         output = await call(name, args);
       } catch (error) {
         output = { error: error.message };

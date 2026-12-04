@@ -249,6 +249,8 @@ export async function changeTab(context, owner, { input: { tabId, action, url: d
       case 'pending':
         await new Promise((resolve) => setTimer(resolve, 125));
         continue;
+      case 'complete':
+        break;
     }
     if (!(await share(context, { tabId: child.id, origin: url.origin, owner, panel: owner }, canShareChild))) break;
     const grouped = await browser.groupTab(child, owner, clients.get(owner));

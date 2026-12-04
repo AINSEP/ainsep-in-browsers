@@ -1,8 +1,7 @@
 export async function withBrowserDeadline(
   promise,
   message,
-  milliseconds = 3000,
-  { setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout } = {},
+  { milliseconds = 3000, setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout } = {},
 ) {
   let timer;
   try {

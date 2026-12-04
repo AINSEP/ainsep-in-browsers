@@ -47,7 +47,8 @@ export function createDialogTracker(api, { onChange, setTimeout: setTimer = setT
 
   return {
     watch: (scope) => watchDialog(api, { active, onChange, forget, stop, setTimer }, scope),
-    stop, observed, opening, respond: (...args) => respond({ active, onChange }, ...args),
+    stop, observed, opening,
+    respond: (tabId, id, { accept, input } = {}) => respond({ active, onChange }, { tabId, id, accept, input }),
     status: (tabId) => ({ watching: active.has(tabId), dialog: observed(tabId) ?? null, untrustedPageContent: true }),
   };
 }
@@ -57,16 +58,7 @@ function bindDialogEvents(api, { active, onChange, newId }) {
     const watch = active.get(source.tabId);
     if (!watch?.enabling || source.sessionId) return;
     if (event === 'Page.javascriptDialogOpening') {
-      const type = String(params?.type ?? '');
-      const message = display(params?.message);
-      const allowed = webUrl(params?.url)?.origin === watch.origin
-        && ['alert', 'confirm', 'prompt', 'beforeunload'].includes(type);
-      watch.dialog = {
-        id: newId(),
-        type: allowed ? type : 'unshared',
-        message: allowed && !sensitive.test(message) ? message : 'Handle this dialog directly in Chrome.',
-        manual: !allowed || (type === 'prompt' && sensitive.test(message)),
-      };
+      watch.dialog = observedDialog(params, watch.origin, newId);
       for (const listener of watch.listeners) listener(watch.dialog);
       watch.listeners.clear();
       onChange();
@@ -78,7 +70,24 @@ function bindDialogEvents(api, { active, onChange, newId }) {
   });
 }
 
-async function respond({ active, onChange }, tabId, id, accept, input) {
+function observedDialog(params, origin, newId) {
+  const type = String(params?.type ?? '');
+  const message = display(params?.message);
+  const allowed = webUrl(params?.url)?.origin === origin
+    && ['alert', 'confirm', 'prompt', 'beforeunload'].includes(type);
+  return dialogDetails(newId(), { type, message, allowed });
+}
+
+function dialogDetails(id, { type, message, allowed }) {
+  return {
+    id,
+    type: allowed ? type : 'unshared',
+    message: allowed && !sensitive.test(message) ? message : 'Handle this dialog directly in Chrome.',
+    manual: !allowed || (type === 'prompt' && sensitive.test(message)),
+  };
+}
+
+async function respond({ active, onChange }, { tabId, id, accept, input }) {
   const watch = active.get(tabId);
   const dialog = watch?.dialog;
   if (dialog?.id !== id || !watch.lease) throw new Error('The observed dialog changed.');

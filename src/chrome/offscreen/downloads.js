@@ -9,15 +9,7 @@ function release(id) {
   URL.revokeObjectURL(file.url);
 }
 
-chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (message?.type !== 'ainsep-local-file' || sender.id !== chrome.runtime.id || sender.tab
-    || typeof message.id !== 'string' || !/^[a-f0-9-]{36}$/.test(message.id)) return;
-  if (message.operation === 'revoke') {
-    release(message.id);
-    reply({});
-    return;
-  }
-  if (message.operation !== 'create') return;
+function createFile(message, reply) {
   if (files.has(message.id) || files.size >= 4) {
     reply({ error: 'Finish an existing local download before starting another.' });
     return;
@@ -36,4 +28,15 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   } catch {
     reply({ error: 'Chrome could not decode the local download.' });
   }
+}
+
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message?.type !== 'ainsep-local-file' || sender.id !== chrome.runtime.id || sender.tab
+    || typeof message.id !== 'string' || !/^[a-f0-9-]{36}$/.test(message.id)) return;
+  if (message.operation === 'revoke') {
+    release(message.id);
+    reply({});
+    return;
+  }
+  if (message.operation === 'create') createFile(message, reply);
 });

@@ -55,7 +55,7 @@ async function releaseShiftEarly(modifier, send) {
   }
 }
 
-function raceNativeInput(opening, { send, close }, perform, input, beforeClose) {
+function raceNativeInput({ send, close }, perform, { opening, input, beforeClose }) {
   if (!opening) return perform(send, send);
   let approvedSent = false;
   function sendApproved(method, params) {
@@ -132,9 +132,9 @@ async function keyboard(api, { tabId, signal, check, prepare, verify, key, shift
       await guard();
       session.check();
     };
-    return raceNativeInput(opening, session, (send, sendApproved) => dispatchKeyPress({
+    return raceNativeInput(session, (send, sendApproved) => dispatchKeyPress({
       send, sendApproved, signal, guard: guarded, prepare, verify, key, virtualKey, keyName, text, shift, modifier,
-    }), 'keyboard', cleanup);
+    }), { opening, input: 'keyboard', beforeClose: cleanup });
   });
 }
 
@@ -236,7 +236,7 @@ async function movePointer(session, { approve, dialogOpening, ...options }) {
   }
   const opening = dialogOpening?.();
   try {
-    return await raceNativeInput(opening, session, (send, sendApproved) => dispatchPointer(send, sendApproved, options), 'pointer');
+    return await raceNativeInput(session, (send, sendApproved) => dispatchPointer(send, sendApproved, options), { opening, input: 'pointer' });
   } finally {
     opening?.close();
   }

@@ -27,6 +27,7 @@ function fixture() {
         events.push({ type: 'capture-open', tabId, documentId });
         return {
           async frame(currentDocument, readPointer) {
+            state.duringFrame?.();
             const pointer = await readPointer?.();
             if (state.failure) throw state.failure;
             await state.wait?.promise;
@@ -57,11 +58,13 @@ test('recording requires the active tab, limits concurrent work, and tears down 
   state.active = 8;
   await assert.rejects(recorder.start(configuration), /Activate the shared tab/);
   assert.equal(recorder.active(), false);
+  await assert.rejects(recorder.frame(panel, 'missing'), /recording ended/, 'a missing session cannot return a frame');
   state.active = tabId;
   const { id } = await recorder.start(configuration);
   assert.equal(recorder.active(), true);
   await assert.rejects(recorder.start(configuration), /Finish the current clip/);
   await assert.rejects(recorder.frame(panel, 'stale'), /recording ended/);
+  await assert.rejects(recorder.frame('other', id), /recording ended/, 'only the recording panel may read a frame');
   await recorder.stopTab(tabId + 1);
   await recorder.stopPanel('other');
   await recorder.stopOwned(panel, 'stale');
@@ -119,4 +122,27 @@ test('a moving capture is skipped while a different capture failure ends the rec
   await assert.rejects(recorder.frame(panel, id), /capture disappeared/);
   assert.equal(recorder.active(), false);
   assert.deepEqual(badges, ['REC', '']);
+});
+
+test('navigation during capture skips old frames and transient errors before resuming', async (t) => {
+  const { recorder, state, events } = fixture();
+  t.after(() => recorder.stopAll());
+  const { id } = await recorder.start({ ...configuration, followNavigation: true });
+  state.duringFrame = () => recorder.navigation(tabId);
+  assert.deepEqual(await recorder.frame(panel, id), { skipped: true }, 'do not show a frame from the old document');
+
+  state.documentId = 'second';
+  state.duringFrame = () => {
+    recorder.navigation(tabId);
+    throw new Error('Fixture document was just replaced');
+  };
+  assert.deepEqual(await recorder.frame(panel, id), { skipped: true }, 'retry a capture failure during navigation');
+  assert.equal(recorder.active(), true, 'keep the existing capture session during a retry');
+  state.documentId = 'third';
+  state.duringFrame = undefined;
+  assert.equal((await recorder.frame(panel, id)).data, 'third', 'resume capture on the verified document');
+  assert.equal(events.filter(({ type }) => type === 'capture-open').length, 1, 'reuse the original debugger transport');
+  const stopping = recorder.stopAll();
+  await assert.rejects(recorder.frame(panel, id), /recording ended/, 'reject frames once a stop has aborted the session');
+  await stopping;
 });

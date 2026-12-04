@@ -23,8 +23,8 @@ export function createWorkflows(ports, options = {}) {
   const store = createStore(storage.local, { onChange, now });
   const { state } = store;
   const wait = () => new Promise((resolve) => setTimer(resolve, 220));
-  const documentAt = (...args) => findDocument(browser, wait, ...args);
-  const activeShared = (...args) => sharedTab({ browser, controller }, ...args);
+  const documentAt = (tabId, options) => findDocument({ browser, wait }, tabId, options);
+  const activeShared = (tabId, options) => sharedTab({ browser, controller }, tabId, options);
   const recorder = createRecorder({ browser, controller, state, onChange });
   const recording = createRecordingCommands({ activeShared, documentAt, store, recorder, newId, onChange });
   const replay = createReplay({ controller, activeShared, documentAt, store, onChange });
@@ -83,7 +83,7 @@ function createStore(storage, { onChange, now }) {
   return { state, get, mutate, ready, storeOutcome };
 }
 
-async function findDocument(browser, wait, tabId, origin, signal, expectedPath) {
+async function findDocument({ browser, wait }, tabId, { origin, signal, expectedPath }) {
   for (let attempt = 0; attempt < 40; attempt++) {
     signal?.throwIfAborted();
     const tab = await browser.tab(tabId);
@@ -100,7 +100,7 @@ async function findDocument(browser, wait, tabId, origin, signal, expectedPath) 
   throw new Error('The page did not finish loading.');
 }
 
-async function sharedTab({ browser, controller }, tabId, panel, { own = false } = {}) {
+async function sharedTab({ browser, controller }, tabId, { panel, own = false }) {
   const tab = await browser.tab(tabId);
   const active = controller.stateFor(panel, tab).active;
   if (!active?.owner || (own && active.owner !== panel)) throw new Error('Share this tab with the sidebar first.');
@@ -144,20 +144,32 @@ function createRecorder({ browser, controller, state, onChange }) {
 function receiveStep({ controller, state, record }, message, sender) {
   const draft = state.recording;
   const url = webUrl(sender.url);
-  if (!draft || draft.id !== message.id || draft.tabId !== sender.tab?.id || draft.documentId !== sender.documentId
-    || sender.frameId !== 0 || url?.origin !== draft.origin || url.search || url.hash
-    || !controller.stateFor('', sender.tab).active?.owner || !Object.hasOwn(actionTools, message.action)) return;
-  if (typeof message.role !== 'string' || typeof message.label !== 'string'
-    || !message.label || message.role.length > 80 || message.label.length > 160) return;
-  if (message.action === 'select' && (typeof message.option !== 'string' || !message.option || message.option.length > 160)) return;
+  if (!matchesRecordingSender(draft, message, sender) || !recordingUrl(url, draft.origin)
+    || !controller.stateFor('', sender.tab).active?.owner || !isRecordedAction(message)) return;
   record({ tabId: draft.tabId, origin: draft.origin, path: url.pathname, action: message.action, role: message.role, label: message.label, option: message.option });
+}
+
+function matchesRecordingSender(draft, message, sender) {
+  return draft && draft.id === message.id && draft.tabId === sender.tab?.id
+    && draft.documentId === sender.documentId && sender.frameId === 0;
+}
+
+function recordingUrl(url, origin) {
+  return url && url.origin === origin && !url.search && !url.hash;
+}
+
+function isRecordedAction(message) {
+  if (!Object.hasOwn(actionTools, message.action)) return false;
+  if (typeof message.role !== 'string' || typeof message.label !== 'string'
+    || !message.label || message.role.length > 80 || message.label.length > 160) return false;
+  return message.action !== 'select' || (typeof message.option === 'string' && !!message.option && message.option.length <= 160);
 }
 
 async function pageLoaded({ controller, browser, state, record, arm }, event) {
   const draft = state.recording;
   if (!draft || event.frameId !== 0 || event.tabId !== draft.tabId || draft.documentId === event.documentId) return;
   const url = webUrl(event.url);
-  if (!url || url.origin !== draft.origin || url.search || url.hash) return;
+  if (!recordingUrl(url, draft.origin)) return;
   const tab = await browser.tab(draft.tabId);
   if (state.recording !== draft || !controller.stateFor('', tab).active?.owner || tab.url !== url.href) return;
   record({ tabId: draft.tabId, origin: draft.origin, action: 'navigate', path: localPath(url.pathname) });
@@ -169,13 +181,13 @@ function createRecordingCommands({ activeShared, documentAt, store, recorder, ne
   const { arm, disarm } = recorder;
 
   async function start({ tabId, panel }) {
-    const { url } = await activeShared(tabId, panel);
+    const { url } = await activeShared(tabId, { panel });
     if (state.recording || state.running.size) throw new Error('Finish the current workflow first.');
     if (url.search || url.hash) throw new Error('Open a starting page with no query or fragment before recording.');
     const draft = { id: newId(), tabId, origin: url.origin, startPath: localPath(url.pathname), steps: [] };
     state.recording = draft;
     try {
-      const entry = await documentAt(tabId, url.origin);
+      const entry = await documentAt(tabId, { origin: url.origin });
       await arm(draft, entry.documentId);
       if (state.recording !== draft) disarm(draft);
     } catch (error) {
@@ -215,7 +227,7 @@ async function saveRecording({ state, mutate }, { newId, disarm }, name) {
 }
 
 async function createCheck({ state, mutate }, { activeShared, newId }, { tabId, panel, name, phrase }) {
-  const { url } = await activeShared(tabId, panel);
+  const { url } = await activeShared(tabId, { panel });
   if (url.search || url.hash) throw new Error('Choose a page with no query or fragment for a scheduled check.');
   const item = {
     id: newId(), kind: 'check', name: shortText(name, 80, 'a check name'),
@@ -236,8 +248,8 @@ function createReplay({ controller, activeShared, documentAt, store, onChange })
     const item = get(id);
     if (item?.kind !== 'recipe') throw new Error('The recorded workflow was removed.');
     if (state.recording || running.size) throw new Error('Finish the current workflow first.');
-    const { url } = await activeShared(tabId, panel, { own: true });
-    if (url.origin !== item.origin || url.pathname !== item.path || url.search || url.hash) {
+    const { url } = await activeShared(tabId, { panel, own: true });
+    if (!matchesSavedAddress(url, item)) {
       throw new Error(`Open and share the recorded start page at ${item.origin}${item.path}.`);
     }
     const abort = new AbortController();
@@ -266,17 +278,17 @@ function createReplay({ controller, activeShared, documentAt, store, onChange })
 
 async function replayNavigation({ controller, documentAt }, { tabId, panel, item, step, currentSignal }) {
   const next = new URL(localPath(step.path), item.origin);
-  const page = await documentAt(tabId, item.origin, currentSignal);
+  const page = await documentAt(tabId, { origin: item.origin, signal: currentSignal });
   if (page.url.href !== next.href) {
-    await controller.call(panel, 'browser_navigate', { tabId, url: next.href }, currentSignal);
-    await documentAt(tabId, item.origin, currentSignal, next.pathname);
+    await controller.call(panel, 'browser_navigate', { args: { tabId, url: next.href }, signal: currentSignal });
+    await documentAt(tabId, { origin: item.origin, signal: currentSignal, expectedPath: next.pathname });
   }
 }
 
 async function replayAction({ controller, documentAt }, { tabId, panel, item, step, currentSignal, values, index }) {
-  const page = await documentAt(tabId, item.origin, currentSignal, step.path);
+  const page = await documentAt(tabId, { origin: item.origin, signal: currentSignal, expectedPath: step.path });
   if (page.url.search || page.url.hash) throw new Error('The tab is outside the recorded page.');
-  const snapshot = await controller.call(panel, 'browser_snapshot', { tabId }, currentSignal);
+  const snapshot = await controller.call(panel, 'browser_snapshot', { args: { tabId }, signal: currentSignal });
   const matches = snapshot.frames.flatMap(({ elements }) => elements)
     .filter(({ role, label }) => role === step.role && label === step.label);
   if (matches.length !== 1 || snapshot.frames.some(({ omitted }) => omitted)) {
@@ -286,11 +298,11 @@ async function replayAction({ controller, documentAt }, { tabId, panel, item, st
   if (step.action === 'select') args.label = step.option;
   if (step.action === 'type') args.text = shortText(values[index], 2048, `text for “${step.label}”`);
   if (step.action === 'upload') {
-    const { files } = await controller.call(panel, 'browser_list_attachments', { tabId }, currentSignal);
+    const { files } = await controller.call(panel, 'browser_list_attachments', { args: { tabId }, signal: currentSignal });
     if (!files.length) throw new Error('Select the files for this workflow in the sidebar.');
     args.fileIds = files.map(({ id }) => id);
   }
-  const receipt = await controller.call(panel, actionTools[step.action], args, currentSignal);
+  const receipt = await controller.call(panel, actionTools[step.action], { args, signal: currentSignal });
   if (receipt.dispatched !== true) throw new Error('Delivery could not be confirmed. Check the page before continuing.');
 }
 
@@ -299,22 +311,20 @@ async function runCheck({ browser, documentAt, store, onChange, notify }, id, { 
   const { running } = state;
   await ready();
   const item = get(id);
-  if (!item || item.kind !== 'check' || (scheduled && state.paused) || running.has(id)) return;
+  if (!canRunCheck(item, state, { id, scheduled })) return;
   const url = new URL(localPath(item.path), item.origin);
   const abort = new AbortController();
   running.set(id, abort);
   onChange();
   let tab;
   try {
-    if (scheduled && running.size > 1) throw new Error('Another workflow was active.');
+    assertCheckCanStart(running, scheduled);
     if (!await browser.hasAccess(url)) throw new Error('The site permission was revoked.');
     abort.signal.throwIfAborted();
     tab = await browser.openBackgroundTab(url.href);
-    const page = await documentAt(tab.id, url.origin, abort.signal);
+    const page = await documentAt(tab.id, { origin: url.origin, signal: abort.signal });
     abort.signal.throwIfAborted();
-    if (page.url.origin !== url.origin || page.url.pathname !== url.pathname || page.url.search || page.url.hash) {
-      throw new Error('The page redirected away from the saved address.');
-    }
+    assertCheckAddress(page.url, url);
     if (!await browser.hasAccess(page.url)) throw new Error('The site permission was revoked.');
     const result = await browser.runInPage(tab.id, page.documentId, { kind: 'check', origin: url.origin, phrase: item.phrase });
     abort.signal.throwIfAborted();
@@ -327,6 +337,24 @@ async function runCheck({ browser, documentAt, store, onChange, notify }, id, { 
     if (tab?.id) await browser.closeTab(tab.id).catch(() => {});
     running.delete(id);
     onChange();
+  }
+}
+
+function canRunCheck(item, { paused, running }, { id, scheduled }) {
+  return item?.kind === 'check' && !(scheduled && paused) && !running.has(id);
+}
+
+function assertCheckCanStart(running, scheduled) {
+  if (scheduled && running.size > 1) throw new Error('Another workflow was active.');
+}
+
+function matchesSavedAddress(url, { origin, path }) {
+  return url.origin === origin && url.pathname === path && !url.search && !url.hash;
+}
+
+function assertCheckAddress(url, expected) {
+  if (!matchesSavedAddress(url, { origin: expected.origin, path: expected.pathname })) {
+    throw new Error('The page redirected away from the saved address.');
   }
 }
 
@@ -367,7 +395,7 @@ function createSchedules({ alarms, store, check, notify, cancelRecording }) {
     restoreAlarms: () => restoreAlarms(store, alarms, alarmName),
     pause: () => pause(store, cancelRecording),
     resume: () => mutate(() => { state.paused = false; }),
-    remove: (id) => remove(store, alarms, alarmName, id),
+    remove: (id) => remove(store, id, { alarms, alarmName }),
   };
 }
 
@@ -387,7 +415,7 @@ function pause({ state, mutate }, cancelRecording) {
   return mutate(() => { state.paused = true; });
 }
 
-function remove({ state, mutate }, alarms, alarmName, id) {
+function remove({ state, mutate }, id, { alarms, alarmName }) {
   state.running.get(id)?.abort();
   return mutate(async () => {
     await alarms.clear(alarmName(id));

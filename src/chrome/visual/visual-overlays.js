@@ -5,9 +5,17 @@ export function clipCaption(text) {
 }
 
 function point(sample, maxAge, frame) {
-  if (!Number.isFinite(sample?.x) || !Number.isFinite(sample?.y) || !Number.isFinite(sample?.ageMs)
-    || sample.x < 0 || sample.x >= 1 || sample.y < 0 || sample.y >= 1 || sample.ageMs < 0 || sample.ageMs > maxAge) return;
+  if (!hasFinitePosition(sample) || !Number.isFinite(sample.ageMs) || !isPointInFrame(sample)
+    || sample.ageMs < 0 || sample.ageMs > maxAge) return;
   return { x: frame.x + sample.x * frame.width, y: frame.y + sample.y * frame.height, ageMs: sample.ageMs };
+}
+
+function hasFinitePosition(sample) {
+  return Number.isFinite(sample?.x) && Number.isFinite(sample.y);
+}
+
+function isPointInFrame({ x, y }) {
+  return x >= 0 && x < 1 && y >= 0 && y < 1;
 }
 
 function elapsedLabel(ms) {
@@ -70,41 +78,44 @@ export function drawVisualOverlays(context, frame, { pointer, caption, elapsedMs
     context.clip();
     if (position) drawDot(context, position, radius);
     if (click) drawClick(context, click, radius);
-
-    const fontSize = Math.min(Math.max(12, longest * 0.036), frame.width / 6, frame.height / 8);
-    if (fontSize < 5) return;
-    const margin = fontSize * 0.6;
-    const pad = fontSize * 0.5;
-    const maxWidth = frame.width - 2 * (margin + pad);
-    const lineHeight = fontSize * 1.18;
-    context.font = `600 ${fontSize}px system-ui, sans-serif`;
-    context.textAlign = 'left';
-    context.textBaseline = 'middle';
-
-    if (click && Number.isFinite(elapsedMs)) {
-      const text = elapsedLabel(elapsedMs - click.ageMs);
-      const labelWidth = Math.min(maxWidth, context.measureText(text).width);
-      const left = frame.x + frame.width - margin - labelWidth - 2 * pad;
-      const top = frame.y + margin;
-      context.fillStyle = '#14201e';
-      context.fillRect(left, top, labelWidth + 2 * pad, lineHeight + pad);
-      context.fillStyle = '#ffcd54';
-      context.fillText(text, left + pad, top + (lineHeight + pad) / 2, labelWidth);
-    }
-
-    if (caption) {
-      const lines = wrapCaption(context, caption, maxWidth);
-      const captionWidth = Math.min(maxWidth, Math.max(...lines.map((line) => context.measureText(line).width)));
-      const left = frame.x + margin;
-      const top = frame.y + frame.height - margin - lines.length * lineHeight - pad;
-      context.fillStyle = '#14201e';
-      context.fillRect(left, top, captionWidth + 2 * pad, lines.length * lineHeight + pad);
-      context.fillStyle = '#f7f7f0';
-      lines.forEach((line, index) => {
-        context.fillText(line, left + pad, top + pad / 2 + (index + 0.5) * lineHeight, captionWidth);
-      });
-    }
+    drawLabels(context, frame, { longest, click, caption, elapsedMs });
   } finally {
     context.restore();
+  }
+}
+
+function drawLabels(context, frame, { longest, click, caption, elapsedMs }) {
+  const fontSize = Math.min(Math.max(12, longest * 0.036), frame.width / 6, frame.height / 8);
+  if (fontSize < 5) return;
+  const margin = fontSize * 0.6;
+  const pad = fontSize * 0.5;
+  const maxWidth = frame.width - 2 * (margin + pad);
+  const lineHeight = fontSize * 1.18;
+  context.font = `600 ${fontSize}px system-ui, sans-serif`;
+  context.textAlign = 'left';
+  context.textBaseline = 'middle';
+
+  if (click && Number.isFinite(elapsedMs)) {
+    const text = elapsedLabel(elapsedMs - click.ageMs);
+    const labelWidth = Math.min(maxWidth, context.measureText(text).width);
+    const left = frame.x + frame.width - margin - labelWidth - 2 * pad;
+    const top = frame.y + margin;
+    context.fillStyle = '#14201e';
+    context.fillRect(left, top, labelWidth + 2 * pad, lineHeight + pad);
+    context.fillStyle = '#ffcd54';
+    context.fillText(text, left + pad, top + (lineHeight + pad) / 2, labelWidth);
+  }
+
+  if (caption) {
+    const lines = wrapCaption(context, caption, maxWidth);
+    const captionWidth = Math.min(maxWidth, Math.max(...lines.map((line) => context.measureText(line).width)));
+    const left = frame.x + margin;
+    const top = frame.y + frame.height - margin - lines.length * lineHeight - pad;
+    context.fillStyle = '#14201e';
+    context.fillRect(left, top, captionWidth + 2 * pad, lines.length * lineHeight + pad);
+    context.fillStyle = '#f7f7f0';
+    lines.forEach((line, index) => {
+      context.fillText(line, left + pad, top + pad / 2 + (index + 0.5) * lineHeight, captionWidth);
+    });
   }
 }
