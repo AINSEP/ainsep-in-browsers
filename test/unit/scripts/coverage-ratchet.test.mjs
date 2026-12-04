@@ -88,6 +88,16 @@ test('updating the baseline only raises it and adds new reports', () => {
   assert.equal(baseline.node.lines, 70);
 });
 
+test('updating the aggregate baseline fills missing metrics in a recorded report', () => {
+  const baseline = { node: { lines: 93 } };
+  const measured = { node: { lines: 90, branches: 88, functions: 91, statements: 86 } };
+  assert.deepEqual(
+    raisedBaseline(measured, baseline),
+    { node: { lines: 93, branches: 88, functions: 91, statements: 86 } },
+    'existing floors remain while missing metrics use their measured values',
+  );
+});
+
 test('the recorded baseline covers the Node runtime and release builder reports', async () => {
   const baseline = JSON.parse(
     await readFile(new URL('../../../scripts/coverage/baseline.json', import.meta.url), 'utf8'),

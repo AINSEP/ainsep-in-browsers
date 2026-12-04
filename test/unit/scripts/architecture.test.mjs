@@ -28,6 +28,7 @@ tester.run('max-lines-per-function', architecture.rules['max-lines-per-function'
     { code: `export default function () ${longBody}`, options: sizeOptions },
     { code: `export default function wrapper() ${longBody}`, options: [{ max: 3, exempt: ['wrapper'] }] },
     { code: 'function small() {}', options: sizeOptions },
+    { code: 'function smallWithoutOptions() {}' },
     { code: 'function short() {\n  // Comment\n\n  work();\n}', options: sizeOptions },
     { code: `(() => ${longBody})();`, options: [{ max: 3 }] },
   ],
@@ -89,6 +90,14 @@ it('enforces the function-size rule in e2e scripts', async () => {
   }
 });
 
+it('lints the coverage scripts and ignores the root coverage output', async () => {
+  const eslint = new ESLint({ cwd: root });
+  const { rules } = await eslint.calculateConfigForFile('scripts/coverage/coverage.mjs');
+  assert.deepEqual(rules.complexity, [2, 11], 'coverage scripts have the repository complexity limit');
+  assert.equal(rules['max-lines-per-function'][0], 2, 'coverage scripts have the repository function-size limit');
+  assert.equal(await eslint.isPathIgnored('coverage/generated.mjs'), true, 'root coverage output is ignored');
+});
+
 function invalidImport(file, code, { layer, specifier }) {
   return { ...fixture(file, code), errors: [{ messageId: 'layer', data: { layer, specifier } }] };
 }
@@ -111,6 +120,7 @@ tester.run('layer-imports', architecture.rules['layer-imports'], {
     ),
     fixture('src/companion/registration/targets.mjs', 'export * from "../../protocol/profile.js";'),
     fixture('src/core/loader.js', 'export const load = (path) => import(path);'),
+    fixture('src/core/loader.js', 'export const load = (name) => import(`../${name}.js`);'),
     fixture('scripts/build.mjs', 'import "node:path"; import "eslint";'),
   ],
   invalid: [
@@ -152,6 +162,14 @@ tester.run('layer-imports', architecture.rules['layer-imports'], {
     }),
     invalidImport('src/chrome/panel.js', 'import "node:path";', { layer: 'chrome', specifier: 'node:path' }),
     invalidImport('src/firefox/panel.js', 'import("pkg/subpath");', { layer: 'firefox', specifier: 'pkg/subpath' }),
+    invalidImport('src/companion/install.mjs', 'import "https://example.test/module.js";', {
+      layer: 'companion',
+      specifier: 'https://example.test/module.js',
+    }),
+    invalidImport('src/core/ports.js', 'import "./encoded%2Fseparator.js";', {
+      layer: 'core',
+      specifier: './encoded%2Fseparator.js',
+    }),
   ],
 });
 
@@ -173,6 +191,8 @@ tester.run('no-browser-globals', architecture.rules['no-browser-globals'], {
     fixture('src/protocol/tools.js', 'export const tools = { chrome: [], firefox: [] };'),
     fixture('src/core/ports.js', 'export const route = (ports) => ports.browser.activeTab();'),
     fixture('src/core/download.js', 'export const download = (url) => fetch(new URL(url));'),
+    { code: 'var document = {}; document.title;', languageOptions: { sourceType: 'script' } },
+    fixture('src/core/download.js', 'export const copy = () => Array.from([]);'),
   ],
   invalid: [
     invalidGlobal('src/core/ports.js', 'export const tabs = chrome.tabs;', 'chrome'),

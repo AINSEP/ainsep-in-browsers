@@ -10,11 +10,11 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Linter } from 'eslint';
-import { releaseSources, runtimeFiles } from '../../../scripts/coverage/inventory.mjs';
+import { coverageExclusions, releaseSources, runtimeFiles } from '../../../scripts/coverage/inventory.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const linter = new Linter();
@@ -126,6 +126,21 @@ test('the runtime coverage inventory includes every JavaScript source file', () 
   assert.deepEqual(omitted, [], 'runtimeFiles must include every .js and .mjs file under src/ and apps/.');
 });
 
+test('coverage measures all repository modules in scripts apart from the three harness files', () => {
+  const exclusions = ['scripts/coverage/coverage.mjs', 'scripts/coverage/loader.mjs', 'scripts/coverage/register.mjs'];
+  assert.deepEqual(coverageExclusions, exclusions, 'only the instrumentation harness is exempt from script coverage');
+  assert.deepEqual(
+    releaseSources.toSorted(),
+    ['scripts/build-files.mjs', 'scripts/build-imports.mjs', 'scripts/build-manifest.mjs', 'scripts/release.mjs'],
+    'the four release sources retain their separate report',
+  );
+  const excluded = [...exclusions, ...releaseSources].map((file) => join(root, file));
+  const scripts = join(root, 'scripts');
+  const expected = filesIn(scripts).filter((file) => file.endsWith('.mjs') && !excluded.includes(file));
+  const runtime = runtimeFiles(root).filter((file) => file.startsWith(scripts + sep));
+  assert.deepEqual(runtime, expected.sort(), 'the runtime report measures every other script exactly once');
+});
+
 test('the runtime coverage inventory discovers app files and skips installed dependencies', (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'ainsep-coverage-inventory-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
@@ -138,6 +153,10 @@ test('the runtime coverage inventory discovers app files and skips installed dep
     'apps/first/node_modules/local.js',
     'apps/node_modules/shared.mjs',
     'apps/README.md',
+    'scripts/nested/tool.mjs',
+    'scripts/nested/tool.js',
+    'scripts/release.mjs',
+    'scripts/coverage/register.mjs',
   ];
   for (const name of files) {
     const file = join(directory, name);
@@ -148,8 +167,10 @@ test('the runtime coverage inventory discovers app files and skips installed dep
 
   assert.deepEqual(
     runtimeFiles(directory),
-    ['apps/first/helper.spec.mjs', 'apps/second/nested/tool.js', 'src/run.js'].map((file) => join(directory, file)),
-    'the sorted inventory includes nested app scripts and excludes dependencies, symlinks and other file types',
+    ['apps/first/helper.spec.mjs', 'apps/second/nested/tool.js', 'scripts/nested/tool.mjs', 'src/run.js'].map((file) =>
+      join(directory, file),
+    ),
+    'the sorted inventory includes nested app and script modules and skips dependencies, symlinks and release sources',
   );
 });
 
