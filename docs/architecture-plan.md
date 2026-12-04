@@ -204,7 +204,7 @@ Drive the dev builds in Playwright Chromium or Chrome for Testing, and in a sepa
    - A function over 50 lines is a lint warning and needs a justification or a split by responsibility in review.
    - A file over ~400 lines is a review prompt.
    - Cognitive complexity of 15 or less and nesting depth of 4 or less are gated on new or worsened code.
-10. **Tests.** `test/unit/` mirrors `src/`, `test/contract/` holds the port contract, and `test/e2e/` runs built packages. Unit tests import `src/`, never `dist/`.
+10. **Tests.** `test/unit/` mirrors `src/`, `test/contract/` holds the port contract, and `test/e2e/` runs built packages. Unit tests import `src/`, never `dist/`. Every measured file must reach 100% line, branch, function and statement coverage. The baseline requires 100% in both aggregate reports and forbids per-file floors. Each coverage-ignore directive requires a reason after ` -- ` in the same comment. The ignore count must match the baseline and can only shrink.
 11. **Core text is browser-neutral** or uses `ports.label`.
 12. **One version source:** the root `package.json`. Bump `bridgeVersion` on wire changes.
 13. **No bundler, TypeScript, DI container or new runtime dependency** without a recorded decision.
