@@ -1,16 +1,15 @@
 {
   "node-runtime": {
-    "lines": 81.88,
-    "branches": 70.64,
-    "functions": 82,
-    "statements": 78.95
-  },
-  "release-build": {
     "lines": 100,
-    "branches": 97.87,
+    "branches": 100,
     "functions": 100,
     "statements": 100
   },
-  "per-file": {},
+  "release-build": {
+    "lines": 100,
+    "branches": 100,
+    "functions": 100,
+    "statements": 100
+  },
   "ignore-directives": 0
 }
