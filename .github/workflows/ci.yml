@@ -28,6 +28,15 @@ jobs:
       - run: npm test
       # Fails when any metric drops below scripts/coverage/baseline.json.
       - run: npm run test:coverage:check
+      # Keeps the raw coverage maps so uncovered lines and branches can be read without rerunning tests.
+      - name: Upload coverage maps
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-maps
+          path: dist/coverage/*/coverage-final.json
+          if-no-files-found: ignore
+          retention-days: 14
 
   lint:
     name: ESLint, Prettier and web-ext lint
