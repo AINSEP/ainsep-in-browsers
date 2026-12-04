@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { validateCall } from '../../../src/protocol/tools.js';
+
+const tabId = 7;
+const snapshotId = '00000000-0000-4000-8000-000000000000';
+const ref = `${snapshotId}:1`;
+
+test('the tool schema enforces identifier, integer, string and boolean bounds', () => {
+  const type = { tabId, ref, text: 'x'.repeat(2048) };
+  const snapshot = { tabId: Number.MAX_SAFE_INTEGER, includeText: false };
+  assert.equal(validateCall('browser_type', type), type, 'text at its maximum length is valid');
+  assert.equal(validateCall('browser_snapshot', snapshot), snapshot, 'a safe integer and false are valid');
+  assert.deepEqual(validateCall('browser_list_tabs'), {}, 'a tool with no arguments accepts omitted input');
+
+  for (const invalid of [0, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(
+      () => validateCall('browser_snapshot', { tabId: invalid }),
+      { message: 'Invalid tabId.' },
+      `tab ID ${invalid} is outside the positive safe integer range`,
+    );
+  }
+  assert.throws(
+    () => validateCall('browser_snapshot', { tabId, includeText: 'false' }),
+    { message: 'Invalid includeText.' },
+    'boolean-looking strings are invalid',
+  );
+  assert.throws(
+    () => validateCall('browser_type', { ...type, ref: `${snapshotId}:0` }),
+    { message: 'Invalid ref.' },
+    'a correctly sized reference with a zero element index fails the pattern',
+  );
+  assert.throws(
+    () => validateCall('browser_type', { ...type, text: `${type.text}x` }),
+    { message: 'Invalid text.' },
+    'text one character past the maximum is invalid',
+  );
+  assert.throws(
+    () => validateCall('browser_wait', { tabId, query: '' }),
+    { message: 'Invalid query.' },
+    'an empty query fails the string schema before target validation',
+  );
+});
+
+test('batch steps validate nested object shapes before checking the individual tool', () => {
+  const batch = (args) => ({ steps: [{ name: 'browser_snapshot', arguments: args }] });
+  const valid = batch({ tabId, includeText: false });
+  assert.equal(validateCall('browser_batch', valid), valid, 'nested arguments are preserved for the requested tool');
+
+  for (const input of [batch(7), batch(null), batch([]), { steps: 'browser_snapshot' }, { steps: [{}] }]) {
+    assert.throws(
+      () => validateCall('browser_batch', input),
+      { message: 'Invalid steps.' },
+      `the batch schema rejects malformed steps ${JSON.stringify(input)}`,
+    );
+  }
+  assert.throws(
+    () => validateCall('browser_batch', batch({ tabId, includeText: 1 })),
+    { message: 'Invalid includeText.' },
+    'the nested tool schema checks values after the batch schema accepts the step shape',
+  );
+});
+
+test('form fields require exactly one value matching their kind', () => {
+  const selected = { ref, kind: 'select', label: 'Ready' };
+  const fill = (field) => ({ tabId, fields: [field] });
+  const valid = fill(selected);
+  assert.equal(validateCall('browser_fill_form', valid), valid, 'a select field uses its label as the sole value');
+
+  for (const field of [
+    { ref, kind: 'select' },
+    { ...selected, checked: false },
+    { ref, kind: 'select', text: 'Ready' },
+  ]) {
+    assert.throws(
+      () => validateCall('browser_fill_form', fill(field)),
+      /provide the value matching its kind/,
+      `rejects wrong or ambiguous field values ${JSON.stringify(field)}`,
+    );
+  }
+});
+
+test('keyboard modifiers and pointer destinations require their corresponding modes', () => {
+  assert.throws(
+    () => validateCall('browser_press', { tabId, ref, key: 'ArrowLeft', shift: false }),
+    { message: 'This key or modifier requires native input.' },
+    'even a false shift argument requires native input',
+  );
+  const click = { tabId, screenshotId: snapshotId, point: { x: 0, y: 0 }, gesture: 'click' };
+  assert.equal(validateCall('browser_pointer', click), click, 'a click requires only its start point');
+  assert.throws(
+    () => validateCall('browser_pointer', { ...click, end: { x: 1, y: 1 } }),
+    { message: 'Provide a destination only for a drag.' },
+    'a click cannot carry a drag destination',
+  );
+});

@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { profileNativeHostName, validateProfileAlias } from '../../../src/protocol/profile.js';
+
+test('aliases preserve the default connection and support the full allowed length', () => {
+  const longest = `a${'0'.repeat(22)}_`;
+  assert.equal(validateProfileAlias(), '', 'the omitted alias selects the default connection');
+  assert.equal(validateProfileAlias(longest), longest, 'a 24-character alias is valid');
+  assert.throws(() => validateProfileAlias('default'), /reserved/, 'the reserved alias cannot name a connection');
+  assert.throws(
+    () => validateProfileAlias(`${longest}0`),
+    /1–24 lowercase letters/,
+    'a 25-character alias is rejected',
+  );
+  assert.throws(() => validateProfileAlias(7), /profile alias/, 'numeric aliases are rejected without coercion');
+});
+
+test('native host names apply an alias to the selected browser host', () => {
+  assert.equal(profileNativeHostName(), 'com.ainsep.browser', 'the default Chrome connection uses the base host name');
+  assert.equal(
+    profileNativeHostName('', 'firefox'),
+    'com.ainsep.firefox',
+    'an empty Firefox alias uses the base Firefox host name',
+  );
+  assert.equal(
+    profileNativeHostName('work_2', 'firefox'),
+    'com.ainsep.firefox.work_2',
+    'named Firefox connections use the Firefox host name with an alias suffix',
+  );
+});

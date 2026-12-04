@@ -28,6 +28,15 @@ jobs:
       - run: npm test
       # Fails when any metric drops below scripts/coverage/baseline.json.
       - run: npm run test:coverage:check
+      # Keeps the raw coverage maps so uncovered lines and branches can be read without rerunning tests.
+      - name: Upload coverage maps
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-maps
+          path: dist/coverage/*/coverage-final.json
+          if-no-files-found: ignore
+          retention-days: 14
 
   lint:
     name: ESLint, Prettier and web-ext lint
@@ -209,11 +218,23 @@ jobs:
           PY
           exit "$status"
 
+      - name: Coverage baseline
+        id: coverage-baseline
+        continue-on-error: true
+        env:
+          BASE_REF: ${{ github.base_ref || 'main' }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            node scripts/coverage/baseline-guard.mjs "origin/$BASE_REF"
+          else
+            echo 'Coverage baseline guard skipped outside pull requests.'
+          fi
+
       - name: Summarize quality gates
         if: always()
         env:
           # Give every gate an id. Steps with ids outside this list are report-only.
-          BLOCKING_GATES: gitleaks npm-audit semgrep semgrep-tests
+          BLOCKING_GATES: gitleaks npm-audit semgrep semgrep-tests coverage-baseline
           GATE_STEPS: ${{ toJSON(steps) }}
         run: |
           {

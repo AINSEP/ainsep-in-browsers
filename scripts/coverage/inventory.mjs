@@ -1,11 +1,17 @@
 import { readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 export const releaseSources = ['scripts/release.mjs', 'scripts/build-files.mjs', 'scripts/build-imports.mjs', 'scripts/build-manifest.mjs'];
 
+function javaScriptFiles(directory) {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const file = join(directory, entry.name);
+    if (entry.isDirectory()) return entry.name === 'node_modules' ? [] : javaScriptFiles(file);
+    return entry.isFile() && /\.m?js$/u.test(entry.name) ? [file] : [];
+  });
+}
+
 export function runtimeFiles(root) {
-  const files = readdirSync(join(root, 'src'), { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile() && /\.m?js$/.test(entry.name) && !/\.(?:test|spec)\./.test(entry.name))
-    .map(({ parentPath, name }) => join(parentPath, name));
-  return [...files, join(root, 'apps/chrome-native-host/ainsep.mjs')].sort();
+  const sources = javaScriptFiles(join(root, 'src')).filter((file) => !/\.(?:test|spec)\./u.test(basename(file)));
+  return [...sources, ...javaScriptFiles(join(root, 'apps'))].sort();
 }
