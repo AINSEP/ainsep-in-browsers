@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, createPublicKey } from 'node:crypto';
 import { once } from 'node:events';
-import { cp, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { main } from '../../../scripts/build.mjs';
-import { resolvePackagePath, verifyManifestFiles } from '../../../scripts/build-files.mjs';
+import { resolvePackagePath, runtimePaths, verifyManifestFiles } from '../../../scripts/build-files.mjs';
 import { extensionPath, generateManifest, readBuildMetadata, readJson } from '../../../scripts/build-manifest.mjs';
 import { expectedBrowserFiles } from '../../archive-baseline.mjs';
 import { assertBrowserPackage } from '../../browser-package.mjs';
@@ -149,6 +149,24 @@ for (const browser of browsers) {
   });
 }
 
+test('manifest generation keeps overlay permissions when the base omits permissions', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'ainsep-manifest-test-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const base = { manifest_version: 3 };
+  const overlay = { name: 'Fixture', permissions: ['storage', 'tabs', 'storage'] };
+  await Promise.all([mkdir(join(root, 'core')), mkdir(join(root, 'chrome'))]);
+  await Promise.all([
+    writeFile(join(root, 'core/manifest.base.json'), JSON.stringify(base)),
+    writeFile(join(root, 'chrome/manifest.json'), JSON.stringify(overlay)),
+  ]);
+
+  assert.deepEqual(
+    await generateManifest(root, 'chrome', { version }),
+    { ...base, ...overlay, version, permissions: ['storage', 'tabs'] },
+    'deduplicate the overlay permissions in order with no base permissions',
+  );
+});
+
 test('the Chrome dev public key pins the documented extension ID', async () => {
   const { key, ...manifest } = await generateManifest(extension, 'chrome', { version, mode: 'dev' });
   const der = Buffer.from(key, 'base64');
@@ -215,6 +233,18 @@ test('local asset paths resolve within the package', () => {
   for (const path of ['', '#hash', '..', '../../outside.js', '//other.test/lib.js', './bad\\path.js']) {
     assert.equal(resolvePackagePath(path, 'panel.html'), undefined, path);
   }
+});
+
+test('runtime paths sort file names by code unit', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'ainsep-runtime-paths-test-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  for (const name of ['z.js', 'a.js', 'M.js']) await writeFile(join(root, name), '');
+
+  assert.deepEqual(
+    await runtimePaths(root, new Set(['.js'])),
+    ['M.js', 'a.js', 'z.js'],
+    'sort names in case-sensitive lexical order regardless of directory enumeration',
+  );
 });
 
 async function fixture(t) {
