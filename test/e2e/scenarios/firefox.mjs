@@ -71,10 +71,10 @@ async function createDriverSession(address, { profile, executable, runtime }) {
   const { value } = await response.json();
   if (!response.ok) throw new Error(`geckodriver session failed: ${value.message}`);
   runtime.defer(async () => {
-    // Bound WebDriver's graceful shutdown before the process group is stopped.
+    // Allow Firefox's content processes time to exit before forcing the process group down.
     const result = await fetch(`${sessionsUrl}/${value.sessionId}`, {
       method: 'DELETE',
-      signal: AbortSignal.timeout(4000),
+      signal: AbortSignal.timeout(12_000),
     });
     if (!result.ok) throw new Error(`geckodriver could not close its session (HTTP ${result.status}).`);
   });

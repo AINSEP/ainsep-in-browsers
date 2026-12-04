@@ -41,7 +41,7 @@ The CI workflow runs on pull requests, pushes to `main`, and manual dispatch fro
 | Unit tests and coverage | Every unit test passes and every measured file has 100% line, branch, function and statement coverage | Blocking (unit job) | `npm test`, `npm run test:coverage:check` |
 | Coverage baseline | Lowered aggregate floors, a re-added per-file map, or more coverage-ignore directives | Blocking on pull requests | `node scripts/coverage/baseline-guard.mjs "origin/$BASE_REF"` |
 | Chrome and Firefox smoke | The packaged extensions load and work in headless Chrome for Testing and Firefox | Blocking (smoke jobs) | See the smoke jobs in `.github/workflows/ci.yml` |
-| Agent scenarios | Packaged extensions driven headless through the companion and MCP against fixture pages | Report-only while it stabilizes | See the scenario jobs in `.github/workflows/ci.yml` |
+| Agent scenarios | Packaged extensions driven headless through the companion and MCP against fixture pages | Blocking | See the scenario jobs in `.github/workflows/ci.yml` |
 | Gitleaks | Secrets in the full Git history | Blocking | `gitleaks git --redact --verbose --exit-code 1 --config .gitleaks.toml .` |
 | npm audit | High and critical advisories in tracked package locks | Blocking | `npm audit --audit-level=high` in each eligible package directory |
 | Semgrep | Dynamic JavaScript, unsafe HTML and script injection, and weakened browser/companion identity checks | Blocking | `semgrep --error --metrics=off --config .semgrep/` with `--baseline-commit` set to the PR base SHA on pull requests |

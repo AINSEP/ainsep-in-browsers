@@ -138,8 +138,6 @@ jobs:
     name: Chrome for Testing agent scenarios
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # Make the scenario job blocking once it stabilizes.
-    continue-on-error: true
     env:
       # Pin a version here (for example 158.0.8127.36) to make a failure reproducible.
       CFT_VERSION: stable
@@ -185,8 +183,6 @@ jobs:
     name: Firefox agent scenarios
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # Make the scenario job blocking once it stabilizes.
-    continue-on-error: true
     env:
       # Pin a version here (for example stable_150.0) to make a failure reproducible.
       FIREFOX_VERSION: stable
@@ -389,6 +385,7 @@ jobs:
       - name: JavaScript type check
         id: ts-check
         continue-on-error: true
+        shell: bash
         run: |
           report="$RUNNER_TEMP/ts-check.log"
           status=0
