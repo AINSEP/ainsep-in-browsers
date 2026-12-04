@@ -2,15 +2,19 @@ import { randomUUID } from 'node:crypto';
 import { chmod, lstat, mkdir } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
+import { performance } from 'node:perf_hooks';
 import { validateProfileAlias } from '../protocol/profile.js';
 import { bridgeVersion } from '../protocol/tools.js';
-import { validatePlatformCall } from '../protocol/capabilities.js';
+import { approvalOpportunities, validatePlatformCall } from '../protocol/capabilities.js';
+import { approvalOpportunityMs, maxCompoundReceiptBytes } from '../protocol/limits.js';
 import { socketName, targetPlatform } from './registration/targets.mjs';
 import { encodeMessage, readMessages } from './wire.mjs';
 
 const maxClients = 16;
 const maxPending = 12;
 const maxSocketPathBytes = 103;
+const timeoutError = 'The browser call timed out. Inspect the page before retrying an action.';
+const partialTimeoutError = 'The browser call timed out. Delivery of the in-flight step is uncertain. Inspect the page before retrying.';
 
 // `browser` is an install target (see targets.mjs), so each browser build and alias gets its own socket.
 export function socketPath(profile, directory = process.env.AINSEP_SOCKET_DIR || `/tmp/ainsep-${process.getuid?.()}`, browser = 'chrome') {
@@ -36,44 +40,75 @@ function response(destination, message, native = false) {
   destination.write(encodeMessage(message, native));
 }
 
-function receiveClientRequest(request, client, { platform, cancel, pending, post }) {
-  const { connection } = client;
+function receiveClientRequest(request, client, bridge) {
   if (request?.type === 'cancel') {
-    cancel(client.requests.get(request.id));
+    cancelCall(client.requests.get(request.id), bridge);
     return;
   }
   if (request?.type !== 'call' || typeof request.id !== 'string' || client.requests.has(request.id)) return;
   let args;
   try {
     if (client.requests.size >= maxPending) throw new Error('Too many pending browser tool calls.');
-    args = validatePlatformCall(platform, request.name, request.args);
+    args = validatePlatformCall(bridge.platform, request.name, request.args);
   } catch (error) {
-    response(connection, { id: request.id, error: error.message });
+    response(client.connection, { id: request.id, error: error.message });
     return;
   }
-  const id = randomUUID();
-  const timer = setTimeout(() => {
-    cancel(id);
-    response(connection, { id: request.id, error: 'The browser call timed out. Inspect the page before retrying an action.' });
-  }, 110_000);
-  pending.set(id, { requestId: request.id, client, timer });
-  client.requests.set(request.id, id);
-  post({ type: 'call', owner: client.owner, id, name: request.name, args });
+  acceptCall(request, args, client, bridge);
 }
 
-function bindClients({ platform, state, clients, pending, post }) {
-  function cancel(id) {
-    const call = pending.get(id);
-    if (!call) return;
-    pending.delete(id);
-    call.client.requests.delete(call.requestId);
-    clearTimeout(call.timer);
-    post({ type: 'cancel', owner: call.client.owner, id });
+function acceptCall({ id: requestId, name }, args, client, bridge) {
+  const { now, setTimer, pending, post } = bridge;
+  const id = randomUUID();
+  const budget = Math.max(1, approvalOpportunities(name, args)) * approvalOpportunityMs;
+  const call = { requestId, client, name, args, deadline: now() + budget, entries: [] };
+  pending.set(id, call);
+  client.requests.set(requestId, id);
+  call.timer = setTimer(() => expireCall(id, bridge), budget);
+  post({ type: 'call', owner: client.owner, id, name, args });
+}
+
+function retireCall(id, { pending, clearTimer }) {
+  const call = pending.get(id);
+  if (!call) return;
+  pending.delete(id);
+  call.client.requests.delete(call.requestId);
+  clearTimer(call.timer);
+  return call;
+}
+
+function cancelCall(id, bridge) {
+  const call = retireCall(id, bridge);
+  if (call) bridge.post({ type: 'cancel', owner: call.client.owner, id });
+  return call;
+}
+
+function timeoutReply({ name, args, entries }) {
+  const result = { complete: false, entries, status: 'inspect_before_continuing', error: partialTimeoutError };
+  if (name === 'browser_fill_form') {
+    result.tabId = args.tabId;
+    if (entries.length < args.fields.length) result.failedField = entries.length + 1;
+    return { result };
   }
+  if (name === 'browser_batch') {
+    const next = args.steps[entries.length];
+    if (next) result.failedTool = next.name;
+    return { result };
+  }
+  return { error: timeoutError };
+}
+
+function expireCall(id, bridge) {
+  const call = cancelCall(id, bridge);
+  if (call) response(call.client.connection, { id: call.requestId, ...timeoutReply(call) });
+}
+
+function bindClients(state, clients, bridge) {
+  const { post } = bridge;
 
   function drop(client) {
     if (!clients.delete(client.owner)) return;
-    for (const id of client.requests.values()) cancel(id);
+    for (const id of client.requests.values()) cancelCall(id, bridge);
     post({ type: 'session-end', owner: client.owner });
   }
 
@@ -88,29 +123,71 @@ function bindClients({ platform, state, clients, pending, post }) {
     connection.once('close', () => drop(client));
     readMessages(connection, {
       onError: () => connection.destroy(),
-      onMessage: (request) => receiveClientRequest(request, client, { platform, cancel, pending, post }),
+      onMessage: (request) => receiveClientRequest(request, client, bridge),
     });
   };
 }
 
-function receiveNativeMessage(message, { state, clients, pending, post, close }) {
+function matchesBatchEntry(entry, name) {
+  if (entry?.name !== name) return false;
+  if (entry.omitted === true) {
+    const { tabId } = entry;
+    return tabId === undefined ? Object.keys(entry).length === 2
+      : Number.isSafeInteger(tabId) && tabId > 0 && Object.keys(entry).length === 3;
+  }
+  return Object.keys(entry).length === 2 && entry.result && typeof entry.result === 'object'
+    && !Array.isArray(entry.result) && Buffer.byteLength(JSON.stringify(entry.result)) <= maxCompoundReceiptBytes;
+}
+
+function matchesFormEntry(entry, field) {
+  if (entry?.field !== field) return false;
+  const { dispatched, observed, checked } = entry;
+  return [true, false, 'queued', 'unknown'].includes(dispatched)
+    && (observed === undefined || typeof observed === 'string')
+    && (checked === undefined || typeof checked === 'boolean')
+    && Object.keys(entry).every((key) => ['field', 'dispatched', 'observed', 'checked'].includes(key))
+    && Buffer.byteLength(JSON.stringify(entry)) <= maxCompoundReceiptBytes;
+}
+
+function checkpointMatches(call, { owner, progress, entries }) {
+  // The native decoder has already enforced the wire size limit.
+  if (owner !== call.client.owner || !Array.isArray(entries) || progress !== entries.length
+    || progress <= call.entries.length) return false;
+  const { name, args } = call;
+  if (name === 'browser_batch') {
+    return progress <= args.steps.length && entries.every((entry, index) => matchesBatchEntry(entry, args.steps[index].name));
+  }
+  return name === 'browser_fill_form' && progress <= args.fields.length
+    && entries.every((entry, index) => matchesFormEntry(entry, index + 1));
+}
+
+function receiveNativeReply(message, bridge) {
+  const { id, type } = message;
+  const call = bridge.pending.get(id);
+  if (!call) return;
+  if (type === 'checkpoint') {
+    if (!checkpointMatches(call, message)) return;
+    call.entries = message.entries;
+  }
+  if (bridge.now() >= call.deadline) return expireCall(id, bridge);
+  if (type === 'checkpoint') return;
+  retireCall(id, bridge);
+  response(call.client.connection, { id: call.requestId, result: message.result, error: message.error });
+}
+
+function receiveNativeMessage(message, state, clients, bridge, close) {
   if (message?.type === 'ready') {
     if (message.version === bridgeVersion) {
       state.ready = true;
-      post({ type: 'ready-confirmed', version: bridgeVersion });
+      bridge.post({ type: 'ready-confirmed', version: bridgeVersion });
     } else close();
+    return;
   }
   if (message?.type === 'session-rejected') {
     const client = clients.get(message.owner);
     if (client) client.connection.end(encodeMessage({ type: 'unavailable', error: 'The browser has too many sessions.' }));
   }
-  if (message?.type !== 'result') return;
-  const call = pending.get(message.id);
-  if (!call) return;
-  clearTimeout(call.timer);
-  pending.delete(message.id);
-  call.client.requests.delete(call.requestId);
-  response(call.client.connection, { id: call.requestId, result: message.result, error: message.error });
+  if (message?.type === 'result' || message?.type === 'checkpoint') receiveNativeReply(message, bridge);
 }
 
 async function listen(server, socket, close) {
@@ -127,16 +204,17 @@ async function listen(server, socket, close) {
 
 // `browser` is an install target. Its engine decides which tool calls are valid.
 export async function startCompanion({ input = process.stdin, output = process.stdout, profile, browser = 'chrome',
-  socket = socketPath(profile, undefined, browser), onClose = () => {} } = {}) {
+  socket = socketPath(profile, undefined, browser), onClose = () => {},
+  now = () => performance.now(), setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout } = {}) {
   const platform = targetPlatform(browser);
   await verifyDirectory(socket);
   const clients = new Map();
-  const pending = new Map();
   const state = { ready: false };
   let closed = false;
   const post = (message) => response(output, message, true);
+  const bridge = { platform, pending: new Map(), post, now, setTimer, clearTimer };
 
-  const server = net.createServer(bindClients({ platform, state, clients, pending, post }));
+  const server = net.createServer(bindClients(state, clients, bridge));
 
   function close() {
     if (closed) return;
@@ -151,7 +229,7 @@ export async function startCompanion({ input = process.stdin, output = process.s
   readMessages(input, {
     native: true,
     onError: close,
-    onMessage: (message) => receiveNativeMessage(message, { state, clients, pending, post, close }),
+    onMessage: (message) => receiveNativeMessage(message, state, clients, bridge, close),
   });
   post({ type: 'hello', version: bridgeVersion, confirmsReady: true });
   return { close };

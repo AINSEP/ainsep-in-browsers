@@ -10,7 +10,9 @@ const owner = 'mcp:1';
 const refA = '143ed084-f2ac-4051-9f4e-79e0f3a6d026:1';
 const refB = '143ed084-f2ac-4051-9f4e-79e0f3a6d026:2';
 
-async function setup({ beforeRun = () => {}, capture, pointer, keyboard } = {}) {
+async function setup({ beforeRun = () => {}, capture, pointer, keyboard, actResult = () => ({
+  dispatched: true, verified: true, observed: 'Observed change.',
+}) } = {}) {
   const tab = { id: tabId, url: `${origin}/settings` };
   const documentId = 'current-document';
   const operations = [];
@@ -27,7 +29,7 @@ async function setup({ beforeRun = () => {}, capture, pointer, keyboard } = {}) 
           case 'snapshot': return { title: 'Settings', elements: [{ ref: refA }, { ref: refB }] };
           case 'picture-point': return { ...operation.point, role: 'button', label: 'Updates' };
           case 'inspect': return { role: 'textbox', label: 'Examples', signature: 'signature' };
-          case 'act': return { dispatched: true, verified: true, observed: 'Observed change.' };
+          case 'act': return actResult(operation);
           case 'wait-probe': return { matched: false, omitted: true };
           case 'verify-ref': return { matched: true };
           case 'extract': return { fields: { topic: 'Settings' }, omitted: [] };
@@ -143,9 +145,13 @@ test('form fields are preflighted together before any input is approved', async 
   assert.equal(pending().length, 0);
   assert.equal(operations.filter(({ kind }) => kind === 'act').length, 0);
   reject = false;
-  const form = call('browser_fill_form', { fields });
+  const checkpoints = [];
+  const form = controller.call(owner, 'browser_fill_form', { tabId, fields }, undefined,
+    (entries) => checkpoints.push(entries));
   controller.finishApproval((await approval()).id, true);
-  controller.finishApproval((await approval()).id, false);
+  const secondReview = await approval();
+  assert.deepEqual(checkpoints, [[{ field: 1, dispatched: true, observed: 'Observed change.' }]]);
+  controller.finishApproval(secondReview.id, false);
   const result = await form;
   assert.equal(result.complete, false);
   assert.equal(result.failedField, 2);
@@ -153,7 +159,31 @@ test('form fields are preflighted together before any input is approved', async 
   assert.equal(result.entries[0].dispatched, true);
   assert.equal(operations.filter(({ kind }) => kind === 'act').length, 1);
   assert.equal(JSON.stringify(result).includes('First'), false);
+  assert.deepEqual(checkpoints, [result.entries]);
 });
+
+for (const [result, complete] of [
+  [{ dispatched: true, checked: true }, true],
+  [{ dispatched: false, checked: false }, false],
+  [{ dispatched: 'queued', requiresDialog: true }, false],
+  [{ dispatched: 'unknown' }, false],
+]) {
+  test(`form checkpoints the sanitized receipt for ${JSON.stringify(result)}`, async () => {
+    const { controller, approval, call } = await setup({ actResult: () => result });
+    await call('browser_snapshot');
+    const fields = [{ kind: 'check', ref: refA, checked: true }];
+    const checkpoints = [];
+    const form = controller.call(owner, 'browser_fill_form', { tabId, fields }, undefined,
+      (entries) => checkpoints.push(entries));
+    controller.finishApproval((await approval()).id, true);
+    const outcome = await form;
+    assert.equal(outcome.complete, complete);
+    assert.equal(outcome.status, complete ? undefined : 'inspect_before_continuing');
+    assert.deepEqual(checkpoints, [[{ field: 1, dispatched: result.dispatched, observed: undefined,
+      ...(result.checked !== undefined && { checked: result.checked }) }]]);
+    assert.deepEqual(outcome.entries, checkpoints[0]);
+  });
+}
 
 test('ref checks return match state without echoing values and text absence preserves scan limits', async () => {
   const { call } = await setup();

@@ -705,6 +705,24 @@ try {
   await panel("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Allow once').click()");
   assert.equal((await remoteClick).structuredContent.dispatched, true);
   assert.equal(await page("document.querySelector('output').textContent"), 'Saved');
+  const checkboxRef = remoteSnapshot.frames[0].elements.find((element) => element.label === 'Use saved preference').ref;
+  await page("document.querySelector('output').textContent = 'Ready'; document.querySelector('input[type=checkbox]').checked = false");
+  const partialBatch = tool('browser_batch', { steps: [
+    { name: 'browser_click', arguments: { tabId, ref: remoteRef } },
+    { name: 'browser_check', arguments: { tabId, ref: checkboxRef, checked: true } },
+  ] });
+  await retry(() => panel("document.querySelector('#reviews').textContent.includes('Save note')"), 'first MCP batch review');
+  await panel("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Allow once').click()");
+  await retry(() => panel("document.querySelector('#reviews').textContent.includes('Use saved preference')"), 'second MCP batch review');
+  await panel("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Decline').click()");
+  const declinedBatch = await partialBatch;
+  assert.equal(declinedBatch.isError, undefined);
+  assert.equal(declinedBatch.structuredContent.complete, false);
+  assert.equal(declinedBatch.structuredContent.failedTool, 'browser_check');
+  assert.equal(declinedBatch.structuredContent.error, 'Action declined, cancelled, or timed out.');
+  assert.deepEqual(declinedBatch.structuredContent.entries.map(({ name, result }) => [name, result.dispatched]), [['browser_click', true]]);
+  assert.equal(await page("document.querySelector('output').textContent"), 'Saved');
+  assert.equal(await page("document.querySelector('input[type=checkbox]').checked"), false);
   const screenshot = tool('browser_screenshot', { tabId, imageBytes: 128_000 });
   await retry(() => panel("document.querySelector('#reviews img')?.naturalWidth > 0"), 'masked screenshot preview');
   const field = await page(`(() => {

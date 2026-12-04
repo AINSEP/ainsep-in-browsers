@@ -1,26 +1,20 @@
+import { maxCompoundReceiptBytes } from '../../protocol/limits.js';
 import { actionNames } from './actions.js';
 import { documentScope, frameScope } from './scopes.js';
 
 const encoder = new TextEncoder();
 
-export async function batch(call, owner, steps, signal) {
+export async function batch(run, steps, signal, checkpoint) {
   const entries = [];
   for (const { name, arguments: args } of steps) {
     try {
       signal?.throwIfAborted();
-      const result = await call(owner, name, args, signal);
-      const bytes = encoder.encode(JSON.stringify(result)).length;
-      entries.push({ name, ...(bytes <= 1100 ? { result } : { omitted: true, tabId: result.tabId }) });
-      if (
-        (name === 'browser_check' && result.checked !== args.checked) ||
-        name === 'browser_navigate' ||
-        name === 'browser_history' ||
-        result.dispatched === 'queued' ||
-        result.dispatched === 'unknown' ||
-        result.conditionMet === false ||
-        result.requiresDialog
-      )
+      const result = await run(name, args, signal);
+      entries.push(batchReceipt(name, result));
+      checkpoint?.([...entries]);
+      if (stopsBatch(name, args, result)) {
         return { complete: false, entries, status: 'inspect_before_continuing' };
+      }
     } catch (error) {
       return { complete: false, entries, failedTool: name, error: error.message };
     }
@@ -28,11 +22,27 @@ export async function batch(call, owner, steps, signal) {
   return { complete: true, entries };
 }
 
-export async function fillForm(context, owner, { tabId, fields }, signal, dispatchTabTool) {
+function batchReceipt(name, result) {
+  const bytes = encoder.encode(JSON.stringify(result)).length;
+  return { name, ...(bytes <= maxCompoundReceiptBytes ? { result } : { omitted: true, tabId: result.tabId }) };
+}
+
+function stopsBatch(name, args, result) {
+  return (
+    (name === 'browser_check' && result.checked !== args.checked) ||
+    name === 'browser_navigate' ||
+    name === 'browser_history' ||
+    result.dispatched === 'queued' ||
+    result.dispatched === 'unknown' ||
+    result.conditionMet === false ||
+    result.requiresDialog
+  );
+}
+
+async function preflightForm(context, { tabId, fields }, scope, owner, signal) {
   const { tabs, browser } = context;
   // Each field tool reaches act() through dispatchTabTool; a native or gesture kind would route elsewhere.
   const fieldTools = { text: 'browser_type', select: 'browser_select', check: 'browser_check' };
-  const scope = await documentScope(context, owner, tabId);
   const state = tabs.get(tabId);
   const prepared = [];
   for (const { ref, kind, ...value } of fields) {
@@ -52,6 +62,13 @@ export async function fillForm(context, owner, { tabId, fields }, signal, dispat
     await frame.check();
     prepared.push({ name, args: { tabId, ref, ...value } });
   }
+  return prepared;
+}
+
+export async function fillForm(context, owner, input, signal, dispatchTabTool, checkpoint) {
+  const { tabId } = input;
+  const scope = await documentScope(context, owner, tabId);
+  const prepared = await preflightForm(context, input, scope, owner, signal);
   const entries = [];
   for (const [index, { name, args }] of prepared.entries()) {
     try {
@@ -61,6 +78,7 @@ export async function fillForm(context, owner, { tabId, fields }, signal, dispat
       const result = await dispatchTabTool(context, owner, name, args, signal);
       const { dispatched, checked, observed, requiresDialog, verified } = result;
       entries.push({ field: index + 1, dispatched, observed, ...(checked !== undefined && { checked }) });
+      checkpoint?.([...entries]);
       if (
         requiresDialog ||
         ['queued', 'unknown'].includes(dispatched) ||

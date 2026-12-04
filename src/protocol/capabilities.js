@@ -1,3 +1,4 @@
+import { maxApprovalOpportunities } from './limits.js';
 import { nativeHostName, tools, validateCall } from './tools.js';
 
 const capabilities = {
@@ -74,6 +75,16 @@ export function validatePlatformCall(platform, name, input) {
     for (const step of args.steps) validatePlatformCall(platform, step.name, step.arguments);
   }
   return args;
+}
+
+// Only steps admitted by the batch schema are counted. Its read-only tools never prompt.
+const batchApprovalTools = new Set(tools.filter(({ annotations }) => !annotations.readOnlyHint).map(({ name }) => name));
+
+export function approvalOpportunities(name, args) {
+  if (name === 'browser_fill_form') return Math.min(args.fields.length, maxApprovalOpportunities);
+  if (name !== 'browser_batch') return 1;
+  const approvals = args.steps.filter((step) => batchApprovalTools.has(step.name)).length;
+  return Math.min(approvals, maxApprovalOpportunities);
 }
 
 export function capabilityProfile(platform) {

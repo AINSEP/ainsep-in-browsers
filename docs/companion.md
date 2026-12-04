@@ -68,3 +68,9 @@ For Codex or Claude Code, register the same command from your terminal. Replace 
 codex mcp add ainsep -- /absolute/path/to/node "/absolute/path/to/ainsep-in-browsers/src/companion/ainsep.mjs" mcp
 claude mcp add --transport stdio ainsep -- /absolute/path/to/node "/absolute/path/to/ainsep-in-browsers/src/companion/ainsep.mjs" mcp
 ```
+
+## Tool deadlines
+
+The companion sets an absolute deadline when it accepts a call. It allows 110 seconds per approval opportunity, with a 110-second minimum and a six-opportunity cap. `browser_batch` counts steps that can prompt for approval. `browser_fill_form` counts fields. Each approval still expires after 100 seconds. A client may end the call sooner with its own timeout.
+
+At the companion deadline, a batch or form returns a normal MCP `structuredContent` result with `complete: false`, `status: 'inspect_before_continuing'`, the completed `entries` (or `[]`), and an `error` explaining the uncertain delivery. When another step remains, the result includes `failedTool` for a batch or the one-based `failedField` for a form. Forms also return `tabId`. Inspect the page before continuing or retrying. Other tools return an MCP timeout error.
