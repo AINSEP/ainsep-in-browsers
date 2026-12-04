@@ -113,10 +113,9 @@ async function updateRecordingScope({ browser, controller, ui }, session, { now,
     if (session.navigationRevision !== revision) return true;
     session.scope = next;
     session.navigationDeadline = undefined;
-  } catch (error) {
+  } catch {
     signal.throwIfAborted();
-    if (session.navigationDeadline) return true;
-    throw error;
+    return true;
   }
 }
 

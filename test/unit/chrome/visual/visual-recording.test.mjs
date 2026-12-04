@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createVisualRecording } from '../../../../src/chrome/visual/visual-recording.js';
+import { createVisualRecording, maxClipDuration } from '../../../../src/chrome/visual/visual-recording.js';
 
 const tabId = 7;
 const panel = 'fixture-panel';
@@ -23,8 +23,9 @@ function fixture() {
       async tab(id) { assert.equal(id, tabId); return { status: state.status }; },
     },
     capture: {
-      async open({ tabId, documentId }) {
+      async open({ tabId, documentId, signal }) {
         events.push({ type: 'capture-open', tabId, documentId });
+        if (state.onCaptureAbort) signal.addEventListener('abort', state.onCaptureAbort, { once: true });
         return {
           async frame(currentDocument, readPointer) {
             state.duringFrame?.();
@@ -33,24 +34,41 @@ function fixture() {
             await state.wait?.promise;
             return { data: currentDocument, pointer };
           },
-          async close() { events.push({ type: 'capture-close' }); },
+          async close() {
+            events.push({ type: 'capture-close' });
+            await state.onCaptureClose?.();
+          },
         };
       },
     },
     async observePointer(tabId, documentId, { kind }) {
         events.push({ type: 'pointer', kind, tabId, documentId });
+      await state.onPointer?.(kind);
         return { position: { x: 0.5, y: 0.5, ageMs: 0 } };
     },
     controller: { async visualScope() {
-      return { grant: state.grant, origin, documentId: state.documentId, check: async () => {} };
+      await state.onScope?.();
+      return { grant: state.grant, origin: state.origin ?? origin, documentId: state.documentId, check: async () => {} };
     } },
     ui: {
-      async setBadgeColor(_tabId, color) { assert.equal(color, '#b83434'); },
-      async setBadge(_tabId, text) { badges.push(text); },
+      setBadgeColor(_tabId, color) {
+        assert.equal(color, '#b83434', 'the recording badge uses its recording color');
+        return state.onBadgeColor?.() ?? Promise.resolve();
+      },
+      setBadge(_tabId, text) {
+        badges.push(text);
+        return state.onBadge?.(text) ?? Promise.resolve();
+      },
     },
   }, { onChange() {} });
   return { recorder, state, events, badges };
 }
+
+test('an idle recorder accepts omitted options and ignores stop requests', () => {
+  const recorder = createVisualRecording({});
+  assert.equal(recorder.active(), false, 'a new recorder has no active session');
+  assert.equal(recorder.stopAll(), undefined, 'an idle recorder has nothing to close');
+});
 
 test('recording requires the active tab, limits concurrent work, and tears down the exact owner', async (t) => {
   const { recorder, state, events, badges } = fixture();
@@ -67,6 +85,7 @@ test('recording requires the active tab, limits concurrent work, and tears down 
   await assert.rejects(recorder.frame('other', id), /recording ended/, 'only the recording panel may read a frame');
   await recorder.stopTab(tabId + 1);
   await recorder.stopPanel('other');
+  await recorder.stopOwned('other', id);
   await recorder.stopOwned(panel, 'stale');
   assert.equal(recorder.active(), true);
   state.wait = deferred();
@@ -145,4 +164,138 @@ test('navigation during capture skips old frames and transient errors before res
   const stopping = recorder.stopAll();
   await assert.rejects(recorder.frame(panel, id), /recording ended/, 'reject frames once a stop has aborted the session');
   await stopping;
+});
+
+test('navigation before recording startup finishes leaves the badge and debugger untouched', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000 });
+  const { recorder, state, badges, events } = fixture();
+  const entered = deferred();
+  const resume = deferred();
+  state.onScope = () => {
+    entered.resolve();
+    return resume.promise;
+  };
+  const started = recorder.start({ ...configuration, followNavigation: true });
+  const rejected = assert.rejects(started, /tab is navigating/, 'navigation prevents startup on the old document');
+  await entered.promise;
+  recorder.navigation(tabId);
+  resume.resolve();
+  await rejected;
+  assert.deepEqual(badges, [], 'a failed setup leaves the badge alone');
+  assert.deepEqual(events, [], 'a failed setup never opens capture');
+  assert.equal(recorder.active(), false, 'the startup reservation is released');
+});
+
+test('all recording stop routes close capture exactly once, including clip expiry', async (t) => {
+  const timers = t.mock.timers;
+  timers.enable({ apis: ['setTimeout'] });
+  const { recorder, state, events, badges } = fixture();
+  state.onPointer = async (kind) => {
+    if (kind === 'stop') throw new Error('The pointer document is gone.');
+  };
+  state.onBadge = async (text) => {
+    if (!text) throw new Error('The badge tab is gone.');
+  };
+
+  for (const stop of [
+    () => recorder.stopTab(tabId),
+    () => recorder.stopPanel(panel),
+    (id) => recorder.stopOwned(panel, id),
+    () => timers.tick(maxClipDuration),
+  ]) {
+    const before = events.filter(({ type }) => type === 'capture-close').length;
+    const { id } = await recorder.start({ ...configuration, pointerOverlay: true });
+    stop(id);
+    const closing = recorder.stopAll();
+    assert.ok(closing instanceof Promise, 'an active stop exposes the pending cleanup');
+    assert.equal(recorder.stopAll(), closing, 'repeated stops reuse the same cleanup promise');
+    await closing;
+    assert.equal(recorder.active(), false, 'the stop clears the active recording');
+    assert.equal(events.filter(({ type }) => type === 'capture-close').length, before + 1, 'capture closes once');
+    assert.equal(badges.at(-1), '', 'cleanup attempted to clear the recording badge');
+  }
+});
+
+test('late cleanup after a reentrant stop leaves a replacement recording active', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { recorder, state } = fixture();
+  t.after(() => recorder.stopAll());
+  const late = deferred();
+  let first;
+  let closing = 0;
+  state.onCaptureAbort = () => {
+    first = recorder.stopAll();
+  };
+  state.onCaptureClose = () => {
+    if (++closing === 2) return late.promise;
+  };
+  await recorder.start(configuration);
+  const second = recorder.stopAll();
+  await first;
+  state.onCaptureAbort = undefined;
+  await recorder.start(configuration);
+  late.resolve();
+  await second;
+  assert.equal(recorder.active(), true, 'late cleanup leaves the new recording reserved');
+});
+
+test('recording declines a new origin and retries when either badge update races navigation', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000 });
+  const { recorder, state } = fixture();
+  t.after(() => recorder.stopAll());
+  const { id } = await recorder.start({ ...configuration, followNavigation: true });
+  recorder.navigation(tabId);
+  state.origin = 'https://foreign.test';
+  assert.deepEqual(await recorder.frame(panel, id), { skipped: true }, 'reject a different origin on the same grant');
+  state.origin = origin;
+  state.onBadgeColor = () => recorder.navigation(tabId);
+  assert.deepEqual(await recorder.frame(panel, id), { skipped: true }, 'skip if navigation races badge color');
+  state.onBadgeColor = undefined;
+  state.onBadge = () => recorder.navigation(tabId);
+  assert.deepEqual(await recorder.frame(panel, id), { skipped: true }, 'skip if navigation races badge text');
+  state.onBadge = undefined;
+  state.documentId = 'second';
+  assert.equal((await recorder.frame(panel, id)).data, 'second', 'capture resumes once the new scope stays stable');
+});
+
+test('a new navigation queued after the badge update skips the frame before capture', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000 });
+  const { recorder, state, events } = fixture();
+  t.after(() => recorder.stopAll());
+  const { id } = await recorder.start({ ...configuration, followNavigation: true, pointerOverlay: true });
+  recorder.navigation(tabId);
+  state.documentId = 'second';
+  const writing = deferred();
+  const ready = deferred();
+  state.onBadge = () => {
+    writing.resolve();
+    return ready.promise;
+  };
+  const frame = recorder.frame(panel, id);
+  await writing.promise;
+  ready.resolve();
+  queueMicrotask(() => recorder.navigation(tabId));
+  assert.deepEqual(await frame, { skipped: true }, 'a newly queued navigation supersedes the verified scope');
+  assert.equal(events.length, 2, 'the next document has no pointer or frame activity yet');
+  state.onBadge = undefined;
+});
+
+test('a stopped recording does not retry an interrupted navigation update', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000 });
+  const { recorder, state } = fixture();
+  const { id } = await recorder.start({ ...configuration, followNavigation: true });
+  recorder.navigation(tabId);
+  const writing = deferred();
+  const ready = deferred();
+  state.onBadgeColor = () => {
+    writing.resolve();
+    return ready.promise;
+  };
+  const frame = recorder.frame(panel, id);
+  const rejected = assert.rejects(frame, { name: 'AbortError' }, 'an explicit stop prevents navigation retries');
+  await writing.promise;
+  await recorder.stopAll();
+  ready.resolve();
+  await rejected;
+  assert.equal(recorder.active(), false, 'an interrupted navigation cannot keep a stopped recording alive');
 });
