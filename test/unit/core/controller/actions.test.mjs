@@ -1,0 +1,266 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import { childRef, controllerFixture, origin, ref, tabId } from './fixture.mjs';
+
+function actionPage(browser, t) {
+  const original = browser.runInPage;
+  const state = { response: { dispatched: true } };
+  const execute = t.mock.fn(async (id, documentId, input) => {
+    switch (input.kind) {
+      case 'inspect':
+        return { role: 'textbox', label: 'Fixture', signature: 'fingerprint' };
+      case 'act':
+        if (state.error) throw state.error;
+        return state.response;
+      case 'scroll-inspect':
+        return { label: 'Fixture pane' };
+      case 'scroll':
+      case 'history':
+        return { dispatched: true };
+      case 'history-inspect':
+        return { url: origin + '/start' };
+      default:
+        return original(id, documentId, input);
+    }
+  });
+  browser.runInPage = execute;
+  return { execute, state };
+}
+
+async function replaceGrantBeforeDispatch({ browser, share, controller, panel }) {
+  const [review] = panel().approvals;
+  const oldAccess = browser.hasAccess;
+  const locked = Promise.withResolvers();
+  const checking = Promise.withResolvers();
+  browser.hasAccess = () => {
+    checking.resolve();
+    return locked.promise;
+  };
+  const sharing = share();
+  await checking.promise;
+  locked.resolve(true);
+  controller.finishApproval(review.id, true);
+  await sharing;
+  browser.hasAccess = oldAccess;
+}
+
+test('DOM action review describes long text, select, press and an unchecked box accurately', async (t) => {
+  const changes = [];
+  const { browser, call, approve, tab, root } = await controllerFixture(
+    t,
+    {},
+    {
+      onOperation: (entry) => changes.push(entry),
+    },
+  );
+  actionPage(browser, t);
+  await call('browser_snapshot');
+  const actions = [
+    ['browser_type', { text: 'a'.repeat(181) }, `Replace text in textbox “Fixture” with “${'a'.repeat(180)}…”`],
+    ['browser_select', { label: 'Basic' }, 'Select “Basic” in textbox “Fixture”'],
+    ['browser_press', { key: 'Enter' }, 'Press Enter on textbox “Fixture”'],
+    ['browser_check', { checked: false }, 'Uncheck textbox “Fixture”'],
+  ];
+  for (const [name, input, description] of actions) {
+    const pending = call(name, { ref, ...input });
+    assert.equal((await approve()).description, description, 'describe the exact approved operation');
+    assert.equal((await pending).dispatched, true, 'dispatch the confirmed action');
+  }
+  assert.deepEqual(
+    changes.map(({ action }) => action),
+    ['type', 'select'],
+    'record only replayable operations',
+  );
+  for (const suffix of ['?private=1', '#private']) {
+    tab.url = origin + '/start' + suffix;
+    root.url = tab.url;
+    const pending = call('browser_click', { ref });
+    await approve();
+    await pending;
+  }
+  assert.equal(changes.length, 2, 'omit actions on pages with private URL components');
+});
+
+test('DOM actions preserve structured page failures and reject stale approvals', async (t) => {
+  const env = await controllerFixture(t);
+  const { controller, browser, call, approve, panel } = env;
+  const page = actionPage(browser, t);
+  await call('browser_snapshot');
+  page.state.error = Object.assign(new Error('The approved control changed.'), { name: 'PageOperationError' });
+  const refused = assert.rejects(
+    call('browser_click', { ref }),
+    page.state.error,
+    'return the exact page operation error',
+  );
+  await approve();
+  await refused;
+  page.state.error = undefined;
+
+  for (const invalidation of ['refs', 'transfer', 'abort']) {
+    const abort = new AbortController();
+    const rejection = assert.rejects(
+      call('browser_click', { ref }, abort.signal),
+      /changed before the action/,
+      'recheck the approved state immediately before dispatch',
+    );
+    await setImmediate();
+    if (invalidation === 'transfer') {
+      await replaceGrantBeforeDispatch(env);
+    } else {
+      const [review] = panel().approvals;
+      controller.finishApproval(review.id, true);
+      if (invalidation === 'refs') controller.frameChanged({ tabId, frameId: 0, documentId: 'root' });
+      if (invalidation === 'abort') abort.abort();
+    }
+    await rejection;
+    await call('browser_snapshot');
+  }
+  assert.equal(
+    page.execute.mock.calls.filter(({ arguments: args }) => args[2].kind === 'act').length,
+    1,
+    'dispatch no stale approvals',
+  );
+});
+
+test('scroll, history, navigation and tab management decline without browser side effects', async (t) => {
+  const { controller, browser, call, approve, child, root, tab } = await controllerFixture(t);
+  const page = actionPage(browser, t);
+  const navigate = t.mock.fn();
+  const focus = t.mock.fn();
+  Object.assign(browser, { navigate, focusTab: focus });
+  const commands = [
+    ['browser_scroll', { direction: 'down' }, 'Scrolling declined, cancelled, or timed out.'],
+    ['browser_history', { direction: 'reload' }, 'Navigation declined, cancelled, or timed out.'],
+    ['browser_navigate', { url: origin + '/next' }, 'Navigation declined, cancelled, or timed out.'],
+    ['browser_tab', { action: 'focus' }, 'Tab action declined or cancelled.'],
+  ];
+  for (const [name, input, message] of commands) {
+    const rejected = assert.rejects(call(name, input), { message }, 'reject a declined request');
+    const review = await approve(false);
+    if (name === 'browser_history') assert.equal(review.description, 'Reload ' + root.url, 'review the reload URL');
+    await rejected;
+  }
+  assert.equal(navigate.mock.callCount(), 0, 'do not navigate after decline');
+  assert.equal(focus.mock.callCount(), 0, 'do not focus a tab after decline');
+  assert.ok(
+    page.execute.mock.calls.every(({ arguments: args }) => args[2].kind.endsWith('-inspect')),
+    'run only inspection probes for declined actions',
+  );
+
+  const [frame] = await controller.embeddedFrames(tabId);
+  await controller.shareEmbedded({ ...frame, tabId, enabled: true });
+  await call('browser_snapshot');
+  const scroll = call('browser_scroll', { direction: 'down', ref: childRef });
+  assert.equal(
+    (await approve()).description,
+    'Scroll Fixture pane down by 700 pixels',
+    'use the default scroll distance',
+  );
+  await scroll;
+  assert.equal(page.execute.mock.calls.at(-1).arguments[1], child.documentId, 'dispatch scroll in the approved frame');
+  assert.equal(tab.url, root.url, 'keep the original location');
+});
+
+test('navigation and tab changes reject modified locations or grants after approval', async (t) => {
+  const env = await controllerFixture(t);
+  const { browser, tab, call, approve } = env;
+  browser.navigate = () => assert.fail('Unexpected navigation');
+  browser.focusTab = () => assert.fail('Unexpected focus');
+  for (const [name, input, message] of [
+    ['browser_navigate', { url: origin + '/next' }, /changed before navigation/],
+    ['browser_tab', { action: 'focus' }, /shared tab changed/],
+  ]) {
+    const gate = Promise.withResolvers();
+    const read = browser.tab;
+    const result = assert.rejects(call(name, input), message, 'reject an approval for the old address');
+    await setImmediate();
+    browser.tab = () => gate.promise;
+    await approve();
+    const prior = tab.url;
+    tab.url = origin + '/changed';
+    gate.resolve(tab);
+    await result;
+    tab.url = prior;
+    browser.tab = read;
+  }
+
+  const action = assert.rejects(
+    call('browser_navigate', { url: origin + '/next' }),
+    /changed before navigation/,
+    'reject an approval from a previous grant',
+  );
+  await setImmediate();
+  await replaceGrantBeforeDispatch(env);
+  await action;
+
+  const changedTab = assert.rejects(
+    call('browser_tab', { action: 'focus' }),
+    /shared tab changed/,
+    'reject a tab change approved against an old grant',
+  );
+  await setImmediate();
+  await replaceGrantBeforeDispatch(env);
+  await changedTab;
+});
+
+test('approved same-origin navigation with private URL parts is never recorded for replay', async (t) => {
+  const operations = [];
+  const { browser, call, approve } = await controllerFixture(t, {}, { onOperation: (entry) => operations.push(entry) });
+  const navigate = t.mock.fn();
+  browser.navigate = navigate;
+  for (const url of [origin + '/next?private=1', origin + '/next#private']) {
+    const action = call('browser_navigate', { url });
+    await approve();
+    assert.equal((await action).dispatched, true, 'dispatch an approved same-origin navigation');
+    assert.deepEqual(navigate.mock.calls.at(-1).arguments, [tabId, url], 'navigate to the approved full address');
+  }
+  assert.deepEqual(operations, [], 'omit private addresses from recording');
+  await assert.rejects(
+    call('browser_navigate', { url: 'file:///fixture' }),
+    /limited to the shared site/,
+    'reject a non-web navigation target',
+  );
+});
+
+test('a newly opened tab stays unshared if parent identity changes during lookup', async (t) => {
+  const { controller, browser, call, approve, root } = await controllerFixture(t);
+  const id = tabId + 1;
+  browser.openTab = async () => ({ id });
+  const read = browser.tab;
+  browser.tab = async (tab) => {
+    if (tab !== id) return read(tab);
+    controller.frameChanged({ tabId, frameId: 0, documentId: root.documentId });
+    return { id, url: origin + '/child', status: 'complete' };
+  };
+  const opened = call('browser_tab', { action: 'open', url: origin + '/child' });
+  await approve();
+  assert.equal((await opened).shared, false, 'stop before committing a child for an invalidated parent');
+  await assert.rejects(
+    call('browser_tab', { action: 'open', url: 'file:///fixture' }),
+    /shared origin/,
+    'reject a non-web child destination',
+  );
+});
+
+test('an opened tab stays unshared if Stop or caller cancellation wins before polling', async (t) => {
+  const { controller, browser, call, approve, share } = await controllerFixture(t);
+  const read = browser.tab;
+  browser.tab = (id) => {
+    assert.equal(id, tabId, 'avoid polling a child after cancellation or Stop');
+    return read(id);
+  };
+  const url = origin + '/child';
+  for (const halt of ['stop', 'abort']) {
+    const abort = new AbortController();
+    browser.openTab = async () => {
+      if (halt === 'stop') controller.stop();
+      else abort.abort();
+      return { id: tabId + 1 };
+    };
+    const result = call('browser_tab', { action: 'open', url }, abort.signal);
+    await approve();
+    assert.equal((await result).shared, false, 'report the already opened child without committing a grant');
+    await share();
+  }
+});

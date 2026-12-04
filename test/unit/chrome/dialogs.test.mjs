@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { acquireDebugger } from '../../../src/chrome/debugger-lease.js';
 import { createDialogTracker } from '../../../src/chrome/dialogs.js';
 import { createInteractionDriver } from '../../../src/chrome/interactions.js';
@@ -264,22 +265,32 @@ function inputPage(probes) {
   };
 }
 
-async function inputController(t, { duringRecheck = false } = {}) {
+async function inputController(t, { afterRecheck = false, recheck, watch = true } = {}) {
   const env = fixture();
   const { api, tracker, open } = env;
   t.after(() => tracker.stop(tabId));
   const probes = [];
+  const browser = inputPage(probes);
   let rechecks = 0;
   const owner = 'sidebar';
   const controller = createController({
-    dialogs: tracker,
+    dialogs: watch === null ? undefined : tracker,
     nativeInput: createInteractionDriver(api),
-    browser: inputPage(probes),
+    browser,
     capture: {
       async screenshot({ pictureId, session }) {
         if (session) {
           assert.equal(tracker.observed(tabId), undefined, 'an open dialog can block the image recheck');
-          if (++rechecks === 2 && duringRecheck) open();
+          rechecks++;
+          await recheck?.(rechecks);
+          if (rechecks === 2 && afterRecheck) {
+            const { frames } = browser;
+            browser.frames = (...args) => {
+              browser.frames = frames;
+              open();
+              return frames(...args);
+            };
+          }
         }
         return {
           width: 100, height: 100, viewport: { width: 100, height: 100 },
@@ -293,28 +304,33 @@ async function inputController(t, { duringRecheck = false } = {}) {
   await controller.share({ tabId, origin, owner, panel: owner });
   const [embedded] = await controller.embeddedFrames(tabId);
   await controller.shareEmbedded({ ...embedded, tabId, enabled: true });
-  await call('browser_dialog', { action: 'watch' });
+  if (watch) await call('browser_dialog', { action: 'watch' });
   const { frames } = await call('browser_snapshot');
   const [ref, childRef] = frames.map((frame) => frame.elements[0].ref);
   return { ...env, controller, call, ref, childRef, probes, owner };
 }
 
-async function approveInput({ controller, owner }, whilePending = () => {}) {
+async function approveInput({ controller, owner }, whilePending = () => {}, { tick, allow = true } = {}) {
   for (let attempt = 0; attempt < 100; attempt++) {
     const [review] = controller.stateFor(owner, inputTab).approvals;
     if (review) {
       whilePending();
-      controller.finishApproval(review.id, true);
+      controller.finishApproval(review.id, allow);
       return;
     }
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    if (tick) {
+      await nextTurn();
+      tick();
+    } else {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
   }
   assert.fail('The action did not request approval.');
 }
 
-async function screenshotClick(env) {
+async function screenshotClick(env, timers) {
   const screenshot = env.call('browser_screenshot');
-  await approveInput(env);
+  await approveInput(env, undefined, timers);
   const { screenshotId } = await screenshot;
   const { x, y } = inputPoint;
   return { screenshotId, gesture: 'click', point: { x, y } };
@@ -341,20 +357,44 @@ async function assertOnlyWatchRemains({ api, calls, tracker }) {
   assert.deepEqual(calls.filter(([method]) => method === 'attach' || method === 'detach'), [['attach', { tabId }]]);
 }
 
+function trackOpening(t, tracker) {
+  const { opening } = tracker;
+  const active = new Set();
+  const closed = [];
+  t.mock.method(tracker, 'opening', (id) => {
+    const watcher = opening(id);
+    if (!watcher) return;
+    active.add(watcher);
+    return {
+      result: watcher.result,
+      close() {
+        closed.push(watcher);
+        active.delete(watcher);
+        watcher.close();
+      },
+    };
+  });
+  return { active, closed };
+}
+
 for (const input of [...Object.keys(inputActions), 'screenshot pointer']) {
   test(`${input} rejects a dialog opened while approval is pending`, { timeout: 3_000 }, async (t) => {
     const env = await inputController(t);
-    const opening = t.mock.method(env.tracker, 'opening');
+    const watchers = trackOpening(t, env.tracker);
     const result = input === 'screenshot pointer'
       ? env.call('browser_pointer', await screenshotClick(env))
       : inputActions[input](env);
     const rejected = assert.rejects(result, dialogGuard);
     await approveInput(env, () => {
-      assert.equal(opening.mock.callCount(), 0, 'the approval must come before listening for action dialogs');
+      assert.equal(watchers.active.size, 0, 'no action dialog listener is active during approval');
+      assert.equal(watchers.closed.length, input === 'screenshot pointer' ? 1 : 0,
+        'only the screenshot pointer has completed an image recheck');
       env.open();
     });
     await rejected;
-    assert.equal(opening.mock.callCount(), 0);
+    assert.equal(watchers.active.size, 0, 'declined input leaves no action dialog listener');
+    assert.equal(watchers.closed.length, input === 'screenshot pointer' ? 1 : 0,
+      'do not register a new input listener after a dialog opens during approval');
     assert.deepEqual(inputCommands(env.calls), []);
     assert.ok(!env.probes.includes('act'));
     await assertOnlyWatchRemains(env);
@@ -362,13 +402,83 @@ for (const input of [...Object.keys(inputActions), 'screenshot pointer']) {
 }
 
 test('screenshot pointer checks for dialogs again after rechecking the approved image', { timeout: 3_000 }, async (t) => {
-  const env = await inputController(t, { duringRecheck: true });
+  const env = await inputController(t, { afterRecheck: true });
   const result = env.call('browser_pointer', await screenshotClick(env));
   const rejected = assert.rejects(result, dialogGuard);
   await approveInput(env);
   await rejected;
   assert.deepEqual(inputCommands(env.calls), []);
   await assertOnlyWatchRemains(env);
+});
+
+for (const recheckNumber of [1, 2]) {
+  test(`a dialog interrupts a stalled screenshot pointer recheck ${recheckNumber}`, { timeout: 3_000 }, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const capturing = Promise.withResolvers();
+    const image = Promise.withResolvers();
+    t.after(() => image.resolve());
+    const env = await inputController(t, {
+      recheck(number) {
+        if (number !== recheckNumber) return;
+        capturing.resolve();
+        return image.promise;
+      },
+    });
+    const watchers = trackOpening(t, env.tracker);
+    const tick = () => t.mock.timers.tick(200);
+    const rejected = assert.rejects(env.call('browser_pointer', await screenshotClick(env, { tick })), {
+      message: 'A JavaScript dialog opened before any pointer input was sent. Handle it before continuing.',
+    }, 'fail with the native pointer dialog error before the capture resolves');
+    await nextTurn();
+    tick();
+    if (recheckNumber === 2) await approveInput(env, undefined, { tick });
+    await capturing.promise;
+    assert.equal(watchers.active.size, 1, 'register one dialog listener before waiting for the capture');
+    env.open();
+    await rejected;
+    assert.equal(watchers.active.size, 0, 'remove the listener after the capture race rejects');
+    assert.equal(watchers.closed.length, recheckNumber, 'close every registered recheck listener');
+    assert.deepEqual(env.controller.stateFor(env.owner, inputTab).approvals, [], 'leave no pending approval');
+    assert.deepEqual(inputCommands(env.calls), [], 'send no pointer input while capture is stalled');
+    await assertOnlyWatchRemains(env);
+  });
+}
+
+for (const [watch, allow] of [[true, true], [true, false], [false, true], [null, true]]) {
+  test(`screenshot pointer completes its normal approval flow (watch: ${watch}, allow: ${allow})`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const rechecks = [];
+    const env = await inputController(t, { watch, recheck: (number) => rechecks.push(number) });
+    const watchers = trackOpening(t, env.tracker);
+    const tick = () => t.mock.timers.tick(200);
+    const result = env.call('browser_pointer', await screenshotClick(env, { tick }));
+    const receipt = allow ? result : assert.rejects(result, /Pointer action declined or cancelled/, 'preserve a decline');
+    await approveInput(env, () => {
+      assert.deepEqual(rechecks, [1], 'review follows the first recheck only');
+      assert.equal(watchers.active.size, 0, 'the recheck listener closes before the review');
+    }, { tick, allow });
+    const completed = await receipt;
+    assert.equal(completed?.dispatched, allow ? true : undefined, 'dispatch only after approval');
+    assert.deepEqual(rechecks, allow ? [1, 2] : [1], 'recheck again only after approval');
+    assert.equal(watchers.active.size, 0, 'close every registered listener at completion');
+    assert.equal(watchers.closed.length, watch ? (allow ? 3 : 1) : 0, 'close recheck and dispatch listeners');
+  });
+}
+
+test('a screenshot pointer recheck failure closes the capture listener before returning', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const failure = new Error('Screenshot capture failed.');
+  const env = await inputController(t, { recheck: async () => { throw failure; } });
+  const watchers = trackOpening(t, env.tracker);
+  const tick = () => t.mock.timers.tick(200);
+  const input = await screenshotClick(env, { tick });
+  const rejected = assert.rejects(env.call('browser_pointer', input), failure, 'preserve the capture error');
+  await nextTurn();
+  tick();
+  await rejected;
+  assert.equal(watchers.active.size, 0, 'remove the listener when the capture fails');
+  assert.equal(watchers.closed.length, 1, 'close the first recheck listener exactly once');
+  assert.deepEqual(inputCommands(env.calls), [], 'send no pointer input after capture failure');
 });
 
 for (const [input, eventType] of [['keyboard', 'keyDown'], ['pointer', 'mousePressed']]) {

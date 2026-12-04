@@ -9,7 +9,7 @@ const panel = 'panel:test';
 const active = { id: 7, url: first, status: 'complete' };
 const scheduleName = (id) => `ainsep.workflow.${id}`;
 
-function fixture(data = {}) {
+function fixture(data = {}, { setTimeout, withNotifications = true } = {}) {
   const stored = structuredClone(data);
   const tabs = new Map([[active.id, { ...active }]]);
   const alarmsByName = new Map();
@@ -58,8 +58,8 @@ function fixture(data = {}) {
       async get(key) { return { [key]: stored[key] }; },
       async set(change) { Object.assign(stored, structuredClone(change)); },
     } },
-    notifications: { show: (title, text) => notices.push([title, text]) },
-  }, { controller, onChange() {} });
+    notifications: withNotifications ? { show: (title, text) => notices.push([title, text]) } : undefined,
+  }, { controller, setTimeout, onChange() {} });
   return { workflows, stored, tabs, browser, state, probes, calls, notices, alarmsByName, closed };
 }
 
@@ -270,4 +270,268 @@ test('checks skip missing, paused, and active workflows and always close redirec
   await initialCheck;
   assert.equal(probes.length, 1, 'skip the duplicate and finish the first check');
   assert.deepEqual(notices, [], 'omit notifications for skipped checks and manual runs');
+});
+
+test('recording bounds entries and ignores duplicate navigation and invalid operation paths', async () => {
+  const { workflows, probes, tabs, state } = fixture();
+  await workflows.start({ tabId: 7, panel });
+  const entry = { tabId: 7, origin, path: '/start', action: 'click', role: 'button', label: 'Continue' };
+  workflows.record({ ...entry, tabId: 8 });
+  workflows.record({ ...entry, origin: 'https://other.test' });
+  workflows.record({ ...entry, path: null });
+  workflows.record({ ...entry, action: 'navigate' });
+  workflows.record({ ...entry, action: 'navigate' });
+  assert.equal((await workflows.state()).recording.count, 1, 'keep one copy of an identical navigation');
+  const second = { tabId: 7, frameId: 0, documentId: 'second', url: origin + '/second' };
+  tabs.get(7).url = second.url;
+  state.owner = undefined;
+  await workflows.pageLoaded(second);
+  assert.equal(probes.length, 1, 'skip arming after ownership is lost');
+  state.owner = panel;
+  for (let count = 0; count < 21; count++) workflows.record(entry);
+  assert.equal((await workflows.state()).recording.count, 20, 'cap recording length');
+  workflows.cancelRecording();
+  assert.equal((await workflows.state()).recording, undefined, 'clear the active draft');
+  assert.equal(probes.at(-1).kind, 'record-stop', 'disarm the draft document');
+});
+
+test('workflow lookup retries incomplete documents and clears failed recordings', async () => {
+  const delayed = [];
+  const { workflows, browser, tabs, probes, state } = fixture({}, {
+    setTimeout(resolve, ms) {
+      delayed.push(ms);
+      resolve();
+    },
+  });
+  const framesFor = browser.frames;
+  const tabFor = browser.tab;
+  let lookups = 0;
+  browser.tab = (id) => (++lookups === 2 ? undefined : tabFor(id));
+  let frameReads = 0;
+  browser.frames = async (id) => {
+    const [root] = await framesFor(id);
+    return [undefined, [
+      { ...root, frameId: 1 },
+      { ...root, documentLifecycle: 'cached' },
+      { ...root, documentId: '' },
+      { ...root, url: origin + '/old' },
+    ], [root]][frameReads++];
+  };
+  await workflows.start({ tabId: 7, panel });
+  assert.deepEqual(delayed, [220, 220, 220], 'retry while the tab or its matching active document is unavailable');
+  assert.equal(probes[0].kind, 'record-start', 'arm once the frame is available');
+  workflows.cancelRecording();
+
+  browser.tab = tabFor;
+  tabs.get(7).status = 'loading';
+  await assert.rejects(workflows.start({ tabId: 7, panel }), /did not finish loading/, 'bound the loading attempts');
+  assert.equal(delayed.length, 43, 'wait exactly 40 additional attempts');
+  assert.equal((await workflows.state()).recording, undefined, 'drop the draft after a failed load');
+
+  tabs.get(7).status = 'complete';
+  state.access = false;
+  await assert.rejects(workflows.start({ tabId: 7, panel }), /site has not been shared/, 'require site access');
+  tabs.get(7).url = 'about:blank';
+  await assert.rejects(workflows.start({ tabId: 7, panel }), /site has not been shared/, 'reject a non-web tab');
+});
+
+test('workflow arming handles cancellation before and during its page probe', async () => {
+  const { workflows, browser, probes } = fixture();
+  const probe = browser.runInPage;
+  const frames = browser.frames;
+  const initial = Promise.withResolvers();
+  const looking = Promise.withResolvers();
+  browser.frames = async (id) => {
+    looking.resolve();
+    await initial.promise;
+    return frames(id);
+  };
+  const starting = workflows.start({ tabId: 7, panel });
+  await looking.promise;
+  workflows.cancelRecording();
+  initial.resolve();
+  await starting;
+  assert.deepEqual(probes, [], 'never arm after a cancelled document lookup');
+
+  browser.frames = frames;
+  const arming = Promise.withResolvers();
+  const armed = Promise.withResolvers();
+  browser.runInPage = async (id, document, operation) => {
+    await probe(id, document, operation);
+    if (operation.kind === 'record-stop') throw new Error('The recording document disappeared.');
+    arming.resolve();
+    await armed.promise;
+    return {};
+  };
+  const pending = workflows.start({ tabId: 7, panel });
+  await arming.promise;
+  workflows.cancelRecording();
+  armed.resolve();
+  await pending;
+  assert.deepEqual(probes.map(({ kind }) => kind), ['record-start', 'record-stop', 'record-stop', 'record-stop'],
+    'disarm after cancellation and again after the in-flight arm settles');
+
+  const failure = new Error('Arm failed after cancellation.');
+  browser.frames = async () => {
+    workflows.cancelRecording();
+    throw failure;
+  };
+  await assert.rejects(workflows.start({ tabId: 7, panel }), failure, 'preserve a failed lookup after cancellation');
+  assert.equal((await workflows.state()).recording, undefined, 'leave the cancelled draft cleared');
+});
+
+test('workflow saving rechecks a queued draft and capacity before changing storage', async () => {
+  const items = Array.from({ length: 24 }, (_, id) => ({ id }));
+  const { workflows, stored, tabs } = fixture({ [storageKey]: { items } });
+  const details = { tabId: 7, panel, name: 'Check', phrase: 'Match' };
+  for (const url of [first + '?private=1', first + '#private']) {
+    tabs.get(7).url = url;
+    await assert.rejects(workflows.createCheck(details), /no query or fragment/, 'reject private saved check addresses');
+  }
+  tabs.get(7).url = first;
+  await assert.rejects(workflows.createCheck({ ...details, name: null }), /Enter a check name/, 'require a text title');
+  await assert.rejects(workflows.createCheck({ ...details, phrase: 'x'.repeat(181) }), /Enter a phrase/, 'bound the phrase');
+  await assert.rejects(workflows.createCheck(details), /Remove an older workflow/, 'cap the list even for valid checks');
+  await workflows.start({ tabId: 7, panel });
+  workflows.record({ tabId: 7, origin, path: '/start', action: 'click' });
+  await assert.rejects(workflows.saveRecording('Full'), /Remove an older workflow/, 'enforce recipe capacity too');
+  const saving = workflows.saveRecording('Cancelled');
+  workflows.cancelRecording();
+  await assert.rejects(saving, /Recording has already ended/, 'revalidate a queued save after cancellation');
+  await workflows.remove(0);
+  assert.equal(stored[storageKey].items.length, 23, 'process later changes after a queued write fails');
+});
+
+test('replay rejects unsafe stored paths and stops when the current page cannot be verified', async () => {
+  const step = { action: 'navigate', path: '/start' };
+  const recipe = { id: 'recipe', kind: 'recipe', name: 'Recipe', origin, path: '/start' };
+  for (const path of [null, 'relative', '//other.test/', '/?query', '/#fragment', '/\\path']) {
+    const { workflows, calls } = fixture({ [storageKey]: { items: [{ ...recipe, steps: [{ ...step, path }] }] } });
+    await assert.rejects(workflows.replay({ id: 'recipe', tabId: 7, panel }), /cannot be saved/, 'reject an unsafe path');
+    assert.deepEqual(calls, [], 'avoid opening an unverified destination');
+  }
+  const action = { action: 'click', path: '/start', role: 'button', label: 'Go' };
+  const { workflows, calls, state, browser, tabs } = fixture({ [storageKey]: { items: [{ ...recipe, steps: [action] }] } });
+  await workflows.start({ tabId: 7, panel });
+  await assert.rejects(workflows.replay({ id: 'recipe', tabId: 7, panel }), /Finish the current workflow/,
+    'block replay while a draft is active');
+  workflows.cancelRecording();
+  state.elements = [{ role: 'button', label: 'Go', ref: 'ref' }];
+  state.omitted = true;
+  await assert.rejects(workflows.replay({ id: 'recipe', tabId: 7, panel }), /unique target/,
+    'treat truncated snapshots as ambiguous');
+  state.elements.push({ role: 'button', label: 'Other', ref: 'other' });
+  const read = browser.tab;
+  let reads = 0;
+  browser.tab = async (id) => {
+    if (++reads === 2) tabs.get(id).url = first + '?private=1';
+    return read(id);
+  };
+  await assert.rejects(workflows.replay({ id: 'recipe', tabId: 7, panel }), /outside the recorded page/,
+    'reject a query added after checking the starting address');
+  tabs.get(7).url = first;
+  reads = 0;
+  browser.tab = async (id) => {
+    if (++reads === 2) tabs.get(id).url = 'https://other.test/';
+    return read(id);
+  };
+  await assert.rejects(workflows.replay({ id: 'recipe', tabId: 7, panel }), /outside the saved site/,
+    'reject an origin change during lookup');
+  assert.equal(calls.length, 1, 'stop at the one permitted snapshot');
+});
+
+test('scheduled checks handle absent notifications, close errors, revocation and concurrent removal', async () => {
+  const item = { id: 'check', kind: 'check', name: 'Inventory', origin, path: '/start', phrase: 'Match', minutes: 60 };
+  const { workflows, browser, notices, probes } = fixture({ [storageKey]: { items: [item] } }, { withNotifications: false });
+  const close = browser.closeTab;
+  browser.closeTab = async (id) => {
+    await close(id);
+    throw new Error('The tab closed independently.');
+  };
+  await workflows.onAlarm({ name: scheduleName(item.id) });
+  assert.deepEqual(notices, [], 'operate without the optional notification port');
+  assert.equal((await workflows.state()).items[0].outcome.status, 'Phrase found.', 'preserve the completed check');
+
+  let permissions = 0;
+  browser.hasAccess = async () => ++permissions === 1;
+  await workflows.check(item.id);
+  assert.equal(probes.length, 1, 'recheck permission before probing the loaded page');
+  assert.match((await workflows.state()).items[0].outcome.status, /permission was revoked/, 'record final revocation');
+
+  browser.hasAccess = async () => true;
+  const waiting = Promise.withResolvers();
+  const entered = Promise.withResolvers();
+  browser.runInPage = () => {
+    entered.resolve();
+    return waiting.promise;
+  };
+  const checking = workflows.check(item.id);
+  await entered.promise;
+  await workflows.remove(item.id);
+  waiting.resolve({ matched: true });
+  await checking;
+  const { items, running } = await workflows.state();
+  assert.deepEqual(items, [], 'do not restore the removed check when it settles');
+  assert.deepEqual(running, [], 'clear the running marker even on removal');
+});
+
+test('workflow defaults load empty state, and a cancelled replay waits for no more documents', async () => {
+  const empty = createWorkflows({ storage: { local: { get: async () => ({}) } } });
+  assert.deepEqual(await empty.state(), { items: [], paused: false, running: [], recording: undefined },
+    'load empty default workflow state');
+
+  const item = {
+    id: 'recipe', kind: 'recipe', name: 'Route', origin, path: '/start',
+    steps: [{ action: 'navigate', path: '/next' }],
+  };
+  const { workflows, browser, tabs } = fixture({ [storageKey]: { items: [item] } }, {
+    setTimeout: (resolve) => resolve(),
+  });
+  await workflows.restoreAlarms();
+  await workflows.onAlarm({ name: scheduleName(item.id) });
+  const abort = new AbortController();
+  const before = browser.frames;
+  const blocked = Promise.withResolvers();
+  const checking = Promise.withResolvers();
+  browser.frames = async (id) => {
+    if (tabs.get(id).url === origin + '/next') {
+      checking.resolve();
+      await blocked.promise;
+      return [];
+    }
+    return before(id);
+  };
+  const cancelled = assert.rejects(workflows.replay({ id: item.id, tabId: 7, panel, signal: abort.signal }),
+    /cancel replay/, 'forward cancellation during navigation');
+  await checking.promise;
+  abort.abort(new Error('cancel replay'));
+  blocked.resolve();
+  await cancelled;
+  assert.match((await workflows.state()).items[0].outcome.status, /Stopped after 0 steps/,
+    'record cancellation without counting the unfinished navigation');
+});
+
+test('concurrent navigation completion arms one workflow document and discards a cancelled draft', async () => {
+  const { workflows, browser, probes, tabs } = fixture();
+  await workflows.start({ tabId: 7, panel });
+  tabs.get(7).url = origin + '/next';
+  const next = { tabId: 7, frameId: 0, documentId: 'next', url: tabs.get(7).url };
+  const tab = tabs.get(7);
+  const reading = Promise.withResolvers();
+  browser.tab = () => reading.promise;
+  const both = [workflows.pageLoaded(next), workflows.pageLoaded(next)];
+  reading.resolve(tab);
+  await Promise.all(both);
+  assert.equal(probes.filter(({ documentId }) => documentId === next.documentId).length, 1,
+    'arm each completed document only once');
+  assert.equal((await workflows.state()).recording.count, 1, 'deduplicate the recorded navigation');
+
+  const pending = Promise.withResolvers();
+  browser.tab = () => pending.promise;
+  tab.url = origin + '/last';
+  const interrupted = workflows.pageLoaded({ ...next, documentId: 'last', url: tab.url });
+  workflows.cancelRecording();
+  pending.resolve(tab);
+  await interrupted;
+  assert.equal(probes.at(-1).kind, 'record-stop', 'do not arm a next document after cancellation');
 });

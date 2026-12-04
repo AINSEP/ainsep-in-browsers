@@ -1,0 +1,272 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { bindPanelConnections } from '../../../src/core/panel-router.js';
+
+const tab = { id: 7, url: 'https://fixture.test/' };
+const panel = 'panel:fixture';
+
+function endpoint(t) {
+  let onMessage;
+  let onClose;
+  const post = t.mock.fn();
+  return {
+    post,
+    disconnect: t.mock.fn(),
+    onMessage: (listener) => {
+      onMessage = listener;
+    },
+    onClose: (listener) => {
+      onClose = listener;
+    },
+    async request(type, fields = {}, id = 1) {
+      await onMessage({ type, id, ...fields });
+      return post.mock.calls.at(-1)?.arguments[0];
+    },
+    close: () => onClose(),
+  };
+}
+
+function fixture(t, { recording = true, setup } = {}) {
+  const methods = (...names) => Object.fromEntries(names.map((name) => [name, t.mock.fn()]));
+  const controller = {
+    ...methods(
+      'connect',
+      'disconnect',
+      'call',
+      'share',
+      'shareEmbedded',
+      'attachFiles',
+      'stop',
+      'release',
+      'finishApproval',
+      'resumeHandoff',
+    ),
+    embeddedFrames: t.mock.fn(async () => ['embedded']),
+    stateFor: t.mock.fn((owner, active) => ({ owner, active })),
+  };
+  const workflows = {
+    ...methods('start', 'saveRecording', 'cancelRecording', 'createCheck', 'schedule', 'remove', 'resume', 'pause'),
+    replay: t.mock.fn(async () => ({ steps: 2 })),
+    check: t.mock.fn(async () => ({ checked: true })),
+    state: t.mock.fn(async () => ({ paused: false })),
+  };
+  const visual = recording
+    ? {
+        ...methods('start', 'frame', 'stopOwned', 'stopPanel', 'stopAll'),
+        active: t.mock.fn(() => true),
+      }
+    : undefined;
+  const native = {
+    ...methods('setEnabled', 'setProfile'),
+    status: 'Disconnected',
+    enabled: false,
+    profile: t.mock.fn(async () => 'fixture'),
+  };
+  const browser = { activeTab: t.mock.fn(async () => tab), hasAccess: t.mock.fn(async () => true) };
+  const capabilities = { validateCall: t.mock.fn((_name, args) => args) };
+  const services = {
+    panels: new Set(),
+    newId: () => 'fixture',
+    controller,
+    workflows,
+    visual,
+    native,
+    browser,
+    capabilities,
+  };
+  setup?.(services);
+  const port = endpoint(t);
+  bindPanelConnections({ onPanelConnect: (listener) => listener(port) }, services);
+  return { ...services, port };
+}
+
+test('panel state includes the active tab and recovers independently from read failures', async (t) => {
+  const { port, controller, workflows, native, browser, visual } = fixture(t);
+  assert.deepEqual(
+    (await port.request('state', { windowId: 5 })).result,
+    {
+      owner: panel,
+      active: tab,
+      embeds: ['embedded'],
+      nativeStatus: 'Disconnected',
+      nativeEnabled: false,
+      companionProfile: 'fixture',
+      hasSiteAccess: true,
+      visualActive: true,
+      workflows: { paused: false },
+    },
+    'assemble all panel state',
+  );
+  assert.deepEqual(browser.activeTab.mock.calls[0].arguments, [5], 'read the panel window');
+  for (const fn of [controller.embeddedFrames, workflows.state, native.profile, browser.hasAccess]) {
+    fn.mock.mockImplementation(async () => {
+      throw new Error('unavailable');
+    });
+  }
+  visual.active.mock.mockImplementation(() => undefined);
+  assert.deepEqual(
+    (await port.request('state')).result,
+    {
+      owner: panel,
+      active: tab,
+      embeds: [],
+      nativeStatus: 'Disconnected',
+      nativeEnabled: false,
+      companionProfile: undefined,
+      hasSiteAccess: false,
+      visualActive: false,
+      workflows: undefined,
+    },
+    'fall back only for unavailable services',
+  );
+  browser.activeTab.mock.mockImplementation(async () => ({ ...tab, url: 'about:blank' }));
+  assert.equal((await port.request('state')).result.hasSiteAccess, false, 'skip site permission on non-web tabs');
+  browser.activeTab.mock.mockImplementation(async () => undefined);
+  assert.deepEqual((await port.request('state')).result.embeds, [], 'skip frame reads if there is no active tab');
+});
+
+test('panel commands forward ownership, active tab, and boolean choices', async (t) => {
+  const { port, controller, native, browser } = fixture(t);
+  const files = [{ name: 'fixture.txt' }];
+  const details = { tabId: tab.id, origin: 'https://fixture.test' };
+  const calls = [
+    [
+      'share',
+      { ...details, owner: 'agent' },
+      controller.share,
+      [{ id: 1, type: 'share', ...details, owner: 'agent', panel }],
+    ],
+    ['share', details, controller.share, [{ id: 1, type: 'share', ...details, owner: panel, panel }]],
+    ['attachments', { ...details, files }, controller.attachFiles, [tab.id, details.origin, files]],
+    ['release', { tabId: tab.id }, controller.release, [tab.id]],
+    ['review', { approvalId: 'approval', allow: true }, controller.finishApproval, ['approval', true]],
+    ['review', { approvalId: 'approval', allow: 1 }, controller.finishApproval, ['approval', false]],
+    ['resume-handoff', { tabId: tab.id, handoffId: 'handoff' }, controller.resumeHandoff, ['handoff', tab.id]],
+    ['connect', {}, native.setEnabled, [true]],
+    ['disconnect', {}, native.setEnabled, [false]],
+    ['companion-profile', { profile: 'fixture' }, native.setProfile, ['fixture']],
+  ];
+  for (const [command, fields, handler, args] of calls) {
+    assert.deepEqual(await port.request(command, fields), { id: 1, result: undefined }, `acknowledge ${command}`);
+    assert.deepEqual(handler.mock.calls.at(-1).arguments, args, `forward the arguments for ${command}`);
+  }
+  for (const enabled of [true, false]) {
+    const fields = { windowId: 5, tabId: tab.id, documentId: 'child', enabled: enabled ? true : 1 };
+    assert.equal((await port.request('share-embedded', fields)).error, undefined, 'share only in the active tab');
+    assert.deepEqual(
+      controller.shareEmbedded.mock.calls.at(-1).arguments,
+      [{ id: 1, type: 'share-embedded', ...fields, enabled }],
+      'require explicit true to enable an embedded grant',
+    );
+  }
+  assert.deepEqual(browser.activeTab.mock.calls.at(-1).arguments, [5], 'check the requested window');
+  assert.equal(
+    (await port.request('share-embedded', { tabId: 8 })).error,
+    'The active tab changed.',
+    'reject embedded grants for a different active tab',
+  );
+  controller.resumeHandoff = undefined;
+  assert.equal(
+    (await port.request('resume-handoff', { tabId: tab.id })).error,
+    'No handoff is pending.',
+    'report unavailable handoff support',
+  );
+  for (const type of [null, 'toString']) {
+    assert.equal((await port.request(type)).error, 'Unknown panel request.', 'reject invalid commands');
+  }
+});
+
+test('workflow and recording commands pass only the requested settings to their ports', async (t) => {
+  const { port, workflows, visual, controller } = fixture(t);
+  const tabId = tab.id;
+  const workflowId = 'recipe';
+  const values = { 0: 'fixture' };
+  const commands = [
+    ['workflow-record', { tabId }, workflows.start, [{ tabId, panel }]],
+    ['workflow-save', { name: 'recipe' }, workflows.saveRecording, ['recipe']],
+    ['workflow-cancel', {}, workflows.cancelRecording, []],
+    [
+      'workflow-check-create',
+      { tabId, name: 'check', phrase: 'match' },
+      workflows.createCheck,
+      [{ tabId, panel, name: 'check', phrase: 'match' }],
+    ],
+    ['workflow-check', { workflowId }, workflows.check, [workflowId]],
+    ['workflow-schedule', { workflowId, minutes: 60 }, workflows.schedule, [workflowId, 60]],
+    ['workflow-remove', { workflowId }, workflows.remove, [workflowId]],
+    ['workflow-resume', {}, workflows.resume, []],
+    ['visual-frame', { recordingId: 'clip' }, visual.frame, [panel, 'clip']],
+    ['visual-stop', { recordingId: 'clip' }, visual.stopOwned, [panel, 'clip']],
+    ['stop', {}, controller.stop, []],
+  ];
+  for (const [command, fields, handler, args] of commands) {
+    assert.equal((await port.request(command, fields)).error, undefined, `accept ${command}`);
+    assert.deepEqual(handler.mock.calls[0].arguments, args, `forward ${command}`);
+  }
+  assert.deepEqual(
+    (await port.request('workflow-run', { workflowId, tabId, values })).result,
+    { steps: 2 },
+    'return the replay receipt',
+  );
+  const [replay] = workflows.replay.mock.calls[0].arguments;
+  assert.deepEqual(
+    { ...replay, signal: replay.signal.aborted },
+    { id: workflowId, panel, tabId, values, signal: false },
+    'pass the panel lifetime to workflow replay',
+  );
+  for (const enabled of [true, false]) {
+    const choice = enabled ? true : 'true';
+    await port.request('visual-start', { tabId, windowId: 5, followNavigation: choice, pointerOverlay: choice });
+    assert.deepEqual(
+      visual.start.mock.calls.at(-1).arguments,
+      [{ panel, tabId, windowId: 5, followNavigation: enabled, pointerOverlay: enabled }],
+      'require explicit true for recording options',
+    );
+  }
+  assert.equal(workflows.pause.mock.callCount(), 1, 'pause workflows on Stop');
+  assert.equal(visual.stopAll.mock.callCount(), 1, 'stop all recordings on Stop');
+  port.close();
+  assert.deepEqual(visual.stopPanel.mock.calls[0].arguments, [panel], 'close recordings owned by the panel');
+  assert.equal(replay.signal.aborted, true, 'abort replay on panel close');
+});
+
+test('the panel aborts individual calls and suppresses both success and error replies after close', async (t) => {
+  const { port, controller, capabilities, panels } = fixture(t, { recording: false });
+  const operations = [Promise.withResolvers(), Promise.withResolvers(), Promise.withResolvers()];
+  let index = 0;
+  controller.call.mock.mockImplementation(() => operations[index++].promise);
+  const fields = { name: 'browser_list_tabs', args: {} };
+  const request = port.request('call', fields, 10);
+  const [, , options] = controller.call.mock.calls[0].arguments;
+  assert.deepEqual(capabilities.validateCall.mock.calls[0].arguments, [fields.name, fields.args], 'validate the call');
+  await port.request('cancel', { callId: 10 });
+  assert.equal(options.signal.aborted, true, 'cancel the requested call only');
+  operations[0].resolve({ tabs: [] });
+  assert.deepEqual(await request, { id: 10, result: { tabs: [] } }, 'send completed call replies while connected');
+  await port.request('cancel', { callId: 10 });
+
+  const success = port.request('call', fields, 11);
+  const failed = port.request('call', fields, 12);
+  await port.request('stop');
+  const count = port.post.mock.callCount();
+  port.close();
+  operations[1].resolve({});
+  operations[2].reject(new Error('late failure'));
+  await Promise.all([success, failed]);
+  assert.equal(port.post.mock.callCount(), count, 'skip all replies after disconnect');
+  assert.equal(panels.size, 0, 'remove the closed panel');
+  assert.deepEqual(controller.disconnect.mock.calls[0].arguments, [panel], 'disconnect the owning session');
+  assert.equal(controller.call.mock.calls[1].arguments[2].signal.aborted, true, 'abort outstanding calls');
+});
+
+test('a panel whose session cannot connect is disconnected without being registered', (t) => {
+  const { port, panels } = fixture(t, {
+    setup({ controller }) {
+      controller.connect.mock.mockImplementation(() => {
+        throw new Error('session limit');
+      });
+    },
+  });
+  assert.equal(port.disconnect.mock.callCount(), 1, 'disconnect the refused connection');
+  assert.equal(panels.size, 0, 'leave refused panels out of the notification set');
+});

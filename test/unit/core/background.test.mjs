@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import { startBackground } from '../../../src/core/background.js';
+import { capabilityProfile } from '../../../src/protocol/capabilities.js';
 
 function eventSource() {
   const listeners = [];
@@ -160,4 +163,136 @@ for (const namespace of ['browser', 'chrome']) test(`the Firefox event page bind
   assert.equal((await sidebar.request('visual-frame')).error, 'Clip recording is unavailable in this browser.');
   assert.equal((await sidebar.request('visual-stop')).error, undefined);
   await sidebar.onDisconnect.emit();
+});
+
+function backgroundPorts(t, visual, dialogs) {
+  const names = ['Alarm', 'NavigationCompleted', 'RecordedStep', 'TabRemoved', 'TabReplaced', 'TabUpdated',
+    'TabActivated', 'NavigationCommitted', 'PermissionRemoved', 'Startup', 'PanelConnect', 'TabDetached'];
+  const emitters = Object.fromEntries(names.map((name) => [name, eventSource()]));
+  const events = Object.fromEntries(names.map((name) => ['on' + name, emitters[name].addListener]));
+  const url = 'https://fixture.test/';
+  const tab = { id: 7, url, status: 'complete' };
+  const root = { frameId: 0, documentId: 'doc', documentLifecycle: 'active', url };
+  const ports = {
+    browser: {
+      activeTab: async () => tab,
+      tab: async () => tab,
+      frames: async () => [root],
+      hasAccess: async () => true,
+      runInPage: async (_id, _doc, { kind, snapshotId }) => {
+        if (kind === 'snapshot') return { title: 'Fixture', elements: [{ ref: snapshotId + ':1', role: 'button', label: 'Go' }] };
+        if (kind === 'inspect') return { role: 'button', label: 'Go', signature: 'button' };
+        if (kind === 'act') return { dispatched: true };
+        return {};
+      },
+    },
+    events,
+    capabilities: capabilityProfile('chrome'),
+    storage: { local: { get: async () => ({}), set: async () => {} } },
+    ui: { installActionBehavior: t.mock.fn() },
+    recording: visual && { create: () => visual },
+    dialogs: dialogs && (() => dialogs),
+  };
+  const onMessage = eventSource();
+  const messages = [];
+  let sequence = 0;
+  const port = {
+    post: t.mock.fn((message) => messages.push(message)),
+    onMessage: onMessage.addListener,
+    onClose: eventSource().addListener,
+  };
+  const request = async (type, fields = {}) => {
+    const id = ++sequence;
+    await onMessage.emit({ id, type, ...fields });
+    return messages.find((message) => message.id === id);
+  };
+  return { ports, emitters, request, port, tab, messages };
+}
+
+test('background routes tab invalidations and tolerates failed dialog cleanup and stale panels', async (t) => {
+  const visual = {
+    navigation: t.mock.fn(),
+    stopTab: t.mock.fn(),
+    active: () => false,
+    stopPanel() {},
+  };
+  const error = new Error('watch already stopped');
+  const stop = t.mock.fn(async () => { throw error; });
+  const { ports, emitters, request, port, tab } = backgroundPorts(t, visual, { stop, observed: () => undefined });
+  startBackground(ports);
+  await emitters.PanelConnect.emit(port);
+  assert.equal(ports.ui.installActionBehavior.mock.callCount(), 1, 'configure the action during startup');
+  const share = () => request('share', { tabId: tab.id, origin: new URL(tab.url).origin });
+  await share();
+  await emitters.TabDetached.emit(tab.id);
+  await emitters.NavigationCommitted.emit({ tabId: tab.id, frameId: 1 });
+  assert.equal(visual.navigation.mock.callCount(), 0, 'child navigation does not stop top-level capture');
+  await emitters.NavigationCommitted.emit({ tabId: tab.id, frameId: 0, documentId: 'doc' });
+  await emitters.TabUpdated.emit(tab.id, { status: 'loading' });
+  await emitters.TabRemoved.emit(tab.id);
+  await share();
+  await emitters.TabReplaced.emit(99, tab.id);
+  assert.equal((await request('state')).result.active.owner, undefined, 'tab replacement releases the removed tab');
+  assert.equal(visual.navigation.mock.callCount(), 2, 'notify recording of commits and loading');
+  assert.equal(visual.stopTab.mock.callCount(), 3, 'stop recording on detach, removal and replacement');
+  assert.equal(stop.mock.callCount(), 4, 'attempt dialog cleanup for each top-level invalidation');
+  port.post.mock.mockImplementation(() => { throw new Error('panel disconnected'); });
+  await emitters.TabActivated.emit();
+  const before = port.post.mock.callCount();
+  await emitters.TabUpdated.emit(tab.id, { mutedInfo: {} });
+  await emitters.PermissionRemoved.emit();
+  assert.equal(port.post.mock.callCount(), before, 'drop a panel that cannot receive notifications');
+});
+
+test('background connects recording to workflow events and handles absent visual and dialog ports', async (t) => {
+  const { ports, emitters, request, port, tab, messages } = backgroundPorts(t);
+  startBackground(ports, { newId: () => '00000000-0000-4000-8000-000000000001' });
+  await emitters.PanelConnect.emit(port);
+  await request('share', { tabId: tab.id, origin: new URL(tab.url).origin });
+  await request('workflow-record', { tabId: tab.id });
+  const snapshot = await request('call', { name: 'browser_snapshot', args: { tabId: tab.id } });
+  const [{ ref }] = snapshot.result.frames[0].elements;
+  const call = request('call', { name: 'browser_click', args: { tabId: tab.id, ref } });
+  await setImmediate();
+  const [approval] = (await request('state')).result.approvals;
+  assert.ok(approval, 'stage the recorded action for user review');
+  await request('review', { approvalId: approval.id, allow: true });
+  assert.ok((await call).result.dispatched, 'dispatch the approved action');
+  await emitters.RecordedStep.emit({ id: 'stale' }, { url: tab.url });
+  assert.equal((await request('state')).result.workflows.recording.count, 1, 'record the approved action');
+  await emitters.NavigationCommitted.emit({ tabId: tab.id, frameId: 0, documentId: 'doc' });
+  await emitters.NavigationCompleted.emit({ tabId: tab.id, frameId: 0, documentId: 'doc', url: tab.url });
+  await emitters.Alarm.emit({ name: 'skip' });
+  await emitters.TabDetached.emit(tab.id);
+  await emitters.TabUpdated.emit(tab.id, { url: tab.url });
+  const count = messages.length;
+  await emitters.TabUpdated.emit(tab.id, { mutedInfo: {} });
+  assert.equal(messages.length, count, 'irrelevant updates do not notify panels');
+  await emitters.TabRemoved.emit(tab.id);
+  assert.equal((await request('state')).result.active.owner, undefined, 'release without optional ports');
+});
+
+test('background handles rejected workflow storage, alarms and navigation recording', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const { ports, emitters, request, port, tab } = backgroundPorts(t, undefined, { stop: () => undefined });
+  const browserTab = ports.browser.tab;
+  const fault = new Error('workflow storage unavailable');
+  ports.storage.local.get = async (key) => {
+    if (key === 'ainsepWorkflows') throw fault;
+    return {};
+  };
+  startBackground(ports);
+  await emitters.PanelConnect.emit(port);
+  await request('share', { tabId: tab.id, origin: new URL(tab.url).origin });
+  await request('workflow-record', { tabId: tab.id });
+  ports.browser.tab = async () => { throw new Error('navigation tab disappeared'); };
+  await emitters.NavigationCompleted.emit({ tabId: tab.id, frameId: 0, documentId: 'new', url: tab.url });
+  await emitters.Alarm.emit({ name: 'ainsep.workflow.check' });
+  await setImmediate();
+  assert.deepEqual(logged.mock.calls.map(({ arguments: args }) => args), [[fault], [fault]],
+    'log rejected alarm restore and handling while tolerating a vanished recording tab');
+  ports.browser.tab = browserTab;
+  await emitters.NavigationCommitted.emit({ tabId: tab.id, frameId: 0, documentId: 'doc' });
+  await emitters.TabRemoved.emit(tab.id);
+  assert.equal((await request('state')).result.active.owner, undefined, 'allow dialog cleanup without a pending promise');
 });

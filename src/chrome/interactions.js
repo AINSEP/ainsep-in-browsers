@@ -55,6 +55,11 @@ async function releaseShiftEarly(modifier, send) {
   }
 }
 
+function dialogBeforeInput(input) {
+  const unsent = input === 'keyboard' ? 'the key was sent' : 'any pointer input was sent';
+  return new Error(`A JavaScript dialog opened before ${unsent}. Handle it before continuing.`);
+}
+
 function raceNativeInput({ send, close }, perform, { opening, input, beforeClose }) {
   if (!opening) return perform(send, send);
   let approvedSent = false;
@@ -66,10 +71,7 @@ function raceNativeInput({ send, close }, perform, { opening, input, beforeClose
   const dialog = opening.result.then(() => {
     beforeClose?.({ send });
     void close();
-    if (!approvedSent) {
-      const unsent = input === 'keyboard' ? 'the key was sent' : 'any pointer input was sent';
-      throw new Error(`A JavaScript dialog opened before ${unsent}. Handle it before continuing.`);
-    }
+    if (!approvedSent) throw dialogBeforeInput(input);
     return {
       dispatched: 'queued', requiresDialog: true,
       observed: `A JavaScript dialog opened during ${input} input. Handle it before continuing.`,
@@ -225,6 +227,19 @@ async function dispatchPointer(send, sendApproved, { resolvePoint, start, end, g
   return dragPointer({ mouse, resolvePoint, start, end, guard, signal, checkMotion, drag });
 }
 
+async function captureWithDialog(dialogOpening, capture) {
+  const opening = dialogOpening?.();
+  if (!opening) return capture();
+  try {
+    return await new Promise((resolve, reject) => {
+      void opening.result.then(() => reject(dialogBeforeInput('pointer')), reject);
+      void Promise.resolve(capture()).then(resolve, reject);
+    });
+  } finally {
+    opening.close();
+  }
+}
+
 async function movePointer(session, { approve, dialogOpening, ...options }) {
   const { resolvePoint, start, end } = options;
   if (approve) {
@@ -232,7 +247,7 @@ async function movePointer(session, { approve, dialogOpening, ...options }) {
     await new Promise((resolve) => setTimeout(resolve, 200));
     const first = await resolvePoint(start);
     const second = end && await resolvePoint(end);
-    await approve({ start: first, end: second, session });
+    await approve({ start: first, end: second, session, captureImage: captureWithDialog.bind(null, dialogOpening) });
   }
   const opening = dialogOpening?.();
   try {

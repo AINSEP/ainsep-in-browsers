@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { clearPicture, listAttachments } from '../../../../src/core/controller/sessions.js';
+import { setImmediate } from 'node:timers/promises';
+import { controllerFixture, origin, owner, ref, tabId } from './fixture.mjs';
+
+test('session requests and grant lookup expose only the owning live session', async (t) => {
+  const { controller, browser, tab, share, panel } = await controllerFixture(t);
+  const forget = t.mock.fn();
+  browser.forgetOwner = forget;
+  controller.connect('other', 'Waiting agent');
+  const waiting = await controller.call('other', 'browser_request_tab');
+  assert.equal(waiting.status, 'waiting_for_user', 'request a sidebar share');
+  assert.deepEqual(panel().requests, [{ id: 'other', label: 'Waiting agent' }], 'show the waiting owner');
+  assert.equal(panel().active.title, 'fixture.test', 'use the host for an untitled tab');
+  tab.title = 'x'.repeat(200);
+  assert.equal(panel().active.title.length, 160, 'bound the displayed title');
+  await share({ transfer: true, owner: 'other' });
+  assert.deepEqual(panel().requests, [], 'remove a request once its grant is committed');
+  assert.deepEqual(
+    await controller.call(owner, 'browser_list_tabs'),
+    { tabs: [], paused: false },
+    'hide another grant',
+  );
+  controller.disconnect(owner);
+  assert.equal(panel().active.owner, 'other', 'retain a different owner’s grant on disconnect');
+  assert.deepEqual(forget.mock.calls[0].arguments, [owner], 'notify the browser port of the disconnected owner');
+  controller.disconnect('other');
+  assert.equal(panel().active.owner, undefined, 'disconnect releases owned grants');
+});
+
+test('session limits reserve space only for new clients', async (t) => {
+  const { controller } = await controllerFixture(t);
+  for (let index = 1; index < 24; index++) controller.connect(`session-${index}`, 'Agent');
+  assert.throws(
+    () => controller.connect('overflow', 'Agent'),
+    /too many connected sessions/,
+    'enforce the session cap',
+  );
+  controller.connect(owner, 'Renamed sidebar');
+  assert.equal(
+    controller.stateFor(owner, { id: tabId, url: origin }).active.ownerLabel,
+    'Renamed sidebar',
+    'allow an existing client to update its label at capacity',
+  );
+});
+
+test('sharing interrupted by Stop preserves the paused state and refuses the old approval', async (t) => {
+  const { controller, browser, panel, share } = await controllerFixture(t);
+  const read = browser.hasAccess;
+  browser.hasAccess = async (url) => {
+    controller.stop();
+    return read(url);
+  };
+  await assert.rejects(
+    share(),
+    /Ainsep stopped while the share was pending/,
+    'compare the stop version before committing',
+  );
+  assert.equal(panel().paused, true, 'retain Stop');
+  assert.equal(panel().active.owner, undefined, 'do not resurrect the released grant');
+});
+
+test('session grant rechecks distinguish URL changes, revocation and an in-flight release', async (t) => {
+  const { controller, browser, tab, share, call, panel } = await controllerFixture(t);
+  const before = tab.url;
+  for (const changed of ['about:blank', 'https://other.test/']) {
+    tab.url = changed;
+    await assert.rejects(share(), /selected tab changed/, 'reject a changed location before committing a grant');
+    await assert.rejects(call('browser_list_attachments'), /access was revoked/, 'invalidate an existing grant');
+    assert.equal(panel().active?.owner, undefined, 'drop the invalid grant');
+    tab.url = before;
+    await share();
+  }
+  browser.hasAccess = async () => false;
+  await assert.rejects(share(), /browser access was declined/, 'refuse a declined site permission');
+  await assert.rejects(call('browser_list_attachments'), /access was revoked/, 'release the grant after revocation');
+  browser.hasAccess = async () => true;
+  await share();
+  const entered = Promise.withResolvers();
+  const waiting = Promise.withResolvers();
+  browser.hasAccess = async () => {
+    entered.resolve();
+    return waiting.promise;
+  };
+  const pending = assert.rejects(
+    call('browser_list_attachments'),
+    /tab was released/,
+    'reject a stale in-flight grant',
+  );
+  await entered.promise;
+  controller.release(tabId);
+  waiting.resolve(true);
+  await pending;
+  await assert.rejects(call('browser_list_attachments'), /not shared/, 'reject subsequent use after release');
+});
+
+test('tab changes and concurrent sidebar resumes preserve the handoff rules', async (t) => {
+  const { controller, browser, call, tab, panel, share } = await controllerFixture(t);
+  assert.deepEqual(
+    await call('browser_handoff', { action: 'status' }),
+    { tabId, status: 'ready' },
+    'report a ready tab',
+  );
+  controller.tabChanged(tabId, { title: 'Same document' });
+  assert.equal(panel().active.owner, owner, 'retain the grant on a title change');
+  const pending = await call('browser_handoff', { action: 'request', reason: 'manual' });
+  assert.equal(pending.status, 'waiting_for_user', 'create the handoff');
+  const [handoff] = panel().handoffs;
+  assert.deepEqual(
+    await call('browser_handoff', { action: 'request', reason: 'manual' }),
+    { tabId, status: 'waiting_for_user' },
+    'keep the original handoff',
+  );
+  await assert.rejects(
+    controller.resumeHandoff('different', tabId),
+    /no longer waiting/,
+    'require the exact handoff ID',
+  );
+  const gate = Promise.withResolvers();
+  browser.tab = async () => gate.promise;
+  const first = controller.resumeHandoff(handoff.id, tabId);
+  const second = assert.rejects(
+    controller.resumeHandoff(handoff.id, tabId),
+    /already resumed/,
+    'reject a second sidebar resume even when both started while waiting',
+  );
+  gate.resolve(tab);
+  assert.deepEqual(await first, { tabId, status: 'ready' }, 'resume once');
+  await second;
+  controller.tabChanged(tabId, { url: origin + '/another' });
+  assert.equal(panel().active.owner, owner, 'retain the grant after same-origin navigation');
+  controller.tabChanged(tabId, { url: 'about:blank' });
+  assert.equal(panel().active.owner, undefined, 'release the grant after non-web navigation');
+  assert.match(panel().activity[0].message, /moved to a different site/, 'record the cross-site release');
+  await share();
+  controller.tabChanged(tabId, { url: 'https://other.test/' });
+  assert.equal(panel().active.owner, undefined, 'release after a different web origin too');
+});
+
+test('attachment access is blocked during handoff and empty picture cleanup is safe', (t) => {
+  assert.throws(
+    () => listAttachments({ handoff: {} }),
+    /waiting for you to resume/,
+    'reject attachments during handoff',
+  );
+  const clearTimer = t.mock.fn();
+  clearPicture({ clearTimer }, undefined);
+  clearPicture({ clearTimer }, {});
+  const state = { picture: { timer: 'timer' } };
+  clearPicture({ clearTimer }, state);
+  assert.deepEqual(
+    clearTimer.mock.calls.map(({ arguments: args }) => args),
+    [[undefined], [undefined], ['timer']],
+    'clear the known timer and tolerate missing picture state',
+  );
+  assert.equal(state.picture, undefined, 'forget the current picture');
+});
+
+test('handoff cannot start during a pending tool, and attachments require an array of files', async (t) => {
+  const { controller, browser, call, approve } = await controllerFixture(t);
+  await assert.rejects(
+    controller.attachFiles(tabId, origin, {}),
+    /Select up to four files/,
+    'require an actual file selection array',
+  );
+  const original = browser.runInPage;
+  browser.runInPage = (id, document, input) => {
+    if (input.kind === 'inspect') return { role: 'button', label: 'Fixture' };
+    return original(id, document, input);
+  };
+  await call('browser_snapshot');
+  const pending = assert.rejects(call('browser_click', { ref }), /declined/, 'decline the staged action');
+  await setImmediate();
+  await assert.rejects(
+    call('browser_handoff', { action: 'request', reason: 'manual' }),
+    /Finish the current tool call/,
+    'keep the tool slot exclusive until its approval finishes',
+  );
+  await approve(false);
+  await pending;
+});

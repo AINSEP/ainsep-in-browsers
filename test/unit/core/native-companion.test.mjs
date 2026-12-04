@@ -246,6 +246,37 @@ test('a failed checkpoint write aborts the call through the native disconnect pa
   assert.equal(port.messages.length, 1);
 });
 
+test('default companion construction is disconnected before restoring preferences', () => {
+  const native = createNativeCompanion({ storage: { local: {} }, capabilities: { nativeHostName: 'fixture' } });
+  assert.equal(native.enabled, false, 'start with the connection disabled');
+  assert.equal(native.status, 'Disconnected', 'report the initial status before IO');
+});
+
+test('a checkpoint write superseded by immediate disconnect cannot restart the old connection', async (t) => {
+  let port;
+  const { native, events, checkpoint, complete, sessions } = setup({ [enabledKey]: true }, {
+    post(message) {
+      if (message.type !== 'checkpoint') return;
+      port.receive({ type: 'hello', version: bridgeVersion + 1 });
+      throw new Error('The old channel closed while posting.');
+    },
+  });
+  t.after(() => native.setEnabled(false));
+  const opening = once(events, 'port');
+  await native.restore();
+  [port] = await opening;
+  sayHello(port, false);
+  const owner = 'owner';
+  port.receive({ type: 'session-start', owner });
+  port.receive({ type: 'call', owner, id: 'call', name: 'browser_list_tabs', args: {} });
+  checkpoint([]);
+  complete({ tabs: [] });
+  await Promise.resolve();
+  assert.equal(native.status, 'Companion version mismatch', 'keep the reason that closed the channel');
+  assert.equal(sessions.size, 0, 'clear the sessions of the superseded channel');
+  assert.deepEqual(port.messages, [{ type: 'ready', version: bridgeVersion }], 'post no result to the stale channel');
+});
+
 test('startup tolerates a storage read error and protects against a late profile read after disconnect', async (t) => {
   const event = new EventEmitter();
   let release;
