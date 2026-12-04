@@ -32,7 +32,7 @@ export function packageFile(file, browser) {
   return file;
 }
 
-export function browserFiles(files, browser) {
+function browserFiles(files, browser) {
   return files.filter((file) => [...sharedLayers, browser].includes(file.split('/', 1)[0]));
 }
 

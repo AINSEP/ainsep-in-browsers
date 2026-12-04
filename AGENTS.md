@@ -42,3 +42,4 @@ The CI workflow runs on pull requests, pushes to `main`, and manual dispatch fro
 | Semgrep rule tests | Expected matches and exceptions for every local rule | Blocking | From `.semgrep/`, run `semgrep --test . --metrics=off --strict --json`. CI checks that each rule has at least one expected match. |
 | Manifest permissions | Changes to generated Chrome and Firefox permissions, content script match patterns, external connections, or web-accessible resources | Blocking | `npm test` in the unit test job |
 | Firefox package lint | Packaging and WebExtension manifest errors | Blocking | `npm run lint:firefox` in the lint job |
+| Knip | Unused files, exports, dependencies and devDependencies | Blocking | `npm run lint:unused` |
