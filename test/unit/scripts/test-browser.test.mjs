@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { selectTestChromium } from '../../../scripts/test-browser.mjs';
+import { appendProbeSource, selectTestChromium } from '../../../scripts/test-browser.mjs';
 
 const mac = process.platform === 'darwin';
 const supported = mac || process.platform === 'linux';
@@ -40,6 +40,8 @@ test('browser tests accept a standalone testing binary and discover the cached P
   const browser = await executable(mac ? join(bundle, 'MacOS', 'Google Chrome for Testing') : join(revision, 'chrome-linux64', 'chrome'));
   if (mac) await writeFile(join(bundle, 'Info.plist'), '<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.google.chrome.for.testing</string></dict></plist>');
   await mkdir(join(root, 'chromium-9876'));
+  await mkdir(join(root, 'chromium-invalid'));
+  await writeFile(join(root, 'chromium-9999'), 'not a directory');
   const previous = process.env.PLAYWRIGHT_BROWSERS_PATH;
   process.env.PLAYWRIGHT_BROWSERS_PATH = root;
   t.after(() => {
@@ -48,4 +50,16 @@ test('browser tests accept a standalone testing binary and discover the cached P
   });
   assert.equal(await selectTestChromium(browser), browser);
   assert.equal(await selectTestChromium(''), browser);
+  await rm(root, { recursive: true });
+  await assert.rejects(selectTestChromium(''), /No Playwright Chromium browser was found/, 'a missing cache reports the configured browser options');
+});
+
+test('smoke coverage stores a probe only when DevTools returns its source', () => {
+  const scripts = [];
+  const probe = { scriptId: '7', functions: [] };
+  appendProbeSource(scripts, probe, undefined);
+  appendProbeSource(scripts, probe, { scriptSource: '' });
+  assert.deepEqual(scripts, [], 'unavailable and empty source are skipped');
+  appendProbeSource(scripts, probe, { scriptSource: 'function probe() {}' });
+  assert.deepEqual(scripts, [{ ...probe, source: 'function probe() {}' }], 'the original probe metadata accompanies its source');
 });

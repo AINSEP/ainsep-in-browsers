@@ -10,7 +10,7 @@ import { once } from 'node:events';
 import { installPlan } from '../../src/companion/install.mjs';
 import { encodeMessage, readMessages } from '../../src/companion/wire.mjs';
 import { platformTools } from '../../src/protocol/capabilities.js';
-import { selectTestChromium } from '../../scripts/test-browser.mjs';
+import { appendProbeSource, selectTestChromium } from '../../scripts/test-browser.mjs';
 
 const executable = await selectTestChromium();
 const coverageFile = process.env.AINSEP_CHROME_COVERAGE;
@@ -79,7 +79,7 @@ function bindCoverageRecorder(send, profiling) {
           functions.some(({ functionName }) => probeNames.has(functionName))) : [];
         for (const probe of probes) {
           const source = await send('Debugger.getScriptSource', { scriptId: probe.scriptId }, sessionId).catch(() => undefined);
-          if (source?.scriptSource) scripts.push({ ...probe, source: source.scriptSource });
+          appendProbeSource(scripts, probe, source);
         }
         contexts.push({ label, scripts });
       } catch (error) {
