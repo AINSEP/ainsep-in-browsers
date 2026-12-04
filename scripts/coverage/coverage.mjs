@@ -20,7 +20,6 @@ import {
   perFileCoverageLine,
   perFileFailures,
   raisedBaseline,
-  raisedPerFile,
   ratchetFailures,
 } from './ratchet.mjs';
 import { packageFile } from '../build-files.mjs';
@@ -164,7 +163,7 @@ async function measureChrome() {
     unmeasuredModules: absent, mappedProbes, unattributedScripts: unmappedScripts - mappedProbes,
     missingContexts, contexts: contexts.map(({ label }) => label),
   }, null, 2) + '\n');
-  return measuredPercentages(map);
+  return map;
 }
 
 try {
@@ -219,19 +218,19 @@ try {
   build.merge(releaseTests);
   writeReport(build, 'release-build');
   measured['release-build'] = measuredPercentages(build);
-  if (values.chrome || values['chrome-data']) measured['chrome-smoke-v8'] = await measureChrome();
+  const chrome = values.chrome || values['chrome-data'] ? await measureChrome() : undefined;
+  if (chrome) measured['chrome-smoke-v8'] = measuredPercentages(chrome);
 
   const perFile = combinedPerFilePercentages(tests, build, root);
   if (values['update-baseline']) {
     baseline = raisedBaseline(measured, baseline);
-    baseline['per-file'] = raisedPerFile(perFile, baseline['per-file']);
     await writeFile(baselineFile, JSON.stringify(baseline, null, 2) + '\n');
     console.log(`Raised the coverage baseline where coverage improved: ${relative(root, baselineFile)}`);
   }
   console.log('\nMeasured coverage (floored)\n' + JSON.stringify(measured, null, 2));
   if (values.check) {
     console.log(perFileCoverageLine(perFile));
-    const failures = [...ratchetFailures(measured, baseline), ...perFileFailures(perFile, baseline['per-file'])];
+    const failures = [...ratchetFailures(measured, baseline), ...perFileFailures(perFile)];
     if (failures.length) {
       console.error('Coverage requirements in scripts/coverage/baseline.json were not met.\n' + failures.join('\n'));
       process.exitCode = 1;

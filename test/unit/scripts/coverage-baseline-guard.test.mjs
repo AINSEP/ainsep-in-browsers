@@ -4,55 +4,53 @@ import { baselineGuardFailures, main } from '../../../scripts/coverage/baseline-
 
 const metrics = { lines: 90, branches: 80, functions: 95, statements: 85 };
 
-test('the baseline guard reports added entries, lowered floors and new ignore directives together', () => {
-  const base = { 'node-runtime': metrics, 'per-file': { 'src/legacy.js': metrics }, 'ignore-directives': 2 };
+test('the baseline guard reports a forbidden key, lowered aggregate floors and new ignore directives together', () => {
+  const base = { 'node-runtime': metrics, 'ignore-directives': 2 };
   const current = {
     'node-runtime': { ...metrics, lines: 89 },
-    'per-file': { 'src/legacy.js': { ...metrics, branches: 79 }, 'src/new.js': metrics },
+    'per-file': { 'src/new.js': metrics },
     'ignore-directives': 3,
   };
 
   assert.deepEqual(
     baselineGuardFailures(base, current),
     [
-      'src/legacy.js: branches floor fell from 80% to 79%.',
-      'src/new.js: added a per-file baseline entry.',
+      'per-file floors are no longer allowed; every file must reach 100%',
       'node-runtime: lines floor fell from 90% to 89%.',
       'ignore-directives: count increased from 2 to 3.',
     ],
-    'each regression names the affected file, report or count and describes the change',
+    'each regression names the forbidden key, aggregate report or ignore count',
   );
 });
 
-test('the baseline guard allows higher floors, removed per-file entries and fewer ignore directives', () => {
+test('the baseline guard allows higher floors, removal of the legacy per-file map and fewer ignore directives', () => {
   const base = {
     'release-build': metrics,
-    'per-file': { 'src/legacy.js': metrics, 'src/complete.js': metrics },
+    'per-file': { 'src/legacy.js': metrics },
     'ignore-directives': 2,
   };
   const current = {
     'release-build': { ...metrics, lines: 91 },
-    'per-file': { 'src/legacy.js': { ...metrics, branches: 81 } },
     'ignore-directives': 1,
   };
 
-  assert.deepEqual(baselineGuardFailures(base, current), [], 'removed per-file entries and stronger floors pass');
-  assert.deepEqual(baselineGuardFailures(base, base), [], 'unchanged baseline values pass');
+  assert.deepEqual(baselineGuardFailures(base, current), [], 'removing the legacy key and raising floors pass');
+  assert.deepEqual(baselineGuardFailures(current, current), [], 'an unchanged valid baseline passes');
 });
 
-test('the baseline guard rejects removal of individual floors', () => {
+test('the baseline guard rejects removal of aggregate metrics and reports', () => {
   const base = {
+    'node-runtime': metrics,
     'release-build': metrics,
-    'per-file': { 'src/legacy.js': metrics },
   };
   const current = {
-    'per-file': { 'src/legacy.js': { lines: 90, functions: 95, statements: 85 } },
+    'node-runtime': { lines: 90, functions: 95, statements: 85 },
   };
 
   assert.deepEqual(
     baselineGuardFailures(base, current),
     [
-      'src/legacy.js: branches floor of 80% was removed.',
+      'node-runtime: branches floor of 80% was removed.',
       'release-build: lines floor of 90% was removed.',
       'release-build: branches floor of 80% was removed.',
       'release-build: functions floor of 95% was removed.',
@@ -62,27 +60,28 @@ test('the baseline guard rejects removal of individual floors', () => {
   );
 });
 
-test('the baseline guard lets the first per-file map seed entries but still counts ignore directives', () => {
+test('the baseline guard treats absent ignore counts as zero', () => {
   const base = { 'release-build': metrics };
-  const current = { ...base, 'per-file': { 'src/new.js': metrics }, 'ignore-directives': 1 };
+  const current = { ...base, 'ignore-directives': 1 };
 
   assert.deepEqual(
     baselineGuardFailures(base, current),
     ['ignore-directives: count increased from 0 to 1.'],
-    'a base branch without a per-file map allows the initial seed, and absent directives count as zero',
+    'a missing base count leaves no allowance for additional directives',
   );
   assert.deepEqual(baselineGuardFailures(base, base), [], 'absent tracking fields on both sides pass');
 });
 
-test('the baseline guard rejects added entries once the base branch has a per-file map', () => {
-  const base = { 'release-build': metrics, 'per-file': {} };
-  const current = { ...base, 'per-file': { 'src/new.js': metrics } };
-
-  assert.deepEqual(
-    baselineGuardFailures(base, current),
-    ['src/new.js: added a per-file baseline entry.'],
-    'an empty per-file map on the base branch allows no new entries',
-  );
+test('the baseline guard rejects an empty per-file map with or without a legacy map on the base branch', () => {
+  const base = { 'release-build': metrics };
+  const current = { ...base, 'per-file': {} };
+  for (const previous of [base, current]) {
+    assert.deepEqual(
+      baselineGuardFailures(previous, current),
+      ['per-file floors are no longer allowed; every file must reach 100%'],
+      'the current baseline must omit the key regardless of the base branch',
+    );
+  }
 });
 
 test('the guard CLI reads the base via git and reports only regressions', () => {
@@ -124,7 +123,9 @@ test('the guard CLI reads the base via git and reports only regressions', () => 
   assert.equal(process.exitCode, 1, 'regressions fail the CLI');
   assert.deepEqual(
     errors,
-    ['Coverage baseline regressed relative to origin/topic.\nnew.mjs: added a per-file baseline entry.'],
-    'the diagnostic reports the selected ref and the failing floor',
+    [
+      'Coverage baseline regressed relative to origin/topic.\nper-file floors are no longer allowed; every file must reach 100%',
+    ],
+    'the diagnostic reports the selected ref and the forbidden key',
   );
 });

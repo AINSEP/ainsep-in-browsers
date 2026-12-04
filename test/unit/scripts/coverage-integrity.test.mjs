@@ -15,6 +15,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Linter } from 'eslint';
 import { coverageExclusions, releaseSources, runtimeFiles } from '../../../scripts/coverage/inventory.mjs';
+import { parseBaseline } from '../../../scripts/coverage/ratchet.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const linter = new Linter();
@@ -45,7 +46,7 @@ function ignoreDirectives(source, file) {
 }
 
 test('coverage-ignore directives require reasons and their count must match the baseline', () => {
-  const baseline = JSON.parse(readFileSync(join(root, 'scripts/coverage/baseline.json'), 'utf8'));
+  const baseline = parseBaseline(readFileSync(join(root, 'scripts/coverage/baseline.json'), 'utf8'));
   const files = ['src', 'apps', 'scripts'].flatMap((directory) => filesIn(join(root, directory)));
   const directives = files
     .filter((file) => /\.[cm]?js$/.test(file))

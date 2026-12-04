@@ -12,15 +12,12 @@ function loweredFloors(name, base, current) {
 }
 
 export function baselineGuardFailures(base, current) {
-  // A base branch without a per-file map predates per-file floors, so this change seeds them.
-  const seeding = !Object.hasOwn(base, 'per-file');
-  const baseFiles = base['per-file'] ?? {};
-  const currentFiles = seeding ? {} : (current['per-file'] ?? {});
-  const failures = Object.entries(currentFiles).flatMap(([file, floor]) => {
-    if (!Object.hasOwn(baseFiles, file)) return [`${file}: added a per-file baseline entry.`];
-    return loweredFloors(file, baseFiles[file], floor);
-  });
+  const failures = [];
+  if (Object.hasOwn(current, 'per-file')) {
+    failures.push('per-file floors are no longer allowed; every file must reach 100%');
+  }
 
+  // A base branch from before the 100% requirement may still have a per-file map.
   for (const [name, floors] of Object.entries(base)) {
     if (name === 'per-file' || name === 'ignore-directives') continue;
     failures.push(...loweredFloors(name, floors, current[name]));

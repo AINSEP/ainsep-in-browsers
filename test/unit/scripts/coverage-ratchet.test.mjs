@@ -13,13 +13,13 @@ import {
   perFileFailures,
   perFilePercentages,
   raisedBaseline,
-  raisedPerFile,
   ratchetFailures,
 } from '../../../scripts/coverage/ratchet.mjs';
 
 const summary = (counts) => ({ getCoverageSummary: () => counts });
 const counts = (covered, total) => ({ covered, total });
 const fullCoverage = { lines: 100, branches: 100, functions: 100, statements: 100 };
+const fullBaseline = { 'node-runtime': fullCoverage, 'release-build': fullCoverage, 'ignore-directives': 0 };
 
 function statementCoverage(path, hits) {
   const location = { start: { line: 1, column: 0 }, end: { line: 1, column: 1 } };
@@ -90,15 +90,44 @@ test('aggregate and per-file percentages preserve exact hundredths', () => {
   );
 });
 
-test('the coverage baseline must include a per-file map', () => {
-  const baseline = { 'per-file': {} };
-  assert.deepEqual(parseBaseline(JSON.stringify(baseline)), baseline, 'an empty per-file map is valid');
+test('the coverage baseline forbids any per-file key', () => {
+  assert.deepEqual(parseBaseline(JSON.stringify(fullBaseline)), fullBaseline, '100% aggregate floors are valid');
 
-  for (const source of ['{}', 'null']) {
+  const maps = [{}, null, { 'src/legacy.js': { ...fullCoverage, branches: 97.5 } }];
+  for (const map of maps) {
     assert.throws(
-      () => parseBaseline(source),
-      { message: 'Coverage baseline in scripts/coverage/baseline.json must include a "per-file" key.' },
-      `a baseline containing ${source} reports the missing key`,
+      () => parseBaseline(JSON.stringify({ ...fullBaseline, 'per-file': map })),
+      { message: 'per-file floors are no longer allowed; every file must reach 100%' },
+      `the per-file key is rejected with value ${JSON.stringify(map)}`,
+    );
+  }
+});
+
+test('both required aggregate reports must record every floor at 100%', () => {
+  for (const report of ['node-runtime', 'release-build']) {
+    for (const metric of Object.keys(fullCoverage)) {
+      const baseline = { ...fullBaseline, [report]: { ...fullCoverage, [metric]: 99.99 } };
+      assert.throws(
+        () => parseBaseline(JSON.stringify(baseline)),
+        { message: `${report}: ${metric} baseline floor must be 100%.` },
+        `a sub-100% ${metric} floor for ${report} is rejected`,
+      );
+    }
+  }
+});
+
+test('required aggregate floors must be present and numeric', () => {
+  const invalid = [
+    null,
+    {},
+    { ...fullBaseline, 'node-runtime': { branches: 100, functions: 100, statements: 100 } },
+    { ...fullBaseline, 'node-runtime': { ...fullCoverage, lines: '100' } },
+  ];
+  for (const baseline of invalid) {
+    assert.throws(
+      () => parseBaseline(JSON.stringify(baseline)),
+      { message: 'node-runtime: lines baseline floor must be 100%.' },
+      `the baseline must specify a numeric floor for each metric: ${JSON.stringify(baseline)}`,
     );
   }
 });
@@ -108,12 +137,18 @@ test('the ratchet reports each metric below its baseline and each report without
   assert.deepEqual(
     ratchetFailures({ node: { lines: 74.39, branches: 67, functions: 73.51, statements: 71.18 } }, baseline),
     [],
+    'coverage at or above each aggregate floor passes',
   );
   assert.deepEqual(
     ratchetFailures({ node: { lines: 74.38, branches: 66.92, functions: 73.5, statements: 71.18 } }, baseline),
     ['node: lines fell to 74.38% from the 74.39% baseline.', 'node: functions fell to 73.5% from the 73.51% baseline.'],
+    'each regressed aggregate metric reports its actual value and floor',
   );
-  assert.match(ratchetFailures({ chrome: baseline.node }, baseline)[0], /^chrome: no baseline recorded/);
+  assert.match(
+    ratchetFailures({ chrome: baseline.node }, baseline)[0],
+    /^chrome: no baseline recorded/,
+    'a report needs an aggregate baseline',
+  );
 });
 
 test('updating the baseline only raises it and adds new reports', () => {
@@ -122,11 +157,15 @@ test('updating the baseline only raises it and adds new reports', () => {
     node: { lines: 71, branches: 59, functions: 80, statements: 50 },
     chrome: { lines: 1, branches: 2, functions: 3, statements: 4 },
   };
-  assert.deepEqual(raisedBaseline(measured, baseline), {
-    node: { lines: 71, branches: 60, functions: 80, statements: 50 },
-    chrome: { lines: 1, branches: 2, functions: 3, statements: 4 },
-  });
-  assert.equal(baseline.node.lines, 70);
+  assert.deepEqual(
+    raisedBaseline(measured, baseline),
+    {
+      node: { lines: 71, branches: 60, functions: 80, statements: 50 },
+      chrome: { lines: 1, branches: 2, functions: 3, statements: 4 },
+    },
+    'aggregate updates raise floors where possible and record new reports',
+  );
+  assert.equal(baseline.node.lines, 70, 'aggregate updates leave the original baseline intact');
 });
 
 test('updating the aggregate baseline fills missing metrics in a recorded report', () => {
@@ -140,12 +179,13 @@ test('updating the aggregate baseline fills missing metrics in a recorded report
 });
 
 test('the recorded baseline covers the Node runtime and release builder reports', async () => {
-  const baseline = JSON.parse(
+  const baseline = parseBaseline(
     await readFile(new URL('../../../scripts/coverage/baseline.json', import.meta.url), 'utf8'),
   );
   for (const report of ['node-runtime', 'release-build']) {
-    assert.deepEqual(Object.keys(baseline[report]).sort(), ['branches', 'functions', 'lines', 'statements']);
+    assert.deepEqual(baseline[report], fullCoverage, `${report} records exactly the four required floors at 100%`);
   }
+  assert.equal(baseline['ignore-directives'], 0, 'the tracked ignore count is zero');
 });
 
 test('per-file percentages use repo-relative paths and preserve all four metrics', () => {
@@ -199,27 +239,23 @@ test('combined per-file percentages keep both reports and use release results fo
   );
 });
 
-test('per-file checks require full coverage unless a file has a recorded floor', () => {
-  const floor = { lines: 90, branches: 99.99, functions: 85, statements: 0 };
-  const releaseFloor = { ...floor, lines: 99, branches: 97 };
+test('every file must reach 100% on every metric', () => {
   const measured = {
     'src/complete.js': fullCoverage,
-    'src/legacy.js': { ...floor, branches: 99.98, functions: 84 },
+    'src/legacy.js': { ...fullCoverage, branches: 97.5, functions: 84 },
     'src/new.js': { ...fullCoverage, statements: 99.99 },
-    'scripts/release.mjs': { ...releaseFloor, lines: 100, branches: 98 },
+    'scripts/release.mjs': { ...fullCoverage, lines: 98 },
   };
-  const floors = { 'src/legacy.js': floor, 'scripts/release.mjs': releaseFloor };
 
   assert.deepEqual(
-    perFileFailures(measured, floors),
+    perFileFailures(measured),
     [
-      'src/legacy.js: branches coverage is 99.98%, below the 99.99% per-file floor.',
-      'src/legacy.js: functions coverage is 84%, below the 85% per-file floor.',
-      'src/new.js: statements coverage is 99.99%, below the 100% per-file floor.',
-      'scripts/release.mjs: lines rose to 100% from the 99% floor. Run npm run test:coverage:baseline or set the floor to 100.',
-      'scripts/release.mjs: branches rose to 98% from the 97% floor. Run npm run test:coverage:baseline or set the floor to 98.',
+      'src/legacy.js: branches coverage is 97.5%; every file must reach 100%.',
+      'src/legacy.js: functions coverage is 84%; every file must reach 100%.',
+      'src/new.js: statements coverage is 99.99%; every file must reach 100%.',
+      'scripts/release.mjs: lines coverage is 98%; every file must reach 100%.',
     ],
-    'both inventories report each metric below or above its floor',
+    'the failures identify each incomplete file, metric, and percentage',
   );
   const { 'src/complete.js': complete, ...incomplete } = measured;
   assert.equal(
@@ -234,23 +270,16 @@ test('per-file checks require full coverage unless a file has a recorded floor',
   );
 });
 
-test('per-file checks reject fully covered and stale entries', () => {
-  const floor = { lines: 90, branches: 80, functions: 70, statements: 95 };
-  const failures = perFileFailures(
-    { 'src/complete.js': fullCoverage, 'src/unchanged.js': floor },
-    { 'src/complete.js': floor, 'src/missing.js': floor, 'src/unchanged.js': floor },
-  );
+test('per-file checks pass for files with full coverage and reports with no files', () => {
   assert.deepEqual(
-    failures,
-    [
-      'src/complete.js: reached 100% on all metrics. Remove its entry from the per-file baseline.',
-      'src/missing.js: stale per-file baseline entry. The file is no longer measured.',
-    ],
-    'only still-measured files below full coverage can keep a floor',
+    perFileFailures({ 'src/complete.js': fullCoverage }),
+    [],
+    'a fully covered file has no per-file failures',
   );
+  assert.deepEqual(perFileFailures({}), [], 'an empty report has no per-file failures');
 });
 
-test('per-file floors must record exactly four numeric metrics from zero to 100 with one below 100', () => {
+test('per-file floors are forbidden regardless of their shape or coverage', () => {
   const floor = { lines: 90, branches: 80, functions: 70, statements: 95 };
   const invalidEntries = {
     null: null,
@@ -265,42 +294,27 @@ test('per-file floors must record exactly four numeric metrics from zero to 100 
     aboveFull: { ...floor, statements: 101 },
     nonFinite: { ...floor, statements: NaN },
   };
-  const detail =
-    'invalid per-file baseline entry. Expected exactly lines, branches, functions, and statements, each a number from 0 to 100, with at least one below 100.';
-
   for (const [kind, entry] of Object.entries(invalidEntries)) {
-    const file = `src/${kind}.js`;
-    assert.deepEqual(perFileFailures({ [file]: floor }, { [file]: entry }), [`${file}: ${detail}`], `rejects ${kind}`);
+    const baseline = { ...fullBaseline, 'per-file': { [`src/${kind}.js`]: entry } };
+    assert.throws(
+      () => parseBaseline(JSON.stringify(baseline)),
+      { message: 'per-file floors are no longer allowed; every file must reach 100%' },
+      `rejects the map with a ${kind} entry`,
+    );
   }
-  const partial = { ...floor, functions: 100 };
-  assert.deepEqual(
-    perFileFailures({ 'src/partial.js': partial }, { 'src/partial.js': partial }),
-    [],
-    'a floor may record 100% for some metrics while another metric is still below 100%',
-  );
-  assert.deepEqual(
-    perFileFailures({}, { 'src/stale.js': null }),
-    [`src/stale.js: ${detail}`],
-    'an invalid entry still names its file when the file has no measurements',
-  );
 });
 
-test('updating per-file floors only raises listed metrics and drops fully covered files', () => {
-  const floor = { lines: 90, branches: 80, functions: 70, statements: 95 };
-  const floors = { 'src/legacy.js': floor, 'src/complete.js': floor, 'src/missing.js': floor };
+test('updating the aggregate baseline preserves the 100% floors and ignore count', () => {
+  const baseline = { ...fullBaseline, 'ignore-directives': 2 };
   const measured = {
-    'src/legacy.js': { lines: 100, branches: 75, functions: 70, statements: 96 },
-    'src/complete.js': fullCoverage,
-    'src/new.js': floor,
+    'node-runtime': { ...fullCoverage, branches: 99.99 },
+    'release-build': { ...fullCoverage, functions: 95 },
   };
+  const next = raisedBaseline(measured, baseline);
   assert.deepEqual(
-    raisedPerFile(measured, floors),
-    { 'src/legacy.js': { lines: 100, branches: 80, functions: 70, statements: 96 }, 'src/missing.js': floor },
-    'regressions keep their floors, new files gain no entry, and missing files remain for the stale-entry check',
+    next,
+    baseline,
+    'updating with regressed measurements keeps all floors, leaves the ignore count intact, and creates no file floors',
   );
-  assert.deepEqual(
-    floors,
-    { 'src/legacy.js': floor, 'src/complete.js': floor, 'src/missing.js': floor },
-    'updates leave the input floors intact',
-  );
+  assert.notEqual(next, baseline, 'aggregate updates leave the input baseline intact');
 });
