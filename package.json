@@ -21,6 +21,7 @@
     "lint:prune": "eslint . --prune-suppressions",
     "lint:firefox": "node scripts/release.mjs",
     "lint:unused": "knip",
+    "typecheck": "tsc -p tsconfig.json",
     "format": "prettier --write \"**/*.{js,mjs,json,yml}\"",
     "format:check": "prettier --check \"**/*.{js,mjs,json,yml}\""
   },
