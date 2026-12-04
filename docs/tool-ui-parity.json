@@ -1,0 +1,130 @@
+[
+  {
+    "tool": "browser_request_tab",
+    "ui": "Activate the page to share. In the sidebar's Tab sharing requested card, choose Share with MCP session or Transfer to MCP session for the requesting session. Grant site access if prompted."
+  },
+  {
+    "tool": "browser_list_tabs",
+    "reason": "The sidebar shows ownership for the current tab under Settings > Current tab. It has no combined list of tabs shared with a session."
+  },
+  {
+    "tool": "browser_snapshot",
+    "ui": "Share the tab with the sidebar and choose Settings > Current tab > Inspect to open the Page outline. Read the page directly for rendered text. The outline displays control roles and labels without the MCP element references."
+  },
+  {
+    "tool": "browser_extract",
+    "reason": "Read or copy the titles, text, headings, links, and tables directly from the page. The sidebar has no control for assembling named fields from a page, element, or frame."
+  },
+  {
+    "tool": "browser_click",
+    "ui": "Click, double-click, or right-click the target control directly on the page."
+  },
+  {
+    "tool": "browser_type",
+    "ui": "Focus the text field, select its contents, and type the replacement without submitting the form."
+  },
+  {
+    "tool": "browser_press",
+    "ui": "Focus the target control and press the key or key combination on the keyboard."
+  },
+  {
+    "tool": "browser_scroll",
+    "ui": "Use the wheel, trackpad, or scrollbar over the page or the appropriate scrollable area."
+  },
+  {
+    "tool": "browser_history",
+    "ui": "Use the browser's Back, Forward, or Reload button while staying on the shared origin."
+  },
+  {
+    "tool": "browser_select",
+    "ui": "Open the dropdown on the page and select the option by its displayed label."
+  },
+  {
+    "tool": "browser_fill_form",
+    "ui": "Check the target fields, then enter text, select options, or set checkboxes directly on the page in order."
+  },
+  {
+    "tool": "browser_list_attachments",
+    "ui": "Activate the shared tab and look for the staged filenames next to Clear files under Settings > Current tab. File IDs are used by the MCP session."
+  },
+  {
+    "tool": "browser_upload",
+    "ui": "Use the website's file picker to choose the files directly. The website controls when the upload starts. Use Settings > Current tab > Attach files to stage files for an agent-assisted upload."
+  },
+  {
+    "tool": "browser_screenshot",
+    "ui": "In Chrome, share the tab with the sidebar, choose Settings > Current tab > Screenshot, and review the masked viewport preview. Choose Allow once to see the approved image in Chat, where Download screenshot saves it. Region, element, and full-page capture have no dedicated sidebar controls."
+  },
+  {
+    "tool": "browser_pointer",
+    "ui": "On the live page, move the pointer to the location shown in the screenshot and click, double-click, right-click, hover, or drag directly. The sidebar preview shows the proposed location for an agent-requested gesture."
+  },
+  {
+    "tool": "browser_handoff",
+    "ui": "When the session requests a handoff, read the Your input is needed card, complete the step in the active tab, then choose Resume session. The card is the visible indication that the tab is paused."
+  },
+  {
+    "tool": "browser_navigate",
+    "ui": "Follow a link or enter the desired URL on the shared origin in the address bar of the same tab."
+  },
+  {
+    "tool": "browser_hover",
+    "ui": "Move the pointer over the target element without clicking."
+  },
+  {
+    "tool": "browser_drag",
+    "ui": "Drag the source element onto the destination element in the same tab."
+  },
+  {
+    "tool": "browser_check",
+    "ui": "Look at the current checkbox or switch state and toggle it on the page if needed."
+  },
+  {
+    "tool": "browser_find",
+    "ui": "Use the browser's Find in page for visible text or inspect the shared page in the sidebar to look for controls by label."
+  },
+  {
+    "tool": "browser_element",
+    "ui": "Look at the control and its state directly, or choose Inspect in the sidebar for its role and label. Hover over a link to see its destination in the browser."
+  },
+  {
+    "tool": "browser_wait",
+    "ui": "Watch the page for the control or text to appear or disappear. Use Find in page to check whether known text is present."
+  },
+  {
+    "tool": "browser_verify",
+    "ui": "Check the control's visibility, availability, checked state, or displayed value on the page. Use Find in page to check for literal text."
+  },
+  {
+    "tool": "browser_page_metrics",
+    "reason": "The sidebar has no aggregate page metrics view. Browser developer tools expose timing, viewport, and resource information in separate views."
+  },
+  {
+    "tool": "browser_tab",
+    "ui": "Open a link on the shared site in a new tab, select an existing shared tab in the tab strip, or close it with the tab's close button."
+  },
+  {
+    "tool": "browser_dialog",
+    "ui": "Read the browser's alert, confirmation, or prompt when it appears. Enter prompt text if needed, then accept or dismiss the dialog. Starting or stopping a programmatic watch has no sidebar control."
+  },
+  {
+    "tool": "browser_diagnostics",
+    "reason": "The sidebar has no control to take a bounded sample of console and network activity. Users can observe these events directly in Chrome's Console and Network developer tools."
+  },
+  {
+    "tool": "browser_pdf",
+    "ui": "Open the browser's Print dialog for the page, choose Save as PDF, and save the file locally."
+  },
+  {
+    "tool": "browser_download",
+    "ui": "Open the file's URL on the same site to download it, or use Save link as on a link to the file."
+  },
+  {
+    "tool": "browser_batch",
+    "reason": "Users can perform the steps in order or replay a saved workflow for supported actions. The sidebar has no control to submit an ad hoc batch of tool reads and writes."
+  },
+  {
+    "tool": "browser_release_tab",
+    "ui": "Activate the shared tab, then choose Settings > Current tab > Release in the sidebar."
+  }
+]
