@@ -72,20 +72,9 @@ async function retry(check, description, attempts = 160) {
   throw new Error(`Timed out waiting for ${description}.`, { cause: lastError });
 }
 
-async function loopbackDevTools(profile) {
-  const [port, path] = (await retry(() => readFile(join(profile, 'DevToolsActivePort'), 'utf8'), 'Chrome startup', 480)).trim().split('\n');
-  assert.match(String(port), /^\d+$/);
-  assert.match(String(path), /^\/devtools\/browser\/[a-f0-9-]+$/);
-  const socket = new WebSocket(`ws://127.0.0.1:${port}${path}`);
-  try {
-    await once(socket, 'open', { signal: AbortSignal.timeout(30_000) });
-  } catch (error) {
-    socket.close();
-    throw new Error('Chrome did not open the isolated test debugging connection.', { cause: error });
-  }
+function bindDevToolsSocket(socket, observers) {
   let id = 0;
   const pending = new Map();
-  const observers = new Map();
   socket.addEventListener('close', () => {
     for (const { reject, timer } of pending.values()) {
       clearTimeout(timer);
@@ -117,6 +106,22 @@ async function loopbackDevTools(profile) {
     pending.set(key, { method, resolve, reject, timer });
     socket.send(JSON.stringify({ id: key, method, params, sessionId }));
   });
+  return send;
+}
+
+async function loopbackDevTools(profile) {
+  const [port, path] = (await retry(() => readFile(join(profile, 'DevToolsActivePort'), 'utf8'), 'Chrome startup', 480)).trim().split('\n');
+  assert.match(String(port), /^\d+$/);
+  assert.match(String(path), /^\/devtools\/browser\/[a-f0-9-]+$/);
+  const socket = new WebSocket(`ws://127.0.0.1:${port}${path}`);
+  try {
+    await once(socket, 'open', { signal: AbortSignal.timeout(30_000) });
+  } catch (error) {
+    socket.close();
+    throw new Error('Chrome did not open the isolated test debugging connection.', { cause: error });
+  }
+  const observers = new Map();
+  const send = bindDevToolsSocket(socket, observers);
   async function attach(targetId) {
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
     const command = (method, params) => send(method, params, sessionId);
@@ -174,6 +179,15 @@ async function captureWindow(pid, path) {
     return true;
   } catch {
     return false;
+  }
+}
+
+async function stopLaunchedBrowser(profile) {
+  const { stdout } = await runFile('/bin/ps', ['-axo', 'pid=,command=']).catch(() => ({ stdout: '' }));
+  const owned = stdout.split('\n').find((line) => line.includes(`--user-data-dir=${profile} `) && line.includes(chromeBinary + ' '));
+  const pid = Number(owned?.trim().split(/\s+/, 1)[0]);
+  if (pid) {
+    try { process.kill(pid, 'SIGTERM'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
   }
 }
 
@@ -382,12 +396,7 @@ try {
     browser.kill('SIGTERM');
     await Promise.race([once(browser, 'exit'), delay(1500)]);
   } else if (values['launch-services']) {
-    const { stdout } = await runFile('/bin/ps', ['-axo', 'pid=,command=']).catch(() => ({ stdout: '' }));
-    const owned = stdout.split('\n').find((line) => line.includes(`--user-data-dir=${profile} `) && line.includes(chromeBinary + ' '));
-    const pid = Number(owned?.trim().split(/\s+/, 1)[0]);
-    if (pid) {
-      try { process.kill(pid, 'SIGTERM'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
-    }
+    await stopLaunchedBrowser(profile);
   }
   if (mcp?.exitCode === null && mcp.signalCode === null) mcp.kill('SIGTERM');
   protocol?.close();
