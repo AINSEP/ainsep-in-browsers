@@ -5,7 +5,7 @@ const littleEndian = endianness() === 'LE';
 
 export function encodeMessage(message, native = false) {
   const bytes = Buffer.from(JSON.stringify(message));
-  if (!bytes.length || bytes.length > maxMessageBytes) throw new Error('Ainsep message exceeds the size limit.');
+  if (bytes.length > maxMessageBytes) throw new Error('Ainsep message exceeds the size limit.');
   if (!native) return Buffer.concat([bytes, Buffer.from('\n')]);
   const header = Buffer.alloc(4);
   if (littleEndian) header.writeUInt32LE(bytes.length);

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { maxMessageBytes } from '../../../src/protocol/tools.js';
+import { syncBuiltinESMExports } from 'node:module';
+import os from 'node:os';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { encodeMessage, readMessages } from '../../../src/companion/wire.mjs';
+import { maxMessageBytes } from '../../../src/protocol/tools.js';
 
 test('the bridge decodes fragmented native and newline frames and joined frames', () => {
   for (const native of [true, false]) {
@@ -34,4 +36,46 @@ test('the bridge rejects overlong, empty and invalid frames and stops consuming 
     assert.equal(errors.length, 1);
     assert.match(errors[0].message, expected);
   }
+});
+
+test('the native bridge uses the host byte order for both encoding and decoding', async (t) => {
+  const opposite = os.endianness() === 'LE' ? 'BE' : 'LE';
+  const endianness = t.mock.method(os, 'endianness', () => opposite);
+  syncBuiltinESMExports();
+  try {
+    const wire = await import('../../../src/companion/wire.mjs?opposite-byte-order');
+    const message = { id: 1 };
+    const payload = Buffer.from(JSON.stringify(message));
+    const header = opposite === 'BE' ? [0, 0, 0, payload.length] : [payload.length, 0, 0, 0];
+    const frame = Buffer.concat([Buffer.from(header), payload]);
+    assert.deepEqual(wire.encodeMessage(message, true), frame, 'the header stores the payload length in host order');
+
+    const stream = new PassThrough();
+    const messages = [];
+    wire.readMessages(stream, {
+      native: true,
+      onMessage: (decoded) => messages.push(decoded),
+      onError: (error) => assert.fail(error.message),
+    });
+    stream.end(frame);
+    assert.deepEqual(messages, [message], 'the reader accepts an independently encoded header in host order');
+  } finally {
+    endianness.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test('newline frames accept JSON null and reject an oversized complete frame', () => {
+  const stream = new PassThrough();
+  const messages = [];
+  const errors = [];
+  readMessages(stream, { onMessage: (message) => messages.push(message), onError: (error) => errors.push(error) });
+  stream.write(encodeMessage(null));
+  stream.end(Buffer.from(`"${'x'.repeat(maxMessageBytes)}"\n`));
+  assert.deepEqual(messages, [null], 'JSON null is a nonempty frame');
+  assert.deepEqual(
+    errors.map(({ message }) => message),
+    ['Invalid Ainsep message length.'],
+    'a delimited frame above the limit is rejected before parsing',
+  );
 });
