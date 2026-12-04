@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { bindWorkflowPanel } from '../../../../src/core/panel/workflow-panel.js';
 
+test('workflow binding requires a document in its options', () => {
+  assert.throws(() => bindWorkflowPanel({}), TypeError, 'Binding workflow controls requires a document');
+});
+
 const permissions = { async request() { return false; } };
 
 class Element {

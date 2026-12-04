@@ -1,0 +1,420 @@
+// jsdom supplies the DOM from the Firefox panel markup with scripts inactive.
+// These controls do not need layout stubs. Visibility, file reads, and timers are controlled by the tests.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { panel } from '../../../fixtures/firefox-panel.mjs';
+import { ownedTab, panelState, settle } from '../../../fixtures/panel-dom.mjs';
+import { maxAttachmentBytes } from '../../../../src/protocol/limits.js';
+
+test('panel startup requires a window in its options', async () => {
+  const { startPanel } = await import('../../../../src/core/panel/panel-core.js?missing-window');
+  assert.throws(() => startPanel({}), TypeError, 'Without window options, the panel cannot read its document');
+});
+
+test('coalesces refreshes, handles invalid window IDs, and retries a timed-out state request', async (t) => {
+  const currentWindow = t.mock.fn(async () => ({ id: 7 }));
+  currentWindow.mock.mockImplementationOnce(async () => undefined);
+  currentWindow.mock.mockImplementationOnce(async () => ({ id: 0 }), 1);
+  const ui = await panel(t, { ports: { ui: { currentWindow } } });
+  ui.focus();
+  assert.equal(await ui.clock.run(30), 1, 'Startup and focus share one timer');
+  assert.equal(ui.text('browser-status-message'), 'AINSEP could not identify this browser window.', 'Missing window');
+  assert.equal(ui.node('connect').disabled, true, 'A failed startup disables companion controls');
+  assert.equal(ui.node('task-prompts').hidden, false, 'Window errors are surfaced above the panes');
+
+  ui.click('retry-browser-status');
+  await ui.clock.run(30);
+  assert.equal(ui.channels.length, 0, 'A zero window ID never opens a channel');
+  ui.env.respond = () => undefined;
+  ui.click('retry-browser-status');
+  await ui.clock.run(30);
+  const initial = ui.messages.at(-1);
+  assert.equal(initial.windowId, 7, 'State requests carry the resolved window ID');
+  assert.equal(ui.node('retry-browser-status').disabled, true, 'Retry is disabled while waiting for state');
+  ui.channels[0].receive({ id: 'unknown', result: 'ignore' });
+  ui.channels[0].receive({ event: 'changed' });
+  ui.focus();
+  assert.equal(await ui.clock.run(30), 0, 'Concurrent refresh triggers queue a follow-up');
+  await ui.clock.run(6500);
+  assert.deepEqual(ui.commands(), [{ type: 'cancel', callId: initial.id }], 'Timeout cancels the exact state request');
+  assert.equal(
+    ui.text('browser-status-message'),
+    'The AINSEP background did not respond.',
+    'Timeout gets its own notice',
+  );
+  assert.equal(ui.node('retry-browser-status').disabled, false, 'Retry is restored when the request settles');
+  ui.channels[0].receive({ id: initial.id, result: panelState({ active: undefined }) });
+  ui.env.respond = ui.defaultReply;
+  assert.equal(await ui.clock.run(30), 1, 'Queued changes dispatch one follow-up');
+  assert.equal(ui.text('tab-title'), 'Fixture tab', 'The retry renders current state');
+  assert.equal(ui.node('browser-status-error').hidden, true, 'A late reply and recovered state leave no error');
+  assert.equal(currentWindow.mock.callCount(), 3, 'Only valid window IDs are cached for the life of the panel');
+
+  ui.visibility(false);
+  ui.clock.tickInterval(12_000);
+  assert.equal(await ui.clock.run(30), 0, 'Hidden panels skip visibility and interval refreshes');
+  ui.visibility(true);
+  assert.equal(await ui.clock.run(30), 1, 'Becoming visible refreshes the panel');
+  ui.clock.tickInterval(12_000);
+  assert.equal(await ui.clock.run(30), 1, 'The interval refreshes a visible panel');
+});
+
+test('an already timed-out state request never opens a channel', async (t) => {
+  const ui = await panel(t);
+  ui.clock.timeout.mock.mockImplementation(() => AbortSignal.abort(new DOMException('Timed out', 'TimeoutError')));
+  await ui.clock.run(30);
+  assert.deepEqual(ui.channels, [], 'An expired signal prevents the panel from posting the request');
+  assert.equal(
+    ui.text('browser-status-message'),
+    'The AINSEP background did not respond.',
+    'The panel still reports the timeout',
+  );
+});
+
+test('drops stale tab details on state errors and reconnects after a restart', async (t) => {
+  const ui = await panel(t);
+  await ui.clock.run(30);
+  ui.env.respond = ({ type }) => (type === 'state' ? { error: 'State rejected' } : undefined);
+  await ui.refresh(panelState());
+  assert.equal(ui.text('browser-status-message'), 'State rejected', 'Background error text is preserved');
+  assert.equal(ui.text('tab-title'), 'Browser status unavailable', 'A stale title is replaced');
+  assert.equal(ui.node('inspect').disabled, true, 'Failed refresh removes access to the previous tab outline');
+  assert.equal(ui.node('workflow-unavailable').hidden, false, 'Failed refresh marks workflow state unavailable');
+  ui.env.respond = ui.defaultReply;
+  await ui.refresh(panelState());
+
+  ui.env.respond = () => undefined;
+  ui.click('release');
+  const request = ui.messages.at(-1);
+  const first = ui.channels[0];
+  first.close();
+  await settle();
+  assert.deepEqual(ui.commands(), [{ type: 'release', tabId: 17 }], 'Release uses the active tab');
+  assert.equal(
+    ui.text('notice'),
+    'Ainsep restarted. Share the tab again.',
+    'Closing a channel rejects pending actions',
+  );
+  ui.env.respond = ui.defaultReply;
+  assert.equal(await ui.clock.run(30), 1, 'A close schedules reconnection');
+  assert.equal(ui.channels.length, 2, 'Recovery connects a fresh channel');
+  first.close();
+  first.receive({ id: request.id, result: {} });
+  assert.equal(await ui.clock.run(30), 0, 'A stale channel cannot schedule another reconnect');
+  ui.click('connect');
+  await settle();
+  assert.equal(ui.messages.at(-1).type, 'connect', 'The recovered channel can still send commands');
+  assert.equal(ui.node('notice').hidden, true, 'A new action clears the restart notice');
+
+  ui.env.respond = ({ type }) => {
+    if (type === 'release') throw new Error('Post failed');
+    return ui.defaultReply({ type });
+  };
+  ui.click('release');
+  await settle();
+  assert.equal(ui.text('notice'), 'Post failed', 'Posting errors are shown without a background reply');
+});
+
+test('switches panes and sends share, transfer, companion profile, handoff, and stop actions', async (t) => {
+  const ui = await panel(t);
+  ui.event('share', 'click');
+  ui.click('clear-files');
+  assert.deepEqual(ui.messages, [], 'Tab actions guard against an uninitialized view');
+  await ui.clock.run(30);
+  ui.click('settings-tab');
+  assert.equal(ui.node('pane-settings').hidden, false, 'Click selects the settings pane');
+  ui.key('settings-tab', 'ArrowRight');
+  assert.equal(ui.document.activeElement.id, 'chat-tab', 'Arrow navigation wraps to chat and moves focus');
+  ui.key('chat-tab', 'End');
+  assert.equal(ui.node('settings-tab').getAttribute('aria-selected'), 'true', 'End selects the final pane');
+
+  const frame = { origin: 'https://embed.test', rootDocumentId: 'top', documentId: 'nested' };
+  const handoff = { id: 'manual', tabId: 17, origin: ownedTab.origin, label: 'Sidebar', reason: 'Review the page' };
+  await ui.refresh(
+    panelState({
+      active: { ...ownedTab, owner: 'another' },
+      embeds: [frame],
+      requests: [{ id: 'agent', label: 'Agent' }],
+    }),
+  );
+  const request = ui.ports.permissions.request;
+  request.mock.mockImplementation(async () => false);
+  ui.click('chat-share');
+  await settle();
+  assert.equal(ui.text('notice'), 'The browser did not grant access to this site.', 'Tab permission denial is visible');
+  ui.node('embedded-frame-actions').querySelector('button').click();
+  await settle();
+  assert.equal(ui.text('notice'), 'The browser did not grant access to the embedded site.', 'Embed denial is visible');
+  assert.deepEqual(ui.commands(), [], 'Permission denial sends no share command');
+  assert.deepEqual(
+    request.mock.calls.map(({ arguments: args }) => args[0]),
+    [{ origins: ['https://fixture.test/*'] }, { origins: ['https://embed.test/*'] }],
+    'Permission is requested for the selected origin',
+  );
+
+  request.mock.mockImplementation(async () => true);
+  ui.click('share');
+  ui.node('requests').querySelector('button').click();
+  ui.node('embedded-frame-actions').querySelector('button').click();
+  await settle();
+  assert.deepEqual(
+    ui.commands(),
+    [
+      { type: 'share', tabId: 17, origin: ownedTab.origin, owner: undefined, transfer: true },
+      { type: 'share', tabId: 17, origin: ownedTab.origin, owner: 'agent', transfer: true },
+      { type: 'share-embedded', tabId: 17, ...frame, enabled: true },
+    ],
+    'Sharing targets the current tab, requested agent, and exact child document',
+  );
+
+  await ui.refresh(panelState({ hasSiteAccess: true, active: { ...ownedTab, owner: undefined } }));
+  ui.click('chat-share');
+  await settle();
+  assert.deepEqual(
+    ui.commands().at(-1),
+    { type: 'share', tabId: 17, origin: ownedTab.origin, owner: undefined, transfer: false },
+    'Existing access permits sharing an unowned tab',
+  );
+
+  await ui.refresh(panelState({ embeds: [{ ...frame, shared: true }], handoffs: [handoff] }));
+  ui.node('embedded-frame-actions').querySelector('button').click();
+  ui.node('handoffs').querySelector('button').click();
+  ui.node('companion-profile').value = 'fixture_profile';
+  assert.equal(ui.event('companion-profile-form', 'submit'), false, 'Profile submission stays in the panel');
+  ui.click('stop');
+  await settle();
+  assert.deepEqual(
+    ui.commands().slice(-4),
+    [
+      { type: 'share-embedded', tabId: 17, ...frame, enabled: false },
+      { type: 'resume-handoff', handoffId: 'manual', tabId: 17 },
+      { type: 'companion-profile', profile: 'fixture_profile' },
+      { type: 'stop' },
+    ],
+    'Controls send their scoped messages',
+  );
+  assert.equal(request.mock.callCount(), 5, 'Existing tab access and releasing an embed require no permission prompt');
+
+  await ui.refresh(panelState({ nativeEnabled: true }));
+  ui.click('connect');
+  await settle();
+  assert.deepEqual(ui.commands().at(-1), { type: 'disconnect' }, 'Connected companions can be disconnected');
+  ui.env.respond = () => ({ error: 'Profile rejected' });
+  ui.event('companion-profile-form', 'submit');
+  await settle();
+  assert.equal(ui.text('notice'), 'Profile rejected', 'Profile submission surfaces background errors');
+});
+
+function selectFiles(ui, ...files) {
+  Object.defineProperty(ui.node('files'), 'files', { configurable: true, value: files });
+  ui.event('files', 'change');
+}
+
+test('validates, reads, sends, and clears files attached to the active tab', async (t) => {
+  const ui = await panel(t);
+  const file = new ui.window.File(['fixture'], 'notes.txt', { type: 'text/plain' });
+  const oversized = new ui.window.File([], 'large.txt');
+  Object.defineProperty(oversized, 'size', { value: maxAttachmentBytes + 1 });
+  let readError;
+  class FileReader {
+    readAsDataURL(selected) {
+      assert.equal(selected, file, 'Only eligible files are read');
+      queueMicrotask(() => {
+        if (readError) {
+          this.error = readError;
+          this.onerror();
+        } else {
+          this.result = 'data:text/plain;base64,Zml4dHVyZQ==';
+          this.onload();
+        }
+      });
+    }
+  }
+  Object.defineProperty(ui.window, 'FileReader', { value: FileReader });
+  selectFiles(ui, file);
+  assert.deepEqual(ui.messages, [], 'An attachment event before state has no active target');
+  await ui.clock.run(30);
+  let fileClicks = 0;
+  ui.node('files').addEventListener('click', () => fileClicks++);
+  ui.click('attach');
+  assert.equal(fileClicks, 1, 'Attach opens the input once');
+  selectFiles(ui);
+  assert.deepEqual(ui.commands(), [], 'An empty file selection is ignored');
+  selectFiles(ui, file, file, file, file, file);
+  assert.equal(ui.text('notice'), 'Choose up to four files totaling no more than 6 MiB.', 'Five files are rejected');
+  selectFiles(ui, oversized);
+  assert.equal(
+    ui.text('notice'),
+    'Choose up to four files totaling no more than 6 MiB.',
+    'Oversized files are rejected',
+  );
+  assert.deepEqual(ui.commands(), [], 'Attachment limits are checked before sending files');
+
+  readError = new Error('Cannot read attachment');
+  selectFiles(ui, file);
+  await settle();
+  assert.equal(ui.text('notice'), 'Cannot read attachment', 'FileReader errors reach the notice');
+  readError = undefined;
+  selectFiles(ui, file);
+  await settle();
+  ui.click('clear-files');
+  await settle();
+  assert.equal(ui.node('notice').hidden, true, 'A successful attachment clears the error');
+  assert.deepEqual(
+    ui.commands(),
+    [
+      {
+        type: 'attachments',
+        tabId: 17,
+        origin: ownedTab.origin,
+        files: [{ name: 'notes.txt', mimeType: 'text/plain', data: 'Zml4dHVyZQ==' }],
+      },
+      { type: 'attachments', tabId: 17, origin: ownedTab.origin, files: [] },
+    ],
+    'Attachments carry the tab and origin, with only the base64 payload and file metadata',
+  );
+});
+
+test('renders snapshot rows, ignores stale replies, and shows empty and error states', async (t) => {
+  const ui = await panel(t);
+  await ui.clock.run(30);
+  const rows = [
+    { role: 'button', label: 'Search' },
+    { role: 'textbox', label: 'Notes', disabled: true, manual: true },
+  ];
+  const snapshot = { frames: [{ elements: rows }], skippedFrames: 0 };
+  ui.env.respond = ({ type }) => (type === 'call' ? { result: snapshot } : ui.defaultReply({ type }));
+  ui.click('inspect');
+  await settle();
+  assert.deepEqual(
+    [...ui.node('elements').children].map((row) => row.textContent),
+    ['button · Search', 'textbox · Notes (disabled) (manual)'],
+    'Snapshot shows both plain and flagged rows',
+  );
+  assert.equal(ui.node('page-outline').open, true, 'An accepted snapshot opens the outline');
+  assert.deepEqual(
+    ui.commands().at(-1),
+    { type: 'call', name: 'browser_snapshot', args: { tabId: 17 } },
+    'Inspect scopes its call to the active tab',
+  );
+  await ui.refresh(panelState());
+  assert.equal(ui.node('page-outline').hidden, false, 'Refreshing the same shared tab keeps its outline');
+  snapshot.skippedFrames = 2;
+  ui.click('inspect');
+  await settle();
+  assert.equal(
+    ui.node('elements').lastChild.textContent,
+    '2 frame(s) outside this snapshot.',
+    'Skipped frames are disclosed',
+  );
+  snapshot.frames = [];
+  ui.click('inspect');
+  await settle();
+  assert.equal(
+    ui.text('elements'),
+    'No controls found in this snapshot.',
+    'An empty snapshot replaces the prior results',
+  );
+
+  ui.env.respond = ({ type }) => (type === 'call' ? undefined : ui.defaultReply({ type }));
+  for (const [active, description] of [
+    [{ ...ownedTab, id: 99 }, 'active tab changed'],
+    [{ ...ownedTab, owner: 'other-panel' }, 'ownership changed'],
+    [undefined, 'active tab disappeared'],
+  ]) {
+    await ui.refresh(panelState());
+    ui.click('inspect');
+    const { id } = ui.messages.at(-1);
+    await ui.refresh(panelState({ active }));
+    ui.channels[0].receive({ id, result: { frames: [{ elements: rows }] } });
+    await settle();
+    assert.equal(ui.node('page-outline').hidden, true, `The stale reply is discarded when the ${description}`);
+    assert.equal(
+      ui.text('elements'),
+      'No controls found in this snapshot.',
+      'Stale data cannot replace the prior outline',
+    );
+  }
+  await ui.refresh(panelState());
+  ui.env.respond = () => ({ error: 'Snapshot unavailable' });
+  ui.click('inspect');
+  await settle();
+  assert.equal(ui.text('notice'), 'Snapshot unavailable', 'Snapshot errors are visible');
+});
+
+test('workflow controls use the real select, confirmation, and replay forms', async (t) => {
+  const recipe = {
+    id: 'recipe',
+    name: 'Fill notes',
+    kind: 'recipe',
+    origin: ownedTab.origin,
+    path: '/notes',
+    steps: [
+      { action: 'click', label: 'Open notes' },
+      { action: 'type', label: 'Notes' },
+    ],
+  };
+  const state = panelState({ workflows: { items: [recipe], running: [], paused: true } });
+  const ui = await panel(t, { state });
+  await ui.clock.run(30);
+  ui.click('settings-tab');
+  ui.node('workflow-settings').open = true;
+  const list = ui.node('workflow-list');
+  const select = list.querySelector('select');
+  assert.deepEqual(
+    [...select.options].map(({ value }) => value),
+    ['0', '60', '1440', '10080'],
+    'The rendered options retain their schedule values',
+  );
+  select.value = '1440';
+  select.dispatchEvent(new ui.window.Event('change'));
+  const [run, remove] = list.querySelectorAll('button');
+  run.click();
+  const form = ui.node('replay-form');
+  const input = form.querySelector('input');
+  assert.equal(form.hidden, false, 'A workflow with typing opens a replay form');
+  assert.equal(ui.document.activeElement, input, 'The first replay field gains focus');
+  input.value = 'Fresh note';
+  assert.equal(ui.event('replay-form', 'submit'), false, 'Submitting prevents navigation away from the panel');
+  assert.equal(form.hidden, true, 'Submitting hides the replay form');
+  ui.node('check-name').value = 'Check notes';
+  ui.node('check-phrase').value = 'Fresh note';
+  ui.event('check-form', 'submit');
+  ui.click('record-action');
+  ui.click('resume-schedule');
+  let confirmed = false;
+  const confirm = t.mock.method(ui.window, 'confirm', () => confirmed);
+  remove.click();
+  assert.equal(ui.commands().length, 5, 'Declining confirmation leaves the workflow scheduled');
+  confirmed = true;
+  remove.click();
+  await settle();
+  assert.deepEqual(
+    confirm.mock.calls.at(-1).arguments,
+    ['Delete “Fill notes” and its schedule?'],
+    'The user confirms the named workflow',
+  );
+  assert.deepEqual(
+    ui.commands(),
+    [
+      { type: 'workflow-schedule', workflowId: 'recipe', minutes: 1440 },
+      { type: 'workflow-run', workflowId: 'recipe', tabId: 17, values: { 1: 'Fresh note' } },
+      { type: 'workflow-check-create', tabId: 17, name: 'Check notes', phrase: 'Fresh note' },
+      { type: 'workflow-record', tabId: 17 },
+      { type: 'workflow-resume' },
+      { type: 'workflow-remove', workflowId: 'recipe' },
+    ],
+    'Workflow controls pass selected values and exact tab or workflow IDs through the panel',
+  );
+
+  await ui.refresh(panelState({ workflows: { ...state.workflows, recording: { count: 2 } } }));
+  ui.node('workflow-name').value = 'A saved recipe';
+  ui.event('save-workflow', 'submit');
+  ui.click('cancel-record');
+  await settle();
+  assert.deepEqual(
+    ui.commands().slice(-2),
+    [{ type: 'workflow-save', name: 'A saved recipe' }, { type: 'workflow-cancel' }],
+    'Recording can be saved or discarded from the form',
+  );
+});
