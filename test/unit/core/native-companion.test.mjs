@@ -64,7 +64,7 @@ function setup(initial = {}, { platform = 'chrome', get, open, post, rejectSessi
     },
   });
   return { native, settings, sessions, events, ports, changes, calls, complete: (result) => finishCall(result),
-    checkpoint: (entries) => reportCheckpoint(entries) };
+    checkpoint: (entries) => reportCheckpoint(entries.length, entries.at(-1)) };
 }
 
 function sayHello(port, confirmsReady = true) {
@@ -214,8 +214,8 @@ test('invalid protocol versions and exhausted reconnects leave the user in contr
   const retry = once(events, 'port');
   await native.setEnabled(true);
   const [mismatch] = await retry;
-  assert.equal(bridgeVersion, 8);
-  mismatch.receive({ type: 'hello', version: 7 });
+  assert.equal(bridgeVersion, 9);
+  mismatch.receive({ type: 'hello', version: 8 });
   assert.equal(native.status, 'Companion version mismatch');
   t.mock.timers.tick(30_000);
   assert.equal(ports.length, 5);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { approvalOpportunities, platformTools, validatePlatformCall } from '../../../src/protocol/capabilities.js';
+import { callWorkUnits, platformTools, validatePlatformCall } from '../../../src/protocol/capabilities.js';
 
 const fixture = new URL('../../fixtures/phase-1-baseline/tool-catalogues.json', import.meta.url);
 
@@ -13,7 +13,7 @@ test('the Chrome and Firefox tool catalogues match the Phase 1 baseline', async 
 });
 
 for (const platform of ['chrome', 'firefox']) {
-  test(`${platform} counts approval opportunities from its validated arguments`, () => {
+  test(`${platform} scales compound deadlines with all validated steps and fields`, () => {
     const tabId = 7;
     const snapshotId = '00000000-0000-4000-8000-000000000000';
     const ref = `${snapshotId}:1`;
@@ -36,27 +36,29 @@ for (const platform of ['chrome', 'firefox']) {
       { name: 'browser_navigate', arguments: { tabId, url: 'https://fixture.test' } },
       { name: 'browser_history', arguments: { tabId, direction: 'back' } },
     ];
-    const count = (name, args) => approvalOpportunities(name, validatePlatformCall(platform, name, args));
-    for (const step of reads) assert.equal(count('browser_batch', { steps: [step] }), 0);
+    const count = (name, args) => callWorkUnits(name, validatePlatformCall(platform, name, args));
+    for (const step of reads) assert.equal(count('browser_batch', { steps: [step] }), 1);
     for (const step of actions) assert.equal(count('browser_batch', { steps: [step] }), 1);
-    assert.equal(count('browser_batch', { steps: [reads[0], actions[0], actions[1]] }), 2);
-    assert.equal(count('browser_batch', { steps: actions.slice(0, 6) }), 6);
+    assert.equal(count('browser_batch', { steps: [reads[0], actions[0], actions[1]] }), 3);
+    assert.equal(count('browser_batch', { steps: [...reads, ...actions] }), reads.length + actions.length);
     assert.equal(count('browser_snapshot', { tabId }), 1);
-    const fields = Array.from({ length: 6 }, (_, index) => ({
+    const fields = Array.from({ length: 8 }, (_, index) => ({
       ref: `${snapshotId}:${index + 1}`,
       kind: 'text',
       text: '',
     }));
     assert.equal(count('browser_fill_form', { tabId, fields: fields.slice(0, 2) }), 2);
-    assert.equal(count('browser_fill_form', { tabId, fields }), 6);
+    assert.equal(count('browser_fill_form', { tabId, fields }), 8);
+    const typedFields = fields.map(({ ref }) => ({ ref, value: 'Updated' }));
+    assert.equal(count('browser_form_fill', { tabId, fields: typedFields }), 8);
   });
 }
 
-test('Chrome native pointer steps each count as one approval opportunity', () => {
+test('Chrome native pointer steps each contribute to a batch deadline', () => {
   const ref = '00000000-0000-4000-8000-000000000000:1';
   const steps = [
     { name: 'browser_hover', arguments: { tabId: 7, ref } },
     { name: 'browser_drag', arguments: { tabId: 7, ref, targetRef: ref } },
   ];
-  assert.equal(approvalOpportunities('browser_batch', validatePlatformCall('chrome', 'browser_batch', { steps })), 2);
+  assert.equal(callWorkUnits('browser_batch', validatePlatformCall('chrome', 'browser_batch', { steps })), 2);
 });

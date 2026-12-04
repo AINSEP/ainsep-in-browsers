@@ -4,9 +4,10 @@ import { chmod, lstat, mkdir } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { fitsMessage, fitToolReply } from '../protocol/replies.js';
 import { bridgeVersion } from '../protocol/tools.js';
-import { approvalOpportunities, validatePlatformCall } from '../protocol/capabilities.js';
-import { approvalOpportunityMs, maxCompoundReceiptBytes } from '../protocol/limits.js';
+import { callWorkUnits, validatePlatformCall } from '../protocol/capabilities.js';
+import { callWorkUnitMs, maxCompoundReceiptBytes } from '../protocol/limits.js';
 import { targetPlatform } from './registration/targets.mjs';
 import { socketPath } from './registration/socket-path.mjs';
 import { sendFiles } from './upload.mjs';
@@ -53,14 +54,19 @@ function receiveClientRequest(request, client, bridge) {
 function acceptCall({ requestId, name, args }, client, bridge) {
   const { now, setTimer, pending, post } = bridge;
   const id = randomUUID();
-  const budget = Math.max(1, approvalOpportunities(name, args)) * approvalOpportunityMs;
+  const message = { type: 'call', owner: client.owner, id, name, args };
+  // The native envelope adds the session owner to the socket request.
+  if (!fitsMessage(message)) {
+    response(client.connection, { id: requestId, error: 'The browser request exceeds the companion message size limit.' });
+    return;
+  }
+  const budget = callWorkUnits(name, args) * callWorkUnitMs;
   const call = { requestId, client, name, args, deadline: now() + budget, entries: [] };
   pending.set(id, call);
   client.requests.set(requestId, id);
   // A human handoff may take longer than the ordinary browser tool deadline.
   if (name === 'browser_handoff' && args.action === 'wait') call.deadline = Infinity;
   else call.timer = setTimer(() => expireCall(id, bridge), budget);
-  const message = { type: 'call', owner: client.owner, id, name, args };
   if (name === 'browser_upload' && args.paths) void forwardUpload(message, call, bridge);
   else post(message);
 }
@@ -111,7 +117,7 @@ function timeoutReply({ name, args, entries }) {
 
 function expireCall(id, bridge) {
   const call = cancelCall(id, bridge);
-  if (call) response(call.client.connection, { id: call.requestId, ...timeoutReply(call) });
+  if (call) response(call.client.connection, fitToolReply({ id: call.requestId, ...timeoutReply(call) }));
 }
 
 function bindClients(state, clients, bridge) {
@@ -186,17 +192,18 @@ function matchesFillEntry(entry, field) {
 
 function checkpointMatches(call, { owner, progress, entries }) {
   // The native decoder has already enforced the wire size limit.
-  if (owner !== call.client.owner || !Array.isArray(entries) || progress !== entries.length
-    || progress <= call.entries.length) return false;
+  if (owner !== call.client.owner || !Array.isArray(entries) || progress !== call.entries.length + entries.length
+    || !entries.length) return false;
+  const start = call.entries.length;
   const { name, args } = call;
   if (name === 'browser_batch') {
-    return progress <= args.steps.length && entries.every((entry, index) => matchesBatchEntry(entry, args.steps[index].name));
+    return progress <= args.steps.length && entries.every((entry, index) => matchesBatchEntry(entry, args.steps[start + index].name));
   }
   if (name === 'browser_form_fill') {
-    return progress <= args.fields.length && entries.every((entry, index) => matchesFillEntry(entry, index + 1));
+    return progress <= args.fields.length && entries.every((entry, index) => matchesFillEntry(entry, start + index + 1));
   }
   return name === 'browser_fill_form' && progress <= args.fields.length
-    && entries.every((entry, index) => matchesFormEntry(entry, index + 1));
+    && entries.every((entry, index) => matchesFormEntry(entry, start + index + 1));
 }
 
 function receiveNativeReply(message, bridge) {
@@ -205,12 +212,13 @@ function receiveNativeReply(message, bridge) {
   if (!call) return;
   if (type === 'checkpoint') {
     if (!checkpointMatches(call, message)) return;
-    call.entries = message.entries;
+    // Each native checkpoint normally carries only new receipts, keeping progress messages small.
+    call.entries.push(...message.entries);
   }
   if (bridge.now() >= call.deadline) return expireCall(id, bridge);
   if (type === 'checkpoint') return;
   retireCall(id, bridge);
-  response(call.client.connection, { id: call.requestId, result: message.result, error: message.error });
+  response(call.client.connection, fitToolReply({ id: call.requestId, result: message.result, error: message.error }));
 }
 
 function receiveNativeMessage(message, { state, clients, bridge, close }) {

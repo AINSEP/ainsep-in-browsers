@@ -56,7 +56,11 @@ function fixture(data = {}, { setTimeout, withNotifications = true } = {}) {
     browser, alarms,
     storage: { local: {
       async get(key) { return { [key]: stored[key] }; },
-      async set(change) { Object.assign(stored, structuredClone(change)); },
+      async set(change) {
+        if (state.storageError) throw state.storageError;
+        await state.beforeStore?.();
+        Object.assign(stored, structuredClone(change));
+      },
     } },
     notifications: withNotifications ? { show: (title, text) => notices.push([title, text]) } : undefined,
   }, { controller, setTimeout, onChange() {} });
@@ -303,7 +307,7 @@ test('checks skip missing, paused, and active workflows and always close redirec
   assert.deepEqual(notices, [], 'omit notifications for skipped checks and manual runs');
 });
 
-test('recording bounds entries and ignores duplicate navigation and invalid operation paths', async () => {
+test('recording keeps valid entries and ignores duplicate navigation and invalid operation paths', async () => {
   const { workflows, probes, tabs, state } = fixture();
   await workflows.start({ tabId: 7, panel });
   const entry = { tabId: 7, origin, path: '/start', action: 'click', role: 'button', label: 'Continue' };
@@ -320,7 +324,7 @@ test('recording bounds entries and ignores duplicate navigation and invalid oper
   assert.equal(probes.length, 1, 'skip arming after ownership is lost');
   state.owner = panel;
   for (let count = 0; count < 21; count++) workflows.record(entry);
-  assert.equal((await workflows.state()).recording.count, 20, 'cap recording length');
+  assert.equal((await workflows.state()).recording.count, 22, 'keep every valid action');
   workflows.cancelRecording();
   assert.equal((await workflows.state()).recording, undefined, 'clear the active draft');
   assert.equal(probes.at(-1).kind, 'record-stop', 'disarm the draft document');
@@ -411,9 +415,9 @@ test('workflow arming handles cancellation before and during its page probe', as
   assert.equal((await workflows.state()).recording, undefined, 'leave the cancelled draft cleared');
 });
 
-test('workflow saving rechecks a queued draft and capacity before changing storage', async () => {
+test('workflow saves grow past the old caps and preserve the draft on quota errors', async () => {
   const items = Array.from({ length: 24 }, (_, id) => ({ id }));
-  const { workflows, stored, tabs } = fixture({ [storageKey]: { items } });
+  const { workflows, stored, tabs, state } = fixture({ [storageKey]: { items } });
   const details = { tabId: 7, panel, name: 'Check', phrase: 'Match' };
   for (const url of [first + '?private=1', first + '#private']) {
     tabs.get(7).url = url;
@@ -422,15 +426,30 @@ test('workflow saving rechecks a queued draft and capacity before changing stora
   tabs.get(7).url = first;
   await assert.rejects(workflows.createCheck({ ...details, name: null }), /Enter a check name/, 'require a text title');
   await assert.rejects(workflows.createCheck({ ...details, phrase: 'x'.repeat(181) }), /Enter a phrase/, 'bound the phrase');
-  await assert.rejects(workflows.createCheck(details), /Remove an older workflow/, 'cap the list even for valid checks');
+  await Promise.all([workflows.createCheck(details), workflows.createCheck(details)]);
+  assert.equal(stored[storageKey].items.length, 26);
+  await workflows.start({ tabId: 7, panel });
+  for (let index = 0; index < 21; index++) {
+    workflows.record({ tabId: 7, origin, path: '/start', action: 'click' });
+  }
+  const quota = new Error('QUOTA_BYTES quota exceeded');
+  state.storageError = quota;
+  await assert.rejects(workflows.createCheck(details), quota);
+  await assert.rejects(workflows.saveRecording('Full'), quota);
+  assert.equal((await workflows.state()).items.length, 26);
+  assert.equal((await workflows.state()).recording.count, 21);
+  delete state.storageError;
+  await workflows.saveRecording('Retried');
+  assert.equal(stored[storageKey].items.at(-1).steps.length, 21);
+  assert.equal((await workflows.state()).recording, undefined);
+
   await workflows.start({ tabId: 7, panel });
   workflows.record({ tabId: 7, origin, path: '/start', action: 'click' });
-  await assert.rejects(workflows.saveRecording('Full'), /Remove an older workflow/, 'enforce recipe capacity too');
   const saving = workflows.saveRecording('Cancelled');
   workflows.cancelRecording();
   await assert.rejects(saving, /Recording has already ended/, 'revalidate a queued save after cancellation');
   await workflows.remove(0);
-  assert.equal(stored[storageKey].items.length, 23, 'process later changes after a queued write fails');
+  assert.equal(stored[storageKey].items.length, 26, 'process later changes after a queued write fails');
 });
 
 test('replay rejects unsafe stored paths and stops when the current page cannot be verified', async () => {
@@ -580,6 +599,8 @@ test('saved prompts and recipes share durable workflow storage and enforce repla
   await call('edit', { shortcutId: id, name: 'Read fixture again' });
   assert.equal((await call('run', { shortcutId: id })).prompt, 'Read twice.');
   assert.equal((await call('run', { shortcutId: 'check' }, new AbortController().signal)).outcome.status, 'Phrase found.');
+  const { shortcuts } = await call('list');
+  assert.equal(shortcuts.find(({ id }) => id === 'check').outcome.status, 'Phrase found.');
 
   const recipe = { url: first, steps: [{ action: 'click', path: '/start', label: 'Apply', role: 'button' }] };
   const saved = await call('save', { name: 'Test replay', recipe });
@@ -608,4 +629,22 @@ test('saved prompts and recipes share durable workflow storage and enforce repla
   const listed = await restarted.shortcut({ input: { action: 'list' }, owner: panel });
   assert.equal(listed.shortcuts[1].name, 'Edited replay');
   assert.deepEqual(await call('delete', { shortcutId: saved.id }), { deleted: true });
+});
+
+
+test('a successful in-flight save does not clear a newer recording', async () => {
+  const { workflows, state, stored } = fixture();
+  await workflows.start({ tabId: 7, panel });
+  workflows.record({ tabId: 7, origin, path: '/start', action: 'click' });
+  const writing = Promise.withResolvers();
+  const written = Promise.withResolvers();
+  state.beforeStore = () => { writing.resolve(); return written.promise; };
+  const saving = workflows.saveRecording('Original');
+  await writing.promise;
+  workflows.cancelRecording();
+  await workflows.start({ tabId: 7, panel });
+  written.resolve();
+  await saving;
+  assert.equal((await workflows.state()).recording.count, 0);
+  assert.equal(stored[storageKey].items[0].steps.length, 1);
 });

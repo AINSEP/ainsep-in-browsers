@@ -85,7 +85,9 @@ In the earlier 0.6.0 live run with a regular Chrome 158 profile and the native c
 | Screenshots and recordings | Chrome captures masked viewport, regional, element, and stable full-page images. The sidebar and `browser_record` export masked WebM and GIF clips with optional pointer, click and caption overlays. Clips can follow navigation on the recording's site. |
 | Login and verification handoff | Use `browser_handoff` to pause and wait for **Continue** or a detected signed-in page. The sidebar also has **Take over**. |
 | Files and diagnostics | Upload staged attachments or companion-local files on Chrome and Firefox. Chrome can also attach a masked viewport screenshot. Both browsers save files from HTTP(S) URLs and export PDFs. Firefox opens its save dialog. Both browsers sample console and network counts with `browser_diagnostics`. Chrome detail can include source positions. |
-| Workflows | Use **Shortcuts and workflows** or `browser_shortcuts` to manage saved prompts and replay workflows. Scheduled page checks are read-only. |
+| Workflows | Use **Shortcuts and workflows** or `browser_shortcuts` to manage saved prompts, replay workflows, and see their latest recorded outcomes. Saved items grow to the browser storage quota. Scheduled page checks are read-only. |
 | Developer tooling | Inspect aggregate browser timing and resource categories. Chrome and Firefox evaluate JavaScript in the shared page and read console messages, uncaught exceptions, and network request metadata such as URLs, methods, HTTP status, and timing. |
+
+Extraction, form fill, batch steps, and keyboard sequences accept any item count that fits the companion request. Bridge 9 keeps the 256 KiB message budget and reports omitted receipts when a large result exceeds it.
 
 The browser smokes use local fixtures and local MCP clients. The Chrome smoke also exercises sidebar Chat with a mock model. [Extension tools](docs/extension.md) · [Capability audit](docs/parity.md)

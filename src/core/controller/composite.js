@@ -16,7 +16,7 @@ export async function batch(run, steps, options = {}) {
     if (!continueOnError && Object.hasOwn(outcome.entry, 'error'))
       return { complete: false, entries, ...outcome.failure };
     entries.push(outcome.entry);
-    checkpoint?.([...entries]);
+    checkpoint?.(entries.length, outcome.entry);
     if (!outcome.failure) continue;
     complete = false;
     if (!continueOnError) return { complete, entries, ...outcome.failure };
@@ -92,8 +92,9 @@ export async function fillForm(context, owner, { input, signal, dispatchTabTool,
       // Each field uses the action path while the form holds the tab’s busy slot.
       const result = await dispatchTabTool(context, owner, { name, input: args, signal });
       const { dispatched, checked, observed, requiresDialog, verified } = result;
-      entries.push({ field: index + 1, dispatched, observed, ...(checked !== undefined && { checked }) });
-      checkpoint?.([...entries]);
+      const entry = { field: index + 1, dispatched, observed, ...(checked !== undefined && { checked }) };
+      entries.push(entry);
+      checkpoint?.(entries.length, entry);
       if (
         requiresDialog ||
         ['queued', 'unknown'].includes(dispatched) ||
@@ -116,8 +117,9 @@ export async function fillFields(context, owner, { input, signal, checkpoint }) 
   for (const [index, field] of fields.entries()) {
     signal?.throwIfAborted();
     const outcome = await fillField(context, owner, { field, main, state });
-    entries.push({ field: index + 1, ...outcome });
-    checkpoint?.([...entries]);
+    const entry = { field: index + 1, ...outcome };
+    entries.push(entry);
+    checkpoint?.(entries.length, entry);
   }
   return { tabId, complete: entries.every(({ verified }) => verified), entries };
 }

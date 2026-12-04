@@ -67,6 +67,7 @@ const sharedAdditions = [
   'core/urls.js',
   'protocol/keyboard.js',
   'protocol/limits.js',
+  'protocol/replies.js',
   'webext/channels.js',
   'webext/downloads.js',
   'webext/events.js',
@@ -167,6 +168,7 @@ const portableAdditions = [
   'src/protocol/keyboard.js',
   'src/protocol/limits.js',
   'src/protocol/profile.js',
+  'src/protocol/replies.js',
   'src/protocol/tools.js',
 ];
 

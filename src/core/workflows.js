@@ -3,8 +3,6 @@ import { webUrl } from './urls.js';
 
 const storageKey = 'ainsepWorkflows';
 const alarmPrefix = 'ainsep.workflow.';
-// Preserve the existing capacity for recordings and scheduled checks as the catalog adds prompts.
-const maxSavedWorkflows = 24;
 const periods = new Set([60, 1440, 10080]);
 const actionTools = { click: 'browser_click', type: 'browser_type', select: 'browser_select', upload: 'browser_upload' };
 
@@ -82,9 +80,10 @@ function createStore(storage, { onChange, now }) {
 
   function replaceItems(update) {
     return enqueue(async () => {
-      const { items, result } = update(state.items);
+      const { items, result, afterSave } = update(state.items);
       await persist(items);
       state.items = items;
+      afterSave?.();
       onChange();
       return result;
     });
@@ -132,7 +131,7 @@ async function sharedTab({ browser, controller }, tabId, { panel, own = false })
 function createRecorder({ browser, controller, state, onChange }) {
   function record(operation) {
     const draft = state.recording;
-    if (!draft || draft.tabId !== operation.tabId || draft.origin !== operation.origin || draft.steps.length >= 20) return;
+    if (!draft || draft.tabId !== operation.tabId || draft.origin !== operation.origin) return;
     const { action, role, label, option, path } = operation;
     if (typeof path !== 'string') return;
     const step = action === 'navigate' ? { action, path } : { action, path, role, label, option };
@@ -232,31 +231,32 @@ function createRecordingCommands({ activeShared, documentAt, store, recorder, ne
   };
 }
 
-async function saveRecording({ state, mutate }, { newId, disarm }, name) {
+async function saveRecording({ state, replaceItems }, { newId, disarm }, name) {
   const draft = state.recording;
   const title = shortText(name, 80, 'a workflow name');
   if (!draft?.steps.length) throw new Error('Record at least one action first.');
-  const item = { id: newId(), kind: 'recipe', name: title, origin: draft.origin, path: draft.startPath, steps: draft.steps };
-  await mutate(() => {
+  const item = { id: newId(), kind: 'recipe', name: title, origin: draft.origin, path: draft.startPath };
+  await replaceItems((items) => {
     if (state.recording !== draft) throw new Error('Recording has already ended.');
-    if (state.items.filter((item) => item.kind !== 'prompt').length >= maxSavedWorkflows) throw new Error('Remove an older workflow first.');
-    state.items = [...state.items, item];
-    state.recording = undefined;
-    disarm(draft);
+    // Snapshot the draft so actions recorded during the storage write cannot change what's saved.
+    return {
+      items: [...items, { ...item, steps: [...draft.steps] }],
+      afterSave() {
+        if (state.recording === draft) state.recording = undefined;
+        disarm(draft);
+      },
+    };
   });
 }
 
-async function createCheck({ state, mutate }, { activeShared, newId }, { tabId, panel, name, phrase }) {
+async function createCheck({ replaceItems }, { activeShared, newId }, { tabId, panel, name, phrase }) {
   const { url } = await activeShared(tabId, { panel });
   if (url.search || url.hash) throw new Error('Choose a page with no query or fragment for a scheduled check.');
   const item = {
     id: newId(), kind: 'check', name: shortText(name, 80, 'a check name'),
     phrase: shortText(phrase, 180, 'a phrase to look for'), origin: url.origin, path: localPath(url.pathname),
   };
-  await mutate(() => {
-    if (state.items.filter((item) => item.kind !== 'prompt').length >= maxSavedWorkflows) throw new Error('Remove an older workflow first.');
-    state.items = [...state.items, item];
-  });
+  await replaceItems((items) => ({ items: [...items, item] }));
 }
 
 function createReplay({ controller, activeShared, documentAt, store, onChange }) {

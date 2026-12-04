@@ -248,8 +248,8 @@ function bindAttachments() {
     $('files').value = '';
     if (!active || !files.length) return;
     try {
-      if (files.length > 4 || files.reduce((total, file) => total + file.size, 0) > maxAttachmentBytes) {
-        throw new Error('Choose up to four files totaling no more than 6 MiB.');
+      if (files.reduce((total, file) => total + file.size, 0) > maxAttachmentBytes) {
+        throw new Error('Choose files totaling no more than 6 MiB.');
       }
       const selected = await Promise.all(
         files.map(async (file) => {

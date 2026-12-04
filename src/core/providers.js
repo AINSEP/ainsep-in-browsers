@@ -131,12 +131,6 @@ function appendModelReply(messages, step, onText) {
   messages.push(step.assistant);
 }
 
-function hasToolCalls(calls) {
-  if (!calls.length) return false;
-  if (calls.length > 8) throw new Error('The model requested too many actions at once.');
-  return true;
-}
-
 function assertToolAvailable(browserTools, name) {
   if (!browserTools.some((tool) => tool.name === name)) throw new Error('This tool is unavailable in the sidebar.');
 }
@@ -160,7 +154,7 @@ export async function runAssistant({ capabilities }, /** @type {AssistantOptions
   const adapter = adapters[provider];
   const browserTools = capabilities.tools().filter(({ name }) => name !== 'browser_request_tab' && name !== 'browser_release_tab' && !companionTools.has(name));
   const messages = [...history, adapter.user(prompt)];
-  for (let turn = 0; turn < 10; turn++) {
+  for (;;) {
     signal.throwIfAborted();
     const response = await fetcher(url, {
       method: 'POST',
@@ -172,7 +166,7 @@ export async function runAssistant({ capabilities }, /** @type {AssistantOptions
     });
     const step = adapter.reply(await readModelReply(response));
     appendModelReply(messages, step, onText);
-    if (!hasToolCalls(step.calls)) return messages;
+    if (!step.calls.length) return messages;
     const results = [];
     for (const { id, name, args } of step.calls) {
       signal.throwIfAborted();
@@ -189,5 +183,4 @@ export async function runAssistant({ capabilities }, /** @type {AssistantOptions
     }
     messages.push(...adapter.toolReplies(results));
   }
-  throw new Error('This run reached its tool step limit. Review the page before continuing.');
 }

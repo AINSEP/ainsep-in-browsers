@@ -197,7 +197,7 @@ async function timedCall(t, name, { args, browser }) {
   session.tool(2, name, args);
   const call = await find(() => session.messages.find(({ type }) => type === 'call'));
   const checkpoint = (entries, overrides) => ({
-    type: 'checkpoint', id: call.id, owner: call.owner, progress: entries.length, entries, ...overrides,
+    type: 'checkpoint', id: call.id, owner: call.owner, progress: entries.length, entries: entries.slice(-1), ...overrides,
   });
   const finish = (result) => host.reply({ type: 'result', id: call.id, result });
   const cancellations = () => session.messages.filter(({ type, id }) => type === 'cancel' && id === call.id);
@@ -301,8 +301,9 @@ for (const [name, args, failure] of [
   test(`${name} times out before its first completed step with ${JSON.stringify(failure)}`, async (t) => {
     const session = await timedCall(t, name, { args });
     const { finish, result, clock } = session;
-    assert.equal(clock.scheduled[0].delayMs, 110_000);
-    clock.advance(110_000, false);
+    const expected = (args.steps?.length ?? 1) * 110_000;
+    assert.equal(clock.scheduled[0].delayMs, expected);
+    clock.advance(expected, false);
     finish({ complete: true, entries: [] }); // The result arrived after the deadline, before the timer callback ran.
     assertStructured(await result(2), { complete: false, entries: [], status: 'inspect_before_continuing', error: partialError, ...failure });
     clock.scheduled[0].run();
@@ -335,6 +336,7 @@ test('the host keeps the latest valid batch prefix and rejects unrelated or inva
     checkpoint([...longer, next], { owner: 'another-owner' }),
     checkpoint([...longer, next], { id: 'another-call' }),
     checkpoint([], { entries: 'bad entries' }),
+    checkpoint([], { progress: 3 }),
     checkpoint([...longer, next], { progress: 4 }),
     checkpoint([...longer, next, next]),
     ...[
@@ -344,7 +346,7 @@ test('the host keeps the latest valid batch prefix and rejects unrelated or inva
       ...[null, true, [], { text: '🌲'.repeat(275) }].map((result) => ({ name: typeStep.name, result })),
     ].map((entry) => checkpoint([...longer, entry])),
   ]) host.reply(message);
-  clock.advance(220_000);
+  clock.advance(330_000);
   assertStructured(await result(2), {
     complete: false, entries: longer, status: 'inspect_before_continuing', error: partialError, failedTool: typeStep.name,
   });
@@ -381,23 +383,26 @@ test('a checkpoint arriving at the deadline is included in the single partial re
   assertTerminal(session, true);
 });
 
-test('all six maximum-size batch receipts fit the native and MCP wire limits', async (t) => {
-  const { host, checkpoint, result, clock } = await timedCall(t, 'browser_batch', { args: { steps: Array(6).fill(clickStep) } });
+test('a batch keeps all eight maximum-size receipts through the companion deadline', async (t) => {
+  const count = 8;
+  const { host, checkpoint, result, clock } = await timedCall(t, 'browser_batch', { args: { steps: Array(count).fill(clickStep) } });
   const receipt = { text: '🌲'.repeat(272) + 'x' };
   assert.equal(Buffer.byteLength(JSON.stringify(receipt)), 1100);
-  const entries = Array(6).fill({ name: clickStep.name, result: receipt });
-  const message = checkpoint(entries);
-  assert.ok(encodeMessage(message, true).length <= maxMessageBytes + 4);
-  host.reply(message);
-  assert.equal(clock.scheduled[0].delayMs, 660_000);
-  clock.advance(660_000);
+  const entries = Array(count).fill({ name: clickStep.name, result: receipt });
+  for (const [index, entry] of entries.entries()) {
+    const message = checkpoint([entry], { progress: index + 1 });
+    assert.ok(encodeMessage(message, true).length <= maxMessageBytes + 4);
+    host.reply(message);
+  }
+  assert.equal(clock.scheduled[0].delayMs, 880_000);
+  clock.advance(880_000);
   assertStructured(await result(2), { complete: false, entries, status: 'inspect_before_continuing', error: partialError });
 });
 
 test('a form deadline after all fields were checkpointed has no failedField', async (t) => {
   const { host, checkpoint, result, clock } = await timedCall(t, 'browser_fill_form', { args: formArgs });
   const entries = [formEntry, { field: 2, dispatched: false, checked: true }];
-  host.reply(checkpoint(entries));
+  host.reply(checkpoint(entries, { entries }));
   clock.advance(220_000);
   assertStructured(await result(2), { complete: false, entries, status: 'inspect_before_continuing', error: partialError, tabId });
 });
@@ -456,4 +461,40 @@ test('a batch timeout can report an attempt that returned an error', async (t) =
   assertStructured(await result(2), {
     complete: false, entries, status: 'inspect_before_continuing', error: partialError, failedTool: typeStep.name,
   });
+});
+
+test('MCP sends a large result in structured content and keeps the session connected', async (t) => {
+  const session = await timedCall(t, 'browser_batch', { args: batchArgs });
+  const entries = [{ name: clickStep.name, result: { text: 'x'.repeat(maxMessageBytes / 2) } }];
+  session.finish({ complete: true, entries });
+  const { result } = await session.result(2);
+  assert.deepEqual(result.structuredContent, { complete: true, entries });
+  assert.equal(result.content[0].text, 'See structuredContent for the browser result.');
+  assert.deepEqual((await session.request(3, 'ping')).result, {});
+});
+
+test('MCP reports the size error when a non-compound reply cannot fit its envelope', async (t) => {
+  const session = await timedCall(t, 'browser_snapshot', { args: { tabId } });
+  const nativeOverhead = Buffer.byteLength(JSON.stringify({ type: 'result', id: session.call.id, result: { text: '' } }));
+  session.finish({ text: 'x'.repeat(maxMessageBytes - nativeOverhead) });
+  const { result } = await session.result(2);
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /exceeds the companion message size limit/);
+});
+
+test('the native request envelope reports a size error without dropping the connection', async (t) => {
+  const { start, messages, request } = await fixture(t);
+  const host = await start();
+  await request(1, 'initialize');
+  const name = 'browser_keyboard';
+  const args = { tabId, text: 'x'.repeat(maxMessageBytes - 140) };
+  const reply = await request(2, 'tools/call', { name, arguments: args });
+  assert.equal(reply.result.isError, true);
+  assert.match(reply.result.content[0].text, /browser request exceeds the companion message size limit/);
+  assert.ok(!messages.some(({ type }) => type === 'call'));
+  const pending = request(3, 'tools/call', { name, arguments: { tabId, text: 'short' } });
+  const call = await find(() => messages.find(({ type }) => type === 'call'));
+  assert.equal(call.name, name);
+  host.reply({ type: 'result', id: call.id, result: { dispatched: true } });
+  assertStructured(await pending, { dispatched: true });
 });

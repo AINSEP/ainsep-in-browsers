@@ -181,7 +181,7 @@ test('embedded grant release requires the current document, root and origin', as
   assert.equal(released.shared, false, 'release the matching grant');
 });
 
-test('embedded grants enforce capacity again after the permission check', async (t) => {
+test('more than five embedded grants preserve ownership across concurrent permission checks', async (t) => {
   const { controller, browser, leaves, grants } = await embeddedFixture(t);
   for (const grant of grants.slice(0, 4)) await controller.shareEmbedded(grant);
   const permissionStarted = Promise.withResolvers();
@@ -191,20 +191,13 @@ test('embedded grants enforce capacity again after the permission check', async 
     permissionStarted.resolve();
     return permission.promise;
   };
-  const limit = { message: 'Share up to five embedded frames at a time.' };
-  const pending = assert.rejects(controller.shareEmbedded(grants[4]), limit, 'recheck capacity before committing');
-  await Promise.race([
-    permissionStarted.promise,
-    pending.then(() => assert.fail('The fifth grant should reach its permission check.')),
-  ]);
+  const pending = controller.shareEmbedded(grants[4]);
+  await permissionStarted.promise;
   await controller.shareEmbedded(grants[5]);
   permission.resolve(true);
   await pending;
-  await assert.rejects(controller.shareEmbedded(grants[4]), limit, 'reject a new grant immediately at capacity');
-  await assert.doesNotReject(
-    controller.shareEmbedded(grants[0]),
-    'allow an existing embedded frame to be shared again at capacity',
-  );
+  const frames = await controller.embeddedFrames(grants[0].tabId);
+  assert.equal(frames.filter(({ shared }) => shared).length, 6);
 });
 
 test('embedded grants reject denied access and a frame change during the permission check', async (t) => {

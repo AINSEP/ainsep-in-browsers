@@ -96,7 +96,8 @@ test('attachment bytes stay private until an exact current selection receives ap
   const { call, control, snapshot, approval, approve, log } = await fixture(t);
   const ref = await snapshot();
   await assert.rejects(control.attachFiles(tabId, 'https://unshared.test', [approvedFile]), /Share this tab/);
-  await assert.rejects(control.attachFiles(tabId, origin, Array(5).fill(approvedFile)), /up to four/);
+  await control.attachFiles(tabId, origin, Array(5).fill(approvedFile));
+  assert.equal((await call('browser_list_attachments')).files.length, 5);
   await assert.rejects(control.attachFiles(tabId, origin, [{ ...approvedFile, name: '../private' }]), /could not be read/);
   await assert.rejects(control.attachFiles(tabId, origin, [{ ...approvedFile, data: 'not base64' }]), /could not be read/);
   await control.attachFiles(tabId, origin, [approvedFile]);
@@ -444,7 +445,7 @@ test('batches omit oversized observations and stop when a pending write has an u
       { name: 'browser_click', arguments: { tabId, ref } },
       { name: 'browser_click', arguments: { tabId, ref } },
     ] },
-    checkpoint: (entries) => checkpoints.push(entries),
+    checkpoint: (progress, entry) => checkpoints.push([progress, entry]),
   });
   await approve();
   const result = await batch;
@@ -453,7 +454,7 @@ test('batches omit oversized observations and stop when a pending write has an u
   assert.equal(result.entries[1].result.dispatched, 'unknown');
   assert.equal(result.status, 'inspect_before_continuing');
   assert.equal(log.filter(({ kind }) => kind === 'act').length, 1);
-  assert.deepEqual(checkpoints, [result.entries.slice(0, 1), result.entries]);
+  assert.deepEqual(checkpoints, [[1, result.entries[0]], [2, result.entries[1]]]);
 });
 
 for (const outcome of ['decline', 'cancel']) {
@@ -465,17 +466,17 @@ for (const outcome of ['decline', 'cancel']) {
     const signal = new AbortController();
     const checkpoints = [];
     const batch = control.call(owner, 'browser_batch', {
-      args: { steps: [click, type, click] }, signal: signal.signal, checkpoint: (entries) => checkpoints.push(entries),
+      args: { steps: [click, type, click] }, signal: signal.signal, checkpoint: (progress, entry) => checkpoints.push([progress, entry]),
     });
     await approve();
     assert.match((await approval()).description, /Replace text/);
     const entries = [{ name: click.name, result: { tabId, action: 'click', dispatched: true } }];
-    assert.deepEqual(checkpoints, [entries]);
+    assert.deepEqual(checkpoints, [[1, entries[0]]]);
     if (outcome === 'cancel') signal.abort();
     else await approve(false);
     assert.deepEqual(await batch, { complete: false, entries, failedTool: type.name,
       error: 'Action declined, cancelled, or timed out.' });
-    assert.deepEqual(checkpoints, [entries]);
+    assert.deepEqual(checkpoints, [[1, entries[0]]]);
     assert.deepEqual(control.stateFor(owner, tab).approvals, []);
     assert.equal(log.filter(({ kind }) => kind === 'act').length, 1);
   });
@@ -495,9 +496,9 @@ test('batches checkpoint a stopping receipt and leave later steps untouched', as
     const checkpoints = [];
     const run = async (name) => { visited.push(name); return result; };
     const entries = [{ name, result }];
-    assert.deepEqual(await batch(run, [step, step], { checkpoint: (items) => checkpoints.push(items) }),
+    assert.deepEqual(await batch(run, [step, step], { checkpoint: (progress, entry) => checkpoints.push([progress, entry]) }),
       { complete: false, entries, status: 'inspect_before_continuing' });
     assert.deepEqual(visited, [name]);
-    assert.deepEqual(checkpoints, [entries]);
+    assert.deepEqual(checkpoints, [[1, entries[0]]]);
   }
 });

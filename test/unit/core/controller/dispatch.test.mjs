@@ -208,10 +208,17 @@ test('a successful batch completes with each ordered receipt and independent che
   const checkpoints = [];
   const receipt = await control.call(owner, 'browser_batch', {
     args: { steps },
-    checkpoint: (entries) => checkpoints.push(entries),
+    checkpoint: (progress, entry) => checkpoints.push([progress, entry]),
   });
   const result = { paused: false, tabs: [{ tabId, url: tab.url }] };
   const entry = { name, result };
   assert.deepEqual(receipt, { complete: true, entries: [entry, entry] }, 'finish both batch steps');
-  assert.deepEqual(checkpoints, [[entry], [entry, entry]], 'publish a snapshot at each boundary');
+  assert.deepEqual(
+    checkpoints,
+    [
+      [1, entry],
+      [2, entry],
+    ],
+    'publish a snapshot at each boundary',
+  );
 });

@@ -3,8 +3,6 @@ import { frameChain } from '../frame-chain.js';
 import { webUrl } from '../urls.js';
 import { getShared, record } from './sessions.js';
 
-const maxEmbeddedGrants = 5;
-
 export function assertNoObservedDialog(dialogs, tabId) {
   if (dialogs?.observed(tabId)) throw new Error('Handle the Chrome dialog before using other tools in this tab.');
 }
@@ -34,8 +32,7 @@ export async function embeddedFrames(context, tabId) {
       origin: webUrl(frame.url)?.origin,
       shared: Boolean(allowedFrame(state, frame, root)),
     }))
-    .filter(({ origin }) => origin && origin !== state.origin)
-    .slice(0, 24);
+    .filter(({ origin }) => origin && origin !== state.origin);
 }
 
 export async function shareEmbedded(context, { tabId, rootDocumentId, documentId, origin, enabled }) {
@@ -43,7 +40,6 @@ export async function shareEmbedded(context, { tabId, rootDocumentId, documentId
   const state = tabs.get(tabId);
   if (!state) throw new Error('Share the tab before sharing one of its embedded frames.');
   if (!enabled) return releaseEmbedded(context, state, { documentId, rootDocumentId, origin });
-  assertEmbeddedGrantCapacity(state, documentId);
   const { documentId: rootId } = await documentScope(context, state.owner, tabId);
   if (rootId !== rootDocumentId) throw new Error('The main page changed. Choose the frame again.');
   const revision = state.framesRevision;
@@ -54,7 +50,6 @@ export async function shareEmbedded(context, { tabId, rootDocumentId, documentId
     throw new Error('The embedded frame changed or site access was declined.');
   if (context.paused || tabs.get(tabId) !== state || revision !== state.framesRevision)
     throw new Error('The page or session changed before sharing the frame.');
-  assertEmbeddedGrantCapacity(state, documentId);
   state.embeds.set(documentId, { rootDocumentId, origin, frameId: target.leaf.frameId });
   state.refs = new Map();
   record(context, `Shared the embedded frame from ${origin} with ${clients.get(state.owner)}.`);
@@ -66,11 +61,6 @@ function releaseEmbedded(context, state, { documentId, rootDocumentId, origin })
   state.embeds.delete(documentId);
   state.refs = new Map();
   record(context, `Released the embedded frame from ${origin}.`);
-}
-
-function assertEmbeddedGrantCapacity(state, documentId) {
-  if (state.embeds.size >= maxEmbeddedGrants && !state.embeds.has(documentId))
-    throw new Error('Share up to five embedded frames at a time.');
 }
 
 function embeddedGrantTarget(chain, state, { rootDocumentId, origin }) {

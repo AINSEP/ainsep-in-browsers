@@ -200,13 +200,15 @@ export async function attachFiles(context, tabId, { origin, files }) {
   const state = tabs.get(tabId);
   if (!state || state.origin !== origin) throw new Error('Share this tab before choosing attachments.');
   await getShared(context, state.owner, tabId);
-  if (!Array.isArray(files) || files.length > 4) throw new Error('Select up to four files.');
+  if (!Array.isArray(files)) throw new Error('Provide a list of attachments.');
   let length = 0;
   const stored = new Map();
   for (const file of files) {
     assertValidAttachment(file);
-    length += file.data.length;
-    if (length > Math.ceil((maxAttachmentBytes * 4) / 3) + 16) throw new Error('Attachments must total at most 6 MiB.');
+    // Each base64 quartet encodes three bytes, minus one byte for each padding character.
+    const padding = Number(file.data.endsWith('=')) + Number(file.data.endsWith('=='));
+    length += (file.data.length / 4) * 3 - padding;
+    if (length > maxAttachmentBytes) throw new Error('Attachments must total at most 6 MiB.');
     stored.set(newId(), { name: file.name, mimeType: file.mimeType, data: file.data });
   }
   state.files = stored;

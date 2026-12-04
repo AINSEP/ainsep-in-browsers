@@ -145,6 +145,7 @@ export function operateOnDocument(operation) {
     const ids = el.getAttribute('aria-labelledby')?.trim();
     if (!ids) return [];
     const root = el.getRootNode?.() ?? document;
+    // Cap label lookups so long page-authored ID lists cannot stall control inspection.
     return ids.split(/\s+/).slice(0, 12)
       .map((id) => root.getElementById(id)).filter(Boolean);
   }
@@ -294,6 +295,7 @@ export function operateOnDocument(operation) {
     let length = 0;
     let visited = 0;
     for (const { node } of walkTree(el, true)) {
+      // A short caption identifies the control without scanning an entire large subtree.
       if (++visited > 500 || length >= 240) break;
       // Collapse whitespace first so indentation or padding cannot use up the text budget.
       const part = captionPart(node).replace(/[\u200B-\u200D\u2060\uFEFF]/g, '').replace(/\s+/g, ' ').slice(0, 240);
@@ -337,6 +339,7 @@ export function operateOnDocument(operation) {
     let visited = 0;
     let textNodes = 0;
     for (const { node } of walkTree(documentRoot)) {
+      // Bound the work on pages with sparse text as well as the bytes returned in a snapshot.
       if (++visited > 8000 || result.length >= 2400) break;
       if (node.nodeType !== 3) continue;
       if (++textNodes > 1000) break;
@@ -387,6 +390,7 @@ export function operateOnDocument(operation) {
     let visited = 0;
     let textNodes = 0;
     for (const { node } of walkTree(root)) {
+      // Repeated wait probes must yield quickly even when the requested text is absent.
       if (++visited > 12_000) return true;
       if (node.nodeType !== 3) continue;
       if (++textNodes > 1800) return true;
@@ -661,6 +665,7 @@ export function operateOnDocument(operation) {
 
   function extractFields(root) {
     const encoder = new TextEncoder();
+    // Share the extraction reply budget across all requested fields.
     const fieldBudget = Math.floor(3800 / operation.fields.length);
     const results = [];
     const omitted = [];
@@ -699,6 +704,7 @@ export function operateOnDocument(operation) {
   function extractText(root, field, matches) {
     let visited = 0;
     for (const { node } of walkTree(root)) {
+      // A filter with no matches can otherwise walk the entire document once per field.
       if (++visited > 7200) {
         field.limited = true;
         break;
@@ -714,6 +720,7 @@ export function operateOnDocument(operation) {
     const { field } = context;
     let visited = 0;
     for (const { node } of walkTree(root)) {
+      // Bound each structured scan even when the page has no matching elements.
       if (++visited > 7200) {
         field.limited = true;
         break;
@@ -997,6 +1004,7 @@ export function operateOnDocument(operation) {
     observeChanges(document);
     let visited = 0;
     for (const { node } of walkTree(documentRoot)) {
+      // Avoid stalling when arming a recording. Focus events also register roots reached later.
       if (++visited > 20_000) break;
       if (node.shadowRoot) observeChanges(node.shadowRoot);
     }
@@ -1288,6 +1296,7 @@ export function operateOnDocument(operation) {
     const maskContext = { ...context, textRange: document.createRange() };
     let visited = 0;
     for (const item of walkTree(fullPage ? document.documentElement : documentRoot, true)) {
+      // Fail closed if a large document cannot be masked without stalling the page.
       if (++visited > 20_000) return 'This page is too large to prepare a masked preview.';
       const error = scanMaskNode(item, state, maskContext);
       if (error) return error;
@@ -1410,6 +1419,7 @@ export function operateOnDocument(operation) {
     let visited = 0;
     let omitted = false;
     for (const { node: el } of walkTree(documentRoot)) {
+      // A sparse page may never reach the element budget, so bound the traversal itself.
       if (++visited > 20_000) { omitted = true; break; }
       if (!(el instanceof HTMLElement) || !el.matches(selector) || !visible(el)) continue;
       if (elements.length >= operation.maxElements) { omitted = true; break; }
