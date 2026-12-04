@@ -185,7 +185,8 @@ function connectionState(nativeStatus, nativeEnabled) {
 export function renderStatus(next, { $, document, elements }) {
   const { activity, nativeStatus, nativeEnabled } = next;
   elements.activity.replaceChildren(...activity.map((entry) => activityItem(document, entry)));
-  elements.status.textContent = nativeStatus;
+  // Rewriting an unchanged live region makes some screen readers announce it again.
+  if (elements.status.textContent !== nativeStatus) elements.status.textContent = nativeStatus;
   elements.connect.textContent = nativeEnabled ? 'Disconnect companion' : 'Connect companion';
   elements.connect.disabled = false;
   elements.light.dataset.state = connectionState(nativeStatus, nativeEnabled);

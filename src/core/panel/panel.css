@@ -1,7 +1,7 @@
 /*
  * AINSEP sidebar.
  * Dark first: surfaces echo the logo's black square and type is white. One accent, signal blue,
- * marks live state only: a connected companion, an agent driving a tab, keyboard focus and links.
+ * marks live state only: a connected companion, keyboard focus and links.
  * Stop actions use a separate danger red. Spacing follows a 4 px grid.
  */
 :root {
@@ -284,7 +284,6 @@ textarea:focus-visible {
 }
 .connection[data-state='pending'] {
   box-shadow: inset 0 0 0 2px var(--accent);
-  animation: breathe 1.6s ease-in-out infinite;
 }
 .companion-text {
   display: grid;
@@ -312,51 +311,7 @@ textarea:focus-visible {
 }
 .companion:has(.connection[data-state='off']) #connect:hover:not(:disabled) {
   background: var(--primary-hover);
-}
-
-/* Agent is driving: the one loud element, shown only while an agent acts on a tab. */
-.driving-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-4);
-  background: var(--accent);
-  color: var(--accent-ink);
-}
-.driving-pulse {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: currentColor;
-  animation: breathe 1.2s ease-in-out infinite;
-}
-.driving-label {
-  flex: 1;
-  min-width: 0;
-  font-weight: 650;
-  overflow-wrap: anywhere;
-}
-.driving-bar button,
-.driving-bar button.stop {
-  flex: none;
-  background: var(--danger-fill);
-  border-color: var(--danger-fill);
-  color: var(--danger-ink);
-  padding: 0 var(--space-4);
-}
-.driving-bar button:hover:not(:disabled) {
-  background: var(--danger-fill-hover);
-  border-color: var(--danger-fill-hover);
-  color: var(--danger-ink);
-}
-.driving-bar button:focus-visible {
-  outline-color: var(--accent-ink);
-}
-@keyframes breathe {
-  50% {
-    opacity: 0.35;
-  }
+  border-color: var(--primary-hover);
 }
 
 /* Prompts that need a decision: sharing requests, approvals, handoffs and notices. */
@@ -534,6 +489,11 @@ main {
 }
 #prompt-form:focus-within {
   border-color: var(--accent);
+}
+/* The textarea has no border of its own, so the whole composer carries the focus ring. */
+#prompt-form:has(textarea:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 #prompt-form textarea {
   min-height: 48px;

@@ -3,6 +3,7 @@
 // The page loads from file://, where Chrome refuses the module script, so no extension
 // code runs. Each scene fills the static markup with representative content instead.
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -30,8 +31,10 @@ async function retry(read, label, attempts = 100) {
 
 async function devtools(profile) {
   const [port] = (await retry(() => readFile(join(profile, 'DevToolsActivePort'), 'utf8'), 'Chrome')).split('\n');
-  const targets = await retry(async () => (await fetch(`http://127.0.0.1:${port}/json/list`)).json(), 'targets');
-  const page = targets.find((target) => target.type === 'page');
+  const page = await retry(async () => {
+    const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    return targets.find((target) => target.type === 'page');
+  }, 'the page target');
   const socket = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((done, fail) => {
     socket.onopen = done;
@@ -45,6 +48,10 @@ async function devtools(profile) {
     waiting.delete(message.id);
     if (message.error) reply?.fail(new Error(message.error.message));
     else reply?.done(message.result);
+  };
+  socket.onclose = () => {
+    for (const reply of waiting.values()) reply.fail(new Error('Chrome closed the DevTools connection.'));
+    waiting.clear();
   };
   const send = (method, params = {}) =>
     new Promise((done, fail) => {
@@ -69,50 +76,6 @@ function setCompanion({ state, status, action }) {
   const connect = document.getElementById('connect');
   connect.textContent = action;
   connect.disabled = false;
-}
-
-function showDriving(label) {
-  const bar = document.createElement('section');
-  bar.id = 'agent-driving';
-  bar.className = 'driving-bar';
-  bar.setAttribute('role', 'status');
-  const pulse = document.createElement('span');
-  pulse.className = 'driving-pulse';
-  const text = document.createElement('p');
-  text.className = 'driving-label';
-  text.textContent = label;
-  const stop = document.createElement('button');
-  stop.type = 'button';
-  stop.className = 'stop';
-  stop.textContent = 'Stop';
-  bar.append(pulse, text, stop);
-  document.querySelector('.app-header').after(bar);
-}
-
-function showApproval({ title, site }) {
-  const card = document.createElement('article');
-  card.className = 'review';
-  const heading = document.createElement('h2');
-  heading.textContent = title;
-  const details = document.createElement('p');
-  details.className = 'secondary';
-  details.textContent = site;
-  const actions = document.createElement('div');
-  actions.className = 'actions';
-  for (const [label, primary] of [
-    ['Allow once', true],
-    ['Decline', false],
-  ]) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = label;
-    if (primary) button.className = 'primary';
-    actions.append(button);
-  }
-  card.append(heading, details, actions);
-  document.getElementById('reviews').append(card);
-  document.getElementById('reviews').hidden = false;
-  document.getElementById('task-prompts').hidden = false;
 }
 
 function addMessages(messages) {
@@ -154,10 +117,8 @@ function fillCurrentTab({ title, origin, badge }) {
 const connected = { state: 'connected', status: 'Connected', action: 'Disconnect companion' };
 const scenes = {
   idle: [[setCompanion, { state: 'off', status: 'Disconnected', action: 'Connect companion' }]],
-  driving: [
+  chat: [
     [setCompanion, connected],
-    [showDriving, 'An agent is acting on example.com'],
-    [showApproval, { title: 'Click “Save note”', site: 'MCP session · https://example.com' }],
     [
       addMessages,
       [
@@ -175,7 +136,7 @@ const scenes = {
       [
         ['10:42:08 AM', 'MCP session clicked “Save note”'],
         ['10:41:55 AM', 'Tab shared with MCP session'],
-        ['10:40:12 AM', 'Companion connected'],
+        ['10:40:12 AM', 'Released example.com'],
       ],
     ],
   ],
@@ -197,10 +158,23 @@ async function capture(page, { scene, scheme }) {
     return result.value;
   }, 'the panel document');
   for (const [step, argument] of scenes[scene]) {
-    await page.send('Runtime.evaluate', { expression: `(${step})(${JSON.stringify(argument)})` });
+    const { exceptionDetails } = await page.send('Runtime.evaluate', {
+      expression: `(${step})(${JSON.stringify(argument)})`,
+    });
+    if (exceptionDetails) throw new Error(`Scene ${scene} failed in ${step.name}: ${exceptionDetails.text}`);
   }
   const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
   await writeFile(join(output, `${scene}-${scheme}.png`), Buffer.from(data, 'base64'));
+}
+
+// Wait for Chrome to exit before deleting its profile, and force it if it lingers.
+async function stopChrome(browser) {
+  if (browser.exitCode !== null || browser.signalCode !== null) return;
+  const exited = once(browser, 'exit');
+  browser.kill();
+  const timer = setTimeout(() => browser.kill('SIGKILL'), 5000); // Allow five seconds for a clean shutdown.
+  await exited;
+  clearTimeout(timer);
 }
 
 const profile = await mkdtemp(join(tmpdir(), 'ainsep-panel-shots-'));
@@ -225,12 +199,17 @@ try {
   const page = await devtools(profile);
   await page.send('Emulation.setDeviceMetricsOverride', viewport);
   for (const scheme of ['dark', 'light']) {
-    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
+    // Reduced motion turns off the stylesheet's transitions, so a capture never lands mid-fade.
+    const features = [
+      { name: 'prefers-color-scheme', value: scheme },
+      { name: 'prefers-reduced-motion', value: 'reduce' },
+    ];
+    await page.send('Emulation.setEmulatedMedia', { features });
     for (const scene of Object.keys(scenes)) await capture(page, { scene, scheme });
   }
   page.close();
   console.log(`Saved panel screenshots in ${output}.`);
 } finally {
-  chrome.kill();
+  await stopChrome(chrome);
   await rm(profile, { recursive: true, force: true, maxRetries: 3 });
 }
