@@ -79,7 +79,20 @@ function recordConsole(state, contextId, entry) {
   append(state.console, { origin: context.origin, ...entry });
 }
 
-function exceptionThrown(state, { exceptionDetails: details = {}, timestamp }) {
+/**
+ * @typedef {object} ExceptionDetails
+ * @property {number} [executionContextId]
+ * @property {number} [exceptionId]
+ * @property {{description?: string}} [exception]
+ * @property {string} [text]
+ * @property {string} [url]
+ * @property {number} [lineNumber]
+ */
+
+function exceptionThrown(
+  state,
+  /** @type {{exceptionDetails?: ExceptionDetails, timestamp: number}} */ { exceptionDetails: details = {}, timestamp },
+) {
   const contextId = details.executionContextId;
   recordConsole(state, contextId, {
     level: 'error',
@@ -198,6 +211,7 @@ async function startLog(api, logs, { target, now }) {
   const existing = logs.get(tabId);
   if (existing) return trackingResult(existing);
   await verifyDocument(getFrames, target);
+  /** @type {ReturnType<typeof createState> & {lease?: Awaited<ReturnType<typeof acquireDebugger>>}} */
   const state = createState(now());
   const listener = (debuggee, method, params) => {
     if (debuggee.tabId === tabId && !debuggee.sessionId && Object.hasOwn(handlers, method)) {
@@ -210,7 +224,7 @@ async function startLog(api, logs, { target, now }) {
   };
   // Forward aborts while opening the log. A running tracker belongs to the tab grant.
   const opening = new AbortController();
-  const cancelled = Promise.withResolvers();
+  const cancelled = /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
   const onAbort = () => {
     opening.abort(signal.reason);
     cancelled.resolve();

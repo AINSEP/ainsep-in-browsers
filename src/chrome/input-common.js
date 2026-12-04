@@ -22,7 +22,20 @@ export function dialogBeforeInput(input) {
   return new Error(`A JavaScript dialog opened before ${unsent}. Handle it before continuing.`);
 }
 
-export function raceNativeInput({ send, close }, perform, { opening, input, beforeClose }) {
+/**
+ * @typedef {Awaited<ReturnType<typeof import('./debugger-lease.js').acquireDebugger>>} DebuggerSession
+ * @typedef {{result: Promise<unknown>, close: () => void}} DialogOpening
+ * @typedef {object} InputRaceOptions
+ * @property {DialogOpening} [opening]
+ * @property {'keyboard' | 'pointer' | 'text'} input
+ * @property {(session: Pick<DebuggerSession, 'send'>) => void} [beforeClose]
+ */
+
+export function raceNativeInput(
+  { send, close },
+  perform,
+  /** @type {InputRaceOptions} */ { opening, input, beforeClose },
+) {
   if (!opening) return perform(send, send);
   let approvedSent = false;
   function sendApproved(method, params) {

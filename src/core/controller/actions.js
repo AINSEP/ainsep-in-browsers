@@ -64,6 +64,13 @@ export async function act(context, owner, toolCall) {
   }
 }
 
+/**
+ * @typedef {{name: string, mimeType: string, data: string}} ActionFile
+ * @typedef {{refs: Map<string, ActionReference>, entry: ActionReference, action: string, files?: ActionFile[], preview?: string}} ResolvedAction
+ * @typedef {{origin: string, documentId: string, embedded?: boolean}} ActionReference
+ */
+
+/** @returns {Promise<ResolvedAction>} */
 async function resolveAction(context, owner, { state, toolCall }) {
   const refs = state.refs;
   const entry = refs.get(toolCall.input.ref);
@@ -73,13 +80,23 @@ async function resolveAction(context, owner, { state, toolCall }) {
   return { refs, entry, action, ...(await uploadFiles(context, owner, { state, toolCall })) };
 }
 
+/** @param {Pick<ResolvedAction, 'entry' | 'action' | 'files'>} resolved */
 function actionRequest({ entry, action, files }, ref, args) {
   const request = { origin: entry.origin, action, ref, label: args.label, key: args.key, checked: args.checked };
   if (files) request.files = files.map(({ name, mimeType }) => ({ name, mimeType }));
   return request;
 }
 
-function checkApprovedAction(current, state, { refs, files, args, signal }) {
+function checkApprovedAction(
+  current,
+  state,
+  /** @type {Pick<ResolvedAction, 'refs' | 'files'> & {args: {fileIds?: string[]}, signal?: AbortSignal}} */ {
+    refs,
+    files,
+    args,
+    signal,
+  },
+) {
   if (current.state !== state || state.refs !== refs || signal?.aborted)
     throw new Error('The page or session changed before the action.');
   if (args.fileIds?.some((id, index) => state.files.get(id) !== files[index])) {
@@ -98,6 +115,7 @@ function embeddedActionRequest(request, target) {
   };
 }
 
+/** @param {Pick<ResolvedAction, 'action' | 'files'>} resolved */
 function describeAction({ action, files }, target, args) {
   const element = `${target.role} “${target.label}”`;
   return {

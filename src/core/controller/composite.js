@@ -4,7 +4,11 @@ import { documentScope, frameScope } from './scopes.js';
 
 const encoder = new TextEncoder();
 
-export async function batch(run, steps, { signal, checkpoint } = {}) {
+export async function batch(
+  run,
+  steps,
+  /** @type {{signal?: AbortSignal, checkpoint?: (entries: object[]) => void}} */ { signal, checkpoint } = {},
+) {
   const entries = [];
   for (const { name, arguments: args } of steps) {
     try {

@@ -88,15 +88,8 @@ async function startProtocol(executable, session) {
 }
 
 async function openTargets(send, { manifest, extensionId, session }) {
-  const { fixture, runtime } = session;
+  const { runtime } = session;
   const findTarget = async (predicate) => (await send('Target.getTargets')).targetInfos.find(predicate);
-  const { targetId } = await runtime.waitFor(
-    () => findTarget((entry) => entry.type === 'page' && entry.url === 'about:blank'),
-    'the Chrome startup tab',
-  );
-  const page = await attach(send, targetId);
-  const { errorText } = await page.command('Page.navigate', { url: fixture.url('/') });
-  if (errorText) throw new Error(`Chrome fixture navigation failed: ${errorText}`);
   const origin = `chrome-extension://${extensionId}`;
   await runtime.waitFor(
     () =>
@@ -109,7 +102,14 @@ async function openTargets(send, { manifest, extensionId, session }) {
     url: `${origin}/${manifest.side_panel.default_path}`,
     background: true,
   });
-  return { page, panel: await attach(send, panelTarget.targetId) };
+  async function findPage(url) {
+    const { targetId } = await runtime.waitFor(
+      () => findTarget((entry) => entry.type === 'page' && entry.url === url),
+      'the agent-opened Chrome tab',
+    );
+    return attach(send, targetId);
+  }
+  return { findPage, panel: await attach(send, panelTarget.targetId) };
 }
 
 export async function startChrome(session, manifest) {

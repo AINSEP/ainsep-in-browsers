@@ -47,8 +47,8 @@ async function releaseShiftEarly(modifier, send) {
 }
 
 /**
- * @typedef {{result: Promise<unknown>, close: () => void}} DialogOpening
- * @typedef {Awaited<ReturnType<typeof import('./debugger-lease.js').acquireDebugger>>} DebuggerSession
+ * @typedef {import('./input-common.js').DialogOpening} DialogOpening
+ * @typedef {import('./input-common.js').DebuggerSession} DebuggerSession
  */
 
 async function dispatchKeyPress({ send, sendApproved, signal, guard, prepare, verify, key, virtualKey, keyName, text, shift, modifier }) {

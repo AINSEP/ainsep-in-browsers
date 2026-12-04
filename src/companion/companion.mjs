@@ -233,6 +233,7 @@ async function listen(server, socket, close) {
 // `browser` is an install target. Its engine decides which tool calls are valid.
 /**
  * @param {CompanionEndpointOptions & {
+ *   open?: Parameters<typeof sendFiles>[1]['open'],
  *   onClose?: () => void,
  *   now?: () => number,
  *   setTimeout?: typeof setTimeout,

@@ -88,7 +88,12 @@ async function readSharedTab(context, tabId, state) {
   return { tab, url };
 }
 
-export async function share(context, { tabId, origin, owner, panel, transfer, opened }, canCommit) {
+/** @typedef {{tabId: number, origin: string, owner: string, panel: string, transfer?: boolean, opened?: boolean}} ShareRequest */
+export async function share(
+  context,
+  /** @type {ShareRequest} */ { tabId, origin, owner, panel, transfer, opened },
+  canCommit,
+) {
   const { clients, requests, browser, tabs } = context;
   const startedAt = context.stopEpoch;
   assertShareConnection(context, { owner, panel }, 'That connection is no longer waiting.');

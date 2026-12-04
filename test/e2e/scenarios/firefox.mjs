@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { access, rm, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pointAt } from './controls.mjs';
 import { captureNativeStderr } from './package.mjs';
@@ -8,14 +8,11 @@ import { openBrowserRpc } from './rpc.mjs';
 import { waitForSpawn } from './runtime.mjs';
 
 async function registerHost(session, extensionId) {
-  const { packageFiles, runtime } = session;
+  const { packageFiles, scratch } = session;
   const { installPlan, registerBrowser } = packageFiles.install;
-  // Firefox resolves hosts per user. A random alias keeps the registration separate.
+  // Firefox looks up native hosts in its home directory. Use the disposable session directory.
   const profile = 'scenario_' + randomBytes(6).toString('hex');
-  const plan = installPlan({ extensionId, entry: packageFiles.entry, profile, browser: 'firefox' });
-  const files = [plan.manifest, plan.launcher];
-  for (const file of files) await assert.rejects(access(file), { code: 'ENOENT' });
-  runtime.defer(() => Promise.all(files.map((file) => rm(file, { force: true }))));
+  const plan = installPlan({ extensionId, entry: packageFiles.entry, profile, browser: 'firefox', home: scratch });
   captureNativeStderr(plan, session);
   await registerBrowser(plan);
   return profile;
@@ -37,11 +34,11 @@ async function writePreferences({ profile, dpr }, { extensionId, extensionUuid }
   await writeFile(join(profile, 'user.js'), lines.join('\n') + '\n');
 }
 
-function launchDriver(runtime, executable) {
+function launchDriver({ runtime, scratch }, executable) {
   const child = runtime.launch(
     executable,
     ['--host', '127.0.0.1', '--port', '0', '--websocket-port', '0', '--allow-system-access'],
-    { stdio: ['ignore', 'pipe', 'pipe'] },
+    { env: { ...process.env, HOME: scratch }, stdio: ['ignore', 'pipe', 'pipe'] },
   );
   let output = '';
   function remember(chunk) {
@@ -89,7 +86,7 @@ async function startProtocol(session) {
   const driver = process.env.AINSEP_GECKODRIVER;
   if (!driver) throw new Error('Set AINSEP_GECKODRIVER to the geckodriver executable.');
   const executable = process.env.AINSEP_FIREFOX ?? '/Applications/Firefox.app/Contents/MacOS/firefox';
-  const { child, address } = launchDriver(runtime, driver);
+  const { child, address } = launchDriver(session, driver);
   await waitForSpawn(child, runtime.signal);
   const endpoint = await runtime.waitFor(address, 'geckodriver to listen', 45_000);
   const websocket = await createDriverSession(endpoint, { ...session, executable: resolve(executable) });
@@ -100,6 +97,10 @@ async function startProtocol(session) {
 async function openContext(send, url) {
   const { context } = await send('browsingContext.create', { type: 'tab' });
   await send('browsingContext.navigate', { context, url, wait: 'complete' });
+  return bindContext(send, context);
+}
+
+function bindContext(send, context) {
   async function evaluate(expression) {
     // Transfer JSON by value so BiDi and CDP expose the same plain data to the scenarios.
     const result = await send('script.evaluate', {
@@ -139,7 +140,13 @@ export async function startFirefox(session, manifest) {
   const send = await startProtocol(session);
   const installed = await send('webExtension.install', { extensionData: { type: 'path', path: session.extension } });
   assert.equal(installed.extension, extensionId, 'Firefox installed an unexpected extension.');
-  const page = await openContext(send, session.fixture.url('/'));
   const panel = await openContext(send, `moz-extension://${extensionUuid}/${manifest.sidebar_action.default_panel}`);
-  return { page, panel, target: 'firefox', profile };
+  async function findPage(url) {
+    const { context } = await session.runtime.waitFor(async () => {
+      const { contexts } = await send('browsingContext.getTree');
+      return contexts.find((entry) => entry.url === url);
+    }, 'the agent-opened Firefox tab');
+    return bindContext(send, context);
+  }
+  return { findPage, panel, target: 'firefox', profile };
 }

@@ -1,46 +1,36 @@
 import assert from 'node:assert/strict';
 import { toolContent } from '../mcp.mjs';
-import { assertToolError, assertUntouched, buttonRef, fixtureRef, actCall, waitForPage } from './helpers.mjs';
+import { assertToolError, fixtureRef, waitForPage } from './helpers.mjs';
 
-async function act(session, name, options) {
-  return toolContent(name, await actCall(session, name, options));
-}
-
-async function typeAndScroll(session, tabId) {
-  const { mcp, page } = session;
+async function typeAndScroll({ mcp }, { tabId, page }) {
   const ref = await fixtureRef(mcp, tabId, 'Fixture note');
-  const text = 'Approved fixture note';
-  const typed = await act(session, 'browser_type', { args: { tabId, ref, text }, description: 'Fixture note' });
+  const text = 'Agent fixture note';
+  const typed = await mcp.call('browser_type', { tabId, ref, text });
   assert.equal(typed.dispatched, true, 'The type was not dispatched.');
   assert.equal(await page.evaluate("document.querySelector('#note').value"), text, 'Typing did not update the input.');
 
   const before = await page.evaluate('scrollY');
   // Move far enough to distinguish a viewport scroll from layout rounding.
   const args = { tabId, direction: 'down', pixels: 320 };
-  const scrolled = await act(session, 'browser_scroll', { args, description: 'Scroll' });
+  const scrolled = await mcp.call('browser_scroll', args);
   assert.equal(scrolled.dispatched, true, 'The scroll was not dispatched.');
   const after = await page.evaluate('scrollY');
   assert.ok(after > before, `The viewport did not scroll down (before ${before}, after ${after}).`);
   assert.equal(scrolled.deltaY, after - before, 'The scroll receipt does not match the viewport scroll.');
 }
 
-async function navigate(session, tabId, path) {
+async function navigate(session, { tabId, page }, path) {
   const url = session.fixture.url(path);
-  const receipt = await act(session, 'browser_navigate', { args: { tabId, url }, description: `Open ${url}` });
+  const receipt = await session.mcp.call('browser_navigate', { tabId, url });
   assert.equal(receipt.dispatched, true, `The navigation to ${path} was not dispatched.`);
-  await waitForPage(session, path);
+  await waitForPage({ page, waitFor: session.waitFor }, url);
 }
 
-async function verifyHistory(session, tabId) {
-  const ref = await buttonRef(session.mcp, tabId);
-  await navigate(session, tabId, '/next');
-  const args = { tabId, direction: 'back' };
-  const history = await act(session, 'browser_history', { args, description: 'Go back to' });
-  assert.equal(history.dispatched, 'queued', 'The history action did not queue navigation.');
-  await waitForPage(session, '/');
-  const stale = await session.mcp.callRaw('browser_click', { tabId, ref });
-  assertToolError(stale, 'Stale or unknown element reference. Take a fresh snapshot.');
-  await assertUntouched(session.page);
+async function verifyHistory(session, tab) {
+  await navigate(session, tab, '/next');
+  const history = await session.mcp.call('browser_history', { tabId: tab.tabId, direction: 'back' });
+  assert.equal(history.dispatched, true, 'The browser did not accept the history action.');
+  await waitForPage({ page: tab.page, waitFor: session.waitFor }, session.fixture.url('/'));
 }
 
 const ordinary = { name: 'Fixture Contact', email: 'contact@example.test' };
@@ -69,9 +59,10 @@ function assertMasked(result, tool) {
   }
 }
 
-async function verifyMasking(session, tabId) {
-  await navigate(session, tabId, '/form');
-  const { page, mcp } = session;
+async function verifyMasking(session, tab) {
+  await navigate(session, tab, '/form');
+  const { page, tabId } = tab;
+  const { mcp } = session;
   await populateForm(page);
   const snapshot = await mcp.callRaw('browser_snapshot', { tabId, includeText: true });
   const { frames } = toolContent('browser_snapshot', snapshot);
@@ -82,13 +73,20 @@ async function verifyMasking(session, tabId) {
   const extract = await mcp.callRaw('browser_extract', { tabId, fields });
   toolContent('browser_extract', extract);
   assertMasked(extract, 'browser_extract');
+  await verifySensitiveGuard(mcp, tab, manual[0].ref);
+}
+
+async function verifySensitiveGuard(mcp, { tabId, page }, ref) {
+  const blocked = await mcp.callRaw('browser_type', { tabId, ref, text: 'Agent override' });
+  assertToolError(blocked, 'Complete this sensitive action manually.');
+  assert.equal(await page.evaluate("document.querySelector('#password').value"), sensitive.password);
 }
 
 async function run(session) {
-  const { tabId } = await session.openFixture();
-  await typeAndScroll(session, tabId);
-  await verifyHistory(session, tabId);
-  await verifyMasking(session, tabId);
+  const tab = await session.openFixture();
+  await typeAndScroll(session, tab);
+  await verifyHistory(session, tab);
+  await verifyMasking(session, tab);
 }
 
 export const pageActions = {

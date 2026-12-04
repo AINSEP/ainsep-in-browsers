@@ -96,7 +96,7 @@ export function syntheticInput(operation) {
     const selector = 'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable]';
     const focusable = target.closest(selector);
     if (focusable) focusable.focus();
-    else if (document.activeElement !== document.body) document.activeElement.blur();
+    else if (document.activeElement !== document.body) /** @type {HTMLElement} */ (document.activeElement).blur();
   }
 
   function pressButton(target, point, { button, detail }) {
@@ -298,7 +298,9 @@ export function syntheticInput(operation) {
     if (!sorted.length) return;
     const index = sorted.indexOf(current);
     const step = backward ? -1 : 1;
-    const next = sorted[(index + step + (index < 0 && backward ? 1 : 0) + sorted.length) % sorted.length];
+    const next = /** @type {HTMLElement & {select?: () => void}} */ (
+      sorted[(index + step + (index < 0 && backward ? 1 : 0) + sorted.length) % sorted.length]
+    );
     next.focus();
     if (selectable(next)) next.select();
     emulated.add('focus');

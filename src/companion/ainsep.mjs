@@ -54,7 +54,7 @@ async function install(args) {
     options: { ...browserOptions, 'user-data-dir': { type: 'string' }, 'dry-run': { type: 'boolean' } } });
   if (positionals.length > 1) throw new Error('Pass one Ainsep extension ID.');
   profile = namedProfile(values.profile);
-  const plan = installPlan({ extensionId: positionals[0], profile, browser: values.browser, userDataDir: values['user-data-dir'],
+  const plan = installPlan({ extensionId: positionals[0], profile, browser: /** @type {string | undefined} */ (values.browser), userDataDir: /** @type {string | undefined} */ (values['user-data-dir']),
     entry: fileURLToPath(import.meta.url), configHome: process.env.XDG_CONFIG_HOME });
   if (values['dry-run']) console.log(JSON.stringify({ manifest: plan.manifest, launcher: plan.launcher, config: plan.config }, null, 2));
   else {
@@ -76,7 +76,7 @@ export async function main([mode, ...args] = process.argv.slice(2)) {
     if (mode === 'mcp') {
       const { values } = parseArgs({ args, options: browserOptions });
       profile = namedProfile(values.profile);
-      serveMcp({ profile, browser: browserTarget(values.browser).name, socketDirectory: configuredSocketDirectory() });
+      serveMcp({ profile, browser: browserTarget(/** @type {string | undefined} */ (values.browser)).name, socketDirectory: configuredSocketDirectory() });
     } else if (mode === 'native') {
       await launchChrome(args);
     } else if (mode === 'native-firefox') {

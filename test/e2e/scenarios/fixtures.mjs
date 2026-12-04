@@ -60,5 +60,9 @@ export async function startFixture(runtime) {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening', { signal: runtime.signal });
   const origin = `http://127.0.0.1:${server.address().port}`;
-  return { url: (path) => new URL(path, origin).href };
+  return {
+    url: (path) => new URL(path, origin).href,
+    // The alternate loopback hostname exercises a different site without contacting an external server.
+    otherUrl: (path) => new URL(path, `http://localhost:${server.address().port}`).href,
+  };
 }

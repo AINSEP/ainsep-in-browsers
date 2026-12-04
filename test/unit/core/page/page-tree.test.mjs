@@ -44,6 +44,19 @@ function treePage(t, markup) {
   return { document, read, get: (id) => document.getElementById(id) };
 }
 
+test('the accessibility tree excludes the agent indicator host and its descendants', (t) => {
+  const { get, read } = treePage(
+    t,
+    '<button>Page control</button><div id="indicator"><button>AINSEP is working here</button></div>',
+  );
+  globals(t, { __ainsepAgentGlow: { host: get('indicator') } });
+  const { tree } = read();
+  assert.deepEqual(
+    tree.map(({ name }) => name),
+    ['Page control'],
+  );
+});
+
 // jsdom omits isContentEditable, so mark editable hosts the way a browser reports them.
 function editable(element) {
   Object.defineProperty(element, 'isContentEditable', { value: true });

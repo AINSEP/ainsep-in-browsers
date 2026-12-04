@@ -73,6 +73,7 @@ async function evaluateRequestedPageScript(expression) {
     return { type, value: JSON.stringify(value) };
   }
 
+  /** @returns {{type: string, subtype?: string, value?: string, description?: string}} */
   function describe(value) {
     const type = typeof value;
     if (type === 'undefined') return { type };

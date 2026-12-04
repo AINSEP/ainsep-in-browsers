@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { cp, readFile, writeFile } from 'node:fs/promises';
+import { cp, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
@@ -21,11 +21,7 @@ export async function unpackPortable(archive, directory) {
 export async function copyExtension(packageFiles, browser, extension) {
   await cp(join(packageFiles.directory, 'apps', `${browser}-extension`), extension, { recursive: true });
   const file = join(extension, 'manifest.json');
-  const manifest = JSON.parse(await readFile(file, 'utf8'));
-  // Match the smoke tests' loopback pregrant and still require a separate MCP tab share.
-  manifest.host_permissions = ['http://127.0.0.1/*'];
-  await writeFile(file, JSON.stringify(manifest));
-  return manifest;
+  return JSON.parse(await readFile(file, 'utf8'));
 }
 
 export function captureNativeStderr(plan, { socketDir, nativeLog }) {

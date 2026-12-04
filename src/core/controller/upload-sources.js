@@ -1,4 +1,5 @@
 import { maxAttachmentBytes } from '../../protocol/limits.js';
+import { withAgentGlowHidden } from './agent-glow.js';
 import { documentScope } from './scopes.js';
 
 /**
@@ -30,7 +31,9 @@ async function screenshotFile(context, owner, { input: { tabId }, signal }) {
     throw new Error('Screenshot uploads need tab capture, which this browser does not offer yet.');
   const { origin, documentId, check } = await documentScope(context, owner, tabId);
   // The image goes to the page rather than to the MCP client, so it may use the whole attachment budget.
-  const image = await capture.screenshot({ tabId, origin, documentId, signal, imageBytes: maxAttachmentBytes });
+  const image = await withAgentGlowHidden(context, tabId, () =>
+    capture.screenshot({ tabId, origin, documentId, signal, imageBytes: maxAttachmentBytes }),
+  );
   await check();
   const extension = image.mimeType === 'image/png' ? 'png' : 'jpg';
   return { name: `screenshot-${now()}.${extension}`, mimeType: image.mimeType, data: image.data };

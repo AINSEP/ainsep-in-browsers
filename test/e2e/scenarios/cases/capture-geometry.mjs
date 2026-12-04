@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { toolContent } from '../mcp.mjs';
-import { actCall } from './helpers.mjs';
 
 function jpegSize(bytes) {
   assert.equal(bytes.readUInt16BE(0), 0xffd8, 'Expected a JPEG start-of-image marker.');
@@ -64,31 +63,24 @@ function checkCapture(raw, viewport, region) {
   );
 }
 
-async function capture(session, tabId, { region, description }) {
-  const viewport = await session.page.evaluate(
+async function capture(session, { tabId, page }, region) {
+  const viewport = await page.evaluate(
     '({ width: visualViewport.width, height: visualViewport.height, dpr: devicePixelRatio })',
   );
   assert.equal(viewport.dpr, session.dpr, 'The capture page is running at the wrong DPR.');
-  const raw = await actCall(session, 'browser_screenshot', {
-    args: { tabId, ...(region && { region }) },
-    description,
-    preview: true,
-  });
+  const raw = await session.mcp.callRaw('browser_screenshot', { tabId, ...(region && { region }) });
   checkCapture(raw, viewport, region);
 }
 
 async function run(session) {
-  const { tabId } = await session.openFixture();
-  const captures = [
-    { description: 'Share this masked screenshot with the session?' },
-    // An odd-sized in-bounds rectangle exercises both axes at DPR 2.
-    { description: 'Share this masked screenshot region', region: { x: 24, y: 24, width: 173, height: 91 } },
-  ];
+  const tab = await session.openFixture();
+  // An odd-sized in-bounds rectangle exercises both axes at DPR 2.
+  const captures = [undefined, { x: 24, y: 24, width: 173, height: 91 }];
   const errors = [];
-  for (const variant of captures) {
-    const label = variant.region ? 'Region' : 'Viewport';
+  for (const region of captures) {
+    const label = region ? 'Region' : 'Viewport';
     try {
-      await capture(session, tabId, variant);
+      await capture(session, tab, region);
     } catch (error) {
       errors.push(`${label}: ${error.message}`);
     }
@@ -98,7 +90,7 @@ async function run(session) {
 
 export const captureGeometry = {
   id: 'capture-geometry',
-  title: 'Approve viewport and region screenshots and check their pixel dimensions',
+  title: 'Capture viewport and region screenshots and check their pixel dimensions',
   browsers: ['chrome', 'firefox'],
   dpr: [1, 2],
   requiredTool: 'browser_screenshot',

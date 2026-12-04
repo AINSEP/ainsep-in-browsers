@@ -8,7 +8,7 @@ export function toolContent(name, result) {
 }
 
 function bindMcp(child, wire, runtime) {
-  // Reviews are driven immediately. A missing MCP reply should fail before the scenario deadline.
+  // A missing MCP reply should fail before the scenario deadline.
   const rpc = createRpc((message) => child.stdin.write(wire.encodeMessage({ ...message, jsonrpc: '2.0' })), {
     signal: runtime.signal,
     timeout: 45_000,

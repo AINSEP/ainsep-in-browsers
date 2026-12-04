@@ -10,7 +10,7 @@ import { startSession } from './session.mjs';
 const browserNames = ['chrome', 'firefox'];
 const usage =
   'Usage: node test/e2e/scenarios/run.mjs <portable.zip> --browser chrome|firefox [--dpr 1,2] [--only id,id] [--out <dir>]';
-// The overall deadline includes startup and user-style approvals. Cleanup has its own deadlines.
+// The overall deadline includes browser and companion startup. Cleanup has its own deadlines.
 const scenarioTimeout = 120_000;
 
 function selection({ only, browser, dpr }) {

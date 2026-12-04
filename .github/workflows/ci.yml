@@ -386,7 +386,6 @@ jobs:
         continue-on-error: true
         run: node --test test/unit/protocol/tool-ui-parity.test.mjs
 
-      # Report-only by design until the JSDoc types are cleaned up.
       - name: JavaScript type check
         id: ts-check
         continue-on-error: true
@@ -405,7 +404,7 @@ jobs:
         if: always()
         env:
           # Give every gate an id. Steps with ids outside this list are report-only.
-          BLOCKING_GATES: gitleaks npm-audit semgrep semgrep-tests coverage-baseline knip dependency-cruiser why-comments log-safety tool-ui-parity
+          BLOCKING_GATES: gitleaks npm-audit semgrep semgrep-tests coverage-baseline knip dependency-cruiser why-comments log-safety tool-ui-parity ts-check
           GATE_STEPS: ${{ toJSON(steps) }}
         run: |
           {

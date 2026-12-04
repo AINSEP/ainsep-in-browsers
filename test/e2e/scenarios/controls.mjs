@@ -1,10 +1,4 @@
-import { fixtureTitle } from './fixtures.mjs';
-
 const status = "document.querySelector('#connection-status')?.textContent";
-const shareButton = '#requests button';
-const reviewButtons = '#reviews button';
-const screenshotPreview = "document.querySelector('#reviews img')?.naturalWidth > 0";
-
 export function pointAt(selector, { label } = {}) {
   return `(() => {
     const controls = [...document.querySelectorAll(${JSON.stringify(selector)})];
@@ -59,62 +53,4 @@ export async function connectPanel(panel, { profile, waitFor }) {
     40_000,
   );
   await panel.click('#chat-tab');
-}
-
-export async function activateFixture(panel, url, waitFor) {
-  await waitFor(
-    () =>
-      panel.evaluate(`(async () => {
-        const { tabs } = globalThis.browser ?? globalThis.chrome;
-        const fixture = (await tabs.query({})).find(tab => tab.url === ${JSON.stringify(url)});
-        if (!fixture) return false;
-        await tabs.update(fixture.id, { active: true });
-        return true;
-      })()`),
-    'the fixture tab to become active',
-  );
-  await waitFor(
-    () => panel.evaluate(`document.querySelector('#tab-title')?.textContent === ${JSON.stringify(fixtureTitle)}`),
-    'the sidebar to identify the active fixture tab',
-  );
-}
-
-export function panelControls(panel, waitFor) {
-  function waitForShare() {
-    return waitFor(
-      () =>
-        panel.evaluate(`(() => {
-          const button = document.querySelector(${JSON.stringify(shareButton)});
-          return Boolean(button?.textContent.includes('MCP session') && !button.disabled && button.getClientRects().length);
-        })()`),
-      'the panel tab-sharing request',
-    );
-  }
-  async function approveShare() {
-    await waitForShare();
-    await panel.click(shareButton);
-  }
-  function waitForReview(description, preview, stop) {
-    const heading = "document.querySelector('#reviews h2')?.textContent";
-    const allow = `!document.querySelector('#reviews').hidden && [...document.querySelectorAll('${reviewButtons}')]
-      .some(button => button.textContent === 'Allow once' && !button.disabled && button.getClientRects().length)`;
-    const matches = `${heading}?.includes(${JSON.stringify(description)})`;
-    return waitFor(
-      // A stopped wait resolves instead of polling a panel the scenario no longer needs.
-      () =>
-        stop?.aborted
-          ? 'stopped'
-          : panel.evaluate(`${allow} && ${matches}${preview ? ` && ${screenshotPreview}` : ''}`),
-      `the panel review for ${description}`,
-    );
-  }
-  return {
-    evaluate: panel.evaluate,
-    click: panel.click,
-    waitForShare,
-    approveShare,
-    waitForReview,
-    allowOnce: () => panel.click(reviewButtons, { label: 'Allow once' }),
-    deny: () => panel.click(reviewButtons, { label: 'Decline' }),
-  };
 }

@@ -53,7 +53,7 @@ Choose **Connect companion** at the top of the sidebar. The agent can call `brow
 
 The Chromium checks use Playwright's bundled browser from its cache. `AINSEP_CHROME` can point to that executable or a separate Chrome for Testing build. Use a disposable test profile for hand-checks and reserve the regular Chrome app and profile for personal browsing.
 
-The agent scenario suite drives the packaged extensions through MCP and the native companion against local fixtures. It covers opening a page for the agent and acting on it, typing, scrolling, navigation and history, stale references, sensitive-field masking, and screenshot geometry at DPR 1 and 2 where supported. CI runs the scenarios headless and adds a pass, fail, or skip table to the job summary. After `npm ci` and `node scripts/release.mjs`, set `PORTABLE_ZIP` to the built archive and run either command with paths to the test browser binaries.
+The agent scenario suite drives the packaged extensions through MCP and the native companion against local fixtures. It covers opening a page for the agent and acting on it, typing, scrolling, same-site and cross-site navigation, history, sensitive-field guards and masking, and screenshot geometry at DPR 1 and 2 where supported. CI runs the scenarios headless and adds a pass, fail, or skip table to the job summary. After `npm ci` and `node scripts/release.mjs`, set `PORTABLE_ZIP` to the built archive and run either command with paths to the test browser binaries.
 
 ```sh
 AINSEP_CHROME=/path/to/chrome-for-testing node test/e2e/scenarios/run.mjs "$PORTABLE_ZIP" --browser chrome --dpr 1,2

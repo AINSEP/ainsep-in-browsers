@@ -14,6 +14,7 @@ import {
   tabChanged,
 } from './sessions.js';
 
+/** @param {Pick<import('../ports.js').Ports, 'browser' | 'files' | 'dialogs' | 'nativeInput' | 'capture' | 'diagnostics' | 'devtools'>} ports */
 export function createController(
   { browser, files, dialogs, nativeInput, capture, diagnostics, devtools },
   {
@@ -65,7 +66,7 @@ function bindController(context) {
     embeddedFrames: embeddedFrames.bind(null, context),
     stop: stop.bind(null, context),
     release: release.bind(null, context),
-    call(owner, name, { args, signal, checkpoint, upload } = {}) {
+    call(owner, name, /** @type {import('./dispatch.js').CallOptions} */ { args, signal, checkpoint, upload } = {}) {
       return call(context, owner, { name, args, signal, checkpoint, upload });
     },
     tabChanged: tabChanged.bind(null, context),

@@ -37,11 +37,12 @@ export function operateOnDocument(operation) {
   // Text inside these inline elements continues the surrounding line, so adjacent pieces merge into one text node.
   const treePhrasing = new Set(['a', 'abbr', 'b', 'bdi', 'bdo', 'cite', 'code', 'data', 'del', 'dfn', 'em', 'font', 'i',
     'ins', 'kbd', 'label', 'mark', 'q', 's', 'samp', 'small', 'span', 'strong', 'sub', 'sup', 'time', 'u', 'var']);
+  /** @type {[string, (element: Element) => boolean][]} */
   const treeFlags = [
     ['disabled', (el) => el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true'],
     ['selected', (el) => el.getAttribute('aria-selected') === 'true' || (el instanceof HTMLOptionElement && el.selected)],
     ['focused', (el) => hasFocus(el)],
-    ['required', (el) => el.required === true || el.getAttribute('aria-required') === 'true'],
+    ['required', (el) => /** @type {HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement} */ (el).required === true || el.getAttribute('aria-required') === 'true'],
   ];
   // MCP replies carry the result twice, as text and as structured content, under the 256 KiB message limit.
   // Covers the children array punctuation that nesting adds around a node in both copies.
@@ -423,7 +424,7 @@ export function operateOnDocument(operation) {
         el = nested;
         continue;
       }
-      const child = el.matches(embeddedFrame) && el.contentDocument;
+      const child = el.matches(embeddedFrame) && /** @type {HTMLIFrameElement | HTMLFrameElement} */ (el).contentDocument;
       if (!child) break;
       el = child.activeElement;
     }
@@ -437,7 +438,7 @@ export function operateOnDocument(operation) {
     if (error) return { error };
     // An opaque frame exposes its host as the active element but cannot expose the focused control.
     const editable = el.matches(embeddedFrame) ? null : writable(el) && !disabled(el);
-    return { sensitive: sensitive(el) || credentialForm(el.form ?? closestComposed(el, 'form')), editable };
+    return { sensitive: sensitive(el) || credentialForm(/** @type {Element & {form?: HTMLFormElement}} */ (el).form ?? closestComposed(el, 'form')), editable };
   }
 
   function approvedKeyTarget(el, signature) {
@@ -1287,6 +1288,7 @@ export function operateOnDocument(operation) {
       && viewport.scale === 1 && !viewport.offsetLeft && !viewport.offsetTop };
   }
 
+  /** @param {CaptureMeasurement} capture */
   function maskResult({ rects, picture, selection, documentSize, x, y }, viewport) {
     const pointer = picture ? pictureReadiness(picture, viewport, rects) : undefined;
     return { rects, width: viewport.width, height: viewport.height, x, y,
@@ -1696,6 +1698,7 @@ export function operateOnDocument(operation) {
   }
 
   function treeVisit(node, scope, read) {
+    if (!pageNode(node)) return undefined;
     // Node type 3 is text and 1 is an element.
     if (node.nodeType === 3) return treeText(node, scope, read);
     if (node.nodeType !== 1 || node.matches(treeSkipped)) return undefined;
@@ -1784,7 +1787,7 @@ export function operateOnDocument(operation) {
     }
   }
 
-  function treeOutput(entry, ref, { short }) {
+    function treeOutput(entry, ref, /** @type {{short?: boolean}} */ { short }) {
     const node = ref ? { ref, ...entry.node } : { ...entry.node };
     const limit = short ? treeStubLimit : treeTextLimit;
     let cut = entry.cut;

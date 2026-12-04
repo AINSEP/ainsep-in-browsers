@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { controllerFixture, origin, owner, tabId } from './fixture.mjs';
+import { controllerFixture, origin, owner, ref, tabId } from './fixture.mjs';
 
 const agent = 'agent:fixture';
 
@@ -108,4 +108,36 @@ test('screenshot and PDF hide the indicator through capture and restore it on su
   controller.frameChanged({ ...root, tabId });
   assert.deepEqual(modes, ['off']);
   assert.equal(controller.stateFor(owner, env.tab).paused, true);
+});
+
+test('a screenshot upload captures the page while the agent indicator is hidden', async (t) => {
+  const modes = [];
+  const env = await controllerFixture(
+    t,
+    {
+      browser: { setAgentGlow: async (_id, mode) => modes.push(mode) },
+      capture: {
+        screenshot() {
+          assert.equal(modes.at(-1), 'hidden');
+          return { mimeType: 'image/jpeg', data: 'fixture' };
+        },
+      },
+    },
+    { reviewActions: false },
+  );
+  await grantToAgent(env);
+  const { controller, browser } = env;
+  const run = browser.runInPage;
+  browser.runInPage = async (id, documentId, input) => {
+    if (input.kind === 'inspect') return { role: 'button', label: 'Choose file', signature: 'same' };
+    if (input.kind === 'act') {
+      assert.equal(input.files[0].data, 'fixture');
+      return { dispatched: true };
+    }
+    return run(id, documentId, input);
+  };
+  await callAgent(controller, 'browser_snapshot');
+  const result = await callAgent(controller, 'browser_upload', { ref, screenshot: true });
+  assert.equal(result.dispatched, true);
+  assert.equal(modes.at(-1), 'idle');
 });
