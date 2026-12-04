@@ -3,14 +3,15 @@ export function observeVisualPointer({ kind, origin, id }) {
   if (location.origin !== origin) return { error: 'The recording moved to another site.' };
   const key = '__ainsepVisualPointer';
   const state = globalThis[key];
-  if (kind === 'stop') {
+  function stop() {
     if (state?.id === id) {
       state.abort.abort();
       delete globalThis[key];
     }
     return { stopped: true };
   }
-  if (kind === 'read') {
+
+  function read() {
     if (state?.id !== id || document.visibilityState !== 'visible') return {};
     const now = performance.now();
     const sample = (entry) => {
@@ -20,6 +21,9 @@ export function observeVisualPointer({ kind, origin, id }) {
     };
     return { position: sample(state.position), click: sample(state.click) };
   }
+
+  if (kind === 'stop') return stop();
+  if (kind === 'read') return read();
   if (state?.id === id) return { started: true };
   state?.abort.abort();
   const session = { id, abort: new AbortController() };

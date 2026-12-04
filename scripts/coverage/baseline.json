@@ -194,15 +194,15 @@
     },
     "src/core/page/frame-geometry.js": {
       "lines": 100,
-      "branches": 89.04,
+      "branches": 98.66,
       "functions": 100,
-      "statements": 98.14
+      "statements": 98.46
     },
     "src/core/page/page.js": {
-      "lines": 66.44,
-      "branches": 60.59,
-      "functions": 60.67,
-      "statements": 61.15
+      "lines": 95.51,
+      "branches": 87.84,
+      "functions": 94.32,
+      "statements": 91.33
     },
     "src/core/panel-router.js": {
       "lines": 59.15,
