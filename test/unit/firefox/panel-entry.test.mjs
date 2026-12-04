@@ -231,3 +231,22 @@ test('the Firefox panel initializes its shared controls, renders approvals and h
     'use the browser status timeout message',
   );
 });
+
+test('the Firefox panel falls back to the chrome namespace', async (t) => {
+  const { document } = await firefoxPanel();
+  const { api, requests } = fakeBrowser(t, sharedView('https://fixture.test'));
+  mockGlobal(t, 'browser', undefined);
+  mockGlobal(t, 'chrome', api);
+  mockGlobal(t, 'document', document);
+  mockGlobal(t, 'window', { document, crypto, addEventListener() {} });
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  await import('../../../src/firefox/panel.js?namespace=chrome');
+  t.mock.timers.tick(30);
+  await setImmediate();
+  assert.deepEqual(
+    api.runtime.connect.mock.calls[0].arguments,
+    [{ name: 'ainsep-panel' }],
+    'the fallback API connects to the Firefox panel channel',
+  );
+  assert.equal(requests[0].type, 'state', 'the panel requests state through the fallback API');
+});

@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import { createDownloadPort } from '../../../src/webext/downloads.js';
+
+test('downloads forward the save policy and normalize change and search results', async (t) => {
+  const api = {
+    download: t.mock.fn(async () => 7),
+    onChanged: { addListener: t.mock.fn() },
+    search: t.mock.fn(async ({ id }) => {
+      if (id === 7) return [{ state: 'complete' }];
+      if (id === 9) throw new Error('History is unavailable');
+      return [];
+    }),
+  };
+  const port = createDownloadPort(api);
+  const url = 'blob:extension://fixture/file';
+  assert.equal(await port.save(url, 'fixture.pdf'), 7, 'save returns the download ID');
+  assert.deepEqual(
+    api.download.mock.calls[0].arguments,
+    [{ url, filename: 'fixture.pdf', conflictAction: 'uniquify', saveAs: false }],
+    'save uses the local download policy',
+  );
+
+  const changes = t.mock.fn();
+  port.onStateChanged(changes);
+  const [onChanged] = api.onChanged.addListener.mock.calls[0].arguments;
+  onChanged({ id: 7, state: { previous: 'in_progress', current: 'complete' } });
+  onChanged({ id: 8, bytesReceived: { current: 2 } });
+  assert.deepEqual(
+    changes.mock.calls.map((call) => call.arguments),
+    [
+      [7, 'complete'],
+      [8, undefined],
+    ],
+    'only the current state and download ID are forwarded',
+  );
+
+  const read = t.mock.fn();
+  for (const id of [7, 8, 9]) port.readState(id, read);
+  createDownloadPort({}).readState(10, read);
+  createDownloadPort(undefined).onStateChanged(changes);
+  await setImmediate();
+  assert.deepEqual(
+    api.search.mock.calls.map((call) => call.arguments),
+    [[{ id: 7 }], [{ id: 8 }], [{ id: 9 }]],
+    'searches use only the download ID',
+  );
+  assert.deepEqual(
+    read.mock.calls.map((call) => call.arguments),
+    [['complete'], [undefined]],
+    'search reports a matching or missing entry and absorbs an unavailable history',
+  );
+});
