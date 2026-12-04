@@ -1,0 +1,278 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { insertText, pressKeys } from '../../../src/chrome/keyboard-input.js';
+
+function fixture({ os = 'linux', onCommand = () => {} } = {}) {
+  const events = [];
+  const api = {
+    runtime: { getPlatformInfo: async () => ({ os }) },
+    debugger: {
+      async attach({ tabId }) {
+        events.push({ attach: tabId });
+      },
+      async detach({ tabId }) {
+        events.push({ detach: tabId });
+      },
+      async sendCommand(_target, method, params) {
+        events.push({ method, params });
+        return onCommand(params);
+      },
+    },
+  };
+  const scope = { tabId: 7, check: async () => {} };
+  return {
+    events,
+    keys: (args) => pressKeys(api, { ...scope, repeat: 1, ...args }),
+    text: (args) => insertText(api, { ...scope, ...args }),
+  };
+}
+
+const keyEvents = (events) =>
+  events.filter(({ method }) => method === 'Input.dispatchKeyEvent').map(({ params }) => params);
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+function key(type, [name, code, keyCode], modifiers = 0) {
+  return { type, key: name, code, windowsVirtualKeyCode: keyCode, modifiers };
+}
+
+test('a modifier chord presses the modifier around the key and releases it in order', async () => {
+  const { events, keys } = fixture();
+  let checks = 0;
+  const receipt = await keys({ keys: 'ctrl+a Backspace', check: async () => checks++ });
+  assert.deepEqual(receipt, {
+    dispatched: true,
+    observed: 'Chrome received the approved 2 key presses. Check the page for its result.',
+  });
+  assert.equal(checks, 3, 'check the document before input and before each press');
+  assert.deepEqual(events.at(0), { attach: 7 });
+  assert.deepEqual(events.at(-1), { detach: 7 });
+  assert.deepEqual(keyEvents(events), [
+    key('rawKeyDown', ['Control', 'ControlLeft', 17], 2),
+    key('rawKeyDown', ['a', 'KeyA', 65], 2),
+    key('keyUp', ['a', 'KeyA', 65], 2),
+    key('keyUp', ['Control', 'ControlLeft', 17]),
+    key('rawKeyDown', ['Backspace', 'Backspace', 8]),
+    key('keyUp', ['Backspace', 'Backspace', 8]),
+  ]);
+});
+
+test('macOS editing shortcuts carry their editor command and other chords do not', async () => {
+  const { events, keys } = fixture({ os: 'mac' });
+  await keys({ keys: 'cmd+shift+z META+a cmd+b' });
+  const sent = keyEvents(events);
+  assert.deepEqual(sent.slice(0, 6), [
+    key('rawKeyDown', ['Meta', 'MetaLeft', 91], 4),
+    key('rawKeyDown', ['Shift', 'ShiftLeft', 16], 12),
+    { ...key('rawKeyDown', ['Z', 'KeyZ', 90], 12), commands: ['redo'] },
+    key('keyUp', ['Z', 'KeyZ', 90], 12),
+    key('keyUp', ['Shift', 'ShiftLeft', 16], 4),
+    key('keyUp', ['Meta', 'MetaLeft', 91]),
+  ]);
+  assert.deepEqual(sent[7], { ...key('rawKeyDown', ['a', 'KeyA', 65], 4), commands: ['selectAll'] });
+  assert.deepEqual(sent[11], key('rawKeyDown', ['b', 'KeyB', 66], 4), 'no command for an unmapped chord');
+});
+
+test('Linux and Windows chords never carry macOS editor commands', async () => {
+  const { events, keys } = fixture({ os: 'win' });
+  await keys({ keys: 'meta+a' });
+  assert.equal(
+    keyEvents(events).some((event) => event.commands),
+    false,
+  );
+});
+
+test('printable keys type their text, with Shift selecting the shifted character', async () => {
+  const { events, keys } = fixture();
+  await keys({
+    keys: 'shift+a A ? Space Enter shift+Enter shift+1 + ctrl++ alt+x F5 Esc shift+Tab option+command+Delete',
+  });
+  const presses = keyEvents(events)
+    .filter(({ type, key: name }) => type !== 'keyUp' && !['Shift', 'Control', 'Alt', 'Meta'].includes(name))
+    .map(({ type, key: name, code, windowsVirtualKeyCode, modifiers, text }) => [
+      type,
+      name,
+      code,
+      windowsVirtualKeyCode,
+      modifiers,
+      text,
+    ]);
+  assert.deepEqual(presses, [
+    ['keyDown', 'A', 'KeyA', 65, 8, 'A'],
+    ['keyDown', 'A', 'KeyA', 65, 0, 'A'],
+    ['keyDown', '?', 'Slash', 191, 0, '?'],
+    ['keyDown', ' ', 'Space', 32, 0, ' '],
+    ['keyDown', 'Enter', 'Enter', 13, 0, '\r'],
+    ['keyDown', 'Enter', 'Enter', 13, 8, '\r'],
+    ['keyDown', '!', 'Digit1', 49, 8, '!'],
+    ['keyDown', '+', 'Equal', 187, 0, '+'],
+    ['rawKeyDown', '+', 'Equal', 187, 2, undefined],
+    ['rawKeyDown', 'x', 'KeyX', 88, 1, undefined],
+    ['rawKeyDown', 'F5', 'F5', 116, 0, undefined],
+    ['rawKeyDown', 'Escape', 'Escape', 27, 0, undefined],
+    ['rawKeyDown', 'Tab', 'Tab', 9, 8, undefined],
+    ['rawKeyDown', 'Delete', 'Delete', 46, 5, undefined],
+  ]);
+  assert.ok(
+    keyEvents(events)
+      .filter(({ type }) => type === 'keyUp')
+      .every((event) => !Object.hasOwn(event, 'text')),
+    'key releases carry no text',
+  );
+});
+
+test('a repeated sequence presses every key on each pass', async () => {
+  const { events, keys } = fixture();
+  const receipt = await keys({ keys: 'Tab', repeat: 3 });
+  assert.match(receipt.observed, /approved 3 key presses/);
+  assert.equal(keyEvents(events).length, 6);
+  const single = fixture();
+  assert.match((await single.keys({ keys: 'ArrowDown' })).observed, /approved key press\./);
+});
+
+for (const token of ['ctrl+Foo', 'hyper+a', 'ctrl+', '+a', 'constructor']) {
+  test(`the unsupported token ${token} is rejected before any input`, async () => {
+    const { events, keys } = fixture();
+    await assert.rejects(keys({ keys: `Enter ${token}` }), { message: `Unsupported key: ${token}.` });
+    assert.deepEqual(events, []);
+  });
+}
+
+test('a document check that fails before the first key sends nothing', async () => {
+  const { events, keys } = fixture();
+  let checks = 0;
+  const check = async () => {
+    if (checks++ > 0) throw new Error('The page changed.');
+  };
+  await assert.rejects(keys({ keys: 'ctrl+a', check }), { message: 'The page changed.' });
+  assert.deepEqual(events, [{ attach: 7 }, { detach: 7 }]);
+});
+
+test('a failure after input reports an unknown receipt and releases every held key', async () => {
+  const { events, keys } = fixture({
+    onCommand({ type, code }) {
+      if (code === 'KeyA' || type === 'keyUp') throw new Error('Chrome refused the event.');
+    },
+  });
+  assert.deepEqual(await keys({ keys: 'ctrl+a Enter' }), {
+    dispatched: 'unknown',
+    observed: 'Chrome may have received part of the key sequence. Inspect the page before retrying.',
+  });
+  assert.deepEqual(keyEvents(events), [
+    key('rawKeyDown', ['Control', 'ControlLeft', 17], 2),
+    key('rawKeyDown', ['a', 'KeyA', 65], 2),
+    key('keyUp', ['a', 'KeyA', 65]),
+    key('keyUp', ['Control', 'ControlLeft', 17]),
+  ]);
+  assert.deepEqual(events.at(-1), { detach: 7 });
+});
+
+test('cancelling while Chrome owes a reply releases held modifiers before detaching', { timeout: 3_000 }, async () => {
+  const abort = new AbortController();
+  const pressed = Promise.withResolvers();
+  const command = Promise.withResolvers();
+  const { events, keys } = fixture({
+    onCommand({ type }) {
+      if (type === 'keyUp') return;
+      pressed.resolve();
+      return command.promise;
+    },
+  });
+  const result = keys({ keys: 'shift+Tab', signal: abort.signal });
+  await pressed.promise;
+  abort.abort(new Error('Stopped.'));
+  await settle();
+  command.resolve();
+  assert.equal((await result).dispatched, 'unknown');
+  assert.deepEqual(keyEvents(events), [
+    key('rawKeyDown', ['Shift', 'ShiftLeft', 16], 8),
+    key('keyUp', ['Shift', 'ShiftLeft', 16]),
+  ]);
+  assert.deepEqual(events.at(-1), { detach: 7 });
+});
+
+test('a dialog opened by a key queues the receipt and releases held keys', { timeout: 3_000 }, async () => {
+  const opening = Promise.withResolvers();
+  const command = Promise.withResolvers();
+  const { events, keys } = fixture({
+    onCommand({ type, code }) {
+      if (type !== 'rawKeyDown' || code !== 'Tab') return;
+      opening.resolve();
+      return command.promise;
+    },
+  });
+  const receipt = await keys({ keys: 'shift+Tab Enter', opening: { result: opening.promise, close() {} } });
+  assert.deepEqual(receipt, {
+    dispatched: 'queued',
+    requiresDialog: true,
+    observed: 'A JavaScript dialog opened during keyboard input. Handle it before continuing.',
+  });
+  const expected = [
+    key('rawKeyDown', ['Shift', 'ShiftLeft', 16], 8),
+    key('rawKeyDown', ['Tab', 'Tab', 9], 8),
+    key('keyUp', ['Tab', 'Tab', 9]),
+    key('keyUp', ['Shift', 'ShiftLeft', 16]),
+  ];
+  assert.deepEqual(keyEvents(events), expected);
+  assert.deepEqual(events.at(-1), { detach: 7 });
+  command.resolve();
+  await settle();
+  assert.deepEqual(keyEvents(events), expected, 'a late reply sends no further keys');
+});
+
+test('a dialog before the first key rejects without input', { timeout: 3_000 }, async () => {
+  const opening = Promise.withResolvers();
+  const { events, keys } = fixture();
+  let checks = 0;
+  const check = () => {
+    if (checks++ === 0) return undefined;
+    opening.resolve();
+    return new Promise(() => {});
+  };
+  await assert.rejects(keys({ keys: 'Enter', check, opening: { result: opening.promise, close() {} } }), {
+    message: 'A JavaScript dialog opened before the key was sent. Handle it before continuing.',
+  });
+  assert.deepEqual(events, [{ attach: 7 }, { detach: 7 }]);
+});
+
+test('typed text is inserted at the focus in one command', async () => {
+  const { events, text } = fixture();
+  assert.deepEqual(await text({ text: 'Hello, world' }), {
+    dispatched: true,
+    observed: 'Chrome inserted the approved text at the focus. Check the page for its result.',
+  });
+  assert.deepEqual(events, [
+    { attach: 7 },
+    { method: 'Input.insertText', params: { text: 'Hello, world' } },
+    { detach: 7 },
+  ]);
+});
+
+test('a dialog opened by typed text queues the receipt', { timeout: 3_000 }, async () => {
+  const opening = Promise.withResolvers();
+  const { text } = fixture({
+    onCommand() {
+      opening.resolve();
+      return new Promise(() => {});
+    },
+  });
+  assert.deepEqual(await text({ text: 'x', opening: { result: opening.promise, close() {} } }), {
+    dispatched: 'queued',
+    requiresDialog: true,
+    observed: 'A JavaScript dialog opened during text input. Handle it before continuing.',
+  });
+});
+
+test('a dialog before typed text rejects without input', { timeout: 3_000 }, async () => {
+  const opening = Promise.withResolvers();
+  const { events, text } = fixture();
+  let checks = 0;
+  const check = () => {
+    if (checks++ === 0) return undefined;
+    opening.resolve();
+    return new Promise(() => {});
+  };
+  await assert.rejects(text({ text: 'x', check, opening: { result: opening.promise, close() {} } }), {
+    message: 'A JavaScript dialog opened before the text was sent. Handle it before continuing.',
+  });
+  assert.deepEqual(events, [{ attach: 7 }, { detach: 7 }]);
+});

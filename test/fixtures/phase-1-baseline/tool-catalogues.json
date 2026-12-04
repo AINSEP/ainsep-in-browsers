@@ -1242,6 +1242,110 @@
         "idempotentHint": false,
         "openWorldHint": true
       }
+    },
+    {
+      "name": "browser_keyboard",
+      "description": "Ask to send Chrome keyboard input to whatever has focus in the shared tab. Use keys for space-separated presses with optional ctrl, alt, shift or meta modifiers joined by +, such as \"ctrl+a Backspace\" or \"Tab Tab Enter\", optionally repeated. Use text to type characters without pressing Enter.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "keys": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 5000
+          },
+          "repeat": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": ["tabId"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "browser_mouse",
+      "description": "Ask to click, double-click, right-click, hover, drag or wheel-scroll at viewport CSS coordinates in the shared Chrome tab without a screenshot. A drag needs end. A scroll needs direction and optional pixels.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "action": {
+            "type": "string",
+            "enum": ["click", "double", "right", "hover", "drag", "scroll"]
+          },
+          "point": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32767
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32767
+              }
+            },
+            "required": ["x", "y"],
+            "additionalProperties": false
+          },
+          "end": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32767
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32767
+              }
+            },
+            "required": ["x", "y"],
+            "additionalProperties": false
+          },
+          "direction": {
+            "type": "string",
+            "enum": ["up", "down", "left", "right"]
+          },
+          "pixels": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5000
+          }
+        },
+        "required": ["tabId", "action", "point"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
     }
   ],
   "firefox": [

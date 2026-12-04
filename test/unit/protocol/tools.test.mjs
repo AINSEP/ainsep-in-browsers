@@ -104,3 +104,45 @@ test('console patterns must compile as case-insensitive regular expressions', ()
   assert.throws(() => validateCall('browser_network', { tabId, urlPattern: '' }), { message: 'Invalid urlPattern.' });
   assert.throws(() => validateCall('browser_evaluate', { tabId, expression: '' }), { message: 'Invalid expression.' });
 });
+
+test('keyboard input takes either keys or text, and repeat only with keys', () => {
+  for (const input of [
+    { tabId, keys: 'ctrl+a Backspace', repeat: 100 },
+    { tabId, text: 'x'.repeat(5000) },
+  ]) {
+    assert.equal(validateCall('browser_keyboard', input), input);
+  }
+  for (const input of [{ tabId }, { tabId, keys: 'Enter', text: 'x' }, { tabId, keys: '   ' }]) {
+    assert.throws(() => validateCall('browser_keyboard', input), { message: 'Provide either keys or text.' });
+  }
+  assert.throws(() => validateCall('browser_keyboard', { tabId, text: 'x', repeat: 2 }), {
+    message: 'Use repeat only with keys.',
+  });
+  assert.throws(() => validateCall('browser_keyboard', { tabId, keys: 'a'.repeat(201) }), { message: 'Invalid keys.' });
+});
+
+test('coordinate mouse input takes an end only for a drag and a direction only for a scroll', () => {
+  const point = { x: 1, y: 2 };
+  for (const input of [
+    { tabId, action: 'click', point },
+    { tabId, action: 'drag', point, end: { x: 30, y: 40 } },
+    { tabId, action: 'scroll', point, direction: 'down', pixels: 5000 },
+  ]) {
+    assert.equal(validateCall('browser_mouse', input), input);
+  }
+  for (const input of [
+    { tabId, action: 'drag', point },
+    { tabId, action: 'hover', point, end: point },
+  ]) {
+    assert.throws(() => validateCall('browser_mouse', input), { message: 'Provide an end point only for a drag.' });
+  }
+  for (const input of [
+    { tabId, action: 'scroll', point },
+    { tabId, action: 'click', point, direction: 'up' },
+    { tabId, action: 'right', point, pixels: 10 },
+  ]) {
+    assert.throws(() => validateCall('browser_mouse', input), {
+      message: 'Provide a direction and optional pixels only for a scroll.',
+    });
+  }
+});

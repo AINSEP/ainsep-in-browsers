@@ -6,12 +6,12 @@ import { clearPicture, getShared, record } from './sessions.js';
 const screenshotLifetimeMs = 120_000;
 const stalePictureMessage = 'That screenshot is stale or belongs to another tab. Take a new screenshot.';
 
-function documentLifetime({ documentSignal }, signal) {
+export function documentLifetime({ documentSignal }, signal) {
   return signal ? AbortSignal.any([documentSignal, signal]) : documentSignal;
 }
 
 // The caller's own cancellation, apart from document invalidation, so a click receipt survives navigation.
-function cancellation(signal) {
+export function cancellation(signal) {
   return signal ?? new AbortController().signal;
 }
 
@@ -137,7 +137,7 @@ function pictureHit(browser, { tabId, documentId, origin }, pictureId) {
     browser.runInPage(tabId, documentId, { kind: 'picture-point', origin, pictureId, point, otherPoint, slot });
 }
 
-function pointerDialogOpening(dialogs, tabId) {
+export function pointerDialogOpening(dialogs, tabId) {
   if (!dialogs) return;
   return () => {
     assertNoObservedDialog(dialogs, tabId);

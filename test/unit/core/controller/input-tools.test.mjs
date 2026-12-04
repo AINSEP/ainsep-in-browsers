@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { controllerFixture, origin, tabId } from './fixture.mjs';
+
+const point = { x: 120, y: 340 };
+const end = { x: 200, y: 360 };
+
+function quietDialogs(t) {
+  const close = t.mock.fn();
+  const opening = { close, result: new Promise(() => {}) };
+  return { close, opening, dialogs: { opening: () => opening, observed: () => undefined } };
+}
+
+test('keyboard input requires both keyboard port members', async (t) => {
+  for (const nativeInput of [undefined, { keys: async () => ({}) }]) {
+    const { call } = await controllerFixture(t, { nativeInput });
+    await assert.rejects(call('browser_keyboard', { keys: 'Enter' }), {
+      message: 'Keyboard input is unavailable in this browser.',
+    });
+  }
+});
+
+test('approved key presses reach the driver with their repeat count and the dialog watcher', async (t) => {
+  const keys = t.mock.fn(async () => ({ dispatched: true, observed: 'Fixture keys.' }));
+  const insertText = t.mock.fn();
+  const { close, opening, dialogs } = quietDialogs(t);
+  const { call, approve } = await controllerFixture(t, { nativeInput: { keys, insertText }, dialogs });
+  const pressed = call('browser_keyboard', { keys: ' ctrl+a Backspace ', repeat: 3 });
+  const review = await approve();
+  assert.equal(review.description, `Press ctrl+a Backspace ×3 on ${origin}`);
+  assert.deepEqual(await pressed, { tabId, action: 'keys', dispatched: true, observed: 'Fixture keys.' });
+  const [
+    {
+      arguments: [args],
+    },
+  ] = keys.mock.calls;
+  assert.equal(args.keys, ' ctrl+a Backspace ');
+  assert.equal(args.repeat, 3);
+  assert.equal(args.opening, opening);
+  assert.equal(typeof args.check, 'function');
+  assert.equal(args.signal.aborted, false);
+  assert.equal(close.mock.callCount(), 1, 'close the dialog watcher');
+  assert.equal(insertText.mock.callCount(), 0);
+
+  const once = call('browser_keyboard', { keys: 'Enter' });
+  assert.equal((await approve()).description, `Press Enter on ${origin}`, 'omit a single repeat');
+  await once;
+  assert.equal(keys.mock.calls[1].arguments[0].repeat, 1, 'default to one pass');
+});
+
+test('typed text is previewed and inserted without a dialog watcher when dialogs are unavailable', async (t) => {
+  const keys = t.mock.fn();
+  const insertText = t.mock.fn(async () => ({ dispatched: true }));
+  const { call, approve } = await controllerFixture(t, { nativeInput: { keys, insertText } });
+  const long = `${'a'.repeat(79)}😀${'b'.repeat(20)}`;
+  const typed = call('browser_keyboard', { text: long });
+  assert.equal(
+    (await approve()).description,
+    `Type 100 characters into the focused element on ${origin}: “${'a'.repeat(79)}😀…”`,
+  );
+  assert.deepEqual(await typed, { tabId, action: 'text', dispatched: true });
+  const [args] = insertText.mock.calls[0].arguments;
+  assert.equal(args.text, long);
+  assert.equal(args.opening, undefined);
+
+  const short = call('browser_keyboard', { text: 'x' });
+  assert.equal((await approve()).description, `Type 1 character into the focused element on ${origin}: “x”`);
+  await short;
+  assert.equal(keys.mock.callCount(), 0);
+});
+
+test('declined keyboard input sends nothing', async (t) => {
+  const keys = t.mock.fn();
+  const { call, approve } = await controllerFixture(t, { nativeInput: { keys, insertText: t.mock.fn() } });
+  const declined = assert.rejects(call('browser_keyboard', { keys: 'Tab' }), {
+    message: 'Keyboard input declined or cancelled.',
+  });
+  await approve(false);
+  await declined;
+  assert.equal(keys.mock.callCount(), 0);
+});
+
+test('coordinate mouse input requires the matching port member', async (t) => {
+  for (const [nativeInput, action] of [
+    [undefined, 'click'],
+    [undefined, 'scroll'],
+    [{ pointer: async () => ({}) }, 'scroll'],
+    [{ wheel: async () => ({}) }, 'hover'],
+  ]) {
+    const { call } = await controllerFixture(t, { nativeInput });
+    const args = { action, point, ...(action === 'scroll' && { direction: 'down' }) };
+    await assert.rejects(call('browser_mouse', args), {
+      message: 'Coordinate pointer input is unavailable in this browser.',
+    });
+  }
+});
+
+for (const [action, verb, gesture] of [
+  ['click', 'Click', 'click'],
+  ['double', 'Double-click', 'double'],
+  ['right', 'Right-click', 'right'],
+  ['hover', 'Hover', undefined],
+]) {
+  test(`an approved ${action} sends the coordinate to the native pointer`, async (t) => {
+    const pointer = t.mock.fn(async (args) => ({ dispatched: true, start: await args.start() }));
+    const { dialogs } = quietDialogs(t);
+    const { call, approve } = await controllerFixture(t, { nativeInput: { pointer }, dialogs });
+    const result = call('browser_mouse', { action, point });
+    assert.equal((await approve()).description, `${verb} at (120, 340) on ${origin}`);
+    assert.deepEqual(await result, { tabId, action, dispatched: true, start: point });
+    const [args] = pointer.mock.calls[0].arguments;
+    assert.equal(args.gesture, gesture);
+    assert.equal(args.end, undefined);
+    assert.equal(args.cancelSignal.aborted, false);
+    assert.equal(typeof args.dialogOpening, 'function');
+  });
+}
+
+test('an approved drag resolves both coordinates', async (t) => {
+  const pointer = t.mock.fn(async (args) => ({ from: await args.start(), to: await args.end() }));
+  const { call, approve } = await controllerFixture(t, { nativeInput: { pointer } });
+  const result = call('browser_mouse', { action: 'drag', point, end });
+  assert.equal((await approve()).description, `Drag from (120, 340) to (200, 360) on ${origin}`);
+  assert.deepEqual(await result, { tabId, action: 'drag', from: point, to: end });
+  const [args] = pointer.mock.calls[0].arguments;
+  assert.equal(args.gesture, undefined);
+  assert.equal(args.dialogOpening, undefined, 'no watcher without a dialog port');
+});
+
+test('an approved scroll sends the wheel distance, defaulting to 300 pixels', async (t) => {
+  const wheel = t.mock.fn(async () => ({ dispatched: true }));
+  const { call, approve } = await controllerFixture(t, { nativeInput: { wheel } });
+  const scrolled = call('browser_mouse', { action: 'scroll', point, direction: 'down' });
+  assert.equal((await approve()).description, `Scroll down 300 px at (120, 340) on ${origin}`);
+  assert.deepEqual(await scrolled, { tabId, action: 'scroll', dispatched: true });
+  const [args] = wheel.mock.calls[0].arguments;
+  assert.deepEqual([args.point, args.direction, args.pixels], [point, 'down', 300]);
+
+  const left = call('browser_mouse', { action: 'scroll', point, direction: 'left', pixels: 40 });
+  assert.equal((await approve()).description, `Scroll left 40 px at (120, 340) on ${origin}`);
+  await left;
+  assert.equal(wheel.mock.calls[1].arguments[0].pixels, 40);
+});
+
+test('declined mouse input sends nothing', async (t) => {
+  const pointer = t.mock.fn();
+  const { call, approve } = await controllerFixture(t, { nativeInput: { pointer } });
+  const declined = assert.rejects(call('browser_mouse', { action: 'click', point }), {
+    message: 'Mouse input declined or cancelled.',
+  });
+  await approve(false);
+  await declined;
+  assert.equal(pointer.mock.callCount(), 0);
+});
