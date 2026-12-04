@@ -15,9 +15,10 @@ These come from the approved [architecture plan](docs/architecture-plan.md#conve
 7. **Injected page functions** live in `core/page/` or `chrome/visual/`. They are self-contained, never import, and use `(globalThis.browser ?? globalThis.chrome)`. They are exempt from size and global-usage rules.
 8. **Background listeners** are registered synchronously at top level. Timers that must survive suspension use `alarms`.
 9. **Size and complexity.**
-   - A function over 50 lines is a lint warning and needs a justification or a split by responsibility in review.
-   - A file over ~400 lines is a review prompt.
-   - Cognitive complexity of 15 or less and nesting depth of 4 or less are gated on new or worsened code.
+   - Lint errors enforce a maximum of 50 lines per function, excluding blank lines and comments. Tests and the named injected wrappers `operateOnDocument`, `frameGeometry`, and `observeVisualPointer` are exempt from this limit. The wrappers' inner functions follow the limit.
+   - Lint errors enforce cyclomatic and cognitive complexity of at most 11, nesting depth of at most 3, and at most 3 parameters. Use required arguments followed by `options = {}` when grouping additional arguments.
+   - Files over 500 lines, excluding blank lines and comments, trigger a lint warning.
+   - `eslint-suppressions.json` holds only legacy violations awaiting refactoring. It must never grow and is being emptied.
 10. **Tests.** `test/unit/` mirrors `src/`, `test/contract/` holds the port contract, and `test/e2e/` runs built packages. Unit tests import `src/`, never `dist/`.
 11. **Core text is browser-neutral** or uses `ports.label`.
 12. **One version source:** the root `package.json`. Bump `bridgeVersion` on wire changes.
@@ -27,4 +28,4 @@ These come from the approved [architecture plan](docs/architecture-plan.md#conve
 
 ## Checks before committing
 
-Run `npm test`, `npm run lint` and `npm run format:check`. CI also runs `npm run test:coverage:check`, `npm run lint:firefox` and the Chrome for Testing smoke. ESLint gates rule 9 through `eslint-suppressions.json`: a new violation in a file fails, but a function already over the limit can grow without failing, so review catches that case. Format new files with Prettier; files listed in `.prettierignore` predate it and are not reformatted in bulk.
+Run `npm test`, `npm run lint` and `npm run format:check`. CI also runs `npm run test:coverage:check`, `npm run lint:firefox` and the Chrome for Testing smoke. ESLint treats the function size, complexity, nesting and parameter limits in convention 9 as errors. Format new files with Prettier. Files listed in `.prettierignore` predate it and are not reformatted in bulk.

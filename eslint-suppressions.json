@@ -1,58 +1,218 @@
 {
-  "scripts/test-browser.mjs": {
+  "src/chrome/capture.js": {
+    "complexity": {
+      "count": 5
+    },
+    "max-params": {
+      "count": 4
+    },
     "sonarjs/cognitive-complexity": {
       "count": 1
     }
   },
-  "src/companion/wire.mjs": {
+  "src/chrome/debugger-lease.js": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/chrome/diagnostics.js": {
+    "complexity": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/chrome/dialogs.js": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    },
     "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
+  "src/chrome/exports.js": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/chrome/interactions.js": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/chrome/offscreen/downloads.js": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/chrome/visual/visual-overlays.js": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "src/chrome/visual/visual-panel.js": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 3
+    },
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
+  "src/chrome/visual/visual-pointer.js": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/chrome/visual/visual-recording.js": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    },
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
+  "src/core/browser-deadline.js": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/core/controller/actions.js": {
+    "complexity": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 10
+    },
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
+  "src/core/controller/composite.js": {
+    "max-params": {
+      "count": 3
+    }
+  },
+  "src/core/controller/dispatch.js": {
+    "max-params": {
+      "count": 4
+    }
+  },
+  "src/core/controller/native-tools.js": {
+    "complexity": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 10
+    },
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
+  "src/core/controller/reads.js": {
+    "complexity": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 2
+    },
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
+  "src/core/controller/scopes.js": {
+    "complexity": {
+      "count": 2
+    },
+    "max-params": {
       "count": 1
     }
   },
   "src/core/controller/sessions.js": {
+    "complexity": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 1
+    },
     "no-control-regex": {
       "count": 1
     }
   },
+  "src/core/file-export.js": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/core/native-companion.js": {
+    "max-params": {
+      "count": 2
+    }
+  },
   "src/core/page/frame-geometry.js": {
+    "complexity": {
+      "count": 1
+    },
     "sonarjs/cognitive-complexity": {
       "count": 1
     }
   },
   "src/core/page/page.js": {
+    "complexity": {
+      "count": 6
+    },
     "max-depth": {
-      "count": 19
+      "count": 36
     },
     "no-unused-vars": {
       "count": 4
     },
     "sonarjs/cognitive-complexity": {
-      "count": 4
+      "count": 5
     }
   },
   "src/core/panel/panel-core.js": {
+    "complexity": {
+      "count": 1
+    },
     "no-empty": {
+      "count": 1
+    }
+  },
+  "src/core/panel/workflow-panel.js": {
+    "complexity": {
       "count": 1
     }
   },
   "src/core/providers.js": {
+    "complexity": {
+      "count": 2
+    },
+    "max-depth": {
+      "count": 1
+    },
     "sonarjs/cognitive-complexity": {
       "count": 1
     }
   },
-  "src/protocol/tools.js": {
-    "sonarjs/cognitive-complexity": {
-      "count": 1
-    }
-  },
-  "src/webext/tabs.js": {
-    "no-empty": {
-      "count": 1
-    }
-  },
-  "test/unit/chrome/browser-adapters.test.mjs": {
-    "no-unused-vars": {
-      "count": 1
+  "src/core/workflows.js": {
+    "complexity": {
+      "count": 4
+    },
+    "max-params": {
+      "count": 3
     }
   }
 }

@@ -14,7 +14,39 @@ function fixture(file, code) {
   return { filename: join(root, file), code };
 }
 
-function invalidImport(file, code, layer, specifier) {
+const sizeOptions = [{ max: 3, skipBlankLines: true, skipComments: true, IIFEs: true, exempt: ['wrapper', 'default'] }];
+const longBody = '{\n  work();\n  work();\n}';
+
+tester.run('max-lines-per-function', architecture.rules['max-lines-per-function'], {
+  valid: [
+    { code: `export function wrapper() ${longBody}`, options: sizeOptions },
+    { code: `const wrapper = () => ${longBody};`, options: sizeOptions },
+    { code: `let wrapper; wrapper = function () ${longBody};`, options: sizeOptions },
+    { code: `export default function () ${longBody}`, options: sizeOptions },
+    { code: 'function small() {}', options: sizeOptions },
+    { code: 'function short() {\n  // Comment\n\n  work();\n}', options: sizeOptions },
+    { code: `(() => ${longBody})();`, options: [{ max: 3 }] },
+  ],
+  invalid: [
+    {
+      code: 'function wrapper() {\n  function inner() {\n    work();\n    work();\n  }\n}',
+      options: sizeOptions,
+      errors: [{ messageId: 'exceed', line: 2, data: { name: "Function 'inner'", lineCount: 4, maxLines: 3 } }],
+    },
+    { code: `function ordinary() ${longBody}`, options: sizeOptions, errors: [{ messageId: 'exceed' }] },
+    { code: `const ordinary = () => ${longBody};`, options: sizeOptions, errors: [{ messageId: 'exceed' }] },
+    { code: `let ordinary; ordinary = () => ${longBody};`, options: sizeOptions, errors: [{ messageId: 'exceed' }] },
+    { code: `(() => ${longBody})();`, options: sizeOptions, errors: [{ messageId: 'exceed' }] },
+    { code: `export default () => ${longBody};`, options: [3], errors: [{ messageId: 'exceed' }] },
+    {
+      code: `export default () => ${longBody};`,
+      options: [{ max: 3, exempt: ['wrapper'] }],
+      errors: [{ messageId: 'exceed' }],
+    },
+  ],
+});
+
+function invalidImport(file, code, { layer, specifier }) {
   return { ...fixture(file, code), errors: [{ messageId: 'layer', data: { layer, specifier } }] };
 }
 
@@ -39,42 +71,38 @@ tester.run('layer-imports', architecture.rules['layer-imports'], {
     fixture('scripts/build.mjs', 'import "node:path"; import "eslint";'),
   ],
   invalid: [
-    invalidImport('src/protocol/tools.js', 'import "../core/ports.js";', 'protocol', '../core/ports.js'),
-    invalidImport('src/core/ports.js', 'import "../webext/ports.js";', 'core', '../webext/ports.js'),
-    invalidImport('src/webext/ports.js', 'export * from "../firefox/ports.js";', 'webext', '../firefox/ports.js'),
-    invalidImport(
-      'src/chrome/visual/panel.js',
-      'export * as ports from "../../firefox/ports.js";',
-      'chrome',
-      '../../firefox/ports.js',
-    ),
-    invalidImport(
-      'src/firefox/panel.js',
-      'import("../core/../chrome/ports.js");',
-      'firefox',
-      '../core/../chrome/ports.js',
-    ),
-    invalidImport('src/core/ports.js', 'import(`../chrome/ports.js`);', 'core', '../chrome/ports.js'),
-    invalidImport(
-      'src/core/panel/panel.js',
-      'import("./%2e%2e/%2e%2e/chrome/panel.js");',
-      'core',
-      './%2e%2e/%2e%2e/chrome/panel.js',
-    ),
-    invalidImport(
-      'src/companion/install.mjs',
-      'export { ports } from "../core/ports.js";',
-      'companion',
-      '../core/ports.js',
-    ),
-    invalidImport(
-      'src/core/panel/panel.js',
-      'import "../../../scripts/build.mjs";',
-      'core',
-      '../../../scripts/build.mjs',
-    ),
-    invalidImport('src/chrome/panel.js', 'import "node:path";', 'chrome', 'node:path'),
-    invalidImport('src/firefox/panel.js', 'import("pkg/subpath");', 'firefox', 'pkg/subpath'),
+    invalidImport('src/protocol/tools.js', 'import "../core/ports.js";', {
+      layer: 'protocol',
+      specifier: '../core/ports.js',
+    }),
+    invalidImport('src/core/ports.js', 'import "../webext/ports.js";', { layer: 'core', specifier: '../webext/ports.js' }),
+    invalidImport('src/webext/ports.js', 'export * from "../firefox/ports.js";', {
+      layer: 'webext',
+      specifier: '../firefox/ports.js',
+    }),
+    invalidImport('src/chrome/visual/panel.js', 'export * as ports from "../../firefox/ports.js";', {
+      layer: 'chrome',
+      specifier: '../../firefox/ports.js',
+    }),
+    invalidImport('src/firefox/panel.js', 'import("../core/../chrome/ports.js");', {
+      layer: 'firefox',
+      specifier: '../core/../chrome/ports.js',
+    }),
+    invalidImport('src/core/ports.js', 'import(`../chrome/ports.js`);', { layer: 'core', specifier: '../chrome/ports.js' }),
+    invalidImport('src/core/panel/panel.js', 'import("./%2e%2e/%2e%2e/chrome/panel.js");', {
+      layer: 'core',
+      specifier: './%2e%2e/%2e%2e/chrome/panel.js',
+    }),
+    invalidImport('src/companion/install.mjs', 'export { ports } from "../core/ports.js";', {
+      layer: 'companion',
+      specifier: '../core/ports.js',
+    }),
+    invalidImport('src/core/panel/panel.js', 'import "../../../scripts/build.mjs";', {
+      layer: 'core',
+      specifier: '../../../scripts/build.mjs',
+    }),
+    invalidImport('src/chrome/panel.js', 'import "node:path";', { layer: 'chrome', specifier: 'node:path' }),
+    invalidImport('src/firefox/panel.js', 'import("pkg/subpath");', { layer: 'firefox', specifier: 'pkg/subpath' }),
   ],
 });
 
