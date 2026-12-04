@@ -64,12 +64,7 @@ export default [
   },
   {
     files: ['{src,apps}/**/*.{js,mjs,cjs}'],
-    ignores: [
-      'src/companion/ainsep.mjs',
-      // Preserve the existing defaults for AINSEP_SOCKET_DIR and XDG_CONFIG_HOME.
-      'src/companion/companion.mjs',
-      'src/companion/install.mjs',
-    ],
+    ignores: ['src/companion/ainsep.mjs'],
     rules: {
       'no-restricted-properties': [
         'error',

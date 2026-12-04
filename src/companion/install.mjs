@@ -22,7 +22,7 @@ function launcherArguments(target, alias, firefox) {
   return (target === 'chrome' || firefox ? '' : ` --browser ${target}`) + (alias ? ` --profile ${quote(alias)}` : '');
 }
 
-export function installPlan({ extensionId, entry, profile, browser = 'chrome', userDataDir, node = process.execPath, home = homedir(), platform = process.platform, configHome = process.env.XDG_CONFIG_HOME }) {
+export function installPlan({ extensionId, entry, profile, browser = 'chrome', userDataDir, node = process.execPath, home = homedir(), platform = process.platform, configHome }) {
   const target = browserTarget(browser);
   const firefox = target.platform === 'firefox';
   verifyInstallTarget(extensionId, firefox, platform);

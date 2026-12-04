@@ -162,7 +162,7 @@ function bindDispatch({ platform, tools, profile, pending, state, connect, send,
 }
 
 export function serveMcp({ input = process.stdin, output = process.stdout, profile, browser = 'chrome',
-  socket = socketPath(profile, undefined, browser) } = {}) {
+  socketDirectory, socket = socketPath(profile, socketDirectory, browser) } = {}) {
   const platform = targetPlatform(browser);
   const tools = platformTools(platform);
   const pending = new Map();

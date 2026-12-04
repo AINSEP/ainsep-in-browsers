@@ -22,7 +22,9 @@ const bracketDepth = new Map([
 
 // Track block comments across lines so unchanged comments still apply to additions. The rest is a
 // lexer heuristic because the gate runs without a parser. Slash uses the preceding token to infer
-// whether an expression starts here. Multiline strings and template interpolations can be imperfect.
+// whether an expression starts here. Template literals are lexed line by line, so regex-like or
+// number-like text inside a multiline template can be mistaken for code. Nested interpolation can
+// also confuse the scanner's backtick matching.
 const quoted = /'(?:\\.|[^'\\])*'?|"(?:\\.|[^"\\])*"?|`(?:\\.|[^`\\])*`?/uy;
 const regularExpression = /\/(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\[])+\/[dgimsuvy]*/uy;
 // Unicode escapes can belong to an identifier, so their digits must stay inside the word token.

@@ -9,10 +9,13 @@ const origin = 'https://fixture.test';
 function domPage(t, markup) {
   const { window } = new JSDOM(markup, { url: `${origin}/start`, pretendToBeVisual: true });
   const { document } = window;
+  // jsdom has no layout, so give rendered elements a nonzero box for visibility and pointer checks.
   const box = { left: 1, top: 1, right: 9, bottom: 9, width: 8, height: 8 };
   window.Element.prototype.getClientRects = () => [box];
   window.Element.prototype.getBoundingClientRect = () => box;
+  // jsdom lacks scrollIntoView, so let reveal calls proceed with the fixture's fixed geometry.
   window.Element.prototype.scrollIntoView = () => {};
+  // jsdom lacks range rectangles, so give rendered text a box for extraction.
   window.Range.prototype.getClientRects = () => [box];
   const closedRoots = new WeakMap();
   const bindings = {
@@ -22,9 +25,11 @@ function domPage(t, markup) {
     innerWidth: 100,
     innerHeight: 100,
     getComputedStyle(element) {
+      // jsdom can leave computed visibility empty, so supply the browser's default for visibility checks.
       const { visibility, opacity, display, contentVisibility } = window.getComputedStyle(element);
       return { visibility: visibility || 'visible', opacity, display, contentVisibility };
     },
+    // jsdom has no extension API, so expose fixture closed roots through the Chrome API shape.
     chrome: { dom: { openOrClosedShadowRoot: (element) => closedRoots.get(element) } },
     __ainsepDocumentNodes: undefined,
   };
@@ -62,6 +67,7 @@ test('snapshot labels honor ARIA references and native labels while masking sens
     <svg><text>Graphic label</text></svg>
   `,
   );
+  // jsdom omits isContentEditable, so mark the draft editable to exercise text exclusion.
   Object.defineProperty(get('draft'), 'isContentEditable', { value: true });
   const { elements, text } = snapshot();
   assert.deepEqual(
@@ -181,6 +187,7 @@ test('ref reads suppress unsupported link destinations and submit controls honor
   `,
   );
   const submit = get('submit');
+  // jsdom omits formAction, so reflect the override attribute for the destination check.
   Object.defineProperty(submit, 'formAction', { value: submit.getAttribute('formaction') });
   const [external, blob, save, , login] = snapshot().elements;
   for (const link of [external, blob]) {
@@ -259,6 +266,7 @@ test('local pointer hit testing descends open roots and stops on missing, repeat
   const hover = (options) =>
     run('pointer-point', { action: 'hover', ref, signature: inspection.signature, ...options });
   let reveals = 0;
+  // jsdom lacks scrollIntoView, so record the reveal call and check its scroll options.
   host.scrollIntoView = (options) => {
     assert.deepEqual(
       options,
@@ -267,6 +275,7 @@ test('local pointer hit testing descends open roots and stops on missing, repeat
     );
     reveals++;
   };
+  // jsdom lacks elementFromPoint, so supply hits on the host and inside its shadow root.
   document.elementFromPoint = () => host;
   root.elementFromPoint = () => nested;
   assert.deepEqual(
@@ -291,6 +300,7 @@ test('local pointer hit testing descends open roots and stops on missing, repeat
     'rejects a point whose approval signature is stale',
   );
   assert.match(hover({ ref: 'missing' }).error, /no longer available/, 'rejects a point with an unavailable reference');
+  // jsdom does no layout, so place the host beyond the fixture viewport to exercise offscreen rejection.
   host.getBoundingClientRect = () => ({ left: 110, right: 120, top: 1, bottom: 9 });
   document.elementFromPoint = () => assert.fail('offscreen targets must be rejected before hit testing');
   assert.match(hover().error, /covered, out of view/, 'an offscreen target has no viewport center');
@@ -330,6 +340,7 @@ test('pointer inspection refuses closed roots, private controls, and labels that
   }
   const request = { ref: label.ref, action: 'click' };
   const { signature } = run('pointer-inspect', request);
+  // jsdom lacks elementFromPoint, so report a hit on the label that would activate the input.
   document.elementFromPoint = () => get('label');
   assert.deepEqual(
     run('pointer-point', { ...request, signature }),
@@ -362,6 +373,7 @@ test('native key verification checks the approved signature and viewport before 
     { error: 'The key target changed. Take a fresh snapshot.' },
     'a stale approval cannot focus the target',
   );
+  // jsdom lacks elementFromPoint, so report a hit on the wrong input to exercise the focus guard.
   document.elementFromPoint = () => get('inside');
   assert.deepEqual(
     run('key-focus', { ...request, signature }),
@@ -387,6 +399,7 @@ test('approved click actions check live signatures and report observed page chan
     { error: 'The target changed while approval was pending. Take a fresh snapshot.' },
     'rejects an action that no longer matches its approval',
   );
+  // jsdom lacks elementFromPoint, so supply hits for both the covered and exposed button.
   document.elementFromPoint = () => get('cover');
   assert.deepEqual(
     run('act', { ...request, signature }),
@@ -424,6 +437,7 @@ test('synthetic Space and Enter activate the supported controls after key events
   ];
   for (const { id, ref, key, activates } of cases) {
     const element = get(id);
+    // jsdom lacks elementFromPoint, so let each target pass the hit check before key dispatch.
     document.elementFromPoint = () => element;
     const events = [];
     const record = (event) => {
@@ -450,6 +464,7 @@ test('typing uses native input and textarea setters and reports page changes aft
     '<input id="input" value="Before"><textarea id="textarea">Before</textarea><div id="editable" contenteditable="true">Draft</div>',
   );
   const editable = get('editable');
+  // jsdom omits isContentEditable, so mark the draft editable for value verification.
   Object.defineProperty(editable, 'isContentEditable', { value: true });
   const [input, textarea, draft] = snapshot().elements;
   assert.deepEqual(
@@ -465,6 +480,7 @@ test('typing uses native input and textarea setters and reports page changes aft
     inputValue = field.value;
     field.value = 'Replaced by page';
   });
+  // jsdom lacks elementFromPoint, so report the current field as the hit before typing.
   document.elementFromPoint = () => field;
   const typeInput = { ref: input.ref, action: 'type', text: 'After' };
   const inputApproval = run('inspect', typeInput);
@@ -504,6 +520,7 @@ test('checkbox and select actions report if the requested state did not persist'
   );
   const [checkbox, select] = snapshot().elements;
   const control = get('checkbox');
+  // jsdom lacks elementFromPoint, so report the control being checked or selected as the hit.
   document.elementFromPoint = () => control;
   const check = { ref: checkbox.ref, action: 'check', checked: true };
   const approved = run('inspect', check);

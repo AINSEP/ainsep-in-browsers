@@ -3,12 +3,12 @@ import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { releaseSources, runtimeFiles } from './inventory.mjs';
 
-const root = fileURLToPath(new URL('../../', import.meta.url));
-const loadedRoot = process.env.AINSEP_COVERAGE_SOURCE ?? root;
+const measuredCheckoutRoot = fileURLToPath(new URL('../../', import.meta.url));
+const loadedRoot = process.env.AINSEP_COVERAGE_SOURCE ?? measuredCheckoutRoot;
 const scriptsDirectory = join(loadedRoot, 'scripts') + sep;
-const mainCheckout = resolve(loadedRoot) === resolve(root);
-// Alternate release checkouts may substitute fixture scripts. Measure runtime scripts in the main checkout only.
-const runtime = runtimeFiles(loadedRoot).filter((file) => mainCheckout || !file.startsWith(scriptsDirectory));
+const isMeasuredCheckout = resolve(loadedRoot) === resolve(measuredCheckoutRoot);
+// Alternate release checkouts may substitute fixture scripts. Measure runtime scripts at the measured checkout root only.
+const runtime = runtimeFiles(loadedRoot).filter((file) => isMeasuredCheckout || !file.startsWith(scriptsDirectory));
 const projectFiles = new Set([...runtime, ...releaseSources.map((file) => join(loadedRoot, file))]);
 
 export async function load(url, context, nextLoad) {

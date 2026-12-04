@@ -247,7 +247,7 @@ try {
   const { id: extensionId } = await protocol.send('Extensions.loadUnpacked', { path: extension });
   console.log(`Visible ${product} loaded Ainsep ${manifest.version} in a temporary profile.`);
 
-  const plan = installPlan({ extensionId, entry: companion, home: scratch });
+  const plan = installPlan({ extensionId, entry: companion, home: scratch, configHome: process.env.XDG_CONFIG_HOME });
   const launcher = join(scratch, 'run-native.sh');
   const hosts = join(profile, 'NativeMessagingHosts');
   await mkdir(hosts, { recursive: true });
