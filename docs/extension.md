@@ -29,6 +29,7 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_snapshot` | Read a bounded outline and optional rendered text |
 | `browser_extract` | Extract named fields as text, headings, links, or a table from the shared page or an element |
 | `browser_page_text` | Read the main readable text of the shared page in pages, like a reader view |
+| `browser_read_page` | Read the accessibility tree of the page, a frame or an element’s subtree with roles, names, values, states and references, in pages |
 | `browser_find` | Find visible text and named controls in the main page or an authorized snapshot frame |
 | `browser_element` | Read fixed metadata such as role, checked state or the path of a same-origin link |
 | `browser_wait` | Wait briefly for visible text or a referenced element to appear or disappear |

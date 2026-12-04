@@ -48,6 +48,8 @@ const sharedAdditions = [
   'core/controller/sites.js',
   // Added for uploads from local paths and screenshots.
   'core/controller/upload-sources.js',
+  // Added for the accessibility tree read.
+  'core/controller/tree.js',
   'core/frame-chain.js',
   // Added after the Phase 1 baseline: Chrome's extensions page uses a 48 px icon.
   'core/icons/48.png',
