@@ -48,7 +48,7 @@ function fixture() {
     },
     controller: { async visualScope() {
       await state.onScope?.();
-      return { grant: state.grant, origin: state.origin ?? origin, documentId: state.documentId, check: async () => {} };
+      return { capture: (run) => run(), grant: state.grant, origin: state.origin ?? origin, documentId: state.documentId, check: async () => {} };
     } },
     ui: {
       setBadgeColor(_tabId, color) {
@@ -78,7 +78,7 @@ test('recording requires the active tab, limits concurrent work, and tears down 
   assert.equal(recorder.active(), false);
   await assert.rejects(recorder.frame(panel, 'missing'), /recording ended/, 'a missing session cannot return a frame');
   state.active = tabId;
-  const { id } = await recorder.start(configuration);
+  const { id } = await recorder.start({ ...configuration, region: { x: 0, y: 0, width: 10, height: 10 } });
   assert.equal(recorder.active(), true);
   await assert.rejects(recorder.start(configuration), /Finish the current clip/);
   await assert.rejects(recorder.frame(panel, 'stale'), /recording ended/);

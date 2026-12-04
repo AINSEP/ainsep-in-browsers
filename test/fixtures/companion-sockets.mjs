@@ -50,9 +50,10 @@ export class FakeServer extends EventEmitter {
     return this;
   }
 
-  connect() {
+  connect(message = { type: 'session' }) {
     const socket = new FakeSocket();
     this.emit('connection', socket);
+    socket.receive(message);
     return socket;
   }
 }

@@ -4,29 +4,20 @@ import { chmod, lstat, mkdir } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { validateProfileAlias } from '../protocol/profile.js';
 import { bridgeVersion } from '../protocol/tools.js';
 import { approvalOpportunities, validatePlatformCall } from '../protocol/capabilities.js';
 import { approvalOpportunityMs, maxCompoundReceiptBytes } from '../protocol/limits.js';
-import { socketName, targetPlatform } from './registration/targets.mjs';
+import { targetPlatform } from './registration/targets.mjs';
+import { socketPath } from './registration/socket-path.mjs';
 import { sendFiles } from './upload.mjs';
 import { encodeMessage, readMessages } from './wire.mjs';
 
+export { socketPath } from './registration/socket-path.mjs';
+
 const maxClients = 16;
 const maxPending = 12;
-const maxSocketPathBytes = 103;
 const timeoutError = 'The browser call timed out. Inspect the page before retrying an action.';
 const partialTimeoutError = 'The browser call timed out. Delivery of the in-flight step is uncertain. Inspect the page before retrying.';
-
-// `browser` is an install target (see targets.mjs), so each browser build and alias gets its own socket.
-export function socketPath(profile, directory = `/tmp/ainsep-${process.getuid?.()}`, browser = 'chrome') {
-  const alias = validateProfileAlias(profile);
-  const name = socketName(browser, alias);
-  if (!path.isAbsolute(directory) || process.getuid === undefined) throw new Error('Ainsep requires a local Unix socket directory.');
-  const socket = path.join(directory, name);
-  if (Buffer.byteLength(socket) > maxSocketPathBytes) throw new Error('The Ainsep socket path is too long. Set AINSEP_SOCKET_DIR to a shorter absolute path.');
-  return socket;
-}
 
 async function verifyDirectory(socket) {
   const directory = path.dirname(socket);
@@ -66,7 +57,9 @@ function acceptCall({ requestId, name, args }, client, bridge) {
   const call = { requestId, client, name, args, deadline: now() + budget, entries: [] };
   pending.set(id, call);
   client.requests.set(requestId, id);
-  call.timer = setTimer(() => expireCall(id, bridge), budget);
+  // A human handoff may take longer than the ordinary browser tool deadline.
+  if (name === 'browser_handoff' && args.action === 'wait') call.deadline = Infinity;
+  else call.timer = setTimer(() => expireCall(id, bridge), budget);
   const message = { type: 'call', owner: client.owner, id, name, args };
   if (name === 'browser_upload' && args.paths) void forwardUpload(message, call, bridge);
   else post(message);
@@ -131,17 +124,30 @@ function bindClients(state, clients, bridge) {
   }
 
   return function acceptClient(connection) {
-    if (!state.ready || clients.size >= maxClients) {
-      connection.end(encodeMessage({ type: 'unavailable', error: 'The Ainsep extension is not ready for another session.' }));
-      return;
-    }
-    const client = { owner: randomUUID(), connection, requests: new Map() };
-    clients.set(client.owner, client);
-    post({ type: 'session-start', owner: client.owner });
-    connection.once('close', () => drop(client));
+    state.connections.add(connection);
+    let client;
+    connection.once('close', () => {
+      state.connections.delete(connection);
+      if (client) drop(client);
+    });
     readMessages(connection, {
       onError: () => connection.destroy(),
-      onMessage: (request) => receiveClientRequest(request, client, bridge),
+      onMessage(request) {
+        if (client) return receiveClientRequest(request, client, bridge);
+        if (request?.type === 'probe') {
+          connection.end(encodeMessage({ type: 'presence', version: bridgeVersion, ready: state.ready }));
+          return;
+        }
+        if (request?.type !== 'session' && request?.type !== 'call') return;
+        if (!state.ready || clients.size >= maxClients) {
+          connection.end(encodeMessage({ type: 'unavailable', error: 'The Ainsep extension is not ready for another session.' }));
+          return;
+        }
+        client = { owner: randomUUID(), connection, requests: new Map() };
+        clients.set(client.owner, client);
+        post({ type: 'session-start', owner: client.owner });
+        receiveClientRequest(request, client, bridge);
+      },
     });
   };
 }
@@ -246,7 +252,7 @@ export async function startCompanion({ input = process.stdin, output = process.s
   const platform = targetPlatform(browser);
   await verifyDirectory(socket);
   const clients = new Map();
-  const state = { ready: false };
+  const state = { ready: false, connections: new Set() };
   let closed = false;
   const post = (message) => response(output, message, true);
   // Waiting for the browser to drain stdout keeps a large file from piling up in memory.
@@ -260,7 +266,7 @@ export async function startCompanion({ input = process.stdin, output = process.s
   function close() {
     if (closed) return;
     closed = true;
-    for (const { connection } of clients.values()) connection.destroy();
+    for (const connection of state.connections) connection.destroy();
     server.close(onClose);
   }
 

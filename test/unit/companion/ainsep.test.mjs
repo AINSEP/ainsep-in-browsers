@@ -246,7 +246,7 @@ test('visual frames stay with the requesting sidebar and are discarded after the
       open: async () => ({ frame: () => frameReady, close: async () => { closed++; } }),
     },
     controller: { visualScope: async () => ({
-      origin: 'https://site.test', documentId: 'doc',
+      origin: 'https://site.test', documentId: 'doc', capture: (run) => run(),
       check: async () => { if (!onSite) throw new Error('The recorded tab navigated.'); },
     }) },
     ui: {

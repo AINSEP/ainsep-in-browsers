@@ -30,7 +30,7 @@ test('the parity audit and guides match the current tool catalog', async () => {
   assert.ok(readme.includes(`Chrome advertises ${chrome.length} MCP tools`));
   assert.ok(readme.includes(`Firefox advertises ${firefox.length} MCP tools`));
 
-  const table = [...extensionReadme.matchAll(/^\| `(browser_\w+)` \|/gm)].map(([, name]) => name);
+  const table = [...extensionReadme.matchAll(/^\| `(\w+)` \|/gm)].map(([, name]) => name);
   assert.deepEqual([...table].sort(), [...chrome].sort());
 });
 

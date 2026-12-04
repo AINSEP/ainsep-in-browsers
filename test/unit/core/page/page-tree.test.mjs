@@ -333,3 +333,25 @@ test('one oversized first node and continuation ancestors fit the tree budget', 
   const serialized = JSON.stringify(next);
   assert.ok(Buffer.byteLength(serialized) + Buffer.byteLength(JSON.stringify(serialized)) < 256 * 1024);
 });
+
+test('the handoff probe reports authentication signals without reading field values', (t) => {
+  const { document, read, get } = treePage(
+    t,
+    `
+    <button style="display:none">Sign out</button>
+    <a id="account" href="/account">Account</a>
+    <input type="password" value="private" id="password">
+    <iframe title="CAPTCHA" id="challenge" style="display:none"></iframe>
+  `,
+  );
+  const auth = () => read({ kind: 'auth-state' });
+  assert.deepEqual(auth(), { challenge: true, signedIn: false });
+  get('password').remove();
+  assert.deepEqual(auth(), { challenge: false, signedIn: false });
+  get('challenge').style.display = 'block';
+  assert.deepEqual(auth(), { challenge: true, signedIn: false });
+  get('challenge').remove();
+  document.defaultView.history.replaceState({}, '', '/login');
+  get('account').setAttribute('aria-label', 'Log out');
+  assert.deepEqual(auth(), { challenge: true, signedIn: true });
+});

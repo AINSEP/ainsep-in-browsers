@@ -47,7 +47,12 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_upload` | Set files on a file input from sidebar attachments, local paths on the companion computer, or a masked screenshot of the tab in Chrome |
 | `browser_screenshot` | Capture a masked viewport, region, visible element, or stable full page. Regions and elements retain up to native resolution |
 | `browser_pointer` | Use a pointer gesture tied to the latest masked screenshot. Firefox sends synthetic events |
-| `browser_handoff` | Pause the agent for user input and resume from the sidebar |
+| `browser_record` | Start, stop and export a masked GIF or WebM in Chrome with a viewport region and overlays |
+| `browser_shortcuts` | List, save, edit, delete and run saved prompts and workflows |
+| `list_connected_browsers` | List connected local browser/profile aliases and the current MCP selection |
+| `select_browser` | Route subsequent MCP calls to the selected browser and alias |
+| `switch_browser` | Switch the MCP session to another connected browser/profile |
+| `browser_handoff` | Request a tab pause, check status, or wait for the user to continue or sign in |
 | `browser_navigate` | Open an HTTP(S) URL in the shared tab, including on another site |
 | `browser_tab` | Open a shared child tab or focus or close an owned tab |
 | `browser_resize` | Resize the browser window that holds the shared tab |
@@ -80,11 +85,14 @@ Batch results omit individual payloads over 1,100 bytes. Run a standalone snapsh
 - **Screenshot** captures the viewport and shows the masked image in Chat. AINSEP masks visible form regions, embeds and detected sensitive text. Use **Download screenshot** to save the image.
 - Set `fullPage: true` in `browser_screenshot` to capture a stable shared page from top to bottom. The browser keeps the current scroll position and masks off-screen regions before returning the image. The result includes the document's CSS dimensions. Pointer actions require a viewport-based screenshot. Full-page capture requires a visible, unzoomed document without layout-affecting scrollbars, fixed or sticky content, running animations, or deferred layout. Documents can measure up to 4,096 CSS pixels wide and 12,000 tall, with a maximum area of 24 million CSS pixels. Images scale to at most 2,200 pixels on the longest edge and may shrink further to fit the image byte limit.
 - **Record clip** records masked tab frames at about two frames per second for up to two minutes. The tab shows a red **REC** badge. Choose **Show pointer and click times** or enter a caption before recording to draw them on the exported clip. Use **Stop recording** to preview and download WebM or GIF. Enable **Continue across pages on this site** to follow the tab through same-origin navigation. Tab release, a site change, or **Stop all** ends recording. The sidebar keeps the clip in memory until you discard it, replace it, or close the panel.
+- **Agent recording** uses `browser_record` with `action: "start"`, a `tabId`, an optional CSS-pixel `region`, `format: "gif"` or `"webm"`, and optional `pointer`, `clicks`, and `caption` overlays. `stop` and `export` use the returned `recordingId`. Export returns the absolute path of the completed local browser download, along with its byte count and MIME type. The glow and pill stay out of every frame.
 - **Attach files** lets the user stage up to four files totaling 6 MiB. Each attachment is scoped to the current tab and session. The site may start an upload when its file input changes.
 - Pass absolute `paths` on the computer running the companion to upload local files. The companion infers MIME types from extensions and streams files in chunks below the message size limit. Pass `screenshot: true` in Chrome to attach the masked image of the shared tab’s viewport.
 - **PDF and file downloads** save up to 8 MiB in browser downloads. PDF export in Firefox opens the save dialog. A tool returns a save receipt.
 
-### Workflows
+### Shortcuts and workflows
+
+- **Save a prompt** saves instructions for reuse. **Run prompt** sends them to the sidebar's configured model. An MCP agent can call `browser_shortcuts` with `action: "list"`, then `"run"` with a `shortcutId` to retrieve and follow a saved prompt, or replay a workflow with a shared `tabId` and any fresh input `values`. The catalog also supports `save`, `edit` and `delete`.
 
 - **Record workflow** captures manual clicks and field changes in the top-level page and actions Ainsep successfully dispatches. Save the recording to replay it from the same starting page. Replay verifies the current page and target for each action. Typed values and attachment contents are supplied again when running the workflow.
 - **New page check** watches a saved address for a phrase and keeps the most recent result. Use **Check now** or schedule it hourly, daily, or weekly. Scheduled page checks run in background tabs while Chrome is available. A scheduled replay appears as ready for the user to start. **Enable alerts** adds Chrome notifications.

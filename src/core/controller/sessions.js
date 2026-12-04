@@ -1,6 +1,7 @@
 import { maxAttachmentBytes } from '../../protocol/limits.js';
 import { webUrl } from '../urls.js';
 import { syncAgentGlow } from './agent-glow.js';
+import { authState, shouldResumeHandoff, waitForHandoff } from './handoff.js';
 import { cancelTabApprovals } from './approvals.js';
 
 const maxSessions = 24;
@@ -24,6 +25,7 @@ export function release(context, tabId) {
   if (!tabs.delete(tabId)) return;
   if (state.agent) void browser.setAgentGlow?.(tabId, 'off');
   state.documentAbort.abort(new Error('The tab was released.'));
+  state.handoffWait?.resolve(false);
   clearPicture(context, state);
   onInvalidated(tabId, 'released');
   cancelTabApprovals(context, tabId);
@@ -37,6 +39,7 @@ function releaseIfCurrent(context, tabId, state) {
 export function disconnect(context, owner) {
   const { clients, browser, requests, tabs, onChange } = context;
   clients.delete(owner);
+  context.onDisconnect(owner);
   browser.forgetOwner?.(owner);
   requests.delete(owner);
   for (const [tabId, tab] of tabs) if (tab.owner === owner) release(context, tabId);
@@ -226,21 +229,40 @@ function hasValidAttachmentName(file) {
   return true;
 }
 
-export async function handoff(context, owner, { tabId, action, reason, instructions }) {
+export async function handoff(context, owner, { tabId, action, reason, instructions, signal, interrupt }) {
   const { busy, newId, clients } = context;
   const { state, url } = await getShared(context, owner, tabId);
+  if (action === 'wait') return waitForHandoff(state.handoffWait, { tabId, signal });
   if (action === 'status') return { tabId, status: state.handoff ? 'waiting_for_user' : 'ready' };
-  if (busy.has(tabId)) throw new Error('Finish the current tool call before handing over the tab.');
+  if (!interrupt && busy.has(tabId)) throw new Error('Finish the current tool call before handing over the tab.');
   if (state.handoff) return { tabId, status: 'waiting_for_user' };
+  if (interrupt) invalidateDocument(state);
   clearPicture(context, state);
   state.refs = new Map();
   state.handoff = { id: newId(), tabId, origin: url.origin, label: clients.get(owner), reason, instructions };
+  state.handoffWait = Promise.withResolvers();
+  if (reason === 'login' || reason === 'verification') {
+    state.handoffStart = authState(context.browser, tabId, url).catch(() => undefined);
+    void context.browser.focusTab?.(tabId).catch(() => {});
+  }
   record(context, `Asked the user to take over ${url.origin}.`);
   return {
     tabId,
     status: 'waiting_for_user',
-    next: 'Ask the user to complete the step in the tab and choose Resume in the sidebar.',
+    next: 'Ask the user to complete the step and click Continue in the sidebar. Call browser_handoff with action wait.',
   };
+}
+
+export function takeOver(context, tabId) {
+  const owner = context.tabs.get(tabId)?.owner;
+  return handoff(context, owner, {
+    tabId,
+    action: 'request',
+    reason: 'manual',
+    interrupt: true,
+    instructions: undefined,
+    signal: undefined,
+  });
 }
 
 export async function resumeHandoff(context, id, tabId) {
@@ -250,9 +272,27 @@ export async function resumeHandoff(context, id, tabId) {
   const { url } = await getShared(context, state.owner, tabId);
   if (state.handoff?.id !== id) throw new Error('This handoff already resumed.');
   state.handoff = undefined;
+  state.handoffWait.resolve(true);
+  state.handoffWait = undefined;
+  state.handoffStart = undefined;
   state.refs = new Map();
   record(context, `Resumed the browser session on ${url.origin}.`);
   return { tabId, status: 'ready' };
+}
+
+export async function completeHandoffAfterNavigation(context, { tabId, frameId, documentId }) {
+  const state = context.tabs.get(tabId);
+  const card = state?.handoff;
+  if (frameId !== 0 || !card || !state.handoffStart) return;
+  const initial = await state.handoffStart;
+  try {
+    const { url } = await getShared(context, state.owner, tabId);
+    const current = await authState(context.browser, tabId, url);
+    if (shouldResumeHandoff(initial, current, { documentId, reason: card.reason }))
+      await resumeHandoff(context, card.id, tabId);
+  } catch {
+    // A redirect or release may have replaced the document. Continue remains available.
+  }
 }
 
 export function stateFor(context, panel, active) {

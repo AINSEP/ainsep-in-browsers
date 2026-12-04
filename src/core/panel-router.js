@@ -103,6 +103,10 @@ const commands = {
   review: ({ approvalId, allow }, { controller }) => {
     controller.finishApproval(approvalId, allow === true);
   },
+  'take-over': async (request, { browser, controller }) => {
+    checkActiveTab(await browser.activeTab(request.windowId), request);
+    return controller.takeOver(request.tabId);
+  },
   'resume-handoff': async (request, { browser, controller }) => {
     checkActiveTab(await browser.activeTab(request.windowId), request);
     if (!controller.resumeHandoff) throw new Error('No handoff is pending.');

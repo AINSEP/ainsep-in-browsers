@@ -21,12 +21,14 @@ export async function withAgentGlowActivity(context, { tabId, owner }, run) {
 export async function withAgentGlowHidden(context, tabId, capture) {
   if (!context.tabs.get(tabId)?.agent) return capture();
   const { hiddenGlow } = context;
-  hiddenGlow.add(tabId);
+  hiddenGlow.set(tabId, (hiddenGlow.get(tabId) ?? 0) + 1);
   try {
     await syncAgentGlow(context, tabId);
     return await capture();
   } finally {
-    hiddenGlow.delete(tabId);
+    const remaining = hiddenGlow.get(tabId) - 1;
+    if (remaining) hiddenGlow.set(tabId, remaining);
+    else hiddenGlow.delete(tabId);
     void syncAgentGlow(context, tabId);
   }
 }

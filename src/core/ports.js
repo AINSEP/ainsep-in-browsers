@@ -72,7 +72,13 @@
  * @property {Function} [dialogs]
  * @property {Function} [diagnostics]
  * @property {DevTools} [devtools]
- * @property {{ create: Function, observePointer: Function }} [recording]
+ * @property {{ create: Function, observePointer: Function, encode: { start: Function, add: Function, finish: Function, discard: Function, export: Function } }} [recording]
+ */
+
+/**
+ * @typedef {object} AgentServices
+ * @property {{ call: (request: object) => Promise<object> }} [shortcuts]
+ * @property {{ call: (request: object) => Promise<object> }} [recording]
  */
 
 export {};

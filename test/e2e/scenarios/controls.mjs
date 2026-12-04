@@ -21,7 +21,7 @@ export function pointAt(selector, { label } = {}) {
 async function saveProfile(panel, profile, waitFor) {
   await waitFor(
     () => panel.evaluate("document.querySelector('#save-companion-profile')?.disabled === false"),
-    'the Firefox companion profile field to become editable',
+    'the companion profile field to become editable',
   );
   await panel.evaluate(`(() => {
     const input = document.querySelector('#companion-profile');
@@ -31,9 +31,9 @@ async function saveProfile(panel, profile, waitFor) {
   await panel.click('#save-companion-profile');
   await waitFor(
     () =>
-      panel.evaluate(`browser.storage.local.get('ainsep-companion-profile')
+      panel.evaluate(`(globalThis.browser ?? globalThis.chrome).storage.local.get('ainsep-companion-profile')
         .then(settings => settings['ainsep-companion-profile'] === ${JSON.stringify(profile)})`),
-    'the Firefox companion profile to be saved',
+    'the companion profile to be saved',
   );
 }
 

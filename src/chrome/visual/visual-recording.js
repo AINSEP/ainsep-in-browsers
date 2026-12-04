@@ -1,3 +1,5 @@
+import { bindAgentRecording } from './agent-recording.js';
+
 export const maxClipDuration = 120_000;
 const maxNavigationWait = 8_000;
 
@@ -11,10 +13,11 @@ const maxNavigationWait = 8_000;
  */
 
 export function createVisualRecording(
-  { browser, controller, ui, capture, observePointer },
+  { browser, controller, ui, capture, observePointer, encode },
   /** @type {VisualRecordingOptions} */ { onChange, now = () => Date.now(), setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout, newId = () => crypto.randomUUID() } = {},
 ) {
   const state = { recording: undefined };
+  const { armPointer, pointer } = recordingPointer(observePointer);
   const ports = { browser, controller, ui, capture, armPointer, pointer };
 
   function stop(session = state.recording) {
@@ -36,19 +39,16 @@ export function createVisualRecording(
     return session.closing;
   }
 
-  function pointer(session, scope, kind) {
-    return observePointer(session.tabId, scope.documentId, { origin: scope.origin, id: session.id, kind });
+  const start = bindRecordingStart(ports, { state, stop, onChange, setTimer, newId });
+  const frame = bindRecordingFrames(ports, { state, stop, now });
+  function stopOwned(panel, id) {
+    const session = state.recording;
+    if (session?.panel === panel && session.id === id) return stop(session);
   }
-
-  async function armPointer(session, scope) {
-    if (!session.pointerOverlay || session.pointerDocument?.documentId === scope.documentId) return;
-    session.pointerDocument = scope;
-    await pointer(session, scope, 'start');
-  }
-
+  const agent = bindAgentRecording({ browser, controller, start, frame, encode }, { setTimer, clearTimer, stopOwned });
   return {
-    start: bindRecordingStart(ports, { state, stop, onChange, setTimer, newId }),
-    frame: bindRecordingFrames(ports, { state, stop, now }),
+    ...agent,
+    start, frame,
     navigation: (tabId) => {
       const session = state.recording;
       if (session?.tabId !== tabId) return;
@@ -60,14 +60,25 @@ export function createVisualRecording(
     stopAll: () => stop(),
     stopTab: (tabId) => { if (state.recording?.tabId === tabId) return stop(state.recording); },
     stopPanel: (panel) => { if (state.recording?.panel === panel) return stop(state.recording); },
-    stopOwned: (panel, id) => { if (state.recording?.panel === panel && state.recording.id === id) return stop(state.recording); },
+    stopOwned,
   };
+}
+
+function recordingPointer(observePointer) {
+  const pointer = (session, scope, kind) =>
+    observePointer(session.tabId, scope.documentId, { origin: scope.origin, id: session.id, kind });
+  async function armPointer(session, scope) {
+    if (!session.pointerOverlay || session.pointerDocument?.documentId === scope.documentId) return;
+    session.pointerDocument = scope;
+    await pointer(session, scope, 'start');
+  }
+  return { pointer, armPointer };
 }
 
 async function prepareRecording({ browser, controller, ui, capture, armPointer }, session) {
   const { windowId, tabId } = session;
   if ((await browser.activeTab(windowId))?.id !== tabId) throw new Error('Activate the shared tab before recording it.');
-  const scope = await controller.visualScope(tabId);
+  const scope = await controller.visualScope(tabId, session.owner);
   if (session.navigationDeadline) throw new Error('The tab is navigating. Start recording after it loads.');
   await scope.check();
   session.abort.signal.throwIfAborted();
@@ -77,16 +88,16 @@ async function prepareRecording({ browser, controller, ui, capture, armPointer }
   await ui.setBadge(tabId, 'REC');
   session.badged = true;
   session.abort.signal.throwIfAborted();
-  session.capture = await capture.open({ tabId, origin: scope.origin, documentId: scope.documentId, signal: session.abort.signal });
+  session.capture = await capture.open({ tabId, origin: scope.origin, documentId: scope.documentId, signal: session.abort.signal, ...(session.region && { region: session.region }) });
   await armPointer(session, scope);
   await scope.check();
   session.abort.signal.throwIfAborted();
 }
 
 function bindRecordingStart(ports, { state, stop, onChange, setTimer, newId }) {
-  return async function start({ panel, tabId, windowId, followNavigation = false, pointerOverlay = false }) {
+  return async function start({ panel, tabId, windowId, followNavigation = false, pointerOverlay = false, region, owner }) {
     if (state.recording) throw new Error('Finish the current clip before recording again.');
-    const session = { id: newId(), panel, tabId, windowId, followNavigation, pointerOverlay, navigationRevision: 0, abort: new AbortController() };
+    const session = { id: newId(), panel, tabId, windowId, followNavigation, pointerOverlay, region, owner, navigationRevision: 0, abort: new AbortController() };
     state.recording = session;
     session.ready = prepareRecording(ports, session);
 
@@ -108,7 +119,7 @@ async function updateRecordingScope({ browser, controller, ui }, session, { now,
   const revision = session.navigationRevision;
   try {
     if ((await browser.tab(session.tabId)).status !== 'complete') return true;
-    const next = await controller.visualScope(session.tabId);
+    const next = await controller.visualScope(session.tabId, session.owner);
     if (next.grant !== session.scope.grant || next.origin !== session.scope.origin) {
       throw new Error('The site or tab grant changed.');
     }
@@ -163,7 +174,7 @@ function bindRecordingFrames(ports, { state, stop, now }) {
       let image;
       try {
         const readPointer = bindPointerReader(session, scope, pointer);
-        image = await session.capture.frame(scope.documentId, readPointer);
+        image = await scope.capture(() => session.capture.frame(scope.documentId, readPointer));
       } catch (error) {
         if (error.name !== 'CaptureGeometryChanged') throw error;
       }

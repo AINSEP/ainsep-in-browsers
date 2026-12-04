@@ -214,7 +214,7 @@ test('invalid protocol versions and exhausted reconnects leave the user in contr
   const retry = once(events, 'port');
   await native.setEnabled(true);
   const [mismatch] = await retry;
-  assert.equal(bridgeVersion, 7);
+  assert.equal(bridgeVersion, 8);
   mismatch.receive({ type: 'hello', version: 6 });
   assert.equal(native.status, 'Companion version mismatch');
   t.mock.timers.tick(30_000);

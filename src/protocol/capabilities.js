@@ -14,7 +14,7 @@ const capabilities = {
       'browser_evaluate', 'browser_console', 'browser_network',
       'browser_read_page',
       'browser_screenshot', 'browser_pointer', 'browser_hover', 'browser_drag', 'browser_pdf', 'browser_keyboard',
-      'browser_mouse',
+      'browser_mouse', 'browser_shortcuts', 'list_connected_browsers', 'select_browser', 'switch_browser',
     ]),
     unavailableTool: 'This tool is unavailable in Firefox.',
     unavailableInputMode: 'This input mode is unavailable in Firefox.',
@@ -119,6 +119,9 @@ export function approvalOpportunities(name, args) {
   const approvals = args.steps.filter((step) => batchApprovalTools.has(step.name)).length;
   return Math.min(approvals, maxApprovalOpportunities);
 }
+
+// Connection routing belongs to the MCP process, which sees all local companions.
+export const companionTools = new Set(['list_connected_browsers', 'select_browser', 'switch_browser']);
 
 export function capabilityProfile(platform) {
   const name = browserPlatform(platform);

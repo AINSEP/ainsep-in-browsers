@@ -12,7 +12,8 @@ const annotations = (readOnlyHint) => ({
 });
 
 export const nativeHostName = 'com.ainsep.browser';
-export const bridgeVersion = 7;
+// Version 8 adds companion discovery, recording export, shortcuts and handoff waiting.
+export const bridgeVersion = 8;
 export const ainsepVersion = '0.6.0';
 export const maxImageBytes = 128_000;
 export const maxMessageBytes = 256 * 1024;
@@ -49,6 +50,11 @@ const logFilter = { type: 'string', minLength: 1, maxLength: 200 };
 const logLimit = { type: 'integer', minimum: 1, maximum: 500 };
 // A page read cursor joins the read id and the position of the next node.
 const treeCursor = { type: 'string', pattern: '^[a-f0-9-]{36}:[1-9][0-9]{0,8}$', maxLength: 46 };
+const recipeStep = body({
+  action: choice('navigate', 'click', 'type', 'select', 'upload'),
+  path: { type: 'string' }, role: { type: 'string' }, label: { type: 'string' }, option: { type: 'string' },
+}, ['action', 'path']);
+const shortcutRecipe = body({ url, steps: { type: 'array', minItems: 1, items: recipeStep } }, ['url', 'steps']);
 const batchNames = [
   'browser_list_tabs', 'browser_snapshot', 'browser_find', 'browser_element', 'browser_wait', 'browser_click', 'browser_press',
   'browser_type', 'browser_select', 'browser_check', 'browser_scroll', 'browser_hover', 'browser_drag',
@@ -165,9 +171,43 @@ export const tools = [
     annotations: annotations(false),
   },
   {
+    name: 'browser_record',
+    description: 'Start a masked clip on a shared tab, stop it, then export the file. Choose GIF or WebM, a viewport CSS region, pointer and click markers, and a caption when starting.',
+    inputSchema: body({ action: choice('start', 'stop', 'export'), tabId, recordingId: id, format: choice('gif', 'webm'),
+      region: screenshotRegion, pointer: { type: 'boolean' }, clicks: { type: 'boolean' }, caption: { type: 'string' },
+      followNavigation: { type: 'boolean' } }, ['action']),
+    annotations: annotations(false),
+  },
+  {
+    name: 'browser_shortcuts',
+    description: 'List saved prompts and workflows, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values.',
+    inputSchema: body({ action: choice('list', 'save', 'edit', 'delete', 'run'), shortcutId: id,
+      name: { type: 'string', minLength: 1 }, prompt: { type: 'string', minLength: 1 }, recipe: shortcutRecipe, tabId,
+      values: { type: 'object', properties: {}, additionalProperties: true } }, ['action']),
+    annotations: annotations(false),
+  },
+  {
+    name: 'list_connected_browsers',
+    description: 'List connected local browsers and profile aliases, and show which one this MCP session uses.',
+    inputSchema: body(),
+    annotations: annotations(true),
+  },
+  {
+    name: 'select_browser',
+    description: 'Route subsequent MCP calls to a connected browser and profile alias. Omit profile for the default profile. Shares and references stay in their original browser.',
+    inputSchema: body({ browser: choice('chrome', 'chromium', 'chrome-for-testing', 'firefox'), profile: { type: 'string' } }, ['browser']),
+    annotations: annotations(false),
+  },
+  {
+    name: 'switch_browser',
+    description: 'Switch the MCP session to a connected browser and profile alias, using the same arguments as select_browser.',
+    inputSchema: body({ browser: choice('chrome', 'chromium', 'chrome-for-testing', 'firefox'), profile: { type: 'string' } }, ['browser']),
+    annotations: annotations(false),
+  },
+  {
     name: 'browser_handoff',
-    description: 'Pause browser tools on a shared tab so the user can handle login, verification or another manual step directly. Use status to check whether the user resumed the tab.',
-    inputSchema: body({ tabId, action: choice('request', 'status'),
+    description: 'Pause browser tools on a shared tab so the user can handle login, verification or another manual step directly. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation. Take a fresh snapshot.',
+    inputSchema: body({ tabId, action: choice('request', 'status', 'wait'),
       reason: choice('login', 'verification', 'sensitive_input', 'payment', 'permission', 'manual'),
       instructions: { type: 'string', minLength: 1, maxLength: 240 } }, ['tabId', 'action']),
     annotations: annotations(false),
@@ -371,6 +411,21 @@ function beyondNativeViewport({ x, y }) {
   return x > maxNativePointerCoordinate || y > maxNativePointerCoordinate;
 }
 
+function validateShortcutEdit({ action, name, prompt, recipe }) {
+  if (prompt && recipe) throw new Error('Choose either a prompt or a workflow.');
+  const hasContent = Boolean(prompt || recipe);
+  if (action === 'save' && (!name || !hasContent)) throw new Error('Provide a name and either a prompt or a workflow.');
+  if (action === 'edit' && !(name || hasContent)) throw new Error('Provide a name or content to edit.');
+  if (recipe) validateRecipeSteps(recipe.steps);
+}
+
+function validateRecipeSteps(steps) {
+  for (const { action: step, role, label, option } of steps) {
+    if (step !== 'navigate' && !(role && label)) throw new Error('Provide a role and label for each workflow action.');
+    if (step === 'select' && !option) throw new Error('Provide the option label for each workflow selection.');
+  }
+}
+
 const toolChecks = {
   browser_read_page(input) {
     if (input.ref && Object.hasOwn(input, 'frameId')) throw new Error('Choose an element or a frame to read.');
@@ -432,6 +487,21 @@ const toolChecks = {
     if (input.end && Math.hypot(input.end.x - input.point.x, input.end.y - input.point.y) < minNativeDragDistance) {
       throw new Error('Choose a drag source and destination at different positions.');
     }
+  },
+  browser_record(input) {
+    if (input.action === 'start') {
+      if (!input.tabId || input.recordingId) throw new Error('Start a recording with a tab ID.');
+    } else if (!input.recordingId || Object.keys(input).length !== 2) {
+      throw new Error('Stop or export with only the recording ID.');
+    }
+  },
+  browser_shortcuts(input) {
+    const { action, shortcutId, name, prompt, recipe, tabId, values } = input;
+    const writes = ['save', 'edit'].includes(action);
+    if ((action === 'list' || action === 'save') === Boolean(shortcutId)) throw new Error('Provide a shortcut ID for edit, delete or run.');
+    if (writes) validateShortcutEdit(input);
+    else if (name || prompt || recipe) throw new Error('Use name and content only when saving or editing.');
+    if ((tabId || values) && action !== 'run') throw new Error('Use a tab ID or values only when running a shortcut.');
   },
   browser_handoff(input) {
     if (input.action === 'request' ? !input.reason : (input.reason || input.instructions)) {

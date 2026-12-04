@@ -141,3 +141,20 @@ test('a screenshot upload captures the page while the agent indicator is hidden'
   assert.equal(result.dispatched, true);
   assert.equal(modes.at(-1), 'idle');
 });
+
+test('overlapping captures keep the glow hidden until both finish', async (t) => {
+  const changes = [];
+  const env = await controllerFixture(t, { browser: { setAgentGlow: async (_id, mode) => changes.push(mode) } });
+  await grantToAgent(env);
+  const { capture } = await env.controller.visualScope(tabId, agent);
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  const a = capture(() => first.promise);
+  const b = capture(() => second.promise);
+  first.resolve();
+  await a;
+  assert.equal(changes.at(-1), 'hidden');
+  second.resolve();
+  await b;
+  assert.equal(changes.at(-1), 'idle');
+});
