@@ -288,7 +288,7 @@ textarea:focus-visible {
 }
 .companion-text {
   display: grid;
-  flex: 1 1 96px;
+  flex: 1 1 72px;
   min-width: 0;
 }
 .companion-name {
@@ -299,6 +299,11 @@ textarea:focus-visible {
   font-size: var(--text-small);
   line-height: 16px;
   overflow-wrap: anywhere;
+}
+#connect {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: var(--text-small);
 }
 .companion:has(.connection[data-state='off']) #connect:not(:disabled) {
   background: var(--primary);
@@ -314,7 +319,7 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-4);
   background: var(--accent);
   color: var(--accent-ink);
 }
