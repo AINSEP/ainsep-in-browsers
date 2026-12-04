@@ -10,5 +10,7 @@
     "branches": 97.87,
     "functions": 100,
     "statements": 100
-  }
+  },
+  "per-file": {},
+  "ignore-directives": 0
 }

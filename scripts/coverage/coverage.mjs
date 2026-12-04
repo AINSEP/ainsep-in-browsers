@@ -12,7 +12,15 @@ import report from 'istanbul-lib-report';
 import reporters from 'istanbul-reports';
 import v8toIstanbul from 'v8-to-istanbul';
 import { releaseSources, runtimeFiles } from './inventory.mjs';
-import { measuredPercentages, raisedBaseline, ratchetFailures } from './ratchet.mjs';
+import {
+  measuredPercentages,
+  perFileCoverageLine,
+  perFileFailures,
+  perFilePercentages,
+  raisedBaseline,
+  raisedPerFile,
+  ratchetFailures,
+} from './ratchet.mjs';
 import { packageFile } from '../build-files.mjs';
 import { selectTestChromium } from '../test-browser.mjs';
 
@@ -182,16 +190,22 @@ try {
   measured['release-build'] = measuredPercentages(build);
   if (values.chrome || values['chrome-data']) measured['chrome-smoke-v8'] = await measureChrome();
 
-  const baseline = JSON.parse(await readFile(baselineFile, 'utf8'));
+  const perFile = { ...perFilePercentages(tests, root), ...perFilePercentages(build, root) };
+  let baseline = JSON.parse(await readFile(baselineFile, 'utf8'));
   if (values['update-baseline']) {
-    await writeFile(baselineFile, JSON.stringify(raisedBaseline(measured, baseline), null, 2) + '\n');
+    baseline = raisedBaseline(measured, baseline);
+    baseline['per-file'] = raisedPerFile(perFile, baseline['per-file']);
+    await writeFile(baselineFile, JSON.stringify(baseline, null, 2) + '\n');
     console.log(`Raised the coverage baseline where coverage improved: ${relative(root, baselineFile)}`);
   }
-  const failures = ratchetFailures(measured, JSON.parse(await readFile(baselineFile, 'utf8')));
   console.log('\nMeasured coverage (floored)\n' + JSON.stringify(measured, null, 2));
-  if (values.check && failures.length) {
-    console.error('Coverage dropped below the recorded baseline in scripts/coverage/baseline.json.\n' + failures.join('\n'));
-    process.exitCode = 1;
+  if (values.check) {
+    console.log(perFileCoverageLine(perFile));
+    const failures = [...ratchetFailures(measured, baseline), ...perFileFailures(perFile, baseline['per-file'])];
+    if (failures.length) {
+      console.error('Coverage requirements in scripts/coverage/baseline.json were not met.\n' + failures.join('\n'));
+      process.exitCode = 1;
+    }
   }
 } finally {
   await rm(scratch, { recursive: true, force: true, maxRetries: 3 });

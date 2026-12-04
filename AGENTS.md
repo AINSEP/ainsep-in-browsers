@@ -19,7 +19,7 @@ These come from the approved [architecture plan](docs/architecture-plan.md#conve
    - Lint errors enforce cyclomatic and cognitive complexity of at most 11, nesting depth of at most 3, and at most 3 parameters. When grouping additional arguments, use required arguments first, then one options object.
    - Files over 500 lines, excluding blank lines and comments, trigger a lint warning.
    - `eslint-suppressions.json` holds only legacy violations awaiting refactoring. It was regenerated once when the stricter limits were introduced and may only shrink from there.
-10. **Tests.** `test/unit/` mirrors `src/`, `test/contract/` holds the port contract, and `test/e2e/` runs built packages. Unit tests import `src/`, never `dist/`.
+10. **Tests.** `test/unit/` mirrors `src/`, `test/contract/` holds the port contract, and `test/e2e/` runs built packages. Unit tests import `src/`, never `dist/`. Every file must reach 100% coverage for lines, branches, functions and statements, and the `per-file` map in `scripts/coverage/baseline.json` lists the files still below 100% and can only shrink.
 11. **Core text is browser-neutral** or uses `ports.label`.
 12. **One version source:** the root `package.json`. Bump `bridgeVersion` on wire changes.
 13. **No bundler, TypeScript, DI container or new runtime dependency** without a recorded decision.
