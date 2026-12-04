@@ -1,0 +1,35 @@
+{
+  "chrome": {
+    "permissions": [
+      "alarms",
+      "debugger",
+      "downloads",
+      "nativeMessaging",
+      "offscreen",
+      "scripting",
+      "sidePanel",
+      "storage",
+      "tabGroups",
+      "tabs",
+      "webNavigation"
+    ],
+    "optional_permissions": ["notifications"],
+    "host_permissions": [],
+    "optional_host_permissions": ["http://*/*", "https://*/*"]
+  },
+  "firefox": {
+    "permissions": [
+      "alarms",
+      "downloads",
+      "nativeMessaging",
+      "scripting",
+      "storage",
+      "tabGroups",
+      "tabs",
+      "webNavigation"
+    ],
+    "optional_permissions": ["notifications"],
+    "host_permissions": [],
+    "optional_host_permissions": ["http://*/*", "https://*/*"]
+  }
+}
