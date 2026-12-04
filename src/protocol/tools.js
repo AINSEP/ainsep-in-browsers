@@ -1,3 +1,6 @@
+import { parseKeyboardKeys } from './keyboard.js';
+import { maxNativePointerCoordinate, minNativeDragDistance } from './limits.js';
+
 const tabId = { type: 'integer', minimum: 1 };
 const frameId = { type: 'integer', minimum: 0 };
 const ref = { type: 'string', pattern: '^[a-f0-9-]{36}:[1-9][0-9]{0,2}$', maxLength: 40 };
@@ -30,6 +33,8 @@ const id = { type: 'string', pattern: '^[a-f0-9-]{36}$', maxLength: 36 };
 const formField = body({ ref, kind: choice('text', 'select', 'check'), text: { type: 'string', maxLength: 2048 },
   label: { type: 'string', minLength: 1, maxLength: 160 }, checked: { type: 'boolean' } }, ['ref', 'kind']);
 const keys = ['Enter', 'Space', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'];
+// Bound the number of native events and focus checks that follow a single approval.
+const maxKeyboardPresses = 500;
 // An MCP reply carries page text twice, as JSON text and as structuredContent, so one CJK, quote or backslash
 // character can take six bytes. 30,000 characters stay near 180 KB, below the 256 KiB message limit.
 const pageTextChars = { type: 'integer', minimum: 1000, maximum: 30_000 };
@@ -352,6 +357,10 @@ function validateToolArguments(input, { properties, required }) {
   }
 }
 
+function beyondNativeViewport({ x, y }) {
+  return x > maxNativePointerCoordinate || y > maxNativePointerCoordinate;
+}
+
 const toolChecks = {
   browser_wait(input) {
     if (Boolean(input.query) === Boolean(input.ref)) throw new Error('Choose one query or reference.');
@@ -388,12 +397,21 @@ const toolChecks = {
       throw new Error('Provide either keys or text.');
     }
     if (Object.hasOwn(input, 'repeat') && !input.keys) throw new Error('Use repeat only with keys.');
+    if (input.keys && parseKeyboardKeys(input.keys).length * (input.repeat ?? 1) > maxKeyboardPresses) {
+      throw new Error(`Send at most ${maxKeyboardPresses} key presses per call.`);
+    }
   },
   browser_mouse(input) {
     if ((input.action === 'drag') !== Boolean(input.end)) throw new Error('Provide an end point only for a drag.');
     const scroll = input.action === 'scroll';
     if (scroll !== Boolean(input.direction) || (!scroll && Object.hasOwn(input, 'pixels'))) {
       throw new Error('Provide a direction and optional pixels only for a scroll.');
+    }
+    if (beyondNativeViewport(input.point) || (input.end && beyondNativeViewport(input.end))) {
+      throw new Error('The pointer target is outside the supported viewport.');
+    }
+    if (input.end && Math.hypot(input.end.x - input.point.x, input.end.y - input.point.y) < minNativeDragDistance) {
+      throw new Error('Choose a drag source and destination at different positions.');
     }
   },
   browser_handoff(input) {

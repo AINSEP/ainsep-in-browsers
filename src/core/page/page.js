@@ -5,6 +5,12 @@ export function operateOnDocument(operation) {
   const textPattern = /\b(?:\d[ -]?){13,19}\b|\b(?:sk-[a-z0-9_-]{12,}|Bearer\s+[a-z0-9_.-]{12,})\b/gi;
   const fieldPattern = /(?:password|passcode|one.time.code|verification.code|security.code|card.number|cc-\w|cvv|cvc|credit.card|api.key|access.token|private.key|seed.phrase|routing.number|secret|(?:^|[\s_-])(?:pin|otp|ssn)(?:$|[\s_-]))/i;
   const privateText = 'script, style, noscript, input, textarea, select, [contenteditable]';
+  const embeddedFrame = 'iframe, frame';
+  const pointerControls = [
+    'a, area, button, input, textarea, select, option, summary, label, video[controls], audio[controls]',
+    '[contenteditable]:not([contenteditable=false]), [role=button], [role=link], [role=checkbox], [role=radio]',
+    '[role=menuitem], [role=menuitemcheckbox], [role=switch], [role=listbox], [role=option], [role=tab], [role=textbox]',
+  ].join(', ');
   const documentRoot = document.body ?? document.documentElement;
 
   function clean(text, limit = 160) {
@@ -148,18 +154,25 @@ export function operateOnDocument(operation) {
     return checked === 'mixed' ? 'mixed' : undefined;
   }
 
+  function disabled(el) {
+    return el.matches(':disabled') || Boolean(closestComposed(el, '[aria-disabled="true"]'));
+  }
+
+  function credentialForm(form) {
+    return Boolean(form?.querySelector('input[type=password], [autocomplete="one-time-code"], [autocomplete^="cc-"]'));
+  }
+
   function description(el) {
     const target = closestComposed(el, 'a, area');
     const form = el.form ?? el.closest('form');
-    const submits = (el instanceof HTMLButtonElement || el instanceof HTMLInputElement)
-      && ['submit', 'image'].includes(el.type);
+    const submits = el.matches('button, input') && ['submit', 'image'].includes(el.type);
     const destination = target?.href || (submits ? submitDestination(el, form) : '') || '';
     return {
       role: role(el),
       label: label(el),
-      disabled: el.matches(':disabled') || Boolean(closestComposed(el, '[aria-disabled="true"]')),
+      disabled: disabled(el),
       sensitive: sensitive(el),
-      credentialForm: Boolean(submits && form?.querySelector('input[type=password], [autocomplete="one-time-code"], [autocomplete^="cc-"]')),
+      credentialForm: submits && credentialForm(form),
       destination,
       checked: controlChecked(el),
       expanded: el.getAttribute('aria-expanded'),
@@ -197,7 +210,7 @@ export function operateOnDocument(operation) {
 
   function captionPart(node) {
     const hasArea = (rect) => rect.width > 0 && rect.height > 0;
-    if (node instanceof HTMLInputElement && ['submit', 'button', 'reset'].includes(node.type)) {
+    if (node.localName === 'input' && ['submit', 'button', 'reset'].includes(node.type)) {
       if (captionDisplayed(node) && [...node.getClientRects()].some(hasArea)) return node.value;
     }
     if (node.nodeType !== 3) return '';
@@ -337,6 +350,31 @@ export function operateOnDocument(operation) {
     return (el.getRootNode?.() ?? document).activeElement === el && !shadowRoot(el)?.activeElement;
   }
 
+  function deepActiveElement() {
+    let el = document.activeElement;
+    while (el) {
+      const nested = el.shadowRoot?.activeElement;
+      if (nested) {
+        el = nested;
+        continue;
+      }
+      const child = el.matches(embeddedFrame) && el.contentDocument;
+      if (!child) break;
+      el = child.activeElement;
+    }
+    return el;
+  }
+
+  function focusSensitive() {
+    const el = deepActiveElement();
+    if (!el) return { sensitive: false, editable: false };
+    const error = operation.key === 'Enter' && formSubmitError(el);
+    if (error) return { error };
+    // An opaque frame exposes its host as the active element but cannot expose the focused control.
+    const editable = el.matches(embeddedFrame) ? null : writable(el) && !disabled(el);
+    return { sensitive: sensitive(el) || credentialForm(el.form ?? closestComposed(el, 'form')), editable };
+  }
+
   function approvedKeyTarget(el, signature) {
     if (!hasFocus(el) || !el.isConnected) return false;
     const info = description(el);
@@ -366,11 +404,7 @@ export function operateOnDocument(operation) {
   }
 
   function anotherInteractiveTarget(hit, el) {
-    const interactive = closestComposed(hit, [
-      'a, area, button, input, textarea, select, option, summary, label, video[controls], audio[controls]',
-      '[contenteditable]:not([contenteditable=false]), [role=button], [role=link], [role=checkbox], [role=radio]',
-      '[role=menuitem], [role=menuitemcheckbox], [role=switch], [role=listbox], [role=option], [role=tab], [role=textbox]',
-    ].join(', '));
+    const interactive = closestComposed(hit, pointerControls);
     return (interactive && interactive !== el) || (el instanceof HTMLLabelElement && el.control);
   }
 
@@ -684,6 +718,33 @@ export function operateOnDocument(operation) {
       return actionError(actionTarget(el, info), forAct && operation.action === 'upload' && el.type === 'file');
     }
     if (info.disabled || info.sensitive || info.credentialForm) return 'This pointer target requires manual interaction.';
+  }
+
+  function coordinateTargetError(hit) {
+    for (let el = hit; el; el = composedParent(el)) {
+      if (el !== hit && !el.matches(pointerControls)) continue;
+      const control = el.localName === 'label' && el.control;
+      const error = actionError(actionTarget(el)) || (control && actionError(actionTarget(control)));
+      if (error) return error;
+    }
+  }
+
+  function coordinatePoint() {
+    let { x, y } = operation.point;
+    let doc = document;
+    while (true) {
+      const hit = openHit(doc, x, y);
+      const error = coordinateTargetError(hit);
+      if (error) return { error };
+      const child = hit?.matches(embeddedFrame) && hit.contentDocument;
+      if (!child || transformedFrame(hit, child.defaultView, true)) return operation.point;
+      const frame = hit.getBoundingClientRect();
+      const style = getComputedStyle(hit);
+      // Translate the point to the child viewport after the frame border and padding.
+      x -= frame.left + hit.clientLeft + (parseFloat(style.paddingLeft) || 0);
+      y -= frame.top + hit.clientTop + (parseFloat(style.paddingTop) || 0);
+      doc = child;
+    }
   }
 
   function pointer() {
@@ -1221,8 +1282,8 @@ export function operateOnDocument(operation) {
   }
 
   function writable(el) {
-    return el.isContentEditable || (el instanceof HTMLTextAreaElement && !el.readOnly)
-      || (el instanceof HTMLInputElement && !el.readOnly && ['text', 'search', 'email', 'url', 'tel', 'number'].includes(el.type));
+    return el.isContentEditable || (el.matches('textarea') && !el.readOnly)
+      || (el.matches('input') && !el.readOnly && ['text', 'search', 'email', 'url', 'tel', 'number'].includes(el.type));
   }
 
   function controlActionError(el, editable) {
@@ -1285,7 +1346,7 @@ export function operateOnDocument(operation) {
     const form = el.form ?? closestComposed(el, 'form');
     if (!form) return;
     const fields = [...form.elements];
-    if (fields.length > 160 || fields.some((field) => (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && sensitive(field))) {
+    if (fields.length > 160 || fields.some((field) => field.matches('input, textarea') && sensitive(field))) {
       return 'Submit this form manually.';
     }
     const submit = fields.find((field) => ['submit', 'image'].includes(field.type));
@@ -1440,6 +1501,8 @@ export function operateOnDocument(operation) {
     ['verify-ref', verifyRef],
     ['page-metrics', pageMetrics],
     ['read-ref', readRef],
+    ['focus-sensitive', focusSensitive],
+    ['coordinate-point', coordinatePoint],
     ['pointer-inspect', pointer],
     ['pointer-point', pointer],
     ['record-stop', stopRecording],

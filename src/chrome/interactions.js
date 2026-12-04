@@ -1,3 +1,4 @@
+import { minNativeDragDistance } from '../protocol/limits.js';
 import { withDebugger } from './debugger-lease.js';
 import { dialogBeforeInput, inputGuard, raceNativeInput, validPoint } from './input-common.js';
 import { insertText, pressKeys } from './keyboard-input.js';
@@ -148,7 +149,7 @@ async function clickPointer({ gesture, mouse, resolvePoint, start, cancelSignal 
 async function dragPointer({ mouse, resolvePoint, start, end, guard, signal, checkMotion, drag }) {
   const from = await resolvePoint(start);
   const to = await resolvePoint(end);
-  if (distance(from, to) < 10) throw new Error('Choose a drag source and destination at different positions.');
+  if (distance(from, to) < minNativeDragDistance) throw new Error('Choose a drag source and destination at different positions.');
   await guard();
 
   drag.pressed = true;

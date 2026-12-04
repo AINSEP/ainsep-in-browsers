@@ -26,8 +26,9 @@ function domPage(t, markup) {
     innerHeight: 100,
     getComputedStyle(element) {
       // jsdom can leave computed visibility empty, so supply the browser's default for visibility checks.
-      const { visibility, opacity, display, contentVisibility } = window.getComputedStyle(element);
-      return { visibility: visibility || 'visible', opacity, display, contentVisibility };
+      const { visibility, opacity, display, contentVisibility, paddingLeft, paddingTop } =
+        window.getComputedStyle(element);
+      return { visibility: visibility || 'visible', opacity, display, contentVisibility, paddingLeft, paddingTop };
     },
     // jsdom has no extension API, so expose fixture closed roots through the Chrome API shape.
     chrome: { dom: { openOrClosedShadowRoot: (element) => closedRoots.get(element) } },
@@ -53,6 +54,124 @@ function domPage(t, markup) {
   const get = (id) => document.getElementById(id);
   return { document, run, snapshot, get, closedRoots };
 }
+
+test('the focused keyboard probe finds a sensitive field inside shadow roots and same-origin frames', (t) => {
+  const { document, get, run } = domPage(t, '<iframe id="frame"></iframe>');
+  const frame = get('frame');
+  const child = frame.contentDocument;
+  child.body.innerHTML = '<form><input id="username"><input type="password"></form><div id="host"></div>';
+  const username = child.getElementById('username');
+  username.focus();
+  assert.equal(document.activeElement, frame);
+  assert.deepEqual(
+    run('focus-sensitive'),
+    { sensitive: true, editable: true },
+    'the username belongs to a credential form',
+  );
+  assert.deepEqual(run('focus-sensitive', { key: 'Enter' }), { error: 'Submit this form manually.' });
+
+  const host = child.getElementById('host');
+  const shadow = host.attachShadow({ mode: 'open' });
+  shadow.innerHTML = '<input aria-label="Security code">';
+  shadow.querySelector('input').focus();
+  assert.equal(child.activeElement, host);
+  assert.deepEqual(run('focus-sensitive'), { sensitive: true, editable: true });
+});
+
+test('the keyboard probe reports writable focus and leaves opaque frames to the native input', (t) => {
+  const { document, get, run } = domPage(
+    t,
+    `
+    <input id="note"><textarea id="read-only" readonly></textarea>
+    <textarea id="disabled" aria-disabled="true"></textarea>
+    <iframe id="opaque"></iframe>
+  `,
+  );
+  const inspect = () => run('focus-sensitive');
+  assert.deepEqual(inspect(), { sensitive: false, editable: false });
+  get('note').focus();
+  assert.deepEqual(inspect(), { sensitive: false, editable: true });
+  get('read-only').focus();
+  assert.deepEqual(inspect(), { sensitive: false, editable: false });
+  get('disabled').focus();
+  assert.deepEqual(inspect(), { sensitive: false, editable: false });
+
+  const opaque = get('opaque');
+  Object.defineProperty(opaque, 'contentDocument', { value: null });
+  opaque.focus();
+  assert.deepEqual(inspect(), { sensitive: false, editable: null });
+  Object.defineProperty(document, 'activeElement', { value: null });
+  assert.deepEqual(inspect(), { sensitive: false, editable: false });
+});
+
+test('focused Enter reuses the default submit action guard in a same-origin frame', (t) => {
+  const { get, run } = domPage(t, '<iframe id="frame"></iframe>');
+  const child = get('frame').contentDocument;
+  child.body.innerHTML = `<form action="${origin}/save"><input id="note"><input type="submit" value="Save"></form>`;
+  const submit = child.querySelector('input[type="submit"]');
+  const box = { width: 10, height: 10 };
+  submit.getClientRects = () => [box];
+  child.getElementById('note').focus();
+  const enter = () => run('focus-sensitive', { key: 'Enter' });
+  assert.deepEqual(enter(), { sensitive: false, editable: true });
+  submit.value = 'Pay now';
+  assert.deepEqual(enter(), { error: 'Complete this action manually.' });
+});
+
+test('coordinate input checks sensitive hits, actionable ancestors and forwarded labels', (t) => {
+  const { document, get, run } = domPage(
+    t,
+    `
+    <button aria-label="Pay now"><span id="caption">Continue</span></button>
+    <button id="ordinary">Open</button>
+    <input id="password" type="password"><label id="secret-label" for="password">Unlock</label>
+    <input id="note"><label id="note-label" for="note">Note</label><label id="orphan">Details</label>
+    <div id="host"></div>
+  `,
+  );
+  const point = { x: 5, y: 6 };
+  const probe = (hit) => {
+    document.elementFromPoint = () => hit;
+    return run('coordinate-point', { point });
+  };
+  const sensitive = { error: 'Complete this sensitive action manually.' };
+  assert.deepEqual(probe(get('password')), sensitive);
+  assert.deepEqual(probe(get('secret-label')), sensitive);
+  assert.deepEqual(probe(get('caption')), { error: 'Complete this action manually.' });
+  for (const id of ['ordinary', 'note-label', 'orphan']) assert.deepEqual(probe(get(id)), point);
+  assert.deepEqual(probe(null), point);
+
+  const host = get('host');
+  const root = host.attachShadow({ mode: 'open' });
+  root.innerHTML = '<input type="password">';
+  root.elementFromPoint = () => root.querySelector('input');
+  assert.deepEqual(probe(host), sensitive);
+});
+
+test('coordinate input checks the hit in a same-origin frame without refusing frame hosts', (t) => {
+  const { document, get, run } = domPage(t, '<iframe id="frame"></iframe>');
+  const frame = get('frame');
+  const child = frame.contentDocument;
+  child.body.innerHTML = '<input type="password">';
+  document.elementFromPoint = () => frame;
+  frame.getBoundingClientRect = () => ({ left: 10, top: 20 });
+  for (const el of [frame, document.body, document.documentElement]) el.style.transform = 'none';
+  const hit = t.mock.fn(() => child.querySelector('input'));
+  child.elementFromPoint = hit;
+  const point = { x: 20, y: 35 };
+  const probe = () => run('coordinate-point', { point });
+  const sensitive = { error: 'Complete this sensitive action manually.' };
+  assert.deepEqual(probe(), sensitive);
+  assert.deepEqual(hit.mock.calls.at(-1).arguments, [10, 15]);
+  frame.style.padding = '2px 3px';
+  assert.deepEqual(probe(), sensitive);
+  assert.deepEqual(hit.mock.calls.at(-1).arguments, [7, 13]);
+  frame.style.transform = 'rotate(15deg)';
+  assert.deepEqual(probe(), point);
+  Object.defineProperty(frame, 'contentDocument', { value: null });
+  assert.deepEqual(probe(), point);
+  assert.equal(hit.mock.callCount(), 2);
+});
 
 test('snapshot labels honor ARIA references and native labels while masking sensitive fields', (t) => {
   const { get, run, snapshot } = domPage(

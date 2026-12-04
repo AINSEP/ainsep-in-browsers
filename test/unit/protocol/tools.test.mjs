@@ -121,6 +121,19 @@ test('keyboard input takes either keys or text, and repeat only with keys', () =
   assert.throws(() => validateCall('browser_keyboard', { tabId, keys: 'a'.repeat(201) }), { message: 'Invalid keys.' });
 });
 
+test('keyboard input validates every token and caps presses including repeats', () => {
+  const valid = { tabId, keys: 'CTRL++\t Space\nshift+A eSC f12', repeat: 100 };
+  assert.equal(validateCall('browser_keyboard', valid), valid, '500 presses are allowed');
+  assert.throws(() => validateCall('browser_keyboard', { ...valid, keys: `${valid.keys} Tab` }), {
+    message: 'Send at most 500 key presses per call.',
+  });
+  for (const token of ['ctrl+Foo', 'hyper+a', 'ctrl+', 'ctrl+++', 'F13', 'é']) {
+    assert.throws(() => validateCall('browser_keyboard', { tabId, keys: `Tab ${token}` }), {
+      message: `Unsupported key: ${token}.`,
+    });
+  }
+});
+
 test('coordinate mouse input takes an end only for a drag and a direction only for a scroll', () => {
   const point = { x: 1, y: 2 };
   for (const input of [
@@ -145,4 +158,23 @@ test('coordinate mouse input takes an end only for a drag and a direction only f
       message: 'Provide a direction and optional pixels only for a scroll.',
     });
   }
+});
+
+test('coordinate mouse input matches the driver viewport and drag distance limits', () => {
+  const click = { tabId, action: 'click', point: { x: 16_384, y: 16_384 } };
+  const drag = { ...click, action: 'drag', end: { x: 16_378, y: 16_376 } };
+  assert.equal(validateCall('browser_mouse', click), click);
+  assert.equal(validateCall('browser_mouse', drag), drag, 'a diagonal drag of exactly 10 pixels is allowed');
+  for (const input of [
+    { ...click, point: { x: 16_385, y: 0 } },
+    { ...click, point: { x: 0, y: 16_385 } },
+    { ...drag, end: { x: 0, y: 16_385 } },
+  ]) {
+    assert.throws(() => validateCall('browser_mouse', input), {
+      message: 'The pointer target is outside the supported viewport.',
+    });
+  }
+  assert.throws(() => validateCall('browser_mouse', { ...drag, end: { x: 16_378, y: 16_377 } }), {
+    message: 'Choose a drag source and destination at different positions.',
+  });
 });
