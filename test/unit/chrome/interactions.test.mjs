@@ -428,3 +428,54 @@ for (const input of ['keyboard', 'pointer']) {
     assert.equal(events.length, beforeReply, 'late settlement cannot dispatch more input');
   });
 }
+
+for (const probe of ['prepare', 'verify', 'pointer target']) {
+  test(`a dialog during the ${probe} probe rejects before sending native input`, { timeout: 3_000 }, async () => {
+    const opening = Promise.withResolvers();
+    const pendingProbe = Promise.withResolvers();
+    const receiptEvent = { result: opening.promise, close() {} };
+    const { events, driver } = fixture();
+    const scope = { tabId: 7, check: async () => {} };
+    function probeOpensDialog() {
+      opening.resolve();
+      return pendingProbe.promise;
+    }
+    const result = probe === 'pointer target'
+      ? driver.pointer({ ...scope, gesture: 'click', start: probeOpensDialog, dialogOpening: () => receiptEvent })
+      : driver.keyboard({
+        ...scope, key: 'Enter', opening: receiptEvent, prepare: async () => {}, verify: async () => {},
+        [probe]: probeOpensDialog,
+      });
+    const unsent = probe === 'pointer target' ? 'any pointer input was sent' : 'the key was sent';
+    await assert.rejects(result, { message: `A JavaScript dialog opened before ${unsent}. Handle it before continuing.` });
+    const onlyLease = [{ attach: 7 }, { detach: 7 }];
+    assert.deepEqual(events, onlyLease);
+    pendingProbe.resolve(a);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(events, onlyLease, 'late probe settlement cannot send input');
+  });
+}
+
+for (const [method, type] of [['dispatchKeyEvent', 'rawKeyDown'], ['dispatchMouseEvent', 'mouseMoved']]) {
+  test(`a dialog triggered by the first ${method} command is queued`, { timeout: 3_000 }, async () => {
+    const opening = Promise.withResolvers();
+    const command = Promise.withResolvers();
+    const receiptEvent = { result: opening.promise, close() {} };
+    const { events, driver } = fixture(() => {
+      opening.resolve();
+      return command.promise;
+    });
+    const scope = { tabId: 7, check: async () => {} };
+    const result = method === 'dispatchKeyEvent'
+      ? driver.keyboard({ ...scope, shift: true, key: 'Tab', opening: receiptEvent, prepare: async () => {}, verify: async () => {} })
+      : driver.pointer({ ...scope, gesture: 'click', start: async () => a, dialogOpening: () => receiptEvent });
+    const { dispatched, requiresDialog } = await result;
+    assert.deepEqual({ dispatched, requiresDialog }, { dispatched: 'queued', requiresDialog: true });
+    assert.deepEqual(events.filter((event) => event.method).map((event) => [event.method, event.params.type]), [
+      [`Input.${method}`, type],
+    ]);
+    command.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(events.at(-1), { detach: 7 });
+  });
+}

@@ -40,16 +40,26 @@ async function releaseShift({ guard, key, verify, dispatch }) {
   }
 }
 
-function raceNativeInput(opening, close, perform, input) {
-  if (!opening) return perform();
+function raceNativeInput(opening, { send, close }, perform, input) {
+  if (!opening) return perform(send);
+  let sent = false;
+  function dispatch(method, params) {
+    const reply = send(method, params);
+    sent = true;
+    return reply;
+  }
   const dialog = opening.result.then(() => {
     void close();
+    if (!sent) {
+      const unsent = input === 'keyboard' ? 'the key was sent' : 'any pointer input was sent';
+      throw new Error(`A JavaScript dialog opened before ${unsent}. Handle it before continuing.`);
+    }
     return {
       dispatched: 'queued', requiresDialog: true,
       observed: `A JavaScript dialog opened during ${input} input. Handle it before continuing.`,
     };
   });
-  return Promise.race([perform(), dialog]);
+  return Promise.race([perform(dispatch), dialog]);
 }
 
 async function dispatchKeyPress({ send, signal, guard, prepare, verify, key, virtualKey, keyName, text, shift }) {
@@ -100,8 +110,8 @@ async function keyboard(api, { tabId, signal, check, prepare, verify, key, shift
       await guard();
       session.check();
     };
-    return raceNativeInput(opening, session.close, () => dispatchKeyPress({
-      send: session.send, signal, guard: guarded, prepare, verify, key, virtualKey, keyName, text, shift,
+    return raceNativeInput(opening, session, (send) => dispatchKeyPress({
+      send, signal, guard: guarded, prepare, verify, key, virtualKey, keyName, text, shift,
     }), 'keyboard');
   });
 }
@@ -202,7 +212,7 @@ async function movePointer(session, { approve, dialogOpening, ...options }) {
   }
   const opening = dialogOpening?.();
   try {
-    return await raceNativeInput(opening, session.close, () => dispatchPointer(session.send, options), 'pointer');
+    return await raceNativeInput(opening, session, (send) => dispatchPointer(send, options), 'pointer');
   } finally {
     opening?.close();
   }
