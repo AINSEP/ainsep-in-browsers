@@ -101,7 +101,7 @@ test('frame geometry rejects unsafe ancestor styles and points outside either vi
   const probe = (x = 1, y = 2) => frameGeometry({ origin, index: 0, point: { x, y } });
   assert.deepEqual(probe(), { x: 21, y: 32 }, 'missing CSS padding contributes zero on every side');
   for (const [property, value] of Object.entries({
-    visibility: 'hidden', opacity: '0', transform: 'matrix(1, 0, 0, 1, 1, 1)', scale: '2',
+    visibility: 'hidden', opacity: '0', transform: 'matrix(1, 0, 0, 1, 1, 1)', rotate: '1deg', scale: '2',
     translate: '1px', offsetPath: 'path("M 0 0 L 1 1")', zoom: '2',
   })) {
     parentStyle = { ...baseStyle, [property]: value };
@@ -501,6 +501,80 @@ test('native Enter rechecks the default submit caption before sending any key', 
   assert.deepEqual(operate('inspect', request), { error: manualAction });
 });
 
+test('native Enter guards sensitive, oversized, and cross-origin forms without a submit control', (t) => {
+  const field = new PageInput('text', { 'aria-label': 'Note' });
+  const password = new PageInput('password', {});
+  const form = { elements: [field, password], action: `${origin}/notes` };
+  field.form = form;
+  const operate = inputPage(t, [field, password], field);
+  const request = { ref: snapshotRefs(operate).Note, key: 'Enter', native: true, action: 'press' };
+  const inspect = () => operate('inspect', request);
+  const manualSubmit = 'Submit this form manually.';
+
+  assert.equal(inspect().error, manualSubmit, 'a password field in the form requires manual submission');
+  form.elements = [field, ...Array.from({ length: 159 }, () => new PageInput('text', {}))];
+  assert.equal(inspect().label, 'Note', 'a same-origin form with exactly 160 ordinary controls passes inspection');
+  form.elements.push(new PageInput('text', {}));
+  assert.equal(inspect().error, manualSubmit, 'a form with 161 ordinary controls requires manual submission');
+  form.elements = [field];
+  form.action = 'https://other.test/notes';
+  assert.equal(inspect().error, manualSubmit, 'a cross-origin form without a submit control requires manual submission');
+});
+
+test('native Enter follows the same-origin submit control guard', (t) => {
+  const field = new PageInput('text', { 'aria-label': 'Note' });
+  const submit = new PageInput('submit', { 'aria-label': 'Save note' }, 'Save note');
+  const form = new PageElement('form', { children: [field, submit] });
+  form.action = `${origin}/notes`;
+  form.elements = [field, submit];
+  form.querySelector = (selector) => form.elements.find((control) => control.matches(selector)) ?? null;
+  field.form = form;
+  submit.form = form;
+  const operate = inputPage(t, [form], field);
+  const request = { ref: snapshotRefs(operate).Note, key: 'Enter', native: true, action: 'press' };
+  const { signature } = operate('inspect', request);
+  assert.deepEqual(operate('key-focus', { ...request, signature }), { focused: true },
+    'an enabled same-origin submit control permits focus for the native press');
+  assert.deepEqual(operate('key-verify', { ...request, signature }), { focused: true },
+    'the native press passes final verification');
+
+  submit.selectors.add(':disabled');
+  assert.equal(operate('key-verify', { ...request, signature }).error, 'The element is disabled.',
+    'a disabled submit control returns its own action error');
+});
+
+test('native keys require a visible document and main-page control', (t) => {
+  const button = actionButton('Details', []);
+  const operate = inputPage(t, [button], button);
+  const request = { ref: snapshotRefs(operate).Details, key: 'Enter', native: true, action: 'press' };
+  const inspect = () => operate('inspect', request);
+  const mainPageError = 'Native keys need a visible, main-page control.';
+
+  window.top = {};
+  assert.equal(inspect().error, mainPageError, 'native keys reject a control in an embedded document');
+  window.top = window;
+  document.visibilityState = 'hidden';
+  assert.equal(inspect().error, mainPageError, 'native keys reject a control in a hidden main-page document');
+  document.visibilityState = 'visible';
+  button.style.visibility = 'hidden';
+  assert.equal(inspect().error, 'The element is no longer visible. Take a fresh snapshot.',
+    'the element visibility guard handles a hidden control in a visible document');
+});
+
+test('native Backspace and Delete require a writable text field', (t) => {
+  const button = actionButton('Details', []);
+  const readonly = new PageInput('text', { 'aria-label': 'Note' });
+  readonly.readOnly = true;
+  const operate = inputPage(t, [button, readonly], button);
+  const refs = snapshotRefs(operate);
+  const error = 'Choose a writable text field for text deletion.';
+  for (const key of ['Backspace', 'Delete']) {
+    const request = { key, native: true, action: 'press' };
+    assert.equal(operate('inspect', { ...request, ref: refs.Details }).error, error, `${key} rejects a button`);
+    assert.equal(operate('inspect', { ...request, ref: refs.Note }).error, error, `${key} rejects a read-only input`);
+  }
+});
+
 test('synthetic Enter rechecks a caption after focus and before its click', (t) => {
   const button = actionButton('Review', ['Open details']);
   const operate = inputPage(t, [button], button);
@@ -767,6 +841,58 @@ test('screenshot masking clips and deduplicates private boxes and protects the p
   assert.match(operate('picture-point', {
     pictureId: 'capture', slot: 'start', point: { x: 5, y: 5 },
   }).error, /screenshot or viewport changed/, 'scroll invalidates the screenshot coordinates');
+});
+
+test('viewport masking accepts exactly 20,000 visited nodes', (t) => {
+  const { operate } = capturePage(t, []);
+  const comment = { nodeType: 8, parentElement: document.body };
+  // The scan also visits the body itself.
+  document.body.childNodes = Array(19_999).fill(comment);
+  assert.deepEqual(operate('mask').rects, [], '20,000 visited nodes fit the traversal budget');
+  document.body.childNodes.push(comment);
+  assert.equal(operate('mask').error, 'This page is too large to prepare a masked preview.',
+    'the 20,001st visited node exceeds the traversal budget');
+});
+
+test('viewport masking accepts exactly 3,000 text nodes', (t) => {
+  const text = 'ordinary text';
+  const paragraph = new PageElement('p', { children: Array(3000).fill(text) });
+  const { operate } = capturePage(t, [paragraph]);
+  assert.deepEqual(operate('mask').rects, [], '3,000 text nodes fit the text budget');
+  paragraph.childNodes.push({ nodeType: 3, nodeValue: text, parentElement: paragraph });
+  assert.equal(operate('mask').error, 'This page is too large to prepare a masked preview.',
+    'the 3,001st text node exceeds the text budget');
+});
+
+test('viewport masking accepts exactly 128 disjoint private boxes', (t) => {
+  const controls = Array.from({ length: 129 }, (_, index) => {
+    const input = new PageInput('text', {});
+    const x = (index % 16) * 3;
+    const y = Math.floor(index / 16) * 3;
+    input.getClientRects = () => [box(x, y, x + 1, y + 1)];
+    return input;
+  });
+  const extra = controls.pop();
+  const { operate } = capturePage(t, controls);
+  assert.equal(operate('mask').rects.length, 128, 'all 128 disjoint private boxes are retained');
+  extra.parentElement = document.body;
+  document.body.childNodes.push(extra);
+  assert.equal(operate('mask').error, 'Too many visible regions to mask reliably.',
+    'the 129th disjoint private box exceeds the mask budget');
+});
+
+test('full-page masking accepts exactly 50,000 layout boxes', (t) => {
+  const element = new PageElement('span');
+  const rect = box(10, 10, 11, 11);
+  // The body in capturePage contributes one layout box.
+  const rects = Array(49_999).fill(rect);
+  element.getClientRects = () => rects;
+  const { operate } = capturePage(t, [element]);
+  const start = () => operate('mask', { fullPage: { phase: 'start', id: 'layout-limit' } });
+  assert.deepEqual(start().rects, [], '50,000 layout boxes fit the full-page geometry budget');
+  rects.push(rect);
+  assert.equal(start().error, 'This page is too large to prepare a masked preview.',
+    'the 50,001st layout box exceeds the full-page geometry budget');
 });
 
 test('full-page masking keeps the capture watch through stable resizes and closes it on finish', (t) => {
