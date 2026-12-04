@@ -89,68 +89,6 @@
       "count": 1
     }
   },
-  "src/core/controller/actions.js": {
-    "complexity": {
-      "count": 2
-    },
-    "max-params": {
-      "count": 10
-    },
-    "sonarjs/cognitive-complexity": {
-      "count": 1
-    }
-  },
-  "src/core/controller/composite.js": {
-    "max-params": {
-      "count": 3
-    }
-  },
-  "src/core/controller/dispatch.js": {
-    "max-params": {
-      "count": 4
-    }
-  },
-  "src/core/controller/native-tools.js": {
-    "complexity": {
-      "count": 2
-    },
-    "max-params": {
-      "count": 10
-    },
-    "sonarjs/cognitive-complexity": {
-      "count": 1
-    }
-  },
-  "src/core/controller/reads.js": {
-    "complexity": {
-      "count": 2
-    },
-    "max-params": {
-      "count": 2
-    },
-    "sonarjs/cognitive-complexity": {
-      "count": 1
-    }
-  },
-  "src/core/controller/scopes.js": {
-    "complexity": {
-      "count": 2
-    },
-    "max-params": {
-      "count": 1
-    }
-  },
-  "src/core/controller/sessions.js": {
-    "complexity": {
-      "count": 2
-    },
-    "max-params": {
-      "count": 1
-    },
-    "no-control-regex": {
-      "count": 1
-    }
-  },
   "src/core/file-export.js": {
     "max-params": {
       "count": 1

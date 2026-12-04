@@ -6,10 +6,11 @@ import { getShared } from './sessions.js';
 const snapshotBudget = 4_600;
 const encoder = new TextEncoder();
 
-export async function snapshot(context, owner, { tabId, includeText = false }) {
+export async function snapshot(context, owner, { input: { tabId, includeText = false } }) {
   const { tabs, browser, newId } = context;
   const { state, url } = await getShared(context, owner, tabId);
   const refs = new Map();
+  const identity = { state, refs };
   state.refs = refs;
   const candidates = (await browser.frames(tabId)) ?? [];
   const { main, selected } = selectSnapshotFrames(candidates, state, url);
@@ -17,7 +18,7 @@ export async function snapshot(context, owner, { tabId, includeText = false }) {
   let skipped = candidates.length - selected.length;
   const budget = { remaining: snapshotBudget };
   for (const [index, frame] of selected.entries()) {
-    assertSnapshotCurrent(tabs, tabId, state, refs);
+    assertSnapshotCurrent(tabs, tabId, identity);
     try {
       const frameUrl = webUrl(frame.url);
       const embedded =
@@ -41,15 +42,19 @@ export async function snapshot(context, owner, { tabId, includeText = false }) {
       }
       frames.push(result);
     } catch (error) {
-      if (frame === main) throw error;
+      assertSkippableFrame(frame, main, error);
       skipped++;
     }
   }
-  assertSnapshotCurrent(tabs, tabId, state, refs);
+  assertSnapshotCurrent(tabs, tabId, identity);
   return { tabId, untrustedPageContent: true, frames, skippedFrames: skipped };
 }
 
-function assertSnapshotCurrent(tabs, tabId, state, refs) {
+function assertSkippableFrame(frame, main, error) {
+  if (frame === main) throw error;
+}
+
+function assertSnapshotCurrent(tabs, tabId, { state, refs }) {
   if (tabs.get(tabId) !== state || state.refs !== refs) throw new Error('The page changed during the snapshot.');
 }
 
@@ -97,10 +102,10 @@ function packSnapshotFrame(read, frame, { frameUrl, embedded, includeText, main,
   return result;
 }
 
-export async function find(context, owner, { tabId, query, frameId }) {
+export async function find(context, owner, { input: { tabId, query, frameId } }) {
   const { browser, tabs } = context;
   const scope = frameId
-    ? await frameScope(context, owner, tabId, { frameId })
+    ? await frameScope(context, owner, { tabId, target: { frameId } })
     : await documentScope(context, owner, tabId);
   const { matches, ...facts } = await browser.runInPage(tabId, scope.documentId, {
     kind: 'read-find',
@@ -117,24 +122,22 @@ export async function find(context, owner, { tabId, query, frameId }) {
   };
 }
 
-export async function readElement(context, owner, { tabId, ref }) {
+export async function readElement(context, owner, { input: { tabId, ref } }) {
   const { browser, tabs } = context;
   const main = await documentScope(context, owner, tabId);
   const entry = tabs.get(tabId)?.refs.get(ref);
   if (!entry) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
-  const scope = entry.embedded ? await frameScope(context, owner, tabId, entry, main) : main;
+  const scope = entry.embedded ? await frameScope(context, owner, { tabId, target: entry, preparedScope: main }) : main;
   const element = await browser.runInPage(tabId, entry.documentId, { kind: 'read-ref', origin: scope.origin, ref });
   await scope.check();
   return { tabId, element, untrustedPageContent: true };
 }
 
-export async function extract(context, owner, { tabId, ref, frameId, fields }) {
+export async function extract(context, owner, { input: { tabId, ref, frameId, fields } }) {
   const { browser, tabs } = context;
   const main = await documentScope(context, owner, tabId);
-  const entry = ref && tabs.get(tabId)?.refs.get(ref);
-  if (ref && !entry) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
-  const target = entry?.embedded ? entry : frameId ? { frameId } : undefined;
-  const scope = target ? await frameScope(context, owner, tabId, target, main) : main;
+  const { entry, target } = resolveReadTarget(tabs, { tabId, ref, frameId });
+  const scope = target ? await frameScope(context, owner, { tabId, target, preparedScope: main }) : main;
   const extraction = await browser.runInPage(tabId, entry?.documentId ?? scope.documentId, {
     kind: 'extract',
     origin: scope.origin,
@@ -145,13 +148,11 @@ export async function extract(context, owner, { tabId, ref, frameId, fields }) {
   return { tabId, ...extraction, untrustedPageContent: true };
 }
 
-export async function verify(context, owner, { tabId, ref, query, frameId, condition, value }) {
+export async function verify(context, owner, { input: { tabId, ref, query, frameId, condition, value } }) {
   const { browser, tabs } = context;
   const main = await documentScope(context, owner, tabId);
-  const entry = ref && tabs.get(tabId)?.refs.get(ref);
-  if (ref && !entry) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
-  const target = entry?.embedded ? entry : frameId ? { frameId } : undefined;
-  const scope = target ? await frameScope(context, owner, tabId, target, main) : main;
+  const { entry, target } = resolveReadTarget(tabs, { tabId, ref, frameId });
+  const scope = target ? await frameScope(context, owner, { tabId, target, preparedScope: main }) : main;
   const request = ref ? { kind: 'verify-ref', ref, condition, value } : { kind: 'wait-probe', query };
   const result = await browser.runInPage(tabId, entry?.documentId ?? scope.documentId, {
     ...request,
@@ -163,7 +164,14 @@ export async function verify(context, owner, { tabId, ref, query, frameId, condi
   return { tabId, condition, conditionMet, ...(scanLimited && { scanLimited }) };
 }
 
-export async function pageMetrics(context, owner, { tabId }) {
+function resolveReadTarget(tabs, { tabId, ref, frameId }) {
+  const entry = ref && tabs.get(tabId)?.refs.get(ref);
+  if (ref && !entry) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
+  const target = entry?.embedded ? entry : frameId ? { frameId } : undefined;
+  return { entry, target };
+}
+
+export async function pageMetrics(context, owner, { input: { tabId } }) {
   const { browser } = context;
   const scope = await documentScope(context, owner, tabId);
   const metrics = await browser.runInPage(tabId, scope.documentId, { kind: 'page-metrics', origin: scope.origin });
@@ -174,15 +182,12 @@ export async function pageMetrics(context, owner, { tabId }) {
 export async function waitForPage(
   context,
   owner,
-  { tabId, query, ref, frameId, until = 'present', timeoutMs = 4000 },
-  signal,
+  { input: { tabId, query, ref, frameId, until = 'present', timeoutMs = 4000 }, signal },
 ) {
   const { browser, tabs, now, setTimer } = context;
   const main = await documentScope(context, owner, tabId);
-  const entry = ref && tabs.get(tabId)?.refs.get(ref);
-  if (ref && !entry) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
-  const target = entry?.embedded ? entry : frameId ? { frameId } : undefined;
-  const scope = target ? await frameScope(context, owner, tabId, target, main) : main;
+  const { entry, target } = resolveReadTarget(tabs, { tabId, ref, frameId });
+  const scope = target ? await frameScope(context, owner, { tabId, target, preparedScope: main }) : main;
   const documentId = entry?.documentId ?? scope.documentId;
   const deadline = now() + timeoutMs;
   let limited = false;
@@ -191,10 +196,14 @@ export async function waitForPage(
     await scope.check();
     const probe = await browser.runInPage(tabId, documentId, { kind: 'wait-probe', origin: scope.origin, query, ref });
     await scope.check();
-    const matched = probe.matched === (until === 'present') && (until === 'present' || !probe.omitted);
+    const matched = matchesWaitCondition(probe, until);
     if (matched) return { tabId, conditionMet: true, until };
     limited ||= Boolean(probe.omitted);
     await new Promise((resolve) => setTimer(resolve, Math.min(200, Math.max(0, deadline - now()))));
   } while (now() < deadline);
   return { tabId, conditionMet: false, until, timedOut: true, scanLimited: limited };
+}
+
+function matchesWaitCondition(probe, until) {
+  return probe.matched === (until === 'present') && (until === 'present' || !probe.omitted);
 }

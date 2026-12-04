@@ -15,7 +15,7 @@ function cancellation(signal) {
   return signal ?? new AbortController().signal;
 }
 
-export async function pressNative(context, owner, { tabId, ref, key, shift }, signal) {
+export async function pressNative(context, owner, { input: { tabId, ref, key, shift }, signal }) {
   const { nativeInput, tabs, browser, dialogs } = context;
   if (!nativeInput?.keyboard) throw new Error('Native keys are unavailable in this browser.');
   const scope = await documentScope(context, owner, tabId);
@@ -52,15 +52,13 @@ export async function pressNative(context, owner, { tabId, ref, key, shift }, si
   }
 }
 
-export async function screenshot(context, owner, { tabId, imageBytes, region, ref, fullPage }, signal) {
+export async function screenshot(context, owner, { input: { tabId, imageBytes, region, ref, fullPage }, signal }) {
   const { tabs, nativeInput, capture, now, newId } = context;
   const scope = await documentScope(context, owner, tabId);
   const { origin, documentId, check } = scope;
   signal = documentLifetime(scope, signal);
   const state = tabs.get(tabId);
-  const entry = ref && state.refs.get(ref);
-  if (ref && entry?.documentId !== documentId)
-    throw new Error('Take a fresh snapshot and choose a main-page element for the screenshot.');
+  assertScreenshotReference(state, ref, documentId);
   clearPicture(context, state);
   const pictureId = nativeInput?.pointer && !fullPage ? newId() : undefined;
   const image = await capture.screenshot({
@@ -82,20 +80,27 @@ export async function screenshot(context, owner, { tabId, imageBytes, region, re
   if (!approved || signal?.aborted) throw new Error('Screenshot sharing was declined or cancelled.');
   await check();
   signal?.throwIfAborted();
-  const screenshotId = image.pointerReady && pictureId && now() < expiresAt ? pictureId : undefined;
-  if (screenshotId) {
-    rememberPicture(
-      context,
-      state,
-      { id: screenshotId, documentId, expiresAt, preview, imageBytes, region, elementRef: ref },
+  const screenshotId = approvedScreenshotId(image, { pictureId, expiresAt }, now);
+  if (screenshotId)
+    rememberPicture(context, state, {
       image,
-    );
-  }
+      details: { id: screenshotId, documentId, expiresAt, preview, imageBytes, region, elementRef: ref },
+    });
   record(context, `Shared a screenshot of ${origin}.`);
-  return screenshotReceipt(tabId, image, fullPage, screenshotId);
+  return screenshotReceipt(tabId, image, { fullPage, screenshotId });
 }
 
-function screenshotReceipt(tabId, image, fullPage, screenshotId) {
+function assertScreenshotReference(state, ref, documentId) {
+  const entry = ref && state.refs.get(ref);
+  if (ref && entry?.documentId !== documentId)
+    throw new Error('Take a fresh snapshot and choose a main-page element for the screenshot.');
+}
+
+function approvedScreenshotId(image, { pictureId, expiresAt }, now) {
+  return image.pointerReady && pictureId && now() < expiresAt ? pictureId : undefined;
+}
+
+function screenshotReceipt(tabId, image, { fullPage, screenshotId }) {
   return {
     tabId,
     regionsMasked: image.regionsMasked,
@@ -117,7 +122,7 @@ function describeScreenshot(image, fullPage, region) {
   return 'Share this masked screenshot with the session?';
 }
 
-function rememberPicture(context, state, details, image) {
+function rememberPicture(context, state, { details, image }) {
   const { setTimer, now } = context;
   const picture = { ...details, data: image.data, bounds: image.region ?? { x: 0, y: 0, ...image.viewport } };
   picture.timer = setTimer(() => {
@@ -127,7 +132,7 @@ function rememberPicture(context, state, details, image) {
   state.picture = picture;
 }
 
-function pictureHit(browser, tabId, { documentId, origin }, pictureId) {
+function pictureHit(browser, { tabId, documentId, origin }, pictureId) {
   return (point, otherPoint, slot) =>
     browser.runInPage(tabId, documentId, { kind: 'picture-point', origin, pictureId, point, otherPoint, slot });
 }
@@ -140,7 +145,7 @@ function pointerDialogOpening(dialogs, tabId) {
   };
 }
 
-export async function pointAtPicture(context, owner, { tabId, screenshotId, gesture, point, end }, signal) {
+export async function pointAtPicture(context, owner, { input: { tabId, screenshotId, gesture, point, end }, signal }) {
   const { nativeInput, tabs, now, browser, dialogs } = context;
   if (!nativeInput?.pointer) throw new Error('Screenshot pointer actions are unavailable in this browser.');
   const scope = await documentScope(context, owner, tabId);
@@ -148,14 +153,14 @@ export async function pointAtPicture(context, owner, { tabId, screenshotId, gest
   signal = documentLifetime(scope, signal);
   const state = tabs.get(tabId);
   const picture = state.picture;
-  assertPictureCurrent(picture, screenshotId, scope, now);
+  assertPictureCurrent(picture, { screenshotId, documentId: scope.documentId }, now);
   const { bounds } = picture;
   const points = pointerPoints(point, end, bounds);
   async function check() {
     await scope.check();
     if (state.picture !== picture || now() >= picture.expiresAt) throw new Error(stalePictureMessage);
   }
-  const hit = pictureHit(browser, tabId, scope, screenshotId);
+  const hit = pictureHit(browser, scope, screenshotId);
   try {
     const receipt = await nativeInput.pointer({
       tabId,
@@ -185,8 +190,8 @@ export async function pointAtPicture(context, owner, { tabId, screenshotId, gest
   }
 }
 
-function assertPictureCurrent(picture, screenshotId, scope, now) {
-  if (picture?.id !== screenshotId || picture.documentId !== scope.documentId || now() >= picture.expiresAt) {
+function assertPictureCurrent(picture, { screenshotId, documentId }, now) {
+  if (picture?.id !== screenshotId || picture.documentId !== documentId || now() >= picture.expiresAt) {
     throw new Error(stalePictureMessage);
   }
 }
@@ -264,36 +269,14 @@ async function checkPictureImage(capture, { scope, picture, bounds, check, signa
   await check();
 }
 
-export async function movePointer(context, owner, name, { tabId, ref, targetRef, gesture }, signal) {
-  const { tabs, browser, nativeInput, dialogs } = context;
+export async function movePointer(context, owner, { name, input: { tabId, ref, targetRef, gesture }, signal }) {
+  const { nativeInput, dialogs } = context;
   const scope = await documentScope(context, owner, tabId);
   const cancelSignal = cancellation(signal);
   signal = documentLifetime(scope, signal);
   const action = gesture ?? (name === 'browser_drag' ? 'drag' : 'hover');
-  async function locate(reference) {
-    const entry = tabs.get(tabId)?.refs.get(reference);
-    if (!entry) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
-    const frame = entry.embedded ? await frameScope(context, owner, tabId, entry, scope) : undefined;
-    const input = { origin: entry.origin, ref: reference, action };
-    const target = await browser.runInPage(tabId, entry.documentId, { ...input, kind: 'pointer-inspect' });
-    return {
-      label: target.label,
-      origin: entry.origin,
-      point: async (reveal) => {
-        await frame?.check(true);
-        const local = await browser.runInPage(tabId, entry.documentId, {
-          ...input,
-          kind: 'pointer-point',
-          signature: target.signature,
-          reveal,
-          frameLocal: Boolean(frame),
-        });
-        return frame ? mapPoint(context, frame, local) : local;
-      },
-    };
-  }
-  const start = await locate(ref);
-  const end = targetRef ? await locate(targetRef) : undefined;
+  const start = await locatePointerTarget(context, scope, { owner, ref, action });
+  const end = targetRef ? await locatePointerTarget(context, scope, { owner, ref: targetRef, action }) : undefined;
   const verb = { click: 'Click', double: 'Double-click', right: 'Right-click', hover: 'Hover over' }[action];
   const destinationSite = end && end.origin !== start.origin ? ` on ${end.origin}` : '';
   const description = end ? `Drag “${start.label}” onto “${end.label}”${destinationSite}` : `${verb} “${start.label}”`;
@@ -315,7 +298,34 @@ export async function movePointer(context, owner, name, { tabId, ref, targetRef,
   return { tabId, ...receipt };
 }
 
-export async function manageDialog(context, owner, { tabId, action, text }, signal) {
+async function locatePointerTarget(context, scope, { owner, ref, action }) {
+  const { browser, tabs } = context;
+  const { tabId } = scope;
+  const entry = tabs.get(tabId)?.refs.get(ref);
+  if (!entry) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
+  const frame = entry.embedded
+    ? await frameScope(context, owner, { tabId, target: entry, preparedScope: scope })
+    : undefined;
+  const input = { origin: entry.origin, ref, action };
+  const target = await browser.runInPage(tabId, entry.documentId, { ...input, kind: 'pointer-inspect' });
+  return {
+    label: target.label,
+    origin: entry.origin,
+    point: async (reveal) => {
+      await frame?.check(true);
+      const local = await browser.runInPage(tabId, entry.documentId, {
+        ...input,
+        kind: 'pointer-point',
+        signature: target.signature,
+        reveal,
+        frameLocal: Boolean(frame),
+      });
+      return frame ? mapPoint(context, frame, local) : local;
+    },
+  };
+}
+
+export async function manageDialog(context, owner, { input: { tabId, action, text }, signal }) {
   const { dialogs } = context;
   const { url } = await getShared(context, owner, tabId);
   if (action === 'status') return { tabId, ...dialogs.status(tabId) };
@@ -340,7 +350,7 @@ export async function manageDialog(context, owner, { tabId, action, text }, sign
   return { tabId, ...receipt };
 }
 
-export async function exportPage(context, owner, name, { tabId, url, durationMs, detail }, signal) {
+export async function exportPage(context, owner, { name, input: { tabId, url, durationMs, detail }, signal }) {
   const { diagnostics, files } = context;
   const scope = await documentScope(context, owner, tabId);
   if (name === 'browser_diagnostics') {
@@ -365,11 +375,7 @@ export async function exportPage(context, owner, name, { tabId, url, durationMs,
   }
   const download = name === 'browser_download';
   const file = url && webUrl(url);
-  if (download && (!file || file.origin !== scope.origin || file.hash))
-    throw new Error('Download URLs must be on the shared origin and omit fragments.');
-  const description = download
-    ? `Save the file from ${safeUrl(file.href)}${file.search ? ' (includes query parameters)' : ''}`
-    : `Save a PDF of ${safeUrl(scope.href)}`;
+  const description = describeSave(download, file, scope);
   if (!(await ask(context, { owner, tabId, origin: scope.origin, description, signal })))
     throw new Error('Save declined or cancelled.');
   await scope.check();
@@ -379,4 +385,11 @@ export async function exportPage(context, owner, name, { tabId, url, durationMs,
     : await files.exportPdf({ ...scope, signal });
   record(context, `Requested a ${download ? 'file' : 'PDF'} save from ${scope.origin}.`);
   return { tabId, ...receipt };
+}
+
+function describeSave(download, file, scope) {
+  if (!download) return `Save a PDF of ${safeUrl(scope.href)}`;
+  if (!file || file.origin !== scope.origin || file.hash)
+    throw new Error('Download URLs must be on the shared origin and omit fragments.');
+  return `Save the file from ${safeUrl(file.href)}${file.search ? ' (includes query parameters)' : ''}`;
 }

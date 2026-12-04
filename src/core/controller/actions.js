@@ -12,19 +12,20 @@ export const actionNames = Object.freeze({
   browser_check: 'check',
 });
 
-export async function act(context, owner, name, args, signal) {
+export async function act(context, owner, { name, input: args, signal }) {
   const { browser, dialogs } = context;
   const { tabId, ref } = args;
   const { state, url } = await getShared(context, owner, tabId);
-  const { refs, entry, action, files } = resolveAction(state, ref, name, args);
-  const frame = entry.embedded ? await frameScope(context, owner, tabId, entry) : undefined;
-  const request = actionRequest(entry.origin, action, ref, args, files);
+  const resolved = resolveAction(state, ref, { name, args });
+  const { entry, action, files } = resolved;
+  const frame = entry.embedded ? await frameScope(context, owner, { tabId, target: entry }) : undefined;
+  const request = actionRequest(resolved, ref, args);
   const target = await browser.runInPage(tabId, entry.documentId, { ...request, kind: 'inspect' });
-  const description = describeAction(action, target, args, files);
+  const description = describeAction(resolved, target, args);
   if (!(await ask(context, { owner, tabId, origin: entry.origin, description, signal })))
     throw new Error('Action declined, cancelled, or timed out.');
   const current = await getShared(context, owner, tabId);
-  checkApprovedAction(current, state, refs, files, args, signal);
+  checkApprovedAction(current, state, { ...resolved, args, signal });
   let requireLocalPoint;
   if (frame) {
     await frame.check();
@@ -60,7 +61,7 @@ export async function act(context, owner, name, args, signal) {
   }
 }
 
-function resolveAction(state, ref, name, args) {
+function resolveAction(state, ref, { name, args }) {
   const refs = state.refs;
   const entry = refs.get(ref);
   if (!entry) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
@@ -70,13 +71,13 @@ function resolveAction(state, ref, name, args) {
   return { refs, entry, action, files };
 }
 
-function actionRequest(origin, action, ref, args, files) {
-  const request = { origin, action, ref, label: args.label, key: args.key, checked: args.checked };
+function actionRequest({ entry, action, files }, ref, args) {
+  const request = { origin: entry.origin, action, ref, label: args.label, key: args.key, checked: args.checked };
   if (files) request.files = files.map(({ name, mimeType }) => ({ name, mimeType }));
   return request;
 }
 
-function checkApprovedAction(current, state, refs, files, args, signal) {
+function checkApprovedAction(current, state, { refs, files, args, signal }) {
   if (current.state !== state || state.refs !== refs || signal?.aborted)
     throw new Error('The page or session changed before the action.');
   if (files && args.fileIds.some((id, index) => state.files.get(id) !== files[index])) {
@@ -95,7 +96,7 @@ function embeddedActionRequest(request, target) {
   };
 }
 
-function describeAction(action, target, args, files) {
+function describeAction({ action, files }, target, args) {
   const element = `${target.role} “${target.label}”`;
   return {
     type: () => `Replace text in ${element} with “${args.text.slice(0, 180)}${args.text.length > 180 ? '…' : ''}”`,
@@ -140,7 +141,7 @@ function recordAction(context, { tabId, action, entry, target, url, args, result
   }
 }
 
-export async function navigate(context, owner, { tabId, url: destination }, signal) {
+export async function navigate(context, owner, { input: { tabId, url: destination }, signal }) {
   const { browser, onOperation } = context;
   const { state, url } = await getShared(context, owner, tabId);
   const next = webUrl(destination);
@@ -159,12 +160,13 @@ export async function navigate(context, owner, { tabId, url: destination }, sign
   return { tabId, dispatched: true, observed: 'Chrome accepted the navigation. Take a snapshot after it loads.' };
 }
 
-export async function scroll(context, owner, { tabId, direction, pixels = 700, ref }, signal) {
+export async function scroll(context, owner, { input: { tabId, direction, pixels = 700, ref }, signal }) {
   const { browser, tabs } = context;
   const scope = await documentScope(context, owner, tabId);
-  const reference = ref === undefined ? undefined : tabs.get(tabId)?.refs.get(ref);
-  if (ref !== undefined && !reference) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
-  const frame = reference?.embedded ? await frameScope(context, owner, tabId, reference, scope) : scope;
+  const reference = scrollReference(tabs, tabId, ref);
+  const frame = reference?.embedded
+    ? await frameScope(context, owner, { tabId, target: reference, preparedScope: scope })
+    : scope;
   const { origin, documentId, check } = frame;
   const target = reference?.documentId ?? documentId;
   const input = { origin, ref, direction, pixels };
@@ -187,7 +189,14 @@ export async function scroll(context, owner, { tabId, direction, pixels = 700, r
   return { tabId, ...result };
 }
 
-export async function history(context, owner, { tabId, direction }, signal) {
+function scrollReference(tabs, tabId, ref) {
+  if (ref === undefined) return undefined;
+  const reference = tabs.get(tabId)?.refs.get(ref);
+  if (!reference) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
+  return reference;
+}
+
+export async function history(context, owner, { input: { tabId, direction }, signal }) {
   const { browser } = context;
   const { origin, documentId, check } = await documentScope(context, owner, tabId);
   const request = { origin, direction };
@@ -204,16 +213,15 @@ export async function history(context, owner, { tabId, direction }, signal) {
   return { tabId, ...result };
 }
 
-export async function changeTab(context, owner, { tabId, action, url: destination }, signal) {
+export async function changeTab(context, owner, { input: { tabId, action, url: destination }, signal }) {
   const { browser, tabs, now, setTimer, clients } = context;
   const { state, url, tab } = await getShared(context, owner, tabId);
   const refs = state.refs;
-  const next = destination && webUrl(destination);
-  const description = describeTabChange(action, url, next);
+  const { next, description } = prepareTabChange(action, url, destination);
   if (!(await ask(context, { owner, tabId, origin: url.origin, description, signal })))
     throw new Error('Tab action declined or cancelled.');
   const current = await getShared(context, owner, tabId);
-  checkTabChange(current, state, url, signal);
+  checkTabChange(current, { state, url }, signal);
   if (action === 'close') {
     await browser.closeTab(tabId);
     release(context, tabId);
@@ -227,18 +235,20 @@ export async function changeTab(context, owner, { tabId, action, url: destinatio
   if (!canShareChild()) throw new Error('The parent tab changed before the action.');
   const opened = await browser.openTab(next.href, tab);
   const until = now() + 4500;
-  while (now() < until && canShareChild()) {
+  const canKeepPolling = () => now() < until && canShareChild();
+  while (canKeepPolling()) {
     let child;
     try {
       child = await browser.tab(opened.id);
     } catch {
       break;
     }
-    const readiness = openedTabReadiness(child, next, canShareChild);
-    if (readiness === 'changed') break;
-    if (readiness === 'pending') {
-      await new Promise((resolve) => setTimer(resolve, 125));
-      continue;
+    switch (openedTabReadiness(child, next, canShareChild)) {
+      case 'changed':
+        return unsharedTabReceipt(opened.id);
+      case 'pending':
+        await new Promise((resolve) => setTimer(resolve, 125));
+        continue;
     }
     if (!(await share(context, { tabId: child.id, origin: url.origin, owner, panel: owner }, canShareChild))) break;
     const grouped = await browser.groupTab(child, owner, clients.get(owner));
@@ -247,15 +257,18 @@ export async function changeTab(context, owner, { tabId, action, url: destinatio
   return unsharedTabReceipt(opened.id);
 }
 
-function describeTabChange(action, url, next) {
+function prepareTabChange(action, url, destination) {
+  const next = destination && webUrl(destination);
   if (action === 'open' && (!next || next.origin !== url.origin))
     throw new Error('New tabs must start on the shared origin.');
-  return action === 'open'
-    ? `Open ${safeUrl(next.href)} in an Ainsep tab`
-    : `${action === 'focus' ? 'Focus' : 'Close'} the shared tab at ${safeUrl(url.href)}`;
+  const description =
+    action === 'open'
+      ? `Open ${safeUrl(next.href)} in an Ainsep tab`
+      : `${action === 'focus' ? 'Focus' : 'Close'} the shared tab at ${safeUrl(url.href)}`;
+  return { next, description };
 }
 
-function checkTabChange(current, state, url, signal) {
+function checkTabChange(current, { state, url }, signal) {
   if (current.state !== state || current.url.href !== url.href) throw new Error('The shared tab changed.');
   signal?.throwIfAborted();
 }
