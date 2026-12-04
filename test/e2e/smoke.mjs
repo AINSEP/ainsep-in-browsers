@@ -583,12 +583,27 @@ try {
   assert.equal(printed.subarray(0, 4).toString(), '%PDF');
   assert.ok(printed.length > 500);
 
-  const protectedOpen = await run('browser_tab', { action: 'open', url: web.replace('127.0.0.1', 'localhost') });
-  assert.match(protectedOpen.error, /shared origin/);
+  const siteReview = "document.querySelector('#reviews').textContent.includes('let this session open other pages')";
+  const protectedOpen = run('browser_tab', { action: 'open', url: web.replace('127.0.0.1', 'localhost') });
+  await retry(() => panel(siteReview), 'cross-site approval');
+  await panel("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Decline').click()");
+  assert.match((await protectedOpen).error, /Site approval declined/);
   const opened = await approve('in an AINSEP tab', run('browser_tab', { action: 'open', url: web + '/new-tab' }));
   assert.ok(opened.shared && opened.grouped);
   assert.equal((await approve('Focus', run('browser_tab', { action: 'focus' }, opened.tabId))).focused, true);
   assert.equal((await approve('Close', run('browser_tab', { action: 'close' }, opened.tabId))).disposed, true);
+  // An agent opens a site by itself. The first open asks once for the site, and Allow site requests host access in the click.
+  const agentOpen = request('call', { name: 'browser_open', args: { url: web + '/new-tab' } });
+  await retry(() => panel(siteReview), 'site approval');
+  await panel("[...document.querySelectorAll('#reviews button')].find((button) => button.textContent === 'Allow site').click()", true);
+  const agentTab = await agentOpen;
+  assert.ok(agentTab.result?.shared && agentTab.result.grouped, agentTab.error);
+  assert.ok((await run('browser_snapshot', {}, agentTab.result.tabId)).result.frames.length > 0);
+  const reopened = await request('call', { name: 'browser_open', args: { url: web + '/new-tab' } });
+  assert.ok(reopened.result?.shared, 'an approved site opens again without another review');
+  for (const id of [agentTab.result.tabId, reopened.result.tabId]) {
+    assert.equal((await approve('Close', run('browser_tab', { action: 'close' }, id))).disposed, true);
+  }
   await panel(`chrome.tabs.update(${tabId},{active:true})`);
 
   assert.equal((await request('workflow-record', { tabId })).error, undefined);
