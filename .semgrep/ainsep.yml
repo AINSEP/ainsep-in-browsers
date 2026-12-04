@@ -222,14 +222,16 @@ rules:
           $RUNTIME.onConnect.addListener(($PORT, ...) => {
             ...
           })
-      - pattern: $LISTENER(...)
       - pattern-either:
           - pattern: listener(...)
-          - pattern-inside: |
-              ({..., onPanelConnect($LISTENER, ...) { ... }, ...})
+          - patterns:
+              - pattern-inside: |
+                  ({..., onPanelConnect($LISTENER, ...) { ... }, ...})
+              - pattern: $LISTENER(...)
+      # Any call inside an if that checks both the port name and the exact panel URL is fine.
       - pattern-not-inside: |
           if ($PORT.name === panelName && $PORT.sender?.url === $RUNTIME.getURL(panelPath)) {
-            return $LISTENER(...);
+            ...
           }
 
   - id: ainsep-recorded-step-sender
@@ -246,18 +248,20 @@ rules:
           $API.runtime.onMessage.addListener(($MESSAGE, $SENDER, ...) => {
             ...
           })
-      - pattern: $LISTEN(...)
       - pattern-either:
           - pattern: listen(...)
-          - pattern-inside: |
-              ({..., onRecordedStep($LISTEN, ...) { ... }, ...})
+          - patterns:
+              - pattern-inside: |
+                  ({..., onRecordedStep($LISTEN, ...) { ... }, ...})
+              - pattern: $LISTEN(...)
+      # Any call guarded by the message type and this extension's runtime ID is fine.
       - pattern-not-inside: |
           if ($MESSAGE?.type === 'ainsep-recorded-step' && $SENDER.id === $API.runtime.id) {
-            $LISTEN(...);
+            ...
           }
       - pattern-not-inside: |
           if ($MESSAGE?.type === 'ainsep-recorded-step' && $SENDER.id === $API.runtime.id)
-            $LISTEN(...);
+            $STATEMENT;
 
   - id: ainsep-offscreen-download-sender
     languages: [javascript]

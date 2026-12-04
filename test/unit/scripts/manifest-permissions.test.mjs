@@ -86,13 +86,17 @@ test('manifest access pins match patterns, connections and resources', () => {
   ];
   for (const [key, value] of changes) {
     assert.throws(() => assertManifestAccess('chrome', { ...manifest, [key]: value }, approved), {
-      message: `Manifest drift in chrome ${key}. Update ${fixturePath} in the same PR after review`,
+      message: new RegExp(
+        `^Manifest drift in chrome ${key}\\. Update ${fixturePath.replaceAll('.', '\\.')} in the same PR after review`,
+      ),
     });
   }
 });
 
 test('an absent manifest access field requires an explicit null in the fixture', () => {
   assert.throws(() => assertManifestAccess('firefox', {}, { content_scripts: null, externally_connectable: null }), {
-    message: `Manifest drift in firefox web_accessible_resources. Update ${fixturePath} in the same PR after review`,
+    message: new RegExp(
+      `^Manifest drift in firefox web_accessible_resources\\. Update ${fixturePath.replaceAll('.', '\\.')} in the same PR after review`,
+    ),
   });
 });
