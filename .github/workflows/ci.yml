@@ -230,11 +230,19 @@ jobs:
             echo 'Coverage baseline guard skipped outside pull requests.'
           fi
 
+      - run: npm ci
+
+      # Reject unused files, exports, and dependencies, including devDependencies.
+      - name: Knip
+        id: knip
+        continue-on-error: true
+        run: npm run lint:unused
+
       - name: Summarize quality gates
         if: always()
         env:
           # Give every gate an id. Steps with ids outside this list are report-only.
-          BLOCKING_GATES: gitleaks npm-audit semgrep semgrep-tests coverage-baseline
+          BLOCKING_GATES: gitleaks npm-audit semgrep semgrep-tests coverage-baseline knip
           GATE_STEPS: ${{ toJSON(steps) }}
         run: |
           {
