@@ -3,6 +3,13 @@ import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { childRef, controllerFixture, origin, otherOrigin, ref, tabId } from './fixture.mjs';
 
+// Lets pending promise chains settle until the code under test schedules its next poll.
+async function nextTimer(timers) {
+  for (let turn = 0; turn < 50 && timers.size === 0; turn += 1) await setImmediate();
+  assert.ok(timers.size > 0, 'the wait schedules its next poll');
+  return [...timers][0];
+}
+
 test('snapshot skips revoked and detached frames and enforces the serialized observation budget', async (t) => {
   const { controller, browser, state, root, child, call } = await controllerFixture(t);
   const [frame] = await controller.embeddedFrames(tabId);
@@ -139,8 +146,7 @@ test('wait uses bounded polling and honors late success and cancellation without
   browser.runInPage = async () => outcomes.shift();
   const waiting = call('browser_wait', { query: 'Fixture', until: 'absent', timeoutMs: 225 });
   for (const delay of [200, 25]) {
-    await setImmediate();
-    const [[timer, fire]] = timers;
+    const [timer, fire] = await nextTimer(timers);
     assert.equal(timer.delay, delay, 'bound polling by the remaining deadline');
     timers.delete(timer);
     state.now += delay;
@@ -155,8 +161,7 @@ test('wait uses bounded polling and honors late success and cancellation without
   const matching = [{ matched: false }, { matched: true }];
   browser.runInPage = async () => matching.shift();
   const late = call('browser_wait', { query: 'Fixture' });
-  await setImmediate();
-  const [[retry, poll]] = timers;
+  const [retry, poll] = await nextTimer(timers);
   timers.delete(retry);
   state.now += retry.delay;
   poll();
@@ -169,8 +174,7 @@ test('wait uses bounded polling and honors late success and cancellation without
     /stop waiting/,
     'honor cancellation on the next poll',
   );
-  await setImmediate();
-  const [[timer, fire]] = timers;
+  const [timer, fire] = await nextTimer(timers);
   timers.delete(timer);
   abort.abort(new Error('stop waiting'));
   fire();
