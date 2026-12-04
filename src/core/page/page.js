@@ -150,17 +150,19 @@ export function operateOnDocument(operation) {
       .map((id) => root.getElementById(id)).filter(Boolean);
   }
 
-  function labelText(el, allowHidden = false) {
-    return labelDetails(el, { allowHidden }).text;
+  function labelText(el, allowHidden = false, maxChars = 240) {
+    return labelDetails(el, { allowHidden, maxChars }).text;
   }
 
-  function labelDetails(el, { allowHidden = false, omitAriaHidden = false }) {
+  function labelDetails(el, { allowHidden = false, omitAriaHidden = false, maxChars = 240 }) {
     let value = '';
     let visited = 0;
     let cut = false;
+    // Leave room for whitespace and masking before normalizing the requested label.
+    const textSample = maxChars + 80;
     for (const { node } of walkTree(el)) {
       // This work bound also applies to repeated form and sensitivity checks.
-      if (++visited > 500 || value.length >= 240) {
+      if (++visited > 500 || value.length >= maxChars) {
         cut = true;
         break;
       }
@@ -168,8 +170,8 @@ export function operateOnDocument(operation) {
       const parent = composedParent(node);
       if (!labelParent(parent, { allowHidden, omitAriaHidden })) continue;
       // Keep enough of a text node to identify the label without copying a long description.
-      value += ' ' + node.nodeValue.slice(0, 320);
-      cut ||= node.nodeValue.length > 320;
+      value += ' ' + node.nodeValue.slice(0, textSample);
+      cut ||= node.nodeValue.length > textSample;
     }
     return { text: value.trim(), cut };
   }
@@ -180,6 +182,7 @@ export function operateOnDocument(operation) {
     return allowHidden || displayAllowed(parent, { transparent: omitAriaHidden });
   }
 
+  // Detect secret-bearing controls so agent reads and actions route them to manual handling.
   function sensitive(el) {
     return basicSensitive(el) || [...labelReferences(el), ...Array.from(el.labels ?? [])]
       .some((reference) => fieldPattern.test(labelText(reference, true)));
@@ -192,13 +195,18 @@ export function operateOnDocument(operation) {
     })[el.tagName] || (el.isContentEditable ? 'textbox' : 'control');
   }
 
-  function label(el) {
-    return clean(labelReferences(el).map((reference) => labelText(reference, true)).filter(Boolean).join(' ')
+  // Keep labels short in repeated snapshot and action receipts.
+  const labelPreviewChars = 160;
+
+  function label(el, limit = labelPreviewChars) {
+    // Keep the existing scan size for short labels and read more when comparing a longer name.
+    const maxChars = Math.max(240, limit);
+    return clean(labelReferences(el).map((reference) => labelText(reference, true, maxChars)).filter(Boolean).join(' ')
       || el.getAttribute('aria-label')
-      || Array.from(el.labels ?? [], (reference) => labelText(reference)).filter(Boolean).join(' ')
+      || Array.from(el.labels ?? [], (reference) => labelText(reference, false, maxChars)).filter(Boolean).join(' ')
       || el.getAttribute('alt') || el.getAttribute('title') || el.getAttribute('placeholder')
       || labelContent(el)
-      || el.getAttribute('name') || role(el));
+      || el.getAttribute('name') || role(el), limit);
   }
 
   function labelContent(el, allowHidden = false) {
@@ -256,6 +264,13 @@ export function operateOnDocument(operation) {
 
   function controlChecked(el) {
     return checkboxState(el) ?? (el instanceof HTMLInputElement && el.type === 'radio' ? el.checked : undefined);
+  }
+
+  function selectOptions(el, label) {
+    const choices = options(el);
+    const exact = choices.filter((option) => clean(option.label, Infinity) === label);
+    // Snapshots abbreviate long labels. Keep accepting a unique abbreviated option label.
+    return exact.length ? exact : choices.filter((option) => clean(option.label) === label);
   }
 
   function selectChoices(el) {
@@ -370,7 +385,7 @@ export function operateOnDocument(operation) {
     };
 
     const full = () => matches.length === limit;
-    const omitted = scanRefMatches(append, full, root) || scanTextMatches(append, full, root);
+    const omitted = scanRefMatches(append, full, root) || scanTextMatches({ append, full, root, queryLength: query.length });
     return { matches, omitted };
   }
 
@@ -384,8 +399,9 @@ export function operateOnDocument(operation) {
     return false;
   }
 
-  function scanTextMatches(append, full, root) {
-    const scanLength = 1800;
+  function scanTextMatches({ append, full, root, queryLength }) {
+    // Include enough of each node to search for a long query while keeping wait probes bounded.
+    const scanLength = Math.max(1800, queryLength);
     let omitted = false;
     let visited = 0;
     let textNodes = 0;
@@ -533,7 +549,7 @@ export function operateOnDocument(operation) {
   function findText() {
     if (operation.kind === 'wait-probe' && operation.ref) return waitForRef();
     const query = String(operation.query ?? '').trim().replace(/\s+/g, ' ');
-    if (!query || query.length > 180) return { error: 'Provide a short literal search term.' };
+    if (!query) return { error: 'Provide a literal search term.' };
     const result = textMatches(query, operation.kind === 'wait-probe' ? 1 : 10);
     if (operation.kind === 'wait-probe') return { matched: result.matches.length > 0, omitted: !result.matches.length && result.omitted };
     return { title: clean(document.title), ...result };
@@ -1515,7 +1531,7 @@ export function operateOnDocument(operation) {
     const editable = writable(el);
     const error = controlActionError(el, editable);
     if (error) return { error };
-    const choices = operation.action === 'select' ? options(el).filter((option) => clean(option.label) === operation.label) : [];
+    const choices = operation.action === 'select' ? selectOptions(el, operation.label) : [];
     if (operation.action === 'select' && (choices.length !== 1 || el.multiple)) {
       return { error: 'Choose a unique option from a single-choice dropdown.' };
     }
@@ -1683,9 +1699,15 @@ export function operateOnDocument(operation) {
     const wanted = treeCompact(name).toLowerCase();
     for (const { node } of walkTree(documentRoot)) {
       if (!(node instanceof HTMLElement) || !node.matches(fillSelector) || !visible(node)) continue;
-      if (label(node).toLowerCase() === wanted || radioChoice(node, { wanted, value })) matches.push(node);
+      if (matchesFillLabel(node, wanted) || radioChoice(node, { wanted, value })) matches.push(node);
     }
     return matches.length === 1 ? matches[0] : undefined;
+  }
+
+  function matchesFillLabel(el, wanted) {
+    // Keep accepting the published snapshot label. Read one extra character for a long name to distinguish prefixes.
+    const limit = wanted.length > labelPreviewChars ? wanted.length + 1 : labelPreviewChars;
+    return label(el, limit).toLowerCase() === wanted;
   }
 
   function radioChoice(el, { wanted, value }) {

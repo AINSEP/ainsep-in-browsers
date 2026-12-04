@@ -1,7 +1,5 @@
-export const maxClipCaptionLength = 100;
-
 export function clipCaption(text) {
-  return text.replace(/\s+/gu, ' ').trim().slice(0, maxClipCaptionLength);
+  return text.replace(/\s+/gu, ' ').trim();
 }
 
 function point(sample, maxAge, frame) {

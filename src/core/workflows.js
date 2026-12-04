@@ -327,7 +327,7 @@ async function replayAction({ controller, documentAt }, /** @type {ReplayStepOpt
   }
   const args = { tabId, ref: matches[0].ref };
   if (step.action === 'select') args.label = step.option;
-  if (step.action === 'type') args.text = shortText(values[index], 2048, `text for “${step.label}”`);
+  if (step.action === 'type') args.text = shortText(values[index], Infinity, `text for “${step.label}”`);
   if (step.action === 'upload') {
     const { files } = await controller.call(panel, 'browser_list_attachments', { args: { tabId }, signal: currentSignal });
     if (!files.length) throw new Error('Select the files for this workflow in the sidebar.');

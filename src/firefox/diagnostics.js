@@ -1,5 +1,6 @@
 import { verifyDocument } from '../core/scoped-document.js';
 import { createPageActivity } from './page-activity.js';
+import { maxTimerDelayMs } from '../protocol/limits.js';
 
 // Match the compact diagnostic receipt used by the other browser.
 const detailEntries = 24;
@@ -77,7 +78,7 @@ function summarize(activity, { origin, detail, startedAt }) {
   };
 }
 
-function sleep(duration, signal) {
+function sleepChunk(duration, signal) {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const completed = () => {
@@ -91,6 +92,16 @@ function sleep(duration, signal) {
     }
     signal?.addEventListener('abort', canceled, { once: true });
   });
+}
+
+async function sleep(duration, signal) {
+  const deadline = Date.now() + duration;
+  let remaining = duration;
+  while (remaining > maxTimerDelayMs) {
+    await sleepChunk(maxTimerDelayMs, signal);
+    remaining = Math.max(0, deadline - Date.now());
+  }
+  await sleepChunk(remaining, signal);
 }
 
 export async function collectDiagnostics(api, scope) {

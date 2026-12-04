@@ -643,13 +643,14 @@ test('page text observation searches literally and distinguishes absent, incompl
   for (const phrase of ['Hidden inventory', 'Private draft', 'sk-abcdefghijklmnop', 'Stock blue']) {
     assert.deepEqual(find(phrase).matches, []);
   }
-  assert.match(find('   ').error, /short literal/);
-  assert.match(find('a'.repeat(181)).error, /short literal/);
+  assert.match(find('   ').error, /literal search term/);
+  assert.deepEqual(find('a'.repeat(181)).matches, []);
   assert.match(operate('read-find', { query: 'Stock', origin: 'https://other.test' }).error, /different site/);
   assert.deepEqual(wait({ query: '[blue]+' }), { matched: true, omitted: false });
   assert.deepEqual(wait({ query: 'Absent phrase' }), { matched: false, omitted: false });
   publicText.childNodes[0].nodeValue = 'x'.repeat(1900) + ' Beyond scan';
   assert.deepEqual(wait({ query: 'Beyond scan' }), { matched: false, omitted: true });
+  assert.deepEqual(wait({ query: 'x'.repeat(1900) }), { matched: true, omitted: false });
 
   assert.deepEqual(wait({ ref }), { matched: true, omitted: false });
   button.style.visibility = 'hidden';
@@ -1081,11 +1082,12 @@ test('uploads enforce file count and accept rules before dispatching input and c
 });
 
 test('select actions dispatch the unique enabled option and report the live selection', (t) => {
+  const longLabel = 'Descriptive option '.repeat(20).trim();
   const selectOption = (label, index, disabled = false) => ({
     label, index, disabled, value: String(index), closest: () => null,
   });
   class Select extends PageElement {
-    options = [selectOption('First', 0), selectOption('Second', 1, true), selectOption('Second', 2)];
+    options = [selectOption(longLabel, 0), selectOption(longLabel, 1, true), selectOption('Second', 2)];
     selectedIndex = 0;
     get selectedOptions() { return [this.options[this.selectedIndex]]; }
   }
@@ -1101,6 +1103,12 @@ test('select actions dispatch the unique enabled option and report the live sele
     dispatched: true, verified: true, observed: 'The requested option is selected.',
   }, 'verifies the unique enabled choice after dispatch');
   assert.deepEqual(actions, [['input', 2], ['change', 2]], 'selects the enabled option before both DOM events');
+  for (const label of [longLabel, longLabel.slice(0, 160)]) {
+    const input = { ...request, label };
+    const { signature } = operate('inspect', input);
+    assert.equal(operate('act', { ...input, signature }).verified, true);
+    assert.equal(select.selectedIndex, 0);
+  }
 });
 
 test('typing updates approved editable content before sending an input event', (t) => {
@@ -1293,7 +1301,7 @@ test('snapshot text uses text range geometry when its parent has no layout box',
   );
   assert.deepEqual(
     operate('read-find').error,
-    'Provide a short literal search term.',
+    'Provide a literal search term.',
     'rejects an absent search query',
   );
 });

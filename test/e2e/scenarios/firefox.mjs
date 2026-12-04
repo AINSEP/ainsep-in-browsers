@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pointAt } from './controls.mjs';
-import { captureNativeStderr } from './package.mjs';
+import { configureNativeLauncher } from './package.mjs';
 import { openBrowserRpc } from './rpc.mjs';
 import { waitForSpawn } from './runtime.mjs';
 
@@ -13,7 +14,7 @@ async function registerHost(session, extensionId) {
   // Firefox looks up native hosts in its home directory. Use the disposable session directory.
   const profile = 'scenario_' + randomBytes(6).toString('hex');
   const plan = installPlan({ extensionId, entry: packageFiles.entry, profile, browser: 'firefox', home: scratch });
-  captureNativeStderr(plan, session);
+  configureNativeLauncher(plan, session);
   await registerBrowser(plan);
   return profile;
 }
@@ -94,13 +95,8 @@ async function startProtocol(session) {
   return openBrowserRpc(websocket, runtime);
 }
 
-async function openContext(send, url) {
-  const { context } = await send('browsingContext.create', { type: 'tab' });
-  await send('browsingContext.navigate', { context, url, wait: 'complete' });
-  return bindContext(send, context);
-}
-
 function bindContext(send, context) {
+  const navigate = (url) => send('browsingContext.navigate', { context, url, wait: 'complete' });
   async function evaluate(expression) {
     // Transfer JSON by value so BiDi and CDP expose the same plain data to the scenarios.
     const result = await send('script.evaluate', {
@@ -129,7 +125,32 @@ function bindContext(send, context) {
       ],
     });
   }
-  return { evaluate, click };
+  return { evaluate, click, navigate };
+}
+
+async function openContext(send, url) {
+  const { context } = await send('browsingContext.create', { type: 'tab' });
+  const page = bindContext(send, context);
+  await page.navigate(url);
+  return page;
+}
+
+function nativeHost({ nativePidFile, packageFiles }, profile) {
+  async function pid() {
+    const value = Number(await readFile(nativePidFile, 'utf8'));
+    assert.ok(Number.isSafeInteger(value) && value > 1, 'The Firefox launcher did not record a valid native host PID.');
+    return value;
+  }
+  function terminate(value) {
+    // The launcher execs Node under the same PID. Check that it still belongs to this disposable session.
+    const args = execFileSync('ps', ['-ww', '-p', String(value), '-o', 'command='], { encoding: 'utf8' });
+    assert.ok(
+      args.includes(packageFiles.entry) && args.includes(`--profile ${profile}`),
+      'The PID from the Firefox launcher no longer belongs to this scenario native host.',
+    );
+    process.kill(value, 'SIGTERM');
+  }
+  return { pid, terminate };
 }
 
 export async function startFirefox(session, manifest) {
@@ -148,5 +169,5 @@ export async function startFirefox(session, manifest) {
     }, 'the agent-opened Firefox tab');
     return bindContext(send, context);
   }
-  return { findPage, panel, target: 'firefox', profile };
+  return { findPage, panel, target: 'firefox', profile, nativeHost: nativeHost(session, profile) };
 }

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { startChrome } from './chrome.mjs';
 import { connectPanel } from './controls.mjs';
 import { startFirefox } from './firefox.mjs';
-import { fixtureTitle, startFixture } from './fixtures.mjs';
+import { startFixture } from './fixtures.mjs';
 import { startMcp } from './mcp.mjs';
 import { copyExtension } from './package.mjs';
 
@@ -15,16 +15,17 @@ async function connectBrowser(options) {
   const profile = join(scratch, 'profile');
   const extension = join(scratch, 'extension');
   const nativeLog = join(scratch, 'native.stderr');
+  const nativePidFile = browser === 'firefox' ? join(scratch, 'native-host.pid') : undefined;
   await mkdir(profile);
   const manifest = await copyExtension(packageFiles, browser, extension);
-  const context = { ...options, fixture, profile, extension, socketDir, nativeLog };
+  const context = { ...options, fixture, profile, extension, socketDir, nativeLog, nativePidFile };
   const views = await adapters[browser](context, manifest);
   await connectPanel(views.panel, { profile: views.profile, waitFor: runtime.waitFor });
   return { manifest, views, context };
 }
 
-async function openFixture({ fixture, mcp, views, waitFor, dpr }) {
-  const url = fixture.url('/');
+async function openFixture({ fixture, mcp, views, waitFor, dpr }, path) {
+  const url = fixture.url(path);
   const opened = await mcp.call('browser_open', { url });
   assert.ok(Number.isInteger(opened?.tabId), 'browser_open did not return a tab ID.');
   assert.equal(opened.opened, true, 'browser_open did not open a tab.');
@@ -32,7 +33,7 @@ async function openFixture({ fixture, mcp, views, waitFor, dpr }) {
   assert.equal(opened.url, url, 'browser_open reported the wrong page.');
   const page = await views.findPage(url);
   await waitFor(
-    () => page.evaluate(`document.readyState === 'complete' && document.title === ${JSON.stringify(fixtureTitle)}`),
+    () => page.evaluate(`location.href === ${JSON.stringify(url)} && document.readyState === 'complete'`),
     'the agent-opened fixture to finish loading',
   );
   assert.equal(await page.evaluate('devicePixelRatio'), dpr, 'The fixture is running at the wrong DPR.');
@@ -59,9 +60,10 @@ export async function startSession(options) {
     return { browser: views.target, profile: views.profile ?? '' };
   }
   const mcp = await startMcp(context, { target: views.target, profile: views.profile, version: manifest.version });
+  const tools = packageFiles.platformTools(browser).map(({ name }) => name);
   assert.deepEqual(
     mcp.tools.map(({ name }) => name),
-    packageFiles.platformTools(browser).map(({ name }) => name),
+    tools,
     'The MCP tool list differs from the packaged browser capability profile.',
   );
   return {
@@ -72,7 +74,9 @@ export async function startSession(options) {
     panel: views.panel,
     note,
     waitFor,
-    openFixture: () => openFixture({ fixture, mcp, views, waitFor, dpr }),
+    openFixture: (path = '/') => openFixture({ fixture, mcp, views, waitFor, dpr }, path),
+    worker: views.worker,
+    nativeHost: views.nativeHost,
     openPeer,
     findPage: views.findPage,
     endpoint: { browser: views.target, profile: views.profile ?? '' },

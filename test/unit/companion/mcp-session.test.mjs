@@ -9,6 +9,7 @@ import { startCompanion } from '../../../src/companion/companion.mjs';
 import { serveMcp } from '../../../src/companion/mcp.mjs';
 import { encodeMessage, readMessages } from '../../../src/companion/wire.mjs';
 import { bridgeVersion, maxMessageBytes } from '../../../src/protocol/tools.js';
+import { callWorkUnitMs, maxTimerDelayMs } from '../../../src/protocol/limits.js';
 
 async function find(read) {
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -321,6 +322,36 @@ test('a non-compound deadline keeps the existing MCP error and ignores checkpoin
     { type: 'text', text: 'The browser call timed out. Inspect the page before retrying an action.' },
   ] });
   assertTerminal(session, true);
+});
+
+test('long waits and diagnostics extend the native deadline across timer chunks', async (t) => {
+  const duration = maxTimerDelayMs + 100;
+  for (const [name, args, remaining] of [
+    ['browser_wait', { tabId, query: 'Ready', timeoutMs: duration }, callWorkUnitMs + 100],
+    ['browser_diagnostics', { tabId, durationMs: duration }, callWorkUnitMs + 100],
+    ['browser_wait', { tabId, query: 'Ready' }, callWorkUnitMs],
+    ['browser_diagnostics', { tabId }, callWorkUnitMs],
+    ['browser_batch', { steps: [
+      { name: 'browser_wait', arguments: { tabId, query: 'One', timeoutMs: duration } },
+      { name: 'browser_wait', arguments: { tabId, query: 'Two', timeoutMs: 42_000 } },
+    ] }, 2 * callWorkUnitMs + 42_100],
+  ]) {
+    await t.test(name + JSON.stringify(args), async (subtest) => {
+      const session = await timedCall(subtest, name, { args });
+      const { clock, result, finish } = session;
+      if (remaining === callWorkUnitMs) assert.equal(clock.scheduled[0].delayMs, remaining);
+      else {
+        assert.equal(clock.scheduled[0].delayMs, maxTimerDelayMs);
+        clock.advance(maxTimerDelayMs);
+        assert.equal(clock.scheduled[1].delayMs, remaining);
+      }
+      finish({ complete: true });
+      assertStructured(await result(2), { complete: true });
+      // Simulate the first timer callback already queued when the result arrived.
+      clock.scheduled[0].run();
+      assertTerminal(session, false);
+    });
+  }
 });
 
 test('the host keeps the latest valid batch prefix and rejects unrelated or invalid checkpoints', async (t) => {

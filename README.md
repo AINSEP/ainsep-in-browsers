@@ -49,11 +49,13 @@ Choose **Connect companion** at the top of the sidebar. The agent can call `brow
 - From a source checkout, run `npm ci` and `npm run build:dev` to build unpacked packages in `dist/chrome` and `dist/firefox`. Add `-- --watch` to rebuild on source changes. To build one browser, run `node scripts/build.mjs --browser chrome --mode dev` or use `firefox` for the browser.
 - `npm run smoke:release` builds the archives and tests the extracted extension and companion before writing them to `dist/release/`.
 - `npm run smoke:firefox` builds and exercises the temporary Firefox add-on and its native companion with a loopback fixture. Set `AINSEP_FIREFOX` if Firefox is installed outside the standard macOS app location. Set `AINSEP_GECKODRIVER` to test through geckodriver.
-- `node test/e2e/headed-demo.mjs dist/release/ainsep-in-browsers-0.6.0-portable.zip` runs the visible macOS Chromium demo in a temporary profile.
+- `node test/e2e/headed-demo.mjs dist/release/ainsep-in-browsers-0.7.0-portable.zip` runs the visible macOS Chromium demo in a temporary profile.
 
 The Chromium checks use Playwright's bundled browser from its cache. `AINSEP_CHROME` can point to that executable or a separate Chrome for Testing build. Use a disposable test profile for hand-checks and reserve the regular Chrome app and profile for personal browsing.
 
-The agent scenario suite drives the packaged extensions through MCP and the native companion against local fixtures. It covers opening a page for the agent and acting on it, typing, scrolling, same-site and cross-site navigation, history, sensitive-field guards and masking, and screenshot geometry at DPR 1 and 2 where supported. CI runs the scenarios headless and adds a pass, fail, or skip table to the job summary. After `npm ci` and `node scripts/release.mjs`, set `PORTABLE_ZIP` to the built archive and run either command with paths to the test browser binaries.
+The agent scenario suite drives the packaged extensions through MCP and the native companion against local fixtures. It covers opening a page for the agent and acting on it, typing, scrolling, same-site and cross-site navigation, history, sensitive-field guards and masking, and screenshot geometry at DPR 1 and 2 where supported. CI runs the scenarios headless and adds a pass, fail, or skip table to the job summary. Phase-B scenarios cover dialog and debugger leases, partial batch and form receipts, sensitive actions and handoff, workflow recording, Firefox native reconnect, shadow DOM, and stale node identity across frames.
+
+After `npm ci` and `node scripts/release.mjs`, set `PORTABLE_ZIP` to the built archive and run either command with paths to the test browser binaries.
 
 ```sh
 AINSEP_CHROME=/path/to/chrome-for-testing node test/e2e/scenarios/run.mjs "$PORTABLE_ZIP" --browser chrome --dpr 1,2
@@ -88,6 +90,6 @@ In the earlier 0.6.0 live run with a regular Chrome 158 profile and the native c
 | Workflows | Use **Shortcuts and workflows** or `browser_shortcuts` to manage saved prompts, replay workflows, and see their latest recorded outcomes. Saved items grow to the browser storage quota. Scheduled page checks are read-only. |
 | Developer tooling | Inspect aggregate browser timing and resource categories. Chrome and Firefox evaluate JavaScript in the shared page and read console messages, uncaught exceptions, and network request metadata such as URLs, methods, HTTP status, and timing. |
 
-Extraction, form fill, batch steps, and keyboard sequences accept any item count that fits the companion request. Bridge 9 keeps the 256 KiB message budget and reports omitted receipts when a large result exceeds it.
+Bridge 10 accepts long URLs, search terms, form values, scripts, scroll distances, and caller-selected wait and diagnostic durations. The companion keeps its 256 KiB message budget, chunks file transfers, and reports oversized messages or omitted compound receipts. Clients can set their own call timeouts.
 
 The browser smokes use local fixtures and local MCP clients. The Chrome smoke also exercises sidebar Chat with a mock model. [Extension tools](docs/extension.md) · [Capability audit](docs/parity.md)

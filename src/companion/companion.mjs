@@ -7,7 +7,7 @@ import { performance } from 'node:perf_hooks';
 import { fitsMessage, fitToolReply } from '../protocol/replies.js';
 import { bridgeVersion } from '../protocol/tools.js';
 import { callWorkUnits, validatePlatformCall } from '../protocol/capabilities.js';
-import { callWorkUnitMs, maxCompoundReceiptBytes } from '../protocol/limits.js';
+import { callWorkUnitMs, maxCompoundReceiptBytes, maxTimerDelayMs } from '../protocol/limits.js';
 import { targetPlatform } from './registration/targets.mjs';
 import { socketPath } from './registration/socket-path.mjs';
 import { sendFiles } from './upload.mjs';
@@ -51,8 +51,26 @@ function receiveClientRequest(request, client, bridge) {
   acceptCall({ requestId: request.id, name: request.name, args }, client, bridge);
 }
 
+function requestedDuration(name, args) {
+  if (name === 'browser_wait') return args.timeoutMs ?? 0;
+  if (name === 'browser_diagnostics') return args.durationMs ?? 0;
+  if (name === 'browser_batch') {
+    return args.steps.reduce((total, step) => total + requestedDuration(step.name, step.arguments), 0);
+  }
+  return 0;
+}
+
+function armDeadline(id, remaining, bridge) {
+  const { now, pending, setTimer } = bridge;
+  const call = pending.get(id);
+  if (!call) return;
+  call.timer = remaining > maxTimerDelayMs
+    ? setTimer(() => armDeadline(id, Math.max(0, call.deadline - now()), bridge), maxTimerDelayMs)
+    : setTimer(() => expireCall(id, bridge), remaining);
+}
+
 function acceptCall({ requestId, name, args }, client, bridge) {
-  const { now, setTimer, pending, post } = bridge;
+  const { now, pending, post } = bridge;
   const id = randomUUID();
   const message = { type: 'call', owner: client.owner, id, name, args };
   // The native envelope adds the session owner to the socket request.
@@ -60,13 +78,14 @@ function acceptCall({ requestId, name, args }, client, bridge) {
     response(client.connection, { id: requestId, error: 'The browser request exceeds the companion message size limit.' });
     return;
   }
-  const budget = callWorkUnits(name, args) * callWorkUnitMs;
+  // Leave room for every requested wait before applying the stalled-companion deadline.
+  const budget = callWorkUnits(name, args) * callWorkUnitMs + requestedDuration(name, args);
   const call = { requestId, client, name, args, deadline: now() + budget, entries: [] };
   pending.set(id, call);
   client.requests.set(requestId, id);
   // A human handoff may take longer than the ordinary browser tool deadline.
   if (name === 'browser_handoff' && args.action === 'wait') call.deadline = Infinity;
-  else call.timer = setTimer(() => expireCall(id, bridge), budget);
+  else armDeadline(id, budget, bridge);
   if (name === 'browser_upload' && args.paths) void forwardUpload(message, call, bridge);
   else post(message);
 }

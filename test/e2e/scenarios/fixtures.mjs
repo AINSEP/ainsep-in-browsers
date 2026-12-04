@@ -23,6 +23,7 @@ const form = `<title>AINSEP scenario form</title>
   <form>
     <p><label>Name <input id="name" name="name" required></label></p>
     <p><label>Email <input id="email" name="email" type="email" required></label></p>
+    <p><label>Company <input id="company" name="company"></label></p>
     <p><label>Password <input id="password" type="password"></label></p>
     <p><label>Card number <input id="card" autocomplete="cc-number"></label></p>
     <button id="submit" type="submit">Show contact details</button>
@@ -69,6 +70,103 @@ const dialogs = `<title>AINSEP dialog fixture</title>
   <button onclick="document.querySelector('output').value = prompt('Fixture prompt')">Open prompt</button>
   <button id="beforeunload" onclick="onbeforeunload = (event) => { event.preventDefault(); event.returnValue = true; }">Keep page open</button>
   <output></output>`;
+const leasedDialogs = `<title>AINSEP dialog fixture</title>
+  <button id="alert" type="button">Open fixture alert</button>
+  <button id="confirm" type="button">Open fixture confirm</button>
+  <button id="prompt" type="button">Open fixture prompt</button>
+  <button id="pointer" type="button">Count pointer click</button>
+  <button id="after" type="button">Click after dialog</button>
+  <output id="outcome">Waiting</output>
+  <output id="pointer-count">0</output>
+  <output id="after-count">0</output>
+  <script>
+    const outcome = document.querySelector('#outcome');
+    document.querySelector('#alert').onclick = () => {
+      alert('Fixture alert');
+      outcome.textContent = 'Alert closed';
+    };
+    document.querySelector('#confirm').onclick = () => {
+      outcome.textContent = 'Confirm: ' + confirm('Fixture confirm');
+    };
+    document.querySelector('#prompt').onclick = () => {
+      outcome.textContent = 'Prompt: ' + prompt('Fixture prompt');
+    };
+    window.openFixtureCaptureAlert = () => {
+      alert('Fixture capture alert');
+      outcome.textContent = 'Capture alert closed';
+    };
+    document.querySelector('#pointer').onclick = () => {
+      document.querySelector('#pointer-count').textContent++;
+    };
+    document.querySelector('#after').onclick = () => {
+      document.querySelector('#after-count').textContent++;
+    };
+  </script>`;
+
+const payment = `<title>AINSEP payment fixture</title>
+  <h1>Payment</h1>
+  <p><label>Card number <input id="card" autocomplete="cc-number"></label></p>
+  <p><label>Expiry <input id="expiry" autocomplete="cc-exp"></label></p>
+  <p><label>CVC <input id="cvc" autocomplete="cc-csc"></label></p>
+  <button id="pay" type="button" aria-label="Review total"><span>Pay</span> <span>now</span></button>
+  <output id="payment">Waiting</output>
+  <script>
+    document.querySelector('#pay').onclick = () => {
+      document.querySelector('#payment').textContent = 'Payment button clicked';
+    };
+  </script>`;
+
+const recording = `<title>AINSEP workflow fixture</title>
+  <p><label>Workflow note <input id="note"></label></p>
+  <p><label>Password <input id="password" type="password"></label></p>
+  <button id="record-click" type="button">Mark workflow</button>
+  <output id="record-result">Waiting</output>
+  <script>
+    document.querySelector('#record-click').onclick = () => {
+      document.querySelector('#record-result').textContent = 'Workflow marked';
+    };
+  </script>`;
+
+const shadow = `<title>AINSEP shadow fixture</title>
+  <div id="closed"></div>
+  <div id="open"></div>
+  <output id="shadow-result">Waiting</output>
+  <script>
+    for (const mode of ['open', 'closed']) {
+      const host = document.getElementById(mode);
+      const root = host.attachShadow({ mode });
+      const button = document.createElement('button');
+      button.textContent = mode === 'open' ? 'Open root button' : 'Closed root button';
+      button.onclick = () => {
+        document.querySelector('#shadow-result').textContent = mode + ' clicked';
+      };
+      root.append(button);
+    }
+  </script>`;
+
+function identityPage(label, extra = '') {
+  return `<title>AINSEP identity fixture</title>
+    <section id="controls"><button id="identity-target" type="button">${label}</button></section>
+    <output id="identity-clicks">0</output>
+    ${extra}
+    <script>
+      let target = document.querySelector('#identity-target');
+      const controls = document.querySelector('#controls');
+      const clicks = document.querySelector('#identity-clicks');
+      const count = () => { clicks.textContent++; };
+      target.addEventListener('click', count);
+      window.identityFixture = {
+        replace() {
+          const replacement = target.cloneNode(true);
+          replacement.addEventListener('click', count);
+          target.replaceWith(replacement);
+          target = replacement;
+        },
+        detach() { target.remove(); },
+        reattach() { controls.append(target); },
+      };
+    </script>`;
+}
 
 const pages = new Map([
   ['/', home],
@@ -87,6 +185,15 @@ const pages = new Map([
     '<title>Recording fixture</title><body style="margin:0;background:#0033ff;min-height:100vh"><button style="position:absolute;left:50%;top:48px;transform:translateX(-50%)" id="marker">Marker</button>',
   ],
   ['/next', '<title>AINSEP next fixture</title><h1>Next fixture page</h1><a href="/">Back to fixture</a>'],
+  ['/leased-dialogs', leasedDialogs],
+  ['/payment', payment],
+  ['/recording', recording],
+  ['/shadow', shadow],
+  [
+    '/identity',
+    identityPage('Main identity button', '<iframe id="child" src="/identity-frame" title="Identity frame"></iframe>'),
+  ],
+  ['/identity-frame', identityPage('Frame identity button')],
 ]);
 
 export async function startFixture(runtime) {

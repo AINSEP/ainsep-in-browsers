@@ -54,7 +54,7 @@ for (const [label, args, message] of [
   ['a missing point', { direction: 'down', point: undefined }, 'The pointer target is outside the supported viewport.'],
   [
     'a point beyond the viewport limit',
-    { direction: 'down', point: { x: 20_000, y: 0 } },
+    { direction: 'down', point: { x: -1, y: 0 } },
     'The pointer target is outside the supported viewport.',
   ],
 ]) {

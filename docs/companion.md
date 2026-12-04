@@ -58,7 +58,7 @@ Configure any local MCP client with the absolute Node executable as the command 
 }
 ```
 
-Add AINSEP as a **Stdio** server in your client's MCP settings. Enable `browser_list_tabs` and `browser_snapshot` for basic reads, `browser_open` for new tabs, and `browser_request_tab` for existing tabs. Enable the action tools you want the agent to use. `browser_batch` can run any step listed in its schema. Page actions on shared tabs run without AINSEP approval prompts. If a call times out, inspect the page state before retrying. The companion caps screenshot media at 14 KB of base64 data for client compatibility.
+Add AINSEP as a **Stdio** server in your client's MCP settings. Enable `browser_list_tabs` and `browser_snapshot` for basic reads, `browser_open` for new tabs, and `browser_request_tab` for existing tabs. Enable the action tools you want the agent to use. `browser_batch` can run any step listed in its schema. Page actions on shared tabs run without AINSEP approval prompts. If a call times out, inspect the page state before retrying. The companion uses a 256 KiB message budget and chunks file transfers. Request a smaller `imageBytes` if your client needs a smaller screenshot. Clients set their own call timeouts.
 
 For Codex or Claude Code, register the same command from your terminal. Replace the paths with your local paths.
 

@@ -85,7 +85,8 @@ async function runVariant({ scenario, browser, dpr }, packageFiles) {
     // A short absolute path leaves enough room for the named Unix-domain socket on macOS.
     scratch = await realpath(await mkdtemp('/tmp/ainsep-scenario-'));
     const note = (message) => result.notes.push(message);
-    const session = await startSession({ browser, dpr, packageFiles, runtime, scratch, note });
+    const { shortCompanionDeadline } = scenario;
+    const session = await startSession({ browser, dpr, packageFiles, runtime, scratch, note, shortCompanionDeadline });
     await scenario.run(session);
     runtime.signal.throwIfAborted();
   } catch (error) {
@@ -113,7 +114,7 @@ async function runVariant({ scenario, browser, dpr }, packageFiles) {
 
 async function main() {
   const { archive, directory, variants } = options();
-  const extracted = await mkdtemp('/tmp/ainsep-portable-');
+  const extracted = await realpath(await mkdtemp('/tmp/ainsep-portable-'));
   try {
     const packageFiles = await unpackPortable(archive, extracted);
     const outcomes = [];

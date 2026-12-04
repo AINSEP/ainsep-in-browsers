@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clipCaption, drawVisualOverlays, maxClipCaptionLength } from '../../../../src/chrome/visual/visual-overlays.js';
+import { clipCaption, drawVisualOverlays } from '../../../../src/chrome/visual/visual-overlays.js';
 
 const frame = { x: 15, y: 30, width: 640, height: 360 };
 
@@ -41,9 +41,9 @@ test('plain clips draw no overlay, and stale or out-of-viewport markers are igno
   assert.deepEqual(calls, []);
 });
 
-test('user captions are length bounded and drawn as literal text without requiring pointer tracking', () => {
+test('captions retain long input and are drawn as literal text without requiring pointer tracking', () => {
   assert.equal(clipCaption('  First\tframe\u00a0 of\n  clip  '), 'First frame of clip');
-  assert.equal(clipCaption('a'.repeat(200)).length, maxClipCaptionLength);
+  assert.equal(clipCaption('a'.repeat(200)), 'a'.repeat(200));
   const { context, calls } = recordingCanvas();
   drawVisualOverlays(context, frame, { elapsedMs: 300, caption: clipCaption(' <b>Literal caption</b> ') });
   assert.deepEqual(calls.filter(([method]) => method === 'fillText').map(([, text]) => text), ['<b>Literal caption</b>']);

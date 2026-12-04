@@ -680,7 +680,7 @@ try {
     return reply.result;
   };
   const tool = (name, args) => rpc('tools/call', { name, arguments: args });
-  await rpc('initialize', { protocolVersion: '2025-11-25', clientInfo: { name: 'DoItForMe', version: '1.0.0' } });
+  await rpc('initialize', { protocolVersion: '2025-11-25', clientInfo: { name: 'example-mcp-client', version: '1.0.0' } });
   assert.equal((await rpc('tools/list')).tools.length, platformTools('chrome').length);
   assert.deepEqual((await tool('browser_list_tabs')).structuredContent.tabs, []);
   const openedSite = (await tool('browser_open', { url: web + '/fixture-redirect' })).structuredContent;
@@ -753,7 +753,7 @@ try {
   assert.ok(captured.structuredContent.regionsMasked >= 4);
   assert.ok(captured.content.some((block) => block.type === 'image' && block.mimeType === 'image/jpeg' && block.data.length > 100));
   assert.equal(Object.hasOwn(captured.structuredContent, 'image'), false);
-  assert.ok(captured.content.find((block) => block.type === 'image').data.length <= 14_000);
+  assert.ok(captured.content.find((block) => block.type === 'image').data.length <= 128_000);
   const cropBounds = await page(`(() => {
     const r = document.querySelector('input[type=password]').getBoundingClientRect();
     return { x: Math.round(r.left + r.width / 2) - 10, y: Math.round(r.top + r.height / 2) - 10, width:20, height:20 };

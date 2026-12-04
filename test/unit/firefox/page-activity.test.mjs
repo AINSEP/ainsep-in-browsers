@@ -279,6 +279,22 @@ test('Firefox diagnostics samples only the shared page and returns redacted aggr
   assert.equal(api.runtime.onMessage.size(), 0);
 });
 
+test('Firefox diagnostics can sample past the longest timer delay', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1 });
+  const { api } = fakeFirefox();
+  const { diagnostics } = createFirefoxPorts(api);
+  const timerRange = 2 ** 31 - 1;
+  const durationMs = timerRange + 500;
+  const documentSignal = new AbortController().signal;
+  const call = diagnostics({ ...scope, documentSignal, durationMs });
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(timerRange);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(api.webRequest.onCompleted.size(), 1, 'the sample remains active between timer chunks');
+  t.mock.timers.tick(500);
+  assert.equal((await call).sampledMilliseconds, durationMs);
+});
+
 test('Firefox diagnostics releases the sample on cancellation and on scope changes', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1 });
   const { api, state } = fakeFirefox();

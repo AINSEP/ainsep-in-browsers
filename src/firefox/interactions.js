@@ -2,7 +2,6 @@ import { syntheticInput } from '../core/page/synthetic-input.js';
 import { modifierKeys, parseKeys, pressedKey, repeatSequence } from '../webext/key-presses.js';
 
 // The largest viewport coordinate either browser lays out.
-const maxViewportCoordinate = 16_384;
 const gestures = new Set(['click', 'double', 'right']);
 // A positive deltaY scrolls down and a positive deltaX scrolls right, in CSS pixels.
 const wheelDirections = new Map([
@@ -57,7 +56,7 @@ function guardWith(signal, check) {
 }
 
 function validPoint(point) {
-  return [point?.x, point?.y].every((value) => Number.isFinite(value) && value >= 0 && value <= maxViewportCoordinate);
+  return [point?.x, point?.y].every((value) => Number.isFinite(value) && value >= 0);
 }
 
 function pointResolver(guard) {

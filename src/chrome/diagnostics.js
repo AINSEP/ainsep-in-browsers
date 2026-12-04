@@ -238,7 +238,7 @@ function sample({ frames, rootId, origin, startedAt, includeDetail }) {
 
 export async function collectDiagnostics(api, scope) {
   const { tabId, origin, signal, durationMs, detail } = scope;
-  const duration = Number.isFinite(durationMs) ? Math.max(250, Math.min(4000, Math.trunc(durationMs))) : 1500;
+  const duration = Number.isFinite(durationMs) ? Math.max(250, Math.trunc(durationMs)) : 1500;
   const { getFrames = (id) => api.webNavigation.getAllFrames({ tabId: id }) } = scope;
   await verifyDocument(getFrames, scope);
   // Console and network tracking can hold the same tab session, so join it as an operation.

@@ -25,6 +25,18 @@ export async function waitForPage({ page, waitFor }, url) {
   assert.equal(await page.evaluate('location.href'), url, 'The fixture reached the wrong history entry.');
 }
 
+export function elementRef(frame, label) {
+  const element = frame?.elements.find((item) => item.label === label);
+  assert.ok(element?.ref, `Expected a reference for "${label}" in snapshot frame ${frame?.frameId}.`);
+  return element.ref;
+}
+export async function mainFrame(session, tabId) {
+  const { frames } = await session.mcp.call('browser_snapshot', { tabId });
+  const frame = frames.find(({ frameId }) => frameId === 0);
+  assert.ok(frame, 'The snapshot did not contain the main frame.');
+  return frame;
+}
+
 export async function clickFixture(session, { tabId, page }) {
   const { browser, mcp, waitFor } = session;
   const ref = await buttonRef(mcp, tabId);

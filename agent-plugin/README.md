@@ -1,6 +1,6 @@
 # AINSEP agent plugin
 
-The [`ainsep-browser` skill](ainsep-browser/skills/ainsep-browser/SKILL.md) teaches local agents how to use AINSEP's browser tools. The same skill ships in the portable Agent Plugins and Claude Code layouts. The extension grants access to each tab and reviews actions in the browser sidebar.
+The [`ainsep-browser` skill](ainsep-browser/skills/ainsep-browser/SKILL.md) teaches local agents how to use AINSEP's browser tools. The same skill ships in the portable Agent Plugins and Claude Code layouts. The extension shares tabs with the MCP session. Page actions on shared tabs run directly.
 
 ## Connect the companion
 
@@ -64,21 +64,11 @@ agy mcp add ainsep -- "$ainsep_node" "$ainsep_entry" mcp
 
 When adding companion flags in Gemini CLI, put `--` immediately before the first flag passed to `ainsep.mjs`. In Gemini CLI, check skill discovery with `/skills list`. In Antigravity CLI, invoke `/ainsep-browser`. In the Antigravity App or IDE, add the same `command` and `args` under `mcpServers.ainsep` in the client MCP config. [Gemini CLI skills](https://geminicli.com/docs/cli/using-agent-skills/) · [Gemini CLI MCP](https://geminicli.com/docs/tools/mcp-server/) · [Antigravity skills](https://antigravity.google/docs/ide/skills) · [Antigravity MCP](https://antigravity.google/docs/mcp)
 
-## DoItForMe
+## Other MCP clients
 
-1. Open **Agent Plugins → Add a plugin**. Import the release file ending in `-agent-plugin.zip`, review it, and choose **Install plugin**. Enable it in **Agent Plugins → Installed**.
-2. Open **Integrations → External MCP**, add a **Stdio** server named **Ainsep**, and enter the absolute Node command and argument list from the [companion guide](../docs/companion.md). Grant `browser_list_tabs` and `browser_snapshot` for reads, `browser_request_tab` and `browser_release_tab` to manage grants, and the other tools required by your task.
-3. Select Claude Code or Codex in DoItForMe and ask it to use the `ainsep-browser` skill. DoItForMe gives an MCP call 30 seconds, including time for browser review.
+Any MCP client that supports a stdio server can run `ainsep.mjs mcp` with the absolute Node command and arguments above. Install the [skill folder](ainsep-browser/skills/ainsep-browser) where your client discovers Agent Skills, or give the agent the `SKILL.md` path directly. Clients set their own tool permissions and call timeouts. Allow enough time for long waits, compound calls and manual handoffs.
 
-To create the import ZIP from a checkout, run this from the repository root. The archive root contains `plugin.json` and `skills/`.
-
-```sh
-(cd agent-plugin/ainsep-browser && zip -r ../../ainsep-browser-agent-plugin.zip plugin.json skills)
-```
-
-## Other local MCP clients
-
-Install the [`ainsep-browser` skill folder](ainsep-browser/skills/ainsep-browser) wherever the client discovers Agent Skills, or give the agent the `SKILL.md` path directly. Register `ainsep.mjs mcp` as a local stdio server. Use the published browser tool schema and only grant the tools needed for the requested task.
+Clients that support plugin ZIP imports can use the release archive ending in `-agent-plugin.zip`. Build it from a checkout with `npm run build`. The archive root contains `plugin.json` and `skills/`.
 
 ## Try a read first
 

@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { selectTestChromium } from '../../../scripts/test-browser.mjs';
 import { pointAt } from './controls.mjs';
-import { captureNativeStderr } from './package.mjs';
+import { configureNativeLauncher } from './package.mjs';
 import { openBrowserRpc } from './rpc.mjs';
 import { waitForSpawn } from './runtime.mjs';
 
@@ -91,13 +91,15 @@ async function openTargets(send, { manifest, extensionId, session }) {
   const { runtime } = session;
   const findTarget = async (predicate) => (await send('Target.getTargets')).targetInfos.find(predicate);
   const origin = `chrome-extension://${extensionId}`;
-  await runtime.waitFor(
-    () =>
-      findTarget(
-        (entry) => entry.type === 'service_worker' && entry.url === `${origin}/${manifest.background.service_worker}`,
-      ),
-    'the packaged Chrome service worker',
-  );
+  const findWorker = () =>
+    runtime.waitFor(
+      () =>
+        findTarget(
+          (entry) => entry.type === 'service_worker' && entry.url === `${origin}/${manifest.background.service_worker}`,
+        ),
+      'the packaged Chrome service worker',
+    );
+  await findWorker();
   const panelTarget = await send('Target.createTarget', {
     url: `${origin}/${manifest.side_panel.default_path}`,
     background: true,
@@ -109,7 +111,11 @@ async function openTargets(send, { manifest, extensionId, session }) {
     );
     return attach(send, targetId);
   }
-  return { findPage, panel: await attach(send, panelTarget.targetId) };
+  return {
+    findPage,
+    panel: await attach(send, panelTarget.targetId),
+    worker: async () => attach(send, (await findWorker()).targetId),
+  };
 }
 
 export async function startChrome(session, manifest) {
@@ -125,7 +131,7 @@ export async function startChrome(session, manifest) {
     profile: session.profileAlias,
     userDataDir: profile,
   });
-  captureNativeStderr(plan, session);
+  configureNativeLauncher(plan, session);
   await registerBrowser(plan);
   const send = await startProtocol(executable, session);
   const views = await openTargets(send, { manifest, extensionId, session });

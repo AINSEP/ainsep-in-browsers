@@ -24,8 +24,7 @@
         "properties": {
           "url": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 2048
+            "minLength": 1
           }
         },
         "required": ["url"],
@@ -105,8 +104,7 @@
               "properties": {
                 "name": {
                   "type": "string",
-                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$",
-                  "maxLength": 32
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
                 },
                 "kind": {
                   "type": "string",
@@ -114,8 +112,7 @@
                 },
                 "match": {
                   "type": "string",
-                  "minLength": 1,
-                  "maxLength": 120
+                  "minLength": 1
                 }
               },
               "required": ["name", "kind"],
@@ -179,8 +176,7 @@
             "maxLength": 40
           },
           "text": {
-            "type": "string",
-            "maxLength": 2048
+            "type": "string"
           }
         },
         "required": ["tabId", "ref", "text"],
@@ -265,8 +261,7 @@
           },
           "pixels": {
             "type": "integer",
-            "minimum": 1,
-            "maximum": 2000
+            "minimum": 1
           }
         },
         "required": ["tabId", "direction"],
@@ -321,8 +316,7 @@
           },
           "label": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 160
+            "minLength": 1
           }
         },
         "required": ["tabId", "ref", "label"],
@@ -360,13 +354,11 @@
                   "enum": ["text", "select", "check"]
                 },
                 "text": {
-                  "type": "string",
-                  "maxLength": 2048
+                  "type": "string"
                 },
                 "label": {
                   "type": "string",
-                  "minLength": 1,
-                  "maxLength": 160
+                  "minLength": 1
                 },
                 "checked": {
                   "type": "boolean"
@@ -410,8 +402,7 @@
                 },
                 "label": {
                   "type": "string",
-                  "minLength": 1,
-                  "maxLength": 160
+                  "minLength": 1
                 },
                 "value": {
                   "type": ["string", "number", "boolean"]
@@ -523,23 +514,19 @@
             "properties": {
               "x": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 32767
+                "minimum": 0
               },
               "y": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 32767
+                "minimum": 0
               },
               "width": {
                 "type": "integer",
-                "minimum": 1,
-                "maximum": 32768
+                "minimum": 1
               },
               "height": {
                 "type": "integer",
-                "minimum": 1,
-                "maximum": 32768
+                "minimum": 1
               }
             },
             "required": ["x", "y", "width", "height"],
@@ -590,13 +577,11 @@
             "properties": {
               "x": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 32767
+                "minimum": 0
               },
               "y": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 32767
+                "minimum": 0
               }
             },
             "required": ["x", "y"],
@@ -607,13 +592,11 @@
             "properties": {
               "x": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 32767
+                "minimum": 0
               },
               "y": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 32767
+                "minimum": 0
               }
             },
             "required": ["x", "y"],
@@ -658,23 +641,19 @@
             "properties": {
               "x": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 32767
+                "minimum": 0
               },
               "y": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 32767
+                "minimum": 0
               },
               "width": {
                 "type": "integer",
-                "minimum": 1,
-                "maximum": 32768
+                "minimum": 1
               },
               "height": {
                 "type": "integer",
-                "minimum": 1,
-                "maximum": 32768
+                "minimum": 1
               }
             },
             "required": ["x", "y", "width", "height"],
@@ -731,8 +710,7 @@
             "properties": {
               "url": {
                 "type": "string",
-                "minLength": 1,
-                "maxLength": 2048
+                "minLength": 1
               },
               "steps": {
                 "type": "array",
@@ -869,8 +847,7 @@
           },
           "instructions": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 240
+            "minLength": 1
           }
         },
         "required": ["tabId", "action"],
@@ -895,8 +872,7 @@
           },
           "url": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 2048
+            "minLength": 1
           }
         },
         "required": ["tabId", "url"],
@@ -1007,8 +983,7 @@
           },
           "query": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 160
+            "minLength": 1
           },
           "frameId": {
             "type": "integer",
@@ -1068,8 +1043,7 @@
           },
           "query": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 160
+            "minLength": 1
           },
           "ref": {
             "type": "string",
@@ -1082,8 +1056,7 @@
           },
           "url": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 2048
+            "minLength": 1
           },
           "value": {
             "type": "string"
@@ -1106,8 +1079,7 @@
           },
           "timeoutMs": {
             "type": "integer",
-            "minimum": 50,
-            "maximum": 8000
+            "minimum": 50
           }
         },
         "required": ["tabId"],
@@ -1137,16 +1109,14 @@
           },
           "query": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 160
+            "minLength": 1
           },
           "frameId": {
             "type": "integer",
             "minimum": 0
           },
           "value": {
-            "type": "string",
-            "maxLength": 2048
+            "type": "string"
           },
           "condition": {
             "type": "string",
@@ -1210,8 +1180,7 @@
           },
           "url": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 2048
+            "minLength": 1
           }
         },
         "required": ["tabId", "action"],
@@ -1239,8 +1208,7 @@
             "enum": ["watch", "status", "accept", "dismiss", "stop"]
           },
           "text": {
-            "type": "string",
-            "maxLength": 500
+            "type": "string"
           }
         },
         "required": ["tabId", "action"],
@@ -1268,8 +1236,7 @@
           },
           "durationMs": {
             "type": "integer",
-            "minimum": 250,
-            "maximum": 4000
+            "minimum": 250
           }
         },
         "required": ["tabId"],
@@ -1315,8 +1282,7 @@
           },
           "url": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 2048
+            "minLength": 1
           }
         },
         "required": ["tabId", "url"],
@@ -1419,8 +1385,7 @@
           },
           "expression": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 20000
+            "minLength": 1
           }
         },
         "required": ["tabId", "expression"],
@@ -1445,8 +1410,7 @@
           },
           "pattern": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 200
+            "minLength": 1
           },
           "onlyErrors": {
             "type": "boolean"
@@ -1481,8 +1445,7 @@
           },
           "urlPattern": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 200
+            "minLength": 1
           },
           "limit": {
             "type": "integer",
@@ -1514,13 +1477,11 @@
           },
           "offset": {
             "type": "integer",
-            "minimum": 0,
-            "maximum": 10000000
+            "minimum": 0
           },
           "maxChars": {
             "type": "integer",
-            "minimum": 1000,
-            "maximum": 30000
+            "minimum": 1000
           }
         },
         "required": ["tabId"],
@@ -1545,13 +1506,11 @@
           },
           "width": {
             "type": "integer",
-            "minimum": 320,
-            "maximum": 7680
+            "minimum": 1
           },
           "height": {
             "type": "integer",
-            "minimum": 240,
-            "maximum": 4320
+            "minimum": 1
           }
         },
         "required": ["tabId", "width", "height"],
@@ -1616,13 +1575,11 @@
             "properties": {
               "x": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 32767
+                "minimum": 0
               },
               "y": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 32767
+                "minimum": 0
               }
             },
             "required": ["x", "y"],
@@ -1633,13 +1590,11 @@
             "properties": {
               "x": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 32767
+                "minimum": 0
               },
               "y": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 32767
+                "minimum": 0
               }
             },
             "required": ["x", "y"],
@@ -1651,8 +1606,7 @@
           },
           "pixels": {
             "type": "integer",
-            "minimum": 1,
-            "maximum": 5000
+            "minimum": 1
           }
         },
         "required": ["tabId", "action", "point"],
@@ -1734,8 +1688,7 @@
         "properties": {
           "url": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 2048
+            "minLength": 1
           }
         },
         "required": ["url"],
@@ -1815,8 +1768,7 @@
               "properties": {
                 "name": {
                   "type": "string",
-                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$",
-                  "maxLength": 32
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
                 },
                 "kind": {
                   "type": "string",
@@ -1824,8 +1776,7 @@
                 },
                 "match": {
                   "type": "string",
-                  "minLength": 1,
-                  "maxLength": 120
+                  "minLength": 1
                 }
               },
               "required": ["name", "kind"],
@@ -1889,8 +1840,7 @@
             "maxLength": 40
           },
           "text": {
-            "type": "string",
-            "maxLength": 2048
+            "type": "string"
           }
         },
         "required": ["tabId", "ref", "text"],
@@ -1975,8 +1925,7 @@
           },
           "pixels": {
             "type": "integer",
-            "minimum": 1,
-            "maximum": 2000
+            "minimum": 1
           }
         },
         "required": ["tabId", "direction"],
@@ -2031,8 +1980,7 @@
           },
           "label": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 160
+            "minLength": 1
           }
         },
         "required": ["tabId", "ref", "label"],
@@ -2070,13 +2018,11 @@
                   "enum": ["text", "select", "check"]
                 },
                 "text": {
-                  "type": "string",
-                  "maxLength": 2048
+                  "type": "string"
                 },
                 "label": {
                   "type": "string",
-                  "minLength": 1,
-                  "maxLength": 160
+                  "minLength": 1
                 },
                 "checked": {
                   "type": "boolean"
@@ -2120,8 +2066,7 @@
                 },
                 "label": {
                   "type": "string",
-                  "minLength": 1,
-                  "maxLength": 160
+                  "minLength": 1
                 },
                 "value": {
                   "type": ["string", "number", "boolean"]
@@ -2229,23 +2174,19 @@
             "properties": {
               "x": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 32767
+                "minimum": 0
               },
               "y": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 32767
+                "minimum": 0
               },
               "width": {
                 "type": "integer",
-                "minimum": 1,
-                "maximum": 32768
+                "minimum": 1
               },
               "height": {
                 "type": "integer",
-                "minimum": 1,
-                "maximum": 32768
+                "minimum": 1
               }
             },
             "required": ["x", "y", "width", "height"],
@@ -2296,13 +2237,11 @@
             "properties": {
               "x": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 32767
+                "minimum": 0
               },
               "y": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 32767
+                "minimum": 0
               }
             },
             "required": ["x", "y"],
@@ -2313,13 +2252,11 @@
             "properties": {
               "x": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 32767
+                "minimum": 0
               },
               "y": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 32767
+                "minimum": 0
               }
             },
             "required": ["x", "y"],
@@ -2364,8 +2301,7 @@
             "properties": {
               "url": {
                 "type": "string",
-                "minLength": 1,
-                "maxLength": 2048
+                "minLength": 1
               },
               "steps": {
                 "type": "array",
@@ -2502,8 +2438,7 @@
           },
           "instructions": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 240
+            "minLength": 1
           }
         },
         "required": ["tabId", "action"],
@@ -2528,8 +2463,7 @@
           },
           "url": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 2048
+            "minLength": 1
           }
         },
         "required": ["tabId", "url"],
@@ -2640,8 +2574,7 @@
           },
           "query": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 160
+            "minLength": 1
           },
           "frameId": {
             "type": "integer",
@@ -2701,8 +2634,7 @@
           },
           "query": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 160
+            "minLength": 1
           },
           "ref": {
             "type": "string",
@@ -2715,8 +2647,7 @@
           },
           "url": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 2048
+            "minLength": 1
           },
           "value": {
             "type": "string"
@@ -2739,8 +2670,7 @@
           },
           "timeoutMs": {
             "type": "integer",
-            "minimum": 50,
-            "maximum": 8000
+            "minimum": 50
           }
         },
         "required": ["tabId"],
@@ -2770,16 +2700,14 @@
           },
           "query": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 160
+            "minLength": 1
           },
           "frameId": {
             "type": "integer",
             "minimum": 0
           },
           "value": {
-            "type": "string",
-            "maxLength": 2048
+            "type": "string"
           },
           "condition": {
             "type": "string",
@@ -2843,8 +2771,7 @@
           },
           "url": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 2048
+            "minLength": 1
           }
         },
         "required": ["tabId", "action"],
@@ -2872,8 +2799,7 @@
           },
           "durationMs": {
             "type": "integer",
-            "minimum": 250,
-            "maximum": 4000
+            "minimum": 250
           }
         },
         "required": ["tabId"],
@@ -2919,8 +2845,7 @@
           },
           "url": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 2048
+            "minLength": 1
           }
         },
         "required": ["tabId", "url"],
@@ -3023,8 +2948,7 @@
           },
           "expression": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 20000
+            "minLength": 1
           }
         },
         "required": ["tabId", "expression"],
@@ -3049,8 +2973,7 @@
           },
           "pattern": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 200
+            "minLength": 1
           },
           "onlyErrors": {
             "type": "boolean"
@@ -3085,8 +3008,7 @@
           },
           "urlPattern": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 200
+            "minLength": 1
           },
           "limit": {
             "type": "integer",
@@ -3118,13 +3040,11 @@
           },
           "offset": {
             "type": "integer",
-            "minimum": 0,
-            "maximum": 10000000
+            "minimum": 0
           },
           "maxChars": {
             "type": "integer",
-            "minimum": 1000,
-            "maximum": 30000
+            "minimum": 1000
           }
         },
         "required": ["tabId"],
@@ -3149,13 +3069,11 @@
           },
           "width": {
             "type": "integer",
-            "minimum": 320,
-            "maximum": 7680
+            "minimum": 1
           },
           "height": {
             "type": "integer",
-            "minimum": 240,
-            "maximum": 4320
+            "minimum": 1
           }
         },
         "required": ["tabId", "width", "height"],
@@ -3220,13 +3138,11 @@
             "properties": {
               "x": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 32767
+                "minimum": 0
               },
               "y": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 32767
+                "minimum": 0
               }
             },
             "required": ["x", "y"],
@@ -3237,13 +3153,11 @@
             "properties": {
               "x": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 32767
+                "minimum": 0
               },
               "y": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 32767
+                "minimum": 0
               }
             },
             "required": ["x", "y"],
@@ -3255,8 +3169,7 @@
           },
           "pixels": {
             "type": "integer",
-            "minimum": 1,
-            "maximum": 5000
+            "minimum": 1
           }
         },
         "required": ["tabId", "action", "point"],

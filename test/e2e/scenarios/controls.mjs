@@ -54,3 +54,17 @@ export async function connectPanel(panel, { profile, waitFor }) {
   );
   await panel.click('#chat-tab');
 }
+
+export function observeConnection(panel) {
+  return panel.evaluate(`(() => {
+    const status = document.querySelector('#connection-status');
+    const states = [status.textContent];
+    window.fixtureConnectionStates = states;
+    const observer = new MutationObserver(() => {
+      const next = status.textContent;
+      if (next !== states.at(-1)) states.push(next);
+    });
+    observer.observe(status, { childList: true, characterData: true, subtree: true });
+    return states[0];
+  })()`);
+}

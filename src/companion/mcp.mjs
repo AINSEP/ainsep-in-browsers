@@ -103,13 +103,6 @@ function cancelRequest(pending, params) {
   }
 }
 
-function compactScreenshotArguments(args, params, state) {
-  if (state.compactImages && params.name === 'browser_screenshot') {
-    return { ...args, imageBytes: Math.min(args.imageBytes ?? 14_000, 14_000) };
-  }
-  return args;
-}
-
 function reportConnectionFailure(call, id, { pending, state, profile, toolError }) {
   if (pending.delete(call) && !state.stopped) {
     toolError(id, profile ? `Open the Ainsep side panel and connect the local companion for profile “${profile}”.`
@@ -126,7 +119,7 @@ async function callTool(id, params, { platform, profile, pending, state, connect
   let frame;
   try {
     const args = validatePlatformCall(platform, params?.name, params?.arguments);
-    frame = encodeMessage({ type: 'call', id: call, name: params.name, args: compactScreenshotArguments(args, params, state) });
+    frame = encodeMessage({ type: 'call', id: call, name: params.name, args });
   } catch (failure) {
     toolError(id, failure.message);
     return;
@@ -151,7 +144,6 @@ function isRpcRequest(request, id, method) {
 
 function initialize(params, state) {
   state.initialized = true;
-  state.compactImages = /do[ -.]*it[ -.]*for[ -.]*me/i.test(params?.clientInfo?.name ?? '');
   return {
     protocolVersion: versions.has(params?.protocolVersion) ? params.protocolVersion : '2025-11-25',
     capabilities: { tools: { listChanged: true } },
@@ -230,7 +222,7 @@ function createRouting({ browser, profile, socket, socketDirectory }, connection
 export function serveMcp({ input = process.stdin, output = process.stdout, profile, browser = 'chrome',
   socketDirectory, socket = socketPath(profile, socketDirectory, browser) } = {}) {
   const pending = new Map();
-  const state = { initialized: false, compactImages: false, stopped: false };
+  const state = { initialized: false, stopped: false };
   const write = (message) => output.write(encodeMessage({ jsonrpc: '2.0', ...message }));
   const send = (id, result) => write({ id, result });
   const error = (id, code, message) => output.write(encodeMessage({ jsonrpc: '2.0', id, error: { code, message } }));
