@@ -33,6 +33,7 @@ const sharedAdditions = [
   'core/controller/composite.js',
   'core/controller/devtools.js',
   'core/controller/dispatch.js',
+  'core/controller/input-tools.js',
   'core/controller/native-tools.js',
   // Added for the page text and window resize tools.
   'core/controller/page-tools.js',
@@ -71,8 +72,15 @@ const chromeChanges = {
     ['lib/visual-recording.js', 'platform/visual/visual-recording.js'],
   ]),
   removals: new Set(['background.html', 'lib/extension-api.js']),
-  // Added after the Phase 1 baseline: JavaScript, console and network tools.
-  additions: ['platform/bounded-text.js', 'platform/evaluate.js', 'platform/page-log.js'],
+  // Added after the Phase 1 baseline: JavaScript, console and network tools, and ref-free keyboard and wheel input.
+  additions: [
+    'platform/bounded-text.js',
+    'platform/evaluate.js',
+    'platform/page-log.js',
+    'platform/input-common.js',
+    'platform/keyboard-input.js',
+    'platform/wheel-input.js',
+  ],
 };
 
 const firefoxChanges = {

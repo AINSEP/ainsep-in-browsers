@@ -62,7 +62,7 @@
  * @property {Record<string, Function>} events
  * @property {{ nativeHostName: string, tools: () => object[], validateCall: Function }} capabilities
  * @property {string} label
- * @property {{ pointer: Function, keyboard: Function }} [nativeInput]
+ * @property {{ pointer: Function, keyboard: Function, keys?: Function, insertText?: Function, wheel?: Function }} [nativeInput]
  * @property {{ screenshot: Function, open: Function }} [capture]
  * @property {Function} [dialogs]
  * @property {Function} [diagnostics]

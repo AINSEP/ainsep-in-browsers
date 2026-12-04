@@ -71,7 +71,7 @@ If you previously installed from `apps/chrome-native-host/ainsep.mjs`, re-run `i
 
 The 0.6.0 Firefox package was tested in installed Firefox 161 with the native MCP companion. The run verified exact-document reads, approval-gated page changes, structured extraction, handoff and resume, stale-reference rejection after reload, and Stop.
 
-The unpacked 0.6.0 Chrome build was tested in a regular Chrome 158 profile with the native MCP companion. A local MCP client discovered 37 tools, requested and shared a loopback fixture, read its button, and verified that Chrome delivered a trusted click only after sidebar approval. The client released the tab. The first share request appeared after reopening the sidebar once.
+The unpacked 0.6.0 Chrome build was tested in a regular Chrome 158 profile with the native MCP companion. A local MCP client discovered 39 tools, requested and shared a loopback fixture, read its button, and verified that Chrome delivered a trusted click only after sidebar approval. The client released the tab. The first share request appeared after reopening the sidebar once.
 
 ## Brand assets
 

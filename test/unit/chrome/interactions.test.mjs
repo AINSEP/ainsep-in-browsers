@@ -695,3 +695,24 @@ for (const [gesture, eventType] of [['hover', 'mouseMoved'], ['drag', 'mousePres
     assert.equal(events.length, beforeReply, 'late settlement cannot dispatch more input');
   });
 }
+
+test('the driver exposes ref-free keys, typed text and wheel input', async () => {
+  const sent = [];
+  const api = {
+    runtime: { getPlatformInfo: async () => ({ os: 'linux' }) },
+    debugger: {
+      async attach() {},
+      async detach() {},
+      async sendCommand(_target, method, params) { sent.push([method, params.type ?? params.text]); },
+    },
+  };
+  const driver = createInteractionDriver(api);
+  const scope = { tabId: 7, check: async () => {} };
+  await driver.keys({ ...scope, keys: 'Tab', repeat: 1 });
+  await driver.insertText({ ...scope, text: 'x' });
+  await driver.wheel({ ...scope, point: a, direction: 'down', pixels: 10 });
+  assert.deepEqual(sent, [
+    ['Input.dispatchKeyEvent', 'rawKeyDown'], ['Input.dispatchKeyEvent', 'keyUp'], ['Input.insertText', 'x'],
+    ['Input.dispatchMouseEvent', 'mouseMoved'], ['Input.dispatchMouseEvent', 'mouseWheel'],
+  ]);
+});

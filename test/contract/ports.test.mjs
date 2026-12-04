@@ -100,10 +100,13 @@ function verifyOptional(ports) {
   const tools = new Map(ports.capabilities.tools().map((tool) => [tool.name, tool]));
   const supportsInput = Boolean(tools.get('browser_press').inputSchema.properties.native);
   assert.equal(Boolean(ports.nativeInput), supportsInput);
-  for (const name of ['browser_hover', 'browser_drag', 'browser_pointer']) {
+  for (const name of ['browser_hover', 'browser_drag', 'browser_pointer', 'browser_mouse']) {
     assert.equal(typeof ports.nativeInput?.pointer === 'function', tools.has(name));
   }
   assert.equal(typeof ports.nativeInput?.keyboard === 'function', supportsInput);
+  assert.equal(typeof ports.nativeInput?.keys === 'function', tools.has('browser_keyboard'));
+  assert.equal(typeof ports.nativeInput?.insertText === 'function', tools.has('browser_keyboard'));
+  assert.equal(typeof ports.nativeInput?.wheel === 'function', tools.has('browser_mouse'));
   assert.equal(typeof ports.capture?.screenshot === 'function', tools.has('browser_screenshot'));
   assert.equal(typeof ports.capture?.open === 'function', tools.has('browser_screenshot'));
   assert.equal(typeof ports.dialogs === 'function', tools.has('browser_dialog'));

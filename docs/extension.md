@@ -60,6 +60,8 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_evaluate` | Request approval to run JavaScript in the shared Chrome page and return its value or exception |
 | `browser_console` | After one approval, read console messages and uncaught exceptions from the shared site in Chrome |
 | `browser_network` | After one approval, list the shared site's request URLs, methods, status and timing in Chrome without headers or bodies |
+| `browser_keyboard` | Request approval to send Chrome key presses with modifiers, or typed text, to whatever has focus |
+| `browser_mouse` | Request approval for a Chrome click, double-click, right-click, hover, drag or wheel scroll at viewport coordinates |
 
 References expire when the document or snapshot changes. The extension checks the target's identity and whether it is covered before dispatch. History requests return a queued receipt. Take a fresh snapshot to confirm the destination. Receipts report the dispatch and observed page change separately. Password fields and detected payment or credential actions require user handoff.
 

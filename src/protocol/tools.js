@@ -9,7 +9,7 @@ const annotations = (readOnlyHint) => ({
 });
 
 export const nativeHostName = 'com.ainsep.browser';
-export const bridgeVersion = 4;
+export const bridgeVersion = 5;
 export const ainsepVersion = '0.6.0';
 export const maxImageBytes = 128_000;
 export const maxMessageBytes = 256 * 1024;
@@ -286,6 +286,23 @@ export const tools = [
     inputSchema: body({ tabId, width: windowWidth, height: windowHeight }, ['tabId', 'width', 'height']),
     annotations: annotations(false),
   },
+  {
+    name: 'browser_keyboard',
+    description: 'Ask to send Chrome keyboard input to whatever has focus in the shared tab. Use keys for space-separated presses with optional ctrl, alt, shift or meta modifiers joined by +, such as "ctrl+a Backspace" or "Tab Tab Enter", optionally repeated. Use text to type characters without pressing Enter.',
+    // Key sequences stay short enough to review in one approval; typed text allows a few paragraphs.
+    inputSchema: body({ tabId, keys: { type: 'string', minLength: 1, maxLength: 200 },
+      text: { type: 'string', minLength: 1, maxLength: 5000 }, repeat: { type: 'integer', minimum: 1, maximum: 100 } }, ['tabId']),
+    annotations: annotations(false),
+  },
+  {
+    name: 'browser_mouse',
+    description: 'Ask to click, double-click, right-click, hover, drag or wheel-scroll at viewport CSS coordinates in the shared Chrome tab without a screenshot. A drag needs end. A scroll needs direction and optional pixels.',
+    inputSchema: body({ tabId, action: choice('click', 'double', 'right', 'hover', 'drag', 'scroll'), point: viewportPoint,
+      // One scroll can move several viewports, like a long wheel gesture.
+      end: viewportPoint, direction: choice('up', 'down', 'left', 'right'), pixels: { type: 'integer', minimum: 1, maximum: 5000 } },
+    ['tabId', 'action', 'point']),
+    annotations: annotations(false),
+  },
 ];
 
 function matchesObject(value, schema) {
@@ -359,6 +376,19 @@ const toolChecks = {
   },
   browser_pointer(input) {
     if ((input.gesture === 'drag') !== Boolean(input.end)) throw new Error('Provide a destination only for a drag.');
+  },
+  browser_keyboard(input) {
+    if (Object.hasOwn(input, 'keys') === Object.hasOwn(input, 'text') || input.keys?.trim() === '') {
+      throw new Error('Provide either keys or text.');
+    }
+    if (Object.hasOwn(input, 'repeat') && !input.keys) throw new Error('Use repeat only with keys.');
+  },
+  browser_mouse(input) {
+    if ((input.action === 'drag') !== Boolean(input.end)) throw new Error('Provide an end point only for a drag.');
+    const scroll = input.action === 'scroll';
+    if (scroll !== Boolean(input.direction) || (!scroll && Object.hasOwn(input, 'pixels'))) {
+      throw new Error('Provide a direction and optional pixels only for a scroll.');
+    }
   },
   browser_handoff(input) {
     if (input.action === 'request' ? !input.reason : (input.reason || input.instructions)) {

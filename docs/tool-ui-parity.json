@@ -146,5 +146,13 @@
   {
     "tool": "browser_resize",
     "ui": "Drag an edge or corner of the browser window to resize it."
+  },
+  {
+    "tool": "browser_keyboard",
+    "ui": "Click into the page or field, then press the keys or type the text on the keyboard."
+  },
+  {
+    "tool": "browser_mouse",
+    "ui": "Use the mouse or trackpad on the page to click, double-click, right-click, hover, drag or scroll at that position."
   }
 ]

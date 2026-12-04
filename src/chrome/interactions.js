@@ -1,7 +1,9 @@
 import { withDebugger } from './debugger-lease.js';
+import { dialogBeforeInput, inputGuard, raceNativeInput, validPoint } from './input-common.js';
+import { insertText, pressKeys } from './keyboard-input.js';
+import { wheel } from './wheel-input.js';
 
 const motionSteps = 8;
-const maxViewportCoordinate = 16_384;
 const maxTargetMovement = 2;
 const keyCodes = {
   Backspace: 8, Tab: 9, Enter: 13, Escape: 27, Space: 32, PageUp: 33, PageDown: 34, End: 35,
@@ -14,20 +16,8 @@ function keyEvent(code, virtualKey, { shift = false, key, text, release = false 
     code, key, modifiers: shift ? 8 : 0, windowsVirtualKeyCode: virtualKey, ...(text !== undefined && { text }) };
 }
 
-function validPoint(point) {
-  return point && [point.x, point.y].every((value) => Number.isFinite(value) && value >= 0 && value <= maxViewportCoordinate);
-}
-
 function distance(first, second) {
   return Math.hypot(second.x - first.x, second.y - first.y);
-}
-
-function inputGuard(signal, check) {
-  return async function guard() {
-    signal?.throwIfAborted();
-    await check();
-    signal?.throwIfAborted();
-  };
 }
 
 function dispatchShiftRelease(modifier, send) {
@@ -53,31 +43,6 @@ async function releaseShiftEarly(modifier, send) {
   } catch {
     // The debugger may have detached or refused the release.
   }
-}
-
-function dialogBeforeInput(input) {
-  const unsent = input === 'keyboard' ? 'the key was sent' : 'any pointer input was sent';
-  return new Error(`A JavaScript dialog opened before ${unsent}. Handle it before continuing.`);
-}
-
-function raceNativeInput({ send, close }, perform, { opening, input, beforeClose }) {
-  if (!opening) return perform(send, send);
-  let approvedSent = false;
-  function sendApproved(method, params) {
-    const reply = send(method, params);
-    approvedSent = true;
-    return reply;
-  }
-  const dialog = opening.result.then(() => {
-    beforeClose?.({ send });
-    void close();
-    if (!approvedSent) throw dialogBeforeInput(input);
-    return {
-      dispatched: 'queued', requiresDialog: true,
-      observed: `A JavaScript dialog opened during ${input} input. Handle it before continuing.`,
-    };
-  });
-  return Promise.race([perform(send, sendApproved), dialog]);
 }
 
 async function dispatchKeyPress({ send, sendApproved, signal, guard, prepare, verify, key, virtualKey, keyName, text, shift, modifier }) {
@@ -279,5 +244,8 @@ export function createInteractionDriver(api) {
   return {
     keyboard(args) { return keyboard(api, args); },
     pointer(args) { return pointer(api, args); },
+    keys(args) { return pressKeys(api, args); },
+    insertText(args) { return insertText(api, args); },
+    wheel(args) { return wheel(api, args); },
   };
 }
