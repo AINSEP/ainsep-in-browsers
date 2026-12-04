@@ -23,6 +23,8 @@ These come from the approved [architecture plan](docs/architecture-plan.md#conve
 12. **One version source:** the root `package.json`. Bump `bridgeVersion` on wire changes.
 13. **No bundler, TypeScript, DI container or new runtime dependency** without a recorded decision.
 
+`npm run lint` enforces the layer and global rules through `scripts/eslint/architecture.mjs`.
+
 ## Checks before committing
 
 Run `npm test`, `npm run lint` and `npm run format:check`. CI also runs `npm run test:coverage:check`, `npm run lint:firefox` and the Chrome for Testing smoke. ESLint gates rule 9 through `eslint-suppressions.json`: a new violation in a file fails, but a function already over the limit can grow without failing, so review catches that case. Format new files with Prettier; files listed in `.prettierignore` predate it and are not reformatted in bulk.

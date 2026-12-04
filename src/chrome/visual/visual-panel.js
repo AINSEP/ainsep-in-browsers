@@ -6,7 +6,7 @@ const captureInterval = 500;
 const maxClipBytes = 12 * 1024 * 1024;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function bindVisualPanel({ send, readView }) {
+export function bindVisualPanel({ document, send, readView }) {
   const startButton = document.getElementById('visual-start');
   const stopButton = document.getElementById('visual-stop');
   const status = document.getElementById('visual-status');

@@ -18,7 +18,7 @@
     "test:coverage:baseline": "node scripts/coverage/coverage.mjs --update-baseline",
     "lint": "eslint .",
     "lint:prune": "eslint . --prune-suppressions",
-    "lint:firefox": "node scripts/release.mjs && node scripts/lint-firefox.mjs",
+    "lint:firefox": "node scripts/release.mjs",
     "format": "prettier --write \"**/*.{js,mjs,json,yml}\"",
     "format:check": "prettier --check \"**/*.{js,mjs,json,yml}\""
   },

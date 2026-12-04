@@ -55,6 +55,6 @@ function bindScreenshot({ send, notice, readView, appendMessage }) {
 
 startPanel(createChromePorts(globalThis.browser ?? globalThis.chrome), {
   window,
-  bindVisualPanel,
+  bindVisualPanel: (options) => bindVisualPanel({ ...options, document }),
   bindScreenshot,
 });
