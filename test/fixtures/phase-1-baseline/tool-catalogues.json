@@ -428,7 +428,7 @@
     },
     {
       "name": "browser_screenshot",
-      "description": "Capture a masked image of the viewport, a viewport CSS region, the visible part of a main-page snapshot ref, or a stable full page in Chrome. The user approves the preview before it is returned. Only viewport-based captures can return an ID for visual pointer actions.",
+      "description": "Capture a masked image of the viewport, a viewport CSS region, the visible part of a main-page snapshot ref, or a stable full page in Chrome. A region or ref returns that area at up to native resolution, so use it to zoom in. The user approves the preview before it is returned. Only viewport-based captures can return an ID for visual pointer actions.",
       "inputSchema": {
         "type": "object",
         "properties": {
