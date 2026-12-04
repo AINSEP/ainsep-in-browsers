@@ -155,6 +155,8 @@ test('a failure after input reports an unknown receipt and releases every held k
   });
   assert.deepEqual(await keys({ keys: 'ctrl+a Enter' }), {
     dispatched: 'unknown',
+    error: 'Chrome refused the event.',
+    completedPresses: 0,
     observed: 'Chrome may have received part of the key sequence. Inspect the page before retrying.',
   });
   assert.deepEqual(keyEvents(events), [
@@ -164,6 +166,28 @@ test('a failure after input reports an unknown receipt and releases every held k
     key('keyUp', ['Control', 'ControlLeft', 17]),
   ]);
   assert.deepEqual(events.at(-1), { detach: 7 });
+});
+
+test('a modifier that moves focus is released without sending the printable key', async () => {
+  const { events, keys } = fixture();
+  const verify = async ({ printable }) => {
+    if (printable && keyEvents(events).some(({ code }) => code === 'ShiftLeft')) {
+      throw new Error('Complete this sensitive action manually.');
+    }
+  };
+  const { dispatched, completedPresses, error } = await keys({ keys: 'shift+a', verify });
+  assert.deepEqual(
+    { dispatched, completedPresses, error },
+    {
+      dispatched: 'unknown',
+      completedPresses: 0,
+      error: 'Complete this sensitive action manually.',
+    },
+  );
+  assert.deepEqual(keyEvents(events), [
+    key('rawKeyDown', ['Shift', 'ShiftLeft', 16], 8),
+    key('keyUp', ['Shift', 'ShiftLeft', 16]),
+  ]);
 });
 
 test('cancelling while Chrome owes a reply releases held modifiers before detaching', { timeout: 3_000 }, async () => {
@@ -245,6 +269,17 @@ test('typed text is inserted at the focus in one command', async () => {
     { method: 'Input.insertText', params: { text: 'Hello, world' } },
     { detach: 7 },
   ]);
+});
+
+test('the text driver checks editable focus again after attaching', async () => {
+  const { events, text } = fixture();
+  const verify = async () => {
+    throw new Error('Focus a writable text field before inserting text.');
+  };
+  await assert.rejects(text({ text: 'note', verify }), {
+    message: 'Focus a writable text field before inserting text.',
+  });
+  assert.deepEqual(events, [{ attach: 7 }, { detach: 7 }]);
 });
 
 test('a dialog opened by typed text queues the receipt', { timeout: 3_000 }, async () => {

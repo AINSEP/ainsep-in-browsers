@@ -6,10 +6,9 @@ import { platformTools } from '../../../src/protocol/capabilities.js';
 const read = (path) => readFile(new URL(`../../../${path}`, import.meta.url), 'utf8');
 const names = (platform) => platformTools(platform).map(({ name }) => name);
 
-test('the parity audit and READMEs state the tool counts that platformTools() advertises', async () => {
-  const [parity, readme, extensionReadme, manifest] = await Promise.all([
+test('the parity audit and extension README reflect the tools that platformTools() advertises', async () => {
+  const [parity, extensionReadme, manifest] = await Promise.all([
     read('docs/parity.md'),
-    read('README.md'),
     read('docs/extension.md'),
     read('package.json').then(JSON.parse),
   ]);
@@ -27,12 +26,14 @@ test('the parity audit and READMEs state the tool counts that platformTools() ad
     chrome.filter((name) => !firefox.includes(name)),
   );
 
-  const offered = [...parity.matchAll(/offered (\d+) MCP tools/g), ...readme.matchAll(/discovered (\d+) tools/g)];
-  assert.equal(offered.length, 2);
-  for (const [, count] of offered) assert.equal(Number(count), chrome.length);
-
   const table = [...extensionReadme.matchAll(/^\| `(browser_\w+)` \|/gm)].map(([, name]) => name);
   assert.deepEqual([...table].sort(), [...chrome].sort());
+});
+
+test('the 0.6.0 Chrome live run observed 32 tools', async () => {
+  const [parity, readme] = await Promise.all([read('docs/parity.md'), read('README.md')]);
+  assert.match(parity, /The unpacked 0\.6\.0 build [^.]+ offered 32 MCP tools\./);
+  assert.match(readme, /The unpacked 0\.6\.0 Chrome build [^.]+\. A local MCP client discovered 32 tools,/);
 });
 
 test('the parity audit describes every screenshot pointer gesture and the Firefox download tool', async () => {

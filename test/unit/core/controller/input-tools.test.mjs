@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createInteractionDriver } from '../../../../src/chrome/interactions.js';
 import { controllerFixture, origin, tabId } from './fixture.mjs';
 
 const point = { x: 120, y: 340 };
 const end = { x: 200, y: 360 };
+const manual = 'Complete this sensitive action manually.';
 
 function quietDialogs(t) {
   const close = t.mock.fn();
@@ -80,6 +82,101 @@ test('declined keyboard input sends nothing', async (t) => {
   assert.equal(keys.mock.callCount(), 0);
 });
 
+test('sensitive focus blocks text and printable presses but allows navigation and chords', async (t) => {
+  const keys = t.mock.fn(async () => ({}));
+  const insertText = t.mock.fn();
+  const runInPage = t.mock.fn(async () => ({ sensitive: true, editable: true }));
+  const { call, approve, root } = await controllerFixture(t, {
+    nativeInput: { keys, insertText },
+    browser: { runInPage },
+  });
+  for (const input of [{ text: 'note' }, { keys: 'shift+x' }, { keys: 'Space' }]) {
+    const result = assert.rejects(call('browser_keyboard', input), { message: manual });
+    await approve();
+    await result;
+  }
+  assert.equal(keys.mock.callCount(), 0);
+  assert.equal(insertText.mock.callCount(), 0);
+  assert.deepEqual(
+    runInPage.mock.calls.map(({ arguments: args }) => args),
+    Array.from({ length: 3 }, () => [tabId, root.documentId, { kind: 'focus-sensitive', origin }]),
+  );
+
+  for (const key of [
+    'Tab',
+    'Enter',
+    'ArrowRight',
+    'Backspace',
+    'Delete',
+    'Escape',
+    'Home',
+    'End',
+    'PageUp',
+    'PageDown',
+    'F8',
+    'ctrl+x',
+    'alt+x',
+    'meta+x',
+  ]) {
+    const result = call('browser_keyboard', { keys: key });
+    await approve();
+    await result;
+  }
+  assert.equal(keys.mock.callCount(), 14);
+  assert.equal(runInPage.mock.callCount(), 4);
+  assert.deepEqual(runInPage.mock.calls.at(-1).arguments, [
+    tabId,
+    root.documentId,
+    { kind: 'focus-sensitive', origin, key: 'Enter' },
+  ]);
+});
+
+test('typing without an editable focus and Enter on a guarded form fail before sending input', async (t) => {
+  const keys = t.mock.fn();
+  const insertText = t.mock.fn();
+  const browser = {
+    async runInPage(_id, _documentId, operation) {
+      if (operation.key === 'Enter') throw new Error('Submit this form manually.');
+      return { sensitive: false, editable: false };
+    },
+  };
+  const { call, approve } = await controllerFixture(t, { nativeInput: { keys, insertText }, browser });
+  for (const [input, message] of [
+    [{ text: 'note' }, 'Focus a writable text field before inserting text.'],
+    [{ keys: 'ctrl+Enter' }, 'Submit this form manually.'],
+  ]) {
+    const result = assert.rejects(call('browser_keyboard', input), { message });
+    await approve();
+    await result;
+  }
+  assert.equal(keys.mock.callCount(), 0);
+  assert.equal(insertText.mock.callCount(), 0);
+});
+
+test('a Tab that moves focus to a sensitive field stops the next printable key', async (t) => {
+  const sent = [];
+  const nativeInput = createInteractionDriver({
+    runtime: { getPlatformInfo: async () => ({ os: 'linux' }) },
+    debugger: {
+      async attach() {},
+      async detach() {},
+      async sendCommand(_target, _method, { key }) {
+        sent.push(key);
+      },
+    },
+  });
+  const browser = { runInPage: async () => ({ sensitive: sent.includes('Tab'), editable: true }) };
+  const { call, approve } = await controllerFixture(t, { nativeInput, browser });
+  const result = call('browser_keyboard', { keys: 'Tab x' });
+  await approve();
+  const { dispatched, completedPresses, error } = await result;
+  assert.deepEqual(
+    { dispatched, completedPresses, error },
+    { dispatched: 'unknown', completedPresses: 1, error: manual },
+  );
+  assert.deepEqual(sent, ['Tab', 'Tab']);
+});
+
 test('coordinate mouse input requires the matching port member', async (t) => {
   for (const [nativeInput, action] of [
     [undefined, 'click'],
@@ -128,7 +225,10 @@ test('an approved drag resolves both coordinates', async (t) => {
 });
 
 test('an approved scroll sends the wheel distance, defaulting to 300 pixels', async (t) => {
-  const wheel = t.mock.fn(async () => ({ dispatched: true }));
+  const wheel = t.mock.fn(async ({ check }) => {
+    await check();
+    return { dispatched: true };
+  });
   const { call, approve } = await controllerFixture(t, { nativeInput: { wheel } });
   const scrolled = call('browser_mouse', { action: 'scroll', point, direction: 'down' });
   assert.equal((await approve()).description, `Scroll down 300 px at (120, 340) on ${origin}`);
@@ -140,6 +240,38 @@ test('an approved scroll sends the wheel distance, defaulting to 300 pixels', as
   assert.equal((await approve()).description, `Scroll left 40 px at (120, 340) on ${origin}`);
   await left;
   assert.equal(wheel.mock.calls[1].arguments[0].pixels, 40);
+});
+
+test('guarded pointer targets prevent dispatch for clicks, scrolls and drag destinations', async (t) => {
+  const pointer = t.mock.fn();
+  const wheel = t.mock.fn();
+  const runInPage = t.mock.fn(async (_id, _documentId, operation) => {
+    if (operation.point === end) throw new Error(manual);
+    return operation.point;
+  });
+  const { call, approve, root } = await controllerFixture(t, {
+    nativeInput: { pointer, wheel },
+    browser: { runInPage },
+  });
+  for (const input of [
+    { action: 'click', point: end },
+    { action: 'scroll', point: end, direction: 'down' },
+    { action: 'drag', point, end },
+  ]) {
+    const result = assert.rejects(call('browser_mouse', input), { message: manual });
+    await approve();
+    await result;
+  }
+  assert.equal(pointer.mock.callCount(), 0);
+  assert.equal(wheel.mock.callCount(), 0);
+  assert.deepEqual(
+    runInPage.mock.calls.map(({ arguments: args }) => args),
+    [end, end, point, end].map((target) => [
+      tabId,
+      root.documentId,
+      { kind: 'coordinate-point', origin, point: target },
+    ]),
+  );
 });
 
 test('declined mouse input sends nothing', async (t) => {
