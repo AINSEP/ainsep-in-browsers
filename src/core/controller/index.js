@@ -14,11 +14,12 @@ import {
   stop,
   tabChanged,
   takeOver,
+  waitForTask,
 } from './sessions.js';
 
 /** @param {Pick<import('../ports.js').Ports, 'browser' | 'files' | 'dialogs' | 'nativeInput' | 'capture' | 'diagnostics' | 'devtools'> & import('../ports.js').AgentServices} ports */
 export function createController(
-  { browser, files, dialogs, nativeInput, capture, diagnostics, devtools, shortcuts, recording },
+  { browser, files, dialogs, nativeInput, capture, diagnostics, devtools, shortcuts, recording, taskHistory },
   {
     onChange = () => {},
     onOperation = () => {},
@@ -41,6 +42,7 @@ export function createController(
     devtools,
     shortcuts,
     recording,
+    taskHistory,
     onChange,
     onOperation,
     onInvalidated,
@@ -55,6 +57,7 @@ export function createController(
     requests: new Map(),
     approvals: new Map(),
     busy: new Set(),
+    taskPauses: new Map(),
     hiddenGlow: new Map(),
     activity: [],
     paused: false,
@@ -66,6 +69,7 @@ export function createController(
 function bindController(context) {
   return {
     connect: connect.bind(null, context),
+    waitForTask: waitForTask.bind(null, context),
     disconnect: disconnect.bind(null, context),
     share: share.bind(null, context),
     shareEmbedded: shareEmbedded.bind(null, context),

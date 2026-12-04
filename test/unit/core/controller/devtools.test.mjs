@@ -117,3 +117,15 @@ async function waitForApproval(controller) {
   }
   assert.fail('The call did not request approval.');
 }
+
+test('network detail is scoped to the current document after waiting for the browser reply', async (t) => {
+  const devtools = fakeDevtools(t);
+  const { call, state } = await controllerFixture(t, { devtools }, { reviewActions: false });
+  await call('browser_network', { detail: true });
+  assert.equal(devtools.readLog.mock.calls[0].arguments[1].detail, true);
+  devtools.readLog.mock.mockImplementation(async () => {
+    state.frames[0] = { ...state.frames[0], documentId: 'new-root' };
+    return page;
+  });
+  await assert.rejects(call('browser_network', { detail: true }), /page or session changed/);
+});

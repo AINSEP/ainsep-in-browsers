@@ -253,3 +253,52 @@ test('handoff cannot start during a pending tool, and attachments require an arr
   await approve(false);
   await pending;
 });
+
+test('pause and resume gate all new work for an owner and survive repeated control calls', async (t) => {
+  const { controller, panel, call } = await controllerFixture(t);
+  const task = (action) => controller.call(owner, 'browser_handoff', { args: { action } });
+  const other = 'other';
+  controller.connect(other, 'Other session');
+  assert.deepEqual(await task('pause_task'), { paused: true });
+  assert.deepEqual(await task('pause_task'), { paused: true });
+  assert.equal(panel().taskPaused, true);
+  const first = call('browser_snapshot');
+  const second = controller.waitForTask(owner);
+  assert.deepEqual(await controller.call(other, 'browser_list_tabs'), { tabs: [], paused: false });
+  assert.deepEqual(await task('resume_task'), { paused: false });
+  assert.deepEqual(await task('resume_task'), { paused: false });
+  assert.equal((await first).tabId, tabId);
+  await second;
+  assert.equal(panel().taskPaused, undefined);
+});
+
+test('waiting for a task respects cancellation, Stop all, and disconnect', async (t) => {
+  const { controller } = await controllerFixture(t);
+  const task = () => controller.call(owner, 'browser_handoff', { args: { action: 'pause_task' } });
+  await task();
+  const abort = new AbortController();
+  const pending = controller.waitForTask(owner, abort.signal);
+  abort.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  await assert.rejects(controller.waitForTask(owner, abort.signal), { name: 'AbortError' });
+  const stopped = controller.waitForTask(owner);
+  controller.stop();
+  await assert.rejects(stopped, /The task stopped/);
+  await assert.rejects(controller.waitForTask(owner, abort.signal), { name: 'AbortError' });
+  await task();
+  const disconnected = controller.waitForTask(owner);
+  controller.disconnect(owner);
+  await assert.rejects(disconnected, /The task stopped/);
+});
+
+test('the browser history tool can read persisted sidebar summaries without a tab', async (t) => {
+  const items = [{ prompt: 'Read the fixture' }];
+  const { controller } = await controllerFixture(t, { taskHistory: { list: async () => items } });
+  const args = { action: 'list_tasks' };
+  assert.deepEqual(await controller.call(owner, 'browser_history', { args }), {
+    tasks: items,
+    untrustedPageContent: true,
+  });
+  const unconfigured = await controllerFixture(t);
+  await assert.rejects(unconfigured.controller.call(owner, 'browser_history', { args }), /task history is unavailable/);
+});

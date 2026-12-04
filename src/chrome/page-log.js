@@ -2,6 +2,7 @@ import { append, createActivity, maxEntries, readActivity, trackingResult } from
 import { clip } from '../core/bounded-text.js';
 import { acquireDebugger } from './debugger-lease.js';
 import { verifyDocument } from '../core/scoped-document.js';
+import { describeRequest, describeResponse, enableNetworkDetails, readResponseBody } from './network-details.js';
 
 // Long enough for a typical message with its stack trace.
 const maxTextLength = 2000;
@@ -33,6 +34,7 @@ function createState(startedAt) {
     requests: new Map(),
     latestConsole: -Infinity,
     replayCutoff: -Infinity,
+    detailed: false,
   };
 }
 
@@ -121,6 +123,7 @@ function respond(request, response = {}) {
   if (Number.isInteger(response.status)) entry.status = response.status;
   if (response.statusText) entry.statusText = clip(String(response.statusText), maxUrlLength);
   if (response.mimeType) entry.mimeType = clip(String(response.mimeType), maxUrlLength);
+  describeResponse(request, response);
 }
 
 function finish(state, requestId, timestamp) {
@@ -145,7 +148,9 @@ function requestStarted(state, event) {
     method: event.request.method ?? 'GET',
     type: event.type ?? 'Other',
   };
-  state.requests.set(event.requestId, { entry, startedAt: event.timestamp });
+  const request = { entry, startedAt: event.timestamp };
+  describeRequest(state, request, event);
+  state.requests.set(event.requestId, request);
   // Requests that never finish, such as long polls, must not keep the map growing.
   if (state.requests.size > maxEntries) state.requests.delete(state.requests.keys().next().value);
   append(state.network, entry);
@@ -172,7 +177,10 @@ const handlers = {
     const request = state.requests.get(event.requestId);
     if (request) respond(request, event.response);
   },
-  'Network.loadingFinished': (state, event) => finish(state, event.requestId, event.timestamp),
+  'Network.loadingFinished': (state, event) => {
+    const request = finish(state, event.requestId, event.timestamp);
+    if (request?.entry.details) void readResponseBody(state.lease.send, request, event.requestId);
+  },
   'Network.loadingFailed': requestFailed,
 };
 
@@ -257,6 +265,9 @@ async function startLog(api, logs, { target, now }) {
 function readLog(state, query) {
   // The tracker copies text as events arrive, so the remote console objects can be released on every read.
   if (state) void releaseConsoleObjects(state.lease);
+  if (query.detail && state && !state.detailed) {
+    return enableNetworkDetails(state).then(() => readActivity(state, query));
+  }
   return readActivity(state, query);
 }
 

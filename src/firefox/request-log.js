@@ -1,5 +1,6 @@
 import { append, maxEntries } from '../core/activity-log.js';
 import { clip } from '../core/bounded-text.js';
+import { requestHeaders, responseHeaders, watchRequestDetails } from './network-details.js';
 
 // Data and tracking URLs can be very long. Their start identifies them.
 const maxUrlLength = 1000;
@@ -59,6 +60,7 @@ function started(state, details) {
   // Requests that never finish, such as long polls, must not keep the map growing.
   if (state.requests.size > maxEntries) state.requests.delete(state.requests.keys().next().value);
   append(state.network, entry);
+  return entry;
 }
 
 function respond({ entry }, details) {
@@ -92,7 +94,28 @@ export function watchRequests(api, { tabId, state }) {
   const filter = { urls: ['<all_urls>'], tabId };
   const { webRequest } = api;
   const listeners = [
-    [webRequest.onBeforeRequest, (details) => started(state, details)],
+    [
+      webRequest.onBeforeRequest,
+      (details) => {
+        const entry = started(state, details);
+        if (entry) watchRequestDetails(webRequest, state, { ...details, entry });
+      },
+      ['blocking', 'requestBody'],
+    ],
+    [
+      webRequest.onBeforeSendHeaders,
+      ({ requestId, requestHeaders: headers }) => {
+        requestHeaders(state.requests.get(requestId), headers);
+      },
+      ['requestHeaders'],
+    ],
+    [
+      webRequest.onHeadersReceived,
+      ({ requestId, responseHeaders: headers }) => {
+        responseHeaders(state.requests.get(requestId), headers);
+      },
+      ['responseHeaders'],
+    ],
     // A redirect ends this entry. Firefox then reports the next request with the same ID.
     [webRequest.onBeforeRedirect, (details) => finish(state, details), ['responseHeaders']],
     [webRequest.onCompleted, (details) => finish(state, details), ['responseHeaders']],

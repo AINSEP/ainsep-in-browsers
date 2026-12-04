@@ -136,8 +136,8 @@ for (const browser of browsers) {
       baseline.sidebar_action.default_panel = 'platform/panel.html';
       // Added after the Phase 1 baseline: AINSEP declares that it collects no data.
       baseline.browser_specific_settings.gecko.data_collection_permissions = { required: ['none'] };
-      // Added after the Phase 1 baseline: Firefox lists requests for browser_network with webRequest.
-      baseline.permissions = ['webRequest', ...baseline.permissions];
+      // The request tracker observes headers and uses a pass-through Firefox response stream.
+      baseline.permissions = ['webRequest', 'webRequestBlocking', 'webRequestFilterResponse', ...baseline.permissions];
     }
     // Added after the Phase 1 baseline: Chrome's extensions page uses a 48 px icon.
     baseline.icons = { ...baseline.icons, 48: 'icons/48.png' };

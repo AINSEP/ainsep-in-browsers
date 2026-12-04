@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { assertToolError, waitForPage } from './helpers.mjs';
+import { toolContent } from '../mcp.mjs';
+
+async function actOnControls({ mcp }, { page, tabId }) {
+  await mcp.call('browser_type', { tabId, selector: '#note', text: 'Selector fixture' });
+  assert.equal(await page.evaluate('document.querySelector("#note").value'), 'Selector fixture');
+  await page.evaluate(`void document.querySelector('#apply').addEventListener('mouseover', () => {
+    document.querySelector('#apply').dataset.hovered = 'yes';
+  })`);
+  await mcp.call('browser_hover', { tabId, selector: '#apply' });
+  assert.equal(await page.evaluate('document.querySelector("#apply").dataset.hovered'), 'yes');
+  await mcp.call('browser_click', { tabId, selector: '#apply' });
+  assert.notEqual(await page.evaluate('document.querySelector("#result").textContent'), 'Waiting');
+}
+
+async function observeControls({ mcp }, { tabId }) {
+  const result = await mcp.call('browser_find', { tabId, selector: '#apply' });
+  assert.equal(result.best.label, 'Apply fixture change');
+  const ambiguous = await mcp.callRaw('browser_find', { tabId, selector: 'nav a' });
+  assert.equal(ambiguous.isError, true);
+  assert.match(ambiguous.content[0].text, /matched 2 elements.*Next fixture page.*Fixture form/);
+  assertToolError(
+    await mcp.callRaw('browser_find', { tabId, selector: '#unknown' }),
+    'CSS selector matched no elements in the permitted documents.',
+  );
+  const raw = await mcp.callRaw('browser_screenshot', { tabId, selector: '#apply' });
+  const crop = toolContent('browser_screenshot', raw);
+  assert.ok(crop.region.width > 0);
+  assert.ok(crop.region.height > 0);
+}
+
+async function run(session) {
+  const tab = await session.openFixture();
+  await actOnControls(session, tab);
+  await observeControls(session, tab);
+
+  const url = session.fixture.url('/selector-frames');
+  const { tabId } = await session.mcp.call('browser_open', { url });
+  const frames = { tabId, page: await session.findPage(url) };
+  await waitForPage({ page: frames.page, waitFor: session.waitFor }, url);
+  const local = await session.mcp.call('browser_find', { tabId: frames.tabId, query: 'Local frame action' });
+  const result = await session.mcp.call('browser_find', {
+    tabId: frames.tabId,
+    frameId: local.best.frameId,
+    selector: 'body > button',
+  });
+  assert.notEqual(result.best.frameId, 0);
+  assert.equal(result.best.label, 'Local frame action');
+  const sensitive = await session.mcp.callRaw('browser_type', {
+    tabId: frames.tabId,
+    selector: 'input[type=password]',
+    text: 'fixture',
+  });
+  assertToolError(sensitive, 'Complete this sensitive action manually.');
+}
+
+export const selectors = {
+  id: 'selectors',
+  title: 'Resolve CSS matches and reuse masked captures and guarded actions',
+  browsers: ['chrome', 'firefox'],
+  dpr: [1],
+  run,
+};

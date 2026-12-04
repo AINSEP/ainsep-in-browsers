@@ -1,13 +1,14 @@
 import { withBrowserDeadline } from './browser-deadline.js';
 import { webUrl } from './urls.js';
 
-async function state({ windowId }, { browser, controller, panel, workflows, native, visual, deadline }) {
+async function state({ windowId }, { browser, controller, panel, workflows, native, visual, deadline, taskHistory }) {
   const active = await deadline(browser.activeTab(windowId), 'The browser did not return the active tab.');
   const url = webUrl(active?.url);
-  const [embeds, workflowState, companionProfile, hasSiteAccess] = await Promise.all([
+  const [embeds, workflowState, companionProfile, tasks, hasSiteAccess] = await Promise.all([
     active ? deadline(controller.embeddedFrames(active.id), 'Embedded frames did not respond.').catch(() => []) : [],
     deadline(workflows.state(), 'Workflow storage did not respond.').catch(() => undefined),
     native.profile().catch(() => undefined),
+    taskHistory && deadline(taskHistory.list(), 'Task history did not respond.').catch(() => []),
     url ? deadline(browser.hasAccess(url), 'Site permissions did not respond.').catch(() => false) : false,
   ]);
   return {
@@ -17,20 +18,48 @@ async function state({ windowId }, { browser, controller, panel, workflows, nati
     nativeEnabled: native.enabled,
     companionProfile,
     hasSiteAccess,
+    ...(tasks && { tasks }),
     visualActive: visual?.active() ?? false,
     workflows: workflowState,
   };
 }
 
-async function call(request, { calls, controller, panel, capabilities, signal }) {
+async function runPanelCall(id, { calls, signal }, run) {
   const call = new AbortController();
-  calls.set(request.id, call);
+  calls.set(id, call);
   try {
-    const args = capabilities.validateCall(request.name, request.args);
-    return await controller.call(panel, request.name, { args, signal: AbortSignal.any([signal, call.signal]) });
+    return await run(AbortSignal.any([signal, call.signal]));
   } finally {
-    calls.delete(request.id);
+    calls.delete(id);
   }
+}
+
+async function call(request, context) {
+  const { controller, panel, capabilities, taskHistory } = context;
+  const { name, taskId } = request;
+  const args = capabilities.validateCall(name, request.args);
+  const invoke = (signal) => controller.call(panel, name, { args, signal });
+  if (!taskId) return runPanelCall(request.id, context, invoke);
+  return runPanelCall(request.id, context, async (signal) => {
+    let output;
+    try {
+      output = await invoke(signal);
+      return output;
+    } finally {
+      const step = { name, tabId: output?.tabId ?? args.tabId, outcome: stepOutcome(output) };
+      // Keep browser delivery and the history write independent when storage is full.
+      await taskHistory.step({ id: taskId, owner: panel, step })?.catch(() => {});
+    }
+  });
+}
+
+function stepOutcome(output) {
+  if (!output) return 'failed';
+  return output.dispatched === 'unknown' ? 'unknown' : 'completed';
+}
+
+function waitTask({ id }, context) {
+  return runPanelCall(id, context, (signal) => context.controller.waitForTask(context.panel, signal));
 }
 
 function checkActiveTab(tab, request) {
@@ -40,6 +69,10 @@ function checkActiveTab(tab, request) {
 const commands = {
   state,
   call,
+  'wait-task': waitTask,
+  'begin-task': ({ prompt }, { panel, taskHistory }) => taskHistory.begin({ owner: panel, prompt }),
+  'finish-task': ({ taskId, outcome }, { panel, taskHistory }) =>
+    taskHistory.finish({ id: taskId, owner: panel, outcome }),
   cancel: ({ callId }, { calls }) => calls.get(callId)?.abort(),
   share: async (request, { controller, panel }) => {
     await controller.share({ ...request, panel, owner: request.owner || panel });
@@ -136,7 +169,7 @@ async function handleRequest(port, request, context) {
 }
 
 export function bindPanelConnections(events, services) {
-  const { panels, newId, controller, visual, timers: { setTimeout, clearTimeout } = {} } = services;
+  const { panels, newId, controller, taskHistory, visual, timers: { setTimeout, clearTimeout } = {} } = services;
   const deadline = (promise, message) => withBrowserDeadline(promise, message, { setTimeout, clearTimeout });
   events.onPanelConnect((port) => {
     const panel = `panel:${newId()}`;
@@ -153,6 +186,7 @@ export function bindPanelConnections(events, services) {
       panels.delete(port);
       abort.abort();
       controller.disconnect(panel);
+      taskHistory?.disconnect(panel);
       void visual?.stopPanel(panel);
     });
     const context = { ...services, deadline, panel, calls, signal: abort.signal };

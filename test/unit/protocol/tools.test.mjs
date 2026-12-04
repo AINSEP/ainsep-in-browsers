@@ -237,3 +237,46 @@ test('form fill, ranked find and condition waits validate their typed argument c
   assert.throws(() => wait({ ref, url: 'https://fixture.test/' }), /Provide a value/);
   assert.throws(() => validateCall('browser_find', { tabId, query: 'Search', ref, frameId: 0 }), /element or a frame/);
 });
+
+test('CSS targets are alternatives to refs, queries and screenshot regions', () => {
+  const tabId = 7;
+  const ref = '00000000-0000-4000-8000-000000000000:1';
+  const selector = '#fixture';
+  for (const [name, fields] of [
+    ['browser_click', {}],
+    ['browser_type', { text: 'Fixture' }],
+    ['browser_hover', {}],
+  ]) {
+    assert.deepEqual(validateCall(name, { tabId, selector, ...fields }), { tabId, selector, ...fields });
+    assert.throws(() => validateCall(name, { tabId, ...fields }), /Choose one element ref or CSS selector/);
+    assert.throws(
+      () => validateCall(name, { tabId, selector, ref, ...fields }),
+      /Choose one element ref or CSS selector/,
+    );
+  }
+  assert.throws(
+    () => validateCall('browser_find', { tabId, query: 'name', selector }),
+    /Choose one query or CSS selector/,
+  );
+  assert.throws(() => validateCall('browser_find', { tabId, selector, ref }), /Use ref only to scope a query/);
+  assert.throws(() => validateCall('browser_screenshot', { tabId, ref, selector }), /Choose an element/);
+});
+
+test('session pause and resume omit the tab and reject manual-handoff fields', () => {
+  assert.deepEqual(validateCall('browser_handoff', { action: 'pause_task' }), { action: 'pause_task' });
+  assert.throws(() => validateCall('browser_handoff', { action: 'pause_task', tabId: 7 }), /Omit tabId/);
+  assert.throws(() => validateCall('browser_handoff', { action: 'status' }), /Invalid tool arguments/);
+  assert.throws(
+    () => validateCall('browser_handoff', { action: 'resume_task', reason: 'login' }),
+    /only when requesting/,
+  );
+});
+
+test('tab navigation and saved sidebar history are separate browser_history operations', () => {
+  assert.deepEqual(validateCall('browser_history', { action: 'list_tasks' }), { action: 'list_tasks' });
+  const invalid = /Provide tabId and direction/;
+  assert.throws(() => validateCall('browser_history', { tabId: 7 }), invalid);
+  assert.throws(() => validateCall('browser_history', { direction: 'back' }), invalid);
+  assert.throws(() => validateCall('browser_history', { action: 'list_tasks', tabId: 7 }), invalid);
+  assert.throws(() => validateCall('browser_history', { action: 'list_tasks', direction: 'back' }), invalid);
+});

@@ -449,3 +449,43 @@ test('stopping a running log disables its domains while the dialog watch stays a
   await watch.close();
   assert.equal(methods().at(-1), 'detach');
 });
+
+test('network detail upgrades buffering and returns only redacted same-origin headers and bodies', async () => {
+  const { api, calls, emit } = fakeChrome((method) => {
+    if (method === 'Network.getResponseBody') return { body: '{"token":"secret","result":"ok"}' };
+  });
+  const logs = createPageLog(api);
+  await logs.start({ ...scope, getFrames: api.webNavigation.getAllFrames });
+  const query = { origin, kind: 'network', detail: true };
+  const enabled = await logs.read(tabId, query);
+  assert.deepEqual(enabled.entries, []);
+  assert.ok(calls.some(([method, args]) => method === 'Network.enable' && !args?.maxTotalBufferSize));
+  for (const url of [origin + '/data', foreign + '/hidden']) {
+    const start = request(url, {
+      request: {
+        url,
+        method: 'POST',
+        headers: { Authorization: 'secret', 'Content-Type': 'application/json' },
+        postData: '{"password":"secret","fixture":"yes"}',
+      },
+    });
+    emit('Network.requestWillBeSent', start);
+    emit('Network.responseReceived', {
+      ...start,
+      response: { status: 200, headers: { 'Set-Cookie': 'secret', 'Content-Type': 'application/json' } },
+    });
+    emit('Network.loadingFinished', { ...start, timestamp: 11 });
+  }
+  // The response fetch settles asynchronously after loadingFinished.
+  await new Promise((resolve) => setImmediate(resolve));
+  const [entry, crossOrigin] = logs.read(tabId, query).entries;
+  assert.deepEqual(entry.details, {
+    requestHeaders: { Authorization: '[redacted]', 'Content-Type': 'application/json' },
+    requestBody: { format: 'json', body: { password: '[redacted]', fixture: 'yes' } },
+    responseHeaders: { 'Set-Cookie': '[redacted]', 'Content-Type': 'application/json' },
+    responseBody: { format: 'json', body: { token: '[redacted]', result: 'ok' } },
+  });
+  assert.equal(crossOrigin.details, undefined);
+  assert.equal(logs.read(tabId, { ...query, detail: false }).entries[0].details, undefined);
+  await logs.stop(tabId);
+});

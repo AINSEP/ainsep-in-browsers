@@ -24,6 +24,7 @@ function domPage(t, markup) {
     location: window.location,
     innerWidth: 100,
     innerHeight: 100,
+    visualViewport: { width: 100, height: 100, scale: 1, offsetLeft: 0, offsetTop: 0 },
     getComputedStyle(element) {
       // jsdom can leave computed visibility empty, so supply the browser's default for visibility checks.
       const { visibility, opacity, display, contentVisibility, paddingLeft, paddingTop } =
@@ -698,4 +699,37 @@ test('form fill matches a long label and distinguishes controls that share its p
   assert.deepEqual(run('form-field', { label, value }), { dispatched: true, verified: true });
   assert.equal(get('target').value, value);
   assert.equal(get('other').value, '');
+});
+
+test('CSS selectors use native matching, redact sensitive descriptions and register one pinned ref', (t) => {
+  const { run } = domPage(t, '<button id="go">Go</button><input type="password" aria-label="Secret">');
+  const select = (selector) => run('select-elements', { selector, matchRef: 'selector:1' });
+  assert.deepEqual(select('['), { invalid: true });
+  assert.deepEqual(select('#unknown'), { matches: [] });
+  assert.deepEqual(select('button, input'), {
+    matches: [
+      { tag: 'button', label: 'Go' },
+      { tag: 'input', label: 'Sensitive field' },
+    ],
+  });
+  assert.deepEqual(select('#go'), { matches: [{ tag: 'button', label: 'Go', ref: 'selector:1' }] });
+  assert.equal(run('inspect', { ref: 'selector:1', action: 'click' }).label, 'Go');
+});
+
+test('embedded screenshot geometry uses the normal masked-element selection guard', (t) => {
+  const { run } = domPage(t, '<button id="go">Go</button><input id="secret" type="password">');
+  const select = (selector) => run('select-elements', { selector, matchRef: 'selector:1' });
+  const capture = () => run('embedded-capture-selection', { elementRef: 'selector:1' });
+  select('#go');
+  assert.deepEqual(capture().selection, { x: 1, y: 1, width: 8, height: 8 });
+  select('#secret');
+  assert.match(capture().error, /outside a masked region/);
+  visualViewport.scale = 2;
+  assert.match(capture().error, /unzoomed viewport/);
+  visualViewport.scale = 1;
+  visualViewport.offsetLeft = 1;
+  assert.match(capture().error, /unzoomed viewport/);
+  visualViewport.offsetLeft = 0;
+  visualViewport.offsetTop = 1;
+  assert.match(capture().error, /unzoomed viewport/);
 });

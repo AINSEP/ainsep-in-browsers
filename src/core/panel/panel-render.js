@@ -181,13 +181,32 @@ function activityItem(document, { at, message }) {
   return item;
 }
 
+function historyItem(document, { prompt, tabs, steps, outcome }) {
+  const item = document.createElement('li');
+  const details = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = `${prompt} · ${outcome}`;
+  const scope = document.createElement('p');
+  scope.textContent = tabs.length ? `Tabs ${tabs.join(', ')}` : 'No tabs used';
+  const list = document.createElement('ol');
+  for (const { name, outcome } of steps) {
+    const step = document.createElement('li');
+    step.textContent = `${name} · ${outcome}`;
+    list.append(step);
+  }
+  details.append(summary, scope, list);
+  item.append(details);
+  return item;
+}
+
 function connectionState(nativeStatus, nativeEnabled) {
   if (nativeStatus === 'Connected') return 'connected';
   return nativeEnabled ? 'pending' : 'off';
 }
 
 export function renderStatus(next, { $, document, elements }) {
-  const { activity, nativeStatus, nativeEnabled } = next;
+  const { activity, nativeStatus, nativeEnabled, tasks = [] } = next;
+  $('task-history').replaceChildren(...tasks.map((entry) => historyItem(document, entry)));
   elements.activity.replaceChildren(...activity.map((entry) => activityItem(document, entry)));
   // Rewriting an unchanged live region makes some screen readers announce it again.
   if (elements.status.textContent !== nativeStatus) elements.status.textContent = nativeStatus;

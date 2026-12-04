@@ -144,18 +144,23 @@ function assertToolAvailable(browserTools, name) {
  * @property {(name: string, args: unknown) => Promise<unknown>} [call]
  * @property {(text: string) => void} [onText]
  * @property {(name: string) => void} [onTool]
+ * @property {() => Promise<unknown>} [beforeStep]
  * @property {typeof fetch} [fetcher]
  */
 
-export async function runAssistant({ capabilities }, /** @type {AssistantOptions} */ { config, prompt, history, signal, call, onText, onTool, fetcher = fetch } = {}) {
+export async function runAssistant({ capabilities }, /** @type {AssistantOptions} */ { config, prompt, history, signal, call, onText, onTool, beforeStep, fetcher = fetch } = {}) {
   const { provider, endpoint, model, key } = config;
   const url = providerUrl(provider, endpoint, model);
   if (provider !== 'openai' && !key) throw new Error('Enter an API key in Model settings.');
   const adapter = adapters[provider];
   const browserTools = capabilities.tools().filter(({ name }) => name !== 'browser_request_tab' && name !== 'browser_release_tab' && !companionTools.has(name));
   const messages = [...history, adapter.user(prompt)];
-  for (;;) {
+  const checkpoint = async () => {
+    await beforeStep?.();
     signal.throwIfAborted();
+  };
+  for (;;) {
+    await checkpoint();
     const response = await fetcher(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...adapter.headers(key) },
@@ -165,11 +170,12 @@ export async function runAssistant({ capabilities }, /** @type {AssistantOptions
       credentials: 'omit',
     });
     const step = adapter.reply(await readModelReply(response));
+    await checkpoint();
     appendModelReply(messages, step, onText);
     if (!step.calls.length) return messages;
     const results = [];
     for (const { id, name, args } of step.calls) {
-      signal.throwIfAborted();
+      await checkpoint();
       onTool(name);
       let output;
       try {

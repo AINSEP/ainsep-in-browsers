@@ -31,7 +31,9 @@
       "tabGroups",
       "tabs",
       "webNavigation",
-      "webRequest"
+      "webRequest",
+      "webRequestBlocking",
+      "webRequestFilterResponse"
     ],
     "optional_permissions": ["notifications"],
     "host_permissions": ["<all_urls>"],

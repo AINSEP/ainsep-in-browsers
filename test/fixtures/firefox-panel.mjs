@@ -8,7 +8,7 @@ let instance = 0;
 
 function commands(messages) {
   return messages
-    .filter(({ type }) => type !== 'state')
+    .filter(({ type }) => !['state', 'wait-task', 'begin-task', 'finish-task'].includes(type))
     .map((message) => {
       const command = { ...message };
       delete command.id;

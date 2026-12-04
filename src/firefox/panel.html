@@ -55,6 +55,7 @@
     <section id="pane-chat" role="tabpanel" aria-labelledby="chat-tab" class="conversation">
       <div class="chat-header">
         <button id="chat-share" type="button" disabled>Share tab</button>
+        <button id="pause-task" type="button" hidden>Pause task</button>
         <button id="clear" class="quiet" type="button" disabled>Clear chat</button>
       </div>
       <div class="chat-history">
@@ -72,6 +73,7 @@
     </section>
 
     <section id="pane-activity" role="tabpanel" aria-labelledby="activity-tab" class="activity-view" tabindex="0" hidden>
+      <ol id="task-history" class="activity-feed" aria-label="Sidebar task history"></ol>
       <ul id="activity" class="activity-feed" aria-label="Recent activity"></ul>
       <p class="activity-empty">No activity yet. Tab shares, releases and agent actions appear here.</p>
     </section>

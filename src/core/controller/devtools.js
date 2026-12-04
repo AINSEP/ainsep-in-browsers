@@ -51,7 +51,10 @@ async function readActivity(context, owner, { input, signal, kind }) {
   const scope = await documentScope(context, owner, tabId);
   await startReading(context, { owner, scope, devtools, signal });
   const query = { origin: scope.origin, kind, pattern, urlPattern, onlyErrors, limit, clear };
-  return { tabId, ...devtools.readLog(tabId, query), untrustedPageContent: true };
+  if (input.detail) Object.assign(query, { detail: true });
+  const activity = await devtools.readLog(tabId, query);
+  if (input.detail) await scope.check();
+  return { tabId, ...activity, untrustedPageContent: true };
 }
 
 export function readConsole(context, owner, request) {

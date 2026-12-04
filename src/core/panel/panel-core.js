@@ -126,6 +126,7 @@ function render(next) {
     notice,
   });
   syncTaskPrompts();
+  renderTaskButton();
   renderStatus(next, { $, document, elements });
   workflowPanel.render(next);
   visualPanel?.render(next);
@@ -215,7 +216,24 @@ function review(approvalId, allow) {
   send('review', { approvalId, allow }).catch(notice);
 }
 
+function renderTaskButton() {
+  const control = $('pause-task');
+  control.hidden = !currentRun && !view?.taskPaused;
+  control.textContent = view?.taskPaused ? 'Resume task' : 'Pause task';
+}
+
+function toggleTask() {
+  const action = view?.taskPaused ? 'resume_task' : 'pause_task';
+  send('call', { name: 'browser_handoff', args: { action } })
+    .then(({ paused }) => {
+      view.taskPaused = paused;
+      renderTaskButton();
+    })
+    .catch(notice);
+}
+
 function bindControls() {
+  $('pause-task').addEventListener('click', toggleTask);
   $('share').addEventListener('click', () => share());
   elements.chatShare.addEventListener('click', () => share());
   $('take-over').addEventListener('click', () => send('take-over', { tabId: view.active.id }).catch(notice));
@@ -418,26 +436,37 @@ async function sendPrompt(event) {
   const { signal } = currentRun;
   elements.send.disabled = true;
   elements.clear.disabled = true;
+  renderTaskButton();
   elements.chatStatus.textContent = 'Waiting for the model…';
+  await runPrompt(prompt, signal);
+  currentRun = undefined;
+  renderTaskButton();
+  elements.send.disabled = false;
+  syncMessages();
+  elements.chatStatus.textContent = config?.model ?? '';
+}
+
+async function runPrompt(prompt, signal) {
+  const taskId = await send('begin-task', { prompt }, signal).catch(() => undefined);
+  let outcome = 'completed';
   try {
     history = await runAssistant(ports, {
       config,
       prompt,
       history,
       signal,
-      call: (name, args) => send('call', { name, args }, signal),
+      beforeStep: () => send('wait-task', {}, signal),
+      call: (name, args) => send('call', { name, args, ...(taskId && { taskId }) }, signal),
       onText: (text) => message('assistant', text),
       onTool: (name) => {
         elements.chatStatus.textContent = name.replace(/^browser_/, '').replaceAll('_', ' ');
       },
     });
   } catch (error) {
+    outcome = signal.aborted ? 'stopped' : 'failed';
     message('error', signal.aborted ? 'Run stopped.' : error.message);
   } finally {
-    currentRun = undefined;
-    elements.send.disabled = false;
-    syncMessages();
-    elements.chatStatus.textContent = config?.model ?? '';
+    if (taskId) await send('finish-task', { taskId, outcome }).catch(notice);
   }
 }
 

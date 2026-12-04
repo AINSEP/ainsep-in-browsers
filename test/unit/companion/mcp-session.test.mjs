@@ -267,7 +267,7 @@ for (const resultFirst of [true, false]) {
     await find(() => received.find(({ id }) => id === 'barrier'));
     const winner = resultFirst ? result : { complete: false, entries: [batchEntry], status: 'inspect_before_continuing',
       error: partialError, failedTool: typeStep.name };
-    assert.deepEqual(received, [{ id: 'compound', result: winner }, { id: 'barrier', error: 'Invalid tool arguments.' }]);
+    assert.deepEqual(received, [{ id: 'compound', result: winner }, { id: 'barrier', error: 'Choose one element ref or CSS selector.' }]);
     const cancels = messages.filter(({ type }) => type === 'cancel');
     assert.deepEqual(cancels, resultFirst ? [] : [{ type: 'cancel', id: call.id, owner: call.owner }]);
   });
