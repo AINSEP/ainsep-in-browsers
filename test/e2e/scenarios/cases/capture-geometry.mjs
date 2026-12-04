@@ -43,12 +43,18 @@ function checkCapture(raw, viewport, region) {
     { width: receipt.width, height: receipt.height },
     'The image and receipt dimensions differ.',
   );
-  assert.deepEqual(receipt.viewport, { width: viewport.width, height: viewport.height }, 'CSS viewport sizes differ.');
+  // Chrome's debugger infobar can shrink the viewport while the capture runs, so the receipt
+  // reports the viewport at capture time: same width, height at most the page's earlier height.
+  assert.equal(receipt.viewport.width, viewport.width, 'CSS viewport widths differ.');
+  assert.ok(
+    receipt.viewport.height <= viewport.height && receipt.viewport.height > viewport.height - 100,
+    `Unexpected capture-time viewport height ${receipt.viewport.height} for a ${viewport.height} px page viewport.`,
+  );
   assert.deepEqual(receipt.region, region, 'The screenshot receipt did not preserve the requested CSS region.');
-  const { width, height } = region ?? viewport;
+  const { width, height } = region ?? receipt.viewport;
   // src/chrome/capture.js scales the viewport bitmap so its longest edge is at most this many pixels.
   const longestEdge = 900;
-  const scale = Math.min(1, longestEdge / (Math.max(viewport.width, viewport.height) * viewport.dpr));
+  const scale = Math.min(1, longestEdge / (Math.max(receipt.viewport.width, receipt.viewport.height) * viewport.dpr));
   const expected = { width: width * viewport.dpr * scale, height: height * viewport.dpr * scale };
   // Two pixels allow for rounding of the scaled canvas and the crop boundaries.
   const rounded = Math.abs(actual.width - expected.width) <= 2 && Math.abs(actual.height - expected.height) <= 2;
