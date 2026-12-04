@@ -1,0 +1,528 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { JSDOM } from 'jsdom';
+import { operateOnDocument } from '../../../../src/core/page/page.js';
+import { globals } from '../../../fixtures/panel-dom.mjs';
+
+const origin = 'https://fixture.test';
+
+function domPage(t, markup) {
+  const { window } = new JSDOM(markup, { url: `${origin}/start`, pretendToBeVisual: true });
+  const { document } = window;
+  const box = { left: 1, top: 1, right: 9, bottom: 9, width: 8, height: 8 };
+  window.Element.prototype.getClientRects = () => [box];
+  window.Element.prototype.getBoundingClientRect = () => box;
+  window.Element.prototype.scrollIntoView = () => {};
+  window.Range.prototype.getClientRects = () => [box];
+  const closedRoots = new WeakMap();
+  const bindings = {
+    window,
+    document,
+    location: window.location,
+    innerWidth: 100,
+    innerHeight: 100,
+    getComputedStyle(element) {
+      const { visibility, opacity, display, contentVisibility } = window.getComputedStyle(element);
+      return { visibility: visibility || 'visible', opacity, display, contentVisibility };
+    },
+    chrome: { dom: { openOrClosedShadowRoot: (element) => closedRoots.get(element) } },
+    __ainsepDocumentNodes: undefined,
+  };
+  const constructors = [
+    'HTMLElement',
+    'HTMLInputElement',
+    'HTMLTextAreaElement',
+    'HTMLButtonElement',
+    'HTMLSelectElement',
+    'HTMLLabelElement',
+    'HTMLOptionElement',
+    'Event',
+    'InputEvent',
+    'KeyboardEvent',
+  ];
+  for (const name of constructors) bindings[name] = window[name];
+  globals(t, bindings);
+  t.after(() => window.close());
+  const run = (kind, options) => operateOnDocument({ kind, origin, ...options });
+  const snapshot = () => run('snapshot', { snapshotId: 'fixture', maxElements: 30, includeText: true });
+  const get = (id) => document.getElementById(id);
+  return { document, run, snapshot, get, closedRoots };
+}
+
+test('snapshot labels honor ARIA references and native labels while masking sensitive fields', (t) => {
+  const { get, run, snapshot } = domPage(
+    t,
+    `
+    <span id="public-name" hidden>Referenced details</span>
+    <button id="named" aria-labelledby="missing public-name">Fallback</button>
+    <label for="search">Search <span hidden>Hidden text</span><span contenteditable="true">Draft</span></label>
+    <input id="search">
+    <label for="verification" hidden>Verification code</label><input id="verification" aria-label="Verify details">
+    <input type="button" value="Show summary">
+    <svg><text>Graphic label</text></svg>
+  `,
+  );
+  const { elements, text } = snapshot();
+  assert.deepEqual(
+    elements.map(({ label, manual }) => [label, manual]),
+    [
+      ['Referenced details', false],
+      ['Search', false],
+      ['Sensitive field', true],
+      ['Show summary', false],
+    ],
+    'uses referenced, rendered native, and input captions while redacting a field with a sensitive native label',
+  );
+  assert.ok(text.includes('Graphic label'), 'reads visible SVG text without requiring an HTML shadow-root API');
+  const sensitive = elements[2].ref;
+  assert.deepEqual(
+    run('read-ref', { ref: sensitive }),
+    { tag: 'input', role: 'textbox', label: 'Sensitive field', disabled: false, manual: true },
+    'a sensitive ref does not expose public state',
+  );
+  assert.deepEqual(
+    run('inspect', { ref: sensitive, action: 'click' }),
+    { error: 'Complete this sensitive action manually.' },
+    'the native label also enforces the manual-action guard',
+  );
+  Object.defineProperty(get('named'), 'getRootNode', { value: undefined });
+  assert.equal(snapshot().elements[0].label, 'Referenced details', 'falls back to the document for ID resolution');
+  get('named').hidden = true;
+  assert.deepEqual(run('read-find', { query: 'Referenced details' }).matches, [], 'search skips hidden references');
+  get('search').setAttribute('aria-label', 'Renamed search');
+  assert.deepEqual(
+    run('read-find', { query: 'Renamed search' }).matches,
+    [],
+    'search skips a stale reference signature',
+  );
+  assert.deepEqual(run('read-find', { query: 'Verify details' }).matches, [], 'search omits sensitive references');
+  assert.deepEqual(
+    run('read-ref', { ref: elements[0].ref }),
+    { error: 'The element is no longer visible. Take a fresh snapshot.' },
+    'a hidden reference cannot be read',
+  );
+});
+
+test('accessible labels stop at the node and character budgets', (t) => {
+  const { get, snapshot } = domPage(
+    t,
+    '<button id="nodes" name="Fallback"></button><span id="text"></span><button aria-labelledby="text"></button>',
+  );
+  const many = get('nodes');
+  many.append(...Array.from({ length: 500 }, () => many.ownerDocument.createComment('')), 'Past the node budget');
+  const long = get('text');
+  long.append('a'.repeat(240), ' API key');
+  assert.deepEqual(
+    snapshot().elements.map(({ label, manual }) => [label, manual]),
+    [
+      ['Fallback', false],
+      ['a'.repeat(160), false],
+    ],
+    'stops both label scans while preserving the short fallback and clipping the long referenced label',
+  );
+});
+
+test('snapshot and ref reads report ARIA check states, native radios, and selected options', (t) => {
+  const { run, snapshot } = domPage(
+    t,
+    `
+    <div role="checkbox" aria-label="First" aria-checked="true"></div>
+    <div role="switch" aria-label="Second" aria-checked="false"></div>
+    <div role="menuitemcheckbox" aria-label="Third" aria-checked="mixed"></div>
+    <div role="checkbox" aria-label="Fourth"></div>
+    <input type="radio" aria-label="Fifth" checked>
+    <select id="select"><option role="option" selected>One</option><option disabled>Two</option></select>
+  `,
+  );
+  const { elements } = snapshot();
+  assert.deepEqual(
+    elements.map(({ label, checked }) => [label, checked]),
+    [
+      ['First', true],
+      ['Second', false],
+      ['Third', 'mixed'],
+      ['Fourth', undefined],
+      ['Fifth', true],
+      ['combobox', undefined],
+      ['One', undefined],
+    ],
+    'reports explicit and mixed ARIA states, the native radio state, and the select fallback label',
+  );
+  assert.deepEqual(elements[5].options, ['One'], 'omits disabled options from the select summary');
+  assert.equal(run('read-ref', { ref: elements[6].ref }).selected, true, 'reports the live native option selection');
+  assert.deepEqual(
+    run('inspect', { ref: elements[3].ref, action: 'check', checked: true }),
+    { error: 'Choose a checkbox or switch with an observable checked state.' },
+    'rejects an action on an ARIA checkbox without a reported state',
+  );
+  assert.deepEqual(
+    run('inspect', { ref: elements[0].ref, action: 'select', label: 'One' }),
+    { error: 'Choose a unique option from a single-choice dropdown.' },
+    'rejects option selection against a non-select element',
+  );
+});
+
+test('ref reads suppress unsupported link destinations and submit controls honor form action overrides', (t) => {
+  const { get, run, snapshot } = domPage(
+    t,
+    `
+    <a href="https://other.test/reports">External</a>
+    <a href="blob:https://fixture.test/example">Local blob</a>
+    <form action="/save"><button id="submit" type="submit" formaction="https://other.test/submit">Save</button></form>
+    <form action="/login"><input type="password"><button type="submit">Sign in</button></form>
+  `,
+  );
+  const submit = get('submit');
+  Object.defineProperty(submit, 'formAction', { value: submit.getAttribute('formaction') });
+  const [external, blob, save, , login] = snapshot().elements;
+  for (const link of [external, blob]) {
+    assert.equal(run('read-ref', { ref: link.ref }).href, undefined, `suppresses the path for ${link.label}`);
+  }
+  assert.deepEqual(
+    run('inspect', { ref: save.ref, action: 'click' }),
+    { error: 'Share the destination site separately or open it yourself.' },
+    'the submit control uses its own destination for origin checks',
+  );
+  assert.deepEqual(
+    run('inspect', { ref: login.ref, action: 'click' }),
+    { error: 'Complete this sensitive action manually.' },
+    'submitting a credential form requires manual action',
+  );
+});
+
+test('structured extraction uses referenced headings, table captions, and per-field byte budgets', (t) => {
+  const long = 'a'.repeat(160);
+  const { run } = domPage(
+    t,
+    `
+    <span id="heading-label">Referenced heading</span><h2 aria-labelledby="heading-label">Fallback heading</h2>
+    ${Array.from({ length: 5 }, (_, index) => `<h2>${index}${long}</h2>`).join('')}
+    <a href="/${'a'.repeat(190)}">${long}</a><a href="/${'b'.repeat(190)}">${long}</a>
+    <table hidden><caption>Inventory</caption></table>
+    <table></table>
+    <span id="table-label">Different table</span><table aria-labelledby="table-label"></table>
+    <table><caption>Inventory</caption><tbody><tr>
+      ${`<td>${'x'.repeat(120)}</td>`.repeat(81)}
+    </tr></tbody></table>
+  `,
+  );
+  const rows = { name: 'rows', kind: 'table', match: 'inventory' };
+  assert.deepEqual(
+    run('extract', { fields: [rows] }),
+    { fields: { rows: [Array(8).fill('x'.repeat(120))] }, omitted: ['rows'] },
+    'skips hidden and nonmatching tables and keeps at most eight visible cells per row',
+  );
+  const fields = [
+    { name: 'sections', kind: 'headings' },
+    { name: 'links', kind: 'links' },
+    rows,
+    ...['one', 'two', 'three'].map((name) => ({ name, kind: 'title' })),
+  ];
+  const result = run('extract', { fields });
+  assert.deepEqual(
+    result.fields.sections[0],
+    { text: 'Referenced heading', level: 2 },
+    'reads the referenced heading label',
+  );
+  assert.equal(result.fields.sections.length, 4, 'stops when another whole heading would exceed the byte budget');
+  assert.deepEqual(
+    result.fields.links,
+    [{ text: long, path: `/${'a'.repeat(190)}` }],
+    'retains only links that fit in the allotted bytes',
+  );
+  assert.deepEqual(result.fields.rows, [], 'omits an entire over-budget table row');
+  assert.deepEqual(result.omitted, ['sections', 'links', 'rows'], 'reports all fields cut short during extraction');
+});
+
+test('local pointer hit testing descends open roots and stops on missing, repeated, or unrelated hits', (t) => {
+  const { document, get, run, snapshot } = domPage(
+    t,
+    '<div id="host" role="button" aria-label="Details"></div><div id="cover"></div>',
+  );
+  const host = get('host');
+  const cover = get('cover');
+  const root = host.attachShadow({ mode: 'open' });
+  const container = document.createElement('section');
+  const nested = document.createElement('span');
+  container.append(nested);
+  root.append(container);
+  const [{ ref }] = snapshot().elements;
+  const inspection = run('pointer-inspect', { action: 'hover', ref });
+  const hover = (options) =>
+    run('pointer-point', { action: 'hover', ref, signature: inspection.signature, ...options });
+  let reveals = 0;
+  host.scrollIntoView = (options) => {
+    assert.deepEqual(
+      options,
+      { block: 'nearest', inline: 'nearest', behavior: 'instant' },
+      'pointer reveal scrolls only enough to show the target',
+    );
+    reveals++;
+  };
+  document.elementFromPoint = () => host;
+  root.elementFromPoint = () => nested;
+  assert.deepEqual(
+    hover({ reveal: true }),
+    { x: 5, y: 5 },
+    'uses the internal hit linked to the host by composed ancestry',
+  );
+  assert.equal(reveals, 1, 'reveal requests one scroll');
+  for (const hit of [null, host, cover]) {
+    root.elementFromPoint = () => hit;
+    assert.deepEqual(
+      hover(),
+      { error: 'The pointer would enter a frame or control without a verified target.' },
+      'keeps the boundary when a root provides no new composed descendant',
+    );
+  }
+  document.elementFromPoint = () => cover;
+  assert.match(hover().error, /covered, out of view/, 'rejects a hit outside the target ancestry');
+  assert.match(
+    hover({ signature: 'stale' }).error,
+    /target changed/,
+    'rejects a point whose approval signature is stale',
+  );
+  assert.match(hover({ ref: 'missing' }).error, /no longer available/, 'rejects a point with an unavailable reference');
+  host.getBoundingClientRect = () => ({ left: 110, right: 120, top: 1, bottom: 9 });
+  document.elementFromPoint = () => assert.fail('offscreen targets must be rejected before hit testing');
+  assert.match(hover().error, /covered, out of view/, 'an offscreen target has no viewport center');
+});
+
+test('pointer inspection refuses closed roots, private controls, and labels that activate another control', (t) => {
+  const { closedRoots, document, get, run, snapshot } = domPage(
+    t,
+    `
+    <div id="closed" role="button" aria-label="Container"></div>
+    <button disabled>Unavailable</button><input type="password">
+    <form><input type="password"><button type="submit">Sign in</button></form>
+    <label id="label" aria-label="Toggle preference" for="choice">Preference</label><input id="choice" type="checkbox">
+  `,
+  );
+  const host = get('closed');
+  const root = host.attachShadow({ mode: 'closed' });
+  const privateButton = document.createElement('button');
+  privateButton.textContent = 'Private caption';
+  root.append(privateButton);
+  closedRoots.set(host, root);
+  const { elements, text } = snapshot();
+  assert.equal(elements.length, 7, 'does not expose controls inside the closed shadow root');
+  assert.ok(!text.includes('Private caption'), 'does not read prose inside the closed shadow root');
+  const [closed, disabled, firstPassword, , submit, label] = elements;
+  assert.deepEqual(
+    run('pointer-inspect', { ref: closed.ref, action: 'hover' }),
+    { error: 'Select a specific control instead of its frame or container.' },
+    'requires a more specific target than a closed shadow host',
+  );
+  for (const { ref, label } of [disabled, firstPassword, submit]) {
+    assert.deepEqual(
+      run('pointer-inspect', { ref, action: 'hover' }),
+      { error: 'This pointer target requires manual interaction.' },
+      `blocks a non-click pointer gesture for ${label}`,
+    );
+  }
+  const request = { ref: label.ref, action: 'click' };
+  const { signature } = run('pointer-inspect', request);
+  document.elementFromPoint = () => get('label');
+  assert.deepEqual(
+    run('pointer-point', { ...request, signature }),
+    { error: 'The pointer would activate a different control. Select that control from the snapshot.' },
+    'does not click a label that would activate its associated input',
+  );
+});
+
+test('native key verification checks the approved signature and viewport before focusing', (t) => {
+  const { document, get, run, snapshot } = domPage(
+    t,
+    '<input id="outside" aria-label="Outside"><form><button type="reset">Reset</button><input id="inside"></form>',
+  );
+  const [outside, , inside] = snapshot().elements;
+  const request = { ref: outside.ref, native: true, action: 'press', key: 'Enter' };
+  const { signature } = run('inspect', request);
+  assert.equal(typeof signature, 'string', 'allows Enter on a field without an enclosing form');
+  assert.equal(
+    run('inspect', { ...request, key: 'Tab' }).signature,
+    signature,
+    'allows a native navigation key without checking for form submission',
+  );
+  assert.equal(
+    typeof run('inspect', { ...request, ref: inside.ref }).signature,
+    'string',
+    'allows Enter in a same-origin form with a reset button but no submit control',
+  );
+  assert.deepEqual(
+    run('key-focus', { ...request, signature: 'stale' }),
+    { error: 'The key target changed. Take a fresh snapshot.' },
+    'a stale approval cannot focus the target',
+  );
+  document.elementFromPoint = () => get('inside');
+  assert.deepEqual(
+    run('key-focus', { ...request, signature }),
+    { error: 'The key target is covered or out of view.' },
+    'checks the live hit before moving focus',
+  );
+  assert.notEqual(document.activeElement, get('outside'), 'failed key verification leaves focus untouched');
+});
+
+test('approved click actions check live signatures and report observed page changes', (t) => {
+  const { document, get, run, snapshot } = domPage(t, '<button id="details">Details</button><div id="cover"></div>');
+  const button = get('details');
+  const [{ ref }] = snapshot().elements;
+  const request = { ref, action: 'click' };
+  const { signature } = run('inspect', request);
+  let clicks = 0;
+  button.addEventListener('click', () => {
+    clicks++;
+    if (clicks === 2) document.title = 'Updated title';
+  });
+  assert.deepEqual(
+    run('act', { ...request, signature: 'stale' }),
+    { error: 'The target changed while approval was pending. Take a fresh snapshot.' },
+    'rejects an action that no longer matches its approval',
+  );
+  document.elementFromPoint = () => get('cover');
+  assert.deepEqual(
+    run('act', { ...request, signature }),
+    { error: 'The element is covered or out of view.' },
+    'does not dispatch when the live hit test fails',
+  );
+  assert.equal(clicks, 0, 'failed checks leave the control untouched');
+  document.elementFromPoint = () => button;
+  assert.deepEqual(
+    run('act', { ...request, signature }),
+    { dispatched: true, observed: 'No immediate page change was observed.' },
+    'reports a click with no observed change',
+  );
+  assert.deepEqual(
+    run('act', { ...request, signature }),
+    { dispatched: true, observed: 'Page text, title, URL or control state changed.' },
+    'reports the title changed by the next click',
+  );
+  assert.equal(clicks, 2, 'each successful action dispatches one click');
+});
+
+test('synthetic Space and Enter activate the supported controls after key events', (t) => {
+  const { document, get, run, snapshot } = domPage(
+    t,
+    '<button id="button">Details</button><input id="choice" type="checkbox" aria-label="Choice"><a id="link" href="/more">More</a>',
+  );
+  const controls = snapshot().elements;
+  const eventTypes = ['keydown', 'keyup', 'click'];
+  const cases = [
+    { id: 'button', ref: controls[0].ref, key: 'Space', activates: true },
+    { id: 'choice', ref: controls[1].ref, key: 'Space', activates: true },
+    { id: 'link', ref: controls[2].ref, key: 'Enter', activates: true },
+    { id: 'link', ref: controls[2].ref, key: 'Space', activates: false },
+    { id: 'button', ref: controls[0].ref, key: 'ArrowDown', activates: false },
+  ];
+  for (const { id, ref, key, activates } of cases) {
+    const element = get(id);
+    document.elementFromPoint = () => element;
+    const events = [];
+    const record = (event) => {
+      events.push([event.type, event.key]);
+      if (event.type === 'click') event.preventDefault();
+    };
+    for (const type of eventTypes) element.addEventListener(type, record);
+    const request = { ref, key, action: 'press' };
+    const { signature } = run('inspect', request);
+    assert.equal(run('act', { ...request, signature }).dispatched, true, `dispatches ${key} on ${id}`);
+    const value = key === 'Space' ? ' ' : key;
+    assert.deepEqual(
+      events,
+      [['keydown', value], ['keyup', value], ...(activates ? [['click', undefined]] : [])],
+      `reports the DOM event order for ${key} on ${id}`,
+    );
+    for (const type of eventTypes) element.removeEventListener(type, record);
+  }
+});
+
+test('typing uses native input and textarea setters and reports page changes after the input event', (t) => {
+  const { document, get, run, snapshot } = domPage(
+    t,
+    '<input id="input" value="Before"><textarea id="textarea">Before</textarea><div id="editable" contenteditable="true">Draft</div>',
+  );
+  const editable = get('editable');
+  Object.defineProperty(editable, 'isContentEditable', { value: true });
+  const [input, textarea, draft] = snapshot().elements;
+  assert.deepEqual(
+    run('verify-ref', { ref: draft.ref, condition: 'value', value: 'Draft' }),
+    { matched: true },
+    'value verification reads a public editable text region',
+  );
+
+  const field = get('input');
+  const area = get('textarea');
+  let inputValue;
+  field.addEventListener('input', () => {
+    inputValue = field.value;
+    field.value = 'Replaced by page';
+  });
+  document.elementFromPoint = () => field;
+  const typeInput = { ref: input.ref, action: 'type', text: 'After' };
+  const inputApproval = run('inspect', typeInput);
+  assert.deepEqual(
+    run('act', { ...typeInput, signature: inputApproval.signature }),
+    { dispatched: true, verified: false, observed: 'No matching field value was observed.' },
+    'detects an input listener replacing the requested value',
+  );
+  assert.equal(inputValue, 'After', 'the native input value is set before dispatch');
+
+  document.elementFromPoint = () => area;
+  const typeArea = { ref: textarea.ref, action: 'type', text: 'Textarea update' };
+  const areaApproval = run('inspect', typeArea);
+  assert.deepEqual(
+    run('act', { ...typeArea, signature: areaApproval.signature }),
+    { dispatched: true, verified: true, observed: 'The field reflects the requested value.' },
+    'writes a textarea through its native value setter',
+  );
+  assert.equal(area.value, 'Textarea update', 'the textarea retains the requested value');
+  field.addEventListener('focus', () => field.setAttribute('aria-label', 'Changed field'));
+  document.elementFromPoint = () => field;
+  assert.deepEqual(
+    run('act', { ...typeInput, signature: inputApproval.signature }),
+    { error: 'Focus moved or the field changed before input.' },
+    'refuses to type if a focus handler changes the field identity',
+  );
+  assert.equal(field.value, 'Replaced by page', 'the failed focus check preserves the existing field value');
+});
+
+test('checkbox and select actions report if the requested state did not persist', (t) => {
+  const { document, get, run, snapshot } = domPage(
+    t,
+    `
+    <input type="checkbox" id="checkbox" aria-label="Option">
+    <select id="select"><option>First</option><option>Second</option></select>
+  `,
+  );
+  const [checkbox, select] = snapshot().elements;
+  const control = get('checkbox');
+  document.elementFromPoint = () => control;
+  const check = { ref: checkbox.ref, action: 'check', checked: true };
+  const approved = run('inspect', check);
+  control.addEventListener(
+    'click',
+    (event) => {
+      event.preventDefault();
+      control.remove();
+    },
+    { once: true },
+  );
+  assert.deepEqual(
+    run('act', { ...check, signature: approved.signature }),
+    { dispatched: true, checked: null, observed: 'The click ran. Check the page before trying another change.' },
+    'cannot verify the checked state of a control removed during the click',
+  );
+
+  const menu = get('select');
+  document.elementFromPoint = () => menu;
+  menu.addEventListener('change', () => {
+    menu.selectedIndex = 0;
+  });
+  const choose = { ref: select.ref, action: 'select', label: 'Second' };
+  const selection = run('inspect', choose);
+  assert.deepEqual(
+    run('act', { ...choose, signature: selection.signature }),
+    { dispatched: true, verified: false, observed: 'Selection changed after input.' },
+    'detects a listener undoing the option selection',
+  );
+});
