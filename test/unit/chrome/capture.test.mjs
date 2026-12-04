@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { captureTab, openTabCapture } from '../../../src/chrome/capture.js';
+import { acquireDebugger } from '../../../src/chrome/debugger-lease.js';
+import { createDialogTracker } from '../../../src/chrome/dialogs.js';
 import { createController } from '../../../src/core/controller/index.js';
 
 const scope = { tabId: 3, origin: 'https://fixture.test', documentId: 'fixture-document' };
@@ -334,4 +336,33 @@ test('full-page byte retries resize only masked pixels and reject an image that 
   assert.deepEqual(operations.filter(({ type }) => type === 'encode').map(({ options }) => options.quality),
     [0.58, 0.48, 0.48, 0.48, 0.48, 0.48, 0.48]);
   assert.equal(operations.at(-1).type, 'close');
+});
+
+test('a watched tab uses the same transport for standalone and borrowed masked capture', async (t) => {
+  fakeGraphics(t);
+  const { api } = fixture();
+  api.debugger.onEvent = { addListener() {} };
+  api.debugger.onDetach = { addListener() {} };
+  const attach = t.mock.method(api.debugger, 'attach');
+  const detach = t.mock.method(api.debugger, 'detach');
+  const dialogs = createDialogTracker(api, { onChange() {} });
+  t.after(() => dialogs.stop(scope.tabId));
+  await dialogs.watch({ ...scope, check: async () => {} });
+
+  const pointer = await acquireDebugger(api, { ...scope, kind: 'operation' });
+  try {
+    await assert.rejects(captureTab(api, scope), /current Chrome debugger activity/);
+    const borrowed = await captureTab(api, { ...scope, session: pointer });
+    assert.equal(borrowed.regionsMasked, 2);
+    await pointer.send('Input.dispatchMouseEvent');
+  } finally {
+    await pointer.close();
+  }
+  const standalone = await captureTab(api, scope);
+  assert.equal(standalone.regionsMasked, 2);
+  assert.equal(dialogs.status(scope.tabId).watching, true);
+  assert.equal(attach.mock.callCount(), 1);
+  assert.equal(detach.mock.callCount(), 0);
+  await dialogs.stop(scope.tabId);
+  assert.equal(detach.mock.callCount(), 1);
 });

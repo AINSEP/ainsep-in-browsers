@@ -1,53 +1,155 @@
-const leasesByApi = new WeakMap();
+const sessionsByApi = new WeakMap();
+const detachBound = new WeakSet();
+const busyMessage = 'Finish the current Chrome debugger activity on this tab first.';
+const endedMessage = 'The Chrome debugger session ended.';
 
-export async function acquireDebugger(api, { tabId, signal, beforeAbort }) {
-  signal?.throwIfAborted();
-  let leases = leasesByApi.get(api);
-  if (!leases) {
-    leases = new Set();
-    leasesByApi.set(api, leases);
-  }
-  if (leases.has(tabId)) throw new Error('Finish the current Chrome debugger activity on this tab first.');
+export function bindDebuggerDetach(api) {
+  if (detachBound.has(api)) return;
+  api.debugger.onDetach.addListener(({ tabId, sessionId }) => {
+    if (!sessionId) sessionsByApi.get(api)?.get(tabId)?.end();
+  });
+  detachBound.add(api);
+}
+
+function createSession(api, sessions, tabId) {
   const target = { tabId };
-  let closing;
+  const leases = new Map();
+  const standalone = !detachBound.has(api);
+  const session = { target, leases, ended: false, detaching: false, end };
+  function forget() {
+    if (standalone) api.debugger.onDetach?.removeListener(onDetach);
+    if (sessions.get(tabId) === session) sessions.delete(tabId);
+  }
+  function end() {
+    session.ended = true;
+    if (!session.detaching) forget();
+    for (const lease of leases.values()) lease.end();
+  }
+  function onDetach(source) {
+    if (source.tabId === tabId && !source.sessionId) end();
+  }
   async function detach() {
-    if (signal?.aborted && beforeAbort) {
-      let timeout;
-      try {
-        await Promise.race([
-          Promise.resolve().then(() => beforeAbort({ target })),
-          new Promise((resolve) => { timeout = setTimeout(resolve, 500); }),
-        ]);
-      } catch {} finally { clearTimeout(timeout); }
+    if (session.ended || session.detaching) return;
+    session.detaching = true;
+    try {
+      await session.ready;
+      if (!session.ended) await api.debugger.detach(target);
+    } catch {
+      // The attach may have failed or Chrome may already have detached.
+    } finally {
+      end();
+      forget();
     }
-    await api.debugger.detach(target).catch(() => {});
   }
-  const close = () => {
-    signal?.removeEventListener('abort', abort);
-    return closing ??= detach().finally(() => leases.delete(tabId));
-  };
-  const abort = () => { void close(); };
+  sessions.set(tabId, session);
+  if (standalone) api.debugger.onDetach?.addListener(onDetach);
+  session.ready = Promise.resolve()
+    .then(() => api.debugger.attach(target, '1.3'))
+    .catch((error) => {
+      end();
+      throw error;
+    });
+  session.detach = detach;
+  return session;
+}
+
+function canJoin({ leases, ended, detaching }, kind) {
+  if (ended || detaching || kind === 'exclusive') return false;
+  const compatible = leases.get(kind === 'watch' ? 'operation' : 'watch');
+  return compatible?.isActive() && !leases.has(kind);
+}
+
+async function runCleanup(api, session, cleanup) {
+  let timeout;
+  let cleaning = true;
   const send = (method, params) => {
-    signal?.throwIfAborted();
-    if (closing) throw new Error('The Chrome debugger session ended.');
-    return api.debugger.sendCommand(target, method, params);
+    if (!cleaning || session.ended) throw new Error(endedMessage);
+    return api.debugger.sendCommand(session.target, method, params);
   };
-  leases.add(tabId);
   try {
-    await api.debugger.attach(target, '1.3');
-  } catch (error) {
-    leases.delete(tabId);
-    throw error;
+    await Promise.race([
+      Promise.resolve().then(() =>
+        cleanup({ send, shared: [...session.leases.values()].some((lease) => lease.isActive()) }),
+      ),
+      new Promise((resolve) => {
+        timeout = setTimeout(resolve, 500);
+      }),
+    ]);
+  } catch {
+    // Cleanup may fail if the debugger or original document has gone away.
+  } finally {
+    cleaning = false;
+    clearTimeout(timeout);
   }
-  if (signal?.aborted) {
-    await close();
-    signal.throwIfAborted();
+}
+
+function createLease(api, session, kind, { signal, cleanup, onClose }) {
+  const { target, leases } = session;
+  let closed = false;
+  let closing;
+  let acquired = false;
+  function end() {
+    if (closed) return;
+    closed = true;
+    signal?.removeEventListener('abort', abort);
+    onClose?.();
   }
+  function close() {
+    closing ??= Promise.resolve().then(release);
+    end();
+    return closing;
+  }
+  function abort() {
+    void close();
+  }
+  async function release() {
+    if (cleanup && acquired && !session.ended) await runCleanup(api, session, cleanup);
+    leases.delete(kind);
+    if (leases.size === 0) await session.detach();
+  }
+  function check() {
+    signal?.throwIfAborted();
+    if (closed || session.ended) throw new Error(endedMessage);
+  }
+  function send(method, params) {
+    check();
+    return api.debugger.sendCommand(target, method, params);
+  }
+  async function open() {
+    try {
+      await session.ready;
+      check();
+      acquired = true;
+      return { send, check, close };
+    } catch (error) {
+      await close();
+      throw error;
+    }
+  }
+  const lease = { end, open, isActive: () => !closed };
+  leases.set(kind, lease);
   signal?.addEventListener('abort', abort, { once: true });
-  return { target, send, close };
+  return lease;
+}
+
+export async function acquireDebugger(api, { tabId, kind = 'exclusive', signal, cleanup, onClose }) {
+  signal?.throwIfAborted();
+  let sessions = sessionsByApi.get(api);
+  if (!sessions) {
+    sessions = new Map();
+    sessionsByApi.set(api, sessions);
+  }
+  const current = sessions.get(tabId);
+  if (current && !canJoin(current, kind)) throw new Error(busyMessage);
+  const session = current ?? createSession(api, sessions, tabId);
+  return createLease(api, session, kind, { signal, cleanup, onClose }).open();
 }
 
 export async function withDebugger(api, scope, perform) {
   const session = await acquireDebugger(api, scope);
-  try { return await perform(session); } finally { await session.close(); }
+  try {
+    return await perform(session);
+  } finally {
+    await session.close();
+  }
 }

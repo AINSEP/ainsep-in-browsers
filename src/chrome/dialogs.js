@@ -1,4 +1,4 @@
-import { acquireDebugger } from './debugger-lease.js';
+import { acquireDebugger, bindDebuggerDetach } from './debugger-lease.js';
 import { webUrl } from '../core/urls.js';
 
 const lifetimeMs = 90_000;
@@ -13,12 +13,18 @@ function display(text) {
 export function createDialogTracker(api, { onChange, setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout, newId = () => crypto.randomUUID() } = {}) {
   const active = new Map();
 
-  function stop(tabId) {
-    const watch = active.get(tabId);
-    if (!watch) return;
+  function forget(tabId, watch) {
+    if (active.get(tabId) !== watch) return;
     active.delete(tabId);
     clearTimer(watch.timer);
+    watch.listeners.clear();
     onChange();
+  }
+
+  function stop(tabId, watch = active.get(tabId)) {
+    if (!watch || active.get(tabId) !== watch) return;
+    forget(tabId, watch);
+    watch.abort.abort(new Error('The dialog watch was cancelled.'));
     return watch.lease?.close();
   }
 
@@ -36,19 +42,20 @@ export function createDialogTracker(api, { onChange, setTimeout: setTimer = setT
     return { result, close: () => watch.listeners.delete(listener) };
   }
 
-  bindDialogEvents(api, { active, onChange, newId, stop });
+  bindDebuggerDetach(api);
+  bindDialogEvents(api, { active, onChange, newId });
 
   return {
-    watch: (scope) => watchDialog(api, { active, onChange, stop, setTimer }, scope),
+    watch: (scope) => watchDialog(api, { active, onChange, forget, stop, setTimer }, scope),
     stop, observed, opening, respond: (...args) => respond({ active, onChange }, ...args),
     status: (tabId) => ({ watching: active.has(tabId), dialog: observed(tabId) ?? null, untrustedPageContent: true }),
   };
 }
 
-function bindDialogEvents(api, { active, onChange, newId, stop }) {
+function bindDialogEvents(api, { active, onChange, newId }) {
   api.debugger.onEvent.addListener((source, event, params) => {
     const watch = active.get(source.tabId);
-    if (!watch || source.sessionId) return;
+    if (!watch?.enabling || source.sessionId) return;
     if (event === 'Page.javascriptDialogOpening') {
       const type = String(params?.type ?? '');
       const message = display(params?.message);
@@ -69,8 +76,6 @@ function bindDialogEvents(api, { active, onChange, newId, stop }) {
       onChange();
     }
   });
-
-  api.debugger.onDetach.addListener(({ tabId }) => { void stop(tabId)?.catch(() => {}); });
 }
 
 async function respond({ active, onChange }, tabId, id, accept, input) {
@@ -87,26 +92,34 @@ async function respond({ active, onChange }, tabId, id, accept, input) {
   return { dispatched: true, type: dialog.type, accepted: accept };
 }
 
-async function watchDialog(api, { active, onChange, stop, setTimer }, { tabId, origin, check, signal }) {
+async function watchDialog(api, { active, onChange, forget, stop, setTimer }, { tabId, origin, check, signal }) {
   if (active.has(tabId)) return { watching: true };
   await check();
-  const state = { origin, listeners: new Set() };
+  signal?.throwIfAborted();
+  if (active.has(tabId)) return { watching: true };
+  const abort = new AbortController();
+  const lifetime = signal ? AbortSignal.any([signal, abort.signal]) : abort.signal;
+  const state = { origin, abort, listeners: new Set() };
   active.set(tabId, state);
   try {
-    const lease = await acquireDebugger(api, { tabId, signal });
+    const lease = await acquireDebugger(api, {
+      tabId, kind: 'watch', signal: lifetime,
+      onClose: () => forget(tabId, state),
+      cleanup: ({ send, shared }) => {
+        if (state.enabling && shared) return send('Page.disable');
+      },
+    });
     state.lease = lease;
-    if (active.get(tabId) !== state || signal?.aborted) {
-      await lease.close();
-      throw new Error('The dialog watch was cancelled.');
-    }
     await check();
+    lease.check();
+    state.enabling = true;
     await lease.send('Page.enable');
-    if (active.get(tabId) !== state) throw new Error('The dialog watch was cancelled.');
-    state.timer = setTimer(() => { void stop(tabId)?.catch(() => {}); }, lifetimeMs);
+    lease.check();
+    state.timer = setTimer(() => { void stop(tabId, state)?.catch(() => {}); }, lifetimeMs);
     onChange();
     return { watching: true, expiresInMs: lifetimeMs };
   } catch (error) {
-    if (active.get(tabId) === state) await stop(tabId);
+    await stop(tabId, state);
     throw error;
   }
 }

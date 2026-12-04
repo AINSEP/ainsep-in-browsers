@@ -17,7 +17,7 @@ function fixture(onCommand = () => {}) {
       async detach({ tabId }) { events.push({ detach: tabId }); },
       async sendCommand({ tabId }, method, params) {
         events.push({ tabId, method, params });
-        onCommand(params);
+        return onCommand(params);
       },
     },
   };
@@ -103,6 +103,28 @@ test('the click release is withheld when the approved target moves after the pre
   }), /Chrome may have received a button press\. The target moved/);
   assert.ok(!events.some(({ params }) => params?.type === 'mouseReleased'));
   assert.deepEqual(events.at(-1), { detach: 7 });
+});
+
+test('a navigation abort after the press still reports the possible button press', async () => {
+  const page = new AbortController();
+  const cancel = new AbortController();
+  const { driver } = fixture((params) => {
+    if (params?.type === 'mousePressed') page.abort(new Error('The page or session changed.'));
+  });
+  const signal = AbortSignal.any([page.signal, cancel.signal]);
+  await assert.rejects(driver.pointer({
+    tabId: 7, gesture: 'click', signal, cancelSignal: cancel.signal, check: async () => {}, start: async () => a,
+  }), /^Error: Chrome may have received a button press\. The page or session changed\. Inspect the page/);
+});
+
+test('the caller cancelling after the press rethrows its own reason', async () => {
+  const cancel = new AbortController();
+  const { driver } = fixture((params) => {
+    if (params?.type === 'mousePressed') cancel.abort(new Error('Stopped'));
+  });
+  await assert.rejects(driver.pointer({
+    tabId: 7, gesture: 'click', signal: cancel.signal, cancelSignal: cancel.signal, check: async () => {}, start: async () => a,
+  }), /^Error: Stopped$/);
 });
 
 test('native click checks the effective control and known navigation before dispatch', () => {
@@ -378,4 +400,31 @@ function runPageProbe(probeFunction, file, environment) {
     if (probe && counters) environment[probe] = () => counters;
   }
   return runInNewContext(`(${source})(operation)`, environment);
+}
+
+for (const input of ['keyboard', 'pointer']) {
+  test(`native ${input} reports a queued dialog while Chrome still owes a command reply`, async () => {
+    const opening = Promise.withResolvers();
+    const command = Promise.withResolvers();
+    const receiptEvent = { result: opening.promise, close() {} };
+    const { events, driver } = fixture((params) => {
+      if (params?.code === 'Tab' || params?.type === 'mousePressed') {
+        opening.resolve();
+        return command.promise;
+      }
+    });
+    const scope = { tabId: 7, check: async () => {} };
+    const result = input === 'keyboard'
+      ? driver.keyboard({ ...scope, key: 'Tab', shift: true, opening: receiptEvent, prepare: async () => {}, verify: async () => {} })
+      : driver.pointer({ ...scope, gesture: 'double', start: async () => a, dialogOpening: () => receiptEvent });
+    assert.deepEqual(await result, {
+      dispatched: 'queued', requiresDialog: true,
+      observed: `A JavaScript dialog opened during ${input} input. Handle it before continuing.`,
+    });
+    assert.deepEqual(events.at(-1), { detach: 7 });
+    const beforeReply = events.length;
+    command.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(events.length, beforeReply, 'late settlement cannot dispatch more input');
+  });
 }

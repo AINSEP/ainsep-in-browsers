@@ -81,6 +81,7 @@ export async function documentScope(context, owner, tabId) {
   if (!frame?.documentId || frame.url !== url.href)
     throw new Error('The page is still changing. Try again once it loads.');
   const refs = state.refs;
+  const documentSignal = state.documentAbort.signal;
   async function check() {
     const current = await getShared(context, owner, tabId);
     const frames = await browser.frames(tabId);
@@ -102,7 +103,7 @@ export async function documentScope(context, owner, tabId) {
     }
   }
   await check();
-  return { tabId, origin: url.origin, href: url.href, documentId: frame.documentId, check };
+  return { tabId, origin: url.origin, href: url.href, documentId: frame.documentId, documentSignal, check };
 }
 
 export async function frameScope(context, owner, tabId, target, preparedScope) {

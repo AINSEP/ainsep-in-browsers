@@ -21,6 +21,7 @@ export function release(context, tabId) {
   const { tabs, onInvalidated, onChange } = context;
   const state = tabs.get(tabId);
   if (!tabs.delete(tabId)) return;
+  state.documentAbort.abort(new Error('The tab was released.'));
   clearPicture(context, state);
   onInvalidated(tabId, 'released');
   cancelTabApprovals(context, tabId);
@@ -89,7 +90,15 @@ export async function share(context, { tabId, origin, owner, panel, transfer }, 
   if (!clients.has(owner) || (owner !== panel && !requests.has(owner))) throw new Error('The connection closed.');
   release(context, tabId);
   context.paused = false;
-  tabs.set(tabId, { owner, origin, refs: new Map(), files: new Map(), embeds: new Map(), framesRevision: 0 });
+  tabs.set(tabId, {
+    owner,
+    origin,
+    refs: new Map(),
+    files: new Map(),
+    embeds: new Map(),
+    framesRevision: 0,
+    documentAbort: new AbortController(),
+  });
   requests.delete(owner);
   record(context, `Shared ${url.origin} with ${clients.get(owner)}.`);
   return true;
@@ -104,6 +113,7 @@ export function tabChanged(context, tabId, change) {
     record(context, 'Released a tab that moved to a different site.');
     return;
   }
+  invalidateDocument(state);
   state.refs = new Map();
   clearPicture(context, state);
   onInvalidated(tabId, 'navigating');
@@ -116,7 +126,10 @@ export function frameChanged(context, { tabId, frameId, documentId }) {
   const state = tabs.get(tabId);
   if (!state) return;
   state.framesRevision++;
-  if (frameId === 0) clearPicture(context, state);
+  if (frameId === 0) {
+    invalidateDocument(state);
+    clearPicture(context, state);
+  }
   for (const [id, grant] of state.embeds) {
     if (frameId === 0 ? grant.rootDocumentId !== documentId : grant.frameId === frameId && id !== documentId)
       state.embeds.delete(id);
@@ -128,6 +141,11 @@ export function frameChanged(context, { tabId, frameId, documentId }) {
     state.refs = new Map();
   }
   onChange();
+}
+
+function invalidateDocument(state) {
+  state.documentAbort.abort(new Error('The page or session changed.'));
+  state.documentAbort = new AbortController();
 }
 
 export async function attachFiles(context, tabId, origin, files) {
