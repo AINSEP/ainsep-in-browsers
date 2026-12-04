@@ -11,7 +11,7 @@ From a source checkout, run `npm ci` and `npm run build:dev` before loading eith
 1. Open `chrome://extensions` and enable Developer mode.
 2. Choose **Load unpacked** and select `dist/chrome` from a checkout or `apps/chrome-extension` from the extracted portable ZIP.
 3. Open an HTTP or HTTPS page, open Ainsep from the Chrome toolbar, and share the tab.
-4. Open the toolbar action. **Chat** opens first. The key icon configures a model and API key, and **Settings → External agents** connects the local companion.
+4. Open the toolbar action. **Chat** opens first. The companion status and **Connect companion** sit at the top of the sidebar, **Activity** lists recent tab shares, releases and agent actions, the key icon configures a model and API key, and **Settings** holds the current tab, visual recording in Chrome, workflows and the companion profile.
 
 The [extension guide](docs/extension.md) describes the sidebar, browser actions, and workflows. The [companion guide](docs/companion.md) covers connecting DoItForMe, Claude Code, Codex, and other local MCP clients. On macOS and Linux, the companion uses Node.js 22 or later.
 
@@ -45,7 +45,7 @@ Set up the companion first. In each client, use the absolute path to your Node.j
 agy mcp add ainsep -- /absolute/path/to/node "/absolute/path/to/ainsep-in-browsers/src/companion/ainsep.mjs" mcp
 ```
 
-In **Settings → External agents**, choose **Connect companion**, then ask your agent to request a tab. Review the requested tab in the sidebar and share it when prompted. Each agent session receives its own tab grant.
+At the top of the sidebar, choose **Connect companion**, then ask your agent to request a tab. Review the requested tab in the sidebar and share it when prompted. Each agent session receives its own tab grant.
 For Firefox, add `"--browser", "firefox"` after `"mcp"` in the client arguments.
 
 ## Build and verify from source

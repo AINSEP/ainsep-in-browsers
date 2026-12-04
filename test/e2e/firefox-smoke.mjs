@@ -189,21 +189,26 @@ try {
   assert.equal(await ui(`['#prompt-form', '#prompt', '#messages', '#send'].every(selector =>
     document.querySelector('#pane-chat').querySelector(selector))`), true);
   await ui("document.getElementById('chat-tab').focus(); true");
-  await protocol.send('input.performActions', { context: panel, actions: [{ type: 'key', id: 'tab-navigation', actions: [
+  const arrowRight = () => protocol.send('input.performActions', { context: panel, actions: [{ type: 'key', id: 'tab-navigation', actions: [
     { type: 'keyDown', value: '\uE014' }, { type: 'keyUp', value: '\uE014' },
   ] }] });
+  await arrowRight();
+  await assertPane('activity');
+  assert.equal(await ui('document.activeElement.id'), 'activity-tab');
+  await arrowRight();
   await assertPane('credentials');
   assert.equal(await ui('document.activeElement.id'), 'credentials-tab');
   assert.equal(await ui(`document.querySelector('#pane-credentials #key')?.type === 'password'
     && ['#provider', '#model', '#endpoint', '#model-form'].every(selector =>
       document.querySelector('#pane-credentials').querySelector(selector))`), true);
   await openPane('settings');
-  assert.equal(await ui(`['#agent-settings', '#connect', '#companion-profile', '#share', '#inspect'].every(selector =>
+  assert.equal(await ui(`['#agent-settings', '#companion-profile', '#share', '#inspect'].every(selector =>
     document.querySelector('#pane-settings').querySelector(selector))
+    && ['#connect', '#connection-status', '#stop'].every(selector => document.querySelector('.app-header').querySelector(selector))
     && !document.querySelector('#requests').closest('[role=tabpanel]')
     && !document.querySelector('#reviews').closest('[role=tabpanel]')`), true);
   await ui("document.querySelector('#agent-settings').open = true; true");
-  console.log('Firefox sidebar opens to Chat and exposes API key and Settings in separate tabs.');
+  console.log('Firefox sidebar opens to Chat, keeps the companion in the header, and exposes Activity, API key and Settings in separate tabs.');
   const scope = JSON.parse(await ui(`(async () => {
     const tab = (await browser.tabs.query({})).find(candidate => candidate.url === ${JSON.stringify(site)});
     const frames = await browser.webNavigation.getAllFrames({ tabId: tab.id });

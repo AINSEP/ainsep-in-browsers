@@ -154,9 +154,12 @@ test('sidebar tabs wrap on arrow keys and refresh preserves a focused profile ed
   renderStatus({ activity: [], nativeStatus: 'Connected', nativeEnabled: true, companionProfile: 'saved' }, controls);
   assert.equal(profile.value, 'typing', 'preserve the focused input');
   assert.equal($('save-companion-profile').disabled, true, 'disable profile edits while connected');
-  assert.equal($('connection-light').dataset.connected, 'true', 'render the connected status');
+  assert.equal($('connection-light').dataset.state, 'connected', 'render the connected status');
+  renderStatus({ activity: [], nativeStatus: 'Reconnecting…', nativeEnabled: true }, controls);
+  assert.equal($('connection-light').dataset.state, 'pending', 'render an enabled companion that is not connected yet');
   controls.document.activeElement = null;
   renderStatus({ activity: [], nativeStatus: 'Disconnected', nativeEnabled: false }, controls);
+  assert.equal($('connection-light').dataset.state, 'off', 'render a disconnected companion');
   assert.equal(profile.disabled, true, 'disable the profile while storage is unavailable');
   renderStatus(
     { activity: [], nativeStatus: 'Disconnected', nativeEnabled: false, companionProfile: 'saved' },
@@ -164,4 +167,19 @@ test('sidebar tabs wrap on arrow keys and refresh preserves a focused profile ed
   );
   assert.equal(profile.value, 'saved', 'show the saved profile once the input is no longer focused');
   assert.equal(profile.disabled, false, 'enable edits after disconnect');
+});
+
+test('activity entries render a machine-readable time beside the message', () => {
+  const { $, controls } = fixture();
+  const at = Date.UTC(2026, 0, 2, 3, 4, 5);
+  renderStatus(
+    { activity: [{ at, message: 'Tab shared' }], nativeStatus: 'Disconnected', nativeEnabled: false },
+    controls,
+  );
+  const [item] = $('activity').children;
+  const [time, text] = item.children;
+  assert.equal(time.className, 'activity-time');
+  assert.equal(time.dateTime, '2026-01-02T03:04:05.000Z');
+  assert.equal(time.textContent, new Date(at).toLocaleTimeString());
+  assert.equal(text.textContent, 'Tab shared');
 });
