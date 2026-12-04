@@ -100,7 +100,7 @@ export function operateOnDocument(operation) {
       if (node.nodeType !== 3) continue;
       const parent = composedParent(node);
       if (!parent || closestComposed(parent, privateText) || (!allowHidden && !displayAllowed(parent))) continue;
-      value += ' ' + (node.nodeValue ?? '').slice(0, 320);
+      value += ' ' + node.nodeValue.slice(0, 320);
     }
     return value.trim();
   }
@@ -182,7 +182,7 @@ export function operateOnDocument(operation) {
 
   function needsManualAction(label) {
     // Zero-width characters could otherwise split a phrase that still reads as one.
-    label = String(label ?? '').replace(/[\u200B-\u200D\u2060\uFEFF]/g, '');
+    label = label.replace(/[\u200B-\u200D\u2060\uFEFF]/g, '');
     return /\b(pay now|buy now|place order|send money|(?:confirm|make|submit) (?:a )?payment|(?:confirm|complete) (?:purchase|checkout)|grant access|authorize app)\b/i.test(label);
   }
 
