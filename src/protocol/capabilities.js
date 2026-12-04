@@ -11,6 +11,7 @@ const capabilities = {
       'browser_select', 'browser_check', 'browser_navigate', 'browser_history', 'browser_tab', 'browser_batch',
       'browser_list_attachments', 'browser_upload', 'browser_download', 'browser_handoff', 'browser_verify',
       'browser_page_metrics', 'browser_fill_form', 'browser_extract', 'browser_page_text', 'browser_resize',
+      'browser_read_page',
     ]),
     unavailableTool: 'This tool is unavailable in Firefox.',
     unavailableInputMode: 'This native input mode is unavailable in Firefox.',

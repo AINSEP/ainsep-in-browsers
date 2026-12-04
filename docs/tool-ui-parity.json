@@ -154,5 +154,9 @@
   {
     "tool": "browser_mouse",
     "ui": "Use the mouse or trackpad on the page to click, double-click, right-click, hover, drag or scroll at that position."
+  },
+  {
+    "tool": "browser_read_page",
+    "ui": "Open the browser's developer tools on the page and read its accessibility tree in the Accessibility pane or panel."
   }
 ]

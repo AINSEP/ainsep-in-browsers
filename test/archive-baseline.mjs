@@ -40,6 +40,8 @@ const sharedAdditions = [
   'core/controller/reads.js',
   'core/controller/scopes.js',
   'core/controller/sessions.js',
+  // Added for the accessibility tree read.
+  'core/controller/tree.js',
   'core/frame-chain.js',
   // Added after the Phase 1 baseline: Chrome's extensions page uses a 48 px icon.
   'core/icons/48.png',

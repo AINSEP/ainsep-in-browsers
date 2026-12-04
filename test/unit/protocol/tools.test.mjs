@@ -146,3 +146,26 @@ test('coordinate mouse input takes an end only for a drag and a direction only f
     });
   }
 });
+
+test('page tree reads choose one start and continue with only a cursor', () => {
+  const cursor = `${snapshotId}:12`;
+  const plain = { tabId, filter: 'interactive', depth: 100, frameId: 0 };
+  assert.equal(validateCall('browser_read_page', plain), plain, 'a frame read accepts a filter and the deepest depth');
+  assert.deepEqual(validateCall('browser_read_page', { tabId, ref }), { tabId, ref }, 'an element read is valid');
+  assert.deepEqual(validateCall('browser_read_page', { tabId, cursor }), { tabId, cursor }, 'a cursor alone is valid');
+  assert.throws(() => validateCall('browser_read_page', { tabId, ref, frameId: 0 }), {
+    message: 'Choose an element or a frame to read.',
+  });
+  for (const extra of [{ depth: 2 }, { ref }, { filter: 'all' }]) {
+    assert.throws(() => validateCall('browser_read_page', { tabId, cursor, ...extra }), {
+      message: 'Continue a page read with only its cursor.',
+    });
+  }
+  for (const [key, value] of [
+    ['cursor', `${snapshotId}:0`],
+    ['depth', 101],
+    ['filter', 'text'],
+  ]) {
+    assert.throws(() => validateCall('browser_read_page', { tabId, [key]: value }), { message: `Invalid ${key}.` });
+  }
+});

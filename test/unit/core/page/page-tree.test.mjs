@@ -1,0 +1,266 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { JSDOM } from 'jsdom';
+import { operateOnDocument } from '../../../../src/core/page/page.js';
+import { globals } from '../../../fixtures/panel-dom.mjs';
+
+const origin = 'https://fixture.test';
+const readId = '00000000-0000-4000-8000-000000000001';
+
+function treePage(t, markup) {
+  const { window } = new JSDOM(markup, { url: `${origin}/start`, pretendToBeVisual: true });
+  const { document } = window;
+  // jsdom has no layout, so give rendered elements a nonzero box for visibility checks.
+  const box = { left: 1, top: 1, right: 9, bottom: 9, width: 8, height: 8 };
+  window.Element.prototype.getClientRects = () => [box];
+  const bindings = {
+    window,
+    document,
+    location: window.location,
+    getComputedStyle(element) {
+      // jsdom can leave computed visibility empty, so supply the browser's default for visibility checks.
+      const { visibility, opacity, display } = window.getComputedStyle(element);
+      return { visibility: visibility || 'visible', opacity, display };
+    },
+    // jsdom has no extension API, so expose no closed roots through the Chrome API shape.
+    chrome: { dom: { openOrClosedShadowRoot: () => null } },
+    __ainsepDocumentNodes: undefined,
+    __ainsepTreeRead: undefined,
+  };
+  for (const name of [
+    'HTMLElement',
+    'HTMLInputElement',
+    'HTMLTextAreaElement',
+    'HTMLButtonElement',
+    'HTMLSelectElement',
+    'HTMLOptionElement',
+  ]) {
+    bindings[name] = window[name];
+  }
+  globals(t, bindings);
+  t.after(() => window.close());
+  const read = (options = {}) =>
+    operateOnDocument({ kind: 'read-tree', origin, snapshotId: readId, filter: 'all', ...options });
+  return { document, read, get: (id) => document.getElementById(id) };
+}
+
+// jsdom omits isContentEditable, so mark editable hosts the way a browser reports them.
+function editable(element) {
+  Object.defineProperty(element, 'isContentEditable', { value: true });
+}
+
+test('a page tree read reports roles, names, values, states, levels and links with action references', (t) => {
+  const { read, get } = treePage(
+    t,
+    `<title>  Fixture
+      page </title>
+    <nav aria-label="Main"><ul><li><a id="home" href="/home">Home <b>page</b></a></li></ul></nav>
+    <h2 id="title">Heading <span>text</span></h2>
+    <div role="heading">Plain heading</div>
+    <p>Intro <b>bold</b> words</p>
+    <!-- a comment -->
+    <script>ignored()</script>
+    <label for="name">Name</label><input id="name" value="Ada" required>
+    <input id="agree" type="checkbox" checked>
+    <input type="range" aria-label="Volume" value="4">
+    <select id="size" aria-label="Size"><option>Small</option><option selected>Large</option></select>
+    <textarea id="notes" aria-labelledby="title">Notes text</textarea>
+    <div id="editor" contenteditable="true">Draft <b>words</b></div>
+    <button aria-expanded="true">Open</button>
+    <button aria-expanded="false" disabled>Closed</button>
+    <details open><summary>More</summary>Details body</details>
+    <details><summary>Less</summary></details>
+    <div role="option" aria-selected="true" aria-disabled="true" aria-level="2">Picked</div>
+    <div role="slider" aria-valuetext="Loud" aria-valuenow="9" tabindex="0">Level</div>
+    <div role="spinbutton" aria-valuenow="3" tabindex="0" aria-required="true"></div>
+    <progress value="5" max="10"></progress><progress></progress><meter value="2"></meter>
+    <div role="progressbar" aria-label="Busy"></div>
+    <img alt=""><img alt="Logo"><img src="pixel.png" title="Pixel">
+    <input placeholder="Search here">
+    <a name="anchor" aria-label="Anchor"><span aria-label="Badge">New</span> arrival</a>
+    <span style="display:none">Gone</span><span hidden>Hidden</span><span aria-hidden="true">Muted</span>
+    <span style="visibility:hidden">Invisible</span>
+    <section><p>Section text</p></section>
+    <div role="presentation">Shown</div>
+    <custom-host id="host"><span slot="label">Slotted</span></custom-host>
+    <iframe title="Embedded"></iframe>`,
+  );
+  const host = get('host');
+  host.attachShadow({ mode: 'open' }).innerHTML = '<button>Shadow <slot name="label"></slot></button>';
+  editable(get('editor'));
+  for (const child of get('editor').querySelectorAll('*')) editable(child);
+  get('name').focus();
+  const { tree, refs, nodeCount, title, nextOffset, truncated } = read();
+  assert.equal(title, 'Fixture page');
+  assert.equal(nextOffset, undefined);
+  assert.equal(truncated, undefined);
+  // References are checked separately, so compare the rest of each node.
+  const strip = (nodes) =>
+    nodes.map(({ children, ...node }) => {
+      delete node.ref;
+      return { ...node, ...(children && { children: strip(children) }) };
+    });
+  assert.deepEqual(strip(tree), [
+    {
+      role: 'navigation',
+      name: 'Main',
+      children: [
+        {
+          role: 'list',
+          children: [{ role: 'listitem', children: [{ role: 'link', name: 'Home page', href: `${origin}/home` }] }],
+        },
+      ],
+    },
+    { role: 'heading', name: 'Heading text', level: 2 },
+    { role: 'heading', name: 'Plain heading' },
+    { role: 'text', name: 'Intro bold words' },
+    { role: 'text', name: 'Name' },
+    { role: 'textbox', name: 'Name', value: 'Ada', state: { focused: true, required: true } },
+    { role: 'checkbox', state: { checked: true } },
+    { role: 'slider', name: 'Volume', value: '4' },
+    {
+      role: 'combobox',
+      name: 'Size',
+      value: 'Large',
+      children: [
+        { role: 'option', name: 'Small' },
+        { role: 'option', name: 'Large', state: { selected: true } },
+      ],
+    },
+    { role: 'textbox', name: 'Heading text', value: 'Notes text' },
+    { role: 'textbox', value: 'Draft words' },
+    { role: 'button', name: 'Open', state: { expanded: true } },
+    { role: 'button', name: 'Closed', state: { expanded: false, disabled: true } },
+    {
+      role: 'group',
+      children: [
+        { role: 'button', name: 'More', state: { expanded: true } },
+        { role: 'text', name: 'Details body' },
+      ],
+    },
+    { role: 'group', children: [{ role: 'button', name: 'Less', state: { expanded: false } }] },
+    { role: 'option', name: 'Picked', level: 2, state: { disabled: true, selected: true } },
+    { role: 'slider', value: 'Loud', children: [{ role: 'text', name: 'Level' }] },
+    { role: 'spinbutton', value: '3', state: { required: true } },
+    { role: 'progressbar', value: '5' },
+    { role: 'progressbar' },
+    { role: 'meter', value: '2' },
+    { role: 'progressbar', name: 'Busy' },
+    { role: 'img', name: 'Logo' },
+    { role: 'img', name: 'Pixel' },
+    { role: 'textbox', name: 'Search here' },
+    {
+      role: 'generic',
+      name: 'Anchor',
+      children: [
+        { role: 'generic', name: 'Badge', children: [{ role: 'text', name: 'New' }] },
+        { role: 'text', name: 'arrival' },
+      ],
+    },
+    { role: 'text', name: 'Section text' },
+    { role: 'text', name: 'Shown' },
+    { role: 'button', name: 'Shadow Slotted' },
+    { role: 'iframe', name: 'Embedded' },
+  ]);
+  assert.equal(nodeCount, 42);
+  const actionable = ['home', 'name', 'agree'].map((id) => get(id));
+  for (const [index, element] of actionable.entries()) {
+    const ref = `${readId}:${index + 1}`;
+    assert.equal(refs[index], ref, 'number references in reading order');
+    assert.equal(globalThis.__ainsepDocumentNodes.get(ref).el, element, 'register the element for the action tools');
+  }
+  assert.equal(
+    tree[0].children[0].children[0].children[0].ref,
+    refs[0],
+    'nested actionable nodes carry their reference',
+  );
+  assert.equal(refs.length, 16, 'every rendered actionable element has a reference');
+});
+
+test('a page tree read filters actionable elements, limits depth and starts at a referenced element', (t) => {
+  const { read, get } = treePage(
+    t,
+    `<main>Lead<h1>Title</h1><form aria-label="Login"><input id="user"><button style="opacity:0">Hidden</button>
+      <div aria-label="Group">Plain <a href="/next" id="next">Next</a></div></form></main>`,
+  );
+  const interactive = read({ filter: 'interactive' });
+  assert.deepEqual(
+    interactive.tree.map(({ role, name, ref }) => [role, name, Boolean(ref)]),
+    [
+      ['textbox', undefined, true],
+      ['button', 'Hidden', false],
+      ['link', 'Next', true],
+    ],
+    'keep only actionable elements and give references only to visible ones',
+  );
+  const shallow = read({ depth: 1 });
+  assert.deepEqual(shallow.tree, [{ role: 'main' }], 'stop at the requested depth');
+  const two = read({ depth: 2 });
+  assert.deepEqual(
+    two.tree[0].children.map(({ role, name }) => [role, name]),
+    [
+      ['text', 'Lead'],
+      ['heading', 'Title'],
+      ['form', 'Login'],
+    ],
+    'include text and elements down to the requested depth',
+  );
+  const nextRef = interactive.refs[1];
+  assert.equal(globalThis.__ainsepDocumentNodes.get(nextRef).el, get('next'));
+  const subtree = read({ ref: nextRef, snapshotId: '00000000-0000-4000-8000-000000000009' });
+  assert.deepEqual(subtree.tree, [
+    { ref: '00000000-0000-4000-8000-000000000009:1', role: 'link', name: 'Next', href: `${origin}/next` },
+  ]);
+  assert.equal(globalThis.__ainsepDocumentNodes.get(nextRef).el, get('next'), 'keep earlier references valid');
+  assert.deepEqual(read({ ref: `${readId}:999` }), {
+    error: 'This reference is no longer available. Take a fresh snapshot.',
+  });
+  get('next').remove();
+  assert.deepEqual(read({ ref: nextRef }), { error: 'This reference is no longer available. Take a fresh snapshot.' });
+});
+
+test('a long page tree read continues from a cursor with its ancestors and caps single strings', (t) => {
+  const items = Array.from({ length: 30 }, (_, index) => `<li>${String(index).padEnd(6000, '"')}</li>`).join('');
+  const { read } = treePage(t, `<nav aria-label="Pages"><ul>${items}</ul></nav><p>${'x'.repeat(12_000)}</p>`);
+  const first = read();
+  assert.equal(first.nodeCount, 63);
+  assert.ok(first.nextOffset > 2 && first.nextOffset < 63, 'stop before the byte budget');
+  const reply = JSON.stringify(first);
+  assert.ok(reply.length + JSON.stringify(reply).length < 256 * 1024, 'both reply copies fit in one message');
+  const pages = [first];
+  for (let page = pages.at(-1); page.nextOffset; page = pages.at(-1)) {
+    pages.push(read({ snapshotId: readId.replace('1', '2'), cursor: { id: readId, offset: page.nextOffset } }));
+  }
+  assert.ok(pages.length >= 3, 'a long read spans several pages');
+  const second = pages[1];
+  assert.equal(second.tree[0].role, 'navigation');
+  assert.equal(second.tree[0].continued, true, 'repeat ancestors from the earlier page as continued nodes');
+  assert.deepEqual(Object.keys(second.tree[0].children[0]), ['role', 'continued', 'children']);
+  const last = pages.at(-1);
+  assert.equal(last.truncated, true, 'flag strings cut to the single node limit');
+  assert.equal(last.tree.at(-1).name.length, 10_000);
+  assert.equal(last.nextOffset, undefined);
+  assert.deepEqual(read({ cursor: { id: readId, offset: 63 } }), {
+    error: 'This page read expired. Read the page again without a cursor.',
+  });
+  assert.match(read({ cursor: { id: 'other', offset: 1 } }).error, /expired/);
+  globalThis.__ainsepDocumentNodes = new Map();
+  assert.match(read({ cursor: { id: readId, offset: 1 } }).error, /expired/, 'a snapshot replaced the registry');
+});
+
+test('a page tree read starts a new page once it has numbered the most references an id allows', (t) => {
+  const { read } = treePage(t, '<button></button>'.repeat(1000));
+  globalThis.__ainsepDocumentNodes = new Map([['earlier', {}]]);
+  const first = read({ snapshotId: 'r' });
+  assert.equal(first.refs.length, 999);
+  assert.equal(first.nextOffset, 999);
+  assert.equal(globalThis.__ainsepDocumentNodes.has('earlier'), true, 'add to the existing registry');
+  const second = read({ snapshotId: 's', cursor: { id: 'r', offset: 999 } });
+  assert.deepEqual(second.refs, ['s:1']);
+  assert.deepEqual(second.tree, [{ ref: 's:1', role: 'button' }]);
+});
+
+test('an empty page tree read returns no nodes', (t) => {
+  const { read } = treePage(t, '<div style="display:none"><button>Hidden</button></div>');
+  assert.deepEqual(read(), { title: '', tree: [], refs: [], nodeCount: 0 });
+});

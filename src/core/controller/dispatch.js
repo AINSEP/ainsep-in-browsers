@@ -9,6 +9,7 @@ import { pageText, resize } from './page-tools.js';
 import { extract, find, pageMetrics, readElement, snapshot, verify, waitForPage } from './reads.js';
 import { assertNoObservedDialog } from './scopes.js';
 import { getShared, handoff, listAttachments, release, releaseIfCurrent, requestTab } from './sessions.js';
+import { readPage } from './tree.js';
 
 const tabTools = Object.freeze({
   browser_screenshot: screenshot,
@@ -32,6 +33,7 @@ const tabTools = Object.freeze({
   browser_resize: resize,
   browser_keyboard: keyboardInput,
   browser_mouse: mouseInput,
+  browser_read_page: readPage,
 });
 
 export async function call(context, owner, { name, args, signal, checkpoint }) {

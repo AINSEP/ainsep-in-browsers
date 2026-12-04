@@ -113,6 +113,8 @@ function verifyOptional(ports) {
   assert.equal(typeof ports.diagnostics === 'function', tools.has('browser_diagnostics'));
   assert.equal(typeof ports.recording?.create === 'function', tools.has('browser_screenshot'));
   assert.equal(typeof ports.files.exportPdf === 'function', tools.has('browser_pdf'));
+  // The page tree read runs through the required page port, so every browser that can run page code advertises it.
+  assert.equal(typeof ports.browser.runInPage === 'function', tools.has('browser_read_page'));
   verifyDevtools(ports.devtools, tools);
 }
 
