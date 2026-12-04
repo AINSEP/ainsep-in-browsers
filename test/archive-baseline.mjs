@@ -34,6 +34,8 @@ const sharedAdditions = [
   'core/controller/devtools.js',
   'core/controller/dispatch.js',
   'core/controller/native-tools.js',
+  // Added for the page text and window resize tools.
+  'core/controller/page-tools.js',
   'core/controller/reads.js',
   'core/controller/scopes.js',
   'core/controller/sessions.js',
@@ -42,6 +44,7 @@ const sharedAdditions = [
   'core/icons/48.png',
   // Phase 1.6 split the sidebar rendering out of panel-core.js.
   'core/panel/panel-render.js',
+  'core/page/page-text.js',
   'core/panel-router.js',
   'core/ports.js',
   'core/urls.js',

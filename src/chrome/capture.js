@@ -14,6 +14,8 @@ async function maskRegions(api, { tabId, documentId }, options) {
 }
 
 const maxFullPageImageDimension = 2200;
+// Output pixels of padding around each mask cover antialiased field edges.
+const maskPadding = 4;
 
 function fullPageClip({ documentSize, x, y, width, height, pixelRatio }) {
   const pageWidth = documentSize?.width;
@@ -98,36 +100,44 @@ function verifyFullPageImage(bitmap, clip, pixelRatio) {
   }
 }
 
-function overlapsCrop({ left, top, right, bottom }, pixels) {
-  return !pixels || (left < pixels.right && top < pixels.bottom && right > pixels.left && bottom > pixels.top);
+function overlapsCanvas({ left, top, right, bottom }, canvas) {
+  return left < canvas.width && top < canvas.height && right > 0 && bottom > 0;
+}
+
+// The bitmap pixels to keep: the whole capture, or the clamped region cropped before any downscaling.
+function sourcePixels(bitmap, clip, clipped) {
+  const density = { xScale: bitmap.width / clip.width, yScale: bitmap.height / clip.height };
+  const pixels = clipped ? cropPixels(clipped, bitmap, density)
+    : { left: 0, top: 0, right: bitmap.width, bottom: bitmap.height };
+  return { ...density, ...pixels, width: pixels.right - pixels.left, height: pixels.bottom - pixels.top };
 }
 
 function drawMaskedImage(bitmap, { fullPage, before, clip, clipped }) {
   if (fullPage) verifyFullPageImage(bitmap, clip, before.pixelRatio);
+  // A viewport image or region keeps at most 900 pixels on its long edge. Cropping first lets a small region keep its
+  // native pixels instead of shrinking with the whole viewport.
   const maxDimension = fullPage ? maxFullPageImageDimension : 900;
-  const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
-  let canvas = new OffscreenCanvas(Math.ceil(bitmap.width * scale), Math.ceil(bitmap.height * scale));
+  const source = sourcePixels(bitmap, clip, clipped);
+  const scale = Math.min(1, maxDimension / Math.max(source.width, source.height));
+  const canvas = new OffscreenCanvas(Math.ceil(source.width * scale), Math.ceil(source.height * scale));
   const context = canvas.getContext('2d');
-  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  const xScale = canvas.width / clip.width;
-  const yScale = canvas.height / clip.height;
-  const pixels = clipped && cropPixels(clipped, canvas, { xScale, yScale });
+  context.drawImage(bitmap, source.left, source.top, source.width, source.height, 0, 0, canvas.width, canvas.height);
+  const xRatio = canvas.width / source.width;
+  const yRatio = canvas.height / source.height;
+  const xScale = source.xScale * xRatio;
+  const yScale = source.yScale * yRatio;
+  const xShift = source.left * xRatio;
+  const yShift = source.top * yRatio;
   let regionsMasked = 0;
   context.fillStyle = '#14201e';
   for (const [x, y, width, height] of before.rects) {
-    const left = Math.floor(x * xScale) - 4;
-    const top = Math.floor(y * yScale) - 4;
-    const right = Math.ceil((x + width) * xScale) + 4;
-    const bottom = Math.ceil((y + height) * yScale) + 4;
+    const left = Math.floor(x * xScale - xShift) - maskPadding;
+    const top = Math.floor(y * yScale - yShift) - maskPadding;
+    const right = Math.ceil((x + width) * xScale - xShift) + maskPadding;
+    const bottom = Math.ceil((y + height) * yScale - yShift) + maskPadding;
+    if (clipped && !overlapsCanvas({ left, top, right, bottom }, canvas)) continue;
     context.fillRect(left, top, right - left, bottom - top);
-    if (overlapsCrop({ left, top, right, bottom }, pixels)) regionsMasked++;
-  }
-  if (pixels) {
-    const width = pixels.right - pixels.left;
-    const height = pixels.bottom - pixels.top;
-    const crop = new OffscreenCanvas(width, height);
-    crop.getContext('2d').drawImage(canvas, pixels.left, pixels.top, width, height, 0, 0, width, height);
-    canvas = crop;
+    regionsMasked++;
   }
   return { canvas, regionsMasked };
 }
@@ -156,9 +166,12 @@ function verifyCaptureGeometry(before, after) {
   }
 }
 
-function screenshotClip(before, viewport, fullPage) {
+function screenshotClip(before, viewport, { fullPage, clipped }) {
   if (fullPage) return fullPageClip(before);
-  return { x: before.x, y: before.y, ...viewport, scale: Math.min(1, 960 / Math.max(before.width, before.height)) };
+  // Request at most 960 CSS pixels on the long edge of what is returned. A region sizes the request by itself, so a
+  // small region arrives at device resolution and can be cropped sharply.
+  const extent = clipped ?? viewport;
+  return { x: before.x, y: before.y, ...viewport, scale: Math.min(1, 960 / Math.max(extent.width, extent.height)) };
 }
 
 function screenshotOptions(format, clip, fullPage) {
@@ -188,7 +201,7 @@ async function captureFrame(api, target, frame) {
   const { picture: initialPicture, ...before } = await mask('start');
   const viewport = captureViewport(before);
   const clipped = visibleRegion(before.selection ?? selection, viewport);
-  const clip = screenshotClip(before, viewport, fullPage);
+  const clip = screenshotClip(before, viewport, { fullPage, clipped });
   if (fullPage) await verifyFullPageLayout(send, before);
   verify();
   const format = fullPage ? 'png' : 'jpeg';

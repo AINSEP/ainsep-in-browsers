@@ -1,6 +1,7 @@
 import { createTabActions } from './tabs.js';
 import { operateOnDocument } from '../core/page/page.js';
 import { frameGeometry } from '../core/page/frame-geometry.js';
+import { readPageText } from '../core/page/page-text.js';
 import { permissionOrigin } from '../core/urls.js';
 
 export async function injectDocument(api, tabId, { documentId, func, operation }) {
@@ -18,6 +19,19 @@ export async function injectDocument(api, tabId, { documentId, func, operation }
   return entry.result;
 }
 
+// A maximized or full-screen window ignores a size, so the window returns to its normal state first.
+async function resizeWindow(api, tabId, { width, height }) {
+  const { windowId } = await api.tabs.get(tabId);
+  try {
+    await api.windows.update(windowId, { state: 'normal', width, height });
+  } catch {
+    throw new Error('The browser refused that window size. Choose a size that fits the screen.');
+  }
+  // The size update returns can be stale while a window leaves full screen, so read it back.
+  const resized = await api.windows.get(windowId);
+  return { width: resized.width, height: resized.height };
+}
+
 export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames } = {}) {
   return {
     ...createTabActions(api),
@@ -33,5 +47,8 @@ export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames 
       injectDocument(api, tabId, { documentId, func: operateOnDocument, operation }),
     frameGeometry: (tabId, documentId, operation) =>
       injectDocument(api, tabId, { documentId, func: frameGeometry, operation }),
+    pageText: (tabId, documentId, operation) =>
+      injectDocument(api, tabId, { documentId, func: readPageText, operation }),
+    resizeWindow: (tabId, size) => resizeWindow(api, tabId, size),
   };
 }

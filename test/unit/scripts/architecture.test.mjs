@@ -278,6 +278,7 @@ it('exempts composition roots and injected functions from the global rule only',
     'src/firefox/panel.js',
     'src/companion/ainsep.mjs',
     'src/core/page/page.js',
+    'src/core/page/page-text.js',
     'src/chrome/visual/visual-pointer.js',
   ];
   const checked = [

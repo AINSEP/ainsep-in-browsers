@@ -71,7 +71,7 @@ If you previously installed from `apps/chrome-native-host/ainsep.mjs`, re-run `i
 
 The 0.6.0 Firefox package was tested in installed Firefox 161 with the native MCP companion. The run verified exact-document reads, approval-gated page changes, structured extraction, handoff and resume, stale-reference rejection after reload, and Stop.
 
-The unpacked 0.6.0 Chrome build was tested in a regular Chrome 158 profile with the native MCP companion. A local MCP client discovered 35 tools, requested and shared a loopback fixture, read its button, and verified that Chrome delivered a trusted click only after sidebar approval. The client released the tab. The first share request appeared after reopening the sidebar once.
+The unpacked 0.6.0 Chrome build was tested in a regular Chrome 158 profile with the native MCP companion. A local MCP client discovered 37 tools, requested and shared a loopback fixture, read its button, and verified that Chrome delivered a trusted click only after sidebar approval. The client released the tab. The first share request appeared after reopening the sidebar once.
 
 ## Brand assets
 
@@ -79,7 +79,7 @@ The unpacked 0.6.0 Chrome build was tested in a regular Chrome 158 profile with 
 
 ## Capabilities compared with the other tools
 
-The comparison uses the installed Claude in Chrome 1.0.109 bundle and the versions in DoItForMe's `docs/research/browser-extensions-how-they-work.md`. The Browser MCP checkout reviewed was revision `a51ddc4`. [Claude Code Chrome guide](https://code.claude.com/docs/en/chrome#capabilities) · [Browser MCP](https://github.com/BrowserMCP/mcp)
+The comparison uses the installed Claude in Chrome 1.0.109 bundle and the pinned versions listed in the [feature-by-feature audit](docs/parity.md#sources-and-scope). The Browser MCP checkout reviewed was revision `a51ddc4`. [Claude Code Chrome guide](https://code.claude.com/docs/en/chrome#capabilities) · [Browser MCP](https://github.com/BrowserMCP/mcp)
 
 The [feature-by-feature audit](docs/parity.md) records the tools compared, the coverage in each browser, and the remaining gaps.
 

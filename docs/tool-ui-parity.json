@@ -138,5 +138,13 @@
   {
     "tool": "browser_network",
     "ui": "Open Chrome's developer tools on the page and read the Network panel."
+  },
+  {
+    "tool": "browser_page_text",
+    "ui": "Open the browser's reader view for the page, or select all of its text and copy it."
+  },
+  {
+    "tool": "browser_resize",
+    "ui": "Drag an edge or corner of the browser window to resize it."
   }
 ]

@@ -86,12 +86,37 @@ test('regional capture clamps CSS bounds and encodes only the already masked cro
     viewport: { width: 100, height: 80 },
     region: { x: 90, y: 60, width: 10, height: 20 },
   });
-  assert.deepEqual(operations.map(({ type }) => type), ['draw', 'mask', 'mask', 'draw', 'encode', 'close']);
+  assert.deepEqual(operations.map(({ type }) => type), ['draw', 'mask', 'encode', 'close']);
   assert.equal(operations[0].source, bitmap);
-  assert.equal(operations[3].source, operations[0].target);
-  assert.deepEqual(operations[3].bounds, [180, 120, 20, 40, 0, 0, 20, 40]);
-  assert.equal(operations[4].target, operations[3].target);
+  assert.deepEqual(operations[0].bounds, [180, 120, 20, 40, 0, 0, 20, 40], 'crop raw pixels before any scaling');
+  assert.deepEqual(operations[1].bounds, [-2, -2, 14, 16], 'mask in crop coordinates and skip masks outside it');
+  assert.equal(operations[1].target, operations[0].target);
+  assert.equal(operations[2].target, operations[0].target);
   assert.equal(listeners.size, 0);
+});
+
+test('a small region of a wide viewport keeps native pixels and a large one is scaled after cropping', async (t) => {
+  const { operations, bitmap } = fakeGraphics(t, { width: 1920, height: 1080 });
+  const wide = { x: 0, y: 0, width: 1920, height: 1080, rects: [[150, 150, 20, 10], [1700, 100, 40, 20]] };
+  const { api, calls } = fixture(undefined, () => wide);
+  const session = await openTabCapture(api, { ...scope, region: { x: 100, y: 100, width: 300, height: 200 } });
+  const zoomed = await session.frame();
+  await session.close();
+  assert.equal(calls[0].params.clip.scale, 1, 'request the viewport at native resolution for a small region');
+  assert.deepEqual([zoomed.width, zoomed.height, zoomed.regionsMasked], [300, 200, 1]);
+  assert.deepEqual(operations[0].bounds, [100, 100, 300, 200, 0, 0, 300, 200]);
+  assert.deepEqual(operations[1].bounds, [46, 46, 28, 18]);
+
+  operations.length = 0;
+  Object.assign(bitmap, { width: 960, height: 540 });
+  const broad = await openTabCapture(api, { ...scope, region: { x: 0, y: 0, width: 1920, height: 1000 } });
+  t.after(() => broad.close());
+  const scaled = await broad.frame();
+  assert.equal(calls.at(-1).params.clip.scale, 0.5, 'size the request by the region');
+  assert.deepEqual([scaled.width, scaled.height, scaled.regionsMasked], [900, 469, 2]);
+  assert.deepEqual(operations[0].bounds, [0, 0, 960, 500, 0, 0, 900, 469]);
+  assert.deepEqual(operations[1].bounds, [66, 66, 18, 14]);
+  assert.deepEqual(operations[2].bounds, [792, 42, 28, 19], 'masks follow the post-crop scale');
 });
 
 test('an unqualified frame keeps its full viewport and masks', async (t) => {
@@ -218,7 +243,8 @@ test('element screenshots mask before cropping and remain bound to the exact ref
   assert.deepEqual(image.target, target);
   assert.deepEqual(image.region, selection);
   assert.equal(image.regionsMasked, 1);
-  assert.deepEqual(operations.map(({ type }) => type), ['draw', 'mask', 'mask', 'draw', 'encode', 'close']);
+  assert.deepEqual(operations.map(({ type }) => type), ['draw', 'mask', 'encode', 'close']);
+  assert.deepEqual(operations[0].bounds, [22, 52, 16, 20, 0, 0, 16, 20]);
   shifted = true;
   await assert.rejects(session.frame(), /page shifted during capture/);
   assert.equal(checks, 4);
