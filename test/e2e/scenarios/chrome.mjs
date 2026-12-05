@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { selectTestChromium } from '../../../scripts/test-browser.mjs';
 import { pointAt } from './controls.mjs';
@@ -106,7 +106,11 @@ async function openTargets(send, { manifest, extensionId, session }) {
       background: true,
     });
     const panel = await attach(send, targetId);
-    return { ...panel, close: () => send('Target.closeTarget', { targetId }) };
+    return {
+      ...panel,
+      close: () => send('Target.closeTarget', { targetId }),
+      isOpen: async () => Boolean(await findTarget((entry) => entry.targetId === targetId)),
+    };
   }
   async function findPage(url) {
     const { targetId } = await runtime.waitFor(
@@ -120,6 +124,16 @@ async function openTargets(send, { manifest, extensionId, session }) {
     openPanel,
     worker: async () => attach(send, (await findWorker()).targetId),
   };
+}
+
+async function enableUnpackedReload(profile) {
+  // A command-line extension is treated as an unpacked install on reload, which requires Developer mode.
+  const defaultProfile = join(profile, 'Default');
+  await mkdir(defaultProfile);
+  await writeFile(
+    join(defaultProfile, 'Preferences'),
+    JSON.stringify({ extensions: { ui: { developer_mode: true } } }),
+  );
 }
 
 export async function startChrome(session, manifest) {
@@ -137,6 +151,7 @@ export async function startChrome(session, manifest) {
   });
   configureNativeLauncher(plan, session);
   await registerBrowser(plan);
+  if (session.scenario.reloadExtension) await enableUnpackedReload(profile);
   const send = await startProtocol(executable, session);
   const views = await openTargets(send, { manifest, extensionId, session });
   await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: scratch });

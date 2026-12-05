@@ -13,6 +13,7 @@ function fixture() {
       async update(tabId, change) { calls.push(['updateTab', tabId, change]); return { id: tabId, windowId: state.windowId }; },
       async get(id) { return tabs.get(id); },
       async query(query) {
+        state.onTabQuery?.(query);
         return [...tabs.values()].filter((tab) => Object.entries(query).every(([key, value]) => tab[key] === value));
       },
       async group(args) {
@@ -24,11 +25,23 @@ function fixture() {
       },
       async ungroup(ids) {
         calls.push(['ungroup', ids]);
+        const groupIds = ids.map((id) => tabs.get(id).groupId);
         for (const id of ids) tabs.get(id).groupId = -1;
+        for (const groupId of groupIds) {
+          if (![...tabs.values()].some((tab) => tab.groupId === groupId)) groups.delete(groupId);
+        }
       },
     },
     windows: { async update(...args) { calls.push(['updateWindow', ...args]); throw new Error('Window was closed'); } },
     tabGroups: {
+      async query() {
+        await state.onGroupQuery?.();
+        return [...groups].map(([id, style]) => ({ id, ...style }));
+      },
+      async get(id) {
+        if (!groups.has(id)) throw new Error('Group was closed');
+        return groups.get(id);
+      },
       async update(groupId, change) {
         calls.push(['updateGroup', groupId, change]);
         await state.onGroupUpdate?.(groupId);
@@ -129,7 +142,8 @@ test('group changes tolerate unsupported browsers, closed tabs and failed operat
   const group = () => assert.fail('Grouping should be skipped');
   const tab = { id: 1, windowId: 2 };
   for (const api of [{ tabs: { group }, tabGroups: {} }, { tabs: { group, ungroup: group } }, { tabs: {} }]) {
-    const { groupTab, ungroupTab } = createTabActions(api);
+    const { clearOrphanedTabGroups, groupTab, ungroupTab } = createTabActions(api);
+    await clearOrphanedTabGroups();
     assert.equal(await groupTab(tab, 'owner'), false);
     await ungroupTab(1);
   }
@@ -139,6 +153,60 @@ test('group changes tolerate unsupported browsers, closed tabs and failed operat
   add(1, 0);
   state.failGroup = true;
   assert.equal(await actions.groupTab(tab, 'owner'), false);
+});
+
+test('startup ungroups only orphan groups with current or legacy titles, across windows', async () => {
+  const { actions, calls, groups, add, tabs } = fixture();
+  const titles = ['AINSEP', 'AINSEP · MCP session 1', 'AINSEP - Notes', 'AINSEP notes', 'My AINSEP · Notes', undefined];
+  const [current, dot, dash, ...userTabs] = titles.map((title, index) => {
+    const id = 100 + index;
+    groups.set(id, { title });
+    return add(id, index, { groupId: id, windowId: index });
+  });
+  const extra = add(200, dot.index + 1, { groupId: dot.groupId, windowId: dot.windowId });
+  await actions.clearOrphanedTabGroups();
+  await actions.clearOrphanedTabGroups();
+  assert.deepEqual(calls, [['ungroup', [current.id]], ['ungroup', [dot.id, extra.id]], ['ungroup', [dash.id]]]);
+  assert.deepEqual([...groups.keys()], userTabs.map(({ id }) => id));
+  assert.equal(tabs.size, titles.length + 1, 'cleanup does not close tabs');
+});
+
+test('orphan sweeps preserve live groups and tolerate groups closing or being renamed mid-scan', async () => {
+  const { actions, calls, groups, state, add } = fixture();
+  const active = add(1, 0);
+  await actions.groupTab(active, 'owner');
+  for (const id of [100, 101, 102, 103]) groups.set(id, { title: 'AINSEP' });
+  const renamed = add(2, 1, { groupId: 101 });
+  add(3, 2, { groupId: 102 });
+  const stale = add(4, 3, { groupId: 103 });
+  state.onTabQuery = ({ groupId }) => {
+    if (groupId === 101) groups.set(groupId, { title: 'Notes' });
+    if (groupId === 102) groups.delete(groupId);
+  };
+  await actions.clearOrphanedTabGroups();
+  assert.equal(groups.get(active.groupId).title, 'AINSEP');
+  assert.equal(groups.get(renamed.groupId).title, 'Notes');
+  assert.equal(stale.groupId, -1, 'a closed group does not prevent cleanup of the next one');
+  assert.deepEqual(calls.filter(([call]) => call === 'ungroup'), [['ungroup', [stale.id]]]);
+  await actions.ungroupTab(active.id);
+  assert.equal(active.groupId, -1, 'the active group is still tracked');
+});
+
+test('orphan cleanup is optional and serialized before new agent grouping', async () => {
+  const { actions, groups, state, add } = fixture();
+  const missingQuery = createTabActions({ tabs: { group() {}, ungroup() {} }, tabGroups: {} });
+  await missingQuery.clearOrphanedTabGroups();
+  const tab = add(1, 0, { groupId: 100 });
+  groups.set(tab.groupId, { title: 'AINSEP · MCP session 1' });
+  const scan = Promise.withResolvers();
+  state.onGroupQuery = () => scan.promise;
+  const cleanup = actions.clearOrphanedTabGroups();
+  const grouping = actions.groupTab(tab, 'owner');
+  scan.resolve();
+  await cleanup;
+  assert.equal(await grouping, true, 'a new action can group the tab after the stale label is cleared');
+  assert.notEqual(tab.groupId, 100);
+  assert.equal(groups.get(tab.groupId).title, 'AINSEP');
 });
 
 test('disconnect cleanup waits for an in-flight group update and can never be overtaken by it', async () => {

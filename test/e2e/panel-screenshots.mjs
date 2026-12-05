@@ -88,6 +88,31 @@ function fillEmptyAgents() {
   document.getElementById('agents-browser').textContent = 'Chrome';
 }
 
+function focusComposer() {
+  const prompt = document.getElementById('prompt');
+  prompt.disabled = false;
+  prompt.placeholder = 'Message AINSEP';
+  prompt.focus();
+  if (document.activeElement !== prompt) throw new Error('Chat composer did not receive focus');
+  document.getElementById('compose-actions').hidden = false;
+  document.getElementById('model-label').textContent = 'Connected agent (MCP)';
+  document.getElementById('send').hidden = false;
+  document.getElementById('send').disabled = true;
+}
+
+function checkGreenAccent() {
+  const selected = document.querySelector('.main-tabs [aria-selected="true"]');
+  const handshake = document.getElementById('companion-status');
+  const accent = getComputedStyle(handshake).color;
+  if (getComputedStyle(selected).color !== accent) throw new Error('Selected tab and handshake colors differ');
+  const dot = document.getElementById('agents-active');
+  if (!dot.hidden && getComputedStyle(dot).backgroundColor !== accent) throw new Error('Activity dot color differs');
+  const composer = document.getElementById('prompt-form');
+  if (composer.matches(':focus-within') && getComputedStyle(composer).borderColor !== accent) {
+    throw new Error('Focused composer color differs');
+  }
+}
+
 function addAgents() {
   const feed = document.getElementById('agent-feed');
   const template = document.getElementById('agent-template');
@@ -155,13 +180,16 @@ function fillCurrentTab({ title, origin, badge }) {
 }
 
 const connected = { state: 'connected', status: 'Connected', action: 'Disconnect companion' };
+const pending = { state: 'pending', status: 'Connecting…', action: 'Disconnect companion' };
+const currentTab = { title: 'Example notes', origin: 'https://example.com', badge: 'AINSEP sidebar' };
 const scenes = {
   'agents-empty': [[setCompanion, connected], [fillEmptyAgents]],
-  'agents-active': [[setCompanion, connected], [addAgents]],
+  'agents-active': [[setCompanion, connected], [addAgents], [checkGreenAccent]],
   'chat-disabled': [
     [selectView, 'chat'],
     [setCompanion, connected],
   ],
+  'chat-focused': [[selectView, 'chat'], [setCompanion, connected], [focusComposer], [checkGreenAccent]],
   'header-tooltip': [[setCompanion, connected], [fillEmptyAgents], [showHeaderTooltip]],
   'stop-summary': [[setCompanion, connected], [fillEmptyAgents], [showStopSummary]],
   history: [
@@ -178,7 +206,12 @@ const scenes = {
   settings: [
     [selectView, 'settings'],
     [setCompanion, connected],
-    [fillCurrentTab, { title: 'Example notes', origin: 'https://example.com', badge: 'AINSEP sidebar' }],
+    [fillCurrentTab, currentTab],
+  ],
+  'settings-connecting': [
+    [selectView, 'settings'],
+    [setCompanion, pending],
+    [fillCurrentTab, currentTab],
   ],
 };
 

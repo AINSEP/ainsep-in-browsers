@@ -216,6 +216,7 @@ function backgroundPorts(t, visual, dialogs) {
   const root = { frameId: 0, documentId: 'doc', documentLifecycle: 'active', url };
   const ports = {
     browser: {
+      clearOrphanedTabGroups: async () => {},
       activeTab: async () => tab,
       tab: async () => tab,
       frames: async () => [root],

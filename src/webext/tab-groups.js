@@ -1,5 +1,18 @@
 const activeStyle = { title: 'AINSEP', color: 'yellow' };
 
+function hasAgentTitle(title = '') {
+  // Older builds appended the client name with either separator. A bare prefix would match user titles.
+  return title === activeStyle.title || title.startsWith('AINSEP ·') || title.startsWith('AINSEP -');
+}
+
+async function ungroupOrphan(api, groupId) {
+  const tabs = await api.tabs.query({ groupId });
+  if (!tabs.length) return;
+  // The group may have been renamed since the startup scan. Respect its current title.
+  const { title } = await api.tabGroups.get(groupId);
+  if (hasAgentTitle(title)) await api.tabs.ungroup(tabs.map(({ id }) => id));
+}
+
 export function createAgentGroups(api) {
   const groups = new Map();
   const activeTabs = new Map();
@@ -39,7 +52,18 @@ export function createAgentGroups(api) {
     await clearGroup(api, groups, group);
   }
 
+  async function clearOrphans() {
+    // Browser groups outlive a background instance, but its in-flight agent actions do not.
+    if (!api.tabGroups.query) return;
+    for (const { id, title } of await api.tabGroups.query({})) {
+      if (groups.has(id) || !hasAgentTitle(title)) continue;
+      // A window or group may close during the sweep. Continue with the other groups.
+      await ungroupOrphan(api, id).catch(() => {});
+    }
+  }
+
   return {
+    clearOrphanedTabGroups: () => enqueue(clearOrphans, undefined),
     groupTab: (tab, owner) => enqueue(() => show(tab, owner), false),
     ungroupTab: (id) => enqueue(() => hide(id), undefined),
   };

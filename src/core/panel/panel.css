@@ -13,16 +13,14 @@
   --ainsep-primary: #e0e0e0;
   --ainsep-primary-ink: #202020;
   --ainsep-danger: #ff8b80;
-  --ainsep-success: #79d69b;
-  --ainsep-warning: #ebc36b;
+  --ainsep-accent-green: #79d69b;
 
   --ainsep-bg-subtle: color-mix(in srgb, var(--ainsep-surface) 75%, var(--ainsep-bg));
   --ainsep-text-disabled: color-mix(in srgb, var(--ainsep-muted) 75%, var(--ainsep-bg));
   --ainsep-primary-hover: color-mix(in srgb, var(--ainsep-primary) 88%, var(--ainsep-text));
   --ainsep-primary-pressed: color-mix(in srgb, var(--ainsep-primary) 85%, var(--ainsep-bg));
   --ainsep-danger-bg: color-mix(in srgb, var(--ainsep-danger) 12%, var(--ainsep-bg));
-  --ainsep-success-ring: color-mix(in srgb, var(--ainsep-success) 16%, transparent);
-  --ainsep-warning-ring: color-mix(in srgb, var(--ainsep-warning) 16%, transparent);
+  --ainsep-accent-ring: color-mix(in srgb, var(--ainsep-accent-green) 16%, transparent);
   --ainsep-status-danger-shadow: inset 3px 0 0 var(--ainsep-danger);
   --ainsep-control-recording-bg: #dc2626;
   --ainsep-control-recording-ink: #fff;
@@ -71,7 +69,6 @@
   --ainsep-chat-text: var(--ainsep-text);
   --ainsep-chat-muted: var(--ainsep-muted);
   --ainsep-chat-border: var(--ainsep-border);
-  --ainsep-chat-accent: #c96442;
   --ainsep-chat-radius-lg: 12px;
   --ainsep-chat-user-bubble: color-mix(in srgb, var(--ainsep-primary) 14%, var(--ainsep-chat-panel));
   --ainsep-chat-user-bubble-ink: #fff;
@@ -365,14 +362,12 @@ textarea {
   border: 2px solid var(--ainsep-muted);
   border-radius: 50%;
 }
-.connection[data-state='pending'] {
-  border-color: var(--ainsep-warning);
-  box-shadow: 0 0 0 3px var(--ainsep-warning-ring);
+.connection:is([data-state='pending'], [data-state='connected']) {
+  border-color: var(--ainsep-accent-green);
+  box-shadow: 0 0 0 3px var(--ainsep-accent-ring);
 }
 .connection[data-state='connected'] {
-  border-color: var(--ainsep-success);
-  background: var(--ainsep-success);
-  box-shadow: 0 0 0 3px var(--ainsep-success-ring);
+  background: var(--ainsep-accent-green);
 }
 .companion-text {
   display: grid;
@@ -384,11 +379,8 @@ textarea {
   font-weight: var(--ainsep-font-weight-semibold);
   line-height: var(--ainsep-line-tight);
 }
-.connection[data-state='pending'] + .companion-text #connection-status {
-  color: var(--ainsep-warning);
-}
-.connection[data-state='connected'] + .companion-text #connection-status {
-  color: var(--ainsep-success);
+.connection:is([data-state='pending'], [data-state='connected']) + .companion-text #connection-status {
+  color: var(--ainsep-accent-green);
 }
 #connect {
   margin-inline-start: auto;
@@ -527,7 +519,7 @@ main {
   box-shadow: var(--ainsep-shadow-sm);
 }
 #prompt-form:focus-within {
-  border-color: var(--ainsep-chat-accent);
+  border-color: var(--ainsep-accent-green);
 }
 #prompt {
   outline: none;
@@ -870,7 +862,7 @@ li {
   margin-inline-end: auto;
 }
 .main-tabs .icon-button[aria-selected='true'] {
-  color: var(--ainsep-chat-accent);
+  color: var(--ainsep-accent-green);
   background: var(--ainsep-control-hover-bg);
 }
 #agents-tab {
@@ -884,18 +876,16 @@ li {
   width: 0.35rem;
   height: 0.35rem;
   border-radius: 50%;
-  background: var(--ainsep-success);
+  background: var(--ainsep-accent-green);
 }
 #companion-status {
   color: var(--ainsep-danger);
 }
-#companion-status[data-state='pending'] {
-  color: var(--ainsep-warning);
+#companion-status:is([data-state='pending'], [data-state='connected']) {
+  color: var(--ainsep-accent-green);
 }
-#companion-status[data-state='connected'] {
-  color: var(--ainsep-success);
-}
-#companion-status svg {
+#companion-status:not([data-state='pending']) svg {
+  /* Keep the connecting handshake distinct by leaving it unlit. */
   filter: drop-shadow(0 0 3px currentColor);
 }
 #agent-feed {

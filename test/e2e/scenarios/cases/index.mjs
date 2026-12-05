@@ -1,4 +1,5 @@
 import { idleIndicators } from './idle-indicators.mjs';
+import { orphanTabGroups } from './orphan-tab-groups.mjs';
 import { autoConnectCompanion } from './auto-connect-companion.mjs';
 import { clickNavigation, sidebarAgentChat } from './sidebar-agent-chat.mjs';
 import { batchAndFormDeadlines } from './batch-and-form-deadlines.mjs';
@@ -27,6 +28,7 @@ export const scenarios = [
   autoConnectCompanion,
   openAndClick,
   idleIndicators,
+  orphanTabGroups,
   sidebarAgentChat,
   clickNavigation,
   crossSiteNavigation,
