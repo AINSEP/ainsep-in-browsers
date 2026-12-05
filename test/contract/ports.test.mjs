@@ -33,6 +33,7 @@ const required = {
     'openBackgroundTab',
     'focusTab',
     'closeTab',
+    'clearOrphanedTabGroups',
     'groupTab',
     'ungroupTab',
     'setAgentGlow',
@@ -261,6 +262,14 @@ for (const [name, namespace] of scenarios) {
       return {};
     };
     api.alarms.get = async () => undefined;
+    const groupScans = [];
+    api.tabs.group = api.tabs.ungroup = () => assert.fail('No groups in this fixture');
+    api.tabGroups = {
+      query: async () => {
+        groupScans.push([...handlers.keys()].sort());
+        return [];
+      },
+    };
     api.runtime.connectNative = t.mock.fn(() => ({
       onDisconnect: { addListener() {} },
       onMessage: { addListener: (listen) => queueMicrotask(() => listen({ type: 'hello', version: bridgeVersion })) },
@@ -272,8 +281,13 @@ for (const [name, namespace] of scenarios) {
     assert.ok(boundAtRead.length > 0, 'startup reads storage');
     for (const bound of boundAtRead) assert.deepEqual(bound, expected.sort());
     assert.equal(api.runtime.connectNative.mock.callCount(), 1, 'the background connects before a sidebar opens');
-    for (const reason of ['install', 'update']) await handlers.get('runtime.onInstalled')({ reason });
+    assert.deepEqual(groupScans.shift(), expected, 'a fresh background scans after binding every listener');
+    for (const reason of ['install', 'update']) {
+      await handlers.get('runtime.onInstalled')({ reason });
+      assert.deepEqual(groupScans.shift(), expected, `${reason} scans for orphaned groups`);
+    }
     await handlers.get('runtime.onStartup')();
+    assert.deepEqual(groupScans, [expected], 'browser startup also scans for orphaned groups');
     assert.equal(api.runtime.connectNative.mock.callCount(), 1, 'lifecycle events do not duplicate a live port');
     if (name === 'chrome') {
       assert.ok(detachListeners.length > 1, 'the dialog tracker and the background both watch for detach');

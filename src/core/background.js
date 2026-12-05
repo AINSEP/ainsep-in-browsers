@@ -124,6 +124,8 @@ export function startBackground(ports, options = {}) {
     Object.assign(services, { controller, visual, workflows, native, tasks, agentChat }),
     dialogs,
   );
+  // A service worker or event page can wake without an install or browser startup event.
+  void ports.browser.clearOrphanedTabGroups();
   ui.installActionBehavior();
   workflows.restoreAlarms().catch(reportWorkflowAlarmError);
   tasks.restore().catch(reportTaskError);
@@ -131,9 +133,10 @@ export function startBackground(ports, options = {}) {
 }
 
 function bindBackgroundEvents(events, services, dialogs) {
-  const { native, visual, controller, panels } = services;
-  events.onStartup(native.start);
-  events.onInstalled(native.start);
+  const { browser, native, visual, controller, panels } = services;
+  const startup = () => Promise.all([browser.clearOrphanedTabGroups(), native.start()]);
+  events.onStartup(startup);
+  events.onInstalled(startup);
   events.onAlarm(native.onAlarm);
   bindPanelConnections(events, services);
   events.onTabDetached?.((tabId) => {

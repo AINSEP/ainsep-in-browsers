@@ -30,6 +30,7 @@
  * @property {(url: string) => Promise<object>} openBackgroundTab
  * @property {(tabId: number) => Promise<object>} focusTab
  * @property {(tabId: number) => Promise<void>} closeTab
+ * @property {() => Promise<void>} clearOrphanedTabGroups
  * @property {(tab: object, owner: string) => Promise<boolean>} groupTab
  * @property {(tabId: number) => Promise<void>} ungroupTab
  * @property {(tabId: number, state: 'off' | 'hidden' | 'idle' | 'active') => Promise<void>} setAgentGlow
