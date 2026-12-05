@@ -31,33 +31,8 @@ export function readElements($) {
     model: $('model'),
     key: $('key'),
     endpoint: $('endpoint'),
+    effort: $('effort'),
   };
-}
-
-export function selectPane(selected, tabs, $) {
-  for (const tab of tabs) {
-    tab.setAttribute('aria-selected', String(tab === selected));
-    tab.tabIndex = tab === selected ? 0 : -1;
-    $(tab.getAttribute('aria-controls')).hidden = tab !== selected;
-  }
-}
-
-export function bindPanelTabs(tabs, switchPane) {
-  for (const [index, tab] of tabs.entries()) {
-    tab.addEventListener('click', () => switchPane(tab));
-    tab.addEventListener('keydown', (event) => {
-      const target = {
-        ArrowLeft: (index + tabs.length - 1) % tabs.length,
-        ArrowRight: (index + 1) % tabs.length,
-        Home: 0,
-        End: tabs.length - 1,
-      }[event.key];
-      if (!Number.isInteger(target)) return;
-      event.preventDefault();
-      switchPane(tabs[target]);
-      tabs[target].focus();
-    });
-  }
 }
 
 function renderActiveHeading(elements, active, paused) {
@@ -89,15 +64,17 @@ function renderShareRequests(active, requests, { $, button, elements, share }) {
   const nextRequests = JSON.stringify([active?.id, active?.owner, requests]);
   if (nextRequests !== requestButtons) {
     requestButtons = nextRequests;
-    elements.requests.replaceChildren(
-      ...requests.map(({ id, label }) => {
+    const choices = () =>
+      requests.map(({ id, label }) => {
         const labelText = active?.owner && active.owner !== id ? 'Transfer to' : 'Share with';
         const element = button(`${labelText} ${label}`, () => share(id));
         element.disabled = !active;
         return element;
-      }),
-    );
+      });
+    elements.requests.replaceChildren(...choices());
+    $('chat-share-requests').replaceChildren(...choices());
   }
+  $('add-tab').disabled = !active || (elements.chatShare.disabled && !requests.length);
 }
 
 function renderEmbeddedFrames(active, embeds, { $, button, shareEmbedded }) {

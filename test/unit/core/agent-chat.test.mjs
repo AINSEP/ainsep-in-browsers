@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createAgentChat } from '../../../src/core/agent-chat.js';
+import { maxTimerDelayMs } from '../../../src/protocol/limits.js';
+
+function fixture(t) {
+  const timers = new Map();
+  const append = t.mock.fn(async () => {});
+  const tabs = new Map([[3, { id: 7, url: 'https://fixture.test/active?token=private#top' }]]);
+  let next = 0;
+  const chat = createAgentChat(
+    { browser: { activeTab: async (windowId) => tabs.get(windowId) } },
+    {
+      tasks: { append },
+      newId: () => String(++next),
+      setTimeout(fn, delay) {
+        const id = Symbol('timer');
+        timers.set(id, { fn, delay });
+        return id;
+      },
+      clearTimeout: (id) => timers.delete(id),
+    },
+  );
+  const run = (name, input, client = {}) =>
+    chat.call({
+      name,
+      input,
+      owner: 'agent:one',
+      agent: 'Fixture agent',
+      signal: new AbortController().signal,
+      ...client,
+    });
+  return {
+    ...chat,
+    append,
+    timers,
+    tabs,
+    prompt: (prompt, windowId = 3) => chat.send({ windowId, prompt }, { status: 'Connected' }),
+    inbox: (input = { waitMs: 0 }, client) => run('browser_chat_inbox', input, client),
+    reply: (input, client) => run('browser_chat_reply', input, client),
+  };
+}
+
+test('sidebar chat delivers queued prompts once and records replies in their originating windows', async (t) => {
+  const f = fixture(t);
+  const running = f.inbox({ waitMs: 5000 });
+  const abort = new AbortController();
+  const competing = f.inbox({ waitMs: 5000 }, { owner: 'agent:two', signal: abort.signal });
+  assert.equal(f.timers.size, 2);
+  assert.deepEqual(await f.prompt('Hello'), { id: '1' });
+  assert.deepEqual(await running, {
+    messages: [{ id: '1', text: 'Hello', tabId: 7, url: 'https://fixture.test/active' }],
+  });
+  assert.equal(f.timers.size, 1, 'the other client can keep waiting for a different message');
+  abort.abort();
+  await assert.rejects(competing, { name: 'AbortError' });
+  assert.equal(f.timers.size, 0);
+  await assert.rejects(f.reply({ messageId: '1', text: 'Not mine' }, { owner: 'agent:two' }), /no longer available/u);
+  assert.deepEqual(await f.reply({ messageId: '1', text: 'Yes' }), { posted: true });
+  assert.deepEqual(await f.reply({ text: 'More' }), { posted: true });
+  assert.deepEqual(await f.inbox(), { messages: [] });
+  await f.step(3, { agent: 'Fixture agent', text: 'Clicked' });
+  assert.deepEqual(
+    f.append.mock.calls.map((call) => call.arguments),
+    [
+      [3, { role: 'user', text: 'Hello' }],
+      [3, { role: 'assistant', text: 'Yes', agent: 'Fixture agent' }],
+      [3, { role: 'assistant', text: 'More', agent: 'Fixture agent' }],
+      [3, { role: 'step', text: 'Clicked', agent: 'Fixture agent' }],
+    ],
+  );
+});
+
+test('polls can time out, be cancelled, or be woken by Stop', async (t) => {
+  const f = fixture(t);
+  const byDefault = f.inbox({});
+  assert.equal([...f.timers.values()][0].delay, 15_000);
+  [...f.timers.values()][0].fn();
+  assert.deepEqual(await byDefault, { messages: [] });
+  const expires = f.inbox({ waitMs: maxTimerDelayMs + 1 });
+  const [first] = f.timers.values();
+  assert.equal(first.delay, maxTimerDelayMs);
+  first.fn();
+  const last = [...f.timers.values()].at(-1);
+  assert.equal(last.delay, 1);
+  last.fn();
+  assert.deepEqual(await expires, { messages: [] });
+
+  const abort = new AbortController();
+  const cancelled = f.inbox({ waitMs: 2000 }, { signal: abort.signal });
+  abort.abort();
+  await assert.rejects(cancelled, { name: 'AbortError' });
+  await assert.rejects(f.inbox({}, { signal: abort.signal }), { name: 'AbortError' });
+  const waiting = f.inbox({ waitMs: 2000 });
+  f.stop();
+  assert.deepEqual(await waiting, { messages: [] });
+});
+
+test('clear, disconnect and Stop retire their message routes without delivering cleared prompts', async (t) => {
+  const f = fixture(t);
+  await assert.rejects(
+    f.send({ windowId: 3, prompt: 'Offline' }, { status: 'Disconnected' }),
+    /Connect the companion/u,
+  );
+  await f.prompt('Clear me', 3);
+  await f.prompt('Keep me', 4);
+  f.clear(3);
+  assert.deepEqual(await f.inbox({ waitMs: 500 }), {
+    messages: [{ id: '2', text: 'Keep me', url: null, tabId: null }],
+  });
+  f.disconnect('agent:two');
+  await f.reply({ text: 'Still routes to window 4' });
+  assert.equal(f.append.mock.calls.at(-1).arguments[0], 4);
+  f.disconnect('agent:one');
+  await assert.rejects(f.reply({ text: 'No window' }), /No browser window/u);
+  f.tabs.set(undefined, { windowId: 6 });
+  await f.reply({ text: 'Active window' });
+  assert.equal(f.append.mock.calls.at(-1).arguments[0], 6);
+  f.tabs.set(3, { id: 7, url: 'about:blank' });
+  await f.prompt('Stop me');
+  f.stop();
+  assert.deepEqual(await f.inbox(), { messages: [] });
+});
+
+test('large inboxes preserve messages that do not fit the existing wire frame', async (t) => {
+  const f = fixture(t);
+  const text = '×'.repeat(100_000);
+  await f.prompt(text);
+  await f.prompt(text);
+  assert.deepEqual(
+    (await f.inbox()).messages.map(({ id }) => id),
+    ['1'],
+  );
+  assert.deepEqual(
+    (await f.inbox()).messages.map(({ id }) => id),
+    ['2'],
+  );
+});
+
+test('a new chat cancels only that window’s send and Stop cancels a send before delivery', async (t) => {
+  const f = fixture(t);
+  const persisted = Promise.withResolvers();
+  f.append.mock.mockImplementationOnce(() => persisted.promise);
+  const stopped = f.prompt('In storage', 3);
+  await Promise.resolve();
+  assert.equal(f.append.mock.callCount(), 1);
+  f.stop();
+  persisted.resolve();
+  await assert.rejects(stopped, /cancelled/u);
+  assert.deepEqual(await f.inbox(), { messages: [] });
+
+  const old = f.prompt('Clear this', 3);
+  const other = f.prompt('Keep this', 4);
+  f.clear(3);
+  await assert.rejects(old, /cancelled/u);
+  await other;
+  assert.deepEqual(
+    (await f.inbox()).messages.map(({ text }) => text),
+    ['Keep this'],
+  );
+});

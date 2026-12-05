@@ -51,7 +51,7 @@ test('Anthropic adapter delivers scoped tools and separates approved images from
   const observations = [];
   const used = [];
   const history = await runAssistant(input({
-    config: { provider: 'anthropic', model: 'fixture', key: 'fixture-key' },
+    config: { provider: 'anthropic', model: 'fixture', key: 'fixture-key', effort: 'high' },
     onText: (text) => observations.push(text), onTool: (name) => used.push(name),
     async call(name, args) {
       assert.equal(name, 'browser_screenshot');
@@ -72,9 +72,10 @@ test('Anthropic adapter delivers scoped tools and separates approved images from
       return response({ content: [{ type: 'text', text: 'Read complete.' }] });
     },
   }));
+  assert.deepEqual(requests[0].output_config, { effort: 'high' });
   const tools = requests[0].tools;
   assert.ok(tools.every((tool) => typeof tool.input_schema === 'object'));
-  assert.ok(tools.every(({ name }) => !['browser_request_tab', 'browser_release_tab'].includes(name)));
+  assert.ok(tools.every(({ name }) => !['browser_request_tab', 'browser_release_tab', 'browser_chat_inbox', 'browser_chat_reply'].includes(name)));
   const results = requests[1].messages.at(-1).content;
   assert.deepEqual(results[0], {
     type: 'tool_result', tool_use_id: 'snapshot-1', content: [
@@ -93,7 +94,7 @@ test('Gemini adapter omits internal thoughts, preserves call association, and ho
   const sent = [];
   const texts = [];
   await runAssistant(input({
-    config: { provider: 'gemini', model: 'fixture-gemini', key: 'fixture-key' }, platform: 'firefox',
+    config: { provider: 'gemini', model: 'fixture-gemini', key: 'fixture-key', effort: 'medium' }, platform: 'firefox',
     onText: (text) => texts.push(text),
     async call(name, args) {
       assert.equal(name, 'browser_snapshot');
@@ -110,6 +111,7 @@ test('Gemini adapter omits internal thoughts, preserves call association, and ho
       ] : [{ text: 'Fixture found.' }] } }] });
     },
   }));
+  assert.deepEqual(sent[0].generationConfig, { thinkingConfig: { thinkingLevel: 'MEDIUM' } });
   assert.ok(!sent[0].tools[0].functionDeclarations.some(({ name }) => name === 'browser_dialog'));
   assert.deepEqual(sent[1].contents.at(-1), { role: 'user', parts: [{ functionResponse: {
     id: 'fixture-id', name: 'browser_snapshot', response: { title: 'Fixture' },

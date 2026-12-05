@@ -97,6 +97,7 @@ function packSnapshotFrame(read, frame, { frameUrl, embedded, includeText, main,
       frameId: frame.frameId,
       origin: frameUrl.origin,
       embedded,
+      label: element.label,
     });
     result.elements.push(element);
   }
@@ -126,9 +127,9 @@ export async function find(context, owner, { input }) {
       : await findInFrames(browser, main, operation);
   await main.check();
   const matches = read.matches.sort((a, b) => b.score - a.score).slice(0, findResults);
-  for (const { ref, frameId } of matches) {
+  for (const { ref, frameId, label } of matches) {
     const frame = read.targets.find((candidate) => candidate.frameId === frameId);
-    if (ref) registry.set(ref, { ...frame, stable: true });
+    if (ref) registry.set(ref, { ...frame, label, stable: true });
   }
   const [first, second] = matches;
   const best = first?.ref && first.score - (second?.score ?? 0) >= winningMargin ? first : undefined;

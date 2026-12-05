@@ -20,7 +20,9 @@ test('coalesces refreshes, handles invalid window IDs, and retries a timed-out s
   assert.equal(await ui.clock.run(30), 1, 'Startup and focus share one timer');
   assert.equal(ui.text('browser-status-message'), 'AINSEP could not identify this browser window.', 'Missing window');
   assert.equal(ui.node('connect').disabled, true, 'A failed startup disables companion controls');
-  assert.equal(ui.node('task-prompts').hidden, false, 'Window errors are surfaced above the panes');
+  assert.equal(ui.node('browser-status-error').hidden, false, 'Window errors appear as a toast');
+  ui.click('dismiss-browser-status');
+  assert.equal(ui.node('browser-status-error').hidden, true);
 
   ui.click('retry-browser-status');
   await ui.clock.run(30);
@@ -91,7 +93,7 @@ test('drops stale tab details on state errors and reconnects after a restart', a
   await settle();
   assert.deepEqual(ui.commands(), [{ type: 'release', tabId: 17 }], 'Release uses the active tab');
   assert.equal(
-    ui.text('notice'),
+    ui.text('notice-message'),
     'Ainsep restarted. Share the tab again.',
     'Closing a channel rejects pending actions',
   );
@@ -112,7 +114,7 @@ test('drops stale tab details on state errors and reconnects after a restart', a
   };
   ui.click('release');
   await settle();
-  assert.equal(ui.text('notice'), 'Post failed', 'Posting errors are shown without a background reply');
+  assert.equal(ui.text('notice-message'), 'Post failed', 'Posting errors are shown without a background reply');
 });
 
 test('switches panes and sends share, transfer, companion profile, handoff, and stop actions', async (t) => {
@@ -123,10 +125,11 @@ test('switches panes and sends share, transfer, companion profile, handoff, and 
   await ui.clock.run(30);
   ui.click('settings-tab');
   assert.equal(ui.node('pane-settings').hidden, false, 'Click selects the settings pane');
-  ui.key('settings-tab', 'ArrowRight');
-  assert.equal(ui.document.activeElement.id, 'chat-tab', 'Arrow navigation wraps to chat and moves focus');
-  ui.key('chat-tab', 'End');
-  assert.equal(ui.node('settings-tab').getAttribute('aria-selected'), 'true', 'End selects the final pane');
+  assert.equal(ui.document.activeElement.id, 'settings-heading', 'Settings receives focus');
+  ui.click('activity-tab');
+  assert.equal(ui.document.activeElement.id, 'activity-heading', 'History receives focus');
+  ui.click('activity-tab');
+  assert.equal(ui.document.activeElement.id, 'prompt', 'The history icon returns focus to Chat');
 
   const frame = { origin: 'https://embed.test', rootDocumentId: 'top', documentId: 'nested' };
   const handoff = { id: 'manual', tabId: 17, origin: ownedTab.origin, label: 'Sidebar', reason: 'Review the page' };
@@ -139,12 +142,23 @@ test('switches panes and sends share, transfer, companion profile, handoff, and 
   );
   const request = ui.ports.permissions.request;
   request.mock.mockImplementation(async () => false);
+  ui.click('add-tab');
+  assert.equal(ui.node('share-menu').hidden, false);
   ui.click('chat-share');
+  assert.equal(ui.node('share-menu').hidden, true);
   await settle();
-  assert.equal(ui.text('notice'), 'The browser did not grant access to this site.', 'Tab permission denial is visible');
+  assert.equal(
+    ui.text('notice-message'),
+    'The browser did not grant access to this site.',
+    'Tab permission denial is visible',
+  );
   ui.node('embedded-frame-actions').querySelector('button').click();
   await settle();
-  assert.equal(ui.text('notice'), 'The browser did not grant access to the embedded site.', 'Embed denial is visible');
+  assert.equal(
+    ui.text('notice-message'),
+    'The browser did not grant access to the embedded site.',
+    'Embed denial is visible',
+  );
   assert.deepEqual(ui.commands(), [], 'Permission denial sends no share command');
   assert.deepEqual(
     request.mock.calls.map(({ arguments: args }) => args[0]),
@@ -202,7 +216,7 @@ test('switches panes and sends share, transfer, companion profile, handoff, and 
   ui.env.respond = () => ({ error: 'Profile rejected' });
   ui.event('companion-profile-form', 'submit');
   await settle();
-  assert.equal(ui.text('notice'), 'Profile rejected', 'Profile submission surfaces background errors');
+  assert.equal(ui.text('notice-message'), 'Profile rejected', 'Profile submission surfaces background errors');
 });
 
 function selectFiles(ui, ...files) {
@@ -241,13 +255,13 @@ test('validates, reads, sends, and clears files attached to the active tab', asy
   selectFiles(ui);
   assert.deepEqual(ui.commands(), [], 'An empty file selection is ignored');
   selectFiles(ui, oversized);
-  assert.equal(ui.text('notice'), 'Choose files totaling no more than 6 MiB.', 'Oversized files are rejected');
+  assert.equal(ui.text('notice-message'), 'Choose files totaling no more than 6 MiB.', 'Oversized files are rejected');
   assert.deepEqual(ui.commands(), [], 'Attachment limits are checked before sending files');
 
   readError = new Error('Cannot read attachment');
   selectFiles(ui, file);
   await settle();
-  assert.equal(ui.text('notice'), 'Cannot read attachment', 'FileReader errors reach the notice');
+  assert.equal(ui.text('notice-message'), 'Cannot read attachment', 'FileReader errors reach the notice');
   readError = undefined;
   selectFiles(ui, file);
   await settle();
@@ -333,7 +347,7 @@ test('renders snapshot rows, ignores stale replies, and shows empty and error st
   ui.env.respond = () => ({ error: 'Snapshot unavailable' });
   ui.click('inspect');
   await settle();
-  assert.equal(ui.text('notice'), 'Snapshot unavailable', 'Snapshot errors are visible');
+  assert.equal(ui.text('notice-message'), 'Snapshot unavailable', 'Snapshot errors are visible');
 });
 
 test('workflow controls use the real select, confirmation, and replay forms', async (t) => {
@@ -449,7 +463,7 @@ test('the sidebar can save, edit, run and delete shortcuts, and take over a tab'
   ui.node('shortcut-steps').value = '{bad json';
   ui.event('shortcut-editor', 'submit');
   await settle();
-  assert.match(ui.text('notice'), /JSON|property/);
+  assert.match(ui.text('notice-message'), /JSON|property/);
   ui.node('shortcut-steps').value = '[{"action":"navigate","path":"/next"}]';
   ui.event('shortcut-editor', 'submit');
   await settle();
@@ -468,7 +482,7 @@ test('the sidebar can save, edit, run and delete shortcuts, and take over a tab'
   shortcutButton(0, 'Run prompt').click();
   await settle();
   assert.equal(ui.node('prompt').value, prompt.prompt);
-  assert.equal(ui.node('pane-credentials').hidden, false, 'a run opens model setup when no model is configured');
+  assert.equal(ui.node('notice-keys').hidden, false, 'a run offers model setup when no model is configured');
   shortcutButton(0, 'Delete').click();
   await settle();
   assert.deepEqual(ui.commands().at(-1).args, { action: 'delete', shortcutId: prompt.id });

@@ -35,7 +35,7 @@ function modelFixture(fixture) {
 
 async function configure(panel, endpoint) {
   await panel.evaluate(`(globalThis.browser ?? globalThis.chrome).storage.session.set({
-    ainsepModel: { provider: 'openai', endpoint: ${JSON.stringify(endpoint)}, model: 'scenario', key: '' },
+    ainsepModel: { provider: 'openai', endpoint: ${JSON.stringify(endpoint)}, model: 'scenario', key: 'fixture-key' },
   })`);
   await panel.evaluate('location.reload()');
 }

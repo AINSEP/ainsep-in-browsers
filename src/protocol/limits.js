@@ -9,3 +9,6 @@ export const maxCompoundReceiptBytes = 1_100;
 
 // A drag must travel far enough to distinguish it from a click with slight pointer movement.
 export const minNativeDragDistance = 10;
+
+// Allow a quiet inbox to sleep between requests while staying within typical MCP client call deadlines.
+export const defaultInboxWaitMs = 15_000;

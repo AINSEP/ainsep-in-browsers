@@ -1,3 +1,4 @@
+import { clickReceipt, watchClickNavigation } from './click-navigation.js';
 import { safeUrl, webUrl } from '../urls.js';
 import { withAgentGlowHidden } from './agent-glow.js';
 import { ask } from './approvals.js';
@@ -338,7 +339,8 @@ export async function movePointer(context, owner, { name, input: { tabId, ref, t
     throw new Error('Pointer action declined or cancelled.');
   await scope.check();
   signal?.throwIfAborted();
-  const receipt = await nativeInput.pointer({
+  const navigation = watchClickNavigation(context, { tabId, action, role: start.role }, cancelSignal);
+  const receipt = await pointerReceipt(nativeInput, navigation, {
     tabId,
     signal,
     cancelSignal,
@@ -350,6 +352,14 @@ export async function movePointer(context, owner, { name, input: { tabId, ref, t
   });
   record(context, `Pointer action dispatched on ${scope.origin}.`);
   return { tabId, ...receipt };
+}
+
+async function pointerReceipt(nativeInput, navigation, request) {
+  try {
+    return await clickReceipt(await nativeInput.pointer(request), navigation);
+  } finally {
+    navigation?.close();
+  }
 }
 
 async function locatePointerTarget(context, scope, { owner, ref, action }) {
@@ -364,6 +374,7 @@ async function locatePointerTarget(context, scope, { owner, ref, action }) {
   const target = await browser.runInPage(tabId, entry.documentId, { ...input, kind: 'pointer-inspect' });
   return {
     label: target.label,
+    role: target.role,
     origin: entry.origin,
     point: async (reveal) => {
       await frame?.check(true);

@@ -28,6 +28,7 @@ function finishReply(chat, signal, error) {
   if (!error && !signal.aborted) {
     const result = chat.messages
       .slice(chat.run.firstReply)
+      .filter(({ role, agent }) => role === 'assistant' && !agent)
       .map(({ text }) => text)
       .join('\n\n');
     return { outcome: 'completed', result };
@@ -82,8 +83,8 @@ async function execute(context, chat, signal) {
   }
 }
 
-function modelIdentity({ provider, endpoint, model }) {
-  return JSON.stringify([provider, endpoint, model]);
+function modelIdentity({ provider, endpoint, model, effort }) {
+  return JSON.stringify(effort ? [provider, endpoint, model, effort] : [provider, endpoint, model]);
 }
 
 function runInBackground({ context, active, history, onIdle }, chat, abort = new AbortController()) {
@@ -224,6 +225,13 @@ export function createSidebarTasks({ storage: { session }, alarms, capabilities 
     hasOwner: (owner) => taskOwners(state, owner),
     owner: (windowId) => windows.get(windowId)?.run?.owner ?? starting.get(windowId)?.owner,
     state: (windowId) => currentChat(windows, windowId),
+    async append(windowId, entry) {
+      await ready;
+      const chat = windows.get(windowId) ?? blankChat();
+      chat.messages.push(entry);
+      windows.set(windowId, chat);
+      return persist();
+    },
     start: (input) => startTaskOnce({ ...state, history, session, alarms, persist, launch, onIdle }, input),
     clear: (windowId) => clearTask({ ...state, active, persist }, windowId),
     stop: () => {

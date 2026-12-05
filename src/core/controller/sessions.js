@@ -2,6 +2,7 @@ import { maxAttachmentBytes } from '../../protocol/limits.js';
 import { webUrl } from '../urls.js';
 import { syncAgentGlow } from './agent-glow.js';
 import { authState, shouldResumeHandoff, waitForHandoff } from './handoff.js';
+import { noticeClickNavigation } from './click-navigation.js';
 import { cancelTabApprovals } from './approvals.js';
 
 const maxSessions = 24;
@@ -157,6 +158,7 @@ export async function share(
   tabs.set(tabId, {
     owner,
     agent,
+    windowId: current.windowId,
     origin,
     refs: new Map(),
     files: new Map(),
@@ -186,6 +188,7 @@ export function tabChanged(context, tabId, change) {
   const state = tabs.get(tabId);
   if (!state || !(change.url || change.status === 'loading')) return;
   if (change.url) {
+    noticeClickNavigation(context.clickNavigations, tabId, change.url);
     const url = webUrl(change.url);
     if (!url) {
       release(context, tabId);
@@ -201,12 +204,13 @@ export function tabChanged(context, tabId, change) {
   onChange();
 }
 
-export function frameChanged(context, { tabId, frameId, documentId }) {
+export function frameChanged(context, { tabId, frameId, documentId, url }) {
   const { tabs, onChange } = context;
   const state = tabs.get(tabId);
   if (!state) return;
   state.framesRevision++;
   if (frameId === 0) {
+    noticeClickNavigation(context.clickNavigations, tabId, url);
     invalidateDocument(state);
     clearPicture(context, state);
     void syncAgentGlow(context, tabId);

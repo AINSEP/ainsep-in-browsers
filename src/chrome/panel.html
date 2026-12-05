@@ -8,23 +8,36 @@
 </head>
 <body>
   <header class="app-header">
-    <div class="brand"><img src="../core/icons/48.png" alt="" width="24" height="24"><h1>AINSEP</h1></div>
-    <button id="stop" type="button" class="stop" title="Release all tabs, end recording, cancel pending actions and pause schedules">Stop all</button>
-    <div class="companion" role="group" aria-labelledby="companion-name">
-      <span id="connection-light" class="connection" data-state="pending" aria-hidden="true"></span>
-      <p class="companion-text">
-        <span id="companion-name" class="companion-name">Companion</span>
-        <span id="connection-status" class="secondary" role="status">Connecting…</span>
-      </p>
-      <button id="connect" type="button" disabled>Disconnect companion</button>
-      <code id="companion-install-command" class="secondary" hidden>node src/companion/ainsep.mjs install YOUR_EXTENSION_ID<span id="companion-install-profile"></span></code>
+    <button id="back-chat" class="icon-button" type="button" title="Back to Chat" aria-label="Back to Chat"><img src="../core/icons/48.png" alt="" width="22" height="22"></button>
+    <div class="header-actions">
+      <button id="activity-tab" class="icon-button" type="button" aria-label="Task history" title="Task history" aria-controls="pane-activity" aria-pressed="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 1 2.6 6.4M3 6v6h6m3-5v5l3 2"/></svg></button>
+      <button id="clear" class="icon-button" type="button" aria-label="New chat" title="New chat"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v6m-7 8 4-4h1m1-3v8m-4-4h8"/></svg></button>
+      <button id="stop" class="icon-button" type="button" aria-label="Stop all" title="Stop all"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2h8l6 6v8l-6 6H8l-6-6V8zM9 9l6 6m0-6-6 6"/></svg></button>
+      <div class="popup-anchor">
+        <button id="more" class="icon-button" type="button" aria-label="More options" title="More options" aria-expanded="false" aria-controls="panel-menu"><span aria-hidden="true">⋯</span></button>
+        <div id="panel-menu" class="popup" hidden>
+          <button id="settings-tab" type="button">Settings</button>
+          <button id="credentials-tab" type="button">API keys</button>
+          <button id="workflows-tab" type="button">Shortcuts and workflows</button>
+        </div>
+      </div>
     </div>
   </header>
+  <aside class="toasts" aria-label="Notifications">
+    <div id="browser-status-error" class="toast" hidden>
+      <div><p id="browser-status-message" role="status"></p><button id="retry-browser-status" class="toast-action" type="button">Retry browser status</button></div>
+      <button id="dismiss-browser-status" class="icon-button toast-close" type="button" aria-label="Dismiss browser status" title="Dismiss">×</button>
+    </div>
+    <div id="notice" class="toast" hidden>
+      <div><p id="notice-message" role="status"></p><button id="notice-keys" class="toast-action" type="button" hidden>Add API key</button></div>
+      <button id="dismiss-notice" class="icon-button toast-close" type="button" aria-label="Dismiss notice" title="Dismiss">×</button>
+    </div>
+    <div id="connection-toast" class="toast" hidden>
+      <div><p id="connection-message" role="status"></p><code id="install-command" hidden></code></div>
+      <button id="dismiss-connection" class="icon-button toast-close" type="button" aria-label="Dismiss connection notice" title="Dismiss">×</button>
+    </div>
+  </aside>
   <div id="task-prompts" hidden>
-    <section id="browser-status-error" class="review" hidden>
-      <p id="browser-status-message" role="status"></p>
-      <div class="actions"><button id="retry-browser-status" type="button">Retry browser status</button></div>
-    </section>
     <section id="share-request" class="review" aria-labelledby="share-request-title" hidden>
       <h2 id="share-request-title">Tab sharing requested</h2>
       <p id="share-request-site" class="secondary"></p>
@@ -32,56 +45,48 @@
     </section>
     <section id="reviews" aria-label="Pending approvals" hidden></section>
     <section id="handoffs" aria-label="Requests for you" hidden></section>
-    <p id="notice" role="status" hidden></p>
   </div>
-  <nav class="panel-tabs" role="tablist" aria-label="AINSEP views">
-    <button id="chat-tab" role="tab" type="button" aria-selected="true" aria-controls="pane-chat">Chat</button>
-    <button id="activity-tab" role="tab" type="button" aria-selected="false" tabindex="-1" aria-controls="pane-activity">Activity</button>
-    <button id="credentials-tab" class="icon-tab" role="tab" type="button" aria-selected="false" tabindex="-1"
-        aria-controls="pane-credentials" aria-label="API key" title="API key">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M14.8 13.1A5.5 5.5 0 1 0 11 9.3L3 17.4V21h3.6l1.8-1.8v-2.1h2.1l1.7-1.7v-2.1Z"/>
-        <path d="M16.8 7.2h.1" stroke-width="2.7"/>
-      </svg>
-    </button>
-    <button id="settings-tab" class="icon-tab" role="tab" type="button" aria-selected="false" tabindex="-1"
-        aria-controls="pane-settings" aria-label="Settings" title="Settings">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M10 3h4l.6 2.3 1.8 1 2.3-.6 2 3.4-1.7 1.7v2.4l1.7 1.7-2 3.4-2.3-.6-1.8 1L14 21h-4l-.6-2.3-1.8-1-2.3.6-2-3.4L5 13.2v-2.4L3.3 9.1l2-3.4 2.3.6 1.8-1Z"/>
-        <circle cx="12" cy="12" r="3"/>
-      </svg>
-    </button>
-  </nav>
   <main>
-    <section id="pane-chat" role="tabpanel" aria-labelledby="chat-tab" class="conversation">
-      <div class="chat-header">
-        <button id="chat-share" type="button" disabled>Share tab</button>
-        <button id="pause-task" type="button" hidden>Pause task</button>
-        <button id="clear" class="quiet" type="button" disabled>Clear chat</button>
-      </div>
-      <div class="chat-history">
-        <div id="messages" role="log" aria-label="Chat messages" aria-live="polite" tabindex="0"></div>
-        <p class="chat-empty">What can I help you with?</p>
-      </div>
+    <section id="pane-chat" aria-label="Chat" class="conversation">
+      <div id="messages" role="log" aria-label="Chat messages" aria-live="polite" tabindex="0"></div>
       <form id="prompt-form">
         <label class="sr-only" for="prompt">Message AINSEP</label>
-        <textarea id="prompt" rows="2" placeholder="Ask AINSEP…" maxlength="4000" required></textarea>
-        <div class="compose-actions">
+        <textarea id="prompt" rows="2" placeholder="How can I help you today?" maxlength="4000" required></textarea>
+        <div id="task-controls" hidden>
           <span id="chat-status" class="secondary" role="status"></span>
-          <button id="send" class="primary" type="submit">Send</button>
+          <button id="pause-task" type="button" hidden>Pause task</button>
+        </div>
+        <div class="compose-actions">
+          <div class="popup-anchor">
+            <button id="add-tab" class="icon-button" type="button" aria-label="Share tab" title="Share tab" aria-expanded="false" aria-controls="share-menu" disabled><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+            <div id="share-menu" class="popup composer-popup" hidden>
+              <button id="chat-share" type="button" disabled>Share tab</button>
+              <div id="chat-share-requests"></div>
+            </div>
+          </div>
+          <div class="popup-anchor model-anchor">
+            <button id="model-picker" class="quiet" type="button" aria-expanded="false" aria-controls="model-menu"><span id="model-label">Choose model</span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+            <div id="model-menu" class="popup composer-popup" hidden>
+              <button id="choose-agent" type="button" aria-pressed="false">Connected agent (MCP)</button>
+              <button id="choose-provider" type="button" aria-pressed="false" hidden></button>
+              <button id="manage-model" type="button">Manage models and API keys</button>
+            </div>
+          </div>
+          <button id="send" class="icon-button primary" type="submit" aria-label="Send message" title="Send message" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
         </div>
       </form>
     </section>
 
-    <section id="pane-activity" role="tabpanel" aria-labelledby="activity-tab" class="activity-view" tabindex="0" hidden>
+    <section id="pane-activity" aria-labelledby="activity-heading" class="activity-view" tabindex="0" hidden>
+      <h2 id="activity-heading" class="page-heading" tabindex="-1">Activity</h2>
       <ol id="task-history" class="activity-feed" aria-label="Sidebar task history"></ol>
       <ul id="activity" class="activity-feed" aria-label="Recent activity"></ul>
       <p class="activity-empty">No activity yet. Tab shares, releases and agent actions appear here.</p>
     </section>
 
-    <section id="pane-credentials" role="tabpanel" aria-labelledby="credentials-tab" class="settings-view" hidden>
+    <section id="pane-credentials" aria-labelledby="credentials-heading" class="settings-view" hidden>
       <div class="settings" id="model-settings">
-        <h2 class="page-heading">API key</h2>
+        <h2 id="credentials-heading" class="page-heading" tabindex="-1">API keys</h2>
         <form id="model-form">
           <label>Provider
             <select id="provider">
@@ -95,12 +100,42 @@
           </label>
           <label>Model ID <input id="model" required autocomplete="off" placeholder="Model ID from your provider"></label>
           <label>API key <input id="key" type="password" autocomplete="off" placeholder="Stored for this browser session"></label>
+          <label>Effort
+            <select id="effort">
+              <option value="">Provider default</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+            </select>
+          </label>
+          <p class="secondary">Leave effort at the provider default if your model does not support it.</p>
           <button class="primary" type="submit">Save model</button>
         </form>
       </div>
     </section>
 
-    <section id="pane-settings" role="tabpanel" aria-labelledby="settings-tab" class="settings-view" hidden>
+    <section id="pane-settings" aria-labelledby="settings-heading" class="settings-view" hidden>
+      <h2 id="settings-heading" class="page-heading" tabindex="-1">Settings</h2>
+      <details class="settings" id="agent-settings" open>
+        <summary>Companion</summary>
+        <div class="companion" role="group" aria-labelledby="companion-name">
+          <span id="connection-light" class="connection" data-state="pending" aria-hidden="true"></span>
+          <p class="companion-text">
+            <span id="companion-name" class="companion-name">Companion</span>
+            <span id="connection-status" class="secondary" role="status">Connecting…</span>
+          </p>
+          <button id="connect" type="button" disabled>Disconnect companion</button>
+        <code id="companion-install-command" class="secondary" hidden>node src/companion/ainsep.mjs install YOUR_EXTENSION_ID<span id="companion-install-profile"></span></code>
+        </div>
+        <p class="secondary">The companion lets connected agents talk in Chat and use the tabs you share. It connects automatically after installation and retries unless you disconnect it.</p>
+        <form id="companion-profile-form">
+          <label for="companion-profile">Companion profile</label>
+          <div class="inline-field">
+            <input id="companion-profile" type="text" maxlength="24" placeholder="Default" pattern="[a-z][a-z0-9_]{0,23}" autocomplete="off">
+            <button id="save-companion-profile" type="submit">Save profile</button>
+          </div>
+        </form>
+      </details>
       <section class="tab-card" aria-labelledby="tab-heading">
         <div class="tab-info">
           <h2 id="tab-heading">Current tab</h2>
@@ -149,7 +184,7 @@
       </details>
 
       <details class="settings" id="workflow-settings">
-        <summary>Shortcuts and workflows</summary>
+        <summary id="workflows-heading">Shortcuts and workflows</summary>
         <p id="workflow-unavailable" class="secondary" hidden>Workflow storage is unavailable.</p>
         <p id="schedule-paused" class="secondary" hidden>Schedules paused. <button id="resume-schedule" type="button">Resume schedules</button></p>
         <div class="actions">
@@ -190,17 +225,6 @@
         </details>
       </details>
 
-      <details class="settings" id="agent-settings">
-        <summary>External agents</summary>
-        <p class="secondary">The companion lets MCP agents use the tabs you share. It connects automatically after you install the native host, unless you disconnect it.</p>
-        <form id="companion-profile-form">
-          <label for="companion-profile">Companion profile</label>
-          <div class="inline-field">
-            <input id="companion-profile" type="text" maxlength="24" placeholder="Default" pattern="[a-z][a-z0-9_]{0,23}" autocomplete="off">
-            <button id="save-companion-profile" type="submit">Save profile</button>
-          </div>
-        </form>
-      </details>
     </section>
   </main>
   <script type="module" src="panel.js"></script>

@@ -168,7 +168,18 @@ function identityPage(label, extra = '') {
     </script>`;
 }
 
+const delayedLink = `<title>AINSEP delayed link fixture</title>
+  <a id="delayed-link" href="/next">Open the next fixture</a>
+  <script>
+    document.querySelector('#delayed-link').onclick = (event) => {
+      event.preventDefault();
+      // Let the click handler finish before starting navigation.
+      setTimeout(() => { location.href = '/next'; }, 100);
+    };
+  </script>`;
+
 const pages = new Map([
+  ['/delayed-link', delayedLink],
   ['/', home],
   ['/form', form],
   ['/parity', parity],

@@ -139,9 +139,13 @@ function verifyAgentTools(ports, tools) {
       assert.equal(typeof ports.recording.encode[member], 'function');
     }
   }
+  assert.equal(typeof ports.browser.activeTab, 'function', 'sidebar chat adds active tab context');
+  assert.equal(typeof ports.storage.session.set, 'function', 'sidebar replies use the session transcript');
   assert.equal(typeof ports.storage.local.set, 'function', 'shortcuts share the existing profile store');
   assert.equal(typeof ports.browser.runInPage, 'function', 'handoff can verify the new document');
   for (const name of [
+    'browser_chat_inbox',
+    'browser_chat_reply',
     'browser_shortcuts',
     'browser_handoff',
     'list_connected_browsers',
@@ -162,8 +166,8 @@ function verifyDevtools(devtools, tools) {
 }
 
 for (const [name, label, buildPorts, toolCount] of [
-  ['chrome', 'AINSEP in Chrome', createChromePorts, 47],
-  ['firefox', 'AINSEP in Firefox', createFirefoxPorts, 45],
+  ['chrome', 'AINSEP in Chrome', createChromePorts, 49],
+  ['firefox', 'AINSEP in Firefox', createFirefoxPorts, 47],
 ]) {
   test(`${label} exposes the required ports and exactly its advertised browser capabilities`, () => {
     const { api } = fakeApi(name);

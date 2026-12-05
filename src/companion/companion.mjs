@@ -7,7 +7,7 @@ import { performance } from 'node:perf_hooks';
 import { fitsMessage, fitToolReply } from '../protocol/replies.js';
 import { bridgeVersion } from '../protocol/tools.js';
 import { callWorkUnits, validatePlatformCall } from '../protocol/capabilities.js';
-import { callWorkUnitMs, maxCompoundReceiptBytes, maxTimerDelayMs } from '../protocol/limits.js';
+import { callWorkUnitMs, defaultInboxWaitMs, maxCompoundReceiptBytes, maxTimerDelayMs } from '../protocol/limits.js';
 import { targetPlatform } from './registration/targets.mjs';
 import { socketPath } from './registration/socket-path.mjs';
 import { sendFiles } from './upload.mjs';
@@ -52,6 +52,7 @@ function receiveClientRequest(request, client, bridge) {
 }
 
 function requestedDuration(name, args) {
+  if (name === 'browser_chat_inbox') return args.waitMs ?? defaultInboxWaitMs;
   if (name === 'browser_wait') return args.timeoutMs ?? 0;
   if (name === 'browser_diagnostics') return args.durationMs ?? 0;
   if (name === 'browser_batch') {
@@ -170,7 +171,7 @@ function bindClients(state, clients, bridge) {
         }
         client = { owner: randomUUID(), connection, requests: new Map() };
         clients.set(client.owner, client);
-        post({ type: 'session-start', owner: client.owner });
+        post({ type: 'session-start', owner: client.owner, label: request.label });
         receiveClientRequest(request, client, bridge);
       },
     });

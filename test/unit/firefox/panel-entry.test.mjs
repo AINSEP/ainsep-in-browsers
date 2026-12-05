@@ -9,6 +9,7 @@ class Element {
   dataset = {};
   listeners = new Map();
   value = '';
+  options = [];
 
   constructor(attributes = []) {
     this.attributes = new Map(attributes.map(({ name, value }) => [name, value]));
@@ -144,8 +145,9 @@ function sharedView(origin) {
 }
 
 async function exerciseControls(control, requests, origin) {
-  await control('chat-tab').trigger('keydown', { key: 'End' });
-  assert.equal(control('settings-tab').focused, true);
+  await control('more').trigger('click');
+  await control('settings-tab').trigger('click');
+  assert.equal(control('settings-heading').focused, true);
   assert.equal(control('pane-settings').hidden, false);
   await control('inspect').trigger('click');
   assert.equal(control('elements').children[0].textContent, 'button · Continue');

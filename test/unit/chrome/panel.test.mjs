@@ -112,7 +112,7 @@ test('Chrome binds masked approval previews, screenshots, and recording controls
     ],
     'Both approval decisions use the exact review ID',
   );
-  assert.equal(ui.text('notice'), 'Approval expired', 'A rejected review is reported');
+  assert.equal(ui.text('notice-message'), 'Approval expired', 'A rejected review is reported');
 
   ui.click('settings-tab');
   ui.click('capture');
@@ -143,7 +143,7 @@ test('Chrome binds masked approval previews, screenshots, and recording controls
   ui.click('settings-tab');
   ui.click('capture');
   await settle();
-  assert.equal(ui.text('notice'), 'Screenshot declined', 'Capture errors appear in the panel notice');
+  assert.equal(ui.text('notice-message'), 'Screenshot declined', 'Capture errors appear in the panel notice');
   assert.equal(ui.node('messages').childElementCount, 1, 'A declined capture adds no image to chat');
   assert.equal(ui.node('pane-settings').hidden, false, 'A capture failure leaves the current pane selected');
   ui.click('stop');

@@ -7,17 +7,19 @@ AINSEP is a sidebar assistant and MCP browser tool provider for Chrome and Firef
 1. Open `chrome://extensions` and turn on Developer mode.
 2. Choose **Load unpacked** and select `dist/chrome` after building the checkout, or `apps/chrome-extension` inside the extracted portable ZIP. Use **Reload** to refresh a build already loaded from that location.
 3. Open an HTTP or HTTPS page and choose **Open AINSEP** in the toolbar.
-4. Choose **Share with sidebar** to use the existing tab. Choose **Inspect** to see the controls AINSEP can read.
+4. Choose **+ → Share tab** to use the existing tab. In **Settings**, choose **Inspect** to see the controls AINSEP can read.
 
 For Firefox 153 or later, load the Firefox XPI temporarily from `about:debugging#/runtime/this-firefox` and use the toolbar action to open the sidebar. The Firefox build exposes its supported tools to both the sidebar and the local companion.
 
 From the repository root, run `npm ci` and `npm run build:dev` to build unpacked packages. Load `dist/chrome` in Chromium or Chrome for Testing using a disposable profile. Its fixed dev extension ID is `aedngmhodklokonohfklenfffbmdgibl`. Use that ID if you register the companion for the dev build. In Firefox, temporarily load `dist/firefox/manifest.json` from `about:debugging`.
 
-To chat from the sidebar, choose the key icon (**API key**) and enter an API model ID and key for Anthropic, Google Gemini, or an OpenAI-compatible Chat Completions endpoint. The OpenAI-compatible option also accepts local endpoints with tool support. Model settings and the API key are held in the browser's extension session storage, which clears when the browser restarts. Chat messages and shared page observations go to the endpoint you configure. The sidebar works without the companion. Chat tasks keep running when you close the sidebar. Reopen it to see the conversation and the task result in Activity. The browser resumes suspended background runs from their last saved step. Closing the browser ends active runs and clears the current conversation.
+To chat from the sidebar, open **⋯ → API keys** and enter an API model ID and key for Anthropic, Google Gemini, or an OpenAI-compatible Chat Completions endpoint. The OpenAI-compatible option also accepts local endpoints with tool support. Model settings and the API key are held in the browser's extension session storage, which clears when the browser restarts. Chat messages and shared page observations go to the endpoint you configure. The sidebar works without the companion. Chat tasks keep running when you close the sidebar. Reopen it to see the conversation and the task result in Activity. The browser resumes suspended background runs from their last saved step. Closing the browser ends active runs and clears the current conversation.
 
 ## Connect a local agent
 
-Follow the [companion setup](companion.md). The extension connects automatically once the host is registered, and the sidebar header shows its status. **Activity** lists recent tab shares, releases and agent actions, newest first. The agent can call `browser_open` to open a site in a new background tab and share its committed page. The extension declares host access at installation, and shared tabs stay available when they navigate to a different site. To use a tab you already have, the agent calls `browser_request_tab` to ask for a page. Activate the page you want it to use and choose **Share with MCP session**. When another session owns the tab, the sidebar offers an explicit transfer. **Release** removes the current tab from the session. **Stop all** releases all tabs, ends visual recording, cancels pending actions, and pauses scheduled checks.
+After [companion setup](companion.md), the native host connects automatically. Open **⋯ → Settings → Companion** to see the status, disconnect or reconnect. The header’s **Task history** icon opens Activity with recent tab shares, releases and agent actions. The agent can call `browser_open` to open a site in a new background tab and share its committed page. The extension declares host access at installation, and shared tabs stay available when they navigate to a different site. To use a tab you already have, the agent calls `browser_request_tab` to ask for a page. Activate the page you want it to use and choose **Share with MCP session**. When another session owns the tab, the sidebar offers an explicit transfer. **Release** removes the current tab from the session. **Stop all** releases all tabs, ends visual recording, cancels pending actions, and pauses scheduled checks.
+
+Choose **Connected agent (MCP)** in the composer to send chat through the local companion. It is selected automatically when the companion is connected and no API key is saved. The idle MCP client polls for messages and posts replies in the originating browser window. Its calls on shared tabs appear as step lines under the client name. The inbox includes the active tab ID and its HTTP(S) URL without query strings or fragments, or null when unavailable. It does not share the tab.
 
 Expand **Embedded frames** to share a specific cross-origin frame in the current tab. The current tab owner can then interact with that frame. Tree reads and ranked find can observe frames where the browser has host permission. Grant additional cross-origin parents when interacting with a nested frame. Replacing the embedded document or the main page ends that frame grant.
 
@@ -26,6 +28,8 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_request_tab` | Ask the user to share a page |
 | `browser_open` | Open an HTTP(S) URL in a new background tab and share it with the caller |
 | `browser_list_tabs` | List tabs shared with the caller |
+| `browser_chat_inbox` | Poll for new sidebar messages with optional `waitMs` (defaults to 15 seconds, or use 0 to check immediately). Each message has an `id`, `text`, `tabId` and `url` |
+| `browser_chat_reply` | Post `text` to sidebar Chat. Use `messageId` to address the originating window, or omit it to use the latest inbox message or active window |
 | `browser_snapshot` | Read a bounded outline and optional rendered text |
 | `browser_extract` | Extract named fields as text, headings, links, or a table from the shared page or an element |
 | `browser_page_text` | Read the main readable text of the shared page in pages, like a reader view |
@@ -33,7 +37,7 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_find` | Find one element by CSS selector or rank controls by name, label, role, placeholder and nearby text |
 | `browser_element` | Read fixed metadata such as role, checked state or the path of a same-origin link |
 | `browser_wait` | Wait for text presence or absence, an element state, URL change, or network idle |
-| `browser_click` | Click by snapshot reference or CSS selector. Optional native gestures are `click`, `double`, and `right` |
+| `browser_click` | Click by snapshot reference or CSS selector. Optional native gestures are `click`, `double`, and `right`. A link click reports `navigated: true` and the destination URL if observed shortly after dispatch |
 | `browser_type` | Replace the contents of a text field by reference or CSS selector |
 | `browser_press` | Send a supported key to a referenced element. Chrome can use trusted input for more keys |
 | `browser_hover` | Move the pointer to an element by reference or CSS selector |

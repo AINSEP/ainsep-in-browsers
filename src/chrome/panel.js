@@ -53,8 +53,10 @@ function bindScreenshot({ send, notice, readView, appendMessage }) {
   };
 }
 
-startPanel(createChromePorts(globalThis.browser ?? globalThis.chrome), {
+const api = globalThis.browser ?? globalThis.chrome;
+startPanel(createChromePorts(api), {
   window,
+  installCommand: `node src/companion/ainsep.mjs install ${api.runtime.id ?? 'YOUR_EXTENSION_ID'}`,
   bindVisualPanel: (options) => bindVisualPanel({ ...options, document }),
   bindScreenshot,
 });

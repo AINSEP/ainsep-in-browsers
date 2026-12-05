@@ -7,6 +7,7 @@ export const shortcuts = {
   browsers: ['chrome', 'firefox'],
   dpr: [1],
   async run({ mcp, fixture, panel, waitFor, openFixture, note }) {
+    await panel.click('#more');
     await panel.click('#settings-tab');
     await panel.click('#workflow-settings > summary');
     await panel.click('#new-shortcut');

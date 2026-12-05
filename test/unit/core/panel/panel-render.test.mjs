@@ -1,12 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  bindPanelTabs,
-  readElements,
-  renderStatus,
-  renderTab,
-  selectPane,
-} from '../../../../src/core/panel/panel-render.js';
+import { readElements, renderStatus, renderTab } from '../../../../src/core/panel/panel-render.js';
 
 function node() {
   const attributes = new Map();
@@ -124,30 +118,8 @@ test('sidebar renders tab ownership, attachments, and the existing approval and 
   assert.equal($('page-outline').hidden, true, 'hide an outline from another tab');
 });
 
-test('sidebar tabs wrap on arrow keys and refresh preserves a focused profile edit', () => {
+test('refresh preserves a focused profile edit', () => {
   const { $, controls } = fixture();
-  const tabs = [$('first'), $('last')];
-  tabs[0].setAttribute('aria-controls', 'pane-first');
-  tabs[1].setAttribute('aria-controls', 'pane-last');
-  bindPanelTabs(tabs, (selected) => selectPane(selected, tabs, $));
-  let handled = false;
-  const key = (name) =>
-    tabs[0].events.get('keydown')({
-      key: name,
-      preventDefault: () => {
-        handled = true;
-      },
-    });
-  key('Escape');
-  assert.equal(handled, false, 'leave unrelated keys alone');
-  key('ArrowLeft');
-  assert.equal(handled, true, 'consume an arrow key used for tab navigation');
-  assert.equal(tabs[1].focused, true, 'wrap to the last tab');
-  assert.equal($('pane-last').hidden, false, 'show the selected pane');
-  tabs[0].events.get('click')();
-  assert.equal(tabs[0].getAttribute('aria-selected'), 'true', 'click to select the first tab');
-  assert.equal(tabs[1].tabIndex, -1, 'keep only the selected tab in the tab order');
-
   const profile = $('companion-profile');
   controls.document.activeElement = profile;
   profile.value = 'typing';

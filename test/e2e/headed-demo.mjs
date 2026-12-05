@@ -279,7 +279,7 @@ try {
   await panel.command('Runtime.enable');
   await retry(() => panel.evaluate(`(() => {
     const title = document.querySelector('#tab-title')?.textContent;
-    const notice = document.querySelector('#notice')?.textContent;
+    const notice = !document.querySelector('#notice').hidden && document.querySelector('#notice-message')?.textContent;
     if (notice) throw new Error(notice);
     return Boolean(title && title !== 'Checking the active tab…' && document.querySelector('#connect'));
   })()`), 'the sidebar’s first reply from Ainsep’s service worker', 320);
@@ -338,7 +338,7 @@ try {
   }
   await retry(() => panel.evaluate(`document.querySelector('#tab-title')?.textContent === ${JSON.stringify(title)}`), 'the sidebar’s active-tab view');
   assert.equal((await call('browser_request_tab')).status, 'waiting_for_user');
-  await retry(() => panel.evaluate("document.querySelector('#requests button')?.textContent.includes('MCP session')"), 'the native MCP tab request');
+  await retry(() => panel.evaluate("document.querySelector('#requests button')?.textContent.includes('Ainsep visible demo')"), 'the native MCP tab request');
   await panel.evaluate("document.querySelector('#requests button').click()", true);
   const shared = await retry(async () => (await call('browser_list_tabs')).tabs.find((tab) => tab.url === origin + '/'), 'the shared tab in the native MCP');
   const { tabId } = shared;

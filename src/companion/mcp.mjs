@@ -14,6 +14,7 @@ const versions = new Set(['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'
 const browserInstructions = [
   'The browser extension connects to its registered companion automatically without opening the sidebar.',
   'Use list_connected_browsers and select_browser to choose a connected browser and profile. Switch back to use its previous tab shares.',
+  'When idle, call browser_chat_inbox with a waitMs to receive sidebar requests. Answer each request with browser_chat_reply and its messageId. If the inbox is empty, poll again while idle.',
   'Discover the tools and argument schemas with tools/list. Available tools vary by browser.',
   'To start on a site, call browser_open with its URL. When the result has shared: true, use the returned tabId.',
   'To work in a tab the user already has, use browser_request_tab and wait for the user to share it with this MCP session in the AINSEP sidebar.',
@@ -75,6 +76,7 @@ function bindCompanionConnection({ socket, pending, state, send, toolError }) {
           reject(new Error('MCP session closed.'));
           return;
         }
+        if (state.label) channel.write(encodeMessage({ type: 'session', label: state.label }));
         connection = channel;
         resolve(channel);
       });
@@ -145,6 +147,9 @@ function isRpcRequest(request, id, method) {
 
 function initialize(params, state) {
   state.initialized = true;
+  const name = params?.clientInfo?.name;
+  // Names are display labels, not identities. Keep the native greeting small.
+  state.label = typeof name === 'string' ? name.trim().slice(0, 80) : '';
   return {
     protocolVersion: versions.has(params?.protocolVersion) ? params.protocolVersion : '2025-11-25',
     capabilities: { tools: { listChanged: true } },

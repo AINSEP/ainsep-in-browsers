@@ -324,6 +324,31 @@ test('a non-compound deadline keeps the existing MCP error and ignores checkpoin
   assertTerminal(session, true);
 });
 
+test('inbox polls have distinct requested and default wait budgets', async (t) => {
+  for (const [args, delay] of [[{}, 15_000], [{ waitMs: 45_000 }, 45_000]]) {
+    await t.test(JSON.stringify(args), async (subtest) => {
+      const session = await timedCall(subtest, 'browser_chat_inbox', { args });
+      assert.equal(session.clock.scheduled[0].delayMs, callWorkUnitMs + delay);
+      session.finish({ messages: [] });
+      assertStructured(await session.result(2), { messages: [] });
+    });
+  }
+});
+
+test('named MCP clients announce themselves to the native session before polling', async (t) => {
+  const session = await fixture(t);
+  const host = await session.start();
+  const reply = await session.request(1, 'initialize', { clientInfo: { name: ' Fixture agent ' } });
+  assert.match(reply.result.instructions, /browser_chat_inbox.*browser_chat_reply/u);
+  session.tool(2, 'browser_chat_inbox', { waitMs: 0 });
+  const call = await find(() => session.messages.find(({ type }) => type === 'call'));
+  const started = session.messages.find(({ type }) => type === 'session-start');
+  assert.equal(started.owner, call.owner);
+  assert.equal(started.label, 'Fixture agent');
+  host.reply({ type: 'result', id: call.id, result: { messages: [] } });
+  assertStructured(await session.result(2), { messages: [] });
+});
+
 test('long waits and diagnostics extend the native deadline across timer chunks', async (t) => {
   const duration = maxTimerDelayMs + 100;
   for (const [name, args, remaining] of [

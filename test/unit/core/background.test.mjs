@@ -3,6 +3,7 @@ import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { startBackground } from '../../../src/core/background.js';
 import { capabilityProfile } from '../../../src/protocol/capabilities.js';
+import { bridgeVersion } from '../../../src/protocol/tools.js';
 
 function eventSource() {
   const listeners = [];
@@ -35,10 +36,11 @@ function panel(url) {
 }
 
 test('the extension worker binds only its own sidebar and releases session grants on disconnect or Stop', async (t) => {
-  const tab = { id: 7, title: 'Fixture', url: 'https://fixture.test/' };
+  const tab = { id: 7, windowId: 4, title: 'Fixture', url: 'https://fixture.test/' };
   const origin = new URL(tab.url).origin;
   const panelUrl = 'chrome-extension://extension-fixture/platform/panel.html';
   const settings = { 'ainsep-companion-enabled': false };
+  const native = panel(panelUrl);
   const api = {
     action: {},
     alarms: { onAlarm: eventSource(), clear: async () => {}, get: async () => undefined },
@@ -46,6 +48,7 @@ test('the extension worker binds only its own sidebar and releases session grant
     permissions: { contains: async () => true, onRemoved: eventSource() },
     runtime: {
       id: 'extension-fixture',
+      connectNative: () => native,
       getManifest: () => ({ manifest_version: 3 }),
       getURL: (file) => 'chrome-extension://extension-fixture/' + file,
       onStartup: eventSource(), onInstalled: eventSource(),
@@ -54,7 +57,7 @@ test('the extension worker binds only its own sidebar and releases session grant
     },
     sidePanel: { setPanelBehavior: t.mock.fn(async () => {}) },
     storage: {
-      session: { get: async () => ({}) },
+      session: { get: async () => ({}), set: async () => {} },
       local: {
         get: async (key) => ({ [key]: settings[key] }),
         set: async (update) => Object.assign(settings, update),
@@ -120,7 +123,40 @@ test('the extension worker binds only its own sidebar and releases session grant
   assert.equal(stopped.active.owner, undefined);
   assert.equal(stopped.paused, true);
   assert.equal(stopped.workflows.paused, true);
+  await verifyAgentChat(second, native, tab);
 });
+
+async function verifyAgentChat(sidebar, native, tab) {
+  await sidebar.request('connect');
+  await setImmediate();
+  await native.onMessage.emit({ type: 'hello', version: bridgeVersion });
+  await native.onMessage.emit({ type: 'session-start', owner: 'fixture', label: 'Test browser agent' });
+  const chat = await sidebar.request('agent-chat', { windowId: tab.windowId, prompt: 'Hi' });
+  const send = (id, name, args) => native.onMessage.emit({ type: 'call', owner: 'fixture', id, name, args });
+  await send('inbox', 'browser_chat_inbox', { waitMs: 0 });
+  await setImmediate();
+  assert.deepEqual(native.messages.find(({ id }) => id === 'inbox').result, {
+    messages: [{ id: chat.result.id, text: 'Hi', tabId: tab.id, url: tab.url }],
+  });
+  await send('request', 'browser_request_tab', {});
+  await setImmediate();
+  await sidebar.request('share', { tabId: tab.id, origin: new URL(tab.url).origin, owner: 'agent:fixture' });
+  await send('release', 'browser_release_tab', { tabId: tab.id });
+  await setImmediate();
+  await send('reply', 'browser_chat_reply', { messageId: chat.result.id, text: 'Hello' });
+  await setImmediate();
+  const state = await sidebar.request('state', { windowId: tab.windowId });
+  assert.deepEqual(state.result.chat.messages, [
+    { role: 'user', text: 'Hi' },
+    { role: 'step', text: 'release tab', agent: 'Test browser agent' },
+    { role: 'assistant', text: 'Hello', agent: 'Test browser agent' },
+  ]);
+  await sidebar.request('clear-chat', { windowId: tab.windowId });
+  const cleared = await sidebar.request('state', { windowId: tab.windowId });
+  assert.equal(cleared.result.chat, undefined);
+  const panelPoll = await sidebar.request('call', { name: 'browser_chat_inbox', args: {} });
+  assert.match(panelPoll.error, /only available to connected MCP clients/);
+}
 
 for (const namespace of ['browser', 'chrome']) test(`the Firefox event page binds its sidebar using ${namespace}`, async (t) => {
   const addon = 'moz-extension://extension-fixture/';
