@@ -2,7 +2,7 @@
 
 # AINSEP in Browsers
 
-AINSEP brings a browser assistant to Chrome and Firefox. An agent can open an HTTP(S) site in a new tab and act without a site or action approval prompt. Tabs stay shared with their owning session across site changes. The sidebar and local MCP companion use the same browser tools.
+AINSEP lets external MCP agents work in your signed-in Chrome or Firefox browser. An agent can open an HTTP(S) site in a new tab and act without a site or action approval prompt. Tabs stay shared with their owning session across site changes. The sidebar and local MCP companion use the same browser tools.
 
 ## Install in Chrome
 
@@ -10,8 +10,8 @@ From a source checkout, run `npm ci` and `npm run build:dev` before loading eith
 
 1. Open `chrome://extensions` and enable Developer mode.
 2. Choose **Load unpacked** and select `dist/chrome` from a checkout or `apps/chrome-extension` from the extracted portable ZIP.
-3. Choose **Open AINSEP** from the toolbar. **Chat** opens first. The **Task history** icon opens Activity. The **⋯** menu opens Settings, API keys, or Shortcuts and workflows. The native companion connects automatically when installed. Find its controls, the current tab and visual recording in Settings.
-4. Ask AINSEP to open a site, or switch to an existing tab and choose **+ → Share tab**. Both browser packages declare host access at installation.
+3. Choose **Open AINSEP** from the toolbar. **Agents** opens by default and remembers your last tab. It shows connected agents and their work. Sidebar Chat is coming soon. The **Task history** icon opens Activity. The **⋯** menu opens Settings or Shortcuts and workflows. The native companion connects automatically when installed. Find its controls, the current tab and visual recording in Settings.
+4. Connect an MCP client and ask it to open a site or request an existing tab. To share an existing tab, switch to it and choose **Share with MCP session**. Both browser packages declare host access at installation.
 
 On macOS and Linux, the companion uses Node.js 22 or later. [Extension guide](docs/extension.md) · [Companion setup](docs/companion.md)
 
@@ -80,23 +80,23 @@ In the earlier 0.6.0 live run with a regular Chrome 158 profile and the native c
 
 | Capability | AINSEP in Browsers |
 | --- | --- |
-| Standalone sidebar and local AI clients | Chat with a configured model from the sidebar, or use the companion's typed MCP tools. |
+| Connected agents | Connect a local MCP client through the companion and follow its steps in **Agents**. Sidebar Chat is coming soon. |
 | Page inspection | Bounded snapshots, readable page text, search, waits, structured extraction, and assertions. Open shadow roots are inspectable. The sidebar can separately share an active cross-origin frame with the tab's owner. |
 | Browser actions | Click, type, select, check, scroll, navigate, traverse history, resize the window, and fill multiple fields by ref or label with `browser_form_fill`. Both browsers support screenshot-bound gestures, coordinate mouse input, and focused keyboard input. Chrome sends trusted events and supports JavaScript dialogs. Firefox sends synthetic input events. The page-action guards require manual handoff for password fields and detected payment or credential actions. |
 | Multiple sites and profiles | Open a background tab with `browser_open` or open a child with `browser_tab`. Shared tabs retain ownership across origins and navigation invalidates references. Use `list_connected_browsers` and `select_browser` or `switch_browser` to route one MCP session among connected profile aliases. |
 | Screenshots and recordings | Chrome captures masked viewport, regional, element, and stable full-page images. The sidebar and `browser_record` export masked WebM and GIF clips with optional pointer, click and caption overlays. Clips can follow navigation on the recording's site. |
-| Login and verification handoff | Use `browser_handoff` to pause and wait for **Continue** or a detected signed-in page. The sidebar also has **Take over**. Pause and resume a whole task with the sidebar controls or `browser_handoff` actions `pause_task` and `resume_task`. |
+| Login and verification handoff | Use `browser_handoff` to pause and wait for **Continue** or a detected signed-in page. The sidebar also has **Take over**. Pause and resume a whole task with `browser_handoff` actions `pause_task` and `resume_task`. |
 | Files and diagnostics | Upload staged attachments or companion-local files on Chrome and Firefox. Chrome can also attach a masked viewport screenshot. Both browsers save files from HTTP(S) URLs and export PDFs. Firefox opens its save dialog. Both browsers sample console and network counts with `browser_diagnostics`. Chrome detail can include source positions. |
 | Workflows | Use **Shortcuts and workflows** or `browser_shortcuts` to manage saved prompts, replay workflows, and see their latest recorded outcomes. Saved items grow to the browser storage quota. Scheduled page checks are read-only. |
 | Developer tooling | Inspect aggregate browser timing and resource categories. Chrome and Firefox evaluate JavaScript in the shared page and read console messages, uncaught exceptions, and network request metadata. Use `browser_network` with `detail: true` for redacted headers and available structured bodies across origins. |
 
-Bridge 14 separates connected-agent steps into **Agents** and lets you stop individual clients there. Your conversation stays in **Chat**. The tab glow, pill and yellow **AINSEP** group are temporary indicators of tool activity, not of whether a tab is shared. Activity and `browser_history` with `action: "list_tasks"` show saved task prompts, tabs, steps, outcomes and results. The companion keeps its 256 KiB message budget, chunks file transfers, and reports oversized messages or omitted compound receipts. Clients can set their own call timeouts.
+**Agents** shows each client’s shared tabs and steps and lets you stop individual clients. The tab glow, pill and yellow **AINSEP** group are temporary indicators of tool activity, not of whether a tab is shared. Activity and `browser_history` with `action: "list_tasks"` show saved task prompts, tabs, steps, outcomes and results. The companion keeps its 256 KiB message budget, chunks file transfers, and reports oversized messages or omitted compound receipts. Clients can set their own call timeouts.
 
-Choose **Connected agent (MCP)** in the Chat composer to talk to a local MCP client. Its tools on shared tabs appear in Chat as steps under its name.
+The sidebar is always dark. Give instructions in your MCP client while sidebar Chat is disabled. The existing MCP chat tools remain available, but the sidebar does not send or display chat messages.
 
 | Tool | Behavior |
 | --- | --- |
 | `browser_chat_inbox` | Read new sidebar requests, optionally waiting `waitMs`, with message ID, text and active tab context. |
 | `browser_chat_reply` | Post text to the sidebar, using the request's `messageId` to target its window. |
 
-The browser smokes use local fixtures and local MCP clients. The Chrome smoke also exercises sidebar Chat with a mock model. [Extension tools](docs/extension.md) · [Capability audit](docs/parity.md)
+The browser smokes use local fixtures and local MCP clients. The Chrome smoke also exercises the background chat path with a mock model. [Extension tools](docs/extension.md) · [Capability audit](docs/parity.md)

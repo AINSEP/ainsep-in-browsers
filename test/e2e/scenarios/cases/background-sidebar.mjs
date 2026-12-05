@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { panelRequest } from '../../panel-request.mjs';
 
 const prompt = 'Open the fixture and report its title';
 const result = 'Background sidebar task finished.';
@@ -37,17 +38,12 @@ async function configure(panel, endpoint) {
   await panel.evaluate(`(globalThis.browser ?? globalThis.chrome).storage.session.set({
     ainsepModel: { provider: 'openai', endpoint: ${JSON.stringify(endpoint)}, model: 'scenario', key: 'fixture-key' },
   })`);
-  await panel.evaluate('location.reload()');
 }
 
 async function run({ panel, openPanel, mcp, fixture, waitFor }) {
   const mock = modelFixture(fixture);
   await configure(panel, fixture.url('/mock-model'));
-  await waitFor(() => panel.evaluate("document.querySelector('#model')?.value === 'scenario'"), 'model settings');
-  await panel.evaluate(`(() => {
-    document.querySelector('#prompt').value = ${JSON.stringify(prompt)};
-    document.querySelector('#prompt-form').requestSubmit();
-  })()`);
+  await panelRequest(panel.evaluate, 'start-chat', { prompt });
   await mock.requestStarted.promise;
   await panel.close();
   mock.sidebarClosed.resolve();
@@ -60,9 +56,13 @@ async function run({ panel, openPanel, mcp, fixture, waitFor }) {
   assert.equal(task.steps[0].name, 'browser_open');
   const reopened = await openPanel();
   await waitFor(
-    () => reopened.evaluate(`document.querySelector('#messages')?.textContent.includes(${JSON.stringify(result)})`),
-    'the result in Chat after reopening',
+    () =>
+      panelRequest(reopened.evaluate, 'state').then(({ chat }) =>
+        chat?.messages.some(({ role, text }) => role === 'assistant' && text === result),
+      ),
+    'the stored transcript after reopening',
   );
+  await reopened.evaluate("document.getElementById('activity-tab').click()");
   await waitFor(
     () => reopened.evaluate(`document.querySelector('#task-history')?.textContent.includes(${JSON.stringify(result)})`),
     'the result in Activity after reopening',

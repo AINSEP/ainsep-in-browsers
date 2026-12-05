@@ -1,25 +1,25 @@
 # AINSEP in Browsers
 
-AINSEP is a sidebar assistant and MCP browser tool provider for Chrome and Firefox. Both paths use the extension's tab registry and document snapshots. AINSEP acts on shared tabs without site or action approval prompts.
+AINSEP connects external MCP agents to your signed-in Chrome or Firefox browser. The sidebar shows what connected agents are doing. AINSEP acts on shared tabs without site or action approval prompts.
 
 ## Load the extension
 
 1. Open `chrome://extensions` and turn on Developer mode.
 2. Choose **Load unpacked** and select `dist/chrome` after building the checkout, or `apps/chrome-extension` inside the extracted portable ZIP. Use **Reload** to refresh a build already loaded from that location.
 3. Open an HTTP or HTTPS page and choose **Open AINSEP** in the toolbar.
-4. Choose **+ → Share tab** to use the existing tab. In **Settings**, choose **Inspect** to see the controls AINSEP can read.
+4. For an existing tab, ask the agent to request it, then choose **Share with MCP session** in the sidebar. To inspect a page yourself, use **Settings → Current tab → Share with sidebar**, then **Inspect**.
 
 For Firefox 153 or later, load the Firefox XPI temporarily from `about:debugging#/runtime/this-firefox` and use the toolbar action to open the sidebar. The Firefox build exposes its supported tools to both the sidebar and the local companion.
 
 From the repository root, run `npm ci` and `npm run build:dev` to build unpacked packages. Load `dist/chrome` in Chromium or Chrome for Testing using a disposable profile. Its fixed dev extension ID is `aedngmhodklokonohfklenfffbmdgibl`. Use that ID if you register the companion for the dev build. In Firefox, temporarily load `dist/firefox/manifest.json` from `about:debugging`.
 
-To chat from the sidebar, open **⋯ → API keys** and enter an API model ID and key for Anthropic, Google Gemini, or an OpenAI-compatible Chat Completions endpoint. The OpenAI-compatible option also accepts local endpoints with tool support. Model settings and the API key are held in the browser's extension session storage, which clears when the browser restarts. Chat messages and shared page observations go to the endpoint you configure. The sidebar works without the companion. Chat tasks keep running when you close the sidebar. Reopen it to see the conversation and the task result in Activity. The browser resumes suspended background runs from their last saved step. Closing the browser ends active runs and clears the current conversation.
+The always-dark sidebar opens to **Agents** by default and remembers your last tab selection. The **Chat** icon remains, but the composer reads “Chat coming soon” and does not send messages. Give instructions to your agent in its MCP client.
 
 ## Connect a local agent
 
 After [companion setup](companion.md), the native host connects automatically. The handshake in the header is green when connected, amber while connecting and red when not connected. Select it to open **Settings → Companion** for the install command and connection controls. The header’s **Task history** icon opens Activity with recent tab shares, releases and agent actions. The agent can call `browser_open` to open a site in a new background tab and share its committed page. The extension declares host access at installation, and shared tabs stay available when they navigate to a different site. To use a tab you already have, the agent calls `browser_request_tab` to ask for a page. Activate the page you want it to use and choose **Share with MCP session**. When another session owns the tab, the sidebar offers an explicit transfer. **Release** removes the current tab from the session. **Stop all** appears while a sidebar task, agent tab action, workflow or recording is running. It releases shared tabs, stops running work, pauses scheduled checks and shows a summary.
 
-Choose **Connected agent (MCP)** in the composer to send chat through the local companion. It is selected automatically when the companion is connected and no API key is saved. The idle MCP client polls for messages and posts replies in the originating browser window. The **Chat** icon opens your conversation. The **Agents** robot icon opens a live feed with each external client’s name, shared tabs and steps. A dot shows when a client is acting. Use **Stop** on a client’s card to end that session and release just its tabs. The inbox includes the active tab ID and its HTTP(S) URL without query strings or fragments, or null when unavailable. It does not share the tab.
+The **Agents** robot icon opens a live feed with each client’s name, shared tabs and steps. A dot shows when a client is acting. Use **Stop** on a client’s card to end that session and release just its tabs. When no agents appear, use **How to connect an agent** for companion setup. The MCP inbox and reply tools remain available, but the sidebar does not send or display chat messages.
 
 A yellow glow and the “AINSEP is working here” pill appear on a tab while an external agent is using it. They stay visible for about three seconds after a call to avoid flicker between calls. Supported browsers also show a yellow tab group named **AINSEP** for active tabs when they can be grouped in place. Pinned tabs and existing user groups are left alone. Idle tabs stay shared and the indicators return on the next call. Disconnecting a client or ending the companion session releases its shares and clears the indicators without closing the tabs.
 
@@ -31,7 +31,7 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_open` | Open an HTTP(S) URL in a new background tab and share it with the caller |
 | `browser_list_tabs` | List tabs shared with the caller |
 | `browser_chat_inbox` | Poll for new sidebar messages with optional `waitMs` (defaults to 15 seconds, or use 0 to check immediately). Each message has an `id`, `text`, `tabId` and `url` |
-| `browser_chat_reply` | Post `text` to sidebar Chat. Use `messageId` to address the originating window, or omit it to use the latest inbox message or active window |
+| `browser_chat_reply` | Store `text` in the window’s chat transcript (not shown while sidebar Chat is disabled). Use `messageId` to address the originating window, or omit it to use the latest inbox message or active window |
 | `browser_snapshot` | Read a bounded outline and optional rendered text |
 | `browser_extract` | Extract named fields as text, headings, links, or a table from the shared page or an element |
 | `browser_page_text` | Read the main readable text of the shared page in pages, like a reader view |
@@ -89,10 +89,10 @@ Batch results omit individual payloads over 1,100 bytes. By default, a tool erro
 
 ### Screenshots, visual recording, and attachments
 
-- **Screenshot** captures the viewport and shows the masked image in Chat. AINSEP masks visible form regions, embeds and detected sensitive text. Use **Download screenshot** to save the image.
+- **Screenshot** captures the viewport and shows the masked image under **Settings → Current tab**. AINSEP masks visible form regions, embeds and detected sensitive text. Use **Download screenshot** to save the image.
 - Use `selector` as an alternative to `ref` for click, type, hover and screenshot, or as an alternative to the text query in find. A selector must match exactly one element. Errors identify the matching element labels and frames. `browser_find` can search a single permitted frame with `frameId`. Existing sensitive-field and screenshot masking rules apply, including masks over embedded documents.
 - Call `browser_network` with `detail: true` before reproducing a request. Later detail reads include request and response headers and available structured bodies from the tracked tab, including requests to third-party origins. Credential headers and password, card and token fields are redacted. Bodies are returned as values parsed from JSON or URL-encoded form data. Firefox may omit browser-managed headers, multipart file bytes, or bodies for blocked, cached or failed requests. Opaque or oversized bodies report why they are unavailable.
-- In Chat, **Pause task** pauses at the next checkpoint and **Resume task** releases queued work. An operation already dispatched can finish. For MCP, call `browser_handoff` with `pause_task` or `resume_task` and omit `tabId`. Sidebar **Activity** and `browser_history` with `action: "list_tasks"` show saved prompts, tabs, step names and outcomes. Closing the sidebar during a task records it as interrupted.
+- Call `browser_handoff` with `pause_task` or `resume_task` and omit `tabId` to pause at the next checkpoint or release queued work. An operation already dispatched can finish. Sidebar **Activity** and `browser_history` with `action: "list_tasks"` show saved prompts, tabs, step names and outcomes.
 - Set `fullPage: true` in `browser_screenshot` to capture a stable shared page from top to bottom. The browser keeps the current scroll position and masks off-screen regions before returning the image. The result includes the document's CSS dimensions. Pointer actions require a viewport-based screenshot. Full-page capture requires a visible, unzoomed document without layout-affecting scrollbars, fixed or sticky content, running animations, or deferred layout. Documents can measure up to 4,096 CSS pixels wide and 12,000 tall, with a maximum area of 24 million CSS pixels. Images scale to at most 2,200 pixels on the longest edge and may shrink further to fit the image byte limit.
 - **Record clip** records masked tab frames at about two frames per second for up to two minutes. The tab shows a red **REC** badge. Choose **Show pointer and click times** or enter a caption before recording to draw them on the exported clip. Use **Stop recording** to preview and download WebM or GIF. Enable **Continue across pages on this site** to follow the tab through same-origin navigation. Tab release, a site change, or **Stop all** ends recording. The sidebar keeps the clip in memory until you discard it, replace it, or close the panel.
 - **Agent recording** uses `browser_record` with `action: "start"`, a `tabId`, an optional CSS-pixel `region`, `format: "gif"` or `"webm"`, and optional `pointer`, `clicks`, and `caption` overlays. `stop` and `export` use the returned `recordingId`. Export returns the absolute path of the completed local browser download, along with its byte count and MIME type. The glow and pill stay out of every frame.
@@ -104,7 +104,7 @@ Batch results omit individual payloads over 1,100 bytes. By default, a tool erro
 
 Saved workflows use the available browser extension storage. A quota failure reports the browser error and keeps an unsaved recording available to retry.
 
-- **Save a prompt** saves instructions for reuse. **Run prompt** sends them to the sidebar's configured model. An MCP agent can call `browser_shortcuts` with `action: "list"`, then `"run"` with a `shortcutId` to retrieve and follow a saved prompt, or replay a workflow with a shared `tabId` and any fresh input `values`. The catalog also supports `save`, `edit` and `delete`.
+- **Save a prompt** saves instructions for reuse. An MCP agent can call `browser_shortcuts` with `action: "list"`, then `"run"` with a `shortcutId` to retrieve and follow a saved prompt, or replay a workflow with a shared `tabId` and any fresh input `values`. The catalog also supports `save`, `edit` and `delete`.
 
 - **Record workflow** captures manual clicks and field changes in the top-level page and actions Ainsep successfully dispatches. Save the recording to replay it from the same starting page. Replay verifies the current page and target for each action. Typed values and attachment contents are supplied again when running the workflow.
 - **New page check** watches a saved address for a phrase and keeps the most recent result. Use **Check now** or schedule it hourly, daily, or weekly. Scheduled page checks run in background tabs while Chrome is available. A scheduled replay appears as ready for the user to start. **Enable alerts** adds Chrome notifications.

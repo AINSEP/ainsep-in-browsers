@@ -27,7 +27,7 @@ async function assertBluePixel(page, bytes) {
     ctx.drawImage(image, 0, 0);
     return Array.from(ctx.getImageData(image.width / 2, 8, 1, 1).data);
   })()`);
-  assert.ok(pixel[2] > 220 && pixel[0] < 80, 'the page is visible at the top center without the yellow pill');
+  assert.ok(pixel[2] > 220 && pixel[0] < 80, 'the page is visible at the top center without the activity pill');
 }
 
 export const recordClip = {

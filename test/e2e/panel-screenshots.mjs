@@ -1,5 +1,5 @@
 // Renders the sidebar markup and stylesheet in headless Chrome for Testing and saves
-// PNG screenshots in dark and light colour schemes. CI uploads them for design review.
+// dark PNG screenshots. CI uploads them for design review.
 // The page loads from file://, where Chrome refuses the module script, so no extension
 // code runs. Each scene fills the static markup with representative content instead.
 import { spawn } from 'node:child_process';
@@ -68,7 +68,7 @@ function selectView(name) {
   for (const tab of ['chat', 'agents']) {
     const button = document.getElementById(`${tab}-tab`);
     button.setAttribute('aria-selected', String(tab === name));
-    button.tabIndex = tab === name ? 0 : -1;
+    button.tabIndex = tab === name || (tab === 'agents' && name !== 'chat') ? 0 : -1;
   }
 }
 
@@ -84,23 +84,11 @@ function setCompanion({ state, status, action }) {
   connect.disabled = false;
 }
 
-function addChat() {
-  const messages = document.getElementById('messages');
-  const entry = (role, text) => {
-    const row = document.createElement('div');
-    row.className = 'message';
-    row.dataset.role = role;
-    row.textContent = text;
-    return row;
-  };
-  messages.append(
-    entry('user', 'Open my notes and tell me what’s next.'),
-    entry('assistant', 'Your next task is to review the meeting notes and send feedback.'),
-  );
-  document.getElementById('model-label').textContent = 'Connected agent (MCP)';
+function fillEmptyAgents() {
+  document.getElementById('agents-browser').textContent = 'Chrome';
 }
 
-function addAgents({ active }) {
+function addAgents() {
   const feed = document.getElementById('agent-feed');
   const template = document.getElementById('agent-template');
   const showList = (list, entries) => {
@@ -124,8 +112,8 @@ function addAgents({ active }) {
     feed.append(card);
   }
   document.getElementById('agents-empty').hidden = true;
-  document.getElementById('agents-active').hidden = !active;
-  document.getElementById('stop').hidden = !active;
+  document.getElementById('agents-active').hidden = false;
+  document.getElementById('stop').hidden = false;
 }
 
 function showHeaderTooltip() {
@@ -141,12 +129,6 @@ function showHeaderTooltip() {
 function showStopSummary() {
   document.getElementById('stop-toast').hidden = false;
   document.getElementById('stop-message').textContent = 'Stopped 2 agents and 1 recording.';
-}
-
-function showToast() {
-  document.getElementById('notice-message').textContent = 'Choose a model before sending a message.';
-  document.getElementById('notice-keys').hidden = false;
-  document.getElementById('notice').hidden = false;
 }
 
 function addActivity(entries) {
@@ -174,20 +156,14 @@ function fillCurrentTab({ title, origin, badge }) {
 
 const connected = { state: 'connected', status: 'Connected', action: 'Disconnect companion' };
 const scenes = {
-  idle: [[setCompanion, { state: 'off', status: 'Disconnected', action: 'Connect companion' }]],
-  'chat-connected': [[setCompanion, connected], [addChat]],
-  'agents-active': [
-    [selectView, 'agents'],
+  'agents-empty': [[setCompanion, connected], [fillEmptyAgents]],
+  'agents-active': [[setCompanion, connected], [addAgents]],
+  'chat-disabled': [
+    [selectView, 'chat'],
     [setCompanion, connected],
-    [addAgents, { active: true }],
   ],
-  'agents-idle': [
-    [selectView, 'agents'],
-    [setCompanion, connected],
-    [addAgents, { active: false }],
-  ],
-  'header-tooltip': [[setCompanion, connected], [showHeaderTooltip]],
-  'stop-summary': [[setCompanion, connected], [showStopSummary]],
+  'header-tooltip': [[setCompanion, connected], [fillEmptyAgents], [showHeaderTooltip]],
+  'stop-summary': [[setCompanion, connected], [fillEmptyAgents], [showStopSummary]],
   history: [
     [selectView, 'activity'],
     [
@@ -204,13 +180,11 @@ const scenes = {
     [setCompanion, connected],
     [fillCurrentTab, { title: 'Example notes', origin: 'https://example.com', badge: 'AINSEP sidebar' }],
   ],
-  keys: [[selectView, 'credentials']],
-  toast: [[showToast]],
 };
 
-async function capture(page, { scene, scheme }) {
+async function capture(page, scene) {
   // A query string per capture tells the new document apart from the previous one.
-  const search = `?scene=${scene}-${scheme}`;
+  const search = `?scene=${scene}-dark`;
   await page.send('Page.navigate', { url: panelUrl + search });
   const loaded = `location.search === ${JSON.stringify(search)} && document.readyState === 'complete'`;
   await retry(async () => {
@@ -233,7 +207,7 @@ async function capture(page, { scene, scheme }) {
     }, 'the delayed header tooltip');
   }
   const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
-  await writeFile(join(output, `${scene}-${scheme}.png`), Buffer.from(data, 'base64'));
+  await writeFile(join(output, `${scene}-dark.png`), Buffer.from(data, 'base64'));
 }
 
 // Wait for Chrome to exit before deleting its profile, and force it if it lingers.
@@ -267,15 +241,14 @@ try {
   await mkdir(output, { recursive: true });
   const page = await devtools(profile);
   await page.send('Emulation.setDeviceMetricsOverride', viewport);
-  for (const scheme of ['dark', 'light']) {
-    // Reduced motion turns off the stylesheet's transitions, so a capture never lands mid-fade.
-    const features = [
-      { name: 'prefers-color-scheme', value: scheme },
+  // Reduced motion turns off transitions, so a capture never lands mid-fade.
+  await page.send('Emulation.setEmulatedMedia', {
+    features: [
+      { name: 'prefers-color-scheme', value: 'dark' },
       { name: 'prefers-reduced-motion', value: 'reduce' },
-    ];
-    await page.send('Emulation.setEmulatedMedia', { features });
-    for (const scene of Object.keys(scenes)) await capture(page, { scene, scheme });
-  }
+    ],
+  });
+  for (const scene of Object.keys(scenes)) await capture(page, scene);
   page.close();
   console.log(`Saved panel screenshots in ${output}.`);
 } finally {

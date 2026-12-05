@@ -118,7 +118,7 @@ test('drops stale tab details on state errors and reconnects after a restart', a
 });
 
 test('switches panes and sends share, transfer, companion profile, handoff, and stop actions', async (t) => {
-  const ui = await panel(t);
+  const ui = await panel(t, { chatEnabled: true });
   ui.event('share', 'click');
   ui.click('clear-files');
   assert.deepEqual(ui.messages, [], 'Tab actions guard against an uninitialized view');
@@ -129,7 +129,7 @@ test('switches panes and sends share, transfer, companion profile, handoff, and 
   ui.click('activity-tab');
   assert.equal(ui.document.activeElement.id, 'activity-heading', 'History receives focus');
   ui.click('activity-tab');
-  assert.equal(ui.document.activeElement.id, 'prompt', 'The history icon returns focus to Chat');
+  assert.equal(ui.document.activeElement.id, 'agents-heading', 'The history icon returns to the selected main view');
 
   const frame = { origin: 'https://embed.test', rootDocumentId: 'top', documentId: 'nested' };
   const handoff = { id: 'manual', tabId: 17, origin: ownedTab.origin, label: 'Sidebar', reason: 'Review the page' };
@@ -428,7 +428,7 @@ test('workflow controls use the real select, confirmation, and replay forms', as
 });
 
 test('the sidebar can save, edit, run and delete shortcuts, and take over a tab', async (t) => {
-  const ui = await panel(t);
+  const ui = await panel(t, { chatEnabled: true });
   await ui.clock.run(30);
   const prompt = { id: 'prompt', kind: 'prompt', name: 'Read heading', prompt: 'Read the heading.' };
   const recipe = { id: 'recipe', kind: 'recipe', name: 'Run steps', origin: ownedTab.origin, path: '/', steps: [] };
@@ -482,7 +482,8 @@ test('the sidebar can save, edit, run and delete shortcuts, and take over a tab'
   shortcutButton(0, 'Run prompt').click();
   await settle();
   assert.equal(ui.node('prompt').value, prompt.prompt);
-  assert.equal(ui.node('notice-keys').hidden, false, 'a run offers model setup when no model is configured');
+  assert.equal(ui.node('pane-chat').hidden, false);
+  assert.equal(ui.node('notice').hidden, true, 'No provider setup notification is shown');
   shortcutButton(0, 'Delete').click();
   await settle();
   assert.deepEqual(ui.commands().at(-1).args, { action: 'delete', shortcutId: prompt.id });

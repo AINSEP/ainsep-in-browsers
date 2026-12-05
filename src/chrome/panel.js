@@ -22,7 +22,7 @@ function approvalPreview(preview, points) {
   return layer;
 }
 
-function bindScreenshot({ send, notice, readView, appendMessage }) {
+function bindScreenshot({ send, notice, readView }) {
   const capture = /** @type {HTMLButtonElement} */ (document.getElementById('capture'));
   capture.addEventListener('click', async () => {
     notice();
@@ -32,14 +32,11 @@ function bindScreenshot({ send, notice, readView, appendMessage }) {
       preview.className = 'capture';
       preview.alt = 'Approved masked screenshot';
       preview.src = `data:${image.mimeType};base64,${image.data}`;
-      const block = document.createElement('div');
-      block.className = 'message';
       const link = document.createElement('a');
       link.href = preview.src;
       link.download = 'ainsep-screenshot.jpg';
       link.textContent = 'Download screenshot';
-      block.append(preview, link);
-      appendMessage(block);
+      document.getElementById('screenshot-result').replaceChildren(preview, link);
     } catch (error) {
       notice(error);
     }

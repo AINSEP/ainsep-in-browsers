@@ -21,6 +21,9 @@ let showPane;
 let toasts;
 let renderAgents;
 let refreshTooltip;
+// Keep instructions in MCP clients so the composer cannot send to an absent listener or require provider setup.
+const sidebarChatEnabled = false;
+let chatEnabled;
 let modelChoice;
 let makeId;
 let schedule;
@@ -140,8 +143,10 @@ function render(next) {
     notice,
   });
   syncTaskPrompts();
-  renderChat(next.chat);
-  renderTaskButton();
+  if (chatEnabled) {
+    renderChat(next.chat);
+    renderTaskButton();
+  }
   renderStatus(next, { $, document, elements });
   renderAgents(next.agents);
   renderStopButton($('stop'), next.running);
@@ -250,9 +255,7 @@ function toggleTask() {
 }
 
 function bindControls() {
-  $('pause-task').addEventListener('click', toggleTask);
   $('share').addEventListener('click', () => share());
-  elements.chatShare.addEventListener('click', () => share());
   $('take-over').addEventListener('click', () => send('take-over', { tabId: view.active.id }).catch(notice));
   $('release').addEventListener('click', () => send('release', { tabId: view.active.id }).catch(notice));
   $('connect').addEventListener('click', () => {
@@ -323,7 +326,7 @@ async function restoreModel() {
     }
     renderModelPicker();
   } catch {
-    if (!config) toasts.show('Saved model settings are unavailable.', true);
+    if (!config) notice('Saved model settings are unavailable.');
   }
 }
 
@@ -442,10 +445,7 @@ function promptRoute() {
     notice('Connect the companion in Settings to message the connected agent.');
     return undefined;
   }
-  if (!agent && (!config || (config.provider !== 'openai' && !config.key))) {
-    toasts.show(config ? 'Add an API key before sending a message.' : 'Choose a model before sending a message.', true);
-    return undefined;
-  }
+  if (!agent && (!config || (config.provider !== 'openai' && !config.key))) return undefined;
   return agent ? 'agent-chat' : 'start-chat';
 }
 
@@ -486,25 +486,35 @@ function bindWorkflowControls(window) {
     notice,
     button,
     readView,
-    runPrompt: (prompt) => {
-      showPane('chat');
-      elements.prompt.value = prompt;
-      $('prompt-form').requestSubmit();
-    },
+    runPrompt: chatEnabled ? runShortcutPrompt : undefined,
   });
 }
 
-function bindScreenshotControls(bindScreenshot) {
-  screenshot = bindScreenshot?.({
-    send,
-    notice,
-    readView,
-    appendMessage: (block) => {
-      elements.messages.append(block);
-      showPane('chat');
-      scrollChat();
-    },
-  });
+function runShortcutPrompt(prompt) {
+  showPane('chat');
+  elements.prompt.value = prompt;
+  $('prompt-form').requestSubmit();
+}
+
+function bindChatControls() {
+  if (!chatEnabled) return;
+  elements.prompt.disabled = false;
+  elements.prompt.placeholder = 'How can I help you today?';
+  for (const id of ['clear', 'compose-actions']) $(id).hidden = false;
+  $('pause-task').addEventListener('click', toggleTask);
+  elements.chatShare.addEventListener('click', () => share());
+  bindModel();
+  bindMessages();
+  void restoreModel();
+}
+
+function bindPanelViews(window, timers) {
+  refreshTooltip = bindHeaderTooltip(window);
+  showPane = bindPanelNavigation($, document, { storage: ports.storage.local, chatEnabled, clearChat });
+  toasts = bindNotices($, timers);
+  // The label includes the product prefix for status messages, but this sentence only needs the browser name.
+  $('agents-browser').textContent = ports.label.replace('AINSEP in ', '');
+  renderAgents = bindAgentFeed($, document, (owner) => send('stop-agent', { owner }).catch(notice));
 }
 
 function watchPanel(window, setRefreshInterval) {
@@ -519,10 +529,11 @@ function watchPanel(window, setRefreshInterval) {
 
 /**
  * @typedef {{send: typeof send, readView: typeof readView}} PanelBinding
- * @typedef {PanelBinding & {notice: typeof notice, appendMessage: (block: HTMLElement) => void}} ScreenshotBinding
+ * @typedef {PanelBinding & {notice: typeof notice}} ScreenshotBinding
  * @typedef {object} PanelOptions
  * @property {Window} [window]
  * @property {string} [installCommand]
+ * @property {boolean} [chatEnabled]
  * @property {(controls: PanelBinding) => {render: (view: object) => void, stop: () => void}} [bindVisualPanel]
  * @property {(controls: ScreenshotBinding) => {
  *   render: (own: boolean) => void,
@@ -540,6 +551,7 @@ export function startPanel(
   panelPorts,
   {
     window,
+    chatEnabled: enableChat = sidebarChatEnabled,
     installCommand = 'node src/companion/ainsep.mjs install YOUR_EXTENSION_ID',
     bindVisualPanel,
     bindScreenshot,
@@ -557,23 +569,19 @@ export function startPanel(
       clearTimeout: clearTimer,
     });
   document = window.document;
+  chatEnabled = enableChat;
   makeId = newId;
   schedule = setTimer;
   elements = readElements($);
-  refreshTooltip = bindHeaderTooltip(window);
-  showPane = bindPanelNavigation($, document, clearChat);
-  toasts = bindNotices($, () => showPane('credentials'), { setTimer, clearTimer });
+  bindPanelViews(window, { setTimer, clearTimer });
   $('companion-install-command').textContent = installCommand;
-  renderAgents = bindAgentFeed($, document, (owner) => send('stop-agent', { owner }).catch(notice));
   bindWorkflowControls(window);
   visualPanel = bindVisualPanel?.({ send, readView });
   $('retry-browser-status').addEventListener('click', queueRefresh);
   bindControls();
   bindTabTools({ $, document, window, send, readView, notice, saveSnapshot: rememberSnapshot });
-  bindScreenshotControls(bindScreenshot);
-  bindModel();
-  bindMessages();
+  screenshot = bindScreenshot?.({ send, notice, readView });
+  bindChatControls();
   queueRefresh();
-  void restoreModel();
   watchPanel(window, setRefreshInterval);
 }

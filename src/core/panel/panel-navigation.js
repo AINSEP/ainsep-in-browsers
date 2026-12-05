@@ -1,4 +1,6 @@
-const panes = ['chat', 'agents', 'activity', 'credentials', 'settings'];
+const mainTabs = ['agents', 'chat'];
+const panes = [...mainTabs, 'activity', 'credentials', 'settings'];
+const defaultTab = mainTabs[0];
 
 function bindPopup($, document, id) {
   const trigger = $(id);
@@ -20,60 +22,103 @@ function bindPopup($, document, id) {
   return () => toggle(false);
 }
 
-function bindMainTabs($, show) {
-  const tabs = ['chat', 'agents'].map((view) => ({ view, button: $(`${view}-tab`) }));
+function bindMainTabs($, select) {
+  const tabs = mainTabs.map((view) => ({ view, button: $(`${view}-tab`) }));
   const tabKeys = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
   for (const { button, view } of tabs) {
-    button.addEventListener('click', () => show(view, false));
+    button.addEventListener('click', () => select(view));
     button.addEventListener('keydown', (event) => {
       if (!tabKeys.has(event.key)) return;
       event.preventDefault();
       const target =
         event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs.at(-1) : tabs.find((tab) => tab.view !== view);
-      show(target.view, false);
+      select(target.view);
       target.button.focus();
     });
   }
-  return (view) => {
+  return (view, selected) => {
     for (const { button, view: name } of tabs) {
       button.setAttribute('aria-selected', String(name === view));
-      button.tabIndex = name === view || (name === 'chat' && !tabs.some((tab) => tab.view === view)) ? 0 : -1;
+      button.tabIndex = name === (mainTabs.includes(view) ? view : selected) ? 0 : -1;
     }
   };
 }
 
-export function bindPanelNavigation($, document, clearChat) {
-  const close = ['more', 'add-tab', 'model-picker'].map((id) => bindPopup($, document, id));
-  function show(view, focus = true) {
-    for (const dismiss of close) dismiss();
-    for (const pane of panes) $(`pane-${pane}`).hidden = pane !== view;
-    syncMainTabs(view);
-    $('activity-tab').setAttribute('aria-pressed', String(view === 'activity'));
-    if (focus) $(view === 'chat' ? 'prompt' : `${view}-heading`).focus();
-  }
-  const syncMainTabs = bindMainTabs($, show);
-  $('companion-status').addEventListener('click', () => {
+function bindDestinations($, show, back) {
+  function showSettings(details, heading) {
     show('settings', false);
-    $('agent-settings').open = true;
-    $('companion-heading').focus();
-  });
-  $('back-chat').addEventListener('click', () => show('chat'));
+    $(details).open = true;
+    $(heading).focus();
+  }
+  $('companion-status').addEventListener('click', () => showSettings('agent-settings', 'companion-heading'));
+  $('back-main').addEventListener('click', back);
   $('activity-tab').addEventListener('click', () => {
-    show($('pane-activity').hidden ? 'activity' : 'chat');
+    if ($('pane-activity').hidden) show('activity');
+    else back();
   });
+  $('settings-tab').addEventListener('click', () => show('settings'));
+  $('workflows-tab').addEventListener('click', () => showSettings('workflow-settings', 'workflows-heading'));
+}
+
+function bindChatDestinations($, document, { show, clearChat }) {
+  const closeShare = bindPopup($, document, 'add-tab');
+  const closeModel = bindPopup($, document, 'model-picker');
+  for (const id of ['chat-share', 'chat-share-requests']) $(id).addEventListener('click', closeShare);
+  $('model-menu').addEventListener('click', closeModel);
+  $('manage-model').addEventListener('click', () => show('credentials'));
   $('clear').addEventListener('click', () => {
     show('chat');
     clearChat();
   });
-  $('settings-tab').addEventListener('click', () => show('settings'));
-  $('credentials-tab').addEventListener('click', () => show('credentials'));
-  $('manage-model').addEventListener('click', () => show('credentials'));
-  $('workflows-tab').addEventListener('click', () => {
-    show('settings', false);
-    $('workflow-settings').open = true;
-    $('workflows-heading').focus();
+  return [closeShare, closeModel];
+}
+
+function paneFocus(view, chatEnabled) {
+  if (view === 'chat') return chatEnabled ? 'prompt' : 'chat-tab';
+  return `${view}-heading`;
+}
+
+async function storeTab(storage, view) {
+  try {
+    await storage.set({ ainsepSidebarTab: view });
+  } catch {
+    // Navigation still works when storage is unavailable.
+  }
+}
+
+async function restoreTab(storage, apply) {
+  try {
+    const { ainsepSidebarTab } = await storage.get('ainsepSidebarTab');
+    if (mainTabs.includes(ainsepSidebarTab)) apply(ainsepSidebarTab);
+  } catch {
+    // The static Agents pane is already open if the preference cannot be read.
+  }
+}
+
+export function bindPanelNavigation($, document, { storage, chatEnabled, clearChat }) {
+  let selected = defaultTab;
+  let navigated = false;
+  const close = [bindPopup($, document, 'more')];
+  function show(view, focus = true) {
+    navigated = true;
+    for (const dismiss of close) dismiss();
+    for (const pane of panes) $(`pane-${pane}`).hidden = pane !== view;
+    syncMainTabs(view, selected);
+    $('activity-tab').setAttribute('aria-pressed', String(view === 'activity'));
+    if (focus) $(paneFocus(view, chatEnabled)).focus();
+  }
+  const syncMainTabs = bindMainTabs($, (view) => {
+    selected = view;
+    show(view, false);
+    void storeTab(storage, view);
   });
-  for (const id of ['chat-share', 'chat-share-requests']) $(id).addEventListener('click', close[1]);
-  $('model-menu').addEventListener('click', close[2]);
+  bindDestinations($, show, () => show(selected));
+  if (chatEnabled) close.push(...bindChatDestinations($, document, { show, clearChat }));
+  void restoreTab(storage, (view) => {
+    // A slow storage read must not overwrite a selection made while opening the sidebar.
+    if (navigated) return;
+    selected = view;
+    show(view, false);
+  });
   return show;
 }

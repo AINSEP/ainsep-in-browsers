@@ -51,7 +51,7 @@ test('Chrome binds masked approval previews, screenshots, and recording controls
       },
     },
     windows: { getCurrent: async () => ({ id: 27 }) },
-    storage: { session: { get: async () => ({}) } },
+    storage: { local: { get: async () => ({}) } },
   };
   globals(t, {
     browser: undefined,
@@ -128,23 +128,23 @@ test('Chrome binds masked approval previews, screenshots, and recording controls
     },
     'Capture sends a screenshot request scoped to the shared tab',
   );
-  const block = ui.node('messages').querySelector('.message');
+  const block = ui.node('screenshot-result');
   const screenshot = block.querySelector('img');
   const link = block.querySelector('a');
-  assert.equal(ui.node('pane-chat').hidden, false, 'A successful screenshot opens chat');
+  assert.equal(ui.node('pane-settings').hidden, false, 'The screenshot stays in Settings');
   assert.equal(ui.node('notice').hidden, true, 'Starting a capture clears the previous notice');
   assert.equal(screenshot.alt, 'Approved masked screenshot', 'The captured image describes its approved status');
   assert.equal(screenshot.src, imageUrl, 'The captured image is the approved data URL');
   assert.equal(link.href, imageUrl, 'The link downloads the same approved image');
   assert.equal(link.download, 'ainsep-screenshot.jpg', 'The link supplies the download filename');
-  assert.equal(ui.node('clear').disabled, false, 'A screenshot is counted as chat content');
+  assert.equal(ui.node('messages').childElementCount, 0, 'The screenshot is separate from chat');
 
   screenshotReply = { error: 'Screenshot declined' };
   ui.click('settings-tab');
   ui.click('capture');
   await settle();
   assert.equal(ui.text('notice-message'), 'Screenshot declined', 'Capture errors appear in the panel notice');
-  assert.equal(ui.node('messages').childElementCount, 1, 'A declined capture adds no image to chat');
+  assert.equal(block.querySelector('img'), screenshot, 'A declined capture does not replace the previous image');
   assert.equal(ui.node('pane-settings').hidden, false, 'A capture failure leaves the current pane selected');
   ui.click('stop');
   await settle();

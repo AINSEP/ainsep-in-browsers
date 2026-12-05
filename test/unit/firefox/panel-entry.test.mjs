@@ -112,7 +112,7 @@ function fakeBrowser(t, view) {
         getManifest: () => ({ browser_specific_settings: { gecko: { id: 'ainsep-in-firefox@ainsep.local' } } }),
         connect: t.mock.fn(() => channel),
       },
-      storage: { session: { get: async () => ({}) } },
+      storage: { local: { get: async () => ({}) } },
       windows: { getCurrent: async () => ({ id: 4 }) },
     },
   };
@@ -238,8 +238,8 @@ test('the Firefox panel falls back to the chrome namespace', async (t) => {
   const { document } = await firefoxPanel();
   const { api } = fakeBrowser(t, sharedView('https://fixture.test'));
   // The shared panel module keeps its open channel across imports in this file, so the fallback is
-  // observed through the saved-settings read that every panel start makes through its own ports.
-  api.storage.session.get = t.mock.fn(async () => ({}));
+  // observed through the saved-tab read that every panel start makes through its own ports.
+  api.storage.local.get = t.mock.fn(async () => ({}));
   mockGlobal(t, 'browser', undefined);
   mockGlobal(t, 'chrome', api);
   mockGlobal(t, 'document', document);
@@ -249,8 +249,8 @@ test('the Firefox panel falls back to the chrome namespace', async (t) => {
   t.mock.timers.tick(30);
   await setImmediate();
   assert.deepEqual(
-    api.storage.session.get.mock.calls.map(({ arguments: args }) => args),
-    [['ainsepModel']],
+    api.storage.local.get.mock.calls.map(({ arguments: args }) => args),
+    [['ainsepSidebarTab']],
     'the panel reads saved settings through the chrome namespace when browser is missing',
   );
 });

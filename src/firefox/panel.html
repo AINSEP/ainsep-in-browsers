@@ -8,21 +8,20 @@
 </head>
 <body>
   <header class="app-header">
-    <button id="back-chat" class="icon-button" type="button" aria-label="Back to Chat"><img src="../core/icons/48.png" alt="" width="22" height="22"></button>
+    <button id="back-main" class="icon-button" type="button" aria-label="Back to main view"><img src="../core/icons/48.png" alt="" width="22" height="22"></button>
     <div class="main-tabs" role="tablist" aria-label="Sidebar">
-      <button id="chat-tab" class="icon-button" role="tab" type="button" aria-controls="pane-chat" aria-selected="true" aria-label="Chat"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H4l1.7-3.5A7.5 7.5 0 1 1 20 11.5Z"/></svg></button>
-      <button id="agents-tab" class="icon-button" role="tab" type="button" aria-controls="pane-agents" aria-selected="false" aria-label="Agents" tabindex="-1"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="13" rx="3"/><path d="M12 4v3M2 12v3m20-3v3M9 12h.01M15 12h.01M9 16h6"/></svg><span id="agents-active" aria-hidden="true" hidden></span></button>
+      <button id="agents-tab" class="icon-button" role="tab" type="button" aria-controls="pane-agents" aria-selected="true" aria-label="Agents"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="13" rx="3"/><path d="M12 4v3M2 12v3m20-3v3M9 12h.01M15 12h.01M9 16h6"/></svg><span id="agents-active" aria-hidden="true" hidden></span></button>
+      <button id="chat-tab" class="icon-button" role="tab" type="button" aria-controls="pane-chat" aria-selected="false" aria-label="Chat" tabindex="-1"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H4l1.7-3.5A7.5 7.5 0 1 1 20 11.5Z"/></svg></button>
     </div>
     <div class="header-actions">
       <button id="companion-status" class="icon-button" type="button" data-state="pending" aria-label="Companion connecting" aria-controls="agent-settings"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 12 4-6 3 2m13 4-4-6-3 2M9 8l2-1a3 3 0 0 1 3 .5l5 5a1.4 1.4 0 0 1-2 2l-1-1m0 0 1 1a1.4 1.4 0 0 1-2 2l-1-1m0 0 1 1a1.4 1.4 0 0 1-2 2l-1-1m0 0 .5.5a1.4 1.4 0 0 1-2 2L4 13m5-5-2 2a1.5 1.5 0 0 0 2 2l2-1 3 3m5-1 1-1"/></svg></button>
       <button id="activity-tab" class="icon-button" type="button" aria-label="Task history" aria-controls="pane-activity" aria-pressed="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 1 2.6 6.4M3 6v6h6m3-5v5l3 2"/></svg></button>
-      <button id="clear" class="icon-button" type="button" aria-label="New chat"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v6m-7 8 4-4h1m1-3v8m-4-4h8"/></svg></button>
+      <button id="clear" class="icon-button" type="button" aria-label="New chat" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v6m-7 8 4-4h1m1-3v8m-4-4h8"/></svg></button>
       <button id="stop" class="icon-button" type="button" aria-label="Stop all" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2h8l6 6v8l-6 6H8l-6-6V8zM9 9l6 6m0-6-6 6"/></svg></button>
       <div class="popup-anchor">
         <button id="more" class="icon-button" type="button" aria-label="More options" aria-expanded="false" aria-controls="panel-menu"><span aria-hidden="true">⋯</span></button>
         <div id="panel-menu" class="popup" hidden>
           <button id="settings-tab" type="button">Settings</button>
-          <button id="credentials-tab" type="button">API keys</button>
           <button id="workflows-tab" type="button">Shortcuts and workflows</button>
         </div>
       </div>
@@ -35,7 +34,7 @@
       <button id="dismiss-browser-status" class="icon-button toast-close" type="button" aria-label="Dismiss browser status" title="Dismiss">×</button>
     </div>
     <div id="notice" class="toast" hidden>
-      <div><p id="notice-message" role="status"></p><button id="notice-keys" class="toast-action" type="button" hidden>Add API key</button></div>
+      <p id="notice-message" role="status"></p>
       <button id="dismiss-notice" class="icon-button toast-close" type="button" aria-label="Dismiss notice" title="Dismiss">×</button>
     </div>
     <div id="stop-toast" class="toast" hidden>
@@ -53,16 +52,16 @@
     <section id="handoffs" aria-label="Requests for you" hidden></section>
   </div>
   <main>
-    <section id="pane-chat" role="tabpanel" aria-labelledby="chat-tab" class="conversation">
+    <section id="pane-chat" role="tabpanel" aria-labelledby="chat-tab" class="conversation" hidden>
       <div id="messages" role="log" aria-label="Chat messages" aria-live="polite" tabindex="0"></div>
       <form id="prompt-form">
         <label class="sr-only" for="prompt">Message AINSEP</label>
-        <textarea id="prompt" rows="2" placeholder="How can I help you today?" maxlength="4000" required></textarea>
+        <textarea id="prompt" rows="2" placeholder="Chat coming soon" maxlength="4000" required disabled></textarea>
         <div id="task-controls" hidden>
           <span id="chat-status" class="secondary" role="status"></span>
           <button id="pause-task" type="button" hidden>Pause task</button>
         </div>
-        <div class="compose-actions">
+        <div id="compose-actions" class="compose-actions" hidden>
           <div class="popup-anchor">
             <button id="add-tab" class="icon-button" type="button" aria-label="Share tab" title="Share tab" aria-expanded="false" aria-controls="share-menu" disabled><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
             <div id="share-menu" class="popup composer-popup" hidden>
@@ -83,10 +82,14 @@
       </form>
     </section>
 
-    <section id="pane-agents" role="tabpanel" aria-labelledby="agents-tab" class="activity-view" tabindex="0" hidden>
+    <section id="pane-agents" role="tabpanel" aria-labelledby="agents-tab" class="activity-view">
       <h2 id="agents-heading" class="page-heading" tabindex="-1">Agents</h2>
       <div id="agent-feed"></div>
-      <p id="agents-empty" class="secondary">No external agents connected.</p>
+      <div id="agents-empty" class="agents-empty">
+        <h3>No agents are working right now.</h3>
+        <p class="secondary">AI agents like Claude Code or Codex connect to AINSEP over MCP and use this browser, your normal signed-in <span id="agents-browser"></span>, to open sites, click and type for you. You'll see what they're doing here.</p>
+        <a class="secondary" href="https://github.com/AINSEP/ainsep-in-browsers/blob/main/docs/companion.md" target="_blank" rel="noopener noreferrer">How to connect an agent</a>
+      </div>
       <template id="agent-template">
         <section class="agent-card">
           <header><h3></h3><button type="button">Stop</button></header>
@@ -97,7 +100,7 @@
       </template>
     </section>
 
-    <section id="pane-activity" aria-labelledby="activity-heading" class="activity-view" tabindex="0" hidden>
+    <section id="pane-activity" aria-labelledby="activity-heading" class="activity-view" hidden>
       <h2 id="activity-heading" class="page-heading" tabindex="-1">Activity</h2>
       <ol id="task-history" class="activity-feed" aria-label="Sidebar task history"></ol>
       <ul id="activity" class="activity-feed" aria-label="Recent activity"></ul>
@@ -147,7 +150,7 @@
           <button id="connect" type="button" disabled>Disconnect companion</button>
           <code class="secondary"><span id="companion-install-command">node src/companion/ainsep.mjs install ainsep-in-firefox@ainsep.local --browser firefox</span><span id="companion-install-profile"></span></code>
         </div>
-        <p class="secondary">The companion lets connected agents talk in Chat and use the tabs you share. Follow their actions in Agents. It connects automatically after installation and retries unless you disconnect it.</p>
+        <p class="secondary">The companion connects MCP clients to this browser. Follow their actions in Agents. It connects automatically after installation and retries unless you disconnect it.</p>
         <form id="companion-profile-form">
           <label for="companion-profile">Companion profile</label>
           <div class="inline-field">

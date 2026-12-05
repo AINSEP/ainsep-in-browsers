@@ -13,11 +13,11 @@
   },
   {
     "tool": "browser_chat_inbox",
-    "ui": "Choose Connected agent (MCP) in the Chat composer and send a message. The local MCP client receives it through its inbox."
+    "reason": "The MCP inbox remains available, but the Chat composer is disabled and cannot send new messages."
   },
   {
     "tool": "browser_chat_reply",
-    "ui": "Read the connected client's reply and live steps in sidebar Chat."
+    "reason": "The MCP tool can store replies in the window transcript, but the sidebar does not display them while Chat is disabled. The Agents tab shows live browser steps."
   },
   {
     "tool": "browser_snapshot",
@@ -69,7 +69,7 @@
   },
   {
     "tool": "browser_screenshot",
-    "ui": "In Chrome, share the tab with the sidebar, choose Settings > Current tab > Screenshot, to see the masked viewport image in Chat. Choose Download screenshot to save it. Region, element, and full-page capture have no dedicated sidebar controls."
+    "ui": "In Chrome, share the tab with the sidebar, choose Settings > Current tab > Screenshot to see the masked viewport image there. Choose Download screenshot to save it. Region, element, and full-page capture have no dedicated sidebar controls."
   },
   {
     "tool": "browser_pointer",
@@ -81,7 +81,7 @@
   },
   {
     "tool": "browser_shortcuts",
-    "ui": "Open Settings > Shortcuts and workflows to save prompts, edit saved shortcuts, run them, or delete them."
+    "ui": "Open Settings > Shortcuts and workflows to save prompts, edit or delete shortcuts, and replay workflows. Run saved prompts from a connected MCP client while sidebar Chat is disabled."
   },
   {
     "tool": "list_connected_browsers",
@@ -97,7 +97,7 @@
   },
   {
     "tool": "browser_handoff",
-    "ui": "When the session requests a handoff, read the Your input is needed card, complete the step in the active tab, then choose Continue. The card is the visible indication that the tab is paused. Use Pause task and Resume task in Chat to control the entire sidebar task."
+    "ui": "When the session requests a handoff, read the Your input is needed card, complete the step in the active tab, then choose Continue. The card is the visible indication that the tab is paused. Whole-task pause and resume remain MCP controls while sidebar Chat is disabled."
   },
   {
     "tool": "browser_navigate",

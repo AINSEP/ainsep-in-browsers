@@ -85,8 +85,8 @@ function promptCard({ document, button, edit, send, notice, runPrompt, dispatch 
   const invoke = () => send('call', {
     name: 'browser_shortcuts', args: { action: 'run', shortcutId: item.id },
   }).then(({ prompt }) => runPrompt(prompt)).catch(notice);
+  if (runPrompt) actions.append(button('Run prompt', invoke, 'primary'));
   actions.append(
-    button('Run prompt', invoke, 'primary'),
     button('Edit', () => edit(item)),
     button('Delete', () => dispatch('call', { name: 'browser_shortcuts', args: { action: 'delete', shortcutId: item.id } })),
   );
