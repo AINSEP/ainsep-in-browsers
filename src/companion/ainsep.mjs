@@ -3,12 +3,14 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { validateProfileAlias } from '../protocol/profile.js';
 import { startCompanion } from './companion.mjs';
-import { installPlan, registerBrowser } from './install.mjs';
+import { installPlan, registerBrowser, registrationPlan, unregisterBrowser } from './install.mjs';
 import { serveMcp } from './mcp.mjs';
+import { companionDiscoveryPath, readCompanionDiscovery } from './registration/discovery.mjs';
 import { browserTarget, browserTargetNames } from './registration/targets.mjs';
 
 const profileOption = /** @type {const} */ ({ profile: { type: 'string' } });
 const browserOptions = /** @type {const} */ ({ ...profileOption, browser: { type: 'string' } });
+const registrationFlags = /** @type {const} */ ({ ...browserOptions, 'user-data-dir': { type: 'string' } });
 let profile = '';
 
 function namedProfile(value) {
@@ -49,17 +51,64 @@ function launchFirefox([expectedId, expectedManifest, manifest, caller, ...optio
   return launchNative('firefox', options);
 }
 
+function registrationOptions(values) {
+  profile = namedProfile(values.profile);
+  return { profile, browser: /** @type {string | undefined} */ (values.browser),
+    userDataDir: /** @type {string | undefined} */ (values['user-data-dir']), configHome: process.env.XDG_CONFIG_HOME };
+}
+
 async function install(args) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true,
-    options: { ...browserOptions, 'user-data-dir': { type: 'string' }, 'dry-run': { type: 'boolean' } } });
+    options: { ...registrationFlags, 'dry-run': { type: 'boolean' } } });
   if (positionals.length > 1) throw new Error('Pass one Ainsep extension ID.');
-  profile = namedProfile(values.profile);
-  const plan = installPlan({ extensionId: positionals[0], profile, browser: /** @type {string | undefined} */ (values.browser), userDataDir: /** @type {string | undefined} */ (values['user-data-dir']),
-    entry: fileURLToPath(import.meta.url), configHome: process.env.XDG_CONFIG_HOME });
+  const plan = installPlan({ ...registrationOptions(values), extensionId: positionals[0], entry: fileURLToPath(import.meta.url) });
   if (values['dry-run']) console.log(JSON.stringify({ manifest: plan.manifest, launcher: plan.launcher, config: plan.config }, null, 2));
   else {
     await registerBrowser(plan);
     console.log(`Registered AINSEP in Browsers for ${plan.label}. The extension connects automatically unless you disconnected it.\n${plan.manifest}`);
+  }
+}
+
+async function uninstall(args) {
+  const { values } = parseArgs({ args, options: registrationFlags });
+  const plan = registrationPlan(registrationOptions(values));
+  await unregisterBrowser(plan);
+  console.log(`Unregistered AINSEP in Browsers for ${plan.label}.\n${plan.manifest}`);
+}
+
+async function locate(args) {
+  parseArgs({ args });
+  const file = companionDiscoveryPath({ localAppData: process.env.LOCALAPPDATA });
+  const discovery = await readCompanionDiscovery(file);
+  if (!discovery) {
+    throw new Error('No AINSEP companion is registered. From the AINSEP installation, run node src/companion/ainsep.mjs install <extension-id>.');
+  }
+  console.log(JSON.stringify(discovery, null, 2));
+}
+
+function launchMcp(args) {
+  const { values } = parseArgs({ args, options: browserOptions });
+  profile = namedProfile(values.profile);
+  serveMcp({ profile, browser: browserTarget(/** @type {string | undefined} */ (values.browser)).name, socketDirectory: configuredSocketDirectory() });
+}
+
+function usage() {
+  const browsers = browserTargetNames.join('|');
+  const endpoint = `[--browser ${browsers}] [--profile <alias>]`;
+  const registration = `${endpoint} [--user-data-dir <dir>]`;
+  console.error(`Usage: node ainsep.mjs mcp ${endpoint} | install <extension-id> ${registration} [--dry-run] | uninstall ${registration} | locate`);
+  process.exitCode = 1;
+}
+
+function runMode(mode, args) {
+  switch (mode) {
+    case 'mcp': return launchMcp(args);
+    case 'native': return launchChrome(args);
+    case 'native-firefox': return launchFirefox(args);
+    case 'install': return install(args);
+    case 'uninstall': return uninstall(args);
+    case 'locate': return locate(args);
+    default: return usage();
   }
 }
 
@@ -73,21 +122,7 @@ export function isMain(url) {
 
 export async function main([mode, ...args] = process.argv.slice(2)) {
   try {
-    if (mode === 'mcp') {
-      const { values } = parseArgs({ args, options: browserOptions });
-      profile = namedProfile(values.profile);
-      serveMcp({ profile, browser: browserTarget(/** @type {string | undefined} */ (values.browser)).name, socketDirectory: configuredSocketDirectory() });
-    } else if (mode === 'native') {
-      await launchChrome(args);
-    } else if (mode === 'native-firefox') {
-      await launchFirefox(args);
-    } else if (mode === 'install') {
-      await install(args);
-    } else {
-      const browsers = browserTargetNames.join('|');
-      console.error(`Usage: node ainsep.mjs mcp [--browser ${browsers}] [--profile <alias>] | install <extension-id> [--browser ${browsers}] [--profile <alias>] [--user-data-dir <dir>] [--dry-run]`);
-      process.exitCode = 1;
-    }
+    await runMode(mode, args);
   } catch (error) {
     const endpoint = profile ? ` for profile “${profile}”` : '';
     console.error(error.code === 'EADDRINUSE' ? `An Ainsep companion is already listening${endpoint}. Disconnect that companion or choose a different alias.` : error.message);

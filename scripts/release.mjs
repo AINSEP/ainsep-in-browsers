@@ -62,11 +62,12 @@ const companionFiles = await runtimePaths(companion, new Set(['.mjs', '.js', '.j
 if (!companionFiles.includes('ainsep.mjs')) {
   throw new Error('The portable companion is missing its entry point.');
 }
-const agentPluginFiles = ['plugin.json', 'skills/ainsep-browser/SKILL.md'];
+const agentPluginFiles = ['plugin.json', 'mcp.json', 'launch-mcp.mjs', 'skills/ainsep-browser/SKILL.md'];
 const portablePluginFiles = [
   'agent-plugin/README.md',
   'agent-plugin/.agents/plugins/marketplace.json',
   'agent-plugin/ainsep-browser/.claude-plugin/plugin.json',
+  'agent-plugin/ainsep-browser/.mcp.json',
   ...agentPluginFiles.map((file) => `agent-plugin/ainsep-browser/${file}`),
 ];
 
@@ -101,6 +102,7 @@ try {
   await copyFiles(local, root, {
     entries: [
       'README.md',
+      'package.json',
       'docs/companion.md',
       'docs/extension.md',
       'docs/parity.md',

@@ -40,6 +40,9 @@ const expectedArchiveFiles = {
   'agent-plugin/.agents/plugins/marketplace.json': '{}',
   'agent-plugin/ainsep-browser/.claude-plugin/plugin.json': JSON.stringify({ version }),
   'agent-plugin/ainsep-browser/plugin.json': JSON.stringify({ version }),
+  'agent-plugin/ainsep-browser/mcp.json': '{}',
+  'agent-plugin/ainsep-browser/.mcp.json': '{}',
+  'agent-plugin/ainsep-browser/launch-mcp.mjs': 'Launcher fixture',
   'agent-plugin/ainsep-browser/skills/ainsep-browser/SKILL.md': 'Skill fixture',
   'docs/extension.md': 'Extension fixture',
   'docs/companion.md': 'Companion fixture',
@@ -136,7 +139,12 @@ test('release archives are reproducible, contain the right manifests, and exclud
   assert.deepEqual(JSON.parse(await unpackFile(chrome, 'manifest.json')), chromeWithIcons);
   assert.deepEqual(JSON.parse(await unpackFile(firefox, 'manifest.json')), firefoxManifest);
   assert.deepEqual(JSON.parse(await unpackFile(portable, extension + '/package.json')), packageMetadata);
+  assert.deepEqual(JSON.parse(await unpackFile(portable, 'package.json')), { version });
   assert.equal(await unpackFile(agent, 'skills/ainsep-browser/SKILL.md'), 'Skill fixture');
+  assert.equal(await unpackFile(agent, 'launch-mcp.mjs'), 'Launcher fixture');
+  assert.equal(await unpackFile(agent, 'mcp.json'), '{}');
+  const { stdout: pluginEntries } = await runFile('unzip', ['-Z1', agent]);
+  assert.doesNotMatch(pluginEntries, /(?:^|\/)src\//m, 'the plugin never packages the companion sources');
   const { stdout: entries } = await runFile('unzip', ['-Z1', chrome]);
   assert.match(entries, /^core\/icons\/Z\.svg$/m);
   assert.doesNotMatch(entries, /node_modules|\.secret|\.test\.|\.spec\.|notes\.txt|ignored\.js|test-browser\.mjs|manifest\.firefox\.json|package\.json/);
@@ -293,9 +301,19 @@ async function assertArchivedBrowserPackages(root, name, files) {
 }
 
 async function assertPortableCli(directory, cwd) {
-  const args = ['install', 'ainsep-in-firefox@ainsep.local', '--browser', 'firefox', '--dry-run'];
-  const invoke = (file) => runFile(process.execPath, [join(directory, file), ...args], { cwd });
-  const [canonical, compatibility] = await Promise.all([invoke('src/companion/ainsep.mjs'), invoke(shim)]);
+  const args = ['install', 'ainsep-in-firefox@ainsep.local', '--browser', 'firefox'];
+  const canonicalEntry = 'src/companion/ainsep.mjs';
+  const env = { ...process.env, HOME: join(cwd, 'Fixture home') };
+  const invoke = (file, args) => runFile(process.execPath, [join(directory, file), ...args], { cwd, env });
+  const dryRun = [...args, '--dry-run'];
+  const [canonical, compatibility] = await Promise.all([invoke(canonicalEntry, dryRun), invoke(shim, dryRun)]);
   assert.equal(canonical.stdout, compatibility.stdout);
   assert.deepEqual(JSON.parse(compatibility.stdout).config.allowed_extensions, ['ainsep-in-firefox@ainsep.local']);
+  await invoke(shim, args);
+  const { stdout } = await invoke(canonicalEntry, ['locate']);
+  const discovery = JSON.parse(stdout);
+  const rootPackage = JSON.parse(await readFile(join(cwd, 'package.json'), 'utf8'));
+  assert.equal(discovery.version, rootPackage.version, 'the installed package has the root version even when extracted');
+  assert.equal(discovery.entry, join(directory, canonicalEntry));
+  assert.equal(discovery.browsers[0].manifest, JSON.parse(canonical.stdout).manifest);
 }

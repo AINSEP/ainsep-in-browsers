@@ -23,16 +23,9 @@ Firefox supports tab sharing, accessibility tree reads, synthetic pointer and ke
 
 ## Use another local AI client
 
-The AINSEP agent plugin covers tool discovery, opening and sharing tabs, and verifying actions. Use it alongside the local MCP connection. [Agent plugin](agent-plugin/README.md)
+The AINSEP agent plugin covers tool discovery, opening and sharing tabs, and verifying actions. It starts the companion registered on the same machine. [Agent plugin setup](agent-plugin/README.md)
 
-Set up the companion first. In each client, use the absolute path to your Node.js executable and keep the path to `ainsep.mjs` as a single argument. The path can contain spaces.
-
-```json
-{
-  "command": "/absolute/path/to/node",
-  "args": ["/absolute/path/to/ainsep-in-browsers/src/companion/ainsep.mjs", "mcp"]
-}
-```
+For host apps and agent plugins, the supported discovery interface is `~/.local/share/ainsep/companion.json` on macOS and Linux. Install AINSEP first, then read the file at MCP startup or run `node src/companion/ainsep.mjs locate` from an AINSEP installation. Launch the recorded `node` with `entry` and `mcp` as separate arguments. Do not vendor a copy of `src/companion`. Re-running the installer updates discovery to the version you installed. [Discovery format and uninstall](docs/companion.md#discover-the-installed-companion)
 
 The companion connects automatically. If you turned it off, choose **Connect companion** in **⋯ → Settings → Companion**. The agent can call `browser_open` and snapshot the returned tab immediately after it loads. To use a tab you already have, ask the agent to request it, activate the tab and choose **Share with MCP session**. For Firefox, add `"--browser", "firefox"` after `"mcp"` in the client arguments. [Client-specific setup](docs/companion.md)
 
@@ -66,7 +59,7 @@ The runner writes JSON and Markdown reports and tails of failed runs under `dist
 
 The portable ZIP contains the unpacked packages under `apps/chrome-extension/` and `apps/firefox-extension/`, the CLI and its protocol under `src/`, and the documentation and agent plugin sources. Extract it first and follow the local install steps above.
 
-If you previously installed from `apps/chrome-native-host/ainsep.mjs`, re-run `install` from `src/companion/ainsep.mjs` and update your MCP client configuration. The old entry keeps existing launchers working for one release.
+If you previously installed from `apps/chrome-native-host/ainsep.mjs`, re-run `install` from `src/companion/ainsep.mjs` and switch your MCP client to companion discovery. The old entry keeps existing launchers working for one release.
 
 Chrome advertises 49 MCP tools. Firefox advertises 47 MCP tools. The packaged smoke tests exercise agent-opened tabs, prompt-free clicks, cross-site history, stale references, reconnect, and Stop.
 

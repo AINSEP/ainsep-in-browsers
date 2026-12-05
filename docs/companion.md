@@ -45,25 +45,40 @@ node src/companion/ainsep.mjs install YOUR_EXTENSION_ID --profile work
 
 Configure that profile's MCP server with `mcp --profile work`. Use up to 24 lowercase letters, numbers, or underscores, starting with a letter. A blank field connects to the default companion. Each alias has its own socket and tab sessions.
 
-## Configure MCP
+## Discover the installed companion
 
-Configure any local MCP client with the absolute Node executable as the command and the absolute path to `ainsep.mjs` followed by `mcp` as its arguments.
+`install` publishes `~/.local/share/ainsep/companion.json` on macOS and Linux. The Windows discovery location is `%LOCALAPPDATA%\ainsep\companion.json`, or `%USERPROFILE%\AppData\Local\ainsep\companion.json` if `LOCALAPPDATA` is unset. Native host registration currently supports macOS and Linux only.
+
+This file is the supported way for host apps and agent plugins to find the companion. Read it at each MCP server launch, or run `node src/companion/ainsep.mjs locate` if you already know where an AINSEP CLI is. `locate` prints only the discovery JSON to stdout. When no companion has been registered it exits non-zero and prints the install command to stderr. Do not vendor or copy `src/companion` into a host app or plugin.
 
 ```json
 {
-  "command": "/absolute/path/to/node",
-  "args": ["/absolute/path/to/ainsep-in-browsers/src/companion/ainsep.mjs", "mcp"]
+  "schema": 1,
+  "node": "/absolute/path/to/node",
+  "entry": "/absolute/path/to/ainsep-in-browsers/src/companion/ainsep.mjs",
+  "version": "0.7.0",
+  "bridgeVersion": 14,
+  "browsers": [
+    {
+      "name": "chrome",
+      "alias": "",
+      "manifest": "/home/alex/.config/google-chrome/NativeMessagingHosts/com.ainsep.browser.json"
+    }
+  ]
 }
 ```
 
-Add AINSEP as a **Stdio** server in your client's MCP settings. Enable `browser_list_tabs` and `browser_snapshot` for basic reads, `browser_open` for new tabs, and `browser_request_tab` for existing tabs. Enable the action tools you want the agent to use. `browser_batch` can run any step listed in its schema. Page actions on shared tabs run without AINSEP approval prompts. If a call times out, inspect the page state before retrying. The companion uses a 256 KiB message budget and chunks file transfers. Request a smaller `imageBytes` if your client needs a smaller screenshot. Clients set their own call timeouts.
+`schema` describes the file format. `version` is the installed AINSEP package version and `bridgeVersion` is its browser bridge protocol version. A host can check the latter against the minimum it needs. The `browsers` array describes registrations, not live connections. The empty alias means the default profile.
 
-For Codex or Claude Code, register the same command from your terminal. Replace the paths with your local paths.
+Each successful install atomically replaces the file with the Node executable and companion entry from that install, preserving registrations for other browser and alias pairs. When you update or move AINSEP, rerun `install` for each registration you still use, reload the updated extension, and restart the MCP server.
 
-```sh
-codex mcp add ainsep -- /absolute/path/to/node "/absolute/path/to/ainsep-in-browsers/src/companion/ainsep.mjs" mcp
-claude mcp add --transport stdio ainsep -- /absolute/path/to/node "/absolute/path/to/ainsep-in-browsers/src/companion/ainsep.mjs" mcp
-```
+To remove a registration, use `node src/companion/ainsep.mjs uninstall` with the same `--browser`, `--profile`, and `--user-data-dir` options used to install it. For the default Chrome registration, no options are needed. Uninstall removes that native host manifest, launcher, and discovery entry. It deletes `companion.json` when the last entry is removed. It does not uninstall the browser extension.
+
+## Configure MCP
+
+The [AINSEP agent plugin](../agent-plugin/README.md) discovers the installed companion at startup. For a host app with its own MCP configuration, use the record's `node` as the stdio server command and `[entry, "mcp"]` as the argument array. Pass each argument separately so paths containing spaces work. Append `["--browser", "firefox"]` to pick Firefox, or `["--profile", "work"]` to start on a named profile.
+
+Enable `browser_list_tabs` and `browser_snapshot` for basic reads, `browser_open` for new tabs, and `browser_request_tab` for existing tabs. Enable the action tools you want the agent to use. `browser_batch` can run any step listed in its schema. Page actions on shared tabs run without AINSEP approval prompts. If a call times out, inspect the page state before retrying. The companion uses a 256 KiB message budget and chunks file transfers. Request a smaller `imageBytes` if your client needs a smaller screenshot. Clients set their own call timeouts.
 
 ## Browser selection
 
