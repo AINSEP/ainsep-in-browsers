@@ -45,7 +45,7 @@ export async function setNamedProfile(panel, { profile, waitFor }) {
   await panel.click('#connect', { label: 'Disconnect companion' });
   await saveProfile(panel, profile, waitFor);
   await panel.click('#connect', { label: 'Connect companion' });
-  await panel.click('#back-chat');
+  await panel.click('#back-main');
 }
 
 export async function waitForConnectedPanel(panel, waitFor) {

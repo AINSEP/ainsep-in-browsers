@@ -398,6 +398,10 @@ try {
     await panel(`testPort.postMessage(${JSON.stringify({ id: key, type, ...fields })})`);
     return retry(() => panel(`replies.get(${JSON.stringify(key)})`), type);
   };
+  const state = (await request('state')).result;
+  const tabId = state.active.id;
+  assert.equal((await request('call', { name: 'browser_snapshot', args: { tabId } })).error, 'This tab is not shared with your session.');
+  assert.equal((await request('share', { tabId, origin: web, transfer: true })).error, undefined);
   // Keep the mock provider and background task under test without re-enabling Chat.
   const sidebarWindowId = await panel(`(async () => {
     await chrome.storage.session.set({
@@ -408,15 +412,12 @@ try {
   assert.equal((await request('start-chat', {
     windowId: sidebarWindowId, prompt: 'Which tab is shared?',
   })).error, undefined);
-  await retry(async () => {
+  const modelChat = await retry(async () => {
     const { chat } = (await request('state', { windowId: sidebarWindowId })).result;
-    return chat?.messages.some(({ role, text }) => role === 'assistant' && text.includes('One tab is shared.'));
+    return chat && !chat.running && chat;
   }, 'sidebar model tool call through the background');
+  assert.deepEqual(modelChat.messages.at(-1), { role: 'assistant', text: 'One tab is shared.' });
 
-  const state = (await request('state')).result;
-  const tabId = state.active.id;
-  assert.equal((await request('call', { name: 'browser_snapshot', args: { tabId } })).error, 'This tab is not shared with your session.');
-  assert.equal((await request('share', { tabId, origin: web, transfer: true })).error, undefined);
   const snapshot = (await request('call', { name: 'browser_snapshot', args: { tabId } })).result;
   const ref = snapshot.frames[0].elements.find((element) => element.label === 'Save note').ref;
   assert.equal(await page("document.querySelector('output').textContent"), 'Ready');
@@ -717,7 +718,7 @@ try {
   assert.equal(written.structuredContent.conditionMet, true);
   const closed = await tool('browser_tab', { tabId: openedSite.tabId, action: 'close' });
   assert.equal(closed.structuredContent.disposed, true);
-  await panel("document.querySelector('#back-chat').click()");
+  await panel("document.querySelector('#chat-tab').click()");
   await page("globalThis.titleNoise = setInterval(() => { document.title = 'Ainsep fixture ' + performance.now(); }, 20); true");
   assert.equal((await tool('browser_request_tab')).structuredContent.status, 'waiting_for_user');
   await retry(() => panel(`!document.querySelector('#task-prompts').hidden && !document.querySelector('#share-request').hidden
