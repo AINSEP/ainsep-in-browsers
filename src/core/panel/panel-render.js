@@ -1,5 +1,3 @@
-import { companionNotInstalled } from '../native-retry.js';
-
 let requestButtons;
 let approvalCards;
 let handoffCards;
@@ -183,9 +181,14 @@ function historyItem(document, { prompt, tabs, steps, outcome, result }) {
   return item;
 }
 
-function connectionState(nativeStatus, nativeEnabled) {
-  if (nativeStatus === 'Connected') return 'connected';
-  return nativeEnabled ? 'pending' : 'off';
+function renderCompanionIcon(icon, light, status) {
+  const state = status === 'Connected' ? 'connected' : status === 'Connecting…' ? 'pending' : 'off';
+  const label = { connected: 'Companion connected', pending: 'Companion connecting', off: 'Companion not connected' }[
+    state
+  ];
+  icon.dataset.state = state;
+  light.dataset.state = state;
+  icon.setAttribute('aria-label', label);
 }
 
 export function renderStatus(next, { $, document, elements }) {
@@ -194,11 +197,10 @@ export function renderStatus(next, { $, document, elements }) {
   elements.activity.replaceChildren(...activity.map((entry) => activityItem(document, entry)));
   // Rewriting an unchanged live region makes some screen readers announce it again.
   if (elements.status.textContent !== nativeStatus) elements.status.textContent = nativeStatus;
-  $('companion-install-command').hidden = nativeStatus !== companionNotInstalled;
   $('companion-install-profile').textContent = next.companionProfile ? ` --profile ${next.companionProfile}` : '';
   elements.connect.textContent = nativeEnabled ? 'Disconnect companion' : 'Connect companion';
   elements.connect.disabled = false;
-  elements.light.dataset.state = connectionState(nativeStatus, nativeEnabled);
+  renderCompanionIcon($('companion-status'), elements.light, nativeStatus);
   const profile = $('companion-profile');
   if (document.activeElement !== profile && next.companionProfile !== undefined) profile.value = next.companionProfile;
   profile.disabled = nativeEnabled || next.companionProfile === undefined;

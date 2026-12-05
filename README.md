@@ -90,7 +90,7 @@ In the earlier 0.6.0 live run with a regular Chrome 158 profile and the native c
 | Workflows | Use **Shortcuts and workflows** or `browser_shortcuts` to manage saved prompts, replay workflows, and see their latest recorded outcomes. Saved items grow to the browser storage quota. Scheduled page checks are read-only. |
 | Developer tooling | Inspect aggregate browser timing and resource categories. Chrome and Firefox evaluate JavaScript in the shared page and read console messages, uncaught exceptions, and network request metadata. Use `browser_network` with `detail: true` for redacted headers and available structured bodies across origins. |
 
-Bridge 13 adds connected-agent chat and click navigation receipts. Reopen the sidebar to see the conversation in Chat. Activity and `browser_history` with `action: "list_tasks"` show saved task prompts, tabs, steps, outcomes and results. The companion keeps its 256 KiB message budget, chunks file transfers, and reports oversized messages or omitted compound receipts. Clients can set their own call timeouts.
+Bridge 14 separates connected-agent steps into **Agents** and lets you stop individual clients there. Your conversation stays in **Chat**. The tab glow, pill and yellow **AINSEP** group are temporary indicators of tool activity, not of whether a tab is shared. Activity and `browser_history` with `action: "list_tasks"` show saved task prompts, tabs, steps, outcomes and results. The companion keeps its 256 KiB message budget, chunks file transfers, and reports oversized messages or omitted compound receipts. Clients can set their own call timeouts.
 
 Choose **Connected agent (MCP)** in the Chat composer to talk to a local MCP client. Its tools on shared tabs appear in Chat as steps under its name.
 

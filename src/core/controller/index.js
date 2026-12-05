@@ -30,7 +30,7 @@ export function createController(ports, options = {}) {
     busy: new Set(),
     clickNavigations: new Map(),
     taskPauses: new Map(),
-    hiddenGlow: new Map(),
+    agentSteps: new Map(),
     activity: [],
     paused: false,
     stopEpoch: 0,

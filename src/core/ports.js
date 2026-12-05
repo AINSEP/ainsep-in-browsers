@@ -30,8 +30,8 @@
  * @property {(url: string) => Promise<object>} openBackgroundTab
  * @property {(tabId: number) => Promise<object>} focusTab
  * @property {(tabId: number) => Promise<void>} closeTab
- * @property {(tab: object, owner: string, label: string) => Promise<boolean>} groupTab
- * @property {(owner: string) => void} forgetOwner
+ * @property {(tab: object, owner: string) => Promise<boolean>} groupTab
+ * @property {(tabId: number) => Promise<void>} ungroupTab
  * @property {(tabId: number, state: 'off' | 'hidden' | 'idle' | 'active') => Promise<void>} setAgentGlow
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} runInPage Run a page operation,
  *   such as a snapshot or an accessibility tree read, in one exact document.

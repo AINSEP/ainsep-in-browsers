@@ -10,11 +10,13 @@ const profileKey = 'ainsep-companion-profile';
 // Bound a live native handshake before the background's ordinary idle window expires.
 const handshakeTimeoutMs = 10_000;
 const connecting = 'Connecting…';
+const disconnected = 'Disconnected';
 
 export function createNativeCompanion(ports, options = {}) {
   const state = { enabled: false, status: connecting };
   const { onChange, setTimeout, clearTimeout } = options;
   const show = (message) => {
+    if (state.status === message) return;
     state.status = message;
     onChange();
   };
@@ -26,7 +28,7 @@ export function createNativeCompanion(ports, options = {}) {
   }
   const connection = createConnection(ports, { ...options, state, show, profile, hostName: capabilities.nativeHostName });
   const settings = createSettings(local, { state, connection, show, onChange, deadline });
-  return { ...settings, profile, get enabled() { return state.enabled; }, get status() { return state.status; } };
+  return { ...settings, profile, stopClient: connection.stopClient, get enabled() { return state.enabled; }, get status() { return state.status; } };
 }
 
 function createSettings(storage, { state, connection, show, onChange, deadline }) {
@@ -59,7 +61,7 @@ function createSettings(storage, { state, connection, show, onChange, deadline }
       } else {
         state.enabled = false;
         connection.stop();
-        show('Disconnected');
+        show(disconnected);
         await storage.set({ [enabledKey]: false });
       }
     });
@@ -83,8 +85,7 @@ function createSettings(storage, { state, connection, show, onChange, deadline }
 }
 
 function createConnection(ports, options) {
-  const { nativeChannel, alarms } = ports;
-  const retry = createNativeRetry(alarms);
+  const retry = createNativeRetry(ports.alarms);
   const { state, show, profile, hostName, setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout } = options;
   const sessions = createSessions({ controller: options.controller, capabilities: ports.capabilities, lost });
   let port, generation = 0, opening = false, handshakeTimer;
@@ -99,7 +100,7 @@ function createConnection(ports, options) {
     sessions.clear();
   }
 
-  function lost(status = connecting) {
+  function lost(status = disconnected) {
     clear();
     retry.schedule(status);
     show(status);
@@ -111,17 +112,16 @@ function createConnection(ports, options) {
     show('Connected');
   }
 
-  const isCurrent = (channel) => channel === port;
-
   async function open() {
     if (!state.enabled || port || opening) return;
     const startedAt = generation;
     opening = true;
+    show(connecting);
     try {
       const alias = await profile();
       if (startedAt !== generation) return;
-      port = nativeChannel.connect(alias ? `${hostName}.${alias}` : hostName);
-      bindNativeChannel(port, { isCurrent, lost, ready, state, sessions });
+      port = ports.nativeChannel.connect(alias ? `${hostName}.${alias}` : hostName);
+      bindNativeChannel(port, { isCurrent: (channel) => channel === port, lost, ready, state, sessions });
       handshakeTimer = setTimer(() => lost(), handshakeTimeoutMs);
     } catch {
       if (startedAt === generation) lost();
@@ -133,6 +133,7 @@ function createConnection(ports, options) {
   return {
     open,
     stop() { clear(); retry.clear(); },
+    stopClient: (owner) => port && sessions.stop(port, owner),
     restore: (enabled) => restoreConnection({ enabled, show, open }, retry),
     matchesAlarm: retry.matches,
     onAlarm: (alarm) => retry.isPending(alarm) && open(),
@@ -143,7 +144,7 @@ async function restoreConnection({ enabled, show, open }, retry) {
   const pendingStatus = await retry.restore();
   if (!enabled) {
     retry.clear();
-    return show('Disconnected');
+    return show(disconnected);
   }
   if (pendingStatus) return show(pendingStatus);
   void open();
@@ -203,37 +204,61 @@ function createSessions({ controller, capabilities, lost }) {
   }
 
   function clear() {
-    for (const call of calls.values()) call.abort();
+    for (const { call } of calls.values()) call.abort();
     calls.clear();
     uploads.clear();
     for (const owner of owners) controller.disconnect(owner);
     owners.clear();
   }
 
+  function end(owner) {
+    if (!owners.delete(owner)) return false;
+    controller.disconnect(owner);
+    uploads.dropOwner(owner.slice('agent:'.length));
+    abortOwnerCalls(calls, owner);
+    return true;
+  }
+
+  function stop(channel, owner) {
+    if (!end(owner)) return;
+    try {
+      channel.post({ type: 'session-stop', owner: owner.slice('agent:'.length) });
+    } catch {
+      lost();
+    }
+  }
+
   function receive(channel, message, isCurrent) {
     const owner = `agent:${message.owner}`;
     uploads.receive(message);
     if (message.type === 'session-start') start(channel, owner, message);
-    if (message.type === 'session-end') {
-      controller.disconnect(owner);
-      owners.delete(owner);
-      uploads.dropOwner(message.owner);
-    }
-    if (message.type === 'cancel') {
-      calls.get(message.id)?.abort();
-      uploads.drop(message.id);
-    }
+    if (message.type === 'session-end') end(owner);
+    if (message.type === 'cancel') cancelSessionCall(message.id, { calls, uploads });
     if (message.type === 'call' && typeof message.id === 'string' && owners.has(owner) && !calls.has(message.id)) {
       return runCall(channel, message, { owner, isCurrent, uploads, calls, controller, capabilities, lost });
     }
   }
 
-  return { clear, receive };
+  return { clear, receive, stop };
+}
+
+function abortOwnerCalls(calls, owner) {
+  for (const [id, entry] of calls) {
+    if (entry.owner !== owner) continue;
+    calls.delete(id);
+    entry.call.abort();
+  }
+}
+
+function cancelSessionCall(id, { calls, uploads }) {
+  calls.get(id)?.call.abort();
+  uploads.drop(id);
 }
 
 async function runCall(channel, message, { owner, isCurrent, uploads, calls, controller, capabilities, lost }) {
   const call = new AbortController();
-  calls.set(message.id, call);
+  const entry = { owner, call };
+  calls.set(message.id, entry);
   const { signal } = call;
   const checkpoint = checkpointPoster(channel, message, { signal, isCurrent, lost });
   let reply;
@@ -243,8 +268,9 @@ async function runCall(channel, message, { owner, isCurrent, uploads, calls, con
     reply = { result: await controller.call(owner, message.name, { args, signal, checkpoint, upload }) };
   } catch (error) {
     reply = { error: error.message };
-  } finally {
-    if (calls.get(message.id) === call) calls.delete(message.id);
   }
-  if (isCurrent(channel)) channel.post(fitToolReply({ type: 'result', id: message.id, ...reply }));
+  // A stopped session must not reply into a socket the companion is already closing.
+  if (calls.get(message.id) !== entry) return;
+  calls.delete(message.id);
+  channel.post(fitToolReply({ type: 'result', id: message.id, ...reply }));
 }

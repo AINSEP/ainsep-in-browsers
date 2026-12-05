@@ -14,27 +14,67 @@ function callAgent(controller, name, args = {}) {
   return controller.call(agent, name, { args: { tabId, ...args } });
 }
 
-test('a manually shared MCP tab joins the group and gets a glow through navigation and release', async (t) => {
+function linger(timers) {
+  const [timer] = [...timers.keys()].filter(({ delay }) => delay === 3000);
+  assert.ok(timer, 'one short inactivity timer is scheduled');
+  return {
+    timer,
+    expire() {
+      const callback = timers.get(timer);
+      timers.delete(timer);
+      callback();
+    },
+  };
+}
+
+test('manual shares stay quiet, then activity lingers without flicker and releases immediately', async (t) => {
   const setAgentGlow = t.mock.fn(async () => {});
   const groupTab = t.mock.fn(async () => true);
-  const env = await controllerFixture(t, { browser: { setAgentGlow, groupTab } });
+  const ungroupTab = t.mock.fn(async () => {});
+  // Like the browser timer methods, these reject being called with a controller receiver.
+  const clock = new Map();
+  const timers = {
+    setTimeout(callback, delay) {
+      assert.equal(this, undefined);
+      const timer = { delay };
+      clock.set(timer, callback);
+      return timer;
+    },
+    clearTimeout(timer) {
+      assert.equal(this, undefined);
+      clock.delete(timer);
+    },
+  };
+  const env = await controllerFixture(t, { browser: { setAgentGlow, groupTab, ungroupTab } }, timers);
   const { controller, root, tab } = env;
-  const modes = () => setAgentGlow.mock.calls.map(({ arguments: args }) => args);
-  assert.deepEqual(modes(), [], 'the sidebar share has no indicator');
+  const modes = () => setAgentGlow.mock.calls.map(({ arguments: [, mode] }) => mode);
   await grantToAgent(env);
-  assert.deepEqual(groupTab.mock.calls[0].arguments, [tab, agent, 'MCP session 1']);
   controller.frameChanged({ ...root, tabId, frameId: 3 });
-  controller.frameChanged({ ...root, tabId, documentId: 'new-root' });
-  assert.deepEqual(modes(), [
-    [tabId, 'idle'],
-    [tabId, 'idle'],
-  ]);
+  controller.frameChanged({ ...root, tabId, documentId: 'idle-root' });
   await assert.rejects(env.call('browser_snapshot'), /not shared/);
-  assert.equal(setAgentGlow.mock.callCount(), 2, 'a call from another owner cannot pulse the indicator');
+  assert.deepEqual(modes(), []);
+  assert.equal(groupTab.mock.callCount(), 0);
+
+  await callAgent(controller, 'browser_snapshot');
+  const first = linger(clock);
+  assert.deepEqual(modes(), ['active']);
+  assert.deepEqual(groupTab.mock.calls[0].arguments, [tab, agent]);
+  await callAgent(controller, 'browser_snapshot');
+  assert.equal(clock.has(first.timer), false);
+  assert.deepEqual(modes(), ['active'], 'back-to-back calls preserve the same indicator');
+  linger(clock).expire();
+  assert.deepEqual(modes(), ['active', 'idle']);
+  assert.equal(ungroupTab.mock.callCount(), 1);
+  assert.equal((await controller.call(agent, 'browser_list_tabs')).tabs[0].tabId, tabId);
+
+  await callAgent(controller, 'browser_snapshot');
+  const next = linger(clock);
+  assert.equal(groupTab.mock.callCount(), 2);
   await callAgent(controller, 'browser_release_tab');
+  assert.equal(clock.has(next.timer), false);
+  assert.equal(ungroupTab.mock.callCount(), 2);
   controller.frameChanged({ ...root, tabId, documentId: 'later-root' });
-  assert.deepEqual(modes().at(-1), [tabId, 'off']);
-  assert.equal(setAgentGlow.mock.callCount(), 3);
+  assert.deepEqual(modes(), ['active', 'idle', 'active', 'off']);
 });
 
 test('an opened MCP tab pulses during a tool call and loses the indicator on disconnect', async (t) => {
@@ -66,7 +106,6 @@ test('an opened MCP tab pulses during a tool call and loses the indicator on dis
   assert.deepEqual(
     setAgentGlow.mock.calls.map(({ arguments: args }) => args),
     [
-      [8, 'idle'],
       [8, 'active'],
       [8, 'active'],
       [8, 'off'],
@@ -96,14 +135,14 @@ test('screenshot and PDF hide the indicator through capture and restore it on su
   const { controller, root } = env;
   await grantToAgent(env);
   assert.deepEqual((await callAgent(controller, 'browser_screenshot')).image, image);
-  assert.deepEqual(modes.splice(0), ['idle', 'active', 'hidden', 'active', 'idle']);
+  assert.deepEqual(modes.splice(0), ['active', 'hidden', 'active']);
   assert.equal((await callAgent(controller, 'browser_pdf')).saved, true);
-  assert.deepEqual(modes.splice(0), ['active', 'hidden', 'active', 'idle']);
+  assert.deepEqual(modes.splice(0), ['hidden', 'active']);
   fail = true;
   await assert.rejects(callAgent(controller, 'browser_screenshot'), fault);
-  assert.deepEqual(modes.splice(0), ['active', 'hidden', 'active', 'idle']);
+  assert.deepEqual(modes.splice(0), ['hidden', 'active']);
   await assert.rejects(callAgent(controller, 'browser_pdf'), fault);
-  assert.deepEqual(modes.splice(0), ['active', 'hidden', 'active', 'idle']);
+  assert.deepEqual(modes.splice(0), ['hidden', 'active']);
   controller.stop();
   controller.frameChanged({ ...root, tabId });
   assert.deepEqual(modes, ['off']);
@@ -139,13 +178,14 @@ test('a screenshot upload captures the page while the agent indicator is hidden'
   await callAgent(controller, 'browser_snapshot');
   const result = await callAgent(controller, 'browser_upload', { ref, screenshot: true });
   assert.equal(result.dispatched, true);
-  assert.equal(modes.at(-1), 'idle');
+  assert.equal(modes.at(-1), 'active');
 });
 
 test('overlapping captures keep the glow hidden until both finish', async (t) => {
   const changes = [];
   const env = await controllerFixture(t, { browser: { setAgentGlow: async (_id, mode) => changes.push(mode) } });
   await grantToAgent(env);
+  await callAgent(env.controller, 'browser_snapshot');
   const { capture } = await env.controller.visualScope(tabId, agent);
   const first = Promise.withResolvers();
   const second = Promise.withResolvers();
@@ -156,5 +196,29 @@ test('overlapping captures keep the glow hidden until both finish', async (t) =>
   assert.equal(changes.at(-1), 'hidden');
   second.resolve();
   await b;
-  assert.equal(changes.at(-1), 'idle');
+  assert.equal(changes.at(-1), 'active');
+});
+
+test('a dialog or attachment read does not retire another in-flight call on the same tab', async (t) => {
+  const modes = [];
+  const env = await controllerFixture(t, { browser: { setAgentGlow: async (_id, mode) => modes.push(mode) } });
+  await grantToAgent(env);
+  const { browser, controller, timers, panel } = env;
+  const entered = Promise.withResolvers();
+  const wait = Promise.withResolvers();
+  browser.runInPage = async () => {
+    entered.resolve();
+    return wait.promise;
+  };
+  const pending = callAgent(controller, 'browser_snapshot');
+  await entered.promise;
+  assert.equal(panel().agents[0].acting, true);
+  assert.deepEqual(await callAgent(controller, 'browser_list_attachments'), { files: [] });
+  assert.equal(panel().agents[0].acting, true);
+  assert.equal(timers.size, 0);
+  wait.resolve({ text: 'Ready', elements: [] });
+  await pending;
+  assert.equal(panel().agents[0].acting, false);
+  linger(timers).expire();
+  assert.deepEqual(modes, ['active', 'idle']);
 });

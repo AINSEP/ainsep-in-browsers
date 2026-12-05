@@ -165,8 +165,11 @@ test('chat sends prompts to the background and renders progress, pause, stop and
   assert.equal(ui.commands().length, 1);
   assert.equal(ui.node('pause-task').hidden, false);
 
-  ui.env.respond = ({ type, args }) =>
-    type === 'call' ? { result: { paused: args.action === 'pause_task' } } : ui.defaultReply({ type });
+  ui.env.respond = ({ type, args }) => {
+    if (type === 'call') return { result: { paused: args.action === 'pause_task' } };
+    if (type === 'stop') return { result: { tasks: 1 } };
+    return ui.defaultReply({ type });
+  };
   ui.click('pause-task');
   await settle();
   assert.equal(ui.text('pause-task'), 'Resume task');
@@ -176,6 +179,7 @@ test('chat sends prompts to the background and renders progress, pause, stop and
   ui.click('stop');
   await settle();
   assert.equal(ui.commands().at(-1).type, 'stop');
+  assert.equal(ui.text('stop-message'), 'Stopped 1 sidebar task.');
   await ui.refresh({
     ...ui.env.state,
     chat: { messages: [...messages, { role: 'error', text: 'Run stopped.' }], running: false },
@@ -269,7 +273,7 @@ test('the minimal header and composer expose the agent, secondary views, and dis
   const ui = await panel(t);
   ui.env.state = { ...ui.env.state, nativeStatus: 'Connecting…' };
   await ui.clock.run(30);
-  assert.equal(ui.node('stop').getAttribute('title'), 'Stop all');
+  assert.equal(ui.node('stop').getAttribute('aria-label'), 'Stop all');
   assert.equal(ui.node('prompt').placeholder, 'How can I help you today?');
   assert.equal(ui.node('panel-menu').hidden, true);
   ui.click('more');
@@ -295,21 +299,27 @@ test('the minimal header and composer expose the agent, secondary views, and dis
   ui.click('manage-model');
   assert.equal(ui.node('pane-credentials').hidden, false);
   ui.click('clear');
-  await ui.refresh({ ...ui.env.state, nativeStatus: 'Disconnected' });
-  ui.click('dismiss-connection');
-  await ui.refresh({ ...ui.env.state, nativeEnabled: true, nativeStatus: 'Connecting…' });
-  assert.equal(ui.node('connection-toast').hidden, true);
-  await ui.refresh({ ...ui.env.state, companionProfile: 'fixture', nativeStatus: 'Companion not installed' });
-  assert.equal(ui.text('connection-message'), 'Companion not installed');
-  assert.equal(ui.node('install-command').hidden, false);
-  assert.match(ui.text('install-command'), /ainsep.mjs install .* --profile fixture/u);
-  ui.click('dismiss-connection');
-  await ui.refresh(ui.env.state);
-  assert.equal(ui.node('connection-toast').hidden, true);
-  await ui.refresh({ ...ui.env.state, nativeStatus: 'Connected' });
+  const icon = ui.node('companion-status');
+  for (const [nativeStatus, state, label] of [
+    ['Disconnected', 'off', 'Companion not connected'],
+    ['Connecting…', 'pending', 'Companion connecting'],
+    ['Companion not installed', 'off', 'Companion not connected'],
+    ['Connected', 'connected', 'Companion connected'],
+  ]) {
+    await ui.refresh({ ...ui.env.state, nativeStatus, companionProfile: 'fixture' });
+    assert.equal(icon.dataset.state, state);
+    assert.equal(icon.getAttribute('aria-label'), label);
+    assert.equal(ui.node('notice').hidden, true, 'normal connection changes do not interrupt chat');
+  }
+  ui.node('agent-settings').open = false;
+  ui.click('companion-status');
+  assert.equal(ui.node('agent-settings').open, true);
+  assert.equal(ui.node('pane-settings').hidden, false);
+  assert.equal(ui.document.activeElement, ui.node('companion-heading'));
+  assert.match(ui.text('companion-install-command'), /ainsep.mjs install/u);
+  assert.equal(ui.text('companion-install-profile'), ' --profile fixture');
+  ui.click('chat-tab');
   assert.equal(ui.text('model-label'), 'Connected agent (MCP)');
-  assert.equal(ui.text('connection-message'), 'Companion connected');
-  assert.equal(ui.node('install-command').hidden, true);
   ui.node('prompt').value = 'Look at the fixture';
   ui.event('prompt', 'input');
   assert.equal(ui.node('send').hidden, false);
@@ -319,23 +329,17 @@ test('the minimal header and composer expose the agent, secondary views, and dis
   assert.deepEqual(ui.commands(), [{ type: 'agent-chat', prompt: 'Look at the fixture' }]);
 
   const messages = [
-    { role: 'step', agent: 'Fixture agent', text: 'Opened fixture.test' },
-    { role: 'step', agent: 'Fixture agent', text: 'Clicked “Save”' },
+    { role: 'step', agent: 'Fixture agent', text: 'Legacy step' },
     { role: 'assistant', agent: 'Fixture agent', text: '<b>Done</b>' },
-    { role: 'step', agent: 'Another agent', text: 'Read the page' },
   ];
   await ui.refresh({ ...ui.env.state, chat: { messages } });
-  assert.deepEqual(
-    [...ui.document.querySelectorAll('.agent-steps')].map((node) => node.children.length),
-    [2, 2],
-  );
-  assert.equal(ui.document.querySelectorAll('.agent-steps li').length, 3);
   assert.equal(ui.document.querySelector('#messages b'), null);
-  assert.match(ui.text('messages'), /Fixture agent.*Clicked.*<b>Done<\/b>.*Another agent/u);
-  await ui.refresh({ ...ui.env.state, nativeStatus: 'Connecting…' });
-  assert.equal(ui.text('connection-message'), 'Companion disconnected', 'A drop during reconnection is visible');
-  await ui.refresh({ ...ui.env.state, nativeStatus: 'Disconnected' });
-  assert.equal(ui.text('connection-message'), 'Companion disconnected');
+  assert.equal(ui.text('messages'), 'Fixture agent<b>Done</b>');
+  await ui.refresh({ ...ui.env.state, nativeStatus: 'Companion version mismatch' });
+  assert.match(ui.text('notice-message'), /Reinstall it from Settings/u);
+  ui.click('dismiss-notice');
+  await ui.refresh(ui.env.state);
+  assert.equal(ui.node('notice').hidden, true);
 });
 
 test('provider without a required key offers API keys and remains selectable', async (t) => {

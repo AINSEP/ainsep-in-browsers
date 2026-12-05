@@ -17,6 +17,8 @@ test('the indicator keeps one closed root, changes only shadow content during ca
 
   render('off');
   render('idle');
+  assert.equal(attachShadow.mock.callCount(), 0);
+  render('active');
   const host = document.documentElement.lastElementChild;
   const shadow = attachShadow.mock.calls[0].result;
   const overlay = shadow.firstElementChild;
@@ -35,22 +37,21 @@ test('the indicator keeps one closed root, changes only shadow content during ca
   assert.equal(overlay.className, 'active');
   render('hidden');
   assert.equal(overlay.className, 'hidden');
-  render('idle');
-  assert.equal(overlay.className, 'idle');
+  render('active');
   assert.deepEqual(observer.takeRecords(), []);
   assert.equal(attachShadow.mock.callCount(), 1);
 
   host.remove();
-  render('idle');
+  render('active');
   assert.equal(host.isConnected, true);
   leave();
   assert.equal(host.isConnected, false);
   assert.equal(globalThis.__ainsepAgentGlow, undefined);
 
-  render('idle');
+  render('active');
   const replacement = document.documentElement.lastElementChild;
   assert.notEqual(replacement, host);
-  render('off');
+  render('idle');
   assert.equal(replacement.isConnected, false);
   assert.equal(globalThis.__ainsepAgentGlow, undefined);
 });

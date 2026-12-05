@@ -1,3 +1,4 @@
+import { idleIndicators } from './idle-indicators.mjs';
 import { autoConnectCompanion } from './auto-connect-companion.mjs';
 import { clickNavigation, sidebarAgentChat } from './sidebar-agent-chat.mjs';
 import { batchAndFormDeadlines } from './batch-and-form-deadlines.mjs';
@@ -25,6 +26,7 @@ import { shortcuts } from './shortcuts.mjs';
 export const scenarios = [
   autoConnectCompanion,
   openAndClick,
+  idleIndicators,
   sidebarAgentChat,
   clickNavigation,
   crossSiteNavigation,

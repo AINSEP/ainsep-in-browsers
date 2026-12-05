@@ -1,21 +1,36 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createController } from '../../../../src/core/controller/index.js';
-import { noteAgentStep } from '../../../../src/core/controller/agent-steps.js';
+import { agentFeed, noteAgentStep } from '../../../../src/core/controller/agent-steps.js';
 
-test('only the owning MCP client logs steps on the shared tab', (t) => {
-  const step = t.mock.fn(async () => {});
+test('the live feed keeps same-name clients separate and records only their own steps', (t) => {
+  const onChange = t.mock.fn();
   const owner = 'agent:mcp';
-  const state = { owner, agent: true, windowId: 4, refs: new Map([['ref', { label: 'Open notes' }]]) };
-  const context = { tabs: new Map([[7, state]]), clients: new Map([[owner, 'Fixture agent']]), agentChat: { step } };
+  const other = 'agent:other';
+  const state = {
+    owner,
+    agent: true,
+    acting: 1,
+    origin: 'https://fixture.test',
+    refs: new Map([['ref', { label: 'Open notes' }]]),
+  };
+  const context = {
+    tabs: new Map([
+      [7, state],
+      [8, { owner: 'sidebar', agent: false }],
+    ]),
+    clients: new Map([
+      [owner, 'Fixture agent'],
+      [other, 'Fixture agent'],
+      ['sidebar', 'Sidebar'],
+    ]),
+    agentSteps: new Map(),
+    onChange,
+  };
   const note = (name, input) => noteAgentStep(context, owner, { name, input: { tabId: 7, ...input } });
-  noteAgentStep({ ...context, agentChat: undefined }, owner, {});
+  note('browser_click', { tabId: 9 });
   note('browser_click', { tabId: 8 });
-  noteAgentStep(context, 'agent:other', { name: 'browser_click', input: { tabId: 7 } });
-  state.windowId = undefined;
-  note('browser_click');
-  state.windowId = 4;
-
+  noteAgentStep(context, other, { name: 'browser_click', input: { tabId: 7 } });
   note('browser_click', { ref: 'ref' });
   note('browser_click', { selector: '#link' });
   note('browser_click');
@@ -23,31 +38,22 @@ test('only the owning MCP client logs steps on the shared tab', (t) => {
   note('browser_navigate', { url: 'not a URL' });
   note('browser_snapshot');
   note('browser_list_attachments');
-  assert.deepEqual(
-    step.mock.calls.map((call) => call.arguments),
-    [
-      'Clicked “Open notes”',
-      'Clicked “#link”',
-      'Clicked an element',
-      'Opened fixture.test',
-      'Opened a page',
-      'Inspected the page',
-      'list attachments',
-    ].map((text) => [4, { agent: 'Fixture agent', text }]),
-  );
-});
-
-test('an activity storage error does not reject the tool call', async (t) => {
-  const step = t.mock.fn(async () => {
-    throw new Error('Storage unavailable');
-  });
-  const state = { owner: 'agent:one', agent: true, windowId: 1 };
-  noteAgentStep({ tabs: new Map([[7, state]]), clients: new Map(), agentChat: { step } }, state.owner, {
-    name: 'browser_snapshot',
-    input: { tabId: 7 },
-  });
-  await Promise.resolve();
-  assert.equal(step.mock.callCount(), 1);
+  const [first, second] = agentFeed(context);
+  assert.equal(first.id, owner);
+  assert.equal(first.acting, true);
+  assert.deepEqual(first.tabs, [{ tabId: 7, origin: state.origin }]);
+  assert.deepEqual(first.steps, [
+    'Clicked “Open notes”',
+    'Clicked “#link”',
+    'Clicked an element',
+    'Opened fixture.test',
+    'Opened a page',
+    'Inspected the page',
+    'list attachments',
+  ]);
+  assert.equal(onChange.mock.callCount(), first.steps.length);
+  assert.deepEqual(second, { id: other, label: 'Fixture agent', tabs: [], steps: [], acting: false });
+  assert.equal(agentFeed(context).length, 2);
 });
 
 test('only connected MCP sessions can call chat tools on a controller with the chat port', async (t) => {

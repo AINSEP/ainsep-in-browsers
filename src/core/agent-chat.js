@@ -126,6 +126,5 @@ export function createAgentChat({ browser }, { tasks, newId, ...timers }) {
         ? inbox.poll(owner, input.waitMs ?? defaultInboxWaitMs, signal)
         : reply(input, { owner, agent });
     },
-    step: (windowId, { agent, text }) => tasks.append(windowId, { role: 'step', agent, text }),
   };
 }

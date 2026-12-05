@@ -25,8 +25,8 @@ function openedTabs(browser) {
     if (page.lookup) return page.lookup(page);
     return page;
   };
-  browser.groupTab = async (tab, groupOwner, label) => {
-    grouped.push([tab.id, groupOwner, label]);
+  browser.groupTab = async (tab, groupOwner) => {
+    grouped.push([tab.id, groupOwner]);
     return true;
   };
   return { pages, opened, grouped };
@@ -54,23 +54,27 @@ async function nextPoll(timers, beforePoll = () => {}) {
 test('browser_open shares new sites without a review and preserves pending manual share requests', async (t) => {
   const { controller, browser, panel } = await controllerFixture(t);
   const { opened, grouped, pages } = openedTabs(browser);
-  controller.connect('agent', 'Agent');
-  await controller.call('agent', 'browser_request_tab');
+  controller.connect('agent:fixture', 'Agent');
+  await controller.call('agent:fixture', 'browser_request_tab');
   assert.deepEqual(
-    await open(controller, { as: 'agent' }),
+    await open(controller, { as: 'agent:fixture' }),
     { tabId: 100, url: site + '/start', opened: true, shared: true, grouped: true },
     'share the committed tab without waiting for it to finish loading',
   );
-  assert.deepEqual(grouped, [[100, 'agent', 'Agent']], 'group the tab under its session');
-  assert.deepEqual(panel().requests, [{ id: 'agent', label: 'Agent' }], 'preserve the request for a user-selected tab');
+  assert.deepEqual(grouped, [[100, 'agent:fixture']], 'group the tab under its session');
+  assert.deepEqual(
+    panel().requests,
+    [{ id: 'agent:fixture', label: 'Agent' }],
+    'preserve the request for a user-selected tab',
+  );
 
-  const other = await open(controller, { as: 'agent', url: 'https://other.test/report?private=1' });
+  const other = await open(controller, { as: 'agent:fixture', url: 'https://other.test/report?private=1' });
   assert.equal(other.shared, true);
   assert.equal(other.url, 'https://other.test/report', 'omit private URL parts from the receipt');
   assert.deepEqual(panel().approvals, []);
   assert.deepEqual(opened, [site + '/start', 'https://other.test/report?private=1']);
   assert.deepEqual(
-    (await controller.call('agent', 'browser_list_tabs')).tabs.map(({ tabId: id }) => id),
+    (await controller.call('agent:fixture', 'browser_list_tabs')).tabs.map(({ tabId: id }) => id),
     [...pages.keys()],
     'give the agent only its own tabs',
   );
@@ -90,7 +94,7 @@ test('browser_open waits for a web URL and shares a committed redirect destinati
   await nextPoll(timers, () => {
     pages.get(100).url = target;
   });
-  assert.deepEqual(await pending, { tabId: 100, url: target, opened: true, shared: true, grouped: true });
+  assert.deepEqual(await pending, { tabId: 100, url: target, opened: true, shared: true, grouped: false });
   const listed = await controller.call(owner, 'browser_list_tabs');
   assert.deepEqual(listed.tabs.at(-1), { tabId: 100, url: target });
 });
@@ -139,7 +143,7 @@ test('browser_open does not commit after Stop, disconnect, or cancellation', asy
   const access = browser.hasAccess;
   for (const interrupt of ['stop', 'disconnect', 'abort']) {
     const abort = new AbortController();
-    const agent = 'agent';
+    const agent = 'agent:fixture';
     const id = 100 + pages.size;
     controller.connect(agent, 'Agent');
     browser.openBackgroundTab = async (url) => {
@@ -199,14 +203,13 @@ test('browser_tab open shares a child at its committed origin, then focuses and 
     assert.equal(url, 'https://redirect.test/child');
     return { id: child.id };
   };
-  browser.groupTab = async () => true;
   browser.focusTab = t.mock.fn();
   browser.closeTab = t.mock.fn();
   assert.deepEqual(await call('browser_tab', { action: 'open', url: 'https://redirect.test/child' }), {
     tabId: child.id,
     opened: true,
     shared: true,
-    grouped: true,
+    grouped: false,
   });
   const listed = await controller.call(owner, 'browser_list_tabs');
   assert.deepEqual(listed.tabs.at(-1), { tabId: child.id, url: child.url });

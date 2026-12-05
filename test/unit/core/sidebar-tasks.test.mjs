@@ -165,12 +165,17 @@ test('Stop and Clear abort the background work and preserve its outcome', async 
       }),
   );
   await tasks.restore();
-  await tasks.start(input);
+  assert.equal(tasks.runningCount(), 0);
+  const starting = tasks.start(input);
+  assert.equal(tasks.runningCount(), 1);
+  await starting;
+  assert.equal(tasks.runningCount(), 1);
   await setImmediate();
   tasks.stop();
   await setImmediate();
   assert.equal((await history.list())[0].outcome, 'stopped');
-  assert.deepEqual(tasks.state(7).messages.at(-1), { role: 'error', text: 'Run stopped.' });
+  assert.equal(tasks.runningCount(), 0);
+  assert.equal(tasks.state(7).messages.at(-1).role, 'user', 'a user stop is not an error toast');
   await tasks.start(input);
   await setImmediate();
   await tasks.clear(7);

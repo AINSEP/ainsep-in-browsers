@@ -38,7 +38,7 @@ test('a fresh profile connects automatically and waits for the handshake, releas
   const reconnecting = once(events, 'port');
   first.disconnect();
   await aborting;
-  assert.equal(native.status, 'Connecting…');
+  assert.equal(native.status, 'Disconnected');
   assert.equal(sessions.size, 0);
   assert.equal(alarms.get(retryAlarm).delayInMinutes, 0.5);
   await native.onAlarm(alarms.get(retryAlarm));
@@ -152,7 +152,7 @@ test('Firefox caps recurring backoff and never accepts an invalid protocol versi
     else port.disconnect();
   }
   assert.equal(ports.length, 5);
-  assert.equal(native.status, 'Connecting…');
+  assert.equal(native.status, 'Disconnected');
   await native.onAlarm(alarms.get(retryAlarm));
   const mismatch = ports.at(-1);
   mismatch.receive({ type: 'hello', version: bridgeVersion + 1 });
@@ -289,7 +289,7 @@ test('a failed checkpoint write aborts the call through the native disconnect pa
   await aborting;
   assert.equal(port.disconnected, true);
   assert.equal(sessions.size, 0);
-  assert.equal(native.status, 'Connecting…');
+  assert.equal(native.status, 'Disconnected');
   complete({ complete: true, entries: [] });
   await Promise.resolve();
   assert.equal(port.messages.length, 1);
@@ -357,7 +357,7 @@ test('a host launch error is recoverable without changing the configured profile
   t.after(() => native.setEnabled(false));
   await native.setEnabled(true);
   await new Promise(setImmediate);
-  assert.equal(native.status, 'Connecting…');
+  assert.equal(native.status, 'Disconnected');
 
   const opening = once(events, 'port');
   await native.onAlarm(alarms.get(retryAlarm));
@@ -404,7 +404,7 @@ test('failure writing to the current native port reconnects and stale writes can
   first.receive(hello);
   await new Promise(setImmediate);
   assert.equal(first.disconnected, true);
-  assert.equal(native.status, 'Connecting…');
+  assert.equal(native.status, 'Disconnected');
   assert.deepEqual(first.messages, []);
 
   await native.onAlarm(alarms.get(retryAlarm));
@@ -414,7 +414,7 @@ test('failure writing to the current native port reconnects and stale writes can
   second.receive(hello);
   second.disconnect();
   await new Promise(setImmediate);
-  assert.equal(native.status, 'Connecting…');
+  assert.equal(native.status, 'Disconnected');
   assert.deepEqual(second.messages, []);
 
   assert.equal(alarms.get(retryAlarm).periodInMinutes, 1);
@@ -479,4 +479,46 @@ test('an upload assembly failure leaves other companion calls connected', async 
   assert.equal(sessions.size, 2);
   port.receive({ type: 'call', owner: 'other', id: 'next', name: 'browser_list_tabs', args: {} });
   assert.equal(calls.at(-1).owner, 'agent:other');
+});
+
+test('stopping one MCP client cancels its in-flight call without affecting another', async (t) => {
+  const { native, events, sessions, calls, complete } = setup();
+  t.after(() => native.setEnabled(false));
+  native.stopClient('agent:offline');
+  const opening = once(events, 'port');
+  await native.restore();
+  const [port] = await opening;
+  sayHello(port, false);
+  for (const owner of ['first', 'second']) port.receive({ type: 'session-start', owner });
+  const call = { type: 'call', owner: 'first', id: 'active', name: 'browser_list_tabs' };
+  port.receive({ ...call, owner: 'second', id: 'other' });
+  port.receive(call);
+  const aborted = once(events, 'abort');
+  native.stopClient('agent:first');
+  await aborted;
+  assert.deepEqual(port.messages.at(-1), { type: 'session-stop', owner: 'first' });
+  native.stopClient('agent:first');
+  port.receive({ type: 'session-end', owner: 'first' });
+  port.receive({ ...call, id: 'late' });
+  assert.equal(calls.length, 2, 'ignore stale requests');
+  assert.equal(sessions.has('agent:first'), false);
+  assert.equal(sessions.has('agent:second'), true);
+  complete({ tabs: [] });
+  await Promise.resolve();
+  assert.deepEqual(port.messages.at(-1), { type: 'session-stop', owner: 'first' }, 'no late tool reply reaches the closed session');
+});
+
+test('a failed session stop write clears a broken connection', async (t) => {
+  const { native, events, sessions } = setup({}, { post(message) {
+    if (message.type === 'session-stop') throw new Error('Native channel closed');
+  } });
+  t.after(() => native.setEnabled(false));
+  const opening = once(events, 'port');
+  await native.restore();
+  const [port] = await opening;
+  sayHello(port, false);
+  port.receive({ type: 'session-start', owner: 'first' });
+  native.stopClient('agent:first');
+  assert.equal(native.status, 'Disconnected');
+  assert.equal(sessions.size, 0);
 });

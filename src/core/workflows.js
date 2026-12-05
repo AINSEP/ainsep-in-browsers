@@ -38,6 +38,7 @@ export function createWorkflows(ports, options = {}) {
     receive: recorder.receive,
     pageLoaded: recorder.pageLoaded,
     ...schedules,
+    runningCounts: () => ({ workflows: state.running.size, recordings: Number(Boolean(state.recording)) }),
     shortcut: bindShortcuts(store, { replay, check, remove: schedules.remove, newId, localPath }),
     check,
     replay,

@@ -14,8 +14,10 @@ async function state(
     taskHistory && deadline(taskHistory.list(), 'Task history did not respond.').catch(() => []),
     url ? deadline(browser.hasAccess(url), 'Site permissions did not respond.').catch(() => false) : false,
   ]);
+  const state = controller.stateFor(panel, active);
   return {
-    ...controller.stateFor(panel, active),
+    ...state,
+    running: runningCounts({ workflows, visual, tasks: sidebarTasks }, state.agents),
     embeds,
     nativeStatus: native.status,
     nativeEnabled: native.enabled,
@@ -26,6 +28,28 @@ async function state(
     visualActive: visual?.active() ?? false,
     workflows: workflowState,
   };
+}
+
+function runningCounts({ tasks, workflows, visual }, agents = []) {
+  const counts = workflows.runningCounts?.() ?? { workflows: 0, recordings: 0 };
+  return {
+    tasks: tasks?.runningCount() ?? 0,
+    agents: agents.filter(({ acting }) => acting).length,
+    workflows: counts.workflows,
+    recordings: counts.recordings + Number(Boolean(visual?.active())),
+  };
+}
+
+async function stopAll(_request, context) {
+  const { controller, panel, workflows, visual, tasks, agentChat, native } = context;
+  const agents = controller.stateFor(panel).agents ?? [];
+  const counts = runningCounts(context, agents);
+  for (const { id, acting } of agents) if (acting) native.stopClient(id);
+  agentChat?.stop();
+  tasks?.stop();
+  controller.stop();
+  await Promise.all([workflows.pause(), visual?.stopAll()]);
+  return counts;
 }
 
 async function runPanelCall(id, { calls, signal }, run) {
@@ -110,12 +134,8 @@ const commands = {
   'visual-stop': async ({ recordingId }, { visual, panel }) => {
     await visual?.stopOwned(panel, recordingId);
   },
-  stop: async (_request, { controller, workflows, visual, tasks, agentChat }) => {
-    agentChat?.stop();
-    tasks?.stop();
-    controller.stop();
-    await Promise.all([workflows.pause(), visual?.stopAll()]);
-  },
+  stop: stopAll,
+  'stop-agent': ({ owner }, { native }) => native.stopClient(owner),
   release: async (request, { browser, controller }) => {
     checkActiveTab(await browser.activeTab(request.windowId), request);
     controller.release(request.tabId);

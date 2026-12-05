@@ -127,21 +127,22 @@ test('refresh preserves a focused profile edit', () => {
   assert.equal(profile.value, 'typing', 'preserve the focused input');
   assert.equal($('save-companion-profile').disabled, true, 'disable profile edits while connected');
   assert.equal($('connection-light').dataset.state, 'connected', 'render the connected status');
+  assert.equal($('companion-status').getAttribute('aria-label'), 'Companion connected');
   renderStatus({ activity: [], nativeStatus: 'Connecting…', nativeEnabled: true }, controls);
   assert.equal($('connection-light').dataset.state, 'pending', 'render an enabled companion that is not connected yet');
-  assert.equal($('companion-install-command').hidden, true);
+  assert.equal($('companion-status').getAttribute('aria-label'), 'Companion connecting');
   assert.equal($('connect').textContent, 'Disconnect companion');
   renderStatus(
     { activity: [], nativeStatus: 'Companion not installed', nativeEnabled: true, companionProfile: 'saved' },
     controls,
   );
   assert.equal($('connection-status').textContent, 'Companion not installed');
-  assert.equal($('companion-install-command').hidden, false);
+  assert.equal($('companion-status').dataset.state, 'off');
   assert.equal($('companion-install-profile').textContent, ' --profile saved');
   controls.document.activeElement = null;
   renderStatus({ activity: [], nativeStatus: 'Disconnected', nativeEnabled: false }, controls);
   assert.equal($('connection-light').dataset.state, 'off', 'render a disconnected companion');
-  assert.equal($('companion-install-command').hidden, true);
+  assert.equal($('companion-status').getAttribute('aria-label'), 'Companion not connected');
   assert.equal($('connect').textContent, 'Connect companion');
   assert.equal(profile.disabled, true, 'disable the profile while storage is unavailable');
   renderStatus(

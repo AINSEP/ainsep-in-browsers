@@ -74,7 +74,8 @@ function callReadyTool(context, owner, request) {
   const { name, input } = request;
   if (name === 'browser_history' && input.action === 'list_tasks') return savedTasks(context.taskHistory);
   if (!input.selector) noteAgentStep(context, owner, request);
-  if (serviceTools.has(name)) return callService(context, owner, request);
+  if (serviceTools.has(name))
+    return withAgentGlowActivity(context, { tabId: input.tabId, owner }, () => callService(context, owner, request));
   return dispatchCall(context, owner, request);
 }
 
@@ -162,17 +163,17 @@ async function callOnTab(context, owner, request) {
     throw new Error(
       'The tab is waiting for you to resume it in the sidebar. Use browser_handoff wait to continue after takeover.',
     );
-  if (name === 'browser_list_attachments') {
-    const { state } = await getShared(context, owner, input.tabId);
-    return listAttachments(state);
-  }
-  // A tool can be waiting for the dialog that this call will answer.
-  if (name === 'browser_dialog') return manageDialog(context, owner, request);
+  const scope = { tabId: input.tabId, owner };
+  // These calls may inspect or answer a tool's state without taking the tab's exclusive claim.
+  if (name === 'browser_list_attachments')
+    return withAgentGlowActivity(context, scope, async () =>
+      listAttachments((await getShared(context, owner, input.tabId)).state),
+    );
+  if (name === 'browser_dialog')
+    return withAgentGlowActivity(context, scope, () => manageDialog(context, owner, request));
   claimTab(context, input);
   try {
-    return await withAgentGlowActivity(context, { tabId: input.tabId, owner }, () =>
-      dispatchTargetedTool(context, owner, request),
-    );
+    return await withAgentGlowActivity(context, scope, () => dispatchTargetedTool(context, owner, request));
   } finally {
     context.busy.delete(input.tabId);
   }

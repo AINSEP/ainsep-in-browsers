@@ -1,6 +1,7 @@
 import { maxAttachmentBytes } from '../../protocol/limits.js';
 import { webUrl } from '../urls.js';
-import { syncAgentGlow } from './agent-glow.js';
+import { clearAgentActivity, syncAgentGlow, withAgentGlowActivity } from './agent-glow.js';
+import { agentFeed } from './agent-steps.js';
 import { authState, shouldResumeHandoff, waitForHandoff } from './handoff.js';
 import { noticeClickNavigation } from './click-navigation.js';
 import { cancelTabApprovals } from './approvals.js';
@@ -21,10 +22,10 @@ export function clearPicture(context, state) {
 }
 
 export function release(context, tabId) {
-  const { browser, tabs, onInvalidated, onChange } = context;
+  const { tabs, onInvalidated, onChange } = context;
   const state = tabs.get(tabId);
   if (!tabs.delete(tabId)) return;
-  if (state.agent) void browser.setAgentGlow?.(tabId, 'off');
+  clearAgentActivity(context, tabId, state);
   state.documentAbort.abort(new Error('The tab was released.'));
   state.network?.stop();
   state.handoffWait?.resolve(false);
@@ -43,11 +44,11 @@ function releaseIfCurrent(context, tabId, state) {
 }
 
 export function disconnect(context, owner) {
-  const { clients, browser, requests, tabs, onChange } = context;
+  const { clients, requests, tabs, onChange } = context;
   clients.delete(owner);
   resumeTask(context, owner);
   context.onDisconnect(owner);
-  browser.forgetOwner?.(owner);
+  context.agentSteps.delete(owner);
   requests.delete(owner);
   for (const [tabId, tab] of tabs) if (tab.owner === owner) release(context, tabId);
   onChange();
@@ -146,19 +147,36 @@ export async function share(
     throw new Error('The selected tab changed or browser access was declined.');
   }
   if (canCommit && !canCommit()) return false;
-  const previous = tabs.get(tabId);
   if (startedAt !== context.stopEpoch) throw new Error('Ainsep stopped while the share was pending.');
-  if (previous && previous.owner !== owner && !transfer)
-    throw new Error('This tab already has an owner. Use Transfer to move it.');
+  assertCanTransfer(tabs.get(tabId), { owner, transfer });
   assertShareConnection(context, { owner, panel }, 'The connection closed.');
   release(context, tabId);
   context.paused = false;
+  saveShare(context, current, { tabId, owner, origin });
+  if (panel !== owner) requests.delete(owner);
+  record(context, `Shared ${url.origin} with ${clients.get(owner)}.`);
+  const grouped = opened ? await markOpenActivity(context, { tabId, owner }) : false;
+  return { tab: current, grouped };
+}
+
+function assertCanTransfer(previous, { owner, transfer }) {
+  if (previous && previous.owner !== owner && !transfer)
+    throw new Error('This tab already has an owner. Use Transfer to move it.');
+}
+
+function markOpenActivity(context, scope) {
+  return withAgentGlowActivity(context, scope, async (result) => Boolean(await result));
+}
+
+function saveShare(context, current, { tabId, owner, origin }) {
   // Native MCP sessions use the agent namespace. Sidebar shares stay available for manual use.
   const agent = owner.startsWith('agent:');
-  tabs.set(tabId, {
+  context.tabs.set(tabId, {
     owner,
     agent,
-    windowId: current.windowId,
+    tab: current,
+    acting: 0,
+    hiddenGlow: 0,
     origin,
     refs: new Map(),
     files: new Map(),
@@ -166,17 +184,8 @@ export async function share(
     framesRevision: 0,
     documentAbort: new AbortController(),
     logReadingApproved: false,
-    network: observeTabNetwork(browser, tabId),
+    network: observeTabNetwork(context.browser, tabId),
   });
-  if (panel !== owner) requests.delete(owner);
-  void syncAgentGlow(context, tabId);
-  record(context, `Shared ${url.origin} with ${clients.get(owner)}.`);
-  return { tab: current, grouped: await groupSharedTab(context, current, { owner, agent, opened }) };
-}
-
-async function groupSharedTab({ browser, clients }, tab, { owner, agent, opened }) {
-  if (!agent && !opened) return false;
-  return Boolean(await browser.groupTab?.(tab, owner, clients.get(owner)));
 }
 
 function assertShareConnection({ clients, requests }, { owner, panel }, message) {
@@ -367,6 +376,7 @@ export function stateFor(context, panel, active) {
       preview,
       points,
     })),
+    agents: agentFeed(context),
     handoffs: [...tabs.values()].flatMap((tab) => (tab.handoff ? [tab.handoff] : [])),
   };
 }

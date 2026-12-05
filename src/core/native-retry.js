@@ -16,7 +16,7 @@ export function createNativeRetry(alarms) {
   async function restore() {
     const [reconnect, install] = await Promise.all([alarms.get(reconnectAlarm), alarms.get(installAlarm)]);
     pending = reconnect ?? install;
-    return pending && (install === pending ? companionNotInstalled : 'Connecting…');
+    return pending && (install === pending ? companionNotInstalled : 'Disconnected');
   }
 
   function clear() {

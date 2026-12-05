@@ -21,13 +21,15 @@ async function roundTrip({ panel, mcp, openFixture, fixture, waitFor }) {
   assert.deepEqual(messages[0], { id: messages[0].id, text: prompt, tabId, url: fixture.url('/') });
   assert.match(messages[0].id, /^[a-f0-9-]{36}$/u);
   await mcp.call('browser_snapshot', { tabId });
+  await panel.evaluate("document.getElementById('agents-tab').click()");
   await waitFor(
     () =>
       panel.evaluate(
         "[...document.querySelectorAll('.agent-steps')].some(group => group.textContent.includes('Inspected the page'))",
       ),
-    'an MCP step in Chat before the reply',
+    'an MCP step in Agents before the reply',
   );
+  await panel.evaluate("document.getElementById('chat-tab').click()");
   assert.deepEqual(await mcp.call('browser_chat_reply', { messageId: messages[0].id, text: answer }), { posted: true });
   await waitFor(
     () =>
@@ -36,7 +38,11 @@ async function roundTrip({ panel, mcp, openFixture, fixture, waitFor }) {
       ),
     'the MCP reply in Chat',
   );
-  assert.match(await panel.evaluate("document.querySelector('.agent-steps').textContent"), /AINSEP agent scenarios/u);
+  assert.match(await panel.evaluate("document.querySelector('.agent-card h3').textContent"), /AINSEP agent scenarios/u);
+  assert.equal(
+    await panel.evaluate("document.querySelector('#messages').textContent.includes('Inspected the page')"),
+    false,
+  );
   assert.deepEqual(await mcp.call('browser_chat_inbox', { waitMs: 0 }), { messages: [] });
 }
 
@@ -50,7 +56,7 @@ async function delayedClick({ mcp, openFixture, fixture, panel, waitFor }) {
   await waitFor(
     () =>
       panel.evaluate("document.querySelector('.agent-steps')?.textContent.includes('Clicked “Open the next fixture”')"),
-    'the labeled link click in Chat',
+    'the labeled link click in Agents',
   );
 }
 

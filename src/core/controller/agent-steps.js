@@ -23,11 +23,27 @@ function summary(state, { name, input }) {
   return verb ?? name.replace('browser_', '').replaceAll('_', ' ');
 }
 
-export function noteAgentStep({ tabs, clients, agentChat }, owner, request) {
-  if (!agentChat) return;
+export function noteAgentStep({ tabs, agentSteps, onChange }, owner, request) {
   const state = tabs.get(request.input.tabId);
-  if (!state?.agent || state.owner !== owner || state.windowId === undefined) return;
-  const text = summary(state, request);
-  // A transcript storage failure must not prevent a browser tool from running.
-  void agentChat.step(state.windowId, { agent: clients.get(owner), text }).catch(() => {});
+  if (!state?.agent || state.owner !== owner) return;
+  if (!agentSteps.has(owner)) agentSteps.set(owner, []);
+  agentSteps.get(owner).push(summary(state, request));
+  onChange();
+}
+
+function clientState({ tabs, agentSteps }, id, label) {
+  const shared = [...tabs].filter(([, state]) => state.owner === id);
+  return {
+    id,
+    label,
+    acting: shared.some(([, state]) => Boolean(state.acting)),
+    tabs: shared.map(([tabId, { origin }]) => ({ tabId, origin })),
+    steps: agentSteps.get(id) ?? [],
+  };
+}
+
+export function agentFeed(context) {
+  return [...context.clients].flatMap(([id, label]) =>
+    id.startsWith('agent:') ? [clientState(context, id, label)] : [],
+  );
 }

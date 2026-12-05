@@ -35,7 +35,7 @@ function finishReply(chat, signal, error) {
   }
   const outcome = signal.aborted ? 'stopped' : 'failed';
   const result = signal.aborted ? 'Run stopped.' : error.message;
-  chat.messages.push({ role: 'error', text: result });
+  if (!signal.aborted) chat.messages.push({ role: 'error', text: result });
   return { outcome, result };
 }
 
@@ -204,6 +204,12 @@ async function clearTask({ windows, starting, active, persist }, windowId) {
   await persist();
 }
 
+function countRunning({ windows, starting }) {
+  const ids = new Set(starting.keys());
+  for (const [id, chat] of windows) if (chat.run) ids.add(id);
+  return ids.size;
+}
+
 export function createSidebarTasks({ storage: { session }, alarms, capabilities }, options) {
   const { controller, history, notify, onIdle, fetcher } = options;
   const { windows, persist, load } = makeStore(session, controller, notify);
@@ -225,6 +231,7 @@ export function createSidebarTasks({ storage: { session }, alarms, capabilities 
     hasOwner: (owner) => taskOwners(state, owner),
     owner: (windowId) => windows.get(windowId)?.run?.owner ?? starting.get(windowId)?.owner,
     state: (windowId) => currentChat(windows, windowId),
+    runningCount: () => countRunning(state),
     async append(windowId, entry) {
       await ready;
       const chat = windows.get(windowId) ?? blankChat();

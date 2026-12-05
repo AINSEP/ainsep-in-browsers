@@ -65,9 +65,18 @@ async function devtools(profile) {
 function selectView(name) {
   for (const section of document.querySelectorAll('main > section')) section.hidden = section.id !== `pane-${name}`;
   document.getElementById('activity-tab').setAttribute('aria-pressed', String(name === 'activity'));
+  for (const tab of ['chat', 'agents']) {
+    const button = document.getElementById(`${tab}-tab`);
+    button.setAttribute('aria-selected', String(tab === name));
+    button.tabIndex = tab === name ? 0 : -1;
+  }
 }
 
 function setCompanion({ state, status, action }) {
+  const icon = document.getElementById('companion-status');
+  icon.dataset.state = state;
+  const labels = { connected: 'Companion connected', pending: 'Companion connecting', off: 'Companion not connected' };
+  icon.setAttribute('aria-label', labels[state]);
   document.getElementById('connection-light').dataset.state = state;
   document.getElementById('connection-status').textContent = status;
   const connect = document.getElementById('connect');
@@ -84,24 +93,54 @@ function addChat() {
     row.textContent = text;
     return row;
   };
-  const steps = document.createElement('div');
-  steps.className = 'agent-steps';
-  const name = document.createElement('span');
-  name.className = 'agent-label';
-  name.textContent = 'Workspace agent';
-  const list = document.createElement('ul');
-  for (const text of ['Opened example.com', 'Inspected the page', 'Clicked “View notes”']) {
-    const step = document.createElement('li');
-    step.textContent = text;
-    list.append(step);
-  }
-  steps.append(name, list);
   messages.append(
     entry('user', 'Open my notes and tell me what’s next.'),
-    steps,
     entry('assistant', 'Your next task is to review the meeting notes and send feedback.'),
   );
   document.getElementById('model-label').textContent = 'Connected agent (MCP)';
+}
+
+function addAgents({ active }) {
+  const feed = document.getElementById('agent-feed');
+  const template = document.getElementById('agent-template');
+  const showList = (list, entries) => {
+    for (const entry of entries) {
+      const row = document.createElement('li');
+      row.textContent = entry;
+      list.append(row);
+    }
+  };
+  const clients = [
+    ['Notes agent', 'https://example.com · Tab 7', ['Opened example.com', 'Clicked “View notes”']],
+    ['Research agent', 'https://example.org · Tab 12', ['Opened example.org', 'Inspected the page']],
+  ];
+  for (const [name, tab, steps] of clients) {
+    const card = template.content.firstElementChild.cloneNode(true);
+    card.querySelector('h3').textContent = name;
+    card.querySelector('button').setAttribute('aria-label', `Stop ${name}`);
+    card.querySelector('.agent-no-tabs').hidden = true;
+    showList(card.querySelector('.agent-tabs'), [tab]);
+    showList(card.querySelector('.agent-steps'), steps);
+    feed.append(card);
+  }
+  document.getElementById('agents-empty').hidden = true;
+  document.getElementById('agents-active').hidden = !active;
+  document.getElementById('stop').hidden = !active;
+}
+
+function showHeaderTooltip() {
+  const button = document.getElementById('companion-status');
+  const tooltip = document.getElementById('header-tooltip');
+  const { left, width, bottom } = button.getBoundingClientRect();
+  tooltip.textContent = button.getAttribute('aria-label');
+  tooltip.style.left = `${left + (width - tooltip.offsetWidth) / 2}px`;
+  tooltip.style.top = `calc(${bottom}px + var(--ainsep-space-1))`;
+  tooltip.dataset.visible = 'true';
+}
+
+function showStopSummary() {
+  document.getElementById('stop-toast').hidden = false;
+  document.getElementById('stop-message').textContent = 'Stopped 2 agents and 1 recording.';
 }
 
 function showToast() {
@@ -135,8 +174,20 @@ function fillCurrentTab({ title, origin, badge }) {
 
 const connected = { state: 'connected', status: 'Connected', action: 'Disconnect companion' };
 const scenes = {
-  idle: [],
-  'chat-with-steps': [[addChat]],
+  idle: [[setCompanion, { state: 'off', status: 'Disconnected', action: 'Connect companion' }]],
+  'chat-connected': [[setCompanion, connected], [addChat]],
+  'agents-active': [
+    [selectView, 'agents'],
+    [setCompanion, connected],
+    [addAgents, { active: true }],
+  ],
+  'agents-idle': [
+    [selectView, 'agents'],
+    [setCompanion, connected],
+    [addAgents, { active: false }],
+  ],
+  'header-tooltip': [[setCompanion, connected], [showHeaderTooltip]],
+  'stop-summary': [[setCompanion, connected], [showStopSummary]],
   history: [
     [selectView, 'activity'],
     [
@@ -171,6 +222,15 @@ async function capture(page, { scene, scheme }) {
       expression: `(${step})(${JSON.stringify(argument)})`,
     });
     if (exceptionDetails) throw new Error(`Scene ${scene} failed in ${step.name}: ${exceptionDetails.text}`);
+  }
+  if (scene === 'header-tooltip') {
+    await retry(async () => {
+      const { result } = await page.send('Runtime.evaluate', {
+        expression: "getComputedStyle(document.getElementById('header-tooltip')).visibility === 'visible'",
+        returnByValue: true,
+      });
+      return result.value;
+    }, 'the delayed header tooltip');
   }
   const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
   await writeFile(join(output, `${scene}-${scheme}.png`), Buffer.from(data, 'base64'));

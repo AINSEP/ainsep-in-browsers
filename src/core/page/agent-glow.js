@@ -70,7 +70,7 @@ export function renderAgentGlow({ state, css }) {
     return { host, overlay, remove };
   }
 
-  if (state === 'off') return remove();
+  if (state === 'off' || state === 'idle') return remove();
   const glow = (globalThis.__ainsepAgentGlow ??= mount());
   glow.overlay.className = state;
   if (!glow.host.isConnected) document.documentElement.append(glow.host);

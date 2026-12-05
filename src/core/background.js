@@ -74,7 +74,6 @@ function createBackgroundController(ports, options, services) {
       taskHistory,
       agentChat: {
         call: (request) => services.agentChat.call(request),
-        step: (windowId, entry) => services.agentChat.step(windowId, entry),
       },
       shortcuts: { call: (input) => services.workflows.shortcut(input) },
       recording: ports.recording && { call: (input) => services.visual.call(input) },

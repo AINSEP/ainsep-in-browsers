@@ -43,5 +43,10 @@ export async function startMcp(session, { target, profile, version }) {
   child.stdin.write(packageFiles.wire.encodeMessage({ jsonrpc: '2.0', method: 'notifications/initialized' }));
   const { tools } = await send('tools/list', {});
   const callRaw = (name, args = {}) => send('tools/call', { name, arguments: args });
-  return { tools, callRaw, call: async (name, args) => toolContent(name, await callRaw(name, args)) };
+  return {
+    tools,
+    callRaw,
+    close: () => child.stdin.end(),
+    call: async (name, args) => toolContent(name, await callRaw(name, args)),
+  };
 }

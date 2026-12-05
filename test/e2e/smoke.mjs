@@ -583,7 +583,7 @@ try {
   assert.ok(printed.length > 500);
 
   const opened = await toolResult(run('browser_tab', { action: 'open', url: otherSite + '/new-tab' }));
-  assert.ok(opened.shared && opened.grouped);
+  assert.ok(opened.shared && !opened.grouped);
   const listing = await toolResult(request('call', { name: 'browser_list_tabs' }));
   assert.deepEqual(listing.tabs.find(({ tabId }) => tabId === opened.tabId), { tabId: opened.tabId, url: otherSite + '/new-tab' });
   assert.equal((await toolResult(run('browser_tab', { action: 'focus' }, opened.tabId))).focused, true);
@@ -655,10 +655,8 @@ try {
   const hosts = dirname(plan.manifest);
   const socketDir = directory + '/ipc';
   await retry(() => panel(`document.querySelector('#connection-status').textContent === 'Companion not installed'
-    && document.querySelector('#connection-message').textContent === 'Companion not installed'
-    && document.querySelector('#install-command').textContent.includes(${JSON.stringify(extensionId)})
-    && !document.querySelector('#companion-install-command').hidden
-    && document.querySelector('#companion-install-command').textContent === 'node src/companion/ainsep.mjs install YOUR_EXTENSION_ID'
+    && document.querySelector('#companion-status').getAttribute('aria-label') === 'Companion not connected'
+    && document.querySelector('#companion-install-command').textContent === 'node src/companion/ainsep.mjs install ' + ${JSON.stringify(extensionId)}
     && document.querySelector('#connect').textContent === 'Disconnect companion'`),
     'the missing companion status and install command');
   await mkdir(hosts, { recursive: true });
@@ -690,7 +688,7 @@ try {
   assert.ok(openedSite?.opened && openedSite.shared && openedSite.grouped);
   const agentGroup = await panel(`chrome.tabs.get(${openedSite.tabId}).then(({ groupId }) => chrome.tabGroups.get(groupId))`);
   assert.equal(agentGroup.color, 'yellow');
-  assert.match(agentGroup.title, /^AINSEP · example-mcp-client/);
+  assert.equal(agentGroup.title, 'AINSEP');
   await retry(async () => {
     const result = await tool('browser_list_tabs');
     return result.structuredContent.tabs.some(({ tabId, url }) => tabId === openedSite.tabId && url === otherSite + '/');
@@ -716,11 +714,12 @@ try {
   await retry(() => panel("document.querySelector('#tab-badge').textContent.includes('example-mcp-client')"), 'share with external client');
   const indicator = 'html > div[aria-hidden="true"]';
   const hasIndicator = () => page(`Boolean(document.querySelector(${JSON.stringify(indicator)}))`);
-  await retry(hasIndicator, 'indicator on the shared tab');
+  assert.equal(await hasIndicator(), false, 'sharing does not light up an idle tab');
+  const remoteSnapshot = (await tool('browser_snapshot', { tabId })).structuredContent;
+  await retry(hasIndicator, 'indicator on the shared tab after a tool call');
   assert.equal(await page(`window.find('AINSEP is working here')`), false, 'the indicator stays out of browser find');
   const axTree = await page.command('Accessibility.getFullAXTree');
   assert.doesNotMatch(JSON.stringify(axTree), /AINSEP is working here/);
-  const remoteSnapshot = (await tool('browser_snapshot', { tabId })).structuredContent;
   const remoteRef = remoteSnapshot.frames[0].elements.find((element) => element.label === 'Save note').ref;
   const remoteBatch = await tool('browser_batch', { steps: [
     { name: 'browser_element', arguments: { tabId, ref: remoteRef } },
