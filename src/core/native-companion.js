@@ -3,15 +3,16 @@ import { fitToolReply } from '../protocol/replies.js';
 import { bridgeVersion } from '../protocol/tools.js';
 import { withBrowserDeadline } from './browser-deadline.js';
 import { createUploadStaging } from './native-uploads.js';
+import { companionNotInstalled, createNativeRetry } from './native-retry.js';
 
 const enabledKey = 'ainsep-companion-enabled';
 const profileKey = 'ainsep-companion-profile';
-const retryDelays = [500, 1500, 3500];
+// Bound a live native handshake before the background's ordinary idle window expires.
 const handshakeTimeoutMs = 10_000;
-const nativeWriteError = 'The native companion stopped responding.';
+const connecting = 'Connecting…';
 
 export function createNativeCompanion(ports, options = {}) {
-  const state = { enabled: false, status: 'Disconnected' };
+  const state = { enabled: false, status: connecting };
   const { onChange, setTimeout, clearTimeout } = options;
   const show = (message) => {
     state.status = message;
@@ -35,8 +36,9 @@ function createSettings(storage, { state, connection, show, onChange, deadline }
   function restore() {
     const readEnabled = () => storage.get(enabledKey);
     return restoring ??= deadline(Promise.resolve().then(readEnabled), 'Companion settings storage did not respond.').then((settings) => {
-      state.enabled = settings[enabledKey] === true;
-      if (state.enabled) void connection.open();
+      // Older fresh profiles omit the key too. Only a saved Disconnect disables the default.
+      state.enabled = settings[enabledKey] !== false;
+      return connection.restore(state.enabled);
     }).catch((error) => show(error.message));
   }
 
@@ -52,10 +54,11 @@ function createSettings(storage, { state, connection, show, onChange, deadline }
       if (value) {
         await storage.set({ [enabledKey]: true });
         state.enabled = true;
-        connection.restart();
+        show(connecting);
+        void connection.open();
       } else {
         state.enabled = false;
-        connection.clear();
+        connection.stop();
         show('Disconnected');
         await storage.set({ [enabledKey]: false });
       }
@@ -70,18 +73,25 @@ function createSettings(storage, { state, connection, show, onChange, deadline }
     });
   }
 
-  return { restore, setEnabled, setProfile };
+  return {
+    restore,
+    start: () => restore().then(connection.open),
+    onAlarm: (alarm) => connection.matchesAlarm(alarm) && restore().then(() => connection.onAlarm(alarm)),
+    setEnabled,
+    setProfile,
+  };
 }
 
 function createConnection(ports, options) {
-  const { nativeChannel } = ports;
+  const { nativeChannel, alarms } = ports;
+  const retry = createNativeRetry(alarms);
   const { state, show, profile, hostName, setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout } = options;
   const sessions = createSessions({ controller: options.controller, capabilities: ports.capabilities, lost });
-  let port, generation = 0, attempt = 0, retryTimer, handshakeTimer;
+  let port, generation = 0, opening = false, handshakeTimer;
 
   function clear() {
     generation++;
-    clearTimer(retryTimer);
+    opening = false;
     clearTimer(handshakeTimer);
     const previous = port;
     port = undefined;
@@ -89,46 +99,61 @@ function createConnection(ports, options) {
     sessions.clear();
   }
 
-  function lost(message, retry = true) {
+  function lost(status = connecting) {
     clear();
-    const delay = retry && retryDelays[attempt++];
-    if (!state.enabled || !delay) return show(message);
-    show('Reconnecting…');
-    // Companion retries stay on in-memory timers because the backoff is shorter than the 30 s alarm minimum.
-    retryTimer = setTimer(() => { void open(); }, delay);
+    retry.schedule(status);
+    show(status);
   }
 
   function ready() {
     clearTimer(handshakeTimer);
-    attempt = 0;
+    retry.clear();
     show('Connected');
   }
 
   const isCurrent = (channel) => channel === port;
-  const bind = (channel) => bindNativeChannel(channel, { isCurrent, lost, ready, state, sessions });
 
   async function open() {
+    if (!state.enabled || port || opening) return;
     const startedAt = generation;
-    show('Connecting…');
+    opening = true;
     try {
       const alias = await profile();
-      if (!state.enabled || startedAt !== generation) return;
+      if (startedAt !== generation) return;
       port = nativeChannel.connect(alias ? `${hostName}.${alias}` : hostName);
-      bind(port);
-      handshakeTimer = setTimer(() => lost('The native companion did not confirm the connection.'), handshakeTimeoutMs);
-    } catch (error) {
-      if (startedAt === generation) lost(error.message);
+      bindNativeChannel(port, { isCurrent, lost, ready, state, sessions });
+      handshakeTimer = setTimer(() => lost(), handshakeTimeoutMs);
+    } catch {
+      if (startedAt === generation) lost();
+    } finally {
+      if (startedAt === generation) opening = false;
     }
   }
 
-  return { open, clear, restart() { attempt = 0; void open(); } };
+  return {
+    open,
+    stop() { clear(); retry.clear(); },
+    restore: (enabled) => restoreConnection({ enabled, show, open }, retry),
+    matchesAlarm: retry.matches,
+    onAlarm: (alarm) => retry.isPending(alarm) && open(),
+  };
+}
+
+async function restoreConnection({ enabled, show, open }, retry) {
+  const pendingStatus = await retry.restore();
+  if (!enabled) {
+    retry.clear();
+    return show('Disconnected');
+  }
+  if (pendingStatus) return show(pendingStatus);
+  void open();
 }
 
 function bindNativeChannel(channel, { isCurrent, lost, ready, state, sessions }) {
   async function receive(message) {
     if (!isCurrent(channel)) return;
     if (message.type === 'hello') {
-      if (message.version !== bridgeVersion) return lost('Companion version mismatch', false);
+      if (message.version !== bridgeVersion) return lost('Companion version mismatch');
       channel.post({ type: 'ready', version: bridgeVersion });
       if (!message.confirmsReady) ready();
       return;
@@ -141,11 +166,11 @@ function bindNativeChannel(channel, { isCurrent, lost, ready, state, sessions })
     return sessions.receive(channel, message, isCurrent);
   }
   channel.onClose((error) => {
-    if (isCurrent(channel)) lost(error || 'Disconnected');
+    if (isCurrent(channel)) lost(error === companionNotInstalled ? error : undefined);
   });
   channel.onMessage((message) => {
     receive(message).catch(() => {
-      if (isCurrent(channel)) lost(nativeWriteError);
+      if (isCurrent(channel)) lost();
     });
   });
 }
@@ -156,7 +181,7 @@ function checkpointPoster(channel, message, { signal, isCurrent, lost }) {
     try {
       channel.post({ type: 'checkpoint', id: message.id, owner: message.owner, progress, entries: [entry] });
     } catch {
-      if (isCurrent(channel)) lost(nativeWriteError);
+      if (isCurrent(channel)) lost();
     }
   };
 }

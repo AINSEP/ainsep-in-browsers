@@ -12,14 +12,19 @@ async function verifyReconnect(session) {
     'Firefox was not connected before terminating its native host.',
   );
   nativeHost.terminate(pid);
-  // Record the status in the panel so the 500 ms first backoff cannot fall between RPC polls.
-  const reconnected = await waitFor(async () => {
-    const states = await panel.evaluate('window.fixtureConnectionStates');
-    const lost = states.indexOf('Reconnecting…');
-    if (lost < 0 || !states.slice(lost + 1).includes('Connected')) return;
-    const nextPid = await nativeHost.pid();
-    return nextPid !== pid && nextPid;
-  }, 'Firefox to show Reconnecting… and then Connected with a new native host PID');
+  // Require the panel to show the connection loss as well as recovery.
+  const reconnected = await waitFor(
+    async () => {
+      const states = await panel.evaluate('window.fixtureConnectionStates');
+      const lost = states.indexOf('Connecting…');
+      if (lost < 0 || !states.slice(lost + 1).includes('Connected')) return;
+      const nextPid = await nativeHost.pid();
+      return nextPid !== pid && nextPid;
+    },
+    'Firefox to show Connecting… and then Connected with a new native host PID',
+    // Packaged extensions wait for a browser alarm, not a short in-memory timer.
+    60_000,
+  );
   assert.notEqual(reconnected, pid, 'Firefox did not start a replacement native host.');
 }
 

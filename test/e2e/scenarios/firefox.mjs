@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pointAt } from './controls.mjs';
@@ -12,7 +12,7 @@ async function registerHost(session, extensionId) {
   const { packageFiles, scratch } = session;
   const { installPlan, registerBrowser } = packageFiles.install;
   // Firefox looks up native hosts in its home directory. Use the disposable session directory.
-  const profile = 'scenario_' + randomBytes(6).toString('hex');
+  const profile = session.profileAlias;
   const plan = installPlan({ extensionId, entry: packageFiles.entry, profile, browser: 'firefox', home: scratch });
   configureNativeLauncher(plan, session);
   await registerBrowser(plan);
@@ -145,7 +145,9 @@ function nativeHost({ nativePidFile, packageFiles }, profile) {
     // The launcher execs Node under the same PID. Check that it still belongs to this disposable session.
     const args = execFileSync('ps', ['-ww', '-p', String(value), '-o', 'command='], { encoding: 'utf8' });
     assert.ok(
-      args.includes(packageFiles.entry) && args.includes(`--profile ${profile}`),
+      args.includes(packageFiles.entry) &&
+        args.includes('native-firefox') &&
+        (!profile || args.includes(`--profile ${profile}`)),
       'The PID from the Firefox launcher no longer belongs to this scenario native host.',
     );
     process.kill(value, 'SIGTERM');
@@ -163,7 +165,6 @@ export async function startFirefox(session, manifest) {
   assert.equal(installed.extension, extensionId, 'Firefox installed an unexpected extension.');
   const openPanel = () =>
     openContext(send, `moz-extension://${extensionUuid}/${manifest.sidebar_action.default_panel}`);
-  const panel = await openPanel();
   async function findPage(url) {
     const { context } = await session.runtime.waitFor(async () => {
       const { contexts } = await send('browsingContext.getTree', {});
@@ -171,5 +172,5 @@ export async function startFirefox(session, manifest) {
     }, 'the agent-opened Firefox tab');
     return bindContext(send, context);
   }
-  return { findPage, panel, openPanel, target: 'firefox', profile, nativeHost: nativeHost(session, profile) };
+  return { findPage, openPanel, target: 'firefox', profile, nativeHost: nativeHost(session, profile) };
 }

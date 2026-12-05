@@ -37,12 +37,18 @@ async function saveProfile(panel, profile, waitFor) {
   );
 }
 
-export async function connectPanel(panel, { profile, waitFor }) {
+export async function setNamedProfile(panel, { profile, waitFor }) {
   await waitFor(() => panel.evaluate("document.querySelector('#connect')?.disabled === false"), 'the sidebar to load');
+  // Changing an alias deliberately opts out first and re-enables the connection after saving it.
+  await panel.click('#connect', { label: 'Disconnect companion' });
   await panel.click('#settings-tab');
   await panel.click('#agent-settings > summary');
-  if (profile) await saveProfile(panel, profile, waitFor);
-  await panel.click('#connect');
+  await saveProfile(panel, profile, waitFor);
+  await panel.click('#connect', { label: 'Connect companion' });
+  await panel.click('#chat-tab');
+}
+
+export async function waitForConnectedPanel(panel, waitFor) {
   await waitFor(
     async () => {
       const state = await panel.evaluate(status);
@@ -52,7 +58,6 @@ export async function connectPanel(panel, { profile, waitFor }) {
     'the native companion to connect',
     40_000,
   );
-  await panel.click('#chat-tab');
 }
 
 export function observeConnection(panel) {

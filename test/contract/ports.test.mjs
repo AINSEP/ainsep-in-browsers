@@ -8,9 +8,10 @@ import { readPageText } from '../../src/core/page/page-text.js';
 import { operateOnDocument } from '../../src/core/page/page.js';
 import { createFirefoxPorts } from '../../src/firefox/ports.js';
 import { platformTools } from '../../src/protocol/capabilities.js';
+import { bridgeVersion } from '../../src/protocol/tools.js';
 
 const sharedEvents = {
-  runtime: ['onConnect', 'onStartup', 'onMessage'],
+  runtime: ['onConnect', 'onStartup', 'onInstalled', 'onMessage'],
   alarms: ['onAlarm'],
   tabs: ['onRemoved', 'onUpdated', 'onActivated'],
   webNavigation: ['onCommitted', 'onCompleted'],
@@ -51,6 +52,7 @@ const required = {
   events: [
     'onPanelConnect',
     'onStartup',
+    'onInstalled',
     'onAlarm',
     'onTabRemoved',
     'onTabReplaced',
@@ -254,11 +256,21 @@ for (const [name, namespace] of scenarios) {
       boundAtRead.push([...handlers.keys()].sort());
       return {};
     };
+    api.alarms.get = async () => undefined;
+    api.runtime.connectNative = t.mock.fn(() => ({
+      onDisconnect: { addListener() {} },
+      onMessage: { addListener: (listen) => queueMicrotask(() => listen({ type: 'hello', version: bridgeVersion })) },
+      postMessage() {},
+    }));
     await import(new URL(`../../src/${name}/background.js?namespace=${namespace}`, import.meta.url));
     assert.deepEqual([...handlers.keys()].sort(), expected.sort());
     await new Promise((resolve) => setImmediate(resolve));
     assert.ok(boundAtRead.length > 0, 'startup reads storage');
     for (const bound of boundAtRead) assert.deepEqual(bound, expected.sort());
+    assert.equal(api.runtime.connectNative.mock.callCount(), 1, 'the background connects before a sidebar opens');
+    for (const reason of ['install', 'update']) await handlers.get('runtime.onInstalled')({ reason });
+    await handlers.get('runtime.onStartup')();
+    assert.equal(api.runtime.connectNative.mock.callCount(), 1, 'lifecycle events do not duplicate a live port');
     if (name === 'chrome') {
       assert.ok(detachListeners.length > 1, 'the dialog tracker and the background both watch for detach');
       assert.equal(String(detachListeners[0]), dialogDetachSource(), 'the dialog tracker detaches first');

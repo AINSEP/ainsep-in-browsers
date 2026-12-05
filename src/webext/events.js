@@ -2,6 +2,7 @@ export function createEvents(api, onPanelConnect) {
   return {
     onPanelConnect,
     onStartup: (listen) => api.runtime.onStartup.addListener(listen),
+    onInstalled: (listen) => api.runtime.onInstalled.addListener(listen),
     onAlarm: (listen) => api.alarms.onAlarm.addListener(listen),
     onTabRemoved: (listen) => api.tabs.onRemoved.addListener(listen),
     onTabReplaced: (listen) => api.tabs.onReplaced?.addListener(listen),

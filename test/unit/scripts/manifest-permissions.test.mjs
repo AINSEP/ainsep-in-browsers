@@ -46,6 +46,14 @@ for (const browser of ['chrome', 'firefox']) {
     for (const key of keys) assertPermissions({ browser, key }, manifest[key] ?? [], approved?.[key]);
     assertManifestAccess(browser, manifest, approved);
   });
+
+  test(`${browser} can connect and schedule a retry without requesting a permission`, async () => {
+    const { permissions, optional_permissions } = await generateManifest(extension, browser, version);
+    for (const permission of ['nativeMessaging', 'alarms']) {
+      assert.ok(permissions.includes(permission));
+      assert.ok(!optional_permissions.includes(permission));
+    }
+  });
 }
 
 test('manifest permission drift identifies the added or removed entry', () => {

@@ -68,6 +68,7 @@ const sharedAdditions = [
   'core/page/page-text.js',
   'core/page/agent-glow.js',
   'core/panel-router.js',
+  'core/native-retry.js',
   'core/native-uploads.js',
   'core/ports.js',
   'core/urls.js',

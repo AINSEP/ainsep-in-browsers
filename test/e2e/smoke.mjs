@@ -655,16 +655,18 @@ try {
   const hostPidFile = directory + '/native.pid';
   const hosts = dirname(plan.manifest);
   const socketDir = directory + '/ipc';
+  await retry(() => panel(`document.querySelector('#connection-status').textContent === 'Companion not installed'
+    && !document.querySelector('#companion-install-command').hidden
+    && document.querySelector('#companion-install-command').textContent === 'node src/companion/ainsep.mjs install YOUR_EXTENSION_ID'
+    && document.querySelector('#connect').textContent === 'Disconnect companion'`),
+    'the missing companion status and install command');
   await mkdir(hosts, { recursive: true });
   await writeFile(launcher, plan.script.replace('#!/bin/sh\n', () =>
     `#!/bin/sh\nexport AINSEP_SOCKET_DIR='${socketDir}'\necho "$$" > '${hostPidFile}'\n`), { mode: 0o700 });
   await writeFile(plan.manifest, JSON.stringify({ ...plan.config, path: launcher }));
-  await panel("document.querySelector('#agent-settings').open = true; document.querySelector('#connect').click()");
-  await retry(() => panel(`(() => {
-    const state = document.querySelector('#connection-status').textContent;
-    if (state !== 'Connected' && state !== 'Connecting…') throw new Error(state);
-    return state === 'Connected';
-  })()`), 'Chrome Native Messaging companion');
+  // The last backoff is two minutes; allow extra time for a delayed alarm on a busy runner.
+  await retry(() => panel("document.querySelector('#connection-status').textContent === 'Connected'"),
+    'Chrome to discover the newly registered Native Messaging companion', 1200);
 
   mcp = spawn(process.execPath, [companion, 'mcp', '--browser', 'chrome-for-testing'], {
     env: { ...process.env, AINSEP_SOCKET_DIR: socketDir }, stdio: ['pipe', 'pipe', 'pipe'],
@@ -901,7 +903,9 @@ try {
   assert.ok(Number.isSafeInteger(oldHost) && oldHost > 1);
   process.kill(oldHost, 'SIGTERM');
   await retry(async () => Number(await readFile(hostPidFile, 'utf8')) !== oldHost
-    && await panel("document.querySelector('#connection-status').textContent === 'Connected'"), 'a new native companion after a disconnect');
+    && await panel("document.querySelector('#connection-status').textContent === 'Connected'"), 'a new native companion after a disconnect',
+  // Chrome enforces a thirty-second minimum for extension alarms.
+  480);
   assert.deepEqual((await tool('browser_list_tabs')).structuredContent.tabs, [], 'reconnect does not inherit a grant');
   await retry(async () => !(await hasIndicator()), 'indicator removed after disconnect');
   assert.equal((await tool('browser_request_tab')).structuredContent.status, 'waiting_for_user');

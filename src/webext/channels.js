@@ -1,4 +1,15 @@
+import { companionNotInstalled } from '../core/native-retry.js';
+
 const panelName = 'ainsep-panel';
+
+function nativeCloseReason(error) {
+  // Chrome and Firefox report an absent host with different vendor messages.
+  const text = error?.toLowerCase();
+  if (text?.includes('native messaging host not found') || text?.startsWith('no such native application')) {
+    return companionNotInstalled;
+  }
+  return error;
+}
 
 function messageChannel(port) {
   return {
@@ -31,7 +42,7 @@ export function createChannels(runtime, /** @type {ChannelOptions} */ { panelPat
         const port = runtime.connectNative(host);
         return {
           ...messageChannel(port),
-          onClose: (listener) => port.onDisconnect.addListener(() => listener(nativeError(port))),
+          onClose: (listener) => port.onDisconnect.addListener(() => listener(nativeCloseReason(nativeError(port)))),
         };
       },
     },

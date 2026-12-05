@@ -10,7 +10,7 @@ From a source checkout, run `npm ci` and `npm run build:dev` before loading eith
 
 1. Open `chrome://extensions` and enable Developer mode.
 2. Choose **Load unpacked** and select `dist/chrome` from a checkout or `apps/chrome-extension` from the extracted portable ZIP.
-3. Choose **Open AINSEP** from the toolbar. **Chat** opens first. The companion status and **Connect companion** sit at the top of the sidebar, **Activity** lists recent tab shares, releases and agent actions, and the key icon opens model configuration. **Settings** holds the current tab, visual recording, workflows and the companion profile.
+3. Choose **Open AINSEP** from the toolbar. **Chat** opens first. The companion status and **Disconnect companion** sit at the top of the sidebar, **Activity** lists recent tab shares, releases and agent actions, and the key icon opens model configuration. **Settings** holds the current tab, visual recording, workflows and the companion profile.
 4. Ask AINSEP to open a site, or switch to an existing tab and choose **Share with sidebar**. Both browser packages declare host access at installation.
 
 On macOS and Linux, the companion uses Node.js 22 or later. [Extension guide](docs/extension.md) · [Companion setup](docs/companion.md)
@@ -34,7 +34,7 @@ Set up the companion first. In each client, use the absolute path to your Node.j
 }
 ```
 
-Choose **Connect companion** at the top of the sidebar. The agent can call `browser_open` and snapshot the returned tab immediately after it loads. To use a tab you already have, ask the agent to request it, activate the tab and choose **Share with MCP session**. For Firefox, add `"--browser", "firefox"` after `"mcp"` in the client arguments. [Client-specific setup](docs/companion.md)
+The extension connects automatically when the native host is registered. You don’t need to open the sidebar. The agent can call `browser_open` and snapshot the returned tab immediately after it loads. To use a tab you already have, ask the agent to request it, activate the tab and choose **Share with MCP session**. For Firefox, add `"--browser", "firefox"` after `"mcp"` in the client arguments. [Client-specific setup](docs/companion.md)
 
 ## Build and verify from source
 

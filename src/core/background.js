@@ -120,7 +120,9 @@ export function startBackground(ports, options = {}) {
 
 function bindBackgroundEvents(events, services, dialogs) {
   const { native, visual, controller, panels } = services;
-  events.onStartup(native.restore);
+  events.onStartup(native.start);
+  events.onInstalled(native.start);
+  events.onAlarm(native.onAlarm);
   bindPanelConnections(events, services);
   events.onTabDetached?.((tabId) => {
     void visual?.stopTab(tabId);
