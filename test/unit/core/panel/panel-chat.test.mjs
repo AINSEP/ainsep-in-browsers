@@ -2,10 +2,11 @@
 // The tests drive form events and focus directly, which requires no layout API stubs.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { panel } from '../../../fixtures/firefox-panel.mjs';
+import { panel as firefoxPanel } from '../../../fixtures/firefox-panel.mjs';
 import { deferred, settle } from '../../../fixtures/panel-dom.mjs';
 import { providerDefaults } from '../../../../src/core/providers.js';
 
+const panel = (t, overrides) => firefoxPanel(t, { ...overrides, chatEnabled: true });
 const model = { provider: 'openai', endpoint: providerDefaults.openai, model: 'fixture-model', key: '' };
 
 function enterModel(ui, options = {}) {
@@ -25,15 +26,12 @@ test('shows provider defaults and handles missing, invalid, denied, and saved mo
   assert.equal(ui.node('endpoint').required, true, 'Compatible providers require an endpoint');
   ui.node('prompt').value = 'Hello';
   assert.equal(ui.key('prompt', 'Enter'), false, 'Plain Enter submits the prompt');
-  assert.equal(ui.node('pane-credentials').hidden, true, 'The toast keeps Chat open');
-  assert.equal(ui.node('notice-keys').hidden, false);
-  ui.click('notice-keys');
-  assert.equal(ui.document.activeElement, ui.node('credentials-heading'), 'The toast action opens API keys');
-  assert.equal(
-    ui.text('notice-message'),
-    'Choose a model before sending a message.',
-    'Missing configuration explains the next step',
-  );
+  assert.equal(ui.node('notice').hidden, true, 'No prompt to configure a provider');
+  assert.deepEqual(ui.commands(), [], 'Missing settings do not start a task');
+  ui.click('chat-tab');
+  ui.click('model-picker');
+  ui.click('manage-model');
+  assert.equal(ui.document.activeElement, ui.node('credentials-heading'));
   ui.node('provider').value = 'gemini';
   ui.event('provider', 'change');
   assert.equal(ui.node('endpoint-label').hidden, true, 'Gemini supplies its endpoint');
@@ -285,10 +283,11 @@ test('the minimal header and composer expose the agent, secondary views, and dis
   ui.click('workflows-tab');
   assert.equal(ui.document.activeElement, ui.node('workflows-heading'));
   assert.equal(ui.node('workflow-settings').open, true);
-  ui.click('more');
-  ui.click('credentials-tab');
+  ui.click('chat-tab');
+  ui.click('model-picker');
+  ui.click('manage-model');
   assert.equal(ui.document.activeElement, ui.node('credentials-heading'));
-  ui.click('back-chat');
+  ui.click('chat-tab');
   assert.equal(ui.node('pane-chat').hidden, false);
   ui.click('model-picker');
   ui.click('choose-agent');
@@ -342,7 +341,7 @@ test('the minimal header and composer expose the agent, secondary views, and dis
   assert.equal(ui.node('notice').hidden, true);
 });
 
-test('provider without a required key offers API keys and remains selectable', async (t) => {
+test('provider without a required key remains selectable but cannot send', async (t) => {
   const saved = { provider: 'gemini', endpoint: '', model: 'fixture', effort: 'high', key: '' };
   const ui = await panel(t, { ports: { storage: { session: { get: async () => ({ ainsepModel: saved }) } } } });
   await ui.clock.run(30);
@@ -352,6 +351,6 @@ test('provider without a required key offers API keys and remains selectable', a
   ui.click('choose-provider');
   assert.equal(ui.text('model-label'), 'Google Gemini · fixture · High');
   prompt(ui, 'Do work');
-  assert.equal(ui.text('notice-message'), 'Add an API key before sending a message.');
-  assert.equal(ui.node('notice-keys').hidden, false);
+  assert.equal(ui.node('notice').hidden, true);
+  assert.deepEqual(ui.commands(), []);
 });

@@ -15,8 +15,8 @@ span {
   position: relative; display: flex; align-items: center; direction: ltr;
   /* Round the lower corners where the pill hangs from the edge; compact spacing leaves the page visible. */
   border-radius: 0 0 12px 12px; padding: 6px 12px; gap: 6px;
-  /* Dark text on light yellow exceeds AA. The compact system font keeps the notice legible. */
-  background: #fcd34d; color: #1f1a00; font: 600 13px/1.3 system-ui, sans-serif;
+  /* A dark surface keeps the pill consistent with the sidebar. Yellow text ties it to the glow. */
+  background: #242424; color: #fde68a; font: 600 13px/1.3 system-ui, sans-serif;
 }
 /* Generated text stays out of DOM text readers. The inert host also excludes it from find and accessibility. */
 span::after { content: 'AINSEP is working here'; }

@@ -174,21 +174,23 @@ try {
     assert.deepEqual(visible, [`pane-${name}`]);
   }
   async function openPane(name) {
-    if (['credentials', 'settings'].includes(name)) await ui("document.getElementById('more').click(); true");
-    const trigger = name === 'chat' ? 'back-chat' : `${name}-tab`;
-    await ui(`document.getElementById(${JSON.stringify(trigger)}).click(); true`, true);
+    if (name === 'settings') await ui("document.getElementById('more').click(); true");
+    await ui(`document.getElementById(${JSON.stringify(name + '-tab')}).click(); true`, true);
     await assertPane(name);
   }
-  await assertPane('chat');
-  assert.equal(await ui(`['#prompt-form', '#prompt', '#messages', '#send'].every(selector =>
-    document.querySelector('#pane-chat').querySelector(selector))`), true);
+  await assertPane('agents');
+  assert.equal(await ui(`document.querySelector('#agents-empty').textContent.includes('your normal signed-in Firefox')
+    && document.querySelector('#agents-empty a').pathname.endsWith('/docs/companion.md')`), true);
+  await openPane('chat');
+  assert.equal(await ui(`document.querySelector('#prompt').disabled
+    && document.querySelector('#prompt').placeholder === 'Chat coming soon'
+    && document.querySelector('#compose-actions').hidden && !document.querySelector('#panel-menu').textContent.includes('API keys')`), true);
+  await retry(() => ui("browser.storage.local.get('ainsepSidebarTab').then(value => value.ainsepSidebarTab === 'chat')"),
+    'the saved Chat tab selection');
+  await protocol.send('browsingContext.reload', { context: panel, wait: 'complete' });
+  await retry(() => ui("!document.getElementById('pane-chat').hidden"), 'restoring Chat on reopen');
   await openPane('activity');
   assert.equal(await ui('document.activeElement.id'), 'activity-heading');
-  await openPane('credentials');
-  assert.equal(await ui('document.activeElement.id'), 'credentials-heading');
-  assert.equal(await ui(`document.querySelector('#pane-credentials #key')?.type === 'password'
-    && ['#provider', '#model', '#endpoint', '#model-form'].every(selector =>
-      document.querySelector('#pane-credentials').querySelector(selector))`), true);
   await openPane('settings');
   assert.equal(await ui(`['#agent-settings', '#companion-profile', '#share', '#inspect'].every(selector =>
     document.querySelector('#pane-settings').querySelector(selector))
@@ -197,7 +199,7 @@ try {
     && !document.querySelector('#requests').closest('main > section')
     && !document.querySelector('#reviews').closest('main > section')`), true);
   await ui("document.querySelector('#agent-settings').open = true; true");
-  console.log('Firefox sidebar opens to Chat, keeps the companion in Settings, and exposes Activity and API keys from the header.');
+  console.log('Firefox opens to Agents, remembers the selected tab, and keeps Chat disabled.');
   const scope = JSON.parse(await ui(`(async () => {
     const tab = (await browser.tabs.query({})).find(candidate => candidate.url === ${JSON.stringify(site)});
     const frames = await browser.webNavigation.getAllFrames({ tabId: tab.id });
@@ -220,7 +222,7 @@ try {
   const firstNativePid = Number(await readFile(nativePidFile, 'utf8'));
   assert.ok(Number.isSafeInteger(firstNativePid) && firstNativePid > 1);
   console.log('Firefox connected to the native companion.');
-  await openPane('chat');
+  await openPane('agents');
 
   mcp = spawn(process.execPath, [entry, 'mcp', '--browser', 'firefox'], {
     env: { ...process.env, AINSEP_SOCKET_DIR: socketDir }, stdio: ['pipe', 'pipe', 'pipe'],
@@ -336,9 +338,9 @@ try {
   }, 'the Firefox native host to reconnect');
   assert.deepEqual(reconnected.tabs, []);
   assert.equal(await protocol.evaluate(page, "document.querySelector('output').textContent"), 'Waiting');
-  await openPane('credentials');
+  await openPane('chat');
   assert.equal((await shareFixture()).tabId, tabId);
-  await assertPane('credentials');
+  await assertPane('chat');
   console.log('Firefox reconnected after its native host exited and accepted a fresh share.');
   const repeatSnapshot = await call('browser_snapshot', { tabId });
   const repeatRef = repeatSnapshot.frames[0].elements.find(({ label }) => label === 'Apply fixture change').ref;

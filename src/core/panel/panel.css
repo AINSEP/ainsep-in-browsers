@@ -4,7 +4,7 @@
  * for the AINSEP sidebar.
  */
 :root {
-  color-scheme: dark;
+  color-scheme: only dark;
   --ainsep-bg: #171717;
   --ainsep-surface: #242424;
   --ainsep-text: #f0f0f0;
@@ -77,34 +77,6 @@
   --ainsep-chat-user-bubble-ink: #fff;
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
-    --ainsep-bg: #fff;
-    --ainsep-surface: #f5f5f5;
-    --ainsep-text: #202020;
-    --ainsep-muted: #666;
-    --ainsep-border: #d9d9d9;
-    --ainsep-primary: #363636;
-    --ainsep-primary-ink: #fff;
-    --ainsep-danger: #b42318;
-    --ainsep-success: #18763b;
-    --ainsep-warning: #845800;
-
-    --ainsep-text-disabled: color-mix(in srgb, var(--ainsep-muted) 94%, var(--ainsep-bg));
-    --ainsep-control-border: color-mix(in srgb, var(--ainsep-border) 50%, var(--ainsep-text));
-    --ainsep-control-chevron-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14' fill='none'%3E%3Cpath d='M3.5 5.5 7 9l3.5-3.5' stroke='%23666c75' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-    --ainsep-shadow-sm: 0 1px 3px rgb(0 0 0 / 10%);
-
-    --ainsep-chat-bg: #faf9f7;
-    --ainsep-chat-panel: #fdfcfa;
-    --ainsep-chat-text: #1a1916;
-    --ainsep-chat-muted: #74716b;
-    --ainsep-chat-border: #e1e5eb;
-    --ainsep-chat-user-bubble: #1a1b1c;
-  }
-}
-
 *,
 *::before,
 *::after {
@@ -149,6 +121,9 @@ a {
   white-space: nowrap;
 }
 :focus-visible {
+  outline: none;
+}
+:is(button, a, summary):focus-visible {
   outline: 2px solid var(--ainsep-primary);
   outline-offset: 2px;
 }
@@ -504,10 +479,6 @@ main {
 #messages:empty {
   visibility: hidden;
 }
-#messages:focus-visible,
-.activity-view:focus-visible {
-  outline-offset: -2px;
-}
 #task-history:empty + #activity:empty + .activity-empty { display: block; }
 .activity-empty { display: none; color: var(--ainsep-muted); text-align: center; }
 .message {
@@ -558,12 +529,7 @@ main {
 #prompt-form:focus-within {
   border-color: var(--ainsep-chat-accent);
 }
-/* The borderless editor moves its visible focus ring to the whole composer. */
-#prompt-form:has(#prompt:focus-visible) {
-  outline: 2px solid var(--ainsep-chat-accent);
-  outline-offset: 2px;
-}
-#prompt-form:has(#prompt:focus-visible) #prompt {
+#prompt {
   outline: none;
 }
 #prompt {
@@ -580,6 +546,18 @@ main {
 #prompt::placeholder,
 #chat-status {
   color: var(--ainsep-chat-muted);
+}
+#prompt-form:has(#prompt:disabled) {
+  border-color: var(--ainsep-border);
+  background: var(--ainsep-bg-subtle);
+  box-shadow: none;
+}
+#prompt:disabled {
+  cursor: not-allowed;
+  opacity: 1;
+}
+#prompt:disabled::placeholder {
+  color: var(--ainsep-text-disabled);
 }
 .compose-actions,
 #task-controls {
@@ -606,6 +584,18 @@ main {
   height: 100%;
   overflow-y: auto;
   padding: var(--ainsep-space-3) var(--ainsep-space-4) var(--ainsep-space-6);
+}
+.agents-empty {
+  display: grid;
+  justify-items: start;
+  gap: var(--ainsep-space-2);
+}
+.agents-empty h3 {
+  margin: 0;
+  font-size: var(--ainsep-font-size-base);
+}
+.agents-empty a {
+  color: var(--ainsep-primary);
 }
 .activity-feed {
   margin: 0;
@@ -776,6 +766,13 @@ li {
 }
 
 /* Captured screenshots */
+.screenshot-result:empty {
+  display: none;
+}
+.screenshot-result a {
+  display: inline-block;
+  margin-top: var(--ainsep-space-2);
+}
 .capture {
   display: block;
   width: 100%;

@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { panel } from '../../../fixtures/firefox-panel.mjs';
-import { settle } from '../../../fixtures/panel-dom.mjs';
+import { deferred, settle } from '../../../fixtures/panel-dom.mjs';
 
 test('the icon-only tabs switch views, report activity, and target Stop by client ID', async (t) => {
   const ui = await panel(t);
   await ui.clock.run(30);
   assert.deepEqual([...ui.document.querySelectorAll('.app-header button')].map(({ id }) => id).slice(0, 8), [
-    'back-chat',
-    'chat-tab',
+    'back-main',
     'agents-tab',
+    'chat-tab',
     'companion-status',
     'activity-tab',
     'clear',
@@ -23,7 +23,13 @@ test('the icon-only tabs switch views, report activity, and target Stop by clien
     assert.equal(ui.node(id).getAttribute('aria-label'), label);
     assert.ok(ui.node(id).querySelector('svg'));
   }
+  assert.equal(ui.node('pane-agents').hidden, false, 'Agents opens by default');
   assert.equal(ui.node('agents-empty').hidden, false);
+  assert.equal(ui.node('agents-empty').querySelector('h3').textContent, 'No agents are working right now.');
+  assert.match(ui.text('agents-empty'), /your normal signed-in Firefox/u);
+  const docs = ui.node('agents-empty').querySelector('a');
+  assert.equal(docs.textContent, 'How to connect an agent');
+  assert.match(docs.href, /\/docs\/companion\.md$/u);
   assert.equal(ui.node('agents-active').hidden, true);
   assert.equal(ui.key('chat-tab', 'Tab'), true);
   assert.equal(ui.key('chat-tab', 'ArrowRight'), false);
@@ -31,9 +37,9 @@ test('the icon-only tabs switch views, report activity, and target Stop by clien
   assert.equal(ui.node('agents-tab').getAttribute('aria-selected'), 'true');
   assert.equal(ui.node('pane-agents').hidden, false);
   assert.equal(ui.node('pane-chat').hidden, true);
-  ui.key('agents-tab', 'Home');
+  ui.key('agents-tab', 'End');
   assert.equal(ui.node('chat-tab').tabIndex, 0);
-  ui.key('chat-tab', 'End');
+  ui.key('chat-tab', 'Home');
   assert.equal(ui.node('agents-tab').tabIndex, 0);
 
   const first = {
@@ -133,4 +139,79 @@ test('one shared tooltip follows hover and keyboard focus, including live status
   ui.event('stop', 'pointerenter');
   await ui.refresh({ ...ui.env.state, running: {} });
   assert.equal(tooltip.dataset.visible, 'false');
+});
+
+test('the inactive chat composer is not focusable and never promotes provider setup', async (t) => {
+  const ui = await panel(t);
+  const workflows = { items: [{ id: 'prompt', kind: 'prompt', name: 'Read a page' }], running: [] };
+  const chat = { running: true, messages: [{ role: 'error', text: 'Provider setup needed' }] };
+  ui.env.state = { ...ui.env.state, nativeStatus: 'Connected', workflows, chat };
+  await ui.clock.run(30);
+  ui.click('chat-tab');
+  const prompt = ui.node('prompt');
+  assert.equal(prompt.placeholder, 'Chat coming soon');
+  assert.equal(prompt.disabled, true);
+  ui.node('chat-tab').focus();
+  prompt.focus();
+  assert.equal(ui.document.activeElement, ui.node('chat-tab'));
+  assert.equal(ui.node('pane-chat').hidden, false);
+  for (const id of ['compose-actions', 'clear', 'task-controls', 'notice']) {
+    assert.equal(ui.node(id).hidden, true, id);
+  }
+  assert.equal(ui.node('notice-keys'), null);
+  assert.doesNotMatch(ui.text('panel-menu'), /API keys/u);
+  assert.equal(ui.ports.storage.session.get.mock.callCount(), 0);
+  assert.doesNotMatch(ui.text('workflow-list'), /Run prompt/u);
+  prompt.value = 'Do work';
+  ui.event('prompt-form', 'submit');
+  assert.deepEqual(ui.commands(), []);
+});
+
+test('remembers tab picks across openings and returns from history without changing the preference', async (t) => {
+  let preference = 'settings';
+  const storage = {
+    local: {
+      get: async () => ({ ainsepSidebarTab: preference }),
+      set: t.mock.fn(async ({ ainsepSidebarTab }) => {
+        preference = ainsepSidebarTab;
+      }),
+    },
+  };
+  const ui = await panel(t, { ports: { storage } });
+  await settle();
+  assert.equal(ui.node('pane-agents').hidden, false, 'Only a valid main tab can be restored');
+  ui.click('chat-tab');
+  ui.click('activity-tab');
+  ui.click('activity-tab');
+  assert.equal(ui.document.activeElement, ui.node('chat-tab'), 'Returning to disabled chat focuses its tab');
+  ui.click('settings-tab');
+  ui.click('back-main');
+  assert.equal(ui.node('pane-chat').hidden, false);
+  assert.equal(storage.local.set.mock.callCount(), 1);
+  const reopened = await panel(t, { ports: { storage } });
+  await settle();
+  assert.equal(reopened.node('pane-chat').hidden, false);
+  assert.equal(reopened.node('chat-tab').getAttribute('aria-selected'), 'true');
+});
+
+test('a late preference read does not override a new tab pick, even when saving fails', async (t) => {
+  const read = deferred();
+  const set = t.mock.fn(async () => {
+    throw new Error('Preferences are read-only');
+  });
+  const ui = await panel(t, { ports: { storage: { local: { get: () => read.promise, set } } } });
+  ui.click('agents-tab');
+  read.resolve({ ainsepSidebarTab: 'chat' });
+  await settle();
+  assert.equal(ui.node('pane-agents').hidden, false);
+  assert.deepEqual(set.mock.calls[0].arguments, [{ ainsepSidebarTab: 'agents' }]);
+});
+
+test('Agents remains usable if the saved tab cannot be read', async (t) => {
+  const read = deferred();
+  const ui = await panel(t, { ports: { storage: { local: { get: () => read.promise } } } });
+  read.reject(new Error('Preferences unavailable'));
+  await settle();
+  assert.equal(ui.node('pane-agents').hidden, false);
+  assert.equal(ui.node('notice').hidden, true);
 });

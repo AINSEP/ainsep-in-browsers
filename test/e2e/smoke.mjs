@@ -351,15 +351,31 @@ try {
     const active = await chrome.tabs.query({ active: true });
     throw new Error(JSON.stringify({ title, notice, active: active.map(tab => ({ title: tab.title, url: tab.url })) }));
   })()`), 'current tab in the sidebar');
+  assert.equal(await panel(`!document.querySelector('#pane-agents').hidden
+    && document.querySelector('#agents-empty').textContent.includes('your normal signed-in Chrome')
+    && document.querySelector('#pane-chat').hidden && document.querySelector('#pane-settings').hidden`), true);
+  await panel.command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+  assert.equal(await panel(`(() => {
+    const pane = document.getElementById('pane-agents');
+    const { colorScheme } = getComputedStyle(document.documentElement);
+    pane.tabIndex = -1;
+    pane.focus();
+    const { outlineStyle, borderTopWidth } = getComputedStyle(pane);
+    pane.blur();
+    pane.removeAttribute('tabindex');
+    return colorScheme.includes('dark') && outlineStyle === 'none' && borderTopWidth === '0px';
+  })()`), true, 'a light system preference neither changes the theme nor outlines the Agents pane');
+  await panel("document.querySelector('#chat-tab').click()");
   assert.equal(await panel(`!document.querySelector('#pane-chat').hidden
-    && document.querySelector('#pane-settings').hidden && document.querySelector('#pane-credentials').hidden`), true);
-  await panel("document.querySelector('#add-tab').click(); document.querySelector('#chat-share').click()", true);
+    && document.querySelector('#prompt').disabled
+    && document.querySelector('#prompt').placeholder === 'Chat coming soon'
+    && document.querySelector('#compose-actions').hidden && !document.querySelector('#panel-menu').textContent.includes('API keys')`), true);
+  await panel("document.querySelector('#settings-tab').click(); document.querySelector('#share').click()", true);
   await retry(() => panel(`(() => {
     const notice = !document.querySelector('#notice').hidden && document.querySelector('#notice-message').textContent;
     if (notice) throw new Error(notice);
     return document.querySelector('#tab-badge').textContent === 'Ainsep sidebar';
   })()`), 'tab share');
-  await panel("document.querySelector('#settings-tab').click()");
   assert.equal(await panel("!document.querySelector('#pane-settings').hidden && document.querySelector('#pane-chat').hidden"), true);
   await panel("document.querySelector('#inspect').click()");
   await retry(() => panel("document.querySelector('#elements').textContent.includes('Inside frame')"), 'same-origin frame snapshot');
@@ -369,23 +385,6 @@ try {
   assert.match(rendered, /Shadow action/);
   assert.doesNotMatch(rendered, /Peer frame button|closed fixture input/);
   assert.doesNotMatch(rendered, /example-secret/);
-  await panel("document.querySelector('#credentials-tab').click()");
-  assert.equal(await panel(`!document.querySelector('#pane-credentials').hidden
-    && document.querySelector('#pane-settings').hidden && document.querySelector('#key').type === 'password'`), true);
-  await panel(`(() => {
-    document.querySelector('#endpoint').value = ${JSON.stringify(web + '/mock/chat/completions')};
-    document.querySelector('#model').value = 'fixture';
-    document.querySelector('#model-form').requestSubmit();
-  })()`, true);
-  await retry(() => panel(`!document.querySelector('#pane-chat').hidden && document.querySelector('#pane-credentials').hidden
-    && document.querySelector('#model-label').textContent.includes('fixture')`), 'model configuration and return to Chat');
-  await panel(`(() => {
-    document.querySelector('#prompt').value = 'Which tab is shared?';
-    document.querySelector('#prompt-form').requestSubmit();
-  })()`);
-  await retry(() => panel("document.querySelector('#messages').textContent.includes('One tab is shared.')"), 'sidebar model tool call');
-  await panel("document.querySelector('#settings-tab').click()");
-
   // Open a second trusted panel port so the full Chrome controller can be exercised
   // through the same message boundary used by the sidebar.
   await panel(`(() => {
@@ -399,6 +398,21 @@ try {
     await panel(`testPort.postMessage(${JSON.stringify({ id: key, type, ...fields })})`);
     return retry(() => panel(`replies.get(${JSON.stringify(key)})`), type);
   };
+  // Keep the mock provider and background task under test without re-enabling Chat.
+  const sidebarWindowId = await panel(`(async () => {
+    await chrome.storage.session.set({
+      ainsepModel: { provider: 'openai', endpoint: ${JSON.stringify(web + '/mock/chat/completions')}, model: 'fixture', key: '' },
+    });
+    return (await chrome.windows.getCurrent()).id;
+  })()`);
+  assert.equal((await request('start-chat', {
+    windowId: sidebarWindowId, prompt: 'Which tab is shared?',
+  })).error, undefined);
+  await retry(async () => {
+    const { chat } = (await request('state', { windowId: sidebarWindowId })).result;
+    return chat?.messages.some(({ role, text }) => role === 'assistant' && text.includes('One tab is shared.'));
+  }, 'sidebar model tool call through the background');
+
   const state = (await request('state')).result;
   const tabId = state.active.id;
   assert.equal((await request('call', { name: 'browser_snapshot', args: { tabId } })).error, 'This tab is not shared with your session.');
@@ -748,7 +762,7 @@ try {
     return [(rect.left + rect.width / 2) / visualViewport.width, (rect.top + rect.height / 2) / visualViewport.height];
   })()`);
   const captured = await tool('browser_screenshot', { tabId, imageBytes: 128_000 });
-  // Sample the centre just below the top edge, where the yellow pill would be on the white page.
+  // Sample the centre just below the top edge, where the activity pill would be on the white page.
   const [color, pillArea] = await screenshotPixels(panel, captured, [field, [0.5, 0.01]]);
   assert.ok(color.every((channel, index) => Math.abs(channel - [20, 32, 30][index]) < 18), 'password region is masked in the actual image');
   assert.ok(pillArea.every((channel) => channel > 240), 'the indicator is absent from the actual image');
@@ -927,7 +941,7 @@ try {
   }, 'Chrome to restore the companion on browser startup', 240);
   assert.deepEqual(afterRestart.tabs, [], 'a full restart has no inherited tab grant');
   mcp.stdin.end();
-  console.log('Chrome smoke passed: Chat and settings, native reconnect, browser restart, agent-opened tabs, cross-site history, trusted gestures, scoped reads, diagnostics, exports, masked capture, recording, workflows, and Stop.');
+  console.log('Chrome smoke passed: Agents, disabled Chat, settings, native reconnect, browser restart, agent-opened tabs, cross-site history, trusted gestures, scoped reads, diagnostics, exports, masked capture, recording, workflows, and Stop.');
 } catch (error) {
   console.error(error);
   console.error(logs);

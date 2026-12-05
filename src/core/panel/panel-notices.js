@@ -28,21 +28,15 @@ function bindStopNotice($, { setTimer, clearTimer }) {
   };
 }
 
-export function bindNotices($, openKeys, timers) {
+export function bindNotices($, timers) {
   const notice = $('notice');
   const browserStatus = $('browser-status-error');
   let lastStatus;
   $('dismiss-notice').addEventListener('click', () => (notice.hidden = true));
   $('dismiss-browser-status').addEventListener('click', () => (browserStatus.hidden = true));
-  $('notice-keys').addEventListener('click', () => {
-    notice.hidden = true;
-    openKeys();
-  });
-
   /** @param {string | Error} error */
-  function show(error, addKey = false) {
+  function show(error) {
     $('notice-message').textContent = error instanceof Error ? error.message : error;
-    $('notice-keys').hidden = !addKey;
     notice.hidden = !error;
   }
   return {

@@ -31,16 +31,21 @@ export async function panel(t, overrides = {}) {
   const ports = {
     panelChannel: channel,
     capabilities: capabilityProfile('firefox'),
+    label: 'AINSEP in Firefox',
     ui: { currentWindow: t.mock.fn(async () => ({ id: 7 })) },
-    storage: { session: { get: t.mock.fn(async () => ({})), set: t.mock.fn(async () => {}) } },
     permissions: { request: t.mock.fn(async () => true) },
     ...env.ports,
+    storage: {
+      local: { get: t.mock.fn(async () => ({})), set: t.mock.fn(async () => {}) },
+      session: { get: t.mock.fn(async () => ({})), set: t.mock.fn(async () => {}) },
+      ...env.ports?.storage,
+    },
   };
   let visible = true;
   Object.defineProperty(dom.document, 'hidden', { get: () => !visible, configurable: true });
   const { startPanel } = await import(`../../src/core/panel/panel-core.js?fixture=${++instance}`);
   let id = 0;
-  startPanel(ports, { ...clock, window: dom.window, newId: () => `message-${++id}` });
+  startPanel(ports, { ...clock, window: dom.window, chatEnabled: env.chatEnabled, newId: () => `message-${++id}` });
   return {
     ...dom,
     ...channel,
