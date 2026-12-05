@@ -71,18 +71,34 @@ function waitForInbox(listeners, { waitMs, signal, setTimer, clearTimer }) {
   });
 }
 
-export function createAgentChat({ browser }, { tasks, newId, ...timers }) {
-  const inbox = makeInbox(timers);
-
-  async function send({ windowId, prompt }, native) {
-    if (native.status !== 'Connected')
-      throw new Error('Connect the companion in Settings to message the connected agent.');
+async function sendPrompt({ windowId, prompt }, native, { browser, tasks, newId, inbox, sending }) {
+  if (native.status !== 'Connected')
+    throw new Error('Connect the companion in Settings to message the connected agent.');
+  const abort = new AbortController();
+  sending.set(abort, windowId);
+  try {
     const active = await browser.activeTab(windowId);
+    abort.signal.throwIfAborted();
     const entry = { id: newId(), text: prompt, windowId, tabId: active?.id ?? null, url: safeUrl(active?.url) || null };
     await tasks.append(windowId, { role: 'user', text: prompt });
+    // Stop or New chat may have run during either browser or storage work.
+    abort.signal.throwIfAborted();
     inbox.enqueue(entry);
     return { id: entry.id };
+  } finally {
+    sending.delete(abort);
   }
+}
+
+function cancelSends(sending, windowId) {
+  for (const [abort, scope] of sending) {
+    if (windowId === undefined || scope === windowId) abort.abort(new Error('The sidebar message was cancelled.'));
+  }
+}
+
+export function createAgentChat({ browser }, { tasks, newId, ...timers }) {
+  const inbox = makeInbox(timers);
+  const sending = new Map();
 
   async function reply({ messageId, text }, { owner, agent }) {
     const message = inbox.matching(owner, messageId);
@@ -94,10 +110,14 @@ export function createAgentChat({ browser }, { tasks, newId, ...timers }) {
   }
 
   return {
-    send,
-    clear: (windowId) => inbox.clear((entry) => entry.windowId === windowId),
+    send: (request, native) => sendPrompt(request, native, { browser, tasks, newId, inbox, sending }),
+    clear(windowId) {
+      cancelSends(sending, windowId);
+      inbox.clear((entry) => entry.windowId === windowId);
+    },
     disconnect: (owner) => inbox.clear((entry) => entry.owner === owner),
     stop() {
+      cancelSends(sending, undefined);
       inbox.clear(() => true);
       inbox.wake();
     },

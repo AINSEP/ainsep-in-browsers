@@ -295,6 +295,8 @@ test('the minimal header and composer expose the agent, secondary views, and dis
   ui.click('manage-model');
   assert.equal(ui.node('pane-credentials').hidden, false);
   ui.click('clear');
+  await ui.refresh({ ...ui.env.state, nativeStatus: 'Disconnected' });
+  ui.click('dismiss-connection');
   await ui.refresh({ ...ui.env.state, nativeEnabled: true, nativeStatus: 'Connecting…' });
   assert.equal(ui.node('connection-toast').hidden, true);
   await ui.refresh({ ...ui.env.state, companionProfile: 'fixture', nativeStatus: 'Companion not installed' });

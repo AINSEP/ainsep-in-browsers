@@ -136,3 +136,26 @@ test('large inboxes preserve messages that do not fit the existing wire frame', 
     ['2'],
   );
 });
+
+test('a new chat cancels only that window’s send and Stop cancels a send before delivery', async (t) => {
+  const f = fixture(t);
+  const persisted = Promise.withResolvers();
+  f.append.mock.mockImplementationOnce(() => persisted.promise);
+  const stopped = f.prompt('In storage', 3);
+  await Promise.resolve();
+  assert.equal(f.append.mock.callCount(), 1);
+  f.stop();
+  persisted.resolve();
+  await assert.rejects(stopped, /cancelled/u);
+  assert.deepEqual(await f.inbox(), { messages: [] });
+
+  const old = f.prompt('Clear this', 3);
+  const other = f.prompt('Keep this', 4);
+  f.clear(3);
+  await assert.rejects(old, /cancelled/u);
+  await other;
+  assert.deepEqual(
+    (await f.inbox()).messages.map(({ text }) => text),
+    ['Keep this'],
+  );
+});
