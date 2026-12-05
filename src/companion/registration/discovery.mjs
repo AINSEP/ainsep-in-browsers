@@ -6,8 +6,8 @@ import path from 'node:path';
 // Hosts use this schema independently of the browser bridge protocol.
 const schema = 1;
 
-/** @param {{ home?: string, platform?: NodeJS.Platform, localAppData?: string }} [options] */
-export function companionDiscoveryPath({ home = homedir(), platform = process.platform, localAppData } = {}) {
+/** @param {{ home?: string, platform?: NodeJS.Platform, localAppData?: string }} options */
+export function companionDiscoveryPath({ home = homedir(), platform = process.platform, localAppData }) {
   if (platform === 'win32') {
     return path.win32.join(localAppData || path.win32.join(home, 'AppData', 'Local'), 'ainsep', 'companion.json');
   }
