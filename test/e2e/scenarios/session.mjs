@@ -72,6 +72,7 @@ export async function startSession(options) {
     mcp,
     fixture,
     panel: views.panel,
+    openPanel: views.openPanel,
     note,
     waitFor,
     openFixture: (path = '/') => openFixture({ fixture, mcp, views, waitFor, dpr }, path),

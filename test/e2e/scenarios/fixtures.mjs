@@ -174,6 +174,15 @@ const pages = new Map([
   ['/parity', parity],
   ['/selector-frames', '<title>Selectors</title><iframe src="/local-frame"></iframe><input type="password">'],
   ['/local-frame', '<button>Local frame action</button>'],
+  [
+    '/network-frame',
+    `<script>
+    window.addEventListener('message', async ({ source, origin, data }) => {
+      const result = await fetch(data.url, data.options).then(response => response.json());
+      source.postMessage(result, origin);
+    });
+  </script>`,
+  ],
   ['/outside-frame', '<button>Outside frame action</button>'],
   ['/dialogs', dialogs],
   [
@@ -197,20 +206,33 @@ const pages = new Map([
   ['/identity-frame', identityPage('Frame identity button')],
 ]);
 
+function serveNetworkDetails(request, response) {
+  const headers = {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'POST',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Fixture',
+  };
+  if (request.method === 'OPTIONS') {
+    response.writeHead(204, headers).end();
+    return;
+  }
+  request.resume();
+  response
+    .writeHead(200, {
+      ...headers,
+      'Content-Type': 'application/json',
+      'X-Fixture-Response': 'trace-result',
+      'Set-Cookie': 'fixture=mock-cookie-value; Path=/',
+    })
+    .end(JSON.stringify({ result: 'trace-result', token: 'mock-response-token' }));
+}
+
 export async function startFixture(runtime) {
   runtime.signal.throwIfAborted();
+  const model = { handle: undefined };
   const server = createServer((request, response) => {
-    if (request.method === 'POST' && request.url === '/network-details') {
-      request.resume();
-      response
-        .writeHead(200, {
-          'Content-Type': 'application/json',
-          'X-Fixture-Response': 'trace-result',
-          'Set-Cookie': 'fixture=mock-cookie-value; Path=/',
-        })
-        .end(JSON.stringify({ result: 'trace-result', token: 'mock-response-token' }));
-      return;
-    }
+    if (request.url?.split('?')[0] === '/network-details') return serveNetworkDetails(request, response);
+    if (request.url === '/mock-model' && model.handle) return model.handle(request, response);
     if (request.method === 'GET' && request.url === '/delayed') {
       // Let the scenario enter its network wait while this request is still outstanding.
       setTimeout(() => response.writeHead(200).end('delayed response'), 900);
@@ -233,6 +255,7 @@ export async function startFixture(runtime) {
   const origin = `http://127.0.0.1:${server.address().port}`;
   return {
     url: (path) => new URL(path, origin).href,
+    model,
     // The alternate loopback hostname exercises a different site without contacting an external server.
     otherUrl: (path) => new URL(path, `http://localhost:${server.address().port}`).href,
   };

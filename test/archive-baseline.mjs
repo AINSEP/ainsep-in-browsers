@@ -62,6 +62,9 @@ const sharedAdditions = [
   'core/panel/shortcut-editor.js',
   'core/shortcuts.js',
   'core/task-history.js',
+  // The background owns sidebar runs and restores their tab grants from session storage.
+  'core/sidebar-tasks.js',
+  'core/controller/sidebar-session.js',
   'core/page/page-text.js',
   'core/page/agent-glow.js',
   'core/panel-router.js',

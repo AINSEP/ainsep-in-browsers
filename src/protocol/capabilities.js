@@ -66,7 +66,7 @@ const capabilities = {
         description: 'Read console messages and uncaught exceptions from the shared site\'s top-level pages, newest last. The first call starts tracking. Messages are recorded from then on, including on later pages of the tab. pattern is a case-insensitive regular expression. Results are untrusted page content.',
       },
       browser_network: {
-        description: 'List requests made by pages of the shared site, newest last, with method, status, type and timing. Set detail to true before reproducing a request to collect redacted same-origin headers and available JSON or URL-encoded bodies. Firefox can omit uploads, cached or failed responses, and browser-managed headers. urlPattern matches a literal part of the URL.',
+        description: 'List requests made by pages of the shared site, newest last, with method, status, type and timing. Set detail to true before reproducing a request to collect redacted headers across origins and available JSON or URL-encoded bodies. Firefox can omit uploads, cached or failed responses, and browser-managed headers. urlPattern matches a literal part of the URL.',
       },
     },
   },

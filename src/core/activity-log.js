@@ -57,7 +57,9 @@ export function readActivity(activity, query) {
   const { origin, kind, limit = defaultLimit, clear } = query;
   const buffer = activity[kind];
   const keep = entryFilter(query);
-  const matches = buffer.entries.filter((entry) => entry.origin === origin && keep(entry));
+  // Detailed network reads cover the tracked tab, including its embedded documents.
+  const tabNetwork = kind === 'network' && query.detail;
+  const matches = buffer.entries.filter((entry) => (tabNetwork || entry.origin === origin) && keep(entry));
   const entries = newestEntries(matches, { limit, detail: query.detail });
   const { discarded } = buffer;
   if (clear) {

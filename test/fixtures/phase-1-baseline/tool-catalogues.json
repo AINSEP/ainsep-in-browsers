@@ -1459,7 +1459,7 @@
     },
     {
       "name": "browser_network",
-      "description": "List requests made by pages of the shared site, newest last, with method, status, type and timing. Set detail to true before reproducing a request to collect redacted same-origin headers and JSON or URL-encoded bodies. Later detail reads include available payloads. urlPattern matches a literal part of the URL.",
+      "description": "List requests made by pages of the shared site, newest last, with method, status, type and timing. Set detail to true before reproducing a request to collect redacted headers across origins and JSON or URL-encoded bodies. Later detail reads include available payloads. urlPattern matches a literal part of the URL.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3049,7 +3049,7 @@
     },
     {
       "name": "browser_network",
-      "description": "List requests made by pages of the shared site, newest last, with method, status, type and timing. Set detail to true before reproducing a request to collect redacted same-origin headers and available JSON or URL-encoded bodies. Firefox can omit uploads, cached or failed responses, and browser-managed headers. urlPattern matches a literal part of the URL.",
+      "description": "List requests made by pages of the shared site, newest last, with method, status, type and timing. Set detail to true before reproducing a request to collect redacted headers across origins and available JSON or URL-encoded bodies. Firefox can omit uploads, cached or failed responses, and browser-managed headers. urlPattern matches a literal part of the URL.",
       "inputSchema": {
         "type": "object",
         "properties": {

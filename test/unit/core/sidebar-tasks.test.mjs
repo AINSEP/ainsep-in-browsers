@@ -1,0 +1,304 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import { createSidebarTasks } from '../../../src/core/sidebar-tasks.js';
+import { createTaskHistory } from '../../../src/core/task-history.js';
+import { capabilityProfile } from '../../../src/protocol/capabilities.js';
+
+const model = { provider: 'openai', endpoint: 'https://fixture.test/model', model: 'fixture' };
+const input = { windowId: 7, owner: 'panel:fixture', prompt: 'Read the fixture' };
+const alarm = { name: 'ainsep.sidebar.tasks' };
+const key = 'ainsepSidebarTasks';
+const grant = { grants: [{ tabId: 9 }], paused: false };
+
+function reply(content, tool_calls) {
+  return { ok: true, json: async () => ({ choices: [{ message: { content, tool_calls } }] }) };
+}
+
+function tool(name, input = {}) {
+  return { id: name, function: { name, arguments: JSON.stringify(input) } };
+}
+
+function area(t, initial = {}) {
+  const values = structuredClone(initial);
+  return {
+    values,
+    get: t.mock.fn(async (name) => structuredClone({ [name]: values[name] })),
+    set: t.mock.fn(async (items) => Object.assign(values, structuredClone(items))),
+  };
+}
+
+function fixture(t, initial) {
+  const storage = { local: area(t), session: area(t, { ainsepModel: model, ...initial }) };
+  const alarms = { create: t.mock.fn(async () => {}), clear: t.mock.fn(async () => {}) };
+  const controller = {
+    connect: t.mock.fn(),
+    sidebarCheckpoint: t.mock.fn(() => grant),
+    restoreSidebar: t.mock.fn(async () => {}),
+    waitForTask: t.mock.fn(async () => {}),
+    call: t.mock.fn(async () => ({ tabId: 9 })),
+  };
+  let id = 0;
+  const onIdle = t.mock.fn();
+  function open(fetcher) {
+    const history = createTaskHistory(storage.local, { newId: () => 'task-' + ++id, onChange() {} });
+    const ports = { storage, alarms, capabilities: capabilityProfile('chrome') };
+    const tasks = createSidebarTasks(ports, { controller, fetcher, history, notify() {}, onIdle });
+    return { tasks, history };
+  }
+  return { storage, alarms, controller, onIdle, open };
+}
+
+test('background chat owns the task, records receipts and resumes a follow-up with prior messages', async (t) => {
+  const { open, controller, storage, alarms, onIdle } = fixture(t);
+  const modelReply = Promise.withResolvers();
+  const fetch = t.mock.fn(async () => reply('Follow-up result'));
+  fetch.mock.mockImplementationOnce(() => modelReply.promise);
+  fetch.mock.mockImplementationOnce(async () => reply('First result'), 1);
+  const { tasks, history } = open(fetch);
+  assert.equal(tasks.checkpoint(), undefined);
+  await tasks.restore();
+  assert.equal(alarms.clear.mock.callCount(), 1);
+  assert.equal(tasks.state(7), undefined);
+  await tasks.start(input);
+  assert.equal(tasks.owner(7), input.owner);
+  assert.equal(tasks.hasOwner(input.owner), true);
+  assert.equal(tasks.hasOwner('another panel'), false);
+  assert.equal(tasks.state(7).running, true);
+  assert.deepEqual(tasks.state(7).messages, [{ role: 'user', text: input.prompt }]);
+  assert.deepEqual(alarms.create.mock.calls[0].arguments, [alarm.name, { delayInMinutes: 1, periodInMinutes: 1 }]);
+  await assert.rejects(tasks.start(input), /already has a running task/);
+  await tasks.onAlarm(alarm);
+  await tasks.onAlarm({ name: 'unrelated' });
+  assert.equal(fetch.mock.callCount(), 1, 'an alarm never starts a second copy of an active run');
+  await tasks.checkpoint();
+  assert.deepEqual(storage.session.values[key][7].grant, grant);
+
+  controller.call.mock.mockImplementationOnce(async () => {
+    throw new Error('Tool failed');
+  });
+  modelReply.resolve(
+    reply('Looking up the fixture', [tool('browser_snapshot', { tabId: 9 }), tool('browser_list_tabs')]),
+  );
+  await setImmediate();
+  assert.deepEqual(tasks.state(7), {
+    running: false,
+    tool: undefined,
+    messages: [
+      { role: 'user', text: input.prompt },
+      { role: 'assistant', text: 'Looking up the fixture' },
+      { role: 'assistant', text: 'First result' },
+    ],
+  });
+  const [first] = await history.list();
+  assert.equal(first.result, 'Looking up the fixture\n\nFirst result');
+  assert.deepEqual(first.tabs, [9]);
+  assert.deepEqual(first.steps, [
+    { name: 'browser_snapshot', tabId: 9, outcome: 'failed' },
+    { name: 'browser_list_tabs', tabId: 9, outcome: 'completed' },
+  ]);
+  assert.equal(onIdle.mock.calls[0].arguments[0], input.owner);
+  assert.equal(tasks.hasOwner(input.owner), false);
+  assert.equal(tasks.checkpoint(), undefined);
+  await tasks.onAlarm(alarm);
+  assert.equal(alarms.clear.mock.callCount(), 2);
+
+  await tasks.start({ ...input, prompt: 'Follow-up' });
+  await setImmediate();
+  const request = JSON.parse(fetch.mock.calls.at(-1).arguments[1].body);
+  assert.equal(request.messages.at(-2).content, 'First result');
+  assert.equal(request.messages.at(-1).content, 'Follow-up');
+  await tasks.clear(7);
+  assert.equal(tasks.state(7), undefined);
+  assert.equal((await history.list()).length, 2, 'clear preserves task history');
+});
+
+test('a new background resumes at the stored tool and reports unknown dispatch without replay', async (t) => {
+  const { open, controller, storage, alarms } = fixture(t);
+  const suspended = Promise.withResolvers();
+  controller.call.mock.mockImplementationOnce(() => suspended.promise);
+  const fetch = t.mock.fn(async () =>
+    reply('Checking', [tool('browser_click', { tabId: 9, selector: 'button' }), tool('browser_list_tabs')]),
+  );
+  const old = open(fetch);
+  await old.tasks.restore();
+  await old.tasks.start(input);
+  await setImmediate();
+  const checkpoint = storage.session.values[key][7].run.cursor;
+  assert.equal(checkpoint.pending, true);
+  assert.equal(checkpoint.results.length, 0);
+  assert.equal(controller.call.mock.callCount(), 1);
+  const resumed = open(async (_url, request) => {
+    const { messages } = JSON.parse(request.body);
+    const unknown = JSON.parse(messages.at(-2).content);
+    assert.equal(unknown.dispatched, 'unknown');
+    return reply('Recovered');
+  });
+  await resumed.tasks.ready;
+  assert.deepEqual(controller.restoreSidebar.mock.calls[0].arguments, [input.owner, grant]);
+  assert.equal(alarms.create.mock.callCount(), 1);
+  await resumed.tasks.onAlarm(alarm);
+  await setImmediate();
+  assert.equal(controller.call.mock.callCount(), 2);
+  assert.equal(controller.call.mock.calls[1].arguments[1], 'browser_list_tabs');
+  assert.equal(fetch.mock.callCount(), 1);
+  const [record] = await resumed.history.list();
+  assert.equal(record.outcome, 'completed');
+  assert.deepEqual(
+    record.steps.map(({ outcome }) => outcome),
+    ['unknown', 'completed'],
+  );
+  assert.equal(resumed.tasks.state(7).messages.at(-1).text, 'Recovered');
+});
+
+test('Stop and Clear abort the background work and preserve its outcome', async (t) => {
+  const { open } = fixture(t);
+  const { tasks, history } = open(
+    (_url, { signal }) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      }),
+  );
+  await tasks.restore();
+  await tasks.start(input);
+  await setImmediate();
+  tasks.stop();
+  await setImmediate();
+  assert.equal((await history.list())[0].outcome, 'stopped');
+  assert.deepEqual(tasks.state(7).messages.at(-1), { role: 'error', text: 'Run stopped.' });
+  await tasks.start(input);
+  await setImmediate();
+  await tasks.clear(7);
+  assert.equal(tasks.state(7), undefined);
+  assert.equal((await history.list())[0].outcome, 'stopped');
+});
+
+test('missing model or a failed task checkpoint never dispatches model work', async (t) => {
+  const { open, storage } = fixture(t, { ainsepModel: undefined });
+  const fetch = t.mock.fn(async () => reply('Unexpected'));
+  const { tasks, history } = open(fetch);
+  await tasks.restore();
+  await assert.rejects(tasks.start(input), /Choose a model/);
+  storage.session.values.ainsepModel = model;
+  storage.session.set.mock.mockImplementationOnce(async () => {
+    throw new Error('Storage full');
+  });
+  await assert.rejects(tasks.start(input), /Storage full/);
+  assert.equal(tasks.state(7).running, false);
+  assert.equal((await history.list())[0].outcome, 'failed');
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test('a model change during suspension fails the old task without sending its history to the new endpoint', async (t) => {
+  const { open, storage } = fixture(t);
+  const original = open(() => new Promise(() => {}));
+  await original.tasks.restore();
+  await original.tasks.start(input);
+  storage.session.values.ainsepModel = { ...model, endpoint: 'https://another.test/model' };
+  const fetch = t.mock.fn(async () => reply('Unexpected'));
+  const resumed = open(fetch);
+  await resumed.tasks.restore();
+  await setImmediate();
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.equal((await resumed.history.list())[0].result, 'The model settings changed. Start a new task.');
+});
+
+test('restoration reconciles a terminal history write and retries unfinished finalization', async (t) => {
+  const { open, storage, controller } = fixture(t);
+  const rollback = open(() => new Promise(() => {}));
+  await rollback.tasks.restore();
+  await assert.rejects(rollback.tasks.start({ ...input, prompt: '' }), /Enter a task prompt/);
+  await rollback.tasks.start(input);
+  const { run } = storage.session.values[key][7];
+  run.final = { outcome: 'completed', result: 'Already answered' };
+
+  const fetch = t.mock.fn(async () => reply('Unexpected'));
+  storage.local.set.mock.mockImplementationOnce(async () => {
+    throw new Error('Temporarily unavailable');
+  });
+  const resumed = open(fetch);
+  await resumed.tasks.restore();
+  await setImmediate();
+  assert.equal((await resumed.history.list())[0].outcome, 'running');
+  await resumed.tasks.onAlarm(alarm);
+  await setImmediate();
+  assert.equal((await resumed.history.list())[0].result, 'Already answered');
+  assert.equal(fetch.mock.callCount(), 0);
+
+  storage.session.values[key][7].run = run;
+  const reopened = open(fetch);
+  await reopened.tasks.restore();
+  assert.equal(reopened.tasks.state(7).running, false);
+  assert.equal(controller.restoreSidebar.mock.callCount(), 1, 'a finalized task does not restore tab grants');
+});
+
+test('restoration shows a finished transcript without starting a new run', async (t) => {
+  const messages = [{ role: 'assistant', text: 'Finished reply' }];
+  const { open, controller } = fixture(t, { ainsepSidebarTasks: { 7: { messages, history: [] } } });
+  const { tasks } = open();
+  await tasks.restore();
+  assert.deepEqual(tasks.state(7).messages, messages);
+  assert.equal(controller.connect.mock.callCount(), 0);
+});
+
+test('Stop during startup cancels the reserved task before dispatch and alarms do not pick it up early', async (t) => {
+  const { open, storage } = fixture(t);
+  const original = storage.session.get;
+  const config = Promise.withResolvers();
+  const fetch = t.mock.fn(async () => reply('Not expected'));
+  const { tasks, history } = open(fetch);
+  await tasks.restore();
+  storage.session.get = (key) => (key === 'ainsepModel' ? config.promise : original(key));
+  const begun = tasks.start(input);
+  await assert.rejects(tasks.start(input), /already has a running task/);
+  assert.equal(tasks.owner(7), input.owner);
+  assert.equal(tasks.hasOwner(input.owner), true);
+  await tasks.onAlarm(alarm);
+  tasks.stop();
+  config.resolve({ ainsepModel: model });
+  await begun;
+  await setImmediate();
+  assert.equal((await history.list())[0].outcome, 'stopped');
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test('Clear also settles a startup that fails before creating a run', async (t) => {
+  const { open, storage } = fixture(t);
+  const { tasks } = open();
+  await tasks.restore();
+  const config = Promise.withResolvers();
+  storage.session.get = () => config.promise;
+  const started = tasks.start(input);
+  const failed = assert.rejects(started, /Storage unavailable/);
+  const cleared = tasks.clear(7);
+  config.reject(new Error('Storage unavailable'));
+  await Promise.all([failed, cleared]);
+  assert.equal(tasks.owner(7), undefined);
+  assert.equal(tasks.state(7), undefined);
+});
+
+test('steps appear during the run and history storage failure cannot interrupt a completed tool', async (t) => {
+  const { open, storage, controller } = fixture(t);
+  const waiting = Promise.withResolvers();
+  const fetch = t.mock.fn(async () => reply('Finished'));
+  fetch.mock.mockImplementationOnce(async () =>
+    reply('Running', [tool('browser_snapshot', { tabId: 9 }), tool('browser_list_tabs')]),
+  );
+  controller.call.mock.mockImplementationOnce(() => waiting.promise, 1);
+  const { tasks, history } = open(fetch);
+  await tasks.restore();
+  await tasks.start(input);
+  await setImmediate();
+  const [running] = await history.list();
+  assert.equal(running.outcome, 'running');
+  assert.deepEqual(running.steps, [{ name: 'browser_snapshot', tabId: 9, outcome: 'completed' }]);
+  storage.local.set.mock.mockImplementationOnce(async () => {
+    throw new Error('Temporary storage failure');
+  });
+  waiting.resolve({ tabs: [] });
+  await setImmediate();
+  const [finished] = await history.list();
+  assert.equal(finished.outcome, 'completed');
+  assert.equal(finished.steps.length, 2);
+  assert.equal(controller.call.mock.callCount(), 2);
+});

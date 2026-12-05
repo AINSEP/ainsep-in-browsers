@@ -14,8 +14,8 @@ const annotations = (readOnlyHint) => ({
 });
 
 export const nativeHostName = 'com.ainsep.browser';
-// Bridge 11 accepts network details, CSS selectors and session-wide task controls.
-export const bridgeVersion = 11;
+// Bridge 12 includes tab-wide network details and sidebar task results.
+export const bridgeVersion = 12;
 export const ainsepVersion = '0.7.0';
 // Leave room for screenshot metadata and the MCP envelope in the shared message budget.
 export const maxImageBytes = 128_000;
@@ -338,7 +338,7 @@ export const tools = [
   },
   {
     name: 'browser_network',
-    description: 'List requests made by pages of the shared site, newest last, with method, status, type and timing. Set detail to true before reproducing a request to collect redacted same-origin headers and JSON or URL-encoded bodies. Later detail reads include available payloads. urlPattern matches a literal part of the URL.',
+    description: 'List requests made by pages of the shared site, newest last, with method, status, type and timing. Set detail to true before reproducing a request to collect redacted headers across origins and JSON or URL-encoded bodies. Later detail reads include available payloads. urlPattern matches a literal part of the URL.',
     inputSchema: body({ tabId, urlPattern: logFilter, limit: logLimit, clear: { type: 'boolean' }, detail: { type: 'boolean' } }, ['tabId']),
     annotations: annotations(true),
   },

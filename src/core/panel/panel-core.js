@@ -1,6 +1,6 @@
 import { maxAttachmentBytes } from '../../protocol/limits.js';
 import { permissionOrigin } from '../urls.js';
-import { providerDefaults, providerUrl, runAssistant } from '../providers.js';
+import { providerDefaults, providerUrl } from '../providers.js';
 import { bindWorkflowPanel } from './workflow-panel.js';
 import { bindPanelTabs, readElements, renderStatus, renderTab, selectPane } from './panel-render.js';
 import { withBrowserDeadline } from '../browser-deadline.js';
@@ -18,14 +18,15 @@ let makeId;
 let schedule;
 let modelEdited = false;
 let windowId;
+let windowLookup;
 let port;
 let view;
 let snapshotTab;
 let refreshTimer;
 let refreshing = false;
 let refreshQueued = false;
-let currentRun;
-let history = [];
+let starting = false;
+let renderedMessages = [];
 let config;
 const pending = new Map();
 const $ = (id) => document.getElementById(id);
@@ -54,7 +55,22 @@ function connect() {
   return channel;
 }
 
+function identifyWindow() {
+  // Model settings can load before the first state refresh. Chat writes and reads must use the same window.
+  windowLookup ??= deadline(ports.ui.currentWindow(), 'The browser window did not respond.')
+    .then((current) => {
+      if (!Number.isInteger(current?.id) || current.id < 1)
+        throw new Error('AINSEP could not identify this browser window.');
+      windowId = current.id;
+    })
+    .finally(() => {
+      windowLookup = undefined;
+    });
+  return windowLookup;
+}
+
 async function send(type, fields = {}, signal) {
+  if (windowId === undefined) await identifyWindow();
   signal?.throwIfAborted();
   port ??= connect();
   const channel = port;
@@ -126,6 +142,7 @@ function render(next) {
     notice,
   });
   syncTaskPrompts();
+  renderChat(next.chat);
   renderTaskButton();
   renderStatus(next, { $, document, elements });
   workflowPanel.render(next);
@@ -144,12 +161,7 @@ async function refreshState() {
   refreshing = true;
   $('retry-browser-status').disabled = true;
   try {
-    if (windowId === undefined) {
-      const current = await deadline(ports.ui.currentWindow(), 'The browser window did not respond.');
-      if (!Number.isInteger(current?.id) || current.id < 1)
-        throw new Error('AINSEP could not identify this browser window.');
-      windowId = current.id;
-    }
+    if (windowId === undefined) await identifyWindow();
     const signal = AbortSignal.timeout(6500);
     const state = await send('state', {}, signal);
     $('browser-status-error').hidden = true;
@@ -218,7 +230,7 @@ function review(approvalId, allow) {
 
 function renderTaskButton() {
   const control = $('pause-task');
-  control.hidden = !currentRun && !view?.taskPaused;
+  control.hidden = !chatBusy() && !view?.taskPaused;
   control.textContent = view?.taskPaused ? 'Resume task' : 'Pause task';
 }
 
@@ -252,7 +264,6 @@ function bindControls() {
     }
   });
   $('stop').addEventListener('click', () => {
-    currentRun?.abort();
     visualPanel?.stop();
     send('stop').catch(notice);
   });
@@ -375,11 +386,10 @@ async function saveModel(event) {
     const url = providerUrl(next.provider, next.endpoint, next.model);
     const granted = await ports.permissions.request({ origins: [permissionOrigin(url)] });
     if (!granted) throw new Error('The browser did not grant access to the model endpoint.');
-    currentRun?.abort();
+    await send('clear-chat');
     await ports.storage.session.set({ ainsepModel: next });
     config = next;
-    history = [];
-    elements.messages.replaceChildren();
+    resetChat();
     switchPane($('chat-tab'));
     elements.prompt.focus();
     syncMessages();
@@ -398,29 +408,60 @@ function message(role, text) {
   syncMessages();
 }
 
+function chatBusy() {
+  return starting || Boolean(view?.chat?.running);
+}
+
 function syncMessages() {
-  elements.clear.disabled = Boolean(currentRun) || !elements.messages.childElementCount;
+  elements.clear.disabled = chatBusy() || !elements.messages.childElementCount;
   elements.messages.scrollTop = elements.messages.scrollHeight;
+}
+
+function renderChat(chat) {
+  const messages = chat?.messages ?? [];
+  const oldMessagesChanged = renderedMessages.some(
+    (entry, index) => entry.text !== messages[index]?.text || entry.role !== messages[index]?.role,
+  );
+  if (oldMessagesChanged) {
+    elements.messages.replaceChildren();
+    renderedMessages = [];
+  }
+  for (const { role, text } of messages.slice(renderedMessages.length)) message(role, text);
+  renderedMessages = messages;
+  elements.send.disabled = chatBusy();
+  syncMessages();
+  if (chatBusy()) {
+    const tool = chat?.tool;
+    elements.chatStatus.textContent = tool
+      ? tool.slice('browser_'.length).replaceAll('_', ' ')
+      : 'Waiting for the model…';
+  } else if (config) {
+    elements.chatStatus.textContent = `Model: ${config.model}`;
+  }
+}
+
+function resetChat() {
+  renderedMessages = [];
+  elements.messages.replaceChildren();
+  syncMessages();
+  queueRefresh();
 }
 
 function bindMessages() {
   $('clear').addEventListener('click', () => {
-    if (currentRun) return;
-    history = [];
-    elements.messages.replaceChildren();
-    syncMessages();
+    if (!chatBusy()) send('clear-chat').then(resetChat).catch(notice);
   });
   elements.prompt.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
     event.preventDefault();
-    if (!currentRun && !event.repeat) $('prompt-form').requestSubmit();
+    if (!chatBusy() && !event.repeat) $('prompt-form').requestSubmit();
   });
   $('prompt-form').addEventListener('submit', sendPrompt);
 }
 
 async function sendPrompt(event) {
   event.preventDefault();
-  if (currentRun) return;
+  if (chatBusy()) return;
   notice();
   if (!config) {
     switchPane($('credentials-tab'));
@@ -430,43 +471,19 @@ async function sendPrompt(event) {
   }
   const prompt = elements.prompt.value.trim();
   if (!prompt) return;
-  elements.prompt.value = '';
-  message('user', prompt);
-  currentRun = new AbortController();
-  const { signal } = currentRun;
-  elements.send.disabled = true;
-  elements.clear.disabled = true;
+  starting = true;
+  renderChat(view?.chat);
   renderTaskButton();
-  elements.chatStatus.textContent = 'Waiting for the model…';
-  await runPrompt(prompt, signal);
-  currentRun = undefined;
-  renderTaskButton();
-  elements.send.disabled = false;
-  syncMessages();
-  elements.chatStatus.textContent = config?.model ?? '';
-}
-
-async function runPrompt(prompt, signal) {
-  const taskId = await send('begin-task', { prompt }, signal).catch(() => undefined);
-  let outcome = 'completed';
   try {
-    history = await runAssistant(ports, {
-      config,
-      prompt,
-      history,
-      signal,
-      beforeStep: () => send('wait-task', {}, signal),
-      call: (name, args) => send('call', { name, args, ...(taskId && { taskId }) }, signal),
-      onText: (text) => message('assistant', text),
-      onTool: (name) => {
-        elements.chatStatus.textContent = name.replace(/^browser_/, '').replaceAll('_', ' ');
-      },
-    });
+    await send('start-chat', { prompt });
+    elements.prompt.value = '';
   } catch (error) {
-    outcome = signal.aborted ? 'stopped' : 'failed';
-    message('error', signal.aborted ? 'Run stopped.' : error.message);
+    notice(error);
   } finally {
-    if (taskId) await send('finish-task', { taskId, outcome }).catch(notice);
+    starting = false;
+    renderChat(view?.chat);
+    renderTaskButton();
+    queueRefresh();
   }
 }
 

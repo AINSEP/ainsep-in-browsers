@@ -1,7 +1,7 @@
 import { headerValue, redactBody, redactHeaders, unavailableBody } from '../core/network-details.js';
 
 export function describeRequest(state, request, event) {
-  if (!state.detailed || !event.request.headers || !event.request.url.startsWith(`${request.entry.origin}/`)) return;
+  if (!state.detailed || !event.request.headers) return;
   const { headers, postData, hasPostData } = event.request;
   request.entry.details = {
     requestHeaders: redactHeaders(headers),
@@ -38,10 +38,4 @@ export async function readResponseBody(send, { entry }, requestId) {
   } catch {
     details.responseBody = unavailableBody('browser did not retain the response body');
   }
-}
-
-export async function enableNetworkDetails(state) {
-  // Chrome applies the default body buffers when the Network domain is enabled without a size override.
-  await state.lease.send('Network.enable');
-  state.detailed = true;
 }

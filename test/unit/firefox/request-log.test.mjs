@@ -204,7 +204,7 @@ test('request details preserve response bytes while masking form fields and head
   log.stop();
 });
 
-test('request details account for browser uploads and absent streams and omit other destinations', () => {
+test('request details account for browser uploads, absent streams and cross-origin destinations', () => {
   const log = watch();
   log.state.detailed = true;
   log.onBeforeSendHeaders.emit({ requestId: 'unknown' });
@@ -222,7 +222,12 @@ test('request details account for browser uploads and absent streams and omit ot
   assert.deepEqual(json.details.requestBody, { format: 'json', body: { note: 'ok' } });
   assert.deepEqual(upload.details.requestBody, { unavailable: 'not captured' });
   assert.deepEqual(json.details.responseBody, { unavailable: 'response stream is unavailable' });
-  assert.equal(foreign.details, undefined);
+  assert.deepEqual(foreign.details, {
+    requestHeaders: {},
+    requestBody: { unavailable: 'not captured' },
+    responseHeaders: {},
+    responseBody: { unavailable: 'response stream is unavailable' },
+  });
   log.stop();
 });
 

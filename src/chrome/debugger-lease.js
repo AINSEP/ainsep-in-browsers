@@ -115,9 +115,9 @@ function createLease(api, session, { kind, signal, cleanup, onClose }) {
     signal?.throwIfAborted();
     if (closed || session.ended) throw new Error(endedMessage);
   }
-  function send(method, params) {
+  function send(method, params, sessionId = undefined) {
     check();
-    return api.debugger.sendCommand(target, method, params);
+    return api.debugger.sendCommand(sessionId ? { ...target, sessionId } : target, method, params);
   }
   async function open() {
     try {

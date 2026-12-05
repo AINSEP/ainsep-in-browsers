@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { sidebarCheckpoint, restoreSidebar } from '../../../../src/core/controller/sidebar-session.js';
+
+const origin = 'https://fixture.test';
+const owner = 'panel:run';
+const handoff = { id: 'handoff', reason: 'manual' };
+const grant = { tabId: 7, origin, refs: [['ref', { documentId: 'page' }]], embeds: [], files: [], handoff };
+
+function context(onChange = () => {}) {
+  return {
+    tabs: new Map(),
+    approvals: new Map(),
+    clients: new Map([[owner, 'Sidebar']]),
+    activity: [],
+    requests: new Map(),
+    taskPauses: new Map(),
+    browser: {
+      tab: async (id) => ({ id, url: id === 9 ? 'https://replacement.test' : origin }),
+      hasAccess: async () => true,
+    },
+    now: () => 1,
+    onChange,
+  };
+}
+
+test('restore rechecks each tab and reconstructs handoff and pause without inheriting unrelated shares', async () => {
+  const restored = context();
+  restored.tabs.set(6, { owner: 'another' });
+  await restoreSidebar(restored, owner, {
+    paused: true,
+    grants: [grant, { ...grant, handoff: undefined, tabId: 8 }, { ...grant, tabId: 9 }],
+  });
+  assert.deepEqual([...restored.tabs.keys()], [6, 7, 8]);
+  assert.equal(restored.tabs.get(7).handoff, handoff);
+  assert.ok(restored.tabs.get(7).handoffWait.promise instanceof Promise);
+  assert.equal(restored.tabs.get(8).handoffWait, undefined);
+  assert.deepEqual(sidebarCheckpoint(restored, owner), {
+    paused: true,
+    grants: [grant, { ...grant, handoff: undefined, tabId: 8 }],
+  });
+});
+
+test('grant hydration does not reclaim a tab released while sharing', async () => {
+  const restored = context(() => restored.tabs.delete(grant.tabId));
+  await restoreSidebar(restored, owner, { paused: false, grants: [grant] });
+  assert.deepEqual(sidebarCheckpoint(restored, owner), { paused: false, grants: [] });
+});

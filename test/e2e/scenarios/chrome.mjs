@@ -100,10 +100,14 @@ async function openTargets(send, { manifest, extensionId, session }) {
       'the packaged Chrome service worker',
     );
   await findWorker();
-  const panelTarget = await send('Target.createTarget', {
-    url: `${origin}/${manifest.side_panel.default_path}`,
-    background: true,
-  });
+  async function openPanel() {
+    const { targetId } = await send('Target.createTarget', {
+      url: `${origin}/${manifest.side_panel.default_path}`,
+      background: true,
+    });
+    const panel = await attach(send, targetId);
+    return { ...panel, close: () => send('Target.closeTarget', { targetId }) };
+  }
   async function findPage(url) {
     const { targetId } = await runtime.waitFor(
       () => findTarget((entry) => entry.type === 'page' && entry.url === url),
@@ -113,7 +117,8 @@ async function openTargets(send, { manifest, extensionId, session }) {
   }
   return {
     findPage,
-    panel: await attach(send, panelTarget.targetId),
+    panel: await openPanel(),
+    openPanel,
     worker: async () => attach(send, (await findWorker()).targetId),
   };
 }

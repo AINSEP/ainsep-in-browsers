@@ -39,8 +39,8 @@ function watchBody(filter, request) {
   };
 }
 
-export function watchRequestDetails(webRequest, state, { entry, url, requestId, requestBody }) {
-  if (!state.detailed || !url.startsWith(`${entry.origin}/`)) return;
+export function watchRequestDetails(webRequest, state, { entry, requestId, requestBody }) {
+  if (!state.detailed) return;
   entry.details = { responseBody: unavailableBody('pending') };
   const request = state.requests.get(requestId);
   request.requestBody = requestBody;

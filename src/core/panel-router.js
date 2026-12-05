@@ -1,7 +1,10 @@
 import { withBrowserDeadline } from './browser-deadline.js';
 import { webUrl } from './urls.js';
 
-async function state({ windowId }, { browser, controller, panel, workflows, native, visual, deadline, taskHistory }) {
+async function state(
+  { windowId },
+  { browser, controller, panel, workflows, native, visual, deadline, taskHistory, tasks: sidebarTasks },
+) {
   const active = await deadline(browser.activeTab(windowId), 'The browser did not return the active tab.');
   const url = webUrl(active?.url);
   const [embeds, workflowState, companionProfile, tasks, hasSiteAccess] = await Promise.all([
@@ -19,6 +22,7 @@ async function state({ windowId }, { browser, controller, panel, workflows, nati
     companionProfile,
     hasSiteAccess,
     ...(tasks && { tasks }),
+    ...(sidebarTasks && { chat: sidebarTasks.state(windowId) }),
     visualActive: visual?.active() ?? false,
     workflows: workflowState,
   };
@@ -35,31 +39,10 @@ async function runPanelCall(id, { calls, signal }, run) {
 }
 
 async function call(request, context) {
-  const { controller, panel, capabilities, taskHistory } = context;
-  const { name, taskId } = request;
+  const { controller, panel, capabilities } = context;
+  const { name } = request;
   const args = capabilities.validateCall(name, request.args);
-  const invoke = (signal) => controller.call(panel, name, { args, signal });
-  if (!taskId) return runPanelCall(request.id, context, invoke);
-  return runPanelCall(request.id, context, async (signal) => {
-    let output;
-    try {
-      output = await invoke(signal);
-      return output;
-    } finally {
-      const step = { name, tabId: output?.tabId ?? args.tabId, outcome: stepOutcome(output) };
-      // Keep browser delivery and the history write independent when storage is full.
-      await taskHistory.step({ id: taskId, owner: panel, step })?.catch(() => {});
-    }
-  });
-}
-
-function stepOutcome(output) {
-  if (!output) return 'failed';
-  return output.dispatched === 'unknown' ? 'unknown' : 'completed';
-}
-
-function waitTask({ id }, context) {
-  return runPanelCall(id, context, (signal) => context.controller.waitForTask(context.panel, signal));
+  return runPanelCall(request.id, context, (signal) => controller.call(panel, name, { args, signal }));
 }
 
 function checkActiveTab(tab, request) {
@@ -69,10 +52,8 @@ function checkActiveTab(tab, request) {
 const commands = {
   state,
   call,
-  'wait-task': waitTask,
-  'begin-task': ({ prompt }, { panel, taskHistory }) => taskHistory.begin({ owner: panel, prompt }),
-  'finish-task': ({ taskId, outcome }, { panel, taskHistory }) =>
-    taskHistory.finish({ id: taskId, owner: panel, outcome }),
+  'start-chat': ({ windowId, prompt }, { panel, tasks }) => tasks.start({ windowId, owner: panel, prompt }),
+  'clear-chat': ({ windowId }, { tasks }) => tasks.clear(windowId),
   cancel: ({ callId }, { calls }) => calls.get(callId)?.abort(),
   share: async (request, { controller, panel }) => {
     await controller.share({ ...request, panel, owner: request.owner || panel });
@@ -125,7 +106,8 @@ const commands = {
   'visual-stop': async ({ recordingId }, { visual, panel }) => {
     await visual?.stopOwned(panel, recordingId);
   },
-  stop: async (_request, { controller, workflows, visual }) => {
+  stop: async (_request, { controller, workflows, visual, tasks }) => {
+    tasks?.stop();
     controller.stop();
     await Promise.all([workflows.pause(), visual?.stopAll()]);
   },
@@ -168,8 +150,46 @@ async function handleRequest(port, request, context) {
   }
 }
 
+function registerOwner(owners, owner) {
+  owners.set(owner, (owners.get(owner) ?? 0) + 1);
+}
+
+function unregisterOwner({ controller, taskHistory, tasks, panelOwners }, owner) {
+  const remaining = panelOwners.get(owner) - 1;
+  if (remaining) {
+    panelOwners.set(owner, remaining);
+    return;
+  }
+  panelOwners.delete(owner);
+  if (!tasks?.hasOwner(owner)) {
+    controller.disconnect(owner);
+    taskHistory?.disconnect(owner);
+  }
+}
+
+function routePanelRequest(port, context, originalOwner) {
+  return async (request) => {
+    if (context.tasks) await context.tasks.ready.catch(() => {});
+    if (context.signal.aborted) return;
+    const owner = context.tasks?.owner(request.windowId);
+    if (owner && context.panel === originalOwner && owner !== originalOwner) {
+      unregisterOwner(context, originalOwner);
+      context.panel = owner;
+      registerOwner(context.panelOwners, owner);
+    }
+    return handleRequest(port, request, context);
+  };
+}
+
 export function bindPanelConnections(events, services) {
-  const { panels, newId, controller, taskHistory, visual, timers: { setTimeout, clearTimeout } = {} } = services;
+  const {
+    panels,
+    newId,
+    controller,
+    visual,
+    panelOwners = new Map(),
+    timers: { setTimeout, clearTimeout } = {},
+  } = services;
   const deadline = (promise, message) => withBrowserDeadline(promise, message, { setTimeout, clearTimeout });
   events.onPanelConnect((port) => {
     const panel = `panel:${newId()}`;
@@ -181,15 +201,15 @@ export function bindPanelConnections(events, services) {
       port.disconnect();
       return;
     }
+    const context = { ...services, panelOwners, deadline, panel, calls, signal: abort.signal };
+    registerOwner(panelOwners, panel);
     panels.add(port);
     port.onClose(() => {
       panels.delete(port);
       abort.abort();
-      controller.disconnect(panel);
-      taskHistory?.disconnect(panel);
-      void visual?.stopPanel(panel);
+      unregisterOwner(context, context.panel);
+      void visual?.stopPanel(context.panel);
     });
-    const context = { ...services, deadline, panel, calls, signal: abort.signal };
-    port.onMessage((request) => handleRequest(port, request, context));
+    port.onMessage(routePanelRequest(port, context, panel));
   });
 }
