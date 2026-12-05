@@ -5,7 +5,7 @@ const capabilities = {
   firefox: {
     nativeHostName: 'com.ainsep.firefox',
     toolNames: new Set([
-      'browser_request_tab', 'browser_open', 'browser_list_tabs', 'browser_release_tab', 'browser_snapshot', 'browser_element',
+      'browser_request_tab', 'browser_open', 'browser_list_tabs', 'browser_release_tab', 'browser_chat_inbox', 'browser_chat_reply', 'browser_snapshot', 'browser_element',
       'browser_find', 'browser_wait', 'browser_click', 'browser_type', 'browser_press', 'browser_scroll',
       'browser_select', 'browser_check', 'browser_navigate', 'browser_history', 'browser_tab', 'browser_batch',
       'browser_list_attachments', 'browser_upload', 'browser_download', 'browser_handoff', 'browser_verify',
@@ -124,6 +124,8 @@ export function callWorkUnits(name, args) {
 }
 
 // Connection routing belongs to the MCP process, which sees all local companions.
+export const chatTools = new Set(['browser_chat_inbox', 'browser_chat_reply']);
+
 export const companionTools = new Set(['list_connected_browsers', 'select_browser', 'switch_browser']);
 
 export function capabilityProfile(platform) {

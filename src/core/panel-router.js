@@ -53,7 +53,11 @@ const commands = {
   state,
   call,
   'start-chat': ({ windowId, prompt }, { panel, tasks }) => tasks.start({ windowId, owner: panel, prompt }),
-  'clear-chat': ({ windowId }, { tasks }) => tasks.clear(windowId),
+  'agent-chat': (request, { agentChat, native }) => agentChat.send(request, native),
+  'clear-chat': ({ windowId }, { tasks, agentChat }) => {
+    agentChat?.clear(windowId);
+    return tasks.clear(windowId);
+  },
   cancel: ({ callId }, { calls }) => calls.get(callId)?.abort(),
   share: async (request, { controller, panel }) => {
     await controller.share({ ...request, panel, owner: request.owner || panel });
@@ -106,7 +110,8 @@ const commands = {
   'visual-stop': async ({ recordingId }, { visual, panel }) => {
     await visual?.stopOwned(panel, recordingId);
   },
-  stop: async (_request, { controller, workflows, visual, tasks }) => {
+  stop: async (_request, { controller, workflows, visual, tasks, agentChat }) => {
+    agentChat?.stop();
     tasks?.stop();
     controller.stop();
     await Promise.all([workflows.pause(), visual?.stopAll()]);

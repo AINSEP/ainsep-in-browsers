@@ -83,6 +83,7 @@
  * @property {{ call: (request: object) => Promise<object> }} [shortcuts]
  * @property {{ call: (request: object) => Promise<object> }} [recording]
  * @property {{ list: () => Promise<object[]> }} [taskHistory]
+ * @property {{ call: (request: object) => Promise<object>, step: (windowId: number, entry: object) => Promise<void> }} [agentChat]
  */
 
 export {};

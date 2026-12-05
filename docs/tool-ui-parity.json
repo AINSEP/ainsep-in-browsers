@@ -12,6 +12,14 @@
     "reason": "The sidebar shows ownership for the current tab under Settings > Current tab. It has no combined list of tabs shared with a session."
   },
   {
+    "tool": "browser_chat_inbox",
+    "ui": "Choose Connected agent (MCP) in the Chat composer and send a message. The local MCP client receives it through its inbox."
+  },
+  {
+    "tool": "browser_chat_reply",
+    "ui": "Read the connected client's reply and live steps in sidebar Chat."
+  },
+  {
     "tool": "browser_snapshot",
     "ui": "Share the tab with the sidebar and choose Settings > Current tab > Inspect to open the Page outline. Read the page directly for rendered text. The outline displays control roles and labels without the MCP element references."
   },

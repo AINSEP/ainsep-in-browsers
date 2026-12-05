@@ -62,12 +62,9 @@ async function devtools(profile) {
 }
 
 // Page functions below run inside the panel document and must stay self-contained.
-function selectTab(tabId) {
-  for (const tab of document.querySelectorAll('[role="tab"]')) {
-    const selected = tab.id === tabId;
-    tab.setAttribute('aria-selected', String(selected));
-    document.getElementById(tab.getAttribute('aria-controls')).hidden = !selected;
-  }
+function selectView(name) {
+  for (const section of document.querySelectorAll('main > section')) section.hidden = section.id !== `pane-${name}`;
+  document.getElementById('activity-tab').setAttribute('aria-pressed', String(name === 'activity'));
 }
 
 function setCompanion({ state, status, action }) {
@@ -78,17 +75,39 @@ function setCompanion({ state, status, action }) {
   connect.disabled = false;
 }
 
-function addMessages(messages) {
-  for (const [role, text] of messages) {
-    const entry = document.createElement('div');
-    entry.className = 'message';
-    entry.dataset.role = role;
-    entry.textContent = text;
-    document.getElementById('messages').append(entry);
+function addChat() {
+  const messages = document.getElementById('messages');
+  const entry = (role, text) => {
+    const row = document.createElement('div');
+    row.className = 'message';
+    row.dataset.role = role;
+    row.textContent = text;
+    return row;
+  };
+  const steps = document.createElement('div');
+  steps.className = 'agent-steps';
+  const name = document.createElement('span');
+  name.className = 'agent-label';
+  name.textContent = 'Workspace agent';
+  const list = document.createElement('ul');
+  for (const text of ['Opened example.com', 'Inspected the page', 'Clicked “View notes”']) {
+    const step = document.createElement('li');
+    step.textContent = text;
+    list.append(step);
   }
-  document.getElementById('clear').disabled = false;
-  document.getElementById('chat-share').textContent = 'Tab shared';
-  document.getElementById('chat-status').textContent = 'Model: example-model';
+  steps.append(name, list);
+  messages.append(
+    entry('user', 'Open my notes and tell me what’s next.'),
+    steps,
+    entry('assistant', 'Your next task is to review the meeting notes and send feedback.'),
+  );
+  document.getElementById('model-label').textContent = 'Connected agent (MCP)';
+}
+
+function showToast() {
+  document.getElementById('notice-message').textContent = 'Choose a model before sending a message.';
+  document.getElementById('notice-keys').hidden = false;
+  document.getElementById('notice').hidden = false;
 }
 
 function addActivity(entries) {
@@ -116,36 +135,26 @@ function fillCurrentTab({ title, origin, badge }) {
 
 const connected = { state: 'connected', status: 'Connected', action: 'Disconnect companion' };
 const scenes = {
-  idle: [[setCompanion, { state: 'off', status: 'Disconnected', action: 'Connect companion' }]],
-  chat: [
-    [setCompanion, connected],
-    [
-      addMessages,
-      [
-        ['user', 'Which tab is shared?'],
-        ['assistant', 'One tab is shared: Example notes on https://example.com.'],
-        ['error', 'The model endpoint did not respond.'],
-      ],
-    ],
-  ],
-  activity: [
-    [setCompanion, connected],
-    [selectTab, 'activity-tab'],
+  idle: [],
+  'chat-with-steps': [[addChat]],
+  history: [
+    [selectView, 'activity'],
     [
       addActivity,
       [
-        ['10:42:08 AM', 'MCP session clicked “Save note”'],
-        ['10:41:55 AM', 'Tab shared with MCP session'],
+        ['10:42:08 AM', 'Workspace agent clicked “Save note”'],
+        ['10:41:55 AM', 'Tab shared with Workspace agent'],
         ['10:40:12 AM', 'Released example.com'],
       ],
     ],
   ],
   settings: [
-    [setCompanion, { state: 'pending', status: 'Connecting…', action: 'Disconnect companion' }],
-    [selectTab, 'settings-tab'],
+    [selectView, 'settings'],
+    [setCompanion, connected],
     [fillCurrentTab, { title: 'Example notes', origin: 'https://example.com', badge: 'AINSEP sidebar' }],
   ],
-  key: [[selectTab, 'credentials-tab']],
+  keys: [[selectView, 'credentials']],
+  toast: [[showToast]],
 };
 
 async function capture(page, { scene, scheme }) {

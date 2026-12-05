@@ -347,16 +347,15 @@ try {
   await retry(() => panel(`(async () => {
     const title = document.querySelector('#tab-title')?.textContent;
     if (title === 'Ainsep fixture') return true;
-    const notice = document.querySelector('#notice')?.textContent;
+    const notice = document.querySelector('#notice-message')?.textContent;
     const active = await chrome.tabs.query({ active: true });
     throw new Error(JSON.stringify({ title, notice, active: active.map(tab => ({ title: tab.title, url: tab.url })) }));
   })()`), 'current tab in the sidebar');
   assert.equal(await panel(`!document.querySelector('#pane-chat').hidden
-    && document.querySelector('#pane-settings').hidden && document.querySelector('#pane-credentials').hidden
-    && document.querySelector('#chat-tab').getAttribute('aria-selected') === 'true'`), true);
-  await panel("document.querySelector('#chat-share').click()", true);
+    && document.querySelector('#pane-settings').hidden && document.querySelector('#pane-credentials').hidden`), true);
+  await panel("document.querySelector('#add-tab').click(); document.querySelector('#chat-share').click()", true);
   await retry(() => panel(`(() => {
-    const notice = document.querySelector('#notice').textContent;
+    const notice = !document.querySelector('#notice').hidden && document.querySelector('#notice-message').textContent;
     if (notice) throw new Error(notice);
     return document.querySelector('#tab-badge').textContent === 'Ainsep sidebar';
   })()`), 'tab share');
@@ -379,7 +378,7 @@ try {
     document.querySelector('#model-form').requestSubmit();
   })()`, true);
   await retry(() => panel(`!document.querySelector('#pane-chat').hidden && document.querySelector('#pane-credentials').hidden
-    && document.querySelector('#chat-status').textContent === 'Model: fixture'`), 'model configuration and return to Chat');
+    && document.querySelector('#model-label').textContent.includes('fixture')`), 'model configuration and return to Chat');
   await panel(`(() => {
     document.querySelector('#prompt').value = 'Which tab is shared?';
     document.querySelector('#prompt-form').requestSubmit();
@@ -656,6 +655,8 @@ try {
   const hosts = dirname(plan.manifest);
   const socketDir = directory + '/ipc';
   await retry(() => panel(`document.querySelector('#connection-status').textContent === 'Companion not installed'
+    && document.querySelector('#connection-message').textContent === 'Companion not installed'
+    && document.querySelector('#install-command').textContent.includes(${JSON.stringify(extensionId)})
     && !document.querySelector('#companion-install-command').hidden
     && document.querySelector('#companion-install-command').textContent === 'node src/companion/ainsep.mjs install YOUR_EXTENSION_ID'
     && document.querySelector('#connect').textContent === 'Disconnect companion'`),
@@ -689,7 +690,7 @@ try {
   assert.ok(openedSite?.opened && openedSite.shared && openedSite.grouped);
   const agentGroup = await panel(`chrome.tabs.get(${openedSite.tabId}).then(({ groupId }) => chrome.tabGroups.get(groupId))`);
   assert.equal(agentGroup.color, 'yellow');
-  assert.match(agentGroup.title, /^AINSEP · MCP session/);
+  assert.match(agentGroup.title, /^AINSEP · example-mcp-client/);
   await retry(async () => {
     const result = await tool('browser_list_tabs');
     return result.structuredContent.tabs.some(({ tabId, url }) => tabId === openedSite.tabId && url === otherSite + '/');
@@ -704,15 +705,15 @@ try {
   assert.equal(written.structuredContent.conditionMet, true);
   const closed = await tool('browser_tab', { tabId: openedSite.tabId, action: 'close' });
   assert.equal(closed.structuredContent.disposed, true);
-  await panel("document.querySelector('#chat-tab').click()");
+  await panel("document.querySelector('#back-chat').click()");
   await page("globalThis.titleNoise = setInterval(() => { document.title = 'Ainsep fixture ' + performance.now(); }, 20); true");
   assert.equal((await tool('browser_request_tab')).structuredContent.status, 'waiting_for_user');
   await retry(() => panel(`!document.querySelector('#task-prompts').hidden && !document.querySelector('#share-request').hidden
-    && !document.querySelector('#pane-chat').hidden && document.querySelector('#requests button')?.textContent.includes('MCP session')`),
+    && !document.querySelector('#pane-chat').hidden && document.querySelector('#requests button')?.textContent.includes('example-mcp-client')`),
   'first external tab request in Chat during page updates', 40);
   await page("clearInterval(globalThis.titleNoise); document.title = 'Ainsep fixture'; true");
   await panel("document.querySelector('#requests button').click()", true);
-  await retry(() => panel("document.querySelector('#tab-badge').textContent.startsWith('MCP session')"), 'share with external client');
+  await retry(() => panel("document.querySelector('#tab-badge').textContent.includes('example-mcp-client')"), 'share with external client');
   const indicator = 'html > div[aria-hidden="true"]';
   const hasIndicator = () => page(`Boolean(document.querySelector(${JSON.stringify(indicator)}))`);
   await retry(hasIndicator, 'indicator on the shared tab');
@@ -911,7 +912,7 @@ try {
   assert.equal((await tool('browser_request_tab')).structuredContent.status, 'waiting_for_user');
   await retry(() => panel("!document.querySelector('#share-request').hidden"), 'a new share request after reconnecting');
   await panel("document.querySelector('#requests button').click()", true);
-  await retry(() => panel("document.querySelector('#tab-badge').textContent.startsWith('MCP session')"), 'tab shared after reconnect');
+  await retry(() => panel("document.querySelector('#tab-badge').textContent.includes('example-mcp-client')"), 'tab shared after reconnect');
 
   const preRestartHost = Number(await readFile(hostPidFile, 'utf8'));
   if (coverageFile) await client.recordCoverage();

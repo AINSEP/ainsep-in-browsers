@@ -1,6 +1,8 @@
+import { chatTools } from '../../protocol/capabilities.js';
 import { validateCall } from '../../protocol/tools.js';
 import { safeUrl } from '../urls.js';
 import { act, changeTab, history, navigate, scroll } from './actions.js';
+import { noteAgentStep } from './agent-steps.js';
 import { withAgentGlowActivity } from './agent-glow.js';
 import { batch, fillFields, fillForm } from './composite.js';
 import { evaluate, readConsole, readNetwork } from './devtools.js';
@@ -60,17 +62,37 @@ export async function call(
 ) {
   if (!context.clients.has(owner) || signal?.aborted) throw new Error('The session is disconnected.');
   const input = validateCall(name, args);
+  if (chatTools.has(name)) return callChat(context, owner, { name, input, signal });
   if (isTaskControl(name, input)) {
     return setTaskPaused(context, owner, input.action === 'pause_task');
   }
   if (context.taskPauses.has(owner)) await waitForTask(context, owner, signal);
-  if (name === 'browser_history' && input.action === 'list_tasks') {
-    const tasks = await context.taskHistory?.list();
-    if (!tasks) throw new Error('Sidebar task history is unavailable.');
-    return { tasks, untrustedPageContent: true };
-  }
-  if (serviceTools.has(name)) return callService(context, owner, { name, input, signal });
-  return dispatchCall(context, owner, { name, input, signal, checkpoint, upload });
+  return callReadyTool(context, owner, { name, input, signal, checkpoint, upload });
+}
+
+function callReadyTool(context, owner, request) {
+  const { name, input } = request;
+  if (name === 'browser_history' && input.action === 'list_tasks') return savedTasks(context.taskHistory);
+  if (!input.selector) noteAgentStep(context, owner, request);
+  if (serviceTools.has(name)) return callService(context, owner, request);
+  return dispatchCall(context, owner, request);
+}
+
+async function savedTasks(history) {
+  const tasks = await history?.list();
+  if (!tasks) throw new Error('Sidebar task history is unavailable.');
+  return { tasks, untrustedPageContent: true };
+}
+
+function callChat(context, owner, request) {
+  if (!context.agentChat || !owner.startsWith('agent:'))
+    throw new Error('Sidebar chat tools are only available to connected MCP clients.');
+  return context.agentChat.call({
+    ...request,
+    owner,
+    agent: context.clients.get(owner),
+    signal: request.signal ?? new AbortController().signal,
+  });
 }
 
 function isTaskControl(name, input) {
@@ -100,7 +122,7 @@ async function dispatchCall(context, owner, { name, input, signal, checkpoint, u
     case 'browser_request_tab':
       return requestTab(context, owner);
     case 'browser_open':
-      return openSite(context, owner, { input: /** @type {{url: string}} */ (input), signal });
+      return openAgentSite(context, owner, { input: /** @type {{url: string}} */ (input), signal });
     case 'browser_list_tabs':
       return listTabs(context, owner);
     case 'browser_release_tab':
@@ -109,6 +131,14 @@ async function dispatchCall(context, owner, { name, input, signal, checkpoint, u
       return { released: true };
   }
   return callOnTab(context, owner, { name, input, signal, checkpoint, upload });
+}
+
+async function openAgentSite(context, owner, request) {
+  const result = await openSite(context, owner, request);
+  if (result.shared) {
+    noteAgentStep(context, owner, { name: 'browser_open', input: { tabId: result.tabId, url: result.url } });
+  }
+  return result;
 }
 
 async function listTabs(context, owner) {
@@ -152,6 +182,7 @@ async function dispatchTargetedTool(context, owner, request) {
   const { name, input } = request;
   if (!input.selector) return dispatchTabTool(context, owner, request);
   const match = await resolveSelector(context, owner, request);
+  noteAgentStep(context, owner, { name, input: { ...input, ref: match.ref } });
   if (name === 'browser_find') {
     return { tabId: input.tabId, matches: [match], best: match, untrustedPageContent: true, omitted: false };
   }

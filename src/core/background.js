@@ -3,6 +3,7 @@ import { createNativeCompanion } from './native-companion.js';
 import { createWorkflows } from './workflows.js';
 import { createTaskHistory } from './task-history.js';
 import { createSidebarTasks } from './sidebar-tasks.js';
+import { createAgentChat } from './agent-chat.js';
 import { bindPanelConnections } from './panel-router.js';
 
 function reportWorkflowAlarmError(error) {
@@ -71,6 +72,10 @@ function createBackgroundController(ports, options, services) {
       ...ports,
       dialogs,
       taskHistory,
+      agentChat: {
+        call: (request) => services.agentChat.call(request),
+        step: (windowId, entry) => services.agentChat.step(windowId, entry),
+      },
       shortcuts: { call: (input) => services.workflows.shortcut(input) },
       recording: ports.recording && { call: (input) => services.visual.call(input) },
     },
@@ -80,7 +85,10 @@ function createBackgroundController(ports, options, services) {
         notify();
         void services.tasks?.checkpoint()?.catch(reportTaskError);
       },
-      onDisconnect: (owner) => services.visual?.disconnect?.(owner),
+      onDisconnect: (owner) => {
+        services.visual?.disconnect?.(owner);
+        services.agentChat.disconnect(owner);
+      },
       onOperation: (event) => services.workflows.record(event),
       onInvalidated: (tabId, reason) =>
         invalidateTab(tabId, reason, { visual: services.visual, devtools: ports.devtools, dialogs }),
@@ -111,7 +119,12 @@ export function startBackground(ports, options = {}) {
       if (!panelOwners.has(owner)) controller.disconnect(owner);
     },
   });
-  bindBackgroundEvents(events, Object.assign(services, { controller, visual, workflows, native, tasks }), dialogs);
+  const agentChat = createAgentChat(ports, { ...options, tasks, newId });
+  bindBackgroundEvents(
+    events,
+    Object.assign(services, { controller, visual, workflows, native, tasks, agentChat }),
+    dialogs,
+  );
   ui.installActionBehavior();
   workflows.restoreAlarms().catch(reportWorkflowAlarmError);
   tasks.restore().catch(reportTaskError);

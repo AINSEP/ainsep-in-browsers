@@ -50,7 +50,7 @@ function fixture(t, initial) {
 }
 
 test('background chat owns the task, records receipts and resumes a follow-up with prior messages', async (t) => {
-  const { open, controller, storage, alarms, onIdle } = fixture(t);
+  const { open, controller, storage, alarms, onIdle } = fixture(t, { ainsepModel: { ...model, effort: 'high' } });
   const modelReply = Promise.withResolvers();
   const fetch = t.mock.fn(async () => reply('Follow-up result'));
   fetch.mock.mockImplementationOnce(() => modelReply.promise);
@@ -77,6 +77,8 @@ test('background chat owns the task, records receipts and resumes a follow-up wi
   controller.call.mock.mockImplementationOnce(async () => {
     throw new Error('Tool failed');
   });
+  await tasks.append(7, { role: 'assistant', agent: 'Other agent', text: 'A separate reply' });
+  await tasks.append(7, { role: 'step', agent: 'Other agent', text: 'A separate step' });
   modelReply.resolve(
     reply('Looking up the fixture', [tool('browser_snapshot', { tabId: 9 }), tool('browser_list_tabs')]),
   );
@@ -86,6 +88,8 @@ test('background chat owns the task, records receipts and resumes a follow-up wi
     tool: undefined,
     messages: [
       { role: 'user', text: input.prompt },
+      { role: 'assistant', agent: 'Other agent', text: 'A separate reply' },
+      { role: 'step', agent: 'Other agent', text: 'A separate step' },
       { role: 'assistant', text: 'Looking up the fixture' },
       { role: 'assistant', text: 'First result' },
     ],
@@ -106,6 +110,7 @@ test('background chat owns the task, records receipts and resumes a follow-up wi
   await tasks.start({ ...input, prompt: 'Follow-up' });
   await setImmediate();
   const request = JSON.parse(fetch.mock.calls.at(-1).arguments[1].body);
+  assert.equal(request.reasoning_effort, 'high');
   assert.equal(request.messages.at(-2).content, 'First result');
   assert.equal(request.messages.at(-1).content, 'Follow-up');
   await tasks.clear(7);

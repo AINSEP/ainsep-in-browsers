@@ -1,4 +1,5 @@
 import { safeUrl, webUrl } from '../urls.js';
+import { clickReceipt, watchClickNavigation } from './click-navigation.js';
 import { ask } from './approvals.js';
 import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
 import { getShared, record, release, tabChanged } from './sessions.js';
@@ -38,29 +39,38 @@ export async function act(context, owner, toolCall) {
     signal?.throwIfAborted();
   }
   assertNoObservedDialog(dialogs, tabId);
+  const result = await dispatchAction(context, {
+    tabId,
+    entry,
+    action,
+    target,
+    signal,
+    request: { ...request, kind: 'act', signature: target.signature, text: args.text, files, requireLocalPoint },
+  });
+  if (result.dispatched !== 'unknown') recordAction(context, { tabId, action, entry, target, url, args, result });
+  return { tabId, action, ...result };
+}
+
+async function dispatchAction(context, { tabId, entry, action, target, signal, request }) {
+  const { browser, dialogs } = context;
   const opening = dialogs?.opening(tabId);
+  const navigation = watchClickNavigation(context, { tabId, action, role: target.role }, signal);
   try {
-    const dispatch = browser.runInPage(tabId, entry.documentId, {
-      ...request,
-      kind: 'act',
-      signature: target.signature,
-      text: args.text,
-      files,
-      requireLocalPoint,
-    });
+    const dispatch = browser.runInPage(tabId, entry.documentId, request);
     const result = opening ? await raceDialog(dispatch, opening) : await dispatch;
-    recordAction(context, { tabId, action, entry, target, url, args, result });
-    return { tabId, action, ...result };
+    return await clickReceipt(result, navigation);
   } catch (error) {
     if (error.name === 'PageOperationError') throw error;
-    return {
-      tabId,
-      action,
-      dispatched: 'unknown',
-      observed: 'The document stopped responding. Inspect the page before retrying.',
-    };
+    return await clickReceipt(
+      {
+        dispatched: 'unknown',
+        observed: 'The document stopped responding. Inspect the page before retrying.',
+      },
+      navigation,
+    );
   } finally {
     opening?.close();
+    navigation?.close();
   }
 }
 

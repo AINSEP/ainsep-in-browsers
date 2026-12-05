@@ -192,9 +192,10 @@ function createSessions({ controller, capabilities, lost }) {
   const uploads = createUploadStaging();
   let sessionNumber = 0;
 
-  function start(channel, owner, id) {
+  function start(channel, owner, { owner: id, label }) {
     try {
-      controller.connect(owner, `MCP session ${++sessionNumber}`);
+      const generic = `MCP session ${++sessionNumber}`;
+      controller.connect(owner, typeof label === 'string' && label.trim() || generic);
       owners.add(owner);
     } catch {
       channel.post({ type: 'session-rejected', owner: id });
@@ -212,7 +213,7 @@ function createSessions({ controller, capabilities, lost }) {
   function receive(channel, message, isCurrent) {
     const owner = `agent:${message.owner}`;
     uploads.receive(message);
-    if (message.type === 'session-start') start(channel, owner, message.owner);
+    if (message.type === 'session-start') start(channel, owner, message);
     if (message.type === 'session-end') {
       controller.disconnect(owner);
       owners.delete(owner);

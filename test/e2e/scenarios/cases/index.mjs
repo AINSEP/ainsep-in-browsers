@@ -1,4 +1,5 @@
 import { autoConnectCompanion } from './auto-connect-companion.mjs';
+import { clickNavigation, sidebarAgentChat } from './sidebar-agent-chat.mjs';
 import { batchAndFormDeadlines } from './batch-and-form-deadlines.mjs';
 import { closedShadowRoot } from './closed-shadow-root.mjs';
 import { dialogsAndLeases } from './dialogs-and-leases.mjs';
@@ -24,6 +25,8 @@ import { shortcuts } from './shortcuts.mjs';
 export const scenarios = [
   autoConnectCompanion,
   openAndClick,
+  sidebarAgentChat,
+  clickNavigation,
   crossSiteNavigation,
   pageActions,
   captureGeometry,

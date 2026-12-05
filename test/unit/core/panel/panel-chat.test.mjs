@@ -25,10 +25,12 @@ test('shows provider defaults and handles missing, invalid, denied, and saved mo
   assert.equal(ui.node('endpoint').required, true, 'Compatible providers require an endpoint');
   ui.node('prompt').value = 'Hello';
   assert.equal(ui.key('prompt', 'Enter'), false, 'Plain Enter submits the prompt');
-  assert.equal(ui.node('pane-credentials').hidden, false, 'An unconfigured chat opens the credentials pane');
-  assert.equal(ui.document.activeElement, ui.node('provider'), 'The provider field gains focus');
+  assert.equal(ui.node('pane-credentials').hidden, true, 'The toast keeps Chat open');
+  assert.equal(ui.node('notice-keys').hidden, false);
+  ui.click('notice-keys');
+  assert.equal(ui.document.activeElement, ui.node('credentials-heading'), 'The toast action opens API keys');
   assert.equal(
-    ui.text('notice'),
+    ui.text('notice-message'),
     'Choose a model before sending a message.',
     'Missing configuration explains the next step',
   );
@@ -38,19 +40,19 @@ test('shows provider defaults and handles missing, invalid, denied, and saved mo
   assert.equal(ui.node('endpoint').required, false, 'The hidden endpoint is no longer required');
 
   assert.equal(enterModel(ui, { model: ' ' }), false, 'The panel handles model form submission');
-  assert.equal(ui.text('notice'), 'Enter a model ID.', 'Invalid models are rejected before permissions');
+  assert.equal(ui.text('notice-message'), 'Enter a model ID.', 'Invalid models are rejected before permissions');
   ui.ports.permissions.request.mock.mockImplementation(async () => false);
   enterModel(ui);
   await settle();
   assert.equal(
-    ui.text('notice'),
+    ui.text('notice-message'),
     'The browser did not grant access to the model endpoint.',
     'Permission denial is surfaced',
   );
   assert.equal(ui.ports.storage.session.set.mock.callCount(), 0, 'Denied settings are never stored');
 
   ui.ports.permissions.request.mock.mockImplementation(async () => true);
-  enterModel(ui, { provider: 'gemini', endpoint: '', model: '  local-model  ', key: '  sample  ' });
+  enterModel(ui, { provider: 'gemini', endpoint: '', model: '  local-model  ', key: '  sample  ', effort: 'high' });
   await settle();
   assert.deepEqual(
     ui.ports.permissions.request.mock.calls.at(-1).arguments,
@@ -59,12 +61,12 @@ test('shows provider defaults and handles missing, invalid, denied, and saved mo
   );
   assert.deepEqual(
     ui.ports.storage.session.set.mock.calls.at(-1).arguments,
-    [{ ainsepModel: { provider: 'gemini', endpoint: '', model: 'local-model', key: 'sample' } }],
+    [{ ainsepModel: { provider: 'gemini', endpoint: '', model: 'local-model', key: 'sample', effort: 'high' } }],
     'Saved model settings are trimmed and stored in the session',
   );
   assert.equal(ui.node('pane-chat').hidden, false, 'Saving returns to chat');
   assert.equal(ui.document.activeElement, ui.node('prompt'), 'Saving focuses the chat prompt');
-  assert.equal(ui.text('chat-status'), 'Model: local-model', 'The saved model name appears in chat');
+  assert.equal(ui.text('model-label'), 'Google Gemini · local-model · High', 'The saved model name appears in chat');
   ui.node('prompt').value = '   ';
   ui.event('prompt-form', 'submit');
   assert.equal(ui.node('messages').childElementCount, 0, 'A whitespace-only prompt does not start a run');
@@ -84,8 +86,8 @@ test('tells the user when saved credentials cannot be read', async (t) => {
   });
   await settle();
   assert.equal(
-    ui.text('chat-status'),
-    'Saved model settings are unavailable. Open API key to set up Chat.',
+    ui.text('notice-message'),
+    'Saved model settings are unavailable.',
     'A storage error with no model offers setup',
   );
 });
@@ -98,7 +100,11 @@ test('restoring credentials respects an edit made while storage was loading', as
   saved.resolve({ ainsepModel: model });
   await settle();
   assert.equal(ui.node('model').value, 'unsaved-edit', 'Loading credentials preserves an in-progress edit');
-  assert.equal(ui.text('chat-status'), `Model: ${model.model}`, 'The restored model is used for chat');
+  assert.equal(
+    ui.text('model-label'),
+    `OpenAI compatible · ${model.model} · Default effort`,
+    'The restored model is used for chat',
+  );
 });
 
 for (const storageOutcome of ['saved settings', 'storage error']) {
@@ -112,7 +118,11 @@ for (const storageOutcome of ['saved settings', 'storage error']) {
     else saved.reject(new Error('Storage offline'));
     await settle();
     assert.equal(set.mock.callCount(), 1, 'The newer model was saved');
-    assert.equal(ui.text('chat-status'), 'Model: new-model', 'Late restoration leaves the new model selected');
+    assert.equal(
+      ui.text('model-label'),
+      'OpenAI compatible · new-model · Default effort',
+      'Late restoration leaves the new model selected',
+    );
   });
 }
 
@@ -173,8 +183,16 @@ test('chat sends prompts to the background and renders progress, pause, stop and
   assert.deepEqual(chatRows(ui), [
     ['user', 'What is on the tab?'],
     ['assistant', 'Looking'],
-    ['error', 'Run stopped.'],
   ]);
+  assert.equal(ui.text('notice-message'), 'Run stopped.');
+  ui.click('dismiss-notice');
+  await ui.refresh({
+    ...ui.env.state,
+    chat: {
+      messages: [{ ...messages[0], text: 'Updated prompt' }, messages[1], { role: 'error', text: 'Run stopped.' }],
+    },
+  });
+  assert.equal(ui.node('notice').hidden, true, 'A dismissed error stays dismissed when other messages change');
   assert.equal(ui.node('send').disabled, false);
   assert.equal(ui.node('pause-task').hidden, true);
   ui.click('clear');
@@ -182,7 +200,7 @@ test('chat sends prompts to the background and renders progress, pause, stop and
   assert.equal(ui.commands().at(-1).type, 'clear-chat');
   await ui.refresh({ ...ui.env.state, chat: undefined });
   assert.deepEqual(chatRows(ui), []);
-  assert.equal(ui.node('clear').disabled, true);
+  assert.equal(ui.node('send').hidden, true);
 });
 
 test('restores a completed transcript and durable task history when the sidebar reopens', async (t) => {
@@ -218,7 +236,7 @@ test('restores a completed transcript and durable task history when the sidebar 
   ui.env.respond = ({ type }) => (type === 'start-chat' ? { error: 'Storage' } : ui.defaultReply({ type }));
   prompt(ui, 'Continue after storage failure');
   await settle();
-  assert.equal(ui.text('notice'), 'Storage');
+  assert.equal(ui.text('notice-message'), 'Storage');
   assert.equal(ui.node('prompt').value, 'Continue after storage failure');
   assert.equal(ui.node('send').disabled, false);
 });
@@ -245,4 +263,89 @@ test('a prompt submitted before the first refresh uses the same window ID as the
   const state = ui.messages.find(({ type }) => type === 'state');
   assert.equal(chat.windowId, 7);
   assert.equal(state.windowId, chat.windowId, 'refresh reads the transcript from the same window scope');
+});
+
+test('the minimal header and composer expose the agent, secondary views, and dismissible notices', async (t) => {
+  const ui = await panel(t);
+  ui.env.state = { ...ui.env.state, nativeStatus: 'Connecting…' };
+  await ui.clock.run(30);
+  assert.equal(ui.node('stop').getAttribute('title'), 'Stop all');
+  assert.equal(ui.node('prompt').placeholder, 'How can I help you today?');
+  assert.equal(ui.node('panel-menu').hidden, true);
+  ui.click('more');
+  assert.equal(ui.node('panel-menu').hidden, false);
+  ui.document.dispatchEvent(new ui.window.KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+  assert.equal(ui.node('panel-menu').hidden, true);
+  assert.equal(ui.document.activeElement, ui.node('more'));
+  ui.click('more');
+  ui.click('workflows-tab');
+  assert.equal(ui.document.activeElement, ui.node('workflows-heading'));
+  assert.equal(ui.node('workflow-settings').open, true);
+  ui.click('more');
+  ui.click('credentials-tab');
+  assert.equal(ui.document.activeElement, ui.node('credentials-heading'));
+  ui.click('back-chat');
+  assert.equal(ui.node('pane-chat').hidden, false);
+  ui.click('model-picker');
+  ui.click('choose-agent');
+  prompt(ui, 'Are you connected?');
+  assert.match(ui.text('notice-message'), /Connect the companion/u);
+  ui.click('dismiss-notice');
+  ui.click('model-picker');
+  ui.click('manage-model');
+  assert.equal(ui.node('pane-credentials').hidden, false);
+  ui.click('clear');
+  await ui.refresh({ ...ui.env.state, nativeEnabled: true, nativeStatus: 'Connecting…' });
+  assert.equal(ui.node('connection-toast').hidden, true);
+  await ui.refresh({ ...ui.env.state, companionProfile: 'fixture', nativeStatus: 'Companion not installed' });
+  assert.equal(ui.text('connection-message'), 'Companion not installed');
+  assert.equal(ui.node('install-command').hidden, false);
+  assert.match(ui.text('install-command'), /ainsep.mjs install .* --profile fixture/u);
+  ui.click('dismiss-connection');
+  await ui.refresh(ui.env.state);
+  assert.equal(ui.node('connection-toast').hidden, true);
+  await ui.refresh({ ...ui.env.state, nativeStatus: 'Connected' });
+  assert.equal(ui.text('model-label'), 'Connected agent (MCP)');
+  assert.equal(ui.text('connection-message'), 'Companion connected');
+  assert.equal(ui.node('install-command').hidden, true);
+  ui.node('prompt').value = 'Look at the fixture';
+  ui.event('prompt', 'input');
+  assert.equal(ui.node('send').hidden, false);
+  ui.click('send');
+  await settle();
+  assert.equal(ui.node('send').hidden, true);
+  assert.deepEqual(ui.commands(), [{ type: 'agent-chat', prompt: 'Look at the fixture' }]);
+
+  const messages = [
+    { role: 'step', agent: 'Fixture agent', text: 'Opened fixture.test' },
+    { role: 'step', agent: 'Fixture agent', text: 'Clicked “Save”' },
+    { role: 'assistant', agent: 'Fixture agent', text: '<b>Done</b>' },
+    { role: 'step', agent: 'Another agent', text: 'Read the page' },
+  ];
+  await ui.refresh({ ...ui.env.state, chat: { messages } });
+  assert.deepEqual(
+    [...ui.document.querySelectorAll('.agent-steps')].map((node) => node.children.length),
+    [2, 2],
+  );
+  assert.equal(ui.document.querySelectorAll('.agent-steps li').length, 3);
+  assert.equal(ui.document.querySelector('#messages b'), null);
+  assert.match(ui.text('messages'), /Fixture agent.*Clicked.*<b>Done<\/b>.*Another agent/u);
+  await ui.refresh({ ...ui.env.state, nativeStatus: 'Connecting…' });
+  assert.equal(ui.text('connection-message'), 'Companion disconnected', 'A drop during reconnection is visible');
+  await ui.refresh({ ...ui.env.state, nativeStatus: 'Disconnected' });
+  assert.equal(ui.text('connection-message'), 'Companion disconnected');
+});
+
+test('provider without a required key offers API keys and remains selectable', async (t) => {
+  const saved = { provider: 'gemini', endpoint: '', model: 'fixture', effort: 'high', key: '' };
+  const ui = await panel(t, { ports: { storage: { session: { get: async () => ({ ainsepModel: saved }) } } } });
+  await ui.clock.run(30);
+  await ui.refresh({ ...ui.env.state, nativeStatus: 'Connected' });
+  assert.equal(ui.text('model-label'), 'Connected agent (MCP)', 'No key favors the companion');
+  ui.click('model-picker');
+  ui.click('choose-provider');
+  assert.equal(ui.text('model-label'), 'Google Gemini · fixture · High');
+  prompt(ui, 'Do work');
+  assert.equal(ui.text('notice-message'), 'Add an API key before sending a message.');
+  assert.equal(ui.node('notice-keys').hidden, false);
 });

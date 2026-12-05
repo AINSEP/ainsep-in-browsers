@@ -29,6 +29,7 @@ const sharedAdditions = [
   'platform/ports.js',
   // Added after the Phase 1 baseline: shared developer tool buffers and page functions.
   'core/activity-log.js',
+  'core/agent-chat.js',
   'core/bounded-text.js',
   'core/network-details.js',
   'core/page/console-hook.js',
@@ -36,6 +37,8 @@ const sharedAdditions = [
   'core/background.js',
   'core/controller/actions.js',
   'core/controller/agent-glow.js',
+  'core/controller/agent-steps.js',
+  'core/controller/click-navigation.js',
   'core/controller/approvals.js',
   'core/controller/composite.js',
   'core/controller/devtools.js',
@@ -59,6 +62,10 @@ const sharedAdditions = [
   'core/icons/48.png',
   // Phase 1.6 split the sidebar rendering out of panel-core.js.
   'core/panel/panel-render.js',
+  'core/panel/panel-navigation.js',
+  'core/panel/panel-notices.js',
+  'core/panel/panel-transcript.js',
+  'core/panel/panel-tab-tools.js',
   'core/panel/shortcut-editor.js',
   'core/shortcuts.js',
   'core/task-history.js',

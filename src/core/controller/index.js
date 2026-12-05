@@ -19,52 +19,36 @@ import {
 } from './sessions.js';
 
 /** @param {Pick<import('../ports.js').Ports, 'browser' | 'files' | 'dialogs' | 'nativeInput' | 'capture' | 'diagnostics' | 'devtools'> & import('../ports.js').AgentServices} ports */
-export function createController(
-  { browser, files, dialogs, nativeInput, capture, diagnostics, devtools, shortcuts, recording, taskHistory },
-  {
-    onChange = () => {},
-    onOperation = () => {},
-    onInvalidated = () => {},
-    onDisconnect = () => {},
-    reviewActions = false,
-    now = Date.now,
-    setTimeout: setTimer = setTimeout,
-    clearTimeout: clearTimer = clearTimeout,
-    newId = () => crypto.randomUUID(),
-  } = {},
-) {
-  const context = {
-    browser,
-    files,
-    dialogs,
-    nativeInput,
-    capture,
-    diagnostics,
-    devtools,
-    shortcuts,
-    recording,
-    taskHistory,
-    onChange,
-    onOperation,
-    onInvalidated,
-    onDisconnect,
-    reviewActions,
-    now,
-    setTimer,
-    clearTimer,
-    newId,
+export function createController(ports, options = {}) {
+  return bindController({
+    ...ports,
+    ...controllerSettings(options),
     tabs: new Map(),
     clients: new Map(),
     requests: new Map(),
     approvals: new Map(),
     busy: new Set(),
+    clickNavigations: new Map(),
     taskPauses: new Map(),
     hiddenGlow: new Map(),
     activity: [],
     paused: false,
     stopEpoch: 0,
-  };
-  return bindController(context);
+  });
+}
+
+function controllerSettings({
+  onChange = () => {},
+  onOperation = () => {},
+  onInvalidated = () => {},
+  onDisconnect = () => {},
+  reviewActions = false,
+  now = Date.now,
+  setTimeout: setTimer = setTimeout,
+  clearTimeout: clearTimer = clearTimeout,
+  newId = () => crypto.randomUUID(),
+}) {
+  return { onChange, onOperation, onInvalidated, onDisconnect, reviewActions, now, setTimer, clearTimer, newId };
 }
 
 function bindController(context) {

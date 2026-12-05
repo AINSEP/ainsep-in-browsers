@@ -23,5 +23,9 @@ test('the Chrome panel uses the browser namespace when both APIs exist', async (
   await settle();
   assert.deepEqual(browserGet.mock.calls[0].arguments, ['ainsepModel'], 'The browser API reads saved model settings');
   assert.equal(chromeGet.mock.callCount(), 0, 'The Chrome alias is unused when browser is available');
-  assert.equal(text('chat-status'), 'Model: fixture-model', 'The entry renders the restored settings');
+  assert.equal(
+    text('model-label'),
+    'Anthropic · fixture-model · Default effort',
+    'The entry renders the restored settings',
+  );
 });

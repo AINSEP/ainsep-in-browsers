@@ -14,8 +14,8 @@ const annotations = (readOnlyHint) => ({
 });
 
 export const nativeHostName = 'com.ainsep.browser';
-// Bridge 12 includes tab-wide network details and sidebar task results.
-export const bridgeVersion = 12;
+// Bridge 13 adds sidebar chat, MCP client names and click navigation receipts.
+export const bridgeVersion = 13;
 export const ainsepVersion = '0.7.0';
 // Leave room for screenshot metadata and the MCP envelope in the shared message budget.
 export const maxImageBytes = 128_000;
@@ -83,6 +83,18 @@ export const tools = [
     description: 'List the tabs shared with this session, including tabs the session opened.',
     inputSchema: body(),
     annotations: annotations(true),
+  },
+  {
+    name: 'browser_chat_inbox',
+    description: 'Receive new sidebar chat messages for the connected agent, waiting up to waitMs milliseconds (default 15000, or 0 to check immediately). Active tab context does not grant access to the tab.',
+    inputSchema: body({ waitMs: { type: 'integer', minimum: 0 } }),
+    annotations: annotations(false),
+  },
+  {
+    name: 'browser_chat_reply',
+    description: 'Post a reply in sidebar Chat. Pass a messageId from browser_chat_inbox to reply in its browser window.',
+    inputSchema: body({ messageId: id, text: query }, ['text']),
+    annotations: annotations(false),
   },
   {
     name: 'browser_snapshot',

@@ -10,8 +10,8 @@ From a source checkout, run `npm ci` and `npm run build:dev` before loading eith
 
 1. Open `chrome://extensions` and enable Developer mode.
 2. Choose **Load unpacked** and select `dist/chrome` from a checkout or `apps/chrome-extension` from the extracted portable ZIP.
-3. Choose **Open AINSEP** from the toolbar. **Chat** opens first. The companion status and **Disconnect companion** sit at the top of the sidebar, **Activity** lists recent tab shares, releases and agent actions, and the key icon opens model configuration. **Settings** holds the current tab, visual recording, workflows and the companion profile.
-4. Ask AINSEP to open a site, or switch to an existing tab and choose **Share with sidebar**. Both browser packages declare host access at installation.
+3. Choose **Open AINSEP** from the toolbar. **Chat** opens first. The **Task history** icon opens Activity. The **⋯** menu opens Settings, API keys, or Shortcuts and workflows. The native companion connects automatically when installed. Find its controls, the current tab and visual recording in Settings.
+4. Ask AINSEP to open a site, or switch to an existing tab and choose **+ → Share tab**. Both browser packages declare host access at installation.
 
 On macOS and Linux, the companion uses Node.js 22 or later. [Extension guide](docs/extension.md) · [Companion setup](docs/companion.md)
 
@@ -34,7 +34,7 @@ Set up the companion first. In each client, use the absolute path to your Node.j
 }
 ```
 
-The extension connects automatically when the native host is registered. You don’t need to open the sidebar. The agent can call `browser_open` and snapshot the returned tab immediately after it loads. To use a tab you already have, ask the agent to request it, activate the tab and choose **Share with MCP session**. For Firefox, add `"--browser", "firefox"` after `"mcp"` in the client arguments. [Client-specific setup](docs/companion.md)
+The companion connects automatically. If you turned it off, choose **Connect companion** in **⋯ → Settings → Companion**. The agent can call `browser_open` and snapshot the returned tab immediately after it loads. To use a tab you already have, ask the agent to request it, activate the tab and choose **Share with MCP session**. For Firefox, add `"--browser", "firefox"` after `"mcp"` in the client arguments. [Client-specific setup](docs/companion.md)
 
 ## Build and verify from source
 
@@ -68,7 +68,7 @@ The portable ZIP contains the unpacked packages under `apps/chrome-extension/` a
 
 If you previously installed from `apps/chrome-native-host/ainsep.mjs`, re-run `install` from `src/companion/ainsep.mjs` and update your MCP client configuration. The old entry keeps existing launchers working for one release.
 
-Chrome advertises 47 MCP tools. Firefox advertises 45 MCP tools. The packaged smoke tests exercise agent-opened tabs, prompt-free clicks, cross-site history, stale references, reconnect, and Stop.
+Chrome advertises 49 MCP tools. Firefox advertises 47 MCP tools. The packaged smoke tests exercise agent-opened tabs, prompt-free clicks, cross-site history, stale references, reconnect, and Stop.
 
 In the earlier 0.6.0 live run with a regular Chrome 158 profile and the native companion, a local MCP client discovered 32 tools. The client shared a loopback fixture, read its button, verified that Chrome delivered a trusted click after sidebar approval, and released the tab. The first share request appeared after one sidebar reopen.
 
@@ -90,6 +90,13 @@ In the earlier 0.6.0 live run with a regular Chrome 158 profile and the native c
 | Workflows | Use **Shortcuts and workflows** or `browser_shortcuts` to manage saved prompts, replay workflows, and see their latest recorded outcomes. Saved items grow to the browser storage quota. Scheduled page checks are read-only. |
 | Developer tooling | Inspect aggregate browser timing and resource categories. Chrome and Firefox evaluate JavaScript in the shared page and read console messages, uncaught exceptions, and network request metadata. Use `browser_network` with `detail: true` for redacted headers and available structured bodies across origins. |
 
-Bridge 12 adds cross-origin network details and background sidebar tasks. Reopen the sidebar to see the conversation in Chat. Activity and `browser_history` with `action: "list_tasks"` show saved task prompts, tabs, steps, outcomes and results. The companion keeps its 256 KiB message budget, chunks file transfers, and reports oversized messages or omitted compound receipts. Clients can set their own call timeouts.
+Bridge 13 adds connected-agent chat and click navigation receipts. Reopen the sidebar to see the conversation in Chat. Activity and `browser_history` with `action: "list_tasks"` show saved task prompts, tabs, steps, outcomes and results. The companion keeps its 256 KiB message budget, chunks file transfers, and reports oversized messages or omitted compound receipts. Clients can set their own call timeouts.
+
+Choose **Connected agent (MCP)** in the Chat composer to talk to a local MCP client. Its tools on shared tabs appear in Chat as steps under its name.
+
+| Tool | Behavior |
+| --- | --- |
+| `browser_chat_inbox` | Read new sidebar requests, optionally waiting `waitMs`, with message ID, text and active tab context. |
+| `browser_chat_reply` | Post text to the sidebar, using the request's `messageId` to target its window. |
 
 The browser smokes use local fixtures and local MCP clients. The Chrome smoke also exercises sidebar Chat with a mock model. [Extension tools](docs/extension.md) · [Capability audit](docs/parity.md)

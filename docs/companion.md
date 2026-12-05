@@ -11,7 +11,7 @@ The companion connects the browser's Native Messaging stream to local MCP stdio 
    node src/companion/ainsep.mjs install YOUR_EXTENSION_ID
    ```
 
-The extension connects automatically on install, update and browser startup, without opening its sidebar. If the host is not registered yet or the connection drops, the extension keeps retrying with backoff. The sidebar header shows the connection status and the install command when needed. **Disconnect companion** turns off automatic connection across restarts until you reconnect from the header. Every new MCP connection starts with its own empty set of tab grants.
+The extension connects automatically on install, update and browser startup, without opening its sidebar. If the host is not registered yet or the connection drops, it keeps retrying with backoff. The sidebar shows a toast when the status changes. Open **⋯ → Settings → Companion** to see the status and install command or to change the connection. **Disconnect companion** disables automatic connection across restarts until you reconnect. Every new MCP connection starts with its own empty set of tab grants.
 
 Append `--dry-run` to show the exact installation paths and extension ID before writing. The installer supports Google Chrome, Chromium, Chrome for Testing and Firefox on macOS and Linux. It registers only the specified extension ID and writes a user-local launcher. Rerun it if you move the checkout or change the Node executable. If your launcher points to `apps/chrome-native-host/ainsep.mjs`, re-run `install` with the command above. The old entry works for one release.
 
@@ -37,7 +37,7 @@ Firefox connects automatically after registration. Add `--browser firefox` to th
 
 ### Connect multiple browser profiles
 
-Use a different companion alias for each profile of the same browser you want to connect. Register a host for the alias. In that profile, disconnect the companion, save the alias under **Settings → External agents → Companion profile**, then re-enable the connection in the header.
+Use a different companion alias for each profile of the same browser you want to connect. Register a host for the alias. In that browser profile, use **⋯ → Settings → Companion** to disconnect, save the alias under **Companion profile**, and reconnect.
 
 ```sh
 node src/companion/ainsep.mjs install YOUR_EXTENSION_ID --profile work
@@ -67,7 +67,7 @@ claude mcp add --transport stdio ainsep -- /absolute/path/to/node "/absolute/pat
 
 ## Browser selection
 
-Register the companion for each browser profile you want to use. From a single MCP session, call `list_connected_browsers` to see the live browser targets and profile aliases in the local companion socket directory. Call `select_browser` or `switch_browser` with a browser target and, for a named connection, its profile alias. Each profile retains its own tab shares and references. When switching engines, call `tools/list` again to see the selected browser's capabilities.
+Connect AINSEP in each browser profile you want to use. From a single MCP session, call `list_connected_browsers` to see the live browser targets and profile aliases in the local companion socket directory. Call `select_browser` or `switch_browser` with a browser target and, for a named connection, its profile alias. Each profile retains its own tab shares and references. When switching engines, call `tools/list` again to see the selected browser's capabilities.
 
 After requesting a login or verification handoff, call `browser_handoff` with `action: "wait"` on the same tab. The call resolves when the user chooses **Continue** or the extension recognizes the completed sign-in after a document change. A client can use `status` if its own request timeout ends the wait.
 

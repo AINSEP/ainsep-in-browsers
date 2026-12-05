@@ -53,6 +53,6 @@ export async function resolveSelector(context, owner, { name, input: { tabId, se
     throw new Error('The permitted documents changed during the selector search. Try again.');
   }
   const { target, ref, ...match } = uniqueMatch(matches.flat());
-  tabs.get(tabId).refs.set(ref, { ...target, stable: true });
+  tabs.get(tabId).refs.set(ref, { ...target, label: match.label, stable: true });
   return { ref, ...match };
 }
