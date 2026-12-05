@@ -303,18 +303,11 @@ test('a child tab with a committed web URL can share before it finishes loading'
       assert.equal(parent, tab, 'use the shared tab as the parent');
       return { id: child.id };
     },
-    async groupTab(groupedTab, groupedOwner, label) {
-      operations.push('group');
-      assert.equal(groupedTab, child, 'group the committed child');
-      assert.equal(groupedOwner, owner, 'group under the same owner');
-      assert.equal(label, 'Fixture sidebar', 'use the owner label');
-      return true;
-    },
   });
   const opened = call('browser_tab', { action: 'open', url: child.url });
   await approve();
-  assert.deepEqual(await opened, { tabId: child.id, opened: true, shared: true, grouped: true }, 'return the share receipt');
-  assert.deepEqual(operations, ['open', 'lookup', 'lookup', 'group'], 'look up the child and recheck access before grouping');
+  assert.deepEqual(await opened, { tabId: child.id, opened: true, shared: true, grouped: false }, 'return the share receipt');
+  assert.deepEqual(operations, ['open', 'lookup', 'lookup'], 'look up the child and recheck access before sharing');
   const shared = await control.call(owner, 'browser_list_tabs');
   assert.deepEqual(shared.tabs, [{ tabId, url: tab.url }, { tabId: child.id, url: child.url }], 'share both tabs');
 });

@@ -61,6 +61,8 @@ const sharedAdditions = [
   // Added after the Phase 1 baseline: Chrome's extensions page uses a 48 px icon.
   'core/icons/48.png',
   // Phase 1.6 split the sidebar rendering out of panel-core.js.
+  'core/panel/header-tooltip.js',
+  'core/panel/panel-agents.js',
   'core/panel/panel-render.js',
   'core/panel/panel-navigation.js',
   'core/panel/panel-notices.js',
@@ -86,6 +88,7 @@ const sharedAdditions = [
   'webext/downloads.js',
   'webext/events.js',
   'webext/ports.js',
+  'webext/tab-groups.js',
   // Added for Firefox screenshots and synthetic input: the page input function and the code both browsers share.
   'core/page/synthetic-input.js',
   'webext/capture.js',

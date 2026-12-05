@@ -59,14 +59,12 @@ test('sidebar chat delivers queued prompts once and records replies in their ori
   assert.deepEqual(await f.reply({ messageId: '1', text: 'Yes' }), { posted: true });
   assert.deepEqual(await f.reply({ text: 'More' }), { posted: true });
   assert.deepEqual(await f.inbox(), { messages: [] });
-  await f.step(3, { agent: 'Fixture agent', text: 'Clicked' });
   assert.deepEqual(
     f.append.mock.calls.map((call) => call.arguments),
     [
       [3, { role: 'user', text: 'Hello' }],
       [3, { role: 'assistant', text: 'Yes', agent: 'Fixture agent' }],
       [3, { role: 'assistant', text: 'More', agent: 'Fixture agent' }],
-      [3, { role: 'step', text: 'Clicked', agent: 'Fixture agent' }],
     ],
   );
 });

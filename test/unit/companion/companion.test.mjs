@@ -436,3 +436,24 @@ test('handoff wait uses no tool deadline and remains cancellable', async (t) => 
   native({ type: 'result', id, result: { tabId: 7, status: 'ready' } });
   assert.deepEqual(client.sent, []);
 });
+
+test('a sidebar stop ends only the named MCP connection', async (t) => {
+  const { server, native, messages, ready, timers } = await fixture(t);
+  ready();
+  const stopped = server.connect();
+  const other = server.connect();
+  const [first] = messages.filter(({ type }) => type === 'session-start');
+  call(stopped, 'before-stop');
+  const request = messages.at(-1);
+  const closed = once(stopped, 'close');
+  native({ type: 'session-stop', owner: first.owner });
+  assert.deepEqual(stopped.sent, [{ type: 'unavailable', error: 'The user stopped this browser session.' }]);
+  assert.equal(stopped.ended, true);
+  assert.equal(timers.size, 0);
+  native({ type: 'result', id: request.id, result: { tabs: [] } });
+  assert.equal(stopped.sent.length, 1, 'a late result cannot write to the ending socket');
+  stopped.destroy();
+  await closed;
+  assert.equal(other.ended, false);
+  assert.deepEqual(messages.at(-1), { type: 'session-end', owner: first.owner });
+});

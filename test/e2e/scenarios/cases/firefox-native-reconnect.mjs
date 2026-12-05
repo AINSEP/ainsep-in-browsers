@@ -16,12 +16,12 @@ async function verifyReconnect(session) {
   const reconnected = await waitFor(
     async () => {
       const states = await panel.evaluate('window.fixtureConnectionStates');
-      const lost = states.indexOf('Connecting…');
+      const lost = states.indexOf('Disconnected');
       if (lost < 0 || !states.slice(lost + 1).includes('Connected')) return;
       const nextPid = await nativeHost.pid();
       return nextPid !== pid && nextPid;
     },
-    'Firefox to show Connecting… and then Connected with a new native host PID',
+    'Firefox to show Disconnected and then Connected with a new native host PID',
     // Packaged extensions wait for a browser alarm, not a short in-memory timer.
     60_000,
   );

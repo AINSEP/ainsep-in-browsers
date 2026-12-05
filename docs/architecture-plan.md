@@ -80,7 +80,7 @@ Each port is a plain object built in `<browser>/ports.js`, mostly by `webext/` p
 
 | Port | What it provides |
 |---|---|
-| `browser` | `tab`, `activeTab`, `frames` (normalised), `hasAccess`, `navigate`, `openTab`, `openBackgroundTab`, `focusTab`, `closeTab`, `groupTab`, `runInPage` |
+| `browser` | `tab`, `activeTab`, `frames` (normalised), `hasAccess`, `navigate`, `openTab`, `openBackgroundTab`, `focusTab`, `closeTab`, `groupTab`, `ungroupTab`, `runInPage` |
 | `files` | `download`, `exportPdf?` |
 | `nativeChannel` | `connect(host)` returning `{post, onMessage, onClose(error)}`; hides `lastError` vs `port.error` |
 | `storage`, `alarms`, `notifications`, `permissions` | |

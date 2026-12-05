@@ -2,7 +2,9 @@ import { permissionOrigin } from '../urls.js';
 import { providerDefaults, providerUrl } from '../providers.js';
 import { bindWorkflowPanel } from './workflow-panel.js';
 import { readElements, renderStatus, renderTab } from './panel-render.js';
+import { bindHeaderTooltip } from './header-tooltip.js';
 import { bindPanelNavigation } from './panel-navigation.js';
+import { bindAgentFeed, renderStopButton } from './panel-agents.js';
 import { bindNotices } from './panel-notices.js';
 import { appendChatEntry } from './panel-transcript.js';
 import { bindTabTools } from './panel-tab-tools.js';
@@ -17,6 +19,8 @@ let workflowPanel;
 let screenshot;
 let showPane;
 let toasts;
+let renderAgents;
+let refreshTooltip;
 let modelChoice;
 let makeId;
 let schedule;
@@ -139,7 +143,10 @@ function render(next) {
   renderChat(next.chat);
   renderTaskButton();
   renderStatus(next, { $, document, elements });
-  toasts.connection(next.nativeStatus, next.companionProfile);
+  renderAgents(next.agents);
+  renderStopButton($('stop'), next.running);
+  toasts.companionError(next.nativeStatus);
+  refreshTooltip();
   workflowPanel.render(next);
   visualPanel?.render(next);
 }
@@ -171,6 +178,8 @@ async function refreshState() {
         requests: [],
         approvals: [],
         handoffs: [],
+        agents: [],
+        running: {},
       });
     elements.title.textContent = 'Browser status unavailable';
     elements.connect.disabled = true;
@@ -260,8 +269,12 @@ function bindControls() {
     }
   });
   $('stop').addEventListener('click', () => {
-    visualPanel?.stop();
-    send('stop').catch(notice);
+    send('stop')
+      .then((counts) => {
+        visualPanel?.stop();
+        toasts.stopped(counts);
+      })
+      .catch(notice);
   });
 }
 
@@ -378,7 +391,7 @@ function differentEntry(entry, next) {
 }
 
 function renderChat(chat) {
-  const messages = chat?.messages ?? [];
+  const messages = (chat?.messages ?? []).filter(({ role }) => role !== 'step');
   const previous = renderedMessages;
   if (previous.some((entry, index) => differentEntry(entry, messages[index]))) {
     elements.messages.replaceChildren();
@@ -547,8 +560,11 @@ export function startPanel(
   makeId = newId;
   schedule = setTimer;
   elements = readElements($);
+  refreshTooltip = bindHeaderTooltip(window);
   showPane = bindPanelNavigation($, document, clearChat);
-  toasts = bindNotices($, () => showPane('credentials'), installCommand);
+  toasts = bindNotices($, () => showPane('credentials'), { setTimer, clearTimer });
+  $('companion-install-command').textContent = installCommand;
+  renderAgents = bindAgentFeed($, document, (owner) => send('stop-agent', { owner }).catch(notice));
   bindWorkflowControls(window);
   visualPanel = bindVisualPanel?.({ send, readView });
   $('retry-browser-status').addEventListener('click', queueRefresh);

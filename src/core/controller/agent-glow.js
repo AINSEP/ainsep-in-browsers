@@ -1,34 +1,69 @@
-export function syncAgentGlow({ browser, tabs, hiddenGlow }, tabId) {
+// Bridge the gap between back-to-back tools so the page and tab strip don't flicker.
+const activityLingerMs = 3000;
+
+export function syncAgentGlow({ browser, tabs }, tabId) {
   const state = tabs.get(tabId);
-  if (!state?.agent) return;
-  const mode = hiddenGlow.has(tabId) ? 'hidden' : state.working ? 'active' : 'idle';
-  return browser.setAgentGlow?.(tabId, mode);
+  if (!state?.agent || (!state.acting && state.glowTimer === undefined)) return;
+  return browser.setAgentGlow?.(tabId, state.hiddenGlow ? 'hidden' : 'active');
+}
+
+function beginActivity(context, tabId, state) {
+  const showing = state.acting || state.glowTimer !== undefined;
+  const { clearTimer } = context;
+  clearTimer(state.glowTimer);
+  state.glowTimer = undefined;
+  state.acting++;
+  if (!showing) {
+    void syncAgentGlow(context, tabId);
+    state.grouped = context.browser.groupTab?.(state.tab, state.owner);
+  }
+  context.onChange();
+}
+
+function endActivity(context, tabId, state) {
+  const { tabs, setTimer } = context;
+  if (tabs.get(tabId) !== state) return;
+  state.acting--;
+  if (!state.acting) {
+    state.glowTimer = setTimer(() => {
+      state.glowTimer = undefined;
+      void context.browser.setAgentGlow?.(tabId, 'idle');
+      void context.browser.ungroupTab?.(tabId);
+    }, activityLingerMs);
+  }
+  context.onChange();
+}
+
+export function clearAgentActivity(context, tabId, state) {
+  if (!state.agent) return;
+  const { clearTimer } = context;
+  clearTimer(state.glowTimer);
+  state.glowTimer = undefined;
+  state.acting = 0;
+  void context.browser.setAgentGlow?.(tabId, 'off');
+  void context.browser.ungroupTab?.(tabId);
 }
 
 export async function withAgentGlowActivity(context, { tabId, owner }, run) {
   const state = context.tabs.get(tabId);
   if (!state?.agent || state.owner !== owner) return run();
-  state.working = true;
-  void syncAgentGlow(context, tabId);
+  beginActivity(context, tabId, state);
   try {
-    return await run();
+    return await run(state.grouped);
   } finally {
-    state.working = false;
-    void syncAgentGlow(context, tabId);
+    endActivity(context, tabId, state);
   }
 }
 
 export async function withAgentGlowHidden(context, tabId, capture) {
-  if (!context.tabs.get(tabId)?.agent) return capture();
-  const { hiddenGlow } = context;
-  hiddenGlow.set(tabId, (hiddenGlow.get(tabId) ?? 0) + 1);
+  const state = context.tabs.get(tabId);
+  if (!state?.agent) return capture();
+  state.hiddenGlow++;
   try {
     await syncAgentGlow(context, tabId);
     return await capture();
   } finally {
-    const remaining = hiddenGlow.get(tabId) - 1;
-    if (remaining) hiddenGlow.set(tabId, remaining);
-    else hiddenGlow.delete(tabId);
+    state.hiddenGlow--;
     void syncAgentGlow(context, tabId);
   }
 }

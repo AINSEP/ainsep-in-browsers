@@ -249,11 +249,21 @@ function receiveNativeMessage(message, { state, clients, bridge, close }) {
     } else close();
     return;
   }
-  if (message?.type === 'session-rejected') {
-    const client = clients.get(message.owner);
-    if (client) client.connection.end(encodeMessage({ type: 'unavailable', error: 'The browser has too many sessions.' }));
-  }
+  if (sessionClosures.has(message?.type)) closeClient(clients, message, bridge);
   if (message?.type === 'result' || message?.type === 'checkpoint') receiveNativeReply(message, bridge);
+}
+
+const sessionClosures = new Map([
+  ['session-rejected', 'The browser has too many sessions.'],
+  ['session-stop', 'The user stopped this browser session.'],
+]);
+
+function closeClient(clients, { type, owner }, bridge) {
+  const client = clients.get(owner);
+  if (!client) return;
+  const error = sessionClosures.get(type);
+  for (const id of client.requests.values()) retireCall(id, bridge);
+  client.connection.end(encodeMessage({ type: 'unavailable', error }));
 }
 
 async function listen(server, socket, close) {

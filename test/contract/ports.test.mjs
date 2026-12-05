@@ -34,7 +34,7 @@ const required = {
     'focusTab',
     'closeTab',
     'groupTab',
-    'forgetOwner',
+    'ungroupTab',
     'setAgentGlow',
     'runInPage',
     'runInFrames',

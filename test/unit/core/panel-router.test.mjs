@@ -58,7 +58,7 @@ function fixture(t, { recording = true, setup } = {}) {
       }
     : undefined;
   const native = {
-    ...methods('setEnabled', 'setProfile'),
+    ...methods('setEnabled', 'setProfile', 'stopClient'),
     status: 'Disconnected',
     enabled: false,
     profile: t.mock.fn(async () => 'fixture'),
@@ -88,6 +88,7 @@ test('panel state includes the active tab and recovers independently from read f
     {
       owner: panel,
       active: tab,
+      running: { tasks: 0, agents: 0, workflows: 0, recordings: 1 },
       embeds: ['embedded'],
       nativeStatus: 'Disconnected',
       nativeEnabled: false,
@@ -110,6 +111,7 @@ test('panel state includes the active tab and recovers independently from read f
     {
       owner: panel,
       active: tab,
+      running: { tasks: 0, agents: 0, workflows: 0, recordings: 0 },
       embeds: [],
       nativeStatus: 'Disconnected',
       nativeEnabled: false,
@@ -278,6 +280,7 @@ test('a reopened sidebar rejoins its running task and sends chat commands to the
     ready: Promise.resolve(),
     owner: t.mock.fn((id) => (id === 7 ? owner : undefined)),
     hasOwner: t.mock.fn((id) => id === owner),
+    runningCount: () => 1,
     state: t.mock.fn((id) => (id === 7 ? { running: true, messages: [] } : undefined)),
     start: t.mock.fn(),
     clear: t.mock.fn(),
@@ -335,4 +338,26 @@ test('a closed sidebar leaves its task owner connected', async (t) => {
   await port.request('state', { windowId: 7 });
   port.close();
   assert.equal(controller.disconnect.mock.callCount(), 0);
+});
+
+test('Stop all reports actual work and a client stop targets only that session', async (t) => {
+  const agents = [
+    { id: 'agent:active', acting: true },
+    { id: 'agent:idle', acting: false },
+  ];
+  const { port, native, controller, visual } = fixture(t, {
+    setup({ workflows, controller }) {
+      workflows.runningCounts = () => ({ workflows: 2, recordings: 1 });
+      controller.stateFor.mock.mockImplementation(() => ({ agents }));
+    },
+  });
+  const counts = { tasks: 0, agents: 1, workflows: 2, recordings: 2 };
+  assert.deepEqual((await port.request('state')).result.running, counts);
+  await port.request('stop-agent', { owner: 'agent:idle' });
+  assert.deepEqual(native.stopClient.mock.calls[0].arguments, ['agent:idle']);
+  assert.equal(controller.stop.mock.callCount(), 0);
+  assert.deepEqual((await port.request('stop')).result, counts);
+  assert.deepEqual(native.stopClient.mock.calls[1].arguments, ['agent:active']);
+  assert.equal(controller.stop.mock.callCount(), 1);
+  assert.equal(visual.stopAll.mock.callCount(), 1);
 });

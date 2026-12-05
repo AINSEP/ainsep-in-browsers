@@ -5,9 +5,7 @@ import { setImmediate } from 'node:timers/promises';
 import { controllerFixture, origin, owner, ref, tabId } from './fixture.mjs';
 
 test('session requests and grant lookup expose only the owning live session', async (t) => {
-  const { controller, browser, tab, share, panel } = await controllerFixture(t);
-  const forget = t.mock.fn();
-  browser.forgetOwner = forget;
+  const { controller, tab, share, panel } = await controllerFixture(t);
   controller.connect('other', 'Waiting agent');
   const waiting = await controller.call('other', 'browser_request_tab');
   assert.equal(waiting.status, 'waiting_for_user', 'request a sidebar share');
@@ -24,7 +22,6 @@ test('session requests and grant lookup expose only the owning live session', as
   );
   controller.disconnect(owner);
   assert.equal(panel().active.owner, 'other', 'retain a different owner’s grant on disconnect');
-  assert.deepEqual(forget.mock.calls[0].arguments, [owner], 'notify the browser port of the disconnected owner');
   controller.disconnect('other');
   assert.equal(panel().active.owner, undefined, 'disconnect releases owned grants');
 });
