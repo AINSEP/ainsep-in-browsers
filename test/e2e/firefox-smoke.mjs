@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
@@ -12,7 +12,6 @@ const archive = process.argv[2];
 if (!archive) throw new Error('Pass a portable AINSEP in Browsers ZIP.');
 const executable = process.env.AINSEP_FIREFOX ?? '/Applications/Firefox.app/Contents/MacOS/firefox';
 const geckodriver = process.env.AINSEP_GECKODRIVER;
-const profileAlias = 'smoke_' + randomBytes(5).toString('hex');
 const extensionUuid = randomUUID();
 const title = 'AINSEP Firefox fixture';
 
@@ -74,8 +73,6 @@ const profile = join(scratch, 'profile');
 const packageDirectory = join(scratch, 'release');
 const nativePidFile = join(scratch, 'native-host.pid');
 const socketDir = join(scratch, 'ipc');
-let plan;
-let harnessOwnsRegistration = false;
 let firefox;
 let protocol;
 let driverSession;
@@ -114,14 +111,13 @@ try {
   };
   await writeFile(join(profile, 'user.js'), Object.entries(preferences)
     .map(([key, value]) => `user_pref(${JSON.stringify(key)}, ${JSON.stringify(value)});`).join('\n'));
-  // Firefox resolves native hosts outside the profile. Register a unique test-only alias.
-  plan = installPlan({ extensionId, entry, profile: profileAlias, browser: 'firefox', configHome: process.env.XDG_CONFIG_HOME });
+  // Firefox finds native hosts in the disposable browser home, outside the test profile.
+  const plan = installPlan({ extensionId, entry, browser: 'firefox', home: scratch });
   for (const file of [plan.manifest, plan.launcher]) {
     await assert.rejects(access(file), { code: 'ENOENT' });
   }
   plan.script = plan.script.replace('#!/bin/sh\n', () =>
     `#!/bin/sh\nexport AINSEP_SOCKET_DIR='${socketDir}'\nprintf '%s\\n' "$$" > '${nativePidFile}'\n`);
-  harnessOwnsRegistration = true;
   await registerBrowser(plan);
 
   fixture.listen(0, '127.0.0.1');
@@ -130,9 +126,10 @@ try {
   const otherSite = site.replace('127.0.0.1', 'localhost');
   const args = ['--no-remote', '--profile', profile];
   if (process.env.AINSEP_FIREFOX_VISIBLE !== '1') args.unshift('--headless');
+  const browserSetup = { env: { ...process.env, HOME: scratch }, stdio: ['ignore', 'pipe', 'pipe'] };
   firefox = geckodriver
-    ? spawn(geckodriver, ['--host', '127.0.0.1', '--port', '0', '--websocket-port', '0', '--allow-system-access'], { stdio: ['ignore', 'pipe', 'pipe'] })
-    : spawn(executable, [...args, '--remote-debugging-port', '0', '--remote-allow-system-access', 'about:blank'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    ? spawn(geckodriver, ['--host', '127.0.0.1', '--port', '0', '--websocket-port', '0', '--allow-system-access'], browserSetup)
+    : spawn(executable, [...args, '--remote-debugging-port', '0', '--remote-allow-system-access', 'about:blank'], browserSetup);
   firefox.stdout.on('data', remember);
   firefox.stderr.on('data', remember);
   await once(firefox, 'spawn');
@@ -222,11 +219,6 @@ try {
   assert.equal(scope.returnedDocument, scope.documentId);
   assert.equal(scope.title, title);
   console.log('Firefox loaded the fixture and executed a read against its exact document ID.');
-  await ui(`document.querySelector('#companion-profile').value = ${JSON.stringify(profileAlias)};
-    document.querySelector('#companion-profile-form').requestSubmit(); true`, true);
-  await retry(() => ui(`browser.storage.local.get('ainsep-companion-profile').then(s => s['ainsep-companion-profile'] === ${JSON.stringify(profileAlias)})`),
-    'the named Firefox companion route');
-  await ui("document.querySelector('#connect').click(); true", true);
   await retry(() => ui(`(() => {
     const status = document.querySelector('#connection-status').textContent;
     if (status !== 'Connected') throw new Error(status);
@@ -237,7 +229,7 @@ try {
   console.log('Firefox connected to the native companion.');
   await openPane('chat');
 
-  mcp = spawn(process.execPath, [entry, 'mcp', '--browser', 'firefox', '--profile', profileAlias], {
+  mcp = spawn(process.execPath, [entry, 'mcp', '--browser', 'firefox'], {
     env: { ...process.env, AINSEP_SOCKET_DIR: socketDir }, stdio: ['pipe', 'pipe', 'pipe'],
   });
   mcp.stderr.on('data', remember);
@@ -341,7 +333,7 @@ try {
   assert.equal(await protocol.evaluate(page, "document.querySelector('output').textContent"), 'Waiting');
   const hostProcess = spawnSync('ps', ['-ww', '-p', String(firstNativePid), '-o', 'command='], { encoding: 'utf8' });
   assert.equal(hostProcess.status, 0);
-  assert.ok(hostProcess.stdout.includes(entry) && hostProcess.stdout.includes(profileAlias));
+  assert.ok(hostProcess.stdout.includes(entry) && hostProcess.stdout.includes('native-firefox'));
   process.kill(firstNativePid, 'SIGTERM');
   const reconnected = await retry(async () => {
     const nextNativePid = Number(await readFile(nativePidFile, 'utf8'));
@@ -386,8 +378,5 @@ try {
   }
   fixture.closeAllConnections();
   fixture.close();
-  if (harnessOwnsRegistration) {
-    await Promise.all([rm(plan.manifest, { force: true }), rm(plan.launcher, { force: true })]);
-  }
   await rm(scratch, { recursive: true, force: true, maxRetries: 3 });
 }

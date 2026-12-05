@@ -59,7 +59,7 @@ async function install(args) {
   if (values['dry-run']) console.log(JSON.stringify({ manifest: plan.manifest, launcher: plan.launcher, config: plan.config }, null, 2));
   else {
     await registerBrowser(plan);
-    console.log(`Registered AINSEP in Browsers for ${plan.label}. Open the sidebar and choose Connect companion.\n${plan.manifest}`);
+    console.log(`Registered AINSEP in Browsers for ${plan.label}. The extension connects automatically unless you disconnected it.\n${plan.manifest}`);
   }
 }
 

@@ -4,7 +4,7 @@ The [`ainsep-browser` skill](ainsep-browser/skills/ainsep-browser/SKILL.md) teac
 
 ## Connect the companion
 
-Install AINSEP and register the companion using the [companion guide](../docs/companion.md). In the browser sidebar, open **Settings → External agents** and choose **Connect companion**. The extension and MCP client run on the same macOS or Linux machine. Node.js 22 or later is required.
+Install AINSEP and register the companion using the [companion guide](../docs/companion.md). The browser extension connects automatically without opening the sidebar. The extension and MCP client run on the same macOS or Linux machine. Node.js 22 or later is required.
 
 Use the absolute path to your Node executable and a single argument for the full path to `ainsep.mjs`, even if it contains spaces. In the examples below, run these assignments from the repository or extracted portable ZIP directory containing `apps/`.
 

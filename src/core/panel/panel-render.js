@@ -1,3 +1,5 @@
+import { companionNotInstalled } from '../native-retry.js';
+
 let requestButtons;
 let approvalCards;
 let handoffCards;
@@ -215,6 +217,8 @@ export function renderStatus(next, { $, document, elements }) {
   elements.activity.replaceChildren(...activity.map((entry) => activityItem(document, entry)));
   // Rewriting an unchanged live region makes some screen readers announce it again.
   if (elements.status.textContent !== nativeStatus) elements.status.textContent = nativeStatus;
+  $('companion-install-command').hidden = nativeStatus !== companionNotInstalled;
+  $('companion-install-profile').textContent = next.companionProfile ? ` --profile ${next.companionProfile}` : '';
   elements.connect.textContent = nativeEnabled ? 'Disconnect companion' : 'Connect companion';
   elements.connect.disabled = false;
   elements.light.dataset.state = connectionState(nativeStatus, nativeEnabled);

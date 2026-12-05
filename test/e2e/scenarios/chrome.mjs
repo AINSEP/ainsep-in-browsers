@@ -117,7 +117,6 @@ async function openTargets(send, { manifest, extensionId, session }) {
   }
   return {
     findPage,
-    panel: await openPanel(),
     openPanel,
     worker: async () => attach(send, (await findWorker()).targetId),
   };

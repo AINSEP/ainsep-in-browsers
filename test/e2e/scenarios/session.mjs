@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { startChrome } from './chrome.mjs';
-import { connectPanel } from './controls.mjs';
+import { setNamedProfile, waitForConnectedPanel } from './controls.mjs';
 import { startFirefox } from './firefox.mjs';
 import { startFixture } from './fixtures.mjs';
 import { startMcp } from './mcp.mjs';
@@ -11,16 +11,27 @@ import { copyExtension } from './package.mjs';
 const adapters = { chrome: startChrome, firefox: startFirefox };
 
 async function connectBrowser(options) {
-  const { browser, packageFiles, runtime, scratch, socketDir, fixture } = options;
+  const { browser, packageFiles, runtime, scratch, scenario } = options;
   const profile = join(scratch, 'profile');
   const extension = join(scratch, 'extension');
   const nativeLog = join(scratch, 'native.stderr');
   const nativePidFile = browser === 'firefox' ? join(scratch, 'native-host.pid') : undefined;
   await mkdir(profile);
   const manifest = await copyExtension(packageFiles, browser, extension);
-  const context = { ...options, fixture, profile, extension, socketDir, nativeLog, nativePidFile };
+  const context = {
+    ...options,
+    profile,
+    extension,
+    nativeLog,
+    nativePidFile,
+    shortCompanionDeadline: scenario.shortCompanionDeadline,
+  };
   const views = await adapters[browser](context, manifest);
-  await connectPanel(views.panel, { profile: views.profile, waitFor: runtime.waitFor });
+  if (!scenario.withoutPanel) {
+    views.panel = await views.openPanel();
+    if (views.profile) await setNamedProfile(views.panel, { profile: views.profile, waitFor: runtime.waitFor });
+    await waitForConnectedPanel(views.panel, runtime.waitFor);
+  }
   return { manifest, views, context };
 }
 

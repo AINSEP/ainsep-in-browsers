@@ -2,85 +2,27 @@ import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
 import test from 'node:test';
 import { createNativeCompanion } from '../../../src/core/native-companion.js';
-import { createChromePorts } from '../../../src/chrome/ports.js';
-import { createFirefoxPorts } from '../../../src/firefox/ports.js';
+import { setup } from '../../fixtures/native-companion.mjs';
 import { bridgeVersion } from '../../../src/protocol/tools.js';
 
 const enabledKey = 'ainsep-companion-enabled';
 const profileKey = 'ainsep-companion-profile';
-
-function setup(initial = {}, { platform = 'chrome', get, open, post, rejectSession = false } = {}) {
-  const events = new EventEmitter();
-  const settings = { ...initial };
-  const sessions = new Map();
-  const ports = [];
-  const changes = [];
-  const calls = [];
-  let finishCall;
-  let reportCheckpoint;
-  const buildPorts = platform === 'firefox' ? createFirefoxPorts : createChromePorts;
-  const fakeApi = {
-    runtime: { connectNative(name) {
-      open?.();
-      const listeners = new EventEmitter();
-      const messages = [];
-      const port = {
-        name, messages, disconnected: false,
-        onDisconnect: { addListener: (listener) => listeners.on('disconnect', listener) },
-        onMessage: { addListener: (listener) => listeners.on('message', listener) },
-        receive: (message) => listeners.emit('message', message),
-        postMessage(message) {
-          post?.(message);
-          messages.push(message);
-        },
-        disconnect: () => { port.disconnected = true; listeners.emit('disconnect'); },
-      };
-      ports.push(port);
-      events.emit('port', port);
-      return port;
-    } },
-    storage: { local: { get: get ?? (async (name) => ({ [name]: settings[name] })),
-      set: async (values) => Object.assign(settings, values) } },
-  };
-  const { storage, nativeChannel, capabilities } = buildPorts(fakeApi);
-  const native = createNativeCompanion({
-    storage, nativeChannel, capabilities,
-  }, {
-    onChange: () => changes.push(native.status),
-    controller: {
-      connect: (owner, label) => {
-        if (rejectSession) throw new Error('Too many sessions');
-        sessions.set(owner, label);
-      },
-      disconnect: (owner) => sessions.delete(owner),
-      call(owner, name, { args, signal, checkpoint, upload } = {}) {
-        calls.push({ owner, name, args, ...(upload && { upload }) });
-        return new Promise((resolve) => {
-          signal.addEventListener('abort', () => events.emit('abort'));
-          finishCall = resolve;
-          reportCheckpoint = checkpoint;
-        });
-      },
-    },
-  });
-  return { native, settings, sessions, events, ports, changes, calls, complete: (result) => finishCall(result),
-    checkpoint: (entries) => reportCheckpoint(entries.length, entries.at(-1)) };
-}
+const retryAlarm = 'ainsep-companion-retry';
+const installAlarm = 'ainsep-companion-install-retry';
 
 function sayHello(port, confirmsReady = true) {
   port.receive({ type: 'hello', version: bridgeVersion, confirmsReady });
   assert.deepEqual(port.messages[0], { type: 'ready', version: bridgeVersion });
 }
 
-test('a requested companion waits for the handshake, releases old sessions, and reconnects', { timeout: 3500 }, async (t) => {
-  const { native, settings, events, sessions, changes, calls, complete, checkpoint } = setup();
+test('a fresh profile connects automatically and waits for the handshake, releases old sessions, and reconnects', { timeout: 3500 }, async (t) => {
+  const { native, settings, events, sessions, changes, calls, complete, checkpoint, alarms } = setup();
   t.after(() => native.setEnabled(false));
-  await native.restore();
-  assert.equal(native.status, 'Disconnected');
   const opening = once(events, 'port');
-  await native.setEnabled(true);
+  await native.restore();
   const [first] = await opening;
-  assert.equal(settings[enabledKey], true);
+  assert.equal(settings[enabledKey], undefined, 'the default does not write an explicit preference');
+  assert.equal(native.enabled, true);
   assert.equal(first.name, 'com.ainsep.browser');
   sayHello(first);
   assert.equal(native.status, 'Connecting…');
@@ -96,8 +38,10 @@ test('a requested companion waits for the handshake, releases old sessions, and 
   const reconnecting = once(events, 'port');
   first.disconnect();
   await aborting;
-  assert.equal(native.status, 'Reconnecting…');
+  assert.equal(native.status, 'Connecting…');
   assert.equal(sessions.size, 0);
+  assert.equal(alarms.get(retryAlarm).delayInMinutes, 0.5);
+  await native.onAlarm(alarms.get(retryAlarm));
   const [second] = await reconnecting;
   sayHello(second);
   second.receive({ type: 'ready-confirmed', version: bridgeVersion });
@@ -106,7 +50,7 @@ test('a requested companion waits for the handshake, releases old sessions, and 
   await Promise.resolve();
   assert.equal(first.messages.length, 1, 'no result is sent down the defunct port');
   assert.equal(second.messages.length, 1, 'no prior call is replayed on the new connection');
-  assert.ok(changes.includes('Reconnecting…'));
+  assert.ok(changes.includes('Connecting…'));
   first.receive({ type: 'session-start', owner: 'stale' });
   assert.equal(sessions.size, 0);
 
@@ -182,11 +126,12 @@ test('a new background restores an opted-in named profile and supports old compa
   assert.equal(settings[enabledKey], false);
 });
 
-test('invalid protocol versions and exhausted reconnects leave the user in control', async (t) => {
+test('Firefox caps recurring backoff and never accepts an invalid protocol version', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { native, events, ports } = setup({}, { platform: 'firefox', rejectSession: true });
+  const { native, events, ports, alarms } = setup({}, { platform: 'firefox', rejectSession: true });
+  t.after(() => native.setEnabled(false));
   const opening = once(events, 'port');
-  await native.setEnabled(true);
+  await native.restore();
   const [first] = await opening;
   assert.equal(first.name, 'com.ainsep.firefox');
   first.receive({ type: 'session-start', owner: 'too-early' });
@@ -197,29 +142,99 @@ test('invalid protocol versions and exhausted reconnects leave the user in contr
 
   first.error = { message: 'The Firefox host closed.' };
   first.disconnect();
-  for (const wait of [500, 1500, 3500]) {
-    const next = once(events, 'port');
-    t.mock.timers.tick(wait);
-    const [port] = await next;
-    if (wait === 500) t.mock.timers.tick(10_000);
-    else {
-      port.error = { message: 'The Firefox host closed.' };
-      port.disconnect();
-    }
+  for (const wait of [0.5, 1, 2, 2]) {
+    const alarm = alarms.get(retryAlarm);
+    assert.equal(alarm.delayInMinutes, wait);
+    assert.equal(alarm.periodInMinutes, wait);
+    await native.onAlarm(alarm);
+    const port = ports.at(-1);
+    if (wait === 0.5) t.mock.timers.tick(10_000);
+    else port.disconnect();
   }
-  assert.equal(native.status, 'The Firefox host closed.');
-  assert.equal(native.enabled, true);
-  assert.equal(ports.length, 4);
-  await native.setEnabled(false);
-  const retry = once(events, 'port');
-  await native.setEnabled(true);
-  const [mismatch] = await retry;
-  assert.equal(bridgeVersion, 12);
-  mismatch.receive({ type: 'hello', version: 8 });
-  assert.equal(native.status, 'Companion version mismatch');
-  t.mock.timers.tick(30_000);
   assert.equal(ports.length, 5);
+  assert.equal(native.status, 'Connecting…');
+  await native.onAlarm(alarms.get(retryAlarm));
+  const mismatch = ports.at(-1);
+  mismatch.receive({ type: 'hello', version: bridgeVersion + 1 });
+  assert.deepEqual(mismatch.messages, []);
+  assert.equal(native.status, 'Companion version mismatch');
+  assert.equal(alarms.get(retryAlarm).delayInMinutes, 2, 'an updated host can connect on a later retry');
+});
+
+test('a missing host retries after a background wake and resumes as soon as the alarm finds it', async (t) => {
+  const { native, ports, alarms } = setup();
+  const { native: resumed, ports: resumedPorts } = setup({}, { platform: 'firefox', alarms });
+  t.after(() => resumed.setEnabled(false));
+  await native.restore();
+  await new Promise(setImmediate);
+  ports[0].error = { message: 'Specified native messaging host not found.' };
+  ports[0].disconnect();
+  assert.equal(native.status, 'Companion not installed');
+  assert.equal(alarms.get(installAlarm).periodInMinutes, 0.5);
+
+  await resumed.restore();
+  assert.equal(resumed.status, 'Companion not installed');
+  assert.deepEqual(resumedPorts, [], 'an unrelated wake honors the existing backoff countdown');
+  assert.equal(resumed.onAlarm({ name: 'workflow' }), false);
+  await resumed.onAlarm({ name: retryAlarm });
+  assert.deepEqual(resumedPorts, [], 'ignore a stale retry for a different status');
+  await resumed.onAlarm(alarms.get(installAlarm));
+  resumedPorts[0].error = { message: 'No such native application com.ainsep.firefox' };
+  resumedPorts[0].disconnect();
+  assert.equal(resumed.status, 'Companion not installed');
+  assert.equal(alarms.get(installAlarm).periodInMinutes, 1);
+  await resumed.onAlarm(alarms.get(installAlarm));
+  sayHello(resumedPorts[1], false);
+  assert.equal(resumed.status, 'Connected');
+  assert.equal(alarms.size, 0, 'cancel the recurring alarm once handshaken');
+});
+
+test('an explicit opt-out survives a wake, a retry and startup until re-enabled', async (t) => {
+  const { native, ports, settings, alarms } = setup();
+  await native.restore();
+  await new Promise(setImmediate);
+  ports[0].disconnect();
+  const queued = alarms.get(retryAlarm);
   await native.setEnabled(false);
+  assert.equal(alarms.size, 0);
+  const { native: resumed, ports: resumedPorts, events } = setup(settings, { alarms });
+  t.after(() => resumed.setEnabled(false));
+  alarms.set(retryAlarm, queued);
+  await resumed.onAlarm(queued);
+  await resumed.start();
+  assert.equal(resumed.status, 'Disconnected');
+  assert.equal(alarms.size, 0, 'discard even an alarm left over from before the opt-out');
+  assert.deepEqual(resumedPorts, []);
+  const opening = once(events, 'port');
+  await resumed.setEnabled(true);
+  sayHello((await opening)[0], false);
+  assert.equal(resumed.status, 'Connected');
+});
+
+test('startup checks immediately when a retry alarm survived browser shutdown', async (t) => {
+  const alarms = new Map([[retryAlarm, { name: retryAlarm, periodInMinutes: 1 }]]);
+  const { native, ports } = setup({}, { alarms });
+  t.after(() => native.setEnabled(false));
+  await Promise.all([native.start(), native.start()]);
+  assert.equal(native.status, 'Connecting…');
+  assert.equal(ports.length, 1, 'startup and installation notifications cannot launch duplicate hosts');
+  sayHello(ports[0], false);
+  assert.equal(alarms.size, 0);
+});
+
+test('alarm failures are reported and do not stop a fresh startup from reaching the host', async (t) => {
+  const reject = async () => { throw new Error('Alarm API failed.'); };
+  const log = t.mock.method(console, 'error', () => {});
+  const { native, ports } = setup({}, { alarmApi: { get: reject, create: reject, clear: reject } });
+  t.after(() => native.setEnabled(false));
+  await native.start();
+  await new Promise(setImmediate);
+  ports[0].disconnect();
+  await native.setEnabled(false);
+  await new Promise(setImmediate);
+  assert.deepEqual(log.mock.calls.map(({ arguments: args }) => args), Array.from(
+    { length: 3 }, () => ['The browser could not manage the companion retry alarm.'],
+  ));
 });
 
 const compoundRef = '00000000-0000-4000-8000-000000000000:1';
@@ -274,7 +289,7 @@ test('a failed checkpoint write aborts the call through the native disconnect pa
   await aborting;
   assert.equal(port.disconnected, true);
   assert.equal(sessions.size, 0);
-  assert.equal(native.status, 'Reconnecting…');
+  assert.equal(native.status, 'Connecting…');
   complete({ complete: true, entries: [] });
   await Promise.resolve();
   assert.equal(port.messages.length, 1);
@@ -283,7 +298,7 @@ test('a failed checkpoint write aborts the call through the native disconnect pa
 test('default companion construction is disconnected before restoring preferences', () => {
   const native = createNativeCompanion({ storage: { local: {} }, capabilities: { nativeHostName: 'fixture' } });
   assert.equal(native.enabled, false, 'start with the connection disabled');
-  assert.equal(native.status, 'Disconnected', 'report the initial status before IO');
+  assert.equal(native.status, 'Connecting…', 'report the initial status before IO');
 });
 
 test('a checkpoint write superseded by immediate disconnect cannot restart the old connection', async (t) => {
@@ -336,16 +351,16 @@ test('startup tolerates a storage read error and protects against a late profile
 test('a host launch error is recoverable without changing the configured profile', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let attempts = 0;
-  const { native, events } = setup({ [profileKey]: 'work' }, { open: () => {
+  const { native, events, alarms } = setup({ [profileKey]: 'work' }, { open: () => {
     if (++attempts === 1) throw new Error('Cannot open native host.');
   } });
   t.after(() => native.setEnabled(false));
   await native.setEnabled(true);
   await new Promise(setImmediate);
-  assert.equal(native.status, 'Reconnecting…');
+  assert.equal(native.status, 'Connecting…');
 
   const opening = once(events, 'port');
-  t.mock.timers.tick(500);
+  await native.onAlarm(alarms.get(retryAlarm));
   const [port] = await opening;
   sayHello(port);
   port.receive({ type: 'ready-confirmed', version: bridgeVersion });
@@ -378,7 +393,7 @@ test('a stalled companion preference read releases startup and permits a fresh c
 test('failure writing to the current native port reconnects and stale writes cannot delay the next attempt', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let writeFailures = 0;
-  const { native, ports, events } = setup({}, { post: (message) => {
+  const { native, ports, events, alarms } = setup({}, { post: (message) => {
     if (message.type === 'ready' && writeFailures++ < 2) throw new Error('The native port closed before the reply.');
   } });
   t.after(() => native.setEnabled(false));
@@ -389,20 +404,21 @@ test('failure writing to the current native port reconnects and stale writes can
   first.receive(hello);
   await new Promise(setImmediate);
   assert.equal(first.disconnected, true);
-  assert.equal(native.status, 'Reconnecting…');
+  assert.equal(native.status, 'Connecting…');
   assert.deepEqual(first.messages, []);
 
-  t.mock.timers.tick(500);
+  await native.onAlarm(alarms.get(retryAlarm));
   await new Promise(setImmediate);
   assert.equal(ports.length, 2);
   const second = ports[1];
   second.receive(hello);
   second.disconnect();
   await new Promise(setImmediate);
-  assert.equal(native.status, 'Reconnecting…');
+  assert.equal(native.status, 'Connecting…');
   assert.deepEqual(second.messages, []);
 
-  t.mock.timers.tick(1500);
+  assert.equal(alarms.get(retryAlarm).periodInMinutes, 1);
+  await native.onAlarm(alarms.get(retryAlarm));
   await new Promise(setImmediate);
   assert.equal(ports.length, 3, 'the stale response error did not advance the retry schedule');
   sayHello(ports[2], false);
@@ -429,7 +445,7 @@ test('a failed profile read after an explicit disconnect cannot schedule a recon
   await new Promise(setImmediate);
   assert.equal(native.status, 'Disconnected');
   assert.equal(settings[enabledKey], false);
-  assert.deepEqual(changes, ['Connecting…', 'Disconnected']);
+  assert.deepEqual(changes, ['Disconnected']);
   assert.equal(ports.length, 0);
 });
 

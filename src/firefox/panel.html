@@ -11,12 +11,13 @@
     <div class="brand"><img src="../core/icons/48.png" alt="" width="24" height="24"><h1>AINSEP</h1></div>
     <button id="stop" type="button" class="stop" title="Release all tabs, end recording, cancel pending actions and pause schedules">Stop all</button>
     <div class="companion" role="group" aria-labelledby="companion-name">
-      <span id="connection-light" class="connection" data-state="off" aria-hidden="true"></span>
+      <span id="connection-light" class="connection" data-state="pending" aria-hidden="true"></span>
       <p class="companion-text">
         <span id="companion-name" class="companion-name">Companion</span>
-        <span id="connection-status" class="secondary" role="status">Disconnected</span>
+        <span id="connection-status" class="secondary" role="status">Connecting…</span>
       </p>
-      <button id="connect" type="button" disabled>Connect companion</button>
+      <button id="connect" type="button" disabled>Disconnect companion</button>
+      <code id="companion-install-command" class="secondary" hidden>node src/companion/ainsep.mjs install ainsep-in-firefox@ainsep.local --browser firefox<span id="companion-install-profile"></span></code>
     </div>
   </header>
   <div id="task-prompts" hidden>
@@ -172,7 +173,7 @@
 
       <details class="settings" id="agent-settings">
         <summary>External agents</summary>
-        <p class="secondary">The companion lets MCP agents use the tabs you share. Once connected, it reconnects when the browser restarts until you disconnect it.</p>
+        <p class="secondary">The companion lets MCP agents use the tabs you share. It connects automatically after you install the native host, unless you disconnect it.</p>
         <form id="companion-profile-form">
           <label for="companion-profile">Companion profile</label>
           <div class="inline-field">

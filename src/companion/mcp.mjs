@@ -12,6 +12,7 @@ import { encodeMessage, readMessages } from './wire.mjs';
 
 const versions = new Set(['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']);
 const browserInstructions = [
+  'The browser extension connects to its registered companion automatically without opening the sidebar.',
   'Use list_connected_browsers and select_browser to choose a connected browser and profile. Switch back to use its previous tab shares.',
   'Discover the tools and argument schemas with tools/list. Available tools vary by browser.',
   'To start on a site, call browser_open with its URL. When the result has shared: true, use the returned tabId.',

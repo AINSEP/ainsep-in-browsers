@@ -1,3 +1,4 @@
+import { autoConnectCompanion } from './auto-connect-companion.mjs';
 import { batchAndFormDeadlines } from './batch-and-form-deadlines.mjs';
 import { closedShadowRoot } from './closed-shadow-root.mjs';
 import { dialogsAndLeases } from './dialogs-and-leases.mjs';
@@ -21,6 +22,7 @@ import { selectors } from './selectors.mjs';
 import { shortcuts } from './shortcuts.mjs';
 
 export const scenarios = [
+  autoConnectCompanion,
   openAndClick,
   crossSiteNavigation,
   pageActions,

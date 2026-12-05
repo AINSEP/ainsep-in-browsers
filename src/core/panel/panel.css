@@ -387,6 +387,10 @@ textarea {
 #connect {
   margin-inline-start: auto;
 }
+#companion-install-command {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
 
 /* Sharing requests, handoffs and status messages */
 #task-prompts {

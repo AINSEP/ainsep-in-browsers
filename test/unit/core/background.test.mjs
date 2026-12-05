@@ -38,17 +38,17 @@ test('the extension worker binds only its own sidebar and releases session grant
   const tab = { id: 7, title: 'Fixture', url: 'https://fixture.test/' };
   const origin = new URL(tab.url).origin;
   const panelUrl = 'chrome-extension://extension-fixture/platform/panel.html';
-  const settings = {};
+  const settings = { 'ainsep-companion-enabled': false };
   const api = {
     action: {},
-    alarms: { onAlarm: eventSource(), clear: async () => {} },
+    alarms: { onAlarm: eventSource(), clear: async () => {}, get: async () => undefined },
     debugger: { onEvent: eventSource(), onDetach: eventSource() },
     permissions: { contains: async () => true, onRemoved: eventSource() },
     runtime: {
       id: 'extension-fixture',
       getManifest: () => ({ manifest_version: 3 }),
       getURL: (file) => 'chrome-extension://extension-fixture/' + file,
-      onStartup: eventSource(),
+      onStartup: eventSource(), onInstalled: eventSource(),
       onMessage: eventSource(),
       onConnect: eventSource(),
     },
@@ -130,10 +130,10 @@ for (const namespace of ['browser', 'chrome']) test(`the Firefox event page bind
   const api = {
     action: { onClicked },
     sidebarAction: { open },
-    alarms: { onAlarm: eventSource(), clear: async () => {} },
+    alarms: { onAlarm: eventSource(), clear: async () => {}, get: async () => undefined },
     permissions: { onRemoved: eventSource() },
-    runtime: { getURL: (file) => addon + file, onConnect, onStartup: eventSource(), onMessage: eventSource() },
-    storage: { session: { get: async () => ({}) }, local: { get: async () => ({}) } },
+    runtime: { getURL: (file) => addon + file, onConnect, onStartup: eventSource(), onInstalled: eventSource(), onMessage: eventSource() },
+    storage: { session: { get: async () => ({}) }, local: { get: async () => ({ 'ainsep-companion-enabled': false }) } },
     tabs: {
       onRemoved: eventSource(), onUpdated: eventSource(), onActivated: eventSource(),
       query: async () => [],
@@ -170,7 +170,7 @@ for (const namespace of ['browser', 'chrome']) test(`the Firefox event page bind
 
 function backgroundPorts(t, visual, dialogs) {
   const names = ['Alarm', 'NavigationCompleted', 'RecordedStep', 'TabRemoved', 'TabReplaced', 'TabUpdated',
-    'TabActivated', 'NavigationCommitted', 'PermissionRemoved', 'Startup', 'PanelConnect', 'TabDetached'];
+    'TabActivated', 'NavigationCommitted', 'PermissionRemoved', 'Startup', 'Installed', 'PanelConnect', 'TabDetached'];
   const emitters = Object.fromEntries(names.map((name) => [name, eventSource()]));
   const events = Object.fromEntries(names.map((name) => ['on' + name, emitters[name].addListener]));
   const url = 'https://fixture.test/';
@@ -191,8 +191,8 @@ function backgroundPorts(t, visual, dialogs) {
     },
     events,
     capabilities: capabilityProfile('chrome'),
-    storage: { session: { get: async () => ({}) }, local: { get: async () => ({}), set: async () => {} } },
-    alarms: { clear: async () => {} },
+    storage: { session: { get: async () => ({}) }, local: { get: async () => ({ 'ainsep-companion-enabled': false }), set: async () => {} } },
+    alarms: { clear: async () => {}, get: async () => undefined },
     ui: { installActionBehavior: t.mock.fn() },
     recording: visual && { create: () => visual },
     dialogs: dialogs && (() => dialogs),
@@ -289,9 +289,10 @@ test('background handles rejected workflow storage, alarms and navigation record
   const { ports, emitters, request, port, tab } = backgroundPorts(t, undefined, { stop: () => undefined });
   const browserTab = ports.browser.tab;
   const fault = new Error('workflow storage unavailable');
+  const readSetting = ports.storage.local.get;
   ports.storage.local.get = async (key) => {
     if (key === 'ainsepWorkflows') throw fault;
-    return {};
+    return readSetting(key);
   };
   startBackground(ports);
   await emitters.PanelConnect.emit(port);

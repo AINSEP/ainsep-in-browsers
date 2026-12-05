@@ -141,7 +141,7 @@ const scenes = {
     ],
   ],
   settings: [
-    [setCompanion, { state: 'pending', status: 'Reconnecting…', action: 'Disconnect companion' }],
+    [setCompanion, { state: 'pending', status: 'Connecting…', action: 'Disconnect companion' }],
     [selectTab, 'settings-tab'],
     [fillCurrentTab, { title: 'Example notes', origin: 'https://example.com', badge: 'AINSEP sidebar' }],
   ],
