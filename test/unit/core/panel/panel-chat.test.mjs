@@ -222,3 +222,27 @@ test('restores a completed transcript and durable task history when the sidebar 
   assert.equal(ui.node('prompt').value, 'Continue after storage failure');
   assert.equal(ui.node('send').disabled, false);
 });
+
+test('a prompt submitted before the first refresh uses the same window ID as the reopened sidebar', async (t) => {
+  const browserWindow = deferred();
+  const currentWindow = t.mock.fn(() => browserWindow.promise);
+  const ui = await panel(t, {
+    ports: { ui: { currentWindow }, storage: { session: { get: async () => ({ ainsepModel: model }) } } },
+  });
+  await settle();
+  prompt(ui, 'Start before the sidebar refreshes');
+  await settle();
+  assert.deepEqual(ui.messages, [], 'a task must wait for its browser window ID');
+  assert.equal(currentWindow.mock.callCount(), 1, 'the prompt starts resolving the window immediately');
+
+  const refreshing = ui.clock.run(30);
+  await settle();
+  assert.equal(currentWindow.mock.callCount(), 1, 'the prompt and state refresh share the same lookup');
+  browserWindow.resolve({ id: 7 });
+  await refreshing;
+  await settle();
+  const chat = ui.messages.find(({ type }) => type === 'start-chat');
+  const state = ui.messages.find(({ type }) => type === 'state');
+  assert.equal(chat.windowId, 7);
+  assert.equal(state.windowId, chat.windowId, 'refresh reads the transcript from the same window scope');
+});

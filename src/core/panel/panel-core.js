@@ -18,6 +18,7 @@ let makeId;
 let schedule;
 let modelEdited = false;
 let windowId;
+let windowLookup;
 let port;
 let view;
 let snapshotTab;
@@ -54,7 +55,22 @@ function connect() {
   return channel;
 }
 
+function identifyWindow() {
+  // Model settings can load before the first state refresh. Chat writes and reads must use the same window.
+  windowLookup ??= deadline(ports.ui.currentWindow(), 'The browser window did not respond.')
+    .then((current) => {
+      if (!Number.isInteger(current?.id) || current.id < 1)
+        throw new Error('AINSEP could not identify this browser window.');
+      windowId = current.id;
+    })
+    .finally(() => {
+      windowLookup = undefined;
+    });
+  return windowLookup;
+}
+
 async function send(type, fields = {}, signal) {
+  if (windowId === undefined) await identifyWindow();
   signal?.throwIfAborted();
   port ??= connect();
   const channel = port;
@@ -145,12 +161,7 @@ async function refreshState() {
   refreshing = true;
   $('retry-browser-status').disabled = true;
   try {
-    if (windowId === undefined) {
-      const current = await deadline(ports.ui.currentWindow(), 'The browser window did not respond.');
-      if (!Number.isInteger(current?.id) || current.id < 1)
-        throw new Error('AINSEP could not identify this browser window.');
-      windowId = current.id;
-    }
+    if (windowId === undefined) await identifyWindow();
     const signal = AbortSignal.timeout(6500);
     const state = await send('state', {}, signal);
     $('browser-status-error').hidden = true;
