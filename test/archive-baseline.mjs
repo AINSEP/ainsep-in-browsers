@@ -175,7 +175,14 @@ const portableMoves = new Map([
   ['apps/chrome-native-host/wire.mjs', 'src/companion/wire.mjs'],
 ]);
 
+const agentPluginAdditions = ['launch-mcp.mjs', 'mcp.json'];
+
 const portableAdditions = [
+  // Keep the version source beside the portable companion and package only the plugin's launcher and config.
+  'package.json',
+  'src/companion/registration/discovery.mjs',
+  'agent-plugin/ainsep-browser/.mcp.json',
+  ...agentPluginAdditions.map((file) => `agent-plugin/ainsep-browser/${file}`),
   'docs/companion.md',
   'docs/extension.md',
   'src/package.json',
@@ -194,6 +201,7 @@ const portableAdditions = [
 export function expectedArchiveFiles(name, files) {
   if (name.endsWith('-chrome.zip')) return expectedBrowserFiles(files, 'chrome');
   if (name.endsWith('-firefox.xpi')) return expectedBrowserFiles(files, 'firefox');
+  if (name.endsWith('-agent-plugin.zip')) return [...files, ...agentPluginAdditions].sort();
   if (!name.endsWith('-portable.zip')) return files;
   const prefixes = { chrome: 'apps/chrome-extension/', firefox: 'apps/firefox-extension/' };
   const other = files

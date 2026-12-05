@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -199,4 +199,41 @@ test('the Linux install CLI uses XDG_CONFIG_HOME or the home config directory', 
     [`/fixture/home/.config/${manifest}`, `/fixture/home/.config/${manifest}`, `/fixture/xdg/${manifest}`],
   );
   for (const plan of plans) assert.equal(plan.launcher, '/fixture/home/.local/share/ainsep/chrome-native-host');
+});
+
+test('locate only prints installed discovery JSON, and uninstall restores the missing-file error', async (t) => {
+  const home = await temporaryDirectory(t);
+  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: '' };
+  const run = (...args) => spawnSync(process.execPath, [fileURLToPath(entry), ...args], { encoding: 'utf8', env });
+  const file = join(home, '.local/share/ainsep/companion.json');
+  const before = run('locate');
+  assert.equal(before.status, 1);
+  assert.equal(before.stdout, '');
+  assert.match(
+    before.stderr,
+    /No AINSEP companion is registered.*node src\/companion\/ainsep\.mjs install <extension-id>/,
+  );
+  const endpoint = ['--browser', 'chromium', '--profile', 'work'];
+  const installArgs = ['install', extensionId, ...endpoint];
+  assert.equal(run(...installArgs, '--dry-run').status, 0);
+  await assert.rejects(readFile(file), { code: 'ENOENT' });
+  const installed = run(...installArgs);
+  assert.equal(installed.status, 0, installed.stderr);
+  const found = run('locate');
+  assert.equal(found.status, 0, found.stderr);
+  assert.equal(found.stderr, '');
+  assert.equal(found.stdout, await readFile(file, 'utf8'));
+  assert.deepEqual(JSON.parse(found.stdout).browsers, [
+    {
+      name: 'chromium',
+      alias: 'work',
+      manifest: join(home, '.config/chromium/NativeMessagingHosts/com.ainsep.browser.work.json'),
+    },
+  ]);
+  const uninstalled = run('uninstall', ...endpoint);
+  assert.equal(uninstalled.status, 0, uninstalled.stderr);
+  assert.deepEqual(
+    { status: run('locate').status, stderr: run('locate').stderr },
+    { status: before.status, stderr: before.stderr },
+  );
 });

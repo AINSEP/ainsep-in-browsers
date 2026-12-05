@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
+import * as nodeFs from 'node:fs/promises';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { installPlan, registerBrowser } from '../../../src/companion/install.mjs';
+import { installPlan, registerBrowser, unregisterBrowser } from '../../../src/companion/install.mjs';
+import { companionDiscoveryPath, readCompanionDiscovery } from '../../../src/companion/registration/discovery.mjs';
+import { bridgeVersion } from '../../../src/protocol/tools.js';
 
 test('the installer locates the Firefox native host directory on macOS', () => {
   const plan = installPlan({
@@ -46,4 +49,136 @@ test('the installer refuses a manifest owned by another launcher or host', async
     assert.equal(await readFile(plan.manifest, 'utf8'), contents, 'the existing manifest is left intact');
     await assert.rejects(readFile(plan.launcher), { code: 'ENOENT' }, 'a failed ownership check writes no launcher');
   }
+});
+
+test('discovery records are merged by browser and alias and replaced atomically', async (t) => {
+  const home = await mkdtemp(join(tmpdir(), 'ainsep-install-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const plan = (options = {}) =>
+    installPlan({ extensionId: 'a'.repeat(32), entry: '/fixture/ainsep.mjs', home, ...options });
+  const chrome = plan();
+  const chromium = plan({ browser: 'chromium', profile: 'work' });
+  const testing = plan({ browser: 'chrome-for-testing', profile: 'work', userDataDir: join(home, 'test profile') });
+  const firefox = plan({ extensionId: 'x@y', browser: 'firefox', profile: 'work' });
+  const file = join(home, '.local/share/ainsep/companion.json');
+  const { version } = JSON.parse(await readFile(new URL('../../../package.json', import.meta.url), 'utf8'));
+  const expected = {
+    schema: 1,
+    node: process.execPath,
+    entry: chrome.entry,
+    version,
+    bridgeVersion,
+    browsers: [{ name: 'chrome', alias: '', manifest: chrome.manifest }],
+  };
+  const replacements = [];
+  const fs = {
+    ...nodeFs,
+    async rename(from, to) {
+      if (to === file) {
+        assert.equal(dirname(from), dirname(to), 'rename must be on the same filesystem');
+        assert.match(from, /\.tmp$/);
+        replacements.push({
+          before: await readCompanionDiscovery(file),
+          next: JSON.parse(await readFile(from, 'utf8')),
+        });
+      }
+      await nodeFs.rename(from, to);
+    },
+  };
+  await registerBrowser(chrome, { fs });
+  assert.deepEqual(await readCompanionDiscovery(file), expected);
+  assert.deepEqual(replacements, [{ before: undefined, next: expected }]);
+  for (const plan of [chromium, testing, firefox]) await registerBrowser(plan, { fs });
+  const current = await readCompanionDiscovery(file);
+  assert.deepEqual(current.browsers, [chrome, chromium, testing, firefox].map(browserEntry));
+  const updated = plan({ entry: '/new install/ainsep.mjs', node: join(home, 'new node') });
+  await writeFile(updated.node, '');
+  await registerBrowser(updated, { fs });
+  const after = await readCompanionDiscovery(file);
+  assert.deepEqual(replacements.at(-1), { before: current, next: after });
+  assert.equal(after.node, updated.node);
+  assert.equal(after.entry, updated.entry);
+  assert.match(await readFile(updated.launcher, 'utf8'), /exec '.*new node' '\/new install\/ainsep\.mjs'/);
+  assert.deepEqual(after.browsers, [chromium, testing, firefox, chrome].map(browserEntry));
+});
+
+function browserEntry(plan) {
+  return { name: plan.browser, alias: plan.alias, manifest: plan.manifest };
+}
+
+test('a failed discovery rename leaves the old JSON in place and cleans the temporary file', async (t) => {
+  const home = await mkdtemp(join(tmpdir(), 'ainsep-install-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const options = { extensionId: 'a'.repeat(32), entry: '/fixture/ainsep.mjs', home };
+  const original = installPlan(options);
+  await registerBrowser(original);
+  const before = await readFile(original.discovery, 'utf8');
+  const updated = installPlan({ ...options, profile: 'update' });
+  let staged;
+  const fs = {
+    ...nodeFs,
+    async rename(from, to) {
+      if (to !== updated.discovery) return nodeFs.rename(from, to);
+      staged = from;
+      throw new Error('rename failed');
+    },
+  };
+  await assert.rejects(registerBrowser(updated, { fs }), /rename failed/);
+  assert.equal(await readFile(original.discovery, 'utf8'), before);
+  await assert.rejects(readFile(staged), { code: 'ENOENT' });
+});
+
+test('uninstall only removes its own registration and drops discovery when the last registration goes', async (t) => {
+  const home = await mkdtemp(join(tmpdir(), 'ainsep-install-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const options = { extensionId: 'a'.repeat(32), entry: '/fixture/ainsep.mjs', home, browser: 'chromium' };
+  const first = installPlan({ ...options, profile: 'work', userDataDir: join(home, 'work chrome') });
+  const second = installPlan(options);
+  const fs = { ...nodeFs };
+  await unregisterBrowser(first, { fs });
+  await registerBrowser(first, { fs });
+  await registerBrowser(second, { fs });
+  const otherDirectory = installPlan({ ...options, profile: 'work' });
+  await assert.rejects(unregisterBrowser(otherDirectory, { fs }), /already serves/);
+  await rm(first.launcher);
+  await unregisterBrowser(otherDirectory, { fs });
+  assert.deepEqual((await readCompanionDiscovery(first.discovery)).browsers, [first, second].map(browserEntry));
+  await unregisterBrowser(first, { fs });
+  assert.deepEqual((await readCompanionDiscovery(first.discovery)).browsers, [browserEntry(second)]);
+  assert.equal(await readFile(second.launcher, 'utf8'), second.script);
+  await assert.rejects(readFile(first.manifest), { code: 'ENOENT' });
+  await unregisterBrowser(first, { fs });
+  await unregisterBrowser(second, { fs });
+  for (const file of [second.discovery, second.manifest, second.launcher]) {
+    await assert.rejects(readFile(file), { code: 'ENOENT' });
+  }
+});
+
+test('discovery uses the per-user path on macOS and Windows', () => {
+  assert.equal(
+    companionDiscoveryPath({ platform: 'darwin', home: '/Users/me' }),
+    '/Users/me/.local/share/ainsep/companion.json',
+  );
+  assert.equal(
+    companionDiscoveryPath({ platform: 'win32', localAppData: 'D:\\local' }),
+    'D:\\local\\ainsep\\companion.json',
+  );
+  assert.equal(
+    companionDiscoveryPath({ platform: 'win32', home: 'C:\\Users\\me' }),
+    'C:\\Users\\me\\AppData\\Local\\ainsep\\companion.json',
+  );
+});
+
+test('reading discovery reports incompatible schemas and I/O errors instead of treating them as missing', async () => {
+  for (const text of ['null', '{"schema":2,"browsers":[]}', '{"schema":1}']) {
+    const fs = { ...nodeFs, readFile: async () => text };
+    await assert.rejects(readCompanionDiscovery('/fixture/companion.json', { fs }), /Unsupported AINSEP/);
+  }
+  const fs = {
+    ...nodeFs,
+    readFile: async () => {
+      throw Object.assign(new Error('cannot read'), { code: 'EACCES' });
+    },
+  };
+  await assert.rejects(readCompanionDiscovery('/fixture/companion.json', { fs }), { code: 'EACCES' });
 });
