@@ -1,0 +1,240 @@
+import assert from 'node:assert/strict';
+import { execFile, spawnSync } from 'node:child_process';
+import * as fs from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { installPlan, registerBrowser, registerBrowsers, unregisterBrowser } from '../../../src/companion/install.mjs';
+import { companionDiscoveryPath, readCompanionDiscovery } from '../../../src/companion/registration/discovery.mjs';
+
+const run = promisify(execFile);
+const cli = fileURLToPath(new URL('../../../src/companion/ainsep.mjs', import.meta.url));
+const extensionId = 'a'.repeat(32);
+
+async function fixture(t) {
+  const home = await fs.mkdtemp(join(tmpdir(), 'ainsep-shared-'));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const source = join(home, 'source');
+  await fs.mkdir(join(source, 'src/companion'), { recursive: true });
+  await fs.mkdir(join(source, 'src/protocol'));
+  const entry = join(source, 'src/companion/ainsep.mjs');
+  await fs.writeFile(entry, 'export {};');
+  await fs.writeFile(join(source, 'src/protocol/example.js'), 'export {};');
+  await fs.writeFile(join(source, 'src/package.json'), '{"type":"module"}');
+  await fs.writeFile(join(source, 'README.md'), 'not installed');
+  const discovery = companionDiscoveryPath({ home });
+  const setVersion = (version) => fs.writeFile(join(source, 'package.json'), JSON.stringify({ version }));
+  await setVersion('1.9.0');
+  const plan = (overrides = {}) => installPlan({ extensionId, home, entry, configHome: '', ...overrides });
+  return { home, source, entry, discovery, setVersion, plan };
+}
+
+test('installs a minimal immutable runtime, then upgrades all registrations without re-registering', async (t) => {
+  const { discovery, plan, setVersion, source } = await fixture(t);
+  const chrome = plan({ profile: 'work' });
+  const firefox = plan({ browser: 'firefox', extensionId: 'fixture@local' });
+  const first = await registerBrowsers([chrome, firefox], { discovery, source, bridge: 3 });
+  assert.equal(first.status, 'installed');
+  const base = join(dirname(discovery), 'companion/1.9.0/bridge-3');
+  assert.equal(first.entry, join(base, 'src/companion/ainsep.mjs'));
+  assert.deepEqual((await fs.readdir(base)).sort(), ['package.json', 'src']);
+  assert.deepEqual((await fs.readdir(join(base, 'src'))).sort(), ['companion', 'package.json', 'protocol']);
+  assert.equal(await fs.readFile(first.entry, 'utf8'), 'export {};');
+  await setVersion('1.10.0');
+  const upgraded = await registerBrowsers([], { discovery, source, bridge: 3 });
+  assert.equal(upgraded.status, 'upgraded');
+  const record = await readCompanionDiscovery(discovery);
+  assert.equal(record.entry, upgraded.entry);
+  assert.equal(await fs.readFile(first.entry, 'utf8'), 'export {};');
+  for (const browser of [chrome, firefox]) {
+    assert.ok((await fs.readFile(browser.launcher, 'utf8')).includes(upgraded.entry));
+    assert.deepEqual(JSON.parse(await fs.readFile(browser.manifest, 'utf8')), browser.config);
+  }
+  await fs.rm(chrome.manifest);
+  const bridgeUpgrade = await registerBrowsers([], { discovery, source, bridge: 4 });
+  assert.equal(bridgeUpgrade.status, 'upgraded');
+  assert.notEqual(bridgeUpgrade.entry, upgraded.entry);
+  assert.ok((await fs.readFile(firefox.launcher, 'utf8')).includes(bridgeUpgrade.entry));
+});
+
+test('same version does not rewrite files and a lower package or bridge cannot change discovery', async (t) => {
+  const { discovery, plan, setVersion, source } = await fixture(t);
+  const chrome = plan();
+  const installed = await registerBrowser(chrome, { source, bridge: 5 });
+  const files = [discovery, chrome.launcher, chrome.manifest];
+  const before = await Promise.all(files.map((name) => fs.readFile(name, 'utf8')));
+  const readOnly = { ...fs, rename: () => assert.fail('a no-op cannot replace any file') };
+  const repeat = await registerBrowser(chrome, { source, fs: readOnly, bridge: 5 });
+  assert.deepEqual(repeat, { ...installed, status: 'unchanged' });
+  for (const [version, bridge] of [
+    ['1.8.99', 6],
+    ['2.0.0', 4],
+    ['1.9.0', 4],
+  ]) {
+    await setVersion(version);
+    const stale = await registerBrowser(plan({ profile: 'backup' }), { source, fs: readOnly, bridge });
+    assert.deepEqual(stale, { ...installed, status: 'newer-present' });
+  }
+  for (const version of ['1.9', '1.9.0.0']) {
+    await setVersion(version);
+    assert.deepEqual(await registerBrowser(chrome, { source, bridge: 5 }), repeat);
+  }
+  assert.deepEqual(await Promise.all(files.map((name) => fs.readFile(name, 'utf8'))), before);
+});
+
+test('concurrent processes publish one complete runtime and merge different profile registrations', async (t) => {
+  const { home, discovery } = await fixture(t);
+  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: '' };
+  const install = (profile) =>
+    run(process.execPath, [cli, 'install', extensionId, '--profile', profile, '--silent', '--json'], { env });
+  const outputs = await Promise.all(['first', 'second'].map(install));
+  const results = outputs.map(({ stdout, stderr }) => {
+    assert.equal(stderr, '');
+    assert.equal(stdout.trim().split('\n').length, 1);
+    return JSON.parse(stdout);
+  });
+  assert.deepEqual(results.map(({ status }) => status).sort(), ['installed', 'unchanged']);
+  assert.equal(results[0].entry, results[1].entry);
+  const record = await readCompanionDiscovery(discovery);
+  assert.deepEqual(record.browsers.map(({ alias }) => alias).sort(), ['first', 'second']);
+  assert.deepEqual(await fs.readdir(join(dirname(discovery), 'companion', record.version)), [
+    `bridge-${record.bridgeVersion}`,
+  ]);
+  await fs.access(record.entry);
+});
+
+test('lock contention waits on the injected clock and never removes someone else’s lock', async (t) => {
+  const { discovery, source } = await fixture(t);
+  const lock = join(dirname(discovery), 'install.lock');
+  await fs.mkdir(lock, { recursive: true });
+  let now = 0;
+  const clock = {
+    now: () => now,
+    sleep: async () => {
+      now += 30_000;
+    },
+  };
+  await assert.rejects(registerBrowsers([], { discovery, source, clock }), /installation is busy/);
+  await fs.access(lock);
+  const blocked = {
+    ...fs,
+    mkdir: async (name, options) => {
+      if (name === lock) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+      return fs.mkdir(name, options);
+    },
+  };
+  await assert.rejects(registerBrowsers([], { discovery, source, fs: blocked }), /denied/);
+});
+
+test('a failed staging operation cleans up and a retry can reuse the completed runtime', async (t) => {
+  const { discovery, source } = await fixture(t);
+  const failStage = {
+    ...fs,
+    cp: async () => {
+      throw new Error('copy failed');
+    },
+  };
+  await assert.rejects(registerBrowsers([], { discovery, source, fs: failStage }), /copy failed/);
+  const parent = join(dirname(discovery), 'companion/1.9.0');
+  assert.deepEqual(await fs.readdir(parent), []);
+  const failPublish = {
+    ...fs,
+    rename: async (from, to) => {
+      if (to === discovery) throw new Error('discovery failed');
+      return fs.rename(from, to);
+    },
+  };
+  await assert.rejects(registerBrowsers([], { discovery, source, fs: failPublish }), /discovery failed/);
+  const staged = await registerBrowsers([], { discovery, source, fs: failStage });
+  assert.equal(staged.status, 'installed');
+  const denied = {
+    ...fs,
+    access: async (file) => {
+      if (file.includes('/companion/')) throw Object.assign(new Error('no access'), { code: 'EACCES' });
+      return fs.access(file);
+    },
+  };
+  await fs.rm(discovery);
+  await assert.rejects(registerBrowsers([], { discovery, source, fs: denied }), /no access/);
+});
+
+test('invalid versions or a missing stored identity cannot be installed', async (t) => {
+  const { discovery, plan, setVersion, source } = await fixture(t);
+  const chrome = plan();
+  await assert.rejects(registerBrowser(chrome, { source, bridge: -1 }), /Invalid AINSEP bridge version/);
+  await setVersion('../invalid');
+  await assert.rejects(registerBrowser(chrome, { source }), /Invalid AINSEP release version/);
+  await setVersion('1.9.0');
+  await registerBrowser(chrome, { source });
+  const before = await fs.readFile(discovery, 'utf8');
+  const { name, path } = chrome.config;
+  await fs.writeFile(chrome.manifest, JSON.stringify({ name, path }));
+  await setVersion('2.0.0');
+  await assert.rejects(registerBrowsers([], { discovery, source }), /Invalid native host identity/);
+  assert.equal(await fs.readFile(discovery, 'utf8'), before);
+});
+
+test('legacy discovery remains intact on a repeat and is removed by legacy unregister', async (t) => {
+  const { discovery, entry, plan, source } = await fixture(t);
+  const browser = plan();
+  await fs.mkdir(dirname(discovery), { recursive: true });
+  const legacy = {
+    schema: 1,
+    version: '1.9.0',
+    bridgeVersion: 3,
+    node: process.execPath,
+    entry,
+    browsers: [{ name: 'chrome', alias: '', manifest: browser.manifest }],
+  };
+  await fs.writeFile(discovery, JSON.stringify(legacy));
+  const result = await registerBrowsers([], { discovery, source, bridge: 3 });
+  assert.equal(result.entry, entry);
+  assert.deepEqual(await readCompanionDiscovery(discovery), legacy);
+  await unregisterBrowser(browser);
+  assert.equal(await readCompanionDiscovery(discovery), undefined);
+});
+
+test('silent CLI supports all targets without installed extensions and fails clearly on bad input', async (t) => {
+  const { home, discovery } = await fixture(t);
+  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: '' };
+  const install = (...args) =>
+    spawnSync(process.execPath, [cli, 'install', ...args, '--silent', '--json'], { env, encoding: 'utf8' });
+  const fresh = install();
+  assert.equal(fresh.status, 0, fresh.stderr);
+  assert.equal(JSON.parse(fresh.stdout).status, 'installed');
+  const extra = install('--browser', 'all', '--chrome-id', extensionId, '--profile', 'work');
+  assert.equal(extra.status, 0, extra.stderr);
+  assert.equal(JSON.parse(extra.stdout).status, 'unchanged');
+  const { browsers } = await readCompanionDiscovery(discovery);
+  assert.deepEqual(
+    browsers.map(({ name }) => name),
+    ['chrome', 'chromium', 'chrome-for-testing', 'firefox'],
+  );
+  for (const [args, error] of [
+    [['--browser', 'firefox', '--browser', 'chrome', '--user-data-dir', home], /with only one browser/],
+    [['--browser', 'all', '--browser', 'unknown'], /Use --browser all without other/],
+    [['--dry-run'], /Use --dry-run separately/],
+    [['--browser', 'chrome'], /32-character/],
+  ]) {
+    const invalid = install(...args);
+    assert.equal(invalid.status, 1);
+    assert.equal(invalid.stdout, '');
+    assert.match(invalid.stderr, error);
+  }
+});
+
+test('interactive install clearly reports a newer discovery record and can preview multiple targets', async (t) => {
+  const { home, plan, setVersion, source } = await fixture(t);
+  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: '' };
+  const invoke = (...args) => run(process.execPath, [cli, 'install', ...args], { env });
+  const targets = ['--browser', 'firefox', '--browser', 'chromium', '--chrome-id', extensionId];
+  const preview = JSON.parse((await invoke(...targets, '--dry-run')).stdout);
+  assert.equal(preview.length, 2);
+  assert.deepEqual(preview[0].config.allowed_extensions, ['ainsep-in-firefox@ainsep.local']);
+  await setVersion('999.0.0');
+  await registerBrowser(plan(), { source });
+  const { stdout } = await invoke(extensionId);
+  assert.match(stdout, /AINSEP is already newer \(999\.0\.0, bridge \d+\)/);
+});

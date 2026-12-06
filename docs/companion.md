@@ -2,6 +2,30 @@
 
 The companion connects the browser's Native Messaging stream to local MCP stdio clients through a private Unix socket. The extension owns the browser session and decides which tabs and actions each client can use.
 
+## Enable browser control from a host app
+
+1. Read [the per-user discovery file](#discover-the-installed-companion). If it is missing, older than the version or bridge you need, or missing the desired browser and profile registration, run the shared installer with Node.js 22 or newer. Do not vendor private copies of the companion. A host can ship the small standalone [installer bootstrap](../src/companion/self-install.mjs) from a trusted revision without shipping a private runtime.
+2. Run one command, for example `node self-install.mjs -- --browser firefox`. The bootstrap downloads the checksum and release archive, verifies the SHA-256, then extracts and runs the installer without prompting. The host can pin a release with `--version <version>`. The same operation is available as `node src/companion/ainsep.mjs self-install` from an existing trusted AINSEP CLI.
+3. After success, ask the user to add AINSEP in Browsers from the [Chrome Web Store (listing pending)](https://chromewebstore.google.com/) or [Firefox Add-ons (listing pending)](https://addons.mozilla.org/). These are store homepages until there are listing URLs. The installer does not need the browser or extension installed and does not install the extension for the user.
+4. Read discovery again and launch the recorded `node` with `entry`, `mcp`, and the browser/profile arguments as separate arguments. Restart existing MCP processes after an upgrade.
+
+GitHub Releases is the only download source. Use these URL patterns:
+
+- Latest published release → `https://github.com/AINSEP/ainsep-in-browsers/releases/latest/download/ainsep-shared-installer.tar.gz`
+- Fixed release → `https://github.com/AINSEP/ainsep-in-browsers/releases/download/v<version>/ainsep-shared-installer.tar.gz`
+
+The checksum asset is `ainsep-shared-installer.tar.gz.sha256` in the same release. The bootstrap verifies the archive before extracting or executing any of its contents. Hosts can also pass a trusted expected digest with `--sha256 <hex>`; this avoids fetching or trusting an adjacent checksum at install time.
+
+For an offline backup, ship the unmodified archive and its checksum from the same release, or pin its digest in the host. Pass the file path explicitly. The `--archive` option also accepts an HTTPS URL. A stale backup leaves a newer installed version or bridge untouched.
+
+```sh
+node self-install.mjs --archive "/path/to/ainsep-shared-installer.tar.gz" -- --browser firefox --profile work
+```
+
+To install from an already verified and extracted archive, run `node src/companion/ainsep.mjs install --silent --json`. Without a browser or extension ID this installs just the shared runtime. Use repeatable `--browser` options (or `--browser all`) to pre-register native messaging. The targets are `chrome`, `chromium`, `chrome-for-testing`, and `firefox`. Firefox uses its stable add-on ID by default. For any Chromium-family targets, pass the exact extension ID using `--chrome-id <id>`. There is no Chrome store ID to assume until the extension has a listing. Use repeated invocations with different aliases to register multiple profiles for one browser.
+
+Silent installs write one JSON object with `status`, `version`, `bridgeVersion` and `entry`. Status is `installed`, `upgraded`, `unchanged` (the runtime was already current), or `newer-present` (the reported runtime is already newer). A repeated install with unchanged registration is a no-op. An explicit new browser or alias can be registered against the same runtime. A real failure exits nonzero with a message on stderr.
+
 ## Register for Google Chrome
 
 1. Load [AINSEP in Browsers](extension.md) unpacked and copy its extension ID from `chrome://extensions`.
@@ -13,7 +37,7 @@ The companion connects the browser's Native Messaging stream to local MCP stdio 
 
 The extension connects automatically on install, update and browser startup, without opening its sidebar. If the host is not registered yet or the connection drops, it keeps retrying with backoff. The sidebar shows a toast when the status changes. Open **⋯ → Settings → Companion** to see the status and install command or to change the connection. **Disconnect companion** disables automatic connection across restarts until you reconnect. Every new MCP connection starts with its own empty set of tab grants.
 
-Append `--dry-run` to show the exact installation paths and extension ID before writing. The installer supports Google Chrome, Chromium, Chrome for Testing and Firefox on macOS and Linux. It registers only the specified extension ID and writes a user-local launcher. Rerun it if you move the checkout or change the Node executable. If your launcher points to `apps/chrome-native-host/ainsep.mjs`, re-run `install` with the command above. The old entry works for one release.
+Append `--dry-run` to show the exact installation paths and extension ID before writing. The installer supports Google Chrome, Chromium, Chrome for Testing and Firefox on macOS and Linux. It registers only the specified extension ID and writes a user-local launcher. Once installed, the shared runtime does not depend on the checkout or archive. If your launcher points to `apps/chrome-native-host/ainsep.mjs`, re-run `install` with the command above. The old entry works for one release.
 
 ## Register for Chromium, Chrome for Testing or a separate profile directory
 
@@ -49,13 +73,13 @@ Configure that profile's MCP server with `mcp --profile work`. Use up to 24 lowe
 
 `install` publishes `~/.local/share/ainsep/companion.json` on macOS and Linux. The Windows discovery location is `%LOCALAPPDATA%\ainsep\companion.json`, or `%USERPROFILE%\AppData\Local\ainsep\companion.json` if `LOCALAPPDATA` is unset. Native host registration currently supports macOS and Linux only.
 
-This file is the supported way for host apps and agent plugins to find the companion. Read it at each MCP server launch, or run `node src/companion/ainsep.mjs locate` if you already know where an AINSEP CLI is. `locate` prints only the discovery JSON to stdout. When no companion has been registered it exits non-zero and prints the install command to stderr. Do not vendor or copy `src/companion` into a host app or plugin.
+This file is the supported way for host apps and agent plugins to find the companion. Read it at each MCP server launch, or run `node src/companion/ainsep.mjs locate` if you already know where an AINSEP CLI is. `locate` prints only the discovery JSON to stdout. When there is no discovery file it exits non-zero and prints the install command to stderr. Do not vendor or copy `src/companion` into a host app or plugin.
 
 ```json
 {
   "schema": 1,
   "node": "/absolute/path/to/node",
-  "entry": "/absolute/path/to/ainsep-in-browsers/src/companion/ainsep.mjs",
+  "entry": "/home/alex/.local/share/ainsep/companion/0.7.0/bridge-14/src/companion/ainsep.mjs",
   "version": "0.7.0",
   "bridgeVersion": 14,
   "browsers": [
@@ -70,9 +94,9 @@ This file is the supported way for host apps and agent plugins to find the compa
 
 `schema` describes the file format. `version` is the installed AINSEP package version and `bridgeVersion` is its browser bridge protocol version. A host can check the latter against the minimum it needs. The `browsers` array describes registrations, not live connections. The empty alias means the default profile.
 
-Each successful install atomically replaces the file with the Node executable and companion entry from that install, preserving registrations for other browser and alias pairs. When you update or move AINSEP, rerun `install` for each registration you still use, reload the updated extension, and restart the MCP server.
+The shared runtime lives at `companion/<version>/bridge-<bridgeVersion>/` next to `companion.json`. All hosts use the same recorded entry. Upgrades keep existing browser and alias registrations and atomically switch discovery to the new runtime. An existing pre-shared discovery record stays usable until a newer install replaces it. If either the installed package version or bridge version is greater than the candidate, nothing is overwritten.
 
-To remove a registration, use `node src/companion/ainsep.mjs uninstall` with the same `--browser`, `--profile`, and `--user-data-dir` options used to install it. For the default Chrome registration, no options are needed. Uninstall removes that native host manifest, launcher, and discovery entry. It deletes `companion.json` when the last entry is removed. It does not uninstall the browser extension.
+To remove a registration, use `node src/companion/ainsep.mjs uninstall` with the same `--browser`, `--profile`, and `--user-data-dir` options used to install it. For the default Chrome registration, no options are needed. Uninstall removes that native host manifest, launcher, and registration from discovery. The shared runtime and its discovery record remain available even if the browser list is empty. It does not uninstall the browser extension.
 
 ## Configure MCP
 

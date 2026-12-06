@@ -20,6 +20,7 @@ const chromeOverlay = extension + '/chrome/manifest.json';
 const firefoxOverlay = extension + '/firefox/manifest.json';
 const releaseScripts = [releaseScript, 'scripts/build-files.mjs', 'scripts/build-imports.mjs', 'scripts/build-manifest.mjs'];
 const release = 'ainsep-in-browsers-1.2.3';
+const shared = 'ainsep-shared-installer.tar.gz';
 const version = '1.2.3';
 const chromeManifest = {
   manifest_version: 3, name: 'Release fixture', version,
@@ -130,12 +131,13 @@ test('release archives are reproducible, contain the right manifests, and exclud
   const artifacts = names.map((suffix) => `${release}-${suffix}`);
   const checksumFile = join(build.dist, release + '.sha256');
   const checksums = await readFile(checksumFile, 'utf8');
-  assert.deepEqual(await readdir(build.dist), [...artifacts, release + '.sha256'].sort());
+  assert.deepEqual(await readdir(build.dist), [...artifacts, release + '.sha256', shared, shared + '.sha256'].sort());
   for (const name of artifacts) {
     const bytes = await readFile(join(build.dist, name));
     assert.ok(checksums.split('\n').includes(createHash('sha256').update(bytes).digest('hex') + '  ' + name));
   }
   const [chrome, firefox, agent, portable] = artifacts.map((name) => join(build.dist, name));
+  const checksum = await assertSharedArchive(build.dist, { chrome, firefox });
   assert.deepEqual(JSON.parse(await unpackFile(chrome, 'manifest.json')), chromeWithIcons);
   assert.deepEqual(JSON.parse(await unpackFile(firefox, 'manifest.json')), firefoxManifest);
   assert.deepEqual(JSON.parse(await unpackFile(portable, extension + '/package.json')), packageMetadata);
@@ -151,8 +153,26 @@ test('release archives are reproducible, contain the right manifests, and exclud
   assert.doesNotMatch(entries, /manifest\.base\.json|^platform\/manifest\.json$|^firefox\//m);
   await build.run();
   assert.equal(await readFile(checksumFile, 'utf8'), checksums);
+  assert.equal(await readFile(join(build.dist, shared + '.sha256'), 'utf8'), checksum);
   assert.deepEqual(await readdir(build.staging), []);
 });
+
+async function assertSharedArchive(dist, { chrome, firefox }) {
+  const file = join(dist, shared);
+  const checksum = await readFile(file + '.sha256', 'utf8');
+  const digest = createHash('sha256').update(await readFile(file)).digest('hex');
+  assert.equal(checksum, digest + '  ' + shared + '\n');
+  const { stdout } = await runFile('tar', ['-tzf', file]);
+  assert.deepEqual(stdout.trim().split('\n'), [
+    'extensions/chrome.zip', 'extensions/firefox.xpi', 'package.json',
+    'src/companion/ainsep.mjs', 'src/package.json', 'src/protocol/tools.js',
+  ]);
+  for (const [member, archive] of [['chrome.zip', chrome], ['firefox.xpi', firefox]]) {
+    const { stdout: packed } = await runFile('tar', ['-xOzf', file, 'extensions/' + member], { encoding: 'buffer' });
+    assert.deepEqual(packed, await readFile(archive));
+  }
+  return checksum;
+}
 
 test('release builder rejects invalid manifest identity, versions, and package settings', { concurrency: 3 }, async (t) => {
   const cases = [
@@ -215,7 +235,7 @@ test('release verifies staged module syntax and package-local imports before pub
 test('release builder can package without the optional tool manifest', async (t) => {
   const build = await fixture(t, { toolsVersion: null });
   await build.run();
-  assert.equal((await readdir(build.dist)).length, 5);
+  assert.equal((await readdir(build.dist)).length, 7);
 });
 
 test('archiving fails clearly with an unavailable or unsuccessful zip command and removes staging', async (t) => {
@@ -261,7 +281,7 @@ test('release smoke flags pass the unpacked extension and portable archive to th
   const { stdout } = await build.run(['--smoke', '--smoke-firefox'], { AINSEP_CHROME: join(build.root, browser) });
   assert.match(stdout, /checked Chrome fixture/);
   assert.match(stdout, /checked Firefox fixture/);
-  assert.equal((await readdir(build.dist)).length, 5);
+  assert.equal((await readdir(build.dist)).length, 7);
   assert.deepEqual(await readdir(build.staging), []);
 });
 
@@ -283,6 +303,7 @@ test('release archive file lists match the Phase 1 baselines', async (t) => {
     assert.deepEqual(actual, applyArchiveChanges(name, files), name);
     await assertArchivedBrowserPackages(root, name, actual);
   }
+  await assertOfflineSharedCli(root);
 });
 
 async function assertArchivedBrowserPackages(root, name, files) {
@@ -314,6 +335,24 @@ async function assertPortableCli(directory, cwd) {
   const discovery = JSON.parse(stdout);
   const rootPackage = JSON.parse(await readFile(join(cwd, 'package.json'), 'utf8'));
   assert.equal(discovery.version, rootPackage.version, 'the installed package has the root version even when extracted');
-  assert.equal(discovery.entry, join(directory, canonicalEntry));
+  const base = join(env.HOME, '.local/share/ainsep', 'companion', discovery.version, `bridge-${discovery.bridgeVersion}`);
+  assert.equal(discovery.entry, join(base, canonicalEntry));
+  await runFile(discovery.node, [discovery.entry, 'locate'], { env, cwd });
   assert.equal(discovery.browsers[0].manifest, JSON.parse(canonical.stdout).manifest);
+}
+
+async function assertOfflineSharedCli(root) {
+  const backup = join(root, 'dist/release', shared);
+  const env = { ...process.env, HOME: join(root, 'Offline fixture home') };
+  const bootstrap = join(root, 'src/companion/self-install.mjs');
+  const invoke = () => runFile(process.execPath, [bootstrap, '--archive', backup, '--', '--browser', 'firefox'], { env, cwd: root });
+  const installed = JSON.parse((await invoke()).stdout);
+  assert.equal(installed.status, 'installed');
+  assert.equal(JSON.parse((await invoke()).stdout).status, 'unchanged');
+  const file = join(env.HOME, '.local/share/ainsep/companion.json');
+  const newer = { ...JSON.parse(await readFile(file, 'utf8')), version: '999.0.0' };
+  const original = JSON.stringify(newer);
+  await writeFile(file, original);
+  assert.deepEqual(JSON.parse((await invoke()).stdout), { ...installed, status: 'newer-present', version: newer.version });
+  assert.equal(await readFile(file, 'utf8'), original);
 }

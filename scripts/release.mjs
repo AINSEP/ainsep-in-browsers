@@ -4,6 +4,7 @@ import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, utimes, writeF
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { selectTestChromium } from './test-browser.mjs';
 import { copyFiles, epoch, extensionPaths, runtimePaths, writeExtension } from './build-files.mjs';
 import { verifyPackageImports } from './build-imports.mjs';
@@ -44,6 +45,26 @@ async function archive(parent, directory, name) {
   return `${createHash('sha256').update(await readFile(file)).digest('hex')}  ${name}`;
 }
 
+async function sharedArchive(staging, { portable, chromeZip, firefoxZip, entries }) {
+  const directory = join(staging, 'shared');
+  const extensions = join(directory, 'extensions');
+  const archive = join(staging, sharedName);
+  const tar = join(staging, 'shared.tar');
+  await copyFiles(directory, portable, { entries });
+  // XPI is Firefox's ZIP package. Keep that file extension so the offline package remains usable.
+  await mkdir(extensions, { recursive: true });
+  await copyFile(join(staging, chromeZip), join(extensions, 'chrome.zip'));
+  await copyFile(join(staging, firefoxZip), join(extensions, 'firefox.xpi'));
+  const files = [...entries, 'extensions/chrome.zip', 'extensions/firefox.xpi'].sort();
+  for (const file of files) await utimes(join(directory, file), epoch, epoch);
+  // Use only regular ustar files so the standalone Node bootstrap can read it without system tools.
+  run('tar', ['--format=ustar', '-cf', tar, ...files], { cwd: directory });
+  const bytes = gzipSync(await readFile(tar));
+  await writeFile(archive, bytes);
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  await writeFile(join(staging, sharedChecksum), `${digest}  ${sharedName}\n`);
+}
+
 async function smokeArchives(staging, storeName, localName) {
   const installed = join(staging, 'Unpacked Chrome extension');
   const portable = join(staging, 'Unpacked portable companion');
@@ -77,6 +98,8 @@ const firefoxName = `ainsep-in-browsers-${version}-firefox.xpi`;
 const agentPluginName = `ainsep-in-browsers-${version}-agent-plugin.zip`;
 const localName = `ainsep-in-browsers-${version}-portable.zip`;
 const checksumName = `ainsep-in-browsers-${version}.sha256`;
+const sharedName = 'ainsep-shared-installer.tar.gz';
+const sharedChecksum = sharedName + '.sha256';
 
 try {
   const store = join(staging, 'store');
@@ -117,12 +140,23 @@ try {
   const packages = [[store, storeName], [firefox, firefoxName], [agent, agentPluginName], [local, localName]];
   const checksums = await Promise.all(packages.map(([directory, name]) => archive(staging, directory, name)));
   await writeFile(join(staging, checksumName), checksums.join('\n') + '\n');
+  await sharedArchive(staging, {
+    portable: local,
+    chromeZip: storeName,
+    firefoxZip: firefoxName,
+    entries: [
+      'package.json',
+      'src/package.json',
+      ...companionFiles.map((file) => `src/companion/${file}`),
+      ...extensionFiles.filter((file) => file.startsWith('protocol/')).map((file) => `src/${file}`),
+    ],
+  });
   if (smoke) await smokeArchives(staging, storeName, localName);
   if (smokeFirefox) {
     run(process.execPath, [join(root, 'test/e2e/firefox-smoke.mjs'), join(staging, localName)], { cwd: root });
   }
   await mkdir(dist, { recursive: true });
-  for (const file of [...packages.map(([, name]) => name), checksumName]) {
+  for (const file of [...packages.map(([, name]) => name), checksumName, sharedName, sharedChecksum]) {
     const temporary = join(dist, '.' + file + '.' + process.pid + '.tmp');
     try {
       await copyFile(join(staging, file), temporary);

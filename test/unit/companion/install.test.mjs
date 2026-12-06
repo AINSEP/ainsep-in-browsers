@@ -65,7 +65,7 @@ test('discovery records are merged by browser and alias and replaced atomically'
   const expected = {
     schema: 1,
     node: process.execPath,
-    entry: chrome.entry,
+    entry: join(dirname(file), 'companion', version, `bridge-${bridgeVersion}`, 'src/companion/ainsep.mjs'),
     version,
     bridgeVersion,
     browsers: [{ name: 'chrome', alias: '', manifest: chrome.manifest }],
@@ -93,13 +93,11 @@ test('discovery records are merged by browser and alias and replaced atomically'
   assert.deepEqual(current.browsers, [chrome, chromium, testing, firefox].map(browserEntry));
   const updated = plan({ entry: '/new install/ainsep.mjs', node: join(home, 'new node') });
   await writeFile(updated.node, '');
-  await registerBrowser(updated, { fs });
-  const after = await readCompanionDiscovery(file);
-  assert.deepEqual(replacements.at(-1), { before: current, next: after });
-  assert.equal(after.node, updated.node);
-  assert.equal(after.entry, updated.entry);
-  assert.match(await readFile(updated.launcher, 'utf8'), /exec '.*new node' '\/new install\/ainsep\.mjs'/);
-  assert.deepEqual(after.browsers, [chromium, testing, firefox, chrome].map(browserEntry));
+  const result = await registerBrowser(updated, { fs });
+  assert.equal(result.status, 'unchanged');
+  assert.deepEqual(await readCompanionDiscovery(file), current);
+  assert.equal(replacements.length, 4, 'matching browser registration and version do not rewrite discovery');
+  assert.match(await readFile(updated.launcher, 'utf8'), /bridge-\d+\/src\/companion\/ainsep\.mjs/);
 });
 
 function browserEntry(plan) {
@@ -128,7 +126,7 @@ test('a failed discovery rename leaves the old JSON in place and cleans the temp
   await assert.rejects(readFile(staged), { code: 'ENOENT' });
 });
 
-test('uninstall only removes its own registration and drops discovery when the last registration goes', async (t) => {
+test('uninstall only removes its own registration and retains the shared runtime', async (t) => {
   const home = await mkdtemp(join(tmpdir(), 'ainsep-install-'));
   t.after(() => rm(home, { recursive: true, force: true }));
   const options = { extensionId: 'a'.repeat(32), entry: '/fixture/ainsep.mjs', home, browser: 'chromium' };
@@ -145,11 +143,12 @@ test('uninstall only removes its own registration and drops discovery when the l
   assert.deepEqual((await readCompanionDiscovery(first.discovery)).browsers, [first, second].map(browserEntry));
   await unregisterBrowser(first, { fs });
   assert.deepEqual((await readCompanionDiscovery(first.discovery)).browsers, [browserEntry(second)]);
-  assert.equal(await readFile(second.launcher, 'utf8'), second.script);
+  assert.match(await readFile(second.launcher, 'utf8'), /bridge-\d+\/src\/companion\/ainsep\.mjs/);
   await assert.rejects(readFile(first.manifest), { code: 'ENOENT' });
   await unregisterBrowser(first, { fs });
   await unregisterBrowser(second, { fs });
-  for (const file of [second.discovery, second.manifest, second.launcher]) {
+  assert.deepEqual((await readCompanionDiscovery(second.discovery)).browsers, []);
+  for (const file of [second.manifest, second.launcher]) {
     await assert.rejects(readFile(file), { code: 'ENOENT' });
   }
 });

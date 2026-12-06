@@ -181,6 +181,9 @@ const portableAdditions = [
   // Keep the version source beside the portable companion and package only the plugin's launcher and config.
   'package.json',
   'src/companion/registration/discovery.mjs',
+  // The portable CLI uses the same installer and bootstrap as the tagged archive.
+  'src/companion/registration/runtime.mjs',
+  'src/companion/self-install.mjs',
   'agent-plugin/ainsep-browser/.mcp.json',
   ...agentPluginAdditions.map((file) => `agent-plugin/ainsep-browser/${file}`),
   'docs/companion.md',

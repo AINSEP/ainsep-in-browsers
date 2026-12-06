@@ -1,0 +1,45 @@
+name: Shared installer release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*'
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Build and attach shared installer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Check that the tag matches the package version
+        run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+      - run: npm ci
+      - run: npm run build
+      - name: Smoke-test the verified installer archive
+        run: |
+          archive=dist/release/ainsep-shared-installer.tar.gz
+          export HOME="$RUNNER_TEMP/ainsep-install-home"
+          node src/companion/self-install.mjs --archive "$archive" -- --browser firefox
+          node src/companion/self-install.mjs --archive "$archive" -- --browser firefox
+      - name: Attach the archive and its SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive=dist/release/ainsep-shared-installer.tar.gz
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$archive" "$archive.sha256"
+          else
+            gh release create "$GITHUB_REF_NAME" "$archive" "$archive.sha256" --verify-tag --generate-notes
+          fi

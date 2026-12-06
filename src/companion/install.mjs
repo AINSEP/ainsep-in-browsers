@@ -1,16 +1,24 @@
 import * as nodeFs from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { profileNativeHostName, validateProfileAlias } from '../protocol/profile.js';
 import { bridgeVersion } from '../protocol/tools.js';
 import {
   companionDiscoveryPath,
   publishDiscovery,
+  readCompanionDiscovery,
   readIfPresent,
   removeDiscoveryEntry,
   writeFileSafely,
 } from './registration/discovery.mjs';
+import { installStatus, sharedEntry, stageRuntime, withInstallLock } from './registration/runtime.mjs';
 import { browserTarget, launcherName, nativeHostDirectory } from './registration/targets.mjs';
+
+// Browsers execute the launcher, but the manifest is only data for this user.
+const launcherMode = 0o700;
+const manifestMode = 0o600;
+const sourceRoot = fileURLToPath(new URL('../../', import.meta.url));
 
 const quote = (value) => "'" + value.replaceAll("'", "'\\''") + "'";
 // The launcher records the host manifest it serves, so a second registration of the
@@ -70,8 +78,7 @@ export function installPlan({ extensionId, entry, node = process.execPath, ...op
   return {
     ...plan,
     ...runtime,
-    script: `#!/bin/sh\n${manifestMarker}${plan.manifest}\nexec ${quote(runtime.node)} ${quote(runtime.entry)} ${firefox
-      ? `native-firefox ${quote(extensionId)} ${quote(plan.manifest)}` : `native ${quote(origin)}`} "$@"${args}\n`,
+    script: launcherScript(plan, runtime, { extensionId, origin, args, firefox }),
     config: {
       name: plan.name,
       description: 'AINSEP in Browsers companion',
@@ -82,36 +89,134 @@ export function installPlan({ extensionId, entry, node = process.execPath, ...op
   };
 }
 
-async function verifyRegistrationOwner(plan, fs) {
-  const previous = await readIfPresent(plan.manifest, fs);
-  if (previous !== undefined) {
-    const { path: launcher, name } = JSON.parse(previous);
-    if (launcher !== plan.launcher || name !== plan.name) {
-      throw new Error(`Another application owns ${plan.manifest}.`);
-    }
+function launcherScript(plan, runtime, { extensionId, origin, args, firefox }) {
+  const identity = firefox ? `native-firefox ${quote(extensionId)} ${quote(plan.manifest)}` : `native ${quote(origin)}`;
+  return `#!/bin/sh
+${manifestMarker}${plan.manifest}
+exec ${quote(runtime.node)} ${quote(runtime.entry)} ${identity} "$@"${args}
+`;
+}
+
+async function readRegistration(plan, fs) {
+  const manifest = await readIfPresent(plan.manifest, fs);
+  const config = manifest === undefined ? undefined : JSON.parse(manifest);
+  if (manifest !== undefined && (config?.path !== plan.launcher || config?.name !== plan.name)) {
+    throw new Error(`Another application owns ${plan.manifest}.`);
   }
   const script = await readIfPresent(plan.launcher, fs);
   const served = script?.split('\n').find((line) => line.startsWith(manifestMarker))?.slice(manifestMarker.length);
   if (served && served !== plan.manifest) {
     throw new Error(`${plan.launcher} already serves ${served}. Choose a different --profile alias for this browser.`);
   }
+  return { config, script };
 }
 
-export async function registerBrowser(plan, { fs = nodeFs } = {}) {
-  await fs.access(plan.node);
-  await verifyRegistrationOwner(plan, fs);
-  // Read the release version from the installed package, not from the invoking directory.
-  const { version } = JSON.parse(await fs.readFile(new URL('../../package.json', import.meta.url), 'utf8'));
-  await writeFileSafely(plan.launcher, plan.script, { fs, mode: 0o700 });
-  await writeFileSafely(plan.manifest, JSON.stringify(plan.config, null, 2) + '\n', { fs, mode: 0o600 });
-  await publishDiscovery(plan, { node: plan.node, entry: plan.entry, version, bridgeVersion }, fs);
+function scriptFor(plan, runtime, config) {
+  const firefox = browserTarget(plan.browser).platform === 'firefox';
+  const extension = firefox ? config.allowed_extensions : config.allowed_origins;
+  if (!Array.isArray(extension) || extension.length !== 1) throw new Error(`Invalid native host identity in ${plan.manifest}.`);
+  // Parse the entire allowed origin so a retained registration cannot broaden its original identity.
+  const origin = firefox ? '' : /^chrome-extension:\/\/[a-p]{32}\/$/.exec(extension[0])?.[0];
+  const extensionId = firefox ? extension[0] : origin?.slice('chrome-extension://'.length, -1);
+  verifyInstallTarget(extensionId, firefox);
+  const args = launcherArguments(plan.browser, plan.alias, firefox);
+  return launcherScript(plan, runtime, { args, extensionId, origin, firefox });
+}
+
+async function updateRegistration(plan, runtime, fs) {
+  const { config, script } = await readRegistration(plan, fs);
+  const next = scriptFor(plan, runtime, plan.config);
+  if (next !== script) await writeFileSafely(plan.launcher, next, { fs, mode: launcherMode });
+  if (JSON.stringify(config) !== JSON.stringify(plan.config)) {
+    await writeFileSafely(plan.manifest, JSON.stringify(plan.config, null, 2) + '\n', { fs, mode: manifestMode });
+  }
+}
+
+async function retarget({ name: browser, alias, manifest }, runtime, { fs, discovery }) {
+  const { platform } = browserTarget(browser);
+  const name = profileNativeHostName(validateProfileAlias(alias), platform);
+  const launcher = path.join(path.dirname(discovery), launcherName(browser, alias));
+  const plan = { browser, alias, manifest, name, launcher };
+  const { config } = await readRegistration(plan, fs);
+  if (config) await writeFileSafely(launcher, scriptFor(plan, runtime, config), { fs, mode: launcherMode });
+}
+
+function browserRecord({ browser, alias, manifest }) {
+  return { name: browser, alias, manifest };
+}
+
+function isRequested(entry, plans) {
+  return plans.some((plan) => entry.name === plan.browser && entry.alias === plan.alias);
+}
+
+function result(status, { version, bridgeVersion, entry }) {
+  return { status, version, bridgeVersion, entry };
+}
+
+function activeMetadata(current, candidate, discovery) {
+  if (!current) return { ...candidate, entry: sharedEntry(discovery, candidate) };
+  const { node, entry, version, bridgeVersion } = current;
+  return { node, entry, version, bridgeVersion };
+}
+
+function hasNewRegistration(previous, plans) {
+  return plans.some((plan) => !previous.some((entry) =>
+    entry.name === plan.browser && entry.alias === plan.alias && entry.manifest === plan.manifest));
+}
+
+async function updateBrowsers(plans, metadata, { fs, status, retained, discovery }) {
+  for (const plan of plans) await updateRegistration(plan, metadata, fs);
+  if (status === 'upgraded') {
+    for (const entry of retained) await retarget(entry, metadata, { fs, discovery });
+  }
+}
+
+async function applyInstall(plans, candidate, { fs, discovery, source }) {
+  const current = await readCompanionDiscovery(discovery, { fs });
+  const status = installStatus(current, candidate);
+  if (status === 'newer-present') return result(status, current);
+  const unchanged = status === 'unchanged';
+  const metadata = activeMetadata(unchanged ? current : undefined, candidate, discovery);
+  const previous = current?.browsers ?? [];
+  const retained = previous.filter((entry) => !isRequested(entry, plans));
+  if (!unchanged || plans.length) await fs.access(metadata.node);
+  // Check ownership before touching any browser, including when several are requested at once.
+  for (const plan of plans) await readRegistration(plan, fs);
+  if (!unchanged) await stageRuntime(source, metadata.entry, { fs, version: metadata.version });
+  await updateBrowsers(plans, metadata, { fs, status, retained, discovery });
+  if (!unchanged || hasNewRegistration(previous, plans)) {
+    await publishDiscovery(discovery, { metadata, browsers: [...retained, ...plans.map(browserRecord)] }, fs);
+  }
+  return result(status, metadata);
+}
+
+/** @typedef {{ discovery: string, node?: string, fs?: typeof nodeFs, source?: string, bridge?: number,
+ * clock?: { now: () => number, sleep: (ms: number) => Promise<void> } }} InstallOptions */
+/** @param {ReturnType<typeof installPlan>[]} plans @param {InstallOptions} options */
+export async function registerBrowsers(plans, { discovery, node = process.execPath, fs = nodeFs, source = sourceRoot,
+  bridge = bridgeVersion, clock }) {
+  // Read the release version from the package, not from the invoking directory.
+  const { version } = JSON.parse(await fs.readFile(path.join(source, 'package.json'), 'utf8'));
+  return withInstallLock(discovery, () => applyInstall(plans, { version, bridgeVersion: bridge, node },
+    { fs, discovery, source }), { fs, clock });
+}
+
+/** @param {ReturnType<typeof installPlan>} plan @param {Omit<InstallOptions, 'discovery' | 'node'>} [options] */
+export function registerBrowser(plan, options = {}) {
+  return registerBrowsers([plan], { ...options, discovery: plan.discovery, node: plan.node });
+}
+
+function keepSharedRuntime(discovery) {
+  return (previous) => previous.entry === sharedEntry(discovery, previous);
 }
 
 export async function unregisterBrowser(plan, { fs = nodeFs } = {}) {
-  await verifyRegistrationOwner(plan, fs);
-  await fs.rm(plan.manifest, { force: true });
-  await fs.rm(plan.launcher, { force: true });
-  await removeDiscoveryEntry(plan, fs);
+  await withInstallLock(plan.discovery, async () => {
+    await readRegistration(plan, fs);
+    await fs.rm(plan.manifest, { force: true });
+    await fs.rm(plan.launcher, { force: true });
+    await removeDiscoveryEntry(plan, { fs, keepRuntime: keepSharedRuntime(plan.discovery) });
+  }, { fs });
 }
 
 export const registerChrome = registerBrowser;

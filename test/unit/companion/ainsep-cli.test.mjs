@@ -201,7 +201,7 @@ test('the Linux install CLI uses XDG_CONFIG_HOME or the home config directory', 
   for (const plan of plans) assert.equal(plan.launcher, '/fixture/home/.local/share/ainsep/chrome-native-host');
 });
 
-test('locate only prints installed discovery JSON, and uninstall restores the missing-file error', async (t) => {
+test('locate only prints installed discovery JSON, and uninstall keeps the shared runtime discoverable', async (t) => {
   const home = await temporaryDirectory(t);
   const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: '' };
   const run = (...args) => spawnSync(process.execPath, [fileURLToPath(entry), ...args], { encoding: 'utf8', env });
@@ -232,8 +232,7 @@ test('locate only prints installed discovery JSON, and uninstall restores the mi
   ]);
   const uninstalled = run('uninstall', ...endpoint);
   assert.equal(uninstalled.status, 0, uninstalled.stderr);
-  assert.deepEqual(
-    { status: run('locate').status, stderr: run('locate').stderr },
-    { status: before.status, stderr: before.stderr },
-  );
+  const after = run('locate');
+  assert.equal(after.status, 0, after.stderr);
+  assert.deepEqual(JSON.parse(after.stdout), { ...JSON.parse(found.stdout), browsers: [] });
 });

@@ -3,10 +3,11 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { validateProfileAlias } from '../protocol/profile.js';
 import { startCompanion } from './companion.mjs';
-import { installPlan, registerBrowser, registrationPlan, unregisterBrowser } from './install.mjs';
+import { installPlan, registerBrowsers, registrationPlan, unregisterBrowser } from './install.mjs';
 import { serveMcp } from './mcp.mjs';
 import { companionDiscoveryPath, readCompanionDiscovery } from './registration/discovery.mjs';
 import { browserTarget, browserTargetNames } from './registration/targets.mjs';
+import { selfInstall } from './self-install.mjs';
 
 const profileOption = /** @type {const} */ ({ profile: { type: 'string' } });
 const browserOptions = /** @type {const} */ ({ ...profileOption, browser: { type: 'string' } });
@@ -57,16 +58,65 @@ function registrationOptions(values) {
     userDataDir: /** @type {string | undefined} */ (values['user-data-dir']), configHome: process.env.XDG_CONFIG_HOME };
 }
 
-async function install(args) {
-  const { values, positionals } = parseArgs({ args, allowPositionals: true,
-    options: { ...registrationFlags, 'dry-run': { type: 'boolean' } } });
-  if (positionals.length > 1) throw new Error('Pass one Ainsep extension ID.');
-  const plan = installPlan({ ...registrationOptions(values), extensionId: positionals[0], entry: fileURLToPath(import.meta.url) });
-  if (values['dry-run']) console.log(JSON.stringify({ manifest: plan.manifest, launcher: plan.launcher, config: plan.config }, null, 2));
-  else {
-    await registerBrowser(plan);
-    console.log(`Registered AINSEP in Browsers for ${plan.label}. The extension connects automatically unless you disconnected it.\n${plan.manifest}`);
+const installFlags = /** @type {const} */ ({
+  ...registrationFlags,
+  browser: { type: 'string', multiple: true },
+  'chrome-id': { type: 'string' },
+  'dry-run': { type: 'boolean' },
+  silent: { type: 'boolean' },
+  json: { type: 'boolean' },
+});
+
+function selectedBrowsers(values, extensionId) {
+  const names = values.browser ?? [];
+  if (names.includes('all')) {
+    if (names.length !== 1) throw new Error('Use --browser all without other browser targets.');
+    return browserTargetNames;
   }
+  if (names.length) return [...new Set(names)];
+  return values.silent && !extensionId && !values['chrome-id'] ? [] : ['chrome'];
+}
+
+function browserPlans(values, extensionId) {
+  const browsers = selectedBrowsers(values, extensionId);
+  if (browsers.length > 1 && (extensionId !== undefined || values['user-data-dir'] !== undefined)) {
+    throw new Error('Use --chrome-id with multiple browsers and --user-data-dir with only one browser.');
+  }
+  const options = registrationOptions({ ...values, browser: undefined });
+  return browsers.map((browser) => {
+    const id = browserTarget(browser).platform === 'firefox' ? 'ainsep-in-firefox@ainsep.local' : values['chrome-id'];
+    return installPlan({ ...options, browser, extensionId: extensionId ?? id, entry: fileURLToPath(import.meta.url) });
+  });
+}
+
+function preview(plans) {
+  const entries = plans.map(({ manifest, launcher, config }) => ({ manifest, launcher, config }));
+  console.log(JSON.stringify(entries.length === 1 ? entries[0] : entries, null, 2));
+}
+
+function reportInstall(result, plans, values) {
+  if (values.json || values.silent) console.log(JSON.stringify(result));
+  else if (result.status === 'newer-present') console.log(`AINSEP is already newer (${result.version}, bridge ${result.bridgeVersion}).`);
+  else {
+    for (const plan of plans) {
+      console.log(`Registered AINSEP in Browsers for ${plan.label}. The extension connects automatically unless you disconnected it.
+${plan.manifest}`);
+    }
+  }
+}
+
+async function install(args) {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: installFlags });
+  if (positionals.length > 1) throw new Error('Pass one Ainsep extension ID.');
+  if (values['dry-run'] && (values.silent || values.json)) throw new Error('Use --dry-run separately from --silent and --json.');
+  const plans = browserPlans(values, positionals[0]);
+  if (values['dry-run']) return preview(plans);
+  const discovery = companionDiscoveryPath({ localAppData: process.env.LOCALAPPDATA });
+  reportInstall(await registerBrowsers(plans, { discovery }), plans, values);
+}
+
+async function installArchive(args) {
+  process.stdout.write(await selfInstall(args));
 }
 
 async function uninstall(args) {
@@ -96,7 +146,7 @@ function usage() {
   const browsers = browserTargetNames.join('|');
   const endpoint = `[--browser ${browsers}] [--profile <alias>]`;
   const registration = `${endpoint} [--user-data-dir <dir>]`;
-  console.error(`Usage: node ainsep.mjs mcp ${endpoint} | install <extension-id> ${registration} [--dry-run] | uninstall ${registration} | locate`);
+  console.error(`Usage: node ainsep.mjs mcp ${endpoint} | install <extension-id> ${registration} [--dry-run] | uninstall ${registration} | locate | self-install [--archive <path-or-URL>] [-- <install-options>]`);
   process.exitCode = 1;
 }
 
@@ -106,6 +156,7 @@ function runMode(mode, args) {
     case 'native': return launchChrome(args);
     case 'native-firefox': return launchFirefox(args);
     case 'install': return install(args);
+    case 'self-install': return installArchive(args);
     case 'uninstall': return uninstall(args);
     case 'locate': return locate(args);
     default: return usage();

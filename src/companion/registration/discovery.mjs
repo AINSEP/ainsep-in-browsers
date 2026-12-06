@@ -55,19 +55,16 @@ function sameEndpoint(entry, plan) {
   return entry.name === plan.browser && entry.alias === plan.alias;
 }
 
-export async function publishDiscovery(plan, metadata, fs) {
-  const previous = await readCompanionDiscovery(plan.discovery, { fs });
-  const browsers = previous?.browsers.filter((entry) => !sameEndpoint(entry, plan)) ?? [];
-  browsers.push({ name: plan.browser, alias: plan.alias, manifest: plan.manifest });
-  await writeDiscovery(plan.discovery, { schema, ...metadata, browsers }, fs);
+export function publishDiscovery(file, { metadata, browsers }, fs) {
+  return writeDiscovery(file, { schema, ...metadata, browsers }, fs);
 }
 
-export async function removeDiscoveryEntry(plan, fs) {
+export async function removeDiscoveryEntry(plan, { fs, keepRuntime }) {
   const previous = await readCompanionDiscovery(plan.discovery, { fs });
   if (!previous) return;
   const browsers = previous.browsers.filter((entry) => !sameEndpoint(entry, plan) || entry.manifest !== plan.manifest);
   if (browsers.length === previous.browsers.length) return;
-  if (browsers.length === 0) await fs.rm(plan.discovery, { force: true });
+  if (browsers.length === 0 && !keepRuntime(previous)) await fs.rm(plan.discovery, { force: true });
   else await writeDiscovery(plan.discovery, { ...previous, browsers }, fs);
 }
 

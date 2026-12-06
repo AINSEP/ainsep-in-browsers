@@ -88,7 +88,7 @@ test('named native launchers and MCP clients coexist without sharing or falling 
   assert.equal(path.basename(defaultPlan.launcher), 'chrome-native-host');
   assert.equal(path.basename(defaultPlan.manifest), 'com.ainsep.browser.json');
   assert.deepEqual(JSON.parse(await readFile(defaultPlan.manifest, 'utf8')), defaultPlan.config);
-  assert.equal(await readFile(defaultPlan.launcher, 'utf8'), defaultPlan.script);
+  assert.match(await readFile(defaultPlan.launcher, 'utf8'), /bridge-\d+\/src\/companion\/ainsep\.mjs/);
   assert.equal(new Set([...plans.values()].map(({ manifest }) => manifest)).size, 3);
   assert.equal(new Set([...plans.values()].map(({ launcher }) => launcher)).size, 3);
 
