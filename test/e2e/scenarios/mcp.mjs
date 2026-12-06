@@ -22,9 +22,9 @@ function bindMcp(child, wire, runtime) {
   return rpc.send;
 }
 
-export async function startMcp(session, { target, profile, version }) {
+export async function startMcp(session, { entry, target, profile, version }) {
   const { runtime, packageFiles, socketDir } = session;
-  const args = [packageFiles.entry, 'mcp', '--browser', target];
+  const args = [entry, 'mcp', '--browser', target];
   if (profile) args.push('--profile', profile);
   const child = runtime.launch(process.execPath, args, {
     env: { ...process.env, AINSEP_SOCKET_DIR: socketDir },

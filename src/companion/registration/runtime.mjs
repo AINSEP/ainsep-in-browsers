@@ -5,7 +5,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 const lockWaitMs = 30_000; // Bound the wait if an installer was killed while holding the lock.
 const lockRetryMs = 25; // Avoid hammering the filesystem while another host is copying a release.
 const privateDirectoryMode = 0o700; // Only the installing user needs access to their runtime and lock.
-const defaultClock = { now: () => performance.now(), sleep: (ms) => delay(ms) };
+/** @type {{ now: () => number, sleep: (ms: number) => Promise<void> }} */
+const defaultClock = { now: () => performance.now(), sleep: delay };
 
 async function acquire(lock, { fs, clock }) {
   const deadline = clock.now() + lockWaitMs;
