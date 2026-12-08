@@ -178,7 +178,31 @@ const delayedLink = `<title>AINSEP delayed link fixture</title>
     };
   </script>`;
 
+const toolInput = `<title>Tool input fixture</title><h1>Fixture input controls</h1>
+  <p><label>Delivery <select><option value="slow">Standard</option><option value="fast">Express</option></select></label></p>
+  <p><label>Updates <input type="checkbox" id="updates"></label></p>
+  <p><label>Text entry <input id="entry"></label></p>
+  <p><label>Fixture upload <input type="file"></label></p>
+  <button id="press" type="button">Dispatch key</button><output id="pressed"></output>
+  <button id="target" type="button">Pointer target</button><output id="clicks">0</output>
+  <p><button draggable="true" id="drag" type="button">Drag source</button>
+  <button id="drop" type="button" style="margin-left: 120px">Drop target</button>
+  <output id="dropped"></output></p>
+  <script>
+    document.querySelector('#press').onkeydown = event => { document.querySelector('#pressed').value = event.key; };
+    document.querySelector('#target').onclick = () => { document.querySelector('#clicks').value++; };
+    document.querySelector('#drag').ondragstart = event => { event.dataTransfer.setData('text/plain', 'fixture card'); };
+    document.querySelector('#drop').ondragover = event => { event.preventDefault(); };
+    document.querySelector('#drop').ondrop = event => {
+      event.preventDefault();
+      document.querySelector('#dropped').value = event.dataTransfer.getData('text/plain');
+    };
+  </script>`;
+
+export const downloadContent = 'AINSEP controlled fixture bytes';
+
 const pages = new Map([
+  ['/tool-input', toolInput],
   ['/delayed-link', delayedLink],
   ['/', home],
   ['/form', form],
@@ -243,6 +267,10 @@ export async function startFixture(runtime) {
   const model = { handle: undefined };
   const server = createServer((request, response) => {
     if (request.url?.split('?')[0] === '/network-details') return serveNetworkDetails(request, response);
+    if (request.method === 'GET' && request.url === '/fixture-download.txt') {
+      response.writeHead(200, { 'Content-Type': 'text/plain' }).end(downloadContent);
+      return;
+    }
     if (request.url === '/mock-model' && model.handle) return model.handle(request, response);
     if (request.method === 'GET' && request.url === '/delayed') {
       // Let the scenario enter its network wait while this request is still outstanding.

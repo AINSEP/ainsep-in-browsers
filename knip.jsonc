@@ -17,7 +17,7 @@
     "test/unit/core/controller/fixture.mjs",
     "test/fixtures/*.mjs",
     "test/e2e/{smoke,firefox-smoke,headed-demo,panel-screenshots}.mjs",
-    "test/e2e/scenarios/run.mjs",
+    "test/e2e/scenarios/{run,coverage-gate}.mjs",
   ],
   "project": ["{src,apps,scripts,test}/**/*.{js,mjs,cjs}"],
   "prettier": { "config": [".prettierrc.json"] },

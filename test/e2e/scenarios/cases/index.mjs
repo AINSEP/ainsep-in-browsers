@@ -1,3 +1,6 @@
+import { coverageFiles } from './coverage-files.mjs';
+import { coverageInput } from './coverage-input.mjs';
+import { coverageTabs } from './coverage-tabs.mjs';
 import { idleIndicators } from './idle-indicators.mjs';
 import { orphanTabGroups } from './orphan-tab-groups.mjs';
 import { autoConnectCompanion } from './auto-connect-companion.mjs';
@@ -50,4 +53,7 @@ export const scenarios = [
   firefoxNativeReconnect,
   closedShadowRoot,
   staleElementIdentity,
+  coverageFiles,
+  coverageInput,
+  coverageTabs,
 ];

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { appendFileBytes, createFileExports } from '../../../src/core/file-export.js';
 
 const origin = 'https://fixture.test';
@@ -13,7 +14,11 @@ function fixture(t, options = {}) {
     onStateChanged: (listener) => {
       changeState = listener;
     },
-    readState: t.mock.fn((id, listener) => listener(options.state)),
+    readState: t.mock.fn((_id, listener) => listener(options.state ?? 'complete')),
+    readCompletedFile: t.mock.fn(async () => {
+      const filename = downloads.save.mock.calls[0].arguments[1];
+      return { path: '/fixture/' + filename, filename, bytes: 2 };
+    }),
     save: t.mock.fn(async () => 42),
   };
   const verify = t.mock.fn(async () => {});
@@ -45,30 +50,67 @@ function reply(url, { chunks = [bytes], length = null, cancel, read } = {}) {
   return { url, ok: true, headers: { get: () => length }, body: { cancel: reader.cancel, getReader: () => reader } };
 }
 
-test('save verifies around URL preparation and releases downloads on completion, interruption, or expiry', async (t) => {
-  for (const outcome of ['already complete', 'interrupted', 'expiry']) {
-    const state = outcome === 'already complete' ? 'complete' : 'in_progress';
-    const env = fixture(t, { state });
-    const scope = { origin };
-    const file = { chunks: [bytes], bytes: bytes.length };
-    const format = { filename: 'fixture', mimeType: 'application/octet-stream' };
-    assert.deepEqual(
-      await env.exports.save(scope, file, format),
-      { downloadId: 42, filename: 'fixture', bytes: 2 },
-      `return the id and byte count for ${outcome}`,
+test('save verifies around URL preparation and waits for the final file even if it completed before the ID arrived', async (t) => {
+  const env = fixture(t);
+  env.downloads.readCompletedFile.mock.mockImplementation(async () => ({
+    path: '/fixture/fixture (1)',
+    filename: 'fixture (1)',
+    bytes: 3,
+  }));
+  const scope = { origin };
+  const file = { chunks: [bytes], bytes: bytes.length };
+  const format = { filename: 'fixture', mimeType: 'application/octet-stream' };
+  assert.deepEqual(
+    await env.exports.save(scope, file, format),
+    { downloadId: 42, path: '/fixture/fixture (1)', filename: 'fixture (1)', bytes: 3 },
+    'return the browser’s final filename and size rather than the requested values',
+  );
+  assert.equal(env.verify.mock.callCount(), 2, 'verify scope before and after preparing the URL');
+  assert.deepEqual(env.prepareUrl.mock.calls[0].arguments, [[bytes], 2, format.mimeType]);
+  assert.deepEqual(env.downloads.save.mock.calls[0].arguments, ['blob:fixture', 'fixture']);
+  env.changeState(42, 'complete');
+  assert.equal(env.revoke.mock.callCount(), 1, 'revoke exactly once even after a duplicate event');
+  assert.equal(env.timers.size, 0);
+});
+
+test('the existing listener resolves saves and cleans up after completion, interruption or expiry', async (t) => {
+  for (const state of ['complete', 'interrupted', 'expired']) {
+    const env = fixture(t, { state: 'in_progress' });
+    const waiting = env.exports.save(
+      { origin },
+      { chunks: [bytes], bytes: 2 },
+      {
+        filename: 'fixture',
+        mimeType: 'application/octet-stream',
+      },
     );
-    assert.equal(env.verify.mock.callCount(), 2, 'verify scope before and after preparing the URL');
-    assert.deepEqual(env.prepareUrl.mock.calls[0].arguments, [[bytes], 2, format.mimeType], 'prepare exact bytes');
-    assert.deepEqual(env.downloads.save.mock.calls[0].arguments, ['blob:fixture', 'fixture'], 'save the prepared URL');
-    if (outcome === 'interrupted') env.changeState(42, 'interrupted');
-    if (outcome === 'expiry') {
-      const [timer] = env.timers.values();
-      assert.equal(timer.delay, 120_000, 'expire the prepared URL after two minutes');
-      timer.callback();
+    const result = waiting.then(
+      (file) => file,
+      (error) => error.message,
+    );
+    await setImmediate();
+    env.changeState(9, 'complete');
+    env.changeState(42, 'in_progress');
+    assert.equal(env.revoke.mock.callCount(), 0);
+    const [retention, deadline] = env.timers.values();
+    assert.equal(retention.delay, 120_000);
+    assert.equal(deadline.delay, 10_000);
+    if (state === 'expired') {
+      deadline.callback();
+      assert.match(await result, /still in progress or its final file could not be confirmed/);
+      assert.equal(env.revoke.mock.callCount(), 0, 'report a timeout without revoking an active download');
+      retention.callback();
+    } else {
+      env.changeState(42, state);
+      if (state === 'complete') assert.equal((await result).path, '/fixture/fixture');
+      else {
+        assert.equal(await result, 'Download 42 was interrupted.');
+        assert.equal(env.downloads.readCompletedFile.mock.callCount(), 0);
+      }
     }
     env.changeState(42, 'complete');
-    assert.equal(env.revoke.mock.callCount(), 1, 'revoke exactly once, including after duplicate events');
-    assert.equal(env.timers.size, 0, 'clear the revocation timer');
+    assert.equal(env.revoke.mock.callCount(), 1);
+    assert.equal(env.timers.size, 0);
   }
 });
 
@@ -135,7 +177,11 @@ test('download checks the exact destination before fetch and sanitizes names fro
       },
       'use the constrained request options',
     );
-    assert.deepEqual(result, { downloadId: 42, filename, bytes: 2 }, 'save only the nonempty bytes under a safe name');
+    assert.deepEqual(
+      result,
+      { downloadId: 42, path: '/fixture/' + filename, filename, bytes: 2 },
+      'save only the nonempty bytes under a safe name',
+    );
     assert.deepEqual(env.prepareUrl.mock.calls[0].arguments[0], [bytes], 'ignore empty reader chunks');
   }
 });
@@ -226,12 +272,13 @@ test('file exports use the default fetch and timers when options are omitted', a
     downloads: {
       onStateChanged() {},
       readState: (_id, listener) => listener('complete'),
+      readCompletedFile: async () => ({ path: '/fixture/ainsep-file', filename: 'ainsep-file', bytes: 2 }),
       save: async () => 42,
     },
   });
   assert.deepEqual(
     await files.download({ origin, url }),
-    { downloadId: 42, filename: 'ainsep-file', bytes: 2 },
+    { downloadId: 42, path: '/fixture/ainsep-file', filename: 'ainsep-file', bytes: 2 },
     'download through the default fetch',
   );
   assert.equal(fetcher.mock.callCount(), 1, 'fetch once');

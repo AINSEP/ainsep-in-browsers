@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
 import { fixtureButton, initialOutput } from '../fixtures.mjs';
 
+export async function assertOutcome(mcp, { name, args, raw }, check) {
+  try {
+    const result = await (raw ? mcp.callRaw(name, args) : mcp.call(name, args));
+    if (raw) assert.notEqual(result.isError, true, result.content?.[0]?.text);
+    await check(result);
+    mcp.evidence.add(name);
+    return result;
+  } catch (error) {
+    throw new Error(`${name}: ${error.message}`, { cause: error });
+  }
+}
+
 export async function fixtureRef(mcp, tabId, label) {
   const snapshot = await mcp.call('browser_snapshot', { tabId });
   const element = snapshot.frames.find(({ frameId }) => frameId === 0)?.elements.find((item) => item.label === label);
@@ -40,13 +52,14 @@ export async function mainFrame(session, tabId) {
 export async function clickFixture(session, { tabId, page }) {
   const { browser, mcp, waitFor } = session;
   const ref = await buttonRef(mcp, tabId);
-  const receipt = await mcp.call('browser_click', { tabId, ref, gesture: 'click' });
-  assert.equal(receipt.dispatched, true, 'The click was not dispatched.');
-  // Chrome dispatches trusted pointer events. Firefox dispatches synthetic pointer events.
-  const trusted = String(browser === 'chrome');
-  const output = await waitFor(async () => {
-    const text = await page.evaluate("document.querySelector('#result').textContent");
-    return text !== initialOutput && text;
-  }, 'the fixture button to record the click');
-  assert.equal(output, trusted, `Unexpected click trust for "${fixtureButton}".`);
+  await assertOutcome(mcp, { name: 'browser_click', args: { tabId, ref, gesture: 'click' } }, async (receipt) => {
+    assert.equal(receipt.dispatched, true, 'The click was not dispatched.');
+    // Chrome dispatches trusted pointer events. Firefox dispatches synthetic pointer events.
+    const trusted = String(browser === 'chrome');
+    const output = await waitFor(async () => {
+      const text = await page.evaluate("document.querySelector('#result').textContent");
+      return text !== initialOutput && text;
+    }, 'the fixture button to record the click');
+    assert.equal(output, trusted, `Unexpected click trust for "${fixtureButton}".`);
+  });
 }

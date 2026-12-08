@@ -1,5 +1,7 @@
 const maxFileBytes = 8 * 1024 * 1024;
 const lifetimeMs = 120_000;
+// Leave time to deliver the receipt after the 30-second fetch and before the 45-second scenario RPC deadline.
+const completionWaitMs = 10_000;
 
 function checkedDestination(value) {
   let url;
@@ -67,23 +69,48 @@ function trackDownloads(downloads, { setTimer, clearTimer }) {
 
   function release(downloadId) {
     const entry = pending.get(downloadId);
-    if (!entry) return;
+    if (!entry) return undefined;
     pending.delete(downloadId);
     clearTimer(entry.timer);
     void entry.revoke();
+    return entry;
   }
 
   function releaseFinished(id, state) {
-    if (['complete', 'interrupted'].includes(state)) release(id);
+    if (['complete', 'interrupted'].includes(state)) release(id)?.finish(state);
   }
 
   downloads.onStateChanged(releaseFinished);
 
   return (downloadId, revoke) => {
+    const completion = Promise.withResolvers();
     // Firefox blob revocation stays on an in-memory timer because it is self-healing and alarms have a 30 s minimum.
-    pending.set(downloadId, { revoke, timer: setTimer(() => release(downloadId), lifetimeMs) });
+    const timer = setTimer(() => release(downloadId), lifetimeMs);
+    pending.set(downloadId, { revoke, timer, finish: completion.resolve });
     downloads.readState(downloadId, (state) => releaseFinished(downloadId, state));
+    return completion.promise;
   };
+}
+
+async function finishDownload(downloadId, completion, downloads) {
+  if ((await completion) === 'interrupted') throw new Error(`Download ${downloadId} was interrupted.`);
+  return { downloadId, ...(await downloads.readCompletedFile(downloadId)) };
+}
+
+async function withCompletionDeadline(completion, downloadId, { setTimer, clearTimer }) {
+  const timeout = Promise.withResolvers();
+  const timer = setTimer(
+    () =>
+      timeout.reject(
+        new Error(`Download ${downloadId} is still in progress or its final file could not be confirmed.`),
+      ),
+    completionWaitMs,
+  );
+  try {
+    return await Promise.race([completion, timeout.promise]);
+  } finally {
+    clearTimer(timer);
+  }
 }
 
 async function downloadFile(scope, { fetcher, verify, save }) {
@@ -134,8 +161,11 @@ export function createFileExports(
       await file.revoke();
       throw error;
     }
-    track(downloadId, file.revoke);
-    return { downloadId, filename, bytes };
+    const completion = track(downloadId, file.revoke);
+    return withCompletionDeadline(finishDownload(downloadId, completion, downloads), downloadId, {
+      setTimer,
+      clearTimer,
+    });
   }
 
   return { save, download: (scope) => downloadFile(scope, { fetcher, verify, save }) };

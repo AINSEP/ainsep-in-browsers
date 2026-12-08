@@ -1,38 +1,50 @@
 import assert from 'node:assert/strict';
 import { toolContent } from '../mcp.mjs';
-import { assertToolError, clickFixture, fixtureRef, waitForPage } from './helpers.mjs';
+import { assertOutcome, assertToolError, clickFixture, fixtureRef, waitForPage } from './helpers.mjs';
 
 async function typeAndScroll({ mcp }, { tabId, page }) {
   const ref = await fixtureRef(mcp, tabId, 'Fixture note');
   const text = 'Agent fixture note';
-  const typed = await mcp.call('browser_type', { tabId, ref, text });
-  assert.equal(typed.dispatched, true, 'The type was not dispatched.');
-  assert.equal(await page.evaluate("document.querySelector('#note').value"), text, 'Typing did not update the input.');
+  await assertOutcome(mcp, { name: 'browser_type', args: { tabId, ref, text } }, async (typed) => {
+    assert.equal(typed.dispatched, true, 'The type was not dispatched.');
+    assert.equal(
+      await page.evaluate("document.querySelector('#note').value"),
+      text,
+      'Typing did not update the input.',
+    );
+  });
 
   const before = await page.evaluate('scrollY');
   // Move far enough to distinguish a viewport scroll from layout rounding.
   const args = { tabId, direction: 'down', pixels: 320 };
-  const scrolled = await mcp.call('browser_scroll', args);
-  assert.equal(scrolled.dispatched, true, 'The scroll was not dispatched.');
-  const after = await page.evaluate('scrollY');
-  assert.ok(after > before, `The viewport did not scroll down (before ${before}, after ${after}).`);
-  assert.equal(scrolled.deltaY, after - before, 'The scroll receipt does not match the viewport scroll.');
+  await assertOutcome(mcp, { name: 'browser_scroll', args }, async (scrolled) => {
+    assert.equal(scrolled.dispatched, true, 'The scroll was not dispatched.');
+    const after = await page.evaluate('scrollY');
+    assert.ok(after > before, `The viewport did not scroll down (before ${before}, after ${after}).`);
+    assert.equal(scrolled.deltaY, after - before, 'The scroll receipt does not match the viewport scroll.');
+  });
 }
 
 async function navigate(session, { tabId, page }, path) {
   const url = session.fixture.url(path);
-  const receipt = await session.mcp.call('browser_navigate', { tabId, url });
-  assert.equal(receipt.dispatched, true, `The navigation to ${path} was not dispatched.`);
-  await waitForPage({ page, waitFor: session.waitFor }, url);
+  await assertOutcome(session.mcp, { name: 'browser_navigate', args: { tabId, url } }, async (receipt) => {
+    assert.equal(receipt.dispatched, true, `The navigation to ${path} was not dispatched.`);
+    await waitForPage({ page, waitFor: session.waitFor }, url);
+  });
 }
 
 async function verifyHistory(session, tab) {
   // Chrome can skip history entries that never received a user gesture.
   await clickFixture(session, tab);
   await navigate(session, tab, '/next');
-  const history = await session.mcp.call('browser_history', { tabId: tab.tabId, direction: 'back' });
-  assert.equal(history.dispatched, true, 'The browser did not accept the history action.');
-  await waitForPage({ page: tab.page, waitFor: session.waitFor }, session.fixture.url('/'));
+  await assertOutcome(
+    session.mcp,
+    { name: 'browser_history', args: { tabId: tab.tabId, direction: 'back' } },
+    async (history) => {
+      assert.equal(history.dispatched, true, 'The browser did not accept the history action.');
+      await waitForPage({ page: tab.page, waitFor: session.waitFor }, session.fixture.url('/'));
+    },
+  );
 }
 
 const ordinary = { name: 'Fixture Contact', email: 'contact@example.test' };
@@ -66,16 +78,24 @@ async function verifyMasking(session, tab) {
   const { page, tabId } = tab;
   const { mcp } = session;
   await populateForm(page);
-  const snapshot = await mcp.callRaw('browser_snapshot', { tabId, includeText: true });
-  const { frames } = toolContent('browser_snapshot', snapshot);
-  const manual = frames[0].elements.filter(({ label, manual }) => label === 'Sensitive field' && manual);
-  assert.equal(manual.length, Object.keys(sensitive).length, 'The snapshot did not mark both sensitive fields.');
-  assertMasked(snapshot, 'browser_snapshot');
+  const snapshot = await assertOutcome(
+    mcp,
+    { name: 'browser_snapshot', raw: true, args: { tabId, includeText: true } },
+    (result) => {
+      const { frames } = toolContent('browser_snapshot', result);
+      const count = frames[0].elements.filter(({ label, manual }) => label === 'Sensitive field' && manual).length;
+      assert.equal(count, Object.keys(sensitive).length, 'The snapshot did not mark both sensitive fields.');
+      assertMasked(result, 'browser_snapshot');
+    },
+  );
   const fields = [{ name: 'visible', kind: 'text' }];
-  const extract = await mcp.callRaw('browser_extract', { tabId, fields });
-  toolContent('browser_extract', extract);
-  assertMasked(extract, 'browser_extract');
-  await verifySensitiveGuard(mcp, tab, manual[0].ref);
+  await assertOutcome(mcp, { name: 'browser_extract', raw: true, args: { tabId, fields } }, (result) => {
+    toolContent('browser_extract', result);
+    assertMasked(result, 'browser_extract');
+  });
+  const { frames } = toolContent('browser_snapshot', snapshot);
+  const manual = frames[0].elements.find(({ label, manual }) => label === 'Sensitive field' && manual);
+  await verifySensitiveGuard(mcp, tab, manual.ref);
 }
 
 async function verifySensitiveGuard(mcp, { tabId, page }, ref) {

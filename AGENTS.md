@@ -42,6 +42,7 @@ The CI workflow runs on pull requests, pushes to `main`, and manual dispatch fro
 | Coverage baseline | Lowered aggregate floors, a re-added per-file map, or more coverage-ignore directives | Blocking on pull requests | `node scripts/coverage/baseline-guard.mjs "origin/$BASE_REF"` |
 | Chrome and Firefox smoke | The packaged extensions load and work in headless Chrome for Testing and Firefox | Blocking (smoke jobs) | See the smoke jobs in `.github/workflows/ci.yml` |
 | Agent scenarios | Packaged extensions driven headless through the companion and MCP against fixture pages | Blocking | See the scenario jobs in `.github/workflows/ci.yml` |
+| Every-tool behavior coverage | Each browser’s live MCP inventory must match outcome evidence from passing local-fixture scenarios, with no new exceptions | Blocking (tool coverage job, plus the exception ratchet on pull requests) | `node test/e2e/scenarios/coverage-gate.mjs` with both scenario report directories |
 | Gitleaks | Secrets in the full Git history | Blocking | `gitleaks git --redact --verbose --exit-code 1 --config .gitleaks.toml .` |
 | npm audit | High and critical advisories in tracked package locks | Blocking | `npm audit --audit-level=high` in each eligible package directory |
 | Semgrep | Dynamic JavaScript, unsafe HTML and script injection, and weakened browser/companion identity checks | Blocking | `semgrep --error --metrics=off --config .semgrep/` with `--baseline-commit` set to the PR base SHA on pull requests |

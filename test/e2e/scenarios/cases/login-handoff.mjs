@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { assertOutcome } from './helpers.mjs';
 
 export const loginHandoff = {
   id: 'login-handoff',
@@ -14,20 +15,26 @@ export const loginHandoff = {
     const password = before.frames.flatMap(({ elements }) => elements).find(({ label }) => label === 'Sensitive field');
     assert.equal(password.manual, true, 'the existing credential guard identifies the password control');
 
-    assert.equal(
-      (await mcp.call('browser_handoff', { tabId, action: 'request', reason: 'login' })).status,
-      'waiting_for_user',
-    );
-    await waitFor(
-      () => panel.evaluate(`document.querySelector('#handoffs h2')?.textContent === 'Sign in, then click Continue'`),
-      'the sign-in card',
+    await assertOutcome(
+      mcp,
+      { name: 'browser_handoff', args: { tabId, action: 'request', reason: 'login' } },
+      async ({ status }) => {
+        assert.equal(status, 'waiting_for_user');
+        await waitFor(
+          () =>
+            panel.evaluate(`document.querySelector('#handoffs h2')?.textContent === 'Sign in, then click Continue'`),
+          'the sign-in card',
+        );
+      },
     );
     const waiting = mcp.call('browser_handoff', { tabId, action: 'wait' });
     const paused = await mcp.callRaw('browser_snapshot', { tabId });
     assert.equal(paused.isError, true);
     await page.click('#signed-in');
     assert.deepEqual(await waiting, { tabId, status: 'ready' });
-    assert.match((await mcp.call('browser_page_text', { tabId })).text, /Welcome to the fixture account/);
+    await assertOutcome(mcp, { name: 'browser_page_text', args: { tabId } }, ({ text }) =>
+      assert.match(text, /Welcome to the fixture account/),
+    );
     assert.equal((await mcp.callRaw('browser_element', { tabId, ref: password.ref })).isError, true);
     await waitFor(() => panel.evaluate("document.querySelector('#handoffs').hidden"), 'the cleared handoff card');
     await mcp.call('browser_handoff', { tabId, action: 'request', reason: 'verification' });

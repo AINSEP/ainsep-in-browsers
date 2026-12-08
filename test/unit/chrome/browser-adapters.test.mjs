@@ -483,7 +483,7 @@ function fakeExports(options) {
   api.downloads = {
     onChanged: eventSource(),
     download: async (options) => { downloads.push(options); return downloads.length; },
-    search: async () => [{ state: 'complete' }],
+    search: async () => [{ state: 'complete', filename: '/downloads/' + downloads.at(-1).filename, fileSize: atob(messages[0].data).length }],
   };
   return { api, calls, messages, downloads };
 }
@@ -495,7 +495,7 @@ test('PDF export streams bounded bytes into an offscreen blob and returns a loca
     return {};
   } });
   const result = await createChromeExports(api).exportPdf(scope);
-  assert.deepEqual(result, { downloadId: 1, filename: 'ainsep-page.pdf', bytes: 8 });
+  assert.deepEqual(result, { downloadId: 1, path: '/downloads/ainsep-page.pdf', filename: 'ainsep-page.pdf', bytes: 8 });
   assert.deepEqual(calls.map(([name]) => name), ['attach', 'Page.printToPDF', 'IO.read', 'IO.close', 'detach']);
   assert.equal(atob(messages[0].data), '%PDF-1.7');
   assert.equal(messages.at(-1).operation, 'revoke');
@@ -513,7 +513,7 @@ test('downloads fetch the exact URL across origins and enforce the byte bound', 
   } });
   await assert.rejects(exporter.download({ ...scope, url: url + '#fragment' }), /no fragment/);
   const result = await exporter.download({ ...scope, url });
-  assert.deepEqual(result, { downloadId: 1, filename: 'ainsep-report name.csv', bytes: 7 });
+  assert.deepEqual(result, { downloadId: 1, path: '/downloads/ainsep-report name.csv', filename: 'ainsep-report name.csv', bytes: 7 });
   assert.equal(requests[0].address, url);
   assert.equal(requests[0].init.method, 'GET');
   assert.equal(requests[0].init.redirect, 'error');
