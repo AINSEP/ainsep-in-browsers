@@ -14,6 +14,11 @@ test('a browser read that never settles becomes an actionable error', async (t) 
   assert.equal(settled, false, 'the read gets its whole default deadline');
   t.mock.timers.tick(1);
   await rejected;
+
+  const value = { ready: true };
+  assert.equal(await withBrowserDeadline(Promise.resolve(value), 'Unexpected timeout'), value);
+  const failure = new Error('Access denied');
+  await assert.rejects(withBrowserDeadline(Promise.reject(failure), 'Unexpected timeout'), (error) => error === failure);
 });
 
 test('a custom browser deadline uses and clears the supplied timer', async () => {

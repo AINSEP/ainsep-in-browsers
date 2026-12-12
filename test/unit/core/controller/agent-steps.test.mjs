@@ -74,11 +74,12 @@ test('only connected MCP sessions can call chat tools on a controller with the c
   assert.deepEqual(await controller.call(agent, 'browser_chat_inbox', { args, signal: cancellation.signal }), {
     messages: [],
   });
-  assert.deepEqual(await controller.call(agent, 'browser_chat_inbox', { args }), { messages: [] });
+  assert.deepEqual(await controller.call(agent, 'browser_chat_inbox'), { messages: [] });
+  assert.equal(call.mock.callCount(), 2);
   const [[explicit], [implicit]] = call.mock.calls.map(({ arguments: forwarded }) => forwarded);
   const request = { agent: 'Fixture agent', owner: agent, name: 'browser_chat_inbox', input: args };
   assert.deepEqual(explicit, { ...request, signal: cancellation.signal });
-  assert.deepEqual(implicit, { ...request, signal: implicit.signal });
+  assert.deepEqual(implicit, { ...request, input: {}, signal: implicit.signal });
   assert.ok(implicit.signal instanceof AbortSignal);
   assert.equal(implicit.signal.aborted, false);
   assert.notEqual(implicit.signal, cancellation.signal);
