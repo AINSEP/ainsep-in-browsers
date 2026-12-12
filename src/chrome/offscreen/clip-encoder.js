@@ -86,35 +86,61 @@ async function appendFrame(ports, clip, frame) {
   }
 }
 
+async function finishMedia(clip) {
+  const blob = await clip.media?.finish();
+  if (!blob?.size) throw new Error('No recording frames were captured.');
+  return blob;
+}
+
 export function createClipEncoder(ports) {
   const clips = new Map();
 
-  async function finish(clip) {
-    const blob = await clip.media?.finish();
-    if (!blob?.size) throw new Error('No recording frames were captured.');
-    const { type: mimeType, size: bytes } = blob;
-    const url = ports.url.createObjectURL(blob);
-    clip.url = url;
-    return { bytes, mimeType, url };
+  async function finish(id, clip) {
+    if (!clip.finished) {
+      // Keep the encoded blob for repeat exports. Encoder resources and URLs have separate lifetimes.
+      clip = { finished: finishMedia(clip), urls: new Set() };
+      clips.set(id, clip);
+    }
+    const { size: bytes, type: mimeType } = await clip.finished;
+    return { bytes, mimeType };
   }
 
-  return async function encode({ operation, id, input, frame }) {
+  async function prepare(id, clip) {
+    const blob = await clip.finished;
+    if (!blob || clips.get(id) !== clip) throw new Error('The recording encoder was closed.');
+    const url = ports.url.createObjectURL(blob);
+    clip.urls.add(url);
+    return { url };
+  }
+
+  function revoke(clip, url) {
+    if (clip?.urls?.delete(url)) ports.url.revokeObjectURL(url);
+    return {};
+  }
+
+  async function discard(id, clip) {
+    clips.delete(id);
+    if (clip?.urls) {
+      for (const url of clip.urls) revoke(clip, url);
+    } else await clip?.media?.finish();
+    return {};
+  }
+
+  return async function encode({ operation, id, input, frame, url }) {
+    const clip = clips.get(id);
     if (operation === 'start') {
       clips.set(id, { ...input, caption: clipCaption(input.caption ?? ''), startAt: ports.now() });
       return {};
     }
-    const clip = clips.get(id);
-    if (operation === 'discard') {
-      clips.delete(id);
-      if (clip?.url) ports.url.revokeObjectURL(clip.url);
-      else await clip?.media?.finish();
-      return {};
-    }
+    if (operation === 'discard') return discard(id, clip);
+    if (operation === 'revoke') return revoke(clip, url);
     if (!clip) throw new Error('The recording encoder was closed.');
+    if (operation === 'prepare') return prepare(id, clip);
     if (operation === 'add') {
+      if (clip.finished) throw new Error('The recording encoder was closed.');
       await appendFrame(ports, clip, frame);
       return {};
     }
-    return finish(clip);
+    return finish(id, clip);
   };
 }

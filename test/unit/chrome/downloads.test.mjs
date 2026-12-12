@@ -60,6 +60,15 @@ test('local download blobs require the extension sender, valid bytes, and one of
   assert.match(message({ data: {} }).error, /unsupported size or format/);
   assert.match(message({ data: '*****' }).error, /could not decode/);
 
+  const limit = 8 * 1024 * 1024;
+  const boundary = (length) => Buffer.alloc(length).toString('base64');
+  const atLimit = message({ data: boundary(limit), mimeType: 'application/octet-stream' });
+  assert.equal((await (await fetch(atLimit.url)).blob()).size, limit);
+  message({ operation: 'revoke' });
+  for (const length of [limit + 1, limit + 2]) {
+    assert.deepEqual(message({ data: boundary(length) }), { error: 'The local download has an unsupported size or format.' });
+  }
+
   const { url } = message({ id: ids[0] });
   const response = await fetch(url);
   assert.equal(response.headers.get('content-type'), 'application/pdf');

@@ -206,10 +206,11 @@ test('pointer overlays accept only trusted public input on the current visible r
   assert.equal(window.count(), 4);
   stalePagehide();
   assert.deepEqual(action('read', 'next'), { position: undefined, click: undefined }, 'a stale pagehide keeps the new session');
-  assert.deepEqual(action('stop'), { stopped: true });
+  assert.deepEqual(action('stop'), { stopped: false });
   assert.equal(window.count(), 4, 'stale stop leaves the active session connected');
   window.emit('pagehide');
   assert.equal(window.count(), 0);
+  assert.deepEqual(action('stop'), { stopped: false });
   action('start');
   assert.deepEqual(action('stop'), { stopped: true });
   assert.equal(window.count(), 0);

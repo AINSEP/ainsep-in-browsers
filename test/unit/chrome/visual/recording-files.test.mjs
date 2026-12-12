@@ -10,7 +10,7 @@ const bytes = 20;
 
 function fixture(t) {
   const listeners = new Set();
-  const sendMessage = t.mock.fn(async () => ({}));
+  const sendMessage = t.mock.fn(async ({ operation }) => (operation === 'prepare' ? { url } : {}));
   const downloads = {
     download: t.mock.fn(async () => 12),
     search: t.mock.fn(async () => [{ state: 'complete', filename: path }]),
@@ -49,29 +49,39 @@ test('recording messages use the existing offscreen document and default to WebM
 });
 
 test('clip export waits for the actual pathname from the same download', async (t) => {
-  const { files, downloads, listeners } = fixture(t);
+  const { files, downloads, listeners, sendMessage } = fixture(t);
   const mimeType = 'image/gif';
   const abort = new AbortController();
   downloads.search.mock.mockImplementationOnce(async () => [{ state: 'in_progress' }]);
-  const pending = files.export(id, { url, bytes, mimeType }, abort.signal);
+  const pending = files.export(id, { bytes, mimeType }, abort.signal);
   await setImmediate();
   const [changed] = listeners;
   changed({ id: 11, state: 'complete' });
   changed({ id: 12 });
   assert.equal(downloads.search.mock.callCount(), 1);
+  assert.deepEqual(
+    sendMessage.mock.calls.map(({ arguments: [message] }) => message.operation),
+    ['prepare'],
+  );
   changed({ id: 12, state: 'complete' });
   assert.deepEqual(await pending, { path, bytes, mimeType });
   assert.equal(listeners.size, 0);
   assert.equal(downloads.download.mock.calls[0].arguments[0].filename, 'ainsep-recording-recording.gif');
-  await files.export(id, { url, bytes, mimeType: 'video/webm' });
+  assert.deepEqual(sendMessage.mock.calls[1].arguments, [
+    { type: 'ainsep-clip-encoder', operation: 'revoke', id, url },
+  ]);
+  await files.export(id, { bytes, mimeType: 'video/webm' });
   assert.equal(downloads.download.mock.calls[1].arguments[0].filename, 'ainsep-recording-recording.webm');
 });
 
 test('clip export rejects foreign blobs, failed downloads, and cancellations', async (t) => {
-  const { files, downloads, listeners } = fixture(t);
-  const input = { url, bytes, mimeType: 'video/webm' };
-  await assert.rejects(files.export(id, { ...input, url: 'blob:https://site.test/foreign' }), /prepare the recording/);
-  await assert.rejects(files.export(id, { ...input, url: undefined }), /prepare the recording/);
+  const { files, downloads, listeners, sendMessage } = fixture(t);
+  const input = { bytes, mimeType: 'video/webm' };
+  for (const invalid of ['blob:https://site.test/foreign', undefined]) {
+    sendMessage.mock.mockImplementationOnce(async () => ({ url: invalid }));
+    await assert.rejects(files.export(id, input), /prepare the recording/);
+  }
+  assert.equal(downloads.download.mock.callCount(), 0);
   for (const state of ['interrupted', 'complete', undefined]) {
     downloads.search.mock.mockImplementationOnce(async () => (state ? [{ state }] : []));
     await assert.rejects(files.export(id, input), /did not finish/);
@@ -88,4 +98,43 @@ test('clip export rejects foreign blobs, failed downloads, and cancellations', a
   abort.abort(new Error('late abort'));
   await pending;
   assert.equal(listeners.size, 0);
+  const requests = sendMessage.mock.calls.map(({ arguments: [message] }) => message.operation);
+  assert.deepEqual(requests.slice(0, 2), ['prepare', 'prepare']);
+  assert.deepEqual(requests.slice(2), Array.from({ length: 5 }, () => ['prepare', 'revoke']).flat());
+});
+
+test('cancellation while preparing a URL revokes it before starting a download', async (t) => {
+  const { files, downloads, sendMessage } = fixture(t);
+  const abort = new AbortController();
+  sendMessage.mock.mockImplementationOnce(async () => {
+    abort.abort(new Error('canceled while preparing'));
+    return { url };
+  });
+  await assert.rejects(files.export(id, { bytes, mimeType: 'video/webm' }, abort.signal), /canceled while preparing/);
+  assert.equal(downloads.download.mock.callCount(), 0);
+  assert.deepEqual(sendMessage.mock.calls[1].arguments, [
+    { type: 'ainsep-clip-encoder', operation: 'revoke', id, url },
+  ]);
+});
+
+test('an abort while Chrome starts a download drops the listener and tries to revoke the URL', async (t) => {
+  const { files, downloads, listeners, sendMessage } = fixture(t);
+  const abort = new AbortController();
+  downloads.download.mock.mockImplementationOnce(async () => {
+    abort.abort(new Error('canceled while starting the download'));
+    return 12;
+  });
+  sendMessage.mock.mockImplementation(async ({ operation }) => {
+    if (operation === 'prepare') return { url };
+    throw new Error('Offscreen document closed');
+  });
+  await assert.rejects(
+    files.export(id, { bytes, mimeType: 'video/webm' }, abort.signal),
+    /canceled while starting the download/,
+  );
+  assert.equal(listeners.size, 0);
+  assert.equal(downloads.search.mock.callCount(), 0);
+  assert.deepEqual(sendMessage.mock.calls[1].arguments, [
+    { type: 'ainsep-clip-encoder', operation: 'revoke', id, url },
+  ]);
 });

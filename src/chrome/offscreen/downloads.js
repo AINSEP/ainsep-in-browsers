@@ -1,7 +1,10 @@
 import { createClipEncoder } from './clip-encoder.js';
 
 const files = new Map();
-const maxBase64Bytes = 4 * Math.ceil(8 * 1024 * 1024 / 3);
+// The encoded length also fits the next decoded byte, so enforce the byte budget after decoding.
+const maxDownloadBytes = 8 * 1024 * 1024;
+const maxBase64Bytes = 4 * Math.ceil(maxDownloadBytes / 3);
+const unsupportedFile = 'The local download has an unsupported size or format.';
 
 function release(id) {
   const file = files.get(id);
@@ -18,11 +21,16 @@ function createFile(message, reply) {
   }
   if (!['application/pdf', 'application/octet-stream'].includes(message.mimeType)
     || typeof message.data !== 'string' || !message.data.length || message.data.length > maxBase64Bytes) {
-    reply({ error: 'The local download has an unsupported size or format.' });
+    reply({ error: unsupportedFile });
     return;
   }
   try {
-    const bytes = Uint8Array.from(atob(message.data), (character) => character.charCodeAt(0));
+    const decoded = atob(message.data);
+    if (decoded.length > maxDownloadBytes) {
+      reply({ error: unsupportedFile });
+      return;
+    }
+    const bytes = Uint8Array.from(decoded, (character) => character.charCodeAt(0));
     const url = URL.createObjectURL(new Blob([bytes], { type: message.mimeType }));
     const timer = setTimeout(() => release(message.id), 120_000);
     files.set(message.id, { url, timer });
@@ -33,7 +41,7 @@ function createFile(message, reply) {
 }
 
 /**
- * @typedef {{type?: string, id?: string, operation?: string, mimeType?: string, data?: unknown, input?: object, frame?: object}} LocalFileMessage
+ * @typedef {{type?: string, id?: string, operation?: string, url?: string, mimeType?: string, data?: unknown, input?: object, frame?: object}} LocalFileMessage
  * @typedef {{id?: string, tab?: object}} MessageSender
  * @typedef {(result: {url?: string, error?: string, bytes?: number, mimeType?: string}) => void} LocalFileReply
  * @typedef {(message: LocalFileMessage, sender: MessageSender, reply: LocalFileReply) => void | true} LocalFileListener
@@ -61,8 +69,8 @@ function createFile(message, reply) {
     // Recording jobs use their own background-issued UUIDs on the same internal channel.
     if (message?.type !== 'ainsep-clip-encoder' || sender.id !== chrome.runtime.id || sender.tab
       || typeof message.id !== 'string' || !/^[a-f0-9-]{36}$/.test(message.id)) return;
-    const { operation, id, input, frame } = message;
-    encode({ operation, id, input, frame }).then(reply, (error) => reply({ error: error.message }));
+    const { operation, id, input, frame, url } = message;
+    encode({ operation, id, input, frame, url }).then(reply, (error) => reply({ error: error.message }));
     return true; // Keep the reply channel open while decoding or flushing a clip.
   };
   chrome.runtime.onMessage.addListener(onClipMessage);
