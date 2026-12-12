@@ -326,3 +326,133 @@ test('an older installer fails a registration clearly when the newer runtime is 
   await assert.rejects(fs.access(firefox.launcher), { code: 'ENOENT' });
   assert.equal(await fs.readFile(discovery, 'utf8'), before);
 });
+
+test('an invalid retained registration leaves every requested and retained launcher untouched', async (t) => {
+  const { discovery, plan, setVersion, source } = await fixture(t);
+  const chrome = plan();
+  const first = plan({ profile: 'first' });
+  const broken = plan({ browser: 'firefox', extensionId: 'fixture@local' });
+  const options = { discovery, source, bridge: 3 };
+  const installed = await registerBrowsers([first, broken, chrome], options);
+  const { name, path } = broken.config;
+  await fs.writeFile(broken.manifest, JSON.stringify({ name, path }));
+  const paths = [discovery, first.launcher, broken.launcher, chrome.launcher, chrome.manifest];
+  const before = await Promise.all(paths.map((file) => fs.readFile(file, 'utf8')));
+  await setVersion('2.0.0');
+  const writes = [];
+  const tracing = {
+    ...fs,
+    rename: async (from, to) => {
+      if (to !== join(dirname(discovery), 'install.lock')) writes.push(to);
+      return fs.rename(from, to);
+    },
+  };
+  await assert.rejects(registerBrowsers([chrome], { ...options, fs: tracing }), /Invalid native host identity/);
+  assert.deepEqual(await Promise.all(paths.map((file) => fs.readFile(file, 'utf8'))), before);
+  assert.deepEqual(writes, [], 'registration validation finishes before staging or writing');
+  assert.ok((await fs.readFile(chrome.launcher, 'utf8')).includes(installed.entry));
+});
+
+test('a failing retained launcher write restores earlier changes and keeps discovery on the old runtime', async (t) => {
+  const { discovery, plan, setVersion, source } = await fixture(t);
+  const requested = plan({ profile: 'requested' });
+  const retained = plan({ browser: 'firefox', extensionId: 'fixture@local' });
+  const added = plan({ profile: 'added' });
+  const options = { discovery, source, bridge: 3 };
+  await registerBrowsers([requested, retained], options);
+  const paths = [discovery, requested.launcher, retained.launcher];
+  const before = await Promise.all(paths.map((file) => fs.readFile(file, 'utf8')));
+  await setVersion('2.0.0');
+  const failing = {
+    ...fs,
+    rename: async (from, to) => {
+      if (to === retained.launcher) throw new Error('retained launcher write failed');
+      return fs.rename(from, to);
+    },
+  };
+  await assert.rejects(
+    registerBrowsers([requested, added], { ...options, fs: failing }),
+    /retained launcher write failed/,
+  );
+  assert.deepEqual(await Promise.all(paths.map((file) => fs.readFile(file, 'utf8'))), before);
+  await assert.rejects(fs.access(added.launcher), { code: 'ENOENT' });
+  await assert.rejects(fs.access(added.manifest), { code: 'ENOENT' });
+  const upgraded = await registerBrowsers([requested, added], options);
+  assert.equal(upgraded.status, 'upgraded');
+  for (const browser of [requested, retained, added]) {
+    assert.ok((await fs.readFile(browser.launcher, 'utf8')).includes(upgraded.entry));
+  }
+});
+
+test('an upgrade restores original manifest bytes when discovery publication fails', async (t) => {
+  const { plan, discovery, source, setVersion } = await fixture(t);
+  const chrome = plan();
+  const options = { source, bridge: 3 };
+  await registerBrowser(chrome, options);
+  const manifest = JSON.stringify(chrome.config);
+  await fs.writeFile(chrome.manifest, manifest);
+  const oldDiscovery = await fs.readFile(discovery, 'utf8');
+  const oldLauncher = await fs.readFile(chrome.launcher, 'utf8');
+  await setVersion('2.0.0');
+  const publishError = new Error('discovery publish denied');
+  const failing = {
+    ...fs,
+    rename: (from, to) => {
+      if (to === discovery) throw publishError;
+      return fs.rename(from, to);
+    },
+    rm: (file, options) => {
+      if (file.startsWith(discovery + '.') && file.endsWith('.tmp')) return Promise.reject(new Error('cleanup denied'));
+      return fs.rm(file, options);
+    },
+  };
+  await assert.rejects(
+    registerBrowser(plan({ extensionId: 'b'.repeat(32) }), { ...options, fs: failing }),
+    (error) => error === publishError,
+  );
+  assert.equal(await fs.readFile(discovery, 'utf8'), oldDiscovery);
+  assert.equal(await fs.readFile(chrome.launcher, 'utf8'), oldLauncher);
+  assert.equal(await fs.readFile(chrome.manifest, 'utf8'), manifest);
+});
+
+test('a failed rollback reports both errors and still restores other launchers', async (t) => {
+  const { plan, discovery, source, setVersion } = await fixture(t);
+  const chrome = plan();
+  const firefox = plan({ browser: 'firefox', extensionId: 'fixture@local' });
+  const options = { discovery, source, bridge: 3 };
+  await registerBrowser(chrome, options);
+  const oldDiscovery = await fs.readFile(discovery, 'utf8');
+  const oldLauncher = await fs.readFile(chrome.launcher, 'utf8');
+  await setVersion('2.0.0');
+  const publishError = new Error('discovery publish denied');
+  const rollbackError = new Error('manifest removal denied');
+  const failing = {
+    ...fs,
+    rename: (from, to) => {
+      if (to === discovery) throw publishError;
+      return fs.rename(from, to);
+    },
+    rm: (file, options) => {
+      if (file === firefox.manifest) throw rollbackError;
+      return fs.rm(file, options);
+    },
+  };
+  await assert.rejects(registerBrowsers([chrome, firefox], { ...options, fs: failing }), (error) => {
+    assert.ok(error instanceof AggregateError);
+    assert.deepEqual(error.errors, [publishError, rollbackError]);
+    return true;
+  });
+  assert.equal(await fs.readFile(discovery, 'utf8'), oldDiscovery);
+  assert.equal(await fs.readFile(chrome.launcher, 'utf8'), oldLauncher);
+  await assert.rejects(fs.access(firefox.launcher), { code: 'ENOENT' });
+});
+
+test('preflight prevents two user-data directories from claiming one launcher', async (t) => {
+  const { discovery, home, plan, source } = await fixture(t);
+  const first = plan({ userDataDir: join(home, 'first browser') });
+  const second = plan({ userDataDir: join(home, 'second browser') });
+  await assert.rejects(registerBrowsers([first, second], { discovery, source, fs }), /already serves/);
+  for (const file of [discovery, first.launcher, first.manifest, second.manifest]) {
+    await assert.rejects(fs.access(file), { code: 'ENOENT' });
+  }
+});

@@ -105,10 +105,14 @@ async function readRegistration(plan, fs) {
   }
   const script = await readIfPresent(plan.launcher, fs);
   const served = script?.split('\n').find((line) => line.startsWith(manifestMarker))?.slice(manifestMarker.length);
+  verifyLauncherManifest(plan, served);
+  return { config, script, manifest };
+}
+
+function verifyLauncherManifest(plan, served) {
   if (served && served !== plan.manifest) {
     throw new Error(`${plan.launcher} already serves ${served}. Choose a different --profile alias for this browser.`);
   }
-  return { config, script };
 }
 
 function scriptFor(plan, runtime, config) {
@@ -123,22 +127,27 @@ function scriptFor(plan, runtime, config) {
   return launcherScript(plan, runtime, { args, extensionId, origin, firefox });
 }
 
-async function updateRegistration(plan, runtime, fs) {
-  const { config, script } = await readRegistration(plan, fs);
+async function registrationChanges(plan, runtime, fs) {
+  const { config, script, manifest } = await readRegistration(plan, fs);
   const next = scriptFor(plan, runtime, plan.config);
-  if (next !== script) await writeFileSafely(plan.launcher, next, { fs, mode: launcherMode });
+  const changes = [];
+  if (next !== script) changes.push({ file: plan.launcher, before: script, after: next, mode: launcherMode });
   if (JSON.stringify(config) !== JSON.stringify(plan.config)) {
-    await writeFileSafely(plan.manifest, JSON.stringify(plan.config, null, 2) + '\n', { fs, mode: manifestMode });
+    const after = JSON.stringify(plan.config, null, 2) + '\n';
+    changes.push({ file: plan.manifest, before: manifest, after, mode: manifestMode });
   }
+  return changes;
 }
 
-async function retarget({ name: browser, alias, manifest }, runtime, { fs, discovery }) {
+async function retargetChanges({ name: browser, alias, manifest }, runtime, { fs, discovery }) {
   const { platform } = browserTarget(browser);
   const name = profileNativeHostName(validateProfileAlias(alias), platform);
   const launcher = path.join(path.dirname(discovery), launcherName(browser, alias));
   const plan = { browser, alias, manifest, name, launcher };
-  const { config } = await readRegistration(plan, fs);
-  if (config) await writeFileSafely(launcher, scriptFor(plan, runtime, config), { fs, mode: launcherMode });
+  const { config, script } = await readRegistration(plan, fs);
+  if (!config) return [];
+  const next = scriptFor(plan, runtime, config);
+  return next === script ? [] : [{ file: launcher, before: script, after: next, mode: launcherMode }];
 }
 
 function browserRecord({ browser, alias, manifest }) {
@@ -164,10 +173,47 @@ function hasNewRegistration(previous, plans) {
     entry.name === plan.browser && entry.alias === plan.alias && entry.manifest === plan.manifest));
 }
 
-async function updateBrowsers(plans, metadata, { fs, status, retained, discovery }) {
-  for (const plan of plans) await updateRegistration(plan, metadata, fs);
-  if (status === 'upgraded' || status === 'repaired') {
-    for (const entry of retained) await retarget(entry, metadata, { fs, discovery });
+async function prepareBrowserChanges(plans, metadata, { fs, retained, discovery }) {
+  const manifests = new Map();
+  const changes = [];
+  for (const plan of plans) {
+    verifyLauncherManifest(plan, manifests.get(plan.launcher));
+    manifests.set(plan.launcher, plan.manifest);
+    changes.push(...await registrationChanges(plan, metadata, fs));
+  }
+  for (const entry of retained) {
+    changes.push(...await retargetChanges(entry, metadata, { fs, discovery }));
+  }
+  return changes;
+}
+
+async function restoreBrowserChanges(applied, fs) {
+  const failures = [];
+  for (const { file, before, mode } of applied.reverse()) {
+    try {
+      if (before === undefined) await fs.rm(file, { force: true });
+      else await writeFileSafely(file, before, { fs, mode });
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  return failures;
+}
+
+async function updateBrowsers(changes, publish, fs) {
+  const applied = [];
+  try {
+    for (const change of changes) {
+      await writeFileSafely(change.file, change.after, { fs, mode: change.mode });
+      applied.push(change);
+    }
+    await publish();
+  } catch (error) {
+    const failures = await restoreBrowserChanges(applied, fs);
+    if (failures.length) {
+      throw new AggregateError([error, ...failures], `${error.message} Browser registration rollback failed.`);
+    }
+    throw error;
   }
 }
 
@@ -196,13 +242,14 @@ async function applyInstall(plans, candidate, { fs, discovery, source }) {
   const previous = current?.browsers ?? [];
   const retained = previous.filter((entry) => !isRequested(entry, plans));
   await validateRuntime(metadata, { fs, reuseRuntime, requested: plans.length > 0, status });
-  // Check ownership before touching any browser, including when several are requested at once.
-  for (const plan of plans) await readRegistration(plan, fs);
+  // Prepare every change before staging the runtime or touching any browser registration.
+  const changes = await prepareBrowserChanges(plans, metadata, { fs, retained: reuseRuntime ? [] : retained, discovery });
   if (!reuseRuntime) await stageRuntime(source, metadata.entry, { fs, version: metadata.version });
-  await updateBrowsers(plans, metadata, { fs, status, retained, discovery });
-  if (!reuseRuntime || hasNewRegistration(previous, plans)) {
-    await publishDiscovery(discovery, { metadata, browsers: [...retained, ...plans.map(browserRecord)] }, fs);
-  }
+  await updateBrowsers(changes, async () => {
+    if (!reuseRuntime || hasNewRegistration(previous, plans)) {
+      await publishDiscovery(discovery, { metadata, browsers: [...retained, ...plans.map(browserRecord)] }, fs);
+    }
+  }, fs);
   return result(status, metadata);
 }
 

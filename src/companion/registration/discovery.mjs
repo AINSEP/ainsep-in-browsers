@@ -46,8 +46,10 @@ export async function writeFileSafely(file, content, { fs, mode }) {
       await handle.close();
     }
     await fs.rename(temporary, file);
-  } finally {
-    await fs.rm(temporary, { force: true });
+  } catch (error) {
+    // A failed cleanup must preserve the write error. A successful rename already removed the temporary path.
+    await fs.rm(temporary, { force: true }).catch(() => {});
+    throw error;
   }
 }
 
