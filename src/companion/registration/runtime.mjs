@@ -154,7 +154,7 @@ export function sharedEntry(discovery, { version, bridgeVersion }) {
   );
 }
 
-async function runtimeExists(entry, fs) {
+export async function runtimeExists(entry, fs) {
   try {
     await fs.access(entry);
     return true;
@@ -178,6 +178,8 @@ export async function stageRuntime(source, entry, { fs, version }) {
     await fs.copyFile(path.join(source, 'src/package.json'), path.join(temporary, 'src/package.json'));
     await fs.writeFile(path.join(temporary, 'package.json'), JSON.stringify({ version }));
     await fs.access(path.join(temporary, path.relative(destination, entry)));
+    // A repair may find an incomplete directory at this version. Keep it until the replacement is ready.
+    await fs.rm(destination, { recursive: true, force: true });
     await fs.rename(temporary, destination);
   } finally {
     await fs.rm(temporary, { recursive: true, force: true });

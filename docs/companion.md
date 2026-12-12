@@ -24,7 +24,7 @@ node self-install.mjs --archive "/path/to/ainsep-shared-installer.tar.gz" -- --b
 
 To install from an already verified and extracted archive, run `node src/companion/ainsep.mjs install --silent --json`. Without a browser or extension ID this installs just the shared runtime. Use repeatable `--browser` options (or `--browser all`) to pre-register native messaging. The targets are `chrome`, `chromium`, `chrome-for-testing`, and `firefox`. Firefox uses its stable add-on ID by default. For any Chromium-family targets, pass the exact extension ID using `--chrome-id <id>`. There is no Chrome store ID to assume until the extension has a listing. Use repeated invocations with different aliases to register multiple profiles for one browser.
 
-Silent installs write one JSON object with `status`, `version`, `bridgeVersion` and `entry`. Status is `installed`, `upgraded`, `unchanged` (the runtime was already current), or `newer-present` (the reported runtime is already newer). A repeated install with unchanged registration is a no-op. An explicit new browser or alias can be registered against the same runtime. A real failure exits nonzero with a message on stderr.
+Silent installs write one JSON object with `status`, `version`, `bridgeVersion` and `entry`. Status is `installed`, `upgraded`, `unchanged` (the runtime was already current), `repaired` (the recorded runtime entry or Node executable was missing), or `newer-present` (the reported runtime is already newer). A repeated install with unchanged registration is a no-op. An explicit new browser or alias can be registered against the same runtime. A real failure exits nonzero with a message on stderr.
 
 ## Register for Google Chrome
 

@@ -245,3 +245,45 @@ test('interactive install clearly reports a newer discovery record and can previ
   const { stdout } = await invoke(extensionId);
   assert.match(stdout, /AINSEP is already newer \(999\.0\.0, bridge \d+\)/);
 });
+
+test('a same-version install restores a deleted entry from a complete staged runtime', async (t) => {
+  const { discovery, plan, source } = await fixture(t);
+  const chrome = plan();
+  const installed = await registerBrowser(chrome, { source, bridge: 3 });
+  await fs.rm(installed.entry);
+  const copies = [];
+  const copying = {
+    ...fs,
+    cp: (from, to, options) => {
+      copies.push(from);
+      return fs.cp(from, to, options);
+    },
+  };
+  const repaired = await registerBrowsers([], { discovery, source, fs: copying, bridge: 3 });
+  assert.deepEqual(repaired, { ...installed, status: 'repaired' });
+  assert.deepEqual(copies, [join(source, 'src/companion'), join(source, 'src/protocol')]);
+  assert.equal(await fs.readFile(repaired.entry, 'utf8'), 'export {};');
+  assert.equal((await readCompanionDiscovery(discovery)).entry, repaired.entry);
+  assert.ok((await fs.readFile(chrome.launcher, 'utf8')).includes(repaired.entry));
+});
+
+test('a same-version install repoints requested and retained launchers after Node moves', async (t) => {
+  const { home, discovery, plan, source } = await fixture(t);
+  const oldNode = join(home, 'original node');
+  const node = join(home, 'current node');
+  await fs.writeFile(oldNode, '');
+  const chrome = plan();
+  const firefox = plan({ browser: 'firefox', extensionId: 'fixture@local' });
+  const installed = await registerBrowsers([chrome, firefox], { discovery, source, fs, node: oldNode, bridge: 3 });
+  await fs.rename(oldNode, node);
+  const repaired = await registerBrowsers([chrome], { discovery, source, fs, node, bridge: 3 });
+  assert.deepEqual(repaired, { ...installed, status: 'repaired' });
+  const record = await readCompanionDiscovery(discovery);
+  assert.equal(record.node, node);
+  assert.equal(record.entry, repaired.entry);
+  for (const browser of [chrome, firefox]) {
+    const launcher = await fs.readFile(browser.launcher, 'utf8');
+    assert.ok(launcher.includes(`exec '${node}' '${repaired.entry}'`));
+    assert.ok(!launcher.includes(oldNode));
+  }
+});

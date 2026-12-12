@@ -12,7 +12,7 @@ import {
   removeDiscoveryEntry,
   writeFileSafely,
 } from './registration/discovery.mjs';
-import { installStatus, sharedEntry, stageRuntime, withInstallLock } from './registration/runtime.mjs';
+import { installStatus, runtimeExists, sharedEntry, stageRuntime, withInstallLock } from './registration/runtime.mjs';
 import { browserTarget, launcherName, nativeHostDirectory } from './registration/targets.mjs';
 
 // Browsers execute the launcher, but the manifest is only data for this user.
@@ -166,20 +166,30 @@ function hasNewRegistration(previous, plans) {
 
 async function updateBrowsers(plans, metadata, { fs, status, retained, discovery }) {
   for (const plan of plans) await updateRegistration(plan, metadata, fs);
-  if (status === 'upgraded') {
+  if (status === 'upgraded' || status === 'repaired') {
     for (const entry of retained) await retarget(entry, metadata, { fs, discovery });
   }
 }
 
+async function runtimeAvailable({ entry, node }, fs) {
+  return (await runtimeExists(entry, fs)) && (await runtimeExists(node, fs));
+}
+
+async function resolveInstallStatus(current, candidate, fs) {
+  const status = installStatus(current, candidate);
+  if (status === 'unchanged' && !(await runtimeAvailable(current, fs))) return 'repaired';
+  return status;
+}
+
 async function applyInstall(plans, candidate, { fs, discovery, source }) {
   const current = await readCompanionDiscovery(discovery, { fs });
-  const status = installStatus(current, candidate);
+  const status = await resolveInstallStatus(current, candidate, fs);
   if (status === 'newer-present') return result(status, current);
   const unchanged = status === 'unchanged';
   const metadata = activeMetadata(unchanged ? current : undefined, candidate, discovery);
   const previous = current?.browsers ?? [];
   const retained = previous.filter((entry) => !isRequested(entry, plans));
-  if (!unchanged || plans.length) await fs.access(metadata.node);
+  if (!unchanged) await fs.access(metadata.node);
   // Check ownership before touching any browser, including when several are requested at once.
   for (const plan of plans) await readRegistration(plan, fs);
   if (!unchanged) await stageRuntime(source, metadata.entry, { fs, version: metadata.version });
