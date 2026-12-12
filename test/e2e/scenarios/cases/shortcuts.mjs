@@ -35,7 +35,7 @@ export const shortcuts = {
     };
     const { id } = await call('save', { name: 'Apply change', recipe });
     assert.deepEqual(await call('run', { shortcutId: id, tabId }), { steps: 1 });
-    assert.notEqual(await page.evaluate("document.querySelector('#result').textContent"), 'Waiting');
+    assert.equal(await page.evaluate("document.querySelector('#result').textContent"), 'false');
     await call('delete', { shortcutId: id });
     await call('delete', { shortcutId: prompt.id });
     assert.deepEqual((await call('list')).shortcuts, []);

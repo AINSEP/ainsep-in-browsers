@@ -333,10 +333,10 @@ try {
   const reconnected = await retry(async () => {
     const nextNativePid = Number(await readFile(nativePidFile, 'utf8'));
     if (!Number.isSafeInteger(nextNativePid) || nextNativePid <= 1 || nextNativePid === firstNativePid) return;
-    if (!await ui("document.querySelector('#connection-status').textContent === 'Connected'")) return;
+    if ((await ui("document.querySelector('#connection-status').textContent")) !== 'Connected') return;
     return call('browser_list_tabs', {});
   }, 'the Firefox native host to reconnect');
-  assert.deepEqual(reconnected.tabs, []);
+  assert.deepEqual(reconnected, { tabs: [], paused: false });
   assert.equal(await protocol.evaluate(page, "document.querySelector('output').textContent"), 'Waiting');
   await openPane('chat');
   assert.equal((await shareFixture()).tabId, tabId);

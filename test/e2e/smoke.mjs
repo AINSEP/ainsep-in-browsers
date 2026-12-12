@@ -615,7 +615,6 @@ try {
   assert.equal(recipe.steps.length, 1);
   assert.equal(recipe.steps[0].label, 'Save note');
   await page("document.querySelector('output').textContent = 'Ready'");
-  assert.equal(await page("document.querySelector('output').textContent"), 'Ready');
   const replay = await request('workflow-run', { workflowId: recipe.id, tabId });
   assert.equal(replay.result?.steps, 1, replay.error);
   assert.equal(await page("document.querySelector('output').textContent"), 'Saved');
