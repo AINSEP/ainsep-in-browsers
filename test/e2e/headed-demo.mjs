@@ -214,7 +214,7 @@ try {
   const { encodeMessage, readMessages } = await import(pathToFileURL(join(nativeHost, 'wire.mjs')));
   const manifestPath = join(extension, 'manifest.json');
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
-  assert.ok(['AINSEP in Chrome', 'AINSEP in Firefox'].includes(manifest.name));
+  assert.equal(manifest.name, 'AINSEP in Chrome');
   assert.deepEqual(manifest.host_permissions, ['<all_urls>']);
 
   fixture.listen(0, '127.0.0.1');

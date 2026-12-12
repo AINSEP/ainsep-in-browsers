@@ -151,6 +151,7 @@ async function respondToDialogs(session) {
   if (session.browser === 'firefox') {
     assert.ok(!mcp.tools.some(({ name }) => name === 'browser_dialog'));
     const response = await mcp.callRaw('browser_dialog', { tabId, action: 'watch' });
+    assert.equal(response.isError, true);
     assert.match(response.content[0].text, /Handle native JavaScript dialogs in the browser/);
     return;
   }

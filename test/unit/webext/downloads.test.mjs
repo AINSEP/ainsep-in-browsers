@@ -73,3 +73,25 @@ test('completed file data uses the final vendor path and size, never a provision
     await assert.rejects(port.readCompletedFile(7), /final path and size for download 7/);
   }
 });
+
+test('completed download sizes accept the exact safe integer boundaries', async () => {
+  const filename = '/downloads/fixture.pdf';
+  for (const [size, accepted] of [
+    [-1, false],
+    [0, true],
+    [1, true],
+    [1.5, false],
+    [Number.MAX_SAFE_INTEGER, true],
+    [Number.MAX_SAFE_INTEGER + 1, false],
+    [Infinity, false],
+    ['1', false],
+  ]) {
+    const port = createDownloadPort({ search: async () => [{ state: 'complete', filename, fileSize: size }] });
+    if (accepted) {
+      assert.deepEqual(await port.readCompletedFile(7), { path: filename, filename: 'fixture.pdf', bytes: size });
+    } else
+      await assert.rejects(port.readCompletedFile(7), {
+        message: 'Could not read the final path and size for download 7.',
+      });
+  }
+});

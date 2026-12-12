@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fakeApi } from '../fixtures/extension-api.mjs';
-import { createDialogTracker } from '../../src/chrome/dialogs.js';
 import { createChromePorts } from '../../src/chrome/ports.js';
 import { observeVisualPointer } from '../../src/chrome/visual/visual-pointer.js';
 import { frameGeometry } from '../../src/core/page/frame-geometry.js';
 import { readPageText } from '../../src/core/page/page-text.js';
 import { operateOnDocument } from '../../src/core/page/page.js';
 import { createFirefoxPorts } from '../../src/firefox/ports.js';
-import { platformTools } from '../../src/protocol/capabilities.js';
+import { startBackground } from '../../src/core/background.js';
 import { bridgeVersion } from '../../src/protocol/tools.js';
 
 const required = {
@@ -130,6 +129,59 @@ function verifyDevtools(devtools, tools) {
   }
 }
 
+const toolNames = [
+  'browser_request_tab',
+  'browser_open',
+  'browser_list_tabs',
+  'browser_chat_inbox',
+  'browser_chat_reply',
+  'browser_snapshot',
+  'browser_extract',
+  'browser_click',
+  'browser_type',
+  'browser_press',
+  'browser_scroll',
+  'browser_history',
+  'browser_select',
+  'browser_fill_form',
+  'browser_form_fill',
+  'browser_list_attachments',
+  'browser_upload',
+  'browser_screenshot',
+  'browser_pointer',
+  'browser_record',
+  'browser_shortcuts',
+  'list_connected_browsers',
+  'select_browser',
+  'switch_browser',
+  'browser_handoff',
+  'browser_navigate',
+  'browser_hover',
+  'browser_drag',
+  'browser_check',
+  'browser_find',
+  'browser_element',
+  'browser_wait',
+  'browser_verify',
+  'browser_page_metrics',
+  'browser_tab',
+  'browser_dialog',
+  'browser_diagnostics',
+  'browser_pdf',
+  'browser_download',
+  'browser_batch',
+  'browser_release_tab',
+  'browser_evaluate',
+  'browser_console',
+  'browser_network',
+  'browser_page_text',
+  'browser_resize',
+  'browser_keyboard',
+  'browser_mouse',
+  'browser_read_page',
+];
+const exclusions = { chrome: [], firefox: ['browser_dialog', 'browser_record'] };
+
 for (const [name, label, buildPorts, toolCount] of [
   ['chrome', 'AINSEP in Chrome', createChromePorts, 49],
   ['firefox', 'AINSEP in Firefox', createFirefoxPorts, 47],
@@ -141,7 +193,12 @@ for (const [name, label, buildPorts, toolCount] of [
     }
     const ports = buildPorts(api);
     assert.equal(ports.label, label);
-    assert.deepEqual(ports.capabilities.tools(), platformTools(name));
+    const advertised = ports.capabilities.tools().map((tool) => tool.name);
+    assert.deepEqual(
+      advertised,
+      toolNames.filter((tool) => !exclusions[name].includes(tool)),
+    );
+    assert.deepEqual(toolNames.filter((tool) => !advertised.includes(tool)).sort(), exclusions[name]);
     assert.equal(ports.capabilities.tools().length, toolCount);
     verifyRequired(ports);
     verifyOptional(ports);
@@ -176,18 +233,6 @@ function stubGlobal(t, name, descriptor) {
     if (original) Object.defineProperty(globalThis, name, original);
     else delete globalThis[name];
   });
-}
-
-// The source of the dialog tracker's debugger.onDetach listener, to recognise it among
-// the listeners a background registers.
-function dialogDetachSource() {
-  const listeners = [];
-  const { api } = fakeApi('chrome', (event, listener) => {
-    if (event === 'debugger.onDetach') listeners.push(listener);
-  });
-  createDialogTracker(api, { onChange() {} });
-  assert.equal(listeners.length, 1);
-  return String(listeners[0]);
 }
 
 const scenarios = [
@@ -257,7 +302,6 @@ for (const [name, namespace] of scenarios) {
     assert.equal(api.runtime.connectNative.mock.callCount(), 1, 'lifecycle events do not duplicate a live port');
     if (name === 'chrome') {
       assert.ok(detachListeners.length > 1, 'the dialog tracker and the background both watch for detach');
-      assert.equal(String(detachListeners[0]), dialogDetachSource(), 'the dialog tracker detaches first');
       assert.deepEqual(
         panelBehavior.mock.calls.map(({ arguments: args }) => args),
         [[{ openPanelOnActionClick: true }]],
@@ -271,6 +315,36 @@ for (const [name, namespace] of scenarios) {
     }
   });
 }
+
+test('Chrome clears an active dialog watch before background detach cleanup', async (t) => {
+  const listeners = [];
+  const { api } = fakeApi('chrome', (event, listener) => {
+    if (event === 'debugger.onDetach') listeners.push(listener);
+  });
+  api.alarms.get = async () => undefined;
+  api.alarms.create = async () => {};
+  api.debugger.attach = async () => {};
+  api.debugger.sendCommand = t.mock.fn(async () => {});
+  const tabId = 7;
+  const ports = createChromePorts(api);
+  const createDialogs = ports.dialogs;
+  let dialogs;
+  ports.dialogs = (...args) => (dialogs = createDialogs(...args));
+  const stopped = t.mock.fn((id) => dialogs.status(id));
+  ports.recording.create = () => ({ stopTab: stopped });
+  startBackground(ports);
+  await dialogs.watch({ tabId, origin: 'https://fixture.test', check: async () => {} });
+  assert.equal(dialogs.status(tabId).watching, true);
+  for (const listener of listeners) listener({ tabId });
+  assert.deepEqual(
+    stopped.mock.calls.map(({ arguments: args, result }) => [args, result]),
+    [[[tabId], { watching: false, dialog: null, untrustedPageContent: true }]],
+  );
+  assert.deepEqual(
+    api.debugger.sendCommand.mock.calls.map(({ arguments: args }) => args),
+    [[{ tabId }, 'Page.enable', undefined]],
+  );
+});
 
 const browsers = [
   ['chrome', createChromePorts],
@@ -420,46 +494,60 @@ test('Firefox file port reports the completed local path and byte count even if 
   await assert.rejects(fetch(blobUrl));
 });
 
-test('permitted frame observation uses all-frame injection and can fall back to exact documents', async () => {
+for (const [name, createPorts] of [
+  ['chrome', createChromePorts],
+  ['firefox', createFirefoxPorts],
+]) {
+  test(`${name} observes only the selected documents, even when an unshared iframe has the same origin`, async () => {
+    const { api } = fakeApi(name);
+    const { browser } = createPorts(api);
+    const targets = [
+      { documentId: 'main', origin: 'https://fixture.test' },
+      { documentId: 'frame', origin: 'https://other.test' },
+    ];
+    const operation = { kind: 'rank-find', query: 'Continue' };
+    const main = { documentId: 'main', result: { matches: [] } };
+    const unshared = { documentId: 'same-origin-unshared', result: { matches: ['private'] } };
+    const executeScript = test.mock.fn(async () => [main, unshared, { result: { matches: [] } }]);
+    api.scripting = { executeScript };
+    assert.deepEqual(await browser.runInFrames(7, [], operation), []);
+    assert.equal(executeScript.mock.callCount(), 0);
+    assert.deepEqual(await browser.runInFrames(7, targets, operation), [main]);
+    assert.deepEqual(executeScript.mock.calls[0].arguments, [
+      {
+        target: { tabId: 7, documentIds: ['main', 'frame'] },
+        func: operateOnDocument,
+        args: [{ ...operation, origins: ['https://fixture.test', 'https://other.test'] }],
+      },
+    ]);
+    const fallback = test.mock.fn(async ({ target }) => {
+      if (target.documentIds.length > 1 || target.documentIds[0] === 'frame')
+        throw new Error('Host access unavailable');
+      return [main];
+    });
+    api.scripting.executeScript = fallback;
+    assert.deepEqual(await browser.runInFrames(7, targets, operation), [main]);
+    assert.deepEqual(
+      fallback.mock.calls.map(({ arguments: args }) => args),
+      [
+        executeScript.mock.calls[0].arguments,
+        ...targets.map(({ documentId, origin }) => [
+          {
+            target: { tabId: 7, documentIds: [documentId] },
+            func: operateOnDocument,
+            args: [{ ...operation, origin }],
+          },
+        ]),
+      ],
+    );
+  });
+}
+
+test('field fills target one exact document', async () => {
   const { api } = fakeApi('chrome');
   const { browser } = createChromePorts(api);
-  const targets = [
-    { documentId: 'main', origin: 'https://fixture.test' },
-    { documentId: 'frame', origin: 'https://other.test' },
-  ];
-  const operation = { kind: 'rank-find', query: 'Continue' };
-  const frame = { documentId: 'main', result: { matches: [] } };
-  const executeScript = test.mock.fn(async () => [frame]);
-  api.scripting = { executeScript };
-  assert.deepEqual(await browser.runInFrames(7, targets, operation), [frame]);
-  assert.deepEqual(executeScript.mock.calls[0].arguments, [
-    {
-      target: { tabId: 7, allFrames: true },
-      func: operateOnDocument,
-      args: [{ ...operation, origins: ['https://fixture.test', 'https://other.test'] }],
-    },
-  ]);
-  const fallback = test.mock.fn(async ({ target }) => {
-    if (target.allFrames || target.documentIds[0] === 'frame') throw new Error('Host access unavailable');
-    return [frame];
-  });
-  api.scripting.executeScript = fallback;
-  assert.deepEqual(await browser.runInFrames(7, targets, operation), [frame]);
-  assert.deepEqual(
-    fallback.mock.calls.map(({ arguments: args }) => args),
-    [
-      executeScript.mock.calls[0].arguments,
-      ...targets.map(({ documentId, origin }) => [
-        {
-          target: { tabId: 7, documentIds: [documentId] },
-          func: operateOnDocument,
-          args: [{ ...operation, origin }],
-        },
-      ]),
-    ],
-  );
   const fill = test.mock.fn(async () => [{ documentId: 'main', result: { verified: true } }]);
-  api.scripting.executeScript = fill;
+  api.scripting = { executeScript: fill };
   const field = { origin: 'https://fixture.test', label: 'Name', value: 'Ada' };
   assert.deepEqual(await browser.fillField(7, 'main', field), { verified: true });
   assert.deepEqual(
@@ -502,6 +590,23 @@ test('both browser ports expose the bridge 9 compound schemas and accept larger 
         expected,
         `${browser} ${name} validation preserves input`,
       );
+    }
+  }
+});
+
+test('compound schemas reject element references beyond the three-digit slot limit', () => {
+  const tabId = 7;
+  const ref = '00000000-0000-4000-8000-000000000000:1000';
+  const invalid = [
+    ['browser_extract', { tabId, ref, fields: [{ name: 'title', kind: 'title' }] }, 'ref'],
+    ['browser_fill_form', { tabId, fields: [{ ref, kind: 'text', text: 'Value' }] }, 'fields'],
+    ['browser_form_fill', { tabId, fields: [{ ref, value: 'Value' }] }, 'fields'],
+    ['browser_batch', { steps: [{ name: 'browser_element', arguments: { tabId, ref } }] }, 'ref'],
+  ];
+  for (const [browser, createPorts] of browsers) {
+    const { capabilities } = createPorts(fakeApi(browser).api);
+    for (const [tool, args, invalidProperty] of invalid) {
+      assert.throws(() => capabilities.validateCall(tool, args), { message: `Invalid ${invalidProperty}.` });
     }
   }
 });

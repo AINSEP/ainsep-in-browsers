@@ -243,3 +243,14 @@ test('why-comments can be trailing or up to three lines above, including on unch
     'the gate uses committed comment context and accepts comments only on the same line after code or directly above',
   );
 });
+
+test('leading block comments explain code on the same line', () => {
+  assert.deepEqual(checkSource(['/* Server permits this window. */ sleep(42);']).output, [
+    'Why-comments: 0 finding(s).',
+  ]);
+});
+
+test('a returned array is a literal and a computed access is an index', () => {
+  const result = checkSource(['function values() { return [42]; }', 'const value = values()[42];']);
+  assert.deepEqual(result.output, [finding(1, 'magic number'), 'Why-comments: 1 finding(s).']);
+});

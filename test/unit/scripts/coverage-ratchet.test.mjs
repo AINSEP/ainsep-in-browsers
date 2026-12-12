@@ -318,3 +318,20 @@ test('updating the aggregate baseline preserves the 100% floors and ignore count
   );
   assert.notEqual(next, baseline, 'aggregate updates leave the input baseline intact');
 });
+
+test('filtering a coverage partition after it is returned leaves the input and its peer intact', () => {
+  const release = 'scripts/release.mjs';
+  const runtime = 'src/loaded.js';
+  const raw = coverage.createCoverageMap({
+    [release]: statementCoverage(release, 1),
+    [runtime]: statementCoverage(runtime, 2),
+  });
+  const { tests, releaseTests } = partitionTestCoverage(raw, [runtime], {
+    buildFiles: new Set([release]),
+    fileCoverageFor: () => assert.fail('The runtime file already has coverage.'),
+  });
+  releaseTests.filter(() => false);
+  assert.deepEqual(releaseTests.files(), []);
+  assert.deepEqual(tests.files(), [runtime]);
+  assert.deepEqual(raw.files(), [release, runtime]);
+});

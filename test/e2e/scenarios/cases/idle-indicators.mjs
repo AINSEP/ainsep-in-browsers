@@ -54,7 +54,12 @@ export const idleIndicators = {
     await expectIndicators(session, tabId, true);
     await expectIndicators(session, tabId, false);
     assert.equal((await mcp.call('browser_list_tabs')).tabs[0]?.tabId, tabId, 'idle does not release the tab');
-    await evaluate();
+    assert.deepEqual(await evaluate(), {
+      tabId,
+      type: 'string',
+      value: '"AINSEP scenario fixture"',
+      untrustedPageContent: true,
+    });
     await expectIndicators(session, tabId, true);
     await panel.evaluate(`(globalThis.browser ?? globalThis.chrome).tabs.update(${tabId}, { active: true })`);
     await waitFor(

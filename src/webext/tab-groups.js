@@ -88,12 +88,15 @@ function adjacentGroup(tabs, groups, { tab, owner }) {
 }
 
 async function clearGroup(api, groups, group) {
-  const members = await api.tabs.query({ groupId: group.id });
-  if (members.some(({ id }) => !group.members.has(id))) {
-    // A user added tabs to this group. Ungrouping just ours can reorder the strip, so only clear the branding.
-    await api.tabGroups.update(group.id, { title: '', color: 'grey' });
-    return;
+  try {
+    const members = await api.tabs.query({ groupId: group.id });
+    if (members.some(({ id }) => !group.members.has(id))) {
+      // A user added tabs to this group. Ungrouping just ours can reorder the strip, so only clear the branding.
+      await api.tabGroups.update(group.id, { title: '', color: 'grey' });
+    } else if (members.length) {
+      await api.tabs.ungroup(members.map(({ id }) => id));
+    }
+  } finally {
+    groups.delete(group.id);
   }
-  if (members.length) await api.tabs.ungroup(members.map(({ id }) => id));
-  groups.delete(group.id);
 }

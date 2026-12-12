@@ -7,8 +7,8 @@ export const extensionPath = 'src';
 const pluginPath = 'agent-plugin/ainsep-browser';
 const firefoxId = 'ainsep-in-firefox@ainsep.local';
 
-export async function readJson(file) {
-  return JSON.parse(await readFile(file, 'utf8'));
+export async function readJson(file, read = readFile) {
+  return JSON.parse(await read(file, 'utf8'));
 }
 
 export async function readBuildMetadata(root) {
@@ -58,10 +58,10 @@ function verifyManifestIdentity(browser, manifest, overlay) {
   }
 }
 
-export async function generateManifest(extension, browser, { version, mode = 'release' }) {
+export async function generateManifest(extension, browser, { version, mode = 'release', readFile: read = readFile }) {
   const [base, overlay] = await Promise.all([
-    readJson(join(extension, 'core/manifest.base.json')),
-    readJson(join(extension, browser, 'manifest.json')),
+    readJson(join(extension, 'core/manifest.base.json'), read),
+    readJson(join(extension, browser, 'manifest.json'), read),
   ]);
   const manifest = { ...base, ...overlay, version };
   // Chrome's overlay lists the existing permission order. Append any shared permissions it omits.
@@ -71,7 +71,7 @@ export async function generateManifest(extension, browser, { version, mode = 're
   verifyManifestIdentity(browser, manifest, overlay);
   delete manifest.key;
   if (browser === 'chrome' && mode === 'dev') {
-    manifest.key = await readJson(new URL('./chrome-dev-key.json', import.meta.url));
+    manifest.key = await readJson(new URL('./chrome-dev-key.json', import.meta.url), read);
   }
   return manifest;
 }

@@ -176,7 +176,11 @@ test('Firefox forwards reported frame lifecycles and tolerates a rejected sideba
   assert.equal(ports.files, ports.files, 'the lazy file port is reused');
   ports.ui.installActionBehavior();
   const [click] = onClicked.addListener.mock.calls[0].arguments;
+  const unhandled = t.mock.fn();
+  process.on('unhandledRejection', unhandled);
+  t.after(() => process.off('unhandledRejection', unhandled));
   assert.equal(click(), undefined, 'the click handler starts sidebar opening synchronously');
   assert.equal(open.mock.callCount(), 1, 'the user gesture is used for the sidebar attempt');
-  await Promise.resolve();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(unhandled.mock.callCount(), 0, 'the vendor rejection is handled within the same turn');
 });

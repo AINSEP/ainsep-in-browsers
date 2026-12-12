@@ -12,7 +12,7 @@ async function actOnControls({ mcp }, { page, tabId }) {
     assert.equal(await page.evaluate('document.querySelector("#apply").dataset.hovered'), 'yes'),
   );
   await mcp.call('browser_click', { tabId, selector: '#apply' });
-  assert.notEqual(await page.evaluate('document.querySelector("#result").textContent'), 'Waiting');
+  assert.equal(await page.evaluate('document.querySelector("#result").textContent'), 'false');
 }
 
 async function observeControls({ mcp }, { tabId }) {

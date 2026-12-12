@@ -8,6 +8,7 @@ const id = 'recording';
 
 function setup(t) {
   const blobs = new Map();
+  let nextUrl = 0;
   const view = { width: 320, height: 160, close: t.mock.fn() };
   const fillText = t.mock.fn();
   const context = {
@@ -50,8 +51,9 @@ function setup(t) {
     now: () => 20,
     url: {
       createObjectURL(blob) {
-        blobs.set('blob:fixture', blob);
-        return 'blob:fixture';
+        const url = `blob:fixture-${++nextUrl}`;
+        blobs.set(url, blob);
+        return url;
       },
       revokeObjectURL: (url) => blobs.delete(url),
     },
@@ -75,7 +77,9 @@ test('the offscreen encoder writes GIF dimensions, markers, and captions', async
   assert.equal(view.close.mock.callCount(), 1);
   assert.ok(fillText.mock.calls.some(({ arguments: [text] }) => text === 'Caption'));
   assert.ok(fillText.mock.calls.some(({ arguments: [text] }) => text === '00:00.0'));
-  const { url, bytes, mimeType } = await command('finish');
+  const { bytes, mimeType } = await command('finish');
+  assert.equal(blobs.size, 0, 'finishing does not retain a blob URL');
+  const { url } = await command('prepare');
   assert.equal(mimeType, 'image/gif');
   const gif = Buffer.from(await blobs.get(url).arrayBuffer());
   assert.equal(gif.length, bytes);
@@ -94,10 +98,21 @@ test('the offscreen WebM encoder closes tracks and propagates encoder errors', a
   await command('add', { frame });
   assert.equal(sample.mock.callCount(), 2);
   const file = await command('finish');
+  await assert.rejects(command('add', { frame }), /encoder was closed/);
+  assert.deepEqual(await command('finish'), file, 'a repeated finish keeps the same export receipt');
   assert.equal(file.mimeType, 'video/webm');
-  assert.equal(await blobs.get(file.url).text(), 'webm');
+  assert.deepEqual(file, { mimeType: 'video/webm', bytes: 4 });
+  const first = await command('prepare');
+  const second = await command('prepare');
+  assert.notEqual(first.url, second.url, 'parallel exports own different URLs');
+  assert.equal(await blobs.get(first.url).text(), 'webm');
+  await command('revoke', first);
+  assert.equal(blobs.has(first.url), false, 'the completed export released its URL');
+  assert.equal(await blobs.get(second.url).text(), 'webm', 'another export is unaffected');
   assert.equal(stop.mock.callCount(), 1);
 
+  await command('discard');
+  assert.equal(blobs.size, 0, 'discard revokes any remaining export URL');
   await command('start', { input: { format: 'webm', clicks: true, pointer: true } });
   await command('add', { frame });
   const recorderState = recorder();
@@ -121,4 +136,45 @@ test('offscreen document creation is shared and can retry', async (t) => {
   api.runtime.getContexts.mock.mockImplementationOnce(async () => [{ exists: true }]);
   await ensure();
   assert.equal(api.offscreen.createDocument.mock.callCount(), 1);
+});
+
+test('a rejected offscreen creation is shared and the next call retries', async (t) => {
+  const failure = new Error('Chrome could not create the offscreen document.');
+  const createDocument = t.mock.fn(async () => {});
+  createDocument.mock.mockImplementationOnce(async () => {
+    throw failure;
+  });
+  const getContexts = t.mock.fn(async () => []);
+  const ensure = createOffscreenDocument({
+    runtime: { getURL: (path) => path, getContexts },
+    offscreen: { createDocument },
+  });
+  await Promise.all([
+    assert.rejects(ensure(), (error) => error === failure),
+    assert.rejects(ensure(), (error) => error === failure),
+  ]);
+  assert.equal(createDocument.mock.callCount(), 1);
+  await ensure();
+  assert.equal(createDocument.mock.callCount(), 2);
+  assert.equal(getContexts.mock.callCount(), 2);
+});
+
+test('a pending clip export cannot open a URL after the clip is discarded', async (t) => {
+  const { blobs, command, recorder } = setup(t);
+  await command('start', { input: { format: 'webm' } });
+  await assert.rejects(command('prepare'), /encoder was closed/);
+  await command('add', { frame });
+  const media = recorder();
+  media.stop = () => {
+    media.state = 'inactive';
+  };
+  const finished = command('finish');
+  const exported = assert.rejects(command('prepare'), /encoder was closed/);
+  await command('discard');
+  media.ondataavailable({ data: new Blob(['webm']) });
+  media.onstop();
+  assert.deepEqual(await finished, { bytes: 4, mimeType: 'video/webm' });
+  await exported;
+  assert.equal(blobs.size, 0);
+  assert.deepEqual(await command('revoke', { url: 'blob:not-owned' }), {});
 });

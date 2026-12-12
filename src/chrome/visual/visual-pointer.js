@@ -4,10 +4,9 @@ export function observeVisualPointer({ kind, origin, id }) {
   const key = '__ainsepVisualPointer';
   const state = globalThis[key];
   function stop() {
-    if (state?.id === id) {
-      state.abort.abort();
-      delete globalThis[key];
-    }
+    if (state?.id !== id) return { stopped: false };
+    state.abort.abort();
+    delete globalThis[key];
     return { stopped: true };
   }
 

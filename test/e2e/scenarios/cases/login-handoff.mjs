@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { assertOutcome } from './helpers.mjs';
+import { assertOutcome, assertToolError } from './helpers.mjs';
 
 export const loginHandoff = {
   id: 'login-handoff',
@@ -28,14 +28,19 @@ export const loginHandoff = {
       },
     );
     const waiting = mcp.call('browser_handoff', { tabId, action: 'wait' });
-    const paused = await mcp.callRaw('browser_snapshot', { tabId });
-    assert.equal(paused.isError, true);
+    assertToolError(
+      await mcp.callRaw('browser_snapshot', { tabId }),
+      'The tab is waiting for you to resume it in the sidebar. Use browser_handoff wait to continue after takeover.',
+    );
     await page.click('#signed-in');
     assert.deepEqual(await waiting, { tabId, status: 'ready' });
     await assertOutcome(mcp, { name: 'browser_page_text', args: { tabId } }, ({ text }) =>
       assert.match(text, /Welcome to the fixture account/),
     );
-    assert.equal((await mcp.callRaw('browser_element', { tabId, ref: password.ref })).isError, true);
+    assertToolError(
+      await mcp.callRaw('browser_element', { tabId, ref: password.ref }),
+      'Stale or unknown element reference. Take a fresh snapshot.',
+    );
     await waitFor(() => panel.evaluate("document.querySelector('#handoffs').hidden"), 'the cleared handoff card');
     await mcp.call('browser_handoff', { tabId, action: 'request', reason: 'verification' });
     await waitFor(

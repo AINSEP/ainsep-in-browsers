@@ -49,13 +49,20 @@ export function createRecordingFiles(api, ensureDocument) {
     add: (id, frame) => send('add', id, { frame }),
     finish: (id) => send('finish', id),
     discard: (id) => send('discard', id),
-    async export(id, { url, bytes, mimeType }, signal) {
+    async export(id, { bytes, mimeType }, signal) {
+      signal?.throwIfAborted();
+      const { url } = await send('prepare', id);
       if (!url?.startsWith(`blob:${api.runtime.getURL('')}`))
         throw new Error('Chrome could not prepare the recording file.');
-      const filename = `ainsep-recording-${id}.${mimeType === 'image/gif' ? 'gif' : 'webm'}`;
-      const downloadId = await api.downloads.download({ url, filename, conflictAction: 'uniquify', saveAs: false });
-      const path = await savedPath(api.downloads, downloadId, signal);
-      return { path, bytes, mimeType };
+      try {
+        signal?.throwIfAborted();
+        const filename = `ainsep-recording-${id}.${mimeType === 'image/gif' ? 'gif' : 'webm'}`;
+        const downloadId = await api.downloads.download({ url, filename, conflictAction: 'uniquify', saveAs: false });
+        const path = await savedPath(api.downloads, downloadId, signal);
+        return { path, bytes, mimeType };
+      } finally {
+        await send('revoke', id, { url }).catch(() => {});
+      }
     },
   };
 }
