@@ -4,6 +4,7 @@ import test from 'node:test';
 import { createNativeCompanion } from '../../../src/core/native-companion.js';
 import { setup } from '../../fixtures/native-companion.mjs';
 import { bridgeVersion } from '../../../src/protocol/tools.js';
+import { BrowserToolError, toolFailures } from '../../../src/protocol/errors.js';
 
 const enabledKey = 'ainsep-companion-enabled';
 const profileKey = 'ainsep-companion-profile';
@@ -14,6 +15,23 @@ function sayHello(port, confirmsReady = true) {
   port.receive({ type: 'hello', version: bridgeVersion, confirmsReady });
   assert.deepEqual(port.messages[0], { type: 'ready', version: bridgeVersion });
 }
+
+test('the native bridge preserves the message and metadata for a typed controller failure', async (t) => {
+  const { native, events, complete } = setup();
+  t.after(() => native.setEnabled(false));
+  const opening = once(events, 'port');
+  await native.restore();
+  const [port] = await opening;
+  sayHello(port, false);
+  port.receive({ type: 'session-start', owner: 'agent' });
+  port.receive({ type: 'call', owner: 'agent', id: 'read', name: 'browser_snapshot', args: { tabId: 7 } });
+  const message = 'This tab is not shared with your session.';
+  complete(Promise.reject(new BrowserToolError(message, toolFailures.noAccess)));
+  await new Promise(setImmediate);
+  assert.deepEqual(port.messages.at(-1), {
+    type: 'result', id: 'read', error: message, errorDetails: { code: 'NO_ACCESS', retryable: false },
+  });
+});
 
 test('a fresh profile connects automatically and waits for the handshake, releases old sessions, and reconnects', { timeout: 3500 }, async (t) => {
   const { native, settings, events, sessions, changes, calls, complete, checkpoint, alarms } = setup();

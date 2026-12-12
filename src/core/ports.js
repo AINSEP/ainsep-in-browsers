@@ -69,7 +69,7 @@
  * @property {{ show: (title: string, message: string) => Promise<void> }} notifications
  * @property {{ installActionBehavior: Function, currentWindow: Function, setBadge: Function, setBadgeColor: Function }} ui
  * @property {Record<string, Function> & {onPopupOpened: (listen: (target: {openerTabId: number, tabId: number}) => void) => void}} events
- * @property {{ nativeHostName: string, tools: () => object[], validateCall: Function }} capabilities
+ * @property {{ nativeHostName: string, tools: () => object[], validateCall: Function, toolFailures: typeof import('../protocol/errors.js').toolFailures }} capabilities
  * @property {string} label
  * @property {{ pointer: Function, keyboard: Function, keys?: Function, insertText?: Function, wheel?: Function }} [nativeInput]
  * @property {{ screenshot: Function, open: Function }} [capture]

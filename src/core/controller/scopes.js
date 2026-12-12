@@ -1,3 +1,4 @@
+import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
 import { withAgentGlowHidden } from './agent-glow.js';
 import { frameChain } from '../frame-chain.js';
 import { webUrl } from '../urls.js';
@@ -91,7 +92,7 @@ export async function documentScope(context, owner, tabId) {
   const frames = await browser.frames(tabId);
   const frame = frames?.find(({ frameId, documentLifecycle }) => frameId === 0 && documentLifecycle === 'active');
   if (!frame?.documentId || frame.url !== url.href)
-    throw new Error('The page is still changing. Try again once it loads.');
+    throw new BrowserToolError('The page is still changing. Try again once it loads.', toolFailures.navigation);
   const refs = state.refs;
   const documentSignal = state.documentAbort.signal;
   async function check() {
@@ -111,7 +112,7 @@ export async function documentScope(context, owner, tabId) {
       state.refs !== refs ||
       current.url.href !== url.href
     ) {
-      throw new Error('The page or session changed.');
+      throw new BrowserToolError('The page or session changed.', toolFailures.navigation);
     }
   }
   function references() {

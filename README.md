@@ -93,4 +93,6 @@ The sidebar is always dark. Give instructions in your MCP client while sidebar C
 | `browser_chat_reply` | Post text to the sidebar, using the request's `messageId` to target its window. |
 | `browser_tab` | Open, focus or close a shared tab. Use `list_popups` with the shared opener's `tabId`, then `adopt_popup` with the opener's `tabId` and the selected `popupTabId`. Use the adopted `tabId` to interact with or close that target. |
 
+Common browser tool errors include a stable `code` and a `retryable` flag in MCP `structuredContent`, alongside the existing text. Refresh the ref for `STALE_REF`, inspect the page for `NAVIGATION_CHANGED` or `TIMEOUT`, restore sharing for `NO_ACCESS`, and select another tab for `TAB_CLOSED`. Batch and form receipts with a classified failure carry the same metadata in `errorDetails`.
+
 The browser smokes use local fixtures and local MCP clients. The Chrome smoke also exercises the background chat path with a mock model. [Extension tools](docs/extension.md) · [Capability audit](docs/parity.md)

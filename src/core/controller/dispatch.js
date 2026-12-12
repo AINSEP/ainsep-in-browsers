@@ -1,4 +1,5 @@
 import { chatTools } from '../../protocol/capabilities.js';
+import { toolFailures } from '../../protocol/errors.js';
 import { validateCall } from '../../protocol/tools.js';
 import { safeUrl } from '../urls.js';
 import { act, changeTab, history, navigate, scroll } from './actions.js';
@@ -163,7 +164,8 @@ async function listTabs(context, owner) {
 async function callOnTab(context, owner, request) {
   const { name, input } = request;
   const state = context.tabs.get(input.tabId);
-  if (state?.owner === owner && state.handoff)
+  const ownedState = state?.owner === owner ? state : undefined;
+  if (ownedState?.handoff)
     throw new Error(
       'The tab is waiting for you to resume it in the sidebar. Use browser_handoff wait to continue after takeover.',
     );
@@ -178,9 +180,19 @@ async function callOnTab(context, owner, request) {
   claimTab(context, input);
   try {
     return await withAgentGlowActivity(context, scope, () => dispatchTargetedTool(context, owner, request));
+  } catch (error) {
+    throw annotateTabFailure(error, ownedState);
   } finally {
     context.busy.delete(input.tabId);
   }
+}
+
+function annotateTabFailure(error, state) {
+  if (state?.closed) error.failure = toolFailures.tabClosed;
+  else if (error.message === 'The page changed. Take a fresh snapshot.') error.failure = toolFailures.navigation;
+  else if (error.name === 'PageOperationError' && error.message.endsWith('Take a fresh snapshot.'))
+    error.failure = toolFailures.staleRef;
+  return error;
 }
 
 async function dispatchTargetedTool(context, owner, request) {

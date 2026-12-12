@@ -1,3 +1,4 @@
+import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/errors.js';
 import { frameChain } from '../frame-chain.js';
 import { safeUrl, webUrl } from '../urls.js';
 import { allowedFrame, documentScope, frameScope, observationTargets } from './scopes.js';
@@ -55,14 +56,16 @@ function rethrowMainFrameFailure(frame, main, error) {
 }
 
 function assertSnapshotCurrent(tabs, tabId, { state, refs }) {
-  if (tabs.get(tabId) !== state || state.refs !== refs) throw new Error('The page changed during the snapshot.');
+  if (tabs.get(tabId) !== state || state.refs !== refs)
+    throw new BrowserToolError('The page changed during the snapshot.', toolFailures.navigation);
 }
 
 function selectSnapshotFrames(candidates, state, url) {
   const main = candidates.find(
     (frame) => frame.frameId === 0 && frame.documentLifecycle === 'active' && frame.documentId,
   );
-  if (!main || new URL(main.url).href !== url.href) throw new Error('The page is still changing. Try a new snapshot.');
+  if (!main || new URL(main.url).href !== url.href)
+    throw new BrowserToolError('The page is still changing. Try a new snapshot.', toolFailures.navigation);
   const eligible = candidates.filter(
     (frame) =>
       frame !== main &&
@@ -164,7 +167,8 @@ async function findInFrames(browser, main, operation) {
   for (const frame of targets) {
     const entry = results.find(({ documentId }) => documentId === frame.documentId);
     if (!entry?.result?.matches || !current.some(({ documentId }) => documentId === frame.documentId)) {
-      if (frame.frameId === 0) throw new Error('The main document changed during the search.');
+      if (frame.frameId === 0)
+        throw new BrowserToolError('The main document changed during the search.', toolFailures.navigation);
       omitted = true;
       continue;
     }
@@ -178,7 +182,7 @@ export async function readElement(context, owner, { input: { tabId, ref } }) {
   const { browser } = context;
   const main = await documentScope(context, owner, tabId);
   const entry = main.references().get(ref);
-  if (!entry) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
+  if (!entry) throw staleRefError();
   const scope =
     entry.frameId === 0
       ? main
@@ -221,7 +225,7 @@ export async function verify(context, owner, { input: { tabId, ref, query, frame
 
 function resolveReadTarget(refs, { ref, frameId }) {
   const entry = ref && refs.get(ref);
-  if (ref && !entry) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
+  if (ref && !entry) throw staleRefError();
   const target = entry?.embedded ? entry : frameId ? { frameId } : undefined;
   return { entry, target };
 }

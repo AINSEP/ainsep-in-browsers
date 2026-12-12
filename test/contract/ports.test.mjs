@@ -91,6 +91,22 @@ test('both browser profiles expose popup discovery and adoption with browser-rep
   }
 });
 
+test('both browser profiles publish the same stable tool error codes and retry guidance', () => {
+  for (const [browser, createPorts] of [
+    ['chrome', createChromePorts],
+    ['firefox', createFirefoxPorts],
+  ]) {
+    const { api } = fakeApi(browser);
+    assert.deepEqual(createPorts(api).capabilities.toolFailures, {
+      staleRef: { code: 'STALE_REF', retryable: true },
+      navigation: { code: 'NAVIGATION_CHANGED', retryable: false },
+      noAccess: { code: 'NO_ACCESS', retryable: false },
+      timeout: { code: 'TIMEOUT', retryable: false },
+      tabClosed: { code: 'TAB_CLOSED', retryable: false },
+    });
+  }
+});
+
 function verifyRequired(ports) {
   for (const [port, methods] of Object.entries(required)) {
     for (const method of methods) assert.equal(typeof ports[port][method], 'function', `${port}.${method}`);

@@ -1,4 +1,5 @@
 import { validateProfileAlias } from '../protocol/profile.js';
+import { toolErrorFields } from '../protocol/errors.js';
 import { fitToolReply } from '../protocol/replies.js';
 import { bridgeVersion } from '../protocol/tools.js';
 import { withBrowserDeadline } from './browser-deadline.js';
@@ -265,7 +266,7 @@ async function runCall(channel, message, { owner, isCurrent, uploads, calls, con
     const args = capabilities.validateCall(message.name, message.args);
     reply = { result: await controller.call(owner, message.name, { args, signal, checkpoint, upload }) };
   } catch (error) {
-    reply = { error: error.message };
+    reply = toolErrorFields(error);
   }
   // A stopped session must not reply into a socket the companion is already closing.
   if (calls.get(message.id) !== entry) return;

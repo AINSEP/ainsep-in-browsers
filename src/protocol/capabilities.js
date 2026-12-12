@@ -1,4 +1,5 @@
 import { nativeHostName, tools, validateCall } from './tools.js';
+import { toolFailures } from './errors.js';
 
 const capabilities = {
   chrome: { nativeHostName },
@@ -132,6 +133,7 @@ export function capabilityProfile(platform) {
   const name = browserPlatform(platform);
   return {
     ...capabilities[name],
+    toolFailures,
     tools: () => platformTools(name),
     validateCall: (tool, input) => validatePlatformCall(name, tool, input),
   };

@@ -5,6 +5,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fitsMessage, fitToolReply } from '../protocol/replies.js';
+import { readToolFailure, toolFailures } from '../protocol/errors.js';
 import { bridgeVersion } from '../protocol/tools.js';
 import { callWorkUnits, validatePlatformCall } from '../protocol/capabilities.js';
 import { callWorkUnitMs, defaultInboxWaitMs, maxCompoundReceiptBytes, maxTimerDelayMs } from '../protocol/limits.js';
@@ -121,7 +122,8 @@ function cancelCall(id, bridge) {
 }
 
 function timeoutReply({ name, args, entries }) {
-  const result = { complete: false, entries, status: 'inspect_before_continuing', error: partialTimeoutError };
+  const errorDetails = toolFailures.timeout;
+  const result = { complete: false, entries, status: 'inspect_before_continuing', error: partialTimeoutError, errorDetails };
   if (name === 'browser_fill_form' || name === 'browser_form_fill') {
     result.tabId = args.tabId;
     if (entries.length < args.fields.length) result.failedField = entries.length + 1;
@@ -132,7 +134,7 @@ function timeoutReply({ name, args, entries }) {
     if (next) result.failedTool = next.name;
     return { result };
   }
-  return { error: timeoutError };
+  return { error: timeoutError, errorDetails };
 }
 
 function expireCall(id, bridge) {
@@ -180,10 +182,17 @@ function bindClients(state, clients, bridge) {
 
 function matchesBatchEntry(entry, name) {
   if (entry?.name !== name) return false;
-  if (typeof entry.error === 'string') return Object.keys(entry).length === 2;
+  // The error and tool name are the two base fields, with optional validated recovery metadata.
+  if (typeof entry.error === 'string') return matchesErrorEntry(entry, 2);
   if (entry.omitted === true) return matchesOmittedBatchEntry(entry);
   return Object.keys(entry).length === 2 && entry.result && typeof entry.result === 'object'
     && !Array.isArray(entry.result) && Buffer.byteLength(JSON.stringify(entry.result)) <= maxCompoundReceiptBytes;
+}
+
+function matchesErrorEntry(entry, fieldCount) {
+  const count = Object.keys(entry).length;
+  if (entry.errorDetails === undefined) return count === fieldCount;
+  return Boolean(readToolFailure(entry.errorDetails)) && count === fieldCount + 1;
 }
 
 function matchesOmittedBatchEntry(entry) {
@@ -207,7 +216,8 @@ function matchesFillEntry(entry, field) {
   if (entry?.field !== field || Buffer.byteLength(JSON.stringify(entry)) > maxCompoundReceiptBytes) return false;
   // Each outcome carries the field index, dispatch status and either verification or an error.
   if (entry.dispatched === true) return typeof entry.verified === 'boolean' && Object.keys(entry).length === 3;
-  return [false, 'unknown'].includes(entry.dispatched) && typeof entry.error === 'string' && Object.keys(entry).length === 3;
+  // A failed form field carries its index, dispatch status and error message.
+  return [false, 'unknown'].includes(entry.dispatched) && typeof entry.error === 'string' && matchesErrorEntry(entry, 3);
 }
 
 function checkpointMatches(call, { owner, progress, entries }) {
@@ -238,7 +248,10 @@ function receiveNativeReply(message, bridge) {
   if (bridge.now() >= call.deadline) return expireCall(id, bridge);
   if (type === 'checkpoint') return;
   retireCall(id, bridge);
-  response(call.client.connection, fitToolReply({ id: call.requestId, result: message.result, error: message.error }));
+  const errorDetails = readToolFailure(message.errorDetails);
+  response(call.client.connection, fitToolReply({
+    id: call.requestId, result: message.result, error: message.error, errorDetails,
+  }));
 }
 
 function receiveNativeMessage(message, { state, clients, bridge, close }) {

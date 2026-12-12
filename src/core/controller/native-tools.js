@@ -1,3 +1,4 @@
+import { staleRefError } from '../../protocol/errors.js';
 import { clickReceipt, watchClickNavigation } from './click-navigation.js';
 import { safeUrl, webUrl } from '../urls.js';
 import { withAgentGlowHidden } from './agent-glow.js';
@@ -24,7 +25,7 @@ export async function pressNative(context, owner, { input: { tabId, ref, key, sh
   signal = documentLifetime(scope, signal);
   const { origin, documentId, check } = scope;
   const entry = tabs.get(tabId)?.refs.get(ref);
-  if (!entry) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
+  if (!entry) throw staleRefError();
   if (entry.documentId !== documentId) throw new Error('Native keys are available on main-page controls.');
   const request = { origin, action: 'press', ref, key, native: true };
   const target = await browser.runInPage(tabId, documentId, { ...request, kind: 'inspect' });
@@ -366,7 +367,7 @@ async function locatePointerTarget(context, scope, { owner, ref, action }) {
   const { browser, tabs } = context;
   const { tabId } = scope;
   const entry = tabs.get(tabId)?.refs.get(ref);
-  if (!entry) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
+  if (!entry) throw staleRefError();
   const frame = entry.embedded
     ? await frameScope(context, owner, { tabId, target: entry, preparedScope: scope })
     : undefined;

@@ -7,6 +7,8 @@ export function popupOpened({ tabs }, { openerTabId, tabId }) {
 }
 
 export function tabClosed(context, tabId) {
+  const state = context.tabs.get(tabId);
+  if (state) state.closed = true;
   for (const state of context.tabs.values()) state.popups.delete(tabId);
   release(context, tabId);
 }

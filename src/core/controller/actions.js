@@ -1,3 +1,4 @@
+import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/errors.js';
 import { safeUrl, webUrl } from '../urls.js';
 import { clickReceipt, watchClickNavigation } from './click-navigation.js';
 import { ask } from './approvals.js';
@@ -84,7 +85,7 @@ async function dispatchAction(context, { tabId, entry, action, target, signal, r
 async function resolveAction(context, owner, { state, toolCall }) {
   const refs = state.refs;
   const entry = refs.get(toolCall.input.ref);
-  if (!entry) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
+  if (!entry) throw staleRefError();
   const action = actionNames[toolCall.name];
   if (action !== 'upload') return { refs, entry, action };
   return { refs, entry, action, ...(await uploadFiles(context, owner, { state, toolCall })) };
@@ -108,7 +109,7 @@ function checkApprovedAction(
   },
 ) {
   if (current.state !== state || state.refs !== refs || signal?.aborted)
-    throw new Error('The page or session changed before the action.');
+    throw new BrowserToolError('The page or session changed before the action.', toolFailures.navigation);
   if (args.fileIds?.some((id, index) => state.files.get(id) !== files[index])) {
     throw new Error('The attachments changed while approval was pending.');
   }
@@ -181,7 +182,7 @@ export async function navigate(context, owner, { input: { tabId, url: destinatio
     throw new Error('Navigation declined, cancelled, or timed out.');
   const current = await getShared(context, owner, tabId);
   if (current.state !== state || current.url.href !== url.href || signal?.aborted) {
-    throw new Error('The page or session changed before navigation.');
+    throw new BrowserToolError('The page or session changed before navigation.', toolFailures.navigation);
   }
   tabChanged(context, tabId, { status: 'loading' });
   await browser.navigate(tabId, next.href);
@@ -223,7 +224,7 @@ export async function scroll(context, owner, { input: { tabId, direction, pixels
 function scrollReference(tabs, tabId, ref) {
   if (ref === undefined) return undefined;
   const reference = tabs.get(tabId)?.refs.get(ref);
-  if (!reference) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
+  if (!reference) throw staleRefError();
   return reference;
 }
 

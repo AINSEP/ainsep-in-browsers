@@ -1,4 +1,5 @@
 import { maxAttachmentBytes } from '../../protocol/limits.js';
+import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
 import { webUrl } from '../urls.js';
 import { clearAgentActivity, syncAgentGlow, withAgentGlowActivity } from './agent-glow.js';
 import { agentFeed } from './agent-steps.js';
@@ -103,9 +104,9 @@ export async function waitForTask(context, owner, signal) {
   if (stopEpoch !== context.stopEpoch || !context.clients.has(owner)) throw new Error('The task stopped.');
 }
 
-class TabNotSharedError extends Error {
+class TabNotSharedError extends BrowserToolError {
   constructor() {
-    super('This tab is not shared with your session.');
+    super('This tab is not shared with your session.', toolFailures.noAccess);
     this.name = 'TabNotSharedError';
   }
 }
@@ -129,7 +130,10 @@ export async function getShared(context, owner, tabId) {
   const { tab, url } = await readSharedTab(context, tabId, state);
   if (!url || !(await browser.hasAccess(url))) {
     releaseIfCurrent(context, tabId, state);
-    throw new Error('The tab left the web or access was revoked. Share it again in AINSEP.');
+    throw new BrowserToolError(
+      'The tab left the web or access was revoked. Share it again in AINSEP.',
+      toolFailures.noAccess,
+    );
   }
   if (tabs.get(tabId) !== state || context.paused) throw new TabReleasedError();
   if (url.origin !== state.origin) tabChanged(context, tabId, { url: url.href });
@@ -146,7 +150,8 @@ async function readSharedTab(context, tabId, state) {
   }
   const url = webUrl(tab.url);
   // Firefox can report a provisional about:blank while switching processes for a web navigation.
-  if (!url && tab.status === 'loading') throw new Error('The page is still changing. Try again once it loads.');
+  if (!url && tab.status === 'loading')
+    throw new BrowserToolError('The page is still changing. Try again once it loads.', toolFailures.navigation);
   return { tab, url };
 }
 
@@ -201,6 +206,7 @@ function saveShare(context, current, { tabId, owner, origin, panelDocumentId }) 
     files: new Map(),
     embeds: new Map(),
     popups: new Set(),
+    closed: false,
     framesRevision: 0,
     documentAbort: new AbortController(),
     logReadingApproved: false,

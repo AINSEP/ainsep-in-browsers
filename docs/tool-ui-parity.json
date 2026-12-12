@@ -121,7 +121,7 @@
   },
   {
     "tool": "browser_element",
-    "ui": "Look at the control and its state directly, or choose Inspect in the sidebar for its role and label. Hover over a link to see its destination in the browser."
+    "ui": "Look at the control and its state directly, or choose Inspect in the sidebar for its role and label. Hover over a link to see its destination in the browser. Reopen Inspect to refresh the outline after navigating or when a control changes."
   },
   {
     "tool": "browser_wait",

@@ -33,6 +33,7 @@ async function verifyBatchDeadline(session, tabId, company) {
       entries,
       status: 'inspect_before_continuing',
       error: partialTimeout,
+      errorDetails: { code: 'TIMEOUT', retryable: false },
       failedTool: 'browser_wait',
     },
     'The companion deadline did not return the two bridge checkpoints and identify the in-flight wait.',
