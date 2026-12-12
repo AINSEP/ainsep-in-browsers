@@ -42,16 +42,24 @@ function isRuntimeFile(entry, extensions) {
   return entry.isFile() && extensions.has(extname(entry.name)) && !/\.(?:test|spec)\./.test(entry.name);
 }
 
-export async function runtimePaths(directory, extensions, { omissions = new Set(), prefix = '' } = {}) {
-  const entries = await readdir(join(directory, prefix), { withFileTypes: true });
+function isOmitted(name, omissions) {
+  return name.startsWith('.') || name === 'node_modules' || omissions.has(name);
+}
+
+export async function runtimePaths(
+  directory,
+  extensions,
+  { omissions = new Set(), prefix = '', readDirectory = readdir } = {},
+) {
+  const entries = await readDirectory(join(directory, prefix), { withFileTypes: true });
   entries.sort((a, b) => Number(a.name > b.name) - Number(a.name < b.name));
   const files = [];
   for (const entry of entries) {
-    if (entry.name.startsWith('.') || entry.name === 'node_modules' || omissions.has(entry.name)) continue;
+    if (isOmitted(entry.name, omissions)) continue;
     const relative = join(prefix, entry.name);
     if (entry.isSymbolicLink()) throw new Error(`Resolve the symbolic link before packaging ${relative}.`);
     if (entry.isDirectory()) {
-      files.push(...(await runtimePaths(directory, extensions, { omissions, prefix: relative })));
+      files.push(...(await runtimePaths(directory, extensions, { omissions, prefix: relative, readDirectory })));
     } else if (isRuntimeFile(entry, extensions)) {
       files.push(relative);
     }

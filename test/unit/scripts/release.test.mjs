@@ -88,7 +88,7 @@ async function fixture(t, { toolsVersion = version } = {}) {
     json(extension + '/package.json', packageMetadata),
   ]);
   await Promise.all([
-    ...releaseScripts.map((file) => copyFile(new URL('../../../' + file, import.meta.url), join(root, file))),
+    ...[...releaseScripts, 'scripts/cli-entry.mjs'].map((file) => copyFile(new URL('../../../' + file, import.meta.url), join(root, file))),
     copyFile(new URL('../../../' + browserHelper, import.meta.url), join(root, browserHelper)),
     symlink(fileURLToPath(new URL('../../../node_modules', import.meta.url)), join(root, 'node_modules'), 'dir'),
     put('scripts/lint-firefox.mjs', `
@@ -118,6 +118,15 @@ async function unpackFile(archive, name) {
   const { stdout } = await runFile('unzip', ['-p', archive, name]);
   return stdout;
 }
+
+test('importing the release command leaves staging and published archives untouched', async (t) => {
+  const build = await fixture(t);
+  await runFile(process.execPath, ['--input-type=module', '--eval', `await import('./${releaseScript}');`], {
+    cwd: build.root,
+  });
+  assert.deepEqual(await readdir(build.staging), []);
+  await assert.rejects(readdir(build.dist), { code: 'ENOENT' });
+});
 
 test('release archives are reproducible, contain the right manifests, and exclude local files', async (t) => {
   const build = await fixture(t);
