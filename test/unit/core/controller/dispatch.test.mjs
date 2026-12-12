@@ -197,28 +197,33 @@ test('listing tabs releases a grant whose tab lookup fails and rejects disconnec
   await assert.rejects(control.call(owner, 'browser_list_tabs'), /disconnected/, 'require a connected session');
 });
 
-test('a successful batch completes with each ordered receipt and independent checkpoint snapshot', async () => {
+test('a successful batch checkpoints distinct tool receipts in execution order', async () => {
   const { control } = await fixture();
   const name = 'browser_list_tabs';
-  const argumentsForTool = {};
   const steps = [
-    { name, arguments: argumentsForTool },
-    { name, arguments: argumentsForTool },
+    { name, arguments: {} },
+    { name: 'browser_snapshot', arguments: { tabId } },
   ];
   const checkpoints = [];
   const receipt = await control.call(owner, 'browser_batch', {
     args: { steps },
     checkpoint: (progress, entry) => checkpoints.push([progress, entry]),
   });
-  const result = { paused: false, tabs: [{ tabId, url: tab.url }] };
-  const entry = { name, result };
-  assert.deepEqual(receipt, { complete: true, entries: [entry, entry] }, 'finish both batch steps');
+  const listed = { name, result: { paused: false, tabs: [{ tabId, url: tab.url }] } };
+  const snapshot = receipt.entries[1];
+  assert.equal(snapshot.name, 'browser_snapshot');
+  assert.deepEqual(
+    snapshot.result.frames.map(({ frameId, title }) => [frameId, title]),
+    [[0, 'Fixture']],
+  );
+  assert.deepEqual(receipt, { complete: true, entries: [listed, snapshot] }, 'finish both steps in order');
   assert.deepEqual(
     checkpoints,
     [
-      [1, entry],
-      [2, entry],
+      [1, listed],
+      [2, snapshot],
     ],
-    'publish a snapshot at each boundary',
+    'publish the matching receipt at each boundary',
   );
+  assert.notEqual(checkpoints[0][1], checkpoints[1][1], 'checkpoints own a distinct receipt for each step');
 });

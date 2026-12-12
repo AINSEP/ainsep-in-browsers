@@ -37,8 +37,9 @@ for (const platform of ['chrome', 'firefox']) {
       { name: 'browser_history', arguments: { tabId, direction: 'back' } },
     ];
     const count = (name, args) => callWorkUnits(name, validatePlatformCall(platform, name, args));
-    for (const step of reads) assert.equal(count('browser_batch', { steps: [step] }), 1);
-    for (const step of actions) assert.equal(count('browser_batch', { steps: [step] }), 1);
+    for (const step of [...reads, ...actions]) {
+      assert.equal(count('browser_batch', { steps: [step] }), 1, step.name);
+    }
     assert.equal(count('browser_batch', { steps: [reads[0], actions[0], actions[1]] }), 3);
     assert.equal(count('browser_batch', { steps: [...reads, ...actions] }), reads.length + actions.length);
     assert.equal(count('browser_snapshot', { tabId }), 1);

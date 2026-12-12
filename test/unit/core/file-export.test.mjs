@@ -21,9 +21,15 @@ function fixture(t, options = {}) {
     }),
     save: t.mock.fn(async () => 42),
   };
-  const verify = t.mock.fn(async () => {});
+  const phases = [];
+  const verify = t.mock.fn(async () => {
+    phases.push('verify');
+  });
   const revoke = t.mock.fn(async () => {});
-  const prepareUrl = t.mock.fn(async () => ({ url: 'blob:fixture', revoke }));
+  const prepareUrl = t.mock.fn(async () => {
+    phases.push('prepare');
+    return { url: 'blob:fixture', revoke };
+  });
   const fetcher = t.mock.fn(async () => options.response);
   const exports = createFileExports(
     { downloads, verify, prepareUrl },
@@ -37,7 +43,7 @@ function fixture(t, options = {}) {
       clearTimeout: (id) => timers.delete(id),
     },
   );
-  return { exports, fetcher, downloads, verify, prepareUrl, revoke, timers, changeState };
+  return { exports, fetcher, downloads, verify, prepareUrl, revoke, timers, changeState, phases };
 }
 
 function reply(url, { chunks = [bytes], length = null, cancel, read } = {}) {
@@ -52,6 +58,10 @@ function reply(url, { chunks = [bytes], length = null, cancel, read } = {}) {
 
 test('save verifies around URL preparation and waits for the final file even if it completed before the ID arrived', async (t) => {
   const env = fixture(t);
+  env.downloads.save.mock.mockImplementation(async () => {
+    env.phases.push('save');
+    return 42;
+  });
   env.downloads.readCompletedFile.mock.mockImplementation(async () => ({
     path: '/fixture/fixture (1)',
     filename: 'fixture (1)',
@@ -66,6 +76,11 @@ test('save verifies around URL preparation and waits for the final file even if 
     'return the browser’s final filename and size rather than the requested values',
   );
   assert.equal(env.verify.mock.callCount(), 2, 'verify scope before and after preparing the URL');
+  assert.deepEqual(
+    env.phases,
+    ['verify', 'prepare', 'verify', 'save'],
+    'scope checks bracket URL preparation before saving',
+  );
   assert.deepEqual(env.prepareUrl.mock.calls[0].arguments, [[bytes], 2, format.mimeType]);
   assert.deepEqual(env.downloads.save.mock.calls[0].arguments, ['blob:fixture', 'fixture']);
   env.changeState(42, 'complete');
@@ -102,8 +117,14 @@ test('the existing listener resolves saves and cleans up after completion, inter
       retention.callback();
     } else {
       env.changeState(42, state);
-      if (state === 'complete') assert.equal((await result).path, '/fixture/fixture');
-      else {
+      if (state === 'complete') {
+        assert.deepEqual(await result, {
+          downloadId: 42,
+          path: '/fixture/fixture',
+          filename: 'fixture',
+          bytes: 2,
+        });
+      } else {
         assert.equal(await result, 'Download 42 was interrupted.');
         assert.equal(env.downloads.readCompletedFile.mock.callCount(), 0);
       }

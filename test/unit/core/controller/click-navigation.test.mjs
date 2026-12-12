@@ -20,7 +20,13 @@ function fixture(t) {
 test('a link watch catches only web commits for that tab and finishes the click receipt', async (t) => {
   const context = fixture(t);
   const navigation = watchClickNavigation(context, click, new AbortController().signal);
+  assert.equal(
+    context.setTimer.mock.callCount(),
+    0,
+    'watch registration does not spend the post-dispatch grace period',
+  );
   const pending = clickReceipt(original, navigation);
+  assert.equal(context.setTimer.mock.calls[0].arguments[1], 500, 'wait briefly after dispatch for the commit');
   noticeClickNavigation(context.clickNavigations, 6, 'https://fixture.test/other-tab');
   noticeClickNavigation(context.clickNavigations, 5, 'about:blank');
   assert.equal(context.clickNavigations.size, 1);
@@ -32,9 +38,18 @@ test('a link watch catches only web commits for that tab and finishes the click 
     url: 'https://fixture.test/new',
   });
   assert.equal(context.clickNavigations.size, 0);
-  assert.equal(context.clearTimer.mock.callCount(), 1);
+  const replacement = watchClickNavigation(context, click);
+  const nextReceipt = clickReceipt(original, replacement);
   navigation.close();
-  assert.equal(context.clearTimer.mock.callCount(), 1, 'closing twice leaves later watchers alone');
+  assert.equal(context.clearTimer.mock.callCount(), 1, 'closing twice does not clear the new watcher timer');
+  assert.deepEqual(context.clearTimer.mock.calls[0].arguments, [1]);
+  noticeClickNavigation(context.clickNavigations, 5, 'https://fixture.test/later');
+  assert.deepEqual(await nextReceipt, {
+    dispatched: true,
+    observed: 'Navigation committed after the click.',
+    navigated: true,
+    url: 'https://fixture.test/later',
+  });
 });
 
 test('unrelated controls, dialog receipts, unsuccessful dispatch and expired link watches stay unchanged', async (t) => {
@@ -47,9 +62,11 @@ test('unrelated controls, dialog receipts, unsuccessful dispatch and expired lin
   const notSent = { dispatched: false };
   assert.equal(await clickReceipt(dialog, navigation), dialog);
   assert.equal(await clickReceipt(notSent, navigation), notSent);
+  assert.equal(context.setTimer.mock.callCount(), 0, 'ineligible receipts never wait for a commit');
   const pending = clickReceipt(original, navigation);
   context.setTimer.mock.calls[0].arguments[0]();
   assert.equal(await pending, original);
+  assert.equal(context.clickNavigations.size, 0, 'expiry removes the watcher');
 });
 
 test('abort removes the link watcher without rewriting the click receipt', async (t) => {

@@ -46,7 +46,7 @@ test('provider endpoints allow HTTPS or loopback and reject credentials and unsu
   assert.equal(providerUrl('gemini', undefined, 'fixture-2.2').pathname, '/v1beta/models/fixture-2.2:generateContent');
 });
 
-test('Anthropic adapter delivers scoped tools and separates approved images from tool metadata', async () => {
+test('the messages adapter delivers scoped tools and separates approved images from tool metadata', async () => {
   const requests = [];
   const observations = [];
   const used = [];
@@ -74,8 +74,15 @@ test('Anthropic adapter delivers scoped tools and separates approved images from
   }));
   assert.deepEqual(requests[0].output_config, { effort: 'high' });
   const tools = requests[0].tools;
-  assert.ok(tools.every((tool) => typeof tool.input_schema === 'object'));
-  assert.ok(tools.every(({ name }) => !['browser_request_tab', 'browser_release_tab', 'browser_chat_inbox', 'browser_chat_reply'].includes(name)));
+  const exposed = new Map(tools.map((tool) => [tool.name, tool]));
+  const snapshot = capabilityProfile().tools().find(({ name }) => name === 'browser_snapshot');
+  assert.deepEqual(exposed.get('browser_snapshot'), {
+    name: snapshot.name, description: snapshot.description, input_schema: snapshot.inputSchema,
+  });
+  assert.equal(exposed.size, tools.length, 'advertise each tool once');
+  for (const name of ['browser_request_tab', 'browser_release_tab', 'browser_chat_inbox', 'browser_chat_reply']) {
+    assert.equal(exposed.has(name), false, name);
+  }
   const results = requests[1].messages.at(-1).content;
   assert.deepEqual(results[0], {
     type: 'tool_result', tool_use_id: 'snapshot-1', content: [
@@ -90,7 +97,7 @@ test('Anthropic adapter delivers scoped tools and separates approved images from
   assert.equal(history.at(-1).role, 'assistant');
 });
 
-test('Gemini adapter omits internal thoughts, preserves call association, and honors Firefox tool shape', async () => {
+test('the generate-content adapter omits internal thoughts and uses the selected profile and call ID', async () => {
   const sent = [];
   const texts = [];
   await runAssistant(input({
@@ -112,7 +119,12 @@ test('Gemini adapter omits internal thoughts, preserves call association, and ho
     },
   }));
   assert.deepEqual(sent[0].generationConfig, { thinkingConfig: { thinkingLevel: 'MEDIUM' } });
-  assert.ok(!sent[0].tools[0].functionDeclarations.some(({ name }) => name === 'browser_dialog'));
+  const declarations = new Map(sent[0].tools[0].functionDeclarations.map((tool) => [tool.name, tool]));
+  const snapshot = capabilityProfile('firefox').tools().find(({ name }) => name === 'browser_snapshot');
+  assert.equal(declarations.has('browser_dialog'), false);
+  assert.deepEqual(declarations.get('browser_snapshot'), {
+    name: snapshot.name, description: snapshot.description, parametersJsonSchema: snapshot.inputSchema,
+  });
   assert.deepEqual(sent[1].contents.at(-1), { role: 'user', parts: [{ functionResponse: {
     id: 'fixture-id', name: 'browser_snapshot', response: { title: 'Fixture' },
   } }] });
@@ -214,7 +226,8 @@ test('a loopback OpenAI-compatible endpoint accepts requests without a key and r
   assert.deepEqual(history, [{ role: 'assistant', content: 'Earlier reply.' }]);
 });
 
-test('OpenAI compatibility reports request failures without reading their response bodies', async () => {
+test('the compatible model endpoint reports request failures without reading their response bodies', async (t) => {
+  const json = t.mock.fn();
   await assert.rejects(runAssistant(input({
     config: { provider: 'openai', endpoint: 'https://fixture.test/v1/chat/completions', model: 'fixture', key: 'fixture-placeholder' },
     fetcher(url, init) {
@@ -222,9 +235,10 @@ test('OpenAI compatibility reports request failures without reading their respon
       assert.equal(init.headers.Authorization, 'Bearer fixture-placeholder');
       assert.equal(init.redirect, 'error');
       assert.equal(init.credentials, 'omit');
-      return { ok: false, status: 429, json: () => assert.fail('Read the upstream failure body') };
+      return { ok: false, status: 429, json };
     },
   })), { message: 'Model request failed (HTTP 429). Check the model and credentials.' });
+  assert.equal(json.mock.callCount(), 0, 'leave the failed response body unread');
 });
 
 test('Anthropic replies without content finish with an empty assistant message', async () => {

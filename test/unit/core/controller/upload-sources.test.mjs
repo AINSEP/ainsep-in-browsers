@@ -83,9 +83,14 @@ test('a screenshot of the shared viewport is attached with a preview in the appr
   assert.deepEqual(operations.at(-1).files, [{ name: 'screenshot-1234.jpg', mimeType: 'image/jpeg', data: 'AAAA' }]);
   mimeType = 'image/png';
   const png = upload({ screenshot: true });
-  await approve();
-  await png;
-  assert.equal(operations.at(-1).files[0].name, 'screenshot-1234.png', 'a PNG capture keeps its extension');
+  const pngReview = await approve();
+  assert.equal(pngReview.preview, 'data:image/png;base64,AAAA');
+  assert.deepEqual(await png, { tabId, action: 'upload', dispatched: true });
+  assert.deepEqual(
+    operations.at(-1).files,
+    [{ name: 'screenshot-1234.png', mimeType: 'image/png', data: 'AAAA' }],
+    'a PNG attachment keeps its extension, MIME type, and bytes',
+  );
 });
 
 test('a screenshot upload needs a capture port', async (t) => {

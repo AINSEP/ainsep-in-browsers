@@ -43,7 +43,9 @@ function resolveLocal(specifier, file) {
 }
 
 test('the protocol is independent and companion and script imports into the extension use only the protocol', async () => {
-  for (const file of await modules(protocol, '.js')) {
+  const protocolModules = await modules(protocol, '.js', true);
+  assert.ok(protocolModules.length > 0, 'discover at least one protocol module before checking its imports');
+  for (const file of protocolModules) {
     const { imports, globals } = await inspectModule(file);
     for (const specifier of imports) {
       assert.ok(resolveLocal(specifier, file).startsWith(protocol.href), `${file.href} imports ${specifier}`);
@@ -57,6 +59,8 @@ test('the protocol is independent and companion and script imports into the exte
 
   const companion = await modules(new URL('companion/', extension), '.mjs', true);
   const scripts = await modules(new URL('scripts/', root), '.mjs', true);
+  assert.ok(companion.length > 0, 'discover the companion modules');
+  assert.ok(scripts.length > 0, 'discover the script modules');
   for (const file of [...companion, ...scripts]) {
     const { imports } = await inspectModule(file);
     for (const specifier of imports) {

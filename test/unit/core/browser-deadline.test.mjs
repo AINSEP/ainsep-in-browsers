@@ -6,11 +6,14 @@ test('a browser read that never settles becomes an actionable error', async (t) 
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const read = withBrowserDeadline(new Promise(() => {}), 'Browser storage did not respond.');
   const rejected = assert.rejects(read, /Browser storage did not respond/);
-  t.mock.timers.tick(3000);
+  let settled = false;
+  const markSettled = () => { settled = true; };
+  void read.then(markSettled, markSettled);
+  t.mock.timers.tick(2999);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false, 'the read gets its whole default deadline');
+  t.mock.timers.tick(1);
   await rejected;
-
-  assert.deepEqual(await withBrowserDeadline(Promise.resolve({ ready: true }), 'Unexpected timeout'), { ready: true });
-  await assert.rejects(withBrowserDeadline(Promise.reject(new Error('Access denied')), 'Unexpected timeout'), /Access denied/);
 });
 
 test('a custom browser deadline uses and clears the supplied timer', async () => {
@@ -32,4 +35,21 @@ test('a custom browser deadline uses and clears the supplied timer', async () =>
   expire();
   await rejected;
   assert.deepEqual(cleared, [timer], 'clear the same timer after the request settles');
+});
+
+test('browser deadlines clear their timers on both resolution and an original browser error', async (t) => {
+  const timer = Symbol('timer');
+  const setTimeout = t.mock.fn(() => timer);
+  const clearTimeout = t.mock.fn();
+  const options = { setTimeout, clearTimeout };
+  const value = { ready: true };
+  assert.equal(await withBrowserDeadline(Promise.resolve(value), 'Unexpected timeout', options), value);
+  assert.deepEqual(clearTimeout.mock.calls.map(({ arguments: args }) => args), [[timer]]);
+
+  const failure = new Error('Access denied');
+  await assert.rejects(withBrowserDeadline(Promise.reject(failure), 'Unexpected timeout', options), (error) => {
+    assert.equal(error, failure);
+    return true;
+  });
+  assert.deepEqual(clearTimeout.mock.calls.map(({ arguments: args }) => args), [[timer], [timer]]);
 });

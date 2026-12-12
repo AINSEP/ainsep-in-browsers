@@ -17,10 +17,17 @@ test('text input inserts with the editing command or by replacing the selection'
     emulated: ['insertText'],
   });
   assert.equal(name.value, 'AXa');
-  assert.ok(take().includes('input:name'));
+  assert.deepEqual(
+    take().filter((event) => event.startsWith('input:')),
+    ['input:name'],
+  );
   state.exec = () => true;
   get('notes').focus();
-  run({ kind: 'text', text: 'typed' });
+  assert.deepEqual(run({ kind: 'text', text: 'typed' }), {
+    target: { tag: 'textarea', label: '' },
+    inserted: true,
+    emulated: ['insertText'],
+  });
   assert.equal(get('notes').value, '', 'the editing command performs the insertion itself');
   state.exec = () => {
     throw new Error('Unsupported command');
@@ -128,8 +135,9 @@ test('Tab moves focus in tabindex order, wraps, skips unavailable controls and s
 });
 
 test('Tab leaves focus alone when nothing can take it', (t) => {
-  const { run } = page(t, '<p id="none">Nothing to focus</p>');
+  const { run, document } = page(t, '<p id="none">Nothing to focus</p>');
   assert.deepEqual(run({ kind: 'keys', presses: [press('Tab')] }).emulated, []);
+  assert.equal(document.activeElement, document.body);
 });
 
 test('Enter inserts a line, a paragraph, submits a form or activates a button', (t) => {
@@ -150,12 +158,18 @@ test('Enter inserts a line, a paragraph, submits a form or activates a button', 
   get('query').focus();
   take();
   assert.deepEqual(enter(), ['submit']);
-  assert.ok(take().includes('submit:form'));
+  assert.deepEqual(
+    take().filter((event) => event.startsWith('submit:')),
+    ['submit:form'],
+  );
   get('loose').focus();
   assert.deepEqual(enter(), []);
   get('go').focus();
   assert.deepEqual(enter(), ['click']);
-  assert.ok(take().includes('click:go'));
+  assert.deepEqual(
+    take().filter((event) => event.startsWith('click:')),
+    ['click:go'],
+  );
 });
 
 test('Backspace and Delete erase the selection or the neighbouring character', (t) => {
