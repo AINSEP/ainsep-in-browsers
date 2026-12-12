@@ -50,7 +50,7 @@ test('a fresh profile connects automatically and waits for the handshake, releas
   await Promise.resolve();
   assert.equal(first.messages.length, 1, 'no result is sent down the defunct port');
   assert.equal(second.messages.length, 1, 'no prior call is replayed on the new connection');
-  assert.ok(changes.includes('Connecting…'));
+  assert.deepEqual(changes.slice(-3), ['Disconnected', 'Connecting…', 'Connected']);
   first.receive({ type: 'session-start', owner: 'stale' });
   assert.equal(sessions.size, 0);
 
@@ -229,6 +229,9 @@ test('alarm failures are reported and do not stop a fresh startup from reaching 
   t.after(() => native.setEnabled(false));
   await native.start();
   await new Promise(setImmediate);
+  assert.deepEqual(ports.map(({ name }) => name), ['com.ainsep.browser']);
+  sayHello(ports[0], false);
+  assert.equal(native.status, 'Connected', 'alarm errors do not block the host handshake');
   ports[0].disconnect();
   await native.setEnabled(false);
   await new Promise(setImmediate);

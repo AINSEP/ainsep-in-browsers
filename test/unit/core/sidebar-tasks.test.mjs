@@ -245,10 +245,13 @@ test('restoration reconciles a terminal history write and retries unfinished fin
 test('restoration shows a finished transcript without starting a new run', async (t) => {
   const messages = [{ role: 'assistant', text: 'Finished reply' }];
   const { open, controller } = fixture(t, { ainsepSidebarTasks: { 7: { messages, history: [] } } });
-  const { tasks } = open();
+  const fetch = t.mock.fn();
+  const { tasks } = open(fetch);
   await tasks.restore();
   assert.deepEqual(tasks.state(7).messages, messages);
+  assert.equal(tasks.runningCount(), 0);
   assert.equal(controller.connect.mock.callCount(), 0);
+  assert.equal(fetch.mock.callCount(), 0, 'restoring a finished transcript sends no model requests');
 });
 
 test('Stop during startup cancels the reserved task before dispatch and alarms do not pick it up early', async (t) => {

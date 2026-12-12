@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { fakeApi } from '../fixtures/extension-api.mjs';
 import { createDialogTracker } from '../../src/chrome/dialogs.js';
 import { createChromePorts } from '../../src/chrome/ports.js';
 import { observeVisualPointer } from '../../src/chrome/visual/visual-pointer.js';
@@ -9,14 +10,6 @@ import { operateOnDocument } from '../../src/core/page/page.js';
 import { createFirefoxPorts } from '../../src/firefox/ports.js';
 import { platformTools } from '../../src/protocol/capabilities.js';
 import { bridgeVersion } from '../../src/protocol/tools.js';
-
-const sharedEvents = {
-  runtime: ['onConnect', 'onStartup', 'onInstalled', 'onMessage'],
-  alarms: ['onAlarm'],
-  tabs: ['onRemoved', 'onUpdated', 'onActivated'],
-  webNavigation: ['onCommitted', 'onCompleted'],
-  permissions: ['onRemoved'],
-};
 
 const required = {
   browser: [
@@ -65,35 +58,6 @@ const required = {
     'onRecordedStep',
   ],
 };
-
-function fakeApi(browser, register = () => {}) {
-  const events =
-    browser === 'firefox'
-      ? { ...sharedEvents, action: ['onClicked'] }
-      : {
-          ...sharedEvents,
-          tabs: [...sharedEvents.tabs, 'onReplaced'],
-          debugger: ['onEvent', 'onDetach'],
-          downloads: ['onChanged'],
-        };
-  const api = {};
-  for (const [namespace, names] of Object.entries(events)) {
-    api[namespace] = Object.fromEntries(
-      names.map((name) => [
-        name,
-        {
-          addListener: (listener) => register(`${namespace}.${name}`, listener),
-        },
-      ]),
-    );
-  }
-  api.storage = { local: { get: async () => ({}) } };
-  api.runtime.getURL = (path) => `extension://fixture/${path}`;
-  api.runtime.id = 'fixture';
-  if (browser === 'chrome') api.sidePanel = { setPanelBehavior: async () => {} };
-  else api.sidebarAction = { open: async () => {} };
-  return { api, events };
-}
 
 function verifyRequired(ports) {
   for (const [port, methods] of Object.entries(required)) {
@@ -263,7 +227,8 @@ for (const [name, namespace] of scenarios) {
     };
     api.alarms.get = async () => undefined;
     const groupScans = [];
-    api.tabs.group = api.tabs.ungroup = () => assert.fail('No groups in this fixture');
+    const group = t.mock.fn();
+    api.tabs.group = api.tabs.ungroup = group;
     api.tabGroups = {
       query: async () => {
         groupScans.push([...handlers.keys()].sort());
@@ -288,6 +253,7 @@ for (const [name, namespace] of scenarios) {
     }
     await handlers.get('runtime.onStartup')();
     assert.deepEqual(groupScans, [expected], 'browser startup also scans for orphaned groups');
+    assert.equal(group.mock.callCount(), 0, 'an empty group scan never regroups or ungroups tabs');
     assert.equal(api.runtime.connectNative.mock.callCount(), 1, 'lifecycle events do not duplicate a live port');
     if (name === 'chrome') {
       assert.ok(detachListeners.length > 1, 'the dialog tracker and the background both watch for detach');
@@ -473,19 +439,40 @@ test('permitted frame observation uses all-frame injection and can fall back to 
       args: [{ ...operation, origins: ['https://fixture.test', 'https://other.test'] }],
     },
   ]);
-  api.scripting.executeScript = async ({ target, args }) => {
+  const fallback = test.mock.fn(async ({ target }) => {
     if (target.allFrames || target.documentIds[0] === 'frame') throw new Error('Host access unavailable');
-    assert.equal(args[0].origin, 'https://fixture.test');
     return [frame];
-  };
+  });
+  api.scripting.executeScript = fallback;
   assert.deepEqual(await browser.runInFrames(7, targets, operation), [frame]);
-  api.scripting.executeScript = async ({ args }) => {
-    assert.deepEqual(args[0], { origin: 'https://fixture.test', label: 'Name', value: 'Ada', kind: 'form-field' });
-    return [{ documentId: 'main', result: { verified: true } }];
-  };
   assert.deepEqual(
-    await browser.fillField(7, 'main', { origin: 'https://fixture.test', label: 'Name', value: 'Ada' }),
-    { verified: true },
+    fallback.mock.calls.map(({ arguments: args }) => args),
+    [
+      executeScript.mock.calls[0].arguments,
+      ...targets.map(({ documentId, origin }) => [
+        {
+          target: { tabId: 7, documentIds: [documentId] },
+          func: operateOnDocument,
+          args: [{ ...operation, origin }],
+        },
+      ]),
+    ],
+  );
+  const fill = test.mock.fn(async () => [{ documentId: 'main', result: { verified: true } }]);
+  api.scripting.executeScript = fill;
+  const field = { origin: 'https://fixture.test', label: 'Name', value: 'Ada' };
+  assert.deepEqual(await browser.fillField(7, 'main', field), { verified: true });
+  assert.deepEqual(
+    fill.mock.calls.map(({ arguments: args }) => args),
+    [
+      [
+        {
+          target: { tabId: 7, documentIds: ['main'] },
+          func: operateOnDocument,
+          args: [{ ...field, kind: 'form-field' }],
+        },
+      ],
+    ],
   );
 });
 
@@ -509,7 +496,12 @@ test('both browser ports expose the bridge 9 compound schemas and accept larger 
     for (const [name, input] of Object.entries(samples)) {
       const collection = name === 'browser_batch' ? 'steps' : 'fields';
       assert.equal(catalogue.get(name)[collection].maxItems, undefined, `${browser} ${name} schema`);
-      assert.deepEqual(capabilities.validateCall(name, input), input, `${browser} ${name} validation`);
+      const expected = structuredClone(input);
+      assert.deepEqual(
+        capabilities.validateCall(name, input),
+        expected,
+        `${browser} ${name} validation preserves input`,
+      );
     }
   }
 });

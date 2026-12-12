@@ -291,7 +291,10 @@ test('background routes tab invalidations and tolerates failed dialog cleanup an
     'stop console and network tracking on removal and replacement, not on navigation',
   );
   port.post.mock.mockImplementation(() => { throw new Error('panel disconnected'); });
+  const beforeActivation = port.post.mock.callCount();
   await emitters.TabActivated.emit();
+  assert.deepEqual(port.post.mock.calls.slice(beforeActivation).map(({ arguments: args }) => args), [[{ event: 'changed' }]],
+    'try to notify the stale panel before removing it');
   const before = port.post.mock.callCount();
   await emitters.TabUpdated.emit(tab.id, { mutedInfo: {} });
   await emitters.PermissionRemoved.emit();
@@ -307,7 +310,7 @@ test('background connects recording to workflow events and handles absent visual
   const snapshot = await request('call', { name: 'browser_snapshot', args: { tabId: tab.id } });
   const [{ ref }] = snapshot.result.frames[0].elements;
   const call = await request('call', { name: 'browser_click', args: { tabId: tab.id, ref } });
-  assert.ok(call.result.dispatched, 'dispatch the action directly');
+  assert.equal(call.result.dispatched, true, 'dispatch the action directly');
   assert.deepEqual((await request('state')).result.approvals, []);
   await emitters.RecordedStep.emit({ id: 'stale' }, { url: tab.url });
   assert.equal((await request('state')).result.workflows.recording.count, 1, 'record the dispatched action');
@@ -369,6 +372,7 @@ test('background routes the shortcut and recording services and a user takeover'
   const call = async (name, args) => (await request('call', { name, args })).result;
   assert.deepEqual(await call('browser_shortcuts', { action: 'list' }), { shortcuts: [] });
   assert.deepEqual(await call('browser_record', { action: 'start', tabId: tab.id }), { status: 'start' });
+  assert.deepEqual(reply.mock.calls.map(({ arguments: [request] }) => request.input), [{ action: 'start', tabId: tab.id }]);
   await request('share', { tabId: tab.id, origin: new URL(tab.url).origin });
   assert.equal((await request('take-over', { tabId: tab.id + 1 })).error, 'The active tab changed.');
   assert.equal((await request('take-over', { tabId: tab.id })).result.status, 'waiting_for_user');

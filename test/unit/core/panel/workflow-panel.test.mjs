@@ -3,7 +3,10 @@ import test from 'node:test';
 import { bindWorkflowPanel } from '../../../../src/core/panel/workflow-panel.js';
 
 test('workflow binding requires a document in its options', () => {
-  assert.throws(() => bindWorkflowPanel({}), TypeError, 'Binding workflow controls requires a document');
+  assert.throws(
+    () => bindWorkflowPanel({}),
+    (error) => error instanceof TypeError && error.message === "Cannot read properties of undefined (reading 'getElementById')",
+  );
 });
 
 const permissions = { async request() { return false; } };

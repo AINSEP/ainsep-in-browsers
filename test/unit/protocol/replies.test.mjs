@@ -4,13 +4,20 @@ import { fitsMessage, fitToolReply, replySizeError } from '../../../src/protocol
 import { maxMessageBytes } from '../../../src/protocol/tools.js';
 
 test('compact replies preserve the longest fitting prefix and count omitted receipts', () => {
-  const entry = { text: '🌲'.repeat(maxMessageBytes / 16) };
-  const result = { complete: true, entries: Array(5).fill(entry), omittedEntries: 2 };
+  // Each receipt uses a quarter of the wire budget before JSON metadata is added.
+  const text = '🌲'.repeat(maxMessageBytes / 16);
+  const entries = ['first', 'second', 'third', 'fourth', 'fifth'].map((step) => ({ step, text }));
+  const result = { complete: true, entries, omittedEntries: 2 };
   const input = { id: 1, result };
+  const original = structuredClone(input);
   const fitted = fitToolReply(input);
-  assert.ok(fitsMessage(fitted));
-  assert.deepEqual(fitted, { id: 1, result: { complete: true, entries: Array(3).fill(entry), omittedEntries: 4 } });
-  assert.equal(result.entries.length, 5);
+  assert.ok(Buffer.byteLength(JSON.stringify(fitted)) <= maxMessageBytes);
+  assert.deepEqual(fitted, {
+    id: 1,
+    result: { complete: true, entries: original.result.entries.slice(0, 3), omittedEntries: 4 },
+  });
+  assert.deepEqual(input, original);
+  assert.equal(entries.length, 5);
 });
 
 test('a single oversized receipt can be omitted and oversized summary metadata reports a transport error', () => {
@@ -19,7 +26,29 @@ test('a single oversized receipt can be omitted and oversized summary metadata r
     id: 1,
     result: { complete: true, entries: [], omittedEntries: 1 },
   });
+  const error = 'The browser result exceeds the companion message size limit.';
+  assert.equal(replySizeError, error);
   for (const result of [{ text }, { text, entries: [{ text }] }, undefined]) {
-    assert.deepEqual(fitToolReply({ id: 2, result, error: text }), { id: 2, error: replySizeError });
+    assert.deepEqual(fitToolReply({ id: 2, result, error: text }), { id: 2, error });
   }
+});
+
+test('the message budget includes JSON quotes and counts bytes at the inclusive limit', () => {
+  // An emoji takes four UTF-8 bytes and the JSON string adds two quote bytes.
+  const boundary = `${'🌲'.repeat((maxMessageBytes - 4) / 4)}aa`;
+  assert.equal(Buffer.byteLength(JSON.stringify(boundary)), maxMessageBytes);
+  assert.equal(fitsMessage(boundary), true);
+  assert.equal(fitsMessage(`${boundary}a`), false);
+});
+
+test('reply fitting budgets for transport framing while preserving the original envelope', () => {
+  const first = { step: 'first' };
+  const second = { step: 'second', text: 'x'.repeat(maxMessageBytes / 2) };
+  const reply = { id: 'call', result: { complete: false, entries: [first, second] } };
+  const wrap = (message) => ({ message, framing: 'x'.repeat(maxMessageBytes / 2) });
+  assert.equal(fitToolReply(reply), reply);
+  assert.ok(Buffer.byteLength(JSON.stringify(wrap(reply))) > maxMessageBytes);
+  const fitted = fitToolReply(reply, wrap);
+  assert.deepEqual(fitted, { id: 'call', result: { complete: false, entries: [first], omittedEntries: 1 } });
+  assert.ok(Buffer.byteLength(JSON.stringify(wrap(fitted))) <= maxMessageBytes);
 });

@@ -1,48 +1,28 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readElements, renderStatus, renderTab } from '../../../../src/core/panel/panel-render.js';
+import { panelDom } from '../../../fixtures/panel-dom.mjs';
 
-function node() {
-  const attributes = new Map();
-  return {
-    children: [],
-    dataset: {},
-    events: new Map(),
-    setAttribute: (name, value) => attributes.set(name, value),
-    getAttribute: (name) => attributes.get(name),
-    addEventListener(type, listener) {
-      this.events.set(type, listener);
-    },
-    focus() {
-      this.focused = true;
-    },
-    append(...children) {
-      this.children.push(...children);
-    },
-    replaceChildren(...children) {
-      this.children = children;
-    },
-  };
-}
-
-function fixture() {
-  const nodes = new Map();
-  const $ = (id) => {
-    if (!nodes.has(id)) nodes.set(id, node());
-    return nodes.get(id);
-  };
-  const document = { createElement: node };
+async function fixture(t) {
+  const { document, node: $ } = await panelDom(t, 'firefox');
   const elements = readElements($);
   const reviews = [];
   const screenshotCalls = [];
-  const previewNode = node();
+  const sends = [];
+  const previewNode = document.createElement('figure');
   const controls = {
     $,
     document,
     elements,
     readSnapshotTab: () => 7,
-    button: (text, click) => ({ text, click }),
+    button(text, click) {
+      const button = document.createElement('button');
+      button.textContent = text;
+      button.onclick = click;
+      return button;
+    },
     review: (id, allow) => reviews.push({ id, allow }),
+    send: async (type, fields) => sends.push({ type, fields }),
     screenshot: {
       render: (own) => screenshotCalls.push(own),
       approvalPreview: (preview, points) => {
@@ -51,11 +31,11 @@ function fixture() {
       },
     },
   };
-  return { $, controls, reviews, screenshotCalls, previewNode };
+  return { $, controls, reviews, screenshotCalls, previewNode, sends };
 }
 
-test('sidebar renders tab ownership, attachments, and the existing approval and handoff controls', () => {
-  const { $, controls, reviews, screenshotCalls, previewNode } = fixture();
+test('sidebar renders tab ownership, attachments, and the existing approval and handoff controls', async (t) => {
+  const { $, controls, reviews, screenshotCalls, previewNode, sends } = await fixture(t);
   const view = {
     panel: 'panel',
     paused: true,
@@ -92,7 +72,7 @@ test('sidebar renders tab ownership, attachments, and the existing approval and 
   assert.equal($('chat-share').textContent, 'Transfer to chat', 'offer to transfer the agent-owned tab');
   assert.equal($('attachment-names').textContent, 'a.pdf', 'show the attachment on the active tab');
   assert.deepEqual(
-    $('embedded-frame-actions').children.map(({ text }) => text),
+    Array.from($('embedded-frame-actions').children, ({ textContent }) => textContent),
     ['Share https://embedded.test (frame 1)', 'Release https://embedded.test (frame 2)'],
     'identify frames when they share an origin',
   );
@@ -107,6 +87,8 @@ test('sidebar renders tab ownership, attachments, and the existing approval and 
     'Login',
     'use the handoff reason if instructions are absent',
   );
+  $('handoffs').querySelector('button').click();
+  assert.deepEqual(sends, [{ type: 'resume-handoff', fields: { handoffId: 'handoff', tabId: 7 } }]);
   renderTab(shared, controls);
   assert.equal($('reviews').children[0], card, 'keep the existing review card on an unchanged refresh');
 
@@ -118,11 +100,12 @@ test('sidebar renders tab ownership, attachments, and the existing approval and 
   assert.equal($('page-outline').hidden, true, 'hide an outline from another tab');
 });
 
-test('refresh preserves a focused profile edit', () => {
-  const { $, controls } = fixture();
+test('refresh preserves a focused profile edit', async (t) => {
+  const { $, controls } = await fixture(t);
   const profile = $('companion-profile');
-  controls.document.activeElement = profile;
   profile.value = 'typing';
+  profile.focus();
+  assert.equal(controls.document.activeElement, profile);
   renderStatus({ activity: [], nativeStatus: 'Connected', nativeEnabled: true, companionProfile: 'saved' }, controls);
   assert.equal(profile.value, 'typing', 'preserve the focused input');
   assert.equal($('save-companion-profile').disabled, true, 'disable profile edits while connected');
@@ -139,7 +122,8 @@ test('refresh preserves a focused profile edit', () => {
   assert.equal($('connection-status').textContent, 'Companion not installed');
   assert.equal($('companion-status').dataset.state, 'off');
   assert.equal($('companion-install-profile').textContent, ' --profile saved');
-  controls.document.activeElement = null;
+  $('model').focus();
+  assert.equal(controls.document.activeElement, $('model'));
   renderStatus({ activity: [], nativeStatus: 'Disconnected', nativeEnabled: false }, controls);
   assert.equal($('connection-light').dataset.state, 'off', 'render a disconnected companion');
   assert.equal($('companion-status').getAttribute('aria-label'), 'Companion not connected');
@@ -153,8 +137,8 @@ test('refresh preserves a focused profile edit', () => {
   assert.equal(profile.disabled, false, 'enable edits after disconnect');
 });
 
-test('activity entries render a machine-readable time beside the message', () => {
-  const { $, controls } = fixture();
+test('activity entries render a machine-readable time beside the message', async (t) => {
+  const { $, controls } = await fixture(t);
   const at = Date.UTC(2026, 0, 2, 3, 4, 5);
   renderStatus(
     { activity: [{ at, message: 'Tab shared' }], nativeStatus: 'Disconnected', nativeEnabled: false },
@@ -162,6 +146,7 @@ test('activity entries render a machine-readable time beside the message', () =>
   );
   const [item] = $('activity').children;
   const [time, text] = item.children;
+  assert.equal(time.tagName, 'TIME');
   assert.equal(time.className, 'activity-time');
   assert.equal(time.dateTime, '2026-01-02T03:04:05.000Z');
   assert.equal(time.textContent, new Date(at).toLocaleTimeString());

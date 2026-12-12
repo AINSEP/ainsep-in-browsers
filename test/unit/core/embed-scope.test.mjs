@@ -34,12 +34,16 @@ test('cross-origin grants bind to the owner and both active documents', async ()
   assert.equal(before.frames.length, 1);
   const [available] = await controller.embeddedFrames(7);
   assert.equal(available.shared, false);
-  assert.ok(reads.every(({ documentId }) => documentId === root));
+  assert.deepEqual(reads, [{ documentId: root, origin }], 'probe only the main document before sharing the embed');
   await controller.shareEmbedded({ tabId: 7, ...available, enabled: true });
   const grant = await controller.call('tab-owner', 'browser_snapshot', { args: { tabId: 7 } });
   const ref = grant.frames[1].elements[0].ref;
   assert.equal((await controller.call('tab-owner', 'browser_element', { args: { tabId: 7, ref } })).element.label, 'peer-a');
-  assert.ok(reads.some((read) => read.documentId === 'peer-a' && read.origin === peer));
+  assert.deepEqual(reads.slice(1), [
+    { documentId: root, origin },
+    { documentId: 'peer-a', origin: peer },
+    { documentId: 'peer-a', origin: peer },
+  ], 'the snapshot and ref read both use the granted embedded document');
   await assert.rejects(controller.call('other-panel', 'browser_element', { args: { tabId: 7, ref } }), /not shared/);
 
   leaf = 'peer-b';
@@ -197,7 +201,8 @@ test('more than five embedded grants preserve ownership across concurrent permis
   permission.resolve(true);
   await pending;
   const frames = await controller.embeddedFrames(grants[0].tabId);
-  assert.equal(frames.filter(({ shared }) => shared).length, 6);
+  assert.deepEqual(frames.filter(({ shared }) => shared).map(({ documentId }) => documentId),
+    leaves.slice(0, 6).map(({ documentId }) => documentId), 'each concurrent permission preserves its own frame grant');
 });
 
 test('embedded grants reject denied access and a frame change during the permission check', async (t) => {

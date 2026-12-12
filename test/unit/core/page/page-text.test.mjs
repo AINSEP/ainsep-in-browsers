@@ -53,8 +53,7 @@ test('page text falls back to the longest visible article and then the body', (t
   for (const article of document.querySelectorAll('article')) article.hidden = true;
   const body = read();
   assert.equal(body.source, 'body');
-  assert.match(body.text, /^Short/);
-  assert.match(body.text, /Footer$/);
+  assert.equal(body.text, 'ShortA hidden article that is longest\n    The longer articleTied article text!Footer');
 });
 
 test('page text reads the document root without a body and tolerates a root without innerText', (t) => {
@@ -72,7 +71,7 @@ test('page text pages by offset without splitting a surrogate pair and refuses a
   const first = read({ maxChars: 1000 });
   assert.deepEqual([first.text.length, first.truncated, first.nextOffset, first.totalChars], [999, true, 999, 2501]);
   const second = read({ offset: first.nextOffset, maxChars: 1000 });
-  assert.equal(second.text.slice(0, 2), emoji);
+  assert.equal(second.text, emoji + 'b'.repeat(998));
   assert.deepEqual([second.offset, second.nextOffset], [999, 1999]);
   const last = read({ offset: 1999, maxChars: 1000 });
   assert.deepEqual([last.text, last.truncated, Object.hasOwn(last, 'nextOffset')], ['b'.repeat(502), false, false]);

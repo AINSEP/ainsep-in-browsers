@@ -8,7 +8,11 @@ import { maxAttachmentBytes } from '../../../../src/protocol/limits.js';
 
 test('panel startup requires a window in its options', async () => {
   const { startPanel } = await import('../../../../src/core/panel/panel-core.js?missing-window');
-  assert.throws(() => startPanel({}), TypeError, 'Without window options, the panel cannot read its document');
+  assert.throws(
+    () => startPanel({}),
+    (error) =>
+      error instanceof TypeError && error.message === "Cannot read properties of undefined (reading 'document')",
+  );
 });
 
 test('coalesces refreshes, handles invalid window IDs, and retries a timed-out state request', async (t) => {
