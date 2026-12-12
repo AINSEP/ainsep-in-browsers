@@ -7,9 +7,9 @@ import { companionDeadlinePreload } from './companion-clock.mjs';
 
 const runFile = promisify(execFile);
 
-export async function unpackPortable(archive, directory) {
+export async function unpackPortable(archive, directory, options) {
   // Extraction happens once before any sessions start.
-  await runFile('unzip', ['-q', archive, '-d', directory], { timeout: 30_000 });
+  await runFile('unzip', ['-q', archive, '-d', directory], { ...options, timeout: 30_000 });
   const companion = join(directory, 'src', 'companion');
   const [install, wire, { platformTools }] = await Promise.all([
     import(pathToFileURL(join(companion, 'install.mjs'))),

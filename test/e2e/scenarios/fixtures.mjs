@@ -279,10 +279,8 @@ function serveNetworkDetails(request, response) {
     .end(JSON.stringify({ result: 'trace-result', token: 'mock-response-token' }));
 }
 
-export async function startFixture(runtime) {
-  runtime.signal.throwIfAborted();
-  const model = { handle: undefined };
-  const server = createServer((request, response) => {
+function scenarioHandler(model) {
+  return (request, response) => {
     if (request.url?.split('?')[0] === '/network-details') return serveNetworkDetails(request, response);
     if (request.method === 'GET' && request.url === '/fixture-download.txt') {
       response.writeHead(200, { 'Content-Type': 'text/plain' }).end(downloadContent);
@@ -301,7 +299,13 @@ export async function startFixture(runtime) {
     }
     response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     response.end(`<!doctype html><html lang="en"><meta charset="utf-8">${body}</html>`);
-  });
+  };
+}
+
+export async function startFixture(runtime, handler) {
+  runtime.signal.throwIfAborted();
+  const model = { handle: undefined };
+  const server = createServer(handler ?? scenarioHandler(model));
   runtime.defer(() => {
     server.close();
     server.closeAllConnections();
