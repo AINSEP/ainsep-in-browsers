@@ -1,3 +1,4 @@
+import { staleRefError } from '../../protocol/errors.js';
 import { clickReceipt, watchClickNavigation } from './click-navigation.js';
 import { safeUrl, webUrl } from '../urls.js';
 import { withAgentGlowHidden } from './agent-glow.js';
@@ -24,7 +25,7 @@ export async function pressNative(context, owner, { input: { tabId, ref, key, sh
   signal = documentLifetime(scope, signal);
   const { origin, documentId, check } = scope;
   const entry = tabs.get(tabId)?.refs.get(ref);
-  if (!entry) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
+  if (!entry) throw staleRefError();
   if (entry.documentId !== documentId) throw new Error('Native keys are available on main-page controls.');
   const request = { origin, action: 'press', ref, key, native: true };
   const target = await browser.runInPage(tabId, documentId, { ...request, kind: 'inspect' });
@@ -366,7 +367,7 @@ async function locatePointerTarget(context, scope, { owner, ref, action }) {
   const { browser, tabs } = context;
   const { tabId } = scope;
   const entry = tabs.get(tabId)?.refs.get(ref);
-  if (!entry) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
+  if (!entry) throw staleRefError();
   const frame = entry.embedded
     ? await frameScope(context, owner, { tabId, target: entry, preparedScope: scope })
     : undefined;
@@ -415,7 +416,11 @@ export async function manageDialog(context, owner, { input: { tabId, action, tex
   return { tabId, ...receipt };
 }
 
-export async function exportPage(context, owner, { name, input: { tabId, url, durationMs, detail }, signal }) {
+export async function exportPage(
+  context,
+  owner,
+  { name, input: { tabId, url, durationMs, detail, startOnly }, signal },
+) {
   const { diagnostics, files } = context;
   const scope = await documentScope(context, owner, tabId);
   if (name === 'browser_diagnostics') {
@@ -446,10 +451,17 @@ export async function exportPage(context, owner, { name, input: { tabId, url, du
   await scope.check();
   signal?.throwIfAborted();
   const receipt = download
-    ? await files.download({ ...scope, signal, url: file.href })
+    ? await downloadForTab(context, scope, { signal, url: file.href, startOnly })
     : await withAgentGlowHidden(context, tabId, () => files.exportPdf({ ...scope, signal }));
   record(context, `Requested a ${download ? 'file' : 'PDF'} save from ${scope.origin}.`);
   return { tabId, ...receipt };
+}
+
+async function downloadForTab({ files, tabs }, scope, { signal, url, startOnly }) {
+  const state = tabs.get(scope.tabId);
+  const receipt = await files.download({ ...scope, signal, url, ...(startOnly && { startOnly }) });
+  if (Number.isInteger(receipt.downloadId)) state.downloadIds.add(receipt.downloadId);
+  return receipt;
 }
 
 function describeSave(download, file, scope) {

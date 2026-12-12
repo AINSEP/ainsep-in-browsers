@@ -136,24 +136,26 @@ function readToken(line, offset, tokens) {
 
 function scanLine(line, number, state) {
   const tokens = [];
-  let trailingComment = false;
+  let hasComment = false;
+  let leadingComment = false;
   let offset = 0;
   while (offset < line.length) {
     const afterComment = endOfComment(line, offset, state);
     if (afterComment > offset) {
-      trailingComment = true;
+      if (!tokens.length && !state.block) leadingComment = true;
+      hasComment = true;
       offset = afterComment;
       continue;
     }
     const token = readToken(line, offset, tokens);
     offset += token.text.length;
     if (token.kind === 'space') continue;
-    trailingComment = false;
+    hasComment = false;
     tokens.push({ ...token, line: number });
   }
   // Require a comment line above the finding so a trailing comment stays attached to its own code.
   const commentLine = tokens.length === 0 && /^(?:\/\/|\/\*|\*)/u.test(line.trimStart());
-  return { tokens, commentLine, trailingComment };
+  return { tokens, commentLine, sameLineComment: hasComment || leadingComment };
 }
 
 function numberValue(token) {
@@ -270,7 +272,7 @@ function findingKinds(source, additions) {
 function hasWhyComment(lines, number) {
   const index = number - 1;
   return (
-    lines[index].trailingComment ||
+    lines[index].sameLineComment ||
     lines.slice(Math.max(0, index - commentLookback), index).some(({ commentLine }) => commentLine)
   );
 }

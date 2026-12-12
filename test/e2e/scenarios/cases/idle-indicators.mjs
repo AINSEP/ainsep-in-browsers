@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { assertOutcome } from './helpers.mjs';
 
 function readIndicators(panel, tabId) {
   return panel.evaluate(`(async () => {
@@ -47,11 +48,18 @@ export const idleIndicators = {
     const { tabId } = await openFixture();
     if (browser === 'chrome') assert.ok((await readIndicators(panel, tabId)).groups, 'Chrome must expose tab groups');
     const evaluate = () => mcp.call('browser_evaluate', { tabId, expression: 'document.title' });
-    await evaluate();
+    await assertOutcome(mcp, { name: 'browser_evaluate', args: { tabId, expression: 'document.title' } }, (result) =>
+      assert.match(JSON.stringify(result), /AINSEP scenario fixture/),
+    );
     await expectIndicators(session, tabId, true);
     await expectIndicators(session, tabId, false);
     assert.equal((await mcp.call('browser_list_tabs')).tabs[0]?.tabId, tabId, 'idle does not release the tab');
-    await evaluate();
+    assert.deepEqual(await evaluate(), {
+      tabId,
+      type: 'string',
+      value: '"AINSEP scenario fixture"',
+      untrustedPageContent: true,
+    });
     await expectIndicators(session, tabId, true);
     await panel.evaluate(`(globalThis.browser ?? globalThis.chrome).tabs.update(${tabId}, { active: true })`);
     await waitFor(

@@ -1104,7 +1104,7 @@
     },
     {
       "name": "browser_wait",
-      "description": "Wait for text to appear or disappear, a ref to reach a state, the tab URL to change, or network requests to become idle. For url_changed, optionally supply the starting URL.",
+      "description": "Wait up to timeoutMs for text, an element state, URL change, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId. For url_changed, supply an optional starting URL. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download in this tab.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1121,6 +1121,10 @@
             "pattern": "^[a-f0-9-]{36}:[1-9][0-9]{0,2}$",
             "maxLength": 40
           },
+          "selector": {
+            "type": "string",
+            "minLength": 1
+          },
           "frameId": {
             "type": "integer",
             "minimum": 0
@@ -1128,6 +1132,10 @@
           "url": {
             "type": "string",
             "minLength": 1
+          },
+          "downloadId": {
+            "type": "integer",
+            "minimum": 0
           },
           "value": {
             "type": "string"
@@ -1145,7 +1153,9 @@
               "unchecked",
               "value",
               "url_changed",
-              "network_idle"
+              "network_idle",
+              "navigation_committed",
+              "download_complete"
             ]
           },
           "timeoutMs": {
@@ -1237,7 +1247,7 @@
     },
     {
       "name": "browser_tab",
-      "description": "Open an HTTP(S) page in a new shared tab, focus a shared tab, or close a shared tab. When opening, tabId identifies the parent.",
+      "description": "Open an HTTP(S) page in a shared tab, focus or close a shared tab, or discover tabs and popup windows opened by a shared page. Use list_popups with the opener tabId. Use adopt_popup with that opener tabId and a listed popupTabId, then use the returned tabId for page actions or close. When opening, tabId identifies the parent.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1247,11 +1257,15 @@
           },
           "action": {
             "type": "string",
-            "enum": ["open", "focus", "close"]
+            "enum": ["open", "focus", "close", "list_popups", "adopt_popup"]
           },
           "url": {
             "type": "string",
             "minLength": 1
+          },
+          "popupTabId": {
+            "type": "integer",
+            "minimum": 1
           }
         },
         "required": ["tabId", "action"],
@@ -1322,7 +1336,7 @@
     },
     {
       "name": "browser_pdf",
-      "description": "Save a PDF of the shared page in Chrome downloads. Returns a save receipt.",
+      "description": "Save a PDF of the shared page in Chrome downloads. Returns the completed file’s absolute local path and byte count.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1343,7 +1357,7 @@
     },
     {
       "name": "browser_download",
-      "description": "Save a file from an exact HTTP(S) URL using browser downloads. Use the final URL for a redirect. Returns a save receipt.",
+      "description": "Save a file from an exact HTTP(S) URL using browser downloads. Use the final URL for a redirect. Returns the completed file’s absolute local path and byte count. Set startOnly to receive the downloadId after the browser starts saving, then use browser_wait download_complete.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1354,6 +1368,9 @@
           "url": {
             "type": "string",
             "minLength": 1
+          },
+          "startOnly": {
+            "type": "boolean"
           }
         },
         "required": ["tabId", "url"],
@@ -2769,7 +2786,7 @@
     },
     {
       "name": "browser_wait",
-      "description": "Wait for text to appear or disappear, a ref to reach a state, the tab URL to change, or network requests to become idle. For url_changed, optionally supply the starting URL.",
+      "description": "Wait up to timeoutMs for text, an element state, URL change, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId. For url_changed, supply an optional starting URL. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download in this tab.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2786,6 +2803,10 @@
             "pattern": "^[a-f0-9-]{36}:[1-9][0-9]{0,2}$",
             "maxLength": 40
           },
+          "selector": {
+            "type": "string",
+            "minLength": 1
+          },
           "frameId": {
             "type": "integer",
             "minimum": 0
@@ -2793,6 +2814,10 @@
           "url": {
             "type": "string",
             "minLength": 1
+          },
+          "downloadId": {
+            "type": "integer",
+            "minimum": 0
           },
           "value": {
             "type": "string"
@@ -2810,7 +2835,9 @@
               "unchecked",
               "value",
               "url_changed",
-              "network_idle"
+              "network_idle",
+              "navigation_committed",
+              "download_complete"
             ]
           },
           "timeoutMs": {
@@ -2902,7 +2929,7 @@
     },
     {
       "name": "browser_tab",
-      "description": "Open an HTTP(S) page in a new shared tab, focus a shared tab, or close a shared tab. When opening, tabId identifies the parent.",
+      "description": "Open an HTTP(S) page in a shared tab, focus or close a shared tab, or discover tabs and popup windows opened by a shared page. Use list_popups with the opener tabId. Use adopt_popup with that opener tabId and a listed popupTabId, then use the returned tabId for page actions or close. When opening, tabId identifies the parent.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2912,11 +2939,15 @@
           },
           "action": {
             "type": "string",
-            "enum": ["open", "focus", "close"]
+            "enum": ["open", "focus", "close", "list_popups", "adopt_popup"]
           },
           "url": {
             "type": "string",
             "minLength": 1
+          },
+          "popupTabId": {
+            "type": "integer",
+            "minimum": 1
           }
         },
         "required": ["tabId", "action"],
@@ -2980,7 +3011,7 @@
     },
     {
       "name": "browser_download",
-      "description": "Save a file from an exact HTTP(S) URL using browser downloads. Use the final URL for a redirect. Returns a save receipt.",
+      "description": "Save a file from an exact HTTP(S) URL using browser downloads. Use the final URL for a redirect. Returns the completed file’s absolute local path and byte count. Set startOnly to receive the downloadId after the browser starts saving, then use browser_wait download_complete.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2991,6 +3022,9 @@
           "url": {
             "type": "string",
             "minLength": 1
+          },
+          "startOnly": {
+            "type": "boolean"
           }
         },
         "required": ["tabId", "url"],

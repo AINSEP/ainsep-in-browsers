@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { childRef, controllerFixture, origin, otherOrigin, ref, tabId } from './fixture.mjs';
+import { childRef, controllerFixture, origin, otherOrigin, ref, owner, tabId } from './fixture.mjs';
 
 // Lets pending promise chains settle until the code under test schedules its next poll.
 async function nextTimer(timers, pending) {
@@ -18,7 +18,7 @@ async function nextTimer(timers, pending) {
 test('snapshot skips revoked and detached frames and enforces the serialized observation budget', async (t) => {
   const { controller, browser, state, root, child, call } = await controllerFixture(t);
   const [frame] = await controller.embeddedFrames(tabId);
-  await controller.shareEmbedded({ ...frame, tabId, enabled: true });
+  await controller.shareEmbedded({ ...frame, tabId, owner, enabled: true });
   const local = { ...child, frameId: 4, documentId: 'local', url: origin + '/iframe' };
   state.frames = [
     { ...child, frameId: 9, documentId: undefined },
@@ -87,7 +87,7 @@ test('snapshot rejects missing and stale main frames and a replacement grant dur
 test('frame reads use current scopes for find, extract, verify and wait', async (t) => {
   const { controller, browser, child, call } = await controllerFixture(t);
   const [frame] = await controller.embeddedFrames(tabId);
-  await controller.shareEmbedded({ ...frame, tabId, enabled: true });
+  await controller.shareEmbedded({ ...frame, tabId, owner, enabled: true });
   await call('browser_snapshot');
   const operations = [];
   browser.runInPage = async (_id, documentId, operation) => {
@@ -152,7 +152,7 @@ test('frame reads use current scopes for find, extract, verify and wait', async 
     /Stale or unknown/,
     'reject verification with an unknown reference',
   );
-  await controller.shareEmbedded({ ...frame, tabId, enabled: false });
+  await controller.shareEmbedded({ ...frame, tabId, owner, enabled: false });
   await assert.rejects(call('browser_find', { ...frameInput, query: 'Fixture' }), {
     message: 'The embedded document changed or its access was released.',
   });
@@ -231,8 +231,8 @@ test('ranked find merges available frames and binds references to their live doc
   state.frames = [root];
 });
 
-test('waits observe element state, URL change and a quiet network interval', async (t) => {
-  const { browser, call, tab, state, share, timers } = await controllerFixture(t);
+test('waits observe element state and URL changes', async (t) => {
+  const { browser, call, tab, timers } = await controllerFixture(t);
   const snapshot = await call('browser_snapshot');
   const [
     {
@@ -252,22 +252,32 @@ test('waits observe element state, URL change and a quiet network interval', asy
   callback();
   assert.equal((await waiting).conditionMet, true);
   assert.equal((await call('browser_wait', { until: 'url_changed', url: initial })).conditionMet, true);
-  let active = 1;
-  browser.observeNetwork = () => ({ read: () => ({ pending: active, changedAt: 0 }), stop() {} });
+});
+
+test('network idle requires zero pending requests for the entire quiet interval', async (t) => {
+  const { browser, call, state, share, timers } = await controllerFixture(t);
+  let activity = { pending: 1, changedAt: 0 };
+  browser.observeNetwork = () => ({ read: () => activity, stop() {} });
   await share();
-  const idle = call('browser_wait', { until: 'network_idle' });
-  const [idleTimer, finish] = await nextTimer(timers, idle);
-  timers.delete(idleTimer);
+  // An old active request still blocks idle. Its completion starts a fresh quiet interval.
   state.now = 600;
-  active = 0;
-  finish();
-  assert.equal((await idle).conditionMet, true);
+  const idle = call('browser_wait', { until: 'network_idle' });
+  const [pendingTimer, pendingPoll] = await nextTimer(timers, idle);
+  activity = { pending: 0, changedAt: state.now };
+  timers.delete(pendingTimer);
+  state.now += 499;
+  pendingPoll();
+  const [quietTimer, quietPoll] = await nextTimer(timers, idle);
+  timers.delete(quietTimer);
+  state.now += 1;
+  quietPoll();
+  assert.deepEqual(await idle, { tabId, conditionMet: true, until: 'network_idle' });
 });
 
 test('find detects a frame that detaches after scope resolution and waits respect share changes', async (t) => {
   const { browser, call, controller, state, child, timers, share } = await controllerFixture(t);
   const [frame] = await controller.embeddedFrames(tabId);
-  await controller.shareEmbedded({ ...frame, tabId, enabled: true });
+  await controller.shareEmbedded({ ...frame, tabId, owner, enabled: true });
   let frameChecks = 0;
   browser.hasAccess = async (url) => url.origin !== otherOrigin || ++frameChecks === 1;
   await assert.rejects(call('browser_find', { query: 'Find', frameId: child.frameId }), /frame is no longer readable/);

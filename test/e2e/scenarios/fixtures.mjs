@@ -178,7 +178,48 @@ const delayedLink = `<title>AINSEP delayed link fixture</title>
     };
   </script>`;
 
+const popupOpener = `<title>AINSEP popup opener</title>
+  <button id="open-popup" type="button">Open popup fixture</button>
+  <a id="open-tab" href="/next" target="_blank" rel="opener">Open fixture in a new tab</a>
+  <script>
+    document.querySelector('#open-popup').onclick = () => {
+      const target = new URL('/popup-target', location.href);
+      target.hostname = 'localhost';
+      window.open(target, 'fixture-popup', 'popup,width=520,height=420');
+    };
+  </script>`;
+
+const toolInput = `<title>Tool input fixture</title><h1>Fixture input controls</h1>
+  <p><label>Delivery <select><option value="slow">Standard</option><option value="fast">Express</option></select></label></p>
+  <p><label>Updates <input type="checkbox" id="updates"></label></p>
+  <p><label>Text entry <input id="entry"></label></p>
+  <p><label>Fixture upload <input type="file"></label></p>
+  <button id="press" type="button">Dispatch key</button><output id="pressed"></output>
+  <button id="target" type="button">Pointer target</button><output id="clicks">0</output>
+  <p><button draggable="true" id="drag" type="button">Drag source</button>
+  <button id="drop" type="button" style="margin-left: 120px">Drop target</button>
+  <output id="dropped"></output></p>
+  <script>
+    document.querySelector('#press').onkeydown = event => { document.querySelector('#pressed').value = event.key; };
+    document.querySelector('#target').onclick = () => { document.querySelector('#clicks').value++; };
+    document.querySelector('#drag').ondragstart = event => { event.dataTransfer.setData('text/plain', 'fixture card'); };
+    document.querySelector('#drop').ondragover = event => { event.preventDefault(); };
+    document.querySelector('#drop').ondrop = event => {
+      event.preventDefault();
+      document.querySelector('#dropped').value = event.dataTransfer.getData('text/plain');
+    };
+  </script>`;
+
+export const downloadContent = 'AINSEP controlled fixture bytes';
+
 const pages = new Map([
+  ['/popup-opener', popupOpener],
+  ['/popup-target', home],
+  [
+    '/wait-conditions',
+    '<title>AINSEP wait fixture</title><button id="late-control" hidden disabled>Late control</button><a href="/next">Navigate</a>',
+  ],
+  ['/tool-input', toolInput],
   ['/delayed-link', delayedLink],
   ['/', home],
   ['/form', form],
@@ -243,6 +284,10 @@ export async function startFixture(runtime) {
   const model = { handle: undefined };
   const server = createServer((request, response) => {
     if (request.url?.split('?')[0] === '/network-details') return serveNetworkDetails(request, response);
+    if (request.method === 'GET' && request.url === '/fixture-download.txt') {
+      response.writeHead(200, { 'Content-Type': 'text/plain' }).end(downloadContent);
+      return;
+    }
     if (request.url === '/mock-model' && model.handle) return model.handle(request, response);
     if (request.method === 'GET' && request.url === '/delayed') {
       // Let the scenario enter its network wait while this request is still outstanding.

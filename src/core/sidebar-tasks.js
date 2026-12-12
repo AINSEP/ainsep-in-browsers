@@ -91,12 +91,14 @@ function runInBackground({ context, active, history, onIdle }, chat, abort = new
   const { run } = chat;
   if (active.has(run.owner)) return;
   const work = (async () => {
-    run.final ??= await execute(context, chat, abort.signal);
+    if (!run.final) {
+      run.final = await execute(context, chat, abort.signal);
+      context.notify();
+    }
+    // Keep the terminal checkpoint until both storage areas commit. Alarms retry it without executing again.
     await context.persist();
     await history.finish({ id: run.id, owner: run.owner, steps: run.steps, ...run.final });
-    delete chat.run;
-    delete chat.grant;
-    await context.persist();
+    await context.finish(chat);
   })();
   active.set(run.owner, { abort, work });
   void work
@@ -111,8 +113,7 @@ async function restoreChat({ history, controller }, chat) {
   const { run, grant } = chat;
   if (!run) return;
   if (!(await history.restore(run))) {
-    delete chat.run;
-    delete chat.grant;
+    clearRun(chat);
     return;
   }
   controller.connect(run.owner, 'Ainsep sidebar');
@@ -122,20 +123,65 @@ async function restoreChat({ history, controller }, chat) {
 function makeStore(session, controller, notify) {
   const windows = new Map();
   let tail = Promise.resolve();
-  function persist() {
-    const saved = structuredClone(snapshot(windows, controller));
-    const next = tail.then(() => session.set({ [storageKey]: saved }));
+
+  function enqueue(write) {
+    const next = tail.then(write);
     tail = next.catch(() => {});
     return next.then(notify);
   }
-  async function load(restore) {
-    const stored = await session.get(storageKey);
-    for (const [windowId, chat] of Object.entries(stored[storageKey] ?? {})) {
-      windows.set(Number(windowId), chat);
-      await restore(chat);
-    }
+
+  function save(chats) {
+    const saved = structuredClone(snapshot(chats, controller));
+    return session.set({ [storageKey]: saved });
   }
-  return { windows, persist, load };
+
+  function persist() {
+    return enqueue(() => save(windows));
+  }
+
+  function append(windowId, entry) {
+    return enqueue(async () => {
+      const chat = windows.get(windowId) ?? blankChat();
+      const updated = { ...chat, messages: [...chat.messages, entry] };
+      await save(new Map(windows).set(windowId, updated));
+      const current = windows.get(windowId) ?? chat;
+      current.messages.push(entry);
+      windows.set(windowId, current);
+    });
+  }
+
+  function finish(chat) {
+    return enqueue(async () => {
+      const completed = clearRun({ ...chat });
+      // Other callers still see a terminal checkpoint until the session write succeeds.
+      const chats = new Map([...windows].map(([id, current]) => [id, current === chat ? completed : current]));
+      await save(chats);
+      clearRun(chat);
+    });
+  }
+
+  function remove(windowId) {
+    return enqueue(async () => {
+      windows.delete(windowId);
+      await save(windows);
+    });
+  }
+
+  return { windows, persist, load: (restore) => loadChats(session, windows, restore), append, finish, remove };
+}
+
+function clearRun(chat) {
+  delete chat.run;
+  delete chat.grant;
+  return chat;
+}
+
+async function loadChats(session, windows, restore) {
+  const stored = await session.get(storageKey);
+  for (const [windowId, chat] of Object.entries(stored[storageKey] ?? {})) {
+    windows.set(Number(windowId), chat);
+    await restore(chat);
+  }
 }
 
 function taskAlarm(alarms, windows) {
@@ -168,7 +214,7 @@ async function startTask({ windows, history, session, alarms, persist, launch },
 function currentChat(windows, windowId) {
   const chat = windows.get(windowId);
   if (!chat) return undefined;
-  return { messages: chat.messages, running: Boolean(chat.run), tool: chat.run?.tool };
+  return { messages: chat.messages, running: isRunning(chat), tool: chat.run?.tool };
 }
 
 function startTaskOnce({ windows, starting, launch, onIdle, history, session, alarms, persist }, input) {
@@ -192,7 +238,7 @@ function taskOwners({ windows, starting }, owner) {
   );
 }
 
-async function clearTask({ windows, starting, active, persist }, windowId) {
+async function clearTask({ windows, starting, active, remove }, windowId) {
   const pending = starting.get(windowId);
   pending?.abort.abort();
   await pending?.work.catch(() => {});
@@ -200,23 +246,26 @@ async function clearTask({ windows, starting, active, persist }, windowId) {
   const work = active.get(owner);
   work?.abort.abort();
   await work?.work;
-  windows.delete(windowId);
-  await persist();
+  await remove(windowId);
+}
+
+function isRunning({ run }) {
+  return Boolean(run && !run.final);
 }
 
 function countRunning({ windows, starting }) {
   const ids = new Set(starting.keys());
-  for (const [id, chat] of windows) if (chat.run) ids.add(id);
+  for (const [id, chat] of windows) if (isRunning(chat)) ids.add(id);
   return ids.size;
 }
 
 export function createSidebarTasks({ storage: { session }, alarms, capabilities }, options) {
   const { controller, history, notify, onIdle, fetcher } = options;
-  const { windows, persist, load } = makeStore(session, controller, notify);
+  const { windows, persist, load, append, finish, remove } = makeStore(session, controller, notify);
   const active = new Map();
   const starting = new Map();
   const services = { history, controller };
-  const context = { session, capabilities, controller, persist, fetcher, history };
+  const context = { session, capabilities, controller, persist, fetcher, history, finish, notify };
   const launch = (chat, abort) => runInBackground({ context, active, history, onIdle }, chat, abort);
   const resume = () => {
     for (const [windowId, chat] of windows) if (!starting.has(windowId) && chat.run) launch(chat);
@@ -234,13 +283,10 @@ export function createSidebarTasks({ storage: { session }, alarms, capabilities 
     runningCount: () => countRunning(state),
     async append(windowId, entry) {
       await ready;
-      const chat = windows.get(windowId) ?? blankChat();
-      chat.messages.push(entry);
-      windows.set(windowId, chat);
-      return persist();
+      return append(windowId, entry);
     },
     start: (input) => startTaskOnce({ ...state, history, session, alarms, persist, launch, onIdle }, input),
-    clear: (windowId) => clearTask({ ...state, active, persist }, windowId),
+    clear: (windowId) => clearTask({ ...state, active, remove }, windowId),
     stop: () => {
       for (const { abort } of [...starting.values(), ...active.values()]) abort.abort();
     },

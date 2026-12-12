@@ -58,8 +58,8 @@ async function startLog(api, logs, { target, now, listen, stop }) {
   const state = { ...createActivity(now()), requests: new Map(), detailed: false };
   listen();
   logs.set(tabId, state);
-  state.unwatch = watchRequests(api, { tabId, state });
   try {
+    state.unwatch = watchRequests(api, { tabId, state });
     await hookConsole(api, { tabId, documentIds: [documentId] });
     await verifyDocument(getFrames, target);
   } catch (error) {
@@ -85,7 +85,7 @@ export function createPageActivity(api, options = {}) {
   function stop(tabId, state) {
     if (logs.get(tabId) !== state) return;
     logs.delete(tabId);
-    state.unwatch();
+    state.unwatch?.();
     if (logs.size) return;
     api.runtime.onMessage.removeListener(onMessage);
     api.webNavigation.onCommitted.removeListener(onCommitted);

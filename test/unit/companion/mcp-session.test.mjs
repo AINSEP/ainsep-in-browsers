@@ -164,6 +164,7 @@ const formArgs = { tabId, fields: [
 ] };
 const batchEntry = { name: clickStep.name, result: { tabId, dispatched: true } };
 const formEntry = { field: 1, dispatched: true, observed: 'Text entered.' };
+const timeoutDetails = { code: 'TIMEOUT', retryable: false };
 const partialError = 'The browser call timed out. Delivery of the in-flight step is uncertain. Inspect the page before retrying.';
 
 function fakeClock() {
@@ -266,7 +267,7 @@ for (const resultFirst of [true, false]) {
     write('barrier', 'browser_click', { tabId });
     await find(() => received.find(({ id }) => id === 'barrier'));
     const winner = resultFirst ? result : { complete: false, entries: [batchEntry], status: 'inspect_before_continuing',
-      error: partialError, failedTool: typeStep.name };
+      error: partialError, errorDetails: timeoutDetails, failedTool: typeStep.name };
     assert.deepEqual(received, [{ id: 'compound', result: winner }, { id: 'barrier', error: 'Choose one element ref or CSS selector.' }]);
     const cancels = messages.filter(({ type }) => type === 'cancel');
     assert.deepEqual(cancels, resultFirst ? [] : [{ type: 'cancel', id: call.id, owner: call.owner }]);
@@ -285,7 +286,7 @@ for (const [name, args, entry, failure] of [
     host.reply(checkpoint([entry]));
     assert.equal(clock.scheduled.length, 1);
     clock.advance(1);
-    const expected = { complete: false, entries: [entry], status: 'inspect_before_continuing', error: partialError, ...failure };
+    const expected = { complete: false, entries: [entry], status: 'inspect_before_continuing', error: partialError, errorDetails: timeoutDetails, ...failure };
     assertStructured(await result(2), expected);
     finish({ complete: true, entries: [] });
     host.reply(checkpoint([entry]));
@@ -306,7 +307,7 @@ for (const [name, args, failure] of [
     assert.equal(clock.scheduled[0].delayMs, expected);
     clock.advance(expected, false);
     finish({ complete: true, entries: [] }); // The result arrived after the deadline, before the timer callback ran.
-    assertStructured(await result(2), { complete: false, entries: [], status: 'inspect_before_continuing', error: partialError, ...failure });
+    assertStructured(await result(2), { complete: false, entries: [], status: 'inspect_before_continuing', error: partialError, errorDetails: timeoutDetails, ...failure });
     clock.scheduled[0].run();
     assertTerminal(session, true);
   });
@@ -320,7 +321,7 @@ test('a non-compound deadline keeps the existing MCP error and ignores checkpoin
   clock.advance(110_000);
   assert.deepEqual((await result(2)).result, { isError: true, content: [
     { type: 'text', text: 'The browser call timed out. Inspect the page before retrying an action.' },
-  ] });
+  ], structuredContent: timeoutDetails });
   assertTerminal(session, true);
 });
 
@@ -404,7 +405,7 @@ test('the host keeps the latest valid batch prefix and rejects unrelated or inva
   ]) host.reply(message);
   clock.advance(330_000);
   assertStructured(await result(2), {
-    complete: false, entries: longer, status: 'inspect_before_continuing', error: partialError, failedTool: typeStep.name,
+    complete: false, entries: longer, status: 'inspect_before_continuing', error: partialError, errorDetails: timeoutDetails, failedTool: typeStep.name,
   });
 });
 
@@ -422,7 +423,7 @@ test('invalid form checkpoints cannot replace prior receipts', async (t) => {
   assert.equal(clock.active.size, 1);
   clock.advance(0);
   assertStructured(await result(2), {
-    complete: false, entries: [formEntry], status: 'inspect_before_continuing', error: partialError, tabId, failedField: 2,
+    complete: false, entries: [formEntry], status: 'inspect_before_continuing', error: partialError, errorDetails: timeoutDetails, tabId, failedField: 2,
   });
 });
 
@@ -433,7 +434,7 @@ test('a checkpoint arriving at the deadline is included in the single partial re
   clock.advance(timer.at, false);
   host.reply(checkpoint([formEntry]));
   assertStructured(await result(2), {
-    complete: false, entries: [formEntry], status: 'inspect_before_continuing', error: partialError, tabId, failedField: 2,
+    complete: false, entries: [formEntry], status: 'inspect_before_continuing', error: partialError, errorDetails: timeoutDetails, tabId, failedField: 2,
   });
   timer.run();
   assertTerminal(session, true);
@@ -452,7 +453,7 @@ test('a batch keeps all eight maximum-size receipts through the companion deadli
   }
   assert.equal(clock.scheduled[0].delayMs, 880_000);
   clock.advance(880_000);
-  assertStructured(await result(2), { complete: false, entries, status: 'inspect_before_continuing', error: partialError });
+  assertStructured(await result(2), { complete: false, entries, status: 'inspect_before_continuing', error: partialError, errorDetails: timeoutDetails });
 });
 
 test('a form deadline after all fields were checkpointed has no failedField', async (t) => {
@@ -460,7 +461,7 @@ test('a form deadline after all fields were checkpointed has no failedField', as
   const entries = [formEntry, { field: 2, dispatched: false, checked: true }];
   host.reply(checkpoint(entries, { entries }));
   clock.advance(220_000);
-  assertStructured(await result(2), { complete: false, entries, status: 'inspect_before_continuing', error: partialError, tabId });
+  assertStructured(await result(2), { complete: false, entries, status: 'inspect_before_continuing', error: partialError, errorDetails: timeoutDetails, tabId });
 });
 
 test('an oversized native frame follows the existing disconnect path', async (t) => {
@@ -505,7 +506,7 @@ test('a timed-out typed form keeps each validated field outcome', async (t) => {
   host.reply(checkpoint([...entries, third]));
   host.reply(checkpoint(entries));
   clock.advance(330_000);
-  assertStructured(await result(2), { complete: false, entries, status: 'inspect_before_continuing', error: partialError, tabId });
+  assertStructured(await result(2), { complete: false, entries, status: 'inspect_before_continuing', error: partialError, errorDetails: timeoutDetails, tabId });
 });
 
 test('a batch timeout can report an attempt that returned an error', async (t) => {
@@ -515,7 +516,21 @@ test('a batch timeout can report an attempt that returned an error', async (t) =
   host.reply(checkpoint(entries));
   clock.advance(220_000);
   assertStructured(await result(2), {
-    complete: false, entries, status: 'inspect_before_continuing', error: partialError, failedTool: typeStep.name,
+    complete: false, entries, status: 'inspect_before_continuing', error: partialError, errorDetails: timeoutDetails, failedTool: typeStep.name,
+  });
+});
+
+test('a batch timeout keeps classified errors and rejects malformed checkpoint metadata', async (t) => {
+  const { host, checkpoint, result, clock } = await timedCall(t, 'browser_batch', { args: batchArgs });
+  const errorDetails = { code: 'STALE_REF', retryable: true };
+  const entry = { name: clickStep.name, error: 'Element disappeared.', errorDetails };
+  host.reply(checkpoint([{ ...entry, errorDetails: { ...errorDetails, retryable: false } }]));
+  host.reply(checkpoint([{ ...entry, extra: true }]));
+  host.reply(checkpoint([entry]));
+  clock.advance(220_000);
+  assertStructured(await result(2), {
+    complete: false, entries: [entry], status: 'inspect_before_continuing', error: partialError,
+    errorDetails: timeoutDetails, failedTool: typeStep.name,
   });
 });
 

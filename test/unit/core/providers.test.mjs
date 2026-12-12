@@ -8,6 +8,17 @@ import { providerDefaults, providerUrl, runAssistant as runWithPorts } from '../
 const screenshot = { mimeType: 'image/jpeg', data: 'Zml4dHVyZQ==' };
 const response = (data) => Response.json(data);
 
+const mcpOnlyTools = new Set([
+  'browser_request_tab', 'browser_release_tab', 'browser_chat_inbox', 'browser_chat_reply',
+  'list_connected_browsers', 'select_browser', 'switch_browser',
+]);
+
+function expectedModelTools(platform, schemaKey) {
+  return capabilityProfile(platform).tools()
+    .filter(({ name }) => !mcpOnlyTools.has(name))
+    .map(({ name, description, inputSchema }) => ({ name, description, [schemaKey]: inputSchema }));
+}
+
 function runAssistant({ platform = 'chrome', ...options }) {
   return runWithPorts({ capabilities: capabilityProfile(platform) }, options);
 }
@@ -46,7 +57,7 @@ test('provider endpoints allow HTTPS or loopback and reject credentials and unsu
   assert.equal(providerUrl('gemini', undefined, 'fixture-2.2').pathname, '/v1beta/models/fixture-2.2:generateContent');
 });
 
-test('Anthropic adapter delivers scoped tools and separates approved images from tool metadata', async () => {
+test('the messages adapter delivers scoped tools and separates approved images from tool metadata', async () => {
   const requests = [];
   const observations = [];
   const used = [];
@@ -75,7 +86,10 @@ test('Anthropic adapter delivers scoped tools and separates approved images from
   assert.deepEqual(requests[0].output_config, { effort: 'high' });
   const tools = requests[0].tools;
   assert.ok(tools.every((tool) => typeof tool.input_schema === 'object'));
-  assert.ok(tools.every(({ name }) => !['browser_request_tab', 'browser_release_tab', 'browser_chat_inbox', 'browser_chat_reply'].includes(name)));
+  const names = new Set(tools.map(({ name }) => name));
+  assert.equal(names.size, tools.length, 'advertise each tool once');
+  for (const name of mcpOnlyTools) assert.equal(names.has(name), false, name);
+  assert.deepEqual(tools, expectedModelTools('chrome', 'input_schema'));
   const results = requests[1].messages.at(-1).content;
   assert.deepEqual(results[0], {
     type: 'tool_result', tool_use_id: 'snapshot-1', content: [
@@ -90,7 +104,7 @@ test('Anthropic adapter delivers scoped tools and separates approved images from
   assert.equal(history.at(-1).role, 'assistant');
 });
 
-test('Gemini adapter omits internal thoughts, preserves call association, and honors Firefox tool shape', async () => {
+test('the generate-content adapter omits internal thoughts and uses the selected profile and call ID', async () => {
   const sent = [];
   const texts = [];
   await runAssistant(input({
@@ -112,7 +126,9 @@ test('Gemini adapter omits internal thoughts, preserves call association, and ho
     },
   }));
   assert.deepEqual(sent[0].generationConfig, { thinkingConfig: { thinkingLevel: 'MEDIUM' } });
-  assert.ok(!sent[0].tools[0].functionDeclarations.some(({ name }) => name === 'browser_dialog'));
+  const declarations = sent[0].tools[0].functionDeclarations;
+  assert.equal(declarations.some(({ name }) => name === 'browser_dialog'), false);
+  assert.deepEqual(declarations, expectedModelTools('firefox', 'parametersJsonSchema'));
   assert.deepEqual(sent[1].contents.at(-1), { role: 'user', parts: [{ functionResponse: {
     id: 'fixture-id', name: 'browser_snapshot', response: { title: 'Fixture' },
   } }] });
@@ -214,7 +230,8 @@ test('a loopback OpenAI-compatible endpoint accepts requests without a key and r
   assert.deepEqual(history, [{ role: 'assistant', content: 'Earlier reply.' }]);
 });
 
-test('OpenAI compatibility reports request failures without reading their response bodies', async () => {
+test('the compatible model endpoint reports request failures without reading their response bodies', async (t) => {
+  const json = t.mock.fn();
   await assert.rejects(runAssistant(input({
     config: { provider: 'openai', endpoint: 'https://fixture.test/v1/chat/completions', model: 'fixture', key: 'fixture-placeholder' },
     fetcher(url, init) {
@@ -222,9 +239,10 @@ test('OpenAI compatibility reports request failures without reading their respon
       assert.equal(init.headers.Authorization, 'Bearer fixture-placeholder');
       assert.equal(init.redirect, 'error');
       assert.equal(init.credentials, 'omit');
-      return { ok: false, status: 429, json: () => assert.fail('Read the upstream failure body') };
+      return { ok: false, status: 429, json };
     },
   })), { message: 'Model request failed (HTTP 429). Check the model and credentials.' });
+  assert.equal(json.mock.callCount(), 0, 'leave the failed response body unread');
 });
 
 test('Anthropic replies without content finish with an empty assistant message', async () => {
@@ -264,4 +282,57 @@ test('Gemini associates screenshot calls without IDs and sends image data separa
       { inlineData: { mimeType: screenshot.mimeType, data: screenshot.data } }] },
   ]);
   assert.deepEqual(transcript.at(-1), last);
+});
+
+for (const field of ['history', 'signal']) test(`a first assistant turn retains its deadline when ${field} is omitted`, async () => {
+  const history = await runAssistant(input({
+    [field]: undefined,
+    fetcher: async (_url, { body, signal }) => {
+      assert.ok(signal instanceof AbortSignal);
+      assert.equal(signal.aborted, false);
+      assert.deepEqual(JSON.parse(body).messages.at(-1), { role: 'user', content: 'Read the fixture.' });
+      return response({ choices: [{ message: { content: 'Done' } }] });
+    },
+  }));
+  assert.deepEqual(history.at(-1), { role: 'assistant', content: 'Done' });
+});
+
+test('assistant tool calls report empty results for both undefined and null outputs', async () => {
+  const requests = [];
+  const outputs = [undefined, null];
+  const receipts = [];
+  const history = await runAssistant(input({
+    onReceipt: ({ output }) => receipts.push(output),
+    call: async () => outputs.shift(),
+    async fetcher(_url, { body }) {
+      requests.push(JSON.parse(body));
+      if (requests.length > 1) return response({ choices: [{ message: { content: 'Done' } }] });
+      return response({ choices: [{ message: {
+        tool_calls: ['missing', 'null'].map((id) => ({
+          id, type: 'function', function: { name: 'browser_list_tabs', arguments: '{}' },
+        })),
+      } }] });
+    },
+  }));
+  assert.deepEqual(receipts, [{}, {}]);
+  assert.deepEqual(requests[1].messages.slice(-2), [
+    { role: 'tool', tool_call_id: 'missing', content: '{}' },
+    { role: 'tool', tool_call_id: 'null', content: '{}' },
+  ]);
+  assert.equal(history.at(-1).content, 'Done');
+});
+
+test('an assistant resumes a checkpoint containing an empty saved tool result', async () => {
+  const history = await runAssistant(input({
+    resume: {
+      messages: [{ role: 'user', content: 'Read the fixture.' }],
+      step: { calls: [{ id: 'saved', name: 'browser_list_tabs', args: {} }] },
+      results: [{ id: 'saved', name: 'browser_list_tabs' }],
+    },
+    async fetcher(_url, { body }) {
+      assert.deepEqual(JSON.parse(body).messages.at(-1), { role: 'tool', tool_call_id: 'saved', content: '{}' });
+      return response({ choices: [{ message: { content: 'Done' } }] });
+    },
+  }));
+  assert.equal(history.at(-1).content, 'Done');
 });

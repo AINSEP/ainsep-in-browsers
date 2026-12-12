@@ -11,6 +11,8 @@ export function clip(text, maxLength) {
 
 // Shorten text until its JSON encoding fits, so escapes and multibyte characters cannot exceed the bound.
 export function fitEncoded(text, maxBytes) {
+  // JSON needs two quote bytes even when there is no text to retain.
+  if (maxBytes < encodedSize('')) return { text: '', truncated: true };
   let size = encodedSize(text);
   if (size <= maxBytes) return { text, truncated: false };
   let end = text.length;

@@ -93,5 +93,10 @@ test('a page policy that refuses compiling strings blocks the script without run
   globalThis.Function = function blocked() {
     throw new EvalError('call to Function() blocked by CSP');
   };
-  assert.deepEqual(await run('1'), { blocked: true });
+  t.after(() => {
+    delete globalThis.ainsepBlockedRuns;
+  });
+  globalThis.ainsepBlockedRuns = 0;
+  assert.deepEqual(await run('++globalThis.ainsepBlockedRuns'), { blocked: true });
+  assert.equal(globalThis.ainsepBlockedRuns, 0, 'refused compilation never executes a page script');
 });

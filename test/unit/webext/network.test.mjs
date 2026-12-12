@@ -20,11 +20,17 @@ test('network observation counts pending requests, including redirects, and remo
   t.mock.timers.tick(10);
   begin({ requestId: 'a' });
   begin({ requestId: 'b' });
+  assert.deepEqual(tracker.read(), { pending: 2, changedAt: 110 });
+  t.mock.timers.tick(5);
   begin({ requestId: 'b' });
-  assert.deepEqual(tracker.read(), { pending: 2, changedAt: 110 });
-  t.mock.timers.tick(10);
+  assert.deepEqual(
+    tracker.read(),
+    { pending: 2, changedAt: 115 },
+    'a redirect refreshes the clock without adding a request',
+  );
+  t.mock.timers.tick(5);
   complete({ requestId: 'unobserved' });
-  assert.deepEqual(tracker.read(), { pending: 2, changedAt: 110 });
+  assert.deepEqual(tracker.read(), { pending: 2, changedAt: 115 });
   complete({ requestId: 'a' });
   fail({ requestId: 'b' });
   assert.deepEqual(tracker.read(), { pending: 0, changedAt: 120 });

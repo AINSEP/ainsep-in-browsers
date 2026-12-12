@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { assertOutcome } from './helpers.mjs';
 
 function readHeader(headers, name) {
   return Object.entries(headers).find(([key]) => key.toLowerCase() === name)?.[1];
@@ -29,22 +30,25 @@ async function verifyRequest({ mcp, waitFor }, { page, tabId }, { url, frame }) 
     : page.evaluate(`fetch(${JSON.stringify(url)}, ${JSON.stringify(post)}).then(response => response.json())`));
   assert.equal(raw.result, 'trace-result', 'the response stream must reach the page unchanged');
 
-  const entry = await waitFor(async () => {
+  await waitFor(async () => {
     const { entries } = await mcp.call('browser_network', { ...input, detail: true });
     const detail = entries.find(({ method }) => method === 'POST')?.details;
-    return detail?.responseBody?.unavailable !== 'pending' && detail?.requestBody && detail;
+    return detail?.responseBody?.unavailable !== 'pending' && Boolean(detail?.requestBody);
   }, 'the redacted network details');
-  assert.equal(readHeader(entry.requestHeaders, 'x-fixture'), 'trace-request');
-  assert.equal(readHeader(entry.requestHeaders, 'authorization'), '[redacted]');
-  assert.equal(readHeader(entry.responseHeaders, 'x-fixture-response'), 'trace-result');
-  const cookie = readHeader(entry.responseHeaders, 'set-cookie');
-  if (cookie !== undefined) assert.equal(cookie, '[redacted]');
-  assert.deepEqual(entry.requestBody.body, { note: 'trace-request', password: '[redacted]' });
-  assert.deepEqual(
-    entry.responseBody.body,
-    { result: 'trace-result', token: '[redacted]' },
-    JSON.stringify(entry.responseBody),
-  );
+  await assertOutcome(mcp, { name: 'browser_network', args: { ...input, detail: true } }, ({ entries }) => {
+    const entry = entries.find(({ method }) => method === 'POST').details;
+    assert.equal(readHeader(entry.requestHeaders, 'x-fixture'), 'trace-request');
+    assert.equal(readHeader(entry.requestHeaders, 'authorization'), '[redacted]');
+    assert.equal(readHeader(entry.responseHeaders, 'x-fixture-response'), 'trace-result');
+    const cookie = readHeader(entry.responseHeaders, 'set-cookie');
+    if (cookie !== undefined) assert.equal(cookie, '[redacted]');
+    assert.deepEqual(entry.requestBody.body, { note: 'trace-request', password: '[redacted]' });
+    assert.deepEqual(
+      entry.responseBody.body,
+      { result: 'trace-result', token: '[redacted]' },
+      JSON.stringify(entry.responseBody),
+    );
+  });
   const { entries } = await mcp.call('browser_network', input);
   if (!frame) assert.ok(entries.length, 'the metadata read includes requests initiated by the main page');
   assert.ok(entries.every(({ details }) => details === undefined));

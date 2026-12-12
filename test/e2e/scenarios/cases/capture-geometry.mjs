@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { assertOutcome } from './helpers.mjs';
 import { toolContent } from '../mcp.mjs';
 
 function jpegSize(bytes) {
@@ -68,8 +69,11 @@ async function capture(session, { tabId, page }, region) {
     '({ width: visualViewport.width, height: visualViewport.height, dpr: devicePixelRatio })',
   );
   assert.equal(viewport.dpr, session.dpr, 'The capture page is running at the wrong DPR.');
-  const raw = await session.mcp.callRaw('browser_screenshot', { tabId, ...(region && { region }) });
-  checkCapture(raw, viewport, region);
+  await assertOutcome(
+    session.mcp,
+    { name: 'browser_screenshot', raw: true, args: { tabId, ...(region && { region }) } },
+    (raw) => checkCapture(raw, viewport, region),
+  );
 }
 
 async function run(session) {

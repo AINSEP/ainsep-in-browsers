@@ -72,6 +72,24 @@ test('macOS editing shortcuts carry their editor command and other chords do not
   assert.deepEqual(sent[11], key('rawKeyDown', ['b', 'KeyB', 66], 4), 'no command for an unmapped chord');
 });
 
+for (const [chord, letter, code, keyCode, modifiers, command] of [
+  ['meta+a', 'a', 'KeyA', 65, 4, 'selectAll'],
+  ['meta+c', 'c', 'KeyC', 67, 4, 'copy'],
+  ['meta+x', 'x', 'KeyX', 88, 4, 'cut'],
+  ['meta+v', 'v', 'KeyV', 86, 4, 'paste'],
+  ['meta+z', 'z', 'KeyZ', 90, 4, 'undo'],
+  ['meta+shift+z', 'Z', 'KeyZ', 90, 12, 'redo'],
+]) {
+  test(`macOS maps ${chord} to ${command} only on the matching keydown`, async () => {
+    const { events, keys } = fixture({ os: 'mac' });
+    await keys({ keys: chord });
+    assert.deepEqual(
+      keyEvents(events).filter((event) => Object.hasOwn(event, 'commands')),
+      [{ ...key('rawKeyDown', [letter, code, keyCode], modifiers), commands: [command] }],
+    );
+  });
+}
+
 test('Linux and Windows chords never carry macOS editor commands', async () => {
   const { events, keys } = fixture({ os: 'win' });
   await keys({ keys: 'meta+a' });

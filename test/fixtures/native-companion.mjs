@@ -22,6 +22,7 @@ export function setup(
   {
     platform = 'chrome',
     get,
+    set,
     open,
     post,
     rejectSession = false,
@@ -72,7 +73,10 @@ export function setup(
     storage: {
       local: {
         get: get ?? (async (name) => ({ [name]: settings[name] })),
-        set: async (values) => Object.assign(settings, values),
+        set: async (values) => {
+          await set?.(values);
+          Object.assign(settings, values);
+        },
       },
     },
   };

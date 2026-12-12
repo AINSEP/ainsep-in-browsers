@@ -67,11 +67,27 @@ test('storage failure leaves the queue usable and an invalid prompt never persis
   const history = open();
   await assert.rejects(history.begin({ owner: 'panel', prompt: undefined }), /Enter a task prompt/);
   await assert.rejects(history.begin({ owner: 'panel', prompt: ' ' }), /Enter a task prompt/);
+  assert.equal(storage.set.mock.callCount(), 0, 'invalid prompts cause no storage writes');
   storage.set.mock.mockImplementationOnce(async () => {
     throw new Error('Quota');
   });
   await assert.rejects(history.begin({ owner: 'panel', prompt: 'First' }), /Quota/);
   const id = await history.begin({ owner: 'panel', prompt: 'Second' });
   await history.finish({ id, owner: 'panel', outcome: 'stopped' });
-  assert.equal((await open().list())[0].outcome, 'stopped');
+  assert.deepEqual(
+    await open().list(),
+    [{ id, prompt: 'Second', startedAt: 123, finishedAt: 123, steps: [], tabs: [], outcome: 'stopped' }],
+    'durable history contains only the successfully persisted task',
+  );
+});
+
+test('finishing an already completed owned task preserves its first result and outcome', async (t) => {
+  const { open, storage } = historyFixture(t);
+  const history = open();
+  const id = await history.begin({ owner: 'panel', prompt: 'Read' });
+  await history.finish({ id, owner: 'panel', outcome: 'completed', result: 'First result' });
+  const before = await history.list();
+  await history.finish({ id, owner: 'panel', outcome: 'stopped' });
+  assert.deepEqual(await history.list(), before);
+  assert.equal(storage.set.mock.callCount(), 2);
 });

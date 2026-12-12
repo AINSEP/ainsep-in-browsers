@@ -122,10 +122,46 @@ test('concurrent watch scope checks preserve the first reservation and its origi
   assert.equal(tracker.observed(tabId).type, 'confirm');
 });
 
-test('an idle dialog tracker can be constructed with default options', () => {
-  const { api } = fixture();
+test('an idle dialog tracker needs no default options and ignores stray events', () => {
+  const { api, open, emit, detach, calls } = fixture();
   const idle = createDialogTracker(api);
-  assert.equal(idle.observed(tabId), undefined, 'an idle tracker can be constructed with default options');
+  open();
+  emit({ tabId }, 'Page.javascriptDialogClosed');
+  detach();
+  assert.equal(idle.observed(tabId), undefined);
+  assert.equal(idle.opening(tabId), undefined);
+  assert.deepEqual(idle.status(tabId), { watching: false, dialog: null, untrustedPageContent: true });
+  assert.equal(idle.stop(tabId), undefined);
+  assert.deepEqual(calls, []);
+});
+
+test('dialog masking preserves benign text and masks cards, keys and Bearer credentials', async (t) => {
+  const { tracker, open, close } = fixture();
+  t.after(() => tracker.stop(tabId));
+  await tracker.watch(scope);
+  for (const [message, expected] of [
+    [' Line one\n  line two ', ' Line one line two '],
+    ['Card 5555-5555-5555-4444', 'Card [masked]'],
+    ['Key sk-abc12_abcd-999', 'Key [masked]'],
+    ['Authorization: Bearer abcd.efgh-ijkl_mnop', 'Authorization: [masked]'],
+    ['Use Bearer short', 'Use Bearer short'],
+  ]) {
+    open({ message });
+    assert.equal(tracker.observed(tabId).message, expected);
+    close();
+  }
+});
+
+test('the dialog watch expires exactly 90,000 milliseconds after enabling', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { tracker, calls } = fixture();
+  assert.deepEqual(await tracker.watch(scope), { watching: true, expiresInMs: 90_000 });
+  t.mock.timers.tick(89_999);
+  assert.equal(tracker.status(tabId).watching, true);
+  t.mock.timers.tick(1);
+  assert.deepEqual(tracker.status(tabId), { watching: false, dialog: null, untrustedPageContent: true });
+  await nextTurn();
+  assert.deepEqual(calls.filter(([operation]) => operation === 'detach'), [['detach', { tabId }]]);
 });
 
 test('dialog watches tolerate incomplete events and preserve a replacement during a pending response', async (t) => {
@@ -303,7 +339,7 @@ async function inputController(t, { afterRecheck = false, recheck, watch = true 
   controller.connect(owner, 'Fixture');
   await controller.share({ tabId, origin, owner, panel: owner });
   const [embedded] = await controller.embeddedFrames(tabId);
-  await controller.shareEmbedded({ ...embedded, tabId, enabled: true });
+  await controller.shareEmbedded({ ...embedded, tabId, owner, enabled: true });
   if (watch) await call('browser_dialog', { action: 'watch' });
   const { frames } = await call('browser_snapshot');
   const [ref, childRef] = frames.map((frame) => frame.elements[0].ref);

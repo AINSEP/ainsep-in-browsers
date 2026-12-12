@@ -1,4 +1,5 @@
 import { maxAttachmentBytes } from '../../protocol/limits.js';
+import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
 import { webUrl } from '../urls.js';
 import { clearAgentActivity, syncAgentGlow, withAgentGlowActivity } from './agent-glow.js';
 import { agentFeed } from './agent-steps.js';
@@ -26,7 +27,7 @@ export function release(context, tabId) {
   const state = tabs.get(tabId);
   if (!tabs.delete(tabId)) return;
   clearAgentActivity(context, tabId, state);
-  state.documentAbort.abort(new Error('The tab was released.'));
+  state.documentAbort.abort(new TabReleasedError());
   state.network?.stop();
   state.handoffWait?.resolve(false);
   clearPicture(context, state);
@@ -103,17 +104,38 @@ export async function waitForTask(context, owner, signal) {
   if (stopEpoch !== context.stopEpoch || !context.clients.has(owner)) throw new Error('The task stopped.');
 }
 
-export async function getShared(context, owner, tabId) {
-  const { tabs, clients, browser } = context;
+class TabNotSharedError extends BrowserToolError {
+  constructor() {
+    super('This tab is not shared with your session.', toolFailures.noAccess);
+    this.name = 'TabNotSharedError';
+  }
+}
+
+export class TabReleasedError extends Error {
+  constructor() {
+    super('The tab was released.');
+    this.name = 'TabReleasedError';
+  }
+}
+
+export function requireSharedTab({ tabs, clients, paused }, owner, tabId) {
   const state = tabs.get(tabId);
-  if (context.paused || !clients.has(owner) || state?.owner !== owner)
-    throw new Error('This tab is not shared with your session.');
+  if (paused || !clients.has(owner) || state?.owner !== owner) throw new TabNotSharedError();
+  return state;
+}
+
+export async function getShared(context, owner, tabId) {
+  const { tabs, browser } = context;
+  const state = requireSharedTab(context, owner, tabId);
   const { tab, url } = await readSharedTab(context, tabId, state);
   if (!url || !(await browser.hasAccess(url))) {
     releaseIfCurrent(context, tabId, state);
-    throw new Error('The tab left the web or access was revoked. Share it again in AINSEP.');
+    throw new BrowserToolError(
+      'The tab left the web or access was revoked. Share it again in AINSEP.',
+      toolFailures.noAccess,
+    );
   }
-  if (tabs.get(tabId) !== state || context.paused) throw new Error('The tab was released.');
+  if (tabs.get(tabId) !== state || context.paused) throw new TabReleasedError();
   if (url.origin !== state.origin) tabChanged(context, tabId, { url: url.href });
   return { state, url, tab };
 }
@@ -128,14 +150,15 @@ async function readSharedTab(context, tabId, state) {
   }
   const url = webUrl(tab.url);
   // Firefox can report a provisional about:blank while switching processes for a web navigation.
-  if (!url && tab.status === 'loading') throw new Error('The page is still changing. Try again once it loads.');
+  if (!url && tab.status === 'loading')
+    throw new BrowserToolError('The page is still changing. Try again once it loads.', toolFailures.navigation);
   return { tab, url };
 }
 
-/** @typedef {{tabId: number, origin: string, owner: string, panel: string, transfer?: boolean, opened?: boolean}} ShareRequest */
+/** @typedef {{tabId: number, origin: string, owner: string, panel: string, panelDocumentId?: string, transfer?: boolean, opened?: boolean}} ShareRequest */
 export async function share(
   context,
-  /** @type {ShareRequest} */ { tabId, origin, owner, panel, transfer, opened },
+  /** @type {ShareRequest} */ { tabId, origin, owner, panel, panelDocumentId, transfer, opened },
   canCommit,
 ) {
   const { clients, requests, browser, tabs } = context;
@@ -152,7 +175,7 @@ export async function share(
   assertShareConnection(context, { owner, panel }, 'The connection closed.');
   release(context, tabId);
   context.paused = false;
-  saveShare(context, current, { tabId, owner, origin });
+  saveShare(context, current, { tabId, owner, origin, panelDocumentId });
   if (panel !== owner) requests.delete(owner);
   record(context, `Shared ${url.origin} with ${clients.get(owner)}.`);
   const grouped = opened ? await markOpenActivity(context, { tabId, owner }) : false;
@@ -168,19 +191,24 @@ function markOpenActivity(context, scope) {
   return withAgentGlowActivity(context, scope, async (result) => Boolean(await result));
 }
 
-function saveShare(context, current, { tabId, owner, origin }) {
+function saveShare(context, current, { tabId, owner, origin, panelDocumentId }) {
   // Native MCP sessions use the agent namespace. Sidebar shares stay available for manual use.
   const agent = owner.startsWith('agent:');
   context.tabs.set(tabId, {
     owner,
     agent,
+    panelDocumentId,
     tab: current,
     acting: 0,
     hiddenGlow: 0,
     origin,
+    committedUrl: current.url,
     refs: new Map(),
     files: new Map(),
     embeds: new Map(),
+    popups: new Set(),
+    downloadIds: new Set(),
+    closed: false,
     framesRevision: 0,
     documentAbort: new AbortController(),
     logReadingApproved: false,
@@ -219,6 +247,7 @@ export function frameChanged(context, { tabId, frameId, documentId, url }) {
   if (!state) return;
   state.framesRevision++;
   if (frameId === 0) {
+    state.committedUrl = url;
     noticeClickNavigation(context.clickNavigations, tabId, url);
     invalidateDocument(state);
     clearPicture(context, state);

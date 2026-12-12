@@ -168,6 +168,16 @@ jobs:
             exit 1
           fi
           node test/e2e/scenarios/run.mjs "${archives[0]}" --browser chrome --dpr 1,2 --out "$RUNNER_TEMP/scenarios"
+      - name: Upload Chrome tool coverage data
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chrome-tool-coverage
+          path: |
+            ${{ runner.temp }}/scenarios/inventory.json
+            ${{ runner.temp }}/scenarios/report.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload Chrome scenario reports
         if: failure()
         uses: actions/upload-artifact@v4
@@ -211,6 +221,16 @@ jobs:
             exit 1
           fi
           node test/e2e/scenarios/run.mjs "${archives[0]}" --browser firefox --dpr 1,2 --out "$RUNNER_TEMP/scenarios"
+      - name: Upload Firefox tool coverage data
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: firefox-tool-coverage
+          path: |
+            ${{ runner.temp }}/scenarios/inventory.json
+            ${{ runner.temp }}/scenarios/report.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload Firefox scenario reports
         if: failure()
         uses: actions/upload-artifact@v4
@@ -221,6 +241,27 @@ jobs:
             ${{ runner.temp }}/scenarios/report.md
             ${{ runner.temp }}/scenarios/logs/
           retention-days: 14
+
+  tool-behavior-coverage:
+    name: Every-tool behavior coverage
+    if: always()
+    needs: [chrome-scenarios, firefox-scenarios]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-tool-coverage'
+          path: tool-coverage
+      - name: Check outcome coverage
+        env:
+          CHROME_RESULT: ${{ needs.chrome-scenarios.result }}
+          FIREFOX_RESULT: ${{ needs.firefox-scenarios.result }}
+        run: node test/e2e/scenarios/coverage-gate.mjs tool-coverage/chrome-tool-coverage tool-coverage/firefox-tool-coverage
 
   quality-gates:
     name: Quality gates
@@ -343,6 +384,18 @@ jobs:
             echo 'Coverage baseline guard skipped outside pull requests.'
           fi
 
+      - name: Tool coverage exceptions
+        id: tool-coverage-exceptions
+        continue-on-error: true
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            node test/e2e/scenarios/coverage-gate.mjs --base "${BASE_SHA:?Missing pull request base SHA}"
+          else
+            echo 'Tool coverage exception ratchet skipped outside pull requests.'
+          fi
+
       - run: npm ci
 
       # Reject unused files, exports, and dependencies, including devDependencies.
@@ -401,7 +454,7 @@ jobs:
         if: always()
         env:
           # Give every gate an id. Steps with ids outside this list are report-only.
-          BLOCKING_GATES: gitleaks npm-audit semgrep semgrep-tests coverage-baseline knip dependency-cruiser why-comments log-safety tool-ui-parity ts-check
+          BLOCKING_GATES: gitleaks npm-audit semgrep semgrep-tests coverage-baseline tool-coverage-exceptions knip dependency-cruiser why-comments log-safety tool-ui-parity ts-check
           GATE_STEPS: ${{ toJSON(steps) }}
         run: |
           {

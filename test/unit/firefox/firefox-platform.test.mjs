@@ -118,7 +118,7 @@ test('Firefox saves a bounded cross-site download from its background page', asy
         assert.equal(await (await fetch(blob)).text(), content);
         return 9;
       },
-      search: async () => [{ state: 'complete' }],
+      search: async () => [{ state: 'complete', filename: '/downloads/fixture', fileSize: content.length }],
     },
   }, {
     getFrames: async () => [{
@@ -148,12 +148,12 @@ test('Firefox uses the vendor frame lookup and default export options', async (t
   const response = Object.defineProperty(new Response('file'), 'url', { value: url });
   api.downloads = {
     download: t.mock.fn(async () => 9),
-    search: async () => [{ state: 'complete' }],
+    search: async () => [{ state: 'complete', filename: '/downloads/ainsep-file', fileSize: 4 }],
   };
   const { download } = createFirefoxExports(api, { fetcher: async () => response });
   assert.deepEqual(
     await download({ tabId, documentId, origin, url }),
-    { downloadId: 9, filename: 'ainsep-file', bytes: 4 },
+    { downloadId: 9, path: '/downloads/ainsep-file', filename: 'ainsep-file', bytes: 4 },
     'a verified top-level document can download a file',
   );
   assert.deepEqual(
@@ -176,7 +176,11 @@ test('Firefox forwards reported frame lifecycles and tolerates a rejected sideba
   assert.equal(ports.files, ports.files, 'the lazy file port is reused');
   ports.ui.installActionBehavior();
   const [click] = onClicked.addListener.mock.calls[0].arguments;
+  const unhandled = t.mock.fn();
+  process.on('unhandledRejection', unhandled);
+  t.after(() => process.off('unhandledRejection', unhandled));
   assert.equal(click(), undefined, 'the click handler starts sidebar opening synchronously');
   assert.equal(open.mock.callCount(), 1, 'the user gesture is used for the sidebar attempt');
-  await Promise.resolve();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(unhandled.mock.callCount(), 0, 'the vendor rejection is handled within the same turn');
 });

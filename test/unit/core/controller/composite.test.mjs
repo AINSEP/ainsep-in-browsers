@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { batch } from '../../../../src/core/controller/composite.js';
-import { childRef, controllerFixture, otherOrigin, ref, tabId } from './fixture.mjs';
+import { childRef, controllerFixture, otherOrigin, ref, owner, tabId } from './fixture.mjs';
 
 test('batch returns ordered successful receipts without optional hooks and stops before an aborted tool', async () => {
   const name = 'browser_list_tabs';
@@ -40,7 +40,7 @@ test('batch returns ordered successful receipts without optional hooks and stops
 test('form preflight rejects unknown refs and uses the granted document for embedded selection', async (t) => {
   const { controller, browser, state, call, approve, child } = await controllerFixture(t);
   const [frame] = await controller.embeddedFrames(tabId);
-  await controller.shareEmbedded({ ...frame, tabId, enabled: true });
+  await controller.shareEmbedded({ ...frame, tabId, owner, enabled: true });
   await call('browser_snapshot');
   const unknown = ref.replace(':1', ':2');
   await assert.rejects(
@@ -75,10 +75,17 @@ test('form preflight rejects unknown refs and uses the granted document for embe
     ['inspect', 'inspect', 'pointer-point', 'act'],
     'preflight before normal action review and dispatch',
   );
-  assert.ok(
-    operations.every(({ documentId }) => documentId === child.documentId),
-    'bind probes to the embedded document',
+  assert.deepEqual(
+    operations.map(({ documentId, origin, ref }) => [documentId, origin, ref]),
+    [
+      [child.documentId, otherOrigin, childRef],
+      [child.documentId, otherOrigin, childRef],
+      [child.documentId, otherOrigin, childRef],
+      [child.documentId, otherOrigin, childRef],
+    ],
+    'bind each probe to the approved embedded reference and origin',
   );
+  assert.equal(operations.at(-1).label, 'Basic', 'send the approved option to the page');
   assert.equal(state.reads.length, 2, 'only the two successful snapshot reads preceded selection');
 });
 
@@ -110,19 +117,28 @@ test('multi-field form fill continues through stale, guarded, and unconfirmed wr
   assert.equal(result.complete, false);
   assert.deepEqual(result.entries, [
     { field: 1, dispatched: true, verified: true },
-    { field: 2, dispatched: false, error: 'Stale or unknown form reference.' },
+    {
+      field: 2,
+      dispatched: false,
+      error: 'Stale or unknown form reference.',
+      errorDetails: { code: 'STALE_REF', retryable: true },
+    },
     { field: 3, dispatched: false, error: 'Manual entry' },
     { field: 4, dispatched: 'unknown', error: 'Cannot reach page' },
     { field: 5, dispatched: true, verified: false },
     { field: 6, dispatched: true, verified: true },
   ]);
-  assert.equal((await call('browser_form_fill', { fields: [{ label: 'Last', value: 'Success' }] })).complete, true);
+  assert.deepEqual(await call('browser_form_fill', { fields: [{ label: 'Last', value: 'Success' }] }), {
+    tabId,
+    complete: true,
+    entries: [{ field: 1, dispatched: true, verified: true }],
+  });
 });
 
 test('form fill writes an embedded ref in the granted document and checks the original page before each write', async (t) => {
   const { browser, controller, call, child, share } = await controllerFixture(t);
   const [embedded] = await controller.embeddedFrames(tabId);
-  await controller.shareEmbedded({ ...embedded, tabId, enabled: true });
+  await controller.shareEmbedded({ ...embedded, tabId, owner, enabled: true });
   await call('browser_snapshot');
   browser.fillField = async (_tabId, documentId, operation) => {
     assert.equal(documentId, child.documentId);

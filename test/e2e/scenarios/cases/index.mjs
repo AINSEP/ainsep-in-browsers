@@ -1,3 +1,6 @@
+import { coverageFiles } from './coverage-files.mjs';
+import { coverageInput } from './coverage-input.mjs';
+import { coverageTabs } from './coverage-tabs.mjs';
 import { idleIndicators } from './idle-indicators.mjs';
 import { orphanTabGroups } from './orphan-tab-groups.mjs';
 import { autoConnectCompanion } from './auto-connect-companion.mjs';
@@ -9,6 +12,8 @@ import { firefoxNativeReconnect } from './firefox-native-reconnect.mjs';
 import { manualActionGuard } from './manual-action-guard.mjs';
 import { pageRecording } from './page-recording.mjs';
 import { staleElementIdentity } from './stale-element-identity.mjs';
+import { structuredToolErrors } from './structured-tool-errors.mjs';
+import { extendedWaits } from './extended-waits.mjs';
 
 import { backgroundSidebar } from './background-sidebar.mjs';
 import { browserSwitch } from './browser-switch.mjs';
@@ -20,6 +25,7 @@ import { openAndClick } from './open-and-click.mjs';
 import { pageActions } from './page-actions.mjs';
 import { parity } from './parity.mjs';
 import { pauseTask } from './pause-task.mjs';
+import { popupTargets } from './popup-targets.mjs';
 import { recordClip } from './record-clip.mjs';
 import { selectors } from './selectors.mjs';
 import { shortcuts } from './shortcuts.mjs';
@@ -50,4 +56,10 @@ export const scenarios = [
   firefoxNativeReconnect,
   closedShadowRoot,
   staleElementIdentity,
+  coverageFiles,
+  coverageInput,
+  coverageTabs,
+  popupTargets,
+  structuredToolErrors,
+  extendedWaits,
 ];

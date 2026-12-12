@@ -48,6 +48,7 @@ const sharedAdditions = [
   'core/controller/native-tools.js',
   // Added for the page text and window resize tools.
   'core/controller/page-tools.js',
+  'core/controller/popups.js',
   'core/controller/reads.js',
   'core/controller/scopes.js',
   'core/controller/selectors.js',
@@ -84,6 +85,7 @@ const sharedAdditions = [
   'protocol/keyboard.js',
   'protocol/limits.js',
   'protocol/replies.js',
+  'protocol/errors.js',
   'webext/channels.js',
   'webext/downloads.js',
   'webext/events.js',
@@ -194,6 +196,7 @@ const portableAdditions = [
   'src/companion/browser-discovery.mjs',
   'src/companion/registration/socket-path.mjs',
   'src/protocol/capabilities.js',
+  'src/protocol/errors.js',
   'src/protocol/keyboard.js',
   'src/protocol/limits.js',
   'src/protocol/profile.js',

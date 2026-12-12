@@ -281,7 +281,8 @@ test('screenshot approval after pointer expiry returns the image without a point
   state.clock += 120_000;
   control.finishApproval(review.id, true);
   const result = await screenshot;
-  assert.ok(capturedId, 'request pointer metadata during capture');
+  // Picture IDs use the same UUID shape exposed by the screenshot protocol.
+  assert.match(capturedId, /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u);
   assert.equal(result.screenshotId, undefined, 'omit the expired pointer ID');
   assert.deepEqual(result.image, { mimeType: 'image/jpeg', data: 'masked' }, 'return the approved image');
 });
@@ -317,7 +318,7 @@ test('a child tab is left unshared after a failed lookup or expired polling wind
   const childId = tabId + 1;
   const originalTab = ports.browser.tab;
   ports.browser.openTab = async () => ({ id: childId });
-  ports.browser.groupTab = () => assert.fail('An unshared child must never be grouped.');
+  ports.browser.groupTab = t.mock.fn();
   const lookups = [
     async () => { throw new Error('Tab disappeared'); },
     async () => {
@@ -336,6 +337,7 @@ test('a child tab is left unshared after a failed lookup or expired polling wind
       observed: 'The browser opened the tab but could not share it. Share the tab directly if access is still needed.',
     }, 'return an unshared receipt when polling cannot authorize the child');
     assert.deepEqual((await control.call(owner, 'browser_list_tabs')).tabs, [{ tabId, url: tab.url }], 'retain only the parent grant');
+    assert.equal(ports.browser.groupTab.mock.callCount(), 0, 'never group an unshared child');
   }
 });
 
@@ -362,10 +364,11 @@ test('opening a child tab rechecks the parent before opening and before committi
     if (url.href === child.url) invalidateParentRefs();
     return true;
   };
-  ports.browser.groupTab = () => assert.fail('The child grant was interrupted.');
+  ports.browser.groupTab = t.mock.fn();
   const opened = call('browser_tab', input);
   await approve();
   assert.equal((await opened).shared, false, 'leave the child unshared when the parent changes during access');
+  assert.equal(ports.browser.groupTab.mock.callCount(), 0, 'do not group a child whose grant was interrupted');
 });
 
 test('scroll uses the inspected target on the current document', async (t) => {

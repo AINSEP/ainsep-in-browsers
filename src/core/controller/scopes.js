@@ -1,7 +1,8 @@
+import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
 import { withAgentGlowHidden } from './agent-glow.js';
 import { frameChain } from '../frame-chain.js';
 import { webUrl } from '../urls.js';
-import { getShared, record } from './sessions.js';
+import { getShared, record, requireSharedTab, TabReleasedError } from './sessions.js';
 
 export function assertNoObservedDialog(dialogs, tabId) {
   if (dialogs?.observed(tabId)) throw new Error('Handle the Chrome dialog before using other tools in this tab.');
@@ -35,12 +36,11 @@ export async function embeddedFrames(context, tabId) {
     .filter(({ origin }) => origin && origin !== state.origin);
 }
 
-export async function shareEmbedded(context, { tabId, rootDocumentId, documentId, origin, enabled }) {
+export async function shareEmbedded(context, { tabId, owner, rootDocumentId, documentId, origin, enabled }) {
   const { tabs, browser, clients } = context;
-  const state = tabs.get(tabId);
-  if (!state) throw new Error('Share the tab before sharing one of its embedded frames.');
+  const state = requireSharedTab(context, owner, tabId);
   if (!enabled) return releaseEmbedded(context, state, { documentId, rootDocumentId, origin });
-  const { documentId: rootId } = await documentScope(context, state.owner, tabId);
+  const { documentId: rootId } = await documentScope(context, owner, tabId);
   if (rootId !== rootDocumentId) throw new Error('The main page changed. Choose the frame again.');
   const revision = state.framesRevision;
   const frames = (await browser.frames(tabId)) ?? [];
@@ -53,6 +53,14 @@ export async function shareEmbedded(context, { tabId, rootDocumentId, documentId
   state.embeds.set(documentId, { rootDocumentId, origin, frameId: target.leaf.frameId });
   state.refs = new Map();
   record(context, `Shared the embedded frame from ${origin} with ${clients.get(state.owner)}.`);
+}
+
+export function shareEmbeddedFromPanel(context, request, { owner, documentId }) {
+  const state = context.tabs.get(request.tabId);
+  // The authenticated sidebar manages agent shares in its active tab and shares made by its own document.
+  const canManage =
+    context.clients.has(owner) && (state?.agent || (documentId && state?.panelDocumentId === documentId));
+  return shareEmbedded(context, { ...request, owner: canManage ? state.owner : owner });
 }
 
 function releaseEmbedded(context, state, { documentId, rootDocumentId, origin }) {
@@ -84,7 +92,7 @@ export async function documentScope(context, owner, tabId) {
   const frames = await browser.frames(tabId);
   const frame = frames?.find(({ frameId, documentLifecycle }) => frameId === 0 && documentLifecycle === 'active');
   if (!frame?.documentId || frame.url !== url.href)
-    throw new Error('The page is still changing. Try again once it loads.');
+    throw new BrowserToolError('The page is still changing. Try again once it loads.', toolFailures.navigation);
   const refs = state.refs;
   const documentSignal = state.documentAbort.signal;
   async function check() {
@@ -104,11 +112,16 @@ export async function documentScope(context, owner, tabId) {
       state.refs !== refs ||
       current.url.href !== url.href
     ) {
-      throw new Error('The page or session changed.');
+      throw new BrowserToolError('The page or session changed.', toolFailures.navigation);
     }
   }
+  function references() {
+    // Callers may resume after a release or replacement even though scope validation succeeded.
+    if (tabs.get(tabId) !== state) throw new TabReleasedError();
+    return state.refs;
+  }
   await check();
-  return { tabId, origin: url.origin, href: url.href, documentId: frame.documentId, documentSignal, check };
+  return { tabId, origin: url.origin, href: url.href, documentId: frame.documentId, documentSignal, check, references };
 }
 
 /**

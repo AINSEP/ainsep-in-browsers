@@ -1,3 +1,4 @@
+import { staleRefError } from '../../protocol/errors.js';
 import { maxMessageBytes } from '../../protocol/tools.js';
 import { encodedSize, fitEncoded } from '../bounded-text.js';
 import { documentScope, frameScope, observationTargets } from './scopes.js';
@@ -119,7 +120,7 @@ function cursorPlan(state, cursor) {
 function locateTreeTarget(targets, { state, ref, frameId }) {
   if (ref) {
     const entry = state.refs.get(ref);
-    if (!entry) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
+    if (!entry) throw staleRefError();
     const target = targets.find(({ documentId }) => documentId === entry.documentId);
     if (!target) throw new Error('The frame is no longer readable.');
     return target;

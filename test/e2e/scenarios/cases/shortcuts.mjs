@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { assertOutcome } from './helpers.mjs';
 import { fixtureButton } from '../fixtures.mjs';
 
 export const shortcuts = {
@@ -22,7 +23,11 @@ export const shortcuts = {
       'the saved sidebar prompt',
     );
     await call('edit', { shortcutId: prompt.id, prompt: 'Read the result.' });
-    assert.equal((await call('run', { shortcutId: prompt.id })).prompt, 'Read the result.');
+    await assertOutcome(
+      mcp,
+      { name: 'browser_shortcuts', args: { action: 'run', shortcutId: prompt.id } },
+      ({ prompt: text }) => assert.equal(text, 'Read the result.'),
+    );
     const { tabId, page } = await openFixture();
     const recipe = {
       url: fixture.url('/'),
@@ -30,7 +35,7 @@ export const shortcuts = {
     };
     const { id } = await call('save', { name: 'Apply change', recipe });
     assert.deepEqual(await call('run', { shortcutId: id, tabId }), { steps: 1 });
-    assert.notEqual(await page.evaluate("document.querySelector('#result').textContent"), 'Waiting');
+    assert.equal(await page.evaluate("document.querySelector('#result').textContent"), 'false');
     await call('delete', { shortcutId: id });
     await call('delete', { shortcutId: prompt.id });
     assert.deepEqual((await call('list')).shortcuts, []);

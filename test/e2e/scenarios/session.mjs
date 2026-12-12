@@ -68,7 +68,7 @@ export async function startSession(options) {
       fixture,
       profileAlias: 'peer',
     });
-    return { browser: views.target, profile: views.profile ?? '' };
+    return { endpoint: { browser: views.target, profile: views.profile ?? '' }, panel: views.panel };
   }
   const { entry, target, profile } = views;
   const mcp = await startMcp(context, { entry, target, profile, version: manifest.version });

@@ -40,3 +40,54 @@ test('full-page clips scale to the image limit and captures need a stable, nonem
   verifyCaptureGeometry({ x: 1 }, { x: 1 });
   assert.throws(() => verifyCaptureGeometry({ x: 1 }, { x: 2 }), { name: 'CaptureGeometryChanged' });
 });
+
+test('viewport coordinate and dimension limits are inclusive', () => {
+  for (const [key, accepted, rejected] of [
+    ['x', [0, 32767], [-1, 32768]],
+    ['y', [0, 32767], [-1, 32768]],
+    ['width', [1, 32768], [0, 32769]],
+    ['height', [1, 32768], [0, 32769]],
+  ]) {
+    const baseline = { x: 0, y: 0, width: 1, height: 1 };
+    for (const value of accepted) {
+      const region = { ...baseline, [key]: value };
+      assert.deepEqual(validateRegion(region), region);
+    }
+    for (const value of rejected) {
+      assert.throws(() => validateRegion({ ...baseline, [key]: value }), /positive integer dimensions/);
+    }
+  }
+  const viewport = { width: 100, height: 80 };
+  assert.deepEqual(visibleRegion({ x: 99, y: 79, width: 2, height: 2 }, viewport), {
+    x: 99,
+    y: 79,
+    width: 1,
+    height: 1,
+  });
+  assert.throws(() => visibleRegion({ x: 0, y: 80, width: 1, height: 1 }, viewport), /starts outside/);
+});
+
+test('the full-page renderer accepts its area, edge, and pixel-ratio boundaries', () => {
+  for (const [width, height, pixelRatio, supported] of [
+    [4096, 1, 1, true],
+    [4097, 1, 1, false],
+    [1, 12000, 1, true],
+    [1, 12001, 1, false],
+    [2000, 12000, 4, true],
+    [2001, 12000, 4, false],
+    [2200, 1, 1, true],
+    [2200, 1, 0, false],
+    [2200, 1, 4.01, false],
+  ]) {
+    const page = { documentSize: { width, height }, x: 0, y: 0, width, height, pixelRatio };
+    if (supported) {
+      assert.deepEqual(fullPageClip(page), {
+        x: 0,
+        y: 0,
+        width,
+        height,
+        scale: Math.min(1, 2200 / (Math.max(width, height) * pixelRatio)),
+      });
+    } else assert.throws(() => fullPageClip(page), /unsupported geometry/);
+  }
+});

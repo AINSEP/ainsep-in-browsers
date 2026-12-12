@@ -1,3 +1,4 @@
+import { BrowserToolError, toolErrorFields, toolFailures } from '../../protocol/errors.js';
 import { maxCompoundReceiptBytes } from '../../protocol/limits.js';
 import { actionNames } from './actions.js';
 import { documentScope, frameScope } from './scopes.js';
@@ -31,7 +32,8 @@ async function runStep(run, { name, arguments: args }, signal) {
     const failure = stopsBatch(name, args, result) ? { status: 'inspect_before_continuing' } : undefined;
     return { entry, failure };
   } catch (error) {
-    return { entry: { name, error: error.message }, failure: { failedTool: name, error: error.message } };
+    const failure = toolErrorFields(error);
+    return { entry: { name, ...failure }, failure: { failedTool: name, ...failure } };
   }
 }
 
@@ -53,15 +55,16 @@ function stopsBatch(name, args, result) {
 }
 
 async function preflightForm(context, owner, { input: { tabId, fields }, scope, signal }) {
-  const { tabs, browser } = context;
+  const { browser } = context;
   // Each field tool reaches act() through dispatchTabTool; a native or gesture kind would route elsewhere.
   const fieldTools = { text: 'browser_type', select: 'browser_select', check: 'browser_check' };
-  const state = tabs.get(tabId);
+  const refs = scope.references();
   const prepared = [];
   for (const { ref, kind, ...value } of fields) {
     signal?.throwIfAborted();
-    const entry = state.refs.get(ref);
-    if (!entry) throw new Error('Stale or unknown form reference. Take a fresh snapshot.');
+    const entry = refs.get(ref);
+    if (!entry)
+      throw new BrowserToolError('Stale or unknown form reference. Take a fresh snapshot.', toolFailures.staleRef);
     const frame = entry.embedded
       ? await frameScope(context, owner, { tabId, target: entry, preparedScope: scope })
       : scope;
@@ -103,7 +106,7 @@ export async function fillForm(context, owner, { input, signal, dispatchTabTool,
         return { tabId, complete: false, entries, status: 'inspect_before_continuing' };
       }
     } catch (error) {
-      return { tabId, complete: false, entries, failedField: index + 1, error: error.message };
+      return { tabId, complete: false, entries, failedField: index + 1, ...toolErrorFields(error) };
     }
   }
   return { tabId, complete: true, entries };
@@ -112,11 +115,11 @@ export async function fillForm(context, owner, { input, signal, dispatchTabTool,
 export async function fillFields(context, owner, { input, signal, checkpoint }) {
   const { tabId, fields } = input;
   const main = await documentScope(context, owner, tabId);
-  const state = context.tabs.get(tabId);
+  const refs = main.references();
   const entries = [];
   for (const [index, field] of fields.entries()) {
     signal?.throwIfAborted();
-    const outcome = await fillField(context, owner, { field, main, state });
+    const outcome = await fillField(context, owner, { field, main, refs });
     const entry = { field: index + 1, ...outcome };
     entries.push(entry);
     checkpoint?.(entries.length, entry);
@@ -124,10 +127,11 @@ export async function fillFields(context, owner, { input, signal, checkpoint }) 
   return { tabId, complete: entries.every(({ verified }) => verified), entries };
 }
 
-async function fillField(context, owner, { field, main, state }) {
+async function fillField(context, owner, { field, main, refs }) {
   const { tabId } = main;
-  const entry = state.refs.get(field.ref);
-  if (field.ref && !entry) return { dispatched: false, error: 'Stale or unknown form reference.' };
+  const entry = refs.get(field.ref);
+  if (field.ref && !entry)
+    return { dispatched: false, error: 'Stale or unknown form reference.', errorDetails: toolFailures.staleRef };
   let dispatched = false;
   try {
     await main.check();
@@ -142,6 +146,9 @@ async function fillField(context, owner, { field, main, state }) {
     await scope.check();
     return result;
   } catch (error) {
-    return { dispatched: dispatched && error.name !== 'PageOperationError' ? 'unknown' : false, error: error.message };
+    return {
+      dispatched: dispatched && error.name !== 'PageOperationError' ? 'unknown' : false,
+      ...toolErrorFields(error),
+    };
   }
 }

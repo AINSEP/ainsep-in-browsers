@@ -64,9 +64,23 @@ test('only connected MCP sessions can call chat tools on a controller with the c
 
   const call = t.mock.fn(async () => ({ messages: [] }));
   const controller = createController({ browser: {}, agentChat: { call } });
+  await assert.rejects(controller.call(agent, 'browser_chat_inbox'), /disconnected/i);
+  controller.connect('sidebar', 'Fixture sidebar');
+  await assert.rejects(controller.call('sidebar', 'browser_chat_inbox'), /only available to connected MCP clients/u);
+  assert.equal(call.mock.callCount(), 0, 'rejected sessions make no chat requests');
   controller.connect(agent, 'Fixture agent');
+  const cancellation = new AbortController();
+  const args = { waitMs: 0 };
+  assert.deepEqual(await controller.call(agent, 'browser_chat_inbox', { args, signal: cancellation.signal }), {
+    messages: [],
+  });
   assert.deepEqual(await controller.call(agent, 'browser_chat_inbox'), { messages: [] });
-  const [request] = call.mock.calls[0].arguments;
-  assert.equal(request.agent, 'Fixture agent');
-  assert.ok(request.signal instanceof AbortSignal);
+  assert.equal(call.mock.callCount(), 2);
+  const [[explicit], [implicit]] = call.mock.calls.map(({ arguments: forwarded }) => forwarded);
+  const request = { agent: 'Fixture agent', owner: agent, name: 'browser_chat_inbox', input: args };
+  assert.deepEqual(explicit, { ...request, signal: cancellation.signal });
+  assert.deepEqual(implicit, { ...request, input: {}, signal: implicit.signal });
+  assert.ok(implicit.signal instanceof AbortSignal);
+  assert.equal(implicit.signal.aborted, false);
+  assert.notEqual(implicit.signal, cancellation.signal);
 });

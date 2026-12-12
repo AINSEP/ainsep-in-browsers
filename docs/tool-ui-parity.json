@@ -121,11 +121,11 @@
   },
   {
     "tool": "browser_element",
-    "ui": "Look at the control and its state directly, or choose Inspect in the sidebar for its role and label. Hover over a link to see its destination in the browser."
+    "ui": "Look at the control and its state directly, or choose Inspect in the sidebar for its role and label. Hover over a link to see its destination in the browser. Reopen Inspect to refresh the outline after navigating or when a control changes."
   },
   {
     "tool": "browser_wait",
-    "ui": "Watch the page for the control or text to appear or disappear. Use Find in page to check whether known text is present."
+    "ui": "Watch the page for the control or text to appear, disappear or become enabled. Use Find in page for known text, the address bar for a navigation, the Downloads view for a file, and the Network developer tools for request activity."
   },
   {
     "tool": "browser_verify",
@@ -137,7 +137,7 @@
   },
   {
     "tool": "browser_tab",
-    "ui": "Open a link in a new tab, select an existing shared tab in the tab strip, or close it with the tab's close button."
+    "ui": "Open a page in a new tab, switch to a page-opened tab or popup window, and share it in the sidebar. Select tabs in the tab strip and close the selected tab with its close button."
   },
   {
     "tool": "browser_dialog",

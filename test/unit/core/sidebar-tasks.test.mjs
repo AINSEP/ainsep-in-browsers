@@ -245,10 +245,13 @@ test('restoration reconciles a terminal history write and retries unfinished fin
 test('restoration shows a finished transcript without starting a new run', async (t) => {
   const messages = [{ role: 'assistant', text: 'Finished reply' }];
   const { open, controller } = fixture(t, { ainsepSidebarTasks: { 7: { messages, history: [] } } });
-  const { tasks } = open();
+  const fetch = t.mock.fn();
+  const { tasks } = open(fetch);
   await tasks.restore();
   assert.deepEqual(tasks.state(7).messages, messages);
+  assert.equal(tasks.runningCount(), 0);
   assert.equal(controller.connect.mock.callCount(), 0);
+  assert.equal(fetch.mock.callCount(), 0, 'restoring a finished transcript sends no model requests');
 });
 
 test('Stop during startup cancels the reserved task before dispatch and alarms do not pick it up early', async (t) => {
@@ -311,4 +314,73 @@ test('steps appear during the run and history storage failure cannot interrupt a
   assert.equal(finished.outcome, 'completed');
   assert.equal(finished.steps.length, 2);
   assert.equal(controller.call.mock.callCount(), 2);
+});
+
+test('a history write failure stops the running indicator and retries the terminal record without rerunning the model', async (t) => {
+  const { open, storage } = fixture(t);
+  const response = Promise.withResolvers();
+  const fetch = t.mock.fn(() => response.promise);
+  const { tasks, history } = open(fetch);
+  await tasks.restore();
+  await tasks.start(input);
+  storage.local.set.mock.mockImplementationOnce(async () => {
+    throw new Error('History is temporarily unavailable');
+  });
+  response.resolve(reply('Finished once'));
+  await setImmediate();
+  assert.equal(tasks.state(7).running, false);
+  assert.equal(tasks.runningCount(), 0);
+  await tasks.onAlarm(alarm);
+  await setImmediate();
+  assert.equal((await history.list())[0].result, 'Finished once');
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
+test('a failed final session write is retried without reopening the task or duplicating the reply', async (t) => {
+  const { open, storage, onIdle } = fixture(t);
+  const response = Promise.withResolvers();
+  const fetch = t.mock.fn(() => response.promise);
+  const { tasks, history } = open(fetch);
+  await tasks.restore();
+  const other = { role: 'user', text: 'Another window' };
+  await tasks.append(8, other);
+  await tasks.start(input);
+  const write = storage.session.set;
+  let failed = false;
+  storage.session.set = async (items) => {
+    if (!items[key][7]?.run && !failed) {
+      failed = true;
+      throw new Error('Terminal session write failed');
+    }
+    await write(items);
+  };
+  response.resolve(reply('Finished once'));
+  await setImmediate();
+  assert.equal(failed, true);
+  assert.equal(tasks.state(7).running, false);
+  await tasks.onAlarm(alarm);
+  await setImmediate();
+  assert.equal(storage.session.values[key][7].run, undefined);
+  assert.equal(storage.session.values[key][7].messages.filter(({ role }) => role === 'assistant').length, 1);
+  assert.deepEqual(storage.session.values[key][8].messages, [other]);
+  assert.equal((await history.list())[0].result, 'Finished once');
+  assert.equal(onIdle.mock.callCount(), 1);
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
+test('an append rejected by storage leaves no reply to duplicate when retried', async (t) => {
+  const { open, storage } = fixture(t);
+  const { tasks } = open();
+  const entry = { role: 'assistant', agent: 'Fixture agent', text: 'Just once' };
+  const saved = Promise.withResolvers();
+  storage.session.set.mock.mockImplementationOnce(() => saved.promise);
+  const append = tasks.append(7, entry);
+  const rejected = assert.rejects(append, /Storage unavailable/);
+  const concurrent = tasks.append(7, { ...entry, text: 'Concurrent reply' });
+  saved.reject(new Error('Storage unavailable'));
+  await Promise.all([rejected, concurrent]);
+  await tasks.append(7, entry);
+  const expected = [{ ...entry, text: 'Concurrent reply' }, entry];
+  assert.deepEqual(tasks.state(7).messages, expected);
+  assert.deepEqual(storage.session.values[key][7].messages, expected);
 });

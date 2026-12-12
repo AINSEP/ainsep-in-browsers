@@ -4,6 +4,7 @@ import test from 'node:test';
 import { createNativeCompanion } from '../../../src/core/native-companion.js';
 import { setup } from '../../fixtures/native-companion.mjs';
 import { bridgeVersion } from '../../../src/protocol/tools.js';
+import { BrowserToolError, toolFailures } from '../../../src/protocol/errors.js';
 
 const enabledKey = 'ainsep-companion-enabled';
 const profileKey = 'ainsep-companion-profile';
@@ -14,6 +15,23 @@ function sayHello(port, confirmsReady = true) {
   port.receive({ type: 'hello', version: bridgeVersion, confirmsReady });
   assert.deepEqual(port.messages[0], { type: 'ready', version: bridgeVersion });
 }
+
+test('the native bridge preserves the message and metadata for a typed controller failure', async (t) => {
+  const { native, events, complete } = setup();
+  t.after(() => native.setEnabled(false));
+  const opening = once(events, 'port');
+  await native.restore();
+  const [port] = await opening;
+  sayHello(port, false);
+  port.receive({ type: 'session-start', owner: 'agent' });
+  port.receive({ type: 'call', owner: 'agent', id: 'read', name: 'browser_snapshot', args: { tabId: 7 } });
+  const message = 'This tab is not shared with your session.';
+  complete(Promise.reject(new BrowserToolError(message, toolFailures.noAccess)));
+  await new Promise(setImmediate);
+  assert.deepEqual(port.messages.at(-1), {
+    type: 'result', id: 'read', error: message, errorDetails: { code: 'NO_ACCESS', retryable: false },
+  });
+});
 
 test('a fresh profile connects automatically and waits for the handshake, releases old sessions, and reconnects', { timeout: 3500 }, async (t) => {
   const { native, settings, events, sessions, changes, calls, complete, checkpoint, alarms } = setup();
@@ -50,7 +68,7 @@ test('a fresh profile connects automatically and waits for the handshake, releas
   await Promise.resolve();
   assert.equal(first.messages.length, 1, 'no result is sent down the defunct port');
   assert.equal(second.messages.length, 1, 'no prior call is replayed on the new connection');
-  assert.ok(changes.includes('Connecting…'));
+  assert.deepEqual(changes.slice(-3), ['Disconnected', 'Connecting…', 'Connected']);
   first.receive({ type: 'session-start', owner: 'stale' });
   assert.equal(sessions.size, 0);
 
@@ -229,6 +247,9 @@ test('alarm failures are reported and do not stop a fresh startup from reaching 
   t.after(() => native.setEnabled(false));
   await native.start();
   await new Promise(setImmediate);
+  assert.deepEqual(ports.map(({ name }) => name), ['com.ainsep.browser']);
+  sayHello(ports[0], false);
+  assert.equal(native.status, 'Connected', 'alarm errors do not block the host handshake');
   ports[0].disconnect();
   await native.setEnabled(false);
   await new Promise(setImmediate);
@@ -521,4 +542,29 @@ test('a failed session stop write clears a broken connection', async (t) => {
   native.stopClient('agent:first');
   assert.equal(native.status, 'Disconnected');
   assert.equal(sessions.size, 0);
+});
+
+test('Disconnect keeps the live connection and allows a retry when saving the preference fails', async () => {
+  const key = 'ainsep-companion-enabled';
+  let fail = true;
+  const { native, ports, settings, events } = setup({ [key]: true }, {
+    async set() {
+      if (fail) throw new Error('Preference storage unavailable');
+    },
+  });
+  const opened = once(events, 'port');
+  await native.restore();
+  await opened;
+  sayHello(ports[0], false);
+  assert.equal(native.status, 'Connected');
+  await assert.rejects(native.setEnabled(false), /Preference storage unavailable/);
+  assert.equal(native.status, 'Connected');
+  assert.equal(native.enabled, true);
+  assert.equal(ports[0].disconnected, false);
+  assert.equal(settings[key], true);
+  fail = false;
+  await native.setEnabled(false);
+  assert.equal(settings[key], false);
+  assert.equal(native.status, 'Disconnected');
+  assert.equal(ports[0].disconnected, true);
 });

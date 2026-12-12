@@ -140,7 +140,7 @@ test('frame changes preserve grants for the same documents and skip released tab
   const onChange = t.mock.fn();
   const { controller, root, child } = await controllerFixture(t, {}, { onChange });
   const [frame] = await controller.embeddedFrames(tabId);
-  await controller.shareEmbedded({ ...frame, tabId, enabled: true });
+  await controller.shareEmbedded({ ...frame, tabId, owner, enabled: true });
 
   for (const { frameId, documentId } of [root, child]) {
     controller.frameChanged({ tabId, frameId, documentId });

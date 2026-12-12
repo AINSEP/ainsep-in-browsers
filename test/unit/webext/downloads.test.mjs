@@ -52,3 +52,56 @@ test('downloads forward the save policy and normalize change and search results'
     'search reports a matching or missing entry and absorbs an unavailable history',
   );
 });
+
+test('completed file data uses the final vendor path and size, never a provisional item', async () => {
+  const completed = { state: 'complete', filename: 'C:\\Downloads\\fixture (1).txt', fileSize: 17 };
+  let item = completed;
+  const port = createDownloadPort({ search: async () => (item ? [item] : []) });
+  assert.deepEqual(await port.readCompletedFile(7), {
+    path: completed.filename,
+    filename: 'fixture (1).txt',
+    bytes: 17,
+  });
+  assert.deepEqual(await port.readDownload(7), {
+    state: 'complete',
+    path: completed.filename,
+    filename: 'fixture (1).txt',
+    bytes: 17,
+  });
+  item = { ...completed, state: 'in_progress' };
+  assert.deepEqual(await port.readDownload(7), { state: 'in_progress' });
+  item = undefined;
+  assert.deepEqual(await port.readDownload(7), { state: undefined });
+  for (const value of [
+    undefined,
+    { ...completed, state: 'in_progress' },
+    { ...completed, filename: '' },
+    { ...completed, fileSize: undefined },
+    { ...completed, fileSize: -1 },
+  ]) {
+    item = value;
+    await assert.rejects(port.readCompletedFile(7), /final path and size for download 7/);
+  }
+});
+
+test('completed download sizes accept the exact safe integer boundaries', async () => {
+  const filename = '/downloads/fixture.pdf';
+  for (const [size, accepted] of [
+    [-1, false],
+    [0, true],
+    [1, true],
+    [1.5, false],
+    [Number.MAX_SAFE_INTEGER, true],
+    [Number.MAX_SAFE_INTEGER + 1, false],
+    [Infinity, false],
+    ['1', false],
+  ]) {
+    const port = createDownloadPort({ search: async () => [{ state: 'complete', filename, fileSize: size }] });
+    if (accepted) {
+      assert.deepEqual(await port.readCompletedFile(7), { path: filename, filename: 'fixture.pdf', bytes: size });
+    } else
+      await assert.rejects(port.readCompletedFile(7), {
+        message: 'Could not read the final path and size for download 7.',
+      });
+  }
+});

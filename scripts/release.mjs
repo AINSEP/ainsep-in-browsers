@@ -10,20 +10,15 @@ import { copyFiles, epoch, extensionPaths, runtimePaths, writeExtension } from '
 import { verifyPackageImports } from './build-imports.mjs';
 import { extensionPath, generateManifest, readBuildMetadata, verifyToolsVersion } from './build-manifest.mjs';
 
+import { runAsEntryPoint } from './cli-entry.mjs';
+
 const root = fileURLToPath(new URL('..', import.meta.url));
 const extension = join(root, extensionPath);
 const companion = join(extension, 'companion');
 const agentPlugin = join(root, 'agent-plugin', 'ainsep-browser');
 const dist = join(root, 'dist/release');
-const smoke = process.argv.includes('--smoke');
-const smokeFirefox = process.argv.includes('--smoke-firefox');
-const testChromium = smoke ? await selectTestChromium() : undefined;
-const { version } = await readBuildMetadata(root);
-const [manifest, firefoxManifest] = await Promise.all([
-  generateManifest(extension, 'chrome', { version }),
-  generateManifest(extension, 'firefox', { version }),
-]);
-
+const sharedName = 'ainsep-shared-installer.tar.gz';
+const sharedChecksum = sharedName + '.sha256';
 async function normalizeDirectories(directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     if (entry.isDirectory()) await normalizeDirectories(join(directory, entry.name));
@@ -65,7 +60,7 @@ async function sharedArchive(staging, { portable, chromeZip, firefoxZip, entries
   await writeFile(join(staging, sharedChecksum), `${digest}  ${sharedName}\n`);
 }
 
-async function smokeArchives(staging, storeName, localName) {
+async function smokeArchives(staging, { storeName, localName, testChromium }) {
   const installed = join(staging, 'Unpacked Chrome extension');
   const portable = join(staging, 'Unpacked portable companion');
   run('unzip', ['-q', join(staging, storeName), '-d', installed], { cwd: staging });
@@ -78,11 +73,6 @@ async function smokeArchives(staging, storeName, localName) {
   });
 }
 
-const extensionFiles = await extensionPaths(extension);
-const companionFiles = await runtimePaths(companion, new Set(['.mjs', '.js', '.json']));
-if (!companionFiles.includes('ainsep.mjs')) {
-  throw new Error('The portable companion is missing its entry point.');
-}
 const agentPluginFiles = ['plugin.json', 'mcp.json', 'launch-mcp.mjs', 'skills/ainsep-browser/SKILL.md'];
 const portablePluginFiles = [
   'agent-plugin/README.md',
@@ -92,16 +82,21 @@ const portablePluginFiles = [
   ...agentPluginFiles.map((file) => `agent-plugin/ainsep-browser/${file}`),
 ];
 
-const staging = await mkdtemp(join(tmpdir(), 'ainsep-release-'));
-const storeName = `ainsep-in-browsers-${version}-chrome.zip`;
-const firefoxName = `ainsep-in-browsers-${version}-firefox.xpi`;
-const agentPluginName = `ainsep-in-browsers-${version}-agent-plugin.zip`;
-const localName = `ainsep-in-browsers-${version}-portable.zip`;
-const checksumName = `ainsep-in-browsers-${version}.sha256`;
-const sharedName = 'ainsep-shared-installer.tar.gz';
-const sharedChecksum = sharedName + '.sha256';
+async function packageInputs() {
+  const { version } = await readBuildMetadata(root);
+  const [manifest, firefoxManifest, extensionFiles, companionFiles] = await Promise.all([
+    generateManifest(extension, 'chrome', { version }),
+    generateManifest(extension, 'firefox', { version }),
+    extensionPaths(extension),
+    runtimePaths(companion, new Set(['.mjs', '.js', '.json'])),
+  ]);
+  if (!companionFiles.includes('ainsep.mjs')) {
+    throw new Error('The portable companion is missing its entry point.');
+  }
+  return { version, manifest, firefoxManifest, extensionFiles, companionFiles };
+}
 
-try {
+async function stagePackages(staging, { version, extensionFiles, companionFiles, manifest, firefoxManifest }) {
   const store = join(staging, 'store');
   const firefox = join(staging, 'firefox');
   const agent = join(staging, 'agent');
@@ -137,26 +132,12 @@ try {
   if (extensionFiles.includes('protocol/tools.js')) {
     await verifyToolsVersion(extension, version);
   }
-  const packages = [[store, storeName], [firefox, firefoxName], [agent, agentPluginName], [local, localName]];
-  const checksums = await Promise.all(packages.map(([directory, name]) => archive(staging, directory, name)));
-  await writeFile(join(staging, checksumName), checksums.join('\n') + '\n');
-  await sharedArchive(staging, {
-    portable: local,
-    chromeZip: storeName,
-    firefoxZip: firefoxName,
-    entries: [
-      'package.json',
-      'src/package.json',
-      ...companionFiles.map((file) => `src/companion/${file}`),
-      ...extensionFiles.filter((file) => file.startsWith('protocol/')).map((file) => `src/${file}`),
-    ],
-  });
-  if (smoke) await smokeArchives(staging, storeName, localName);
-  if (smokeFirefox) {
-    run(process.execPath, [join(root, 'test/e2e/firefox-smoke.mjs'), join(staging, localName)], { cwd: root });
-  }
+  return { store, firefox, agent, local };
+}
+
+async function publish(staging, files) {
   await mkdir(dist, { recursive: true });
-  for (const file of [...packages.map(([, name]) => name), checksumName, sharedName, sharedChecksum]) {
+  for (const file of files) {
     const temporary = join(dist, '.' + file + '.' + process.pid + '.tmp');
     try {
       await copyFile(join(staging, file), temporary);
@@ -166,6 +147,42 @@ try {
     }
     console.log(join(dist, file));
   }
-} finally {
-  await rm(staging, { recursive: true, force: true });
 }
+
+async function main(args) {
+  const smoke = args.includes('--smoke');
+  const testChromium = smoke ? await selectTestChromium() : undefined;
+  const inputs = await packageInputs();
+  const prefix = `ainsep-in-browsers-${inputs.version}`;
+  const storeName = `${prefix}-chrome.zip`;
+  const firefoxName = `${prefix}-firefox.xpi`;
+  const localName = `${prefix}-portable.zip`;
+  const checksumName = `${prefix}.sha256`;
+  const staging = await mkdtemp(join(tmpdir(), 'ainsep-release-'));
+  try {
+    const { store, firefox, agent, local } = await stagePackages(staging, inputs);
+    const packages = [[store, storeName], [firefox, firefoxName], [agent, `${prefix}-agent-plugin.zip`], [local, localName]];
+    const checksums = await Promise.all(packages.map(([directory, name]) => archive(staging, directory, name)));
+    await writeFile(join(staging, checksumName), checksums.join('\n') + '\n');
+    await sharedArchive(staging, {
+      portable: local,
+      chromeZip: storeName,
+      firefoxZip: firefoxName,
+      entries: [
+        'package.json',
+        'src/package.json',
+        ...inputs.companionFiles.map((file) => `src/companion/${file}`),
+        ...inputs.extensionFiles.filter((file) => file.startsWith('protocol/')).map((file) => `src/${file}`),
+      ],
+    });
+    if (smoke) await smokeArchives(staging, { storeName, localName, testChromium });
+    if (args.includes('--smoke-firefox')) {
+      run(process.execPath, [join(root, 'test/e2e/firefox-smoke.mjs'), join(staging, localName)], { cwd: root });
+    }
+    await publish(staging, [...packages.map(([, name]) => name), checksumName, sharedName, sharedChecksum]);
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
+}
+
+await runAsEntryPoint(import.meta.url, main);
