@@ -7,11 +7,11 @@ export function toolContent(name, result) {
   return result.structuredContent;
 }
 
-function bindMcp(child, wire, runtime) {
+function bindMcp(child, wire, { runtime, mcpTimeout }) {
   // A missing MCP reply should fail before the scenario deadline.
   const rpc = createRpc((message) => child.stdin.write(wire.encodeMessage({ ...message, jsonrpc: '2.0' })), {
     signal: runtime.signal,
-    timeout: 45_000,
+    timeout: mcpTimeout ?? 45_000,
   });
   child.stdin.on('error', (error) => rpc.close(error.message));
   child.on('exit', (code, signal) => rpc.close(`The MCP server exited (${signal ?? code}).`));
@@ -27,10 +27,11 @@ export async function startMcp(session, { entry, target, profile, version }) {
   const args = [entry, 'mcp', '--browser', target];
   if (profile) args.push('--profile', profile);
   const child = runtime.launch(process.execPath, args, {
-    env: { ...process.env, AINSEP_SOCKET_DIR: socketDir },
+    ...session.childOptions,
+    env: { ...(session.childOptions?.env ?? process.env), AINSEP_SOCKET_DIR: socketDir },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
-  const send = bindMcp(child, packageFiles.wire, runtime);
+  const send = bindMcp(child, packageFiles.wire, session);
   await waitForSpawn(child, runtime.signal);
   const protocolVersion = '2025-11-25';
   const initialized = await send('initialize', {

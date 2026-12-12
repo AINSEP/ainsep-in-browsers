@@ -10,11 +10,11 @@ import { copyExtension } from './package.mjs';
 
 const adapters = { chrome: startChrome, firefox: startFirefox };
 
-async function connectBrowser(options) {
+export async function connectBrowser(options) {
   const { browser, packageFiles, runtime, scratch, scenario } = options;
   const profile = join(scratch, 'profile');
   const extension = join(scratch, 'extension');
-  const nativeLog = join(scratch, 'native.stderr');
+  const nativeLog = options.discardNativeLog ? '/dev/null' : join(scratch, 'native.stderr');
   const nativePidFile = browser === 'firefox' ? join(scratch, 'native-host.pid') : undefined;
   await mkdir(profile);
   const manifest = await copyExtension(packageFiles, browser, extension);

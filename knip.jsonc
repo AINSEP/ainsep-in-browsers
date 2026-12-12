@@ -18,6 +18,8 @@
     "test/fixtures/*.mjs",
     "test/e2e/{smoke,firefox-smoke,headed-demo,panel-screenshots}.mjs",
     "test/e2e/scenarios/{run,coverage-gate}.mjs",
+    // Manual npm entry and the local plugin and MCP relay loaded by OpenCode.
+    "test/e2e/real-ai/{run,provider-plugin,relay}.mjs",
   ],
   "project": ["{src,apps,scripts,test}/**/*.{js,mjs,cjs}"],
   "prettier": { "config": [".prettierrc.json"] },
