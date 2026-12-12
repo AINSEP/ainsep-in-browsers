@@ -4,11 +4,12 @@ export function createDownloadPort(downloads) {
     onStateChanged: (listen) => downloads?.onChanged?.addListener(({ id, state }) => listen(id, state?.current)),
     async readCompletedFile(id) {
       const [file] = await downloads.search({ id });
-      if (file?.state !== 'complete' || !file.filename || !Number.isSafeInteger(file.fileSize) || file.fileSize < 0)
-        throw new Error(`Could not read the final path and size for download ${id}.`);
-      const path = file.filename;
-      // WebExtensions supplies an absolute path with the host OS's separator.
-      return { path, filename: path.split(/[\\/]/).at(-1), bytes: file.fileSize };
+      return completedFile(file, id);
+    },
+    async readDownload(id) {
+      const [file] = await downloads.search({ id });
+      const state = file?.state;
+      return state === 'complete' ? { state, ...completedFile(file, id) } : { state };
     },
     readState(id, listen) {
       // A short file may finish before its download ID reaches the background.
@@ -18,4 +19,12 @@ export function createDownloadPort(downloads) {
         .catch(() => {});
     },
   };
+}
+
+function completedFile(file, id) {
+  if (file?.state !== 'complete' || !file.filename || !Number.isSafeInteger(file.fileSize) || file.fileSize < 0)
+    throw new Error(`Could not read the final path and size for download ${id}.`);
+  const path = file.filename;
+  // WebExtensions supplies an absolute path with the host OS's separator.
+  return { path, filename: path.split(/[\\/]/).at(-1), bytes: file.fileSize };
 }

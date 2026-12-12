@@ -35,7 +35,7 @@ const required = {
     'pageText',
     'resizeWindow',
   ],
-  files: ['download'],
+  files: ['download', 'readDownload'],
   nativeChannel: ['connect'],
   panelChannel: ['connect'],
   alarms: ['create', 'get', 'clear'],
@@ -51,12 +51,87 @@ const required = {
     'onTabReplaced',
     'onTabUpdated',
     'onTabActivated',
+    'onPopupOpened',
     'onNavigationCommitted',
     'onNavigationCompleted',
     'onPermissionRemoved',
     'onRecordedStep',
   ],
 };
+
+test('both browser profiles expose popup discovery and adoption with browser-reported opener identity', () => {
+  for (const [browser, createPorts] of [
+    ['chrome', createChromePorts],
+    ['firefox', createFirefoxPorts],
+  ]) {
+    const handlers = new Map();
+    const { api } = fakeApi(browser, (name, listener) => handlers.set(name, listener));
+    const { events, capabilities } = createPorts(api);
+    const { action, popupTabId } = capabilities.tools().find(({ name }) => name === 'browser_tab')
+      .inputSchema.properties;
+    assert.deepEqual(action.enum, ['open', 'focus', 'close', 'list_popups', 'adopt_popup']);
+    assert.deepEqual(popupTabId, { type: 'integer', minimum: 1 });
+    const list = { action: 'list_popups', tabId: 7 };
+    const adopt = { action: 'adopt_popup', tabId: 7, popupTabId: 8 };
+    assert.deepEqual(capabilities.validateCall('browser_tab', list), list);
+    assert.deepEqual(capabilities.validateCall('browser_tab', adopt), adopt);
+    assert.throws(() => capabilities.validateCall('browser_tab', { ...list, popupTabId: 8 }), /Provide popupTabId/);
+    assert.throws(
+      () => capabilities.validateCall('browser_tab', { ...adopt, popupTabId: undefined }),
+      /Invalid popupTabId/,
+    );
+    assert.throws(
+      () => capabilities.validateCall('browser_tab', { ...list, action: 'adopt_popup' }),
+      /Provide popupTabId/,
+    );
+    const observed = [];
+    events.onPopupOpened((target) => observed.push(target));
+    handlers.get('webNavigation.onCreatedNavigationTarget')({ sourceTabId: 7, tabId: 8, url: 'https://fixture.test' });
+    assert.deepEqual(observed, [{ openerTabId: 7, tabId: 8 }]);
+  }
+});
+
+test('both browser profiles publish the same stable tool error codes and retry guidance', () => {
+  for (const [browser, createPorts] of [
+    ['chrome', createChromePorts],
+    ['firefox', createFirefoxPorts],
+  ]) {
+    const { api } = fakeApi(browser);
+    assert.deepEqual(createPorts(api).capabilities.toolFailures, {
+      staleRef: { code: 'STALE_REF', retryable: true },
+      navigation: { code: 'NAVIGATION_CHANGED', retryable: false },
+      noAccess: { code: 'NO_ACCESS', retryable: false },
+      timeout: { code: 'TIMEOUT', retryable: false },
+      tabClosed: { code: 'TAB_CLOSED', retryable: false },
+    });
+  }
+});
+
+test('both browser profiles support element, navigation and tracked download waits', () => {
+  for (const [browser, createPorts] of [
+    ['chrome', createChromePorts],
+    ['firefox', createFirefoxPorts],
+  ]) {
+    const { api } = fakeApi(browser);
+    const { files, capabilities } = createPorts(api);
+    const tools = new Map(capabilities.tools().map((tool) => [tool.name, tool.inputSchema.properties]));
+    assert.equal(typeof files.readDownload, 'function');
+    const wait = tools.get('browser_wait');
+    assert.deepEqual(wait.downloadId, { type: 'integer', minimum: 0 });
+    for (const input of [
+      { tabId: 7, selector: '#ready', until: 'visible', frameId: 0 },
+      { tabId: 7, until: 'navigation_committed', url: 'https://fixture.test/ready' },
+      { tabId: 7, until: 'download_complete', downloadId: 0 },
+      { tabId: 7, until: 'network_idle', timeoutMs: 100 },
+    ]) {
+      assert.ok(wait.until.enum.includes(input.until));
+      assert.deepEqual(capabilities.validateCall('browser_wait', input), input);
+    }
+    const download = { tabId: 7, url: 'https://fixture.test/report', startOnly: true };
+    assert.equal(tools.get('browser_download').startOnly.type, 'boolean');
+    assert.deepEqual(capabilities.validateCall('browser_download', download), download);
+  }
+});
 
 function verifyRequired(ports) {
   for (const [port, methods] of Object.entries(required)) {

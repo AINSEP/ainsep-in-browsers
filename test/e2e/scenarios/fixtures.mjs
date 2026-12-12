@@ -178,6 +178,17 @@ const delayedLink = `<title>AINSEP delayed link fixture</title>
     };
   </script>`;
 
+const popupOpener = `<title>AINSEP popup opener</title>
+  <button id="open-popup" type="button">Open popup fixture</button>
+  <a id="open-tab" href="/next" target="_blank" rel="opener">Open fixture in a new tab</a>
+  <script>
+    document.querySelector('#open-popup').onclick = () => {
+      const target = new URL('/popup-target', location.href);
+      target.hostname = 'localhost';
+      window.open(target, 'fixture-popup', 'popup,width=520,height=420');
+    };
+  </script>`;
+
 const toolInput = `<title>Tool input fixture</title><h1>Fixture input controls</h1>
   <p><label>Delivery <select><option value="slow">Standard</option><option value="fast">Express</option></select></label></p>
   <p><label>Updates <input type="checkbox" id="updates"></label></p>
@@ -202,6 +213,12 @@ const toolInput = `<title>Tool input fixture</title><h1>Fixture input controls</
 export const downloadContent = 'AINSEP controlled fixture bytes';
 
 const pages = new Map([
+  ['/popup-opener', popupOpener],
+  ['/popup-target', home],
+  [
+    '/wait-conditions',
+    '<title>AINSEP wait fixture</title><button id="late-control" hidden disabled>Late control</button><a href="/next">Navigate</a>',
+  ],
   ['/tool-input', toolInput],
   ['/delayed-link', delayedLink],
   ['/', home],

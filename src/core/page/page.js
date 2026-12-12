@@ -660,6 +660,21 @@ export function operateOnDocument(operation) {
     return { matches };
   }
 
+  function verifySelector() {
+    let elements;
+    try {
+      elements = document.querySelectorAll(operation.selector);
+    } catch {
+      return { error: 'Invalid CSS selector.' };
+    }
+    if (elements.length > 1) return { error: 'CSS selector matched multiple elements. Choose a unique selector.' };
+    const [element] = elements;
+    const shown = Boolean(element && visible(element));
+    if (operation.condition === 'hidden') return { matched: !shown };
+    if (operation.condition === 'visible') return { matched: shown };
+    return { matched: shown && !disabled(element) };
+  }
+
   function selectorDescription(element) {
     const tag = element.localName;
     if (sensitive(element) || closestComposed(element, privateText)) return { tag, label: 'Sensitive field' };
@@ -2124,6 +2139,7 @@ export function operateOnDocument(operation) {
     ['wait-probe', findText],
     ['extract', extract],
     ['verify-ref', verifyRef],
+    ['verify-selector', verifySelector],
     ['page-metrics', pageMetrics],
     ['read-ref', readRef],
     ['focus-sensitive', focusSensitive],

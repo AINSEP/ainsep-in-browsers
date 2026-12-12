@@ -1,4 +1,5 @@
 import { chatTools } from '../../protocol/capabilities.js';
+import { toolFailures } from '../../protocol/errors.js';
 import { validateCall } from '../../protocol/tools.js';
 import { safeUrl } from '../urls.js';
 import { act, changeTab, history, navigate, scroll } from './actions.js';
@@ -9,6 +10,7 @@ import { evaluate, readConsole, readNetwork } from './devtools.js';
 import { keyboardInput, mouseInput } from './input-tools.js';
 import { exportPage, manageDialog, movePointer, pointAtPicture, pressNative, screenshot } from './native-tools.js';
 import { pageText, resize } from './page-tools.js';
+import { popupAction } from './popups.js';
 import { extract, find, pageMetrics, readElement, snapshot, verify, waitForPage } from './reads.js';
 import { assertNoObservedDialog } from './scopes.js';
 import { resolveSelector } from './selectors.js';
@@ -36,7 +38,10 @@ const tabTools = Object.freeze({
   browser_wait: waitForPage,
   browser_verify: verify,
   browser_page_metrics: pageMetrics,
-  browser_tab: changeTab,
+  browser_tab: (context, owner, request) =>
+    ['list_popups', 'adopt_popup'].includes(request.input.action)
+      ? popupAction(context, owner, request)
+      : changeTab(context, owner, request),
   browser_evaluate: evaluate,
   browser_console: readConsole,
   browser_network: readNetwork,
@@ -73,7 +78,7 @@ export async function call(
 function callReadyTool(context, owner, request) {
   const { name, input } = request;
   if (name === 'browser_history' && input.action === 'list_tasks') return savedTasks(context.taskHistory);
-  if (!input.selector) noteAgentStep(context, owner, request);
+  if (!input.selector || name === 'browser_wait') noteAgentStep(context, owner, request);
   if (serviceTools.has(name))
     return withAgentGlowActivity(context, { tabId: input.tabId, owner }, () => callService(context, owner, request));
   return dispatchCall(context, owner, request);
@@ -159,7 +164,8 @@ async function listTabs(context, owner) {
 async function callOnTab(context, owner, request) {
   const { name, input } = request;
   const state = context.tabs.get(input.tabId);
-  if (state?.owner === owner && state.handoff)
+  const ownedState = state?.owner === owner ? state : undefined;
+  if (ownedState?.handoff)
     throw new Error(
       'The tab is waiting for you to resume it in the sidebar. Use browser_handoff wait to continue after takeover.',
     );
@@ -174,14 +180,24 @@ async function callOnTab(context, owner, request) {
   claimTab(context, input);
   try {
     return await withAgentGlowActivity(context, scope, () => dispatchTargetedTool(context, owner, request));
+  } catch (error) {
+    throw annotateTabFailure(error, ownedState);
   } finally {
     context.busy.delete(input.tabId);
   }
 }
 
+function annotateTabFailure(error, state) {
+  if (state?.closed) error.failure = toolFailures.tabClosed;
+  else if (error.message === 'The page changed. Take a fresh snapshot.') error.failure = toolFailures.navigation;
+  else if (error.name === 'PageOperationError' && error.message.endsWith('Take a fresh snapshot.'))
+    error.failure = toolFailures.staleRef;
+  return error;
+}
+
 async function dispatchTargetedTool(context, owner, request) {
   const { name, input } = request;
-  if (!input.selector) return dispatchTabTool(context, owner, request);
+  if (!input.selector || name === 'browser_wait') return dispatchTabTool(context, owner, request);
   const match = await resolveSelector(context, owner, request);
   noteAgentStep(context, owner, { name, input: { ...input, ref: match.ref } });
   if (name === 'browser_find') {

@@ -2,6 +2,7 @@ import net from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import { fitsMessage, fitToolReply } from '../protocol/replies.js';
+import { readToolFailure } from '../protocol/errors.js';
 import { ainsepVersion } from '../protocol/tools.js';
 import { companionTools, platformTools, validatePlatformCall } from '../protocol/capabilities.js';
 import { validateProfileAlias } from '../protocol/profile.js';
@@ -40,7 +41,7 @@ function receiveToolResult(message, { pending, channel, send, toolError }) {
   if (!item || item.channel !== channel) return;
   pending.delete(message.id);
   if (message.error) {
-    toolError(item.id, message.error);
+    toolError(item.id, message.error, readToolFailure(message.errorDetails));
     return;
   }
   const reply = formatToolReply(item.id, message.result);
@@ -232,7 +233,9 @@ export function serveMcp({ input = process.stdin, output = process.stdout, profi
   const write = (message) => output.write(encodeMessage({ jsonrpc: '2.0', ...message }));
   const send = (id, result) => write({ id, result });
   const error = (id, code, message) => output.write(encodeMessage({ jsonrpc: '2.0', id, error: { code, message } }));
-  const toolError = (id, text) => send(id, { isError: true, content: [{ type: 'text', text }] });
+  const toolError = (id, text, details) => send(id, {
+    isError: true, content: [{ type: 'text', text }], ...(details && { structuredContent: details }),
+  });
 
   const respond = (id, metadata) => send(id, { content: [{ type: 'text', text: JSON.stringify(metadata) }], structuredContent: metadata });
   const routing = createRouting({ browser, profile: validateProfileAlias(profile), socket, socketDirectory },

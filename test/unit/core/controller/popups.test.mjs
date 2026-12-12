@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import { controllerFixture, origin, owner, tabId } from './fixture.mjs';
+
+const popupTabId = 21;
+const popupUrl = 'https://popup.test/report';
+const popup = { id: popupTabId, url: popupUrl + '?private=1#secret', windowId: 2 };
+
+async function popupFixture(t) {
+  const { browser, controller, call, panel, tab } = await controllerFixture(t, {}, { reviewActions: false });
+  const pages = new Map([
+    [tabId, tab],
+    [popupTabId, popup],
+  ]);
+  browser.tab = async (id) => {
+    if (!pages.has(id)) throw new Error('Tab closed');
+    return pages.get(id);
+  };
+  browser.closeTab = t.mock.fn(async (id) => {
+    pages.delete(id);
+    controller.tabClosed(id);
+  });
+  const list = (signal) => call('browser_tab', { action: 'list_popups' }, signal);
+  const adopt = (id = popupTabId, signal) => call('browser_tab', { action: 'adopt_popup', popupTabId: id }, signal);
+  const report = (openerTabId = tabId, id = popupTabId) => controller.popupOpened({ openerTabId, tabId: id });
+  return { browser, controller, pages, call, panel, list, adopt, report };
+}
+
+test('discover only targets from the shared opener and close only the adopted tab', async (t) => {
+  const { browser, pages, call, panel, list, adopt, report } = await popupFixture(t);
+  const unrelated = { ...popup, id: popupTabId + 1 };
+  pages.set(unrelated.id, unrelated);
+  report(unrelated.id, popupTabId);
+  report(unrelated.id, unrelated.id);
+  assert.deepEqual(await list(), { tabId, popups: [], untrustedPageContent: true });
+  await assert.rejects(adopt(unrelated.id), { message: 'This popup was not opened by the shared tab.' });
+
+  report();
+  assert.deepEqual((await list()).popups, [{ tabId: popupTabId, url: popupUrl, windowId: 2, shared: false }]);
+  await assert.rejects(call('browser_tab', { tabId: popupTabId, action: 'close' }), /not shared with your session/);
+  const receipt = { tabId: popupTabId, url: popupUrl, shared: true };
+  assert.deepEqual(await adopt(), receipt);
+  assert.deepEqual(await adopt(), receipt);
+  assert.deepEqual((await list()).popups, [{ ...receipt, windowId: 2 }]);
+  assert.deepEqual(panel().approvals, []);
+  assert.deepEqual(await call('browser_tab', { tabId: popupTabId, action: 'close' }), {
+    tabId: popupTabId,
+    disposed: true,
+  });
+  assert.deepEqual(
+    browser.closeTab.mock.calls.map(({ arguments: args }) => args),
+    [[popupTabId]],
+  );
+  assert.deepEqual([...pages.keys()], [tabId, unrelated.id]);
+  assert.deepEqual((await list()).popups, []);
+});
+
+test('a separate owner keeps the popup and an unreadable target is omitted', async (t) => {
+  const { controller, pages, list, adopt, report } = await popupFixture(t);
+  report();
+  const other = 'other';
+  controller.connect(other, 'Other session');
+  await controller.share({ owner: other, panel: other, tabId: popupTabId, origin: new URL(popupUrl).origin });
+  await assert.rejects(adopt(), /The popup could not be shared/);
+  assert.deepEqual((await list()).popups, [{ tabId: popupTabId, url: popupUrl, windowId: 2, shared: false }]);
+  assert.deepEqual((await controller.call(other, 'browser_list_tabs')).tabs, [{ tabId: popupTabId, url: popupUrl }]);
+  pages.delete(popupTabId);
+  assert.deepEqual((await list()).popups, []);
+});
+
+function delayLookup(browser) {
+  const lookup = browser.tab;
+  const { promise, resolve } = Promise.withResolvers();
+  browser.tab = (id) => (id === popupTabId ? promise : lookup(id));
+  return () => resolve(popup);
+}
+
+test('listing excludes a target closed during lookup and exits on cancellation', async (t) => {
+  const { browser, controller, list, report } = await popupFixture(t);
+  report();
+  const finish = delayLookup(browser);
+  const pending = list();
+  await setImmediate();
+  controller.tabClosed(popupTabId);
+  finish();
+  assert.deepEqual((await pending).popups, []);
+
+  report();
+  const abort = new AbortController();
+  const finishSecond = delayLookup(browser);
+  const cancelled = list(abort.signal);
+  await setImmediate();
+  abort.abort(new Error('Cancelled listing'));
+  finishSecond();
+  await assert.rejects(cancelled, { message: 'Cancelled listing' });
+});
+
+test('adoption rechecks both tabs and cancellation before committing ownership', async (t) => {
+  for (const ending of ['closed', 'released', 'stopped', 'cancelled']) {
+    await t.test(ending, async (t) => {
+      const { browser, controller, adopt, report } = await popupFixture(t);
+      report();
+      const finish = delayLookup(browser);
+      const abort = new AbortController();
+      const pending = adopt(popupTabId, abort.signal);
+      await setImmediate();
+      if (ending === 'closed') controller.tabClosed(popupTabId);
+      if (ending === 'released') controller.release(tabId);
+      if (ending === 'stopped') controller.stop();
+      if (ending === 'cancelled') abort.abort(new Error('Cancelled adoption'));
+      finish();
+      const expected = {
+        closed: /The popup could not be shared/,
+        released: /The tab was released/,
+        stopped: /The tab was released/,
+        cancelled: /Cancelled adoption/,
+      };
+      await assert.rejects(pending, expected[ending]);
+      const { tabs } = await controller.call(owner, 'browser_list_tabs');
+      assert.ok(!tabs.some(({ tabId }) => tabId === popupTabId));
+    });
+  }
+});
+
+test('transferring the opener discards targets from its previous share', async (t) => {
+  const { controller, report } = await popupFixture(t);
+  report();
+  const other = 'other';
+  controller.connect(other, 'Other session');
+  await controller.share({ owner: other, panel: other, tabId, origin, transfer: true });
+  const { popups } = await controller.call(other, 'browser_tab', { args: { tabId, action: 'list_popups' } });
+  assert.deepEqual(popups, []);
+});

@@ -117,7 +117,12 @@ test('multi-field form fill continues through stale, guarded, and unconfirmed wr
   assert.equal(result.complete, false);
   assert.deepEqual(result.entries, [
     { field: 1, dispatched: true, verified: true },
-    { field: 2, dispatched: false, error: 'Stale or unknown form reference.' },
+    {
+      field: 2,
+      dispatched: false,
+      error: 'Stale or unknown form reference.',
+      errorDetails: { code: 'STALE_REF', retryable: true },
+    },
     { field: 3, dispatched: false, error: 'Manual entry' },
     { field: 4, dispatched: 'unknown', error: 'Cannot reach page' },
     { field: 5, dispatched: true, verified: false },
