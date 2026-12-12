@@ -65,7 +65,13 @@ test('same version does not rewrite files and a lower package or bridge cannot c
   const installed = await registerBrowser(chrome, { source, bridge: 5 });
   const files = [discovery, chrome.launcher, chrome.manifest];
   const before = await Promise.all(files.map((name) => fs.readFile(name, 'utf8')));
-  const readOnly = { ...fs, rename: () => assert.fail('a no-op cannot replace any file') };
+  const readOnly = {
+    ...fs,
+    rename: (from, to) => {
+      assert.equal(to, join(dirname(discovery), 'install.lock'), 'a no-op cannot replace any installed file');
+      return fs.rename(from, to);
+    },
+  };
   const repeat = await registerBrowser(chrome, { source, fs: readOnly, bridge: 5 });
   assert.deepEqual(repeat, { ...installed, status: 'unchanged' });
   for (const [version, bridge] of [
@@ -118,11 +124,12 @@ test('lock contention waits on the injected clock and never removes someone else
   };
   await assert.rejects(registerBrowsers([], { discovery, source, clock }), /installation is busy/);
   await fs.access(lock);
+  await fs.rmdir(lock);
   const blocked = {
     ...fs,
-    mkdir: async (name, options) => {
-      if (name === lock) throw Object.assign(new Error('denied'), { code: 'EACCES' });
-      return fs.mkdir(name, options);
+    rename: async (from, to) => {
+      if (to === lock) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+      return fs.rename(from, to);
     },
   };
   await assert.rejects(registerBrowsers([], { discovery, source, fs: blocked }), /denied/);
