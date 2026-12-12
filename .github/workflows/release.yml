@@ -9,12 +9,10 @@ permissions:
   contents: read
 
 jobs:
-  release:
-    name: Build and attach shared installer
+  build:
+    name: Verify and build shared installer
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,6 +24,9 @@ jobs:
       - name: Check that the tag matches the package version
         run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
       - run: npm ci
+      - run: npm test
+      - run: npm run lint
+      - run: npm run format:check
       - run: npm run build
       - name: Smoke-test the verified installer archive
         run: |
@@ -33,8 +34,29 @@ jobs:
           export HOME="$RUNNER_TEMP/ainsep-install-home"
           node src/companion/self-install.mjs --archive "$archive" -- --browser firefox
           node src/companion/self-install.mjs --archive "$archive" -- --browser firefox
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shared-installer
+          path: |
+            dist/release/ainsep-shared-installer.tar.gz
+            dist/release/ainsep-shared-installer.tar.gz.sha256
+          if-no-files-found: error
+
+  publish:
+    name: Attach shared installer
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: shared-installer
+          path: dist/release
       - name: Attach the archive and its SHA-256
         env:
+          GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
           archive=dist/release/ainsep-shared-installer.tar.gz
