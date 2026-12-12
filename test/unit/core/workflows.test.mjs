@@ -55,14 +55,20 @@ function fixture(data = {}, { setTimeout, withNotifications = true } = {}) {
   const workflows = createWorkflows({
     browser, alarms,
     storage: { local: {
-      async get(key) { return { [key]: stored[key] }; },
+      async get(key) {
+        if (state.loadError) throw state.loadError;
+        return { [key]: stored[key] };
+      },
       async set(change) {
         if (state.storageError) throw state.storageError;
         await state.beforeStore?.();
         Object.assign(stored, structuredClone(change));
       },
     } },
-    notifications: withNotifications ? { show: (title, text) => notices.push([title, text]) } : undefined,
+    notifications: withNotifications ? { async show(title, text) {
+    if (state.noticeError) throw state.noticeError;
+    notices.push([title, text]);
+  } } : undefined,
   }, { controller, setTimeout, onChange() {} });
   return { workflows, stored, tabs, browser, state, probes, calls, notices, alarmsByName, closed };
 }
@@ -647,4 +653,81 @@ test('a successful in-flight save does not clear a newer recording', async () =>
   await saving;
   assert.equal((await workflows.state()).recording.count, 0);
   assert.equal(stored[storageKey].items[0].steps.length, 1);
+});
+
+test('workflow storage retries the load after a transient read failure', async () => {
+  const item = { id: 'check', kind: 'check', origin, path: '/start', name: 'Check', phrase: 'Found' };
+  const { workflows, state } = fixture({ [storageKey]: { items: [item], paused: true } });
+  state.loadError = new Error('Workflow storage unavailable');
+  await assert.rejects(workflows.state(), /Workflow storage unavailable/);
+  state.loadError = undefined;
+  assert.deepEqual(await workflows.state(), { items: [item], paused: true, running: [], recording: undefined });
+});
+
+test('a failed record-start does not accept steps from that document and can retry it', async () => {
+  const { workflows, browser, probes, tabs } = fixture();
+  await workflows.start({ tabId: 7, panel });
+  const id = probes[0].recordingId;
+  tabs.get(7).url = origin + '/next';
+  const next = { tabId: 7, documentId: 'next', frameId: 0, url: tabs.get(7).url };
+  const run = browser.runInPage;
+  browser.runInPage = async () => { throw new Error('Recording injection failed'); };
+  await assert.rejects(workflows.pageLoaded(next), /Recording injection failed/);
+  const message = { id, action: 'click', role: 'button', label: 'Apply' };
+  const sender = { ...next, tab: tabs.get(7) };
+  const before = (await workflows.state()).recording.count;
+  workflows.receive(message, sender);
+  assert.equal((await workflows.state()).recording.count, before, 'ignore steps from a document that failed to arm');
+  browser.runInPage = run;
+  await workflows.pageLoaded(next);
+  assert.equal(probes.at(-1).documentId, next.documentId);
+  workflows.receive(message, sender);
+  assert.equal((await workflows.state()).recording.count, before + 1, 'accept steps after retry succeeds');
+});
+
+test('a rejected scheduled notification preserves the successful check outcome', async () => {
+  const items = [{ id: 'check', kind: 'check', origin, path: '/start', name: 'Check', phrase: 'Found', minutes: 60 }];
+  const { workflows, state, stored, closed } = fixture({ [storageKey]: { items } });
+  state.noticeError = new Error('Notification unavailable');
+  await assert.rejects(workflows.check('check', { scheduled: true }), /Notification unavailable/);
+  assert.equal(stored[storageKey].items[0].outcome.status, 'Phrase found.');
+  assert.deepEqual((await workflows.state()).running, []);
+  assert.deepEqual(closed, [8]);
+});
+
+test('a record-start that settles after a newer document cannot replace the armed document', async () => {
+  const { workflows, browser, probes, tabs } = fixture();
+  await workflows.start({ tabId: 7, panel });
+  const id = probes[0].recordingId;
+  const entered = Promise.withResolvers();
+  const first = Promise.withResolvers();
+  const run = browser.runInPage;
+  browser.runInPage = async (...args) => {
+    if (args[1] === 'older' && args[2].kind === 'record-start') {
+      entered.resolve();
+      await first.promise;
+    }
+    return run(...args);
+  };
+  const tab = tabs.get(7);
+  tab.url = origin + '/older';
+  const older = workflows.pageLoaded({ tabId: 7, documentId: 'older', frameId: 0, url: tab.url });
+  await entered.promise;
+  tab.url = origin + '/newer';
+  await workflows.pageLoaded({ tabId: 7, documentId: 'newer', frameId: 0, url: tab.url });
+  first.resolve();
+  await older;
+
+  assert.equal(probes.at(-1).kind, 'record-stop', 'clean up the superseded recorder');
+  assert.equal(probes.at(-1).documentId, 'older');
+  const message = { id, action: 'click', role: 'button', label: 'Apply' };
+  const sender = { tab, frameId: 0, url: tab.url };
+  workflows.receive(message, { ...sender, documentId: 'older' });
+  workflows.receive(message, { ...sender, documentId: 'newer' });
+  await workflows.saveRecording('Only the latest recorder');
+  assert.deepEqual((await workflows.state()).items[0].steps, [
+    { action: 'navigate', path: '/older' },
+    { action: 'navigate', path: '/newer' },
+    { action: 'click', path: '/newer', role: 'button', label: 'Apply', option: undefined },
+  ]);
 });

@@ -30,7 +30,11 @@ function assertProviderEndpoint(url) {
 }
 
 function responseParts(results) {
-  return results.map(({ output: { image, ...output }, ...call }) => ({ ...call, output, image }));
+  return results.map(({ output: result, ...call }) => {
+    // Older checkpoints can contain a saved tool result without an output.
+    const { image, ...output } = result ?? {};
+    return { ...call, output, image };
+  });
 }
 
 function toolArgs(value) {
@@ -164,7 +168,7 @@ async function runTool({ browserTools, checkpoint }, { call, onTool, signal, sav
   let output;
   try {
     assertToolAvailable(browserTools, name);
-    output = await call(name, args);
+    output = (await call(name, args)) ?? {};
   } catch (error) {
     output = { error: error.message };
   }
@@ -206,13 +210,13 @@ async function finishTools(context, options, cursor) {
  */
 
 export async function runAssistant({ capabilities }, /** @type {AssistantOptions} */ options = {}) {
-  const { config, signal, beforeStep, fetcher = fetch, save = async () => {} } = options;
+  const { config, signal = new AbortController().signal, beforeStep, fetcher = fetch, save = async () => {} } = options;
   const { provider, endpoint, model, key } = config;
   const url = providerUrl(provider, endpoint, model);
   if (provider !== 'openai' && !key) throw new Error('Enter an API key in Model settings.');
   const adapter = adapters[provider];
   const browserTools = capabilities.tools().filter(({ name }) => name !== 'browser_request_tab' && name !== 'browser_release_tab' && !companionTools.has(name) && !chatTools.has(name));
-  const cursor = options.resume ?? { messages: [...options.history, adapter.user(options.prompt)] };
+  const cursor = assistantCursor(adapter, options);
   const checkpoint = async () => {
     await beforeStep?.();
     signal.throwIfAborted();
@@ -221,8 +225,14 @@ export async function runAssistant({ capabilities }, /** @type {AssistantOptions
   for (;;) {
     if (!cursor.step) await askModel(context, { config, signal, onText: options.onText, save }, cursor);
     if (!cursor.step.calls.length) return cursor.messages;
-    await finishTools(context, { ...options, save }, cursor);
+    await finishTools(context, { ...options, signal, save }, cursor);
   }
+}
+
+/** @param {AssistantOptions} options */
+function assistantCursor(adapter, options) {
+  const { resume, history = [], prompt } = options;
+  return resume ?? { messages: [...history, adapter.user(prompt)] };
 }
 
 async function askModel(context, { config, signal, onText, save }, cursor) {

@@ -283,3 +283,56 @@ test('Gemini associates screenshot calls without IDs and sends image data separa
   ]);
   assert.deepEqual(transcript.at(-1), last);
 });
+
+for (const field of ['history', 'signal']) test(`a first assistant turn retains its deadline when ${field} is omitted`, async () => {
+  const history = await runAssistant(input({
+    [field]: undefined,
+    fetcher: async (_url, { body, signal }) => {
+      assert.ok(signal instanceof AbortSignal);
+      assert.equal(signal.aborted, false);
+      assert.deepEqual(JSON.parse(body).messages.at(-1), { role: 'user', content: 'Read the fixture.' });
+      return response({ choices: [{ message: { content: 'Done' } }] });
+    },
+  }));
+  assert.deepEqual(history.at(-1), { role: 'assistant', content: 'Done' });
+});
+
+test('assistant tool calls report empty results for both undefined and null outputs', async () => {
+  const requests = [];
+  const outputs = [undefined, null];
+  const receipts = [];
+  const history = await runAssistant(input({
+    onReceipt: ({ output }) => receipts.push(output),
+    call: async () => outputs.shift(),
+    async fetcher(_url, { body }) {
+      requests.push(JSON.parse(body));
+      if (requests.length > 1) return response({ choices: [{ message: { content: 'Done' } }] });
+      return response({ choices: [{ message: {
+        tool_calls: ['missing', 'null'].map((id) => ({
+          id, type: 'function', function: { name: 'browser_list_tabs', arguments: '{}' },
+        })),
+      } }] });
+    },
+  }));
+  assert.deepEqual(receipts, [{}, {}]);
+  assert.deepEqual(requests[1].messages.slice(-2), [
+    { role: 'tool', tool_call_id: 'missing', content: '{}' },
+    { role: 'tool', tool_call_id: 'null', content: '{}' },
+  ]);
+  assert.equal(history.at(-1).content, 'Done');
+});
+
+test('an assistant resumes a checkpoint containing an empty saved tool result', async () => {
+  const history = await runAssistant(input({
+    resume: {
+      messages: [{ role: 'user', content: 'Read the fixture.' }],
+      step: { calls: [{ id: 'saved', name: 'browser_list_tabs', args: {} }] },
+      results: [{ id: 'saved', name: 'browser_list_tabs' }],
+    },
+    async fetcher(_url, { body }) {
+      assert.deepEqual(JSON.parse(body).messages.at(-1), { role: 'tool', tool_call_id: 'saved', content: '{}' });
+      return response({ choices: [{ message: { content: 'Done' } }] });
+    },
+  }));
+  assert.equal(history.at(-1).content, 'Done');
+});

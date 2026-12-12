@@ -160,7 +160,7 @@ test('an embedded action rejects a dialog observed during point mapping', async 
     return { x: 30, y: 50 };
   };
   const [embedded] = await control.embeddedFrames(tabId);
-  await control.shareEmbedded({ ...embedded, tabId, enabled: true });
+  await control.shareEmbedded({ ...embedded, tabId, owner, enabled: true });
   await manageDialog('watch');
   const { frames } = await call('browser_snapshot');
   const [{ ref }] = frames.find(({ frameId }) => frameId === child.frameId).elements;

@@ -1,8 +1,10 @@
 const storageKey = 'ainsepTaskHistory';
 const terminalOutcomes = new Set(['completed', 'failed', 'stopped']);
 
-function ownedRun(items, { id, owner }) {
-  const index = items.findIndex((item) => item.id === id && item.owner === owner && item.outcome === 'running');
+function ownedRun(items, { id, owner }, outcome) {
+  const index = items.findIndex(
+    (item) => item.id === id && item.owner === owner && (!outcome || item.outcome === outcome),
+  );
   if (index < 0) throw new Error('This sidebar task is no longer running.');
   return index;
 }
@@ -38,10 +40,13 @@ async function finish({ active, edit, now }, { id, owner, outcome, result, steps
   if (!terminalOutcomes.has(outcome)) throw new Error('Invalid task outcome.');
   await edit((records) => {
     const index = ownedRun(records, { id, owner });
-    const record = { ...records[index], outcome, finishedAt: now() };
+    const previous = records[index];
+    if (terminalOutcomes.has(previous.outcome)) return false;
+    const record = { ...previous, outcome, finishedAt: now() };
     if (result) record.result = result;
     if (steps) applySteps(record, steps);
     records[index] = record;
+    return true;
   });
   active.delete(id);
 }
@@ -56,8 +61,10 @@ export function createTaskHistory(storage, { newId, now = Date.now, onChange }) 
     const write = queue.then(async () => {
       const records = await readStored();
       const changed = update(records);
-      await storage.set({ [storageKey]: records });
-      onChange();
+      if (changed !== false) {
+        await storage.set({ [storageKey]: records });
+        onChange();
+      }
       return changed;
     });
     queue = write.catch(() => {});
@@ -73,7 +80,8 @@ export function createTaskHistory(storage, { newId, now = Date.now, onChange }) 
       active.set(id, owner);
       return true;
     },
-    progress: ({ id, owner, steps }) => edit((records) => applySteps(records[ownedRun(records, { id, owner })], steps)),
+    progress: ({ id, owner, steps }) =>
+      edit((records) => applySteps(records[ownedRun(records, { id, owner }, 'running')], steps)),
     finish: (input) => finish({ active, edit, now }, input),
     disconnect(owner) {
       for (const [id, panel] of active) {

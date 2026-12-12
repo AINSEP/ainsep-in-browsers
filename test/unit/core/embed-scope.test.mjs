@@ -35,7 +35,7 @@ test('cross-origin grants bind to the owner and both active documents', async ()
   const [available] = await controller.embeddedFrames(7);
   assert.equal(available.shared, false);
   assert.deepEqual(reads, [{ documentId: root, origin }], 'probe only the main document before sharing the embed');
-  await controller.shareEmbedded({ tabId: 7, ...available, enabled: true });
+  await controller.shareEmbedded({ tabId: 7, ...available, owner: 'tab-owner', enabled: true });
   const grant = await controller.call('tab-owner', 'browser_snapshot', { args: { tabId: 7 } });
   const ref = grant.frames[1].elements[0].ref;
   assert.equal((await controller.call('tab-owner', 'browser_element', { args: { tabId: 7, ref } })).element.label, 'peer-a');
@@ -50,14 +50,14 @@ test('cross-origin grants bind to the owner and both active documents', async ()
   controller.frameChanged({ tabId: 7, frameId: 2, documentId: leaf });
   assert.equal((await controller.embeddedFrames(7))[0].shared, false);
   await assert.rejects(controller.call('tab-owner', 'browser_element', { args: { tabId: 7, ref } }), /Stale/);
-  await assert.rejects(controller.shareEmbedded({ tabId: 7, ...available, enabled: true }), /frame changed/);
+  await assert.rejects(controller.shareEmbedded({ tabId: 7, ...available, owner: 'tab-owner', enabled: true }), /frame changed/);
 
   const [replacement] = await controller.embeddedFrames(7);
-  await controller.shareEmbedded({ tabId: 7, ...replacement, enabled: true });
+  await controller.shareEmbedded({ tabId: 7, ...replacement, owner: 'tab-owner', enabled: true });
   await controller.share({ tabId: 7, origin, panel: 'other-panel', owner: 'other-panel', transfer: true });
   assert.equal((await controller.embeddedFrames(7))[0].shared, false);
 
-  await controller.shareEmbedded({ tabId: 7, ...replacement, enabled: true });
+  await controller.shareEmbedded({ tabId: 7, ...replacement, owner: 'other-panel', enabled: true });
   root = 'root-b';
   controller.frameChanged({ tabId: 7, frameId: 0, documentId: root });
   assert.equal((await controller.embeddedFrames(7))[0].shared, false);
@@ -109,7 +109,7 @@ test('an approved embedded click still needs a verified path through its parent'
   controller.connect('sidebar', 'Sidebar');
   await controller.share({ tabId: 7, origin: host, panel: 'sidebar', owner: 'sidebar' });
   const [frame] = await controller.embeddedFrames(7);
-  await controller.shareEmbedded({ tabId: 7, ...frame, enabled: true });
+  await controller.shareEmbedded({ tabId: 7, ...frame, owner: 'sidebar', enabled: true });
   const snapshot = await controller.call('sidebar', 'browser_snapshot', { args: { tabId: 7 } });
   const ref = snapshot.frames[1].elements[0].ref;
 
@@ -156,7 +156,7 @@ async function embeddedFixture(t, nativeInput) {
   t.after(() => controller.stop());
   controller.connect(owner, 'Fixture sidebar');
   await controller.share({ tabId: tab.id, origin: new URL(tab.url).origin, owner, panel: owner });
-  const grants = (await controller.embeddedFrames(tab.id)).map((frame) => ({ tabId: tab.id, ...frame, enabled: true }));
+  const grants = (await controller.embeddedFrames(tab.id)).map((frame) => ({ tabId: tab.id, ...frame, owner, enabled: true }));
   const call = (name, args = {}) => controller.call(owner, name, { args: { tabId: tab.id, ...args } });
   async function approval() {
     for (let attempt = 0; attempt < 50; attempt++) {

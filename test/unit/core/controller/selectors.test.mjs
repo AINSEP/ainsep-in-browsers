@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { controllerFixture, origin, tabId } from './fixture.mjs';
+import { controllerFixture, origin, owner, tabId } from './fixture.mjs';
 
 function findReply(operation, tag, label) {
   return { matches: [{ ref: operation.matchRef, tag, label }] };
@@ -55,6 +55,7 @@ test('selector actions search granted frames and reuse reference-based guards', 
   await share();
   await controller.shareEmbedded({
     tabId,
+    owner,
     rootDocumentId: root.documentId,
     documentId: child.documentId,
     origin: new URL(child.url).origin,

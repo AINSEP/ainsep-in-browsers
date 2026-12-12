@@ -6,18 +6,18 @@ import { createSidebarTasks } from './sidebar-tasks.js';
 import { createAgentChat } from './agent-chat.js';
 import { bindPanelConnections } from './panel-router.js';
 
-function reportWorkflowAlarmError(error) {
-  console.error(error instanceof Error ? error.message : 'Workflow alarm failed.');
-}
-
-function reportTaskError(error) {
-  console.error(error instanceof Error ? error.message : 'Sidebar task storage failed.');
+async function settleAndReport(run, fallback = 'Background operation failed.') {
+  try {
+    await run();
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : fallback);
+  }
 }
 
 function bindWorkflowEvents(events, { workflows, controller, tasks }) {
   events.onAlarm((alarm) => {
-    workflows.onAlarm(alarm).catch(reportWorkflowAlarmError);
-    tasks.onAlarm(alarm).catch(reportTaskError);
+    void settleAndReport(() => workflows.onAlarm(alarm), 'Workflow alarm failed.');
+    void settleAndReport(() => tasks.onAlarm(alarm), 'Sidebar task storage failed.');
   });
   events.onNavigationCompleted((event) => {
     void controller.completeHandoffAfterNavigation(event);
@@ -37,7 +37,7 @@ function bindTabEvents(events, { controller, notify, visual, dialogs }) {
   events.onNavigationCommitted((event) => {
     controller.frameChanged(event);
     if (event.frameId === 0) {
-      void visual?.navigation(event.tabId);
+      void settleAndReport(() => visual?.navigation(event.tabId));
       void dialogs?.stop(event.tabId)?.catch(() => {});
     }
   });
@@ -56,9 +56,9 @@ function notifyPanels(panels) {
 
 function invalidateTab(tabId, reason, { visual, devtools, dialogs }) {
   if (reason === 'navigating') {
-    void visual?.navigation(tabId);
+    void settleAndReport(() => visual?.navigation(tabId));
   } else {
-    void visual?.stopTab(tabId);
+    void settleAndReport(() => visual?.stopTab(tabId));
     // Tracking follows the tab across navigation. Releases discard its recorded activity.
     void devtools?.stopLog(tabId).catch(() => {});
   }
@@ -82,10 +82,10 @@ function createBackgroundController(ports, options, services) {
       ...options,
       onChange() {
         notify();
-        void services.tasks?.checkpoint()?.catch(reportTaskError);
+        void settleAndReport(() => services.tasks?.checkpoint(), 'Sidebar task storage failed.');
       },
       onDisconnect: (owner) => {
-        services.visual?.disconnect?.(owner);
+        void settleAndReport(() => services.visual?.disconnect?.(owner));
         services.agentChat.disconnect(owner);
       },
       onOperation: (event) => services.workflows.record(event),
@@ -125,22 +125,22 @@ export function startBackground(ports, options = {}) {
     dialogs,
   );
   // A service worker or event page can wake without an install or browser startup event.
-  void ports.browser.clearOrphanedTabGroups();
+  void settleAndReport(() => ports.browser.clearOrphanedTabGroups());
   ui.installActionBehavior();
-  workflows.restoreAlarms().catch(reportWorkflowAlarmError);
-  tasks.restore().catch(reportTaskError);
+  void settleAndReport(() => workflows.restoreAlarms(), 'Workflow alarm failed.');
+  void settleAndReport(() => tasks.restore(), 'Sidebar task storage failed.');
   void native.restore();
 }
 
 function bindBackgroundEvents(events, services, dialogs) {
   const { browser, native, visual, controller, panels } = services;
-  const startup = () => Promise.all([browser.clearOrphanedTabGroups(), native.start()]);
+  const startup = () => settleAndReport(() => Promise.all([browser.clearOrphanedTabGroups(), native.start()]));
   events.onStartup(startup);
   events.onInstalled(startup);
   events.onAlarm(native.onAlarm);
   bindPanelConnections(events, services);
   events.onTabDetached?.((tabId) => {
-    void visual?.stopTab(tabId);
+    void settleAndReport(() => visual?.stopTab(tabId));
   });
   bindTabEvents(events, { controller, notify: () => notifyPanels(panels), visual, dialogs });
   bindWorkflowEvents(events, services);

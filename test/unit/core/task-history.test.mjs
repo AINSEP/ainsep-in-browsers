@@ -80,3 +80,14 @@ test('storage failure leaves the queue usable and an invalid prompt never persis
     'durable history contains only the successfully persisted task',
   );
 });
+
+test('finishing an already completed owned task preserves its first result and outcome', async (t) => {
+  const { open, storage } = historyFixture(t);
+  const history = open();
+  const id = await history.begin({ owner: 'panel', prompt: 'Read' });
+  await history.finish({ id, owner: 'panel', outcome: 'completed', result: 'First result' });
+  const before = await history.list();
+  await history.finish({ id, owner: 'panel', outcome: 'stopped' });
+  assert.deepEqual(await history.list(), before);
+  assert.equal(storage.set.mock.callCount(), 2);
+});

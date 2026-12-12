@@ -49,7 +49,7 @@ export function createChannels(runtime, /** @type {ChannelOptions} */ { panelPat
     onPanelConnect(listener) {
       runtime.onConnect.addListener((port) => {
         if (port.name === panelName && port.sender?.url === runtime.getURL(panelPath)) {
-          return listener(panelChannel(port));
+          return listener(panelChannel(port), port.sender.documentId);
         }
       });
     },

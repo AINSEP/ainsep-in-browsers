@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { batch } from '../../../../src/core/controller/composite.js';
-import { childRef, controllerFixture, otherOrigin, ref, tabId } from './fixture.mjs';
+import { childRef, controllerFixture, otherOrigin, ref, owner, tabId } from './fixture.mjs';
 
 test('batch returns ordered successful receipts without optional hooks and stops before an aborted tool', async () => {
   const name = 'browser_list_tabs';
@@ -40,7 +40,7 @@ test('batch returns ordered successful receipts without optional hooks and stops
 test('form preflight rejects unknown refs and uses the granted document for embedded selection', async (t) => {
   const { controller, browser, state, call, approve, child } = await controllerFixture(t);
   const [frame] = await controller.embeddedFrames(tabId);
-  await controller.shareEmbedded({ ...frame, tabId, enabled: true });
+  await controller.shareEmbedded({ ...frame, tabId, owner, enabled: true });
   await call('browser_snapshot');
   const unknown = ref.replace(':1', ':2');
   await assert.rejects(
@@ -133,7 +133,7 @@ test('multi-field form fill continues through stale, guarded, and unconfirmed wr
 test('form fill writes an embedded ref in the granted document and checks the original page before each write', async (t) => {
   const { browser, controller, call, child, share } = await controllerFixture(t);
   const [embedded] = await controller.embeddedFrames(tabId);
-  await controller.shareEmbedded({ ...embedded, tabId, enabled: true });
+  await controller.shareEmbedded({ ...embedded, tabId, owner, enabled: true });
   await call('browser_snapshot');
   browser.fillField = async (_tabId, documentId, operation) => {
     assert.equal(documentId, child.documentId);

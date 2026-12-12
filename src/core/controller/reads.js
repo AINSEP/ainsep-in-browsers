@@ -111,10 +111,10 @@ const winningMargin = 2;
 
 export async function find(context, owner, { input }) {
   const { tabId, query, ref, frameId } = input;
-  const { browser, tabs, newId } = context;
+  const { browser, newId } = context;
   const main = await documentScope(context, owner, tabId);
-  const registry = tabs.get(tabId).refs;
-  const { entry, target } = resolveReadTarget(tabs, input);
+  const registry = main.references();
+  const { entry, target } = resolveReadTarget(registry, input);
   const operation = { kind: 'rank-find', query };
   const read =
     ref || frameId !== undefined
@@ -175,9 +175,9 @@ async function findInFrames(browser, main, operation) {
 }
 
 export async function readElement(context, owner, { input: { tabId, ref } }) {
-  const { browser, tabs } = context;
+  const { browser } = context;
   const main = await documentScope(context, owner, tabId);
-  const entry = tabs.get(tabId)?.refs.get(ref);
+  const entry = main.references().get(ref);
   if (!entry) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
   const scope =
     entry.frameId === 0
@@ -189,9 +189,9 @@ export async function readElement(context, owner, { input: { tabId, ref } }) {
 }
 
 export async function extract(context, owner, { input: { tabId, ref, frameId, fields } }) {
-  const { browser, tabs } = context;
+  const { browser } = context;
   const main = await documentScope(context, owner, tabId);
-  const { entry, target } = resolveReadTarget(tabs, { tabId, ref, frameId });
+  const { entry, target } = resolveReadTarget(main.references(), { ref, frameId });
   const scope = target ? await frameScope(context, owner, { tabId, target, preparedScope: main }) : main;
   const extraction = await browser.runInPage(tabId, entry?.documentId ?? scope.documentId, {
     kind: 'extract',
@@ -204,9 +204,9 @@ export async function extract(context, owner, { input: { tabId, ref, frameId, fi
 }
 
 export async function verify(context, owner, { input: { tabId, ref, query, frameId, condition, value } }) {
-  const { browser, tabs } = context;
+  const { browser } = context;
   const main = await documentScope(context, owner, tabId);
-  const { entry, target } = resolveReadTarget(tabs, { tabId, ref, frameId });
+  const { entry, target } = resolveReadTarget(main.references(), { ref, frameId });
   const scope = target ? await frameScope(context, owner, { tabId, target, preparedScope: main }) : main;
   const request = ref ? { kind: 'verify-ref', ref, condition, value } : { kind: 'wait-probe', query };
   const result = await browser.runInPage(tabId, entry?.documentId ?? scope.documentId, {
@@ -219,8 +219,8 @@ export async function verify(context, owner, { input: { tabId, ref, query, frame
   return { tabId, condition, conditionMet, ...(scanLimited && { scanLimited }) };
 }
 
-function resolveReadTarget(tabs, { tabId, ref, frameId }) {
-  const entry = ref && tabs.get(tabId)?.refs.get(ref);
+function resolveReadTarget(refs, { ref, frameId }) {
+  const entry = ref && refs.get(ref);
   if (ref && !entry) throw new Error('Stale or unknown element reference. Take a fresh snapshot.');
   const target = entry?.embedded ? entry : frameId ? { frameId } : undefined;
   return { entry, target };
@@ -274,9 +274,9 @@ async function tabWaitProbe(context, owner, { input, until }) {
 
 async function pageWaitProbe(context, owner, { input, until }) {
   const { tabId, query, ref, value } = input;
-  const { browser, tabs } = context;
+  const { browser } = context;
   const main = await documentScope(context, owner, tabId);
-  const { entry, target } = resolveReadTarget(tabs, input);
+  const { entry, target } = resolveReadTarget(main.references(), input);
   const scope = target ? await frameScope(context, owner, { tabId, target, preparedScope: main }) : main;
   const documentId = entry?.documentId ?? scope.documentId;
   const presence = until === 'present' || until === 'absent';

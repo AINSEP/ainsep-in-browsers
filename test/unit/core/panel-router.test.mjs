@@ -40,7 +40,7 @@ function fixture(t, { recording = true, setup } = {}) {
       'call',
       'waitForTask',
       'share',
-      'shareEmbedded',
+      'shareEmbeddedFromPanel',
       'attachFiles',
       'stop',
       'release',
@@ -142,9 +142,14 @@ test('panel commands forward ownership, active tab, and boolean choices', async 
       'share',
       { ...details, owner: 'agent' },
       controller.share,
-      [{ id: 1, type: 'share', ...details, owner: 'agent', panel }],
+      [{ id: 1, type: 'share', ...details, owner: 'agent', panel, panelDocumentId: undefined }],
     ],
-    ['share', details, controller.share, [{ id: 1, type: 'share', ...details, owner: panel, panel }]],
+    [
+      'share',
+      details,
+      controller.share,
+      [{ id: 1, type: 'share', ...details, owner: panel, panel, panelDocumentId: undefined }],
+    ],
     ['attachments', { ...details, files }, controller.attachFiles, [tab.id, details.origin, files]],
     ['release', { tabId: tab.id }, controller.release, [tab.id]],
     ['review', { approvalId: 'approval', allow: true }, controller.finishApproval, ['approval', true]],
@@ -166,12 +171,16 @@ test('panel commands forward ownership, active tab, and boolean choices', async 
   }
   for (const [offset, enabled] of [true, false].entries()) {
     const id = calls.length + offset + 1;
-    const fields = { windowId: 5, tabId: tab.id, documentId: 'child', enabled: enabled ? true : 1 };
+    const frame = { tabId: tab.id, rootDocumentId: 'root', documentId: 'child', origin: 'https://peer.test' };
+    const fields = { ...frame, windowId: 5, owner: 'spoofed', panelDocumentId: 'forged', enabled: enabled ? true : 1 };
     assert.deepEqual(await port.request('share-embedded', fields), { id, result: undefined });
     assert.deepEqual(
-      controller.shareEmbedded.mock.calls[offset].arguments,
-      [{ id, type: 'share-embedded', ...fields, enabled }],
-      'require explicit true to enable an embedded grant',
+      controller.shareEmbeddedFromPanel.mock.calls[offset].arguments,
+      [
+        { ...frame, enabled },
+        { owner: panel, documentId: undefined },
+      ],
+      'take authority from the connection and require explicit true to enable a grant',
     );
   }
   assert.deepEqual(browser.activeTab.mock.calls.at(-1).arguments, [5], 'check the requested window');
@@ -398,4 +407,24 @@ test('Stop all reports actual work and a client stop targets only that session',
   assert.deepEqual(native.stopClient.mock.calls[1].arguments, ['agent:active']);
   assert.equal(controller.stop.mock.callCount(), 1);
   assert.equal(visual.stopAll.mock.callCount(), 1);
+});
+
+test('a sidebar follows successive task owners and unregisters each previous owner', async (t) => {
+  let owner = 'panel:second';
+  const tasks = {
+    ready: Promise.resolve(),
+    owner: () => owner,
+    hasOwner: () => false,
+    state() {},
+    runningCount: () => 0,
+  };
+  const { port, controller } = fixture(t, { setup: (services) => Object.assign(services, { tasks }) });
+  assert.equal((await port.request('state', { windowId: 7 })).result.owner, owner);
+  owner = 'panel:third';
+  assert.equal((await port.request('state', { windowId: 7 })).result.owner, owner);
+  port.close();
+  assert.deepEqual(
+    controller.disconnect.mock.calls.map(({ arguments: [id] }) => id),
+    [panel, 'panel:second', owner],
+  );
 });

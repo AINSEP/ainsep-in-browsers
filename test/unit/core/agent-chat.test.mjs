@@ -162,3 +162,88 @@ test('a new chat cancels only that window’s send and Stop cancels a send befor
     ['Keep this'],
   );
 });
+
+test('oversized entries do not block deliverable prompts for waiting inboxes', async (t) => {
+  const f = fixture(t);
+  const first = f.inbox({ waitMs: 5000 });
+  const second = f.inbox({ waitMs: 5000 }, { owner: 'agent:two' });
+  await f.prompt('×'.repeat(150_000));
+  await f.prompt('First deliverable');
+  await f.prompt('Second deliverable');
+  // Settle any polls that were left waiting by a regression before inspecting the results.
+  for (const { fn } of f.timers.values()) fn();
+  assert.deepEqual(
+    (await first).messages.map(({ id }) => id),
+    ['2'],
+  );
+  assert.deepEqual(
+    (await second).messages.map(({ id }) => id),
+    ['3'],
+  );
+});
+
+test('an addressed reply retires its delivered message after persistence and keeps the latest window route', async (t) => {
+  const f = fixture(t);
+  await f.prompt('What did you find?');
+  await f.inbox();
+  const reply = { messageId: '1', text: 'A result' };
+  f.append.mock.mockImplementationOnce(async () => {
+    throw new Error('Transcript storage unavailable');
+  });
+  await assert.rejects(f.reply(reply), /Transcript storage unavailable/);
+  assert.deepEqual(await f.reply(reply), { posted: true });
+  await assert.rejects(f.reply(reply), /no longer available/);
+  assert.deepEqual(await f.reply({ text: 'A follow-up' }), { posted: true });
+  assert.equal(f.append.mock.calls.at(-1).arguments[0], 3);
+});
+
+test('clearing the latest chat window preserves the earlier delivered route', async (t) => {
+  const f = fixture(t);
+  await f.prompt('Earlier request', 3);
+  await f.prompt('Later request', 4);
+  await f.inbox();
+  f.clear(4);
+  await f.reply({ text: 'Reply to the earlier request' });
+  assert.equal(f.append.mock.calls.at(-1).arguments[0], 3);
+});
+
+test('cancelling a poll as a prompt arrives does not lose the prompt', async (t) => {
+  const f = fixture(t);
+  const abort = new AbortController();
+  const waiting = f.inbox({ waitMs: 5000 }, { signal: abort.signal });
+  const delivery = waiting.catch((error) => {
+    assert.equal(error.name, 'AbortError');
+    return f.inbox();
+  });
+  const appended = Promise.withResolvers();
+  f.append.mock.mockImplementationOnce(() => appended.promise);
+  const sent = f.prompt('Prompt arriving during cancellation');
+  await Promise.resolve();
+  void appended.promise.then(() => abort.abort());
+  appended.resolve();
+  await sent;
+  assert.deepEqual(
+    (await delivery).messages.map(({ id }) => id),
+    ['1'],
+  );
+  assert.deepEqual(await f.inbox(), { messages: [] });
+});
+
+test('a failed unaddressed follow-up cannot release a pending addressed reply', async (t) => {
+  const f = fixture(t);
+  await f.prompt('A request');
+  await f.inbox();
+  const writing = Promise.withResolvers();
+  f.append.mock.mockImplementationOnce(() => writing.promise);
+  const pending = f.reply({ messageId: '1', text: 'Addressed response' });
+  f.append.mock.mockImplementationOnce(async () => {
+    throw new Error('Could not save follow-up');
+  });
+  await assert.rejects(f.reply({ text: 'Unaddressed follow-up' }), /Could not save follow-up/);
+  try {
+    await assert.rejects(f.reply({ messageId: '1', text: 'Duplicate response' }), /no longer available/);
+  } finally {
+    writing.resolve();
+    await pending;
+  }
+});

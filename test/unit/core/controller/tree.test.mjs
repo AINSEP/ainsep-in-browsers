@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { controllerFixture, origin, otherOrigin, tabId } from './fixture.mjs';
+import { controllerFixture, origin, otherOrigin, owner, tabId } from './fixture.mjs';
 
 const id = (sequence) => `00000000-0000-4000-8000-${String(sequence).padStart(12, '0')}`;
 
@@ -104,7 +104,7 @@ test('page tree reads pass filters, depth and element starts, and expire after a
 test('page tree reads target shared embedded frames by frame ID, reference and cursor', async (t) => {
   const { controller, browser, root, child, call } = await controllerFixture(t);
   const [frame] = await controller.embeddedFrames(tabId);
-  await controller.shareEmbedded({ ...frame, tabId, enabled: true });
+  await controller.shareEmbedded({ ...frame, tabId, owner, enabled: true });
   const operations = treeReads(browser, [{ refs: [1], nextOffset: 1 }, {}, {}]);
   const embedded = await call('browser_read_page', { frameId: child.frameId });
   assert.equal(operations[0].documentId, child.documentId);
