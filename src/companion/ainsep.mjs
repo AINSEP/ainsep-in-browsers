@@ -95,13 +95,14 @@ function preview(plans) {
 }
 
 function reportInstall(result, plans, values) {
-  if (values.json || values.silent) console.log(JSON.stringify(result));
-  else if (result.status === 'newer-present') console.log(`AINSEP is already newer (${result.version}, bridge ${result.bridgeVersion}).`);
-  else {
-    for (const plan of plans) {
-      console.log(`Registered AINSEP in Browsers for ${plan.label}. The extension connects automatically unless you disconnected it.
+  if (values.json || values.silent) {
+    console.log(JSON.stringify(result));
+    return;
+  }
+  if (result.status === 'newer-present') console.log(`AINSEP is already newer (${result.version}, bridge ${result.bridgeVersion}).`);
+  for (const plan of plans) {
+    console.log(`Registered AINSEP in Browsers for ${plan.label}. The extension connects automatically unless you disconnected it.
 ${plan.manifest}`);
-    }
   }
 }
 

@@ -80,7 +80,7 @@ test('same version does not rewrite files and a lower package or bridge cannot c
     ['1.9.0', 4],
   ]) {
     await setVersion(version);
-    const stale = await registerBrowser(plan({ profile: 'backup' }), { source, fs: readOnly, bridge });
+    const stale = await registerBrowser(chrome, { source, fs: readOnly, bridge });
     assert.deepEqual(stale, { ...installed, status: 'newer-present' });
   }
   for (const version of ['1.9', '1.9.0.0']) {
@@ -243,6 +243,7 @@ test('interactive install clearly reports a newer discovery record and can previ
   await setVersion('999.0.0');
   await registerBrowser(plan(), { source });
   const { stdout } = await invoke(extensionId);
+  assert.match(stdout, /Registered AINSEP in Browsers for Google Chrome/);
   assert.match(stdout, /AINSEP is already newer \(999\.0\.0, bridge \d+\)/);
 });
 
@@ -286,4 +287,42 @@ test('a same-version install repoints requested and retained launchers after Nod
     assert.ok(launcher.includes(`exec '${node}' '${repaired.entry}'`));
     assert.ok(!launcher.includes(oldNode));
   }
+});
+
+test('an older installer registers a new browser and alias against the newer runtime', async (t) => {
+  const { discovery, plan, setVersion, source } = await fixture(t);
+  const chrome = plan();
+  const firefox = plan({ browser: 'firefox', profile: 'work', extensionId: 'fixture@local' });
+  const installed = await registerBrowser(chrome, { source, bridge: 5 });
+  const original = await readCompanionDiscovery(discovery);
+  const chromeLauncher = await fs.readFile(chrome.launcher, 'utf8');
+  const runtime = await fs.readFile(installed.entry, 'utf8');
+  await setVersion('1.8.0');
+  const noCopy = { ...fs, cp: () => assert.fail('the older runtime must never be staged') };
+  const newer = await registerBrowser(firefox, { source, fs: noCopy, bridge: 4 });
+  assert.deepEqual(newer, { ...installed, status: 'newer-present' });
+  const record = await readCompanionDiscovery(discovery);
+  assert.deepEqual(record, {
+    ...original,
+    browsers: [...original.browsers, { name: 'firefox', alias: 'work', manifest: firefox.manifest }],
+  });
+  assert.deepEqual(JSON.parse(await fs.readFile(firefox.manifest, 'utf8')), firefox.config);
+  assert.ok((await fs.readFile(firefox.launcher, 'utf8')).includes(`exec '${original.node}' '${original.entry}'`));
+  assert.equal(await fs.readFile(chrome.launcher, 'utf8'), chromeLauncher);
+  assert.equal(await fs.readFile(installed.entry, 'utf8'), runtime);
+});
+
+test('an older installer fails a registration clearly when the newer runtime is unusable', async (t) => {
+  const { discovery, plan, setVersion, source } = await fixture(t);
+  const installed = await registerBrowsers([], { discovery, source, fs, bridge: 5 });
+  const before = await fs.readFile(discovery, 'utf8');
+  await fs.rm(installed.entry);
+  await setVersion('1.8.0');
+  const firefox = plan({ browser: 'firefox', extensionId: 'fixture@local' });
+  const older = { discovery, source, fs, bridge: 4 };
+  await assert.rejects(registerBrowsers([firefox], older), /registration was not made.*newer runtime/i);
+  assert.deepEqual(await registerBrowsers([], older), { ...installed, status: 'newer-present' });
+  await assert.rejects(fs.access(firefox.manifest), { code: 'ENOENT' });
+  await assert.rejects(fs.access(firefox.launcher), { code: 'ENOENT' });
+  assert.equal(await fs.readFile(discovery, 'utf8'), before);
 });

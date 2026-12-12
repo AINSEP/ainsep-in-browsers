@@ -181,20 +181,26 @@ async function resolveInstallStatus(current, candidate, fs) {
   return status;
 }
 
+async function validateRuntime(metadata, { fs, reuseRuntime, requested, status }) {
+  if (!reuseRuntime) await fs.access(metadata.node);
+  if (status === 'newer-present' && requested && !(await runtimeAvailable(metadata, fs))) {
+    throw new Error('Browser registration was not made because the newer runtime or its Node executable is missing.');
+  }
+}
+
 async function applyInstall(plans, candidate, { fs, discovery, source }) {
   const current = await readCompanionDiscovery(discovery, { fs });
   const status = await resolveInstallStatus(current, candidate, fs);
-  if (status === 'newer-present') return result(status, current);
-  const unchanged = status === 'unchanged';
-  const metadata = activeMetadata(unchanged ? current : undefined, candidate, discovery);
+  const reuseRuntime = status === 'unchanged' || status === 'newer-present';
+  const metadata = activeMetadata(reuseRuntime ? current : undefined, candidate, discovery);
   const previous = current?.browsers ?? [];
   const retained = previous.filter((entry) => !isRequested(entry, plans));
-  if (!unchanged) await fs.access(metadata.node);
+  await validateRuntime(metadata, { fs, reuseRuntime, requested: plans.length > 0, status });
   // Check ownership before touching any browser, including when several are requested at once.
   for (const plan of plans) await readRegistration(plan, fs);
-  if (!unchanged) await stageRuntime(source, metadata.entry, { fs, version: metadata.version });
+  if (!reuseRuntime) await stageRuntime(source, metadata.entry, { fs, version: metadata.version });
   await updateBrowsers(plans, metadata, { fs, status, retained, discovery });
-  if (!unchanged || hasNewRegistration(previous, plans)) {
+  if (!reuseRuntime || hasNewRegistration(previous, plans)) {
     await publishDiscovery(discovery, { metadata, browsers: [...retained, ...plans.map(browserRecord)] }, fs);
   }
   return result(status, metadata);
