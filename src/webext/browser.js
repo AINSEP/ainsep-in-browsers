@@ -22,15 +22,18 @@ export async function injectDocument(api, tabId, { documentId, func, operation }
 }
 
 async function runInFrames(api, tabId, { targets, operation }) {
+  const documentIds = new Set(targets.map(({ documentId }) => documentId));
+  if (!documentIds.size) return [];
   const origins = [...new Set(targets.map(({ origin }) => origin))];
   try {
-    return await api.scripting.executeScript({
-      target: { tabId, allFrames: true },
+    const entries = await api.scripting.executeScript({
+      target: { tabId, documentIds: [...documentIds] },
       func: operateOnDocument,
       args: [{ ...operation, origins }],
     });
+    return entries.filter(({ documentId }) => documentIds.has(documentId));
   } catch {
-    // Chromium can reject an all-frame injection when one of the frames lacks its host permission.
+    // A document can disappear or lose permission while the others are still readable.
     return observeExactFrames(api, tabId, { targets, operation });
   }
 }

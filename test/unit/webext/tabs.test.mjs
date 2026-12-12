@@ -116,7 +116,7 @@ test('existing user groups, pinned tabs, other clients and gaps never move', asy
   ]);
 });
 
-test('neutralize branding if users add tabs to a managed group, then restore it on action', async () => {
+test('neutralize branding and relinquish ownership if users add tabs to a managed group', async () => {
   const { actions, calls, add, tabs } = fixture();
   const tab = add(1, 0);
   assert.equal(await actions.groupTab(tab, 'a'), true);
@@ -131,11 +131,12 @@ test('neutralize branding if users add tabs to a managed group, then restore it 
   await actions.ungroupTab(1);
   assert.deepEqual(calls.at(-1), ['updateGroup', 41, { title: '', color: 'grey' }]);
   assert.equal(user.groupId, 41);
-  assert.equal(await actions.groupTab(tab, 'a'), true);
-  assert.deepEqual(calls.at(-1), ['updateGroup', 41, { title: 'AINSEP', color: 'yellow' }]);
+  const cleared = calls.slice();
+  assert.equal(await actions.groupTab(tab, 'a'), false);
+  assert.equal(tab.groupId, 41);
   tabs.delete(7);
   await actions.ungroupTab(7);
-  assert.deepEqual(calls.at(-1), ['updateGroup', 41, { title: 'AINSEP', color: 'yellow' }], 'a closed group needs no changes');
+  assert.deepEqual(calls, cleared, 'a relinquished group and a closed group need no vendor writes');
 });
 
 test('group changes tolerate unsupported browsers, closed tabs and failed operations', async () => {
@@ -224,4 +225,25 @@ test('disconnect cleanup waits for an in-flight group update and can never be ov
   assert.equal(await showing, true);
   await hiding;
   assert.deepEqual(calls.at(-1), ['ungroup', [1]]);
+});
+
+test('ungrouping an unknown tab issues no browser group commands', async () => {
+  const { actions, calls, state } = fixture();
+  state.onTabQuery = () => assert.fail('Unknown tab reached the vendor');
+  assert.equal(await actions.ungroupTab(99), undefined);
+  assert.deepEqual(calls, []);
+});
+
+test('a failed neutralization still relinquishes the group', async () => {
+  const { actions, add, calls, state } = fixture();
+  const tab = add(1, 0);
+  assert.equal(await actions.groupTab(tab, 'agent'), true);
+  const user = add(2, 1, { groupId: tab.groupId });
+  state.onGroupUpdate = () => { throw new Error('The group was changed externally.'); };
+  await actions.ungroupTab(tab.id);
+  assert.deepEqual(calls.at(-1), ['updateGroup', 41, { title: '', color: 'grey' }]);
+  const attempted = calls.slice();
+  assert.equal(await actions.groupTab(tab, 'agent'), false);
+  assert.equal(tab.groupId, user.groupId);
+  assert.deepEqual(calls, attempted);
 });
