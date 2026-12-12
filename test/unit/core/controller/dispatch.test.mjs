@@ -227,3 +227,30 @@ test('a successful batch checkpoints distinct tool receipts in execution order',
   );
   assert.notEqual(checkpoints[0][1], checkpoints[1][1], 'checkpoints own a distinct receipt for each step');
 });
+
+test('a batch executes and checkpoints each step when the same tool is requested twice', async (t) => {
+  const { control, browser } = await fixture();
+  const lookup = t.mock.method(browser, 'tab');
+  const name = 'browser_list_tabs';
+  const checkpoints = [];
+  const receipt = await control.call(owner, 'browser_batch', {
+    args: {
+      steps: [
+        { name, arguments: {} },
+        { name, arguments: {} },
+      ],
+    },
+    checkpoint: (progress, entry) => checkpoints.push([progress, entry]),
+  });
+  const entry = { name, result: { paused: false, tabs: [{ tabId, url: tab.url }] } };
+  assert.deepEqual(receipt, { complete: true, entries: [entry, entry] });
+  assert.deepEqual(
+    lookup.mock.calls.map(({ arguments: args }) => args),
+    [[tabId], [tabId]],
+  );
+  assert.deepEqual(checkpoints, [
+    [1, entry],
+    [2, entry],
+  ]);
+  assert.notEqual(checkpoints[0][1], checkpoints[1][1]);
+});

@@ -8,6 +8,17 @@ import { providerDefaults, providerUrl, runAssistant as runWithPorts } from '../
 const screenshot = { mimeType: 'image/jpeg', data: 'Zml4dHVyZQ==' };
 const response = (data) => Response.json(data);
 
+const mcpOnlyTools = new Set([
+  'browser_request_tab', 'browser_release_tab', 'browser_chat_inbox', 'browser_chat_reply',
+  'list_connected_browsers', 'select_browser', 'switch_browser',
+]);
+
+function expectedModelTools(platform, schemaKey) {
+  return capabilityProfile(platform).tools()
+    .filter(({ name }) => !mcpOnlyTools.has(name))
+    .map(({ name, description, inputSchema }) => ({ name, description, [schemaKey]: inputSchema }));
+}
+
 function runAssistant({ platform = 'chrome', ...options }) {
   return runWithPorts({ capabilities: capabilityProfile(platform) }, options);
 }
@@ -74,15 +85,11 @@ test('the messages adapter delivers scoped tools and separates approved images f
   }));
   assert.deepEqual(requests[0].output_config, { effort: 'high' });
   const tools = requests[0].tools;
-  const exposed = new Map(tools.map((tool) => [tool.name, tool]));
-  const snapshot = capabilityProfile().tools().find(({ name }) => name === 'browser_snapshot');
-  assert.deepEqual(exposed.get('browser_snapshot'), {
-    name: snapshot.name, description: snapshot.description, input_schema: snapshot.inputSchema,
-  });
-  assert.equal(exposed.size, tools.length, 'advertise each tool once');
-  for (const name of ['browser_request_tab', 'browser_release_tab', 'browser_chat_inbox', 'browser_chat_reply']) {
-    assert.equal(exposed.has(name), false, name);
-  }
+  assert.ok(tools.every((tool) => typeof tool.input_schema === 'object'));
+  const names = new Set(tools.map(({ name }) => name));
+  assert.equal(names.size, tools.length, 'advertise each tool once');
+  for (const name of mcpOnlyTools) assert.equal(names.has(name), false, name);
+  assert.deepEqual(tools, expectedModelTools('chrome', 'input_schema'));
   const results = requests[1].messages.at(-1).content;
   assert.deepEqual(results[0], {
     type: 'tool_result', tool_use_id: 'snapshot-1', content: [
@@ -119,12 +126,9 @@ test('the generate-content adapter omits internal thoughts and uses the selected
     },
   }));
   assert.deepEqual(sent[0].generationConfig, { thinkingConfig: { thinkingLevel: 'MEDIUM' } });
-  const declarations = new Map(sent[0].tools[0].functionDeclarations.map((tool) => [tool.name, tool]));
-  const snapshot = capabilityProfile('firefox').tools().find(({ name }) => name === 'browser_snapshot');
-  assert.equal(declarations.has('browser_dialog'), false);
-  assert.deepEqual(declarations.get('browser_snapshot'), {
-    name: snapshot.name, description: snapshot.description, parametersJsonSchema: snapshot.inputSchema,
-  });
+  const declarations = sent[0].tools[0].functionDeclarations;
+  assert.equal(declarations.some(({ name }) => name === 'browser_dialog'), false);
+  assert.deepEqual(declarations, expectedModelTools('firefox', 'parametersJsonSchema'));
   assert.deepEqual(sent[1].contents.at(-1), { role: 'user', parts: [{ functionResponse: {
     id: 'fixture-id', name: 'browser_snapshot', response: { title: 'Fixture' },
   } }] });

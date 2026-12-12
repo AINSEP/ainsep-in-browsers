@@ -34,6 +34,7 @@ test('restore rechecks each tab and reconstructs handoff and pause without inher
   assert.deepEqual([...restored.tabs.keys()], [6, 7, 8]);
   assert.equal(restored.tabs.get(7).handoff, handoff);
   const wait = restored.tabs.get(7).handoffWait;
+  assert.ok(wait.promise instanceof Promise);
   const marker = Symbol('handoff resumed');
   wait.resolve(marker);
   assert.equal(await wait.promise, marker, 'restore creates a resolvable handoff waiter');
