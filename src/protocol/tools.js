@@ -15,7 +15,8 @@ const annotations = (readOnlyHint) => ({
 
 export const nativeHostName = 'com.ainsep.browser';
 // Bridge 13 adds sidebar chat, MCP client names and click navigation receipts.
-export const bridgeVersion = 14;
+// Bridge 15 returns completed download and Chrome PDF paths and sizes.
+export const bridgeVersion = 15;
 export const ainsepVersion = '0.7.0';
 // Leave room for screenshot metadata and the MCP envelope in the shared message budget.
 export const maxImageBytes = 128_000;
@@ -312,13 +313,13 @@ export const tools = [
   },
   {
     name: 'browser_pdf',
-    description: 'Save a PDF of the shared page in Chrome downloads. Returns a save receipt.',
+    description: 'Save a PDF of the shared page in Chrome downloads. Returns the completed file’s absolute local path and byte count.',
     inputSchema: body({ tabId }, ['tabId']),
     annotations: annotations(false),
   },
   {
     name: 'browser_download',
-    description: 'Save a file from an exact HTTP(S) URL using browser downloads. Use the final URL for a redirect. Returns a save receipt.',
+    description: 'Save a file from an exact HTTP(S) URL using browser downloads. Use the final URL for a redirect. Returns the completed file’s absolute local path and byte count.',
     inputSchema: body({ tabId, url }, ['tabId', 'url']),
     annotations: annotations(false),
   },

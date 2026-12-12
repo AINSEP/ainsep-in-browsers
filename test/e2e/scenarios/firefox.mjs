@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pointAt } from './controls.mjs';
+import { installPdfPicker } from './firefox-pdf.mjs';
 import { configureNativeLauncher } from './package.mjs';
 import { openBrowserRpc } from './rpc.mjs';
 import { waitForSpawn } from './runtime.mjs';
@@ -19,8 +20,14 @@ async function registerHost(session, extensionId) {
   return profile;
 }
 
-async function writePreferences({ profile, dpr }, { extensionId, extensionUuid }) {
+async function writePreferences({ profile, dpr, scratch }, { extensionId, extensionUuid }) {
+  const downloads = join(scratch, 'downloads');
+  await mkdir(downloads);
   const preferences = {
+    // Firefox uses a custom download directory only when folderList is 2.
+    'browser.download.folderList': 2,
+    'browser.download.dir': downloads,
+    'browser.download.useDownloadDir': true,
     'extensions.webextensions.uuids': JSON.stringify({ [extensionId]: extensionUuid }),
     'browser.shell.checkDefaultBrowser': false,
     'browser.aboutwelcome.enabled': false,
@@ -55,7 +62,7 @@ function launchDriver({ runtime, scratch }, executable) {
   return { child, address };
 }
 
-async function createDriverSession(address, { profile, executable, runtime }) {
+async function createDriverSession(address, { profile, executable, runtime, scenario, scratch }) {
   const args = ['--headless', '--no-remote', '--profile', profile, '--width', '1280', '--height', '800'];
   const alwaysMatch = {
     browserName: 'firefox',
@@ -71,14 +78,16 @@ async function createDriverSession(address, { profile, executable, runtime }) {
   });
   const { value } = await response.json();
   if (!response.ok) throw new Error(`geckodriver session failed: ${value.message}`);
+  const url = `${sessionsUrl}/${value.sessionId}`;
   runtime.defer(async () => {
     // Allow Firefox's content processes time to exit before forcing the process group down.
-    const result = await fetch(`${sessionsUrl}/${value.sessionId}`, {
+    const result = await fetch(url, {
       method: 'DELETE',
       signal: AbortSignal.timeout(12_000),
     });
     if (!result.ok) throw new Error(`geckodriver could not close its session (HTTP ${result.status}).`);
   });
+  if (scenario.pdfPicker) await installPdfPicker(url, { scratch, signal: runtime.signal });
   return value.capabilities.webSocketUrl;
 }
 

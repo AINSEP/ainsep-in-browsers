@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { scenarios } from './cases/index.mjs';
@@ -42,7 +42,7 @@ function options() {
   if (positionals.length !== 1 || !browserNames.includes(values.browser)) throw new Error(usage);
   const [archive] = positionals;
   const directory = resolve(values.out ?? join('dist', 'scenarios', values.browser));
-  return { archive: resolve(archive), directory, variants: selection(values) };
+  return { archive: resolve(archive), directory, variants: selection(values), partial: values.only !== undefined };
 }
 
 function diagnostics() {
@@ -80,13 +80,17 @@ async function runVariant({ scenario, browser, dpr }, packageFiles) {
   const runtime = createRuntime(AbortSignal.any([lifecycle.signal, deadline]), logs.remember);
   let scratch;
   let log;
+  let inventory;
+  const evidence = new Set();
   const errors = [];
   try {
     // A short absolute path leaves enough room for the named Unix-domain socket on macOS.
     scratch = await realpath(await mkdtemp('/tmp/ainsep-scenario-'));
     const note = (message) => result.notes.push(message);
     const session = await startSession({ browser, dpr, packageFiles, runtime, scratch, note, scenario });
-    await scenario.run(session);
+    inventory = { browser, tools: session.mcp.tools.map(({ name }) => name) };
+    session.mcp.evidence = evidence;
+    await scenario.run({ ...session, scratch });
     runtime.signal.throwIfAborted();
   } catch (error) {
     errors.push(
@@ -106,13 +110,17 @@ async function runVariant({ scenario, browser, dpr }, packageFiles) {
   if (errors.length) {
     result.status = 'fail';
     result.error = errors.join('\n');
+  } else {
+    result.evidence = [...evidence].sort();
   }
   result.durationMs = Math.round(performance.now() - started);
-  return { result, log: log ?? '' };
+  return { result, log: log ?? '', inventory };
 }
 
 async function main() {
-  const { archive, directory, variants } = options();
+  const { archive, directory, variants, partial } = options();
+  const inventoryFile = join(directory, 'inventory.json');
+  await rm(inventoryFile, { force: true });
   const extracted = await realpath(await mkdtemp('/tmp/ainsep-portable-'));
   try {
     const packageFiles = await unpackPortable(archive, extracted);
@@ -125,6 +133,12 @@ async function main() {
       outcomes.push(outcome);
     }
     await report(directory, outcomes);
+    if (!partial) {
+      // Inventory comes from the session's tools/list reply, before scenario code can call any tool.
+      const inventory = outcomes.find((outcome) => outcome.inventory)?.inventory;
+      if (!inventory) throw new Error('No isolated session produced an MCP tool inventory.');
+      await writeFile(inventoryFile, JSON.stringify(inventory, null, 2) + '\n');
+    }
     if (outcomes.some(({ result }) => result.status === 'fail')) process.exitCode = 1;
   } finally {
     await rm(extracted, { recursive: true, force: true, maxRetries: 3 });

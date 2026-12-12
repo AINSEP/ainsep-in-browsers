@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { toolContent } from '../mcp.mjs';
-import { assertToolError, elementRef, mainFrame } from './helpers.mjs';
+import { assertOutcome, assertToolError, elementRef, mainFrame } from './helpers.mjs';
 
 const absentQuery = 'This marker will never appear';
 const partialTimeout =
@@ -68,23 +68,24 @@ async function verifyPartialForm(session, tabId, fields) {
   await session.page.evaluate(`document.querySelector('#name').addEventListener('input', () => {
     document.querySelector('#email').disabled = true;
   }, { once: true })`);
-  const receipt = await session.mcp.call('browser_fill_form', { tabId, fields });
-  assert.deepEqual(
-    receipt,
-    {
-      tabId,
-      complete: false,
-      entries: [{ field: 1, dispatched: true, observed: 'The field reflects the requested value.' }],
-      failedField: 2,
-      error: 'The element is disabled.',
-    },
-    'Form fill did not preserve the first field receipt and stop on the second field.',
-  );
-  assert.deepEqual(
-    await readForm(session.page),
-    { name: fields[0].text, email: '', company: '', emailDisabled: true },
-    'The partial form fill changed a field beyond its successful prefix.',
-  );
+  await assertOutcome(session.mcp, { name: 'browser_fill_form', args: { tabId, fields } }, async (receipt) => {
+    assert.deepEqual(
+      receipt,
+      {
+        tabId,
+        complete: false,
+        entries: [{ field: 1, dispatched: true, observed: 'The field reflects the requested value.' }],
+        failedField: 2,
+        error: 'The element is disabled.',
+      },
+      'Form fill did not preserve the first field receipt and stop on the second field.',
+    );
+    assert.deepEqual(
+      await readForm(session.page),
+      { name: fields[0].text, email: '', company: '', emailDisabled: true },
+      'The partial form fill changed a field beyond its successful prefix.',
+    );
+  });
 }
 
 async function verifyPreflight(session, tabId, fields) {

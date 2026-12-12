@@ -52,3 +52,24 @@ test('downloads forward the save policy and normalize change and search results'
     'search reports a matching or missing entry and absorbs an unavailable history',
   );
 });
+
+test('completed file data uses the final vendor path and size, never a provisional item', async () => {
+  const completed = { state: 'complete', filename: 'C:\\Downloads\\fixture (1).txt', fileSize: 17 };
+  let item = completed;
+  const port = createDownloadPort({ search: async () => (item ? [item] : []) });
+  assert.deepEqual(await port.readCompletedFile(7), {
+    path: completed.filename,
+    filename: 'fixture (1).txt',
+    bytes: 17,
+  });
+  for (const value of [
+    undefined,
+    { ...completed, state: 'in_progress' },
+    { ...completed, filename: '' },
+    { ...completed, fileSize: undefined },
+    { ...completed, fileSize: -1 },
+  ]) {
+    item = value;
+    await assert.rejects(port.readCompletedFile(7), /final path and size for download 7/);
+  }
+});

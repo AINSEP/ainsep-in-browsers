@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { assertOutcome } from './helpers.mjs';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -10,9 +11,16 @@ async function saveClip(mcp, options) {
   const stopped = await mcp.call('browser_record', { action: 'stop', recordingId });
   assert.equal(stopped.status, 'stopped');
   assert.equal(stopped.note, undefined);
-  const file = await mcp.call('browser_record', { action: 'export', recordingId });
-  const bytes = await readFile(file.path);
-  assert.equal(bytes.length, file.bytes);
+  let bytes;
+  const file = await assertOutcome(
+    mcp,
+    { name: 'browser_record', args: { action: 'export', recordingId } },
+    async (receipt) => {
+      bytes = await readFile(receipt.path);
+      assert.ok(bytes.length > 0);
+      assert.equal(bytes.length, receipt.bytes);
+    },
+  );
   return { bytes, mimeType: file.mimeType };
 }
 

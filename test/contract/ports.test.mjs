@@ -424,36 +424,33 @@ test('workflow notifications require permission and use the packaged icon', asyn
   ]);
 });
 
-test('Firefox revokes a pending download URL on the injected 120-second timer', async () => {
+test('Firefox file port reports the completed local path and byte count even if completion beat the download ID', async () => {
   const { api } = fakeApi('firefox');
   const url = 'https://fixture.test/file.txt';
   const payload = 'Download content';
-  const frames = [{ frameId: 0, documentId: 'doc', url }];
-  const timers = [];
+  const filename = '/downloads/ainsep-file (1).txt';
   let blobUrl;
-  api.webNavigation.getAllFrames = async () => frames;
+  api.webNavigation.getAllFrames = async () => [{ frameId: 0, documentId: 'doc', url }];
   api.downloads = {
     download: async ({ url: blob }) => {
       blobUrl = blob;
+      assert.equal(await (await fetch(blob)).text(), payload);
       return 7;
+    },
+    search: async ({ id }) => {
+      assert.equal(id, 7);
+      return [{ state: 'complete', filename, fileSize: payload.length }];
     },
   };
   const { files } = createFirefoxPorts(api, {
     fetcher: async () => Object.defineProperty(new Response(payload), 'url', { value: url }),
-    setTimeout: (callback, ms) => timers.push({ callback, ms }),
-    clearTimeout: test.mock.fn(),
   });
   assert.deepEqual(await files.download({ tabId: 4, documentId: 'doc', origin: new URL(url).origin, url }), {
     downloadId: 7,
-    filename: 'ainsep-file.txt',
+    path: filename,
+    filename: 'ainsep-file (1).txt',
     bytes: payload.length,
   });
-  assert.equal(await (await fetch(blobUrl)).text(), payload);
-  assert.deepEqual(
-    timers.map(({ ms }) => ms),
-    [120_000],
-  );
-  timers[0].callback();
   await assert.rejects(fetch(blobUrl));
 });
 

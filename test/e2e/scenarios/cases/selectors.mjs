@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { assertToolError, waitForPage } from './helpers.mjs';
+import { assertOutcome, assertToolError, waitForPage } from './helpers.mjs';
 import { toolContent } from '../mcp.mjs';
 
 async function actOnControls({ mcp }, { page, tabId }) {
@@ -8,8 +8,9 @@ async function actOnControls({ mcp }, { page, tabId }) {
   await page.evaluate(`void document.querySelector('#apply').addEventListener('mouseover', () => {
     document.querySelector('#apply').dataset.hovered = 'yes';
   })`);
-  await mcp.call('browser_hover', { tabId, selector: '#apply' });
-  assert.equal(await page.evaluate('document.querySelector("#apply").dataset.hovered'), 'yes');
+  await assertOutcome(mcp, { name: 'browser_hover', args: { tabId, selector: '#apply' } }, async () =>
+    assert.equal(await page.evaluate('document.querySelector("#apply").dataset.hovered'), 'yes'),
+  );
   await mcp.call('browser_click', { tabId, selector: '#apply' });
   assert.notEqual(await page.evaluate('document.querySelector("#result").textContent'), 'Waiting');
 }
