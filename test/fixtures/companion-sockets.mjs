@@ -36,8 +36,7 @@ export class FakeServer extends EventEmitter {
     this.on('connection', accept);
   }
 
-  listen(_socket, onListening) {
-    this.once('listening', onListening);
+  listen() {
     queueMicrotask(() => this.emit('listening'));
     return this;
   }

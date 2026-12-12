@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { once } from 'node:events';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { socketPath } from '../../../src/companion/companion.mjs';
 import { readMessages } from '../../../src/companion/wire.mjs';
 import { bridgeVersion } from '../../../src/protocol/tools.js';
 
@@ -27,6 +30,13 @@ async function temporaryDirectory(t) {
   const directory = await mkdtemp(join(tmpdir(), 'ain-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   return directory;
+}
+
+function runNative(directory, args = []) {
+  return spawnSync(process.execPath, [fileURLToPath(entry), 'native', origin, origin, ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, AINSEP_SOCKET_DIR: directory },
+  });
 }
 
 test('the entry check handles a missing script argument and a failed realpath', async (t) => {
@@ -70,33 +80,41 @@ test('the Firefox entry rejects a missing manifest even with a matching add-on I
 
 test('the CLI identifies a busy endpoint for default and named profiles', async (t) => {
   const directory = await temporaryDirectory(t);
-  for (const [profile, endpoint] of [
-    [[], ''],
-    [['--profile', 'work'], ' for profile “work”'],
+  for (const [alias, endpoint] of [
+    [undefined, ''],
+    ['work', ' for profile “work”'],
   ]) {
-    const args = ['native', origin, origin, ...profile];
-    const result = evaluate(
-      `
-        import { EventEmitter } from 'node:events';
-        import net from 'node:net';
-        import { main } from ${JSON.stringify(entry.href)};
-        net.createServer = () => {
-          const server = new EventEmitter();
-          server.listen = () => queueMicrotask(() => {
-            server.emit('error', Object.assign(new Error('busy'), { code: 'EADDRINUSE' }));
-          });
-          return server;
-        };
-        await main(${JSON.stringify(args)});
-      `,
-      { directory },
-    );
+    const listener = createServer();
+    listener.listen(socketPath(alias, directory));
+    await once(listener, 'listening');
+    t.after(() => new Promise((resolve) => listener.close(resolve)));
+    const result = runNative(directory, alias ? ['--profile', alias] : []);
     assert.equal(result.status, 1, 'a busy endpoint fails native startup');
     assert.equal(
       result.stderr,
       `An Ainsep companion is already listening${endpoint}. Disconnect that companion or choose a different alias.\n`,
       'the error names the selected endpoint if it has an alias',
     );
+  }
+});
+
+test('the CLI reports a non-socket endpoint and a bind permission error directly', async (t) => {
+  const directory = await temporaryDirectory(t);
+  const socket = socketPath(undefined, directory);
+  await writeFile(socket, 'keep');
+  const nonSocket = runNative(directory);
+  assert.equal(nonSocket.status, 1);
+  assert.equal(nonSocket.stderr, `The path ${socket} exists and is not a companion socket.\n`);
+  assert.equal(await readFile(socket, 'utf8'), 'keep');
+
+  const restricted = join(directory, 'restricted');
+  await mkdir(restricted, { mode: 0o500 });
+  try {
+    const denied = runNative(restricted);
+    assert.equal(denied.status, 1);
+    assert.equal(denied.stderr, `listen EACCES: permission denied ${socketPath(undefined, restricted)}\n`);
+  } finally {
+    await chmod(restricted, 0o700);
   }
 });
 

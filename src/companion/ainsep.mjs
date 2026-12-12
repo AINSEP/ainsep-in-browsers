@@ -177,7 +177,7 @@ export async function main([mode, ...args] = process.argv.slice(2)) {
     await runMode(mode, args);
   } catch (error) {
     const endpoint = profile ? ` for profile “${profile}”` : '';
-    console.error(error.code === 'EADDRINUSE' ? `An Ainsep companion is already listening${endpoint}. Disconnect that companion or choose a different alias.` : error.message);
+    console.error(error.companionListening ? `An Ainsep companion is already listening${endpoint}. Disconnect that companion or choose a different alias.` : error.message);
     process.exitCode = 1;
   }
 }
