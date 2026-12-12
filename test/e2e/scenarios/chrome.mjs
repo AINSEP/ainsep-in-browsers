@@ -149,11 +149,11 @@ export async function startChrome(session, manifest) {
     profile: session.profileAlias,
     userDataDir: profile,
   });
-  configureNativeLauncher(plan, session);
-  await registerBrowser(plan);
+  const { entry } = await registerBrowser(plan);
+  await configureNativeLauncher(plan.launcher, entry, session);
   if (session.scenario.reloadExtension) await enableUnpackedReload(profile);
   const send = await startProtocol(executable, session);
   const views = await openTargets(send, { manifest, extensionId, session });
   await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: scratch });
-  return { ...views, target, profile: session.profileAlias };
+  return { ...views, entry, target, profile: session.profileAlias };
 }

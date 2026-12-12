@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { selectTestChromium } from './test-browser.mjs';
 import { copyFiles, epoch, extensionPaths, runtimePaths, writeExtension } from './build-files.mjs';
 import { verifyPackageImports } from './build-imports.mjs';
@@ -16,6 +17,10 @@ const extension = join(root, extensionPath);
 const companion = join(extension, 'companion');
 const agentPlugin = join(root, 'agent-plugin', 'ainsep-browser');
 const dist = join(root, 'dist/release');
+const sharedName = 'ainsep-shared-installer.tar.gz';
+const sharedChecksum = sharedName + '.sha256';
+// The standalone bootstrap accepts only these runtime source extensions.
+const runtimeExtensions = new Set(['.mjs', '.js', '.json']);
 async function normalizeDirectories(directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     if (entry.isDirectory()) await normalizeDirectories(join(directory, entry.name));
@@ -35,6 +40,26 @@ async function archive(parent, directory, name) {
   run('zip', ['-X', '-q', '-r', file, '.'], { cwd: directory });
   run('unzip', ['-tq', file], { cwd: directory });
   return `${createHash('sha256').update(await readFile(file)).digest('hex')}  ${name}`;
+}
+
+async function sharedArchive(staging, { portable, chromeZip, firefoxZip, entries }) {
+  const directory = join(staging, 'shared');
+  const extensions = join(directory, 'extensions');
+  const archive = join(staging, sharedName);
+  const tar = join(staging, 'shared.tar');
+  await copyFiles(directory, portable, { entries });
+  // XPI is Firefox's ZIP package. Keep that file extension so the offline package remains usable.
+  await mkdir(extensions, { recursive: true });
+  await copyFile(join(staging, chromeZip), join(extensions, 'chrome.zip'));
+  await copyFile(join(staging, firefoxZip), join(extensions, 'firefox.xpi'));
+  const files = [...entries, 'extensions/chrome.zip', 'extensions/firefox.xpi'].sort();
+  for (const file of files) await utimes(join(directory, file), epoch, epoch);
+  // Use only regular ustar files so the standalone Node bootstrap can read it without system tools.
+  run('tar', ['--format=ustar', '-cf', tar, ...files], { cwd: directory });
+  const bytes = gzipSync(await readFile(tar));
+  await writeFile(archive, bytes);
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  await writeFile(join(staging, sharedChecksum), `${digest}  ${sharedName}\n`);
 }
 
 async function smokeArchives(staging, { storeName, localName, testChromium }) {
@@ -65,7 +90,7 @@ async function packageInputs() {
     generateManifest(extension, 'chrome', { version }),
     generateManifest(extension, 'firefox', { version }),
     extensionPaths(extension),
-    runtimePaths(companion, new Set(['.mjs', '.js', '.json'])),
+    runtimePaths(companion, runtimeExtensions),
   ]);
   if (!companionFiles.includes('ainsep.mjs')) {
     throw new Error('The portable companion is missing its entry point.');
@@ -132,19 +157,33 @@ async function main(args) {
   const inputs = await packageInputs();
   const prefix = `ainsep-in-browsers-${inputs.version}`;
   const storeName = `${prefix}-chrome.zip`;
+  const firefoxName = `${prefix}-firefox.xpi`;
   const localName = `${prefix}-portable.zip`;
   const checksumName = `${prefix}.sha256`;
   const staging = await mkdtemp(join(tmpdir(), 'ainsep-release-'));
   try {
     const { store, firefox, agent, local } = await stagePackages(staging, inputs);
-    const packages = [[store, storeName], [firefox, `${prefix}-firefox.xpi`], [agent, `${prefix}-agent-plugin.zip`], [local, localName]];
+    const packages = [[store, storeName], [firefox, firefoxName], [agent, `${prefix}-agent-plugin.zip`], [local, localName]];
     const checksums = await Promise.all(packages.map(([directory, name]) => archive(staging, directory, name)));
     await writeFile(join(staging, checksumName), checksums.join('\n') + '\n');
+    await sharedArchive(staging, {
+      portable: local,
+      chromeZip: storeName,
+      firefoxZip: firefoxName,
+      entries: [
+        'package.json',
+        'src/package.json',
+        ...inputs.companionFiles.map((file) => `src/companion/${file}`),
+        ...inputs.extensionFiles
+          .filter((file) => file.startsWith('protocol/') && runtimeExtensions.has(extname(file)))
+          .map((file) => `src/${file}`),
+      ],
+    });
     if (smoke) await smokeArchives(staging, { storeName, localName, testChromium });
     if (args.includes('--smoke-firefox')) {
       run(process.execPath, [join(root, 'test/e2e/firefox-smoke.mjs'), join(staging, localName)], { cwd: root });
     }
-    await publish(staging, [...packages.map(([, name]) => name), checksumName]);
+    await publish(staging, [...packages.map(([, name]) => name), checksumName, sharedName, sharedChecksum]);
   } finally {
     await rm(staging, { recursive: true, force: true });
   }

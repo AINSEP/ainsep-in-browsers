@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { cp, readFile } from 'node:fs/promises';
+import { cp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
@@ -25,16 +25,22 @@ export async function copyExtension(packageFiles, browser, extension) {
   return JSON.parse(await readFile(file, 'utf8'));
 }
 
-export function configureNativeLauncher(
-  plan,
-  { socketDir, nativeLog, nativePidFile, shortCompanionDeadline, packageFiles },
+export async function configureNativeLauncher(
+  launcher,
+  entry,
+  { socketDir, nativeLog, nativePidFile, shortCompanionDeadline },
 ) {
   const quote = (value) => "'" + value.replaceAll("'", "'\\''") + "'";
   const setup = ['#!/bin/sh', `export AINSEP_SOCKET_DIR=${quote(socketDir)}`, `exec 2>>${quote(nativeLog)}`];
   if (nativePidFile) setup.push(`printf '%s\\n' "$$" > ${quote(nativePidFile)}`);
   if (shortCompanionDeadline) {
-    const preload = companionDeadlinePreload(packageFiles.entry);
+    const preload = companionDeadlinePreload(entry);
     setup.push(`export NODE_OPTIONS="\${NODE_OPTIONS:+$NODE_OPTIONS }--import=${preload}"`);
   }
-  plan.script = plan.script.replace('#!/bin/sh\n', () => setup.join('\n') + '\n');
+  // Instrument the launcher actually installed, whose entry is no longer inside the extracted archive.
+  const script = await readFile(launcher, 'utf8');
+  await writeFile(
+    launcher,
+    script.replace('#!/bin/sh\n', () => setup.join('\n') + '\n'),
+  );
 }

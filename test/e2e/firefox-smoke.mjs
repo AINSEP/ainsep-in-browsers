@@ -93,7 +93,7 @@ try {
   assert.equal(unzip.status, 0);
   const extension = join(packageDirectory, 'apps/firefox-extension');
   const native = join(packageDirectory, 'src/companion');
-  const entry = join(native, 'ainsep.mjs');
+  const packagedEntry = join(native, 'ainsep.mjs');
   const { installPlan, registerBrowser } = await import(pathToFileURL(join(native, 'install.mjs')));
   const { encodeMessage, readMessages } = await import(pathToFileURL(join(native, 'wire.mjs')));
   const manifest = JSON.parse(await readFile(join(extension, 'manifest.json'), 'utf8'));
@@ -112,13 +112,15 @@ try {
   await writeFile(join(profile, 'user.js'), Object.entries(preferences)
     .map(([key, value]) => `user_pref(${JSON.stringify(key)}, ${JSON.stringify(value)});`).join('\n'));
   // Firefox finds native hosts in the disposable browser home, outside the test profile.
-  const plan = installPlan({ extensionId, entry, browser: 'firefox', home: scratch });
+  const plan = installPlan({ extensionId, entry: packagedEntry, browser: 'firefox', home: scratch });
   for (const file of [plan.manifest, plan.launcher]) {
     await assert.rejects(access(file), { code: 'ENOENT' });
   }
-  plan.script = plan.script.replace('#!/bin/sh\n', () =>
+  const { entry } = await registerBrowser(plan);
+  const script = await readFile(plan.launcher, 'utf8');
+  const launcher = script.replace('#!/bin/sh\n', () =>
     `#!/bin/sh\nexport AINSEP_SOCKET_DIR='${socketDir}'\nprintf '%s\\n' "$$" > '${nativePidFile}'\n`);
-  await registerBrowser(plan);
+  await writeFile(plan.launcher, launcher);
 
   fixture.listen(0, '127.0.0.1');
   await once(fixture, 'listening');

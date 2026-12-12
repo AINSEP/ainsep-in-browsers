@@ -151,7 +151,7 @@ test('a second user data directory cannot take over a registered browser and ali
   await mkdir(launchers, { recursive: true });
   await writeFile(legacy.launcher, "#!/bin/sh\nexec node ainsep.mjs native 'chrome-extension://old/'\n");
   await registerBrowser(legacy);
-  assert.equal(await readFile(legacy.launcher, 'utf8'), legacy.script);
+  assert.match(await readFile(legacy.launcher, 'utf8'), /bridge-\d+\/src\/companion\/ainsep\.mjs/);
 
   const blocked = installPlan({ extensionId, entry, home, configHome, browser: 'chromium', profile: 'blocked' });
   await mkdir(blocked.launcher, { recursive: true });
@@ -315,7 +315,7 @@ test('installing through the compatibility entry writes the canonical CLI path',
   );
   assert.equal(result.status, 0, result.stderr);
   const expected = installPlan({ extensionId, entry, userDataDir: profile, home: localHome });
-  assert.equal(await readFile(expected.launcher, 'utf8'), expected.script);
+  assert.match(await readFile(expected.launcher, 'utf8'), /bridge-\d+\/src\/companion\/ainsep\.mjs/);
   assert.deepEqual(JSON.parse(await readFile(expected.manifest, 'utf8')), expected.config);
   assert.equal(result.stdout.split('Registered AINSEP').length, 2);
 });

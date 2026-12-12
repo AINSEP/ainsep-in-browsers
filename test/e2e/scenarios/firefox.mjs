@@ -15,9 +15,9 @@ async function registerHost(session, extensionId) {
   // Firefox looks up native hosts in its home directory. Use the disposable session directory.
   const profile = session.profileAlias;
   const plan = installPlan({ extensionId, entry: packageFiles.entry, profile, browser: 'firefox', home: scratch });
-  configureNativeLauncher(plan, session);
-  await registerBrowser(plan);
-  return profile;
+  const { entry } = await registerBrowser(plan);
+  await configureNativeLauncher(plan.launcher, entry, session);
+  return { profile, entry };
 }
 
 async function writePreferences({ profile, dpr, scratch }, { extensionId, extensionUuid }) {
@@ -144,7 +144,7 @@ async function openContext(send, url) {
   return page;
 }
 
-function nativeHost({ nativePidFile, packageFiles }, profile) {
+function nativeHost({ nativePidFile }, { entry, profile }) {
   async function pid() {
     const value = Number(await readFile(nativePidFile, 'utf8'));
     assert.ok(Number.isSafeInteger(value) && value > 1, 'The Firefox launcher did not record a valid native host PID.');
@@ -154,9 +154,7 @@ function nativeHost({ nativePidFile, packageFiles }, profile) {
     // The launcher execs Node under the same PID. Check that it still belongs to this disposable session.
     const args = execFileSync('ps', ['-ww', '-p', String(value), '-o', 'command='], { encoding: 'utf8' });
     assert.ok(
-      args.includes(packageFiles.entry) &&
-        args.includes('native-firefox') &&
-        (!profile || args.includes(`--profile ${profile}`)),
+      args.includes(entry) && args.includes('native-firefox') && (!profile || args.includes(`--profile ${profile}`)),
       'The PID from the Firefox launcher no longer belongs to this scenario native host.',
     );
     process.kill(value, 'SIGTERM');
@@ -168,7 +166,7 @@ export async function startFirefox(session, manifest) {
   const extensionId = manifest.browser_specific_settings.gecko.id;
   const extensionUuid = randomUUID();
   await writePreferences(session, { extensionId, extensionUuid });
-  const profile = await registerHost(session, extensionId);
+  const { profile, entry } = await registerHost(session, extensionId);
   const send = await startProtocol(session);
   const installed = await send('webExtension.install', { extensionData: { type: 'path', path: session.extension } });
   assert.equal(installed.extension, extensionId, 'Firefox installed an unexpected extension.');
@@ -181,5 +179,12 @@ export async function startFirefox(session, manifest) {
     }, 'the agent-opened Firefox tab');
     return bindContext(send, context);
   }
-  return { findPage, openPanel, target: 'firefox', profile, nativeHost: nativeHost(session, profile) };
+  return {
+    findPage,
+    openPanel,
+    entry,
+    target: 'firefox',
+    profile,
+    nativeHost: nativeHost(session, { entry, profile }),
+  };
 }
