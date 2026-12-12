@@ -5,6 +5,10 @@ Before debugging a CI, Codex, Jini-package, packaging or database problem, searc
 
 Use Playwright’s bundled Chromium or a separate Chrome for Testing install for browser automation and hand-checks. Launch it with a disposable profile. Keep the owner’s regular Google Chrome app and profile out of these runs, including runs with a temporary `--user-data-dir` or Playwright’s `channel: 'chrome'`.
 
+# Bug fixes: 5 Whys
+
+For every repeat bug, every failing end-to-end or AI scenario, and every bug seen in more than one product, ask "why" five times, answering each from evidence (logs, code, CI output), and stop at a structural cause. Name the layer it lives in (this repo, a shared dependency, or a template). The fix commit carries one line: `Root: <structural cause>`.
+
 # Conventions
 
 These come from the approved [architecture plan](docs/architecture-plan.md#conventions-to-add-to-agentsmd). Paths such as `src/core` and `test/unit` describe the target layout that Phase 1 creates.
