@@ -137,7 +137,7 @@
   },
   {
     "tool": "browser_tab",
-    "ui": "Open a link in a new tab, select an existing shared tab in the tab strip, or close it with the tab's close button."
+    "ui": "Open a page in a new tab, switch to a page-opened tab or popup window, and share it in the sidebar. Select tabs in the tab strip and close the selected tab with its close button."
   },
   {
     "tool": "browser_dialog",

@@ -200,6 +200,7 @@ function saveShare(context, current, { tabId, owner, origin, panelDocumentId }) 
     refs: new Map(),
     files: new Map(),
     embeds: new Map(),
+    popups: new Set(),
     framesRevision: 0,
     documentAbort: new AbortController(),
     logReadingApproved: false,

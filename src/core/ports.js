@@ -68,7 +68,7 @@
  * @property {{ request: (request: object) => Promise<boolean> }} permissions
  * @property {{ show: (title: string, message: string) => Promise<void> }} notifications
  * @property {{ installActionBehavior: Function, currentWindow: Function, setBadge: Function, setBadgeColor: Function }} ui
- * @property {Record<string, Function>} events
+ * @property {Record<string, Function> & {onPopupOpened: (listen: (target: {openerTabId: number, tabId: number}) => void) => void}} events
  * @property {{ nativeHostName: string, tools: () => object[], validateCall: Function }} capabilities
  * @property {string} label
  * @property {{ pointer: Function, keyboard: Function, keys?: Function, insertText?: Function, wheel?: Function }} [nativeInput]

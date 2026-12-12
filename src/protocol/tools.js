@@ -16,7 +16,7 @@ const annotations = (readOnlyHint) => ({
 export const nativeHostName = 'com.ainsep.browser';
 // Bridge 13 adds sidebar chat, MCP client names and click navigation receipts.
 // Bridge 15 returns completed download and Chrome PDF paths and sizes.
-export const bridgeVersion = 15;
+export const bridgeVersion = 16;
 export const ainsepVersion = '0.7.0';
 // Leave room for screenshot metadata and the MCP envelope in the shared message budget.
 export const maxImageBytes = 128_000;
@@ -294,8 +294,8 @@ export const tools = [
   },
   {
     name: 'browser_tab',
-    description: 'Open an HTTP(S) page in a new shared tab, focus a shared tab, or close a shared tab. When opening, tabId identifies the parent.',
-    inputSchema: body({ tabId, action: choice('open', 'focus', 'close'), url }, ['tabId', 'action']),
+    description: 'Open an HTTP(S) page in a shared tab, focus or close a shared tab, or discover tabs and popup windows opened by a shared page. Use list_popups with the opener tabId. Use adopt_popup with that opener tabId and a listed popupTabId, then use the returned tabId for page actions or close. When opening, tabId identifies the parent.',
+    inputSchema: body({ tabId, action: choice('open', 'focus', 'close', 'list_popups', 'adopt_popup'), url, popupTabId: tabId }, ['tabId', 'action']),
     annotations: annotations(false),
   },
   {
@@ -486,6 +486,9 @@ const toolChecks = {
   },
   browser_tab(input) {
     if ((input.action === 'open') !== Boolean(input.url)) throw new Error('Provide a URL only for the open action.');
+    if ((input.action === 'adopt_popup') !== Object.hasOwn(input, 'popupTabId')) {
+      throw new Error('Provide popupTabId only for the adopt_popup action.');
+    }
   },
   browser_dialog(input) {
     if (Object.hasOwn(input, 'text') && input.action !== 'accept') throw new Error('Prompt text requires the accept action.');

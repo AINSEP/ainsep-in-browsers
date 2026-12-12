@@ -51,12 +51,45 @@ const required = {
     'onTabReplaced',
     'onTabUpdated',
     'onTabActivated',
+    'onPopupOpened',
     'onNavigationCommitted',
     'onNavigationCompleted',
     'onPermissionRemoved',
     'onRecordedStep',
   ],
 };
+
+test('both browser profiles expose popup discovery and adoption with browser-reported opener identity', () => {
+  for (const [browser, createPorts] of [
+    ['chrome', createChromePorts],
+    ['firefox', createFirefoxPorts],
+  ]) {
+    const handlers = new Map();
+    const { api } = fakeApi(browser, (name, listener) => handlers.set(name, listener));
+    const { events, capabilities } = createPorts(api);
+    const { action, popupTabId } = capabilities.tools().find(({ name }) => name === 'browser_tab')
+      .inputSchema.properties;
+    assert.deepEqual(action.enum, ['open', 'focus', 'close', 'list_popups', 'adopt_popup']);
+    assert.deepEqual(popupTabId, { type: 'integer', minimum: 1 });
+    const list = { action: 'list_popups', tabId: 7 };
+    const adopt = { action: 'adopt_popup', tabId: 7, popupTabId: 8 };
+    assert.deepEqual(capabilities.validateCall('browser_tab', list), list);
+    assert.deepEqual(capabilities.validateCall('browser_tab', adopt), adopt);
+    assert.throws(() => capabilities.validateCall('browser_tab', { ...list, popupTabId: 8 }), /Provide popupTabId/);
+    assert.throws(
+      () => capabilities.validateCall('browser_tab', { ...adopt, popupTabId: undefined }),
+      /Invalid popupTabId/,
+    );
+    assert.throws(
+      () => capabilities.validateCall('browser_tab', { ...list, action: 'adopt_popup' }),
+      /Provide popupTabId/,
+    );
+    const observed = [];
+    events.onPopupOpened((target) => observed.push(target));
+    handlers.get('webNavigation.onCreatedNavigationTarget')({ sourceTabId: 7, tabId: 8, url: 'https://fixture.test' });
+    assert.deepEqual(observed, [{ openerTabId: 7, tabId: 8 }]);
+  }
+});
 
 function verifyRequired(ports) {
   for (const [port, methods] of Object.entries(required)) {

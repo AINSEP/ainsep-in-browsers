@@ -61,7 +61,7 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `switch_browser` | Switch the MCP session to another connected browser/profile |
 | `browser_handoff` | Request a manual tab handoff or use `pause_task` and `resume_task` to control all tabs in the session |
 | `browser_navigate` | Open an HTTP(S) URL in the shared tab, including on another site |
-| `browser_tab` | Open a shared child tab or focus or close an owned tab |
+| `browser_tab` | Open, focus or close a shared tab. Discover page-opened tabs and popup windows with `list_popups`, then share a selected target with `adopt_popup` |
 | `browser_resize` | Resize the browser window that holds the shared tab |
 | `browser_dialog` | Chrome watches JavaScript alerts, confirms, prompts and beforeunload dialogs and can accept or dismiss them. Firefox requires browser interaction |
 | `browser_diagnostics` | Take a short sample of same-origin console and network counts. Optional detail includes timing and HTTP status. Chrome can also include source positions |

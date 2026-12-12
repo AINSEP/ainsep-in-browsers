@@ -8,6 +8,10 @@ export function createEvents(api, onPanelConnect) {
     onTabReplaced: (listen) => api.tabs.onReplaced?.addListener(listen),
     onTabUpdated: (listen) => api.tabs.onUpdated.addListener(listen),
     onTabActivated: (listen) => api.tabs.onActivated.addListener(listen),
+    onPopupOpened: (listen) =>
+      api.webNavigation.onCreatedNavigationTarget.addListener(({ sourceTabId, tabId }) =>
+        listen({ openerTabId: sourceTabId, tabId }),
+      ),
     onNavigationCommitted: (listen) => api.webNavigation.onCommitted.addListener(listen),
     onNavigationCompleted: (listen) => api.webNavigation.onCompleted.addListener(listen),
     onPermissionRemoved: (listen) => api.permissions.onRemoved.addListener(listen),

@@ -1237,7 +1237,7 @@
     },
     {
       "name": "browser_tab",
-      "description": "Open an HTTP(S) page in a new shared tab, focus a shared tab, or close a shared tab. When opening, tabId identifies the parent.",
+      "description": "Open an HTTP(S) page in a shared tab, focus or close a shared tab, or discover tabs and popup windows opened by a shared page. Use list_popups with the opener tabId. Use adopt_popup with that opener tabId and a listed popupTabId, then use the returned tabId for page actions or close. When opening, tabId identifies the parent.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1247,11 +1247,15 @@
           },
           "action": {
             "type": "string",
-            "enum": ["open", "focus", "close"]
+            "enum": ["open", "focus", "close", "list_popups", "adopt_popup"]
           },
           "url": {
             "type": "string",
             "minLength": 1
+          },
+          "popupTabId": {
+            "type": "integer",
+            "minimum": 1
           }
         },
         "required": ["tabId", "action"],
@@ -2902,7 +2906,7 @@
     },
     {
       "name": "browser_tab",
-      "description": "Open an HTTP(S) page in a new shared tab, focus a shared tab, or close a shared tab. When opening, tabId identifies the parent.",
+      "description": "Open an HTTP(S) page in a shared tab, focus or close a shared tab, or discover tabs and popup windows opened by a shared page. Use list_popups with the opener tabId. Use adopt_popup with that opener tabId and a listed popupTabId, then use the returned tabId for page actions or close. When opening, tabId identifies the parent.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2912,11 +2916,15 @@
           },
           "action": {
             "type": "string",
-            "enum": ["open", "focus", "close"]
+            "enum": ["open", "focus", "close", "list_popups", "adopt_popup"]
           },
           "url": {
             "type": "string",
             "minLength": 1
+          },
+          "popupTabId": {
+            "type": "integer",
+            "minimum": 1
           }
         },
         "required": ["tabId", "action"],

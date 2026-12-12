@@ -9,6 +9,7 @@ import { evaluate, readConsole, readNetwork } from './devtools.js';
 import { keyboardInput, mouseInput } from './input-tools.js';
 import { exportPage, manageDialog, movePointer, pointAtPicture, pressNative, screenshot } from './native-tools.js';
 import { pageText, resize } from './page-tools.js';
+import { popupAction } from './popups.js';
 import { extract, find, pageMetrics, readElement, snapshot, verify, waitForPage } from './reads.js';
 import { assertNoObservedDialog } from './scopes.js';
 import { resolveSelector } from './selectors.js';
@@ -36,7 +37,10 @@ const tabTools = Object.freeze({
   browser_wait: waitForPage,
   browser_verify: verify,
   browser_page_metrics: pageMetrics,
-  browser_tab: changeTab,
+  browser_tab: (context, owner, request) =>
+    ['list_popups', 'adopt_popup'].includes(request.input.action)
+      ? popupAction(context, owner, request)
+      : changeTab(context, owner, request),
   browser_evaluate: evaluate,
   browser_console: readConsole,
   browser_network: readNetwork,

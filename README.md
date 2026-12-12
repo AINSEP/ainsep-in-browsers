@@ -91,5 +91,6 @@ The sidebar is always dark. Give instructions in your MCP client while sidebar C
 | --- | --- |
 | `browser_chat_inbox` | Read new sidebar requests, optionally waiting `waitMs`, with message ID, text and active tab context. |
 | `browser_chat_reply` | Post text to the sidebar, using the request's `messageId` to target its window. |
+| `browser_tab` | Open, focus or close a shared tab. Use `list_popups` with the shared opener's `tabId`, then `adopt_popup` with the opener's `tabId` and the selected `popupTabId`. Use the adopted `tabId` to interact with or close that target. |
 
 The browser smokes use local fixtures and local MCP clients. The Chrome smoke also exercises the background chat path with a mock model. [Extension tools](docs/extension.md) · [Capability audit](docs/parity.md)
