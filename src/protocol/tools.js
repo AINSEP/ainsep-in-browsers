@@ -16,7 +16,7 @@ const annotations = (readOnlyHint) => ({
 export const nativeHostName = 'com.ainsep.browser';
 // Bridge 13 adds sidebar chat, MCP client names and click navigation receipts.
 // Bridge 15 returns completed download and Chrome PDF paths and sizes.
-export const bridgeVersion = 17;
+export const bridgeVersion = 18;
 export const ainsepVersion = '0.7.0';
 // Leave room for screenshot metadata and the MCP envelope in the shared message budget.
 export const maxImageBytes = 128_000;
@@ -273,9 +273,9 @@ export const tools = [
   },
   {
     name: 'browser_wait',
-    description: 'Wait for text to appear or disappear, a ref to reach a state, the tab URL to change, or network requests to become idle. For url_changed, optionally supply the starting URL.',
-    inputSchema: body({ tabId, query, ref, frameId, url, value: { type: 'string' },
-      until: choice('present', 'absent', 'visible', 'hidden', 'enabled', 'disabled', 'checked', 'unchecked', 'value', 'url_changed', 'network_idle'),
+    description: 'Wait up to timeoutMs for text, an element state, URL change, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId. For url_changed, supply an optional starting URL. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download in this tab.',
+    inputSchema: body({ tabId, query, ref, selector, frameId, url, downloadId: { type: 'integer', minimum: 0 }, value: { type: 'string' },
+      until: choice('present', 'absent', 'visible', 'hidden', 'enabled', 'disabled', 'checked', 'unchecked', 'value', 'url_changed', 'network_idle', 'navigation_committed', 'download_complete'),
       timeoutMs: waitTime }, ['tabId']),
     annotations: annotations(true),
   },
@@ -319,8 +319,8 @@ export const tools = [
   },
   {
     name: 'browser_download',
-    description: 'Save a file from an exact HTTP(S) URL using browser downloads. Use the final URL for a redirect. Returns the completed file’s absolute local path and byte count.',
-    inputSchema: body({ tabId, url }, ['tabId', 'url']),
+    description: 'Save a file from an exact HTTP(S) URL using browser downloads. Use the final URL for a redirect. Returns the completed file’s absolute local path and byte count. Set startOnly to receive the downloadId after the browser starts saving, then use browser_wait download_complete.',
+    inputSchema: body({ tabId, url, startOnly: { type: 'boolean' } }, ['tabId', 'url']),
     annotations: annotations(false),
   },
   {
@@ -439,6 +439,24 @@ function validateTabWait({ until, query, ref, frameId, url, value }) {
   }
 }
 
+function validateCommitWait({ query, ref, frameId, value }) {
+  if (query || ref || frameId !== undefined || value !== undefined) {
+    throw new Error('Navigation commit waits accept only a destination URL.');
+  }
+}
+
+function validateDownloadWait({ downloadId, query, ref, frameId, url, value }) {
+  if (downloadId === undefined || query || ref || frameId !== undefined || url || value !== undefined) {
+    throw new Error('Download waits require only the downloadId from browser_download.');
+  }
+}
+
+function validateSelectorWait({ until, query, ref, url, value }) {
+  if (!['visible', 'hidden', 'enabled'].includes(until) || query || ref || url || value !== undefined) {
+    throw new Error('Use a CSS selector for visible, hidden or enabled without another target.');
+  }
+}
+
 function validatePageWait({ until = 'present', query, ref, frameId, url, value }) {
   if (Boolean(query) === Boolean(ref)) throw new Error('Choose one query or reference.');
   if (ref && frameId !== undefined) throw new Error('Use frameId only with a text query.');
@@ -481,8 +499,14 @@ const toolChecks = {
     }
   },
   browser_wait(input) {
-    if (input.until === 'url_changed' || input.until === 'network_idle') validateTabWait(input);
-    else validatePageWait(input);
+    if (Object.hasOwn(input, 'downloadId') && input.until !== 'download_complete') {
+      throw new Error('Provide downloadId only for download_complete.');
+    }
+    if (input.selector) return validateSelectorWait(input);
+    if (input.until === 'navigation_committed') return validateCommitWait(input);
+    if (input.until === 'download_complete') return validateDownloadWait(input);
+    if (input.until === 'url_changed' || input.until === 'network_idle') return validateTabWait(input);
+    return validatePageWait(input);
   },
   browser_tab(input) {
     if ((input.action === 'open') !== Boolean(input.url)) throw new Error('Provide a URL only for the open action.');

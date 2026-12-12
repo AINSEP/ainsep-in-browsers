@@ -202,10 +202,12 @@ function saveShare(context, current, { tabId, owner, origin, panelDocumentId }) 
     acting: 0,
     hiddenGlow: 0,
     origin,
+    committedUrl: current.url,
     refs: new Map(),
     files: new Map(),
     embeds: new Map(),
     popups: new Set(),
+    downloadIds: new Set(),
     closed: false,
     framesRevision: 0,
     documentAbort: new AbortController(),
@@ -245,6 +247,7 @@ export function frameChanged(context, { tabId, frameId, documentId, url }) {
   if (!state) return;
   state.framesRevision++;
   if (frameId === 0) {
+    state.committedUrl = url;
     noticeClickNavigation(context.clickNavigations, tabId, url);
     invalidateDocument(state);
     clearPicture(context, state);

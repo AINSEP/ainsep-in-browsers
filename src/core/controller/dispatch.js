@@ -78,7 +78,7 @@ export async function call(
 function callReadyTool(context, owner, request) {
   const { name, input } = request;
   if (name === 'browser_history' && input.action === 'list_tasks') return savedTasks(context.taskHistory);
-  if (!input.selector) noteAgentStep(context, owner, request);
+  if (!input.selector || name === 'browser_wait') noteAgentStep(context, owner, request);
   if (serviceTools.has(name))
     return withAgentGlowActivity(context, { tabId: input.tabId, owner }, () => callService(context, owner, request));
   return dispatchCall(context, owner, request);
@@ -197,7 +197,7 @@ function annotateTabFailure(error, state) {
 
 async function dispatchTargetedTool(context, owner, request) {
   const { name, input } = request;
-  if (!input.selector) return dispatchTabTool(context, owner, request);
+  if (!input.selector || name === 'browser_wait') return dispatchTabTool(context, owner, request);
   const match = await resolveSelector(context, owner, request);
   noteAgentStep(context, owner, { name, input: { ...input, ref: match.ref } });
   if (name === 'browser_find') {

@@ -38,7 +38,7 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_read_page` | Read the accessibility tree across permitted frames and open shadow roots. Scope it by frame or subtree and filter by depth or interactivity |
 | `browser_find` | Find one element by CSS selector or rank controls by name, label, role, placeholder and nearby text |
 | `browser_element` | Read fixed metadata such as role, checked state or the path of a same-origin link |
-| `browser_wait` | Wait for text presence or absence, an element state, URL change, or network idle |
+| `browser_wait` | Wait with a timeout for text, a ref or selector state, URL change, a top-level commit, a tracked download or network idle |
 | `browser_click` | Click by snapshot reference or CSS selector. Optional native gestures are `click`, `double`, and `right`. A link click reports `navigated: true` and the destination URL if observed shortly after dispatch |
 | `browser_type` | Replace the contents of a text field by reference or CSS selector |
 | `browser_press` | Send a supported key to a referenced element. Chrome can use trusted input for more keys |
@@ -68,7 +68,7 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_verify` | Check visible text or a referenced control's current state |
 | `browser_page_metrics` | Read aggregate page timings and resource categories |
 | `browser_pdf` | Print the shared page to PDF. Chrome saves to downloads and Firefox opens its save dialog |
-| `browser_download` | Fetch a file from an exact HTTP(S) URL and save it in browser downloads |
+| `browser_download` | Save a file from an exact HTTP(S) URL. Use `startOnly` to receive a download ID for a subsequent `download_complete` wait |
 | `browser_batch` | Execute typed steps with per-step receipts. Set `continueOnError` to keep going after a failure |
 | `browser_release_tab` | Release a tab and its element references |
 | `browser_evaluate` | Run JavaScript in the shared page and return its value or exception |

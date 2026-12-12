@@ -60,7 +60,7 @@
  *
  * @typedef {object} Ports
  * @property {Browser} browser
- * @property {{ download: Function, exportPdf?: Function }} files
+ * @property {{ download: Function, readDownload: (downloadId: number) => Promise<object>, exportPdf?: Function }} files
  * @property {{ connect: (host: string) => Channel }} nativeChannel
  * @property {{ connect: () => Channel }} panelChannel
  * @property {{ local: StorageArea, session: StorageArea }} storage

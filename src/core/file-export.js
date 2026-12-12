@@ -162,11 +162,16 @@ export function createFileExports(
       throw error;
     }
     const completion = track(downloadId, file.revoke);
+    if (scope.startOnly) return { downloadId, started: true };
     return withCompletionDeadline(finishDownload(downloadId, completion, downloads), downloadId, {
       setTimer,
       clearTimer,
     });
   }
 
-  return { save, download: (scope) => downloadFile(scope, { fetcher, verify, save }) };
+  return {
+    save,
+    download: (scope) => downloadFile(scope, { fetcher, verify, save }),
+    readDownload: downloads.readDownload,
+  };
 }

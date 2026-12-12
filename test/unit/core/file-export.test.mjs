@@ -135,6 +135,21 @@ test('the existing listener resolves saves and cleans up after completion, inter
   }
 });
 
+test('startOnly returns the browser download ID while keeping the blob alive until completion', async (t) => {
+  const env = fixture(t, { state: 'in_progress' });
+  const started = await env.exports.save(
+    { origin, startOnly: true },
+    { chunks: [bytes], bytes: 2 },
+    { filename: 'fixture', mimeType: 'application/octet-stream' },
+  );
+  assert.deepEqual(started, { downloadId: 42, started: true });
+  assert.equal(env.revoke.mock.callCount(), 0);
+  assert.equal(env.downloads.readCompletedFile.mock.callCount(), 0);
+  env.changeState(42, 'complete');
+  assert.equal(env.revoke.mock.callCount(), 1);
+  assert.equal(env.timers.size, 0);
+});
+
 test('save rejects empty files and revokes prepared URLs on verification or download failure', async (t) => {
   const env = fixture(t);
   const scope = { origin };

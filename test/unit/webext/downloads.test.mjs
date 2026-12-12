@@ -62,6 +62,16 @@ test('completed file data uses the final vendor path and size, never a provision
     filename: 'fixture (1).txt',
     bytes: 17,
   });
+  assert.deepEqual(await port.readDownload(7), {
+    state: 'complete',
+    path: completed.filename,
+    filename: 'fixture (1).txt',
+    bytes: 17,
+  });
+  item = { ...completed, state: 'in_progress' };
+  assert.deepEqual(await port.readDownload(7), { state: 'in_progress' });
+  item = undefined;
+  assert.deepEqual(await port.readDownload(7), { state: undefined });
   for (const value of [
     undefined,
     { ...completed, state: 'in_progress' },

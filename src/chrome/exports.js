@@ -47,7 +47,7 @@ function offscreenUrl(api, newId, ensureDocument) {
 export function createChromeExports(api, options = {}) {
   const { getFrames = (tabId) => api.webNavigation.getAllFrames({ tabId }), newId = () => crypto.randomUUID() } =
     options;
-  const { save, download } = createFileExports(
+  const { save, download, readDownload } = createFileExports(
     {
       downloads: createDownloadPort(api.downloads),
       verify: (scope) => verifyDocument(getFrames, scope),
@@ -55,7 +55,7 @@ export function createChromeExports(api, options = {}) {
     },
     options,
   );
-  return { exportPdf: (scope) => exportPdf(api, scope, { getFrames, save }), download };
+  return { exportPdf: (scope) => exportPdf(api, scope, { getFrames, save }), download, readDownload };
 }
 
 async function exportPdf(api, scope, { getFrames, save }) {

@@ -125,7 +125,7 @@
   },
   {
     "tool": "browser_wait",
-    "ui": "Watch the page for the control or text to appear or disappear. Use Find in page to check whether known text is present."
+    "ui": "Watch the page for the control or text to appear, disappear or become enabled. Use Find in page for known text, the address bar for a navigation, the Downloads view for a file, and the Network developer tools for request activity."
   },
   {
     "tool": "browser_verify",

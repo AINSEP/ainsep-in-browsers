@@ -13,6 +13,7 @@ import { manualActionGuard } from './manual-action-guard.mjs';
 import { pageRecording } from './page-recording.mjs';
 import { staleElementIdentity } from './stale-element-identity.mjs';
 import { structuredToolErrors } from './structured-tool-errors.mjs';
+import { extendedWaits } from './extended-waits.mjs';
 
 import { backgroundSidebar } from './background-sidebar.mjs';
 import { browserSwitch } from './browser-switch.mjs';
@@ -60,4 +61,5 @@ export const scenarios = [
   coverageTabs,
   popupTargets,
   structuredToolErrors,
+  extendedWaits,
 ];

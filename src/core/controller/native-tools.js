@@ -416,7 +416,11 @@ export async function manageDialog(context, owner, { input: { tabId, action, tex
   return { tabId, ...receipt };
 }
 
-export async function exportPage(context, owner, { name, input: { tabId, url, durationMs, detail }, signal }) {
+export async function exportPage(
+  context,
+  owner,
+  { name, input: { tabId, url, durationMs, detail, startOnly }, signal },
+) {
   const { diagnostics, files } = context;
   const scope = await documentScope(context, owner, tabId);
   if (name === 'browser_diagnostics') {
@@ -447,10 +451,17 @@ export async function exportPage(context, owner, { name, input: { tabId, url, du
   await scope.check();
   signal?.throwIfAborted();
   const receipt = download
-    ? await files.download({ ...scope, signal, url: file.href })
+    ? await downloadForTab(context, scope, { signal, url: file.href, startOnly })
     : await withAgentGlowHidden(context, tabId, () => files.exportPdf({ ...scope, signal }));
   record(context, `Requested a ${download ? 'file' : 'PDF'} save from ${scope.origin}.`);
   return { tabId, ...receipt };
+}
+
+async function downloadForTab({ files, tabs }, scope, { signal, url, startOnly }) {
+  const state = tabs.get(scope.tabId);
+  const receipt = await files.download({ ...scope, signal, url, ...(startOnly && { startOnly }) });
+  if (Number.isInteger(receipt.downloadId)) state.downloadIds.add(receipt.downloadId);
+  return receipt;
 }
 
 function describeSave(download, file, scope) {

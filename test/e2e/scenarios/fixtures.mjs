@@ -215,6 +215,10 @@ export const downloadContent = 'AINSEP controlled fixture bytes';
 const pages = new Map([
   ['/popup-opener', popupOpener],
   ['/popup-target', home],
+  [
+    '/wait-conditions',
+    '<title>AINSEP wait fixture</title><button id="late-control" hidden disabled>Late control</button><a href="/next">Navigate</a>',
+  ],
   ['/tool-input', toolInput],
   ['/delayed-link', delayedLink],
   ['/', home],
