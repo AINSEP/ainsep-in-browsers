@@ -45,9 +45,9 @@ export async function runRequestedScript(api, target) {
   const verify = () => verifyDocument(getFrames, target);
   await verify();
   signal?.throwIfAborted();
-  const [entry] = await injectScript(api, target);
+  const { entry, unloaded } = await injectScript(api, target);
   signal?.throwIfAborted();
-  const changed = await pageChanged(verify);
+  const changed = unloaded ? { navigated: true } : await pageChanged(verify);
   signal?.throwIfAborted();
   if (entry?.result?.blocked) throw new Error(blockedMessage);
   if (entry?.result) return { ...describeOutcome(entry.result), ...changed };
@@ -55,7 +55,19 @@ export async function runRequestedScript(api, target) {
   throw new Error('The script did not return a result.');
 }
 
-async function injectScript(api, { tabId, documentId, expression, signal }) {
+async function documentUnloaded(target) {
+  try {
+    const frames = await target.getFrames(target.tabId);
+    // Only document identity establishes navigation. A failed scope or browser lookup does not.
+    const changed = await pageChanged(() => verifyDocument(() => frames, { ...target, check: undefined }));
+    return changed.navigated === true;
+  } catch {
+    return false;
+  }
+}
+
+async function injectScript(api, target) {
+  const { tabId, documentId, expression, signal } = target;
   try {
     const injection = api.scripting.executeScript({
       target: { tabId, documentIds: [documentId] },
@@ -63,10 +75,14 @@ async function injectScript(api, { tabId, documentId, expression, signal }) {
       func: evaluateRequestedPageScript,
       args: [expression],
     });
-    return await untilAborted(injection, signal);
-  } catch {
-    // Firefox rejects the injection when its document unloads. The caller checks the document again.
+    const [entry] = await untilAborted(injection, signal);
+    if (entry?.error) throw entry.error;
+    return { entry };
+  } catch (error) {
     signal?.throwIfAborted();
-    return [];
+    const unloaded = await documentUnloaded(target);
+    signal?.throwIfAborted();
+    if (unloaded) return { unloaded };
+    throw error;
   }
 }

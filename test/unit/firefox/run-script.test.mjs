@@ -85,9 +85,14 @@ test('Firefox reports navigation after or during the script', async () => {
       throw new Error('Firefox failed to inject.');
     });
   assert.deepEqual(await rejected([]).run(), { navigated: true });
-  await assert.rejects(rejected().run(), { message: 'The script did not return a result.' });
+  const denied = new Error('Missing host permission');
+  const rejectedWithoutNavigation = fakeFirefox(async () => {
+    throw denied;
+  });
+  await assert.rejects(rejectedWithoutNavigation.run(), (error) => error === denied);
   const failed = fakeFirefox(async () => [{ documentId: 'doc', frameId: 0, error: new Error('failed') }]);
-  await assert.rejects(failed.run(), /did not return a result/);
+  await assert.rejects(failed.run(), { message: 'failed' });
+  await assert.rejects(fakeFirefox(async () => []).run(), { message: 'The script did not return a result.' });
 });
 
 test('Firefox checks the document before running and stops waiting when cancelled', async () => {
@@ -128,4 +133,28 @@ test('Firefox checks the document before running and stops waiting when cancelle
     type: 'number',
     value: '1',
   });
+});
+
+test('an unavailable frame recheck never replaces the original injection error', async () => {
+  const denied = new Error('Missing host permission');
+  const browser = fakeFirefox(async () => {
+    browser.api.webNavigation.getAllFrames = async () => {
+      throw new Error('Frame lookup disconnected');
+    };
+    throw denied;
+  });
+  await assert.rejects(browser.run(), (error) => error === denied);
+});
+
+test('caller cancellation wins when an injection fails during navigation', async () => {
+  const controller = new AbortController();
+  const canceled = new Error('Canceled during navigation');
+  const browser = fakeFirefox(async () => {
+    browser.api.webNavigation.getAllFrames = async () => {
+      controller.abort(canceled);
+      return [];
+    };
+    throw new Error('Document unloaded');
+  });
+  await assert.rejects(browser.run('1', { signal: controller.signal }), (error) => error === canceled);
 });

@@ -125,11 +125,19 @@ export function watchRequests(api, { tabId, state }) {
     [webRequest.onCompleted, (details) => finish(state, details), ['responseHeaders']],
     [webRequest.onErrorOccurred, (details) => failed(state, details)],
   ];
-  for (const [event, listener, extra] of listeners) {
-    if (extra) event.addListener(listener, filter, extra);
-    else event.addListener(listener, filter);
-  }
-  return () => {
-    for (const [event, listener] of listeners) event.removeListener(listener);
+  const registered = [];
+  const stop = () => {
+    for (const [event, listener] of registered) event.removeListener(listener);
   };
+  try {
+    for (const [event, listener, extra] of listeners) {
+      if (extra) event.addListener(listener, filter, extra);
+      else event.addListener(listener, filter);
+      registered.push([event, listener]);
+    }
+  } catch (error) {
+    stop();
+    throw error;
+  }
+  return stop;
 }

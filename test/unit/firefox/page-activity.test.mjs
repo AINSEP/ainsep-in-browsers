@@ -348,3 +348,28 @@ test('a detail read enables request details for subsequent Firefox events', asyn
   );
   await activity.stop(tabId);
 });
+
+test('a request registration failure rolls back the partial watch and permits retry', async (t) => {
+  const { api } = fakeFirefox();
+  const activity = createPageActivity(api);
+  const target = { ...scope, getFrames: api.webNavigation.getAllFrames };
+  const failure = new Error('Firefox refused header registration.');
+  const registration = t.mock.method(api.webRequest.onHeadersReceived, 'addListener');
+  registration.mock.mockImplementationOnce(() => {
+    throw failure;
+  });
+  await assert.rejects(activity.start(target), (error) => error === failure);
+  assert.equal(activity.tracking(tabId), false);
+  assert.equal(api.runtime.onMessage.size(), 0);
+  assert.equal(api.webNavigation.onCommitted.size(), 0);
+  assert.deepEqual(
+    Object.values(api.webRequest).map((event) => event.size()),
+    [0, 0, 0, 0, 0, 0],
+  );
+  assert.equal((await activity.start(target)).tracking, true);
+  assert.deepEqual(
+    Object.values(api.webRequest).map((event) => event.size()),
+    [1, 1, 1, 1, 1, 1],
+  );
+  await activity.stop(tabId);
+});
