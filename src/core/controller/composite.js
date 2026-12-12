@@ -53,14 +53,14 @@ function stopsBatch(name, args, result) {
 }
 
 async function preflightForm(context, owner, { input: { tabId, fields }, scope, signal }) {
-  const { tabs, browser } = context;
+  const { browser } = context;
   // Each field tool reaches act() through dispatchTabTool; a native or gesture kind would route elsewhere.
   const fieldTools = { text: 'browser_type', select: 'browser_select', check: 'browser_check' };
-  const state = tabs.get(tabId);
+  const refs = scope.references();
   const prepared = [];
   for (const { ref, kind, ...value } of fields) {
     signal?.throwIfAborted();
-    const entry = state.refs.get(ref);
+    const entry = refs.get(ref);
     if (!entry) throw new Error('Stale or unknown form reference. Take a fresh snapshot.');
     const frame = entry.embedded
       ? await frameScope(context, owner, { tabId, target: entry, preparedScope: scope })
@@ -112,11 +112,11 @@ export async function fillForm(context, owner, { input, signal, dispatchTabTool,
 export async function fillFields(context, owner, { input, signal, checkpoint }) {
   const { tabId, fields } = input;
   const main = await documentScope(context, owner, tabId);
-  const state = context.tabs.get(tabId);
+  const refs = main.references();
   const entries = [];
   for (const [index, field] of fields.entries()) {
     signal?.throwIfAborted();
-    const outcome = await fillField(context, owner, { field, main, state });
+    const outcome = await fillField(context, owner, { field, main, refs });
     const entry = { field: index + 1, ...outcome };
     entries.push(entry);
     checkpoint?.(entries.length, entry);
@@ -124,9 +124,9 @@ export async function fillFields(context, owner, { input, signal, checkpoint }) 
   return { tabId, complete: entries.every(({ verified }) => verified), entries };
 }
 
-async function fillField(context, owner, { field, main, state }) {
+async function fillField(context, owner, { field, main, refs }) {
   const { tabId } = main;
-  const entry = state.refs.get(field.ref);
+  const entry = refs.get(field.ref);
   if (field.ref && !entry) return { dispatched: false, error: 'Stale or unknown form reference.' };
   let dispatched = false;
   try {

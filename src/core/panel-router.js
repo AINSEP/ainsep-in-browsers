@@ -86,9 +86,9 @@ const commands = {
   share: async (request, { controller, panel }) => {
     await controller.share({ ...request, panel, owner: request.owner || panel });
   },
-  'share-embedded': async (request, { browser, controller }) => {
+  'share-embedded': async (request, { browser, controller, panel }) => {
     checkActiveTab(await browser.activeTab(request.windowId), request);
-    await controller.shareEmbedded({ ...request, enabled: request.enabled === true });
+    await controller.shareEmbedded({ ...request, owner: panel, enabled: request.enabled === true });
   },
   attachments: async ({ tabId, origin, files }, { controller }) => {
     await controller.attachFiles(tabId, origin, files);
@@ -192,13 +192,13 @@ function unregisterOwner({ controller, taskHistory, tasks, panelOwners }, owner)
   }
 }
 
-function routePanelRequest(port, context, originalOwner) {
+function routePanelRequest(port, context) {
   return async (request) => {
     if (context.tasks) await context.tasks.ready.catch(() => {});
     if (context.signal.aborted) return;
     const owner = context.tasks?.owner(request.windowId);
-    if (owner && context.panel === originalOwner && owner !== originalOwner) {
-      unregisterOwner(context, originalOwner);
+    if (owner && owner !== context.panel) {
+      unregisterOwner(context, context.panel);
       context.panel = owner;
       registerOwner(context.panelOwners, owner);
     }
@@ -235,6 +235,6 @@ export function bindPanelConnections(events, services) {
       unregisterOwner(context, context.panel);
       void visual?.stopPanel(context.panel);
     });
-    port.onMessage(routePanelRequest(port, context, panel));
+    port.onMessage(routePanelRequest(port, context));
   });
 }

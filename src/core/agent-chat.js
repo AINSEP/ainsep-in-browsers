@@ -4,26 +4,33 @@ import { safeUrl } from './urls.js';
 
 function makeInbox({ setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout }) {
   const queued = new Map();
+  const delivered = new Map();
+  const latest = new Map();
   const listeners = new Set();
 
   function enqueue(message) {
     queued.set(message.id, message);
-    listeners.values().next().value?.();
+    for (const listener of listeners) listener.offer();
   }
 
   function wake() {
-    for (const listener of listeners) listener();
+    for (const listener of listeners) listener.finish();
   }
 
   function take(owner) {
     const messages = [];
-    for (const entry of queued.values()) {
-      if (entry.owner) continue;
-      const { id, text, tabId, url } = entry;
+    for (const [id, entry] of queued) {
+      const { text, tabId, url, windowId } = entry;
       const message = { id, text, tabId, url };
-      // Leave room for the transport to fit its envelope without dropping queued requests.
-      if (!fitsMessage({ type: 'result', id: entry.id, result: { messages: [...messages, message] } })) break;
-      entry.owner = owner;
+      if (!fitsInbox(id, [...messages, message])) {
+        // Defer messages that can fit on their own and skip ones the transport cannot carry.
+        if (fitsInbox(id, [message])) break;
+        continue;
+      }
+      queued.delete(id);
+      const route = { id, owner, windowId };
+      delivered.set(id, route);
+      latest.set(owner, route);
       messages.push(message);
     }
     return { messages };
@@ -33,39 +40,74 @@ function makeInbox({ setTimeout: setTimer = setTimeout, clearTimeout: clearTimer
     signal.throwIfAborted();
     const result = take(owner);
     if (result.messages.length || !waitMs) return result;
-    await waitForInbox(listeners, { waitMs, signal, setTimer, clearTimer });
-    signal.throwIfAborted();
-    return take(owner);
+    const waited = await waitForInbox(listeners, { waitMs, signal, setTimer, clearTimer, take: () => take(owner) });
+    // A successful offer already claimed the messages. Only cancel polls that were still waiting.
+    if (!waited.messages.length) signal.throwIfAborted();
+    return waited;
   }
 
-  function matching(owner, id) {
-    if (id) return queued.get(id)?.owner === owner ? queued.get(id) : undefined;
-    return [...queued.values()].findLast((entry) => entry.owner === owner);
-  }
-
-  function clear(matches) {
-    for (const [id, entry] of queued) if (matches(entry)) queued.delete(id);
-  }
-
-  return { enqueue, poll, matching, clear, wake };
+  return {
+    enqueue,
+    poll,
+    wake,
+    clear: (matches) => clearRoutes({ queued, delivered, latest }, matches),
+    matching: (owner, id) => matchingRoute({ delivered, latest }, owner, id),
+    retire: ({ id }) => delivered.delete(id),
+  };
 }
 
-function waitForInbox(listeners, { waitMs, signal, setTimer, clearTimer }) {
+function matchingRoute({ delivered, latest }, owner, id) {
+  if (!id) return latest.get(owner);
+  const route = delivered.get(id);
+  if (route?.owner !== owner || route.replying)
+    throw new Error('That sidebar message is no longer available to this session.');
+  return route;
+}
+
+function clearRoutes({ queued, delivered, latest }, matches) {
+  removeMatching(queued, matches);
+  removeMatching(delivered, matches);
+  for (const [owner, route] of latest) {
+    if (!matches(route)) continue;
+    latest.delete(owner);
+    const pending = [...delivered.values()].findLast((entry) => entry.owner === owner);
+    if (pending) latest.set(owner, pending);
+  }
+}
+
+function removeMatching(entries, matches) {
+  for (const [id, entry] of entries) if (matches(entry)) entries.delete(id);
+}
+
+function fitsInbox(id, messages) {
+  // Leave room for the transport to fit its envelope without dropping queued requests.
+  return fitsMessage({ type: 'result', id, result: { messages } });
+}
+
+function waitForInbox(listeners, { waitMs, signal, setTimer, clearTimer, take }) {
   return new Promise((resolve) => {
     let remaining = waitMs;
     let timer;
+    let result = { messages: [] };
     const finish = () => {
-      listeners.delete(finish);
+      listeners.delete(listener);
       signal.removeEventListener('abort', finish);
       clearTimer(timer);
-      resolve(undefined);
+      resolve(result);
+    };
+    const offer = () => {
+      const received = take();
+      if (!received.messages.length) return;
+      result = received;
+      finish();
     };
     const wait = () => {
       const next = Math.min(remaining, maxTimerDelayMs);
       remaining -= next;
       timer = setTimer(remaining ? wait : finish, next);
     };
-    listeners.add(finish);
+    const listener = { offer, finish };
+    listeners.add(listener);
     signal.addEventListener('abort', finish, { once: true });
     wait();
   });
@@ -102,11 +144,16 @@ export function createAgentChat({ browser }, { tasks, newId, ...timers }) {
 
   async function reply({ messageId, text }, { owner, agent }) {
     const message = inbox.matching(owner, messageId);
-    if (messageId && !message) throw new Error('That sidebar message is no longer available to this session.');
     const windowId = message?.windowId ?? (await browser.activeTab())?.windowId;
     if (windowId === undefined) throw new Error('No browser window is available for the reply.');
-    await tasks.append(windowId, { role: 'assistant', text, agent });
-    return { posted: true };
+    if (messageId) message.replying = true;
+    try {
+      await tasks.append(windowId, { role: 'assistant', text, agent });
+      if (message) inbox.retire(message);
+      return { posted: true };
+    } finally {
+      if (messageId) message.replying = false;
+    }
   }
 
   return {

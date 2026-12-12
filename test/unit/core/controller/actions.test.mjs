@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { childRef, controllerFixture, origin, ref, tabId } from './fixture.mjs';
+import { childRef, controllerFixture, origin, ref, owner, tabId } from './fixture.mjs';
 
 function actionPage(browser, t) {
   const original = browser.runInPage;
@@ -148,7 +148,7 @@ test('scroll, history, navigation and tab management decline without browser sid
   );
 
   const [frame] = await controller.embeddedFrames(tabId);
-  await controller.shareEmbedded({ ...frame, tabId, enabled: true });
+  await controller.shareEmbedded({ ...frame, tabId, owner, enabled: true });
   await call('browser_snapshot');
   const scroll = call('browser_scroll', { direction: 'down', ref: childRef });
   assert.equal(

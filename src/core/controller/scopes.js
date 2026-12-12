@@ -1,7 +1,7 @@
 import { withAgentGlowHidden } from './agent-glow.js';
 import { frameChain } from '../frame-chain.js';
 import { webUrl } from '../urls.js';
-import { getShared, record } from './sessions.js';
+import { getShared, record, requireSharedTab, TabReleasedError } from './sessions.js';
 
 export function assertNoObservedDialog(dialogs, tabId) {
   if (dialogs?.observed(tabId)) throw new Error('Handle the Chrome dialog before using other tools in this tab.');
@@ -35,12 +35,11 @@ export async function embeddedFrames(context, tabId) {
     .filter(({ origin }) => origin && origin !== state.origin);
 }
 
-export async function shareEmbedded(context, { tabId, rootDocumentId, documentId, origin, enabled }) {
+export async function shareEmbedded(context, { tabId, owner, rootDocumentId, documentId, origin, enabled }) {
   const { tabs, browser, clients } = context;
-  const state = tabs.get(tabId);
-  if (!state) throw new Error('Share the tab before sharing one of its embedded frames.');
+  const state = requireSharedTab(context, owner, tabId);
   if (!enabled) return releaseEmbedded(context, state, { documentId, rootDocumentId, origin });
-  const { documentId: rootId } = await documentScope(context, state.owner, tabId);
+  const { documentId: rootId } = await documentScope(context, owner, tabId);
   if (rootId !== rootDocumentId) throw new Error('The main page changed. Choose the frame again.');
   const revision = state.framesRevision;
   const frames = (await browser.frames(tabId)) ?? [];
@@ -107,8 +106,13 @@ export async function documentScope(context, owner, tabId) {
       throw new Error('The page or session changed.');
     }
   }
+  function references() {
+    // Callers may resume after a release or replacement even though scope validation succeeded.
+    if (tabs.get(tabId) !== state) throw new TabReleasedError();
+    return state.refs;
+  }
   await check();
-  return { tabId, origin: url.origin, href: url.href, documentId: frame.documentId, documentSignal, check };
+  return { tabId, origin: url.origin, href: url.href, documentId: frame.documentId, documentSignal, check, references };
 }
 
 /**

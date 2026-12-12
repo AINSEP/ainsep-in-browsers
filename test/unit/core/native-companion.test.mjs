@@ -522,3 +522,28 @@ test('a failed session stop write clears a broken connection', async (t) => {
   assert.equal(native.status, 'Disconnected');
   assert.equal(sessions.size, 0);
 });
+
+test('Disconnect keeps the live connection and allows a retry when saving the preference fails', async () => {
+  const key = 'ainsep-companion-enabled';
+  let fail = true;
+  const { native, ports, settings, events } = setup({ [key]: true }, {
+    async set() {
+      if (fail) throw new Error('Preference storage unavailable');
+    },
+  });
+  const opened = once(events, 'port');
+  await native.restore();
+  await opened;
+  sayHello(ports[0], false);
+  assert.equal(native.status, 'Connected');
+  await assert.rejects(native.setEnabled(false), /Preference storage unavailable/);
+  assert.equal(native.status, 'Connected');
+  assert.equal(native.enabled, true);
+  assert.equal(ports[0].disconnected, false);
+  assert.equal(settings[key], true);
+  fail = false;
+  await native.setEnabled(false);
+  assert.equal(settings[key], false);
+  assert.equal(native.status, 'Disconnected');
+  assert.equal(ports[0].disconnected, true);
+});

@@ -53,16 +53,14 @@ function createSettings(storage, { state, connection, show, onChange, deadline }
   function setEnabled(value) {
     return change(async () => {
       if (state.enabled === value) return;
+      await storage.set({ [enabledKey]: value });
+      state.enabled = value;
       if (value) {
-        await storage.set({ [enabledKey]: true });
-        state.enabled = true;
         show(connecting);
         void connection.open();
       } else {
-        state.enabled = false;
         connection.stop();
         show(disconnected);
-        await storage.set({ [enabledKey]: false });
       }
     });
   }

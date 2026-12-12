@@ -29,8 +29,8 @@ test('embedded listing requires a current root and filters inactive, anonymous a
   controller.release(tabId);
   assert.deepEqual(await controller.embeddedFrames(tabId), [], 'skip frame discovery for an unshared tab');
   await assert.rejects(
-    controller.shareEmbedded({ ...grant, tabId, enabled: true }),
-    /Share the tab before/,
+    controller.shareEmbedded({ ...grant, tabId, owner, enabled: true }),
+    { name: 'TabNotSharedError', message: 'This tab is not shared with your session.' },
     'require a tab grant before granting an embedded frame',
   );
 });
@@ -38,7 +38,7 @@ test('embedded listing requires a current root and filters inactive, anonymous a
 test('embedded shares reject stale roots, invalid origins, and replacement while permission is pending', async (t) => {
   const { controller, browser, child, share } = await controllerFixture(t);
   const [frame] = await controller.embeddedFrames(tabId);
-  const grant = { ...frame, tabId, enabled: true };
+  const grant = { ...frame, tabId, owner, enabled: true };
   await assert.rejects(
     controller.shareEmbedded({ ...grant, rootDocumentId: 'old' }),
     /main page changed/,
@@ -104,7 +104,7 @@ test('frame authorization checks active documents, root identity, origin and fra
 test('document scopes reject inactive roots and frame scopes recheck navigation and access', async (t) => {
   const { controller, browser, root, child, state, call } = await controllerFixture(t);
   const [frame] = await controller.embeddedFrames(tabId);
-  await controller.shareEmbedded({ ...frame, tabId, enabled: true });
+  await controller.shareEmbedded({ ...frame, tabId, owner, enabled: true });
   const metrics = () => call('browser_page_metrics');
   for (const frames of [undefined, [child], [{ ...root, documentId: '' }], [{ ...root, url: origin + '/elsewhere' }]]) {
     state.frames = frames;
@@ -191,3 +191,50 @@ test('observation can synthesize the shared root when the browser returns no fra
     },
   ]);
 });
+
+test('only the tab owner can share an embedded frame', async (t) => {
+  const { controller } = await controllerFixture(t);
+  controller.connect('other-panel', 'Second sidebar');
+  const [frame] = await controller.embeddedFrames(tabId);
+  await assert.rejects(controller.shareEmbedded({ ...frame, tabId, owner: 'other-panel', enabled: true }), {
+    name: 'TabNotSharedError',
+    message: 'This tab is not shared with your session.',
+  });
+  assert.equal((await controller.embeddedFrames(tabId))[0].shared, false);
+});
+
+test('only the tab owner can release an embedded frame', async (t) => {
+  const { controller } = await controllerFixture(t);
+  controller.connect('other-panel', 'Second sidebar');
+  const [frame] = await controller.embeddedFrames(tabId);
+  await controller.shareEmbedded({ ...frame, tabId, owner, enabled: true });
+  await assert.rejects(controller.shareEmbedded({ ...frame, tabId, owner: 'other-panel', enabled: false }), {
+    name: 'TabNotSharedError',
+    message: 'This tab is not shared with your session.',
+  });
+  assert.equal((await controller.embeddedFrames(tabId))[0].shared, true);
+});
+
+const reference = '00000000-0000-4000-8000-000000000001:1';
+for (const [name, args] of [
+  ['browser_find', { query: 'Fixture' }],
+  ['browser_element', { ref: reference }],
+  ['browser_extract', { ref: reference, fields: [{ name: 'text', kind: 'text' }] }],
+  ['browser_verify', { ref: reference, condition: 'checked' }],
+  ['browser_wait', { ref: reference }],
+  ['browser_fill_form', { fields: [{ ref: reference, kind: 'text', text: 'Fixture' }] }],
+  ['browser_form_fill', { fields: [{ ref: reference, value: 'Fixture' }] }],
+]) {
+  test(`${name} reports a tab released after scope validation`, async (t) => {
+    const { controller, browser, state, call } = await controllerFixture(t);
+    let reads = 0;
+    browser.frames = () => {
+      const frames = Promise.resolve(state.frames);
+      // Interleave release after the scope's last frame check has captured the current grant.
+      if (++reads === 2) frames.then(() => queueMicrotask(() => controller.release(tabId)));
+      return frames;
+    };
+    await assert.rejects(call(name, args), { name: 'TabReleasedError', message: 'The tab was released.' }, name);
+    assert.deepEqual(state.reads, [], 'do not probe the page after its share was released');
+  });
+}

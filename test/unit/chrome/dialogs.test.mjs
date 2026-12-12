@@ -303,7 +303,7 @@ async function inputController(t, { afterRecheck = false, recheck, watch = true 
   controller.connect(owner, 'Fixture');
   await controller.share({ tabId, origin, owner, panel: owner });
   const [embedded] = await controller.embeddedFrames(tabId);
-  await controller.shareEmbedded({ ...embedded, tabId, enabled: true });
+  await controller.shareEmbedded({ ...embedded, tabId, owner, enabled: true });
   if (watch) await call('browser_dialog', { action: 'watch' });
   const { frames } = await call('browser_snapshot');
   const [ref, childRef] = frames.map((frame) => frame.elements[0].ref);

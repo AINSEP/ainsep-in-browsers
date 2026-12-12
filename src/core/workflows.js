@@ -54,9 +54,12 @@ function createStore(storage, { onChange, now }) {
   const state = { items: [], paused: false, recording: undefined, running: new Map() };
   let loading;
   let queue = Promise.resolve();
-  const ready = () => loading ??= storage.get(storageKey).then(({ [storageKey]: data }) => {
+  const ready = () => loading ??= Promise.resolve().then(() => storage.get(storageKey)).then(({ [storageKey]: data }) => {
     state.items = data?.items ?? [];
     state.paused = data?.paused === true;
+  }).catch((error) => {
+    loading = undefined;
+    throw error;
   });
   const get = (id) => state.items.find((item) => item.id === id);
 
@@ -141,16 +144,30 @@ function createRecorder({ browser, controller, state, onChange }) {
     onChange();
   }
 
-  async function arm(draft, documentId) {
+  function arm(draft, documentId) {
     if (state.recording !== draft || draft.documentId === documentId) return;
-    draft.documentId = documentId;
-    await browser.runInPage(draft.tabId, documentId, { kind: 'record-start', origin: draft.origin, recordingId: draft.id });
-    if (state.recording !== draft) disarm(draft);
+    if (draft.arming?.documentId === documentId) return draft.arming.work;
+    // Deduplicate concurrent navigation events while sender validation uses the last confirmed document.
+    const attempt = { documentId, work: undefined };
+    draft.arming = attempt;
+    attempt.work = startRecording(draft, attempt);
+    return attempt.work;
   }
 
-  function disarm(draft) {
-    if (draft?.documentId) {
-      browser.runInPage(draft.tabId, draft.documentId, { kind: 'record-stop', origin: draft.origin, recordingId: draft.id }).catch(() => {});
+  async function startRecording(draft, attempt) {
+    const { documentId } = attempt;
+    try {
+      await browser.runInPage(draft.tabId, documentId, { kind: 'record-start', origin: draft.origin, recordingId: draft.id });
+      if (draft.arming === attempt) draft.documentId = documentId;
+      if (state.recording !== draft || draft.arming !== attempt) disarm(draft, documentId);
+    } finally {
+      if (draft.arming === attempt) delete draft.arming;
+    }
+  }
+
+  function disarm(draft, documentId = draft?.arming?.documentId ?? draft?.documentId) {
+    if (documentId) {
+      browser.runInPage(draft.tabId, documentId, { kind: 'record-stop', origin: draft.origin, recordingId: draft.id }).catch(() => {});
     }
   }
 
@@ -351,6 +368,7 @@ async function runCheck({ browser, documentAt, store, onChange, notify }, id, op
   running.set(id, abort);
   onChange();
   let tab;
+  let status;
   try {
     assertCheckCanStart(running, scheduled);
     if (!await browser.hasAccess(url)) throw new Error('The site permission was revoked.');
@@ -362,16 +380,17 @@ async function runCheck({ browser, documentAt, store, onChange, notify }, id, op
     if (!await browser.hasAccess(page.url)) throw new Error('The site permission was revoked.');
     const result = await browser.runInPage(tab.id, page.documentId, { kind: 'check', origin: url.origin, phrase: item.phrase });
     currentSignal.throwIfAborted();
-    const status = result.matched ? 'Phrase found.' : 'Phrase not found in the first 80,000 page characters.';
+    status = result.matched ? 'Phrase found.' : 'Phrase not found in the first 80,000 page characters.';
     await storeOutcome(id, status);
-    if (scheduled) await notify(item.name, status);
   } catch (error) {
     await storeOutcome(id, `Check stopped. ${error.message}`);
+    return;
   } finally {
     if (tab?.id) await browser.closeTab(tab.id).catch(() => {});
     running.delete(id);
     onChange();
   }
+  if (scheduled) await notify(item.name, status);
 }
 
 function combineCheckSignals(abort, caller) {

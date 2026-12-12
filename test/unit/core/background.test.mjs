@@ -427,3 +427,43 @@ test('the background releases detached task owners and preserves attached ones',
   assert.equal(reopened.active.owner, undefined);
   assert.equal(reopened.tasks[0].result, 'Done while closed');
 });
+
+test('background reports orphan cleanup failures during boot, startup and installation', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const { ports, emitters } = backgroundPorts(t);
+  let attempts = 0;
+  ports.browser.clearOrphanedTabGroups = async () => {
+    throw new Error('Orphan cleanup failed ' + ++attempts);
+  };
+  startBackground(ports);
+  await emitters.Startup.emit();
+  await emitters.Installed.emit();
+  await setImmediate();
+  assert.deepEqual(logged.mock.calls.map(({ arguments: [message] }) => message), [
+    'Orphan cleanup failed 1', 'Orphan cleanup failed 2', 'Orphan cleanup failed 3',
+  ]);
+});
+
+test('background reports rejected recording cleanup and continues releasing disconnected owners', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const visual = {
+    async navigation() { throw new Error('Navigation cleanup failed'); },
+    async stopTab() { throw new Error('Tab cleanup failed'); },
+    async disconnect() { throw new Error('Disconnect cleanup failed'); },
+    stopPanel() {},
+    active: () => false,
+  };
+  const { ports, emitters, port, request, tab } = backgroundPorts(t, visual);
+  startBackground(ports);
+  await emitters.PanelConnect.emit(port);
+  await request('share', { tabId: tab.id, origin: new URL(tab.url).origin });
+  await emitters.NavigationCommitted.emit({ tabId: tab.id, frameId: 0, documentId: 'doc' });
+  await emitters.TabUpdated.emit(tab.id, { status: 'loading' });
+  await emitters.TabDetached.emit(tab.id);
+  await port.close();
+  await setImmediate();
+  assert.deepEqual(logged.mock.calls.map(({ arguments: [message] }) => message).sort(), [
+    'Disconnect cleanup failed', 'Navigation cleanup failed', 'Navigation cleanup failed',
+    'Tab cleanup failed', 'Tab cleanup failed',
+  ]);
+});

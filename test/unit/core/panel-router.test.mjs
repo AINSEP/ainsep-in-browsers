@@ -154,11 +154,11 @@ test('panel commands forward ownership, active tab, and boolean choices', async 
     assert.deepEqual(handler.mock.calls.at(-1).arguments, args, `forward the arguments for ${command}`);
   }
   for (const enabled of [true, false]) {
-    const fields = { windowId: 5, tabId: tab.id, documentId: 'child', enabled: enabled ? true : 1 };
+    const fields = { windowId: 5, tabId: tab.id, documentId: 'child', owner: 'spoofed', enabled: enabled ? true : 1 };
     assert.equal((await port.request('share-embedded', fields)).error, undefined, 'share only in the active tab');
     assert.deepEqual(
       controller.shareEmbedded.mock.calls.at(-1).arguments,
-      [{ id: 1, type: 'share-embedded', ...fields, enabled }],
+      [{ id: 1, type: 'share-embedded', ...fields, owner: panel, enabled }],
       'require explicit true to enable an embedded grant',
     );
   }
@@ -360,4 +360,24 @@ test('Stop all reports actual work and a client stop targets only that session',
   assert.deepEqual(native.stopClient.mock.calls[1].arguments, ['agent:active']);
   assert.equal(controller.stop.mock.callCount(), 1);
   assert.equal(visual.stopAll.mock.callCount(), 1);
+});
+
+test('a sidebar follows successive task owners and unregisters each previous owner', async (t) => {
+  let owner = 'panel:second';
+  const tasks = {
+    ready: Promise.resolve(),
+    owner: () => owner,
+    hasOwner: () => false,
+    state() {},
+    runningCount: () => 0,
+  };
+  const { port, controller } = fixture(t, { setup: (services) => Object.assign(services, { tasks }) });
+  assert.equal((await port.request('state', { windowId: 7 })).result.owner, owner);
+  owner = 'panel:third';
+  assert.equal((await port.request('state', { windowId: 7 })).result.owner, owner);
+  port.close();
+  assert.deepEqual(
+    controller.disconnect.mock.calls.map(({ arguments: [id] }) => id),
+    [panel, 'panel:second', owner],
+  );
 });
