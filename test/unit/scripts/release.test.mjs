@@ -365,3 +365,21 @@ async function assertOfflineSharedCli(root) {
   assert.deepEqual(JSON.parse((await invoke()).stdout), { ...installed, status: 'newer-present', version: newer.version });
   assert.equal(await readFile(file, 'utf8'), original);
 }
+
+test('the shared archive keeps protocol runtime sources and leaves browser assets in their packages', async (t) => {
+  const build = await fixture(t);
+  const stylesheet = 'protocol/theme.css';
+  const css = ':root { color: black; }';
+  await build.put(extension + '/' + stylesheet, css);
+  await build.put(extension + '/protocol/data/defaults.json', '{}');
+  await build.put(extension + '/protocol/runtime.mjs', 'export {};');
+  await build.run();
+  const { stdout } = await runFile('tar', ['-tzf', join(build.dist, shared)]);
+  const members = stdout.trim().split('\n');
+  assert.ok(members.includes('src/protocol/tools.js'));
+  assert.ok(members.includes('src/protocol/runtime.mjs'));
+  assert.ok(members.includes('src/protocol/data/defaults.json'));
+  assert.ok(!members.includes('src/' + stylesheet), 'bootstrap rejects protocol stylesheets');
+  assert.equal(await unpackFile(join(build.dist, release + '-chrome.zip'), stylesheet), css);
+  assert.equal(await unpackFile(join(build.dist, release + '-portable.zip'), 'src/' + stylesheet), css);
+});

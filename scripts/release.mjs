@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { selectTestChromium } from './test-browser.mjs';
@@ -19,6 +19,8 @@ const agentPlugin = join(root, 'agent-plugin', 'ainsep-browser');
 const dist = join(root, 'dist/release');
 const sharedName = 'ainsep-shared-installer.tar.gz';
 const sharedChecksum = sharedName + '.sha256';
+// The standalone bootstrap accepts only these runtime source extensions.
+const runtimeExtensions = new Set(['.mjs', '.js', '.json']);
 async function normalizeDirectories(directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     if (entry.isDirectory()) await normalizeDirectories(join(directory, entry.name));
@@ -88,7 +90,7 @@ async function packageInputs() {
     generateManifest(extension, 'chrome', { version }),
     generateManifest(extension, 'firefox', { version }),
     extensionPaths(extension),
-    runtimePaths(companion, new Set(['.mjs', '.js', '.json'])),
+    runtimePaths(companion, runtimeExtensions),
   ]);
   if (!companionFiles.includes('ainsep.mjs')) {
     throw new Error('The portable companion is missing its entry point.');
@@ -172,7 +174,9 @@ async function main(args) {
         'package.json',
         'src/package.json',
         ...inputs.companionFiles.map((file) => `src/companion/${file}`),
-        ...inputs.extensionFiles.filter((file) => file.startsWith('protocol/')).map((file) => `src/${file}`),
+        ...inputs.extensionFiles
+          .filter((file) => file.startsWith('protocol/') && runtimeExtensions.has(extname(file)))
+          .map((file) => `src/${file}`),
       ],
     });
     if (smoke) await smokeArchives(staging, { storeName, localName, testChromium });
