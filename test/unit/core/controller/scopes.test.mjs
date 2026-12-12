@@ -215,6 +215,24 @@ test('only the tab owner can release an embedded frame', async (t) => {
   assert.equal((await controller.embeddedFrames(tabId))[0].shared, true);
 });
 
+test('sidebar authority requires a connected session and falls back to ownership without document identity', async (t) => {
+  const { controller, share } = await controllerFixture(t);
+  const documentId = 'sidebar-document';
+  await share({ panelDocumentId: documentId });
+  const [frame] = await controller.embeddedFrames(tabId);
+  const grant = { ...frame, tabId, enabled: true };
+  await assert.rejects(controller.shareEmbeddedFromPanel(grant, { owner: 'disconnected', documentId }), {
+    name: 'TabNotSharedError',
+  });
+  assert.equal((await controller.embeddedFrames(tabId))[0].shared, false);
+  await controller.shareEmbeddedFromPanel(grant, { owner });
+  assert.equal((await controller.embeddedFrames(tabId))[0].shared, true);
+  controller.release(tabId);
+  await assert.rejects(controller.shareEmbeddedFromPanel(grant, { owner, documentId }), {
+    name: 'TabNotSharedError',
+  });
+});
+
 const reference = '00000000-0000-4000-8000-000000000001:1';
 for (const [name, args] of [
   ['browser_find', { query: 'Fixture' }],

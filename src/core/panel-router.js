@@ -83,12 +83,16 @@ const commands = {
     return tasks.clear(windowId);
   },
   cancel: ({ callId }, { calls }) => calls.get(callId)?.abort(),
-  share: async (request, { controller, panel }) => {
-    await controller.share({ ...request, panel, owner: request.owner || panel });
+  share: async (request, { controller, panel, panelDocumentId }) => {
+    await controller.share({ ...request, panel, owner: request.owner || panel, panelDocumentId });
   },
-  'share-embedded': async (request, { browser, controller, panel }) => {
+  'share-embedded': async (request, { browser, controller, panel, panelDocumentId }) => {
     checkActiveTab(await browser.activeTab(request.windowId), request);
-    await controller.shareEmbedded({ ...request, owner: panel, enabled: request.enabled === true });
+    const { tabId, rootDocumentId, documentId, origin, enabled } = request;
+    await controller.shareEmbeddedFromPanel(
+      { tabId, rootDocumentId, documentId, origin, enabled: enabled === true },
+      { owner: panel, documentId: panelDocumentId },
+    );
   },
   attachments: async ({ tabId, origin, files }, { controller }) => {
     await controller.attachFiles(tabId, origin, files);
@@ -216,7 +220,7 @@ export function bindPanelConnections(events, services) {
     timers: { setTimeout, clearTimeout } = {},
   } = services;
   const deadline = (promise, message) => withBrowserDeadline(promise, message, { setTimeout, clearTimeout });
-  events.onPanelConnect((port) => {
+  events.onPanelConnect((port, panelDocumentId) => {
     const panel = `panel:${newId()}`;
     const abort = new AbortController();
     const calls = new Map();
@@ -226,7 +230,7 @@ export function bindPanelConnections(events, services) {
       port.disconnect();
       return;
     }
-    const context = { ...services, panelOwners, deadline, panel, calls, signal: abort.signal };
+    const context = { ...services, panelOwners, deadline, panel, panelDocumentId, calls, signal: abort.signal };
     registerOwner(panelOwners, panel);
     panels.add(port);
     port.onClose(() => {

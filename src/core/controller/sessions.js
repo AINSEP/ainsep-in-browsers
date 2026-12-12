@@ -150,10 +150,10 @@ async function readSharedTab(context, tabId, state) {
   return { tab, url };
 }
 
-/** @typedef {{tabId: number, origin: string, owner: string, panel: string, transfer?: boolean, opened?: boolean}} ShareRequest */
+/** @typedef {{tabId: number, origin: string, owner: string, panel: string, panelDocumentId?: string, transfer?: boolean, opened?: boolean}} ShareRequest */
 export async function share(
   context,
-  /** @type {ShareRequest} */ { tabId, origin, owner, panel, transfer, opened },
+  /** @type {ShareRequest} */ { tabId, origin, owner, panel, panelDocumentId, transfer, opened },
   canCommit,
 ) {
   const { clients, requests, browser, tabs } = context;
@@ -170,7 +170,7 @@ export async function share(
   assertShareConnection(context, { owner, panel }, 'The connection closed.');
   release(context, tabId);
   context.paused = false;
-  saveShare(context, current, { tabId, owner, origin });
+  saveShare(context, current, { tabId, owner, origin, panelDocumentId });
   if (panel !== owner) requests.delete(owner);
   record(context, `Shared ${url.origin} with ${clients.get(owner)}.`);
   const grouped = opened ? await markOpenActivity(context, { tabId, owner }) : false;
@@ -186,12 +186,13 @@ function markOpenActivity(context, scope) {
   return withAgentGlowActivity(context, scope, async (result) => Boolean(await result));
 }
 
-function saveShare(context, current, { tabId, owner, origin }) {
+function saveShare(context, current, { tabId, owner, origin, panelDocumentId }) {
   // Native MCP sessions use the agent namespace. Sidebar shares stay available for manual use.
   const agent = owner.startsWith('agent:');
   context.tabs.set(tabId, {
     owner,
     agent,
+    panelDocumentId,
     tab: current,
     acting: 0,
     hiddenGlow: 0,

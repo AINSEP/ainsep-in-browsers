@@ -54,6 +54,14 @@ export async function shareEmbedded(context, { tabId, owner, rootDocumentId, doc
   record(context, `Shared the embedded frame from ${origin} with ${clients.get(state.owner)}.`);
 }
 
+export function shareEmbeddedFromPanel(context, request, { owner, documentId }) {
+  const state = context.tabs.get(request.tabId);
+  // The authenticated sidebar manages agent shares in its active tab and shares made by its own document.
+  const canManage =
+    context.clients.has(owner) && (state?.agent || (documentId && state?.panelDocumentId === documentId));
+  return shareEmbedded(context, { ...request, owner: canManage ? state.owner : owner });
+}
+
 function releaseEmbedded(context, state, { documentId, rootDocumentId, origin }) {
   const grant = state.embeds.get(documentId);
   if (!grant || grant.rootDocumentId !== rootDocumentId || grant.origin !== origin) return;

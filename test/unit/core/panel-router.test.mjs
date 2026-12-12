@@ -35,7 +35,7 @@ function fixture(t, { recording = true, setup } = {}) {
       'call',
       'waitForTask',
       'share',
-      'shareEmbedded',
+      'shareEmbeddedFromPanel',
       'attachFiles',
       'stop',
       'release',
@@ -137,9 +137,14 @@ test('panel commands forward ownership, active tab, and boolean choices', async 
       'share',
       { ...details, owner: 'agent' },
       controller.share,
-      [{ id: 1, type: 'share', ...details, owner: 'agent', panel }],
+      [{ id: 1, type: 'share', ...details, owner: 'agent', panel, panelDocumentId: undefined }],
     ],
-    ['share', details, controller.share, [{ id: 1, type: 'share', ...details, owner: panel, panel }]],
+    [
+      'share',
+      details,
+      controller.share,
+      [{ id: 1, type: 'share', ...details, owner: panel, panel, panelDocumentId: undefined }],
+    ],
     ['attachments', { ...details, files }, controller.attachFiles, [tab.id, details.origin, files]],
     ['release', { tabId: tab.id }, controller.release, [tab.id]],
     ['review', { approvalId: 'approval', allow: true }, controller.finishApproval, ['approval', true]],
@@ -154,12 +159,16 @@ test('panel commands forward ownership, active tab, and boolean choices', async 
     assert.deepEqual(handler.mock.calls.at(-1).arguments, args, `forward the arguments for ${command}`);
   }
   for (const enabled of [true, false]) {
-    const fields = { windowId: 5, tabId: tab.id, documentId: 'child', owner: 'spoofed', enabled: enabled ? true : 1 };
+    const frame = { tabId: tab.id, rootDocumentId: 'root', documentId: 'child', origin: 'https://peer.test' };
+    const fields = { ...frame, windowId: 5, owner: 'spoofed', panelDocumentId: 'forged', enabled: enabled ? true : 1 };
     assert.equal((await port.request('share-embedded', fields)).error, undefined, 'share only in the active tab');
     assert.deepEqual(
-      controller.shareEmbedded.mock.calls.at(-1).arguments,
-      [{ id: 1, type: 'share-embedded', ...fields, owner: panel, enabled }],
-      'require explicit true to enable an embedded grant',
+      controller.shareEmbeddedFromPanel.mock.calls.at(-1).arguments,
+      [
+        { ...frame, enabled },
+        { owner: panel, documentId: undefined },
+      ],
+      'take authority from the connection and require explicit true to enable a grant',
     );
   }
   assert.deepEqual(browser.activeTab.mock.calls.at(-1).arguments, [5], 'check the requested window');

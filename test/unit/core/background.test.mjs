@@ -14,13 +14,13 @@ function eventSource() {
   };
 }
 
-function panel(url) {
+function panel(url, documentId) {
   const onMessage = eventSource();
   const inbox = [];
   let sequence = 0;
   return {
     name: 'ainsep-panel',
-    sender: { url },
+    sender: { url, documentId },
     onMessage,
     onDisconnect: eventSource(),
     messages: inbox,
@@ -39,6 +39,8 @@ test('the extension worker binds only its own sidebar and releases session grant
   const tab = { id: 7, windowId: 4, title: 'Fixture', url: 'https://fixture.test/' };
   const origin = new URL(tab.url).origin;
   const panelUrl = 'chrome-extension://extension-fixture/platform/panel.html';
+  const root = { frameId: 0, documentId: 'fixture-document', documentLifecycle: 'active', url: tab.url };
+  const child = { ...root, frameId: 2, parentFrameId: 0, documentId: 'child', url: 'https://peer.test/' };
   const settings = { 'ainsep-companion-enabled': false };
   const native = panel(panelUrl);
   const api = {
@@ -71,7 +73,7 @@ test('the extension worker binds only its own sidebar and releases session grant
     webRequest: { onBeforeRequest: eventSource(), onCompleted: eventSource(), onErrorOccurred: eventSource() },
     webNavigation: {
       onCompleted: eventSource(), onCommitted: eventSource(),
-      getAllFrames: async () => [{ frameId: 0, documentId: 'fixture-document', documentLifecycle: 'active', url: tab.url }],
+      getAllFrames: async () => [root, child],
     },
   };
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'chrome');
@@ -92,8 +94,8 @@ test('the extension worker binds only its own sidebar and releases session grant
     assert.deepEqual(sender.messages, []);
   }
 
-  const first = panel(panelUrl);
-  const second = panel(panelUrl);
+  const first = panel(panelUrl, 'sidebar-document');
+  const second = panel(panelUrl, 'different-sidebar-document');
   await api.runtime.onConnect.emit(first);
   await api.runtime.onConnect.emit(second);
   assert.equal((await first.request('state', { windowId: 9 })).result.active, null);
@@ -108,6 +110,12 @@ test('the extension worker binds only its own sidebar and releases session grant
   const list = (client) => client.request('call', { name: 'browser_list_tabs', args: {} });
   assert.deepEqual((await list(first)).result.tabs.map(({ tabId }) => tabId), [tab.id]);
   assert.deepEqual((await list(second)).result.tabs, []);
+  await t.test('the sidebar grants and releases a frame after its other port takes ownership', async () => {
+    const peer = panel(panelUrl, first.sender.documentId);
+    await api.runtime.onConnect.emit(peer);
+    await verifyEmbeddedGrant({ sidebar: first, peer, stranger: second }, tab);
+    await peer.onDisconnect.emit();
+  });
   assert.equal((await first.request('release', { tabId: tab.id, windowId: 9 })).error, 'The active tab changed.');
   assert.equal((await first.request('unknown')).error, 'Unknown panel request.');
 
@@ -126,6 +134,30 @@ test('the extension worker binds only its own sidebar and releases session grant
   await verifyAgentChat(second, native, tab);
 });
 
+async function verifyEmbeddedGrant({ sidebar, peer, stranger }, tab) {
+  const { id: tabId, windowId } = tab;
+  const state = async () => (await sidebar.request('state', { windowId })).result;
+  const handoff = { tabId, origin: new URL(tab.url).origin, transfer: true };
+  const forgedShare = { ...handoff, panelDocumentId: stranger.sender.documentId };
+  assert.equal((await peer.request('share', forgedShare)).error, undefined);
+  const { active, embeds, panel } = await state();
+  assert.notEqual(active.owner, panel, 'the sidebar and its second port have distinct tool sessions');
+  const [frame] = embeds;
+  assert.equal(frame.shared, false);
+  const grant = { ...frame, tabId, windowId };
+  const spoof = { ...grant, owner: active.owner, panelDocumentId: sidebar.sender.documentId };
+  assert.equal((await stranger.request('share-embedded', { ...spoof, enabled: true })).error,
+    'This tab is not shared with your session.');
+  assert.equal((await sidebar.request('share-embedded', { ...grant, enabled: true })).error, undefined);
+  assert.equal((await state()).embeds[0].shared, true);
+  assert.equal((await stranger.request('share-embedded', { ...spoof, enabled: false })).error,
+    'This tab is not shared with your session.');
+  assert.equal((await state()).embeds[0].shared, true);
+  assert.equal((await sidebar.request('share-embedded', { ...grant, enabled: false })).error, undefined);
+  assert.equal((await state()).embeds[0].shared, false);
+  assert.equal((await sidebar.request('share', handoff)).error, undefined);
+}
+
 async function verifyAgentChat(sidebar, native, tab) {
   await sidebar.request('connect');
   await setImmediate();
@@ -141,6 +173,11 @@ async function verifyAgentChat(sidebar, native, tab) {
   await send('request', 'browser_request_tab', {});
   await setImmediate();
   await sidebar.request('share', { tabId: tab.id, origin: new URL(tab.url).origin, owner: 'agent:fixture' });
+  const { embeds } = (await sidebar.request('state', { windowId: tab.windowId })).result;
+  const grant = { ...embeds[0], tabId: tab.id, windowId: tab.windowId, enabled: true };
+  assert.equal((await sidebar.request('share-embedded', { ...grant, windowId: -1 })).error, 'The active tab changed.');
+  assert.equal((await sidebar.request('share-embedded', grant)).error, undefined);
+  assert.equal((await sidebar.request('state', { windowId: tab.windowId })).result.embeds[0].shared, true);
   await send('release', 'browser_release_tab', { tabId: tab.id });
   await setImmediate();
   await send('reply', 'browser_chat_reply', { messageId: chat.result.id, text: 'Hello' });
