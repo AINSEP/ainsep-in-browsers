@@ -23,13 +23,24 @@ test('capability profiles bind discovery and validation to the same browser', ()
   assert.equal(chrome.validateCall('browser_diagnostics', input), input, 'Chrome accepts its diagnostics arguments');
   assert.equal(firefox.validateCall('browser_screenshot', input), input, 'Firefox accepts its screenshot arguments');
   assert.equal(firefox.validateCall('browser_diagnostics', input), input);
+  for (const [profile, advertised] of [
+    [chrome, true],
+    [firefox, false],
+  ]) {
+    assert.equal(
+      profile.tools().some(({ name }) => name === 'browser_dialog'),
+      advertised,
+    );
+  }
+  const dialog = { ...input, action: 'watch' };
+  assert.deepEqual(chrome.validateCall('browser_dialog', dialog), { tabId: 1, action: 'watch' });
   assert.throws(
-    () => firefox.validateCall('browser_dialog', { ...input, action: 'watch' }),
+    () => firefox.validateCall('browser_dialog', dialog),
     /Handle native JavaScript dialogs in the browser/,
   );
 });
 
-test('recording and shortcut action schemas keep their arguments tied to the operation', () => {
+test('recording start takes a tab and stop or export takes a recording ID', () => {
   const chrome = capabilityProfile();
   const firefox = capabilityProfile('firefox');
   const id = '00000000-0000-4000-8000-000000000012';
@@ -41,8 +52,13 @@ test('recording and shortcut action schemas keep their arguments tied to the ope
   assert.throws(() => record({ action: 'export' }), /recording ID/);
   assert.throws(() => record({ action: 'stop', recordingId: id, tabId: 7 }), /recording ID/);
   assert.deepEqual(record({ action: 'stop', recordingId: id }), { action: 'stop', recordingId: id });
+  assert.deepEqual(record({ action: 'export', recordingId: id }), { action: 'export', recordingId: id });
   assert.throws(() => firefox.validateCall('browser_record', start), /Clip recording is unavailable in Firefox/);
+});
 
+test('shortcut save, edit and run require their own arguments and valid recipe steps', () => {
+  const firefox = capabilityProfile('firefox');
+  const id = '00000000-0000-4000-8000-000000000012';
   const shortcut = (input) => firefox.validateCall('browser_shortcuts', input);
   const recipe = (step) => ({ url: 'https://fixture.test/', steps: [{ path: '/', ...step }] });
   const save = { action: 'save', name: 'Test' };

@@ -33,7 +33,11 @@ test('restore rechecks each tab and reconstructs handoff and pause without inher
   });
   assert.deepEqual([...restored.tabs.keys()], [6, 7, 8]);
   assert.equal(restored.tabs.get(7).handoff, handoff);
-  assert.ok(restored.tabs.get(7).handoffWait.promise instanceof Promise);
+  const wait = restored.tabs.get(7).handoffWait;
+  assert.ok(wait.promise instanceof Promise);
+  const marker = Symbol('handoff resumed');
+  wait.resolve(marker);
+  assert.equal(await wait.promise, marker, 'restore creates a resolvable handoff waiter');
   assert.equal(restored.tabs.get(8).handoffWait, undefined);
   assert.deepEqual(sidebarCheckpoint(restored, owner), {
     paused: true,
@@ -42,7 +46,13 @@ test('restore rechecks each tab and reconstructs handoff and pause without inher
 });
 
 test('grant hydration does not reclaim a tab released while sharing', async () => {
-  const restored = context(() => restored.tabs.delete(grant.tabId));
+  const released = [];
+  const restored = context(() => {
+    if (!restored.tabs.has(grant.tabId)) return;
+    released.push(grant.tabId);
+    restored.tabs.delete(grant.tabId);
+  });
   await restoreSidebar(restored, owner, { paused: false, grants: [grant] });
+  assert.deepEqual(released, [grant.tabId], 'the tab was granted before the simulated release');
   assert.deepEqual(sidebarCheckpoint(restored, owner), { paused: false, grants: [] });
 });

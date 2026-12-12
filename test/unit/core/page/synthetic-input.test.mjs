@@ -168,16 +168,26 @@ for (const [name, accepts] of [
   ['a target that accepts the drag but ignores the drop', true],
 ]) {
   test(`HTML drag and drop reports no drop on ${name}`, (t) => {
-    const { get, run, state } = page(t, '<div id="card">Card</div><div id="zone">Zone</div>');
+    const { get, run, state, take } = page(t, '<div id="card">Card</div><div id="zone">Zone</div>');
     get('card').draggable = true;
     if (accepts) get('zone').addEventListener('dragover', (event) => event.preventDefault());
     state.hit = (x) => (x > 50 ? get('zone') : get('card'));
-    assert.equal(run({ kind: 'pointer', action: 'drag', point, end: { x: 90, y: 10 } }).dropped, false);
+    assert.deepEqual(run({ kind: 'pointer', action: 'drag', point, end: { x: 90, y: 10 } }), {
+      source: { tag: 'div', label: 'Card' },
+      target: { tag: 'div', label: 'Zone' },
+      dragged: true,
+      dropped: false,
+      emulated: [],
+    });
+    assert.deepEqual(
+      take().filter((event) => event.startsWith('drop:') || event.startsWith('dragend:')),
+      accepts ? ['drop:zone', 'dragend:card'] : ['dragend:card'],
+    );
   });
 }
 
 test('a cancelled drag start stops HTML drag and drop', (t) => {
-  const { get, run, state } = page(t, '<div id="card">Card</div>');
+  const { get, run, state, take } = page(t, '<div id="card">Card</div>');
   get('card').draggable = true;
   get('card').addEventListener('dragstart', (event) => event.preventDefault());
   state.hit = () => get('card');
@@ -187,6 +197,10 @@ test('a cancelled drag start stops HTML drag and drop', (t) => {
     canceled: true,
     emulated: [],
   });
+  assert.deepEqual(
+    take().filter((event) => event.startsWith('drag') || event.startsWith('drop:')),
+    ['dragstart:card'],
+  );
 });
 
 test('dragging a plain element moves the pressed pointer and releases it over the final target', (t) => {
@@ -241,10 +255,14 @@ test('wheel input climbs out of shadow roots and falls back to the document scro
   state.hit = () => get('host');
   root.elementFromPoint = () => root.getElementById('inner');
   assert.equal(run({ kind: 'pointer', action: 'wheel', point, delta: { x: 0, y: 10 } }).scrolled, false);
-  assert.ok(take().includes('scroll:html:0,10'), 'the document element scrolls when nothing else can');
+  assert.deepEqual(
+    take().filter((event) => event.startsWith('scroll:')),
+    ['scroll:html:0,10'],
+  );
   const scroller = get('main');
   scrollable(scroller);
   document.scrollingElement = scroller;
   root.elementFromPoint = () => null;
   assert.equal(run({ kind: 'pointer', action: 'wheel', point, delta: { x: 0, y: 10 } }).scrolled, true);
+  assert.equal(scroller.scrollTop, 10, 'the configured document scroller moves by the wheel delta');
 });

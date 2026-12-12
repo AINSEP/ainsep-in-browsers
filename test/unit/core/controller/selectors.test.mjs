@@ -32,8 +32,10 @@ test('selector find reports missing, invalid, or ambiguous targets across permit
   await assert.rejects(call('browser_find', { selector: 'button' }), /frame 0 <button> Main; frame 3 <button> Frame/);
   loaded = false;
   const result = await call('browser_find', { selector: 'button', frameId: child.frameId });
+  assert.equal(result.matches.length, 1);
   assert.deepEqual(result.best, result.matches[0]);
   assert.equal(result.best.label, 'Frame');
+  assert.equal(result.best.frameId, child.frameId);
   await assert.rejects(call('browser_find', { selector: '#lost' }), /permitted documents changed/);
 });
 
@@ -127,22 +129,38 @@ test('embedded selector screenshots crop a masked viewport and detect a moving f
 });
 
 test('main document selector screenshots retain element capture', async (t) => {
+  const captures = [];
+  const probes = [];
   const { call } = await controllerFixture(
     t,
     {
       browser: {
-        runInPage(_tab, _document, operation) {
+        runInPage(tabId, documentId, operation) {
+          probes.push({ tabId, documentId, ...operation });
           return findReply(operation, 'button', 'Main');
         },
       },
       capture: {
-        screenshot({ elementRef }) {
-          assert.ok(elementRef);
+        screenshot(target) {
+          captures.push(target);
           return { regionsMasked: 0, mimeType: 'image/png', data: 'AA==', width: 4, height: 3 };
         },
       },
     },
     { reviewActions: false },
   );
-  assert.equal((await call('browser_screenshot', { selector: '#main' })).width, 4);
+  const result = await call('browser_screenshot', { selector: '#main' });
+  assert.deepEqual(
+    probes.map(({ documentId, selector }) => [documentId, selector]),
+    [['root', '#main']],
+  );
+  assert.deepEqual(
+    captures.map(({ tabId, documentId, elementRef }) => [tabId, documentId, elementRef]),
+    [[tabId, 'root', probes[0].matchRef]],
+  );
+  assert.match(captures[0].elementRef, /:1$/);
+  assert.deepEqual(
+    [result.width, result.height, result.regionsMasked, result.image],
+    [4, 3, 0, { mimeType: 'image/png', data: 'AA==' }],
+  );
 });

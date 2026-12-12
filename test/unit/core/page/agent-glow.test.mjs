@@ -38,6 +38,7 @@ test('the indicator keeps one closed root, changes only shadow content during ca
   render('hidden');
   assert.equal(overlay.className, 'hidden');
   render('active');
+  assert.equal(overlay.className, 'active', 'restoring the indicator updates its actual shadow content');
   assert.deepEqual(observer.takeRecords(), []);
   assert.equal(attachShadow.mock.callCount(), 1);
 

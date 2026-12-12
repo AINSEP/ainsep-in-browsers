@@ -13,10 +13,15 @@ test('aliases preserve the default connection and support the full allowed lengt
     'a 25-character alias is rejected',
   );
   assert.throws(() => validateProfileAlias(7), /profile alias/, 'numeric aliases are rejected without coercion');
+  for (const alias of ['Work', '2work', '_work', 'team-work', ' work']) {
+    assert.throws(() => validateProfileAlias(alias), /1–24 lowercase letters/, alias);
+  }
 });
 
 test('native host names apply an alias to the selected browser host', () => {
   assert.equal(profileNativeHostName(), 'com.ainsep.browser', 'the default Chrome connection uses the base host name');
+  assert.equal(profileNativeHostName('work_2'), 'com.ainsep.browser.work_2');
+  assert.throws(() => profileNativeHostName('default'), /reserved/);
   assert.equal(
     profileNativeHostName('', 'firefox'),
     'com.ainsep.firefox',

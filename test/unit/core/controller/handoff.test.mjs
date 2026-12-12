@@ -20,7 +20,14 @@ test('handoff waits for Continue without losing the owning tab', async (t) => {
   assert.deepEqual(await call('browser_handoff', { action: 'status' }), status.waiting);
   await controller.resumeHandoff(panel().handoffs[0].id, tabId);
   assert.deepEqual(await waiting, status.ready);
-  assert.ok((await call('browser_snapshot')).frames.length);
+  assert.deepEqual(
+    (await call('browser_snapshot')).frames.map(({ frameId, elements }) => ({
+      frameId,
+      elements,
+    })),
+    [{ frameId: 0, elements: [{ ref, role: 'textbox', label: 'Fixture' }] }],
+  );
+  assert.deepEqual(panel().handoffs, []);
 });
 
 test('a released tab rejects the handoff waiter and cannot be taken over', async (t) => {
@@ -76,6 +83,10 @@ test('navigation probes ignore errors, absent frames, and obsolete completion ev
     throw new Error('Page replaced');
   };
   await call('browser_handoff', { action: 'request', reason: 'verification' });
+  assert.deepEqual(
+    focusTab.mock.calls.map(({ arguments: args }) => args),
+    [[tabId]],
+  );
   await controller.completeHandoffAfterNavigation({ ...root, tabId });
   assert.equal(panel().handoffs.length, 1);
   state.frames = null;

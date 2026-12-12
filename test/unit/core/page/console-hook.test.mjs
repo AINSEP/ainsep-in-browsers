@@ -124,6 +124,7 @@ test('the hook reports uncaught errors and unhandled rejections', (t) => {
     Object.assign(new Event('error'), { error: null, message: 'Script error.', filename: '', lineno: 0 }),
   );
   page.target.dispatchEvent(Object.assign(new Event('unhandledrejection'), { reason: 'nope' }));
+  assert.equal(page.entries.length, 3, 'forward each exception exactly once');
   const [thrown, opaque, rejected] = page.entries;
   assert.equal(thrown.text, `Error: boom\n${error.stack}`);
   assert.deepEqual(
@@ -156,9 +157,12 @@ test('the relay forwards JSON entries to the extension once and ignores other ev
   reject = true;
   target.dispatchEvent(new CustomEvent(eventName, { detail: '{"text":"lost"}' }));
   await new Promise((resolve) => setImmediate(resolve));
+  reject = false;
+  target.dispatchEvent(new CustomEvent(eventName, { detail: '{"text":"recovered"}' }));
   assert.deepEqual(sent, [
     { type: 'fixture-type', entry: { text: 'hi' } },
     { type: 'fixture-type', entry: { text: 'lost' } },
+    { type: 'fixture-type', entry: { text: 'recovered' } },
   ]);
 });
 

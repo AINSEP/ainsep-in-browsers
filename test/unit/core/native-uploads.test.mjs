@@ -21,10 +21,11 @@ test('chunks reassemble into the files of their call once', () => {
     chunk('call', 0, 'dHVyZQ=='),
     file('call', 1),
     { type: 'call', owner: 'agent', id: 'call' },
-    { type: 'upload-file', owner: 'agent', id: 7, index: 0 },
+    file(7, 0),
   ]) {
     staging.receive(message);
   }
+  assert.equal(staging.take(7, 'agent'), undefined, 'non-string IDs cannot stage files');
   assert.deepEqual(staging.take('call', 'agent'), [
     { name: 'file-0.txt', mimeType: 'text/plain', data: 'Zml4dHVyZQ==' },
     { name: 'file-1.txt', mimeType: 'text/plain', data: '' },
@@ -74,8 +75,14 @@ test('cancellation, a session end and a reset drop staged files', () => {
   staging.dropOwner('agent');
   assert.equal(staging.take('first', 'agent'), undefined);
   assert.equal(staging.take('second', 'agent'), undefined, 'a session end drops all of its uploads');
-  assert.equal(staging.take('other', 'other').length, 1, 'another session keeps its upload');
+  assert.deepEqual(
+    staging.take('other', 'other'),
+    [{ name: 'file-0.txt', mimeType: 'text/plain', data: '' }],
+    'another session keeps its upload',
+  );
+  staging.receive(file('reset-other', 0, { owner: 'other' }));
   staging.receive(file('reset', 0));
   staging.clear();
-  assert.equal(staging.take('reset', 'agent'), undefined, 'a reset drops every upload');
+  assert.equal(staging.take('reset', 'agent'), undefined, 'a reset drops the current session upload');
+  assert.equal(staging.take('reset-other', 'other'), undefined, 'a reset drops other sessions too');
 });

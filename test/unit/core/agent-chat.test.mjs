@@ -15,7 +15,13 @@ function fixture(t) {
       newId: () => String(++next),
       setTimeout(fn, delay) {
         const id = Symbol('timer');
-        timers.set(id, { fn, delay });
+        timers.set(id, {
+          delay,
+          fn() {
+            timers.delete(id);
+            fn();
+          },
+        });
         return id;
       },
       clearTimeout: (id) => timers.delete(id),
@@ -92,6 +98,7 @@ test('polls can time out, be cancelled, or be woken by Stop', async (t) => {
   const waiting = f.inbox({ waitMs: 2000 });
   f.stop();
   assert.deepEqual(await waiting, { messages: [] });
+  assert.equal(f.timers.size, 0, 'timeout, abort, and Stop leave no pending polls');
 });
 
 test('clear, disconnect and Stop retire their message routes without delivering cleared prompts', async (t) => {
@@ -123,16 +130,14 @@ test('clear, disconnect and Stop retire their message routes without delivering 
 test('large inboxes preserve messages that do not fit the existing wire frame', async (t) => {
   const f = fixture(t);
   const text = '×'.repeat(100_000);
-  await f.prompt(text);
-  await f.prompt(text);
-  assert.deepEqual(
-    (await f.inbox()).messages.map(({ id }) => id),
-    ['1'],
-  );
-  assert.deepEqual(
-    (await f.inbox()).messages.map(({ id }) => id),
-    ['2'],
-  );
+  await f.prompt(`First ${text}`);
+  await f.prompt(`Second ${text}`);
+  const reply = (id, prefix) => ({
+    messages: [{ id, text: `${prefix} ${text}`, tabId: 7, url: 'https://fixture.test/active' }],
+  });
+  assert.deepEqual(await f.inbox(), reply('1', 'First'));
+  assert.deepEqual(await f.inbox(), reply('2', 'Second'));
+  assert.deepEqual(await f.inbox(), { messages: [] });
 });
 
 test('a new chat cancels only that window’s send and Stop cancels a send before delivery', async (t) => {

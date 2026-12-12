@@ -75,10 +75,17 @@ test('form preflight rejects unknown refs and uses the granted document for embe
     ['inspect', 'inspect', 'pointer-point', 'act'],
     'preflight before normal action review and dispatch',
   );
-  assert.ok(
-    operations.every(({ documentId }) => documentId === child.documentId),
-    'bind probes to the embedded document',
+  assert.deepEqual(
+    operations.map(({ documentId, origin, ref }) => [documentId, origin, ref]),
+    [
+      [child.documentId, otherOrigin, childRef],
+      [child.documentId, otherOrigin, childRef],
+      [child.documentId, otherOrigin, childRef],
+      [child.documentId, otherOrigin, childRef],
+    ],
+    'bind each probe to the approved embedded reference and origin',
   );
+  assert.equal(operations.at(-1).label, 'Basic', 'send the approved option to the page');
   assert.equal(state.reads.length, 2, 'only the two successful snapshot reads preceded selection');
 });
 
@@ -116,7 +123,11 @@ test('multi-field form fill continues through stale, guarded, and unconfirmed wr
     { field: 5, dispatched: true, verified: false },
     { field: 6, dispatched: true, verified: true },
   ]);
-  assert.equal((await call('browser_form_fill', { fields: [{ label: 'Last', value: 'Success' }] })).complete, true);
+  assert.deepEqual(await call('browser_form_fill', { fields: [{ label: 'Last', value: 'Success' }] }), {
+    tabId,
+    complete: true,
+    entries: [{ field: 1, dispatched: true, verified: true }],
+  });
 });
 
 test('form fill writes an embedded ref in the granted document and checks the original page before each write', async (t) => {

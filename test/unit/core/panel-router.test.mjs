@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { bindPanelConnections } from '../../../src/core/panel-router.js';
+import { createController } from '../../../src/core/controller/index.js';
+import { capabilityProfile } from '../../../src/protocol/capabilities.js';
 
 const tab = { id: 7, url: 'https://fixture.test/' };
 const panel = 'panel:fixture';
@@ -8,6 +10,7 @@ const panel = 'panel:fixture';
 function endpoint(t) {
   let onMessage;
   let onClose;
+  let nextId = 0;
   const post = t.mock.fn();
   return {
     post,
@@ -18,9 +21,11 @@ function endpoint(t) {
     onClose: (listener) => {
       onClose = listener;
     },
-    async request(type, fields = {}, id = 1) {
+    async request(type, fields = {}, id = ++nextId) {
       await onMessage({ type, id, ...fields });
-      return post.mock.calls.at(-1)?.arguments[0];
+      const replies = post.mock.calls.map(({ arguments: [message] }) => message).filter((message) => message.id === id);
+      assert.ok(replies.length <= 1, `Received duplicate replies for request ${id}`);
+      return replies[0];
     },
     close: () => onClose(),
   };
@@ -154,16 +159,23 @@ test('panel commands forward ownership, active tab, and boolean choices', async 
     ['disconnect', {}, native.setEnabled, [false]],
     ['companion-profile', { profile: 'fixture' }, native.setProfile, ['fixture']],
   ];
-  for (const [command, fields, handler, args] of calls) {
-    assert.deepEqual(await port.request(command, fields), { id: 1, result: undefined }, `acknowledge ${command}`);
-    assert.deepEqual(handler.mock.calls.at(-1).arguments, args, `forward the arguments for ${command}`);
+  for (const [offset, [command, fields, handler, args]] of calls.entries()) {
+    const id = offset + 1;
+    const count = handler.mock.callCount();
+    assert.deepEqual(await port.request(command, fields), { id, result: undefined }, `acknowledge ${command}`);
+    const expected = command === 'share' ? [{ ...args[0], id }] : args;
+    assert.deepEqual(
+      handler.mock.calls.slice(count).map(({ arguments: forwarded }) => forwarded),
+      [expected],
+    );
   }
-  for (const enabled of [true, false]) {
+  for (const [offset, enabled] of [true, false].entries()) {
+    const id = calls.length + offset + 1;
     const frame = { tabId: tab.id, rootDocumentId: 'root', documentId: 'child', origin: 'https://peer.test' };
     const fields = { ...frame, windowId: 5, owner: 'spoofed', panelDocumentId: 'forged', enabled: enabled ? true : 1 };
-    assert.equal((await port.request('share-embedded', fields)).error, undefined, 'share only in the active tab');
+    assert.deepEqual(await port.request('share-embedded', fields), { id, result: undefined });
     assert.deepEqual(
-      controller.shareEmbeddedFromPanel.mock.calls.at(-1).arguments,
+      controller.shareEmbeddedFromPanel.mock.calls[offset].arguments,
       [
         { ...frame, enabled },
         { owner: panel, documentId: undefined },
@@ -251,20 +263,22 @@ test('the panel aborts individual calls and suppresses both success and error re
   const request = port.request('call', fields, 10);
   const [, , options] = controller.call.mock.calls[0].arguments;
   assert.deepEqual(capabilities.validateCall.mock.calls[0].arguments, [fields.name, fields.args], 'validate the call');
+  const uncancelled = port.request('call', fields, 11);
+  const nextSignal = controller.call.mock.calls[1].arguments[2].signal;
   await port.request('cancel', { callId: 10 });
-  assert.equal(options.signal.aborted, true, 'cancel the requested call only');
+  assert.equal(options.signal.aborted, true, 'cancel the requested call');
+  assert.equal(nextSignal.aborted, false, 'a concurrent call retains its own signal');
   operations[0].resolve({ tabs: [] });
   assert.deepEqual(await request, { id: 10, result: { tabs: [] } }, 'send completed call replies while connected');
   await port.request('cancel', { callId: 10 });
 
-  const success = port.request('call', fields, 11);
   const failed = port.request('call', fields, 12);
   await port.request('stop');
   const count = port.post.mock.callCount();
   port.close();
   operations[1].resolve({});
   operations[2].reject(new Error('late failure'));
-  await Promise.all([success, failed]);
+  assert.deepEqual(await Promise.all([uncancelled, failed]), [undefined, undefined]);
   assert.equal(port.post.mock.callCount(), count, 'skip all replies after disconnect');
   assert.equal(panels.size, 0, 'remove the closed panel');
   assert.deepEqual(controller.disconnect.mock.calls[0].arguments, [panel], 'disconnect the owning session');
@@ -337,16 +351,40 @@ test('closed ports ignore queued requests while sidebar tasks are restored', asy
   assert.equal(controller.disconnect.mock.calls[0].arguments[0], panel);
 });
 
-test('a closed sidebar leaves its task owner connected', async (t) => {
-  const tasks = { ready: Promise.resolve(), owner: () => panel, hasOwner: () => true, state: () => undefined };
-  const { port, controller } = fixture(t, {
-    setup: (services) => {
-      services.tasks = tasks;
-    },
+test('closing a sidebar preserves its running task grant until the task owner disconnects', async (t) => {
+  const tasks = {
+    ready: Promise.resolve(),
+    owner: (id) => (id === 7 ? panel : undefined),
+    hasOwner: (id) => id === panel,
+    state: () => ({ running: true }),
+    runningCount: () => 1,
+  };
+  const browser = {
+    tab: async () => tab,
+    activeTab: async () => tab,
+    frames: async () => [],
+    hasAccess: async () => true,
+  };
+  const controller = createController({ browser });
+  t.after(() => controller.stop());
+  const { port, panels } = fixture(t, {
+    setup: (services) => Object.assign(services, { browser, controller, tasks, capabilities: capabilityProfile() }),
   });
-  await port.request('state', { windowId: 7 });
+  assert.equal((await port.request('share', { tabId: tab.id, origin: new URL(tab.url).origin })).error, undefined);
+  assert.equal((await port.request('state', { windowId: 7 })).result.active.owner, panel);
+  assert.deepEqual(
+    (await port.request('call', { name: 'browser_list_tabs' })).result.tabs.map(({ tabId }) => tabId),
+    [tab.id],
+  );
+  assert.equal((await port.request('call', { name: 'browser_snapshot', args: { tabId: 0 } })).error, 'Invalid tabId.');
   port.close();
-  assert.equal(controller.disconnect.mock.callCount(), 0);
+  assert.equal(panels.size, 0);
+  assert.deepEqual(
+    (await controller.call(panel, 'browser_list_tabs')).tabs.map(({ tabId }) => tabId),
+    [tab.id],
+  );
+  controller.disconnect(panel);
+  await assert.rejects(controller.call(panel, 'browser_list_tabs'), /disconnected/i);
 });
 
 test('Stop all reports actual work and a client stop targets only that session', async (t) => {

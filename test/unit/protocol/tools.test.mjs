@@ -9,7 +9,9 @@ const ref = `${snapshotId}:1`;
 test('the tool schema enforces identifier, integer, string and boolean bounds', () => {
   const type = { tabId, ref, text: 'x'.repeat(8192) };
   const snapshot = { tabId: Number.MAX_SAFE_INTEGER, includeText: false };
-  assert.equal(validateCall('browser_type', type), type, 'text longer than the previous ceiling is valid');
+  const expectedType = structuredClone(type);
+  assert.equal(validateCall('browser_type', type), type, 'successful validation returns the same object');
+  assert.deepEqual(type, expectedType, 'validation preserves the original long text and reference');
   assert.equal(validateCall('browser_snapshot', snapshot), snapshot, 'a safe integer and false are valid');
   assert.deepEqual(validateCall('browser_list_tabs'), {}, 'a tool with no arguments accepts omitted input');
 
@@ -40,9 +42,23 @@ test('the tool schema enforces identifier, integer, string and boolean bounds', 
 test('batch steps validate nested object shapes before checking the individual tool', () => {
   const batch = (args) => ({ steps: [{ name: 'browser_snapshot', arguments: args }] });
   const valid = batch({ tabId, includeText: false });
-  assert.equal(validateCall('browser_batch', valid), valid, 'nested arguments are preserved for the requested tool');
+  assert.equal(validateCall('browser_batch', valid), valid);
+  assert.deepEqual(
+    valid,
+    {
+      steps: [{ name: 'browser_snapshot', arguments: { tabId, includeText: false } }],
+    },
+    'validation preserves nested false values and tool names',
+  );
 
-  for (const input of [batch(7), batch(null), batch([]), { steps: 'browser_snapshot' }, { steps: [{}] }]) {
+  for (const input of [
+    batch(7),
+    batch(null),
+    batch([]),
+    { steps: [] },
+    { steps: 'browser_snapshot' },
+    { steps: [{}] },
+  ]) {
     assert.throws(
       () => validateCall('browser_batch', input),
       { message: 'Invalid steps.' },
@@ -90,7 +106,7 @@ test('keyboard modifiers and pointer destinations require their corresponding mo
   );
 });
 
-test('console patterns must compile as case-insensitive regular expressions', () => {
+test('console patterns must be valid regular expressions and are returned unchanged', () => {
   const plain = { tabId, onlyErrors: true };
   const pattern = { tabId, pattern: 'failed|timeout', limit: 1000 };
   assert.equal(validateCall('browser_console', plain), plain, 'a read without a pattern needs no compilation');
@@ -264,6 +280,7 @@ test('CSS targets are alternatives to refs, queries and screenshot regions', () 
 
 test('session pause and resume omit the tab and reject manual-handoff fields', () => {
   assert.deepEqual(validateCall('browser_handoff', { action: 'pause_task' }), { action: 'pause_task' });
+  assert.deepEqual(validateCall('browser_handoff', { action: 'resume_task' }), { action: 'resume_task' });
   assert.throws(() => validateCall('browser_handoff', { action: 'pause_task', tabId: 7 }), /Omit tabId/);
   assert.throws(() => validateCall('browser_handoff', { action: 'status' }), /Invalid tool arguments/);
   assert.throws(
@@ -274,6 +291,7 @@ test('session pause and resume omit the tab and reject manual-handoff fields', (
 
 test('tab navigation and saved sidebar history are separate browser_history operations', () => {
   assert.deepEqual(validateCall('browser_history', { action: 'list_tasks' }), { action: 'list_tasks' });
+  assert.deepEqual(validateCall('browser_history', { tabId: 7, direction: 'back' }), { tabId: 7, direction: 'back' });
   const invalid = /Provide tabId and direction/;
   assert.throws(() => validateCall('browser_history', { tabId: 7 }), invalid);
   assert.throws(() => validateCall('browser_history', { direction: 'back' }), invalid);
