@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { chmod, lstat, mkdir } from 'node:fs/promises';
+import { chmod, lstat, mkdir, unlink } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -279,14 +279,98 @@ function closeClient(clients, { type, owner }, bridge) {
   client.connection.end(encodeMessage({ type: 'unavailable', error }));
 }
 
-async function listen(server, socket, close) {
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(socket, () => {
-      server.off('error', reject);
+function listenOnce(server, socket) {
+  return new Promise((resolve, reject) => {
+    function onListening() {
+      server.off('error', onError);
       resolve();
-    });
+    }
+
+    function onError(error) {
+      server.off('listening', onListening);
+      reject(error);
+    }
+
+    server.once('listening', onListening);
+    server.once('error', onError);
+    server.listen(socket);
   });
+}
+
+async function statSocket(path) {
+  try {
+    return await lstat(path, { bigint: true });
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+/** @returns {Promise<'live' | 'stale' | 'missing'>} */
+function probeSocket(path, confirmListener) {
+  return new Promise((resolve) => {
+    const probe = net.createConnection(path);
+
+    function finish(result) {
+      probe.off('connect', onConnect);
+      probe.off('error', onError);
+      probe.destroy();
+      resolve(result);
+    }
+
+    function onConnect() {
+      confirmListener();
+      finish('live');
+    }
+
+    function onError(error) {
+      if (error.code === 'ECONNREFUSED') finish('stale');
+      else if (error.code === 'ENOENT') finish('missing');
+      else finish('live');
+    }
+
+    // A reset can arrive while the probe is closing.
+    probe.on('error', () => {});
+    probe.once('error', onError);
+    probe.once('connect', onConnect);
+  });
+}
+
+function sameSocket(before, after) {
+  return after?.isSocket() && after.dev === before.dev && after.ino === before.ino && after.ctimeNs === before.ctimeNs;
+}
+
+async function reclaimStaleSocket(path, confirmListener) {
+  const before = await statSocket(path);
+  if (!before) return 'retry';
+  if (!before.isSocket()) throw new Error(`The path ${path} exists and is not a companion socket.`);
+
+  const result = await probeSocket(path, confirmListener);
+  if (result === 'live') return 'live';
+  if (result === 'missing') return 'retry';
+
+  // A different process may have replaced the path since the refused connection.
+  if (!sameSocket(before, await statSocket(path))) return 'live';
+  try {
+    await unlink(path);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  return 'retry';
+}
+
+async function listen(server, socket, close) {
+  try {
+    await listenOnce(server, socket);
+  } catch (error) {
+    if (error.code !== 'EADDRINUSE') throw error;
+    // Only a successful connection confirms a listener for the CLI diagnostic.
+    const result = await reclaimStaleSocket(socket, () => {
+      error.companionListening = true;
+    });
+    if (result === 'live') throw error;
+    await listenOnce(server, socket);
+  }
   server.on('error', close);
   try { await chmod(socket, 0o600); } catch (error) { close(); throw error; }
 }
