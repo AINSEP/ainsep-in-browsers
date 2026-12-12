@@ -46,6 +46,10 @@ function unpackedId(manifest, extension) {
 
 async function attach(send, targetId) {
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+  return chromePage(send, sessionId);
+}
+
+export function chromePage(send, sessionId) {
   const command = (method, params) => send(method, params, { sessionId });
   async function evaluate(expression) {
     const { exceptionDetails, result } = await command('Runtime.evaluate', {
@@ -70,7 +74,8 @@ async function attach(send, targetId) {
 
 async function startProtocol(executable, session) {
   const { runtime, profile } = session;
-  const child = runtime.launch(executable, chromeArgs(session), { stdio: ['ignore', 'ignore', 'pipe'] });
+  const args = [...(session.extraChromeArgs ?? []), ...chromeArgs(session)];
+  const child = runtime.launch(executable, args, { ...session.childOptions, stdio: ['ignore', 'ignore', 'pipe'] });
   await waitForSpawn(child, runtime.signal);
   const [port, endpoint] = (
     await runtime.waitFor(
@@ -84,7 +89,7 @@ async function startProtocol(executable, session) {
   // Accept only the loopback browser endpoint written by the disposable Chrome profile.
   assert.match(port, /^\d+$/);
   assert.match(endpoint, /^\/devtools\/browser\/[a-f0-9-]+$/);
-  return openBrowserRpc(`ws://127.0.0.1:${port}${endpoint}`, runtime);
+  return openBrowserRpc(`ws://127.0.0.1:${port}${endpoint}`, runtime, session.onBrowserEvent);
 }
 
 async function openTargets(send, { manifest, extensionId, session }) {
@@ -137,7 +142,7 @@ async function enableUnpackedReload(profile) {
 }
 
 export async function startChrome(session, manifest) {
-  const executable = await selectTestChromium();
+  const executable = await selectTestChromium(session.chromeExecutable, session.chromeSelectionOptions);
   const { packageFiles, extension, profile, scratch } = session;
   const extensionId = unpackedId(manifest, extension);
   const { installPlan, registerBrowser } = packageFiles.install;
@@ -155,5 +160,5 @@ export async function startChrome(session, manifest) {
   const send = await startProtocol(executable, session);
   const views = await openTargets(send, { manifest, extensionId, session });
   await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: scratch });
-  return { ...views, entry, target, profile: session.profileAlias };
+  return { ...views, entry, target, profile: session.profileAlias, browserCommand: send };
 }
