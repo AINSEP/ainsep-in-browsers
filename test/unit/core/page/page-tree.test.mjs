@@ -224,11 +224,10 @@ test('a page tree read filters actionable elements, limits depth and starts at a
   const nextRef = read({ filter: 'interactive' }).refs[1];
   assert.equal(globalThis.__ainsepDocumentNodes.get(nextRef).el, get('next'));
   const subtree = read({ ref: nextRef, snapshotId: '00000000-0000-4000-8000-000000000009' });
-  assert.deepEqual(subtree.tree, [
-    { ref: '00000000-0000-4000-8000-000000000009:1', role: 'link', name: 'Next', href: `${origin}/next` },
-  ]);
+  assert.deepEqual(subtree.tree, [{ ref: nextRef, role: 'link', name: 'Next', href: `${origin}/next` }]);
   assert.equal(globalThis.__ainsepDocumentNodes.has(nextRef), true, 'a subtree read retains live refs');
   const subtreeRef = subtree.refs[0];
+  assert.equal(subtreeRef, nextRef);
   assert.deepEqual(read({ ref: `${readId}:999` }), {
     error: 'This reference is no longer available. Take a fresh snapshot.',
   });
@@ -464,4 +463,14 @@ test('the handoff probe reports authentication signals without reading field val
   document.defaultView.history.replaceState({}, '', '/login');
   get('account').setAttribute('aria-label', 'Log out');
   assert.deepEqual(auth(), { challenge: true, signedIn: true });
+});
+
+test('repeated tree reads, searches and selector resolution share one live element reference', (t) => {
+  const { read } = treePage(t, '<button id="go">Continue</button>');
+  const [ref] = read().refs;
+  assert.ok(ref);
+  assert.deepEqual(read({ snapshotId: 'other' }).refs, [ref]);
+  assert.equal(read({ kind: 'rank-find', query: 'Continue', snapshotId: 'rank' }).matches[0].ref, ref);
+  assert.equal(read({ kind: 'select-elements', selector: '#go', matchRef: 'selector:1' }).matches[0].ref, ref);
+  assert.equal(globalThis.__ainsepDocumentNodes.size, 1);
 });

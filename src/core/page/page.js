@@ -689,8 +689,17 @@ export function operateOnDocument(operation) {
     return `${a}-${b.slice(0, 4)}-${b.slice(4)}-${c.slice(0, 4)}-${c.slice(4)}${d}`;
   }
 
-  function stableRef(el, ref) {
+  // Keep a single live reference per element. A detached node may already have been pruned from the registry.
+  function existingRef(el) {
+    const ref = globalThis.__ainsepStableRefs?.get(el);
+    if (globalThis.__ainsepDocumentNodes.get(ref)?.el === el) return ref;
+  }
+
+  function stableRef(el, proposed) {
     globalThis.__ainsepDocumentNodes ??= new Map();
+    globalThis.__ainsepStableRefs ??= new WeakMap();
+    const ref = existingRef(el) ?? proposed;
+    globalThis.__ainsepStableRefs.set(el, ref);
     globalThis.__ainsepDocumentNodes.set(ref, { el, signature: JSON.stringify(description(el)), stable: true });
     return ref;
   }
@@ -2066,7 +2075,7 @@ export function operateOnDocument(operation) {
   function treeAdd(page, entry) {
     const usable = Boolean(entry.actionable) && visible(entry.el);
     if (usable && page.refs.length >= treeMaxRefs) return false;
-    const ref = usable && `${operation.snapshotId}:${page.refs.length + 1}`;
+    const ref = usable && (existingRef(entry.el) ?? `${operation.snapshotId}:${page.refs.length + 1}`);
     let output = treeOutput(entry, ref, {});
     let bytes = treeBytes(output.node);
     if (bytes > page.bytes) {
