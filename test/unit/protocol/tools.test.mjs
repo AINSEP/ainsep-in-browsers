@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { browserTargetNames } from '../../../src/protocol/targets.js';
 import { validateCall } from '../../../src/protocol/tools.js';
 
 const tabId = 7;
@@ -297,4 +298,16 @@ test('tab navigation and saved sidebar history are separate browser_history oper
   assert.throws(() => validateCall('browser_history', { direction: 'back' }), invalid);
   assert.throws(() => validateCall('browser_history', { action: 'list_tasks', tabId: 7 }), invalid);
   assert.throws(() => validateCall('browser_history', { action: 'list_tasks', direction: 'back' }), invalid);
+});
+
+test('both routing tools validate registered builds and aliases before discovery', () => {
+  for (const name of ['select_browser', 'switch_browser']) {
+    for (const browser of browserTargetNames) {
+      assert.deepEqual(validateCall(name, { browser }), { browser });
+      assert.deepEqual(validateCall(name, { browser, profile: 'work_1' }), { browser, profile: 'work_1' });
+      assert.throws(() => validateCall(name, { browser, profile: 'default' }), /reserved/);
+      assert.throws(() => validateCall(name, { browser, profile: 'Work' }), /profile alias/);
+    }
+    assert.throws(() => validateCall(name, { browser: 'unknown' }), /Invalid browser/);
+  }
 });

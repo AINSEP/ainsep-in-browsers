@@ -254,3 +254,15 @@ test('a batch executes and checkpoints each step when the same tool is requested
   ]);
   assert.notEqual(checkpoints[0][1], checkpoints[1][1]);
 });
+
+test('extension dispatch keeps all browser routing in the MCP session', async () => {
+  const { control } = await fixture();
+  for (const name of ['list_connected_browsers', 'select_browser', 'switch_browser']) {
+    const args = name === 'list_connected_browsers' ? {} : { browser: 'chrome' };
+    await assert.rejects(control.call(owner, name, { args }), {
+      message: 'Browser selection belongs to the MCP session.',
+    });
+  }
+  assert.deepEqual((await control.call(owner, 'browser_list_tabs')).tabs, [{ tabId, url: tab.url }]);
+  control.stop();
+});

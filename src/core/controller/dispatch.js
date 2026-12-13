@@ -1,4 +1,4 @@
-import { chatTools } from '../../protocol/capabilities.js';
+import { chatTools, companionTools } from '../../protocol/capabilities.js';
 import { validateCall } from '../../protocol/tools.js';
 import { safeUrl } from '../urls.js';
 import { act, changeTab, history, navigate, scroll } from './actions.js';
@@ -66,6 +66,7 @@ export async function call(
 ) {
   signal?.throwIfAborted();
   if (!context.clients.has(owner)) throw new Error('The session is disconnected.');
+  if (companionTools.has(name)) throw new Error('Browser selection belongs to the MCP session.');
   const input = validateCall(name, args);
   if (chatTools.has(name)) return callChat(context, owner, { name, input, signal });
   if (isTaskControl(name, input)) {

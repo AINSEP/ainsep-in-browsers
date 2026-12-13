@@ -231,7 +231,7 @@ function createRouting({ browser, profile, socket, socketDirectory }, connection
       if (params.name === 'list_connected_browsers') {
         return respond(id, { browsers, selected: { browser: selected.browser, profile: selected.profile } });
       }
-      const alias = validateProfileAlias(args.profile);
+      const alias = args.profile ?? '';
       if (!browsers.some(({ browser, profile }) => browser === args.browser && profile === alias))
         throw new Error('That browser and profile are not connected. Use list_connected_browsers to discover active connections.');
       const previous = selected.platform;
