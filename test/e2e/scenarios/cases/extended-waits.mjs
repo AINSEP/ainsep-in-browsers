@@ -6,6 +6,14 @@ import { assertOutcome, assertToolError, waitForPage } from './helpers.mjs';
 
 async function waitForElement({ mcp }, { tabId, page }) {
   const selector = '#late-control';
+  // The hidden fixture remains unchanged for the entire first wait.
+  assert.deepEqual(await mcp.call('browser_wait', { tabId, selector, until: 'visible', timeoutMs: 100 }), {
+    tabId,
+    until: 'visible',
+    conditionMet: false,
+    timedOut: true,
+    scanLimited: false,
+  });
   for (const [until, change] of [
     ['visible', 'control.hidden = false'],
     ['enabled', 'control.disabled = false'],
