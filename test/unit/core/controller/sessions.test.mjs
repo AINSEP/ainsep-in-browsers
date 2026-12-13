@@ -124,6 +124,7 @@ test('a provisional non-web URL leaves navigation free to finish without droppin
   controller.tabChanged(tabId, { status: 'loading' });
   tab.url = 'about:blank';
   tab.status = 'loading';
+  controller.tabChanged(tabId, { url: tab.url });
   assert.deepEqual((await controller.call(owner, 'browser_list_tabs')).tabs, []);
   await assert.rejects(call('browser_snapshot'), /page is still changing/);
 
@@ -298,4 +299,12 @@ test('the browser history tool can read persisted sidebar summaries without a ta
   });
   const unconfigured = await controllerFixture(t);
   await assert.rejects(unconfigured.controller.call(owner, 'browser_history', { args }), /task history is unavailable/);
+});
+
+test('a non-web update releases the grant and attachments cannot cross origins', async (t) => {
+  const { controller, tab, panel } = await controllerFixture(t);
+  tab.url = 'https://elsewhere.test/';
+  await assert.rejects(controller.attachFiles(tabId, origin, []), /released/);
+  controller.tabChanged(tabId, { url: 'file:///fixture' });
+  assert.equal(panel().active.owner, undefined);
 });

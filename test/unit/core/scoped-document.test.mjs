@@ -13,6 +13,7 @@ test('document verification requires the active top frame on the shared origin',
     [{ ...root, documentId: 'new' }],
     [{ ...root, documentLifecycle: 'cached' }],
     [{ ...root, url: 'https://other.test/' }],
+    [{ ...root, url: '' }],
   ]) {
     await assert.rejects(
       verifyDocument(async () => frames, scope),
@@ -22,7 +23,7 @@ test('document verification requires the active top frame on the shared origin',
   }
   const frames = async (id) => {
     assert.equal(id, scope.tabId, 'look up only the authorized tab');
-    return [{ ...root, frameId: 1 }, root];
+    return [{ ...root, frameId: 1 }, { ...root, documentLifecycle: 'cached', documentId: 'old' }, root];
   };
   assert.equal(await verifyDocument(frames, scope), root, 'return the verified root when no extra check is needed');
 });

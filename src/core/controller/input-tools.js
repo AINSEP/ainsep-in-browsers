@@ -1,4 +1,5 @@
 import { parseKeyboardKeys } from '../../protocol/keyboard.js';
+import { activeFrame } from '../scoped-document.js';
 import { webUrl } from '../urls.js';
 import { ask } from './approvals.js';
 import { cancellation, documentLifetime, pointerDialogOpening } from './native-tools.js';
@@ -24,7 +25,7 @@ function describeKeyboard({ keys, repeat, text }, origin) {
 async function focusedDocument(browser, scope, frameId) {
   if (frameId === 0) return scope;
   const frames = await browser.frames(scope.tabId);
-  const frame = frames?.find((candidate) => candidate.frameId === frameId);
+  const frame = activeFrame(frames, frameId);
   const origin = webUrl(frame?.url)?.origin;
   if (!origin || !frame.documentId) throw new Error('The focused document changed before input.');
   return { documentId: frame.documentId, origin };

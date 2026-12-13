@@ -79,7 +79,10 @@ test('browser_open shares new sites without a review and preserves pending manua
     'give the agent only its own tabs',
   );
   await assert.rejects(open(controller, { url: 'file:///fixture' }), { message: 'Open an HTTP(S) web page.' });
-  await assert.rejects(open(controller, { signal: AbortSignal.abort() }), { message: 'The session is disconnected.' });
+  await assert.rejects(open(controller, { signal: AbortSignal.abort() }), {
+    name: 'AbortError',
+    message: 'This operation was aborted',
+  });
 });
 
 test('browser_open waits for a web URL and shares a committed redirect destination', async (t) => {

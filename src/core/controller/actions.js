@@ -108,7 +108,8 @@ function checkApprovedAction(
     signal,
   },
 ) {
-  if (current.state !== state || state.refs !== refs || signal?.aborted)
+  signal?.throwIfAborted();
+  if (current.state !== state || state.refs !== refs)
     throw new BrowserToolError('The page or session changed before the action.', toolFailures.navigation);
   if (args.fileIds?.some((id, index) => state.files.get(id) !== files[index])) {
     throw new Error('The attachments changed while approval was pending.');
@@ -181,7 +182,8 @@ export async function navigate(context, owner, { input: { tabId, url: destinatio
   if (!(await ask(context, { owner, tabId, origin: url.origin, description, signal })))
     throw new Error('Navigation declined, cancelled, or timed out.');
   const current = await getShared(context, owner, tabId);
-  if (current.state !== state || current.url.href !== url.href || signal?.aborted) {
+  signal?.throwIfAborted();
+  if (current.state !== state || current.url.href !== url.href) {
     throw new BrowserToolError('The page or session changed before navigation.', toolFailures.navigation);
   }
   tabChanged(context, tabId, { status: 'loading' });

@@ -190,7 +190,7 @@ test('listing tabs releases a grant whose tab lookup fails and rejects disconnec
   assert.equal(control.stateFor(owner, tab).active.owner, undefined, 'release the grant on a failed lookup');
   await assert.rejects(
     control.call(owner, 'browser_list_tabs', { signal: AbortSignal.abort() }),
-    /disconnected/,
+    { name: 'AbortError' },
     'reject an already aborted tool call',
   );
   control.disconnect(owner);

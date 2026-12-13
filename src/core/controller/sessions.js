@@ -203,6 +203,7 @@ function saveShare(context, current, { tabId, owner, origin, panelDocumentId }) 
     hiddenGlow: 0,
     origin,
     committedUrl: current.url,
+    commitRevision: 0,
     refs: new Map(),
     files: new Map(),
     embeds: new Map(),
@@ -224,7 +225,9 @@ export function tabChanged(context, tabId, change) {
   const { tabs, onInvalidated, onChange } = context;
   const state = tabs.get(tabId);
   if (!state || !(change.url || change.status === 'loading')) return;
-  if (change.url) {
+  // A provisional blank during a process swap invalidates references. A subsequent read checks the final URL.
+  if (change.url && change.url !== 'about:blank') {
+    // Hash and pushState changes can update the tab URL without a new document commit.
     noticeClickNavigation(context.clickNavigations, tabId, change.url);
     const url = webUrl(change.url);
     if (!url) {
@@ -247,6 +250,7 @@ export function frameChanged(context, { tabId, frameId, documentId, url }) {
   if (!state) return;
   state.framesRevision++;
   if (frameId === 0) {
+    state.commitRevision++;
     state.committedUrl = url;
     noticeClickNavigation(context.clickNavigations, tabId, url);
     invalidateDocument(state);
@@ -276,6 +280,7 @@ export async function attachFiles(context, tabId, { origin, files }) {
   const state = tabs.get(tabId);
   if (!state || state.origin !== origin) throw new Error('Share this tab before choosing attachments.');
   await getShared(context, state.owner, tabId);
+  if (tabs.get(tabId) !== state || state.origin !== origin) throw new TabReleasedError();
   if (!Array.isArray(files)) throw new Error('Provide a list of attachments.');
   let length = 0;
   const stored = new Map();
@@ -354,7 +359,7 @@ export async function resumeHandoff(context, id, tabId) {
   const state = tabs.get(tabId);
   if (!state?.handoff || state.handoff.id !== id) throw new Error('This handoff is no longer waiting.');
   const { url } = await getShared(context, state.owner, tabId);
-  if (state.handoff?.id !== id) throw new Error('This handoff already resumed.');
+  if (tabs.get(tabId) !== state || state.handoff?.id !== id) throw new Error('This handoff already resumed.');
   state.handoff = undefined;
   state.handoffWait.resolve(true);
   state.handoffWait = undefined;

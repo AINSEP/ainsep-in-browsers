@@ -1,7 +1,7 @@
 import { BrowserToolError, toolErrorFields, toolFailures } from '../../protocol/errors.js';
 import { maxCompoundReceiptBytes } from '../../protocol/limits.js';
 import { actionNames } from './actions.js';
-import { documentScope, frameScope } from './scopes.js';
+import { assertNoObservedDialog, documentScope, frameScope } from './scopes.js';
 
 const encoder = new TextEncoder();
 
@@ -86,6 +86,7 @@ async function preflightForm(context, owner, { input: { tabId, fields }, scope, 
 export async function fillForm(context, owner, { input, signal, dispatchTabTool, checkpoint }) {
   const { tabId } = input;
   const scope = await documentScope(context, owner, tabId);
+  const state = context.tabs.get(tabId);
   const prepared = await preflightForm(context, owner, { input, scope, signal });
   const entries = [];
   for (const [index, { name, args }] of prepared.entries()) {
@@ -106,7 +107,13 @@ export async function fillForm(context, owner, { input, signal, dispatchTabTool,
         return { tabId, complete: false, entries, status: 'inspect_before_continuing' };
       }
     } catch (error) {
-      return { tabId, complete: false, entries, failedField: index + 1, ...toolErrorFields(error) };
+      return {
+        tabId,
+        complete: false,
+        entries,
+        failedField: index + 1,
+        ...toolErrorFields(annotateTabFailure(error, state)),
+      };
     }
   }
   return { tabId, complete: true, entries };
@@ -129,6 +136,7 @@ export async function fillFields(context, owner, { input, signal, checkpoint }) 
 
 async function fillField(context, owner, { field, main, refs }) {
   const { tabId } = main;
+  const state = context.tabs.get(tabId);
   const entry = refs.get(field.ref);
   if (field.ref && !entry)
     return { dispatched: false, error: 'Stale or unknown form reference.', errorDetails: toolFailures.staleRef };
@@ -138,17 +146,43 @@ async function fillField(context, owner, { field, main, refs }) {
     const scope = entry?.embedded
       ? await frameScope(context, owner, { tabId, target: entry, preparedScope: main })
       : main;
+    assertNoObservedDialog(context.dialogs, tabId);
     dispatched = true;
-    const result = await context.browser.fillField(tabId, entry?.documentId ?? scope.documentId, {
-      ...field,
-      origin: scope.origin,
-    });
+    const result = await dispatchField(
+      context,
+      { tabId, documentId: entry?.documentId ?? scope.documentId },
+      { ...field, origin: scope.origin },
+    );
     await scope.check();
     return result;
   } catch (error) {
     return {
       dispatched: dispatched && error.name !== 'PageOperationError' ? 'unknown' : false,
-      ...toolErrorFields(error),
+      ...toolErrorFields(annotateTabFailure(error, state)),
     };
+  }
+}
+
+export function annotateTabFailure(error, state) {
+  if (state?.closed) error.failure = toolFailures.tabClosed;
+  else if (error.message === 'The page changed. Take a fresh snapshot.') error.failure = toolFailures.navigation;
+  else if (error.name === 'PageOperationError' && error.message.endsWith('Take a fresh snapshot.'))
+    error.failure = toolFailures.staleRef;
+  return error;
+}
+
+async function dispatchField({ dialogs, browser }, { tabId, documentId }, field) {
+  const opening = dialogs?.opening(tabId);
+  try {
+    const sent = browser.fillField(tabId, documentId, field);
+    if (!opening) return await sent;
+    return await Promise.race([
+      sent,
+      opening.result.then(() => {
+        throw new Error('A dialog opened during form entry. Check the field before continuing.');
+      }),
+    ]);
+  } finally {
+    opening?.close();
   }
 }

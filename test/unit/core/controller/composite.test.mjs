@@ -199,3 +199,39 @@ test('a fail-fast batch keeps its completed receipts and reports the failed tool
   });
   assert.equal(run.mock.callCount(), 2);
 });
+
+test('a dialog interrupts a typed field and blocks the next write', async (t) => {
+  let opened = false;
+  const dialogs = {
+    observed: () => opened,
+    opening: () => ({
+      result: Promise.resolve(),
+      close: () => {
+        opened = true;
+      },
+    }),
+  };
+  const { call, browser } = await controllerFixture(t, { dialogs });
+  browser.fillField = t.mock.fn(() => new Promise(() => {}));
+  const result = await call('browser_form_fill', {
+    fields: [
+      { label: 'First', value: 'a' },
+      { label: 'Last', value: 'b' },
+    ],
+  });
+  assert.equal(browser.fillField.mock.callCount(), 1);
+  assert.deepEqual(
+    result.entries.map((entry) => entry.dispatched),
+    ['unknown', false],
+  );
+  assert.match(result.entries[0].error, /dialog opened/);
+});
+
+test('typed form failures preserve page recovery details', async (t) => {
+  const { browser, call } = await controllerFixture(t);
+  browser.fillField = async () => {
+    throw Object.assign(new Error('Gone. Take a fresh snapshot.'), { name: 'PageOperationError' });
+  };
+  const { entries } = await call('browser_form_fill', { fields: [{ label: 'First', value: 'a' }] });
+  assert.deepEqual(entries[0].errorDetails, { code: 'STALE_REF', retryable: true });
+});

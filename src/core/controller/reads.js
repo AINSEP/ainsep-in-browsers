@@ -142,9 +142,7 @@ export async function find(context, owner, { input }) {
 async function findInScope(context, owner, { main, target, entry, operation }) {
   const { tabId } = main;
   // Stable find references support host-permitted reads. Explicit frame IDs use the existing embedded grant.
-  const scope = target
-    ? await frameScope(context, owner, { tabId, target: { ...target, observe: entry?.stable }, preparedScope: main })
-    : main;
+  const scope = target ? await frameScope(context, owner, { tabId, target, preparedScope: main }) : main;
   const targets = await observationTargets(context.browser, main);
   const documentId = entry?.documentId ?? scope.documentId;
   const frame = targets.find((candidate) => candidate.documentId === documentId);
@@ -226,7 +224,7 @@ export async function verify(context, owner, { input: { tabId, ref, query, frame
 function resolveReadTarget(refs, { ref, frameId }) {
   const entry = ref && refs.get(ref);
   if (ref && !entry) throw staleRefError();
-  const target = entry?.embedded ? entry : frameId ? { frameId } : undefined;
+  const target = entry?.frameId ? { ...entry, observe: entry.stable } : frameId ? { frameId } : undefined;
   return { entry, target };
 }
 
@@ -246,21 +244,34 @@ const quietNetworkMs = 500;
 const defaultWaitMs = 4000;
 
 export async function waitForPage(context, owner, { input, signal }) {
-  const { now, setTimer } = context;
+  const { now } = context;
   const { tabId, until = 'present', timeoutMs = defaultWaitMs } = input;
   const probe = ['url_changed', 'network_idle', 'navigation_committed', 'download_complete'].includes(until)
     ? await tabWaitProbe(context, owner, { input, until })
     : await pageWaitProbe(context, owner, { input, until });
   const deadline = now() + timeoutMs;
   let limited = false;
-  do {
+  for (;;) {
     signal?.throwIfAborted();
     const { matched, omitted, receipt } = await probe();
+    signal?.throwIfAborted();
     if (matched) return { tabId, conditionMet: true, until, ...receipt };
     limited ||= Boolean(omitted);
-    await new Promise((resolve) => setTimer(resolve, Math.min(waitPollMs, Math.max(0, deadline - now()))));
-  } while (now() < deadline);
+    const remaining = deadline - now();
+    if (remaining <= 0) break;
+    await waitPoll(context, signal, Math.min(waitPollMs, remaining));
+  }
   return { tabId, conditionMet: false, until, timedOut: true, scanLimited: limited };
+}
+
+async function waitPoll({ setTimer, clearTimer }, signal, delay) {
+  const { promise, resolve } = Promise.withResolvers();
+  const timer = setTimer(resolve, delay);
+  const wake = () => resolve();
+  signal?.addEventListener('abort', wake, { once: true });
+  await promise;
+  signal?.removeEventListener('abort', wake);
+  clearTimer(timer);
 }
 
 async function tabWaitProbe(context, owner, { input, until }) {
@@ -289,30 +300,36 @@ async function readTabDuringWait(context, owner, { tabId, until }) {
 
 async function makeTabProbe(context, { state, url }, { input, until }) {
   if (until === 'navigation_committed')
-    return navigationProbe(context.browser, input.tabId, { url, target: input.url });
+    return navigationProbe(context.browser, input.tabId, { url, target: input.url, state });
   if (until === 'download_complete') return downloadProbe(context.files, state, input.downloadId);
-  const start = input.url ?? url.href;
-  if (until === 'url_changed') return (current) => ({ matched: current.url.href !== start });
+  if (until === 'url_changed') {
+    const start = input.url === undefined ? url : webUrl(input.url);
+    if (!start) throw new Error('Use an HTTP(S) starting URL for a URL change wait.');
+    return (current) => ({ matched: current.url.href !== start.href });
+  }
   return () => {
     const activity = state.network.read();
     return { matched: activity.pending === 0 && context.now() - activity.changedAt >= quietNetworkMs };
   };
 }
 
-async function navigationProbe(browser, tabId, { url, target }) {
+async function navigationProbe(browser, tabId, { url, target, state }) {
   const destination = webUrl(target);
   if (target && !destination) throw new Error('Use an HTTP(S) destination URL for a navigation commit wait.');
   const readRoot = async (href) =>
     (await browser.frames(tabId))?.find(
       (frame) => frame.frameId === 0 && frame.documentLifecycle === 'active' && frame.url === href,
     );
+  const revision = state.commitRevision;
   const start = destination || !url ? undefined : (await readRoot(url.href))?.documentId;
   return async (current) => {
     const root = await readRoot(current.url.href);
     if (!root?.documentId) return { matched: false };
     const matched = destination
       ? root.url === destination.href && current.state.committedUrl === destination.href
-      : root.documentId !== start;
+      : start
+        ? root.documentId !== start
+        : state.commitRevision !== revision;
     return { matched, receipt: { url: safeUrl(root.url) } };
   };
 }
