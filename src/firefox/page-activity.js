@@ -26,6 +26,7 @@ function originOf(value) {
 async function hookConsole(api, target) {
   const options = { target, injectImmediately: true, args: [eventName, messageType] };
   await api.scripting.executeScript({ ...options, func: relayPageConsole });
+  if (!observers.get(api).has(target.tabId)) return;
   await api.scripting.executeScript({ ...options, world: 'MAIN', func: hookPageConsole });
 }
 
@@ -49,6 +50,31 @@ function receive(api, logs, { message, sender, now }) {
   if (state && origin) append(state.console, { origin, ...consoleEntry(message.entry, now) });
 }
 
+const observers = new WeakMap();
+
+function retainHook(api, tabId) {
+  const tabs = observers.get(api) ?? new Map();
+  observers.set(api, tabs);
+  const entry = tabs.get(tabId) ?? { count: 0 };
+  entry.count++;
+  tabs.set(tabId, entry);
+}
+
+function releaseHook(api, tabId) {
+  // A live log and a temporary diagnostic sampler can share the same page hook.
+  if (--observers.get(api).get(tabId).count === 0) {
+    observers.get(api).delete(tabId);
+    void api.scripting
+      .executeScript({
+        target: { tabId, frameIds: [0] },
+        world: 'MAIN',
+        func: hookPageConsole,
+        args: [eventName, false],
+      })
+      .catch(() => {});
+  }
+}
+
 async function startLog(api, logs, { target, now, listen, stop }) {
   const { tabId, documentId, getFrames } = target;
   if (logs.has(tabId)) return trackingResult(logs.get(tabId));
@@ -58,6 +84,7 @@ async function startLog(api, logs, { target, now, listen, stop }) {
   const state = { ...createActivity(now()), requests: new Map(), detailed: false };
   listen();
   logs.set(tabId, state);
+  retainHook(api, tabId);
   try {
     state.unwatch = watchRequests(api, { tabId, state });
     await hookConsole(api, { tabId, documentIds: [documentId] });
@@ -86,6 +113,7 @@ export function createPageActivity(api, options = {}) {
     if (logs.get(tabId) !== state) return;
     logs.delete(tabId);
     state.unwatch?.();
+    releaseHook(api, tabId);
     if (logs.size) return;
     api.runtime.onMessage.removeListener(onMessage);
     api.webNavigation.onCommitted.removeListener(onCommitted);

@@ -72,6 +72,17 @@ export const coverageFiles = {
   async run(session) {
     const tab = await session.openFixture('/tool-input');
     await checkAttachment(session, tab);
+    const { tabId, page } = tab;
+    await session.mcp.call('browser_tab', { tabId, action: 'focus' });
+    const ref = elementRef(await mainFrame(session, tabId), 'Fixture upload');
+    await assertOutcome(session.mcp, { name: 'browser_upload', args: { tabId, ref, screenshot: true } }, async () => {
+      const image = await page.evaluate(`(() => {
+        const [file] = document.querySelector('input[type=file]').files;
+        return {type:file.type,size:file.size};
+      })()`);
+      assert.ok(['image/jpeg', 'image/png'].includes(image.type));
+      assert.ok(image.size > 0);
+    });
     await checkDownloads(session, { tabId: tab.tabId, url: session.fixture.url('/fixture-download.txt') });
     await checkPdf(session, tab.tabId);
   },

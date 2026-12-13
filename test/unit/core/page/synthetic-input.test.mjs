@@ -266,3 +266,15 @@ test('wheel input climbs out of shadow roots and falls back to the document scro
   assert.equal(run({ kind: 'pointer', action: 'wheel', point, delta: { x: 0, y: 10 } }).scrolled, true);
   assert.equal(scroller.scrollTop, 10, 'the configured document scroller moves by the wheel delta');
 });
+
+test('moving into a menu child keeps the menu open and avoids disabled clicks', (t) => {
+  const { get, run, state, take } = page(t, '<div id="menu"><button disabled id="child">Item</button></div>');
+  state.hit = () => get('menu');
+  run({ kind: 'pointer', action: 'hover', point });
+  take();
+  state.hit = () => get('child');
+  assert.equal(run({ kind: 'pointer', action: 'click', point }).canceled, true);
+  const events = take();
+  assert.ok(!events.includes('mouseleave:menu'));
+  assert.ok(!events.includes('click:child'));
+});

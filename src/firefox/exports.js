@@ -6,6 +6,21 @@ const savedStatuses = new Set(['saved', 'replaced']);
 
 // Firefox saves only the active tab of the focused window as a PDF, and always asks the user where to save it in a
 // system file dialog. The shared tab is brought to the front first and confirmed to be the one Firefox will save.
+async function savePdf(tabs, signal) {
+  const canceled = Promise.withResolvers();
+  const cancel = () => canceled.reject(signal.reason);
+  signal?.throwIfAborted();
+  signal?.addEventListener('abort', cancel, { once: true });
+  try {
+    return await Promise.race([
+      tabs.saveAsPDF({ toFileName: 'ainsep-page.pdf', showBackgroundColors: true }),
+      canceled.promise,
+    ]);
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+  }
+}
+
 async function exportPdf(api, scope, verify) {
   await verify(scope);
   const tab = await api.tabs.update(scope.tabId, { active: true });
@@ -13,7 +28,7 @@ async function exportPdf(api, scope, verify) {
   const [active] = await api.tabs.query({ active: true, lastFocusedWindow: true });
   if (active?.id !== scope.tabId) throw new Error('Firefox could not bring the shared tab to the front to save it.');
   await verify(scope);
-  const status = await api.tabs.saveAsPDF({ toFileName: 'ainsep-page.pdf', showBackgroundColors: true });
+  const status = await savePdf(api.tabs, scope.signal);
   return {
     saved: savedStatuses.has(status),
     status,

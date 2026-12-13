@@ -68,3 +68,13 @@ test('Firefox refuses to save a PDF of another tab or a changed document', async
   await assert.rejects(changed.files.exportPdf(scope), /shared page changed/);
   assert.deepEqual(changed.steps, []);
 });
+
+test('stopping a PDF call stops waiting for an open dialog', async (t) => {
+  const abort = new AbortController();
+  const { files, steps } = fixture(t, { status: new Promise(() => {}) });
+  const saving = files.exportPdf({ ...scope, signal: abort.signal });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(steps.at(-1)[0], 'save');
+  abort.abort(new Error('Closed'));
+  await assert.rejects(saving, /Closed/);
+});

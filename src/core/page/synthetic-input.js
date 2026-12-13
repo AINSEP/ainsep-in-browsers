@@ -69,23 +69,33 @@ export function syntheticInput(operation) {
     );
   }
 
-  function leave(previous, init) {
+  function boundaryPath(element, other) {
+    const path = [];
+    for (let node = element; node && node !== document.body && !node.contains(other); node = node.parentElement) {
+      path.push(node);
+    }
+    return path;
+  }
+
+  function leave(previous, target, init) {
     if (!previous?.isConnected) return;
+    const path = boundaryPath(previous, target);
     firePointer(previous, 'pointerout', init);
-    firePointer(previous, 'pointerleave', { ...init, bubbles: false });
+    for (const node of path) firePointer(node, 'pointerleave', { ...init, bubbles: false });
     fire(previous, 'mouseout', init);
-    fire(previous, 'mouseleave', { ...init, bubbles: false });
+    for (const node of path) fire(node, 'mouseleave', { ...init, bubbles: false });
   }
 
   function moveTo(target, point) {
     const init = mouseInit(point);
     const previous = globalThis.__ainsepSyntheticHover;
     if (previous !== target) {
-      leave(previous, init);
+      leave(previous, target, init);
+      const path = boundaryPath(target, previous).reverse();
       firePointer(target, 'pointerover', init);
-      firePointer(target, 'pointerenter', { ...init, bubbles: false });
+      for (const node of path) firePointer(node, 'pointerenter', { ...init, bubbles: false });
       fire(target, 'mouseover', init);
-      fire(target, 'mouseenter', { ...init, bubbles: false });
+      for (const node of path) fire(node, 'mouseenter', { ...init, bubbles: false });
       globalThis.__ainsepSyntheticHover = target;
     }
     firePointer(target, 'pointermove', init);
@@ -96,7 +106,7 @@ export function syntheticInput(operation) {
     const selector = 'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable]';
     const focusable = target.closest(selector);
     if (focusable) focusable.focus();
-    else if (document.activeElement !== document.body) /** @type {HTMLElement} */ (document.activeElement).blur();
+    else if (document.activeElement !== document.body) /** @type {HTMLElement} */ (document.activeElement)?.blur();
   }
 
   function pressButton(target, point, { button, detail }) {
@@ -107,6 +117,7 @@ export function syntheticInput(operation) {
     }
     firePointer(target, 'pointerup', init);
     fire(target, 'mouseup', init);
+    if (button === 0 && target.closest(':disabled')) return false;
     return fire(target, button === 2 ? 'contextmenu' : 'click', init);
   }
 
@@ -268,8 +279,10 @@ export function syntheticInput(operation) {
 
   function insert(element, text) {
     emulated.add('insertText');
-    if (command('insertText', text) || !selectable(element)) return;
+    if (command('insertText', text)) return true;
+    if (!selectable(element)) return false;
     replaceRange(element, text, [element.selectionStart, element.selectionEnd]);
+    return true;
   }
 
   function erase(element, key) {
@@ -316,7 +329,7 @@ export function syntheticInput(operation) {
   }
 
   function enter(element) {
-    if (element.localName === 'textarea') return insert(element, '\n');
+    if (element.localName === 'textarea') return editable(element) && insert(element, '\n');
     if (element.isContentEditable) {
       emulated.add('insertParagraph');
       return void command('insertParagraph');
@@ -445,8 +458,7 @@ export function syntheticInput(operation) {
     const focused = deepActiveElement();
     if (isFrame(focused)) return frameHop(focused, {});
     if (!editable(focused)) return { target: describe(focused), inserted: false };
-    insert(focused, operation.text);
-    return { target: describe(focused), inserted: true };
+    return { target: describe(focused), inserted: insert(focused, operation.text) };
   }
 
   const run = { pointer: () => pointer(operation.point), keys, text }[operation.kind];

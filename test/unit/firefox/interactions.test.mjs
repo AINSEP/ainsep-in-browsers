@@ -11,6 +11,15 @@ function fixture(replies = [{ target: { tag: 'button', label: 'Go' } }]) {
   const calls = [];
   const queue = [...replies];
   const api = {
+    webNavigation: {
+      getAllFrames: async () =>
+        [0, 1, 7, 9].map((frameId) => ({
+          frameId,
+          documentId: 'doc-' + frameId,
+          documentLifecycle: frameId === 0 ? 'active' : undefined,
+          parentFrameId: frameId === 9 ? 7 : 0,
+        })),
+    },
     scripting: {
       executeScript: async ({ target, func, args }) => {
         assert.equal(func, syntheticInput, 'the fixed page function is passed by reference');
@@ -37,7 +46,7 @@ test('a pointer click reveals, resolves and dispatches in the main frame', async
   assert.deepEqual(reveals, [true, false]);
   assert.deepEqual(calls, [
     {
-      target: { tabId, frameIds: [0] },
+      target: { tabId, documentIds: ['doc-0'] },
       operation: { kind: 'pointer', action: 'click', point: { x: 10, y: 20 }, end: undefined },
     },
   ]);
@@ -127,11 +136,11 @@ test('synthetic input follows nested frames by frame ID with their local coordin
   ]);
   const receipt = await input.pointer({ tabId, check, start: point(50, 60) });
   assert.deepEqual(
-    calls.map(({ target, operation }) => [target.frameIds[0], operation.point]),
+    calls.map(({ target, operation }) => [target.documentIds[0], operation.point]),
     [
-      [0, { x: 50, y: 60 }],
-      [7, { x: 1, y: 2 }],
-      [9, { x: 0, y: 1 }],
+      ['doc-0', { x: 50, y: 60 }],
+      ['doc-7', { x: 1, y: 2 }],
+      ['doc-9', { x: 0, y: 1 }],
     ],
   );
   assert.deepEqual(receipt.target, { tag: 'a', label: 'Inner' });
@@ -142,6 +151,8 @@ test('synthetic input rejects unknown frames, nested frame cycles and failed inj
     const { input } = fixture([{ frame: { frameId } }]);
     await assert.rejects(input.pointer({ tabId, check, start: point(1, 1) }), /could not identify the nested frame/);
   }
+  const missing = fixture([{ frame: { frameId: 99 } }]);
+  await assert.rejects(missing.input.pointer({ tabId, check, start: point(1, 1) }), /target frame changed/);
   const deep = fixture([{ frame: { frameId: 1 } }]);
   await assert.rejects(deep.input.pointer({ tabId, check, start: point(1, 1) }), /cycle in the nested frames/);
   assert.equal(deep.calls.length, 2, 'the adapter stops before revisiting a frame');

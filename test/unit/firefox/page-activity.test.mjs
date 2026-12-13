@@ -201,11 +201,12 @@ test('two tracked tabs share the listeners until the last one stops', async () =
 
 test('a start that fails after the tab was released leaves the release in place', async () => {
   let fail;
-  const firefox = fakeFirefox(
-    () =>
-      new Promise((_resolve, reject) => {
-        fail = reject;
-      }),
+  const firefox = fakeFirefox(({ args }) =>
+    args[1] === false
+      ? Promise.resolve([])
+      : new Promise((_resolve, reject) => {
+          fail = reject;
+        }),
   );
   const activity = createPageActivity(firefox.api);
   const starting = activity.start({ ...scope, getFrames: firefox.api.webNavigation.getAllFrames });
@@ -372,4 +373,21 @@ test('a request registration failure rolls back the partial watch and permits re
     [1, 1, 1, 1, 1, 1],
   );
   await activity.stop(tabId);
+});
+
+test('the last observer disables the page hook even if the relay was still opening', async () => {
+  const gate = Promise.withResolvers();
+  const { api, injections } = fakeFirefox(({ func }) => (func === relayPageConsole ? gate.promise : []));
+  const one = createPageActivity(api);
+  const two = createPageActivity(api);
+  const target = { ...scope, getFrames: api.webNavigation.getAllFrames };
+  const starts = [one.start(target), two.start(target)];
+  await new Promise((resolve) => setImmediate(resolve));
+  await one.stop(tabId);
+  assert.equal(injections.length, 2);
+  await two.stop(tabId);
+  assert.deepEqual(injections.at(-1).args, ['ainsep-console-entry', false]);
+  gate.resolve([]);
+  await Promise.all(starts);
+  assert.equal(injections.length, 3);
 });

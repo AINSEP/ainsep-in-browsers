@@ -248,3 +248,28 @@ test('Firefox pairs a filtered response with late completion headers', () => {
   log.onCompleted.emit({ requestId: 'earlier', responseHeaders });
   log.stop();
 });
+
+test('detail collection drops decoded uploads and detaches pending streams on stop', () => {
+  const log = watch();
+  log.state.detailed = true;
+  let disconnected = 0;
+  log.api.webRequest.filterResponseData = () => ({
+    disconnect() {
+      disconnected++;
+    },
+  });
+  log.onBeforeRequest.emit(started('post', { requestBody: { raw: [{ bytes: new ArrayBuffer(100000) }] } }));
+  log.onBeforeSendHeaders.emit({
+    requestId: 'post',
+    requestHeaders: [
+      { name: 'X-Test', value: 'one' },
+      { name: 'x-test', value: 'two' },
+    ],
+  });
+  const { details } = log.read({ detail: true })[0];
+  assert.equal(details.requestBody.unavailable, 'exceeds diagnostic reply size');
+  assert.deepEqual(details.requestHeaders, { 'X-Test': 'one, two' });
+  assert.equal(Object.hasOwn(log.state.requests.get('post'), 'requestBody'), false);
+  log.stop();
+  assert.equal(disconnected, 1);
+});

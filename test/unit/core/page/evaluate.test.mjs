@@ -100,3 +100,15 @@ test('a page policy that refuses compiling strings blocks the script without run
   assert.deepEqual(await run('++globalThis.ainsepBlockedRuns'), { blocked: true });
   assert.equal(globalThis.ainsepBlockedRuns, 0, 'refused compilation never executes a page script');
 });
+
+test('evaluation tolerates unreadable objects and reports DataView byte length', async () => {
+  assert.deepEqual(await run('new DataView(new ArrayBuffer(8))'), {
+    type: 'object',
+    subtype: 'typedarray',
+    description: 'DataView(8)',
+  });
+  assert.deepEqual(await run('({get nodeType(){throw 1}})'), { type: 'object', description: 'Object' });
+  assert.deepEqual(await run('const r=Proxy.revocable({},{}); r.revoke();throw r.proxy'), {
+    exception: 'Uncaught exception',
+  });
+});
