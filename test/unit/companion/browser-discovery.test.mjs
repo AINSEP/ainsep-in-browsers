@@ -102,11 +102,11 @@ test('discovery reports only ready, private, live companion sockets without star
   assert.ok([...chrome.seen, ...firefox.seen].every(({ type }) => type !== 'session-start'));
 });
 
-function startMcp(t, socketDirectory) {
+function startMcp(t, socketDirectory, socket) {
   const input = new PassThrough();
   const output = new PassThrough();
   const replies = [];
-  const mcp = serveMcp({ input, output, socketDirectory, browser: 'chrome' });
+  const mcp = serveMcp({ input, output, socketDirectory, socket, browser: 'chrome' });
   t.after(mcp.close);
   readMessages(output, { onError: assert.fail, onMessage: (message) => replies.push(message) });
   async function request(id, method, params) {
@@ -119,7 +119,12 @@ function startMcp(t, socketDirectory) {
     }
     assert.fail(`No response to ${method}`);
   }
-  return { request, replies, tool: (id, name, args = {}) => request(id, 'tools/call', { name, arguments: args }) };
+  return {
+    input,
+    request,
+    replies,
+    tool: (id, name, args = {}) => request(id, 'tools/call', { name, arguments: args }),
+  };
 }
 
 test('one MCP session switches engines and preserves each browser connection and capability catalog', async (t) => {
@@ -160,4 +165,35 @@ test('one MCP session switches engines and preserves each browser connection and
   );
   await tool(11, 'select_browser', { browser: 'chrome', profile: '' });
   assert.equal(replies.filter(({ method }) => method === 'notifications/tools/list_changed').length, 2);
+});
+
+test('custom initial socket survives switching without a configured directory', async (t) => {
+  const dir = await directory(t);
+  await host(t, dir, { browser: 'chrome' });
+  await host(t, dir, { browser: 'firefox' });
+  const socket = join(dir, 'custom.sock');
+  await socketServer(t, socket, (channel) =>
+    readMessages(channel, {
+      onMessage: ({ id }) => channel.write(encodeMessage({ id, result: { custom: true } })),
+      onError: assert.fail,
+    }),
+  );
+  const { request, tool } = startMcp(t, undefined, socket);
+  await request(1, 'initialize');
+  await tool(2, 'select_browser', { browser: 'firefox' });
+  assert.equal((await tool(3, 'browser_list_tabs')).structuredContent.browser, 'firefox');
+  await tool(4, 'select_browser', { browser: 'chrome' });
+  assert.deepEqual((await tool(5, 'browser_list_tabs')).structuredContent, { custom: true });
+});
+
+test('a cancelled discovery is silent after a later lookup completes', async (t) => {
+  const dir = await directory(t);
+  const { input, request, replies, tool } = startMcp(t, dir);
+  await request(1, 'initialize');
+  input.write(
+    encodeMessage({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'list_connected_browsers' } }),
+  );
+  input.write(encodeMessage({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 2 } }));
+  assert.deepEqual((await tool(3, 'list_connected_browsers')).structuredContent.browsers, []);
+  assert.ok(!replies.some(({ id }) => id === 2));
 });

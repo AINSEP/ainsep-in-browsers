@@ -32,26 +32,34 @@ function clearPendingChannel(pending, channel, fail) {
   }
 }
 
-function receiveToolResult(message, { pending, channel, send, toolError }) {
+function receiveToolResult(message, { pending, channel, send, toolError, state }) {
   if (message?.type === 'unavailable') {
+    channel.destroy();
     clearPendingChannel(pending, channel, (id) => toolError(id, message.error));
     return;
   }
   const item = pending.get(message?.id);
   if (!item || item.channel !== channel) return;
   pending.delete(message.id);
-  if (message.error) {
+  if (typeof message.error === 'string') {
     toolError(item.id, message.error, readToolFailure(message.errorDetails));
     return;
   }
-  const reply = formatToolReply(item.id, message.result);
+  const reply = formatToolReply(item.id, message.result ?? {}, state.structured);
   if (reply.error) toolError(item.id, reply.error);
   else send(item.id, reply.result);
 }
 
-function formatToolReply(id, { image, ...metadata }) {
+function formatToolReply(id, { image, ...metadata }, structured) {
   const content = [{ type: 'text', text: JSON.stringify(metadata) }];
   if (image?.mimeType === 'image/jpeg' && typeof image.data === 'string') content.push({ type: 'image', ...image });
+  if (!structured) {
+    const legacy = ({ result }) => ({ jsonrpc: '2.0', id, result: {
+      content: [{ type: 'text', text: JSON.stringify(result) }, ...content.slice(1)],
+    } });
+    const fitted = fitToolReply({ result: metadata }, legacy);
+    return fitted.error ? fitted : legacy(fitted);
+  }
   const wrap = ({ result }) => ({ jsonrpc: '2.0', id, result: { content, structuredContent: result } });
   const reply = wrap({ result: metadata });
   if (fitsMessage(reply)) return reply;
@@ -64,13 +72,16 @@ function formatToolReply(id, { image, ...metadata }) {
 function bindCompanionConnection({ socket, pending, state, send, toolError }) {
   let connection;
   let connecting;
+  let active;
 
   function connect() {
-    if (connection) return Promise.resolve(connection);
+    if (connection && !connection.destroyed) return Promise.resolve(connection);
     if (connecting) return connecting;
     const channel = net.createConnection(socket);
+    active = channel;
     connecting = new Promise((resolve, reject) => {
       channel.on('error', reject);
+      channel.once('close', () => reject(new Error('Disconnected')));
       channel.once('connect', () => {
         if (state.stopped) {
           channel.destroy();
@@ -91,12 +102,12 @@ function bindCompanionConnection({ socket, pending, state, send, toolError }) {
     });
     readMessages(channel, {
       onError: () => channel.destroy(),
-      onMessage: (message) => receiveToolResult(message, { pending, channel, send, toolError }),
+      onMessage: (message) => receiveToolResult(message, { pending, channel, send, toolError, state }),
     });
     return connecting;
   }
 
-  return { connect, destroy: () => connection?.destroy() };
+  return { connect, destroy: () => active?.destroy() };
 }
 
 function cancelRequest(pending, params) {
@@ -148,11 +159,14 @@ function isRpcRequest(request, id, method) {
 
 function initialize(params, state) {
   state.initialized = true;
+  const protocolVersion = versions.has(params?.protocolVersion) ? params.protocolVersion : '2025-11-25';
+  // Structured tool results first appeared in the June 2025 MCP revision.
+  state.structured = protocolVersion >= '2025-06-18';
   const name = params?.clientInfo?.name;
   // Names are display labels, not identities. Keep the native greeting small.
   state.label = typeof name === 'string' ? name.trim().slice(0, 80) : '';
   return {
-    protocolVersion: versions.has(params?.protocolVersion) ? params.protocolVersion : '2025-11-25',
+    protocolVersion,
     capabilities: { tools: { listChanged: true } },
     serverInfo: { name: 'ainsep-browser', title: 'AINSEP in Browsers', version: ainsepVersion },
     instructions: browserInstructions,
@@ -192,25 +206,32 @@ function createRouting({ browser, profile, socket, socketDirectory }, connection
   const endpoint = (browser, profile) => ({ browser, profile, platform: targetPlatform(browser) });
   let selected = endpoint(browser, profile);
   const initial = socket;
-  const list = () => connectedBrowsers(dirname(socket));
+  const directory = socketDirectory ?? dirname(socket);
 
   function current() {
     const { browser, profile } = selected;
-    const address = selected === initialSelection ? initial : socketPath(profile, socketDirectory, browser);
+    const address = browser === initialSelection.browser && profile === initialSelection.profile
+      ? initial : socketPath(profile, directory, browser);
     if (!connections.has(address)) connections.set(address, bindCompanionConnection({ socket: address, ...connectionOptions }));
     return { ...selected, connect: connections.get(address).connect };
   }
   const initialSelection = selected;
 
   async function call(id, params) {
+    const { pending, toolError } = connectionOptions;
+    if ([...pending.values()].some((item) => item.id === id)) {
+      return toolError(id, 'Duplicate request ID.');
+    }
+    const token = randomUUID();
+    pending.set(token, { id });
     try {
       const args = validatePlatformCall(selected.platform, params.name, params.arguments);
+      const browsers = await connectedBrowsers(directory);
+      if (!pending.has(token)) return;
       if (params.name === 'list_connected_browsers') {
-        const browsers = await list();
         return respond(id, { browsers, selected: { browser: selected.browser, profile: selected.profile } });
       }
       const alias = validateProfileAlias(args.profile);
-      const browsers = await list();
       if (!browsers.some(({ browser, profile }) => browser === args.browser && profile === alias))
         throw new Error('That browser and profile are not connected. Use list_connected_browsers to discover active connections.');
       const previous = selected.platform;
@@ -218,7 +239,9 @@ function createRouting({ browser, profile, socket, socketDirectory }, connection
       if (previous !== selected.platform) write({ method: 'notifications/tools/list_changed' });
       return respond(id, { browser: selected.browser, profile: selected.profile });
     } catch (error) {
-      connectionOptions.toolError(id, error.message);
+      if (pending.has(token)) toolError(id, error.message);
+    } finally {
+      pending.delete(token);
     }
   }
 
@@ -229,21 +252,26 @@ function createRouting({ browser, profile, socket, socketDirectory }, connection
 export function serveMcp({ input = process.stdin, output = process.stdout, profile, browser = 'chrome',
   socketDirectory, socket = socketPath(profile, socketDirectory, browser) } = {}) {
   const pending = new Map();
-  const state = { initialized: false, stopped: false };
+  const state = { initialized: false, stopped: false, structured: false };
   const write = (message) => output.write(encodeMessage({ jsonrpc: '2.0', ...message }));
   const send = (id, result) => write({ id, result });
-  const error = (id, code, message) => output.write(encodeMessage({ jsonrpc: '2.0', id, error: { code, message } }));
+  const error = (id, code, message) => {
+    const reply = { jsonrpc: '2.0', id, error: { code, message } };
+    if (!fitsMessage(reply)) reply.id = null;
+    output.write(encodeMessage(reply));
+  };
   const toolError = (id, text, details) => send(id, {
-    isError: true, content: [{ type: 'text', text }], ...(details && { structuredContent: details }),
+    isError: true, content: [{ type: 'text', text }], ...(state.structured && details && { structuredContent: details }),
   });
 
-  const respond = (id, metadata) => send(id, { content: [{ type: 'text', text: JSON.stringify(metadata) }], structuredContent: metadata });
+  const respond = (id, metadata) => send(id, { content: [{ type: 'text', text: JSON.stringify(metadata) }], ...(state.structured && { structuredContent: metadata }) });
   const routing = createRouting({ browser, profile: validateProfileAlias(profile), socket, socketDirectory },
     { pending, state, send, toolError }, { write, respond });
   const dispatch = bindDispatch({ routing, pending, state, send, error, toolError });
 
   function close() {
     state.stopped = true;
+    input.pause();
     routing.destroy();
     pending.clear();
   }
@@ -253,6 +281,7 @@ export function serveMcp({ input = process.stdin, output = process.stdout, profi
   readMessages(input, {
     onError: close,
     onMessage: (request) => {
+      if (state.stopped) return;
       dispatch(request).catch(() => {
         if (!state.stopped && request?.id !== undefined) error(request.id, -32603, 'Ainsep could not process the request.');
       });

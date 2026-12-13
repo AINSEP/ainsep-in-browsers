@@ -7,7 +7,7 @@ import { performance } from 'node:perf_hooks';
 import { fitsMessage, fitToolReply } from '../protocol/replies.js';
 import { readToolFailure, toolFailures } from '../protocol/errors.js';
 import { bridgeVersion } from '../protocol/tools.js';
-import { callWorkUnits, validatePlatformCall } from '../protocol/capabilities.js';
+import { companionTools, callWorkUnits, validatePlatformCall } from '../protocol/capabilities.js';
 import { callWorkUnitMs, defaultInboxWaitMs, maxCompoundReceiptBytes, maxTimerDelayMs } from '../protocol/limits.js';
 import { targetPlatform } from './registration/targets.mjs';
 import { socketPath } from './registration/socket-path.mjs';
@@ -44,6 +44,7 @@ function receiveClientRequest(request, client, bridge) {
   let args;
   try {
     if (client.requests.size >= maxPending) throw new Error('Too many pending browser tool calls.');
+    if (companionTools.has(request.name)) throw new Error('Browser selection belongs to the MCP session.');
     args = validatePlatformCall(bridge.platform, request.name, request.args);
   } catch (error) {
     response(client.connection, { id: request.id, error: error.message });
@@ -95,9 +96,10 @@ function acceptCall({ requestId, name, args }, client, bridge) {
 // Local files travel ahead of the call in chunks, and the extension reassembles them by call ID.
 async function forwardUpload(message, call, bridge) {
   const { id, owner, args } = message;
+  call.upload = new AbortController();
   const isLive = () => bridge.pending.get(id) === call;
   try {
-    const send = (part) => bridge.send({ ...part, owner, id });
+    const send = (part) => bridge.send({ ...part, owner, id }, call.upload.signal);
     if ((await sendFiles(args.paths, { isLive, send, open: bridge.open })) && isLive()) bridge.post(message);
   } catch (error) {
     if (!isLive()) return;
@@ -110,6 +112,7 @@ function retireCall(id, { pending, clearTimer }) {
   const call = pending.get(id);
   if (!call) return;
   pending.delete(id);
+  call.upload?.abort();
   call.client.requests.delete(call.requestId);
   clearTimer(call.timer);
   return call;
@@ -154,6 +157,11 @@ function bindClients(state, clients, bridge) {
   return function acceptClient(connection) {
     state.connections.add(connection);
     let client;
+    let closing = false;
+    function end(message) {
+      closing = true;
+      connection.end(encodeMessage(message));
+    }
     connection.once('close', () => {
       state.connections.delete(connection);
       if (client) drop(client);
@@ -161,17 +169,18 @@ function bindClients(state, clients, bridge) {
     readMessages(connection, {
       onError: () => connection.destroy(),
       onMessage(request) {
+        if (closing) return;
         if (client) return receiveClientRequest(request, client, bridge);
         if (request?.type === 'probe') {
-          connection.end(encodeMessage({ type: 'presence', version: bridgeVersion, ready: state.ready }));
+          end({ type: 'presence', version: bridgeVersion, ready: state.ready });
           return;
         }
         if (request?.type !== 'session' && request?.type !== 'call') return;
         if (!state.ready || clients.size >= maxClients) {
-          connection.end(encodeMessage({ type: 'unavailable', error: 'The Ainsep extension is not ready for another session.' }));
+          end({ type: 'unavailable', error: 'The Ainsep extension is not ready for another session.' });
           return;
         }
-        client = { owner: randomUUID(), connection, requests: new Map() };
+        client = { owner: randomUUID(), connection, end, requests: new Map() };
         clients.set(client.owner, client);
         post({ type: 'session-start', owner: client.owner, label: request.label });
         receiveClientRequest(request, client, bridge);
@@ -207,7 +216,7 @@ function matchesFormEntry(entry, field) {
   const { dispatched, observed, checked } = entry;
   return [true, false, 'queued', 'unknown'].includes(dispatched)
     && (observed === undefined || typeof observed === 'string')
-    && (checked === undefined || typeof checked === 'boolean')
+    && (checked === undefined || checked === null || typeof checked === 'boolean')
     && Object.keys(entry).every((key) => ['field', 'dispatched', 'observed', 'checked'].includes(key))
     && Buffer.byteLength(JSON.stringify(entry)) <= maxCompoundReceiptBytes;
 }
@@ -276,7 +285,7 @@ function closeClient(clients, { type, owner }, bridge) {
   if (!client) return;
   const error = sessionClosures.get(type);
   for (const id of client.requests.values()) retireCall(id, bridge);
-  client.connection.end(encodeMessage({ type: 'unavailable', error }));
+  client.end({ type: 'unavailable', error });
 }
 
 function listenOnce(server, socket) {
@@ -403,10 +412,10 @@ export async function startCompanion({ input = process.stdin, output = process.s
   const clients = new Map();
   const state = { ready: false, connections: new Set() };
   let closed = false;
-  const post = (message) => response(output, message, true);
+  const post = (message) => closed || response(output, message, true);
   // Waiting for the browser to drain stdout keeps a large file from piling up in memory.
-  const send = async (message) => {
-    if (!post(message)) await once(output, 'drain');
+  const send = async (message, signal) => {
+    if (!post(message)) await once(output, 'drain', { signal });
   };
   const bridge = { platform, pending: new Map(), post, send, open, now, setTimer, clearTimer };
 
@@ -415,13 +424,15 @@ export async function startCompanion({ input = process.stdin, output = process.s
   function close() {
     if (closed) return;
     closed = true;
+    for (const id of bridge.pending.keys()) retireCall(id, bridge);
     for (const connection of state.connections) connection.destroy();
     server.close(onClose);
   }
 
   await listen(server, socket, close);
   input.once('end', close);
-  output.once('error', close);
+  output.on('error', close);
+  output.once('close', close);
   readMessages(input, {
     native: true,
     onError: close,

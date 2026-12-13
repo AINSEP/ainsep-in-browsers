@@ -66,6 +66,9 @@ test('MCP shares a connection attempt and sends an unavailable error to every ca
     );
   }
   assert.equal(replies.has(3), false, 'a call still waiting to be written is skipped');
+  assert.ok(channel.destroyed);
+  tool(4);
+  assert.equal(channels.length, 2);
   channel.destroy();
   await settle();
   assert.deepEqual(replies.get(3)?.result, toolError(offline), 'the unwritten call detects the closed socket');
@@ -186,6 +189,7 @@ test('MCP destroys a socket that opens after shutdown and suppresses connection 
   tool(1);
   mcp.close();
   const [channel] = channels;
+  assert.ok(channel.destroyed);
   channel.emit('connect');
   await settle();
   assert.equal(channel.destroyed, true, 'a late connection is destroyed');
@@ -193,7 +197,7 @@ test('MCP destroys a socket that opens after shutdown and suppresses connection 
   assert.equal(replies.has(1), false, 'shutdown clears an already pending call');
 
   tool(2);
-  channels[1].emit('error', new Error('not listening'));
+  assert.equal(channels.length, 1, 'late input never opens another channel');
   await settle();
   assert.equal(replies.has(2), false, 'connection errors from late input are also silent after shutdown');
 });
@@ -260,4 +264,43 @@ test('MCP closes the active channel on malformed input', async (t) => {
   await settle();
   assert.equal(channel.destroyed, true, 'the invalid request frame closes the connection');
   assert.equal(replies.has(1), false, 'malformed input clears pending results');
+});
+
+test('legacy MCP preserves text and reports oversized results and empty errors', async (t) => {
+  const { send, tool, channels, replies } = fixture(t);
+  send({ id: 'legacy', method: 'initialize', params: { protocolVersion: '2025-03-26' } });
+  for (const id of [1, 2, 3, 4]) tool(id);
+  const [channel] = channels;
+  channel.emit('connect');
+  await settle();
+  const text = 'a'.repeat(160000);
+  channel.receive({ id: channel.sent[0].id, result: { text } });
+  assert.deepEqual(replies.get(1).result, { content: [{ type: 'text', text: JSON.stringify({ text }) }] });
+  channel.receive({ id: channel.sent[1].id, error: '' });
+  assert.deepEqual(replies.get(2).result, toolError(''));
+  channel.receive({ id: channel.sent[2].id });
+  assert.equal(replies.get(3).result.content[0].text, '{}');
+  channel.receive({ id: channel.sent[3].id, result: { text: '"'.repeat(90000) } });
+  assert.equal(replies.get(4).result.isError, true);
+});
+
+test('oversized error IDs fall back to null and shutdown suppresses queued input', async (t) => {
+  const { send, replies, input, mcp } = fixture(t);
+  send({ id: 'x'.repeat(262080), method: 'unknown' });
+  assert.equal(replies.get(null).error.code, -32601);
+  mcp.close();
+  input.emit('data', encodeMessage({ jsonrpc: '2.0', id: 5, method: 'ping' }));
+  assert.ok(!replies.has(5));
+});
+
+test('routing calls respect cancellation and duplicate IDs', async (t) => {
+  const { send, replies } = fixture(t);
+  const list = (id) => send({ method: 'tools/call', id, params: { name: 'list_connected_browsers' } });
+  list(1);
+  list(1);
+  list(2);
+  for (const requestId of [1, 2]) send({ method: 'notifications/cancelled', params: { requestId } });
+  await settle();
+  assert.match(replies.get(1).result.content[0].text, /Duplicate/);
+  assert.ok(!replies.has(2));
 });
