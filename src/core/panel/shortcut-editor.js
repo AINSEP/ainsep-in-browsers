@@ -7,9 +7,9 @@ function readArguments(item, { name, prompt, url, steps }) {
 
 export function bindShortcutEditor({ $, readForm, send, notice }) {
   const form = $('shortcut-editor');
-  let item;
+  let editor;
   function edit(next) {
-    item = next;
+    editor = { item: next };
     $('shortcut-name').value = next?.name ?? '';
     $('shortcut-prompt').value = next?.prompt ?? '';
     $('shortcut-prompt-field').hidden = Boolean(next && next.kind !== 'prompt');
@@ -31,13 +31,20 @@ export function bindShortcutEditor({ $, readForm, send, notice }) {
   };
   form.onsubmit = async (event) => {
     event.preventDefault();
+    const submit = form.querySelector('button[type=submit]');
+    if (submit.disabled) return;
+    submit.disabled = true;
+    const current = editor;
     try {
-      const args = readArguments(item, readForm(form));
+      const args = readArguments(current.item, readForm(form));
       await send('call', { name: 'browser_shortcuts', args });
-      form.hidden = true;
+      // A cancelled save can settle after another editor has opened.
+      if (current === editor) form.hidden = true;
       notice();
     } catch (error) {
       notice(error);
+    } finally {
+      submit.disabled = false;
     }
   };
   return edit;

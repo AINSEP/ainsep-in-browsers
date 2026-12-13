@@ -226,6 +226,7 @@ function saveShare(context, current, { tabId, owner, origin, panelDocumentId }) 
     downloadIds: new Set(),
     closed: false,
     framesRevision: 0,
+    documentRevision: 0,
     documentAbort: new AbortController(),
     logReadingApproved: false,
     network: observeTabNetwork(context.browser, tabId),
@@ -286,6 +287,7 @@ export function frameChanged(context, { tabId, frameId, documentId, url }) {
 }
 
 function invalidateDocument(state) {
+  state.documentRevision++;
   state.documentAbort.abort(new Error('The page or session changed.'));
   state.documentAbort = new AbortController();
 }
@@ -410,6 +412,7 @@ export function stateFor(context, panel, active) {
     activity,
     active: url && {
       id: active.id,
+      documentRevision: share?.documentRevision,
       origin: url.origin,
       title: (active.title ?? url.hostname).slice(0, 160),
       owner: share?.owner,

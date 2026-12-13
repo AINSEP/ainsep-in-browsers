@@ -34,18 +34,29 @@ function bindAttachments({ $, window, send, readView, notice }) {
   });
 }
 
+export function matchesSnapshot(active, snapshot) {
+  return Boolean(
+    active &&
+    snapshot &&
+    active.id === snapshot.id &&
+    active.origin === snapshot.origin &&
+    active.documentRevision === snapshot.documentRevision,
+  );
+}
+
 function bindInspect({ $, document, send, readView, saveSnapshot, notice }) {
-  const currentTab = () => readView()?.active?.id;
+  const activeTab = () => readView()?.active;
   let inspecting = false;
   $('inspect').addEventListener('click', async () => {
-    const tabId = currentTab();
+    const active = activeTab();
+    const tabId = active?.id;
     if (tabId === undefined || inspecting) return;
     inspecting = true;
     notice();
     try {
       const { frames, skippedFrames } = await send('call', { name: 'browser_snapshot', args: { tabId } });
       const view = readView();
-      if (view?.active?.id !== tabId || view.active.owner !== view.panel) return;
+      if (!matchesSnapshot(view?.active, active) || view.active.owner !== view.panel) return;
       const rows = frames.flatMap((frame) => frame.elements);
       $('elements').replaceChildren(
         ...rows.map(({ role, label, disabled, manual }) => {
@@ -61,7 +72,7 @@ function bindInspect({ $, document, send, readView, saveSnapshot, notice }) {
           : 'No controls found in this snapshot.';
         $('elements').append(item);
       }
-      saveSnapshot(tabId);
+      saveSnapshot(active);
       $('page-outline').hidden = false;
       $('page-outline').open = true;
     } catch (error) {
@@ -100,9 +111,11 @@ function approvalPreview(preview, points, document) {
 export function bindScreenshot({ document, send, notice, readView }) {
   const capture = /** @type {HTMLButtonElement} */ (document.getElementById('capture'));
   capture.addEventListener('click', async () => {
+    const tabId = readView()?.active?.id;
+    if (tabId === undefined) return;
     notice();
     try {
-      const { image } = await send('call', { name: 'browser_screenshot', args: { tabId: readView().active.id } });
+      const { image } = await send('call', { name: 'browser_screenshot', args: { tabId } });
       const preview = document.createElement('img');
       preview.className = 'capture';
       preview.alt = 'Approved masked screenshot';
