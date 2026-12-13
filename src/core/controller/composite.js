@@ -142,6 +142,8 @@ async function fillField(context, owner, { field, main, refs }) {
     return { dispatched: false, error: 'Stale or unknown form reference.', errorDetails: toolFailures.staleRef };
   let dispatched = false;
   try {
+    // A dialog from the previous field can also stall the next document lookup.
+    assertNoObservedDialog(context.dialogs, tabId);
     await main.check();
     const scope = entry?.embedded
       ? await frameScope(context, owner, { tabId, target: entry, preparedScope: main })

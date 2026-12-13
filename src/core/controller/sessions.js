@@ -137,6 +137,7 @@ export async function getShared(context, owner, tabId) {
     );
   }
   if (tabs.get(tabId) !== state || context.paused) throw new TabReleasedError();
+  state.tab = tab;
   if (url.origin !== state.origin) tabChanged(context, tabId, { url: url.href });
   return { state, url, tab };
 }
@@ -176,11 +177,14 @@ export async function share(
   release(context, tabId);
   context.paused = false;
   saveShare(context, current, { tabId, owner, origin, panelDocumentId });
+  const grant = tabs.get(tabId);
+  // An adoption still awaiting its opener check cannot grant a different tab on replacement.
+  grant.opening = opened;
   if (panel !== owner) requests.delete(owner);
   record(context, `Shared ${url.origin} with ${clients.get(owner)}.`);
-  const grant = tabs.get(tabId);
   const grouped = opened ? await markOpenActivity(context, { tabId, owner }) : false;
-  if (opened && !canCommit()) {
+  grant.opening = false;
+  if (opened && (!canCommit() || tabs.get(tabId) !== grant)) {
     releaseIfCurrent(context, tabId, grant);
     return false;
   }
@@ -230,6 +234,26 @@ function saveShare(context, current, { tabId, owner, origin, panelDocumentId }) 
     logReadingApproved: false,
     network: observeTabNetwork(context.browser, tabId),
   });
+}
+
+export function replaceShare(context, tabId, replacement) {
+  const state = context.tabs.get(tabId);
+  if (!state) return;
+  state.closed = true;
+  release(context, tabId);
+  if (replacement === undefined || context.tabs.has(replacement) || state.opening) return;
+  // Replacement is a new document. Start fresh observers and references, retaining only tab-level state.
+  // As on navigation, getShared reads the live URL and rechecks host access before use.
+  const { owner, origin, panelDocumentId, popups, downloadIds, handoff } = state;
+  saveShare(context, { ...state.tab, id: replacement }, { tabId: replacement, owner, origin, panelDocumentId });
+  const next = context.tabs.get(replacement);
+  next.popups = popups;
+  next.downloadIds = downloadIds;
+  if (handoff) {
+    next.handoff = { ...handoff, tabId: replacement };
+    next.handoffWait = Promise.withResolvers();
+  }
+  context.onChange();
 }
 
 function assertShareConnection({ clients, requests }, { owner, panel }, message) {

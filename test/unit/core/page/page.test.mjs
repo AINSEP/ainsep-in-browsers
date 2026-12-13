@@ -802,3 +802,34 @@ test('a selector result detached during enumeration no longer has a label lookup
   t.mock.method(document, 'querySelectorAll', (selector) => (selector === '#go' ? [detached] : find(selector)));
   assert.equal(run('select-elements', { selector: '#go', matchRef: 'detached:1' }).matches[0].label, 'Go');
 });
+
+test('account and pin controls remain visible while credential fields stay manual', (t) => {
+  const { snapshot, run } = domPage(
+    t,
+    `
+    <section id="acc-panel"><div id="pin-board">Visible board
+      <button id="acc-menu">Account settings</button><button aria-label="Pin tab">Pin</button>
+      <input id="occ-filter" aria-label="Filter">
+    </div></section>
+    <input name="pin-code"><label for="code">Card PIN</label><input id="code">
+    <input autocomplete="cc-number"><input name="billing-cc-exp"><input name="payment[cc-number]">
+    <input type="password"><input name="cardCvv"><input name="cvc">
+  `,
+  );
+  const { elements, text } = snapshot();
+  assert.match(text, /Visible board/);
+  assert.deepEqual(
+    elements.slice(0, 3).map(({ label, manual }) => [label, manual]),
+    [
+      ['Account settings', false],
+      ['Pin tab', false],
+      ['Filter', false],
+    ],
+  );
+  assert.equal(elements.length, 11);
+  for (const { ref, manual, label } of elements.slice(3)) {
+    assert.equal(manual, true);
+    assert.equal(label, 'Sensitive field');
+    assert.deepEqual(run('inspect', { ref, action: 'click' }), { error: 'Complete this sensitive action manually.' });
+  }
+});

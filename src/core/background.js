@@ -27,7 +27,7 @@ function bindWorkflowEvents(events, { workflows, controller, tasks }) {
 }
 
 function bindTabEvents(events, { controller, notify, visual, dialogs }) {
-  events.onTabRemoved(controller.tabClosed);
+  events.onTabRemoved((id) => controller.tabClosed(id));
   events.onTabReplaced((added, removed) => controller.tabClosed(removed, added));
   events.onPopupOpened(controller.popupOpened);
   events.onTabUpdated((id, changes) => {

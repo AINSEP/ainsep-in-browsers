@@ -212,6 +212,11 @@ test('a dialog interrupts a typed field and blocks the next write', async (t) =>
     }),
   };
   const { call, browser } = await controllerFixture(t, { dialogs });
+  const frames = browser.frames;
+  browser.frames = async (id) => {
+    assert.equal(opened, false, 'do not probe the blocked page after a dialog opens');
+    return frames(id);
+  };
   browser.fillField = t.mock.fn(() => new Promise(() => {}));
   const result = await call('browser_form_fill', {
     fields: [
@@ -225,6 +230,7 @@ test('a dialog interrupts a typed field and blocks the next write', async (t) =>
     ['unknown', false],
   );
   assert.match(result.entries[0].error, /dialog opened/);
+  assert.match(result.entries[1].error, /Handle the .*dialog/);
 });
 
 test('typed form failures preserve page recovery details', async (t) => {
