@@ -7,6 +7,7 @@ const commonNumbers = new Set([0, 1, -1, 2, 100]);
 const controlHeaders = new Set(['if', 'while', 'for', 'with']);
 const delayArguments = new Map([
   ['setTimeout', 1],
+  ['setTimer', 1],
   ['setInterval', 1],
   ['delay', 0],
   ['sleep', 0],
@@ -195,11 +196,10 @@ function scanSource(source) {
 function startsRegExp(tokens, index) {
   const token = tokens[index];
   if (token.kind === 'regex') return true;
-  return token.text === 'new' && tokens[index + 1]?.text === 'RegExp' && tokens[index + 2]?.text === '(';
+  return token.text === 'RegExp' && tokens[index + 1]?.text === '(';
 }
 
 function delayArgumentIndex(tokens, index) {
-  if (tokens[index + 1]?.text !== '(') return;
   const name = tokens[index].text;
   if (name === 'timeout' && tokens[index - 1]?.text === '.' && tokens[index - 2]?.text === 'AbortSignal') return 0;
   return delayArguments.get(name);
@@ -224,7 +224,9 @@ function callArgument(tokens, start, remaining) {
 function timingLine(tokens, index, additions) {
   const delayIndex = delayArgumentIndex(tokens, index);
   if (delayIndex === undefined) return;
-  const delay = callArgument(tokens, index + 2, delayIndex);
+  const open = tokens[index + 1]?.text === '?.' ? index + 2 : index + 1;
+  if (tokens[open]?.text !== '(') return;
+  const delay = callArgument(tokens, open + 1, delayIndex);
   if (literalNumber(delay) === undefined) return;
   // Point to the delay when it changed, even if the call starts on an unchanged line.
   const literalLine = delay.at(-1).line;

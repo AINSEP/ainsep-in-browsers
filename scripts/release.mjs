@@ -132,9 +132,7 @@ async function stagePackages(staging, { version, extensionFiles, companionFiles,
       ...portablePluginFiles,
     ],
   });
-  if (extensionFiles.includes('protocol/tools.js')) {
-    await verifyToolsVersion(extension, version);
-  }
+  await verifyToolsVersion(extension, version);
   return { store, firefox, agent, local };
 }
 
