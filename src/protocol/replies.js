@@ -28,5 +28,6 @@ export function fitToolReply(message, wrap = (reply) => reply) {
     const reply = replyAt(lower);
     if (fits(reply)) return reply;
   }
+  delete envelope.errorDetails;
   return { ...envelope, error: replySizeError };
 }

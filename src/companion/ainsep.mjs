@@ -140,7 +140,9 @@ async function locate(args) {
 function launchMcp(args) {
   const { values } = parseArgs({ args, options: browserOptions });
   profile = namedProfile(values.profile);
-  serveMcp({ profile, browser: browserTarget(/** @type {string | undefined} */ (values.browser)).name, socketDirectory: configuredSocketDirectory() });
+  const mcp = serveMcp({ profile, browser: browserTarget(/** @type {string | undefined} */ (values.browser)).name, socketDirectory: configuredSocketDirectory() });
+  process.once('SIGINT', mcp.close);
+  process.once('SIGTERM', mcp.close);
 }
 
 function usage() {
@@ -173,6 +175,7 @@ export function isMain(url) {
 }
 
 export async function main([mode, ...args] = process.argv.slice(2)) {
+  profile = '';
   try {
     await runMode(mode, args);
   } catch (error) {

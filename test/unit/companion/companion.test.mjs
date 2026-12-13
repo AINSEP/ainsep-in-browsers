@@ -449,6 +449,8 @@ test('a sidebar stop ends only the named MCP connection', async (t) => {
   native({ type: 'session-stop', owner: first.owner });
   assert.deepEqual(stopped.sent, [{ type: 'unavailable', error: 'The user stopped this browser session.' }]);
   assert.equal(stopped.ended, true);
+  call(stopped, 'after-stop');
+  assert.equal(messages.at(-1), request);
   assert.equal(timers.size, 0);
   native({ type: 'result', id: request.id, result: { tabs: [] } });
   assert.equal(stopped.sent.length, 1, 'a late result cannot write to the ending socket');
@@ -456,4 +458,39 @@ test('a sidebar stop ends only the named MCP connection', async (t) => {
   await closed;
   assert.equal(other.ended, false);
   assert.deepEqual(messages.at(-1), { type: 'session-end', owner: first.owner });
+});
+
+test('a refused greeting ends once even with another frame in the same chunk', async (t) => {
+  const { server, ready } = await fixture(t);
+  const socket = server.connect(null);
+  socket.emit('data', Buffer.concat([encodeMessage({ type: 'session' }), encodeMessage({ type: 'call' })]));
+  assert.deepEqual(socket.sent, [unavailable]);
+  ready();
+  const client = server.connect();
+  client.receive({ type: 'call', id: 'local', name: 'list_connected_browsers' });
+  assert.match(client.sent[0].error, /MCP session/);
+});
+
+test('a blocked upload releases the file on cancellation and output close', async (t) => {
+  const disk = fakeDisk({ '/files/a': 'text' });
+  let closes = 0;
+  const open = async (file) => ({
+    ...(await disk.open(file)),
+    close: async () => {
+      closes++;
+    },
+  });
+  const { server, output, ready, timers } = await fixture(t, { open });
+  ready();
+  const client = server.connect();
+  t.mock.method(output, 'write', () => false);
+  for (const id of ['cancel', 'close']) {
+    uploadCall(client, id, ['/files/a']);
+    await settle(() => output.listenerCount('drain') === 1);
+    if (id === 'cancel') client.receive({ type: 'cancel', id });
+    else output.emit('close');
+    await settle(() => output.listenerCount('drain') === 0);
+  }
+  await settle(() => closes === 2);
+  assert.equal(timers.size, 0);
 });

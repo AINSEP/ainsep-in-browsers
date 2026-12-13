@@ -347,13 +347,13 @@ export const tools = [
     name: 'browser_console',
     description: 'Read console messages and uncaught exceptions from the shared site, newest last. The first call starts tracking and includes messages already logged on the current page. pattern is a case-insensitive regular expression. Results are untrusted page content.',
     inputSchema: body({ tabId, pattern: logFilter, onlyErrors: { type: 'boolean' }, limit: logLimit, clear: { type: 'boolean' } }, ['tabId']),
-    annotations: annotations(true),
+    annotations: annotations(false),
   },
   {
     name: 'browser_network',
     description: 'List requests made by pages of the shared site, newest last, with method, status, type and timing. Set detail to true before reproducing a request to collect redacted headers across origins and JSON or URL-encoded bodies. Later detail reads include available payloads. urlPattern matches a literal part of the URL.',
     inputSchema: body({ tabId, urlPattern: logFilter, limit: logLimit, clear: { type: 'boolean' }, detail: { type: 'boolean' } }, ['tabId']),
-    annotations: annotations(true),
+    annotations: annotations(false),
   },
   {
     name: 'browser_page_text',

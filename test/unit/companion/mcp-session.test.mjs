@@ -569,3 +569,11 @@ test('the native request envelope reports a size error without dropping the conn
   host.reply({ type: 'result', id: call.id, result: { dispatched: true } });
   assertStructured(await pending, { dispatched: true });
 });
+
+test('a detached checkbox keeps its unknown state in a timeout checkpoint',async t=>{
+ const {host,checkpoint,result,clock}=await timedCall(t,'browser_fill_form',{args:formArgs});
+ const entries=[formEntry,{field:2,dispatched:true,checked:null}];
+ host.reply(checkpoint(entries,{entries}));
+ clock.advance(220_000);
+ assert.deepEqual((await result(2)).result.structuredContent.entries,entries);
+});

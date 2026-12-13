@@ -1,3 +1,4 @@
+import { constants } from 'node:fs';
 import { open as openFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -68,7 +69,7 @@ async function openRegularFile(file, open) {
   let handle;
   try {
     if (!path.isAbsolute(file)) throw Object.assign(new Error('Relative path'), { code: 'RELATIVE' });
-    handle = await open(file, 'r');
+    handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK);
     if (!(await handle.stat()).isFile()) throw Object.assign(new Error('Not a file'), { code: 'ENOTFILE' });
     return handle;
   } catch (error) {
