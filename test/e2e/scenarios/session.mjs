@@ -67,7 +67,8 @@ export async function startSession(options) {
       scratch: peer,
       socketDir,
       fixture,
-      profileAlias: 'peer',
+      // Distinct browser targets already have separate sockets. A second copy of the same browser needs an alias.
+      profileAlias: engine === browser ? 'peer' : undefined,
     });
     return { endpoint: { browser: views.target, profile: views.profile ?? '' }, panel: views.panel };
   }
