@@ -175,11 +175,14 @@ tester.run('layer-imports', architecture.rules['layer-imports'], {
       'import "node:path"; import "pkg/subpath"; import "./registration/targets.mjs";',
     ),
     fixture('src/companion/registration/targets.mjs', 'export * from "../../protocol/profile.js";'),
-    fixture('src/core/loader.js', 'export const load = (path) => import(path);'),
-    fixture('src/core/loader.js', 'export const load = (name) => import(`../${name}.js`);'),
+    fixture('src/core/loader.js', 'export const load = () => import(`./local.js`);'),
     fixture('scripts/build.mjs', 'import "node:path"; import "eslint";'),
   ],
   invalid: [
+    ...['import(path)', 'import(`../${name}.js`)'].map((code) => ({
+      ...fixture('src/core/loader.js', 'export const load = () => ' + code),
+      errors: [{ messageId: 'computed' }],
+    })),
     invalidImport('src/protocol/tools.js', 'import "../core/ports.js";', {
       layer: 'protocol',
       specifier: '../core/ports.js',

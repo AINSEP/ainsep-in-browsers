@@ -77,3 +77,10 @@ test('bad escapes report the importer and CSS ignores non-import strings', async
     /panel.css references broken%/,
   );
 });
+
+test('named exports distinguish empty module specifiers from local exports', async () => {
+  const readFile = async () => "const y = 1; export { y }; export { x } from '';";
+  await assert.rejects(verifyPackageImports('/package', ['main.js'], { readFile }), {
+    message: 'main.js references , which does not resolve inside the package.',
+  });
+});

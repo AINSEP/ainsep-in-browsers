@@ -241,8 +241,15 @@ test('release verifies staged module syntax and package-local imports before pub
   await assert.rejects(readdir(build.dist), { code: 'ENOENT' });
 });
 
-test('release builder can package without the optional tool manifest', async (t) => {
+test('release refuses a missing tool manifest before publishing', async (t) => {
   const build = await fixture(t, { toolsVersion: null });
+  await assert.rejects(build.run(), { stderr: /ENOENT.*protocol\/tools\.js/ });
+  assert.deepEqual(await readdir(build.staging), []);
+  await assert.rejects(readdir(build.dist), { code: 'ENOENT' });
+});
+
+test('release publishes the full archive set with the verified tool manifest', async (t) => {
+  const build = await fixture(t);
   await build.run();
   assert.equal((await readdir(build.dist)).length, 7);
 });

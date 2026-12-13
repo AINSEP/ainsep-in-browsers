@@ -27,7 +27,7 @@ function scriptReferences(source, file) {
   const references = [];
   const collect = {
     create: () => ({
-      'ImportDeclaration, ExportAllDeclaration, ExportNamedDeclaration[source.value]'(node) {
+      'ImportDeclaration, ExportAllDeclaration, ExportNamedDeclaration[source!=null]'(node) {
         references.push(node.source.value);
       },
       ImportExpression(node) {
