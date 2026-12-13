@@ -95,6 +95,46 @@ async function waitForFile({ mcp, fixture, openFixture }, tabId) {
   });
 }
 
+// browser_download buffers the fetch before handing a blob to the browser. Use a real HTTP
+// download and restore its ID through the packaged sidebar path to control the final byte.
+async function waitForSlowFile({ fixture, panel }, tabId) {
+  const url = fixture.url('/slow-download.txt');
+  const pending = await panel.evaluate(`(async () => {
+    const api = globalThis.browser ?? globalThis.chrome;
+    const { createController } = await import(api.runtime.getURL('core/controller/index.js'));
+    const { createWebExtensionBrowser } = await import(api.runtime.getURL('webext/browser.js'));
+    const { createDownloadPort } = await import(api.runtime.getURL('webext/downloads.js'));
+    const files = createDownloadPort(api.downloads);
+    const controller = createController({ browser: createWebExtensionBrowser(api), files });
+    const tabId = ${tabId};
+    const origin = new URL((await api.tabs.get(tabId)).url).origin;
+    const downloadId = await files.save(${JSON.stringify(url)}, 'slow-download.txt');
+    controller.connect('sidebar', 'Fixture');
+    await controller.restoreSidebar('sidebar', { grants: [{ tabId, origin, downloadIds: [downloadId] }] });
+    const wait = timeoutMs => controller.call('sidebar', 'browser_wait', {
+      args: { tabId, until: 'download_complete', downloadId, timeoutMs },
+    });
+    const first = await wait(100);
+    window.slowFile = wait(5000).finally(() => controller.stop());
+    return { first, downloadId };
+  })()`);
+  const until = 'download_complete';
+  assert.deepEqual(pending.first, { tabId, until, conditionMet: false, timedOut: true, scanLimited: false });
+  fixture.finishDownload();
+  const receipt = await panel.evaluate('window.slowFile');
+  assert.ok(isAbsolute(receipt.path));
+  assert.deepEqual(receipt, {
+    tabId,
+    until,
+    conditionMet: true,
+    downloadId: pending.downloadId,
+    path: receipt.path,
+    filename: basename(receipt.path),
+    bytes: Buffer.byteLength(downloadContent),
+  });
+  assert.equal(await readFile(receipt.path, 'utf8'), downloadContent);
+}
+
 export const extendedWaits = {
   id: 'extended-waits',
   title: 'Wait for element states, a committed document, a tracked file and network idle',
@@ -105,5 +145,6 @@ export const extendedWaits = {
     await waitForElement(session, tab);
     await waitForNetworkAndNavigation(session, tab);
     await waitForFile(session, tab.tabId);
+    await waitForSlowFile(session, tab.tabId);
   },
 };
