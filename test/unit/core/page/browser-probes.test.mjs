@@ -1004,6 +1004,12 @@ test('pointer verification checks the original hit before translating through a 
   window.frameElement = frame;
   assert.deepEqual(point({ frameLocal: true }), { x: 5, y: 5 }, 'local coordinates stay in the current frame');
   assert.deepEqual(point(), { x: 36, y: 47 }, 'adds frame position and border before checking the parent hit');
+  frame.style.paddingLeft = '4px';
+  frame.style.paddingTop = '5px';
+  assert.deepEqual(point(), { x: 40, y: 52 });
+  frame.style.translate = '2px';
+  assert.match(point().error, /transformed frame/);
+  frame.style.translate = 'none';
   frame.style.scale = '2';
   assert.match(point().error, /transformed frame/, 'a scaled frame cannot use native viewport coordinates');
   frame.style.scale = 'none';

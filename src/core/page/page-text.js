@@ -3,24 +3,22 @@
 // regions contribute their visible text.
 export function readPageText({ origin, offset = 0, maxChars = 20_000 }) {
   function visible(element) {
-    return element.getClientRects().length > 0;
-  }
-
-  function longestArticle() {
-    let best;
-    for (const article of document.querySelectorAll('article')) {
-      if (!visible(article)) continue;
-      const text = article.innerText;
-      if (!best || text.length > best.text.length) best = { element: article, text };
-    }
-    return best;
+    return (
+      !element.closest('[hidden], [inert], [aria-hidden="true"]') &&
+      getComputedStyle(element).visibility === 'visible' &&
+      [...element.getClientRects()].some(({ width, height }) => width > 0 && height > 0) &&
+      element.innerText?.trim()
+    );
   }
 
   function readableRoot() {
     const main = [...document.querySelectorAll('main, [role="main"]')].find(visible);
     if (main) return { source: 'main', text: /** @type {HTMLElement} */ (main).innerText };
-    const article = longestArticle();
-    if (article) return { source: 'article', text: article.text };
+    let longest = '';
+    for (const article of document.querySelectorAll('article')) {
+      if (visible(article) && article.innerText.length > longest.length) longest = article.innerText;
+    }
+    if (longest) return { source: 'article', text: longest };
     const body = /** @type {Element & {innerText?: string}} */ (document.body ?? document.documentElement);
     return { source: 'body', text: body.innerText };
   }

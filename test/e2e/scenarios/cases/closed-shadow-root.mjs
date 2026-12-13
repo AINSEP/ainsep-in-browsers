@@ -9,6 +9,16 @@ async function run(session) {
   })`);
   assert.deepEqual(roots, { open: 'open', closed: null }, 'The fixture did not create open and closed shadow roots.');
 
+  await session.mcp.call('browser_tab', { tabId, action: 'focus' });
+  for (const id of ['closed', 'light']) {
+    const region = await page.evaluate(`(() => {
+      const {left,top}=document.getElementById('${id}').getBoundingClientRect();
+      return {x:Math.floor(left),y:Math.floor(top),width:120,height:40};
+    })()`);
+    const { regionsMasked } = await session.mcp.call('browser_screenshot', { tabId, region });
+    assert.equal(regionsMasked > 0, id === 'closed', id);
+  }
+
   const { frames } = await session.mcp.call('browser_snapshot', { tabId, includeText: true });
   const frame = frames.find(({ frameId }) => frameId === 0);
   assert.ok(frame, 'The shadow fixture snapshot did not contain the main frame.');
