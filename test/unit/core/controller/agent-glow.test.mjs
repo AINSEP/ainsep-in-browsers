@@ -222,3 +222,13 @@ test('a dialog or attachment read does not retire another in-flight call on the 
   linger(timers).expire();
   assert.deepEqual(modes, ['active', 'idle']);
 });
+
+test('Stop clears the live feed while the agent stays connected', async (t) => {
+  const env = await controllerFixture(t);
+  await grantToAgent(env);
+  await callAgent(env.controller, 'browser_snapshot');
+  const steps = () => env.controller.stateFor(owner, env.tab).agents[0].steps;
+  assert.deepEqual(steps(), ['Inspected the page']);
+  env.controller.stop();
+  assert.deepEqual(steps(), []);
+});

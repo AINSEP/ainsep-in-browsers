@@ -26,6 +26,9 @@ function updateCard(document, card, agent) {
     card.tabs.replaceChildren(...shared.map((line) => listItem(document, line)));
     card.shared = shared.join('\n');
   }
+  // Stop can clear a still-connected client's feed between polls.
+  if ([...card.steps.children].some((item, index) => item.textContent !== agent.steps[index]))
+    card.steps.replaceChildren();
   for (const step of agent.steps.slice(card.steps.childElementCount)) card.steps.append(listItem(document, step));
 }
 

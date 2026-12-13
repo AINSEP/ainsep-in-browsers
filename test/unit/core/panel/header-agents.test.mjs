@@ -68,6 +68,8 @@ test('the icon-only tabs switch views, report activity, and target Stop by clien
   });
   assert.equal(secondCard.isConnected, false);
   assert.equal(firstCard.querySelector('.agent-steps li:last-child').textContent, 'Clicked “Save”');
+  await ui.refresh({ ...ui.env.state, agents: [{ ...first, acting: false, steps: ['Started again'] }] });
+  assert.equal(firstCard.querySelector('.agent-steps').textContent, 'Started again');
   assert.equal(ui.node('agents-active').hidden, true);
   assert.equal(ui.node('agent-feed').firstElementChild, firstCard, 'the existing controls stay in place');
 });

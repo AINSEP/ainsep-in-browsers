@@ -66,6 +66,7 @@ export function stop(context) {
   const { requests, tabs } = context;
   context.paused = true;
   context.stopEpoch++;
+  context.agentSteps.clear();
   requests.clear();
   for (const owner of context.taskPauses.keys()) resumeTask(context, owner);
   for (const id of tabs.keys()) release(context, id);

@@ -27,6 +27,7 @@ function treePage(t, markup) {
     // jsdom has no extension API, so expose no closed roots through the Chrome API shape.
     chrome: { dom: { openOrClosedShadowRoot: () => null } },
     __ainsepDocumentNodes: undefined,
+    __ainsepStableRefs: undefined,
     __ainsepTreeRead: undefined,
   };
   for (const name of [
@@ -224,11 +225,10 @@ test('a page tree read filters actionable elements, limits depth and starts at a
   const nextRef = read({ filter: 'interactive' }).refs[1];
   assert.equal(globalThis.__ainsepDocumentNodes.get(nextRef).el, get('next'));
   const subtree = read({ ref: nextRef, snapshotId: '00000000-0000-4000-8000-000000000009' });
-  assert.deepEqual(subtree.tree, [
-    { ref: '00000000-0000-4000-8000-000000000009:1', role: 'link', name: 'Next', href: `${origin}/next` },
-  ]);
+  assert.deepEqual(subtree.tree, [{ ref: nextRef, role: 'link', name: 'Next', href: `${origin}/next` }]);
   assert.equal(globalThis.__ainsepDocumentNodes.has(nextRef), true, 'a subtree read retains live refs');
   const subtreeRef = subtree.refs[0];
+  assert.equal(subtreeRef, nextRef);
   assert.deepEqual(read({ ref: `${readId}:999` }), {
     error: 'This reference is no longer available. Take a fresh snapshot.',
   });
@@ -334,6 +334,24 @@ test('one oversized first node and continuation ancestors fit the tree budget', 
   assert.ok(next.nextOffset > beginning.nextOffset, 'the continuation can still advance');
   const serialized = JSON.stringify(next);
   assert.ok(Buffer.byteLength(serialized) + Buffer.byteLength(JSON.stringify(serialized)) < 256 * 1024);
+});
+
+test('repeated tree reads, searches and selector resolution share one live element reference', (t) => {
+  const { read, document, get } = treePage(t, '<button id="go">Continue</button>');
+  const [ref] = read().refs;
+  assert.ok(ref);
+  assert.deepEqual(read({ snapshotId: 'other' }).refs, [ref]);
+  assert.equal(read({ kind: 'rank-find', query: 'Continue', snapshotId: 'rank' }).matches[0].ref, ref);
+  assert.equal(read({ kind: 'select-elements', selector: '#go', matchRef: 'selector:1' }).matches[0].ref, ref);
+  assert.equal(globalThis.__ainsepDocumentNodes.size, 1);
+
+  const button = get('go');
+  button.remove();
+  assert.deepEqual(read({ snapshotId: 'empty' }).refs, []);
+  assert.equal(globalThis.__ainsepDocumentNodes.has(ref), false);
+  document.body.append(button);
+  assert.deepEqual(read({ snapshotId: 'restored' }).refs, ['restored:1']);
+  assert.equal(globalThis.__ainsepDocumentNodes.has(ref), false);
 });
 
 test('ranked find uses roles, synonyms, placeholders, nearby text and live references', (t) => {
