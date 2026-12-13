@@ -5,7 +5,17 @@ import { sidebarCheckpoint, restoreSidebar } from '../../../../src/core/controll
 const origin = 'https://fixture.test';
 const owner = 'panel:run';
 const handoff = { id: 'handoff', reason: 'manual' };
-const grant = { tabId: 7, origin, refs: [['ref', { documentId: 'page' }]], embeds: [], files: [], handoff };
+const grant = {
+  tabId: 7,
+  popups: [101],
+  downloadIds: [92],
+  committedUrl: origin + '/first',
+  origin,
+  refs: [['ref', { documentId: 'page' }]],
+  embeds: [],
+  files: [],
+  handoff,
+};
 
 function context(onChange = () => {}) {
   return {
@@ -55,4 +65,10 @@ test('grant hydration does not reclaim a tab released while sharing', async () =
   await restoreSidebar(restored, owner, { paused: false, grants: [grant] });
   assert.deepEqual(released, [grant.tabId], 'the tab was granted before the simulated release');
   assert.deepEqual(sidebarCheckpoint(restored, owner), { paused: false, grants: [] });
+});
+
+test('older grants inherit the freshly checked tab URL', async () => {
+  const restored = context();
+  await restoreSidebar(restored, owner, { grants: [{ tabId: 7, origin }] });
+  assert.equal(restored.tabs.get(7).committedUrl, origin);
 });

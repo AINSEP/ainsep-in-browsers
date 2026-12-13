@@ -34,27 +34,36 @@ export function createNativeCompanion(ports, options = {}) {
 
 function createSettings(storage, { state, connection, show, onChange, deadline }) {
   let restoring;
+  let unavailable = false;
   let settingsChange = Promise.resolve();
 
   function restore() {
     const readEnabled = () => storage.get(enabledKey);
     return restoring ??= deadline(Promise.resolve().then(readEnabled), 'Companion settings storage did not respond.').then((settings) => {
       // Older fresh profiles omit the key too. Only a saved Disconnect disables the default.
+      unavailable = false;
       state.enabled = settings[enabledKey] !== false;
       return connection.restore(state.enabled);
-    }).catch((error) => show(error.message));
+    }).catch((error) => {
+      restoring = undefined;
+      unavailable = true;
+      show(error.message);
+    });
   }
 
-  function change(update) {
-    const result = settingsChange.then(restore).then(update);
+  function change(update, explicit = false) {
+    // An explicit connect or disconnect can replace an unreadable preference immediately.
+    const result = settingsChange.then(() => explicit && unavailable ? undefined : restore()).then(update);
     settingsChange = result.catch(() => {});
     return result;
   }
 
   function setEnabled(value) {
     return change(async () => {
-      if (state.enabled === value) return;
+      if (!unavailable && state.enabled === value) return;
       await storage.set({ [enabledKey]: value });
+      unavailable = false;
+      restoring = Promise.resolve();
       state.enabled = value;
       if (value) {
         show(connecting);
@@ -63,16 +72,10 @@ function createSettings(storage, { state, connection, show, onChange, deadline }
         connection.stop();
         show(disconnected);
       }
-    });
+    }, true);
   }
 
-  function setProfile(value) {
-    return change(async () => {
-      if (state.enabled) throw new Error('Disconnect the companion before changing its profile.');
-      await storage.set({ [profileKey]: validateProfileAlias(value) });
-      onChange();
-    });
-  }
+  const setProfile = (value) => change(() => saveProfile({ storage, state, onChange }, value));
 
   return {
     restore,
@@ -81,6 +84,12 @@ function createSettings(storage, { state, connection, show, onChange, deadline }
     setEnabled,
     setProfile,
   };
+}
+
+async function saveProfile({ storage, state, onChange }, value) {
+  if (state.enabled) throw new Error('Disconnect the companion before changing its profile.');
+  await storage.set({ [profileKey]: validateProfileAlias(value) });
+  onChange();
 }
 
 function createConnection(ports, options) {
@@ -229,11 +238,12 @@ function createSessions({ controller, capabilities, lost }) {
 
   function receive(channel, message, isCurrent) {
     const owner = `agent:${message.owner}`;
+    if (message.type === 'session-start') return start(channel, owner, message);
+    if (!owners.has(owner)) return;
     uploads.receive(message);
-    if (message.type === 'session-start') start(channel, owner, message);
     if (message.type === 'session-end') end(owner);
-    if (message.type === 'cancel') cancelSessionCall(message.id, { calls, uploads });
-    if (message.type === 'call' && typeof message.id === 'string' && owners.has(owner) && !calls.has(message.id)) {
+    if (message.type === 'cancel') cancelSessionCall(message.id, owner, { calls, uploads });
+    if (message.type === 'call' && typeof message.id === 'string' && !calls.has(message.id)) {
       return runCall(channel, message, { owner, isCurrent, uploads, calls, controller, capabilities, lost });
     }
   }
@@ -249,8 +259,10 @@ function abortOwnerCalls(calls, owner) {
   }
 }
 
-function cancelSessionCall(id, { calls, uploads }) {
-  calls.get(id)?.call.abort();
+function cancelSessionCall(id, owner, { calls, uploads }) {
+  const pending = calls.get(id);
+  if (pending && pending.owner !== owner) return;
+  pending?.call.abort();
   uploads.drop(id);
 }
 

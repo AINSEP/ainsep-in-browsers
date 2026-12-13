@@ -6,10 +6,12 @@ export function popupOpened({ tabs }, { openerTabId, tabId }) {
   tabs.get(openerTabId)?.popups.add(tabId);
 }
 
-export function tabClosed(context, tabId) {
+export function tabClosed(context, tabId, replacement) {
   const state = context.tabs.get(tabId);
   if (state) state.closed = true;
-  for (const state of context.tabs.values()) state.popups.delete(tabId);
+  for (const state of context.tabs.values()) {
+    if (state.popups.delete(tabId) && replacement !== undefined) state.popups.add(replacement);
+  }
   release(context, tabId);
 }
 

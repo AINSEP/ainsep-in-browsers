@@ -19,7 +19,7 @@ import {
   waitForTask,
 } from './sessions.js';
 
-/** @param {Pick<import('../ports.js').Ports, 'browser' | 'files' | 'dialogs' | 'nativeInput' | 'capture' | 'diagnostics' | 'devtools'> & import('../ports.js').AgentServices} ports */
+/** @param {Pick<import('../ports.js').Ports, 'browser' | 'files' | 'nativeInput' | 'capture' | 'diagnostics' | 'devtools'> & {dialogs?: import('../ports.js').DialogTracker} & import('../ports.js').AgentServices} ports */
 export function createController(ports, options = {}) {
   return bindController({
     ...ports,

@@ -165,10 +165,9 @@ export async function share(
   const startedAt = context.stopEpoch;
   assertShareConnection(context, { owner, panel }, 'That connection is no longer waiting.');
   const current = await browser.tab(tabId);
-  const url = webUrl(current.url);
-  if (!url || url.origin !== origin || !(await browser.hasAccess(url))) {
-    throw new Error('The selected tab changed or browser access was declined.');
-  }
+  const url = shareDestination(current, { opened, origin });
+  if (!url) return null;
+  if (!(await browser.hasAccess(url))) throw new Error('The selected tab changed or browser access was declined.');
   if (canCommit && !canCommit()) return false;
   if (startedAt !== context.stopEpoch) throw new Error('Ainsep stopped while the share was pending.');
   assertCanTransfer(tabs.get(tabId), { owner, transfer });
@@ -178,8 +177,23 @@ export async function share(
   saveShare(context, current, { tabId, owner, origin, panelDocumentId });
   if (panel !== owner) requests.delete(owner);
   record(context, `Shared ${url.origin} with ${clients.get(owner)}.`);
+  const grant = tabs.get(tabId);
   const grouped = opened ? await markOpenActivity(context, { tabId, owner }) : false;
+  if (opened && !canCommit()) {
+    releaseIfCurrent(context, tabId, grant);
+    return false;
+  }
   return { tab: current, grouped };
+}
+
+function shareDestination(current, { opened, origin }) {
+  const url = webUrl(current.url);
+  // A new tab can redirect between lookups. Only that case should retry the load poll.
+  if (opened && url?.origin !== origin) return null;
+  if (!url || url.origin !== origin) {
+    throw new Error('The selected tab changed or browser access was declined.');
+  }
+  return url;
 }
 
 function assertCanTransfer(previous, { owner, transfer }) {

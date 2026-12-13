@@ -114,7 +114,7 @@ async function restoreChat({ history, controller }, chat) {
   if (!run) return;
   if (!(await history.restore(run))) {
     clearRun(chat);
-    return;
+    return true;
   }
   controller.connect(run.owner, 'Ainsep sidebar');
   await controller.restoreSidebar(run.owner, grant);
@@ -130,9 +130,14 @@ function makeStore(session, controller, notify) {
     return next.then(notify);
   }
 
-  function save(chats) {
-    const saved = structuredClone(snapshot(chats, controller));
-    return session.set({ [storageKey]: saved });
+  let previous;
+  async function save(chats) {
+    const data = snapshot(chats, controller);
+    // Glow and activity notifications can leave all restorable data unchanged.
+    const key = JSON.stringify(data);
+    if (key === previous) return;
+    await session.set({ [storageKey]: structuredClone(data) });
+    previous = key;
   }
 
   function persist() {
@@ -178,10 +183,12 @@ function clearRun(chat) {
 
 async function loadChats(session, windows, restore) {
   const stored = await session.get(storageKey);
+  let dirty = false;
   for (const [windowId, chat] of Object.entries(stored[storageKey] ?? {})) {
     windows.set(Number(windowId), chat);
-    await restore(chat);
+    if (await restore(chat)) dirty = true;
   }
+  if (dirty) await session.set(stored);
 }
 
 function taskAlarm(alarms, windows) {
@@ -259,6 +266,21 @@ function countRunning({ windows, starting }) {
   return ids.size;
 }
 
+function hydration(load, services) {
+  let hydrated = false;
+  let loading;
+  const ready = () =>
+    (loading ??= load((chat) => restoreChat(services, chat))
+      .then(() => {
+        hydrated = true;
+      })
+      .catch((error) => {
+        loading = undefined;
+        throw error;
+      }));
+  return { ready, hydrated: () => hydrated };
+}
+
 export function createSidebarTasks({ storage: { session }, alarms, capabilities }, options) {
   const { controller, history, notify, onIdle, fetcher } = options;
   const { windows, persist, load, append, finish, remove } = makeStore(session, controller, notify);
@@ -270,19 +292,18 @@ export function createSidebarTasks({ storage: { session }, alarms, capabilities 
   const resume = () => {
     for (const [windowId, chat] of windows) if (!starting.has(windowId) && chat.run) launch(chat);
   };
-  let hydrated = false;
-  const ready = load((chat) => restoreChat(services, chat)).then(() => {
-    hydrated = true;
-  });
+  const { ready, hydrated } = hydration(load, services);
   const state = { windows, starting };
   return {
-    ready,
+    get ready() {
+      return ready();
+    },
     hasOwner: (owner) => taskOwners(state, owner),
     owner: (windowId) => windows.get(windowId)?.run?.owner ?? starting.get(windowId)?.owner,
     state: (windowId) => currentChat(windows, windowId),
     runningCount: () => countRunning(state),
     async append(windowId, entry) {
-      await ready;
+      await ready();
       return append(windowId, entry);
     },
     start: (input) => startTaskOnce({ ...state, history, session, alarms, persist, launch, onIdle }, input),
@@ -291,16 +312,16 @@ export function createSidebarTasks({ storage: { session }, alarms, capabilities 
       for (const { abort } of [...starting.values(), ...active.values()]) abort.abort();
     },
     checkpoint() {
-      if (hydrated && [...windows.values()].some(({ run }) => run?.id)) return persist();
+      if (hydrated() && [...windows.values()].some(({ run }) => run?.id)) return persist();
     },
     async restore() {
-      await ready;
+      await ready();
       await taskAlarm(alarms, windows);
       resume();
     },
     async onAlarm({ name }) {
       if (name !== alarmName) return;
-      await ready;
+      await ready();
       resume();
       if (!active.size) await taskAlarm(alarms, windows);
     },

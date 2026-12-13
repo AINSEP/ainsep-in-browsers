@@ -72,6 +72,9 @@ test('background chat owns the task, records receipts and resumes a follow-up wi
   await tasks.onAlarm({ name: 'unrelated' });
   assert.equal(fetch.mock.callCount(), 1, 'an alarm never starts a second copy of an active run');
   await tasks.checkpoint();
+  const writes = storage.session.set.mock.callCount();
+  await tasks.checkpoint();
+  assert.equal(storage.session.set.mock.callCount(), writes);
   assert.deepEqual(storage.session.values[key][7].grant, grant);
 
   controller.call.mock.mockImplementationOnce(async () => {
@@ -239,6 +242,7 @@ test('restoration reconciles a terminal history write and retries unfinished fin
   const reopened = open(fetch);
   await reopened.tasks.restore();
   assert.equal(reopened.tasks.state(7).running, false);
+  assert.equal(storage.session.values[key][7].run, undefined);
   assert.equal(controller.restoreSidebar.mock.callCount(), 1, 'a finalized task does not restore tab grants');
 });
 
@@ -383,4 +387,15 @@ test('an append rejected by storage leaves no reply to duplicate when retried', 
   const expected = [{ ...entry, text: 'Concurrent reply' }, entry];
   assert.deepEqual(tasks.state(7).messages, expected);
   assert.deepEqual(storage.session.values[key][7].messages, expected);
+});
+
+test('a failed initial session read can be retried by the same background', async (t) => {
+  const { open, storage } = fixture(t);
+  storage.session.get.mock.mockImplementationOnce(async () => {
+    throw new Error('session unavailable');
+  });
+  const { tasks } = open();
+  await assert.rejects(tasks.ready, /session unavailable/);
+  await tasks.restore();
+  assert.equal(storage.session.get.mock.callCount(), 2);
 });

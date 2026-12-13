@@ -25,6 +25,7 @@ function makeInbox({ setTimeout: setTimer = setTimeout, clearTimeout: clearTimer
       if (!fitsInbox(id, [...messages, message])) {
         // Defer messages that can fit on their own and skip ones the transport cannot carry.
         if (fitsInbox(id, [message])) break;
+        queued.delete(id);
         continue;
       }
       queued.delete(id);
@@ -146,12 +147,16 @@ export function createAgentChat({ browser }, { tasks, newId, ...timers }) {
     const message = inbox.matching(owner, messageId);
     const windowId = message?.windowId ?? (await browser.activeTab())?.windowId;
     if (windowId === undefined) throw new Error('No browser window is available for the reply.');
+    const abort = new AbortController();
+    sending.set(abort, windowId);
     if (messageId) message.replying = true;
     try {
       await tasks.append(windowId, { role: 'assistant', text, agent });
+      abort.signal.throwIfAborted();
       if (message) inbox.retire(message);
       return { posted: true };
     } finally {
+      sending.delete(abort);
       if (messageId) message.replying = false;
     }
   }

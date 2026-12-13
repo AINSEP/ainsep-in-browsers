@@ -1,3 +1,5 @@
+import { BrowserToolError, toolFailures } from '../protocol/errors.js';
+
 const maxFileBytes = 8 * 1024 * 1024;
 const lifetimeMs = 120_000;
 // Leave time to deliver the receipt after the 30-second fetch and before the 45-second scenario RPC deadline.
@@ -33,7 +35,7 @@ function downloadName(url) {
 }
 
 export function appendFileBytes(chunks, bytes, total) {
-  if (!(bytes instanceof Uint8Array)) throw new Error('Chrome returned invalid file data.');
+  if (!(bytes instanceof Uint8Array)) throw new Error('The browser returned invalid file data.');
   const size = total + bytes.length;
   if (size > maxFileBytes) throw new Error('The file exceeds the 8 MiB export limit.');
   if (bytes.length) chunks.push(bytes);
@@ -97,18 +99,25 @@ async function finishDownload(downloadId, completion, downloads) {
   return { downloadId, ...(await downloads.readCompletedFile(downloadId)) };
 }
 
-async function withCompletionDeadline(completion, downloadId, { setTimer, clearTimer }) {
+async function withCompletionDeadline(completion, downloadId, { setTimer, clearTimer, signal }) {
   const timeout = Promise.withResolvers();
   const timer = setTimer(
     () =>
       timeout.reject(
-        new Error(`Download ${downloadId} is still in progress or its final file could not be confirmed.`),
+        new BrowserToolError(
+          `Download ${downloadId} is still in progress or its final file could not be confirmed.`,
+          toolFailures.timeout,
+        ),
       ),
     completionWaitMs,
   );
+  const cancel = () => timeout.reject(signal.reason);
+  signal?.addEventListener('abort', cancel, { once: true });
+  if (signal?.aborted) cancel();
   try {
     return await Promise.race([completion, timeout.promise]);
   } finally {
+    signal?.removeEventListener('abort', cancel);
     clearTimer(timer);
   }
 }
@@ -164,6 +173,7 @@ export function createFileExports(
     const completion = track(downloadId, file.revoke);
     if (scope.startOnly) return { downloadId, started: true };
     return withCompletionDeadline(finishDownload(downloadId, completion, downloads), downloadId, {
+      signal: scope.signal,
       setTimer,
       clearTimer,
     });

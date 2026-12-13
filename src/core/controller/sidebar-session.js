@@ -4,7 +4,21 @@ export function sidebarCheckpoint({ tabs, taskPauses }, owner) {
   const grants = [...tabs].flatMap(([tabId, state]) => {
     if (state.owner !== owner) return [];
     const { origin, refs, embeds, files, handoff } = state;
-    return [{ tabId, origin, refs: [...refs], embeds: [...embeds], files: [...files], handoff }];
+    const popups = [...state.popups];
+    const downloadIds = [...state.downloadIds];
+    return [
+      {
+        tabId,
+        origin,
+        popups,
+        downloadIds,
+        committedUrl: state.committedUrl,
+        refs: [...refs],
+        embeds: [...embeds],
+        files: [...files],
+        handoff,
+      },
+    ];
   });
   return { grants, paused: taskPauses.has(owner) };
 }
@@ -22,6 +36,9 @@ export async function restoreSidebar(context, owner, { grants, paused }) {
       }
       const state = context.tabs.get(tabId);
       if (state?.owner !== owner) return;
+      state.popups = new Set(grant.popups);
+      state.downloadIds = new Set(grant.downloadIds);
+      state.committedUrl = grant.committedUrl ?? state.committedUrl;
       state.refs = new Map(refs);
       state.embeds = new Map(embeds);
       state.files = new Map(files);

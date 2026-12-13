@@ -220,3 +220,32 @@ test('browser_tab open shares a child at its committed origin, then focuses and 
   assert.equal((await controller.call(owner, 'browser_list_tabs')).tabs.length, 1);
   assert.deepEqual(panel().approvals, []);
 });
+
+test('a redirect between the two share lookups retries with the new origin', async (t) => {
+  const { controller, browser, timers } = await controllerFixture(t);
+  openedTabs(browser);
+  const lookup = browser.tab;
+  let reads = 0;
+  const target = 'https://redirect.test/done';
+  browser.tab = async (id) => {
+    const tab = await lookup(id);
+    return id === 100 && reads++ > 0 ? { ...tab, url: target } : tab;
+  };
+  const pending = open(controller);
+  await nextPoll(timers);
+  assert.equal((await pending).url, target);
+});
+
+test('an abort during agent grouping rolls back only the new grant', async (t) => {
+  const { controller, browser } = await controllerFixture(t);
+  openedTabs(browser);
+  const as = 'agent:abort';
+  controller.connect(as, 'Agent');
+  const abort = new AbortController();
+  browser.groupTab = async () => {
+    abort.abort();
+    return true;
+  };
+  await open(controller, { as, signal: abort.signal }).catch((error) => assert.equal(error.name, 'AbortError'));
+  assert.deepEqual((await controller.call(as, 'browser_list_tabs')).tabs, []);
+});

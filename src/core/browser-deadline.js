@@ -1,3 +1,5 @@
+import { BrowserToolError, toolFailures } from '../protocol/errors.js';
+
 export async function withBrowserDeadline(
   promise,
   message,
@@ -6,7 +8,7 @@ export async function withBrowserDeadline(
   let timer;
   try {
     return await Promise.race([promise, new Promise((_, reject) => {
-      timer = setTimer(() => reject(new Error(message)), milliseconds);
+      timer = setTimer(() => reject(new BrowserToolError(message, toolFailures.timeout)), milliseconds);
     })]);
   } finally {
     clearTimer(timer);

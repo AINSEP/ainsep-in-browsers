@@ -11,15 +11,18 @@ export function observeNetwork(api, tabId) {
   function end({ requestId }) {
     if (pending.delete(requestId)) changedAt = Date.now();
   }
-  onBeforeRequest.addListener(start, filter);
-  onCompleted.addListener(end, filter);
-  onErrorOccurred.addListener(end, filter);
-  return {
-    read: () => ({ pending: pending.size, changedAt }),
-    stop() {
-      onBeforeRequest.removeListener(start);
-      onCompleted.removeListener(end);
-      onErrorOccurred.removeListener(end);
-    },
-  };
+  function stop() {
+    onBeforeRequest.removeListener(start);
+    onCompleted.removeListener(end);
+    onErrorOccurred.removeListener(end);
+  }
+  try {
+    onBeforeRequest.addListener(start, filter);
+    onCompleted.addListener(end, filter);
+    onErrorOccurred.addListener(end, filter);
+  } catch (error) {
+    stop();
+    throw error;
+  }
+  return { read: () => ({ pending: pending.size, changedAt }), stop };
 }

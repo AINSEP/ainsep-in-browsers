@@ -132,3 +132,11 @@ test('transferring the opener discards targets from its previous share', async (
   const { popups } = await controller.call(other, 'browser_tab', { args: { tabId, action: 'list_popups' } });
   assert.deepEqual(popups, []);
 });
+
+test('popup replacement updates the opener without adopting the replacement automatically', async (t) => {
+  const { controller, pages, list, report } = await popupFixture(t);
+  report();
+  pages.set(77, { ...popup, id: 77 });
+  controller.tabClosed(popupTabId, 77);
+  assert.deepEqual((await list()).popups, [{ tabId: 77, url: popupUrl, windowId: 2, shared: false }]);
+});
