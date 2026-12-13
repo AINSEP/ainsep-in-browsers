@@ -128,6 +128,7 @@ async function collectChromeCoverage(contexts, chromeFiles, extension) {
   const map = createCoverageMap({});
   const files = new Map(chromeFiles.map((file) => ['/' + packageFile(relative(extension, file), 'chrome'), file]));
   const sourceFiles = new Map([
+    ['renderAgentGlow', join(extension, 'core/page/agent-glow.js')],
     ['operateOnDocument', join(extension, 'core/page/page.js')],
     ['frameGeometry', join(extension, 'core/page/frame-geometry.js')],
     ['readPageText', join(extension, 'core/page/page-text.js')],

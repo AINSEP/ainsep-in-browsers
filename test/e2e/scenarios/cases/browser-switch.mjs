@@ -14,7 +14,9 @@ export const browserSwitch = {
   dpr: [1],
   async run({ browser, mcp, fixture, endpoint, openPeer, openFixture, note }) {
     const first = await openFixture();
-    const { endpoint: peer, panel: peerPanel } = await openPeer(peerEngine(browser));
+    const engine = peerEngine(browser);
+    if (process.env.AINSEP_REQUIRE_PEER) assert.notEqual(engine, browser);
+    const { endpoint: peer, panel: peerPanel } = await openPeer(engine);
     await assertOutcome(mcp, { name: 'list_connected_browsers' }, (listing) => {
       const byRoute = (left, right) =>
         left.browser.localeCompare(right.browser) || left.profile.localeCompare(right.profile);

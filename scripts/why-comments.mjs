@@ -154,7 +154,7 @@ function scanLine(line, number, state) {
     tokens.push({ ...token, line: number });
   }
   // Require a comment line above the finding so a trailing comment stays attached to its own code.
-  const commentLine = tokens.length === 0 && /^(?:\/\/|\/\*|\*)/u.test(line.trimStart());
+  const commentLine = tokens.length === 0 && hasComment;
   return { tokens, commentLine, sameLineComment: hasComment || leadingComment };
 }
 
@@ -300,7 +300,18 @@ export function main(args, options) {
   // A large PR can exceed execFileSync's default buffer even with zero context lines.
   const git = (args) => io.execFileSync('git', args, { cwd: checkout, encoding: 'utf8', maxBuffer: 32 * 1024 ** 2 });
   const base = git(['merge-base', '--end-of-options', args[0], 'HEAD']).trim();
-  const patch = git(['diff', '--unified=0', '--no-color', `${base}...HEAD`, '--', 'src', 'apps']);
+  const patch = git([
+    'diff',
+    '--no-ext-diff',
+    '--src-prefix=a/',
+    '--dst-prefix=b/',
+    '--unified=0',
+    '--no-color',
+    `${base}...HEAD`,
+    '--',
+    'src',
+    'apps',
+  ]);
   const findings = addedJavaScript(patch).flatMap((file) =>
     findingsForFile(file, git(['show', '--end-of-options', `HEAD:${file.path}`])),
   );

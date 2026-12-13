@@ -98,7 +98,7 @@ async function startProtocol(session) {
   const executable = process.env.AINSEP_FIREFOX ?? '/Applications/Firefox.app/Contents/MacOS/firefox';
   const { child, address } = launchDriver(session, driver);
   await waitForSpawn(child, runtime.signal);
-  const endpoint = await runtime.waitFor(address, 'geckodriver to listen', 45_000);
+  const endpoint = await runtime.startup(child, address, 'geckodriver to listen');
   const websocket = await createDriverSession(endpoint, { ...session, executable: resolve(executable) });
   assert.equal(new URL(websocket).hostname, '127.0.0.1', 'Expected a loopback WebDriver BiDi endpoint.');
   return openBrowserRpc(websocket, runtime);
@@ -172,14 +172,17 @@ export async function startFirefox(session, manifest) {
   assert.equal(installed.extension, extensionId, 'Firefox installed an unexpected extension.');
   const openPanel = () =>
     openContext(send, `moz-extension://${extensionUuid}/${manifest.sidebar_action.default_panel}`);
-  async function findPage(url) {
+  const pageIds = async () =>
+    new Set((await send('browsingContext.getTree', {})).contexts.map(({ context }) => context));
+  async function findPage(url, existing = new Set()) {
     const { context } = await session.runtime.waitFor(async () => {
       const { contexts } = await send('browsingContext.getTree', {});
-      return contexts.find((entry) => entry.url === url);
+      return contexts.find((entry) => entry.url === url && !existing.has(entry.context));
     }, 'the agent-opened Firefox tab');
     return bindContext(send, context);
   }
   return {
+    pageIds,
     findPage,
     openPanel,
     entry,

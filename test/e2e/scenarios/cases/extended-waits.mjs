@@ -47,6 +47,12 @@ async function waitForNetworkAndNavigation({ mcp, fixture, waitFor }, { tabId, p
   await page.click('a[href="/next"]');
   assert.deepEqual(await committed, { tabId, until, conditionMet: true, url });
   await waitForPage({ page, waitFor }, url);
+  const next = fixture.otherUrl('/next');
+  // Allow the initial document probe to complete before changing sites.
+  await page.evaluate('void setTimeout(() => location.assign(' + JSON.stringify(next) + '), 500)');
+  const observed = await mcp.call('browser_wait', { tabId, until, timeoutMs: 5000 });
+  assert.deepEqual(observed, { tabId, until, conditionMet: true, url: next });
+  await waitForPage({ page, waitFor }, next);
 }
 
 async function waitForFile({ mcp, fixture, openFixture }, tabId) {

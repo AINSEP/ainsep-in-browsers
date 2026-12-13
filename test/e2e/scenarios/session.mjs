@@ -37,12 +37,13 @@ async function connectBrowser(options) {
 
 async function openFixture({ fixture, mcp, views, waitFor, dpr }, path) {
   const url = fixture.url(path);
+  const existing = await views.pageIds();
   const opened = await mcp.call('browser_open', { url });
   assert.ok(Number.isInteger(opened?.tabId), 'browser_open did not return a tab ID.');
   assert.equal(opened.opened, true, 'browser_open did not open a tab.');
   assert.equal(opened.shared, true, 'browser_open did not share the tab.');
   assert.equal(opened.url, url, 'browser_open reported the wrong page.');
-  const page = await views.findPage(url);
+  const page = await views.findPage(url, existing);
   await waitFor(
     () => page.evaluate(`location.href === ${JSON.stringify(url)} && document.readyState === 'complete'`),
     'the agent-opened fixture to finish loading',

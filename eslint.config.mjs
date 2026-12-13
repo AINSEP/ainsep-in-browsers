@@ -30,7 +30,7 @@ const tests = ['**/*.test.{js,mjs}', 'test/unit/**', 'test/contract/**', 'test/f
 const consoleArgument = 'CallExpression[callee.type="MemberExpression"][callee.object.name="console"] > .arguments';
 const errorIdentifier = 'Identifier[name=/^(err|error|e|reason|cause|exception)$/]';
 const stackAccess =
-  'MemberExpression:matches([computed=false][property.name="stack"], [computed=true][property.value="stack"])';
+  'MemberExpression:matches([computed=false][property.name=/^(stack|cause)$/], [computed=true][property.value=/^(stack|cause)$/])';
 const embeddedErrors = [
   `:matches(TemplateLiteral, BinaryExpression[operator="+"]) > ${errorIdentifier}`,
   `:matches(CallExpression, NewExpression) > ${errorIdentifier}.arguments`,
@@ -105,7 +105,7 @@ export default [
   {
     files: [
       'src/{chrome,firefox}/{background,panel}.js',
-      'src/chrome/offscreen/*.js',
+      'src/chrome/offscreen/downloads.js',
       'src/companion/ainsep.mjs',
       ...injectedPageFunctions,
     ],

@@ -11,11 +11,15 @@ export async function readJson(file, read = readFile) {
   return JSON.parse(await read(file, 'utf8'));
 }
 
-export async function readBuildMetadata(root) {
-  const { version } = await readJson(join(root, 'package.json'));
+function checkVersion(version) {
   if (typeof version !== 'string' || !/^\d+(?:\.\d+){1,3}$/.test(version)) {
     throw new Error('Ainsep needs a versioned Manifest V3 manifest.');
   }
+}
+
+export async function readBuildMetadata(root) {
+  const { version } = await readJson(join(root, 'package.json'));
+  checkVersion(version);
   const sourcePackage = await readJson(join(root, extensionPath, 'package.json'));
   if (sourcePackage.version !== undefined || sourcePackage.type !== 'module') {
     throw new Error('The source package must use module type and the version must come from the root package.');
@@ -59,6 +63,7 @@ function verifyManifestIdentity(browser, manifest, overlay) {
 }
 
 export async function generateManifest(extension, browser, { version, mode = 'release', readFile: read = readFile }) {
+  checkVersion(version);
   const [base, overlay] = await Promise.all([
     readJson(join(extension, 'core/manifest.base.json'), read),
     readJson(join(extension, browser, 'manifest.json'), read),

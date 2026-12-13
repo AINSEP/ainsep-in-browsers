@@ -50,6 +50,10 @@ async function run(session) {
     error: staleText,
     errorDetails: staleDetails,
   });
+  assert.deepEqual(await mcp.call('browser_batch', { steps, continueOnError: true }), {
+    complete: false,
+    entries: [{ name: 'browser_click', error: staleText, errorDetails: staleDetails }],
+  });
   await interruptWait(session, first);
   assertFailure(await mcp.callRaw('browser_snapshot', { tabId }), 'This tab is not shared with your session.', {
     code: 'NO_ACCESS',
