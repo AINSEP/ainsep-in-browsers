@@ -24,10 +24,10 @@ function originOf(value) {
 // Install the relay before the hook so the first entries reach the background. Both are idempotent, so a
 // page that is hooked twice still reports each message once.
 async function hookConsole(api, target) {
-  const options = { target, injectImmediately: true, args: [eventName, messageType] };
-  await api.scripting.executeScript({ ...options, func: relayPageConsole });
+  const options = { target, injectImmediately: true };
+  await api.scripting.executeScript({ ...options, func: relayPageConsole, args: [eventName, messageType] });
   if (!observers.get(api).has(target.tabId)) return;
-  await api.scripting.executeScript({ ...options, world: 'MAIN', func: hookPageConsole });
+  await api.scripting.executeScript({ ...options, world: 'MAIN', func: hookPageConsole, args: [eventName, true] });
 }
 
 // The page supplies these fields, so keep only the expected types.
@@ -52,17 +52,18 @@ function receive(api, logs, { message, sender, now }) {
 
 const observers = new WeakMap();
 
-function retainHook(api, tabId) {
+function retainHook(api, tabId, state) {
   const tabs = observers.get(api) ?? new Map();
   observers.set(api, tabs);
-  const entry = tabs.get(tabId) ?? { count: 0 };
-  entry.count++;
-  tabs.set(tabId, entry);
+  const owners = tabs.get(tabId) ?? new Set();
+  owners.add(state);
+  tabs.set(tabId, owners);
 }
 
-function releaseHook(api, tabId) {
+function releaseHook(api, tabId, state) {
   // A live log and a temporary diagnostic sampler can share the same page hook.
-  if (--observers.get(api).get(tabId).count === 0) {
+  const owners = observers.get(api)?.get(tabId);
+  if (owners?.delete(state) && !owners.size) {
     observers.get(api).delete(tabId);
     void api.scripting
       .executeScript({
@@ -84,9 +85,9 @@ async function startLog(api, logs, { target, now, listen, stop }) {
   const state = { ...createActivity(now()), requests: new Map(), detailed: false };
   listen();
   logs.set(tabId, state);
-  retainHook(api, tabId);
   try {
     state.unwatch = watchRequests(api, { tabId, state });
+    retainHook(api, tabId, state);
     await hookConsole(api, { tabId, documentIds: [documentId] });
     await verifyDocument(getFrames, target);
   } catch (error) {
@@ -113,7 +114,7 @@ export function createPageActivity(api, options = {}) {
     if (logs.get(tabId) !== state) return;
     logs.delete(tabId);
     state.unwatch?.();
-    releaseHook(api, tabId);
+    releaseHook(api, tabId, state);
     if (logs.size) return;
     api.runtime.onMessage.removeListener(onMessage);
     api.webNavigation.onCommitted.removeListener(onCommitted);

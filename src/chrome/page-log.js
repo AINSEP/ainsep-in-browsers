@@ -332,6 +332,24 @@ function readLog(state, query) {
   return readActivity(state, query);
 }
 
+// A tab owns one startup. Cancel its debugger work only when every waiting read has left.
+async function joinStartup(startup, signal) {
+  startup.waiters++;
+  const cancelled = Promise.withResolvers();
+  const leave = () => {
+    if (--startup.waiters === 0) startup.controller.abort(signal.reason);
+    else cancelled.reject(signal.reason);
+  };
+  signal?.addEventListener('abort', leave, { once: true });
+  try {
+    const result = await Promise.race([startup.ready, cancelled.promise]);
+    signal?.throwIfAborted();
+    return result;
+  } finally {
+    signal?.removeEventListener('abort', leave);
+  }
+}
+
 export function createPageLog(api, options = {}) {
   const { now = Date.now } = options;
   const logs = new Map();
@@ -340,19 +358,23 @@ export function createPageLog(api, options = {}) {
     async start(target) {
       const { tabId, signal } = target;
       signal?.throwIfAborted();
-      if (!starting.has(tabId)) {
-        starting.set(
-          tabId,
-          startLog(api, logs, { target, now }).finally(() => starting.delete(tabId)),
-        );
+      // A new read can arrive after the last waiter cancelled but before debugger teardown finished.
+      const previous = starting.get(tabId);
+      if (previous?.controller.signal.aborted) {
+        await previous.ready.catch(() => {});
+        signal?.throwIfAborted();
       }
-      const result = await starting.get(tabId);
-      signal?.throwIfAborted();
-      return result;
+      if (!starting.has(tabId)) {
+        const controller = new AbortController();
+        const scope = { ...target, signal: controller.signal };
+        const ready = startLog(api, logs, { target: scope, now }).finally(() => starting.delete(tabId));
+        starting.set(tabId, { ready, controller, waiters: 0 });
+      }
+      return joinStartup(starting.get(tabId), signal);
     },
     read: (tabId, query) => readLog(logs.get(tabId), query),
     async stop(tabId) {
-      if (starting.has(tabId)) await starting.get(tabId);
+      if (starting.has(tabId)) await starting.get(tabId).ready;
       await logs.get(tabId)?.lease.close();
     },
     tracking: (tabId) => logs.has(tabId),

@@ -622,3 +622,43 @@ test('failed worker responses have a target origin and a terminal body status', 
   assert.deepEqual((await logs.read(tabId, query)).entries[0].details.responseBody, { unavailable: 'request failed' });
   await logs.stop(tabId);
 });
+
+test('cancelling either caller leaves the shared debugger startup available to the other', async () => {
+  for (const cancelled of [0, 1]) {
+    const enabled = Promise.withResolvers();
+    const pending = Promise.withResolvers();
+    const { api, methods } = fakeChrome((method) => {
+      if (method === 'Network.enable') {
+        enabled.resolve();
+        return pending.promise;
+      }
+    });
+    const logs = createPageLog(api);
+    const controllers = [new AbortController(), new AbortController()];
+    const start = ({ signal }) => logs.start({ ...scope, getFrames: api.webNavigation.getAllFrames, signal });
+    const first = start(controllers[0]);
+    await enabled.promise;
+    const calls = [first, start(controllers[1])];
+    controllers[cancelled].abort(new Error('Read cancelled'));
+    await assert.rejects(calls[cancelled], /Read cancelled/);
+    pending.resolve();
+    assert.equal((await calls[1 - cancelled]).tracking, true);
+    assert.equal(logs.tracking(tabId), true);
+    assert.equal(methods().filter((name) => name === 'attach').length, 1);
+    await logs.stop(tabId);
+  }
+});
+
+test('a fresh start waits for cancelled attachment cleanup', async () => {
+  const { api, methods } = fakeChrome();
+  const logs = createPageLog(api);
+  const target = { ...scope, getFrames: api.webNavigation.getAllFrames };
+  const cancel = new AbortController();
+  const first = logs.start({ ...target, signal: cancel.signal });
+  cancel.abort(new Error('Old read'));
+  const second = logs.start(target);
+  await assert.rejects(first, /Old read/);
+  assert.equal((await second).tracking, true);
+  await logs.stop(tabId);
+  assert.equal(methods().at(-1), 'detach');
+});
