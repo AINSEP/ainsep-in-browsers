@@ -1,4 +1,5 @@
 import { parseKeyboardKeys } from './keyboard.js';
+import { browserTargetNames, validateProfileAlias } from './targets.js';
 import { minNativeDragDistance } from './limits.js';
 
 const tabId = { type: 'integer', minimum: 1 };
@@ -28,6 +29,8 @@ const query = { type: 'string', minLength: 1 };
 // Keep a positive interval long enough for the browser to perform its first wait probe.
 const waitTime = { type: 'integer', minimum: 50 };
 const choice = (...values) => ({ type: 'string', enum: values });
+const browserSelection = body({ browser: choice(...browserTargetNames), profile: { type: 'string' } }, ['browser']);
+const checkSelection = ({ profile }) => validateProfileAlias(profile);
 const regionOrigin = { type: 'integer', minimum: 0 };
 const regionSize = { type: 'integer', minimum: 1 };
 const extractionField = body({
@@ -218,13 +221,13 @@ export const tools = [
   {
     name: 'select_browser',
     description: 'Route subsequent MCP calls to a connected browser and profile alias. Omit profile for the default profile. Shares and references stay in their original browser.',
-    inputSchema: body({ browser: choice('chrome', 'chromium', 'chrome-for-testing', 'firefox'), profile: { type: 'string' } }, ['browser']),
+    inputSchema: browserSelection,
     annotations: annotations(false),
   },
   {
     name: 'switch_browser',
     description: 'Switch the MCP session to a connected browser and profile alias, using the same arguments as select_browser.',
-    inputSchema: body({ browser: choice('chrome', 'chromium', 'chrome-for-testing', 'firefox'), profile: { type: 'string' } }, ['browser']),
+    inputSchema: browserSelection,
     annotations: annotations(false),
   },
   {
@@ -484,6 +487,8 @@ function requireElementTarget({ ref, selector }) {
 }
 
 const toolChecks = {
+  select_browser: checkSelection,
+  switch_browser: checkSelection,
   browser_click: requireElementTarget,
   browser_type: requireElementTarget,
   browser_hover: requireElementTarget,
