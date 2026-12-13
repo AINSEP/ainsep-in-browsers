@@ -134,6 +134,9 @@ test('the generate-content adapter omits internal thoughts and uses the selected
   } }] });
   assert.deepEqual(texts, ['Fixture found.']);
   await assert.rejects(runAssistant(input({ config: { provider: 'gemini', model: 'fixture', key: 'fixture-key' },
+    fetcher: async () => response({ candidates: [{ content: {} }] }),
+  })), /empty reply/);
+  await assert.rejects(runAssistant(input({ config: { provider: 'gemini', model: 'fixture', key: 'fixture-key' },
     fetcher: async () => response({ candidates: [] }),
   })), /empty reply/);
 });

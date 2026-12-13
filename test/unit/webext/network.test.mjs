@@ -39,3 +39,15 @@ test('network observation counts pending requests, including redirects, and remo
     assert.equal(removeListener.mock.calls[0].arguments[0], addListener.mock.calls[0].arguments[0]);
   }
 });
+
+test('partial request observation rolls back the first listener on registration failure', () => {
+  const webRequest = { onBeforeRequest: event(), onCompleted: event(), onErrorOccurred: event() };
+  webRequest.onCompleted.addListener.mock.mockImplementation(() => {
+    throw new Error('unavailable');
+  });
+  assert.throws(() => observeNetwork({ webRequest }, 7), /unavailable/);
+  assert.equal(
+    webRequest.onBeforeRequest.removeListener.mock.calls[0].arguments[0],
+    webRequest.onBeforeRequest.addListener.mock.calls[0].arguments[0],
+  );
+});

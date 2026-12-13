@@ -247,3 +247,15 @@ test('a failed unaddressed follow-up cannot release a pending addressed reply', 
     await pending;
   }
 });
+
+test('clear during a reply does not acknowledge a cancelled delivery', async (t) => {
+  const f = fixture(t);
+  await f.prompt('Request');
+  await f.inbox();
+  const write = Promise.withResolvers();
+  f.append.mock.mockImplementationOnce(() => write.promise);
+  const result = f.reply({ messageId: '1', text: 'Response' });
+  f.clear(3);
+  write.resolve();
+  await assert.rejects(result, /cancelled/);
+});

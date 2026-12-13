@@ -175,7 +175,12 @@ async function handleRequest(port, request, context) {
     const result = response instanceof Promise ? await response : response;
     if (!context.signal.aborted) port.post({ id: request.id, result });
   } catch (error) {
-    if (!context.signal.aborted) port.post({ id: request.id, error: error.message });
+    if (context.signal.aborted) return;
+    try {
+      port.post({ id: request.id, error: error.message });
+    } catch {
+      // A detached panel cannot receive an error reply either.
+    }
   }
 }
 

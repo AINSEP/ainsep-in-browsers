@@ -75,6 +75,9 @@ test('a fresh profile connects automatically and waits for the handshake, releas
   second.receive({ type: 'ignored' });
   second.receive({ type: 'session-start', owner: 'new' });
   second.receive({ type: 'call', owner: 'new', id: 'read', name: 'browser_list_tabs' });
+  second.receive({type:'session-start',owner:'other'});
+  second.receive({type:'cancel',owner:'other',id:'read'});
+  second.receive({type:'session-end',owner:'other'});
   const cancelling = once(events, 'abort');
   second.receive({ type: 'cancel', owner: 'new', id: 'read' });
   await cancelling;
@@ -567,4 +570,17 @@ test('Disconnect keeps the live connection and allows a retry when saving the pr
   assert.equal(settings[key], false);
   assert.equal(native.status, 'Disconnected');
   assert.equal(ports[0].disconnected, true);
+});
+
+test('restore retries the saved preference after an unavailable storage read',async()=>{
+  let attempts = 0;
+  const {native} = setup({},{get:async () => {
+    if (!attempts++) throw new Error('not ready');
+    return {[enabledKey]:false};
+  }});
+  await native.restore();
+  assert.equal(native.status,'not ready');
+  await native.restore();
+  assert.equal(attempts,2);
+  assert.equal(native.enabled,false);
 });

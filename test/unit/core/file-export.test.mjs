@@ -320,3 +320,24 @@ test('file exports use the default fetch and timers when options are omitted', a
   assert.equal(fetcher.mock.callCount(), 1, 'fetch once');
   assert.equal(revoke.mock.callCount(), 1, 'finish the immediately completed download');
 });
+
+test('aborting a save stops waiting while a late interruption still releases the blob', async (t) => {
+  for (const early of [false, true]) {
+    const env = fixture(t, { state: 'in_progress' });
+    const abort = new AbortController();
+    if (early) abort.abort();
+    const result = assert.rejects(
+      env.exports.save(
+        { origin, signal: abort.signal },
+        { chunks: [bytes], bytes: 2 },
+        { filename: 'a', mimeType: 'text/plain' },
+      ),
+      { name: 'AbortError' },
+    );
+    await setImmediate();
+    abort.abort();
+    await result;
+    env.changeState(42, 'interrupted');
+    assert.equal(env.revoke.mock.callCount(), 1);
+  }
+});

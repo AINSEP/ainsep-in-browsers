@@ -48,7 +48,7 @@
  * @typedef {object} DevTools
  * @property {(target: object) => Promise<object>} evaluate Run a requested script in the page's main world.
  * @property {(target: object) => Promise<object>} startLog Start recording console messages and network requests.
- * @property {(tabId: number, query: object) => object} readLog Read recorded console or network entries.
+ * @property {(tabId: number, query: object) => object | Promise<object>} readLog Read recorded console or network entries.
  * @property {(tabId: number) => Promise<void>} stopLog Stop recording and forget the entries.
  * @property {(tabId: number) => boolean} tracking Whether the tab is being recorded.
  */
@@ -73,10 +73,19 @@
  * @property {string} label
  * @property {{ pointer: Function, keyboard: Function, keys?: Function, insertText?: Function, wheel?: Function }} [nativeInput]
  * @property {{ screenshot: Function, open: Function }} [capture]
- * @property {Function} [dialogs]
+ * @property {(notify: Function, options: object) => DialogTracker} [dialogs]
  * @property {Function} [diagnostics]
  * @property {DevTools} [devtools]
  * @property {{ create: Function, observePointer: Function, encode: { start: Function, add: Function, finish: Function, discard: Function, export: Function } }} [recording]
+ */
+
+/**
+ * @typedef {object} DialogTracker
+ * @property {Function} observed
+ * @property {Function} opening
+ * @property {Function} respond
+ * @property {Function} watch
+ * @property {Function} stop
  */
 
 /**
@@ -84,7 +93,7 @@
  * @property {{ call: (request: object) => Promise<object> }} [shortcuts]
  * @property {{ call: (request: object) => Promise<object> }} [recording]
  * @property {{ list: () => Promise<object[]> }} [taskHistory]
- * @property {{ call: (request: object) => Promise<object>, step: (windowId: number, entry: object) => Promise<void> }} [agentChat]
+ * @property {{ call: (request: object) => Promise<object> }} [agentChat]
  */
 
 export {};

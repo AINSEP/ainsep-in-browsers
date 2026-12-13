@@ -14,10 +14,10 @@ export async function shareLoadedTab(context, owner, { tabId, canShare }) {
       const tab = await browser.tab(tabId);
       if (!canShare()) return undefined;
       const url = webUrl(tab?.url);
-      if (url) {
-        const shared = await share(context, { tabId, origin: url.origin, owner, panel: owner, opened: true }, canShare);
-        return shared || undefined;
-      }
+      const shared = url
+        ? await share(context, { tabId, origin: url.origin, owner, panel: owner, opened: true }, canShare)
+        : null;
+      if (shared !== null) return shared || undefined;
       await new Promise((resolve) => setTimer(resolve, loadPollMs));
     }
   } catch {

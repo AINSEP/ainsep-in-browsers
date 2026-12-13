@@ -37,9 +37,9 @@ export function createAgentGroups(api) {
     if (existing && existing.owner !== owner) return false;
     const group = existing ?? (await assignGroup(api.tabs, groups, { tab, owner }));
     const first = !group.active.size;
+    if (first) await api.tabGroups.update(group.id, activeStyle);
     group.active.add(id);
     activeTabs.set(id, group);
-    if (first) await api.tabGroups.update(group.id, activeStyle);
     return true;
   }
 

@@ -428,3 +428,12 @@ test('a sidebar follows successive task owners and unregisters each previous own
     [panel, 'panel:second', owner],
   );
 });
+
+test('a detached panel cannot cause a second rejection on a failed request', async (t) => {
+  const { port } = fixture(t);
+  port.post.mock.mockImplementation(() => {
+    throw new Error('detached');
+  });
+  assert.equal((await port.request('unknown')).error, 'Unknown panel request.');
+  assert.equal(port.post.mock.callCount(), 1);
+});
