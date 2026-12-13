@@ -66,7 +66,7 @@ test('Firefox starts tracking by watching requests and hooking the page console'
     {
       target,
       injectImmediately: true,
-      args: ['ainsep-console-entry', 'ainsep-console-entry'],
+      args: ['ainsep-console-entry', true],
       world: 'MAIN',
       func: hookPageConsole,
     },
@@ -390,4 +390,19 @@ test('the last observer disables the page hook even if the relay was still openi
   gate.resolve([]);
   await Promise.all(starts);
   assert.equal(injections.length, 3);
+});
+
+test('a failed request watch cannot release another observer’s console hook', async (t) => {
+  const { api, injections } = fakeFirefox();
+  const target = { ...scope, getFrames: api.webNavigation.getAllFrames };
+  const live = createPageActivity(api);
+  await live.start(target);
+  const other = createPageActivity(api);
+  t.mock.method(api.webRequest.onHeadersReceived, 'addListener', () => {
+    throw new Error('Watch failed');
+  });
+  await assert.rejects(other.start(target), /Watch failed/);
+  assert.equal(injections.length, 2);
+  await live.stop(tabId);
+  assert.deepEqual(injections.at(-1).args, ['ainsep-console-entry', false]);
 });
