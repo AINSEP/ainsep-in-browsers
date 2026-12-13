@@ -5,7 +5,10 @@ export function operateOnDocument(operation) {
   }
 
   const textPattern = /\b(?:\d[ -]?){13,19}\b|\b(?:sk-[a-z0-9_-]{12,}|Bearer\s+[a-z0-9_.-]{12,})\b/gi;
-  const fieldPattern = /(?:password|passcode|one.time.code|verification.code|security.code|card.number|cc-\w|cvv|cvc|credit.card|api.key|access.token|private.key|seed.phrase|routing.number|secret|(?:^|[\s_-])(?:pin|otp|ssn)(?:$|[\s_-]))/i;
+  // Require a token boundary for card autocomplete names so ordinary acc-* identifiers stay public.
+  const fieldPattern = /(?:password|passcode|one.time.code|verification.code|security.code|card.number|(?:^|[^a-z0-9])cc-\w|cvv|cvc|credit.card|api.key|access.token|private.key|seed.phrase|routing.number|secret|(?:^|[\s_-])(?:otp|ssn)(?:$|[\s_-]))/i;
+  // PIN also names ordinary actions such as pinning a tab. Treat it as a credential on value controls.
+  const pinPattern = /(?:^|[\s_-])pin(?:$|[\s_-])/i;
   const privateText = 'script, style, noscript, input, textarea, select, [contenteditable]';
   const embeddedFrame = 'iframe, frame';
   const pointerControls = [
@@ -136,9 +139,14 @@ export function operateOnDocument(operation) {
     return displayAllowed(el) && [...el.getClientRects()].some((rect) => rect.width > 0 && rect.height > 0);
   }
 
+  function sensitiveName(el, name) {
+    return fieldPattern.test(name) || (pinPattern.test(name)
+      && el.matches('input:not([type=button],[type=submit],[type=reset]), textarea, select, [contenteditable], [role=textbox], [role=spinbutton], [role=combobox]'));
+  }
+
   function basicSensitive(el) {
     return el.matches('input[type=password], input[type=file], input[type=hidden]')
-      || fieldPattern.test([el.getAttribute('autocomplete'), el.getAttribute('name'), el.id, el.getAttribute('aria-label'),
+      || sensitiveName(el, [el.getAttribute('autocomplete'), el.getAttribute('name'), el.id, el.getAttribute('aria-label'),
         el.getAttribute('placeholder')].join(' '));
   }
 
@@ -190,7 +198,7 @@ export function operateOnDocument(operation) {
   // Detect secret-bearing controls so agent reads and actions route them to manual handling.
   function sensitive(el) {
     return basicSensitive(el) || [...labelReferences(el), ...Array.from(el.labels ?? [])]
-      .some((reference) => fieldPattern.test(labelText(reference, true)));
+      .some((reference) => sensitiveName(el, labelText(reference, true)));
   }
 
   function role(el) {

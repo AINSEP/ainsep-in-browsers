@@ -303,9 +303,12 @@ async function makeTabProbe(context, { state, url }, { input, until }) {
     return navigationProbe(context.browser, input.tabId, { url, target: input.url, state });
   if (until === 'download_complete') return downloadProbe(context.files, state, input.downloadId);
   if (until === 'url_changed') {
-    const start = input.url === undefined ? url : webUrl(input.url);
-    if (!start) throw new Error('Use an HTTP(S) starting URL for a URL change wait.');
-    return (current) => ({ matched: current.url.href !== start.href });
+    // The comparison URL can be any prior location, including a local file.
+    const start = input.url ?? url.href;
+    if (!URL.canParse(start))
+      throw new BrowserToolError('Use a valid starting URL for a URL change wait.', toolFailures.navigation);
+    const href = new URL(start).href;
+    return (current) => ({ matched: current.url.href !== href });
   }
   return () => {
     const activity = state.network.read();

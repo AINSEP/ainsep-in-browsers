@@ -1,5 +1,5 @@
 import { safeUrl } from '../urls.js';
-import { getShared, release, TabReleasedError } from './sessions.js';
+import { getShared, replaceShare, TabReleasedError } from './sessions.js';
 import { shareLoadedTab } from './sites.js';
 
 export function popupOpened({ tabs }, { openerTabId, tabId }) {
@@ -7,12 +7,10 @@ export function popupOpened({ tabs }, { openerTabId, tabId }) {
 }
 
 export function tabClosed(context, tabId, replacement) {
-  const state = context.tabs.get(tabId);
-  if (state) state.closed = true;
   for (const state of context.tabs.values()) {
     if (state.popups.delete(tabId) && replacement !== undefined) state.popups.add(replacement);
   }
-  release(context, tabId);
+  replaceShare(context, tabId, replacement);
 }
 
 export async function popupAction(context, owner, { input, signal }) {
