@@ -348,6 +348,7 @@ test('ranked find uses roles, synonyms, placeholders, nearby text and live refer
   const ranked = find('Find the shipping sign in button');
   assert.equal(ranked.matches[0].context, 'Shipping');
   assert.equal(ranked.matches[0].name, 'Log in');
+  assert.equal(ranked.matches[0].label, 'Log in');
   assert.equal(ranked.matches[0].role, 'button');
   const tied = find('sign in button', { snapshotId: 'tied' });
   assert.equal(tied.matches.length, 2);
@@ -464,4 +465,12 @@ test('the handoff probe reports authentication signals without reading field val
   document.defaultView.history.replaceState({}, '', '/login');
   get('account').setAttribute('aria-label', 'Log out');
   assert.deepEqual(auth(), { challenge: true, signedIn: true });
+});
+
+test('form activation delivers one native checkbox change pair', (t) => {
+  const { read, get } = treePage(t, '<input type="checkbox" aria-label="News" id="box">');
+  const events = [];
+  for (const type of ['click', 'input', 'change']) get('box').addEventListener(type, () => events.push(type));
+  assert.equal(read({ kind: 'form-field', label: 'News', value: true }).verified, true);
+  assert.deepEqual(events, ['click', 'input', 'change']);
 });

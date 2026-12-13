@@ -128,7 +128,8 @@ const recording = `<title>AINSEP workflow fixture</title>
   </script>`;
 
 const shadow = `<title>AINSEP shadow fixture</title>
-  <div id="closed"></div>
+  <div id="closed" style="height:48px"></div>
+  <light-host id="light" style="display:block;margin:24px 0;height:48px">Visible</light-host>
   <div id="open"></div>
   <output id="shadow-result">Waiting</output>
   <script>

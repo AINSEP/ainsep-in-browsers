@@ -46,6 +46,7 @@ function domPage(t, markup) {
     'Event',
     'InputEvent',
     'KeyboardEvent',
+    'MouseEvent',
   ];
   for (const name of constructors) bindings[name] = window[name];
   globals(t, bindings);
@@ -753,4 +754,51 @@ test('embedded screenshot geometry uses the normal masked-element selection guar
   visualViewport.offsetLeft = 0;
   visualViewport.offsetTop = 1;
   assert.match(capture().error, /unzoomed viewport/);
+});
+
+test('privileged element shadow access distinguishes closed and light DOM hosts', (t) => {
+  const { get, run } = domPage(t, '<app-root id="light"></app-root><div id="closed"></div>');
+  globalThis.chrome = undefined;
+  get('light').openOrClosedShadowRoot = null;
+  assert.equal(run('mask').rects.length, 0);
+  get('closed').openOrClosedShadowRoot = get('closed').attachShadow({ mode: 'closed' });
+  assert.equal(run('mask').rects.length, 1);
+});
+
+test('SVG activation can remove a labelled target and resolves animated link destinations', (t) => {
+  const { get, document, run } = domPage(
+    t,
+    '<span id="label">Show</span><svg><a id="link" href="/about" role="button" aria-labelledby="label"></a></svg>',
+  );
+  const link = get('link');
+  Object.defineProperty(link, 'href', { value: { baseVal: '/about' } });
+  document.elementFromPoint = () => link;
+  const [{ ref }] = run('select-elements', { selector: '#link', matchRef: 'svg:1' }).matches;
+  const request = { ref, action: 'click' };
+  const { signature } = run('inspect', request);
+  assert.equal(JSON.parse(signature).destination, '/about');
+  link.addEventListener('click', () => link.remove());
+  assert.equal(run('act', { ...request, signature }).dispatched, true);
+  assert.equal(link.isConnected, false);
+});
+
+test('opening a combobox during focus preserves typing approval', (t) => {
+  const { get, document, run, snapshot } = domPage(t, '<input id="search" aria-expanded="false">');
+  const input = get('search');
+  input.onfocus = () => input.setAttribute('aria-expanded', 'true');
+  document.elementFromPoint = () => input;
+  const [{ ref }] = snapshot().elements;
+  const request = { ref, action: 'type', text: 'books' };
+  const { signature } = run('inspect', request);
+  assert.equal(run('act', { ...request, signature }).dispatched, true);
+  assert.equal(input.value, 'books');
+});
+
+test('a selector result detached during enumeration no longer has a label lookup root', (t) => {
+  const { document, get, run } = domPage(t, '<button id="go" aria-labelledby="label" aria-label="Go">Go</button>');
+  const detached = get('go');
+  detached.remove();
+  const find = document.querySelectorAll.bind(document);
+  t.mock.method(document, 'querySelectorAll', (selector) => (selector === '#go' ? [detached] : find(selector)));
+  assert.equal(run('select-elements', { selector: '#go', matchRef: 'detached:1' }).matches[0].label, 'Go');
 });

@@ -66,7 +66,8 @@ export function operateOnDocument(operation) {
   }
 
   function shadowRoot(el) {
-    return el.shadowRoot ?? (el instanceof HTMLElement ? globalThis.chrome?.dom?.openOrClosedShadowRoot?.(el) : null);
+    // Firefox exposes privileged root access on the element itself.
+    return el.shadowRoot ?? el.openOrClosedShadowRoot ?? (el instanceof HTMLElement ? globalThis.chrome?.dom?.openOrClosedShadowRoot?.(el) : null);
   }
 
   function composedParent(node) {
@@ -145,6 +146,7 @@ export function operateOnDocument(operation) {
     const ids = el.getAttribute('aria-labelledby')?.trim();
     if (!ids) return [];
     const root = el.getRootNode?.() ?? document;
+    if (typeof root.getElementById !== 'function') return [];
     // Cap label lookups so long page-authored ID lists cannot stall control inspection.
     return ids.split(/\s+/).slice(0, 12)
       .map((id) => root.getElementById(id)).filter(Boolean);
@@ -242,11 +244,17 @@ export function operateOnDocument(operation) {
     return Boolean(form?.querySelector('input[type=password], [autocomplete="one-time-code"], [autocomplete^="cc-"]'));
   }
 
+  function linkHref(el) {
+    // SVG anchors expose an animated string rather than an HTML URL.
+    const href = el?.href;
+    return typeof href === 'string' ? href : href?.baseVal;
+  }
+
   function description(el) {
     const target = closestComposed(el, 'a, area');
     const form = el.form ?? el.closest('form');
     const submits = el.matches('button, input') && ['submit', 'image'].includes(el.type);
-    const destination = target?.href || (submits ? submitDestination(el, form) : '') || '';
+    const destination = linkHref(target) || (submits ? submitDestination(el, form) : '') || '';
     return {
       role: role(el),
       label: label(el),
@@ -467,10 +475,15 @@ export function operateOnDocument(operation) {
     return { sensitive: sensitive(el) || credentialForm(/** @type {Element & {form?: HTMLFormElement}} */ (el).form ?? closestComposed(el, 'form')), editable };
   }
 
+  function sameFocusedTarget(info, signature) {
+    // Opening a combobox on focus may change expanded without changing the approved target.
+    return JSON.stringify({ ...info, expanded: JSON.parse(signature).expanded }) === signature;
+  }
+
   function approvedKeyTarget(el, signature) {
     if (!hasFocus(el) || !el.isConnected) return false;
     const info = description(el);
-    return signature === JSON.stringify(info) && !actionTarget(el, info).manualAction;
+    return sameFocusedTarget(info, signature) && !actionTarget(el, info).manualAction;
   }
 
   function viewportCenter(el) {
@@ -515,8 +528,8 @@ export function operateOnDocument(operation) {
     // Frame rectangles only map to viewport coordinates when their ancestors preserve scale and orientation.
     for (let ancestor = target; native && ancestor; ancestor = composedParent(ancestor)) {
       const style = owner.parent.getComputedStyle(ancestor);
-      if (style.transform !== 'none' || (style.rotate && style.rotate !== 'none')
-        || (style.scale && style.scale !== 'none') || (style.zoom && !['1', 'normal'].includes(style.zoom))) return true;
+      if (['transform', 'rotate', 'scale', 'translate', 'offsetPath'].some((key) => style[key] && style[key] !== 'none')
+        || (style.zoom && !['1', 'normal'].includes(style.zoom))) return true;
     }
     return false;
   }
@@ -543,8 +556,9 @@ export function operateOnDocument(operation) {
       target = owner.frameElement;
       if (!target || transformedFrame(target, owner, native)) return null;
       const frame = target.getBoundingClientRect();
-      x += frame.left + target.clientLeft;
-      y += frame.top + target.clientTop;
+      const style = owner.parent.getComputedStyle(target);
+      x += frame.left + target.clientLeft + (parseFloat(style.paddingLeft) || 0);
+      y += frame.top + target.clientTop + (parseFloat(style.paddingTop) || 0);
       owner = owner.parent;
     }
   }
@@ -640,8 +654,9 @@ export function operateOnDocument(operation) {
       ...candidate,
       ref: stableRef(el, `${id}:${index + 1}`),
       text: candidate.name,
+      label: candidate.name,
     }));
-    const literal = textMatches(operation.query, searchResults, root);
+    const literal = textMatches(query.trim(), searchResults, root);
     const names = new Set(ranked.map(({ text }) => text));
     const text = literal.matches.filter((match) => !names.has(match.text)).map(({ text }) => ({ text, score: 0 }));
     return { title: clean(document.title), matches: [...ranked, ...text].slice(0, searchResults), omitted: literal.omitted };
@@ -813,8 +828,8 @@ export function operateOnDocument(operation) {
   }
 
   function extractLink(node, { field, matches }) {
-    if (!visible(node) || sensitive(node) || !URL.canParse(node.href, location.href)) return 'skip';
-    const url = new URL(node.href, location.href);
+    if (!visible(node) || sensitive(node) || !URL.canParse(linkHref(node), location.href)) return 'skip';
+    const url = new URL(linkHref(node), location.href);
     const text = label(node);
     if (!safeExtractedPath(url) || !matches(text)) return 'skip';
     if (!field.add({ text, path: url.pathname })) return 'stop';
@@ -939,8 +954,8 @@ export function operateOnDocument(operation) {
   }
 
   function publicRefPath(link) {
-    if (link && URL.canParse(link.href, location.href)) {
-      const target = new URL(link.href, location.href);
+    if (link && URL.canParse(linkHref(link), location.href)) {
+      const target = new URL(linkHref(link), location.href);
       if (target.origin === location.origin && ['http:', 'https:'].includes(target.protocol)
         && !target.pathname.startsWith('//') && clean(target.pathname, 240) === target.pathname) return target.pathname;
     }
@@ -1392,7 +1407,7 @@ export function operateOnDocument(operation) {
   }
 
   function shouldMaskElement({ node, closed, privateScope }, maskSelector) {
-    const opaque = !globalThis.chrome?.dom?.openOrClosedShadowRoot && node.localName?.includes('-') && !node.shadowRoot;
+    const opaque = !('openOrClosedShadowRoot' in node) && !globalThis.chrome?.dom?.openOrClosedShadowRoot && node.localName?.includes('-') && !node.shadowRoot;
     return closed || privateScope || opaque || node.matches(maskSelector) || sensitive(node);
   }
 
@@ -1676,7 +1691,12 @@ export function operateOnDocument(operation) {
   }
 
   function unchangedAfterAction(el, before) {
-    return before === pageObservation() && operation.signature === JSON.stringify(description(el));
+    return el.isConnected && before === pageObservation() && operation.signature === JSON.stringify(description(el));
+  }
+
+  function activateElement(el) {
+    if (typeof el.click === 'function') el.click();
+    else el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
   }
 
   function performAction(el, choices) {
@@ -1686,7 +1706,7 @@ export function operateOnDocument(operation) {
     if (operation.action === 'check') return checkControl(el);
     if (operation.action === 'select') return selectOption(el, choices);
     if (operation.action === 'upload') return uploadFiles(el);
-    el.click();
+    activateElement(el);
     return {
       dispatched: true,
       observed: unchangedAfterAction(el, before)
@@ -1712,7 +1732,7 @@ export function operateOnDocument(operation) {
     const down = el.dispatchEvent(keyboard('keydown'));
     const up = el.isConnected && hasFocus(el) && el.dispatchEvent(keyboard('keyup'));
     const activate = keyActivates(el, keyName);
-    if (down && up && activate && location.href === href && approvedKeyTarget(el, operation.signature)) el.click();
+    if (down && up && activate && location.href === href && approvedKeyTarget(el, operation.signature)) activateElement(el);
     return {
       dispatched: true,
       observed: unchangedAfterAction(el, before)
@@ -1722,7 +1742,7 @@ export function operateOnDocument(operation) {
 
   function typeText(el) {
     el.focus();
-    if (!hasFocus(el) || !el.isConnected || operation.signature !== JSON.stringify(description(el))) {
+    if (!hasFocus(el) || !el.isConnected || !sameFocusedTarget(description(el), operation.signature)) {
       return { error: 'Focus moved or the field changed before input.' };
     }
     if (el.isContentEditable) {
@@ -1787,6 +1807,12 @@ export function operateOnDocument(operation) {
     const checked = typeof value === 'string' ? el.type === 'radio' && [el.value, label(el)].includes(value) : value;
     if (typeof checked !== 'boolean' || (typeof value === 'string' && !checked)) return undefined;
     el.indeterminate = false;
+    if (el.checked !== checked && (checked || el.type === 'checkbox')) {
+      // Native activation notifies click-based change handlers and emits its own input/change pair.
+      el.click();
+      return { verify: () => el.checked === checked && !el.indeterminate };
+    }
+    // Clicking an already selected radio cannot deselect it.
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked').set.call(el, checked);
     return () => el.checked === checked && !el.indeterminate;
   }
@@ -1794,7 +1820,7 @@ export function operateOnDocument(operation) {
   function writeField(el, value) {
     if (el instanceof HTMLSelectElement) return setFillChoice(el, value);
     if (el instanceof HTMLInputElement && ['checkbox', 'radio'].includes(el.type)) return setFillChecked(el, value);
-    const dateOrRange = el instanceof HTMLInputElement && ['date', 'range'].includes(el.type) && !el.readOnly;
+    const dateOrRange = el instanceof HTMLInputElement && ['date', 'range', 'time', 'datetime-local', 'month', 'week', 'color'].includes(el.type) && !el.readOnly;
     if (writable(el) || dateOrRange) return setFillText(el, String(value));
   }
 
@@ -1803,7 +1829,9 @@ export function operateOnDocument(operation) {
     if (!el || !visible(el)) return { error: 'The field is missing, hidden or ambiguous. Use a current ref.' };
     const error = actionError(actionTarget(el));
     if (error) return { error };
-    const verify = writeField(el, operation.value);
+    const written = writeField(el, operation.value);
+    if (typeof written === 'object') return { dispatched: true, verified: el.isConnected && written.verify() };
+    const verify = written;
     if (!verify) return { error: 'The value does not identify a writable field value or a unique choice.' };
     el.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
@@ -1815,7 +1843,7 @@ export function operateOnDocument(operation) {
     if (initial === operation.checked) {
       return { dispatched: false, checked: initial, observed: 'The control already has the requested state.' };
     }
-    el.click();
+    activateElement(el);
     const checked = el.isConnected ? checkboxState(el) : undefined;
     return {
       dispatched: true,
@@ -1940,7 +1968,7 @@ export function operateOnDocument(operation) {
     if (state) node.state = state;
     const level = role === 'heading' ? headingLevel(el) : Number(el.getAttribute('aria-level'));
     if (level > 0) node.level = level;
-    if (typeof el.href === 'string' && el.href) node.href = el.href;
+    if (linkHref(el)) node.href = linkHref(el);
     return node;
   }
 

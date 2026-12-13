@@ -11,7 +11,7 @@ function textPage(t, markup) {
   const { window } = new JSDOM(markup, { url: `${origin}/article`, pretendToBeVisual: true });
   const { document } = window;
   window.Element.prototype.getClientRects = function () {
-    return this.closest('[hidden]') ? [] : [{}];
+    return this.closest('[hidden]') ? [] : [{ width: 10, height: this.id === 'flat' ? 0 : 10 }];
   };
   Object.defineProperty(window.HTMLElement.prototype, 'innerText', {
     configurable: true,
@@ -19,7 +19,7 @@ function textPage(t, markup) {
       return this.textContent;
     },
   });
-  globals(t, { document, location: window.location });
+  globals(t, { document, getComputedStyle: window.getComputedStyle.bind(window), location: window.location });
   t.after(() => window.close());
   return { document, read: (options) => readPageText({ origin, ...options }) };
 }
@@ -77,4 +77,12 @@ test('page text pages by offset without splitting a surrogate pair and refuses a
   assert.deepEqual([last.text, last.truncated, Object.hasOwn(last, 'nextOffset')], ['b'.repeat(502), false, false]);
   assert.equal(read({ offset: 5000 }).text, '', 'an offset past the end returns no text');
   assert.deepEqual(readPageText({ origin: 'https://other.test' }), { error: 'The page changed to a different site.' });
+});
+
+test('page text ignores empty, collapsed, hidden and inert main landmarks', (t) => {
+  const { read } = textPage(
+    t,
+    '<main> </main><main id="flat">Collapsed</main><main style="visibility:hidden">Hidden</main><main inert>Decorative</main><article>Story</article>',
+  );
+  assert.equal(read().text, 'Story');
 });

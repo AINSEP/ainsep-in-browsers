@@ -10,10 +10,14 @@ test('both adapters execute the page text probe in the target document and forwa
   const origin = 'https://fixture.test';
   const { window } = new JSDOM('<title>Fixture</title><main>First page</main>', { url: origin });
   t.after(() => window.close());
-  globals(t, { document: window.document, location: window.location });
+  globals(t, {
+    document: window.document,
+    location: window.location,
+    getComputedStyle: window.getComputedStyle.bind(window),
+  });
   const main = window.document.querySelector('main');
   // The document fixture has no layout engine. Give the visible landmark its measured text.
-  main.getClientRects = () => [{}];
+  main.getClientRects = () => [{ width: 100, height: 20 }];
   Object.defineProperty(main, 'innerText', { value: main.textContent });
   for (const [name, createPorts] of [
     ['chrome', createChromePorts],
