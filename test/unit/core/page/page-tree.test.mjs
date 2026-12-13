@@ -27,6 +27,7 @@ function treePage(t, markup) {
     // jsdom has no extension API, so expose no closed roots through the Chrome API shape.
     chrome: { dom: { openOrClosedShadowRoot: () => null } },
     __ainsepDocumentNodes: undefined,
+    __ainsepStableRefs: undefined,
     __ainsepTreeRead: undefined,
   };
   for (const name of [
@@ -335,6 +336,24 @@ test('one oversized first node and continuation ancestors fit the tree budget', 
   assert.ok(Buffer.byteLength(serialized) + Buffer.byteLength(JSON.stringify(serialized)) < 256 * 1024);
 });
 
+test('repeated tree reads, searches and selector resolution share one live element reference', (t) => {
+  const { read, document, get } = treePage(t, '<button id="go">Continue</button>');
+  const [ref] = read().refs;
+  assert.ok(ref);
+  assert.deepEqual(read({ snapshotId: 'other' }).refs, [ref]);
+  assert.equal(read({ kind: 'rank-find', query: 'Continue', snapshotId: 'rank' }).matches[0].ref, ref);
+  assert.equal(read({ kind: 'select-elements', selector: '#go', matchRef: 'selector:1' }).matches[0].ref, ref);
+  assert.equal(globalThis.__ainsepDocumentNodes.size, 1);
+
+  const button = get('go');
+  button.remove();
+  assert.deepEqual(read({ snapshotId: 'empty' }).refs, []);
+  assert.equal(globalThis.__ainsepDocumentNodes.has(ref), false);
+  document.body.append(button);
+  assert.deepEqual(read({ snapshotId: 'restored' }).refs, ['restored:1']);
+  assert.equal(globalThis.__ainsepDocumentNodes.has(ref), false);
+});
+
 test('ranked find uses roles, synonyms, placeholders, nearby text and live references', (t) => {
   const { document, get, read } = treePage(
     t,
@@ -463,14 +482,4 @@ test('the handoff probe reports authentication signals without reading field val
   document.defaultView.history.replaceState({}, '', '/login');
   get('account').setAttribute('aria-label', 'Log out');
   assert.deepEqual(auth(), { challenge: true, signedIn: true });
-});
-
-test('repeated tree reads, searches and selector resolution share one live element reference', (t) => {
-  const { read } = treePage(t, '<button id="go">Continue</button>');
-  const [ref] = read().refs;
-  assert.ok(ref);
-  assert.deepEqual(read({ snapshotId: 'other' }).refs, [ref]);
-  assert.equal(read({ kind: 'rank-find', query: 'Continue', snapshotId: 'rank' }).matches[0].ref, ref);
-  assert.equal(read({ kind: 'select-elements', selector: '#go', matchRef: 'selector:1' }).matches[0].ref, ref);
-  assert.equal(globalThis.__ainsepDocumentNodes.size, 1);
 });
