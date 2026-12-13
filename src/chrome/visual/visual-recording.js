@@ -69,8 +69,8 @@ function recordingPointer(observePointer) {
     observePointer(session.tabId, scope.documentId, { origin: scope.origin, id: session.id, kind });
   async function armPointer(session, scope) {
     if (!session.pointerOverlay || session.pointerDocument?.documentId === scope.documentId) return;
-    session.pointerDocument = scope;
     await pointer(session, scope, 'start');
+    session.pointerDocument = scope;
   }
   return { pointer, armPointer };
 }
@@ -88,7 +88,7 @@ async function prepareRecording({ browser, controller, ui, capture, armPointer }
   await ui.setBadge(tabId, 'REC');
   session.badged = true;
   session.abort.signal.throwIfAborted();
-  session.capture = await capture.open({ tabId, origin: scope.origin, documentId: scope.documentId, signal: session.abort.signal, ...(session.region && { region: session.region }) });
+  session.capture = await capture.open({ tabId, kind: 'recording', origin: scope.origin, documentId: scope.documentId, signal: session.abort.signal, ...(session.region && { region: session.region }) });
   await armPointer(session, scope);
   await scope.check();
   session.abort.signal.throwIfAborted();
@@ -115,14 +115,16 @@ function bindRecordingStart(ports, { state, stop, onChange, setTimer, newId }) {
 }
 
 async function updateRecordingScope({ browser, controller, ui }, session, { now, signal }) {
-  if (now() >= session.navigationDeadline) throw new Error('The next page did not load in time.');
+  if (now() >= session.navigationDeadline) throw session.navigationError ?? new Error('The next page did not load in time.');
   const revision = session.navigationRevision;
   try {
     if ((await browser.tab(session.tabId)).status !== 'complete') return true;
     const next = await controller.visualScope(session.tabId, session.owner);
     if (next.grant !== session.scope.grant || next.origin !== session.scope.origin) {
-      throw new Error('The site or tab grant changed.');
+      session.navigationError = new Error('The site or tab grant changed.');
+      return true;
     }
+    session.navigationError = undefined;
     await next.check();
     await ui.setBadgeColor(session.tabId, '#b83434');
     signal.throwIfAborted();

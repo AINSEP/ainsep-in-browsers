@@ -265,7 +265,6 @@ async function pointer(api, { tabId, signal, cancelSignal = signal, check, start
   }
 
   const guard = inputGuard(signal, check);
-  const resolvePoint = bindPointResolver(guard);
   const drag = { pressed: false };
   function cancelDrag({ send }) {
     // A stale target or cancelled session must end an active drag without sending a drop.
@@ -273,8 +272,15 @@ async function pointer(api, { tabId, signal, cancelSignal = signal, check, start
   }
 
   await guard();
-  return withDebugger(api, { tabId, signal, kind: 'operation', cleanup: end ? cancelDrag : undefined }, (session) =>
-    movePointer(session, { approve, resolvePoint, start, end, gesture, signal, cancelSignal, guard, checkMotion, drag, dialogOpening }));
+  return withDebugger(api, { tabId, signal, kind: 'operation', cleanup: end ? cancelDrag : undefined }, (session) => {
+    const guarded = async () => {
+      session.check();
+      await guard();
+      session.check();
+    };
+    const resolvePoint = bindPointResolver(guarded);
+    return movePointer(session, { approve, resolvePoint, start, end, gesture, signal, cancelSignal, guard: guarded, checkMotion, drag, dialogOpening });
+  });
 }
 
 export function createInteractionDriver(api) {

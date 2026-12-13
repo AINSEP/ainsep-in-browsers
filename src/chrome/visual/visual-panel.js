@@ -80,7 +80,8 @@ function startEncoders(media, image, stop) {
   media.gif = createGifEncoder(media.gifCanvas.width, media.gifCanvas.height);
   media.stream = canvas.captureStream(0);
   media.recorder = new MediaRecorder(media.stream, { mimeType: 'video/webm', videoBitsPerSecond: 640_000 });
-  const finished = new Promise((resolve) => { media.recorder.onstop = resolve; });
+  const finished = Promise.withResolvers();
+  media.recorder.onstop = finished.resolve;
   media.recorder.ondataavailable = ({ data }) => {
     if (data.size && media.bytes + data.size <= maxClipBytes) {
       media.chunks.push(data);
@@ -92,10 +93,11 @@ function startEncoders(media, image, stop) {
   };
   media.recorder.onerror = () => {
     media.outcome = 'Chrome stopped the video encoder.';
+    finished.resolve();
     stop();
   };
   media.recorder.start(1000);
-  media.stopped = finished;
+  media.stopped = finished.promise;
 }
 
 function drawRecordingFrame(media, image, { next, run, timeStarted }) {

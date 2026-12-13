@@ -62,29 +62,23 @@ async function exportPdf(api, scope, { getFrames, save }) {
   const verify = () => verifyDocument(scope.getFrames === undefined ? getFrames : scope.getFrames, scope);
   await verify();
   // Console and network tracking can hold the same tab session, so join it as an operation.
-  const file = await withDebugger(api, { ...scope, kind: 'operation' }, async ({ send }) => {
+  let stream;
+  const cleanup = ({ send }) => stream && send('IO.close', { handle: stream });
+  const file = await withDebugger(api, { ...scope, kind: 'operation', cleanup }, async ({ send }) => {
     await verify();
-    const { stream } = await send('Page.printToPDF', { printBackground: true, transferMode: 'ReturnAsStream' });
+    ({ stream } = await send('Page.printToPDF', { printBackground: true, transferMode: 'ReturnAsStream' }));
     if (!stream) throw new Error('Chrome did not produce a printable PDF stream.');
     const chunks = [];
     let bytes = 0;
-    try {
-      for (;;) {
-        await verify();
-        const { data, base64Encoded, eof } = await send('IO.read', { handle: stream, size: readSize });
-        const part = base64Encoded
-          ? Uint8Array.from(atob(data), (character) => character.charCodeAt(0))
-          : new TextEncoder().encode(data);
-        bytes = appendFileBytes(chunks, part, bytes);
-        if (eof) break;
-        if (!part.length) throw new Error('Chrome returned an empty PDF stream chunk.');
-      }
-    } finally {
-      try {
-        await send('IO.close', { handle: stream });
-      } catch {
-        /* The stream may already be closed. */
-      }
+    for (;;) {
+      await verify();
+      const { data, base64Encoded, eof } = await send('IO.read', { handle: stream, size: readSize });
+      const part = base64Encoded
+        ? Uint8Array.from(atob(data), (character) => character.charCodeAt(0))
+        : new TextEncoder().encode(data);
+      bytes = appendFileBytes(chunks, part, bytes);
+      if (eof) break;
+      if (!part.length) throw new Error('Chrome returned an empty PDF stream chunk.');
     }
     return { chunks, bytes };
   });

@@ -568,3 +568,57 @@ test('detailed logging can retry a failed browser attachment', async () => {
   assert.equal((await logs.read(tabId, query)).tracking, true);
   await logs.stop(tabId);
 });
+
+test('log startup is shared until buffering is ready and cleanup respects an operation', async () => {
+  const enabled = Promise.withResolvers();
+  const pending = Promise.withResolvers();
+  const { api, methods } = fakeChrome((method) => {
+    if (method === 'Network.enable') {
+      enabled.resolve();
+      return pending.promise;
+    }
+  });
+  const logs = createPageLog(api);
+  const target = { ...scope, getFrames: api.webNavigation.getAllFrames };
+  const first = logs.start(target);
+  await enabled.promise;
+  const second = logs.start(target);
+  assert.equal(logs.tracking(tabId), false);
+  const operation = await acquireDebugger(api, { tabId, kind: 'operation' });
+  const stopped = logs.stop(tabId);
+  pending.resolve();
+  assert.deepEqual(await first, await second);
+  await stopped;
+  assert.deepEqual(methods(), [
+    'attach',
+    'Runtime.disable',
+    'Runtime.enable',
+    'Network.enable',
+    'Runtime.releaseObjectGroup',
+  ]);
+  await operation.close();
+});
+test('diagnostics release their domains when only recording remains', async () => {
+  const { api, methods } = fakeChrome((method) =>
+    method === 'Page.getFrameTree' ? { frameTree: { frame: { id: 'root', url: origin + '/' } } } : undefined,
+  );
+  api.webNavigation.onCommitted = eventSource();
+  const recording = await acquireDebugger(api, { tabId, kind: 'recording' });
+  await collectDiagnostics(api, { ...scope, durationMs: 250 });
+  assert.deepEqual(methods().slice(-2), ['Runtime.disable', 'Network.disable']);
+  await recording.close();
+});
+test('failed worker responses have a target origin and a terminal body status', async () => {
+  const { api, emit } = fakeChrome();
+  const logs = createPageLog(api);
+  await logs.start({ ...scope, getFrames: api.webNavigation.getAllFrames });
+  const query = { kind: 'network', origin, detail: true };
+  await logs.read(tabId, query);
+  emit('Target.attachedToTarget', { sessionId: 'worker', targetInfo: { url: origin + '/worker.js' } });
+  const started = request('failed', { documentURL: '', request: { url: origin + '/data', headers: {} } });
+  emit('Network.requestWillBeSent', started, 'worker');
+  emit('Network.responseReceived', { ...started, response: { headers: {} } }, 'worker');
+  emit('Network.loadingFailed', started, 'worker');
+  assert.deepEqual((await logs.read(tabId, query)).entries[0].details.responseBody, { unavailable: 'request failed' });
+  await logs.stop(tabId);
+});

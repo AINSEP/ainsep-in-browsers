@@ -339,6 +339,7 @@ test('encoder failure stops the stream and preserves the previous successful cli
   const recorder = state.recorders[0];
   recorder.emit(new Blob());
   recorder.emit(new Blob(['partial-webm']));
+  recorder.state = 'inactive';
   recorder.onerror();
   await tick();
   await recording;

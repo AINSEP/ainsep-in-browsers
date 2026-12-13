@@ -589,3 +589,18 @@ test('recording capture translates pointer and click markers into the crop', asy
   const image = await session.frame(scope.documentId, async () => ({ position, click }));
   assert.deepEqual(image.pointer, { position: { x: 0.5, y: 0.5, ageMs: 30 }, click: { x: 1, y: 0.5, ageMs: 90 } });
 });
+
+test('a clip shares its debugger with a screenshot and serializes their frame probes', async (t) => {
+  fakeGraphics(t);
+  const { api, calls } = fixture();
+  const [clip, shot] = await Promise.all([openTabCapture(api, { ...scope, kind: 'recording' }), openTabCapture(api, scope)]);
+  t.after(() => Promise.all([clip.close(), shot.close()]));
+  const gate = Promise.withResolvers();
+  const first = clip.frame(scope.documentId, () => gate.promise);
+  const second = shot.frame();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.length, 1);
+  gate.resolve();
+  await Promise.all([first, second]);
+  assert.equal(calls.length, 2);
+});

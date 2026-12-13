@@ -280,3 +280,22 @@ test('evaluation leaves Runtime enabled for active logging and disables it for a
   await watch.close();
   assert.equal(methods().at(-1), 'detach');
 });
+
+test('an aborted evaluation releases objects on a shared debugger', async () => {
+  const finished = Promise.withResolvers();
+  const { api, methods, run } = fakeChrome((method) => (method === 'Runtime.evaluate' ? finished.promise : undefined));
+  const watch = await acquireDebugger(api, { tabId, kind: 'watch' });
+  const abort = new AbortController();
+  const running = run('1', { signal: abort.signal });
+  await setImmediate();
+  abort.abort(new Error('Cancelled'));
+  await setImmediate();
+  assert.deepEqual(methods().slice(-3), [
+    'Runtime.terminateExecution',
+    'Runtime.releaseObjectGroup',
+    'Runtime.disable',
+  ]);
+  finished.resolve({ result: { type: 'undefined' } });
+  await assert.rejects(running, /Cancelled/);
+  await watch.close();
+});

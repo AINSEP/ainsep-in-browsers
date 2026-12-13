@@ -23,7 +23,8 @@ function fixture() {
       async tab(id) { assert.equal(id, tabId); return { status: state.status }; },
     },
     capture: {
-      async open({ tabId, documentId, signal }) {
+      async open({ tabId, documentId, signal, kind }) {
+        assert.equal(kind, 'recording');
         events.push({ type: 'capture-open', tabId, documentId });
         if (state.onCaptureAbort) signal.addEventListener('abort', state.onCaptureAbort, { once: true });
         return {
@@ -298,4 +299,27 @@ test('a stopped recording does not retry an interrupted navigation update', asyn
   ready.resolve();
   await rejected;
   assert.equal(recorder.active(), false, 'an interrupted navigation cannot keep a stopped recording alive');
+});
+
+test('a persistent scope mismatch explains why navigation could not resume', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 });
+  const { recorder, state } = fixture();
+  const { id } = await recorder.start({ ...configuration, followNavigation: true });
+  recorder.navigation(tabId);
+  state.grant = 'other';
+  assert.deepEqual(await recorder.frame(panel, id), { skipped: true });
+  t.mock.timers.tick(8001);
+  await assert.rejects(recorder.frame(panel, id), /grant changed/);
+  assert.equal(recorder.active(), false);
+});
+
+test('transient scope failure during navigation is retried', async (t) => {
+  const { recorder, state } = fixture();
+  t.after(() => recorder.stopAll());
+  const { id } = await recorder.start({ ...configuration, followNavigation: true });
+  recorder.navigation(tabId);
+  state.onScope = () => { throw new Error('Still loading'); };
+  assert.deepEqual(await recorder.frame(panel, id), { skipped: true });
+  state.onScope = undefined;
+  assert.equal((await recorder.frame(panel, id)).data, 'first');
 });
