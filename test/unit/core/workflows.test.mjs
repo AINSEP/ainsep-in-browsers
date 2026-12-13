@@ -755,3 +755,12 @@ test('a rejected schedule write leaves the current alarm and visible schedule un
   assert.equal((await workflows.state()).items[0].minutes, 60);
   assert.equal(alarmsByName.get(scheduleName('w')).periodInMinutes, 60);
 });
+
+test('a queued alarm cannot revive a recipe that was just unscheduled', async () => {
+  const item = { id: 'w', kind: 'recipe', origin, path: '/start', steps: [], minutes: 60 };
+  const { workflows, notices } = fixture({ [storageKey]: { items: [item] } });
+  await workflows.state();
+  await Promise.all([workflows.schedule('w', 0), workflows.onAlarm({ name: scheduleName('w') })]);
+  assert.equal((await workflows.state()).items[0].due, false);
+  assert.deepEqual(notices, []);
+});
