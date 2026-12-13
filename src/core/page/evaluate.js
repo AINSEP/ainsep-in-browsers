@@ -24,7 +24,7 @@ async function evaluateRequestedPageScript(expression) {
     map: sized,
     set: sized,
     array: counted,
-    typedarray: counted,
+    typedarray: (value, name) => counted({ length: value.length ?? value.byteLength }, name),
   };
 
   function parses(source) {
@@ -78,17 +78,26 @@ async function evaluateRequestedPageScript(expression) {
     const type = typeof value;
     if (type === 'undefined') return { type };
     if (type !== 'object') return describePrimitive(value, type);
-    const subtype = subtypeOf(value);
-    const json = ['null', 'array', undefined].includes(subtype) ? serialize(value) : undefined;
-    if (json !== undefined) return { type, value: json };
-    const name = value.constructor?.name || 'Object';
-    return { type, ...(subtype && { subtype }), description: describers[subtype]?.(value, name) ?? name };
+    try {
+      const subtype = subtypeOf(value);
+      const json = ['null', 'array', undefined].includes(subtype) ? serialize(value) : undefined;
+      if (json !== undefined) return { type, value: json };
+      const name = value.constructor?.name || 'Object';
+      return { type, ...(subtype && { subtype }), description: describers[subtype]?.(value, name) ?? name };
+    } catch {
+      // Cross-origin wrappers and revoked proxies can throw on any property access.
+      return { type, description: 'Object' };
+    }
   }
 
   function errorText(error) {
-    if (error instanceof Error) return describers.error(error);
-    const { description, value } = describe(error);
-    return `Uncaught ${description ?? value}`;
+    try {
+      if (error instanceof Error) return describers.error(error);
+      const { description, value } = describe(error);
+      return `Uncaught ${description ?? value}`;
+    } catch {
+      return 'Uncaught exception';
+    }
   }
 
   let source;

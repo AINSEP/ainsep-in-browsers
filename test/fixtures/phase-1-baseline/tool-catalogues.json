@@ -2261,7 +2261,7 @@
     },
     {
       "name": "browser_upload",
-      "description": "Set files on a file input from the latest snapshot. Use fileIds from browser_list_attachments or absolute paths on the computer running the companion. The website controls when the upload starts.",
+      "description": "Set files on a file input from the latest snapshot. Give exactly one source: fileIds from browser_list_attachments, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab's current viewport. The website controls when the upload starts.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2292,6 +2292,10 @@
             },
             "minItems": 1,
             "description": "Absolute paths of local files that the companion reads and sends to the browser."
+          },
+          "screenshot": {
+            "type": "boolean",
+            "description": "Attach an image of the current viewport of this tab. Needs a browser with tab capture."
           }
         },
         "required": ["tabId", "ref"],

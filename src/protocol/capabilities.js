@@ -21,7 +21,6 @@ const capabilities = {
       browser_dialog: 'This tool is unavailable in Firefox. Handle native JavaScript dialogs in the browser.',
       browser_record: 'Clip recording is unavailable in Firefox.',
     },
-    unavailableInputMode: 'This input mode is unavailable in Firefox.',
     // Firefox has no trusted input for extensions, so its pointer and keyboard tools say they send synthetic events.
     toolOverrides: {
       browser_click: {
@@ -29,10 +28,6 @@ const capabilities = {
       },
       browser_press: {
         description: 'Press a key on a referenced control. Set native to true to send synthetic key events to a main-page control; Firefox then performs the default action of Tab, Backspace, Delete, Enter, Space and arrow keys itself. Shift is available with native input. Take a fresh snapshot afterward.',
-      },
-      browser_upload: {
-        hiddenArguments: ['screenshot'],
-        description: 'Set files on a file input from the latest snapshot. Use fileIds from browser_list_attachments or absolute paths on the computer running the companion. The website controls when the upload starts.',
       },
       browser_screenshot: {
         description: 'Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a stable full page. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions.',
@@ -85,9 +80,8 @@ export function platformNativeHostName(platform) {
 function applyToolOverrides(tool, { toolNames, toolOverrides }) {
   const overrides = toolOverrides[tool.name];
   if (!overrides) return tool;
-  const { description, hiddenArguments = [], filterBatchSteps } = overrides;
+  const { description, filterBatchSteps } = overrides;
   const copy = structuredClone(tool);
-  for (const key of hiddenArguments) delete copy.inputSchema.properties[key];
   if (description) copy.description = description;
   if (filterBatchSteps) {
     const step = copy.inputSchema.properties.steps.items.properties.name;
@@ -103,14 +97,11 @@ export function platformTools(platform = 'chrome') {
 }
 
 export function validatePlatformCall(platform, name, input) {
-  const args = validateCall(name, input);
   const profile = capabilities[browserPlatform(platform)];
+  if (Object.hasOwn(profile.unavailableTools ?? {},name)) throw new Error(profile.unavailableTools[name]);
+  const args = validateCall(name, input);
   if (!profile.toolNames) return args;
-  if (!profile.toolNames.has(name)) throw new Error(profile.unavailableTools[name]);
   const overrides = profile.toolOverrides[name];
-  if (overrides?.hiddenArguments?.some((key) => Object.hasOwn(args, key))) {
-    throw new Error(profile.unavailableInputMode);
-  }
   if (overrides?.filterBatchSteps) {
     for (const step of args.steps) validatePlatformCall(platform, step.name, step.arguments);
   }

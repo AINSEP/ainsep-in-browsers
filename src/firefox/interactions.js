@@ -1,7 +1,6 @@
 import { syntheticInput } from '../core/page/synthetic-input.js';
 import { modifierKeys, parseKeys, pressedKey, repeatSequence } from '../webext/key-presses.js';
 
-// The largest viewport coordinate either browser lays out.
 const gestures = new Set(['click', 'double', 'right']);
 // A positive deltaY scrolls down and a positive deltaX scrolls right, in CSS pixels.
 const wheelDirections = new Map([
@@ -12,6 +11,23 @@ const wheelDirections = new Map([
 ]);
 const untrusted =
   'The events are synthetic (isTrusted is false), so a page that ignores untrusted input may not react. Check the page for its resulting state.';
+
+// Pin the frame inventory before a synthetic gesture. Recheck each parent before following a frame hop.
+async function pinFrames(api, tabId, guard) {
+  const frames = await api.webNavigation.getAllFrames({ tabId });
+  await guard();
+  let parent;
+  return async (frameId) => {
+    const frame = frames?.find(
+      (item) => item.frameId === frameId && (!item.documentLifecycle || item.documentLifecycle === 'active'),
+    );
+    if (!frame?.documentId || (parent && frame.parentFrameId !== parent.frameId))
+      throw new Error('The target frame changed before input.');
+    parent = frame;
+    await guard();
+    return frame.documentId;
+  };
+}
 
 async function injectFrame(api, { target, operation }) {
   const [entry] = await api.scripting.executeScript({
@@ -111,7 +127,13 @@ async function pointer(api, { tabId, signal, check, start, end, gesture, approve
   await checkMotion?.();
   await guard();
   const action = destination ? 'drag' : (gesture ?? 'hover');
-  const operation = { kind: 'pointer', action, point, end: destination };
+  const operation = {
+    kind: 'pointer',
+    action,
+    point,
+    end: destination,
+    beforeFrame: await pinFrames(api, tabId, guard),
+  };
   const opening = dialogOpening?.();
   try {
     return await dispatch(opening, async () => receipt(await runSynthetic(api, tabId, operation), 'pointer'));
@@ -141,8 +163,8 @@ function syntheticPress(press) {
   };
 }
 
-async function sendKeys(api, { tabId, presses, opening }) {
-  const operation = { kind: 'keys', presses };
+async function sendKeys(api, { tabId, presses, opening, beforeFrame }) {
+  const operation = { kind: 'keys', presses, beforeFrame };
   return dispatch(opening, async () => receipt(await runSynthetic(api, tabId, operation), 'keyboard'));
 }
 
@@ -154,7 +176,7 @@ async function keyboard(api, { tabId, signal, check, prepare, verify, key, shift
   await guard();
   await verify();
   await guard();
-  return sendKeys(api, { tabId, presses, opening });
+  return sendKeys(api, { tabId, presses, opening, beforeFrame: await pinFrames(api, tabId, guard) });
 }
 
 function checkFocus({ signal, check, verify }, press) {
@@ -205,8 +227,15 @@ async function wheel(api, { tabId, signal, check, point, direction, pixels, dial
   if (!unit || !Number.isSafeInteger(pixels) || pixels < 1)
     throw new Error('Choose a supported scroll direction and distance.');
   if (!validPoint(point)) throw new Error('The pointer target is outside the supported viewport.');
-  await guardWith(signal, check)();
-  const operation = { kind: 'pointer', action: 'wheel', point, delta: { x: unit.x * pixels, y: unit.y * pixels } };
+  const guard = guardWith(signal, check);
+  await guard();
+  const operation = {
+    kind: 'pointer',
+    action: 'wheel',
+    beforeFrame: await pinFrames(api, tabId, guard),
+    point,
+    delta: { x: unit.x * pixels, y: unit.y * pixels },
+  };
   const opening = dialogOpening?.();
   try {
     return await dispatch(opening, async () => receipt(await runSynthetic(api, tabId, operation), 'wheel'));

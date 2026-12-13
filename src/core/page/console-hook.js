@@ -3,10 +3,15 @@
 // the extension's isolated world, which forwards it to the background. Both are serialized into the page,
 // so each must stay self-contained.
 
-export function hookPageConsole(eventName) {
+export function hookPageConsole(eventName, enabled = true) {
   const marker = Symbol.for(`${eventName}:hook`);
-  if (globalThis[marker]) return;
-  Object.defineProperty(globalThis, marker, { value: true });
+  if (globalThis[marker]) {
+    globalThis[marker].active = Boolean(enabled);
+    return;
+  }
+  if (!enabled) return;
+  const state = { active: true, observing: false };
+  Object.defineProperty(globalThis, marker, { value: state });
   // Firefox stack frames read "name@url:line:column".
   const stackFrame = /@(.+):(\d+):\d+$/u;
   // Long enough for a typical message with its stack trace.
@@ -28,7 +33,8 @@ export function hookPageConsole(eventName) {
 
   function describe(value) {
     if (typeof value === 'string') return value;
-    if (value instanceof Error) return value.stack ? `${value}\n${value.stack}` : String(value);
+    if (value instanceof Error || Object.prototype.toString.call(value) === '[object Error]')
+      return value.stack ? `${value}\n${value.stack}` : String(value);
     if (value === null || typeof value !== 'object') return String(value);
     try {
       return JSON.stringify(value) ?? Object.prototype.toString.call(value);
@@ -51,18 +57,28 @@ export function hookPageConsole(eventName) {
   function wrap(method, level) {
     const original = pageConsole[method];
     pageConsole[method] = function (...args) {
-      const values = method === 'assert' ? args.slice(1) : args;
-      if (method !== 'assert' || !args[0]) post({ level, text: values.map(describe).join(' '), ...caller() });
+      if (!state.active || state.observing) return original.apply(this, args);
+      state.observing = true;
+      try {
+        const values = method === 'assert' ? args.slice(1) : args;
+        if (method !== 'assert' || !args[0]) post({ level, text: values.map(describe).join(' '), ...caller() });
+      } catch {
+        // Observers must not break console calls when a page object refuses inspection.
+      } finally {
+        state.observing = false;
+      }
       return original.apply(this, args);
     };
   }
 
   for (const [method, level] of levels) if (typeof pageConsole[method] === 'function') wrap(method, level);
   globalThis.addEventListener('error', (event) => {
+    if (!state.active) return;
     const text = event.error == null ? event.message : describe(event.error);
     post({ level: 'error', exception: true, text: String(text), url: event.filename, line: event.lineno });
   });
   globalThis.addEventListener('unhandledrejection', (event) => {
+    if (!state.active) return;
     post({ level: 'error', exception: true, text: `Uncaught (in promise) ${describe(event.reason)}` });
   });
 }

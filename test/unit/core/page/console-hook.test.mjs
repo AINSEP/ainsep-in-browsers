@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 import { hookPageConsole, relayPageConsole } from '../../../../src/core/page/console-hook.js';
 
@@ -175,4 +176,29 @@ test('the relay prefers the browser namespace', (t) => {
   relayPageConsole(eventName, 'fixture-type');
   target.dispatchEvent(new CustomEvent(eventName, { detail: '1' }));
   assert.deepEqual(sent, [{ type: 'fixture-type', entry: 1 }]);
+});
+
+test('console observation tolerates proxies, nested logs and cross-realm errors and stops on request', (t) => {
+  const { eventName, entries, calls, pageConsole, target } = fakePage(t);
+  hookPageConsole(eventName, false);
+  hookPageConsole(eventName);
+  const p = Proxy.revocable({}, {});
+  p.revoke();
+  pageConsole.log(p.proxy);
+  pageConsole.log({
+    toJSON() {
+      pageConsole.info('nested');
+      return 1;
+    },
+  });
+  pageConsole.warn(runInNewContext('new Error("other realm")'));
+  assert.equal(calls.length, 4);
+  assert.equal(entries.length, 2);
+  assert.match(entries[1].text, /other realm/);
+  hookPageConsole(eventName, false);
+  pageConsole.log('silent');
+  target.dispatchEvent(new Event('error'));
+  target.dispatchEvent(new Event('unhandledrejection'));
+  assert.equal(calls.length, 5);
+  assert.equal(entries.length, 2);
 });

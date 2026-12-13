@@ -107,7 +107,7 @@ async function sleep(duration, signal) {
 export async function collectDiagnostics(api, scope) {
   const { tabId, origin, getFrames, signal, documentSignal, detail, durationMs = defaultDurationMs } = scope;
   const activity = createPageActivity(api);
-  const lifetime = signal ? AbortSignal.any([signal, documentSignal]) : documentSignal;
+  const lifetime = AbortSignal.any([signal, documentSignal].filter(Boolean));
   lifetime.throwIfAborted();
   const { startedAt } = await activity.start(scope);
   try {

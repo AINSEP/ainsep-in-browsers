@@ -125,8 +125,10 @@ export function watchRequests(api, { tabId, state }) {
     [webRequest.onCompleted, (details) => finish(state, details), ['responseHeaders']],
     [webRequest.onErrorOccurred, (details) => failed(state, details)],
   ];
+  state.filters = new Set();
   const registered = [];
   const stop = () => {
+    closeFilters(state);
     for (const [event, listener] of registered) event.removeListener(listener);
   };
   try {
@@ -140,4 +142,15 @@ export function watchRequests(api, { tabId, state }) {
     throw error;
   }
   return stop;
+}
+
+function closeFilters(state) {
+  for (const stream of state.filters) {
+    try {
+      stream.disconnect();
+    } catch {
+      /* Firefox may already have closed the stream. */
+    }
+  }
+  state.filters.clear();
 }

@@ -2,7 +2,15 @@ import { maxLogReplyBytes } from '../core/activity-log.js';
 import { headerValue, redactBody, redactHeaders, unavailableBody } from '../core/network-details.js';
 
 function headerObject(headers = []) {
-  return Object.fromEntries(headers.map(({ name, value }) => [name, value]));
+  const result = Object.create(null);
+  const names = new Map();
+  for (const { name, value } of headers) {
+    const key = name.toLowerCase();
+    if (!names.has(key)) names.set(key, name);
+    const first = names.get(key);
+    result[first] = first in result ? `${result[first]}, ${value}` : value;
+  }
+  return result;
 }
 
 function writeResponseBody(request, body) {
@@ -15,7 +23,8 @@ function writeResponseBody(request, body) {
   details.responseBody = redactBody(body, headerValue(details.responseHeaders, 'content-type'));
 }
 
-function watchBody(filter, request) {
+function watchBody(filter, request, filters) {
+  filters.add(filter);
   const { entry } = request;
   const decoder = new TextDecoder();
   let body = '';
@@ -25,16 +34,19 @@ function watchBody(filter, request) {
     bytes += data.byteLength;
     if (bytes > maxLogReplyBytes) {
       entry.details.responseBody = unavailableBody('exceeds diagnostic reply size');
+      filters.delete(filter);
       filter.disconnect();
       return;
     }
     body += decoder.decode(data, { stream: true });
   };
   filter.onstop = () => {
+    filters.delete(filter);
     filter.close();
     writeResponseBody(request, body + decoder.decode());
   };
   filter.onerror = () => {
+    filters.delete(filter);
     entry.details.responseBody = unavailableBody('response stream ended without a body');
   };
 }
@@ -45,7 +57,7 @@ export function watchRequestDetails(webRequest, state, { entry, requestId, reque
   const request = state.requests.get(requestId);
   request.requestBody = requestBody;
   try {
-    watchBody(webRequest.filterResponseData(requestId), request);
+    watchBody(webRequest.filterResponseData(requestId), request, state.filters);
   } catch {
     entry.details.responseBody = unavailableBody('response stream is unavailable');
   }
@@ -57,8 +69,14 @@ export function requestHeaders(request, headers) {
     entry: { details },
     requestBody,
   } = request;
+  delete request.requestBody;
   const raw = headerObject(headers);
   details.requestHeaders = redactHeaders(raw);
+  // Enforce the existing diagnostic reply budget before allocating decoded request text.
+  if (requestBodyBytes(requestBody) > maxLogReplyBytes) {
+    details.requestBody = unavailableBody('exceeds diagnostic reply size');
+    return;
+  }
   const body = readRequestBytes(requestBody?.raw);
   const form =
     requestBody?.formData &&
@@ -85,4 +103,8 @@ export function responseHeaders(request, headers) {
     writeResponseBody(request, request.responseBody);
     delete request.responseBody;
   }
+}
+
+function requestBodyBytes(body) {
+  return body?.raw?.reduce((total, part) => total + (part.bytes?.byteLength ?? 0), 0);
 }
