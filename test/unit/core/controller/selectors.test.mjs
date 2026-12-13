@@ -164,3 +164,19 @@ test('main document selector screenshots retain element capture', async (t) => {
     [4, 3, 0, { mimeType: 'image/png', data: 'AA==' }],
   );
 });
+
+test('a missing frame inventory or concurrent tab close cannot dispatch selector writes', async (t) => {
+  for (const closed of [false, true]) {
+    const { browser, call, controller, state } = await controllerFixture(t);
+    let reads = 0;
+    browser.frames = async () => {
+      if (++reads < 4) return state.frames;
+      if (closed) controller.tabClosed(tabId);
+      return null;
+    };
+    await assert.rejects(
+      call('browser_click', { selector: 'button' }),
+      closed ? /released/ : /page or session changed/,
+    );
+  }
+});

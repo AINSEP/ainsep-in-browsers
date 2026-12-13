@@ -1,11 +1,13 @@
+import { TabReleasedError } from './sessions.js';
 import { frameChain } from '../frame-chain.js';
 import { allowedFrame, documentScope, observationTargets } from './scopes.js';
 
 async function writableTargets(context, main, targets) {
   const frames = await context.browser.frames(main.tabId);
   const state = context.tabs.get(main.tabId);
+  if (!state) throw new TabReleasedError();
   return targets.filter(({ documentId }) => {
-    const chain = frameChain(frames, documentId);
+    const chain = frameChain(frames ?? [], documentId);
     const root = chain.at(-1);
     return root?.documentId === main.documentId && chain.every((frame) => allowedFrame(state, frame, root));
   });

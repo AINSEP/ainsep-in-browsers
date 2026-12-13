@@ -98,7 +98,7 @@ test('DOM actions preserve structured page failures and reject stale approvals',
     const abort = new AbortController();
     const rejection = assert.rejects(
       call('browser_click', { ref }, abort.signal),
-      /changed before the action/,
+      expectedInvalidation(invalidation),
       'recheck the approved state immediately before dispatch',
     );
     await setImmediate();
@@ -263,3 +263,7 @@ test('an opened tab stays unshared if Stop or caller cancellation wins before po
     await share();
   }
 });
+
+function expectedInvalidation(reason) {
+  return reason === 'abort' ? { name: 'AbortError' } : /changed before the action/;
+}

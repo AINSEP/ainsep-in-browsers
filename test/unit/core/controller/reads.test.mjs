@@ -161,7 +161,7 @@ test('frame reads use current scopes for find, extract, verify and wait', async 
 test('wait uses bounded polling and honors late success and cancellation without real time', async (t) => {
   const { browser, state, timers, call } = await controllerFixture(t);
   // Under until: 'absent', a limited scan or a present match keeps the wait polling.
-  const outcomes = [{ matched: false, omitted: true }, { matched: true }];
+  const outcomes = [{ matched: false, omitted: true }, { matched: true }, { matched: true }];
   browser.runInPage = async () => outcomes.shift();
   const waiting = call('browser_wait', { query: 'Fixture', until: 'absent', timeoutMs: 225 });
   for (const delay of [200, 25]) {
@@ -289,4 +289,24 @@ test('find detects a frame that detaches after scope resolution and waits respec
   state.now = 100;
   callback();
   await assert.rejects(waiting, /tab share changed/);
+});
+
+test('host-permitted embedded references support reads without a write grant', async (t) => {
+  const { browser, call, child, root, state } = await controllerFixture(t);
+  browser.runInFrames = async () => [
+    { documentId: root.documentId, result: { matches: [] } },
+    { documentId: child.documentId, result: { matches: [{ ref: childRef, score: 8 }] } },
+  ];
+  await call('browser_find', { query: 'Topic' });
+  browser.runInPage = async (_tab, id, op) => {
+    assert.equal(id, child.documentId);
+    assert.equal(op.ref, childRef);
+    return { matched: true, fields: { topic: 'Title' } };
+  };
+  const fields = [{ name: 'topic', kind: 'title' }];
+  assert.deepEqual((await call('browser_extract', { ref: childRef, fields })).fields, { topic: 'Title' });
+  assert.ok((await call('browser_verify', { ref: childRef, condition: 'visible' })).conditionMet);
+  assert.ok((await call('browser_wait', { ref: childRef })).conditionMet);
+  state.frames = [root];
+  await assert.rejects(call('browser_wait', { ref: childRef }), /no longer active/);
 });

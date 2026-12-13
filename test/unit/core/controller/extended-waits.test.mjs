@@ -153,3 +153,29 @@ test('extended wait validation preserves the distinct targets and rejects mixed 
     assert.deepEqual(validateCall('browser_wait', { tabId, ...args }), { tabId, ...args });
   }
 });
+
+test('a missed initial root needs a real commit and the deadline probe sees it', async (t) => {
+  const env = await controllerFixture(t);
+  const { call, state, controller, root } = env;
+  state.frames = null;
+  const waiting = call('browser_wait', { until: 'navigation_committed', timeoutMs: 250 });
+  await setImmediate();
+  state.frames = [root];
+  await poll(env);
+  await setImmediate();
+  controller.frameChanged({ tabId, ...root });
+  await poll(env);
+  assert.ok((await waiting).conditionMet);
+});
+
+test('URL waits normalize the initial URL and release a sleeping timer on abort', async (t) => {
+  const { call, tab, timers } = await controllerFixture(t);
+  tab.url = origin + '/';
+  const abort = new AbortController();
+  const pending = call('browser_wait', { until: 'url_changed', url: origin }, abort.signal);
+  await setImmediate();
+  assert.ok(timers.size);
+  abort.abort(new Error('Cancelled'));
+  await assert.rejects(pending, /Cancelled/);
+  assert.equal(timers.size, 0);
+});
