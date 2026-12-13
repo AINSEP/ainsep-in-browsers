@@ -34,6 +34,9 @@ export function createWorkflows(ports, options = {}) {
   const schedules = createSchedules({ alarms, store, check, notify, cancelRecording: recording.cancelRecording });
   return {
     ...recording,
+    tabReleased(tabId) {
+      if (state.recording?.tabId === tabId) recording.cancelRecording();
+    },
     record: recorder.record,
     receive: recorder.receive,
     pageLoaded: recorder.pageLoaded,
@@ -69,23 +72,22 @@ function createStore(storage, { onChange, now }) {
     return task;
   }
 
-  function persist(items) {
-    return storage.set({ [storageKey]: { items, paused: state.paused } });
-  }
-
   function mutate(operation) {
     return enqueue(async () => {
-      const result = await operation();
-      await persist(state.items);
+      // Only publish a schedule or touch its alarm once the durable write succeeds.
+      const next = structuredClone({ items: state.items, paused: state.paused });
+      const afterSave = operation(next);
+      await storage.set({ [storageKey]: next });
+      Object.assign(state, next);
       onChange();
-      return result;
+      await afterSave?.();
     });
   }
 
   function replaceItems(update) {
     return enqueue(async () => {
       const { items, result, afterSave } = update(state.items);
-      await persist(items);
+      await storage.set({ [storageKey]: { items, paused: state.paused } });
       state.items = items;
       afterSave?.();
       onChange();
@@ -94,8 +96,8 @@ function createStore(storage, { onChange, now }) {
   }
 
   function storeOutcome(id, status) {
-    return mutate(() => {
-      const item = get(id);
+    return mutate(({ items }) => {
+      const item = items.find((item) => item.id === id);
       if (item) {
         item.outcome = { at: now(), status };
         item.due = false;
@@ -219,7 +221,7 @@ function createRecordingCommands({ activeShared, documentAt, store, recorder, ne
 
   async function start({ tabId, panel }) {
     const { url } = await activeShared(tabId, { panel });
-    if (state.recording || state.running.size) throw new Error('Finish the current workflow first.');
+    assertIdle(state);
     if (url.search || url.hash) throw new Error('Open a starting page with no query or fragment before recording.');
     const draft = { id: newId(), tabId, origin: url.origin, startPath: localPath(url.pathname), steps: [] };
     state.recording = draft;
@@ -277,6 +279,10 @@ async function createCheck({ replaceItems }, { activeShared, newId }, { tabId, p
   await replaceItems((items) => ({ items: [...items, item] }));
 }
 
+function assertIdle(state) {
+  if (state.recording || state.running.size) throw new Error('Finish the current workflow first.');
+}
+
 function createReplay({ controller, activeShared, documentAt, store, onChange }) {
   const { state, ready, get, storeOutcome } = store;
   const { running } = state;
@@ -285,17 +291,19 @@ function createReplay({ controller, activeShared, documentAt, store, onChange })
     await ready();
     const item = get(id);
     if (item?.kind !== 'recipe') throw new Error('The recorded workflow was removed.');
-    if (state.recording || running.size) throw new Error('Finish the current workflow first.');
-    const { url } = await activeShared(tabId, { panel, own: true });
-    if (!matchesSavedAddress(url, item)) {
-      throw new Error(`Open and share the recorded start page at ${item.origin}${item.path}.`);
-    }
+    assertIdle(state);
     const abort = new AbortController();
     running.set(id, abort);
     onChange();
     const currentSignal = AbortSignal.any(signal ? [signal, abort.signal] : [abort.signal]);
     let steps = 0;
+    let started = false;
     try {
+      const { url } = await activeShared(tabId, { panel, own: true });
+      if (!matchesSavedAddress(url, item)) {
+        throw new Error(`Open and share the recorded start page at ${item.origin}${item.path}.`);
+      }
+      started = true;
       for (const [index, step] of item.steps.entries()) {
         currentSignal.throwIfAborted();
         const runStep = step.action === 'navigate' ? replayNavigation : replayAction;
@@ -305,7 +313,7 @@ function createReplay({ controller, activeShared, documentAt, store, onChange })
       await storeOutcome(id, `Completed ${steps} steps.`);
       return { steps };
     } catch (error) {
-      await storeOutcome(id, `Stopped after ${steps} steps. ${error.message}`);
+      if (started) await storeOutcome(id, `Stopped after ${steps} steps. ${error.message}`);
       throw error;
     } finally {
       running.delete(id);
@@ -338,9 +346,10 @@ async function replayAction({ controller, documentAt }, /** @type {ReplayStepOpt
   const page = await documentAt(tabId, { origin: item.origin, signal: currentSignal, expectedPath: step.path });
   if (page.url.search || page.url.hash) throw new Error('The tab is outside the recorded page.');
   const snapshot = await controller.call(panel, 'browser_snapshot', { args: { tabId }, signal: currentSignal });
-  const matches = snapshot.frames.flatMap(({ elements }) => elements)
+  const roots = snapshot.frames.filter(({ frameId }) => frameId === 0);
+  const matches = roots.flatMap(({ elements }) => elements)
     .filter(({ role, label }) => role === step.role && label === step.label);
-  if (matches.length !== 1 || snapshot.frames.some(({ omitted }) => omitted)) {
+  if (matches.length !== 1 || roots.some(({ omitted }) => omitted)) {
     throw new Error(`A unique target could not be verified for “${step.label}”.`);
   }
   const args = { tabId, ref: matches[0].ref };
@@ -421,17 +430,16 @@ function createSchedules({ alarms, store, check, notify, cancelRecording }) {
 
   async function schedule(id, minutes) {
     if (minutes !== 0 && !periods.has(minutes)) throw new Error('Choose hourly, daily or weekly.');
-    await mutate(async () => {
-      const item = get(id);
+    await mutate(({ items }) => {
+      const item = items.find((item) => item.id === id);
       if (!item || item.kind === 'prompt') throw new Error('The workflow was removed.');
       if (minutes) {
-        await alarms.create(alarmName(id), { delayInMinutes: minutes, periodInMinutes: minutes });
         item.minutes = minutes;
-      } else {
-        await alarms.clear(alarmName(id));
-        delete item.minutes;
-        item.due = false;
+        return () => alarms.create(alarmName(id), { delayInMinutes: minutes, periodInMinutes: minutes });
       }
+      delete item.minutes;
+      item.due = false;
+      return () => alarms.clear(alarmName(id));
     });
   }
 
@@ -443,15 +451,19 @@ function createSchedules({ alarms, store, check, notify, cancelRecording }) {
     const item = get(id);
     if (!item?.minutes) return;
     if (item.kind === 'check') return check(id, { scheduled: true });
-    await mutate(() => { item.due = true; });
-    await notify(item.name, 'Scheduled workflow is ready to run.');
+    await mutate(({ items }) => {
+      const scheduled = items.find((entry) => entry.id === id);
+      if (!scheduled?.minutes) return;
+      scheduled.due = true;
+      return () => notify(scheduled.name, 'Scheduled workflow is ready to run.');
+    });
   }
 
   return {
     schedule, onAlarm,
     restoreAlarms: () => restoreAlarms(store, alarms, alarmName),
     pause: () => pause(store, cancelRecording),
-    resume: () => mutate(() => { state.paused = false; }),
+    resume: () => mutate((next) => { next.paused = false; }),
     remove: (id) => remove(store, id, { alarms, alarmName }),
   };
 }
@@ -469,13 +481,13 @@ function pause({ state, mutate }, cancelRecording) {
   for (const abort of state.running.values()) abort.abort();
   cancelRecording();
   state.paused = true;
-  return mutate(() => { state.paused = true; });
+  return mutate((next) => { next.paused = true; });
 }
 
 function remove({ state, mutate }, id, { alarms, alarmName }) {
   state.running.get(id)?.abort();
-  return mutate(async () => {
-    await alarms.clear(alarmName(id));
-    state.items = state.items.filter((item) => item.id !== id);
+  return mutate((next) => {
+    next.items = next.items.filter((item) => item.id !== id);
+    return () => alarms.clear(alarmName(id));
   });
 }
