@@ -280,15 +280,26 @@ function serveNetworkDetails(request, response) {
     .end(JSON.stringify({ result: 'trace-result', token: 'mock-response-token' }));
 }
 
+function serveDownload(path, response, download) {
+  if (path === '/fixture-download.txt')
+    return response.writeHead(200, { 'Content-Type': 'text/plain' }).end(downloadContent);
+  if (path !== '/slow-download.txt') return false;
+  response.writeHead(200, {
+    'Content-Type': 'application/octet-stream',
+    'Content-Length': Buffer.byteLength(downloadContent),
+  });
+  response.write(downloadContent.slice(0, -1));
+  void download.promise.then(() => response.end(downloadContent.slice(-1)));
+  return true;
+}
+
 export async function startFixture(runtime) {
   runtime.signal.throwIfAborted();
   const model = { handle: undefined };
+  const download = Promise.withResolvers();
   const server = createServer((request, response) => {
     if (request.url?.split('?')[0] === '/network-details') return serveNetworkDetails(request, response);
-    if (request.method === 'GET' && request.url === '/fixture-download.txt') {
-      response.writeHead(200, { 'Content-Type': 'text/plain' }).end(downloadContent);
-      return;
-    }
+    if (request.method === 'GET' && serveDownload(request.url, response, download)) return;
     if (request.url === '/mock-model' && model.handle) return model.handle(request, response);
     if (request.method === 'GET' && request.url === '/delayed') {
       // Let the scenario enter its network wait while this request is still outstanding.
@@ -313,6 +324,7 @@ export async function startFixture(runtime) {
   return {
     url: (path) => new URL(path, origin).href,
     model,
+    finishDownload: download.resolve,
     // The alternate loopback hostname exercises a different site without contacting an external server.
     otherUrl: (path) => new URL(path, `http://localhost:${server.address().port}`).href,
   };
