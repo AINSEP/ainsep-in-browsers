@@ -35,10 +35,14 @@ function bindAttachments({ $, window, send, readView, notice }) {
 }
 
 function bindInspect({ $, document, send, readView, saveSnapshot, notice }) {
+  const currentTab = () => readView()?.active?.id;
+  let inspecting = false;
   $('inspect').addEventListener('click', async () => {
+    const tabId = currentTab();
+    if (tabId === undefined || inspecting) return;
+    inspecting = true;
     notice();
     try {
-      const tabId = readView().active.id;
       const { frames, skippedFrames } = await send('call', { name: 'browser_snapshot', args: { tabId } });
       const view = readView();
       if (view?.active?.id !== tabId || view.active.owner !== view.panel) return;
@@ -62,6 +66,8 @@ function bindInspect({ $, document, send, readView, saveSnapshot, notice }) {
       $('page-outline').open = true;
     } catch (error) {
       notice(error);
+    } finally {
+      inspecting = false;
     }
   });
 }
@@ -69,4 +75,52 @@ function bindInspect({ $, document, send, readView, saveSnapshot, notice }) {
 export function bindTabTools(controls) {
   bindAttachments(controls);
   bindInspect(controls);
+}
+
+function approvalPreview(preview, points, document) {
+  const image = document.createElement('img');
+  image.className = 'capture';
+  image.alt = 'Masked screenshot awaiting approval';
+  image.src = preview;
+  const layer = document.createElement('div');
+  layer.className = 'capture-layer';
+  layer.append(image);
+  for (const { x, y } of points) {
+    if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) continue;
+    const marker = document.createElement('span');
+    marker.className = 'capture-point';
+    marker.style.left = `${x * 100}%`;
+    marker.style.top = `${y * 100}%`;
+    marker.setAttribute('aria-hidden', 'true');
+    layer.append(marker);
+  }
+  return layer;
+}
+
+export function bindScreenshot({ document, send, notice, readView }) {
+  const capture = /** @type {HTMLButtonElement} */ (document.getElementById('capture'));
+  capture.addEventListener('click', async () => {
+    notice();
+    try {
+      const { image } = await send('call', { name: 'browser_screenshot', args: { tabId: readView().active.id } });
+      const preview = document.createElement('img');
+      preview.className = 'capture';
+      preview.alt = 'Approved masked screenshot';
+      preview.src = `data:${image.mimeType};base64,${image.data}`;
+      const link = document.createElement('a');
+      link.href = preview.src;
+      link.download = 'ainsep-screenshot.jpg';
+      link.textContent = 'Download screenshot';
+      document.getElementById('screenshot-result').replaceChildren(preview, link);
+    } catch (error) {
+      notice(error);
+    }
+  });
+
+  return {
+    render: (own) => {
+      capture.disabled = !own;
+    },
+    approvalPreview: (preview, points) => approvalPreview(preview, points, document),
+  };
 }

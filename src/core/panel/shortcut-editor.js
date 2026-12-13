@@ -14,6 +14,8 @@ export function bindShortcutEditor({ $, readForm, send, notice }) {
     $('shortcut-prompt').value = next?.prompt ?? '';
     $('shortcut-prompt-field').hidden = Boolean(next && next.kind !== 'prompt');
     $('shortcut-recipe-fields').hidden = next?.kind !== 'recipe';
+    $('shortcut-url').disabled = $('shortcut-recipe-fields').hidden;
+    $('shortcut-steps').disabled = $('shortcut-recipe-fields').hidden;
     if (next?.kind === 'recipe') {
       $('shortcut-url').value = next.origin + next.path;
       // Indentation keeps the recorded steps readable in the editor.

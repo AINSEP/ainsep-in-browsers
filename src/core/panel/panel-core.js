@@ -33,6 +33,9 @@ let windowLookup;
 let port;
 let view;
 let snapshotTab;
+// Coalesce ordinary notifications for one short burst. Back off failed reconnects to the polling interval.
+const refreshDelay = 30;
+let retryDelay = refreshDelay;
 let refreshTimer;
 let refreshing = false;
 let refreshQueued = false;
@@ -62,6 +65,8 @@ function connect() {
     }
     pending.clear();
     queueRefresh();
+    // Repeated background restarts must not cause a tight reconnect loop.
+    retryDelay = Math.min(12000, retryDelay * 2);
   });
   return channel;
 }
@@ -159,7 +164,7 @@ function render(next) {
 function queueRefresh() {
   refreshQueued = true;
   if (refreshTimer || refreshing) return;
-  refreshTimer = schedule(refreshState, 30);
+  refreshTimer = schedule(refreshState, retryDelay);
 }
 
 async function refreshState() {
@@ -172,11 +177,14 @@ async function refreshState() {
     const signal = AbortSignal.timeout(6500);
     const state = await send('state', {}, signal);
     $('browser-status-error').hidden = true;
+    retryDelay = refreshDelay;
     render(state);
   } catch (error) {
     if (view)
       render({
         ...view,
+        nativeStatus: 'Disconnected',
+        nativeEnabled: false,
         active: undefined,
         workflows: undefined,
         embeds: [],
@@ -256,8 +264,12 @@ function toggleTask() {
 
 function bindControls() {
   $('share').addEventListener('click', () => share());
-  $('take-over').addEventListener('click', () => send('take-over', { tabId: view.active.id }).catch(notice));
-  $('release').addEventListener('click', () => send('release', { tabId: view.active.id }).catch(notice));
+  $('take-over').addEventListener('click', () => {
+    if (view?.active) send('take-over', { tabId: view.active.id }).catch(notice);
+  });
+  $('release').addEventListener('click', () => {
+    if (view?.active) send('release', { tabId: view.active.id }).catch(notice);
+  });
   $('connect').addEventListener('click', () => {
     notice();
     send(view?.nativeEnabled ? 'disconnect' : 'connect').catch(notice);
@@ -412,7 +424,9 @@ function renderChat(chat) {
 }
 
 function busyLabel(tool) {
-  return tool ? tool.slice('browser_'.length).replaceAll('_', ' ') : 'Waiting for the model…';
+  return tool
+    ? (tool.startsWith('browser_') ? tool.slice('browser_'.length) : tool).replaceAll('_', ' ')
+    : 'Waiting for the model…';
 }
 
 function resetChat() {

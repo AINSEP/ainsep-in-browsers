@@ -1,6 +1,11 @@
-let requestButtons;
-let approvalCards;
-let handoffCards;
+// Keep the current controls and their focus when polling returns the same data.
+const rendered = new WeakMap();
+function changed(node, value) {
+  const key = JSON.stringify(value);
+  if (rendered.get(node) === key) return false;
+  rendered.set(node, key);
+  return true;
+}
 
 export function readElements($) {
   return {
@@ -59,9 +64,7 @@ function renderShareRequests(active, requests, { $, button, elements, share }) {
   $('share-request-site').textContent = active
     ? `${active.title} · ${active.origin}`
     : 'Open the web page you want to share.';
-  const nextRequests = JSON.stringify([active?.id, active?.owner, requests]);
-  if (nextRequests !== requestButtons) {
-    requestButtons = nextRequests;
+  if (changed(elements.requests, [active?.id, active?.owner, requests])) {
     const choices = () =>
       requests.map(({ id, label }) => {
         const labelText = active?.owner && active.owner !== id ? 'Transfer to' : 'Share with';
@@ -77,6 +80,7 @@ function renderShareRequests(active, requests, { $, button, elements, share }) {
 
 function renderEmbeddedFrames(active, embeds, { $, button, shareEmbedded }) {
   $('embedded-frames').hidden = !active?.owner || !embeds.length;
+  if (!changed($('embedded-frame-actions'), [active?.id, embeds])) return;
   $('embedded-frame-actions').replaceChildren(
     ...embeds.map((frame) => {
       const duplicates = embeds.filter(({ origin }) => frame.origin === origin).length > 1;
@@ -89,7 +93,7 @@ function renderEmbeddedFrames(active, embeds, { $, button, shareEmbedded }) {
 function renderApprovals(approvals, { button, document, elements, review, screenshot }) {
   elements.reviews.hidden = approvals.length === 0;
   const nextApprovals = approvals.map(({ id }) => id).join();
-  if (nextApprovals !== approvalCards)
+  if (changed(elements.reviews, nextApprovals))
     elements.reviews.replaceChildren(
       ...approvals.map(({ id, label, origin, description, preview, points = [] }) => {
         const block = document.createElement('article');
@@ -111,14 +115,13 @@ function renderApprovals(approvals, { button, document, elements, review, screen
         return block;
       }),
     );
-  approvalCards = nextApprovals;
 }
 
 function renderHandoffs(active, handoffs, { $, button, document, notice, send }) {
   const activeHandoffs = handoffs.filter(({ tabId }) => tabId === active?.id);
   $('handoffs').hidden = !activeHandoffs.length;
   const nextHandoffs = activeHandoffs.map(({ id }) => id).join();
-  if (nextHandoffs !== handoffCards)
+  if (changed($('handoffs'), nextHandoffs))
     $('handoffs').replaceChildren(
       ...activeHandoffs.map(({ id, tabId, origin, label, reason, instructions }) => {
         const request = document.createElement('article');
@@ -143,7 +146,6 @@ function renderHandoffs(active, handoffs, { $, button, document, notice, send })
         return request;
       }),
     );
-  handoffCards = nextHandoffs;
 }
 
 function activityItem(document, { at, message }) {
@@ -193,8 +195,10 @@ function renderCompanionIcon(icon, light, status) {
 
 export function renderStatus(next, { $, document, elements }) {
   const { activity, nativeStatus, nativeEnabled, tasks = [] } = next;
-  $('task-history').replaceChildren(...tasks.map((entry) => historyItem(document, entry)));
-  elements.activity.replaceChildren(...activity.map((entry) => activityItem(document, entry)));
+  if (changed($('task-history'), tasks))
+    $('task-history').replaceChildren(...tasks.map((entry) => historyItem(document, entry)));
+  if (changed(elements.activity, activity))
+    elements.activity.replaceChildren(...activity.map((entry) => activityItem(document, entry)));
   // Rewriting an unchanged live region makes some screen readers announce it again.
   if (elements.status.textContent !== nativeStatus) elements.status.textContent = nativeStatus;
   $('companion-install-profile').textContent = next.companionProfile ? ` --profile ${next.companionProfile}` : '';

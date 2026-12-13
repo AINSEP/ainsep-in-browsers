@@ -152,3 +152,11 @@ test('activity entries render a machine-readable time beside the message', async
   assert.equal(time.textContent, new Date(at).toLocaleTimeString());
   assert.equal(text.textContent, 'Tab shared');
 });
+
+test('review actions remain available when an approval has no preview', async (t) => {
+  const { $, controls } = await fixture(t);
+  const approvals = [{ id: 'text', description: 'Review', origin: 'https://fixture.test' }];
+  renderTab({ requests: [], approvals, panel: 'sidebar' }, controls);
+  assert.equal($('reviews').querySelectorAll('button').length, 2);
+  assert.equal($('reviews').querySelector('figure'), null);
+});

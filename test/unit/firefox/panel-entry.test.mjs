@@ -136,7 +136,9 @@ function sharedView(origin) {
     companionProfile: 'fixture',
     hasSiteAccess: false,
     requests: [{ id: 'client', label: 'MCP' }],
-    approvals: [{ id: 'review', label: 'MCP', origin, description: 'Review action' }],
+    approvals: [
+      { id: 'review', label: 'MCP', origin, description: 'Review action', preview: 'data:image/jpeg;base64,dGVzdA==' },
+    ],
     handoffs: [{ id: 'handoff', label: 'MCP', origin, tabId: 7, instructions: 'Continue manually' }],
     embeds: [{ frameId: 2, origin: 'https://embedded.test', documentId: 'embedded', rootDocumentId: 'root' }],
     activity: [{ at: 0, message: 'Tab shared' }],
@@ -155,7 +157,8 @@ async function exerciseControls(control, requests, origin) {
 
   await control('requests').children[0].trigger('click');
   await control('embedded-frame-actions').children[0].trigger('click');
-  const [reviewTitle, , reviewActions] = control('reviews').children[0].children;
+  const [reviewTitle, , layer, reviewActions] = control('reviews').children[0].children;
+  assert.equal(layer.children[0].src, 'data:image/jpeg;base64,dGVzdA==');
   assert.equal(reviewTitle.textContent, 'Review action');
   await reviewActions.children[0].trigger('click');
   const [, , instructions, handoffActions] = control('handoffs').children[0].children;
@@ -199,7 +202,7 @@ test('the Firefox panel initializes its shared controls, renders approvals and h
   await setImmediate();
 
   const control = (id) => ids.get(id);
-  assert.equal(ids.has('capture'), false);
+  assert.equal(ids.has('capture'), true);
   assert.equal(ids.has('visual-recording'), false);
   assert.deepEqual(api.runtime.connect.mock.calls[0].arguments, [{ name: 'ainsep-panel' }]);
   assert.deepEqual(
