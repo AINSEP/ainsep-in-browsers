@@ -168,6 +168,17 @@ test('a missed initial root needs a real commit and the deadline probe sees it',
   assert.ok((await waiting).conditionMet);
 });
 
+test('URL change waits reject invalid starting URLs instead of waiting from the current URL', async (t) => {
+  const { call } = await controllerFixture(t);
+  for (const url of ['not a URL', 'file:///fixture']) {
+    const pending = call('browser_wait', { until: 'url_changed', url });
+    // Validation must reject before the first poll, which would otherwise wait on the fixture clock.
+    await assert.rejects(Promise.race([pending, setImmediate()]), {
+      message: 'Use an HTTP(S) starting URL for a URL change wait.',
+    });
+  }
+});
+
 test('URL waits normalize the initial URL and release a sleeping timer on abort', async (t) => {
   const { call, tab, timers } = await controllerFixture(t);
   tab.url = origin + '/';

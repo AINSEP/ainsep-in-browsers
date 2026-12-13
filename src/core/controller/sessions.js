@@ -227,6 +227,8 @@ export function tabChanged(context, tabId, change) {
   if (!state || !(change.url || change.status === 'loading')) return;
   // A provisional blank during a process swap invalidates references. A subsequent read checks the final URL.
   if (change.url && change.url !== 'about:blank') {
+    // Hash and pushState changes can update the tab URL without a new document commit.
+    noticeClickNavigation(context.clickNavigations, tabId, change.url);
     const url = webUrl(change.url);
     if (!url) {
       release(context, tabId);

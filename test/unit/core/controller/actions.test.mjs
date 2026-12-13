@@ -3,13 +3,13 @@ import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { childRef, controllerFixture, origin, ref, owner, tabId } from './fixture.mjs';
 
-function actionPage(browser, t) {
+function actionPage(browser, t, role = 'textbox') {
   const original = browser.runInPage;
   const state = { response: { dispatched: true } };
   const execute = t.mock.fn(async (id, documentId, input) => {
     switch (input.kind) {
       case 'inspect':
-        return { role: 'textbox', label: 'Fixture', signature: 'fingerprint' };
+        return { role, label: 'Fixture', signature: 'fingerprint' };
       case 'act':
         if (state.error) throw state.error;
         return state.response;
@@ -77,6 +77,22 @@ test('DOM action review describes long text, select, press and an unchecked box 
     await pending;
   }
   assert.equal(changes.length, 2, 'omit actions on pages with private URL components');
+});
+
+test('a hash change reported only by tabChanged completes a link click receipt', async (t) => {
+  const { browser, call, approve, controller, tab, timers } = await controllerFixture(t);
+  actionPage(browser, t, 'link');
+  await call('browser_snapshot');
+  const pending = call('browser_click', { ref });
+  await approve();
+  await setImmediate();
+  const initial = tab.url;
+  tab.url += '#details';
+  controller.tabChanged(tabId, { url: tab.url });
+  assert.equal(timers.size, 0, 'the URL update finishes the link watch before it expires');
+  const receipt = await pending;
+  assert.equal(receipt.navigated, true);
+  assert.equal(receipt.url, initial, 'keep the fragment out of the receipt');
 });
 
 test('DOM actions preserve structured page failures and reject stale approvals', async (t) => {

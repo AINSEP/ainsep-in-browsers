@@ -302,8 +302,11 @@ async function makeTabProbe(context, { state, url }, { input, until }) {
   if (until === 'navigation_committed')
     return navigationProbe(context.browser, input.tabId, { url, target: input.url, state });
   if (until === 'download_complete') return downloadProbe(context.files, state, input.downloadId);
-  const start = webUrl(input.url)?.href ?? url.href;
-  if (until === 'url_changed') return (current) => ({ matched: current.url.href !== start });
+  if (until === 'url_changed') {
+    const start = input.url === undefined ? url : webUrl(input.url);
+    if (!start) throw new Error('Use an HTTP(S) starting URL for a URL change wait.');
+    return (current) => ({ matched: current.url.href !== start.href });
+  }
   return () => {
     const activity = state.network.read();
     return { matched: activity.pending === 0 && context.now() - activity.changedAt >= quietNetworkMs };
