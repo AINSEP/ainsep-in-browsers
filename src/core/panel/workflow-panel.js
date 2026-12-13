@@ -24,8 +24,10 @@ export function bindWorkflowPanel(ports, /** @type {WorkflowPanelOptions} */ { d
   };
 
   const edit = bindShortcutEditor({ $, readForm, send, notice });
-  const run = bindReplayForm({ document, $, readForm, readView, button, resetForm, dispatch });
+  const run = bindReplayForm({ document, $, readForm, readView, button, resetForm, dispatch, send, notice });
 
+  const identity = (active) => [active?.id, active?.owner];
+  let previous;
   function render({ active, panel, workflows }) {
     const { paused, items, running, recording } = workflows ?? { items: [], running: [] };
     $('workflow-unavailable').hidden = Boolean(workflows);
@@ -35,6 +37,9 @@ export function bindWorkflowPanel(ports, /** @type {WorkflowPanelOptions} */ { d
     $('save-workflow').hidden = !recording;
     if (!workflows) resetForm();
     $('record-action').textContent = recording ? `Recording · ${recording.count} actions` : 'Record workflow';
+    const key = JSON.stringify([identity(active), panel, workflows]);
+    if (previous === key) return;
+    previous = key;
     const ui = { document, makeOption, button, dispatch, run, confirm, edit };
     const card = (item) => item.kind === 'prompt'
       ? promptCard({ ...ui, send, notice, runPrompt }, item)
@@ -121,7 +126,7 @@ function bindWorkflowControls(permissions, { $, dispatch, notice, readView }) {
   };
 }
 
-function bindReplayForm({ document, $, readForm, readView, button, resetForm, dispatch }) {
+function bindReplayForm({ document, $, readForm, readView, button, resetForm, dispatch, send, notice }) {
   return function run(item) {
     if (item.kind === 'check') return dispatch('workflow-check', { workflowId: item.id });
     const tabId = readView().active?.id;
@@ -145,13 +150,22 @@ function bindReplayForm({ document, $, readForm, readView, button, resetForm, di
     submit.className = 'primary';
     submit.textContent = 'Run workflow';
     form.append(submit, button('Cancel', resetForm));
-    form.onsubmit = (event) => {
+    form.onsubmit = async (event) => {
       event.preventDefault();
-      const values = readForm(form);
-      resetForm();
-      dispatch('workflow-run', { workflowId: item.id, tabId, values });
+      if (submit.disabled) return;
+      submit.disabled = true;
+      try {
+        await send('workflow-run', { workflowId: item.id, tabId: readView().active?.id, values: readForm(form) });
+        if (form.querySelector('input') === first) resetForm();
+        notice();
+      } catch (error) {
+        notice(error);
+      } finally {
+        submit.disabled = false;
+      }
     };
+    const first = form.querySelector('input');
     form.hidden = false;
-    form.querySelector('input')?.focus();
+    first?.focus();
   };
 }

@@ -388,6 +388,7 @@ test('workflow controls use the real select, confirmation, and replay forms', as
   assert.equal(ui.document.activeElement, input, 'The first replay field gains focus');
   input.value = 'Fresh note';
   assert.equal(ui.event('replay-form', 'submit'), false, 'Submitting prevents navigation away from the panel');
+  await settle();
   assert.equal(form.hidden, true, 'Submitting hides the replay form');
   ui.node('check-name').value = 'Check notes';
   ui.node('check-phrase').value = 'Fresh note';
@@ -463,6 +464,7 @@ test('the sidebar can save, edit, run and delete shortcuts, and take over a tab'
 
   shortcutButton(1, 'Edit').click();
   assert.equal(ui.node('shortcut-recipe-fields').hidden, false);
+  assert.equal(ui.node('shortcut-url').disabled, false);
   assert.equal(ui.node('shortcut-url').value, recipe.origin + recipe.path);
   ui.node('shortcut-steps').value = '{bad json';
   ui.event('shortcut-editor', 'submit');
@@ -474,6 +476,7 @@ test('the sidebar can save, edit, run and delete shortcuts, and take over a tab'
   assert.deepEqual(ui.commands().at(-1).args.recipe.steps, [{ action: 'navigate', path: '/next' }]);
 
   shortcutButton(2, 'Edit').click();
+  assert.equal(ui.node('shortcut-url').disabled, true);
   ui.event('shortcut-editor', 'submit');
   await settle();
   assert.deepEqual(ui.commands().at(-1).args, { action: 'edit', shortcutId: check.id, name: check.name });
@@ -491,4 +494,21 @@ test('the sidebar can save, edit, run and delete shortcuts, and take over a tab'
   shortcutButton(0, 'Delete').click();
   await settle();
   assert.deepEqual(ui.commands().at(-1).args, { action: 'delete', shortcutId: prompt.id });
+});
+
+test('inactive tab actions are inert and failed reconnects back off', async (t) => {
+  const ui = await panel(t);
+  for (const name of ['release', 'take-over', 'inspect']) ui.event(name, 'click');
+  assert.deepEqual(ui.commands(), []);
+  await ui.clock.run(30);
+  ui.channels[0].close();
+  ui.env.respond = () => undefined;
+  await ui.clock.run(30);
+  ui.channels[1].close();
+  await settle();
+  assert.equal(ui.node('companion-status').dataset.state, 'off');
+  assert.equal(await ui.clock.run(30), 0);
+  ui.env.respond = ui.defaultReply;
+  assert.equal(await ui.clock.run(120), 1);
+  assert.equal(ui.channels.length, 3);
 });

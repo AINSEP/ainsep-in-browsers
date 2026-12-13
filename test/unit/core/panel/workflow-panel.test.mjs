@@ -182,7 +182,7 @@ test('saved items show their scope and scheduled status, and ask before removing
   ]);
 });
 
-test('typed workflow replay collects fresh values using the original step indexes', () => {
+test('typed workflow replay collects fresh values using the original step indexes', async () => {
   const ui = fixture();
   const withTyping = { ...recipe, steps: [
     { action: 'type', label: 'First name' },
@@ -220,6 +220,7 @@ test('typed workflow replay collects fresh values using the original step indexe
   form.children[0].children[0].value = 'Mira';
   form.children[1].children[0].value = 'Shah';
   submit(form);
+  await Promise.resolve();
   assert.deepEqual(ui.requests, [
     ['workflow-run', { workflowId: recipe.id, tabId: active.id, values: { 0: 'Mira', 2: 'Shah' } }],
   ]);
@@ -277,4 +278,30 @@ test('recording forms, schedule resumption, and notification permission report f
   await alert.onclick();
   assert.equal(alert.textContent, 'Alerts enabled');
   assert.equal(permission.mock.callCount(), 3);
+});
+
+test('polls preserve the schedule control and failed replays keep their values', async () => {
+  const ui = fixture();
+  const workflows = { items: [{ ...recipe, steps: [{ action: 'type', label: 'Name' }] }], running: [] };
+  ui.render({ workflows });
+  const card = ui.card(0);
+  ui.render({ workflows: structuredClone(workflows) });
+  assert.equal(ui.card(0), card);
+  action(card, 'Run workflow').onclick();
+  const form = ui.node('replay-form');
+  form.children[0].children[0].value = 'Mira';
+  ui.render({ workflows, active: { ...active, id: 88 } });
+  ui.state.sendError = new Error('Retry');
+  submit(form);
+  submit(form);
+  await Promise.resolve();
+  assert.equal(ui.requests.length, 1);
+  assert.equal(ui.requests[0][1].tabId, 88);
+  assert.equal(form.hidden, false);
+  assert.equal(form.children[0].children[0].value, 'Mira');
+  ui.state.sendError = undefined;
+  submit(form);
+  action(card, 'Run workflow').onclick();
+  await Promise.resolve();
+  assert.equal(form.hidden, false);
 });

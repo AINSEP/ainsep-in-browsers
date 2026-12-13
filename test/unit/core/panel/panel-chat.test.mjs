@@ -158,6 +158,8 @@ test('chat sends prompts to the background and renders progress, pause, stop and
   assert.equal(ui.text('chat-status'), 'Waiting for the model…');
   await ui.refresh({ ...ui.env.state, chat: { messages, running: true, tool: 'browser_page_text' } });
   assert.equal(ui.text('chat-status'), 'page text');
+  await ui.refresh({ ...ui.env.state, chat: { messages, running: true, tool: 'list_connected_browsers' } });
+  assert.equal(ui.text('chat-status'), 'list connected browsers');
   prompt(ui, 'Another question');
   ui.event('clear', 'click');
   assert.equal(ui.commands().length, 1);
