@@ -90,8 +90,10 @@ function createBackgroundController(ports, options, services) {
         services.agentChat.disconnect(owner);
       },
       onOperation: (event) => services.workflows.record(event),
-      onInvalidated: (tabId, reason) =>
-        invalidateTab(tabId, reason, { visual: services.visual, devtools: ports.devtools, dialogs }),
+      onInvalidated: (tabId, reason) => {
+        if (reason === 'released') services.workflows.tabReleased(tabId);
+        invalidateTab(tabId, reason, { visual: services.visual, devtools: ports.devtools, dialogs });
+      },
     },
   );
 }

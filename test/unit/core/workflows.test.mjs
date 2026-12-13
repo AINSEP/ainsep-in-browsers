@@ -42,7 +42,7 @@ function fixture(data = {}, { setTimeout, withNotifications = true } = {}) {
       assert.equal(signal.aborted, false, 'replay passes a live cancellation signal');
       calls.push({ name, args });
       if (name === 'browser_navigate') tabs.get(args.tabId).url = args.url;
-      if (name === 'browser_snapshot') return { frames: [{ elements: state.elements ?? [], omitted: state.omitted ?? false }] };
+      if (name === 'browser_snapshot') return { frames: [{ frameId: 1, elements: state.elements ?? [], omitted: true }, { frameId: 0, elements: state.elements ?? [], omitted: state.omitted ?? false }] };
       if (name === 'browser_list_attachments') return { files: state.files ?? [] };
       return { dispatched: state.dispatched ?? true };
     },
@@ -730,4 +730,28 @@ test('a record-start that settles after a newer document cannot replace the arme
     { action: 'navigate', path: '/newer' },
     { action: 'click', path: '/newer', role: 'button', label: 'Apply', option: undefined },
   ]);
+});
+
+test('a replay reserves the workflow while checking the active share and release stops its recording', async () => {
+  const item = { id: 'w', kind: 'recipe', origin, path: '/start', steps: [] };
+  const { workflows } = fixture({ [storageKey]: { items: [item] } });
+  const args = { id: 'w', tabId: 7, panel };
+  const first = workflows.replay(args);
+  await assert.rejects(workflows.replay(args), /Finish the current workflow/);
+  assert.deepEqual(await first, { steps: 0 });
+  await workflows.start(args);
+  workflows.tabReleased(8);
+  assert.equal(workflows.runningCounts().recordings, 1);
+  workflows.tabReleased(7);
+  assert.equal(workflows.runningCounts().recordings, 0);
+});
+
+test('a rejected schedule write leaves the current alarm and visible schedule unchanged', async () => {
+  const item = { id: 'w', kind: 'recipe', origin, path: '/start', steps: [] };
+  const { workflows, state, alarmsByName } = fixture({ [storageKey]: { items: [item] } });
+  await workflows.schedule('w', 60);
+  state.storageError = new Error('disk full');
+  await assert.rejects(workflows.schedule('w', 0), /disk full/);
+  assert.equal((await workflows.state()).items[0].minutes, 60);
+  assert.equal(alarmsByName.get(scheduleName('w')).periodInMinutes, 60);
 });
