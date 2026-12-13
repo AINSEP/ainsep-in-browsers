@@ -37,10 +37,15 @@ export function bindHeaderTooltip(window) {
     });
     button.addEventListener('blur', () => hide(button));
     button.addEventListener('click', () => hide(button));
-    button.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') hide(button);
-    });
   }
+  // A hovered icon need not own keyboard focus. Capture Escape before a popup moves focus.
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key === 'Escape' && active) hide(active);
+    },
+    true,
+  );
   window.addEventListener('resize', refresh);
   return refresh;
 }

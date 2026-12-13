@@ -1,3 +1,5 @@
+import { matchesSnapshot } from './panel-tab-tools.js';
+
 // Keep the current controls and their focus when polling returns the same data.
 const rendered = new WeakMap();
 function changed(node, value) {
@@ -213,7 +215,7 @@ export function renderStatus(next, { $, document, elements }) {
 
 export function renderTab(next, controls) {
   const { active, panel, paused, requests, approvals, embeds = [], handoffs = [] } = next;
-  const { $, elements, screenshot, readSnapshotTab } = controls;
+  const { $, elements, screenshot, snapshotTab } = controls;
   const own = active?.owner === panel;
   renderActiveHeading(elements, active, paused);
   renderShareControls(elements, active, own);
@@ -221,7 +223,7 @@ export function renderTab(next, controls) {
   renderAttachments($, active);
   elements.release.hidden = !active?.owner;
   $('take-over').hidden = !active?.owner || handoffs.some(({ tabId }) => tabId === active.id);
-  if (!own || readSnapshotTab() !== active?.id) elements.outline.hidden = true;
+  if (!own || !matchesSnapshot(active, snapshotTab)) elements.outline.hidden = true;
   renderShareRequests(active, requests, controls);
   renderEmbeddedFrames(active, embeds, controls);
   renderApprovals(approvals, controls);

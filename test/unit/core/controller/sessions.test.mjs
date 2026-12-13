@@ -308,3 +308,16 @@ test('a non-web update releases the grant and attachments cannot cross origins',
   controller.tabChanged(tabId, { url: 'file:///fixture' });
   assert.equal(panel().active.owner, undefined);
 });
+
+test('panel document revisions change on navigation and reload but not on title updates', async (t) => {
+  const { controller, panel, root } = await controllerFixture(t);
+  const revision = () => panel().active.documentRevision;
+  const first = revision();
+  controller.tabChanged(tabId, { title: 'Same page' });
+  assert.equal(revision(), first);
+  controller.tabChanged(tabId, { url: origin + '/another' });
+  const next = revision();
+  assert.notEqual(first, next);
+  controller.frameChanged({ tabId, ...root });
+  assert.notEqual(revision(), next);
+});

@@ -14,7 +14,7 @@ async function fixture(t) {
     $,
     document,
     elements,
-    readSnapshotTab: () => 7,
+    snapshotTab: { id: 7, origin: 'https://fixture.test' },
     button(text, click) {
       const button = document.createElement('button');
       button.textContent = text;

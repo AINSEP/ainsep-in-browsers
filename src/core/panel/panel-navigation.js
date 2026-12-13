@@ -9,9 +9,15 @@ function bindPopup($, document, id) {
     popup.hidden = !open;
     trigger.setAttribute('aria-expanded', String(open));
   }
+  const inside = (target) => trigger.contains(target) || popup.contains(target);
+  const leave = ({ relatedTarget }) => {
+    if (!inside(relatedTarget)) toggle(false);
+  };
+  trigger.addEventListener('focusout', leave);
+  popup.addEventListener('focusout', leave);
   trigger.addEventListener('click', () => toggle(popup.hidden));
   document.addEventListener('click', ({ target }) => {
-    if (!trigger.contains(target) && !popup.contains(target)) toggle(false);
+    if (!inside(target)) toggle(false);
   });
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || popup.hidden) return;

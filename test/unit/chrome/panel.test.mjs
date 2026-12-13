@@ -74,6 +74,11 @@ test('Chrome binds masked approval previews, screenshots, and recording controls
   assert.equal(ui.node('capture').disabled, true, 'Screenshots are unavailable without a shared tab');
   assert.equal(ui.node('visual-start').disabled, true, 'Recording is unavailable without a shared tab');
 
+  ui.event('capture', 'click');
+  await settle();
+  assert.equal(transport.messages.length, 1, 'A synthetic click without an active tab sends no capture request');
+  assert.equal(ui.node('notice').hidden, true);
+
   state = panelState({ approvals: [approval] });
   transport.channels[0].receive({ event: 'changed' });
   await clock.run(30);

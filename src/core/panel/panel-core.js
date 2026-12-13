@@ -33,6 +33,10 @@ let windowLookup;
 let port;
 let view;
 let snapshotTab;
+let cancelTimer;
+let stabilityTimer;
+// A port that answers once and immediately closes is still restarting.
+const stableConnectionMs = 1000;
 // Coalesce ordinary notifications for one short burst. Back off failed reconnects to the polling interval.
 const refreshDelay = 30;
 let retryDelay = refreshDelay;
@@ -59,6 +63,11 @@ function connect() {
   channel.onClose(() => {
     if (port !== channel) return;
     port = undefined;
+    // A queued live update must not bypass the reconnect delay after a disconnect.
+    cancelTimer(refreshTimer);
+    refreshTimer = undefined;
+    cancelTimer(stabilityTimer);
+    stabilityTimer = undefined;
     for (const wait of pending.values()) {
       wait.cleanup();
       wait.reject(new Error('Ainsep restarted. Share the tab again.'));
@@ -139,7 +148,7 @@ function render(next) {
     document,
     elements,
     screenshot,
-    readSnapshotTab: () => snapshotTab,
+    snapshotTab,
     button,
     share,
     shareEmbedded,
@@ -164,7 +173,15 @@ function render(next) {
 function queueRefresh() {
   refreshQueued = true;
   if (refreshTimer || refreshing) return;
-  refreshTimer = schedule(refreshState, retryDelay);
+  refreshTimer = schedule(refreshState, port ? refreshDelay : retryDelay);
+}
+
+function noteSuccessfulRefresh() {
+  if (!port || retryDelay === refreshDelay || stabilityTimer !== undefined) return;
+  stabilityTimer = schedule(() => {
+    retryDelay = refreshDelay;
+    stabilityTimer = undefined;
+  }, stableConnectionMs);
 }
 
 async function refreshState() {
@@ -177,7 +194,7 @@ async function refreshState() {
     const signal = AbortSignal.timeout(6500);
     const state = await send('state', {}, signal);
     $('browser-status-error').hidden = true;
-    retryDelay = refreshDelay;
+    noteSuccessfulRefresh();
     render(state);
   } catch (error) {
     if (view)
@@ -488,7 +505,7 @@ async function sendPrompt(event) {
 }
 
 const readView = () => view;
-const rememberSnapshot = (tabId) => (snapshotTab = tabId);
+const rememberSnapshot = (active) => (snapshotTab = active);
 
 function bindWorkflowControls(window) {
   workflowPanel = bindWorkflowPanel(ports, {
@@ -586,6 +603,7 @@ export function startPanel(
   chatEnabled = enableChat;
   makeId = newId;
   schedule = setTimer;
+  cancelTimer = clearTimer;
   elements = readElements($);
   bindPanelViews(window, { setTimer, clearTimer });
   $('companion-install-command').textContent = installCommand;
