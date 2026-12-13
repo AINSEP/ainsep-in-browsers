@@ -15,7 +15,7 @@ export function createRpc(write, { signal, timeout }) {
   const pending = new Map();
 
   function close(message) {
-    closed = message;
+    closed ??= message;
     for (const id of pending.keys()) settle(pending, id, { error: message });
   }
 
@@ -56,7 +56,7 @@ export async function openBrowserRpc(address, runtime) {
   socket.addEventListener('message', ({ data }) => {
     try {
       const { id, result, error, message } = JSON.parse(data);
-      rpc.receive(id, { result, error: message ?? error?.message ?? error });
+      rpc.receive(id, { result, error: message || error?.message || error });
     } catch (error) {
       rpc.close(`Invalid browser protocol message: ${error.message}`);
     }

@@ -8,6 +8,8 @@ import { verifyPackageImports } from '../../../scripts/build-imports.mjs';
 const missing = './missing.js';
 
 for (const [file, source] of [
+  ['panel.html', '<template><img src="./missing.js"></template>'],
+  ['panel.css', '@import "./missing.js";'],
   ['panel.html', `<iframe src="${missing}"></iframe>`],
   ['panel.html', `<video src="${missing}"></video>`],
   ['panel.html', `<video><source src="${missing}"></video>`],
@@ -65,4 +67,13 @@ test('literal dynamic imports obey the same local-only rule as static modules', 
   await assert.rejects(verifyPackageImports('/package', ['main.mjs'], { readFile }), {
     message: 'main.mjs references unbundled, which does not resolve inside the package.',
   });
+});
+
+test('bad escapes report the importer and CSS ignores non-import strings', async () => {
+  await assert.rejects(
+    verifyPackageImports('.', ['panel.css'], {
+      readFile: async () => '@import url("broken%"); @media screen { body {content:"ok"} }',
+    }),
+    /panel.css references broken%/,
+  );
 });

@@ -94,7 +94,12 @@ export async function writeExtension(destination, extension, { inputs, manifest,
 
 export function resolvePackagePath(reference, importer = '') {
   if (typeof reference !== 'string' || !reference) return undefined;
-  const path = decodeURIComponent(reference.split(/[?#]/, 1)[0]);
+  let path;
+  try {
+    path = decodeURIComponent(reference.split(/[?#]/, 1)[0]);
+  } catch {
+    return undefined;
+  }
   if (!path || path.includes('\\') || path.startsWith('//')) return undefined;
   const resolved = path.startsWith('/') ? posix.normalize(path.slice(1)) : posix.join(posix.dirname(importer), path);
   if (resolved === '..' || resolved.startsWith('../')) return undefined;

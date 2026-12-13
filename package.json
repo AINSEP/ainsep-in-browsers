@@ -19,7 +19,7 @@
     "lint": "eslint .",
     "lint:deps": "depcruise --config .dependency-cruiser.mjs --output-type err src apps scripts",
     "lint:prune": "eslint . --prune-suppressions",
-    "lint:firefox": "node scripts/release.mjs",
+    "lint:firefox": "node scripts/build.mjs --browser firefox --mode release && node scripts/lint-firefox.mjs dist/firefox",
     "lint:unused": "knip",
     "typecheck": "tsc -p tsconfig.json",
     "format": "prettier --write \"**/*.{js,mjs,json,yml}\"",

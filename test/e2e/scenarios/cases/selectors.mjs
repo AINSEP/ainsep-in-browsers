@@ -48,6 +48,9 @@ async function run(session) {
   });
   assert.notEqual(result.best.frameId, 0);
   assert.equal(result.best.label, 'Local frame action');
+  const until = 'visible';
+  const wait = { tabId, frameId: local.best.frameId, selector: 'body > button', until };
+  assert.deepEqual(await session.mcp.call('browser_wait', wait), { tabId, until, conditionMet: true });
   const sensitive = await session.mcp.callRaw('browser_type', {
     tabId: frames.tabId,
     selector: 'input[type=password]',

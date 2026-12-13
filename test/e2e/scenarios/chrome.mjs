@@ -73,10 +73,10 @@ async function startProtocol(executable, session) {
   const child = runtime.launch(executable, chromeArgs(session), { stdio: ['ignore', 'ignore', 'pipe'] });
   await waitForSpawn(child, runtime.signal);
   const [port, endpoint] = (
-    await runtime.waitFor(
+    await runtime.startup(
+      child,
       () => readFile(join(profile, 'DevToolsActivePort'), 'utf8'),
       'Chrome Debugging startup',
-      45_000,
     )
   )
     .trim()
@@ -112,14 +112,16 @@ async function openTargets(send, { manifest, extensionId, session }) {
       isOpen: async () => Boolean(await findTarget((entry) => entry.targetId === targetId)),
     };
   }
-  async function findPage(url) {
+  const pageIds = async () => new Set((await send('Target.getTargets')).targetInfos.map(({ targetId }) => targetId));
+  async function findPage(url, existing = new Set()) {
     const { targetId } = await runtime.waitFor(
-      () => findTarget((entry) => entry.type === 'page' && entry.url === url),
+      () => findTarget((entry) => entry.type === 'page' && entry.url === url && !existing.has(entry.targetId)),
       'the agent-opened Chrome tab',
     );
     return attach(send, targetId);
   }
   return {
+    pageIds,
     findPage,
     openPanel,
     worker: async () => attach(send, (await findWorker()).targetId),

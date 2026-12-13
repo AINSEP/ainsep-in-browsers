@@ -39,6 +39,7 @@ export async function configureNativeLauncher(
   }
   // Instrument the launcher actually installed, whose entry is no longer inside the extracted archive.
   const script = await readFile(launcher, 'utf8');
+  if (!script.startsWith('#!/bin/sh\n')) throw new Error('Unexpected native launcher header.');
   await writeFile(
     launcher,
     script.replace('#!/bin/sh\n', () => setup.join('\n') + '\n'),

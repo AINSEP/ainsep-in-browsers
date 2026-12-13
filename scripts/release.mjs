@@ -55,7 +55,8 @@ async function sharedArchive(staging, { portable, chromeZip, firefoxZip, entries
   const files = [...entries, 'extensions/chrome.zip', 'extensions/firefox.xpi'].sort();
   for (const file of files) await utimes(join(directory, file), epoch, epoch);
   // Use only regular ustar files so the standalone Node bootstrap can read it without system tools.
-  run('tar', ['--format=ustar', '-cf', tar, ...files], { cwd: directory });
+  // BSD tar otherwise inserts AppleDouble metadata records that the standalone installer cannot read.
+  run('tar', ['--format=ustar', '-cf', tar, ...files], { cwd: directory, extraEnv: { COPYFILE_DISABLE: '1' } });
   const bytes = gzipSync(await readFile(tar));
   await writeFile(archive, bytes);
   const digest = createHash('sha256').update(bytes).digest('hex');

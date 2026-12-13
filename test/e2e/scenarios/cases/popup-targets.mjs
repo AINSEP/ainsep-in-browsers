@@ -52,6 +52,12 @@ async function run(session) {
   assert.deepEqual(popups, [child]);
   assert.equal(await opener.page.evaluate('location.href'), fixture.url('/popup-opener'));
   assert.equal(await unrelated.page.evaluate('location.href'), fixture.url('/form'));
+  const adoptSibling = { ...adopt, popupTabId: child.tabId };
+  const shared = { tabId: child.tabId, url: child.url, shared: true };
+  assert.deepEqual(await mcp.call('browser_tab', adoptSibling), shared);
+  assert.deepEqual(await mcp.call('browser_tab', adoptSibling), shared);
+  const listing = await mcp.call('browser_tab', { tabId: opener.tabId, action: 'list_popups' });
+  assert.deepEqual(listing.popups, [{ ...child, shared: true }]);
   const sibling = await findPage(child.url);
   await waitForPage({ page: sibling, waitFor }, child.url);
 }

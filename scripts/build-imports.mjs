@@ -52,6 +52,15 @@ function cssReferences(source, context) {
   const references = [];
   const tree = parseCss(source, { context, parseCustomProperty: true });
   walkCss(tree, { visit: 'Url', enter: ({ value }) => references.push(value) });
+  // Quoted imports use a String node. Other CSS strings can be ordinary text.
+  walkCss(tree, {
+    visit: 'Atrule',
+    enter(node) {
+      if (node.name.toLowerCase() !== 'import') return;
+      const path = node.prelude?.children.first;
+      if (path?.type === 'String') references.push(path.value);
+    },
+  });
   return localUrls(references);
 }
 
@@ -69,7 +78,11 @@ function elementReferences({ tagName, attrs, childNodes }) {
 }
 
 function htmlReferences(node) {
-  return [...elementReferences(node), ...(node.childNodes ?? []).flatMap(htmlReferences)];
+  return [
+    ...elementReferences(node),
+    ...(node.childNodes ?? []).flatMap(htmlReferences),
+    ...(node.content ? htmlReferences(node.content) : []),
+  ];
 }
 
 const scripts = new Set(['.js', '.mjs']);
