@@ -236,6 +236,10 @@ function sample({ frames, rootId, origin, startedAt, includeDetail }) {
   return { receive, result: () => ({ console, network: { ...network, pending: requests.size }, truncated, ...(detail && { detail }) }) };
 }
 
+function cleanupDiagnostics({ shared, hasActiveLease, send }) {
+  if (shared && !hasActiveLease('log')) return Promise.all([send('Runtime.disable'), send('Network.disable')]);
+}
+
 export async function collectDiagnostics(api, scope) {
   const { tabId, origin, signal, durationMs, detail } = scope;
   // Give delayed page events time to reach the listeners when no duration is supplied or the sample is very short.
@@ -243,7 +247,7 @@ export async function collectDiagnostics(api, scope) {
   const { getFrames = (id) => api.webNavigation.getAllFrames({ tabId: id }) } = scope;
   await verifyDocument(getFrames, scope);
   // Console and network tracking can hold the same tab session, so join it as an operation.
-  return withDebugger(api, { ...scope, kind: 'operation' }, async ({ send, hasActiveLease }) => {
+  return withDebugger(api, { ...scope, kind: 'operation', cleanup: cleanupDiagnostics }, async ({ send, hasActiveLease }) => {
     await verifyDocument(getFrames, scope);
     const { frameTree } = await send('Page.getFrameTree');
     const frames = sameOriginFrames(frameTree, origin);

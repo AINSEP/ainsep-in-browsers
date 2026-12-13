@@ -92,10 +92,30 @@ async function captureFrame(api, target, frame) {
   return captureImage({ ...rendered, viewport, clipped, pointer: cropPointer(pointer, { viewport, clipped }) }, { fullPage, before, initialPicture, finalPicture });
 }
 
-export async function openTabCapture(api, { tabId, origin, documentId, signal, imageBytes = maxImageBytes, region, pictureId, elementRef, fullPage, session }) {
+// Keep both geometry probes and the screenshot together when a clip and a tool share the tab.
+const queues = new WeakMap();
+
+function queuedFrame(api, tabId, frame) {
+  const tabs = queues.get(api) ?? new Map();
+  queues.set(api, tabs);
+  return async (...args) => {
+    const previous = tabs.get(tabId);
+    const done = Promise.withResolvers();
+    tabs.set(tabId, done.promise);
+    try {
+      await previous;
+      return await frame(...args);
+    } finally {
+      done.resolve();
+      if (tabs.get(tabId) === done.promise) tabs.delete(tabId);
+    }
+  };
+}
+
+export async function openTabCapture(api, { tabId, origin, documentId, signal, imageBytes = maxImageBytes, region, pictureId, elementRef, fullPage, session, kind = /** @type {const} */ ('operation') }) {
   signal?.throwIfAborted();
   const selection = validateRegion(region);
-  const debuggerSession = session ?? await acquireDebugger(api, { tabId, signal, kind: 'operation' });
+  const debuggerSession = session ?? await acquireDebugger(api, { tabId, signal, kind });
   const { send, check: checkLease } = debuggerSession;
   const close = session ? async () => {} : debuggerSession.close;
 
@@ -107,7 +127,7 @@ export async function openTabCapture(api, { tabId, origin, documentId, signal, i
     if (!session) await new Promise((resolve) => setTimeout(resolve, 200));
     signal?.throwIfAborted();
     checkLease?.();
-    return { frame, close };
+    return { frame: queuedFrame(api, tabId, frame), close };
   } catch (error) {
     await close();
     throw error;

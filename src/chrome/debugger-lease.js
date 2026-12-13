@@ -140,9 +140,9 @@ function createLease(api, session, { kind, signal, cleanup, onClose }) {
 /**
  * @typedef {object} DebuggerScope
  * @property {number} tabId
- * @property {'exclusive' | 'operation' | 'watch' | 'log'} [kind]
+ * @property {'exclusive' | 'operation' | 'watch' | 'log' | 'recording'} [kind]
  * @property {AbortSignal} [signal]
- * @property {(lease: { send: (method: string, params?: object) => Promise<unknown>, shared: boolean }) => void | Promise<unknown>} [cleanup]
+ * @property {(lease: { send: (method: string, params?: object) => Promise<unknown>, shared: boolean, hasActiveLease: (kind: string) => boolean }) => void | Promise<unknown>} [cleanup]
  * @property {() => void} [onClose]
  */
 

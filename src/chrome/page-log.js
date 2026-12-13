@@ -1,4 +1,5 @@
 import { append, createActivity, maxEntries, readActivity, trackingResult } from '../core/activity-log.js';
+import { unavailableBody } from '../core/network-details.js';
 import { clip } from '../core/bounded-text.js';
 import { acquireDebugger } from './debugger-lease.js';
 import { verifyDocument } from '../core/scoped-document.js';
@@ -140,7 +141,7 @@ function requestStarted(state, event) {
     respond(state.requests.get(event.requestId), event.redirectResponse);
     finish(state, event.requestId, event.timestamp);
   }
-  const origin = originOf(event.documentURL);
+  const origin = originOf(event.documentURL || state.targetUrl);
   const url = event.request?.url;
   if (!origin || !url) return;
   const entry = {
@@ -159,6 +160,7 @@ function requestStarted(state, event) {
 
 function requestFailed(state, event) {
   const request = finish(state, event.requestId, event.timestamp);
+  if (request?.entry.details?.responseBody) request.entry.details.responseBody = unavailableBody('request failed');
   if (request)
     request.entry.failed = event.canceled ? 'canceled' : clip(String(event.errorText ?? 'failed'), maxUrlLength);
 }
@@ -219,9 +221,10 @@ async function enableNetworkDetails(state) {
   return state.enablingDetails;
 }
 
-async function attachNetworkChild(state, sessionId) {
+async function attachNetworkChild(state, { sessionId, targetInfo }) {
   const send = (method, params) => state.lease.send(method, params, sessionId);
   state.childTargets.set(sessionId, {
+    targetUrl: targetInfo?.url,
     network: state.network,
     requests: new Map(),
     detailed: true,
@@ -240,7 +243,7 @@ function trackDebuggerEvent(state, { sessionId }, { method, params }) {
   const target = sessionId ? state.childTargets.get(sessionId) : state;
   if (!target) return;
   if (method === 'Target.attachedToTarget' && state.detailed) {
-    void attachNetworkChild(state, params.sessionId);
+    void attachNetworkChild(state, params);
   } else if (method === 'Target.detachedFromTarget') {
     state.childTargets.delete(params.sessionId);
   } else if (Object.hasOwn(networkHandlers, method)) {
@@ -250,11 +253,12 @@ function trackDebuggerEvent(state, { sessionId }, { method, params }) {
   }
 }
 
-function cleanupLog(state, { send, shared }) {
+function cleanupLog(state, { send, shared, hasActiveLease }) {
   if (!shared) return;
+  const idle = !hasActiveLease('operation');
   return Promise.all([
-    state.enablingRuntime && send('Runtime.disable'),
-    state.enablingNetwork && send('Network.disable'),
+    idle && state.enablingRuntime && send('Runtime.disable'),
+    idle && state.enablingNetwork && send('Network.disable'),
     state.detailed && send('Target.setAutoAttach', { ...autoAttach, autoAttach: false }),
     state.enablingRuntime && releaseConsoleObjects({ send }),
   ]);
@@ -305,10 +309,10 @@ async function startLog(api, logs, { target, now }) {
       cleanup: (session) => cleanupLog(state, session),
     });
     state.lease.check();
-    logs.set(tabId, state);
     api.debugger.onEvent.addListener(listener);
     await Promise.race([enableLog(state, target), cancelled.promise]);
     state.lease.check();
+    logs.set(tabId, state);
     return trackingResult(state);
   } catch (error) {
     await state.lease?.close();
@@ -331,10 +335,24 @@ function readLog(state, query) {
 export function createPageLog(api, options = {}) {
   const { now = Date.now } = options;
   const logs = new Map();
+  const starting = new Map();
   return {
-    start: (target) => startLog(api, logs, { target, now }),
+    async start(target) {
+      const { tabId, signal } = target;
+      signal?.throwIfAborted();
+      if (!starting.has(tabId)) {
+        starting.set(
+          tabId,
+          startLog(api, logs, { target, now }).finally(() => starting.delete(tabId)),
+        );
+      }
+      const result = await starting.get(tabId);
+      signal?.throwIfAborted();
+      return result;
+    },
     read: (tabId, query) => readLog(logs.get(tabId), query),
     async stop(tabId) {
+      if (starting.has(tabId)) await starting.get(tabId);
       await logs.get(tabId)?.lease.close();
     },
     tracking: (tabId) => logs.has(tabId),

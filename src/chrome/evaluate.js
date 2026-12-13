@@ -131,23 +131,28 @@ export async function evaluateInPage(api, target) {
   const { tabId, signal, expression, getFrames } = target;
   const verify = () => verifyDocument(getFrames, target);
   await verify();
-  const state = { enablingRuntime: false, running: false };
+  const state = { enablingRuntime: false, running: false, evaluating: false };
   const cleanup = async ({ send, shared, hasActiveLease }) => {
     try {
       // Chrome terminates the renderer's current script, so only send this while our evaluation is pending.
       if (state.running) await send('Runtime.terminateExecution');
     } finally {
+      if (shared && state.evaluating) await releaseObjects(send);
       if (state.enablingRuntime && shared && !hasActiveLease('log')) await send('Runtime.disable');
     }
   };
   try {
     return await withDebugger(api, { tabId, signal, kind: 'operation', cleanup }, async ({ send }) => {
       const uniqueContextId = await verifiedContext(api.debugger.onEvent, { tabId, verify, state }, send);
+      state.evaluating = true;
       try {
         const outcome = describeOutcome(await evaluateRequestedScript(send, { expression, uniqueContextId }, state));
         return { ...outcome, ...(await pageChanged(verify)) };
       } finally {
-        await releaseObjects(send);
+        if (!signal?.aborted) {
+          state.evaluating = false;
+          await releaseObjects(send);
+        }
       }
     });
   } finally {
