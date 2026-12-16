@@ -259,7 +259,7 @@ test('an unanswered field write returns an uncertain receipt when a dialog may b
   assert.equal(timers.size, 0, 'the fired bound was cleared');
 });
 
-test('cancelling a form fill frees the field write and reports an uncertain entry', async (t) => {
+test('cancelling a form fill frees the field write and reports an interruption, not a dialog timeout', async (t) => {
   const { browser, call, timers } = await controllerFixture(t);
   browser.fillField = () => new Promise(() => {});
   const abort = new AbortController();
@@ -269,17 +269,60 @@ test('cancelling a form fill frees the field write and reports an uncertain entr
   assert.deepEqual(await pending, {
     tabId,
     complete: false,
+    entries: [
+      { field: 1, dispatched: 'unknown', error: 'Form entry was interrupted. Inspect the field before continuing.' },
+    ],
+  });
+  assert.equal(timers.size, 0, 'the field bound was cleared after cancellation');
+});
+
+test('an unanswered scope check after the write is bounded and reports an uncertain entry', async (t) => {
+  const { browser, call, timers } = await controllerFixture(t);
+  const frames = browser.frames;
+  let reads = 0;
+  browser.frames = (id) => (++reads >= 4 ? new Promise(() => {}) : frames(id));
+  browser.fillField = async () => ({ dispatched: true, verified: true });
+  const pending = call('browser_form_fill', { fields: [{ label: 'First', value: 'a' }] });
+  await setImmediate();
+  const timer = [...timers.keys()].find(({ delay }) => delay === 10_000);
+  assert.ok(timer, 'the post-write scope check was not bounded');
+  timers.get(timer)();
+  assert.deepEqual(await pending, {
+    tabId,
+    complete: false,
     requiresDialog: true,
     entries: [
       {
         field: 1,
         dispatched: 'unknown',
-        error: 'Form entry was interrupted. Inspect the field before continuing.',
+        error: 'The field did not answer. A dialog may be open; inspect the field before continuing.',
         errorDetails: { code: 'TIMEOUT', retryable: false },
       },
     ],
   });
-  assert.equal(timers.size, 0, 'the field bound was cleared after cancellation');
+  assert.equal(timers.size, 0, 'the fired bound was cleared');
+});
+
+test('a dialog opening during the post-write scope check interrupts the fill', async (t) => {
+  let open;
+  const opening = {
+    result: new Promise((resolve) => {
+      open = resolve;
+    }),
+    close() {},
+  };
+  const dialogs = { observed: () => undefined, opening: () => opening };
+  const { browser, call } = await controllerFixture(t, { dialogs });
+  const frames = browser.frames;
+  let reads = 0;
+  browser.frames = (id) => (++reads >= 4 ? new Promise(() => {}) : frames(id));
+  browser.fillField = async () => ({ dispatched: true, verified: true });
+  const pending = call('browser_form_fill', { fields: [{ label: 'First', value: 'a' }] });
+  await setImmediate();
+  open();
+  const result = await pending;
+  assert.equal(result.requiresDialog, true, 'report the dialog interruption after the write');
+  assert.match(result.entries[0].error, /dialog opened/);
 });
 
 test('typed form failures preserve page recovery details', async (t) => {

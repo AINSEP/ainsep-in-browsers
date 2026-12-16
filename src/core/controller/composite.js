@@ -4,7 +4,7 @@ import { actionNames } from './actions.js';
 import { assertNoObservedDialog, documentScope, frameScope } from './scopes.js';
 
 const encoder = new TextEncoder();
-// A modal dialog blocks the renderer until it closes, so bound a field write that may be stuck behind one.
+// A modal dialog blocks the renderer until it closes, so bound a field write and its scope check together.
 const fillResponseMs = 10_000;
 
 /** @param {{signal?: AbortSignal, checkpoint?: Function, continueOnError?: boolean}} [options] */
@@ -134,6 +134,7 @@ export async function fillFields(context, owner, { input, signal, checkpoint }) 
     checkpoint?.(entries.length, entry);
     // A dialog or an interrupted write can block the next document lookup too.
     if (requiresDialog) return { tabId, complete: false, requiresDialog: true, entries };
+    if (signal?.aborted) return { tabId, complete: false, entries };
   }
   return { tabId, complete: entries.every(({ verified }) => verified), entries };
 }
@@ -145,6 +146,8 @@ async function fillField(context, owner, { field, main, refs, signal }) {
   if (field.ref && !entry)
     return { dispatched: false, error: 'Stale or unknown form reference.', errorDetails: toolFailures.staleRef };
   let dispatched = false;
+  // One dialog opening covers both the write and the scope check that follows it.
+  const opening = context.dialogs?.opening(tabId);
   try {
     // A dialog from the previous field can also stall the next document lookup.
     assertNoObservedDialog(context.dialogs, tabId);
@@ -153,21 +156,28 @@ async function fillField(context, owner, { field, main, refs, signal }) {
       ? await frameScope(context, owner, { tabId, target: entry, preparedScope: main })
       : main;
     assertNoObservedDialog(context.dialogs, tabId);
-    dispatched = true;
-    const result = await dispatchField(context, {
-      tabId,
-      documentId: entry?.documentId ?? scope.documentId,
-      field: { ...field, origin: scope.origin },
+    return await boundedFieldWork(context, {
+      opening,
       signal,
+      run: async () => {
+        dispatched = true;
+        const result = await context.browser.fillField(tabId, entry?.documentId ?? scope.documentId, {
+          ...field,
+          origin: scope.origin,
+        });
+        await scope.check();
+        return result;
+      },
     });
-    await scope.check();
-    return result;
   } catch (error) {
+    const failure = signal?.aborted ? cancelledWrite() : annotateTabFailure(error, state);
     return {
       dispatched: dispatched && error.name !== 'PageOperationError' ? 'unknown' : false,
-      ...(error.requiresDialog && { requiresDialog: true }),
-      ...toolErrorFields(annotateTabFailure(error, state)),
+      ...(failure.requiresDialog && { requiresDialog: true }),
+      ...toolErrorFields(failure),
     };
+  } finally {
+    opening?.close();
   }
 }
 
@@ -183,10 +193,18 @@ function interruptedWrite(message) {
   return Object.assign(new Error(message), { failure: toolFailures.timeout, requiresDialog: true });
 }
 
+function cancelledWrite() {
+  return new Error('Form entry was interrupted. Inspect the field before continuing.');
+}
+
+function stalledField() {
+  return interruptedWrite('The field did not answer. A dialog may be open; inspect the field before continuing.');
+}
+
 function abortRace(signal) {
   let listener;
   const promise = new Promise((_, reject) => {
-    listener = () => reject(interruptedWrite('Form entry was interrupted. Inspect the field before continuing.'));
+    listener = () => reject(cancelledWrite());
     signal.addEventListener('abort', listener, { once: true });
   });
   return { promise, close: () => signal.removeEventListener('abort', listener) };
@@ -198,25 +216,24 @@ function dialogRace(opening) {
   });
 }
 
-async function dispatchField(context, { tabId, documentId, field, signal }) {
-  const { dialogs, browser, setTimer, clearTimer } = context;
+async function boundedFieldWork(context, { opening, signal, run }) {
+  const { setTimer, clearTimer } = context;
   signal?.throwIfAborted();
-  const opening = dialogs?.opening(tabId);
   const aborted = signal && abortRace(signal);
   let timer;
   try {
-    const sent = browser.fillField(tabId, documentId, field);
-    const stalled = interruptedWrite(
-      'The field did not answer. A dialog may be open; inspect the field before continuing.',
-    );
-    const bounded = new Promise((_, reject) => {
-      timer = setTimer(() => reject(stalled), fillResponseMs);
+    const work = run();
+    const deadline = new Promise((_, reject) => {
+      timer = setTimer(() => reject(stalledField()), fillResponseMs);
     });
-    const races = [sent, bounded, ...(aborted ? [aborted.promise] : []), ...(opening ? [dialogRace(opening)] : [])];
-    return await Promise.race(races);
+    return await Promise.race([
+      work,
+      deadline,
+      ...(aborted ? [aborted.promise] : []),
+      ...(opening ? [dialogRace(opening)] : []),
+    ]);
   } finally {
     clearTimer(timer);
     aborted?.close();
-    opening?.close();
   }
 }

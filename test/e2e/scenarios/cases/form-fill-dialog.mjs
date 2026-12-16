@@ -32,7 +32,7 @@ async function watchedFill(session, tabId) {
 }
 
 async function unobservedFill(session, tabId) {
-  const { mcp, fixture } = session;
+  const { mcp } = session;
   const args = { tabId, fields: [{ label: 'Unwatched', value: 'second' }] };
   let timer;
   try {
@@ -54,10 +54,9 @@ async function unobservedFill(session, tabId) {
   } finally {
     clearTimeout(timer);
   }
-  await assertOutcome(mcp, { name: 'browser_list_tabs', args: {} }, ({ tabs }) => {
-    const shared = tabs.find(({ tabId: id }) => id === tabId);
-    assert.ok(shared, 'The tab claim was not freed after the blocked write.');
-    assert.equal(shared.url, fixture.url('/form-dialog'));
+  // Focusing claims the tab exclusively, so it fails if the blocked write kept its claim.
+  await assertOutcome(mcp, { name: 'browser_tab', args: { tabId, action: 'focus' } }, (receipt) => {
+    assert.deepEqual(receipt, { tabId, focused: true }, 'The tab claim was not freed after the blocked write.');
   });
 }
 
