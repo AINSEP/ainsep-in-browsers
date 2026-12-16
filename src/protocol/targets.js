@@ -8,6 +8,9 @@ export const browserTargets = {
 
 export const browserTargetNames = Object.keys(browserTargets);
 
+// The Firefox add-on ID is part of the registered native host identity, so code copies must agree with the manifest.
+export const firefoxAddonId = 'ainsep-in-firefox@ainsep.local';
+
 export function validateProfileAlias(value = '') {
   if (value === '') return value;
   if (value === 'default')

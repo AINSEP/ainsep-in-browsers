@@ -5,17 +5,6 @@ const capabilities = {
   chrome: { nativeHostName },
   firefox: {
     nativeHostName: 'com.ainsep.firefox',
-    toolNames: new Set([
-      'browser_request_tab', 'browser_open', 'browser_list_tabs', 'browser_release_tab', 'browser_chat_inbox', 'browser_chat_reply', 'browser_snapshot', 'browser_element',
-      'browser_find', 'browser_wait', 'browser_click', 'browser_type', 'browser_press', 'browser_scroll',
-      'browser_select', 'browser_check', 'browser_navigate', 'browser_history', 'browser_tab', 'browser_batch',
-      'browser_list_attachments', 'browser_upload', 'browser_download', 'browser_handoff', 'browser_verify',
-      'browser_page_metrics', 'browser_fill_form', 'browser_form_fill', 'browser_diagnostics', 'browser_extract', 'browser_page_text', 'browser_resize',
-      'browser_evaluate', 'browser_console', 'browser_network',
-      'browser_read_page',
-      'browser_screenshot', 'browser_pointer', 'browser_hover', 'browser_drag', 'browser_pdf', 'browser_keyboard',
-      'browser_mouse', 'browser_shortcuts', 'list_connected_browsers', 'select_browser', 'switch_browser',
-    ]),
     unavailableTools: {
       // WebExtensions have no interface for observing or responding to native page dialogs.
       browser_dialog: 'This tool is unavailable in Firefox. Handle native JavaScript dialogs in the browser.',
@@ -68,6 +57,8 @@ const capabilities = {
   },
 };
 
+export const platformNames = Object.keys(capabilities);
+
 export function browserPlatform(value = 'chrome') {
   if (typeof value !== 'string' || !Object.hasOwn(capabilities, value)) throw new Error('Choose chrome or firefox.');
   return value;
@@ -77,8 +68,12 @@ export function platformNativeHostName(platform) {
   return capabilities[browserPlatform(platform)].nativeHostName;
 }
 
-function applyToolOverrides(tool, { toolNames, toolOverrides }) {
-  const overrides = toolOverrides[tool.name];
+function advertisedTools(profile) {
+  return tools.filter(({ name }) => !profile.unavailableTools?.[name]);
+}
+
+function applyToolOverrides(tool, { toolOverrides }, toolNames) {
+  const overrides = toolOverrides?.[tool.name];
   if (!overrides) return tool;
   const { description, filterBatchSteps } = overrides;
   const copy = structuredClone(tool);
@@ -92,16 +87,16 @@ function applyToolOverrides(tool, { toolNames, toolOverrides }) {
 
 export function platformTools(platform = 'chrome') {
   const profile = capabilities[browserPlatform(platform)];
-  if (!profile.toolNames) return tools;
-  return tools.filter(({ name }) => profile.toolNames.has(name)).map((tool) => applyToolOverrides(tool, profile));
+  const advertised = advertisedTools(profile);
+  const toolNames = new Set(advertised.map(({ name }) => name));
+  return advertised.map((tool) => applyToolOverrides(tool, profile, toolNames));
 }
 
 export function validatePlatformCall(platform, name, input) {
   const profile = capabilities[browserPlatform(platform)];
-  if (Object.hasOwn(profile.unavailableTools ?? {},name)) throw new Error(profile.unavailableTools[name]);
+  if (Object.hasOwn(profile.unavailableTools ?? {}, name)) throw new Error(profile.unavailableTools[name]);
   const args = validateCall(name, input);
-  if (!profile.toolNames) return args;
-  const overrides = profile.toolOverrides[name];
+  const overrides = profile.toolOverrides?.[name];
   if (overrides?.filterBatchSteps) {
     for (const step of args.steps) validatePlatformCall(platform, step.name, step.arguments);
   }
@@ -119,6 +114,11 @@ export function callWorkUnits(name, args) {
 export const chatTools = new Set(['browser_chat_inbox', 'browser_chat_reply']);
 
 export const companionTools = new Set(['list_connected_browsers', 'select_browser', 'switch_browser']);
+
+// These tools run in the MCP process or the sidebar, so the sidebar model never sees them.
+export const mcpOnlyTools = new Set([...companionTools, ...chatTools, 'browser_request_tab', 'browser_release_tab']);
+
+export const browserSelectionError = 'Browser selection belongs to the MCP session.';
 
 export function capabilityProfile(platform) {
   const name = browserPlatform(platform);

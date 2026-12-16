@@ -16,6 +16,7 @@ import {
   targetPlatform,
 } from '../../../src/companion/registration/targets.mjs';
 import { encodeMessage, readMessages } from '../../../src/companion/wire.mjs';
+import { firefoxAddonId } from '../../../src/protocol/targets.js';
 
 const extensionId = 'a'.repeat(32);
 const origin = `chrome-extension://${extensionId}/`;
@@ -318,4 +319,17 @@ test('installing through the compatibility entry writes the canonical CLI path',
   assert.match(await readFile(expected.launcher, 'utf8'), /bridge-\d+\/src\/companion\/ainsep\.mjs/);
   assert.deepEqual(JSON.parse(await readFile(expected.manifest, 'utf8')), expected.config);
   assert.equal(result.stdout.split('Registered AINSEP').length, 2);
+});
+
+test('the Firefox add-on ID agrees across the manifest, panel command and CLI default', async () => {
+  const manifestUrl = new URL('../../../src/firefox/manifest.json', import.meta.url);
+  const manifest = JSON.parse(await readFile(manifestUrl, 'utf8'));
+  assert.equal(manifest.browser_specific_settings.gecko.id, firefoxAddonId);
+  const panel = await readFile(new URL('../../../src/firefox/panel.html', import.meta.url), 'utf8');
+  assert.equal(panel.includes(`install ${firefoxAddonId} --browser firefox`), true);
+  const dryRun = spawnSync(process.execPath, [entry, 'install', '--browser', 'firefox', '--dry-run'], {
+    encoding: 'utf8',
+  });
+  assert.equal(dryRun.status, 0, dryRun.stderr);
+  assert.deepEqual(JSON.parse(dryRun.stdout).config.allowed_extensions, [firefoxAddonId]);
 });

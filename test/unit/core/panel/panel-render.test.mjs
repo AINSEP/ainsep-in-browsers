@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readElements, renderStatus, renderTab } from '../../../../src/core/panel/panel-render.js';
+import { validateProfileAlias } from '../../../../src/protocol/profile.js';
 import { panelDom } from '../../../fixtures/panel-dom.mjs';
 
 async function fixture(t) {
@@ -159,4 +160,20 @@ test('review actions remain available when an approval has no preview', async (t
   renderTab({ requests: [], approvals, panel: 'sidebar' }, controls);
   assert.equal($('reviews').querySelectorAll('button').length, 2);
   assert.equal($('reviews').querySelector('figure'), null);
+});
+
+test('both panel inputs enforce the protocol profile alias boundaries', async (t) => {
+  const longest = `a${'0'.repeat(22)}_`;
+  assert.equal(validateProfileAlias(longest), longest);
+  assert.throws(() => validateProfileAlias(`${longest}0`));
+  assert.throws(() => validateProfileAlias('2work'));
+  for (const browser of ['chrome', 'firefox']) {
+    const { node } = await panelDom(t, browser);
+    const field = node('companion-profile');
+    const pattern = new RegExp(`^(?:${field.getAttribute('pattern')})$`);
+    assert.equal(field.getAttribute('maxlength'), String(longest.length), browser);
+    assert.equal(pattern.test(longest), true, browser);
+    assert.equal(pattern.test(`${longest}0`), false, browser);
+    assert.equal(pattern.test('2work'), false, browser);
+  }
 });
