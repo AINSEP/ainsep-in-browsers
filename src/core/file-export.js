@@ -42,6 +42,156 @@ export function appendFileBytes(chunks, bytes, total) {
   return size;
 }
 
+/**
+ * Reusable files for one session. A completed download, a selected attachment or a running export has a
+ * portable ID, metadata and, once complete, its bytes. Entries are owned by their session and are never
+ * looked up by name, so identical filenames in concurrent sessions stay separate.
+ */
+export function createArtifacts({ newId = () => crypto.randomUUID(), now = Date.now } = {}) {
+  const entries = new Map();
+
+  function add(owner, file) {
+    const entry = { id: newId(), owner, createdAt: now(), state: 'complete', ...file };
+    entries.set(entry.id, entry);
+    return entry;
+  }
+
+  function update(id, change) {
+    const entry = entries.get(id);
+    if (entry) Object.assign(entry, change);
+    return entry;
+  }
+
+  function get(owner, id) {
+    const entry = entries.get(id);
+    return entry?.owner === owner ? entry : undefined;
+  }
+
+  function list(owner) {
+    return [...entries.values()]
+      .filter((entry) => entry.owner === owner)
+      .map(artifactDetails)
+      .reverse();
+  }
+
+  function dropWhere(owner, matches) {
+    for (const [id, entry] of entries) if (entry.owner === owner && matches(entry)) entries.delete(id);
+  }
+
+  return {
+    add,
+    update,
+    get,
+    list,
+    dropWhere,
+    dropOwner: (owner) => dropWhere(owner, () => true),
+    clear: () => entries.clear(),
+  };
+}
+
+export function artifactDetails(entry) {
+  const details = { ...entry };
+  delete details.owner;
+  delete details.chunks;
+  delete details.data;
+  return details;
+}
+
+function joinChunks(chunks) {
+  const bytes = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.length, 0));
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return bytes;
+}
+
+export function artifactBytes({ chunks, data }) {
+  if (chunks) return joinChunks(chunks);
+  return Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
+}
+
+export function artifactText(entry) {
+  return new TextDecoder().decode(artifactBytes(entry));
+}
+
+export function artifactFile(entry) {
+  return { name: entry.name, mimeType: entry.mimeType, data: entry.data ?? base64Text(entry.chunks) };
+}
+
+function base64Text(chunks) {
+  const bytes = joinChunks(chunks);
+  let binary = '';
+  // Build the binary string in blocks so a large file does not overflow the argument limit.
+  for (let index = 0; index < bytes.length; index += 8192)
+    binary += String.fromCharCode(...bytes.subarray(index, index + 8192));
+  return btoa(binary);
+}
+
+export function requireUsableArtifact(entry, id) {
+  if (!entry) throw new Error(`Artifact ${id} is not available in this session.`);
+  if (entry.state === 'pending') throw new Error(`Artifact ${id} is still being saved.`);
+  if (entry.state === 'cancelled') throw new Error(`Artifact ${id} was cancelled and has no content.`);
+  if (entry.state === 'unknown')
+    throw new Error(`Artifact ${id} may not have completed. Check the page or downloads before retrying.`);
+  if (entry.state !== 'complete') throw new Error(`Artifact ${id} could not be saved.`);
+  return entry;
+}
+
+export function formatResults(text, format) {
+  if (format === 'text') return text;
+  const rows = resultRows(text);
+  if (!rows)
+    throw new Error(`The artifact does not contain table rows to write as ${format === 'csv' ? 'CSV' : 'Markdown'}.`);
+  return format === 'csv' ? csvText(rows) : markdownText(rows);
+}
+
+function resultRows(text) {
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(value) || !value.length) return undefined;
+  if (value.every(Array.isArray)) return value;
+  if (!value.every(isRecord)) return undefined;
+  return recordRows(value);
+}
+
+function isRecord(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function recordRows(records) {
+  const columns = [...new Set(records.flatMap((record) => Object.keys(record)))];
+  return [columns, ...records.map((record) => columns.map((column) => record[column]))];
+}
+
+function cell(value) {
+  if (value === undefined || value === null) return '';
+  return typeof value === 'object' ? JSON.stringify(value) : String(value);
+}
+
+function csvText(rows) {
+  return rows.map((row) => row.map(csvCell).join(',')).join('\n');
+}
+
+function csvCell(value) {
+  const text = cell(value);
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+function markdownText([header, ...rows]) {
+  return [header, header.map(() => '---'), ...rows].map(markdownRow).join('\n');
+}
+
+function markdownRow(row) {
+  const cells = row.map((value) => cell(value).replaceAll('|', '\\|').replaceAll(/\r?\n/g, ' '));
+  return `| ${cells.join(' | ')} |`;
+}
+
 async function readResponse(response, signal) {
   if (!response.body) throw new Error('The page returned no downloadable file.');
   const length = Number(response.headers.get('content-length'));
@@ -170,13 +320,27 @@ export function createFileExports(
       await file.revoke();
       throw error;
     }
+    const artifactId = scope.artifact?.started({ filename, mimeType, downloadId });
     const completion = track(downloadId, file.revoke);
-    if (scope.startOnly) return { downloadId, started: true };
-    return withCompletionDeadline(finishDownload(downloadId, completion, downloads), downloadId, {
-      signal: scope.signal,
-      setTimer,
-      clearTimer,
-    });
+    if (scope.startOnly) {
+      void finishDownload(downloadId, completion, downloads).then(
+        (receipt) => scope.artifact?.completed(artifactId, { ...receipt, chunks, mimeType }),
+        (error) => scope.artifact?.failed(artifactId, error),
+      );
+      return { downloadId, started: true, ...(artifactId && { fileId: artifactId }) };
+    }
+    try {
+      const receipt = await withCompletionDeadline(finishDownload(downloadId, completion, downloads), downloadId, {
+        signal: scope.signal,
+        setTimer,
+        clearTimer,
+      });
+      scope.artifact?.completed(artifactId, { ...receipt, chunks, mimeType });
+      return { ...receipt, ...(artifactId && { fileId: artifactId }) };
+    } catch (error) {
+      scope.artifact?.failed(artifactId, error);
+      throw error;
+    }
   }
 
   return {

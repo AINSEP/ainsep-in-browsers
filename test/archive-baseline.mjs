@@ -56,6 +56,8 @@ const sharedAdditions = [
   'core/controller/sites.js',
   // Added for uploads from local paths and screenshots.
   'core/controller/upload-sources.js',
+  // Added for reusable file artifacts.
+  'core/controller/artifacts.js',
   // Added for the accessibility tree read.
   'core/controller/tree.js',
   'core/frame-chain.js',

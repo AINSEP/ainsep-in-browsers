@@ -61,7 +61,7 @@ The portable ZIP contains the unpacked packages under `apps/chrome-extension/` a
 
 If you previously installed from `apps/chrome-native-host/ainsep.mjs`, re-run `install` from `src/companion/ainsep.mjs` and switch your MCP client to companion discovery. The old entry keeps existing launchers working for one release.
 
-Chrome advertises 49 MCP tools. Firefox advertises 47 MCP tools. The packaged smoke tests exercise agent-opened tabs, prompt-free clicks, cross-site history, stale references, reconnect, and Stop.
+Chrome advertises 50 MCP tools. Firefox advertises 48 MCP tools. The packaged smoke tests exercise agent-opened tabs, prompt-free clicks, cross-site history, stale references, reconnect, and Stop.
 
 In the earlier 0.6.0 live run with a regular Chrome 158 profile and the native companion, a local MCP client discovered 32 tools. The client shared a loopback fixture, read its button, verified that Chrome delivered a trusted click after sidebar approval, and released the tab. The first share request appeared after one sidebar reopen.
 
@@ -79,7 +79,7 @@ In the earlier 0.6.0 live run with a regular Chrome 158 profile and the native c
 | Multiple sites and profiles | Open a background tab with `browser_open` or open a child with `browser_tab`. Shared tabs retain ownership across origins and navigation invalidates references. Use `list_connected_browsers` and `select_browser` or `switch_browser` to route one MCP session among connected profile aliases. |
 | Screenshots and recordings | Chrome captures masked viewport, regional, element, and stable full-page images. The sidebar and `browser_record` export masked WebM and GIF clips with optional pointer, click and caption overlays. Clips can follow navigation on the recording's site. |
 | Login and verification handoff | Use `browser_handoff` to pause and wait for **Continue** or a detected signed-in page. The sidebar also has **Take over**. Pause and resume a whole task with `browser_handoff` actions `pause_task` and `resume_task`. |
-| Files and diagnostics | Upload staged attachments or companion-local files on Chrome and Firefox. Chrome can also attach a masked viewport screenshot. Both browsers save files from HTTP(S) URLs and export PDFs. Firefox opens its save dialog. Both browsers sample console and network counts with `browser_diagnostics`. Chrome detail can include source positions. |
+| Files and diagnostics | Upload staged attachments or companion-local files on Chrome and Firefox. Chrome can also attach a masked viewport screenshot. Both browsers save files from HTTP(S) URLs and export PDFs; completed saves and staged attachments become reusable artifacts with portable IDs. Firefox opens its save dialog. Both browsers sample console and network counts with `browser_diagnostics`. Chrome detail can include source positions. |
 | Workflows | Use **Shortcuts and workflows** or `browser_shortcuts` to manage saved prompts, replay workflows, and see their latest recorded outcomes. Saved items grow to the browser storage quota. Scheduled page checks are read-only. |
 | Developer tooling | Inspect aggregate browser timing and resource categories. Chrome and Firefox evaluate JavaScript in the shared page and read console messages, uncaught exceptions, and network request metadata. Use `browser_network` with `detail: true` for redacted headers and available structured bodies across origins. |
 
@@ -94,6 +94,7 @@ The sidebar is always dark. Give instructions in your MCP client while sidebar C
 | `browser_wait` | Wait with `timeoutMs` for text, ref or selector states, navigation commit, a tracked download, or network idle. For `navigation_committed`, pass a destination URL or wait for a new top-level document. |
 | `browser_tab` | Open, focus or close a shared tab. Use `list_popups` with the shared opener's `tabId`, then `adopt_popup` with the opener's `tabId` and the selected `popupTabId`. Use the adopted `tabId` to interact with or close that target. |
 | `browser_download` | Save a file and verify its local path and size. Set `startOnly` to receive a `downloadId` when saving starts, then pass it with the same `tabId` to `browser_wait` with `until: "download_complete"`. |
+| `browser_artifact` | List or read completed downloads and selected attachments by their portable ID, as text, CSV or Markdown. Pass an ID to `browser_upload` to reuse the file. |
 
 Common browser tool errors include a stable `code` and a `retryable` flag in MCP `structuredContent`, alongside the existing text. Refresh the ref for `STALE_REF`, inspect the page for `NAVIGATION_CHANGED` or `TIMEOUT`, restore sharing for `NO_ACCESS`, and select another tab for `TAB_CLOSED`. Batch and form receipts with a classified failure carry the same metadata in `errorDetails`.
 

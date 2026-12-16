@@ -17,7 +17,8 @@ const annotations = (readOnlyHint) => ({
 export const nativeHostName = 'com.ainsep.browser';
 // Bridge 13 adds sidebar chat, MCP client names and click navigation receipts.
 // Bridge 15 returns completed download and Chrome PDF paths and sizes.
-export const bridgeVersion = 18;
+// Bridge 19 adds reusable file artifacts and their portable receipt IDs.
+export const bridgeVersion = 19;
 export const ainsepVersion = '0.7.0';
 // Leave room for screenshot metadata and the MCP envelope in the shared message budget.
 export const maxImageBytes = 128_000;
@@ -171,13 +172,20 @@ export const tools = [
   },
   {
     name: 'browser_upload',
-    description: 'Set files on a file input from the latest snapshot. Give exactly one source: fileIds from browser_list_attachments, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab\'s current viewport. The website controls when the upload starts.',
+    description: 'Set files on a file input from the latest snapshot. Give exactly one source: fileIds from browser_list_attachments or browser_artifact, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab\'s current viewport. The website controls when the upload starts.',
     inputSchema: body({ tabId, ref, fileIds: { type: 'array', items: id, minItems: 1, uniqueItems: true },
       paths: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1,
         description: 'Absolute paths of local files that the companion reads and sends to the browser.' },
       screenshot: { type: 'boolean', description: 'Attach an image of the current viewport of this tab. Needs a browser with tab capture.' } },
     ['tabId', 'ref']),
     annotations: annotations(false),
+  },
+  {
+    name: 'browser_artifact',
+    description: 'List or read files saved by this session: completed downloads and selected attachments. Each artifact has a portable ID that browser_upload accepts in fileIds. Read returns bounded text, with CSV or Markdown output for table-like JSON results. Continue long results from nextOffset.',
+    inputSchema: body({ action: choice('list', 'read'), fileId: id, format: choice('text', 'csv', 'markdown'),
+      offset: pageTextOffset, maxChars: pageTextChars }, ['action']),
+    annotations: annotations(true),
   },
   {
     name: 'browser_screenshot',
@@ -543,6 +551,13 @@ const toolChecks = {
   browser_upload(input) {
     if ([input.fileIds, input.paths, input.screenshot].filter(Boolean).length !== 1) {
       throw new Error('Choose exactly one of fileIds, paths or screenshot.');
+    }
+  },
+  browser_artifact(input) {
+    if (input.action === 'list') {
+      if (Object.keys(input).length !== 1) throw new Error('List artifacts without an ID, format, offset or maxChars.');
+    } else if (!input.fileId) {
+      throw new Error('Read an artifact by its file ID.');
     }
   },
   browser_pointer(input) {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { basename, isAbsolute } from 'node:path';
 import { panelRequest } from '../../panel-request.mjs';
-import { downloadContent } from '../fixtures.mjs';
+import { downloadContent, downloadResults } from '../fixtures.mjs';
 import { firefoxPdfPath } from '../firefox-pdf.mjs';
 import { assertOutcome, elementRef, mainFrame } from './helpers.mjs';
 
@@ -63,6 +63,50 @@ async function checkAttachment(session, { tabId, page }) {
   });
 }
 
+async function checkArtifact(session, { tabId, page, url }) {
+  const { mcp } = session;
+  const saved = await assertOutcome(mcp, { name: 'browser_download', args: { tabId, url } }, (receipt) => {
+    assert.ok(receipt.fileId, 'A completed download returns an artifact ID.');
+    assert.equal(receipt.filename, basename(receipt.path));
+    assert.equal(receipt.bytes, Buffer.byteLength(downloadContent));
+    return receipt;
+  });
+  await assertOutcome(mcp, { name: 'browser_artifact', args: { action: 'list' } }, ({ artifacts }) => {
+    const artifact = artifacts.find(({ id }) => id === saved.fileId);
+    assert.ok(artifact, 'The artifact list contains the completed download.');
+    assert.deepEqual(
+      { name: artifact.name, bytes: artifact.bytes, source: artifact.source, state: artifact.state },
+      { name: saved.filename, bytes: saved.bytes, source: 'download', state: 'complete' },
+    );
+  });
+  await assertOutcome(mcp, { name: 'browser_artifact', args: { action: 'read', fileId: saved.fileId } }, ({ text }) => {
+    assert.equal(text, downloadContent);
+  });
+  const ref = elementRef(await mainFrame(session, tabId), 'Fixture upload');
+  await assertOutcome(mcp, { name: 'browser_upload', args: { tabId, ref, fileIds: [saved.fileId] } }, async () => {
+    const value = await page.evaluate(`(async () => {
+      const [file] = document.querySelector('input[type=file]').files;
+      return { name: file.name, text: await file.text() };
+    })()`);
+    assert.deepEqual(value, { name: saved.filename, text: downloadContent });
+  });
+}
+
+async function checkArtifactFormats(session, { tabId, url }) {
+  const { mcp } = session;
+  const saved = await assertOutcome(mcp, { name: 'browser_download', args: { tabId, url } }, (receipt) => receipt);
+  await assertOutcome(
+    mcp,
+    { name: 'browser_artifact', args: { action: 'read', fileId: saved.fileId, format: 'csv' } },
+    ({ text }) => assert.equal(text, 'name,size\nalpha,2\nbeta,1'),
+  );
+  await assertOutcome(
+    mcp,
+    { name: 'browser_artifact', args: { action: 'read', fileId: saved.fileId, format: 'markdown', maxChars: 1000 } },
+    ({ text }) => assert.equal(text, '| name | size |\n| --- | --- |\n| alpha | 2 |\n| beta | 1 |'),
+  );
+}
+
 export const coverageFiles = {
   id: 'coverage-files',
   title: 'Exercise fixture attachment, upload, collision-safe download and PDF export',
@@ -84,6 +128,8 @@ export const coverageFiles = {
       assert.ok(image.size > 0);
     });
     await checkDownloads(session, { tabId: tab.tabId, url: session.fixture.url('/fixture-download.txt') });
+    await checkArtifact(session, { ...tab, url: session.fixture.url('/fixture-download.txt') });
+    await checkArtifactFormats(session, { tabId: tab.tabId, url: session.fixture.url('/fixture-results.json') });
     await checkPdf(session, tab.tabId);
   },
 };
