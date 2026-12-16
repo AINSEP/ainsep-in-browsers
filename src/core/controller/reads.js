@@ -113,12 +113,12 @@ const findResults = 10;
 const winningMargin = 2;
 
 export async function find(context, owner, { input }) {
-  const { tabId, query, ref, frameId } = input;
+  const { tabId, query, ref, frameId, pattern } = input;
   const { browser, newId } = context;
   const main = await documentScope(context, owner, tabId);
   const registry = main.references();
   const { entry, target } = resolveReadTarget(registry, input);
-  const operation = { kind: 'rank-find', query };
+  const operation = pattern ? { kind: 'pattern-find', pattern } : { kind: 'rank-find', query };
   const read =
     ref || frameId !== undefined
       ? await findInScope(context, owner, {
@@ -129,13 +129,13 @@ export async function find(context, owner, { input }) {
         })
       : await findInFrames(browser, main, operation);
   await main.check();
-  const matches = read.matches.sort((a, b) => b.score - a.score).slice(0, findResults);
+  const matches = read.matches.sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, findResults);
   for (const { ref, frameId, label } of matches) {
     const frame = read.targets.find((candidate) => candidate.frameId === frameId);
     if (ref) registry.set(ref, { ...frame, label, stable: true });
   }
   const [first, second] = matches;
-  const best = first?.ref && first.score - (second?.score ?? 0) >= winningMargin ? first : undefined;
+  const best = !pattern && first?.ref && first.score - (second?.score ?? 0) >= winningMargin ? first : undefined;
   return { tabId, untrustedPageContent: true, matches, ...(best && { best }), omitted: read.omitted };
 }
 

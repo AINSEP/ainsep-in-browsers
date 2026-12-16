@@ -46,6 +46,15 @@ async function findControls(session) {
   const repeated = await mcp.call('browser_find', { tabId, query: 'sign in button' });
   assert.equal(repeated.matches.filter(({ ref }) => ref).length, 2);
   assert.equal(repeated.best, undefined);
+  const pattern = await mcp.call('browser_find', { tabId, pattern: 'Log\\s+in' });
+  assert.equal(pattern.matches.filter(({ ref }) => ref).length, 2);
+  for (const heading of ['Billing', 'Shipping'])
+    assert.ok(pattern.matches.some(({ context }) => context.includes(heading)), heading);
+  const framedPattern = await mcp.call('browser_find', { tabId, ref: framed.best.ref, pattern: 'Outside' });
+  assert.ok(framedPattern.matches.some(({ name }) => name === 'Outside frame action'));
+  const invalid = await mcp.callRaw('browser_find', { tabId, pattern: '(' });
+  assert.equal(invalid.isError, true);
+  assert.deepEqual(invalid.structuredContent, { code: 'INVALID_PATTERN', retryable: false });
   const match = await mcp.call('browser_find', { tabId, query: 'Find the shipping sign in button' });
   assert.equal(match.best.name, 'Log in');
   const { ref } = match.best;

@@ -492,3 +492,84 @@ test('form activation delivers one native checkbox change pair', (t) => {
   assert.equal(read({ kind: 'form-field', label: 'News', value: true }).verified, true);
   assert.deepEqual(events, ['click', 'input', 'change']);
 });
+
+test('tree reads can include viewport boxes for visible elements without exposing field values', (t) => {
+  const { get, read } = treePage(
+    t,
+    `<button id="go">Go</button><input id="pw" type="password" value="secret">
+    <span id="flat" aria-label="Flat">Flat</span><span id="zero" aria-label="Zero">Zero</span><p>Plain words</p>`,
+  );
+  get('go').getBoundingClientRect = () => ({ left: 10.125, top: 20.5, width: 30, height: 40 });
+  get('pw').getBoundingClientRect = () => ({ left: 5, top: 6, width: 100, height: 20 });
+  get('flat').getClientRects = () => [];
+  const flatten = (nodes) => nodes.flatMap((node) => [node, ...flatten(node.children ?? [])]);
+  const named = (result, name) => flatten(result.tree).find((node) => node.name === name);
+  const plain = read();
+  assert.equal(named(plain, 'Go').box, undefined, 'boxes are optional');
+  const boxed = read({ boxes: true });
+  assert.deepEqual(named(boxed, 'Go').box, { x: 10.13, y: 20.5, width: 30, height: 40 });
+  assert.equal(named(boxed, 'Flat').box, undefined, 'a hidden element has no box');
+  assert.equal(named(boxed, 'Zero').box, undefined, 'a zero-area element has no box');
+  assert.equal(flatten(boxed.tree).find((node) => node.role === 'text').box, undefined, 'text nodes have no box');
+  const password = flatten(boxed.tree).find((node) => node.box?.x === 5);
+  assert.deepEqual(password.box, { x: 5, y: 6, width: 100, height: 20 });
+  assert.equal(password.value, undefined, 'a sensitive field keeps its value hidden');
+});
+
+test('pattern find returns matching nodes and text with local context and skips sensitive content', (t) => {
+  const { get, read } = treePage(
+    t,
+    `<section aria-label="Orders"><h2>Order 42</h2><p>Item 42 ships</p>
+      <button>Repeat</button><button>Repeat</button></section>
+    <!-- a comment is not observation text -->
+    <p>Same words</p><p>Same words</p>
+    <div contenteditable="true" aria-label="Draft">Item 42 draft</div>
+    <label>Password <input type="password" value="Item 42 secret"></label>
+    <span style="display:none">Item 42 hidden</span>
+    <nav aria-label="One"><nav aria-label="Two"><nav aria-label="Three"><p>Deep item</p></nav></nav></nav>
+    <button id="ghost" aria-label="Ghost item">Ghost item</button>
+    <p>Other words</p>`,
+  );
+  get('ghost').getClientRects = () => [];
+  const found = read({ kind: 'pattern-find', pattern: 'Item\\s+4\\d', snapshotId: 'pattern' });
+  const values = found.matches.map(({ text, name }) => text ?? name);
+  assert.ok(values.includes('Item 42 ships'));
+  assert.ok(!values.some((value) => /secret|hidden|draft/.test(value)), 'never read private content');
+  assert.ok(found.matches.some(({ context }) => context.includes('Orders')));
+  assert.equal(
+    read({ kind: 'pattern-find', pattern: 'Deep item' }).matches[0].context,
+    'navigation One > navigation Two > navigation Three',
+    'keep the nearest three named ancestors',
+  );
+  assert.equal(read({ kind: 'pattern-find', pattern: 'Same' }).matches.length, 1, 'one match per distinct text');
+  assert.equal(
+    read({ kind: 'pattern-find', pattern: 'Order' }).matches[0].ref,
+    undefined,
+    'a non-actionable match has no ref',
+  );
+  const ghost = read({ kind: 'pattern-find', pattern: 'Ghost' }).matches[0];
+  assert.equal(ghost.name, 'Ghost item');
+  assert.equal(ghost.ref, undefined, 'an invisible control has no action ref');
+  assert.equal(read({ kind: 'pattern-find', pattern: 'Repeat' }).matches.length, 2, 'each matching control is a node');
+  assert.deepEqual(read({ kind: 'pattern-find', pattern: '(' }), { error: 'Invalid search pattern.' });
+  assert.match(read({ kind: 'pattern-find', pattern: 'Item', ref: 'missing' }).error, /no longer available/);
+});
+
+test('pattern find stops at the result limit and reports an incomplete scan', (t) => {
+  const items = Array.from({ length: 12 }, (_, index) => `<p>Item ${index}</p>`).join('');
+  const { read } = treePage(t, items);
+  const capped = read({ kind: 'pattern-find', pattern: 'Item' });
+  assert.equal(capped.matches.length, 10);
+  assert.equal(capped.omitted, true);
+  assert.deepEqual(read({ kind: 'pattern-find', pattern: 'Missing' }), { title: '', matches: [], omitted: false });
+});
+
+test('pattern find bounds the visited nodes and text nodes it scans', (t) => {
+  const { read } = treePage(t, `<p>${'<span>word</span>'.repeat(1801)}</p>`);
+  assert.equal(read({ kind: 'pattern-find', pattern: 'absent' }).omitted, true);
+});
+
+test('pattern find bounds very large element scans', (t) => {
+  const { read } = treePage(t, '<i></i>'.repeat(12_001));
+  assert.equal(read({ kind: 'pattern-find', pattern: 'absent' }).omitted, true);
+});

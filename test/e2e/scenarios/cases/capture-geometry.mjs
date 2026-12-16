@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { assertOutcome } from './helpers.mjs';
 import { toolContent } from '../mcp.mjs';
+import { fixtureButton } from '../fixtures.mjs';
 
 function jpegSize(bytes) {
   assert.equal(bytes.readUInt16BE(0), 0xffd8, 'Expected a JPEG start-of-image marker.');
@@ -76,6 +77,64 @@ async function capture(session, { tabId, page }, region) {
   );
 }
 
+function flattenTree(nodes) {
+  return nodes.flatMap((node) => [node, ...flattenTree(node.children ?? [])]);
+}
+
+async function readBoxedNodes(mcp, tabId, args = {}) {
+  const nodes = [];
+  let cursor;
+  do {
+    const page = await mcp.call('browser_read_page', { tabId, includeBoxes: true, ...args, ...(cursor && { cursor }) });
+    assert.equal(page.coordinateSpace, 'viewport-css', 'The tree did not name its coordinate space.');
+    nodes.push(...flattenTree(page.tree));
+    cursor = page.nextCursor;
+  } while (cursor);
+  return nodes;
+}
+
+function assertBox(actual, expected, label) {
+  assert.ok(actual, `${label} has no box.`);
+  for (const key of ['x', 'y', 'width', 'height']) {
+    assert.ok(Math.abs(actual[key] - expected[key]) <= 1, `${label} ${key}: ${actual[key]} vs ${expected[key]}`);
+  }
+}
+
+async function checkMainTreeBoxes(session, { tabId, page }) {
+  const box = await page.evaluate(`(() => {
+    const r = document.querySelector('#apply').getBoundingClientRect();
+    return { x: r.x, y: r.y, width: r.width, height: r.height };
+  })()`);
+  const button = (await readBoxedNodes(session.mcp, tabId)).find(({ name }) => name === fixtureButton);
+  assertBox(button?.box, box, 'the fixture button');
+  await page.evaluate('scrollTo(0, 120)');
+  const scrolled = (await readBoxedNodes(session.mcp, tabId)).find(({ name }) => name === fixtureButton);
+  assertBox(scrolled?.box, { ...box, y: box.y - 120 }, 'the scrolled fixture button');
+}
+
+async function checkFrameTreeBoxes(session) {
+  const { mcp } = session;
+  const { tabId, page } = await session.openFixture('/parity');
+  const outline = await mcp.call('browser_read_page', { tabId });
+  const frame = outline.frames?.find(({ url }) => url.endsWith('/local-frame'));
+  assert.ok(frame, 'The fixture local frame is missing.');
+  const button = (await readBoxedNodes(mcp, tabId, { frameId: frame.frameId }))
+    .find(({ name }) => name === 'Local frame action');
+  const expected = await page.evaluate(`(() => {
+    const owner = document.querySelector('iframe[src="/local-frame"]');
+    const own = owner.getBoundingClientRect();
+    const inner = owner.contentDocument.querySelector('button').getBoundingClientRect();
+    const style = getComputedStyle(owner);
+    return {
+      x: own.left + owner.clientLeft + (parseFloat(style.paddingLeft) || 0) + inner.left,
+      y: own.top + owner.clientTop + (parseFloat(style.paddingTop) || 0) + inner.top,
+      width: inner.width,
+      height: inner.height,
+    };
+  })()`);
+  assertBox(button?.box, expected, 'the framed button');
+}
+
 async function run(session) {
   const tab = await session.openFixture();
   // Keep the compositor painting the fixture while successive screenshot requests attach and detach.
@@ -92,6 +151,8 @@ async function run(session) {
     }
   }
   if (errors.length) throw new Error(errors.join('\n'));
+  await checkMainTreeBoxes(session, tab);
+  await checkFrameTreeBoxes(session);
 }
 
 export const captureGeometry = {

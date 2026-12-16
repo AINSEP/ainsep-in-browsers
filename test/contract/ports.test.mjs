@@ -103,6 +103,7 @@ test('both browser profiles publish the same stable tool error codes and retry g
       noAccess: { code: 'NO_ACCESS', retryable: false },
       timeout: { code: 'TIMEOUT', retryable: false },
       tabClosed: { code: 'TAB_CLOSED', retryable: false },
+      invalidPattern: { code: 'INVALID_PATTERN', retryable: false },
     });
   }
 });

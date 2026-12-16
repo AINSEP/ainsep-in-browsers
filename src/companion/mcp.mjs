@@ -136,7 +136,7 @@ async function callTool(id, params, { platform, profile, pending, state, connect
     const args = validatePlatformCall(platform, params?.name, params?.arguments);
     frame = encodeMessage({ type: 'call', id: call, name: params.name, args });
   } catch (failure) {
-    toolError(id, failure.message);
+    toolError(id, failure.message, readToolFailure(failure.failure));
     return;
   }
   const item = { id, channel: undefined };
