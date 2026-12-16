@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { setImmediate } from 'node:timers/promises';
 import { batch } from '../../../src/core/controller/composite.js';
 import { createController } from '../../../src/core/controller/index.js';
 
@@ -62,10 +61,11 @@ async function fixture(t, extraPorts = {}) {
     return state.currentRef;
   };
   async function approval() {
-    for (let attempt = 0; attempt < 50; attempt++) {
+    // A dispatched action may spend its short grace period waiting for a commit or child tab first.
+    for (let attempt = 0; attempt < 100; attempt++) {
       const prompt = control.stateFor(owner, tab).approvals[0];
       if (prompt) return prompt;
-      await setImmediate();
+      await new Promise((resolve) => setTimeout(resolve, 10));
     }
     assert.fail('The action did not request approval.');
   }

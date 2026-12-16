@@ -340,7 +340,7 @@ export async function movePointer(context, owner, { name, input: { tabId, ref, t
     throw new Error('Pointer action declined or cancelled.');
   await scope.check();
   signal?.throwIfAborted();
-  const navigation = watchClickNavigation(context, { tabId, action, role: start.role }, cancelSignal);
+  const navigation = watchClickNavigation(context, { tabId, action }, cancelSignal);
   const receipt = await pointerReceipt(nativeInput, navigation, {
     tabId,
     signal,

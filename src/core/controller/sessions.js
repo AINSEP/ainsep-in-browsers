@@ -267,8 +267,11 @@ export function tabChanged(context, tabId, change) {
   if (!state || !(change.url || change.status === 'loading')) return;
   // A provisional blank during a process swap invalidates references. A subsequent read checks the final URL.
   if (change.url && change.url !== 'about:blank') {
-    // Hash and pushState changes can update the tab URL without a new document commit.
-    noticeClickNavigation(context.clickNavigations, tabId, change.url);
+    // A commit reports its final URL through frameChanged. A loading tab update alone only proves a same-document change.
+    const sameDocument = sameDocumentUrl(state.committedUrl, change.url);
+    if (change.status !== 'loading' || sameDocument) {
+      noticeClickNavigation(context.clickNavigations, tabId, change.url);
+    }
     const url = webUrl(change.url);
     if (!url) {
       release(context, tabId);
@@ -282,6 +285,12 @@ export function tabChanged(context, tabId, change) {
   onInvalidated(tabId, 'navigating');
   cancelTabApprovals(context, tabId);
   onChange();
+}
+
+function sameDocumentUrl(previous, next) {
+  // Tab updates and committed URLs share the browser's serialization, so dropping the fragment recognizes a hash change.
+  const withoutHash = (value) => (value ?? '').split('#')[0];
+  return withoutHash(previous) === withoutHash(next);
 }
 
 export function frameChanged(context, { tabId, frameId, documentId, url }) {

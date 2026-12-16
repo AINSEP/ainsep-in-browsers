@@ -190,6 +190,12 @@ const popupOpener = `<title>AINSEP popup opener</title>
     };
   </script>`;
 
+const formRedirect = `<title>AINSEP form redirect fixture</title>
+  <form action="/redirect" method="get">
+    <p><label>Fixture query <input name="q" value="fixture"></label></p>
+    <button id="send" type="submit">Send fixture form</button>
+  </form>`;
+
 const toolInput = `<title>Tool input fixture</title><h1>Fixture input controls</h1>
   <p><label>Delivery <select><option value="slow">Standard</option><option value="fast">Express</option></select></label></p>
   <p><label>Updates <input type="checkbox" id="updates"></label></p>
@@ -216,6 +222,7 @@ export const downloadContent = 'AINSEP controlled fixture bytes';
 const pages = new Map([
   ['/popup-opener', popupOpener],
   ['/popup-target', home],
+  ['/form-redirect', formRedirect],
   [
     '/wait-conditions',
     '<title>AINSEP wait fixture</title><button id="late-control" hidden disabled>Late control</button><a href="/next">Navigate</a>',
@@ -301,6 +308,10 @@ export async function startFixture(runtime) {
     if (request.url?.split('?')[0] === '/network-details') return serveNetworkDetails(request, response);
     if (request.method === 'GET' && serveDownload(request.url, response, download)) return;
     if (request.url === '/mock-model' && model.handle) return model.handle(request, response);
+    if (request.method === 'GET' && request.url?.startsWith('/redirect')) {
+      response.writeHead(302, { Location: '/next' }).end();
+      return;
+    }
     if (request.method === 'GET' && request.url === '/delayed') {
       // Let the scenario enter its network wait while this request is still outstanding.
       setTimeout(() => response.writeHead(200).end('delayed response'), 900);
