@@ -1088,6 +1088,46 @@ test('uploads enforce file count and accept rules before dispatching input and c
   }, 'detects a change listener clearing the attached files');
 });
 
+test('the chooser operation files only the uniquely tagged input', (t) => {
+  const first = new PageInput('file', { 'aria-label': 'Attachment' });
+  const second = new PageInput('file', { 'aria-label': 'Other' });
+  first.accept = '';
+  first.removeAttribute = (name) => { delete first.attrs[name]; };
+  const operate = inputPage(t, [first, second], first);
+  class DataTransfer {
+    files = [];
+    items = { add: (file) => { this.files.push(file); } };
+  }
+  globals(t, { DataTransfer });
+  const events = [];
+  first.dispatchEvent = (event) => { events.push(event.type); return true; };
+  const files = [{ name: 'note.txt', mimeType: 'text/plain', data: 'aGk=' }];
+  const request = { action: 'upload', files, chooser: true, chooserToken: 'token' };
+  const ref = snapshotRefs(operate).Attachment;
+  assert.equal(typeof operate('inspect', { ...request, ref }).signature, 'string',
+    'a chooser inspect accepts the visible control');
+  first.attrs['data-ainsep-file-chooser'] = 'token';
+  assert.deepEqual(operate('upload-chooser', request), {
+    dispatched: true, observed: 'The file input reflects the selected attachments.',
+  });
+  assert.deepEqual(events, ['input', 'change'], 'fires the events a chosen file would');
+  assert.equal(first.getAttribute('data-ainsep-file-chooser'), null, 'clears the token after claiming it');
+  assert.match(
+    operate('upload-chooser', request).error,
+    /chooser target changed/,
+    'a used token cannot be claimed again',
+  );
+  assert.match(operate('upload-chooser', { ...request, chooserToken: '' }).error, /chooser target changed/);
+  assert.match(operate('upload-chooser', { ...request, chooserToken: undefined }).error, /chooser target changed/);
+  first.accept = '.png';
+  first.attrs['data-ainsep-file-chooser'] = 'token';
+  assert.match(operate('upload-chooser', request).error, /selected file types/, 'reuses the accept rules');
+  first.accept = '';
+  first.attrs['data-ainsep-file-chooser'] = 'token';
+  second.attrs['data-ainsep-file-chooser'] = 'token';
+  assert.match(operate('upload-chooser', request).error, /chooser target changed/, 'a duplicated token is ambiguous');
+});
+
 test('select actions dispatch the unique enabled option and report the live selection', (t) => {
   const longLabel = 'Descriptive option '.repeat(20).trim();
   const selectOption = (label, index, disabled = false) => ({

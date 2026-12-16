@@ -6,6 +6,8 @@ import { wheel } from './wheel-input.js';
 
 const motionSteps = 8;
 const maxTargetMovement = 2;
+// The debugger tags the input a page control's file chooser opened so the page can claim exactly that one.
+const chooserAttribute = 'data-ainsep-file-chooser';
 const keyCodes = {
   Backspace: 8, Tab: 9, Enter: 13, Escape: 27, Space: 32, PageUp: 33, PageDown: 34, End: 35,
   Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46,
@@ -283,10 +285,76 @@ async function pointer(api, { tabId, signal, cancelSignal = signal, check, start
   });
 }
 
+function watchFileChooser(api, tabId, signal) {
+  const pending = Promise.withResolvers();
+  const opened = (source, event, params) => {
+    if (source.tabId === tabId && !source.sessionId && event === 'Page.fileChooserOpened') pending.resolve(params);
+  };
+  // Aborting the lease must release the wait, or the upload would hang after the session ends.
+  const abort = () => pending.resolve(undefined);
+  api.debugger.onEvent.addListener(opened);
+  signal?.addEventListener('abort', abort, { once: true });
+  return {
+    wait: () => pending.promise,
+    close() {
+      api.debugger.onEvent.removeListener(opened);
+      signal?.removeEventListener('abort', abort);
+    },
+  };
+}
+
+async function quietly(run) {
+  try {
+    await run();
+  } catch {
+    // The debugger may have detached before a cleanup command.
+  }
+}
+
+async function tagChooserInput(session, backendNodeId, token) {
+  await session.send('DOM.enable');
+  try {
+    const { nodeId } = await session.send('DOM.describeNode', { backendNodeId });
+    await session.send('DOM.setAttributeValue', { nodeId, name: chooserAttribute, value: token });
+  } finally {
+    await quietly(() => session.send('DOM.disable'));
+  }
+}
+
+async function upload(api, { tabId, signal, check, start, setFiles, dialogOpening }) {
+  const guard = inputGuard(signal, check);
+  await guard();
+  return withDebugger(api, { tabId, signal, kind: 'operation' }, async (session) => {
+    const guarded = async () => {
+      session.check();
+      await guard();
+      session.check();
+    };
+    const resolvePoint = bindPointResolver(guarded);
+    const chooser = watchFileChooser(api, tabId, signal);
+    try {
+      await session.send('Page.enable');
+      await session.send('Page.setInterceptFileChooserDialog', { enabled: true });
+      const receipt = await movePointer(session, { resolvePoint, start, gesture: 'click', signal, dialogOpening });
+      if (receipt.requiresDialog) return receipt;
+      const opened = await chooser.wait();
+      session.check();
+      const token = crypto.randomUUID();
+      await tagChooserInput(session, opened.backendNodeId, token);
+      return await setFiles({ token, mode: opened.mode });
+    } finally {
+      chooser.close();
+      // The session detaches with its last lease, and a shared dialog watch keeps the Page domain it enabled.
+      await quietly(() => session.send('Page.setInterceptFileChooserDialog', { enabled: false }));
+    }
+  });
+}
+
 export function createInteractionDriver(api) {
   return {
     keyboard(args) { return keyboard(api, args); },
     pointer(args) { return pointer(api, args); },
+    upload(args) { return upload(api, args); },
     keys(args) { return pressKeys(api, args); },
     insertText(args) { return insertText(api, args); },
     wheel(args) { return wheel(api, args); },
