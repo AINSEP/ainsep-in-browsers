@@ -67,7 +67,7 @@ function bindCoverageRecorder(send, profiling) {
     if (coverageWritten || !profiling.size) return;
     const contexts = [];
     const missingContexts = [];
-    const probeNames = new Set(['operateOnDocument', 'frameGeometry', 'observeVisualPointer']);
+    const probeNames = new Set(['operateOnDocument', 'pageMetricsEntry', 'frameGeometry', 'observeVisualPointer']);
     let unmappedScripts = 0;
     for (const [sessionId, label] of profiling) {
       try {

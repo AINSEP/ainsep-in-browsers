@@ -130,6 +130,7 @@ async function collectChromeCoverage(contexts, chromeFiles, extension) {
   const sourceFiles = new Map([
     ['renderAgentGlow', join(extension, 'core/page/agent-glow.js')],
     ['operateOnDocument', join(extension, 'core/page/page.js')],
+    ['pageMetricsEntry', join(extension, 'core/page/page-metrics.js')],
     ['frameGeometry', join(extension, 'core/page/frame-geometry.js')],
     ['readPageText', join(extension, 'core/page/page-text.js')],
     ['observeVisualPointer', join(extension, 'chrome/visual/visual-pointer.js')],
