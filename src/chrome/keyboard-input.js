@@ -1,4 +1,4 @@
-import { modifierKeys, parseKeys, pressedKey, repeatSequence } from '../webext/key-presses.js';
+import { modifierKeys, parseKeys, pause, pressedKey, repeatSequence, textSteps } from '../webext/key-presses.js';
 import { withDebugger } from './debugger-lease.js';
 import { inputGuard, raceNativeInput } from './input-common.js';
 
@@ -123,6 +123,85 @@ export async function pressKeys(api, { tabId, signal, check, keys, repeat, openi
         input: 'keyboard',
         beforeClose: cleanup,
       },
+    );
+  });
+}
+
+function typedTextReceipt(completed, inserted) {
+  const keyed = completed - inserted;
+  const fallback = inserted ? ` and inserted ${inserted} without a key layout` : '';
+  return {
+    dispatched: true,
+    typedCharacters: keyed,
+    insertedCharacters: inserted,
+    observed: `Chrome typed ${keyed} approved character${keyed === 1 ? '' : 's'} as key events${fallback}. Check the page for its result.`,
+  };
+}
+
+async function sendEvents(events, dispatch) {
+  for (const event of events) await dispatch(event);
+}
+
+async function sendTypedText({ send, sendApproved }, { steps, pacing, signal, guard, held, verify }) {
+  let sent = false;
+  let completed = 0;
+  let inserted = 0;
+  function dispatch(event) {
+    trackKey(held, event);
+    const reply = sendApproved('Input.dispatchKeyEvent', event);
+    sent = true;
+    return reply;
+  }
+  try {
+    for (const [index, step] of steps.entries()) {
+      await guard();
+      await verify?.(step.press);
+      if (step.insert === undefined) {
+        await sendEvents(step.events, dispatch);
+      } else {
+        const reply = sendApproved('Input.insertText', { text: step.insert });
+        sent = true;
+        await reply;
+        inserted++;
+      }
+      completed++;
+      if (pacing && index + 1 < steps.length) await pause(pacing, signal);
+    }
+  } catch (error) {
+    if (!sent) throw error;
+    return {
+      dispatched: 'unknown',
+      error: error.message,
+      completedCharacters: completed,
+      observed: 'Chrome may have received part of the typed text. Inspect the page before retrying.',
+    };
+  } finally {
+    // Release whatever is still down without waiting, so a stalled reply cannot hold the call open.
+    void releaseHeld(held, send);
+  }
+  return typedTextReceipt(completed, inserted);
+}
+
+export async function typeText(api, { tabId, signal, check, text, pacing, opening, verify }) {
+  const steps = textSteps(text).map((step) =>
+    step.insert === undefined ? { press: step.press, events: pressEvents(step.press) } : step,
+  );
+  const guard = inputGuard(signal, check);
+  await guard();
+  const held = new Map();
+  // Aborting the lease can bypass the sequence's own release while Chrome owes a reply.
+  const cleanup = ({ send }) => releaseHeld(held, send);
+  return withDebugger(api, { tabId, signal, kind: 'operation', cleanup }, (session) => {
+    const guarded = async () => {
+      session.check();
+      await guard();
+      session.check();
+    };
+    return raceNativeInput(
+      session,
+      (send, sendApproved) =>
+        sendTypedText({ send, sendApproved }, { steps, pacing, signal, guard: guarded, held, verify }),
+      { opening, input: 'text', beforeClose: cleanup },
     );
   });
 }

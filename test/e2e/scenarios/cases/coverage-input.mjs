@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { assertOutcome, elementRef, mainFrame } from './helpers.mjs';
+import { assertOutcome, assertToolError, elementRef, mainFrame } from './helpers.mjs';
 
 async function formInput({ mcp, page, tabId }, frame) {
   const ref = (label) => elementRef(frame, label);
@@ -35,6 +35,61 @@ async function keys({ mcp, page, tabId }, frame) {
   await assertOutcome(mcp, { name: 'browser_keyboard', args: { tabId, text } }, async () =>
     assert.equal(await page.evaluate("document.querySelector('#entry').value"), text),
   );
+}
+
+const fieldValue = (page, selector) => page.evaluate(`document.querySelector('${selector}').value`);
+const entryCaret = (page) =>
+  page.evaluate(
+    "(() => { const el = document.querySelector('#autocomplete'); return [el.selectionStart, el.selectionEnd]; })()",
+  );
+
+async function pacedEntry({ mcp, page, tabId }) {
+  await page.evaluate("void document.querySelector('#autocomplete').focus()");
+  await assertOutcome(mcp, { name: 'browser_keyboard', args: { tabId, text: 'ap', pacing: 20 } }, async (receipt) => {
+    assert.equal(await fieldValue(page, '#autovalue'), 'ap');
+    assert.equal(await fieldValue(page, '#autokeys'), 'ap', 'the keydown handler saw each character in order');
+    assert.equal(await fieldValue(page, '#suggestion'), 'apple');
+    assert.deepEqual(await entryCaret(page), [2, 2]);
+    if (receipt.trusted === false) assert.match(receipt.observed, /synthetic/);
+  });
+  await page.evaluate(
+    "(() => { const el = document.querySelector('#autocomplete'); el.value = 'zz'; el.select(); })()",
+  );
+  await assertOutcome(mcp, { name: 'browser_keyboard', args: { tabId, text: 'ap', pacing: 20 } }, async () => {
+    assert.equal(await fieldValue(page, '#autocomplete'), 'ap', 'typing replaced the selection');
+    assert.deepEqual(await entryCaret(page), [2, 2]);
+  });
+  await page.evaluate("document.querySelector('#autocomplete').value = ''");
+  await assertOutcome(
+    mcp,
+    { name: 'browser_keyboard', args: { tabId, text: 'café', pacing: 20 } },
+    async ({ insertedCharacters }) => {
+      assert.equal(await fieldValue(page, '#autocomplete'), 'café');
+      assert.equal(insertedCharacters, 1, 'the character outside the key layout is inserted');
+      assert.deepEqual(await entryCaret(page), [4, 4]);
+    },
+  );
+}
+
+async function pacedGuards({ mcp, page, tabId }) {
+  await page.evaluate(
+    "(() => { document.querySelector('#autocomplete').value = ''; document.querySelector('#follow-up').value = ''; document.querySelector('#autocomplete').focus(); })()",
+  );
+  await assertOutcome(mcp, { name: 'browser_keyboard', args: { tabId, text: 'abc', pacing: 25 } }, async () => {
+    assert.equal(await fieldValue(page, '#autocomplete'), 'ab');
+    assert.equal(await fieldValue(page, '#follow-up'), 'c', 'the rest followed the focus move');
+  });
+  await page.evaluate("void document.querySelector('#secret').focus()");
+  assertToolError(
+    await mcp.callRaw('browser_keyboard', { tabId, text: 'x', pacing: 10 }),
+    'Complete this sensitive action manually.',
+  );
+  assert.equal(await fieldValue(page, '#secret'), '', 'the sensitive field received no typed value');
+}
+
+async function pacedTyping(fixture) {
+  await pacedEntry(fixture);
+  await pacedGuards(fixture);
 }
 
 async function pointer({ mcp, page, tabId, waitFor }, frame) {
@@ -75,6 +130,7 @@ export const coverageInput = {
     const frame = await mainFrame(session, tabId);
     await formInput(fixture, frame);
     await keys(fixture, frame);
+    await pacedTyping(fixture);
     await pointer(fixture, frame);
   },
 };

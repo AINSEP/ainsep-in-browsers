@@ -74,7 +74,7 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_evaluate` | Run JavaScript in the shared page and return its value or exception |
 | `browser_console` | Read console messages and uncaught exceptions from the shared site |
 | `browser_network` | List the shared site’s request URLs, methods, status and timing. Use `detail: true` for available headers and structured bodies across origins |
-| `browser_keyboard` | Send key presses with modifiers or insert text at the current focus. Firefox sends synthetic events |
+| `browser_keyboard` | Send key presses with modifiers or insert text at the current focus. Set pacing with text for per-character key events. Firefox sends synthetic events |
 | `browser_mouse` | Click, double-click, right-click, hover, drag or scroll at viewport coordinates. Firefox sends synthetic events |
 
 Tree and find references stay valid for live elements through DOM updates and expire on navigation. The extension checks the target's identity and whether it is covered before dispatch. History receipts report when the browser accepts the request. Take a fresh snapshot to confirm the destination. Receipts report the dispatch and observed page change separately. The in-page guards require user handoff for password fields and detected payment or credential actions.

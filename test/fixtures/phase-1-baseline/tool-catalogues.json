@@ -1616,7 +1616,7 @@
     },
     {
       "name": "browser_keyboard",
-      "description": "Send Chrome keyboard input to the focused element in the shared tab. Use keys for space-separated presses with optional ctrl, alt, shift or meta modifiers joined by +, such as \"ctrl+a Backspace\" or \"Tab Tab Enter\", optionally repeated. Use text to type characters without pressing Enter.",
+      "description": "Send Chrome keyboard input to the focused element in the shared tab. Use keys for space-separated presses with optional ctrl, alt, shift or meta modifiers joined by +, such as \"ctrl+a Backspace\" or \"Tab Tab Enter\", optionally repeated. Use text to type characters without pressing Enter; pacing sends it as individual key events with that many milliseconds between characters.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1635,6 +1635,10 @@
           "repeat": {
             "type": "integer",
             "minimum": 1
+          },
+          "pacing": {
+            "type": "integer",
+            "minimum": 0
           }
         },
         "required": ["tabId"],
@@ -3274,7 +3278,7 @@
     },
     {
       "name": "browser_keyboard",
-      "description": "Send synthetic keyboard input to whatever has focus in the shared tab. Firefox performs text entry, Backspace, Delete, Enter, Tab, arrow and page keys, and ctrl or meta shortcuts such as select all itself; pages that check isTrusted may ignore the events. Use keys for space-separated presses with optional ctrl, alt, shift or meta modifiers joined by +, such as \"ctrl+a Backspace\" or \"Tab Tab Enter\", optionally repeated. Use text to type characters without pressing Enter.",
+      "description": "Send synthetic keyboard input to whatever has focus in the shared tab. Firefox performs text entry, Backspace, Delete, Enter, Tab, arrow and page keys, and ctrl or meta shortcuts such as select all itself; pages that check isTrusted may ignore the events. Use keys for space-separated presses with optional ctrl, alt, shift or meta modifiers joined by +, such as \"ctrl+a Backspace\" or \"Tab Tab Enter\", optionally repeated. Use text to type characters without pressing Enter; pacing sends it as individual key events with that many milliseconds between characters.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3293,6 +3297,10 @@
           "repeat": {
             "type": "integer",
             "minimum": 1
+          },
+          "pacing": {
+            "type": "integer",
+            "minimum": 0
           }
         },
         "required": ["tabId"],

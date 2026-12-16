@@ -13,13 +13,14 @@ const defaultScrollPixels = 300;
 const gestures = new Set(['click', 'double', 'right']);
 const verbs = { click: 'Click', double: 'Double-click', right: 'Right-click', hover: 'Hover' };
 
-function describeKeyboard({ keys, repeat, text }, origin) {
+function describeKeyboard({ keys, repeat, text, pacing }, origin) {
   if (keys) return `Press ${keys.trim()}${repeat > 1 ? ` ×${repeat}` : ''} on ${origin}`;
   const characters = [...text];
   const count = `${characters.length} character${characters.length === 1 ? '' : 's'}`;
   const shown = characters.slice(0, textPreviewLength).join('');
   const preview = characters.length > textPreviewLength ? `${shown}…` : shown;
-  return `Type ${count} into the focused element on ${origin}: “${preview}”`;
+  const pace = pacing === undefined ? '' : ` with ${pacing} ms between keys`;
+  return `Type ${count}${pace} into the focused element on ${origin}: “${preview}”`;
 }
 
 async function focusedDocument(browser, scope, frameId) {
@@ -47,13 +48,19 @@ function keyboardVerifier(browser, scope) {
   };
 }
 
-export async function keyboardInput(context, owner, { input: { tabId, keys, text, repeat = 1 }, signal }) {
+async function typeOrInsert(nativeInput, options, { text, pacing }) {
+  if (pacing === undefined) return nativeInput.insertText({ ...options, text });
+  if (nativeInput.typeText) return nativeInput.typeText({ ...options, text, pacing });
+  return { ...(await nativeInput.insertText({ ...options, text })), paced: false };
+}
+
+export async function keyboardInput(context, owner, { input: { tabId, keys, text, repeat = 1, pacing }, signal }) {
   const { nativeInput, browser, dialogs } = context;
   if (!nativeInput?.keys || !nativeInput.insertText) throw new Error('Keyboard input is unavailable in this browser.');
   const scope = await documentScope(context, owner, tabId);
   signal = documentLifetime(scope, signal);
   const { origin, check } = scope;
-  const description = describeKeyboard({ keys, repeat, text }, origin);
+  const description = describeKeyboard({ keys, repeat, text, pacing }, origin);
   if (!(await ask(context, { owner, tabId, origin, description, signal })))
     throw new Error('Keyboard input declined or cancelled.');
   await check();
@@ -67,7 +74,7 @@ export async function keyboardInput(context, owner, { input: { tabId, keys, text
     const options = { tabId, signal, check, opening, verify };
     const receipt = keys
       ? await nativeInput.keys({ ...options, keys, repeat })
-      : await nativeInput.insertText({ ...options, text });
+      : await typeOrInsert(nativeInput, options, { text, pacing });
     record(context, `Keyboard input dispatched on ${origin}.`);
     return { tabId, action: keys ? 'keys' : 'text', ...receipt };
   } finally {

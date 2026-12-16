@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { insertText, pressKeys } from '../../../src/chrome/keyboard-input.js';
+import { insertText, pressKeys, typeText } from '../../../src/chrome/keyboard-input.js';
 
 function fixture({ os = 'linux', onCommand = () => {} } = {}) {
   const events = [];
@@ -24,6 +24,7 @@ function fixture({ os = 'linux', onCommand = () => {} } = {}) {
     events,
     keys: (args) => pressKeys(api, { ...scope, repeat: 1, ...args }),
     text: (args) => insertText(api, { ...scope, ...args }),
+    typeText: (args) => typeText(api, { ...scope, ...args }),
   };
 }
 
@@ -328,4 +329,89 @@ test('a dialog before typed text rejects without input', { timeout: 3_000 }, asy
     message: 'A JavaScript dialog opened before the text was sent. Handle it before continuing.',
   });
   assert.deepEqual(events, [{ attach: 7 }, { detach: 7 }]);
+});
+
+const pressOutcomes = (events) =>
+  keyEvents(events).map(({ type, key: name, code, windowsVirtualKeyCode, modifiers, text }) => [
+    type,
+    name,
+    code,
+    windowsVirtualKeyCode,
+    modifiers,
+    text,
+  ]);
+
+test('paced text types each character as its own key event', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { events, typeText } = fixture();
+  const typed = typeText({ text: 'a?', pacing: 10 });
+  await settle();
+  assert.deepEqual(pressOutcomes(events), [
+    ['keyDown', 'a', 'KeyA', 65, 0, 'a'],
+    ['keyUp', 'a', 'KeyA', 65, 0, undefined],
+  ]);
+  t.mock.timers.tick(10);
+  const receipt = await typed;
+  assert.deepEqual(pressOutcomes(events).slice(2), [
+    ['keyDown', '?', 'Slash', 191, 0, '?'],
+    ['keyUp', '?', 'Slash', 191, 0, undefined],
+  ]);
+  assert.deepEqual(receipt, {
+    dispatched: true,
+    typedCharacters: 2,
+    insertedCharacters: 0,
+    observed: 'Chrome typed 2 approved characters as key events. Check the page for its result.',
+  });
+});
+
+test('characters without a key layout are inserted at the caret instead', async () => {
+  const { events, typeText } = fixture();
+  const receipt = await typeText({ text: 'aé', pacing: 0 });
+  assert.equal(receipt.typedCharacters, 1);
+  assert.equal(receipt.insertedCharacters, 1);
+  assert.match(receipt.observed, /inserted 1 without a key layout/);
+  assert.deepEqual(
+    events.filter(({ method }) => method === 'Input.insertText'),
+    [{ method: 'Input.insertText', params: { text: 'é' } }],
+  );
+  assert.equal(keyEvents(events).length, 2, 'only the layout character sends key events');
+});
+
+test('paced text rechecks focus before each character and reports a partial result', async () => {
+  const { typeText } = fixture();
+  const checked = [];
+  const verify = async ({ key }) => {
+    checked.push(key);
+    if (key === 'b') throw new Error('Complete this sensitive action manually.');
+  };
+  assert.deepEqual(await typeText({ text: 'ab', pacing: 0, verify }), {
+    dispatched: 'unknown',
+    error: 'Complete this sensitive action manually.',
+    completedCharacters: 1,
+    observed: 'Chrome may have received part of the typed text. Inspect the page before retrying.',
+  });
+  assert.deepEqual(checked, ['a', 'b']);
+  await assert.rejects(
+    typeText({
+      text: 'x',
+      verify: async () => {
+        throw new Error('Focus a writable text field before inserting text.');
+      },
+    }),
+    /Focus a writable text field/,
+  );
+});
+
+test('cancelling during a pacing pause sends no further characters', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const abort = new AbortController();
+  const { typeText } = fixture();
+  const typed = typeText({ text: 'ab', pacing: 100, signal: abort.signal });
+  await settle();
+  abort.abort(new Error('Stopped.'));
+  const receipt = await typed;
+  assert.deepEqual(
+    { dispatched: receipt.dispatched, error: receipt.error, completedCharacters: receipt.completedCharacters },
+    { dispatched: 'unknown', error: 'Stopped.', completedCharacters: 1 },
+  );
 });
