@@ -275,7 +275,8 @@ function serveNetworkDetails(request, response) {
       ...headers,
       'Content-Type': 'application/json',
       'X-Fixture-Response': 'trace-result',
-      'Set-Cookie': 'fixture=mock-cookie-value; Path=/',
+      // A server-set header the browser passes through unchanged, unlike browser-managed Set-Cookie.
+      'X-Fixture-Secret': 'mock-header-secret',
     })
     .end(JSON.stringify({ result: 'trace-result', token: 'mock-response-token' }));
 }

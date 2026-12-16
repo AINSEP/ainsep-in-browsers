@@ -40,7 +40,11 @@ async function verifyRequest({ mcp, waitFor }, { page, tabId }, { url, frame }) 
     assert.equal(readHeader(entry.requestHeaders, 'x-fixture'), 'trace-request');
     assert.equal(readHeader(entry.requestHeaders, 'authorization'), '[redacted]');
     assert.equal(readHeader(entry.responseHeaders, 'x-fixture-response'), 'trace-result');
-    assert.equal(readHeader(entry.responseHeaders, 'set-cookie'), '[redacted]', 'the cookie is redacted, not dropped');
+    assert.equal(
+      readHeader(entry.responseHeaders, 'x-fixture-secret'),
+      '[redacted]',
+      'the sensitive header is redacted, not dropped',
+    );
     assert.deepEqual(entry.requestBody.body, { note: 'trace-request', password: '[redacted]' });
     assert.deepEqual(
       entry.responseBody.body,
