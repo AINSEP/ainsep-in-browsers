@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { basename, isAbsolute } from 'node:path';
 import { panelRequest } from '../../panel-request.mjs';
-import { downloadContent } from '../fixtures.mjs';
+import { downloadContent, pageDownloadContent, reportDownloadContent } from '../fixtures.mjs';
 import { firefoxPdfPath } from '../firefox-pdf.mjs';
 import { assertOutcome, elementRef, mainFrame } from './helpers.mjs';
 
@@ -24,6 +24,21 @@ async function checkDownloads({ mcp }, { tabId, url }) {
     assert.equal((await readSaved(receipt)).toString(), downloadContent);
     assert.equal((await readSaved(first)).toString(), downloadContent);
   });
+}
+
+async function clickDownload(session, tabId, label, content) {
+  const ref = elementRef(await mainFrame(session, tabId), label);
+  await assertOutcome(session.mcp, { name: 'browser_click', args: { tabId, ref } }, async (receipt) => {
+    assert.equal(receipt.dispatched, true, 'The download click was not dispatched.');
+    assert.ok(receipt.download, 'The click receipt did not include the page-started download.');
+    assert.equal((await readSaved(receipt.download)).toString(), content);
+  });
+}
+
+async function checkPageDownloads(session) {
+  const { tabId } = await session.openFixture('/page-download');
+  await clickDownload(session, tabId, 'Download fixture file', pageDownloadContent);
+  await clickDownload(session, tabId, 'Export fixture report', reportDownloadContent);
 }
 
 async function checkPdf({ browser, mcp, scratch }, tabId) {
@@ -65,7 +80,7 @@ async function checkAttachment(session, { tabId, page }) {
 
 export const coverageFiles = {
   id: 'coverage-files',
-  title: 'Exercise fixture attachment, upload, collision-safe download and PDF export',
+  title: 'Exercise fixture attachment, upload, collision-safe download, page-started download and PDF export',
   browsers: ['chrome', 'firefox'],
   dpr: [1],
   pdfPicker: true,
@@ -85,5 +100,6 @@ export const coverageFiles = {
     });
     await checkDownloads(session, { tabId: tab.tabId, url: session.fixture.url('/fixture-download.txt') });
     await checkPdf(session, tab.tabId);
+    await checkPageDownloads(session);
   },
 };

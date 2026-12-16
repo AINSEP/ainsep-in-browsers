@@ -179,7 +179,7 @@
     },
     {
       "name": "browser_click",
-      "description": "Click one element by current ref or CSS selector. Set gesture to click, double, or right to use the native Chrome pointer.",
+      "description": "Click one element by current ref or CSS selector. Set gesture to click, double, or right to use the native Chrome pointer. A download started by the page returns its completed file path and size.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1934,7 +1934,7 @@
     },
     {
       "name": "browser_click",
-      "description": "Click one element by current ref or CSS selector. Set gesture to click, double, or right to dispatch synthetic pointer events at the element. Pages that ignore untrusted events may not react to them.",
+      "description": "Click one element by current ref or CSS selector. Set gesture to click, double, or right to dispatch synthetic pointer events at the element. Pages that ignore untrusted events may not react to them. A download started by the page returns its completed file path and size.",
       "inputSchema": {
         "type": "object",
         "properties": {

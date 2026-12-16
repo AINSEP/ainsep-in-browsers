@@ -1684,7 +1684,7 @@ export function operateOnDocument(operation) {
     if (operation.kind === 'inspect') {
       const signature = JSON.stringify(current);
       if (!entry.stable && signature !== entry.signature) return { error: 'The target changed after the snapshot. Take a fresh snapshot.' };
-      return { label: current.label, role: current.role, signature };
+      return { label: current.label, role: current.role, destination: current.destination || undefined, signature };
     }
     if (operation.signature !== JSON.stringify(current)) return { error: 'The target changed while approval was pending. Take a fresh snapshot.' };
     const error = verifyActionPoint(el);

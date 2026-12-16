@@ -169,6 +169,10 @@ function identityPage(label, extra = '') {
     </script>`;
 }
 
+const pageDownload = `<title>AINSEP download fixture</title>
+  <a id="download-link" href="/attachment-download.txt">Download fixture file</a>
+  <form method="post" action="/attachment-report"><button id="download-submit" type="submit">Export fixture report</button></form>`;
+
 const delayedLink = `<title>AINSEP delayed link fixture</title>
   <a id="delayed-link" href="/next">Open the next fixture</a>
   <script>
@@ -212,6 +216,8 @@ const toolInput = `<title>Tool input fixture</title><h1>Fixture input controls</
   </script>`;
 
 export const downloadContent = 'AINSEP controlled fixture bytes';
+export const pageDownloadContent = 'AINSEP page-started download bytes';
+export const reportDownloadContent = 'AINSEP posted report bytes';
 
 const pages = new Map([
   ['/popup-opener', popupOpener],
@@ -221,6 +227,7 @@ const pages = new Map([
     '<title>AINSEP wait fixture</title><button id="late-control" hidden disabled>Late control</button><a href="/next">Navigate</a>',
   ],
   ['/tool-input', toolInput],
+  ['/page-download', pageDownload],
   ['/delayed-link', delayedLink],
   ['/', home],
   ['/form', form],
@@ -280,10 +287,28 @@ function serveNetworkDetails(request, response) {
     .end(JSON.stringify({ result: 'trace-result', token: 'mock-response-token' }));
 }
 
-function serveDownload(path, response, download) {
-  if (path === '/fixture-download.txt')
+function attachment(response, filename, content) {
+  response
+    .writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+    })
+    .end(content);
+  return true;
+}
+
+function serveDownload(request, response, download) {
+  const { method } = request;
+  const path = request.url?.split('?')[0];
+  if (method === 'GET' && path === '/fixture-download.txt')
     return response.writeHead(200, { 'Content-Type': 'text/plain' }).end(downloadContent);
-  if (path !== '/slow-download.txt') return false;
+  if (method === 'GET' && path === '/attachment-download.txt')
+    return attachment(response, 'page-download.txt', pageDownloadContent);
+  if (method === 'POST' && path === '/attachment-report') {
+    request.resume();
+    return attachment(response, 'fixture-report.txt', reportDownloadContent);
+  }
+  if (method !== 'GET' || path !== '/slow-download.txt') return false;
   response.writeHead(200, {
     'Content-Type': 'application/octet-stream',
     'Content-Length': Buffer.byteLength(downloadContent),
@@ -299,7 +324,7 @@ export async function startFixture(runtime) {
   const download = Promise.withResolvers();
   const server = createServer((request, response) => {
     if (request.url?.split('?')[0] === '/network-details') return serveNetworkDetails(request, response);
-    if (request.method === 'GET' && serveDownload(request.url, response, download)) return;
+    if (serveDownload(request, response, download)) return;
     if (request.url === '/mock-model' && model.handle) return model.handle(request, response);
     if (request.method === 'GET' && request.url === '/delayed') {
       // Let the scenario enter its network wait while this request is still outstanding.
