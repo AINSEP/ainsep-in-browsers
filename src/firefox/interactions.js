@@ -242,7 +242,8 @@ function addTypedStep(result, step, stepResult) {
 
 async function typeSequence(api, { tabId, signal, pacing, steps, ...options }) {
   const result = { target: undefined, presses: 0, inserted: 0, canceled: 0, emulated: new Set() };
-  const scope = { ...options, tabId };
+  // The per-character focus guard must see the signal too, or zero-delay typing ignores cancellation.
+  const scope = { ...options, tabId, signal };
   try {
     for (const [index, step] of steps.entries()) {
       addTypedStep(result, step, await typeStep(api, scope, step));

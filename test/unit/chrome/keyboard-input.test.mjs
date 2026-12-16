@@ -353,8 +353,10 @@ test('paced text types each character as its own key event', async (t) => {
   t.mock.timers.tick(10);
   const receipt = await typed;
   assert.deepEqual(pressOutcomes(events).slice(2), [
-    ['keyDown', '?', 'Slash', 191, 0, '?'],
-    ['keyUp', '?', 'Slash', 191, 0, undefined],
+    ['rawKeyDown', 'Shift', 'ShiftLeft', 16, 8, undefined],
+    ['keyDown', '?', 'Slash', 191, 8, '?'],
+    ['keyUp', '?', 'Slash', 191, 8, undefined],
+    ['keyUp', 'Shift', 'ShiftLeft', 16, 0, undefined],
   ]);
   assert.deepEqual(receipt, {
     dispatched: true,

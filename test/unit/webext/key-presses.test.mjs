@@ -17,20 +17,22 @@ test('key sequences parse names, characters and modifiers in a fixed modifier or
 });
 
 test('text steps press layout characters and leave the rest for insertion', () => {
-  const steps = textSteps('aAé\n ');
+  const steps = textSteps('aA!é\n ');
   assert.deepEqual(
-    steps.map(({ press, insert }) => [press.key, insert]),
+    steps.map(({ press, insert }) => [press.key, press.modifiers, insert]),
     [
-      ['a', undefined],
-      ['A', undefined],
-      ['é', 'é'],
-      ['\n', '\n'],
-      [' ', undefined],
+      ['a', [], undefined],
+      ['A', ['Shift'], undefined],
+      ['!', ['Shift'], undefined],
+      ['é', [], 'é'],
+      ['\n', [], '\n'],
+      [' ', [], undefined],
     ],
   );
   assert.deepEqual(pressedKey(steps[0].press), { key: 'a', code: 'KeyA', keyCode: 65, text: 'a' });
   assert.deepEqual(pressedKey(steps[1].press), { key: 'A', code: 'KeyA', keyCode: 65, text: 'A' });
-  assert.deepEqual(pressedKey(steps[4].press), { key: ' ', code: 'Space', keyCode: 32, text: ' ' });
+  assert.deepEqual(pressedKey(steps[2].press), { key: '!', code: 'Digit1', keyCode: 49, text: '!' });
+  assert.deepEqual(pressedKey(steps[5].press), { key: ' ', code: 'Space', keyCode: 32, text: ' ' });
 });
 
 test('pacing waits for its delay and stops when the call is cancelled', async (t) => {

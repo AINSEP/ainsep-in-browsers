@@ -393,6 +393,48 @@ test('paced text rechecks focus before each character and stops at a sensitive o
   );
 });
 
+test('paced text checks cancellation before each character even without a delay', async () => {
+  const { input, calls } = fixture([
+    { presses: 1, canceled: 0, emulated: [] },
+    { presses: 1, canceled: 0, emulated: [] },
+  ]);
+  const controller = new AbortController();
+  let checks = 0;
+  const check = async () => {
+    if (++checks === 2) controller.abort(new Error('Stopped.'));
+  };
+  const receipt = await input.typeText({ tabId, check, signal: controller.signal, text: 'ab', pacing: 0 });
+  assert.deepEqual(
+    { dispatched: receipt.dispatched, completedCharacters: receipt.completedCharacters, error: receipt.error },
+    { dispatched: 'unknown', completedCharacters: 1, error: 'Stopped.' },
+  );
+  assert.equal(calls.length, 1, 'the cancelled call types no further characters');
+  await assert.rejects(
+    input.typeText({ tabId, check, signal: controller.signal, text: 'a', pacing: 0 }),
+    /Stopped/,
+    'an already cancelled call types nothing',
+  );
+  assert.equal(calls.length, 1);
+});
+
+test('typed uppercase and shifted punctuation hold Shift in the synthetic press', async () => {
+  const { input, calls } = fixture([
+    { presses: 1, canceled: 0, emulated: [] },
+    { presses: 1, canceled: 0, emulated: [] },
+  ]);
+  await input.typeText({ tabId, check, text: 'A!', pacing: 0 });
+  assert.deepEqual(
+    calls.map(({ operation }) => {
+      const [press] = operation.presses;
+      return [press.key, press.shift, press.modifiers.map(({ key }) => key)];
+    }),
+    [
+      ['A', true, ['Shift']],
+      ['!', true, ['Shift']],
+    ],
+  );
+});
+
 test('paced text reports refused insertions and mid-sequence platform failures', async () => {
   const refused = fixture([{ target: {}, inserted: false, emulated: [] }]);
   const receipt = await refused.input.typeText({ tabId, check, text: 'é' });

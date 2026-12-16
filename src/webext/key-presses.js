@@ -105,7 +105,9 @@ export function* repeatSequence(sequence, repeat) {
 export function textSteps(text) {
   return [...text].map((character) => {
     const entry = characters.get(character) ?? (character === ' ' ? namedKeys.get('space') : undefined);
-    const press = { key: character, modifiers: [], printable: true, ...(entry && { entry }) };
+    // Uppercase letters and shifted punctuation only produce their character while Shift is held.
+    const modifiers = entry?.shifted === character ? ['Shift'] : [];
+    const press = { key: character, modifiers, printable: true, ...(entry && { entry }) };
     return { press, insert: entry ? undefined : character };
   });
 }
