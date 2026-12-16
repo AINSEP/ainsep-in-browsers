@@ -423,3 +423,18 @@ test('locator waits rebuild the main scope after a replacement during injection'
   assert.deepEqual(await waiting, { tabId, conditionMet: true, until: 'visible' });
   assert.equal(probes, 2);
 });
+
+test('query waits surface a navigation instead of retrying it', async (t) => {
+  const env = await controllerFixture(t);
+  const { browser, call, state, root } = env;
+  browser.runInPage = async () => {
+    state.frames = [{ ...root, documentId: 'next-root' }];
+    return { matched: false };
+  };
+  const waiting = call('browser_wait', { query: 'late text', timeoutMs: 50 });
+  const rejected = assert.rejects(waiting, /page or session changed/);
+  await setImmediate();
+  // A retried navigation would run to the timeout instead of rejecting.
+  while (env.timers.size) await poll(env);
+  await rejected;
+});

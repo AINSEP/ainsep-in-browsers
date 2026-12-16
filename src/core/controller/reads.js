@@ -361,8 +361,8 @@ function downloadProbe(files, state, downloadId) {
 async function pageWaitProbe(context, owner, { input, until }) {
   const request = pageWaitRequest(input, until);
   const matchRef = `${context.newId()}:1`;
-  // A locator by selector or frame keeps looking while its document commits; a stale ref stays an error.
-  const retryable = !input.ref;
+  // A selector locator keeps looking while its document commits; a text query or stale ref stays an error.
+  const retryable = Boolean(input.selector);
   let main;
   return async () => {
     try {

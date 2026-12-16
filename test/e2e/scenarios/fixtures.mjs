@@ -312,6 +312,18 @@ function serveNetworkDetails(request, response) {
     .end(JSON.stringify({ result: 'trace-result', token: 'mock-response-token' }));
 }
 
+function serveTimedRoute(request, response) {
+  if (request.method !== 'GET') return false;
+  if (request.url === '/redirect-middle') {
+    response.writeHead(302, { Location: '/wait-destination' }).end();
+    return true;
+  }
+  if (request.url !== '/delayed') return false;
+  // Let the scenario enter its network wait while this request is still outstanding.
+  setTimeout(() => response.writeHead(200).end('delayed response'), 900);
+  return true;
+}
+
 function serveDownload(path, response, download) {
   if (path === '/fixture-download.txt')
     return response.writeHead(200, { 'Content-Type': 'text/plain' }).end(downloadContent);
@@ -333,13 +345,7 @@ export async function startFixture(runtime) {
     if (request.url?.split('?')[0] === '/network-details') return serveNetworkDetails(request, response);
     if (request.method === 'GET' && serveDownload(request.url, response, download)) return;
     if (request.url === '/mock-model' && model.handle) return model.handle(request, response);
-    if (request.method === 'GET' && request.url === '/redirect-middle')
-      return response.writeHead(302, { Location: '/wait-destination' }).end();
-    if (request.method === 'GET' && request.url === '/delayed') {
-      // Let the scenario enter its network wait while this request is still outstanding.
-      setTimeout(() => response.writeHead(200).end('delayed response'), 900);
-      return;
-    }
+    if (serveTimedRoute(request, response)) return;
     const body = pages.get(request.url);
     if (request.method !== 'GET' || !body) {
       response.writeHead(404).end();
