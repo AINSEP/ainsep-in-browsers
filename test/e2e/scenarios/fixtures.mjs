@@ -220,6 +220,38 @@ const pages = new Map([
     '/wait-conditions',
     '<title>AINSEP wait fixture</title><button id="late-control" hidden disabled>Late control</button><a href="/next">Navigate</a>',
   ],
+  [
+    '/redirect-chain',
+    '<title>AINSEP redirect fixture</title><h1>Redirecting</h1><script>setTimeout(() => { location.href = "/redirect-middle"; }, 700);</script>',
+  ],
+  ['/wait-destination', '<title>AINSEP destination fixture</title><h1>Destination</h1>'],
+  [
+    '/wait-locator',
+    `<title>AINSEP locator fixture</title>
+  <button id="static-control" type="button">Static fixture control</button>
+  <div id="host"></div>
+  <iframe id="late-frame" title="Late frame" src="/late-frame"></iframe>
+  <script>
+    setTimeout(() => {
+      const control = document.createElement('button');
+      control.id = 'late-control';
+      control.textContent = 'Late fixture control';
+      document.querySelector('#host').append(control);
+    }, 300);
+  </script>`,
+  ],
+  [
+    '/late-frame',
+    `<title>AINSEP late frame</title>
+  <script>
+    setTimeout(() => {
+      const control = document.createElement('button');
+      control.id = 'frame-control';
+      control.textContent = 'Frame fixture control';
+      document.body.append(control);
+    }, 400);
+  </script>`,
+  ],
   ['/tool-input', toolInput],
   ['/delayed-link', delayedLink],
   ['/', home],
@@ -301,6 +333,8 @@ export async function startFixture(runtime) {
     if (request.url?.split('?')[0] === '/network-details') return serveNetworkDetails(request, response);
     if (request.method === 'GET' && serveDownload(request.url, response, download)) return;
     if (request.url === '/mock-model' && model.handle) return model.handle(request, response);
+    if (request.method === 'GET' && request.url === '/redirect-middle')
+      return response.writeHead(302, { Location: '/wait-destination' }).end();
     if (request.method === 'GET' && request.url === '/delayed') {
       // Let the scenario enter its network wait while this request is still outstanding.
       setTimeout(() => response.writeHead(200).end('delayed response'), 900);

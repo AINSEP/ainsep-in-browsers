@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { validateCall } from '../../../../src/protocol/tools.js';
-import { controllerFixture, origin, ref, tabId } from './fixture.mjs';
+import { controllerFixture, origin, owner, ref, tabId } from './fixture.mjs';
 
 async function poll({ timers, state }) {
   await setImmediate();
@@ -103,25 +103,44 @@ test('download waits track exact IDs on the owning tab and report completion, ti
   await assert.rejects(wait(), { message: 'Download 7 is no longer available.' });
 });
 
-test('selector waits keep probing the same scoped document for the requested state', async (t) => {
+test('selector waits keep probing the same scoped document and return a fresh ref', async (t) => {
   const env = await controllerFixture(t);
   const { browser, call } = env;
   const ops = [];
+  const freshRef = '00000000-0000-4000-8000-000000000002:1';
   browser.runInPage = async (id, documentId, operation) => {
     ops.push({ id, documentId, operation });
-    return { matched: ops.length === 2 };
+    return ops.length === 2 ? { matched: true, ref: freshRef, label: 'Late control' } : { matched: false };
   };
   const until = 'enabled';
   const selector = '#late';
   const pending = call('browser_wait', { until, selector });
   await poll(env);
-  assert.deepEqual(await pending, { tabId, conditionMet: true, until });
+  assert.deepEqual(await pending, { tabId, conditionMet: true, until, ref: freshRef, label: 'Late control' });
   const expected = {
     id: tabId,
     documentId: 'root',
-    operation: { kind: 'verify-selector', selector, condition: until, origin },
+    operation: {
+      kind: 'verify-selector',
+      selector,
+      condition: until,
+      origin,
+      matchRef: '00000000-0000-4000-8000-000000000001:1',
+    },
   };
   assert.deepEqual(ops, [expected, expected]);
+  browser.runInPage = async (_id, documentId, operation) => {
+    assert.deepEqual(
+      { documentId, kind: operation.kind, ref: operation.ref },
+      { documentId: 'root', kind: 'verify-ref', ref: freshRef },
+    );
+    return { matched: true };
+  };
+  assert.deepEqual(await call('browser_verify', { ref: freshRef, condition: 'visible' }), {
+    tabId,
+    condition: 'visible',
+    conditionMet: true,
+  });
 });
 
 test('extended wait validation preserves the distinct targets and rejects mixed inputs', () => {
@@ -198,4 +217,144 @@ test('URL change compares any parseable starting location without navigating to 
   for (const url of ['file:///fixture', 'about:blank', 'data:text/plain,fixture', 'custom:page']) {
     assert.deepEqual(await call('browser_wait', { until, url }), { tabId, until, conditionMet: true });
   }
+});
+
+test('URL match waits resolve only at the exact destination and honor timeout and cancellation', async (t) => {
+  const env = await controllerFixture(t);
+  const { call, tab, timers } = env;
+  const until = 'url_matches';
+  const destination = origin + '/destination';
+  await assert.rejects(call('browser_wait', { until, url: 'file:///fixture' }), /HTTP\(S\) destination/);
+  tab.url = origin + '/redirect-start';
+  const waiting = call('browser_wait', { until, url: destination, timeoutMs: 850 });
+  await setImmediate();
+  // Redirect hops and a longer path are not the requested destination.
+  for (const url of [origin + '/redirect-start', origin + '/redirect-middle', destination + '/extra']) {
+    tab.url = url;
+    await poll(env);
+    // Let the fired poll finish its probe before choosing the next location.
+    await setImmediate();
+  }
+  tab.url = destination;
+  await poll(env);
+  assert.deepEqual(await waiting, { tabId, until, conditionMet: true, url: destination });
+
+  tab.url = 'about:blank';
+  tab.status = 'loading';
+  const provisional = call('browser_wait', { until, url: destination, timeoutMs: 850 });
+  await setImmediate();
+  tab.url = destination;
+  tab.status = 'complete';
+  await poll(env);
+  assert.deepEqual(await provisional, { tabId, until, conditionMet: true, url: destination });
+
+  const expired = call('browser_wait', { until, url: origin + '/never', timeoutMs: 50 });
+  await poll(env);
+  assert.deepEqual(await expired, { tabId, conditionMet: false, until, timedOut: true, scanLimited: false });
+
+  const abort = new AbortController();
+  const pending = call('browser_wait', { until, url: origin + '/never' }, abort.signal);
+  await setImmediate();
+  abort.abort(new Error('Cancelled match'));
+  await assert.rejects(pending, /Cancelled match/);
+  assert.equal(timers.size, 0);
+});
+
+test('waits resolve a frame that appears later and register the returned ref', async (t) => {
+  const env = await controllerFixture(t);
+  const { browser, call, state, root, child } = env;
+  const local = { ...child, frameId: 4, documentId: 'local', url: origin + '/frame' };
+  const freshRef = '00000000-0000-4000-8000-000000000003:1';
+  browser.runInPage = async (_id, documentId, operation) => {
+    assert.equal(documentId, 'local');
+    if (operation.kind === 'verify-ref') return { matched: true };
+    assert.equal(operation.kind, 'verify-selector');
+    return { matched: true, ref: freshRef, label: 'Late control' };
+  };
+  const until = 'visible';
+  const selector = '#late';
+  const waiting = call('browser_wait', { until, selector, frameId: local.frameId });
+  await setImmediate();
+  state.frames = null;
+  await poll(env);
+  await setImmediate();
+  state.frames = [root, { ...local, documentLifecycle: 'cached' }, { ...child, frameId: 9, documentId: undefined }];
+  await poll(env);
+  await setImmediate();
+  state.frames = [root, local];
+  await poll(env);
+  assert.deepEqual(await waiting, { tabId, until, conditionMet: true, ref: freshRef, label: 'Late control' });
+  assert.deepEqual(await call('browser_verify', { ref: freshRef, condition: 'visible' }), {
+    tabId,
+    condition: 'visible',
+    conditionMet: true,
+  });
+});
+
+test('a wait in a shared cross-site frame registers a frame reference', async (t) => {
+  const env = await controllerFixture(t);
+  const { controller, browser, call, child } = env;
+  const [frame] = await controller.embeddedFrames(tabId);
+  await controller.shareEmbedded({ ...frame, tabId, owner, enabled: true });
+  const freshRef = '00000000-0000-4000-8000-000000000004:1';
+  browser.runInPage = async (_id, documentId, operation) => {
+    assert.equal(documentId, child.documentId);
+    assert.equal(operation.kind, 'verify-selector');
+    return { matched: true, ref: freshRef, label: 'Frame control' };
+  };
+  const until = 'visible';
+  assert.deepEqual(await call('browser_wait', { frameId: child.frameId, selector: '#late', until }), {
+    tabId,
+    until,
+    conditionMet: true,
+    ref: freshRef,
+    label: 'Frame control',
+  });
+});
+
+test('a failing page probe during a locator wait reports its error', async (t) => {
+  const { browser, call } = await controllerFixture(t);
+  browser.runInPage = async () => {
+    throw new Error('Probe failed.');
+  };
+  await assert.rejects(call('browser_wait', { selector: '#late', until: 'visible', timeoutMs: 50 }), /Probe failed/);
+});
+
+test('frame waits retry when the target document is replaced during a probe', async (t) => {
+  const env = await controllerFixture(t);
+  const { browser, call, state, root, child } = env;
+  const first = { ...child, frameId: 5, documentId: 'first', url: origin + '/frame' };
+  const second = { ...first, documentId: 'second' };
+  let frames = [root, first];
+  state.frames = frames;
+  browser.frames = async () => frames;
+  let probes = 0;
+  browser.runInPage = async (_id, documentId) => {
+    probes++;
+    if (documentId !== 'first') return { matched: true };
+    frames = [root, second];
+    return { matched: false };
+  };
+  const waiting = call('browser_wait', { selector: '#late', frameId: first.frameId, until: 'visible', timeoutMs: 450 });
+  await poll(env);
+  assert.deepEqual(await waiting, { tabId, conditionMet: true, until: 'visible' });
+  assert.equal(probes, 2);
+});
+
+test('frame waits retry when the frame commits between target lookup and scope resolution', async (t) => {
+  const env = await controllerFixture(t);
+  const { browser, call, state, root, child } = env;
+  const first = { ...child, frameId: 6, documentId: 'first', url: origin + '/frame' };
+  const second = { ...first, documentId: 'second' };
+  state.frames = [root, first];
+  let reads = 0;
+  browser.frames = async () => {
+    reads++;
+    // The first three reads are scope setup and the target lookup; the frame scope then sees the commit.
+    return reads < 4 ? [root, first] : [root, second];
+  };
+  browser.runInPage = async (_id, documentId) => ({ matched: documentId === 'second' });
+  const waiting = call('browser_wait', { selector: '#late', frameId: first.frameId, until: 'visible', timeoutMs: 450 });
+  await poll(env);
+  assert.deepEqual(await waiting, { tabId, conditionMet: true, until: 'visible' });
 });

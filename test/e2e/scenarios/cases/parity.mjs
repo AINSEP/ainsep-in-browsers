@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { assertOutcome, waitForPage } from './helpers.mjs';
+import { assertOutcome, assertToolError, waitForPage } from './helpers.mjs';
 
 async function visit(session, path) {
   const tab = await session.openFixture();
@@ -190,10 +190,73 @@ async function dismissBeforeUnload(session, { page, dialog }) {
   assert.equal(await page.evaluate('location.pathname'), '/dialogs');
 }
 
+async function waitForDestination(session) {
+  const { mcp, fixture } = session;
+  const { tabId, page } = await visit(session, '/redirect-chain');
+  const until = 'url_matches';
+  const destination = fixture.url('/wait-destination');
+  await assertOutcome(
+    mcp,
+    { name: 'browser_wait', args: { tabId, until, url: destination, timeoutMs: 5000 } },
+    (receipt) => {
+      assert.deepEqual(receipt, { tabId, until, conditionMet: true, url: destination });
+    },
+  );
+  await waitForPage({ page, waitFor: session.waitFor }, destination);
+  assert.deepEqual(await mcp.call('browser_wait', { tabId, until, url: fixture.url('/never'), timeoutMs: 100 }), {
+    tabId,
+    until,
+    conditionMet: false,
+    timedOut: true,
+    scanLimited: false,
+  });
+}
+
+async function waitForDelayedControl(session) {
+  const { mcp, waitFor } = session;
+  const { tabId } = await visit(session, '/wait-locator');
+  const until = 'visible';
+  await assertOutcome(
+    mcp,
+    { name: 'browser_wait', args: { tabId, selector: '#late-control', until, timeoutMs: 3000 } },
+    async (receipt) => {
+      assert.equal(receipt.conditionMet, true);
+      await assertOutcome(mcp, { name: 'browser_element', args: { tabId, ref: receipt.ref } }, ({ element }) => {
+        assert.equal(element.label, 'Late fixture control');
+      });
+    },
+  );
+  const frameId = await waitFor(async () => {
+    const { frames } = await mcp.call('browser_snapshot', { tabId });
+    return frames.find(({ url }) => url?.endsWith('/late-frame'))?.frameId;
+  }, 'the late frame document');
+  await assertOutcome(
+    mcp,
+    { name: 'browser_wait', args: { tabId, selector: '#frame-control', frameId, until, timeoutMs: 3000 } },
+    (receipt) => {
+      assert.equal(receipt.conditionMet, true);
+      assert.ok(receipt.ref, 'the frame wait did not return a fresh ref');
+    },
+  );
+  assertToolError(
+    await mcp.callRaw('browser_wait', { tabId, selector: 'button', until, timeoutMs: 100 }),
+    'CSS selector matched multiple elements. Choose a unique selector.',
+  );
+  assert.deepEqual(await mcp.call('browser_wait', { tabId, selector: '#missing-control', until, timeoutMs: 100 }), {
+    tabId,
+    until,
+    conditionMet: false,
+    timedOut: true,
+    scanLimited: false,
+  });
+}
+
 export const parity = [
   { id: 'find', title: 'Read frames and shadow DOM and rank repeated controls', run: findControls },
   { id: 'form-fill', title: 'Fill typed form fields and preserve manual entry', run: fillControls },
   { id: 'wait-and-batch', title: 'Wait for browser conditions and collect batch outcomes', run: waitAndBatch },
+  { id: 'wait-destination', title: 'Wait for a redirect destination and a delayed control', run: waitForDestination },
+  { id: 'wait-locator', title: 'Resolve a delayed control in the page and in a frame', run: waitForDelayedControl },
   { id: 'diagnostics', title: 'Sample redacted console and network activity', run: sampleDiagnostics },
   { id: 'dialogs', title: 'Read and respond to dialogs where the browser exposes them', run: respondToDialogs },
 ].map((scenario) => ({ ...scenario, browsers: ['chrome', 'firefox'], dpr: [1] }));

@@ -57,25 +57,32 @@ function domPage(t, markup) {
   return { document, run, snapshot, get, closedRoots };
 }
 
-test('selector waits observe visibility and enabled state without registering references', (t) => {
-  const { run, get } = domPage(t, '<button id="target" hidden disabled>Target</button><button>Other</button>');
-  const check = (condition, selector = '#target') => run('verify-selector', { selector, condition });
+test('selector waits observe visibility and enabled state and reference a matched control', (t) => {
+  const { run, get } = domPage(
+    t,
+    '<button id="target" hidden disabled>Target</button><button>Other</button><label>Password <input type="password" id="secret"></label>',
+  );
+  const check = (condition, selector = '#target', matchRef) =>
+    run('verify-selector', { selector, condition, ...(matchRef && { matchRef }) });
   assert.deepEqual(check('hidden'), { matched: true });
   assert.deepEqual(check('visible'), { matched: false });
   assert.deepEqual(check('hidden', '#missing'), { matched: true });
   assert.deepEqual(check('enabled', '#missing'), { matched: false });
   const target = get('target');
   target.hidden = false;
-  assert.deepEqual(check('visible'), { matched: true });
+  assert.deepEqual(check('visible'), { matched: true }, 'a match without a requested ref stays plain');
   assert.deepEqual(check('hidden'), { matched: false });
   assert.deepEqual(check('enabled'), { matched: false });
+  assert.deepEqual(check('enabled', '#target', 'wait:1'), { matched: false }, 'a disabled control has no ref');
   target.disabled = false;
-  assert.deepEqual(check('enabled'), { matched: true });
+  assert.deepEqual(check('enabled', '#target', 'wait:1'), { matched: true, ref: 'wait:1', label: 'Target' });
+  assert.equal(globalThis.__ainsepDocumentNodes.get('wait:1').el, target);
+  assert.deepEqual(check('visible', '#secret', 'wait:2'), { matched: true }, 'sensitive controls are not referenced');
+  assert.equal(globalThis.__ainsepDocumentNodes.has('wait:2'), false);
   assert.deepEqual(check('enabled', 'button'), {
     error: 'CSS selector matched multiple elements. Choose a unique selector.',
   });
   assert.deepEqual(check('visible', '['), { error: 'Invalid CSS selector.' });
-  assert.equal(globalThis.__ainsepDocumentNodes, undefined);
 });
 
 test('the focused keyboard probe finds a sensitive field inside shadow roots and same-origin frames', (t) => {
