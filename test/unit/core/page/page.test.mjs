@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
-import { operateOnDocument } from '../../../../src/core/page/page.js';
+import { pageEntry } from '../../../../src/core/page/operations.js';
 import { globals } from '../../../fixtures/panel-dom.mjs';
 
 const origin = 'https://fixture.test';
@@ -51,7 +51,7 @@ function domPage(t, markup) {
   for (const name of constructors) bindings[name] = window[name];
   globals(t, bindings);
   t.after(() => window.close());
-  const run = (kind, options) => operateOnDocument({ kind, origin, ...options });
+  const run = (kind, options) => pageEntry(kind)({ kind, origin, ...options });
   const snapshot = () => run('snapshot', { snapshotId: 'fixture', maxElements: 30, includeText: true });
   const get = (id) => document.getElementById(id);
   return { document, run, snapshot, get, closedRoots };

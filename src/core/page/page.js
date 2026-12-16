@@ -922,26 +922,6 @@ export function operateOnDocument(operation) {
     return { error: 'Choose an editable text field to verify its value.' };
   }
 
-  function pageMetrics() {
-    const navigation = /** @type {PerformanceNavigationTiming | undefined} */ (performance.getEntriesByType('navigation')[0]);
-    const metric = (value) => Number.isFinite(value) && value > 0 ? Math.min(3_600_000, Math.round(value)) : undefined;
-    const resourceTypes = { script: 0, stylesheet: 0, image: 0, request: 0, frame: 0, other: 0 };
-    const group = { script: 'script', css: 'stylesheet', link: 'stylesheet', img: 'image', image: 'image',
-      fetch: 'request', xmlhttprequest: 'request', iframe: 'frame', frame: 'frame' };
-    const resources = /** @type {PerformanceResourceTiming[]} */ (performance.getEntriesByType('resource'));
-    for (const entry of resources.slice(0, 500)) {
-      resourceTypes[Object.hasOwn(group, entry.initiatorType) ? group[entry.initiatorType] : 'other']++;
-    }
-    return {
-      readyState: document.readyState,
-      viewport: { width: Math.round(visualViewport?.width ?? innerWidth), height: Math.round(visualViewport?.height ?? innerHeight) },
-      ...(navigation && { timingMs: { responseStart: metric(navigation.responseStart),
-        domInteractive: metric(navigation.domInteractive), domContentLoaded: metric(navigation.domContentLoadedEventEnd),
-        load: metric(navigation.loadEventEnd) } }),
-      resourceTypes, sampledResources: Math.min(resources.length, 500), sampleLimited: resources.length > 500,
-    };
-  }
-
   function readRef() {
     const entry = globalThis.__ainsepDocumentNodes?.get(operation.ref);
     if (!entry?.el || !visible(entry.el)) return { error: 'The element is no longer visible. Take a fresh snapshot.' };
@@ -2185,7 +2165,6 @@ export function operateOnDocument(operation) {
     ['extract', extract],
     ['verify-ref', verifyRef],
     ['verify-selector', verifySelector],
-    ['page-metrics', pageMetrics],
     ['read-ref', readRef],
     ['focus-sensitive', focusSensitive],
     ['coordinate-point', coordinatePoint],
