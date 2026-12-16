@@ -17,7 +17,11 @@ test('compact replies preserve the longest fitting prefix and count omitted rece
     result: { complete: true, entries: original.result.entries.slice(0, 3), omittedEntries: 4 },
   });
   assert.deepEqual(input, original);
-  assert.equal(entries.length, 5);
+  assert.equal(
+    fitted.result.entries.length + fitted.result.omittedEntries,
+    entries.length + result.omittedEntries,
+    'every receipt is either kept or counted as omitted',
+  );
 });
 
 test('a single oversized receipt can be omitted and oversized summary metadata reports a transport error', () => {

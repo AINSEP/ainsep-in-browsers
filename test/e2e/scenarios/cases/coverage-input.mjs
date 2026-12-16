@@ -60,6 +60,7 @@ async function pointer({ mcp, page, tabId, waitFor }, frame) {
       () => page.evaluate("document.querySelector('#dropped').value === 'fixture card'"),
       'the fixture drop',
     );
+    assert.equal(await page.evaluate("document.querySelector('#dropped').value"), 'fixture card');
   });
 }
 

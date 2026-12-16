@@ -73,7 +73,8 @@ async function fillControls(session) {
   const { tabId, page } = await visit(session, '/parity');
   await assertOutcome(mcp, { name: 'browser_form_fill', args: { tabId, fields } }, async (result) => {
     assert.equal(result.complete, false);
-    assert.ok(result.entries.slice(0, -1).every(({ verified }) => verified));
+    assert.equal(result.entries.length, fields.length, 'every field has a receipt');
+    assert.deepEqual(result.entries.slice(0, -1).map(({ verified }) => verified), Array(fields.length - 1).fill(true));
     assert.match(result.entries.at(-1).error, /manually/);
     const values =
       await page.evaluate(`[document.querySelector('[name=contact]').value, document.querySelector('textarea').value,

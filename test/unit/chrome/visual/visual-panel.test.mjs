@@ -217,6 +217,7 @@ test('recording uses the shared tab, samples the returned frames, and exports th
   assert.deepEqual(context.fillText.mock.calls.map(({ arguments: [value] }) => value),
     ['00:00.4', 'Fixture caption', 'Fixture', 'caption', 'Fixture caption']);
   assert.equal(context.arc.mock.callCount(), 2);
+  assert.equal(state.images.length, 3, 'each drawn frame decoded one image');
   assert.ok(state.images.every((image) => image.close.mock.callCount() === 1));
 
   nodes.stop.onclick();

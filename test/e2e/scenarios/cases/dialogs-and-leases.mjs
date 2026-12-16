@@ -18,12 +18,13 @@ async function answerDialog(session, tabId, { type, message, action, text, outco
   assert.equal(status.tabId, tabId, 'Dialog status identified the wrong tab.');
   assert.equal(status.watching, true, 'The dialog watcher stopped while the dialog was open.');
   assert.equal(status.untrustedPageContent, true, 'Dialog status did not mark the message as untrusted.');
-  assert.ok(status.dialog?.id, 'The observed dialog has no ID.');
-  assert.deepEqual(
-    status.dialog,
-    { id: status.dialog.id, type, message, manual: false },
-    'Unexpected observed dialog details.',
+  const { id, ...details } = status.dialog;
+  assert.match(
+    id,
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u,
+    'The observed dialog has a UUID.',
   );
+  assert.deepEqual(details, { type, message, manual: false }, 'Unexpected observed dialog details.');
   const receipt = await dialog(session, tabId, { action, text });
   assert.deepEqual(
     receipt,

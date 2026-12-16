@@ -249,7 +249,7 @@ test('an abort during agent grouping rolls back only the new grant', async (t) =
     abort.abort();
     return true;
   };
-  await open(controller, { as, signal: abort.signal }).catch((error) => assert.equal(error.name, 'AbortError'));
+  await assert.rejects(open(controller, { as, signal: abort.signal }), { name: 'AbortError' });
   assert.deepEqual((await controller.call(as, 'browser_list_tabs')).tabs, []);
 });
 
