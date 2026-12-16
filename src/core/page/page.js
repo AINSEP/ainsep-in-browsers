@@ -1029,7 +1029,8 @@ export function operateOnDocument(operation) {
 
   function resolvePointer(el, { info, signature, forAct, clickGesture }) {
     if (!forAct && isPointerBoundary(el, false)) return { error: 'Select a specific control instead of its frame or container.' };
-    if (operation.kind === 'pointer-inspect') return { label: info.label, role: info.role, signature };
+    if (operation.kind === 'pointer-inspect')
+      return { label: info.label, role: info.role, destination: info.destination || undefined, signature };
     if (operation.reveal) el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     const point = hitPoint(el, { clickGesture, frameLocal: operation.frameLocal === true, native: true, forAct });
     return point ?? { error: 'The pointer target is covered, out of view, or in a transformed frame.' };

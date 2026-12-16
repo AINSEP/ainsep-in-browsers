@@ -171,7 +171,24 @@ function identityPage(label, extra = '') {
 
 const pageDownload = `<title>AINSEP download fixture</title>
   <a id="download-link" href="/attachment-download.txt">Download fixture file</a>
-  <form method="post" action="/attachment-report"><button id="download-submit" type="submit">Export fixture report</button></form>`;
+  <button id="download-script" type="button">Download fixture script</button>
+  <form method="post" action="/attachment-report"><button id="download-submit" type="submit">Export fixture report</button></form>
+  <button id="download-both" type="button">Download two files</button>
+  <script>
+    const startDownload = (path) => {
+      const link = document.createElement('a');
+      link.href = path;
+      document.body.append(link);
+      link.click();
+      link.remove();
+    };
+    document.querySelector('#download-script').onclick = () => startDownload('/attachment-script.txt');
+    document.querySelector('#download-both').onclick = () => {
+      startDownload('/attachment-download.txt?first');
+      // Let the first download register before the competing one, so both fall inside the watch window.
+      setTimeout(() => startDownload('/attachment-second.txt'), 100);
+    };
+  </script>`;
 
 const delayedLink = `<title>AINSEP delayed link fixture</title>
   <a id="delayed-link" href="/next">Open the next fixture</a>
@@ -217,6 +234,8 @@ const toolInput = `<title>Tool input fixture</title><h1>Fixture input controls</
 
 export const downloadContent = 'AINSEP controlled fixture bytes';
 export const pageDownloadContent = 'AINSEP page-started download bytes';
+export const scriptDownloadContent = 'AINSEP scripted download bytes';
+export const concurrentDownloadContent = 'AINSEP concurrent download bytes';
 export const reportDownloadContent = 'AINSEP posted report bytes';
 
 const pages = new Map([
@@ -304,6 +323,10 @@ function serveDownload(request, response, download) {
     return response.writeHead(200, { 'Content-Type': 'text/plain' }).end(downloadContent);
   if (method === 'GET' && path === '/attachment-download.txt')
     return attachment(response, 'page-download.txt', pageDownloadContent);
+  if (method === 'GET' && path === '/attachment-script.txt')
+    return attachment(response, 'script-download.txt', scriptDownloadContent);
+  if (method === 'GET' && path === '/attachment-second.txt')
+    return attachment(response, 'second-download.txt', concurrentDownloadContent);
   if (method === 'POST' && path === '/attachment-report') {
     request.resume();
     return attachment(response, 'fixture-report.txt', reportDownloadContent);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { childRef, controllerFixture, ref, owner, tabId } from './fixture.mjs';
+import { childRef, controllerFixture, ref, origin, owner, tabId } from './fixture.mjs';
 
 const point = { x: 10, y: 15 };
 const bounds = { x: 0, y: 0, width: 100, height: 100 };
@@ -19,7 +19,7 @@ function nativePage(browser) {
   const original = browser.runInPage;
   browser.runInPage = async (id, documentId, input) => {
     if (['inspect', 'pointer-inspect'].includes(input.kind)) {
-      return { role: 'button', label: 'Fixture', signature: 'signature' };
+      return { role: 'button', label: 'Fixture', signature: 'signature', destination: origin + '/fixture' };
     }
     if (['picture-point', 'pointer-point'].includes(input.kind)) return { ...point, role: 'button', label: 'Fixture' };
     if (['key-focus', 'key-verify'].includes(input.kind)) return {};
@@ -252,6 +252,36 @@ test('screenshot sharing rechecks an allowed review against late cancellation an
   controller.finishApproval(review.id, true);
   abort.abort();
   await pending;
+});
+
+test('a native click gesture watches page-started downloads for the approved target', async (t) => {
+  const pointer = t.mock.fn(async ({ start }) => {
+    await start();
+    return { dispatched: true };
+  });
+  const finish = t.mock.fn(async () => ({ download: { uncertain: true, downloadIds: [3, 4] } }));
+  const stop = t.mock.fn();
+  const watchStartedDownload = t.mock.fn(() => ({ finish, stop }));
+  const { browser, call, approve } = await controllerFixture(t, {
+    nativeInput: { pointer },
+    files: { watchStartedDownload },
+  });
+  nativePage(browser);
+  await call('browser_snapshot');
+  const pending = call('browser_click', { ref, gesture: 'click' });
+  await approve();
+  assert.deepEqual(
+    (await pending).download,
+    { uncertain: true, downloadIds: [3, 4] },
+    'merge the download receipt into the native click receipt',
+  );
+  const [scope] = watchStartedDownload.mock.calls[0].arguments;
+  assert.deepEqual(
+    { tabId: scope.tabId, action: scope.action, destination: scope.destination, documentUrl: scope.documentUrl },
+    { tabId, action: 'click', destination: origin + '/fixture', documentUrl: origin + '/start' },
+    'watch the approved tab, document and pointer destination',
+  );
+  assert.equal(stop.mock.callCount(), 1, 'stop the watch after the receipt');
 });
 
 test('element pointer review can decline without pointer dispatch and rejects a stale reference', async (t) => {

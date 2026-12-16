@@ -57,7 +57,9 @@ async function dispatchAction(context, { tabId, entry, action, target, signal, r
   const { browser, dialogs } = context;
   const opening = dialogs?.opening(tabId);
   const navigation = watchClickNavigation(context, { tabId, action, role: target.role }, signal);
-  const download = action === 'click' ? watchActionDownload(context, { tabId, target, signal, url }) : undefined;
+  const download = action === 'click'
+    ? watchActionDownload(context, { tabId, signal, url, destination: target.destination })
+    : undefined;
   try {
     const dispatch = browser.runInPage(tabId, entry.documentId, request);
     const result = opening ? await raceDialog(dispatch, opening) : await dispatch;
@@ -79,13 +81,13 @@ async function dispatchAction(context, { tabId, entry, action, target, signal, r
   }
 }
 
-function watchActionDownload({ files }, { tabId, target, signal, url }) {
-  if (!files?.watchStartedDownload || !target.destination) return undefined;
+export function watchActionDownload({ files }, { tabId, signal, url, destination }) {
+  if (!files?.watchStartedDownload) return undefined;
   return files.watchStartedDownload({
     tabId,
     action: 'click',
     documentUrl: url,
-    destination: target.destination,
+    destination,
     signal,
   });
 }

@@ -1,4 +1,5 @@
 import { staleRefError } from '../../protocol/errors.js';
+import { watchActionDownload } from './actions.js';
 import { clickReceipt, watchClickNavigation } from './click-navigation.js';
 import { safeUrl, webUrl } from '../urls.js';
 import { withAgentGlowHidden } from './agent-glow.js';
@@ -341,24 +342,34 @@ export async function movePointer(context, owner, { name, input: { tabId, ref, t
   await scope.check();
   signal?.throwIfAborted();
   const navigation = watchClickNavigation(context, { tabId, action, role: start.role }, cancelSignal);
-  const receipt = await pointerReceipt(nativeInput, navigation, {
-    tabId,
-    signal,
-    cancelSignal,
-    check: scope.check,
-    start: start.point,
-    end: end?.point,
-    gesture,
-    dialogOpening: pointerDialogOpening(dialogs, tabId),
-  });
+  const download = ['click', 'double', 'right'].includes(action)
+    ? watchActionDownload(context, { tabId, signal: cancelSignal, url: scope.href, destination: start.destination })
+    : undefined;
+  const receipt = await pointerReceipt(
+    nativeInput,
+    navigation,
+    {
+      tabId,
+      signal,
+      cancelSignal,
+      check: scope.check,
+      start: start.point,
+      end: end?.point,
+      gesture,
+      dialogOpening: pointerDialogOpening(dialogs, tabId),
+    },
+    download,
+  );
   record(context, `Pointer action dispatched on ${scope.origin}.`);
   return { tabId, ...receipt };
 }
 
-async function pointerReceipt(nativeInput, navigation, request) {
+async function pointerReceipt(nativeInput, navigation, request, download) {
   try {
-    return await clickReceipt(await nativeInput.pointer(request), navigation);
+    const receipt = await clickReceipt(await nativeInput.pointer(request), navigation);
+    return { ...receipt, ...(download ? await download.finish(receipt) : {}) };
   } finally {
+    download?.stop();
     navigation?.close();
   }
 }
@@ -376,6 +387,7 @@ async function locatePointerTarget(context, scope, { owner, ref, action }) {
   return {
     label: target.label,
     role: target.role,
+    destination: target.destination,
     origin: entry.origin,
     point: async (reveal) => {
       await frame?.check(true);

@@ -284,6 +284,26 @@ function expectedInvalidation(reason) {
   return reason === 'abort' ? { name: 'AbortError' } : /changed before the action/;
 }
 
+test('a click on a destinationless control still watches page-started downloads', async (t) => {
+  const stop = t.mock.fn();
+  const finish = t.mock.fn(async () => ({}));
+  const watchStartedDownload = t.mock.fn(() => ({ finish, stop }));
+  const { browser, call, approve } = await controllerFixture(t, { files: { watchStartedDownload } });
+  actionPage(browser, t, 'button');
+  await call('browser_snapshot');
+  const pending = call('browser_click', { ref });
+  await approve();
+  await pending;
+  const [scope] = watchStartedDownload.mock.calls[0].arguments;
+  assert.deepEqual(
+    { tabId: scope.tabId, action: scope.action, destination: scope.destination, documentUrl: scope.documentUrl },
+    { tabId, action: 'click', destination: undefined, documentUrl: origin + '/start' },
+    'watch a control without a resolved destination',
+  );
+  assert.equal(finish.mock.callCount(), 1, 'wait for the started download once');
+  assert.equal(stop.mock.callCount(), 1, 'stop the watch after the receipt');
+});
+
 test('a click reports a page-started download that belongs to the approved action', async (t) => {
   const stop = t.mock.fn();
   const finish = t.mock.fn(async () => ({

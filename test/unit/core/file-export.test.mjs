@@ -375,6 +375,8 @@ test('a page-started download is attributed to the action and reported as a comp
     env.createDownload(item);
     const result = watch.finish({});
     await setImmediate();
+    [...env.timers.values()].find(({ delay }) => delay === 1000).callback();
+    await setImmediate();
     env.changeState(5, 'complete');
     assert.deepEqual(
       await result,
@@ -429,6 +431,19 @@ test('simultaneous matching downloads report uncertainty instead of choosing one
   assert.equal(env.timers.size, 0);
 });
 
+test('a competing download that starts after the first match reports uncertainty instead of the first file', async (t) => {
+  const env = fixture(t, { state: 'in_progress' });
+  const watch = env.exports.watchStartedDownload({ tabId: 7, documentUrl: origin + '/page' });
+  env.createDownload({ id: 5, url: origin + '/a', tabId: 7 });
+  const pending = watch.finish({});
+  await setImmediate();
+  assert.equal(env.downloads.readCompletedFile.mock.callCount(), 0, 'do not commit to the first match');
+  env.createDownload({ id: 6, url: origin + '/b', tabId: 7 });
+  // A first-match implementation has already resolved on download 5 and left its completion timers behind.
+  for (const { callback } of [...env.timers.values()]) callback();
+  assert.deepEqual(await pending, { download: { uncertain: true, downloadIds: [5, 6] } });
+});
+
 test('an interrupted, expired or cancelled page download reports uncertainty', async (t) => {
   for (const outcome of ['interrupted', 'expired', 'abort']) {
     const env = fixture(t, { state: 'in_progress' });
@@ -441,6 +456,8 @@ test('an interrupted, expired or cancelled page download reports uncertainty', a
     });
     env.createDownload({ id: 5, url: origin + '/report' });
     const pending = watch.finish({});
+    await setImmediate();
+    [...env.timers.values()].find(({ delay }) => delay === 1000).callback();
     await setImmediate();
     if (outcome === 'abort') abort.abort(new Error('task stopped'));
     else if (outcome === 'expired') [...env.timers.values()].find(({ delay }) => delay === 10_000).callback();

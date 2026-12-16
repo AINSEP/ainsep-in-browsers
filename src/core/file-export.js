@@ -191,11 +191,13 @@ function startedDownloadWatch(downloads, scope, { track, setTimer, clearTimer })
     clearTimer(timer);
     closeWindow();
   };
-  const unsubscribe = downloads.onCreated?.((item) => {
+  const collect = (item) => {
     if (!initiatedDownload(item, scope)) return;
     ids.push(item.id);
-    wake();
-  });
+    // Two distinct downloads already make the receipt uncertain, so no further evidence can help.
+    if (new Set(ids).size > 1) wake();
+  };
+  const unsubscribe = downloads.onCreated?.(collect);
   function stop() {
     if (stopped) return;
     stopped = true;
@@ -203,7 +205,8 @@ function startedDownloadWatch(downloads, scope, { track, setTimer, clearTimer })
     wake();
   }
   async function finish({ navigated } = {}) {
-    if (!navigated && !ids.length) await startWindow;
+    // Keep collecting for the whole window: a competing download can arrive just after the first.
+    if (!navigated) await startWindow;
     stop();
     return startedDownloadReceipt(ids, { ...scope, track, downloads, setTimer, clearTimer });
   }
