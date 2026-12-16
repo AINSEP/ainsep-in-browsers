@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { batch } from '../../../../src/core/controller/composite.js';
 import { childRef, controllerFixture, otherOrigin, ref, owner, tabId } from './fixture.mjs';
 
@@ -200,7 +201,7 @@ test('a fail-fast batch keeps its completed receipts and reports the failed tool
   assert.equal(run.mock.callCount(), 2);
 });
 
-test('a dialog interrupts a typed field and blocks the next write', async (t) => {
+test('a dialog interrupts a typed field and stops the form fill before the next write', async (t) => {
   let opened = false;
   const dialogs = {
     observed: () => opened,
@@ -225,12 +226,60 @@ test('a dialog interrupts a typed field and blocks the next write', async (t) =>
     ],
   });
   assert.equal(browser.fillField.mock.callCount(), 1);
+  assert.equal(result.requiresDialog, true, 'report the interruption to the batch layer');
   assert.deepEqual(
     result.entries.map((entry) => entry.dispatched),
-    ['unknown', false],
+    ['unknown'],
   );
   assert.match(result.entries[0].error, /dialog opened/);
-  assert.match(result.entries[1].error, /Handle the .*dialog/);
+});
+
+test('an unanswered field write returns an uncertain receipt when a dialog may be blocking it', async (t) => {
+  const { browser, call, timers } = await controllerFixture(t);
+  browser.fillField = () => new Promise(() => {});
+  const pending = call('browser_form_fill', { fields: [{ label: 'First', value: 'a' }] });
+  await setImmediate();
+  // The field bound is the only 10-second timer in this call.
+  const timer = [...timers.keys()].find(({ delay }) => delay === 10_000);
+  assert.ok(timer, 'the field write was not bounded');
+  timers.get(timer)();
+  assert.deepEqual(await pending, {
+    tabId,
+    complete: false,
+    requiresDialog: true,
+    entries: [
+      {
+        field: 1,
+        dispatched: 'unknown',
+        error: 'The field did not answer. A dialog may be open; inspect the field before continuing.',
+        errorDetails: { code: 'TIMEOUT', retryable: false },
+      },
+    ],
+  });
+  assert.equal(timers.size, 0, 'the fired bound was cleared');
+});
+
+test('cancelling a form fill frees the field write and reports an uncertain entry', async (t) => {
+  const { browser, call, timers } = await controllerFixture(t);
+  browser.fillField = () => new Promise(() => {});
+  const abort = new AbortController();
+  const pending = call('browser_form_fill', { fields: [{ label: 'First', value: 'a' }] }, abort.signal);
+  await setImmediate();
+  abort.abort();
+  assert.deepEqual(await pending, {
+    tabId,
+    complete: false,
+    requiresDialog: true,
+    entries: [
+      {
+        field: 1,
+        dispatched: 'unknown',
+        error: 'Form entry was interrupted. Inspect the field before continuing.',
+        errorDetails: { code: 'TIMEOUT', retryable: false },
+      },
+    ],
+  });
+  assert.equal(timers.size, 0, 'the field bound was cleared after cancellation');
 });
 
 test('typed form failures preserve page recovery details', async (t) => {

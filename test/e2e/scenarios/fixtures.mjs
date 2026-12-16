@@ -64,6 +64,20 @@ const parity = `<title>AINSEP observation and form fixture</title>
     document.querySelector('#external').src = outside.href;
   </script>`;
 
+const formDialog = `<title>AINSEP form dialog fixture</title>
+  <h1>Form dialog</h1>
+  <p><label>Watched <input id="watched" name="watched"></label></p>
+  <p><label>Unwatched <input id="unwatched" name="unwatched"></label></p>
+  <output id="watched-outcome">Waiting</output>
+  <output id="unwatched-outcome">Waiting</output>
+  <script>
+    for (const id of ['watched', 'unwatched']) {
+      document.querySelector('#' + id).addEventListener('change', () => {
+        document.querySelector('#' + id + '-outcome').textContent = 'Confirm: ' + confirm('Fixture fill dialog');
+      });
+    }
+  </script>`;
+
 const dialogs = `<title>AINSEP dialog fixture</title>
   <button onclick="alert('Fixture alert')">Open alert</button>
   <button onclick="document.querySelector('output').value = confirm('Fixture confirm')">Open confirm</button>
@@ -224,6 +238,7 @@ const pages = new Map([
   ['/delayed-link', delayedLink],
   ['/', home],
   ['/form', form],
+  ['/form-dialog', formDialog],
   ['/parity', parity],
   ['/selector-frames', '<title>Selectors</title><iframe src="/local-frame"></iframe><input type="password">'],
   ['/local-frame', '<button>Local frame action</button>'],

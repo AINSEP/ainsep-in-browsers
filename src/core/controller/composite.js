@@ -4,6 +4,8 @@ import { actionNames } from './actions.js';
 import { assertNoObservedDialog, documentScope, frameScope } from './scopes.js';
 
 const encoder = new TextEncoder();
+// A modal dialog blocks the renderer until it closes, so bound a field write that may be stuck behind one.
+const fillResponseMs = 10_000;
 
 /** @param {{signal?: AbortSignal, checkpoint?: Function, continueOnError?: boolean}} [options] */
 export async function batch(run, steps, options = {}) {
@@ -126,15 +128,17 @@ export async function fillFields(context, owner, { input, signal, checkpoint }) 
   const entries = [];
   for (const [index, field] of fields.entries()) {
     signal?.throwIfAborted();
-    const outcome = await fillField(context, owner, { field, main, refs });
+    const { requiresDialog, ...outcome } = await fillField(context, owner, { field, main, refs, signal });
     const entry = { field: index + 1, ...outcome };
     entries.push(entry);
     checkpoint?.(entries.length, entry);
+    // A dialog or an interrupted write can block the next document lookup too.
+    if (requiresDialog) return { tabId, complete: false, requiresDialog: true, entries };
   }
   return { tabId, complete: entries.every(({ verified }) => verified), entries };
 }
 
-async function fillField(context, owner, { field, main, refs }) {
+async function fillField(context, owner, { field, main, refs, signal }) {
   const { tabId } = main;
   const state = context.tabs.get(tabId);
   const entry = refs.get(field.ref);
@@ -150,16 +154,18 @@ async function fillField(context, owner, { field, main, refs }) {
       : main;
     assertNoObservedDialog(context.dialogs, tabId);
     dispatched = true;
-    const result = await dispatchField(
-      context,
-      { tabId, documentId: entry?.documentId ?? scope.documentId },
-      { ...field, origin: scope.origin },
-    );
+    const result = await dispatchField(context, {
+      tabId,
+      documentId: entry?.documentId ?? scope.documentId,
+      field: { ...field, origin: scope.origin },
+      signal,
+    });
     await scope.check();
     return result;
   } catch (error) {
     return {
       dispatched: dispatched && error.name !== 'PageOperationError' ? 'unknown' : false,
+      ...(error.requiresDialog && { requiresDialog: true }),
       ...toolErrorFields(annotateTabFailure(error, state)),
     };
   }
@@ -173,18 +179,44 @@ export function annotateTabFailure(error, state) {
   return error;
 }
 
-async function dispatchField({ dialogs, browser }, { tabId, documentId }, field) {
+function interruptedWrite(message) {
+  return Object.assign(new Error(message), { failure: toolFailures.timeout, requiresDialog: true });
+}
+
+function abortRace(signal) {
+  let listener;
+  const promise = new Promise((_, reject) => {
+    listener = () => reject(interruptedWrite('Form entry was interrupted. Inspect the field before continuing.'));
+    signal.addEventListener('abort', listener, { once: true });
+  });
+  return { promise, close: () => signal.removeEventListener('abort', listener) };
+}
+
+function dialogRace(opening) {
+  return opening.result.then(() => {
+    throw interruptedWrite('A dialog opened during form entry. Check the field before continuing.');
+  });
+}
+
+async function dispatchField(context, { tabId, documentId, field, signal }) {
+  const { dialogs, browser, setTimer, clearTimer } = context;
+  signal?.throwIfAborted();
   const opening = dialogs?.opening(tabId);
+  const aborted = signal && abortRace(signal);
+  let timer;
   try {
     const sent = browser.fillField(tabId, documentId, field);
-    if (!opening) return await sent;
-    return await Promise.race([
-      sent,
-      opening.result.then(() => {
-        throw new Error('A dialog opened during form entry. Check the field before continuing.');
-      }),
-    ]);
+    const stalled = interruptedWrite(
+      'The field did not answer. A dialog may be open; inspect the field before continuing.',
+    );
+    const bounded = new Promise((_, reject) => {
+      timer = setTimer(() => reject(stalled), fillResponseMs);
+    });
+    const races = [sent, bounded, ...(aborted ? [aborted.promise] : []), ...(opening ? [dialogRace(opening)] : [])];
+    return await Promise.race(races);
   } finally {
+    clearTimer(timer);
+    aborted?.close();
     opening?.close();
   }
 }
