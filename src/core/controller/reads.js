@@ -246,7 +246,8 @@ const defaultWaitMs = 4000;
 export async function waitForPage(context, owner, { input, signal }) {
   const { now } = context;
   const { tabId, until = 'present', timeoutMs = defaultWaitMs } = input;
-  const probe = ['url_changed', 'network_idle', 'navigation_committed', 'download_complete'].includes(until)
+  const tabConditions = ['url_changed', 'url_matches', 'network_idle', 'navigation_committed', 'download_complete'];
+  const probe = tabConditions.includes(until)
     ? await tabWaitProbe(context, owner, { input, until })
     : await pageWaitProbe(context, owner, { input, until });
   const deadline = now() + timeoutMs;
@@ -293,7 +294,8 @@ async function readTabDuringWait(context, owner, { tabId, until }) {
     return await getShared(context, owner, tabId);
   } catch (error) {
     // A process swap can briefly show a provisional about:blank before the next main document commits.
-    if (until === 'navigation_committed' && error.failure === toolFailures.navigation) return undefined;
+    const waitsForDocument = ['navigation_committed', 'url_matches'].includes(until);
+    if (waitsForDocument && error.failure === toolFailures.navigation) return undefined;
     throw error;
   }
 }
@@ -309,6 +311,15 @@ async function makeTabProbe(context, { state, url }, { input, until }) {
       throw new BrowserToolError('Use a valid starting URL for a URL change wait.', toolFailures.navigation);
     const href = new URL(start).href;
     return (current) => ({ matched: current.url.href !== href });
+  }
+  if (until === 'url_matches') {
+    const destination = webUrl(input.url);
+    if (!destination)
+      throw new BrowserToolError('Use an HTTP(S) destination URL for a URL match wait.', toolFailures.navigation);
+    return (current) => {
+      const matched = current.url.href === destination.href;
+      return { matched, receipt: { url: safeUrl(current.url.href) } };
+    };
   }
   return () => {
     const activity = state.network.read();
@@ -348,19 +359,79 @@ function downloadProbe(files, state, downloadId) {
 }
 
 async function pageWaitProbe(context, owner, { input, until }) {
-  const { tabId } = input;
-  const { browser } = context;
-  const main = await documentScope(context, owner, tabId);
-  const { entry, target } = resolveReadTarget(main.references(), input);
-  const scope = target ? await frameScope(context, owner, { tabId, target, preparedScope: main }) : main;
-  const documentId = entry?.documentId ?? scope.documentId;
   const request = pageWaitRequest(input, until);
+  const matchRef = `${context.newId()}:1`;
+  // A selector locator keeps looking while its document commits; a text query or stale ref stays an error.
+  const retryable = Boolean(input.selector);
+  let main;
   return async () => {
-    await scope.check();
-    const probe = await browser.runInPage(tabId, documentId, { ...request, origin: scope.origin });
-    await scope.check();
-    return until === 'absent' ? { ...probe, matched: !probe.matched && !probe.omitted } : probe;
+    try {
+      main ??= await documentScope(context, owner, input.tabId);
+      const target = await waitTarget(context, owner, { main, input });
+      if (!target) return { matched: false };
+      return await runWaitProbe(context, { main, target, request, until, matchRef });
+    } catch (error) {
+      if (!retryable || !documentReplaced(error)) throw error;
+      main = undefined;
+      return { matched: false };
+    }
   };
+}
+
+async function waitTarget(context, owner, { main, input }) {
+  const { entry, target } = resolveReadTarget(main.references(), input);
+  if (!target) return { scope: main, documentId: entry?.documentId ?? main.documentId, frameId: 0 };
+  const frames = (await context.browser.frames(main.tabId)) ?? [];
+  const found = findActiveFrame(frames, target);
+  if (!found) {
+    if (entry) throw new Error('That embedded document is no longer active.');
+    return undefined;
+  }
+  const scope = await frameScope(context, owner, {
+    tabId: main.tabId,
+    target: { ...target, documentId: found.documentId },
+    preparedScope: main,
+  });
+  // Actions in a frame that crosses sites need the frame chain, as snapshot references already do.
+  const embedded = frameChain(frames, found.documentId).some((frame) => {
+    const url = webUrl(frame.url);
+    return url && url.origin !== main.origin;
+  });
+  return { scope, documentId: found.documentId, frameId: found.frameId, embedded };
+}
+
+function findActiveFrame(frames, target) {
+  return frames.find(
+    (frame) =>
+      frame.documentLifecycle === 'active' &&
+      frame.documentId &&
+      (target.documentId ? frame.documentId === target.documentId : frame.frameId === target.frameId),
+  );
+}
+
+async function runWaitProbe(context, { main, target, request, until, matchRef }) {
+  const { scope, documentId, frameId, embedded } = target;
+  await scope.check();
+  const operation = { ...request, origin: scope.origin, ...(request.kind === 'verify-selector' && { matchRef }) };
+  const probe = await context.browser.runInPage(scope.tabId, documentId, operation);
+  await scope.check();
+  const result = until === 'absent' ? { ...probe, matched: !probe.matched && !probe.omitted } : probe;
+  if (!result.matched || !result.ref) return result;
+  const reference = { documentId, frameId, origin: scope.origin, embedded, label: result.label, stable: true };
+  main.references().set(result.ref, reference);
+  return { ...result, receipt: { ref: result.ref, label: result.label } };
+}
+
+// Only a replaced document is retried. A released frame grant or revoked host access must surface.
+const replacementMessages = new Set([
+  'The embedded document changed.',
+  'That embedded document is no longer active.',
+  'The page changed. Take a fresh snapshot.',
+]);
+
+function documentReplaced(error) {
+  const { message, failure } = error;
+  return replacementMessages.has(message) || failure?.code === toolFailures.navigation.code;
 }
 
 function pageWaitRequest({ query, ref, selector, value }, until) {

@@ -234,6 +234,7 @@ test('form fill, ranked find and condition waits validate their typed argument c
   const wait = (fields) => validateCall('browser_wait', { tabId, ...fields });
   for (const fields of [
     { until: 'url_changed', url: 'https://fixture.test/' },
+    { until: 'url_matches', url: 'https://fixture.test/destination' },
     { until: 'network_idle' },
     { ref, until: 'checked' },
     { ref, until: 'value', value: '' },
@@ -248,6 +249,14 @@ test('form fill, ranked find and condition waits validate their typed argument c
     { until: 'network_idle', url: 'https://fixture.test/' },
   ])
     assert.throws(() => wait(fields), /Tab waits/);
+  for (const fields of [
+    { until: 'url_matches' },
+    { until: 'url_matches', url: 'https://fixture.test/', query: 'Text' },
+    { until: 'url_matches', url: 'https://fixture.test/', ref },
+    { until: 'url_matches', url: 'https://fixture.test/', frameId: 0 },
+    { until: 'url_matches', url: 'https://fixture.test/', value: '' },
+  ])
+    assert.throws(() => wait(fields), /URL match waits/);
   assert.throws(() => wait({ query: 'Text', until: 'enabled' }), /reference for element state/);
   assert.throws(() => wait({ ref, until: 'value' }), /Provide a value/);
   assert.throws(() => wait({ ref, value: 'unused' }), /Provide a value/);
