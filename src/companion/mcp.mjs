@@ -5,13 +5,18 @@ import { fitsMessage, fitToolReply } from '../protocol/replies.js';
 import { readToolFailure } from '../protocol/errors.js';
 import { ainsepVersion } from '../protocol/tools.js';
 import { companionTools, platformTools, validatePlatformCall } from '../protocol/capabilities.js';
+import { maxPendingCalls } from '../protocol/limits.js';
 import { validateProfileAlias } from '../protocol/profile.js';
 import { connectedBrowsers } from './browser-discovery.mjs';
 import { socketPath } from './registration/socket-path.mjs';
 import { targetPlatform } from './registration/targets.mjs';
 import { encodeMessage, readMessages } from './wire.mjs';
 
-const versions = new Set(['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']);
+// Newest last: a later revision is a superset for the feature checks made here.
+const protocolVersions = ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'];
+const currentProtocolVersion = protocolVersions.at(-1);
+// Structured tool results first appeared in the June 2025 MCP revision.
+const structuredResultsVersion = '2025-06-18';
 const browserInstructions = [
   'The browser extension connects to its registered companion automatically without opening the sidebar.',
   'Use list_connected_browsers and select_browser to choose a connected browser and profile. Switch back to use its previous tab shares.',
@@ -126,7 +131,7 @@ function reportConnectionFailure(call, id, { pending, state, profile, toolError 
 }
 
 async function callTool(id, params, { platform, profile, pending, state, connect, toolError }) {
-  if (pending.size >= 12 || [...pending.values()].some((item) => item.id === id)) {
+  if (pending.size >= maxPendingCalls || [...pending.values()].some((item) => item.id === id)) {
     toolError(id, 'Too many pending calls or duplicate request ID.');
     return;
   }
@@ -159,9 +164,9 @@ function isRpcRequest(request, id, method) {
 
 function initialize(params, state) {
   state.initialized = true;
-  const protocolVersion = versions.has(params?.protocolVersion) ? params.protocolVersion : '2025-11-25';
-  // Structured tool results first appeared in the June 2025 MCP revision.
-  state.structured = protocolVersion >= '2025-06-18';
+  const protocolVersion = protocolVersions.includes(params?.protocolVersion)
+    ? params.protocolVersion : currentProtocolVersion;
+  state.structured = protocolVersions.indexOf(protocolVersion) >= protocolVersions.indexOf(structuredResultsVersion);
   const name = params?.clientInfo?.name;
   // Names are display labels, not identities. Keep the native greeting small.
   state.label = typeof name === 'string' ? name.trim().slice(0, 80) : '';

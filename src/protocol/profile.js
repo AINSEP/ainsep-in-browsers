@@ -4,8 +4,11 @@ import { validateProfileAlias } from './targets.js';
 
 export { validateProfileAlias };
 
-export function profileNativeHostName(value, browser = 'chrome') {
+export function hostNameWithAlias(name, value = '') {
   const alias = validateProfileAlias(value);
-  const name = platformNativeHostName(browser);
   return alias ? `${name}.${alias}` : name;
+}
+
+export function profileNativeHostName(value, browser = 'chrome') {
+  return hostNameWithAlias(platformNativeHostName(browser), value);
 }

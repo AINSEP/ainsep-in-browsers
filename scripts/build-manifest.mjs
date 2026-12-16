@@ -2,10 +2,10 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { firefoxAddonId } from '../src/protocol/targets.js';
 
 export const extensionPath = 'src';
 const pluginPath = 'agent-plugin/ainsep-browser';
-const firefoxId = 'ainsep-in-firefox@ainsep.local';
 
 export async function readJson(file, read = readFile) {
   return JSON.parse(await read(file, 'utf8'));
@@ -56,7 +56,7 @@ function verifyManifestIdentity(browser, manifest, overlay) {
     !validVersion ||
     typeof manifest.name !== 'string' ||
     !manifest.name.trim() ||
-    manifest.browser_specific_settings?.gecko?.id !== firefoxId
+    manifest.browser_specific_settings?.gecko?.id !== firefoxAddonId
   ) {
     throw new Error('The Firefox manifest must have a name, the same version as Chrome and a stable add-on ID.');
   }

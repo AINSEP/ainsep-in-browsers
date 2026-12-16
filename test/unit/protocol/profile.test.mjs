@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { profileNativeHostName, validateProfileAlias } from '../../../src/protocol/profile.js';
+import { hostNameWithAlias, profileNativeHostName, validateProfileAlias } from '../../../src/protocol/profile.js';
 
 test('aliases preserve the default connection and support the full allowed length', () => {
   const longest = `a${'0'.repeat(22)}_`;
@@ -32,4 +32,16 @@ test('native host names apply an alias to the selected browser host', () => {
     'com.ainsep.firefox.work_2',
     'named Firefox connections use the Firefox host name with an alias suffix',
   );
+});
+
+test('the extension and the companion build an aliased host name the same way', () => {
+  for (const alias of ['', 'work_2']) {
+    assert.equal(
+      hostNameWithAlias('com.ainsep.firefox', alias),
+      profileNativeHostName(alias, 'firefox'),
+      alias || 'the default connection',
+    );
+  }
+  assert.throws(() => hostNameWithAlias('com.ainsep.browser', 'default'), /reserved/);
+  assert.throws(() => hostNameWithAlias('com.ainsep.browser', 'Work'), /1–24 lowercase letters/);
 });

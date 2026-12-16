@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { browserPlatform, capabilityProfile, platformTools } from '../../../src/protocol/capabilities.js';
+import {
+  browserPlatform,
+  capabilityProfile,
+  mcpOnlyTools,
+  platformNames,
+  platformTools,
+} from '../../../src/protocol/capabilities.js';
+import { browserTargets } from '../../../src/protocol/targets.js';
+import { tools } from '../../../src/protocol/tools.js';
 
 test('browser platform names must be strings naming an own profile', () => {
   assert.equal(browserPlatform(), 'chrome', 'omitting the browser selects Chrome');
@@ -87,4 +95,41 @@ test('shortcut save, edit and run require their own arguments and valid recipe s
     tabId: 7,
     values: { 1: 'new' },
   });
+});
+
+test('each platform advertises the registry minus its unavailable tools', () => {
+  const registry = tools.map(({ name }) => name);
+  for (const platform of platformNames) {
+    const profile = capabilityProfile(platform);
+    const unavailable = Object.keys(profile.unavailableTools ?? {});
+    const advertised = profile.tools().map(({ name }) => name);
+    assert.deepEqual(advertised, registry.filter((name) => !unavailable.includes(name)), platform);
+    assert.deepEqual(
+      unavailable.filter((name) => !registry.includes(name)),
+      [],
+      `${platform} names only registered tools`,
+    );
+  }
+});
+
+test('platform exclusions and overrides stay consistent with the advertised catalogue', () => {
+  const firefox = capabilityProfile('firefox');
+  const advertised = new Set(firefox.tools().map(({ name }) => name));
+  for (const name of Object.keys(firefox.unavailableTools)) assert.equal(advertised.has(name), false, name);
+  for (const name of Object.keys(firefox.toolOverrides)) assert.equal(advertised.has(name), true, name);
+  const batchNames = (platform) => {
+    const tool = capabilityProfile(platform).tools().find(({ name }) => name === 'browser_batch');
+    return tool.inputSchema.properties.steps.items.properties.name.enum;
+  };
+  assert.deepEqual(batchNames('firefox'), batchNames('chrome').filter((name) => advertised.has(name)));
+});
+
+test('MCP-only tools name registered tools', () => {
+  const registered = new Set(tools.map(({ name }) => name));
+  for (const name of mcpOnlyTools) assert.equal(registered.has(name), true, name);
+});
+
+test('browser targets name only the platforms with capability profiles', () => {
+  const targetPlatforms = [...new Set(Object.values(browserTargets).map(({ platform }) => platform))];
+  assert.deepEqual([...platformNames].sort(), targetPlatforms.sort());
 });
