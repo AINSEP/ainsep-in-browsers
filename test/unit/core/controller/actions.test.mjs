@@ -44,13 +44,17 @@ async function replaceGrantBeforeDispatch({ browser, share, controller, panel })
 
 test('DOM action review describes long text, select, press and an unchecked box accurately', async (t) => {
   const changes = [];
-  const { browser, call, approve, tab, root } = await controllerFixture(
+  const { browser, call, approve, tab, root, timers } = await controllerFixture(
     t,
     {},
     {
       onOperation: (entry) => changes.push(entry),
     },
   );
+  const finishReceipt = async () => {
+    await setImmediate();
+    for (const run of [...timers.values()]) run();
+  };
   actionPage(browser, t);
   await call('browser_snapshot');
   const actions = [
@@ -62,6 +66,7 @@ test('DOM action review describes long text, select, press and an unchecked box 
   for (const [name, input, description] of actions) {
     const pending = call(name, { ref, ...input });
     assert.equal((await approve()).description, description, 'describe the exact approved operation');
+    await finishReceipt();
     assert.equal((await pending).dispatched, true, 'dispatch the confirmed action');
   }
   assert.deepEqual(
@@ -74,6 +79,7 @@ test('DOM action review describes long text, select, press and an unchecked box 
     root.url = tab.url;
     const pending = call('browser_click', { ref });
     await approve();
+    await finishReceipt();
     await pending;
   }
   assert.equal(changes.length, 2, 'omit actions on pages with private URL components');
@@ -93,6 +99,66 @@ test('a hash change reported only by tabChanged completes a link click receipt',
   const receipt = await pending;
   assert.equal(receipt.navigated, true);
   assert.equal(receipt.url, initial, 'keep the fragment out of the receipt');
+});
+
+test('a loading tab update finishes a receipt only for a same-document change', async (t) => {
+  const { browser, call, approve, controller, tab, timers } = await controllerFixture(t);
+  actionPage(browser, t, 'link');
+  await call('browser_snapshot');
+  const pending = call('browser_click', { ref });
+  await approve();
+  await setImmediate();
+  tab.url += '#details';
+  controller.tabChanged(tabId, { status: 'loading', url: tab.url });
+  assert.equal(timers.size, 0, 'a hash change is still the committed document');
+  assert.equal((await pending).navigated, true);
+});
+
+test('a click receipt reports a page-opened child tab that stays unshared until adopted', async (t) => {
+  const { browser, controller, call, approve, tab } = await controllerFixture(t);
+  const childId = tabId + 1;
+  const childUrl = origin + '/child';
+  const child = { id: childId, url: childUrl, windowId: 1 };
+  const read = browser.tab;
+  browser.tab = async (id) => (id === childId ? child : read(id));
+  actionPage(browser, t, 'button');
+  await call('browser_snapshot');
+  const pending = call('browser_click', { ref });
+  await approve();
+  await setImmediate();
+  controller.popupOpened({ openerTabId: tabId, tabId: childId });
+  const receipt = await pending;
+  assert.equal(receipt.childTabId, childId);
+  assert.equal(receipt.navigated, undefined, 'a child tab is not a same-tab commit');
+  assert.deepEqual((await call('browser_tab', { action: 'list_popups' })).popups, [
+    { tabId: childId, url: childUrl, windowId: 1, shared: false },
+  ]);
+  assert.deepEqual(await call('browser_tab', { action: 'adopt_popup', popupTabId: childId }), {
+    tabId: childId,
+    url: childUrl,
+    shared: true,
+  });
+  assert.deepEqual((await controller.call(owner, 'browser_list_tabs')).tabs, [
+    { tabId, url: tab.url },
+    { tabId: childId, url: childUrl },
+  ]);
+});
+
+test('a click receipt waits for the committed destination and ignores unrelated child tabs', async (t) => {
+  const { controller, browser, call, approve, timers } = await controllerFixture(t);
+  actionPage(browser, t, 'button');
+  await call('browser_snapshot');
+  const pending = call('browser_click', { ref });
+  await approve();
+  await setImmediate();
+  controller.popupOpened({ openerTabId: tabId + 1, tabId: tabId + 2 });
+  controller.tabChanged(tabId, { status: 'loading', url: origin + '/redirect' });
+  assert.equal(timers.size, 1, 'a provisional redirect URL leaves the receipt waiting');
+  controller.frameChanged({ tabId, frameId: 0, documentId: 'next', url: origin + '/destination' });
+  const receipt = await pending;
+  assert.equal(receipt.navigated, true);
+  assert.equal(receipt.url, origin + '/destination');
+  assert.equal(receipt.childTabId, undefined);
 });
 
 test('DOM actions preserve structured page failures and reject stale approvals', async (t) => {

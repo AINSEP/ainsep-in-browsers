@@ -55,7 +55,7 @@ export async function act(context, owner, toolCall) {
 async function dispatchAction(context, { tabId, entry, action, target, signal, request }) {
   const { browser, dialogs } = context;
   const opening = dialogs?.opening(tabId);
-  const navigation = watchClickNavigation(context, { tabId, action, role: target.role }, signal);
+  const navigation = watchClickNavigation(context, { tabId, action }, signal);
   try {
     const dispatch = browser.runInPage(tabId, entry.documentId, request);
     const result = opening ? await raceDialog(dispatch, opening) : await dispatch;
