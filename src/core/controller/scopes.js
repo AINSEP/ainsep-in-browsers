@@ -173,12 +173,9 @@ export async function frameScope(
 function currentFrameChain(chain, state, { documentId, origin, observe }) {
   const root = chain.at(-1);
   const leaf = chain[0];
-  if (
-    root?.documentId !== documentId ||
-    webUrl(leaf?.url)?.origin !== origin ||
-    (!observe && !allowedFrame(state, leaf, root))
-  )
-    throw new Error('The embedded document changed or its access was released.');
+  if (root?.documentId !== documentId || webUrl(leaf?.url)?.origin !== origin)
+    throw new Error('The embedded document changed.');
+  if (!observe && !allowedFrame(state, leaf, root)) throw new Error('The embedded document access was released.');
   return { root, leaf };
 }
 

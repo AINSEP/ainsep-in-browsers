@@ -358,3 +358,68 @@ test('frame waits retry when the frame commits between target lookup and scope r
   await poll(env);
   assert.deepEqual(await waiting, { tabId, conditionMet: true, until: 'visible' });
 });
+
+test('frame waits report released frame access instead of timing out', async (t) => {
+  const env = await controllerFixture(t);
+  const { browser, call, child, controller } = env;
+  const [frame] = await controller.embeddedFrames(tabId);
+  await controller.shareEmbedded({ ...frame, tabId, owner, enabled: true });
+  browser.runInPage = async () => ({ matched: false });
+  const waiting = call('browser_wait', { selector: '#late', frameId: child.frameId, until: 'visible', timeoutMs: 450 });
+  await poll(env);
+  await controller.shareEmbedded({ ...frame, tabId, owner, enabled: false });
+  const rejected = assert.rejects(waiting, /access was released/);
+  await poll(env);
+  await rejected;
+});
+
+test('frame waits retry a document replaced during injection', async (t) => {
+  const env = await controllerFixture(t);
+  const { browser, call, state, root, child } = env;
+  const first = { ...child, frameId: 5, documentId: 'first', url: origin + '/frame' };
+  const second = { ...first, documentId: 'second' };
+  state.frames = [root, first];
+  let probes = 0;
+  browser.runInPage = async (_id, documentId) => {
+    probes++;
+    if (documentId !== 'first') return { matched: true };
+    state.frames = [root, second];
+    throw new Error('The page changed. Take a fresh snapshot.');
+  };
+  const waiting = call('browser_wait', { selector: '#late', frameId: first.frameId, until: 'visible', timeoutMs: 450 });
+  await poll(env);
+  assert.deepEqual(await waiting, { tabId, conditionMet: true, until: 'visible' });
+  assert.equal(probes, 2);
+});
+
+test('locator waits keep looking after the main document commits', async (t) => {
+  const env = await controllerFixture(t);
+  const { browser, call, state, root } = env;
+  let probes = 0;
+  browser.runInPage = async () => {
+    probes++;
+    if (probes > 1) return { matched: true };
+    state.frames = [{ ...root, documentId: 'next-root' }];
+    return { matched: false };
+  };
+  const waiting = call('browser_wait', { selector: '#late', until: 'visible', timeoutMs: 450 });
+  await poll(env);
+  assert.deepEqual(await waiting, { tabId, conditionMet: true, until: 'visible' });
+  assert.equal(probes, 2);
+});
+
+test('locator waits rebuild the main scope after a replacement during injection', async (t) => {
+  const env = await controllerFixture(t);
+  const { browser, call, state, root } = env;
+  let probes = 0;
+  browser.runInPage = async () => {
+    probes++;
+    if (probes > 1) return { matched: true };
+    state.frames = [{ ...root, documentId: 'next-root' }];
+    throw new Error('The page changed. Take a fresh snapshot.');
+  };
+  const waiting = call('browser_wait', { selector: '#late', until: 'visible', timeoutMs: 450 });
+  await poll(env);
+  assert.deepEqual(await waiting, { tabId, conditionMet: true, until: 'visible' });
+  assert.equal(probes, 2);
+});

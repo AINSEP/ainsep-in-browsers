@@ -359,19 +359,21 @@ function downloadProbe(files, state, downloadId) {
 }
 
 async function pageWaitProbe(context, owner, { input, until }) {
-  const main = await documentScope(context, owner, input.tabId);
   const request = pageWaitRequest(input, until);
   const matchRef = `${context.newId()}:1`;
-  // A locator by selector or frame keeps looking while its frame commits; a stale ref stays an error.
+  // A locator by selector or frame keeps looking while its document commits; a stale ref stays an error.
   const retryable = !input.ref;
+  let main;
   return async () => {
     try {
+      main ??= await documentScope(context, owner, input.tabId);
       const target = await waitTarget(context, owner, { main, input });
       if (!target) return { matched: false };
       return await runWaitProbe(context, { main, target, request, until, matchRef });
     } catch (error) {
-      if (retryable && frameReplaced(error)) return { matched: false };
-      throw error;
+      if (!retryable || !documentReplaced(error)) throw error;
+      main = undefined;
+      return { matched: false };
     }
   };
 }
@@ -420,12 +422,16 @@ async function runWaitProbe(context, { main, target, request, until, matchRef })
   return { ...result, receipt: { ref: result.ref, label: result.label } };
 }
 
-function frameReplaced(error) {
-  return (
-    error instanceof Error &&
-    (error.message === 'The embedded document changed or its access was released.' ||
-      error.message === 'That embedded document is no longer active.')
-  );
+// Only a replaced document is retried. A released frame grant or revoked host access must surface.
+const replacementMessages = new Set([
+  'The embedded document changed.',
+  'That embedded document is no longer active.',
+  'The page changed. Take a fresh snapshot.',
+]);
+
+function documentReplaced(error) {
+  const { message, failure } = error;
+  return replacementMessages.has(message) || failure?.code === toolFailures.navigation.code;
 }
 
 function pageWaitRequest({ query, ref, selector, value }, until) {

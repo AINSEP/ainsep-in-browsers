@@ -278,7 +278,7 @@ test('verify resolves both embedded text scopes and embedded references', async 
   frame.frameId += 10;
   await assert.rejects(
     call('browser_verify', { ref, condition: 'visible' }),
-    { message: 'The embedded document changed or its access was released.' },
+    { message: 'The embedded document access was released.' },
     'reject a current reference whose frame ID no longer matches the grant',
   );
 });
