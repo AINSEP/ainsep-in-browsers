@@ -182,7 +182,7 @@ export const tools = [
   },
   {
     name: 'browser_artifact',
-    description: 'List or read files saved by this session: completed downloads and selected attachments. Each artifact has a portable ID that browser_upload accepts in fileIds. Read returns bounded text, with CSV or Markdown output for table-like JSON results. Continue long results from nextOffset.',
+    description: 'List or read files saved by this session: completed downloads, extraction results and selected attachments. Each artifact has a portable ID that browser_upload accepts in fileIds. Read returns bounded text, with CSV or Markdown output for table-like JSON results. Continue long results from nextOffset.',
     inputSchema: body({ action: choice('list', 'read'), fileId: id, format: choice('text', 'csv', 'markdown'),
       offset: pageTextOffset, maxChars: pageTextChars }, ['action']),
     annotations: annotations(true),

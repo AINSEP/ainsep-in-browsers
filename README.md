@@ -94,7 +94,7 @@ The sidebar is always dark. Give instructions in your MCP client while sidebar C
 | `browser_wait` | Wait with `timeoutMs` for text, ref or selector states, navigation commit, a tracked download, or network idle. For `navigation_committed`, pass a destination URL or wait for a new top-level document. |
 | `browser_tab` | Open, focus or close a shared tab. Use `list_popups` with the shared opener's `tabId`, then `adopt_popup` with the opener's `tabId` and the selected `popupTabId`. Use the adopted `tabId` to interact with or close that target. |
 | `browser_download` | Save a file and verify its local path and size. Set `startOnly` to receive a `downloadId` when saving starts, then pass it with the same `tabId` to `browser_wait` with `until: "download_complete"`. |
-| `browser_artifact` | List or read completed downloads and selected attachments by their portable ID, as text, CSV or Markdown. Pass an ID to `browser_upload` to reuse the file. |
+| `browser_artifact` | List or read completed downloads, extraction results and selected attachments by their portable ID, as text, CSV or Markdown. Pass an ID to `browser_upload` to reuse the file. |
 
 Common browser tool errors include a stable `code` and a `retryable` flag in MCP `structuredContent`, alongside the existing text. Refresh the ref for `STALE_REF`, inspect the page for `NAVIGATION_CHANGED` or `TIMEOUT`, restore sharing for `NO_ACCESS`, and select another tab for `TAB_CLOSED`. Batch and form receipts with a classified failure carry the same metadata in `errorDetails`.
 

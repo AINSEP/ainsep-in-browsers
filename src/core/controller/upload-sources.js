@@ -21,10 +21,23 @@ function attachedFiles({ state, artifacts, owner }, fileIds) {
   const entries = fileIds.map((id) => currentFile(sources, id));
   if (entries.some((entry) => !entry)) throw new Error('Select files again in the side panel.');
   entries.forEach((entry, index) => requireUsableArtifact(entry, fileIds[index]));
+  const files = entries.map(artifactFile);
+  checkUploadSize(files);
   return {
-    files: entries.map(artifactFile),
+    files,
     verifyFiles: () => fileIds.every((id, index) => currentFile(sources, id) === entries[index]),
   };
+}
+
+// The files travel together in one call, so their combined bytes share the attachment budget.
+function checkUploadSize(files) {
+  const bytes = files.reduce((total, { data }) => total + base64Bytes(data), 0);
+  if (bytes > maxAttachmentBytes) throw new Error('Attachments must total at most 6 MiB.');
+}
+
+function base64Bytes(data) {
+  // Each quartet encodes three bytes, minus one byte for each padding character.
+  return (data.length / 4) * 3 - Number(data.endsWith('=')) - Number(data.endsWith('=='));
 }
 
 function currentFile({ state, artifacts, owner }, id) {

@@ -69,7 +69,7 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_page_metrics` | Read aggregate page timings and resource categories |
 | `browser_pdf` | Print the shared page to PDF. Chrome saves to downloads and Firefox opens its save dialog |
 | `browser_download` | Save a file from an exact HTTP(S) URL. Use `startOnly` to receive a download ID for a subsequent `download_complete` wait |
-| `browser_artifact` | List or read completed downloads and selected attachments by portable ID, as text, CSV or Markdown. The IDs are accepted by `browser_upload` |
+| `browser_artifact` | List or read completed downloads, extraction results and selected attachments by portable ID, as text, CSV or Markdown. The IDs are accepted by `browser_upload` |
 | `browser_batch` | Execute typed steps with per-step receipts. Set `continueOnError` to keep going after a failure |
 | `browser_release_tab` | Release a tab and its element references |
 | `browser_evaluate` | Run JavaScript in the shared page and return its value or exception |

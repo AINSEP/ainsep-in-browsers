@@ -69,7 +69,7 @@
   },
   {
     "tool": "browser_artifact",
-    "reason": "The sidebar shows staged attachment names under Settings > Current tab. Listing, reading or formatting saved download and attachment artifacts has no sidebar control."
+    "reason": "The sidebar shows staged attachment names under Settings > Current tab. Listing, reading or formatting saved download, extraction and attachment artifacts has no sidebar control."
   },
   {
     "tool": "browser_screenshot",

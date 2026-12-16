@@ -30,7 +30,7 @@ export async function act(context, owner, toolCall) {
   if (!(await ask(context, { owner, tabId, origin: entry.origin, description, preview, signal })))
     throw new Error('Action declined, cancelled, or timed out.');
   const current = await getShared(context, owner, tabId);
-  checkApprovedAction(current, state, { ...resolved, args, signal });
+  checkApprovedAction(current, state, { ...resolved, signal });
   let requireLocalPoint;
   if (frame) {
     await frame.check();

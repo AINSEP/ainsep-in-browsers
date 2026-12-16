@@ -430,6 +430,36 @@ test('artifact stores keep portable IDs and metadata separate for each session',
   assert.deepEqual(artifacts.list('owner-a'), []);
 });
 
+test('artifact stores keep the newest entries within their byte and entry budgets', () => {
+  let sequence = 0;
+  const artifacts = createArtifacts({
+    newId: () => `artifact-${++sequence}`,
+    maxBytes: 6,
+    maxEntries: 3,
+  });
+  const first = artifacts.add('owner', { name: 'first', chunks: [new Uint8Array(2)] });
+  const pending = artifacts.add('owner', { name: 'pending', state: 'pending' });
+  const second = artifacts.add('owner', { name: 'second', data: 'AQID' });
+  const third = artifacts.add('owner', { name: 'third', data: 'AQID', bytes: 3 });
+  assert.equal(artifacts.get('owner', first.id), undefined, 'the oldest finished artifact makes room');
+  assert.ok(artifacts.get('owner', pending.id), 'a pending artifact holds no bytes yet');
+  assert.ok(artifacts.get('owner', second.id));
+  assert.ok(artifacts.get('owner', third.id));
+  artifacts.update(pending.id, { state: 'complete', chunks: [new Uint8Array(4)] });
+  assert.ok(artifacts.get('owner', pending.id), 'the entry that just completed is kept');
+  assert.equal(artifacts.get('owner', second.id), undefined);
+  assert.equal(artifacts.get('owner', third.id), undefined);
+  const other = artifacts.add('other', { name: 'other', data: 'AQID' });
+  assert.ok(artifacts.get('other', other.id), 'the budget applies to each session');
+  const counted = createArtifacts({ newId: () => `counted-${++sequence}`, maxBytes: 100, maxEntries: 2 });
+  const oldest = counted.add('owner', { name: 'oldest', data: 'AQID' });
+  const middle = counted.add('owner', { name: 'middle', data: 'AQID' });
+  const newest = counted.add('owner', { name: 'newest', data: 'AQID' });
+  assert.equal(counted.get('owner', oldest.id), undefined, 'the entry-count budget also drops the oldest');
+  assert.ok(counted.get('owner', middle.id));
+  assert.ok(counted.get('owner', newest.id));
+});
+
 test('artifact content reads from byte chunks or base64 attachments', () => {
   assert.deepEqual(artifactBytes({ chunks: [new Uint8Array([1]), new Uint8Array([2, 3])] }), new Uint8Array([1, 2, 3]));
   assert.deepEqual(artifactBytes({ data: 'AQID' }), new Uint8Array([1, 2, 3]));
@@ -458,6 +488,17 @@ test('artifact states report precise availability errors', () => {
   }
   const complete = { state: 'complete' };
   assert.equal(requireUsableArtifact(complete, id), complete);
+});
+
+test('extraction results export their fields as CSV or Markdown', () => {
+  const results = JSON.stringify({ fields: { topic: 'Title', heading: ['One', 'Two'] }, omitted: ['links'] });
+  assert.equal(formatResults(results, 'csv'), 'field,value\ntopic,Title\nheading,"[""One"",""Two""]"');
+  assert.equal(
+    formatResults(results, 'markdown'),
+    '| field | value |\n| --- | --- |\n| topic | Title |\n| heading | ["One","Two"] |',
+  );
+  assert.throws(() => formatResults(JSON.stringify({ fields: {} }), 'csv'), /does not contain table rows/);
+  assert.throws(() => formatResults('null', 'markdown'), /does not contain table rows/);
 });
 
 test('table-like JSON results export as CSV or Markdown', () => {

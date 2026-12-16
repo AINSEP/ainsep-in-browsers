@@ -1,6 +1,9 @@
 import { BrowserToolError, toolFailures } from '../protocol/errors.js';
 
 const maxFileBytes = 8 * 1024 * 1024;
+// A long session can save many large files. Keep the newest ones within both a byte and an entry budget.
+const maxRetainedBytes = 64 * 1024 * 1024;
+const maxRetainedEntries = 200;
 const lifetimeMs = 120_000;
 // Leave time to deliver the receipt after the 30-second fetch and before the 45-second scenario RPC deadline.
 const completionWaitMs = 10_000;
@@ -47,18 +50,27 @@ export function appendFileBytes(chunks, bytes, total) {
  * portable ID, metadata and, once complete, its bytes. Entries are owned by their session and are never
  * looked up by name, so identical filenames in concurrent sessions stay separate.
  */
-export function createArtifacts({ newId = () => crypto.randomUUID(), now = Date.now } = {}) {
+export function createArtifacts({
+  newId = () => crypto.randomUUID(),
+  now = Date.now,
+  maxBytes = maxRetainedBytes,
+  maxEntries = maxRetainedEntries,
+} = {}) {
   const entries = new Map();
+  const budgets = { maxBytes, maxEntries };
 
   function add(owner, file) {
     const entry = { id: newId(), owner, createdAt: now(), state: 'complete', ...file };
     entries.set(entry.id, entry);
+    retain(entries, { owner, keep: entry.id, ...budgets });
     return entry;
   }
 
   function update(id, change) {
     const entry = entries.get(id);
-    if (entry) Object.assign(entry, change);
+    if (!entry) return entry;
+    Object.assign(entry, change);
+    retain(entries, { owner: entry.owner, keep: entry.id, ...budgets });
     return entry;
   }
 
@@ -87,6 +99,27 @@ export function createArtifacts({ newId = () => crypto.randomUUID(), now = Date.
     dropOwner: (owner) => dropWhere(owner, () => true),
     clear: () => entries.clear(),
   };
+}
+
+// Drop the oldest finished artifacts of one session until its retained size fits the budgets.
+function retain(entries, { owner, keep, maxBytes, maxEntries }) {
+  const owned = [...entries.values()].filter((entry) => entry.owner === owner);
+  let bytes = owned.reduce((total, entry) => total + entrySize(entry), 0);
+  let count = owned.length;
+  for (const entry of owned) {
+    if (bytes <= maxBytes && count <= maxEntries) break;
+    if (entry.id === keep || entry.state === 'pending') continue;
+    entries.delete(entry.id);
+    bytes -= entrySize(entry);
+    count--;
+  }
+}
+
+function entrySize({ bytes, data, chunks }) {
+  if (bytes !== undefined) return bytes;
+  // Each base64 quartet encodes three bytes.
+  if (data !== undefined) return Math.floor((data.length * 3) / 4);
+  return chunks?.reduce((total, chunk) => total + chunk.length, 0) ?? 0;
 }
 
 export function artifactDetails(entry) {
@@ -154,10 +187,17 @@ function resultRows(text) {
   } catch {
     return undefined;
   }
+  if (isRecord(value?.fields)) return extractionRows(value.fields);
   if (!Array.isArray(value) || !value.length) return undefined;
   if (value.every(Array.isArray)) return value;
   if (!value.every(isRecord)) return undefined;
   return recordRows(value);
+}
+
+// An extraction result groups values by field name, so each field becomes one table row.
+function extractionRows(fields) {
+  const rows = Object.entries(fields).map(([field, value]) => ({ field, value }));
+  return rows.length ? recordRows(rows) : undefined;
 }
 
 function isRecord(value) {
@@ -183,8 +223,9 @@ function csvCell(value) {
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
-function markdownText([header, ...rows]) {
-  return [header, header.map(() => '---'), ...rows].map(markdownRow).join('\n');
+function markdownText(rows) {
+  const [header, ...body] = rows;
+  return [header, header.map(() => '---'), ...body].map(markdownRow).join('\n');
 }
 
 function markdownRow(row) {

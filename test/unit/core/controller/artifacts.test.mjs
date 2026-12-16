@@ -105,6 +105,49 @@ test('completed downloads are listed and readable as text, CSV or Markdown', asy
   assert.equal(first.text + rest.text, rows);
 });
 
+test('artifact reads bound the encoded reply and continue from nextOffset', async (t) => {
+  const text = '\u0000'.repeat(20_000);
+  const file = {
+    name: 'control.bin',
+    mimeType: 'application/octet-stream',
+    data: Buffer.from(text, 'utf8').toString('base64'),
+  };
+  const { controller } = await controllerFixture(t, {}, { reviewActions: false });
+  await controller.attachFiles(tabId, origin, [file]);
+  const [details] = (await controller.call(owner, 'browser_artifact', { args: { action: 'list' } })).artifacts;
+  const read = (args) =>
+    controller.call(owner, 'browser_artifact', { args: { action: 'read', fileId: details.id, ...args } });
+  const first = await read({ maxChars: 100_000 });
+  assert.ok(first.text.length < text.length, 'control characters expand under JSON escaping');
+  assert.ok(Buffer.byteLength(JSON.stringify(first.text)) <= 64 * 1024, 'the encoded reply stays bounded');
+  assert.equal(first.nextOffset, first.text.length);
+  const rest = await read({ offset: first.nextOffset, maxChars: 100_000 });
+  assert.equal(rest.nextOffset, undefined);
+  assert.equal(first.text + rest.text, text);
+});
+
+test('extraction results become artifacts that export as CSV or Markdown', async (t) => {
+  const results = { fields: { topic: 'Title', links: [{ text: 'Home', path: '/' }] }, omitted: [] };
+  const { controller, browser } = await controllerFixture(t, {}, { reviewActions: false });
+  const original = browser.runInPage;
+  browser.runInPage = async (id, documentId, operation) =>
+    operation.kind === 'extract' ? results : original(id, documentId, operation);
+  const receipt = await controller.call(owner, 'browser_extract', {
+    args: { tabId, fields: [{ name: 'topic', kind: 'title' }] },
+  });
+  const read = (args) =>
+    controller.call(owner, 'browser_artifact', { args: { action: 'read', fileId: receipt.fileId, ...args } });
+  assert.equal((await read({})).text, JSON.stringify(results));
+  assert.equal(
+    (await read({ format: 'csv' })).text,
+    'field,value\ntopic,Title\nlinks,"[{""text"":""Home"",""path"":""/""}]"',
+  );
+  assert.equal(
+    (await read({ format: 'markdown' })).text,
+    '| field | value |\n| --- | --- |\n| topic | Title |\n| links | [{"text":"Home","path":"/"}] |',
+  );
+});
+
 test('concurrent sessions with identical filenames receive their own artifact bytes', async (t) => {
   const { controller, share } = await controllerFixture(t);
   controller.connect('other', 'Other session');

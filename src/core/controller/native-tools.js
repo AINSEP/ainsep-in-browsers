@@ -479,6 +479,7 @@ function artifactSink({ artifacts }, owner, tabId) {
   };
 }
 
+/** @param {{path?: string, filename?: string, downloadId?: number}} receipt */
 function receiptFields({ path, filename, downloadId }) {
   return {
     ...(path && { path }),
