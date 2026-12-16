@@ -1,0 +1,30 @@
+name: savant-task
+run-name: savant ${{ inputs.branch }} (${{ inputs.mode }})
+
+# Caller for Jini's reusable savant-task workflow: runs OpenCode + SubQ Savant on one coding task
+# in this repo and pushes the result to `branch`. Dispatched by Jini's steward with gh workflow run.
+# The Jini ref is pinned to a SHA; bump both lines together.
+on:
+  workflow_dispatch:
+    inputs:
+      task_b64: { description: "Task spec, base64 UTF-8", required: true }
+      title: { required: true }
+      base: { description: "SHA or ref to start from", required: true }
+      branch: { required: true }
+      mode: { description: "new or fix", default: "new" }
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    uses: AINSEP/Jini/.github/workflows/savant-task.yml@e1c3bc8f90a315a83667a0164ef5204967da3003
+    with:
+      task_b64: ${{ inputs.task_b64 }}
+      title: ${{ inputs.title }}
+      base: ${{ inputs.base }}
+      branch: ${{ inputs.branch }}
+      mode: ${{ inputs.mode }}
+      jini_ref: e1c3bc8f90a315a83667a0164ef5204967da3003
+    secrets:
+      SUBQ_API_KEY: ${{ secrets.SUBQ_API_KEY }}
