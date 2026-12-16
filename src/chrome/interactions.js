@@ -8,6 +8,8 @@ const motionSteps = 8;
 const maxTargetMovement = 2;
 // The debugger tags the input a page control's file chooser opened so the page can claim exactly that one.
 const chooserAttribute = 'data-ainsep-file-chooser';
+// A chooser opens from the click's own activation, so ten seconds covers a slow page without holding the tab.
+const chooserTimeoutMs = 10_000;
 const keyCodes = {
   Backspace: 8, Tab: 9, Enter: 13, Escape: 27, Space: 32, PageUp: 33, PageDown: 34, End: 35,
   Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46,
@@ -286,19 +288,41 @@ async function pointer(api, { tabId, signal, cancelSignal = signal, check, start
 }
 
 function watchFileChooser(api, tabId, signal) {
-  const pending = Promise.withResolvers();
+  const queue = [];
+  let waiter;
+  let closed = false;
+  let timer;
+  const settle = (params) => {
+    if (!waiter) return queue.push(params);
+    const resolve = waiter;
+    waiter = undefined;
+    resolve(params);
+  };
   const opened = (source, event, params) => {
-    if (source.tabId === tabId && !source.sessionId && event === 'Page.fileChooserOpened') pending.resolve(params);
+    if (closed || source.tabId !== tabId || source.sessionId || event !== 'Page.fileChooserOpened') return;
+    settle(params);
+  };
+  const finish = () => {
+    if (closed) return;
+    closed = true;
+    clearTimeout(timer);
+    settle(undefined);
   };
   // Aborting the lease must release the wait, or the upload would hang after the session ends.
-  const abort = () => pending.resolve(undefined);
   api.debugger.onEvent.addListener(opened);
-  signal?.addEventListener('abort', abort, { once: true });
+  signal?.addEventListener('abort', finish, { once: true });
+  timer = setTimeout(finish, chooserTimeoutMs);
   return {
-    wait: () => pending.promise,
+    next() {
+      if (closed) return Promise.resolve(undefined);
+      if (queue.length) return Promise.resolve(queue.shift());
+      return new Promise((resolve) => { waiter = resolve; });
+    },
     close() {
+      finish();
+      queue.length = 0;
       api.debugger.onEvent.removeListener(opened);
-      signal?.removeEventListener('abort', abort);
+      signal?.removeEventListener('abort', finish);
     },
   };
 }
@@ -311,17 +335,65 @@ async function quietly(run) {
   }
 }
 
-async function tagChooserInput(session, backendNodeId, token) {
+async function describeChooserInput(session, backendNodeId) {
+  try {
+    const { node } = await session.send('DOM.describeNode', { backendNodeId });
+    return node;
+  } catch {
+    // A chooser whose input was already replaced cannot be the approved target.
+  }
+}
+
+function findFrame({ frame, childFrames }, frameId) {
+  if (frame.id === frameId) return frame;
+  for (const child of childFrames ?? []) {
+    const found = findFrame(child, frameId);
+    if (found) return found;
+  }
+}
+
+function frameOrigin(url) {
+  try {
+    return new URL(url).origin;
+  } catch {
+    // A browser-internal frame has no web origin to match.
+  }
+}
+
+async function frameMatches(session, frameId, origin) {
+  if (!origin) return true;
+  const { frameTree } = await session.send('Page.getFrameTree');
+  const frame = findFrame(frameTree, frameId);
+  return Boolean(frame) && frameOrigin(frame.url) === origin;
+}
+
+// Take the first chooser whose input belongs to the approved frame, not merely the first in the tab.
+async function chooserInput(session, chooser, origin) {
+  for (;;) {
+    const opened = await chooser.next();
+    if (!opened) return;
+    if (!opened.backendNodeId) continue;
+    const node = await describeChooserInput(session, opened.backendNodeId);
+    if (!node || node.frameId !== opened.frameId) continue;
+    if (!(await frameMatches(session, node.frameId, origin))) continue;
+    return { nodeId: node.nodeId, mode: opened.mode };
+  }
+}
+
+async function claimChooserInput(session, chooser, origin) {
   await session.send('DOM.enable');
   try {
-    const { nodeId } = await session.send('DOM.describeNode', { backendNodeId });
-    await session.send('DOM.setAttributeValue', { nodeId, name: chooserAttribute, value: token });
+    const input = await chooserInput(session, chooser, origin);
+    if (!input) return;
+    const token = crypto.randomUUID();
+    await session.send('DOM.setAttributeValue', { nodeId: input.nodeId, name: chooserAttribute, value: token });
+    return { token, mode: input.mode };
   } finally {
     await quietly(() => session.send('DOM.disable'));
   }
 }
 
-async function upload(api, { tabId, signal, check, start, setFiles, dialogOpening }) {
+async function upload(api, { tabId, signal, check, start, setFiles, dialogOpening, origin }) {
   const guard = inputGuard(signal, check);
   await guard();
   return withDebugger(api, { tabId, signal, kind: 'operation' }, async (session) => {
@@ -335,13 +407,14 @@ async function upload(api, { tabId, signal, check, start, setFiles, dialogOpenin
     try {
       await session.send('Page.enable');
       await session.send('Page.setInterceptFileChooserDialog', { enabled: true });
-      const receipt = await movePointer(session, { resolvePoint, start, gesture: 'click', signal, dialogOpening });
+      const receipt = await movePointer(session, {
+        resolvePoint, start, gesture: 'click', signal, dialogOpening, guard: guarded, drag: { pressed: false },
+      });
       if (receipt.requiresDialog) return receipt;
-      const opened = await chooser.wait();
+      const claimed = await claimChooserInput(session, chooser, origin);
       session.check();
-      const token = crypto.randomUUID();
-      await tagChooserInput(session, opened.backendNodeId, token);
-      return await setFiles({ token, mode: opened.mode });
+      if (!claimed) throw new Error('The control did not open a file chooser. Choose a control that starts an upload.');
+      return await setFiles(claimed);
     } finally {
       chooser.close();
       // The session detaches with its last lease, and a shared dialog watch keeps the Page domain it enabled.

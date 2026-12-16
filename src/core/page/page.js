@@ -1026,7 +1026,12 @@ export function operateOnDocument(operation) {
     const clickGesture = !forAct && ['click', 'double', 'right'].includes(operation.action);
     const error = pointerError(entry.el, info, { forAct, clickGesture });
     if (error) return { error };
+    watchPointerChooser();
     return resolvePointer(entry.el, { info, signature, forAct, clickGesture });
+  }
+
+  function watchPointerChooser() {
+    if (operation.chooser && operation.kind === 'pointer-point') watchChooserInputs();
   }
 
   function resolvePointer(el, { info, signature, forAct, clickGesture }) {
@@ -1628,11 +1633,16 @@ export function operateOnDocument(operation) {
     if (operation.action !== 'upload') return;
     // A chooser request is validated against the input the chooser opens, not the control that opens it.
     if (operation.chooser && operation.kind !== 'upload-chooser') return;
+    const targetError = uploadTargetError(el);
+    if (targetError) return targetError;
+    if (el.accept.trim() && rejectsUploadType(el)) return 'The form does not accept one of the selected file types.';
+  }
+
+  function uploadTargetError(el) {
     if (!(el instanceof HTMLInputElement) || el.type !== 'file'
       || !operation.files?.length || (operation.files.length > 1 && !el.multiple)) {
       return 'Choose a file input that accepts this number of files.';
     }
-    if (el.accept.trim() && rejectsUploadType(el)) return 'The form does not accept one of the selected file types.';
   }
 
   function rejectsUploadType(el) {
@@ -1901,20 +1911,66 @@ export function operateOnDocument(operation) {
     const el = chooserTarget(operation.chooserToken);
     // A second chooser or a replacement document must not receive the approved files.
     if (!el) return { error: 'The file chooser target changed. Try again.' };
-    el.removeAttribute(chooserAttribute);
     const error = validateUpload(el);
     if (error) return { error };
     return uploadFiles(el);
   }
 
-  function chooserTarget(token) {
-    if (typeof token !== 'string' || !token) return;
+  function watchChooserInputs() {
+    if (globalThis.__ainsepChooser) return;
+    const records = [];
+    const observer = new MutationObserver((batch) => records.push(...batch));
+    // Keep old values: a mutation record has no new value, so a moved token must still name its first input.
+    const options = { subtree: true, attributes: true, attributeFilter: [chooserAttribute], attributeOldValue: true };
+    observer.observe(documentRoot, options);
+    // Shadow roots are separate mutation scopes, so watch the ones that exist when the click starts.
+    for (const { node } of walkTree(documentRoot, true)) {
+      const shadow = elementShadow(node);
+      if (shadow) observer.observe(shadow, options);
+    }
+    globalThis.__ainsepChooser = { records, observer };
+  }
+
+  function takeChooserWatch() {
+    const watcher = globalThis.__ainsepChooser;
+    if (!watcher) return;
+    watcher.records.push(...watcher.observer.takeRecords());
+    watcher.observer.disconnect();
+    delete globalThis.__ainsepChooser;
+    return watcher.records;
+  }
+
+  function firstTokenTarget(records, token) {
+    // A record has no new value, so replay backwards to give each one the value it left behind.
+    const after = new Map();
+    const values = [];
+    for (let index = records.length - 1; index >= 0; index--) {
+      const record = records[index];
+      values[index] = after.has(record.target) ? after.get(record.target) : record.target.getAttribute(chooserAttribute);
+      after.set(record.target, record.oldValue);
+    }
+    const index = records.findIndex((record, at) => record.oldValue !== token && values[at] === token);
+    return index < 0 ? undefined : records[index].target;
+  }
+
+  function clearChooserToken(token) {
     const matches = [];
     for (const { node } of walkTree(documentRoot, true)) {
-      if (node.nodeType === 1 && node.getAttribute(chooserAttribute) === token) matches.push(node);
+      if (node.nodeType !== 1 || node.getAttribute(chooserAttribute) !== token) continue;
+      matches.push(node);
+      node.removeAttribute(chooserAttribute);
     }
-    // A page that copies the token onto another node must not redirect the files.
-    return matches.length === 1 ? matches[0] : undefined;
+    return matches;
+  }
+
+  function chooserTarget(token) {
+    if (typeof token !== 'string' || !token) return;
+    const records = takeChooserWatch();
+    // The first observed recipient wins even if the page moved the token afterwards.
+    const claimed = records && firstTokenTarget(records, token);
+    const matches = clearChooserToken(token);
+    const el = claimed ?? (matches.length === 1 ? matches[0] : undefined);
+    return el?.isConnected ? el : undefined;
   }
 
   function treeCompact(text) {

@@ -26,7 +26,8 @@ function fixture(onCommand = () => {}) {
       },
     },
   };
-  const emit = (tabId, event, params, source = {}) => {
+  const emit = (tabId, event, ...detail) => {
+    const [params, source = {}] = detail;
     for (const listener of listeners) listener({ tabId, ...source }, event, params);
   };
   return { events, driver: createInteractionDriver(api), emit };
@@ -708,23 +709,35 @@ for (const [gesture, eventType] of [['hover', 'mouseMoved'], ['drag', 'mousePres
 
 test('a chooser-backed upload clicks the control and files the input its chooser opened', async () => {
   const { events, driver, emit } = fixture((params, method) => {
-    if (method === 'DOM.describeNode') return { nodeId: 11 };
+    if (method === 'DOM.describeNode') {
+      return { node: { nodeId: params.backendNodeId === 42 ? 11 : 12, frameId: params.backendNodeId === 42 ? 'F1' : 'F2' } };
+    }
+    if (method === 'Page.getFrameTree') {
+      return { frameTree: {
+        frame: { id: 'F1', url: 'https://fixture.test/start' },
+        childFrames: [{ frame: { id: 'F2', url: 'https://ads.test/frame' } }],
+      } };
+    }
     if (method === 'Input.dispatchMouseEvent' && params.type === 'mouseReleased') {
-      emit(8, 'Page.fileChooserOpened', { backendNodeId: 1, mode: 'selectSingle' });
-      emit(7, 'Page.fileChooserOpened', { backendNodeId: 1, mode: 'selectSingle' }, { sessionId: 'child' });
+      emit(8, 'Page.fileChooserOpened', { backendNodeId: 1, mode: 'selectSingle', frameId: 'F1' });
+      emit(7, 'Page.fileChooserOpened', { backendNodeId: 1, mode: 'selectSingle', frameId: 'F1' }, { sessionId: 'child' });
       emit(7, 'Page.javascriptDialogOpening', {});
-      emit(7, 'Page.fileChooserOpened', { backendNodeId: 42, mode: 'selectMultiple' });
+      emit(7, 'Page.fileChooserOpened', { mode: 'selectSingle', frameId: 'F1' });
+      emit(7, 'Page.fileChooserOpened', { backendNodeId: 41, mode: 'selectSingle', frameId: 'F2' });
+      emit(7, 'Page.fileChooserOpened', { backendNodeId: 42, mode: 'selectMultiple', frameId: 'F1' });
     }
   });
   const setFiles = test.mock.fn(async ({ token, mode }) => ({ dispatched: true, token, mode }));
   const receipt = await driver.upload({
-    tabId: 7, check: async () => {}, start: async () => a, setFiles,
+    tabId: 7, origin: 'https://fixture.test', check: async () => {}, start: async () => a, setFiles,
   });
-  assert.equal(receipt.mode, 'selectMultiple', 'another tab or session cannot complete this chooser wait');
+  assert.equal(receipt.mode, 'selectMultiple', 'another tab, session or frame cannot complete this chooser wait');
   const [request] = setFiles.mock.calls[0].arguments;
   assert.match(request.token, /^[a-f0-9-]{36}$/, 'the page claims a random chooser token');
   const attribute = events.find(({ method }) => method === 'DOM.setAttributeValue');
   assert.deepEqual(attribute.params, { nodeId: 11, name: 'data-ainsep-file-chooser', value: request.token });
+  const described = events.filter(({ method }) => method === 'DOM.describeNode').map(({ params }) => params.backendNodeId);
+  assert.deepEqual(described, [41, 42], 'resolve each chooser input before deciding which frame opened it');
   const commands = events.filter(({ method }) => method)
     .map(({ method, params }) => [method, params?.type ?? params?.name ?? params?.enabled]);
   assert.deepEqual(commands, [
@@ -735,10 +748,56 @@ test('a chooser-backed upload clicks the control and files the input its chooser
     ['Input.dispatchMouseEvent', 'mouseReleased'],
     ['DOM.enable', undefined],
     ['DOM.describeNode', undefined],
+    ['Page.getFrameTree', undefined],
+    ['DOM.describeNode', undefined],
+    ['Page.getFrameTree', undefined],
     ['DOM.setAttributeValue', 'data-ainsep-file-chooser'],
     ['DOM.disable', undefined],
     ['Page.setInterceptFileChooserDialog', false],
   ]);
+});
+
+test('a chooser wait is bounded when the control opens none', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { events, driver } = fixture();
+  const uploading = driver.upload({
+    tabId: 7, check: async () => {}, start: async () => a,
+    setFiles: () => assert.fail('no files reach a chooser that never opened'),
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(10_000);
+  await assert.rejects(uploading, { message: 'The control did not open a file chooser. Choose a control that starts an upload.' });
+  assert.deepEqual(events.filter(({ method }) => method === 'Page.setInterceptFileChooserDialog')
+    .map(({ params }) => params), [{ enabled: true }, { enabled: false }], 'the bound restores interception');
+});
+
+test('a chooser must resolve a file input in the approved frame', async () => {
+  const { driver, emit } = fixture((params, method) => {
+    if (method === 'DOM.describeNode') {
+      if (params.backendNodeId === 1) throw new Error('The input is gone.');
+      const frameId = { 2: 'F2', 3: 'F9', 4: 'F3' }[params.backendNodeId] ?? 'F1';
+      return { node: { nodeId: 20 + params.backendNodeId, frameId } };
+    }
+    if (method === 'Page.getFrameTree') {
+      return { frameTree: {
+        frame: { id: 'F1', url: 'https://fixture.test/' },
+        childFrames: [{ frame: { id: 'F3', url: '' } }],
+      } };
+    }
+    if (method === 'Input.dispatchMouseEvent' && params.type === 'mouseReleased') {
+      emit(7, 'Page.fileChooserOpened', { backendNodeId: 1, mode: 'selectSingle', frameId: 'F1' });
+      emit(7, 'Page.fileChooserOpened', { backendNodeId: 2, mode: 'selectSingle', frameId: 'F1' });
+      emit(7, 'Page.fileChooserOpened', { backendNodeId: 3, mode: 'selectSingle', frameId: 'F9' });
+      emit(7, 'Page.fileChooserOpened', { backendNodeId: 4, mode: 'selectSingle', frameId: 'F3' });
+      emit(7, 'Page.fileChooserOpened', { backendNodeId: 5, mode: 'selectSingle', frameId: 'F1' });
+    }
+  });
+  const setFiles = test.mock.fn(async ({ token, mode }) => ({ dispatched: true, token, mode }));
+  const receipt = await driver.upload({ tabId: 7, check: async () => {}, start: async () => a, setFiles });
+  assert.equal(receipt.mode, 'selectSingle');
+  assert.equal(setFiles.mock.callCount(), 1, 'only the chooser whose input resolves in its frame is filed');
+  const attribute = setFiles.mock.calls[0].arguments[0];
+  assert.equal(typeof attribute.token, 'string');
 });
 
 test('a dialog during the chooser click returns the queued receipt', async () => {

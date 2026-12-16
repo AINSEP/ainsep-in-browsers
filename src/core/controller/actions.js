@@ -97,10 +97,15 @@ async function resolveAction(context, owner, { state, toolCall }) {
 /** @param {Pick<ResolvedAction, 'entry' | 'action' | 'files'>} resolved */
 function actionRequest({ entry, action, files }, ref, args) {
   const request = {
-    origin: entry.origin, action, ref, label: args.label, key: args.key, checked: args.checked,
+    origin: entry.origin,
+    action,
+    ref,
+    label: args.label,
+    key: args.key,
+    checked: args.checked,
     ...(args.chooser && { chooser: true }),
+    ...(files && { files: files.map(({ name, mimeType }) => ({ name, mimeType })) }),
   };
-  if (files) request.files = files.map(({ name, mimeType }) => ({ name, mimeType }));
   return request;
 }
 
