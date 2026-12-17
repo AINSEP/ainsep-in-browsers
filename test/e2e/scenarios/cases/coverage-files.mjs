@@ -98,7 +98,12 @@ async function checkChooserUpload(session, { tabId, page }) {
   }
   await assertOutcome(mcp, { name: 'browser_upload', args }, async () => {
     assert.deepEqual(await readChooser(page, '#chooser-input'), {
-      count: 1, name: file.name, text: file.text, output: file.name, input: 'yes', change: 'yes',
+      count: 1,
+      name: file.name,
+      text: file.text,
+      output: file.name,
+      input: 'yes',
+      change: 'yes',
     });
     const other = await readChooser(page, '#other-input');
     assert.equal(other.count, 0, 'a different chooser kept its input empty');

@@ -128,13 +128,20 @@ test('a chooser upload clicks the approved control and files the input its choos
   const uploading = upload({ paths: ['/files/notes.txt'], chooser: true }, staged);
   await approve();
   assert.deepEqual(await uploading, {
-    tabId, action: 'upload', dispatched: true, observed: 'The file input reflects the selected attachments.',
+    tabId,
+    action: 'upload',
+    dispatched: true,
+    observed: 'The file input reflects the selected attachments.',
   });
   const [inspect, ...rest] = operations;
   assert.equal(inspect.kind, 'inspect');
   assert.equal(inspect.chooser, true, 'the page inspects a chooser control as such');
   const points = rest.filter(({ kind }) => kind === 'pointer-point');
-  assert.deepEqual(points.map(({ reveal }) => reveal), [true], 'the native click resolves the control point');
+  assert.deepEqual(
+    points.map(({ reveal }) => reveal),
+    [true],
+    'the native click resolves the control point',
+  );
   for (const point of points) {
     assert.equal(point.ref, ref);
     assert.equal(point.signature, 'same');
@@ -165,7 +172,8 @@ test('a chooser upload in a shared frame maps its point through the parent docum
         reads.push({ documentId, ...operation });
         if (operation.kind === 'snapshot') {
           return {
-            title: documentId, omitted: false,
+            title: documentId,
+            omitted: false,
             elements: [{ ref: documentId === 'root' ? ref : childRef, role: 'textbox', label: 'Fixture' }],
           };
         }
@@ -193,10 +201,14 @@ test('a chooser upload in a shared frame maps its point through the parent docum
   const setFiles = reads.find(({ kind }) => kind === 'upload-chooser');
   assert.equal(setFiles.documentId, grant.documentId);
   assert.equal(setFiles.chooserToken, 'frame-token');
-  assert.deepEqual(geometry, [
-    { documentId: grant.documentId, kind: 'parent-index', origin: otherOrigin },
-    { documentId: 'root', kind: 'owner-point', origin, index: 0, point: { x: 4, y: 5 } },
-  ], 'map the frame point onto the shared parent document');
+  assert.deepEqual(
+    geometry,
+    [
+      { documentId: grant.documentId, kind: 'parent-index', origin: otherOrigin },
+      { documentId: 'root', kind: 'owner-point', origin, index: 0, point: { x: 4, y: 5 } },
+    ],
+    'map the frame point onto the shared parent document',
+  );
   assert.equal(geometry.length, 2, 'frame sharing checks do not add geometry probes');
 });
 
@@ -206,7 +218,11 @@ test('a chooser upload needs the native chooser port before asking', async (t) =
   await assert.rejects(upload({ paths: ['/files/notes.txt'], chooser: true }, staged), {
     message: 'This browser cannot attach files through a page control. Upload to the file input directly.',
   });
-  assert.deepEqual(operations.map(({ kind }) => kind), ['inspect'], 'no click is dispatched');
+  assert.deepEqual(
+    operations.map(({ kind }) => kind),
+    ['inspect'],
+    'no click is dispatched',
+  );
 });
 
 test('a screenshot upload needs a capture port', async (t) => {

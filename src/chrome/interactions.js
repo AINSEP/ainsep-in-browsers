@@ -335,18 +335,18 @@ async function quietly(run) {
   }
 }
 
-async function describeChooserInput(session, backendNodeId) {
+async function chooserNodeId(session, backendNodeId) {
   try {
-    const { node } = await session.send('DOM.describeNode', { backendNodeId });
-    return node;
+    const { nodeIds } = await session.send('DOM.pushNodesByBackendIdsToFrontend', { backendNodeIds: [backendNodeId] });
+    return nodeIds[0];
   } catch {
     // A chooser whose input was already replaced cannot be the approved target.
   }
 }
 
-function findFrame({ frame, childFrames }, frameId) {
+function findFrame({ frame, childFrames = [] }, frameId) {
   if (frame.id === frameId) return frame;
-  for (const child of childFrames ?? []) {
+  for (const child of childFrames) {
     const found = findFrame(child, frameId);
     if (found) return found;
   }
@@ -367,16 +367,18 @@ async function frameMatches(session, frameId, origin) {
   return Boolean(frame) && frameOrigin(frame.url) === origin;
 }
 
-// Take the first chooser whose input belongs to the approved frame, not merely the first in the tab.
+// Take the first chooser that opened in a frame of the approved origin, not merely the first in the tab.
 async function chooserInput(session, chooser, origin) {
+  // DOM maps backend ids to the frontend ids its commands use only after the document is requested.
+  await session.send('DOM.getDocument', { depth: 0 });
   for (;;) {
     const opened = await chooser.next();
     if (!opened) return;
     if (!opened.backendNodeId) continue;
-    const node = await describeChooserInput(session, opened.backendNodeId);
-    if (!node || node.frameId !== opened.frameId) continue;
-    if (!(await frameMatches(session, node.frameId, origin))) continue;
-    return { nodeId: node.nodeId, mode: opened.mode };
+    if (!(await frameMatches(session, opened.frameId, origin))) continue;
+    const nodeId = await chooserNodeId(session, opened.backendNodeId);
+    if (!nodeId) continue;
+    return { nodeId, mode: opened.mode };
   }
 }
 
