@@ -46,20 +46,25 @@ export async function act(context, owner, toolCall) {
     action,
     target,
     signal,
+    url: current.url.href,
     request: { ...request, kind: 'act', signature: target.signature, text: args.text, files, requireLocalPoint },
   });
   if (result.dispatched !== 'unknown') recordAction(context, { tabId, action, entry, target, url, args, result });
   return { tabId, action, ...result };
 }
 
-async function dispatchAction(context, { tabId, entry, action, target, signal, request }) {
+async function dispatchAction(context, { tabId, entry, action, target, signal, request, url }) {
   const { browser, dialogs } = context;
   const opening = dialogs?.opening(tabId);
   const navigation = watchClickNavigation(context, { tabId, action, role: target.role }, signal);
+  const download = action === 'click'
+    ? watchActionDownload(context, { tabId, signal, url, destination: target.destination })
+    : undefined;
   try {
     const dispatch = browser.runInPage(tabId, entry.documentId, request);
     const result = opening ? await raceDialog(dispatch, opening) : await dispatch;
-    return await clickReceipt(result, navigation);
+    const receipt = await clickReceipt(result, navigation);
+    return { ...receipt, ...(download ? await download.finish(receipt) : {}) };
   } catch (error) {
     if (error.name === 'PageOperationError') throw error;
     return await clickReceipt(
@@ -70,9 +75,21 @@ async function dispatchAction(context, { tabId, entry, action, target, signal, r
       navigation,
     );
   } finally {
+    download?.stop();
     opening?.close();
     navigation?.close();
   }
+}
+
+export function watchActionDownload({ files }, { tabId, signal, url, destination }) {
+  if (!files?.watchStartedDownload) return undefined;
+  return files.watchStartedDownload({
+    tabId,
+    action: 'click',
+    documentUrl: url,
+    destination,
+    signal,
+  });
 }
 
 /**

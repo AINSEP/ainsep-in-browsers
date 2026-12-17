@@ -10,17 +10,23 @@ const bytes = new Uint8Array([1, 2]);
 function fixture(t, options = {}) {
   const timers = new Map();
   let changeState;
+  const created = [];
   const downloads = {
     onStateChanged: (listener) => {
       changeState = listener;
     },
+    onCreated: (listener) => {
+      created.push(listener);
+      return options.unsubscribe;
+    },
     readState: t.mock.fn((_id, listener) => listener(options.state ?? 'complete')),
     readCompletedFile: t.mock.fn(async () => {
-      const filename = downloads.save.mock.calls[0].arguments[1];
+      const filename = downloads.save.mock.calls.at(-1)?.arguments[1] ?? 'page-file';
       return { path: '/fixture/' + filename, filename, bytes: 2 };
     }),
     save: t.mock.fn(async () => 42),
   };
+  if (options.noOnCreated) downloads.onCreated = undefined;
   const phases = [];
   const verify = t.mock.fn(async () => {
     phases.push('verify');
@@ -43,7 +49,18 @@ function fixture(t, options = {}) {
       clearTimeout: (id) => timers.delete(id),
     },
   );
-  return { exports, fetcher, downloads, verify, prepareUrl, revoke, timers, changeState, phases };
+  return {
+    exports,
+    fetcher,
+    downloads,
+    verify,
+    prepareUrl,
+    revoke,
+    timers,
+    changeState,
+    phases,
+    createDownload: (item) => created.forEach((listener) => listener(item)),
+  };
 }
 
 function reply(url, { chunks = [bytes], length = null, cancel, read } = {}) {
@@ -340,4 +357,127 @@ test('aborting a save stops waiting while a late interruption still releases the
     env.changeState(42, 'interrupted');
     assert.equal(env.revoke.mock.callCount(), 1);
   }
+});
+
+test('a page-started download is attributed to the action and reported as a completed file', async (t) => {
+  const page = origin + '/page';
+  const cases = [
+    [{ tabId: 7, documentUrl: page, destination: origin + '/report' }, { id: 5, url: origin + '/report' }],
+    [{ tabId: 7, documentUrl: page, destination: origin + '/report' }, { id: 5, finalUrl: origin + '/report' }],
+    [{ tabId: 7, documentUrl: page }, { id: 5, tabId: 7 }],
+    [{ tabId: 7, documentUrl: page }, { id: 5, tabId: -1, referrer: page }],
+    [{ tabId: 7, documentUrl: page + '?x=1' }, { id: 5, referrer: page + '?x=2' }],
+    [{ tabId: 7, documentUrl: page }, { id: 5, referrer: page + '#hash' }],
+  ];
+  for (const [scope, item] of cases) {
+    const env = fixture(t, { state: 'in_progress' });
+    const watch = env.exports.watchStartedDownload(scope);
+    env.createDownload(item);
+    const result = watch.finish({});
+    await setImmediate();
+    [...env.timers.values()].find(({ delay }) => delay === 1000).callback();
+    await setImmediate();
+    env.changeState(5, 'complete');
+    assert.deepEqual(
+      await result,
+      { download: { downloadId: 5, path: '/fixture/page-file', filename: 'page-file', bytes: 2 } },
+      'report the completed file for an attributed download',
+    );
+    assert.equal(env.timers.size, 0, 'clear the start window and retention after completion');
+  }
+});
+
+test('page-started downloads from another tab, extension saves or unrelated documents are ignored', async (t) => {
+  const env = fixture(t);
+  const watch = env.exports.watchStartedDownload({
+    tabId: 7,
+    documentUrl: origin + '/page',
+    destination: origin + '/report',
+  });
+  for (const item of [
+    undefined,
+    { id: 1, url: origin + '/report', byExtensionId: 'extension' },
+    { id: 2, url: origin + '/report', tabId: 8 },
+    { id: 3, url: origin + '/other', referrer: 'https://unrelated.test/page' },
+    { id: 4, url: origin + '/other', referrer: 'not a URL' },
+    { id: 9, url: origin + '/other' },
+  ]) {
+    env.createDownload(item);
+  }
+  const noDocument = env.exports.watchStartedDownload({ tabId: 7 });
+  const unbound = noDocument.finish({});
+  const pending = watch.finish({});
+  env.createDownload({ id: 7, url: origin + '/other', referrer: origin + '/elsewhere' });
+  for (const { callback } of [...env.timers.values()]) callback();
+  assert.deepEqual(await pending, {}, 'report nothing when no download is attributed to the action');
+  assert.deepEqual(await unbound, {}, 'require a document URL for referrer attribution');
+
+  const empty = fixture(t, { noOnCreated: true });
+  const unwatched = empty.exports.watchStartedDownload({ tabId: 7 });
+  const waiting = unwatched.finish({});
+  [...empty.timers.values()].at(-1).callback();
+  assert.deepEqual(await waiting, {}, 'finish cleanly when the browser exposes no created event');
+  assert.equal(empty.downloads.readCompletedFile.mock.callCount(), 0);
+});
+
+test('simultaneous matching downloads report uncertainty instead of choosing one', async (t) => {
+  const env = fixture(t);
+  const watch = env.exports.watchStartedDownload({ tabId: 7, documentUrl: origin + '/page' });
+  env.createDownload({ id: 5, url: origin + '/a', tabId: 7 });
+  env.createDownload({ id: 6, url: origin + '/b', tabId: 7 });
+  env.createDownload({ id: 6, url: origin + '/b', tabId: 7 });
+  assert.deepEqual(await watch.finish(), { download: { uncertain: true, downloadIds: [5, 6] } });
+  assert.equal(env.downloads.readCompletedFile.mock.callCount(), 0, 'read no file when the download is ambiguous');
+  assert.equal(env.timers.size, 0);
+});
+
+test('a competing download that starts after the first match reports uncertainty instead of the first file', async (t) => {
+  const env = fixture(t, { state: 'in_progress' });
+  const watch = env.exports.watchStartedDownload({ tabId: 7, documentUrl: origin + '/page' });
+  env.createDownload({ id: 5, url: origin + '/a', tabId: 7 });
+  const pending = watch.finish({});
+  await setImmediate();
+  assert.equal(env.downloads.readCompletedFile.mock.callCount(), 0, 'do not commit to the first match');
+  env.createDownload({ id: 6, url: origin + '/b', tabId: 7 });
+  // A first-match implementation has already resolved on download 5 and left its completion timers behind.
+  for (const { callback } of [...env.timers.values()]) callback();
+  assert.deepEqual(await pending, { download: { uncertain: true, downloadIds: [5, 6] } });
+});
+
+test('an interrupted, expired or cancelled page download reports uncertainty', async (t) => {
+  for (const outcome of ['interrupted', 'expired', 'abort']) {
+    const env = fixture(t, { state: 'in_progress' });
+    const abort = new AbortController();
+    const watch = env.exports.watchStartedDownload({
+      tabId: 7,
+      documentUrl: origin + '/page',
+      destination: origin + '/report',
+      signal: abort.signal,
+    });
+    env.createDownload({ id: 5, url: origin + '/report' });
+    const pending = watch.finish({});
+    await setImmediate();
+    [...env.timers.values()].find(({ delay }) => delay === 1000).callback();
+    await setImmediate();
+    if (outcome === 'abort') abort.abort(new Error('task stopped'));
+    else if (outcome === 'expired') [...env.timers.values()].find(({ delay }) => delay === 10_000).callback();
+    else env.changeState(5, 'interrupted');
+    const { download } = await pending;
+    assert.equal(download.downloadId, 5);
+    assert.equal(download.uncertain, true, 'mark an unconfirmed download as uncertain');
+    const expected = { interrupted: /interrupted/, expired: /still in progress/, abort: /task stopped/ };
+    assert.match(download.observed, expected[outcome]);
+    [...env.timers.values()].find(({ delay }) => delay === 120_000)?.callback();
+    assert.equal(env.timers.size, 0);
+  }
+});
+
+test('a navigated action stops the download watch once without waiting', async (t) => {
+  const unsubscribe = t.mock.fn();
+  const env = fixture(t, { unsubscribe });
+  const watch = env.exports.watchStartedDownload({ tabId: 7, documentUrl: origin + '/page' });
+  assert.deepEqual(await watch.finish({ navigated: true }), {}, 'skip the download wait after a navigation');
+  watch.stop();
+  assert.equal(unsubscribe.mock.callCount(), 1, 'remove the created listener exactly once');
+  assert.equal(env.timers.size, 0, 'clear the start window');
 });

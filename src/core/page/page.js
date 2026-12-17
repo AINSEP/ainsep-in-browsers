@@ -1029,7 +1029,8 @@ export function operateOnDocument(operation) {
 
   function resolvePointer(el, { info, signature, forAct, clickGesture }) {
     if (!forAct && isPointerBoundary(el, false)) return { error: 'Select a specific control instead of its frame or container.' };
-    if (operation.kind === 'pointer-inspect') return { label: info.label, role: info.role, signature };
+    if (operation.kind === 'pointer-inspect')
+      return { label: info.label, role: info.role, destination: info.destination || undefined, signature };
     if (operation.reveal) el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     const point = hitPoint(el, { clickGesture, frameLocal: operation.frameLocal === true, native: true, forAct });
     return point ?? { error: 'The pointer target is covered, out of view, or in a transformed frame.' };
@@ -1684,7 +1685,7 @@ export function operateOnDocument(operation) {
     if (operation.kind === 'inspect') {
       const signature = JSON.stringify(current);
       if (!entry.stable && signature !== entry.signature) return { error: 'The target changed after the snapshot. Take a fresh snapshot.' };
-      return { label: current.label, role: current.role, signature };
+      return { label: current.label, role: current.role, destination: current.destination || undefined, signature };
     }
     if (operation.signature !== JSON.stringify(current)) return { error: 'The target changed while approval was pending. Take a fresh snapshot.' };
     const error = verifyActionPoint(el);
