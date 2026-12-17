@@ -372,9 +372,10 @@ export const tools = [
   },
   {
     name: 'browser_keyboard',
-    description: 'Send Chrome keyboard input to the focused element in the shared tab. Use keys for space-separated presses with optional ctrl, alt, shift or meta modifiers joined by +, such as "ctrl+a Backspace" or "Tab Tab Enter", optionally repeated. Use text to type characters without pressing Enter.',
+    description: 'Send Chrome keyboard input to the focused element in the shared tab. Use keys for space-separated presses with optional ctrl, alt, shift or meta modifiers joined by +, such as "ctrl+a Backspace" or "Tab Tab Enter", optionally repeated. Use text to type characters without pressing Enter; pacing sends it as individual key events with that many milliseconds between characters.',
     inputSchema: body({ tabId, keys: { type: 'string', minLength: 1 },
-      text: { type: 'string', minLength: 1 }, repeat: { type: 'integer', minimum: 1 } }, ['tabId']),
+      text: { type: 'string', minLength: 1 }, repeat: { type: 'integer', minimum: 1 },
+      pacing: { type: 'integer', minimum: 0 } }, ['tabId']),
     annotations: annotations(false),
   },
   {
@@ -553,6 +554,7 @@ const toolChecks = {
       throw new Error('Provide either keys or text.');
     }
     if (Object.hasOwn(input, 'repeat') && !input.keys) throw new Error('Use repeat only with keys.');
+    if (Object.hasOwn(input, 'pacing') && !Object.hasOwn(input, 'text')) throw new Error('Use pacing only with text.');
     if (input.keys) parseKeyboardKeys(input.keys);
   },
   browser_mouse(input) {

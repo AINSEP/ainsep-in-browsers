@@ -99,3 +99,33 @@ export function* repeatSequence(sequence, repeat) {
   // Stream repetitions to dispatch and check focus without allocating every event up front.
   for (let index = 0; index < repeat; index++) yield* sequence;
 }
+
+// Printable text becomes one press per character. Control characters and characters outside the
+// US layout have no key entry, so the caller inserts them instead of pressing a key.
+export function textSteps(text) {
+  return [...text].map((character) => {
+    const entry = characters.get(character) ?? (character === ' ' ? namedKeys.get('space') : undefined);
+    // Uppercase letters and shifted punctuation only produce their character while Shift is held.
+    const modifiers = entry?.shifted === character ? ['Shift'] : [];
+    const press = { key: character, modifiers, printable: true, ...(entry && { entry }) };
+    return { press, insert: entry ? undefined : character };
+  });
+}
+
+// Pacing waits between characters and gives up as soon as the call is cancelled.
+export function pause(milliseconds, signal) {
+  signal?.throwIfAborted();
+  if (!milliseconds) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const finished = () => {
+      signal?.removeEventListener('abort', cancel);
+      resolve();
+    };
+    const timer = setTimeout(finished, milliseconds);
+    function cancel() {
+      clearTimeout(timer);
+      reject(signal.reason);
+    }
+    signal?.addEventListener('abort', cancel, { once: true });
+  });
+}

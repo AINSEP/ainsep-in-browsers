@@ -1,5 +1,5 @@
 import { syntheticInput } from '../core/page/synthetic-input.js';
-import { modifierKeys, parseKeys, pressedKey, repeatSequence } from '../webext/key-presses.js';
+import { modifierKeys, parseKeys, pause, pressedKey, repeatSequence, textSteps } from '../webext/key-presses.js';
 
 const gestures = new Set(['click', 'double', 'right']);
 // A positive deltaY scrolls down and a positive deltaX scrolls right, in CSS pixels.
@@ -222,6 +222,59 @@ async function insertText(api, options) {
   return dispatch(opening, async () => receipt(await runSynthetic(api, tabId, operation), 'text input'));
 }
 
+async function typeStep(api, options, { press, insert }) {
+  const operation =
+    insert === undefined ? { kind: 'keys', presses: [syntheticPress(press)] } : { kind: 'text', text: insert };
+  const result = await runSynthetic(api, options.tabId, { ...operation, beforeFrame: checkFocus(options, press) });
+  return { ...result, inserted: insert === undefined ? undefined : result.inserted !== false };
+}
+
+function addTypedStep(result, step, stepResult) {
+  result.target ??= stepResult.target;
+  if (step.insert !== undefined) {
+    if (stepResult.inserted) result.inserted++;
+    return;
+  }
+  result.presses++;
+  result.canceled += stepResult.canceled;
+  for (const emulation of stepResult.emulated) result.emulated.add(emulation);
+}
+
+async function typeSequence(api, { tabId, signal, pacing, steps, ...options }) {
+  const result = { target: undefined, presses: 0, inserted: 0, canceled: 0, emulated: new Set() };
+  // The per-character focus guard must see the signal too, or zero-delay typing ignores cancellation.
+  const scope = { ...options, tabId, signal };
+  try {
+    for (const [index, step] of steps.entries()) {
+      addTypedStep(result, step, await typeStep(api, scope, step));
+      if (pacing && index + 1 < steps.length) await pause(pacing, signal);
+    }
+  } catch (error) {
+    if (!result.presses && !result.inserted) throw error;
+    return {
+      dispatched: 'unknown',
+      trusted: false,
+      completedCharacters: result.presses + result.inserted,
+      error: error.message,
+      observed: 'Firefox may have received part of the typed text. Inspect the page before retrying.',
+    };
+  }
+  return {
+    target: result.target,
+    dispatched: true,
+    trusted: false,
+    typedCharacters: result.presses,
+    insertedCharacters: result.inserted,
+    canceled: result.canceled,
+    emulated: [...result.emulated],
+    observed: `Firefox dispatched synthetic keyboard events for ${result.presses + result.inserted} approved characters. ${untrusted}`,
+  };
+}
+
+async function typeText(api, options) {
+  return dispatch(options.opening, () => typeSequence(api, { ...options, steps: textSteps(options.text) }));
+}
+
 async function wheel(api, { tabId, signal, check, point, direction, pixels, dialogOpening }) {
   const unit = wheelDirections.get(direction);
   if (!unit || !Number.isSafeInteger(pixels) || pixels < 1)
@@ -250,6 +303,7 @@ export function createSyntheticInput(api) {
     keyboard: (args) => keyboard(api, args),
     keys: (args) => keys(api, args),
     insertText: (args) => insertText(api, args),
+    typeText: (args) => typeText(api, args),
     wheel: (args) => wheel(api, args),
   };
 }
