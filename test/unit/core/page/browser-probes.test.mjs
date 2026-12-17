@@ -263,6 +263,7 @@ class PageElement {
   }
 
   getAttribute(name) { return this.attrs[name] ?? null; }
+  removeAttribute(name) { delete this.attrs[name]; }
   getClientRects() { return [{ width: 10, height: 10 }]; }
 
   closest(selector) {
@@ -299,6 +300,7 @@ function pageFixture(t, children, extra = {}) {
     HTMLElement: PageElement, HTMLInputElement: PageInput, HTMLSelectElement: class {},
     HTMLButtonElement: class {}, HTMLTextAreaElement: class {}, HTMLOptionElement: class {},
     __ainsepDocumentNodes: undefined,
+    __ainsepChooser: undefined,
     ...extra,
   });
   return (kind, values) => operateOnDocument({ kind, origin, ...values });
@@ -1086,6 +1088,114 @@ test('uploads enforce file count and accept rules before dispatching input and c
   assert.deepEqual(operate('act', { ...request, files, signature }), {
     dispatched: true, observed: 'The page changed the file input after attachment.',
   }, 'detects a change listener clearing the attached files');
+});
+
+test('the chooser operation files the input that first received the token', (t) => {
+  const first = new PageInput('file', { 'aria-label': 'Attachment' });
+  const second = new PageInput('file', { 'aria-label': 'Other' });
+  first.accept = '';
+  second.accept = '';
+  const operate = inputPage(t, [first, second], first);
+  class DataTransfer {
+    files = [];
+    items = { add: (file) => { this.files.push(file); } };
+  }
+  let observer;
+  class MutationObserver {
+    constructor(callback) { this.callback = callback; observer = this; }
+    observe(target, options) { this.target = target; this.options = options; }
+    takeRecords() { return []; }
+    disconnect() { this.disconnected = true; }
+  }
+  globals(t, { DataTransfer, MutationObserver });
+  const events = [];
+  first.dispatchEvent = (event) => { events.push(event.type); return true; };
+  const files = [{ name: 'note.txt', mimeType: 'text/plain', data: 'aGk=' }];
+  const request = { action: 'upload', files, chooser: true };
+  const ref = snapshotRefs(operate).Attachment;
+  const { signature } = operate('inspect', { ...request, ref });
+  const point = operate('pointer-point', { ...request, ref, signature, reveal: false, frameLocal: false, forAct: true });
+  assert.equal(point.error, undefined, 'the chooser click point resolves');
+  assert.equal(observer.options.attributeOldValue, true, 'the watch keeps the value before each mutation');
+  // Chrome tags the input, then the page moves the token to another input.
+  first.attrs['data-ainsep-file-chooser'] = 'token';
+  observer.callback([{ type: 'attributes', attributeName: 'data-ainsep-file-chooser', target: first, oldValue: null }]);
+  delete first.attrs['data-ainsep-file-chooser'];
+  second.attrs['data-ainsep-file-chooser'] = 'token';
+  observer.callback([
+    { type: 'attributes', attributeName: 'data-ainsep-file-chooser', target: second, oldValue: null },
+    { type: 'attributes', attributeName: 'data-ainsep-file-chooser', target: first, oldValue: 'token' },
+  ]);
+  assert.deepEqual(operate('upload-chooser', { ...request, chooserToken: 'token' }), {
+    dispatched: true, observed: 'The file input reflects the selected attachments.',
+  });
+  assert.deepEqual(events, ['input', 'change'], 'fires the events a chosen file would');
+  assert.equal(first.getAttribute('data-ainsep-file-chooser'), null);
+  assert.equal(second.getAttribute('data-ainsep-file-chooser'), null, 'every copy of a claimed token is cleared');
+  assert.equal(observer.disconnected, true);
+  assert.match(operate('upload-chooser', { ...request, chooserToken: 'token' }).error, /chooser target changed/,
+    'a used token cannot be claimed again');
+  assert.match(operate('upload-chooser', { ...request, chooserToken: '' }).error, /chooser target changed/);
+  assert.match(operate('upload-chooser', { ...request, chooserToken: undefined }).error, /chooser target changed/);
+  first.accept = '.png';
+  first.attrs['data-ainsep-file-chooser'] = 'token';
+  assert.match(operate('upload-chooser', { ...request, chooserToken: 'token' }).error, /selected file types/,
+    'reuses the accept rules');
+  first.accept = '';
+  first.attrs['data-ainsep-file-chooser'] = 'token';
+  second.attrs['data-ainsep-file-chooser'] = 'token';
+  assert.match(operate('upload-chooser', { ...request, chooserToken: 'token' }).error, /chooser target changed/,
+    'a duplicated token is ambiguous without a recorded first recipient');
+});
+
+test('the chooser watch starts once, follows shadow roots and falls back to a lone holder', (t) => {
+  const host = new PageElement('div');
+  host.shadowRoot = { mode: 'open', childNodes: [] };
+  const first = new PageInput('file', { 'aria-label': 'Attachment' });
+  const second = new PageInput('file', { 'aria-label': 'Other' });
+  first.accept = '';
+  second.accept = '';
+  const operate = inputPage(t, [host, 'plain text', first, second], first);
+  class DataTransfer {
+    files = [];
+    items = { add: (file) => { this.files.push(file); } };
+  }
+  const observed = [];
+  let observer;
+  let observers = 0;
+  class MutationObserver {
+    constructor(callback) { observers++; this.callback = callback; observer = this; }
+    observe(target, options) { observed.push(target); this.options = options; }
+    takeRecords() { return []; }
+    disconnect() { this.disconnected = true; }
+  }
+  globals(t, { DataTransfer, MutationObserver });
+  first.dispatchEvent = () => true;
+  second.dispatchEvent = () => true;
+  const files = [{ name: 'note.txt', mimeType: 'text/plain', data: 'aGk=' }];
+  const request = { action: 'upload', files, chooser: true };
+  const refs = snapshotRefs(operate);
+  const { signature } = operate('inspect', { ...request, ref: refs.Attachment });
+  const point = () => operate('pointer-point', {
+    ...request, ref: refs.Attachment, signature, reveal: false, frameLocal: false, forAct: true,
+  });
+  point();
+  point();
+  assert.equal(observers, 1, 'a second start keeps the first watch');
+  assert.deepEqual(observed, [document.body, host.shadowRoot], 'the watch covers the document and its shadow roots');
+  first.attrs['data-ainsep-file-chooser'] = 'token';
+  observer.callback([{ type: 'attributes', attributeName: 'data-ainsep-file-chooser', target: first, oldValue: 'token' }]);
+  delete first.attrs['data-ainsep-file-chooser'];
+  assert.match(operate('upload-chooser', { ...request, chooserToken: 'token' }).error, /chooser target changed/,
+    'a move-away record cannot name a first recipient');
+  second.attrs['data-ainsep-file-chooser'] = 'token';
+  assert.deepEqual(operate('upload-chooser', { ...request, chooserToken: 'token' }), {
+    dispatched: true, observed: 'The file input reflects the selected attachments.',
+  }, 'without records a lone current holder is claimed');
+  second.attrs['data-ainsep-file-chooser'] = 'token';
+  second.isConnected = false;
+  assert.match(operate('upload-chooser', { ...request, chooserToken: 'token' }).error, /chooser target changed/,
+    'a disconnected holder is not the chooser target');
 });
 
 test('select actions dispatch the unique enabled option and report the live selection', (t) => {

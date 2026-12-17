@@ -171,8 +171,10 @@ export const tools = [
   },
   {
     name: 'browser_upload',
-    description: 'Set files on a file input from the latest snapshot. Give exactly one source: fileIds from browser_list_attachments, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab\'s current viewport. The website controls when the upload starts.',
-    inputSchema: body({ tabId, ref, fileIds: { type: 'array', items: id, minItems: 1, uniqueItems: true },
+    description: 'Set files on a file input from the latest snapshot. Set chooser to true to click a visible control and use the file chooser it opens for a hidden or dynamic input. Give exactly one source: fileIds from browser_list_attachments, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab\'s current viewport. The website controls when the upload starts.',
+    inputSchema: body({ tabId, ref, chooser: { type: 'boolean',
+        description: 'Click the referenced visible control and set the files on the input its file chooser opens.' },
+      fileIds: { type: 'array', items: id, minItems: 1, uniqueItems: true },
       paths: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1,
         description: 'Absolute paths of local files that the companion reads and sends to the browser.' },
       screenshot: { type: 'boolean', description: 'Attach an image of the current viewport of this tab. Needs a browser with tab capture.' } },

@@ -4,7 +4,10 @@ import { basename, isAbsolute } from 'node:path';
 import { panelRequest } from '../../panel-request.mjs';
 import { downloadContent } from '../fixtures.mjs';
 import { firefoxPdfPath } from '../firefox-pdf.mjs';
-import { assertOutcome, elementRef, mainFrame } from './helpers.mjs';
+import { assertOutcome, assertToolError, elementRef, mainFrame } from './helpers.mjs';
+
+const chooserUnavailable =
+  'This browser cannot attach files through a page control. Upload to the file input directly.';
 
 async function readSaved(receipt) {
   assert.ok(isAbsolute(receipt.path), 'The receipt must contain an absolute path.');
@@ -63,6 +66,50 @@ async function checkAttachment(session, { tabId, page }) {
   });
 }
 
+async function stageChooserFile({ panel, fixture, mcp }, tabId) {
+  const file = { name: 'chooser-fixture.txt', mimeType: 'text/plain', text: 'Chooser fixture bytes' };
+  await panelRequest(panel.evaluate, 'attachments', {
+    tabId,
+    origin: new URL(fixture.url('/')).origin,
+    files: [{ name: file.name, mimeType: file.mimeType, data: Buffer.from(file.text).toString('base64') }],
+  });
+  const { files } = await mcp.call('browser_list_attachments', { tabId });
+  return { ...file, id: files[0].id };
+}
+
+async function readChooser(page, selector) {
+  return page.evaluate(`(async () => {
+    const field = document.querySelector(${JSON.stringify(selector)});
+    const [file] = field.files;
+    const output = field.closest('p').querySelector('output');
+    return { count: field.files.length, name: file?.name, text: file && await file.text(),
+      output: output.textContent, input: output.dataset.input, change: output.dataset.change };
+  })()`);
+}
+
+async function checkChooserUpload(session, { tabId, page }) {
+  const { browser, mcp } = session;
+  const file = await stageChooserFile(session, tabId);
+  const frame = await mainFrame(session, tabId);
+  const args = { tabId, ref: elementRef(frame, 'Fixture chooser'), fileIds: [file.id], chooser: true };
+  if (browser !== 'chrome') {
+    assertToolError(await mcp.callRaw('browser_upload', args), chooserUnavailable);
+    return;
+  }
+  await assertOutcome(mcp, { name: 'browser_upload', args }, async () => {
+    assert.deepEqual(await readChooser(page, '#chooser-input'), {
+      count: 1,
+      name: file.name,
+      text: file.text,
+      output: file.name,
+      input: 'yes',
+      change: 'yes',
+    });
+    const other = await readChooser(page, '#other-input');
+    assert.equal(other.count, 0, 'a different chooser kept its input empty');
+  });
+}
+
 export const coverageFiles = {
   id: 'coverage-files',
   title: 'Exercise fixture attachment, upload, collision-safe download and PDF export',
@@ -72,6 +119,7 @@ export const coverageFiles = {
   async run(session) {
     const tab = await session.openFixture('/tool-input');
     await checkAttachment(session, tab);
+    await checkChooserUpload(session, tab);
     const { tabId, page } = tab;
     await session.mcp.call('browser_tab', { tabId, action: 'focus' });
     const ref = elementRef(await mainFrame(session, tabId), 'Fixture upload');

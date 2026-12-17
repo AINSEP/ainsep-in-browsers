@@ -195,6 +195,10 @@ const toolInput = `<title>Tool input fixture</title><h1>Fixture input controls</
   <p><label>Updates <input type="checkbox" id="updates"></label></p>
   <p><label>Text entry <input id="entry"></label></p>
   <p><label>Fixture upload <input type="file"></label></p>
+  <p><button id="choose" type="button">Fixture chooser</button> <output id="chosen">none</output>
+    <input id="chooser-input" type="file" hidden></p>
+  <p><button id="choose-other" type="button">Second chooser</button> <output id="chosen-other">none</output>
+    <input id="other-input" type="file" hidden></p>
   <button id="press" type="button">Dispatch key</button><output id="pressed"></output>
   <button id="target" type="button">Pointer target</button><output id="clicks">0</output>
   <p><button draggable="true" id="drag" type="button">Drag source</button>
@@ -209,6 +213,20 @@ const toolInput = `<title>Tool input fixture</title><h1>Fixture input controls</
       event.preventDefault();
       document.querySelector('#dropped').value = event.dataTransfer.getData('text/plain');
     };
+    for (const [button, input, output] of [
+      ['#choose', '#chooser-input', '#chosen'],
+      ['#choose-other', '#other-input', '#chosen-other'],
+    ]) {
+      const control = document.querySelector(button);
+      const field = document.querySelector(input);
+      const result = document.querySelector(output);
+      control.onclick = () => field.click();
+      field.oninput = () => { result.dataset.input = 'yes'; };
+      field.onchange = () => {
+        result.dataset.change = 'yes';
+        result.textContent = [...field.files].map((file) => file.name).join(', ');
+      };
+    }
   </script>`;
 
 export const downloadContent = 'AINSEP controlled fixture bytes';
