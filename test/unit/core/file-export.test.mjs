@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { appendFileBytes, createFileExports } from '../../../src/core/file-export.js';
+import {
+  appendFileBytes,
+  artifactBytes,
+  artifactFile,
+  artifactText,
+  createArtifacts,
+  createFileExports,
+  formatResults,
+  requireUsableArtifact,
+} from '../../../src/core/file-export.js';
 
 const origin = 'https://fixture.test';
 const limit = 8 * 1024 * 1024;
@@ -340,4 +349,334 @@ test('aborting a save stops waiting while a late interruption still releases the
     env.changeState(42, 'interrupted');
     assert.equal(env.revoke.mock.callCount(), 1);
   }
+});
+
+test('artifact stores keep portable IDs and metadata separate for each session', () => {
+  const defaults = createArtifacts();
+  const generated = defaults.add('owner', { name: 'generated.txt' });
+  assert.match(generated.id, /^[a-f0-9-]{36}$/, 'the default ID source makes portable IDs');
+  assert.equal(typeof generated.createdAt, 'number', 'the default clock stamps entries');
+  let sequence = 0;
+  const artifacts = createArtifacts({
+    newId: () => `00000000-0000-4000-8000-${String(++sequence).padStart(12, '0')}`,
+    now: () => 5,
+  });
+  const first = artifacts.add('owner-a', {
+    name: 'report.csv',
+    mimeType: 'text/csv',
+    chunks: [bytes],
+    bytes: 2,
+    source: 'download',
+  });
+  const second = artifacts.add('owner-b', {
+    name: 'report.csv',
+    mimeType: 'text/csv',
+    data: 'AQI=',
+    bytes: 2,
+    source: 'attachment',
+    tabId: 3,
+  });
+  const extra = artifacts.add('owner-a', {
+    name: 'notes.txt',
+    mimeType: 'text/plain',
+    data: 'Zml4',
+    bytes: 3,
+    source: 'attachment',
+  });
+  assert.notEqual(first.id, second.id, 'identical names still get distinct IDs');
+  assert.equal(artifacts.get('owner-a', second.id), undefined, 'another session cannot read the ID');
+  assert.equal(artifacts.get('owner-b', first.id), undefined);
+  assert.deepEqual(artifacts.list('owner-a'), [
+    {
+      id: extra.id,
+      name: 'notes.txt',
+      mimeType: 'text/plain',
+      bytes: 3,
+      source: 'attachment',
+      state: 'complete',
+      createdAt: 5,
+    },
+    {
+      id: first.id,
+      name: 'report.csv',
+      mimeType: 'text/csv',
+      bytes: 2,
+      source: 'download',
+      state: 'complete',
+      createdAt: 5,
+    },
+  ]);
+  assert.deepEqual(artifacts.list('owner-b'), [
+    {
+      id: second.id,
+      name: 'report.csv',
+      mimeType: 'text/csv',
+      bytes: 2,
+      source: 'attachment',
+      state: 'complete',
+      createdAt: 5,
+      tabId: 3,
+    },
+  ]);
+  assert.equal(artifacts.update(first.id, { state: 'pending' }).state, 'pending');
+  assert.equal(artifacts.update('missing', {}), undefined);
+  artifacts.dropWhere('owner-a', (entry) => entry.source === 'download');
+  assert.equal(artifacts.get('owner-a', first.id), undefined);
+  assert.ok(artifacts.get('owner-a', extra.id), 'a non-matching artifact stays');
+  assert.ok(artifacts.get('owner-b', second.id), 'another owner is untouched');
+  artifacts.dropOwner('owner-b');
+  assert.deepEqual(artifacts.list('owner-b'), []);
+  artifacts.clear();
+  assert.deepEqual(artifacts.list('owner-a'), []);
+});
+
+test('artifact stores keep the newest entries within their byte and entry budgets', () => {
+  let sequence = 0;
+  const artifacts = createArtifacts({
+    newId: () => `artifact-${++sequence}`,
+    maxBytes: 6,
+    maxEntries: 3,
+  });
+  const first = artifacts.add('owner', { name: 'first', chunks: [new Uint8Array(2)] });
+  const pending = artifacts.add('owner', { name: 'pending', state: 'pending' });
+  const second = artifacts.add('owner', { name: 'second', data: 'AQID' });
+  const third = artifacts.add('owner', { name: 'third', data: 'AQID', bytes: 3 });
+  assert.equal(artifacts.get('owner', first.id), undefined, 'the oldest finished artifact makes room');
+  assert.ok(artifacts.get('owner', pending.id), 'a pending artifact holds no bytes yet');
+  assert.ok(artifacts.get('owner', second.id));
+  assert.ok(artifacts.get('owner', third.id));
+  artifacts.update(pending.id, { state: 'complete', chunks: [new Uint8Array(4)] });
+  assert.ok(artifacts.get('owner', pending.id), 'the entry that just completed is kept');
+  assert.equal(artifacts.get('owner', second.id), undefined);
+  assert.equal(artifacts.get('owner', third.id), undefined);
+  const other = artifacts.add('other', { name: 'other', data: 'AQID' });
+  assert.ok(artifacts.get('other', other.id), 'the budget applies to each session');
+  const counted = createArtifacts({ newId: () => `counted-${++sequence}`, maxBytes: 100, maxEntries: 2 });
+  const oldest = counted.add('owner', { name: 'oldest', data: 'AQID' });
+  const middle = counted.add('owner', { name: 'middle', data: 'AQID' });
+  const newest = counted.add('owner', { name: 'newest', data: 'AQID' });
+  assert.equal(counted.get('owner', oldest.id), undefined, 'the entry-count budget also drops the oldest');
+  assert.ok(counted.get('owner', middle.id));
+  assert.ok(counted.get('owner', newest.id));
+});
+
+test('artifact content reads from byte chunks or base64 attachments', () => {
+  assert.deepEqual(artifactBytes({ chunks: [new Uint8Array([1]), new Uint8Array([2, 3])] }), new Uint8Array([1, 2, 3]));
+  assert.deepEqual(artifactBytes({ data: 'AQID' }), new Uint8Array([1, 2, 3]));
+  assert.equal(artifactText({ chunks: [new TextEncoder().encode('report')] }), 'report');
+  const attached = { name: 'a.txt', mimeType: 'text/plain', data: 'AQI=' };
+  assert.deepEqual(artifactFile(attached), attached, 'attachment data is reused as it is');
+  assert.deepEqual(
+    artifactFile({ name: 'a.txt', mimeType: 'text/plain', chunks: [new Uint8Array([1, 2])] }),
+    { name: 'a.txt', mimeType: 'text/plain', data: 'AQI=' },
+    'download chunks are encoded for an upload',
+  );
+});
+
+test('artifact states report precise availability errors', () => {
+  const id = 'artifact-id';
+  assert.throws(() => requireUsableArtifact(undefined, id), {
+    message: `Artifact ${id} is not available in this session.`,
+  });
+  for (const [state, message] of [
+    ['pending', `Artifact ${id} is still being saved.`],
+    ['cancelled', `Artifact ${id} was cancelled and has no content.`],
+    ['unknown', `Artifact ${id} may not have completed. Check the page or downloads before retrying.`],
+    ['failed', `Artifact ${id} could not be saved.`],
+  ]) {
+    assert.throws(() => requireUsableArtifact({ state }, id), { message }, state);
+  }
+  const complete = { state: 'complete' };
+  assert.equal(requireUsableArtifact(complete, id), complete);
+});
+
+test('extraction results export their fields as CSV or Markdown', () => {
+  const results = JSON.stringify({ fields: { topic: 'Title', heading: ['One', 'Two'] }, omitted: ['links'] });
+  assert.equal(formatResults(results, 'csv'), 'field,value\ntopic,Title\nheading,"[""One"",""Two""]"');
+  assert.equal(
+    formatResults(results, 'markdown'),
+    '| field | value |\n| --- | --- |\n| topic | Title |\n| heading | ["One","Two"] |',
+  );
+  assert.throws(() => formatResults(JSON.stringify({ fields: {} }), 'csv'), /does not contain table rows/);
+  assert.throws(() => formatResults('null', 'markdown'), /does not contain table rows/);
+});
+
+test('table-like JSON results export as CSV or Markdown', () => {
+  const records = JSON.stringify([{ name: 'alpha', note: 'a,b' }, { name: 'beta' }]);
+  assert.equal(formatResults('plain text', 'text'), 'plain text');
+  assert.equal(formatResults(records, 'csv'), 'name,note\nalpha,"a,b"\nbeta,');
+  assert.equal(formatResults(records, 'markdown'), '| name | note |\n| --- | --- |\n| alpha | a,b |\n| beta |  |');
+  const rows = JSON.stringify([
+    ['a', 1],
+    ['b', null],
+  ]);
+  assert.equal(formatResults(rows, 'csv'), 'a,1\nb,');
+  assert.equal(
+    formatResults(JSON.stringify([{ value: { ok: true }, text: 'x|y\nz' }]), 'markdown'),
+    '| value | text |\n| --- | --- |\n| {"ok":true} | x\\|y z |',
+    'objects are serialized and Markdown cells are escaped',
+  );
+  for (const invalid of ['not json', '{}', '[]', '[1,2]', '[null]']) {
+    assert.throws(() => formatResults(invalid, 'csv'), /does not contain table rows to write as CSV/, invalid);
+  }
+  assert.throws(() => formatResults('[]', 'markdown'), /to write as Markdown/);
+});
+
+test('a completed save records an artifact from start to final receipt', async (t) => {
+  const env = fixture(t);
+  const events = [];
+  const artifact = {
+    started: (details) => {
+      events.push(['started', details]);
+      return 'artifact-1';
+    },
+    completed: (...details) => events.push(['completed', ...details]),
+    failed: (...details) => events.push(['failed', ...details]),
+  };
+  const receipt = await env.exports.save(
+    { origin, artifact },
+    { chunks: [bytes], bytes: 2 },
+    { filename: 'fixture', mimeType: 'text/plain' },
+  );
+  assert.deepEqual(receipt, {
+    downloadId: 42,
+    path: '/fixture/fixture',
+    filename: 'fixture',
+    bytes: 2,
+    fileId: 'artifact-1',
+  });
+  assert.deepEqual(events, [
+    ['started', { filename: 'fixture', mimeType: 'text/plain', downloadId: 42 }],
+    [
+      'completed',
+      'artifact-1',
+      {
+        downloadId: 42,
+        path: '/fixture/fixture',
+        filename: 'fixture',
+        bytes: 2,
+        chunks: [bytes],
+        mimeType: 'text/plain',
+      },
+    ],
+  ]);
+});
+
+test('startOnly records its artifact when the download finishes or is interrupted later', async (t) => {
+  for (const state of ['complete', 'interrupted']) {
+    const env = fixture(t, { state: 'in_progress' });
+    const events = [];
+    const artifact = {
+      started: () => 'artifact-1',
+      completed: (id, file) => events.push(['completed', id, file]),
+      failed: (id, error) => events.push(['failed', id, error.message]),
+    };
+    assert.deepEqual(
+      await env.exports.save(
+        { origin, startOnly: true, artifact },
+        { chunks: [bytes], bytes: 2 },
+        { filename: 'fixture', mimeType: 'text/plain' },
+      ),
+      { downloadId: 42, started: true, fileId: 'artifact-1' },
+    );
+    await setImmediate();
+    env.changeState(42, state);
+    await setImmediate();
+    if (state === 'complete') {
+      assert.deepEqual(events, [
+        [
+          'completed',
+          'artifact-1',
+          {
+            downloadId: 42,
+            path: '/fixture/fixture',
+            filename: 'fixture',
+            bytes: 2,
+            chunks: [bytes],
+            mimeType: 'text/plain',
+          },
+        ],
+      ]);
+    } else {
+      assert.deepEqual(events, [['failed', 'artifact-1', 'Download 42 was interrupted.']]);
+    }
+  }
+});
+
+test('a timed-out or aborted save reports its artifact instead of claiming success', async (t) => {
+  const timeoutEnv = fixture(t, { state: 'in_progress' });
+  const timeoutEvents = [];
+  const timeoutArtifact = {
+    started: () => 'artifact-1',
+    completed: () => timeoutEvents.push('completed'),
+    failed: (id, error) => timeoutEvents.push([id, error.failure?.code]),
+  };
+  const waiting = timeoutEnv.exports.save(
+    { origin, artifact: timeoutArtifact },
+    { chunks: [bytes], bytes: 2 },
+    { filename: 'fixture', mimeType: 'text/plain' },
+  );
+  await setImmediate();
+  const deadline = [...timeoutEnv.timers.values()].find((timer) => timer.delay === 10_000);
+  deadline.callback();
+  await assert.rejects(waiting, /still in progress or its final file could not be confirmed/);
+  assert.deepEqual(timeoutEvents, [['artifact-1', 'TIMEOUT']]);
+
+  const abortEnv = fixture(t, { state: 'in_progress' });
+  const abortEvents = [];
+  const abort = new AbortController();
+  abort.abort();
+  await assert.rejects(
+    abortEnv.exports.save(
+      {
+        origin,
+        signal: abort.signal,
+        artifact: {
+          started: () => 'artifact-2',
+          completed: () => abortEvents.push('completed'),
+          failed: (id, error) => abortEvents.push([id, error.name]),
+        },
+      },
+      { chunks: [bytes], bytes: 2 },
+      { filename: 'fixture', mimeType: 'text/plain' },
+    ),
+    { name: 'AbortError' },
+  );
+  assert.deepEqual(abortEvents, [['artifact-2', 'AbortError']]);
+});
+
+test('a save that never starts a download leaves no artifact behind', async (t) => {
+  const env = fixture(t);
+  const events = [];
+  env.downloads.save.mock.mockImplementationOnce(async () => {
+    throw new Error('save failed');
+  });
+  await assert.rejects(
+    env.exports.save(
+      {
+        origin,
+        artifact: {
+          started: () => events.push('started'),
+          completed: () => events.push('completed'),
+          failed: () => events.push('failed'),
+        },
+      },
+      { chunks: [bytes], bytes: 2 },
+      { filename: 'fixture', mimeType: 'text/plain' },
+    ),
+    /save failed/,
+  );
+  assert.deepEqual(events, [], 'nothing was recorded because no download started');
+});
+
+test('a save without an artifact ID returns the plain receipt in both modes', async (t) => {
+  const env = fixture(t);
+  const artifact = { started: () => undefined, completed() {}, failed() {} };
+  const format = { filename: 'fixture', mimeType: 'text/plain' };
+  const receipt = await env.exports.save({ origin, artifact }, { chunks: [bytes], bytes: 2 }, format);
+  assert.equal(Object.hasOwn(receipt, 'fileId'), false);
+  const late = fixture(t, { state: 'in_progress' });
+  const started = await late.exports.save({ origin, startOnly: true, artifact }, { chunks: [bytes], bytes: 2 }, format);
+  assert.deepEqual(started, { downloadId: 42, started: true });
+  late.changeState(42, 'complete');
 });

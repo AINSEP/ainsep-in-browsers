@@ -30,7 +30,7 @@ export async function act(context, owner, toolCall) {
   if (!(await ask(context, { owner, tabId, origin: entry.origin, description, preview, signal })))
     throw new Error('Action declined, cancelled, or timed out.');
   const current = await getShared(context, owner, tabId);
-  checkApprovedAction(current, state, { ...resolved, args, signal });
+  checkApprovedAction(current, state, { ...resolved, signal });
   let requireLocalPoint;
   if (frame) {
     await frame.check();
@@ -77,7 +77,7 @@ async function dispatchAction(context, { tabId, entry, action, target, signal, r
 
 /**
  * @typedef {{name: string, mimeType: string, data: string}} ActionFile
- * @typedef {{refs: Map<string, ActionReference>, entry: ActionReference, action: string, files?: ActionFile[], preview?: string}} ResolvedAction
+ * @typedef {{refs: Map<string, ActionReference>, entry: ActionReference, action: string, files?: ActionFile[], preview?: string, verifyFiles?: () => boolean}} ResolvedAction
  * @typedef {{origin: string, documentId: string, embedded?: boolean}} ActionReference
  */
 
@@ -101,17 +101,12 @@ function actionRequest({ entry, action, files }, ref, args) {
 function checkApprovedAction(
   current,
   state,
-  /** @type {Pick<ResolvedAction, 'refs' | 'files'> & {args: {fileIds?: string[]}, signal?: AbortSignal}} */ {
-    refs,
-    files,
-    args,
-    signal,
-  },
+  /** @type {Pick<ResolvedAction, 'refs' | 'verifyFiles'> & {signal?: AbortSignal}} */ { refs, verifyFiles, signal },
 ) {
   signal?.throwIfAborted();
   if (current.state !== state || state.refs !== refs)
     throw new BrowserToolError('The page or session changed before the action.', toolFailures.navigation);
-  if (args.fileIds?.some((id, index) => state.files.get(id) !== files[index])) {
+  if (verifyFiles && !verifyFiles()) {
     throw new Error('The attachments changed while approval was pending.');
   }
 }

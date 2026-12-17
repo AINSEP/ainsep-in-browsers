@@ -222,6 +222,7 @@ const toolNames = [
   'browser_form_fill',
   'browser_list_attachments',
   'browser_upload',
+  'browser_artifact',
   'browser_screenshot',
   'browser_pointer',
   'browser_record',
@@ -258,8 +259,8 @@ const toolNames = [
 const exclusions = { chrome: [], firefox: ['browser_dialog', 'browser_record'] };
 
 for (const [name, label, buildPorts, toolCount] of [
-  ['chrome', 'AINSEP in Chrome', createChromePorts, 49],
-  ['firefox', 'AINSEP in Firefox', createFirefoxPorts, 47],
+  ['chrome', 'AINSEP in Chrome', createChromePorts, 50],
+  ['firefox', 'AINSEP in Firefox', createFirefoxPorts, 48],
 ]) {
   test(`${label} exposes the required ports and exactly its advertised browser capabilities`, () => {
     const { api } = fakeApi(name);

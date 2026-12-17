@@ -9,7 +9,7 @@ const capabilities = {
       'browser_request_tab', 'browser_open', 'browser_list_tabs', 'browser_release_tab', 'browser_chat_inbox', 'browser_chat_reply', 'browser_snapshot', 'browser_element',
       'browser_find', 'browser_wait', 'browser_click', 'browser_type', 'browser_press', 'browser_scroll',
       'browser_select', 'browser_check', 'browser_navigate', 'browser_history', 'browser_tab', 'browser_batch',
-      'browser_list_attachments', 'browser_upload', 'browser_download', 'browser_handoff', 'browser_verify',
+      'browser_list_attachments', 'browser_upload', 'browser_artifact', 'browser_download', 'browser_handoff', 'browser_verify',
       'browser_page_metrics', 'browser_fill_form', 'browser_form_fill', 'browser_diagnostics', 'browser_extract', 'browser_page_text', 'browser_resize',
       'browser_evaluate', 'browser_console', 'browser_network',
       'browser_read_page',
