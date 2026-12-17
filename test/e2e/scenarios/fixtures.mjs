@@ -316,29 +316,35 @@ function attachment(response, filename, content) {
   return true;
 }
 
+const attachmentDownloads = new Map([
+  ['/attachment-download.txt', ['page-download.txt', pageDownloadContent]],
+  ['/attachment-script.txt', ['script-download.txt', scriptDownloadContent]],
+  ['/attachment-second.txt', ['second-download.txt', concurrentDownloadContent]],
+]);
+
 function serveDownload(request, response, download) {
   const { method } = request;
   const path = request.url?.split('?')[0];
   if (method === 'GET' && path === '/fixture-download.txt')
     return response.writeHead(200, { 'Content-Type': 'text/plain' }).end(downloadContent);
-  if (method === 'GET' && path === '/attachment-download.txt')
-    return attachment(response, 'page-download.txt', pageDownloadContent);
-  if (method === 'GET' && path === '/attachment-script.txt')
-    return attachment(response, 'script-download.txt', scriptDownloadContent);
-  if (method === 'GET' && path === '/attachment-second.txt')
-    return attachment(response, 'second-download.txt', concurrentDownloadContent);
+  const attached = method === 'GET' && attachmentDownloads.get(path);
+  if (attached) return attachment(response, ...attached);
   if (method === 'POST' && path === '/attachment-report') {
     request.resume();
     return attachment(response, 'fixture-report.txt', reportDownloadContent);
   }
   if (method !== 'GET' || path !== '/slow-download.txt') return false;
+  serveSlowDownload(response, download);
+  return true;
+}
+
+function serveSlowDownload(response, download) {
   response.writeHead(200, {
     'Content-Type': 'application/octet-stream',
     'Content-Length': Buffer.byteLength(downloadContent),
   });
   response.write(downloadContent.slice(0, -1));
   void download.promise.then(() => response.end(downloadContent.slice(-1)));
-  return true;
 }
 
 export async function startFixture(runtime) {

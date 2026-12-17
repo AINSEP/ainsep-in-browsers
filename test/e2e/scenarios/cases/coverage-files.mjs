@@ -26,7 +26,7 @@ async function checkDownloads({ mcp }, { tabId, url }) {
   });
 }
 
-async function clickDownload(session, tabId, label, content, gesture) {
+async function clickDownload(session, tabId, { label, content, gesture }) {
   const ref = elementRef(await mainFrame(session, tabId), label);
   const args = { tabId, ref, ...(gesture && { gesture }) };
   await assertOutcome(session.mcp, { name: 'browser_click', args }, async (receipt) => {
@@ -46,12 +46,16 @@ async function checkConcurrentDownloads(session, tabId) {
 
 async function checkPageDownloads(session) {
   const { tabId } = await session.openFixture('/page-download');
-  await clickDownload(session, tabId, 'Download fixture file', pageDownloadContent);
+  await clickDownload(session, tabId, { label: 'Download fixture file', content: pageDownloadContent });
   // A control without a link destination still starts a download.
-  await clickDownload(session, tabId, 'Download fixture script', scriptDownloadContent);
-  await clickDownload(session, tabId, 'Export fixture report', reportDownloadContent);
+  await clickDownload(session, tabId, { label: 'Download fixture script', content: scriptDownloadContent });
+  await clickDownload(session, tabId, { label: 'Export fixture report', content: reportDownloadContent });
   // The native pointer gesture must produce the same download receipt.
-  await clickDownload(session, tabId, 'Download fixture file', pageDownloadContent, 'click');
+  await clickDownload(session, tabId, {
+    label: 'Download fixture file',
+    content: pageDownloadContent,
+    gesture: 'click',
+  });
   await checkConcurrentDownloads(session, tabId);
 }
 

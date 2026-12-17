@@ -3,7 +3,7 @@ import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { childRef, controllerFixture, origin, ref, owner, tabId } from './fixture.mjs';
 
-function actionPage(browser, t, role = 'textbox', inspect = {}) {
+function actionPage(browser, t, { role = 'textbox', inspect = {} } = {}) {
   const original = browser.runInPage;
   const state = { response: { dispatched: true } };
   const execute = t.mock.fn(async (id, documentId, input) => {
@@ -81,7 +81,7 @@ test('DOM action review describes long text, select, press and an unchecked box 
 
 test('a hash change reported only by tabChanged completes a link click receipt', async (t) => {
   const { browser, call, approve, controller, tab, timers } = await controllerFixture(t);
-  actionPage(browser, t, 'link');
+  actionPage(browser, t, { role: 'link' });
   await call('browser_snapshot');
   const pending = call('browser_click', { ref });
   await approve();
@@ -289,7 +289,7 @@ test('a click on a destinationless control still watches page-started downloads'
   const finish = t.mock.fn(async () => ({}));
   const watchStartedDownload = t.mock.fn(() => ({ finish, stop }));
   const { browser, call, approve } = await controllerFixture(t, { files: { watchStartedDownload } });
-  actionPage(browser, t, 'button');
+  actionPage(browser, t, { role: 'button' });
   await call('browser_snapshot');
   const pending = call('browser_click', { ref });
   await approve();
@@ -313,7 +313,7 @@ test('a click reports a page-started download that belongs to the approved actio
   const { browser, call, approve, timers } = await controllerFixture(t, {
     files: { watchStartedDownload },
   });
-  actionPage(browser, t, 'link', { destination: origin + '/report' });
+  actionPage(browser, t, { role: 'link', inspect: { destination: origin + '/report' } });
   await call('browser_snapshot');
   const pending = call('browser_click', { ref });
   await approve();

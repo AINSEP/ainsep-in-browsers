@@ -175,11 +175,7 @@ function matchingDocument(referrer, documentUrl) {
 function initiatedDownload(item, { tabId, documentUrl, destination }) {
   if (!item || item.byExtensionId) return false;
   if (Number.isInteger(item.tabId) && item.tabId > 0 && item.tabId !== tabId) return false;
-  return (
-    matchingDestination(item, destination) ||
-    item.tabId === tabId ||
-    matchingDocument(item.referrer, documentUrl)
-  );
+  return matchingDestination(item, destination) || item.tabId === tabId || matchingDocument(item.referrer, documentUrl);
 }
 
 function startedDownloadWatch(downloads, scope, { track, setTimer, clearTimer }) {
@@ -204,6 +200,7 @@ function startedDownloadWatch(downloads, scope, { track, setTimer, clearTimer })
     unsubscribe?.();
     wake();
   }
+  /** @param {{navigated?: boolean}} [receipt] */
   async function finish({ navigated } = {}) {
     // Keep collecting for the whole window: a competing download can arrive just after the first.
     if (!navigated) await startWindow;
@@ -220,7 +217,11 @@ async function startedDownloadReceipt(ids, { downloads, track, signal, setTimer,
   const downloadId = downloadIds[0];
   try {
     const file = await withCompletionDeadline(
-      finishDownload(downloadId, track(downloadId, async () => {}), downloads),
+      finishDownload(
+        downloadId,
+        track(downloadId, async () => {}),
+        downloads,
+      ),
       downloadId,
       { signal, setTimer, clearTimer },
     );

@@ -345,26 +345,22 @@ export async function movePointer(context, owner, { name, input: { tabId, ref, t
   const download = ['click', 'double', 'right'].includes(action)
     ? watchActionDownload(context, { tabId, signal: cancelSignal, url: scope.href, destination: start.destination })
     : undefined;
-  const receipt = await pointerReceipt(
-    nativeInput,
-    navigation,
-    {
-      tabId,
-      signal,
-      cancelSignal,
-      check: scope.check,
-      start: start.point,
-      end: end?.point,
-      gesture,
-      dialogOpening: pointerDialogOpening(dialogs, tabId),
-    },
+  const receipt = await pointerReceipt(nativeInput, navigation, {
+    tabId,
+    signal,
+    cancelSignal,
+    check: scope.check,
+    start: start.point,
+    end: end?.point,
+    gesture,
+    dialogOpening: pointerDialogOpening(dialogs, tabId),
     download,
-  );
+  });
   record(context, `Pointer action dispatched on ${scope.origin}.`);
   return { tabId, ...receipt };
 }
 
-async function pointerReceipt(nativeInput, navigation, request, download) {
+async function pointerReceipt(nativeInput, navigation, { download, ...request }) {
   try {
     const receipt = await clickReceipt(await nativeInput.pointer(request), navigation);
     return { ...receipt, ...(download ? await download.finish(receipt) : {}) };
