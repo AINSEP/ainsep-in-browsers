@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { basename, isAbsolute } from 'node:path';
 import { panelRequest } from '../../panel-request.mjs';
-import { downloadContent, downloadResults } from '../fixtures.mjs';
+import { downloadContent } from '../fixtures.mjs';
 import { firefoxPdfPath } from '../firefox-pdf.mjs';
 import { assertOutcome, elementRef, mainFrame } from './helpers.mjs';
 

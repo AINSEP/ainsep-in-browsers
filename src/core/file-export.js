@@ -220,6 +220,7 @@ function csvText(rows) {
 
 function csvCell(value) {
   const text = cell(value);
+  // RFC 4180 requires quoting when a field contains a comma, quote, CR or LF.
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
@@ -229,6 +230,7 @@ function markdownText(rows) {
 }
 
 function markdownRow(row) {
+  // A markdown table row cannot span lines, so both LF and CRLF become spaces.
   const cells = row.map((value) => cell(value).replaceAll('|', '\\|').replaceAll(/\r?\n/g, ' '));
   return `| ${cells.join(' | ')} |`;
 }
