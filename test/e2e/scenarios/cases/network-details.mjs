@@ -40,8 +40,11 @@ async function verifyRequest({ mcp, waitFor }, { page, tabId }, { url, frame }) 
     assert.equal(readHeader(entry.requestHeaders, 'x-fixture'), 'trace-request');
     assert.equal(readHeader(entry.requestHeaders, 'authorization'), '[redacted]');
     assert.equal(readHeader(entry.responseHeaders, 'x-fixture-response'), 'trace-result');
-    const cookie = readHeader(entry.responseHeaders, 'set-cookie');
-    if (cookie !== undefined) assert.equal(cookie, '[redacted]');
+    assert.equal(
+      readHeader(entry.responseHeaders, 'x-fixture-secret'),
+      '[redacted]',
+      'the sensitive header is redacted, not dropped',
+    );
     assert.deepEqual(entry.requestBody.body, { note: 'trace-request', password: '[redacted]' });
     assert.deepEqual(
       entry.responseBody.body,
@@ -50,7 +53,14 @@ async function verifyRequest({ mcp, waitFor }, { page, tabId }, { url, frame }) 
     );
   });
   const { entries } = await mcp.call('browser_network', input);
-  if (!frame) assert.ok(entries.length, 'the metadata read includes requests initiated by the main page');
+  // A plain read lists only the shared origin's requests. Chrome attributes a CORS preflight to the
+  // request URL, so the preflight can appear while the cross-origin frame's own request must not.
+  if (frame)
+    assert.ok(
+      !entries.some(({ method }) => method === 'POST'),
+      'the metadata read omits the cross-origin frame request',
+    );
+  else assert.ok(entries.length >= 1, 'the metadata read includes requests initiated by the main page');
   assert.ok(entries.every(({ details }) => details === undefined));
 }
 

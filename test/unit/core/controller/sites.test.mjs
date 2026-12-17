@@ -249,8 +249,13 @@ test('an abort during agent grouping rolls back only the new grant', async (t) =
     abort.abort();
     return true;
   };
-  await open(controller, { as, signal: abort.signal }).catch((error) => assert.equal(error.name, 'AbortError'));
-  assert.deepEqual((await controller.call(as, 'browser_list_tabs')).tabs, []);
+  assert.deepEqual(await open(controller, { as, signal: abort.signal }), {
+    tabId: 100,
+    opened: true,
+    shared: false,
+    observed: unsharedObservation,
+  });
+  assert.deepEqual((await controller.call(as, 'browser_list_tabs')).tabs, [], 'roll back the new grant');
 });
 
 test('a replacement cannot inherit a still unconfirmed share during grouping', async (t) => {

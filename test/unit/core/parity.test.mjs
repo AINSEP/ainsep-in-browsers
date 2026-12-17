@@ -87,13 +87,14 @@ test('a manual handoff pauses the owner tab and only a user resume clears it', a
 
 test('screenshot pointer requires a reviewed recheck and consumes the picture', async () => {
   let captures = 0;
+  const captureSessions = [];
   let sent = 0;
   let changed = false;
   const { controller, approval, call } = await setup({
     async capture({ pictureId, session, region }) {
       captures++;
+      captureSessions.push(Boolean(session));
       assert.equal(region.width, 100);
-      if (!pictureId) assert.ok(session);
       return { width: 60, height: 60, viewport: { width: 300, height: 200 }, region,
         mimeType: 'image/jpeg', data: changed ? 'changed' : 'original', pointerReady: Boolean(pictureId) };
     },
@@ -124,6 +125,7 @@ test('screenshot pointer requires a reviewed recheck and consumes the picture', 
   assert.equal((await action).dispatched, true);
   assert.equal(sent, 1);
   assert.equal(captures, 3);
+  assert.deepEqual(captureSessions, [false, true, true], 'the preview capture is followed by two session rechecks');
   await assert.rejects(call('browser_pointer', gesture), /screenshot is stale/);
 
   const invalidated = call('browser_pointer', { ...gesture, screenshotId: await screenshot() });
