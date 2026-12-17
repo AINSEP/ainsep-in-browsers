@@ -53,8 +53,13 @@ async function verifyRequest({ mcp, waitFor }, { page, tabId }, { url, frame }) 
     );
   });
   const { entries } = await mcp.call('browser_network', input);
-  // A plain read lists only the shared origin's requests, and the embedded frame runs on another origin.
-  if (frame) assert.equal(entries.length, 0, 'the metadata read omits the cross-origin frame request');
+  // A plain read lists only the shared origin's requests. Chrome attributes a CORS preflight to the
+  // request URL, so the preflight can appear while the cross-origin frame's own request must not.
+  if (frame)
+    assert.ok(
+      !entries.some(({ method }) => method === 'POST'),
+      'the metadata read omits the cross-origin frame request',
+    );
   else assert.ok(entries.length >= 1, 'the metadata read includes requests initiated by the main page');
   assert.ok(entries.every(({ details }) => details === undefined));
 }

@@ -182,7 +182,10 @@ test('picture pointer rechecks element bounds and uses its motion probe during a
   );
   assert.equal((await drag).dispatched, true, 'allow matching captured bounds');
   assert.deepEqual(captureSessions, [false, true, true], 'the preview capture is followed by two session rechecks');
-  assert.ok(verificationSignals.every((aborted) => !aborted), 'verification uses the live document signal');
+  assert.ok(
+    verificationSignals.every((aborted) => !aborted),
+    'verification uses the live document signal',
+  );
 
   const next = await takePicture(env, { ref });
   const failed = assert.rejects(
