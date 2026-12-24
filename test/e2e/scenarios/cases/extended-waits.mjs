@@ -25,7 +25,11 @@ async function waitForElement({ mcp }, { tabId, page }) {
       `void setTimeout(() => { const control = document.querySelector('${selector}'); ${change}; }, 350)`,
     );
     await assertOutcome(mcp, { name: 'browser_wait', args }, (receipt) => {
-      assert.deepEqual(receipt, { tabId, until, conditionMet: true });
+      const { ref, label, ...rest } = receipt;
+      assert.deepEqual(rest, { tabId, until, conditionMet: true });
+      if (until === 'hidden') return assert.equal(ref, undefined, 'a removed control has no reference');
+      assert.ok(ref, `${until} did not return a reference`);
+      assert.equal(label, 'Late control');
     });
   }
 }
@@ -71,7 +75,13 @@ async function waitForFile({ mcp, fixture, openFixture }, tabId) {
     { name: 'browser_download', args: { tabId, url, startOnly: true } },
     (receipt) => {
       assert.ok(Number.isInteger(receipt.downloadId));
-      assert.deepEqual(receipt, { tabId, downloadId: receipt.downloadId, started: true });
+      assert.ok(receipt.fileId, 'A started download returns an artifact ID.');
+      assert.deepEqual(receipt, {
+        tabId,
+        downloadId: receipt.downloadId,
+        started: true,
+        fileId: receipt.fileId,
+      });
     },
   );
   const until = 'download_complete';

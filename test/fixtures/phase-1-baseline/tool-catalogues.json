@@ -506,7 +506,7 @@
     },
     {
       "name": "browser_upload",
-      "description": "Set files on a file input from the latest snapshot. Set chooser to true to click a visible control and use the file chooser it opens for a hidden or dynamic input. Set drop to true to drop the files on a drag-and-drop area with synthetic drag events, which pages checking isTrusted may ignore; the receipt's accepted field says whether the page took the drop. Give exactly one source: fileIds from browser_list_attachments, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab's current viewport. The website controls when the upload starts.",
+      "description": "Set files on a file input from the latest snapshot. Set chooser to true to click a visible control and use the file chooser it opens for a hidden or dynamic input. Set drop to true to drop the files on a drag-and-drop area with synthetic drag events, which pages checking isTrusted may ignore; the receipt's accepted field says whether the page took the drop. Give exactly one source: fileIds from browser_list_attachments or browser_artifact, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab's current viewport. The website controls when the upload starts.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -558,6 +558,44 @@
         "readOnlyHint": false,
         "destructiveHint": true,
         "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "browser_artifact",
+      "description": "List or read files saved by this session: completed downloads, extraction results and selected attachments. Each artifact has a portable ID that browser_upload accepts in fileIds. Read returns bounded text, with CSV or Markdown output for table-like JSON results. Continue long results from nextOffset.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["list", "read"]
+          },
+          "fileId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "format": {
+            "type": "string",
+            "enum": ["text", "csv", "markdown"]
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxChars": {
+            "type": "integer",
+            "minimum": 1000
+          }
+        },
+        "required": ["action"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
         "openWorldHint": true
       }
     },
@@ -1112,7 +1150,7 @@
     },
     {
       "name": "browser_wait",
-      "description": "Wait up to timeoutMs for text, an element state, URL change, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId. For url_changed, supply an optional starting URL. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download or a click receipt in this tab.",
+      "description": "Wait up to timeoutMs for text, an element state, a URL change or match, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId; the element or frame may appear later, and a match returns a fresh ref when available. For url_changed, supply an optional starting URL. For url_matches, supply the destination URL, with * for any part that varies. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download or a click receipt in this tab.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1161,6 +1199,7 @@
               "unchecked",
               "value",
               "url_changed",
+              "url_matches",
               "network_idle",
               "navigation_committed",
               "download_complete"
@@ -1624,7 +1663,7 @@
     },
     {
       "name": "browser_keyboard",
-      "description": "Send Chrome keyboard input to the focused element in the shared tab. Use keys for space-separated presses with optional ctrl, alt, shift or meta modifiers joined by +, such as \"ctrl+a Backspace\" or \"Tab Tab Enter\", optionally repeated. Use text to type characters without pressing Enter.",
+      "description": "Send Chrome keyboard input to the focused element in the shared tab. Use keys for space-separated presses with optional ctrl, alt, shift or meta modifiers joined by +, such as \"ctrl+a Backspace\" or \"Tab Tab Enter\", optionally repeated. Use text to type characters without pressing Enter; pacing sends it as individual key events with that many milliseconds between characters.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1643,6 +1682,10 @@
           "repeat": {
             "type": "integer",
             "minimum": 1
+          },
+          "pacing": {
+            "type": "integer",
+            "minimum": 0
           }
         },
         "required": ["tabId"],
@@ -2269,7 +2312,7 @@
     },
     {
       "name": "browser_upload",
-      "description": "Set files on a file input from the latest snapshot. Set drop to true to drop the files on a drag-and-drop area with synthetic drag events, which pages checking isTrusted may ignore; the receipt's accepted field says whether the page took the drop. Give exactly one source: fileIds from browser_list_attachments, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab's current viewport. The website controls when the upload starts.",
+      "description": "Set files on a file input from the latest snapshot. Set drop to true to drop the files on a drag-and-drop area with synthetic drag events, which pages checking isTrusted may ignore; the receipt's accepted field says whether the page took the drop. Give exactly one source: fileIds from browser_list_attachments or browser_artifact, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab's current viewport. The website controls when the upload starts.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2317,6 +2360,44 @@
         "readOnlyHint": false,
         "destructiveHint": true,
         "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "browser_artifact",
+      "description": "List or read files saved by this session: completed downloads, extraction results and selected attachments. Each artifact has a portable ID that browser_upload accepts in fileIds. Read returns bounded text, with CSV or Markdown output for table-like JSON results. Continue long results from nextOffset.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["list", "read"]
+          },
+          "fileId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "format": {
+            "type": "string",
+            "enum": ["text", "csv", "markdown"]
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxChars": {
+            "type": "integer",
+            "minimum": 1000
+          }
+        },
+        "required": ["action"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
         "openWorldHint": true
       }
     },
@@ -2802,7 +2883,7 @@
     },
     {
       "name": "browser_wait",
-      "description": "Wait up to timeoutMs for text, an element state, URL change, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId. For url_changed, supply an optional starting URL. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download or a click receipt in this tab.",
+      "description": "Wait up to timeoutMs for text, an element state, a URL change or match, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId; the element or frame may appear later, and a match returns a fresh ref when available. For url_changed, supply an optional starting URL. For url_matches, supply the destination URL, with * for any part that varies. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download or a click receipt in this tab.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2851,6 +2932,7 @@
               "unchecked",
               "value",
               "url_changed",
+              "url_matches",
               "network_idle",
               "navigation_committed",
               "download_complete"
@@ -3286,7 +3368,7 @@
     },
     {
       "name": "browser_keyboard",
-      "description": "Send synthetic keyboard input to whatever has focus in the shared tab. Firefox performs text entry, Backspace, Delete, Enter, Tab, arrow and page keys, and ctrl or meta shortcuts such as select all itself; pages that check isTrusted may ignore the events. Use keys for space-separated presses with optional ctrl, alt, shift or meta modifiers joined by +, such as \"ctrl+a Backspace\" or \"Tab Tab Enter\", optionally repeated. Use text to type characters without pressing Enter.",
+      "description": "Send synthetic keyboard input to whatever has focus in the shared tab. Firefox performs text entry, Backspace, Delete, Enter, Tab, arrow and page keys, and ctrl or meta shortcuts such as select all itself; pages that check isTrusted may ignore the events. Use keys for space-separated presses with optional ctrl, alt, shift or meta modifiers joined by +, such as \"ctrl+a Backspace\" or \"Tab Tab Enter\", optionally repeated. Use text to type characters without pressing Enter; pacing sends it as individual key events with that many milliseconds between characters.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3305,6 +3387,10 @@
           "repeat": {
             "type": "integer",
             "minimum": 1
+          },
+          "pacing": {
+            "type": "integer",
+            "minimum": 0
           }
         },
         "required": ["tabId"],

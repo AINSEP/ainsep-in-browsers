@@ -239,8 +239,10 @@ test('extraction and element screenshots reject stale or ambiguous capture scope
   await assert.rejects(call('browser_extract', extraction), /Stale or unknown/);
   await assert.rejects(call('browser_screenshot', { ref: refA }), /main-page element/);
   await call('browser_snapshot');
-  assert.deepEqual(await call('browser_extract', extraction),
-    { tabId, fields: { topic: 'Settings' }, omitted: [], untrustedPageContent: true });
+  const extracted = await call('browser_extract', extraction);
+  assert.match(extracted.fileId, /^[a-f0-9-]{36}$/, 'the extraction is saved as a reusable artifact');
+  assert.deepEqual(extracted,
+    { tabId, fields: { topic: 'Settings' }, omitted: [], fileId: extracted.fileId, untrustedPageContent: true });
   assert.equal(operations.at(-1).ref, refA);
   const screenshot = call('browser_screenshot', { ref: refA });
   const review = await approval();
