@@ -7,6 +7,20 @@ function peerEngine(browser) {
   return browser;
 }
 
+// Saving a profile adds it to the install command while a person or test may be about to press the button beside it.
+async function assertSteadyConnectButton(panel) {
+  const [short, long] = await panel.evaluate(`(() => {
+    document.querySelector('#pane-settings').hidden = false;
+    return ['', ' --profile peer'].map((text) => {
+      document.querySelector('#companion-install-profile').textContent = text;
+      const { x, y, width } = document.querySelector('#connect').getBoundingClientRect();
+      return { x, y, width };
+    });
+  })()`);
+  assert.ok(short.width > 0, 'The Connect button was not laid out.');
+  assert.deepEqual(long, short, 'The install command moved the Connect button.');
+}
+
 export const browserSwitch = {
   id: 'browser-switch',
   title: 'Discover, select and switch connected profiles in one MCP session',
@@ -57,6 +71,7 @@ export const browserSwitch = {
       tabs: [{ tabId: second.tabId, url: fixture.url('/next') }],
       paused: false,
     });
+    await assertSteadyConnectButton(peerPanel);
     note(
       `One MCP connection routed to ${endpoint.browser} and ${peer.browser} while preserving each profile's tab share.`,
     );
