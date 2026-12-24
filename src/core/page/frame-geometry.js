@@ -54,16 +54,24 @@ export function frameGeometry({ kind, origin, index, point }) {
     );
   }
 
-  function positionInViewport(owner) {
-    const r = owner.getBoundingClientRect();
+  function frameMetrics(owner) {
+    const rect = owner.getBoundingClientRect();
     const style = getComputedStyle(owner);
     const paddingLeft = parseFloat(style.paddingLeft) || 0;
     const paddingTop = parseFloat(style.paddingTop) || 0;
-    const contentWidth = owner.clientWidth - paddingLeft - (parseFloat(style.paddingRight) || 0);
-    const contentHeight = owner.clientHeight - paddingTop - (parseFloat(style.paddingBottom) || 0);
-    const x = r.left + owner.clientLeft + paddingLeft + point.x;
-    const y = r.top + owner.clientTop + paddingTop + point.y;
-    if (outsideViewport({ x, y }, { contentWidth, contentHeight })) {
+    return {
+      x: rect.left + owner.clientLeft + paddingLeft,
+      y: rect.top + owner.clientTop + paddingTop,
+      contentWidth: owner.clientWidth - paddingLeft - (parseFloat(style.paddingRight) || 0),
+      contentHeight: owner.clientHeight - paddingTop - (parseFloat(style.paddingBottom) || 0),
+    };
+  }
+
+  function positionInViewport(owner) {
+    const metrics = frameMetrics(owner);
+    const x = metrics.x + point.x;
+    const y = metrics.y + point.y;
+    if (outsideViewport({ x, y }, metrics)) {
       return { error: 'The embedded frame is outside the viewport.' };
     }
     return { x, y };
@@ -92,6 +100,14 @@ export function frameGeometry({ kind, origin, index, point }) {
     return hit;
   }
 
+  function concealed(owner) {
+    const parentElement = (element) => element.assignedSlot ?? element.parentElement ?? element.getRootNode().host;
+    for (let element = owner; element; element = parentElement(element)) {
+      if (hiddenOrTransformed(element)) return true;
+    }
+    return false;
+  }
+
   if (location.origin !== origin) return { error: 'The frame changed sites.' };
   if (kind === 'parent-index') return parentIndex();
 
@@ -100,10 +116,11 @@ export function frameGeometry({ kind, origin, index, point }) {
   const owner = findOwner(target);
   if (!owner) return { error: 'The embedded frame owner could not be verified.' };
   if (zoomedViewport()) return { error: 'The embedded frame is in a zoomed viewport.' };
-
-  const parentElement = (element) => element.assignedSlot ?? element.parentElement ?? element.getRootNode().host;
-  for (let element = owner; element; element = parentElement(element)) {
-    if (hiddenOrTransformed(element)) return { error: 'The embedded frame is hidden or transformed.' };
+  if (concealed(owner)) return { error: 'The embedded frame is hidden or transformed.' };
+  // A tree box needs the frame's content origin even when the frame is scrolled partly outside the viewport.
+  if (kind === 'owner-origin') {
+    const { x, y } = frameMetrics(owner);
+    return { x, y };
   }
   const position = positionInViewport(owner);
   if (position.error) return position;

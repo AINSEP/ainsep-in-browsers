@@ -80,6 +80,60 @@ test('a page tree read registers references and continues with a cursor in the s
   assert.equal((await call('browser_read_page', { ref: `${firstId}:2` })).url, root.url);
 });
 
+test('tree boxes are translated from nested frames into the shared viewport and kept across cursors', async (t) => {
+  const { browser, child, state, call } = await controllerFixture(t);
+  const grand = {
+    ...child,
+    frameId: 4,
+    parentFrameId: child.frameId,
+    parentDocumentId: child.documentId,
+    documentId: 'grand',
+    url: otherOrigin + '/nested',
+  };
+  state.frames = [state.frames[0], child, grand];
+  const box = { x: 5, y: 6, width: 20, height: 10 };
+  const tree = [{ role: 'group', children: [{ role: 'button', name: 'Go', box }] }];
+  const operations = treeReads(browser, [
+    { refs: [], tree, nextOffset: 1 },
+    { refs: [] },
+    { refs: [] },
+    { refs: [], tree: structuredClone(tree) },
+  ]);
+  const requests = [];
+  browser.frameGeometry = async (_tabId, documentId, operation) => {
+    requests.push({ documentId, ...operation });
+    if (operation.kind === 'parent-index') return { index: 0 };
+    return documentId === child.documentId ? { x: 20, y: 10 } : { x: 100, y: 50 };
+  };
+  const first = await call('browser_read_page', { frameId: grand.frameId, includeBoxes: true });
+  assert.equal(operations[0].boxes, true);
+  assert.equal(first.coordinateSpace, 'viewport-css');
+  assert.deepEqual(first.tree[0].children[0].box, { x: 125, y: 66, width: 20, height: 10 });
+  const frameKinds = requests.map(({ documentId, kind }) => [documentId, kind]);
+  const expectedRequests = [
+    [grand.documentId, 'parent-index'],
+    [child.documentId, 'owner-origin'],
+    [child.documentId, 'parent-index'],
+    [state.frames[0].documentId, 'owner-origin'],
+  ];
+  assert.deepEqual(frameKinds, expectedRequests, 'translate through every frame without an interaction grant');
+  const next = await call('browser_read_page', { cursor: first.nextCursor });
+  assert.equal(operations[1].boxes, true, 'a continuation keeps the box option');
+  assert.equal(next.coordinateSpace, 'viewport-css');
+  const frameRequests = requests.length;
+  await call('browser_read_page', { frameId: 0, includeBoxes: true });
+  assert.equal(operations[2].boxes, true);
+  assert.equal(requests.length, frameRequests, 'the main document needs no frame translation');
+  browser.frameGeometry = async () => {
+    throw new Error('The embedded frame is hidden or transformed.');
+  };
+  const unplaced = await call('browser_read_page', { frameId: grand.frameId, includeBoxes: true });
+  assert.equal(unplaced.coordinateSpace, 'frame-css', 'a frame that cannot be placed keeps its own coordinates');
+  assert.deepEqual(unplaced.tree[0].children[0].box, box);
+  const staleCursor = call('browser_read_page', { cursor: first.nextCursor });
+  await assert.rejects(staleCursor, /read expired/, 'a newer observation invalidates the old cursor');
+});
+
 test('page tree reads pass filters, depth and element starts, and expire after a snapshot', async (t) => {
   const { browser, call } = await controllerFixture(t);
   const operations = treeReads(browser, [{ refs: [1] }, {}, { nextOffset: 1 }]);

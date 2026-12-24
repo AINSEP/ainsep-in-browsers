@@ -597,6 +597,13 @@ export function operateOnDocument(operation) {
   const searchFiller = new Set(['the', 'a', 'an', 'to', 'for', 'in', 'on', 'with', 'of', 'and', 'please', 'click']);
   // Keep top candidates compact on pages with many repeated controls.
   const searchResults = 10;
+  // Show a little text before the hit so a pattern match reads in context.
+  const patternLeadChars = 40;
+  // Keep each pattern excerpt and its context short so ten matches still fit in one reply.
+  const patternExcerptChars = 240;
+  const patternContextChars = 240;
+  // Three named ancestors plus a nearby heading identify where a match lives.
+  const patternContextParts = 3;
 
   function searchWords(value) {
     // Use Unicode letters and numbers so punctuation and word boundaries work across scripts.
@@ -670,6 +677,116 @@ export function operateOnDocument(operation) {
     const names = new Set(ranked.map(({ text }) => text));
     const text = literal.matches.filter((match) => !names.has(match.text)).map(({ text }) => ({ text, score: 0 }));
     return { title: clean(document.title), matches: [...ranked, ...text].slice(0, searchResults), omitted: literal.omitted };
+  }
+
+  function patternFind() {
+    const root = operation.ref ? globalThis.__ainsepDocumentNodes?.get(operation.ref)?.el : documentRoot;
+    if (!root?.isConnected) return { error: 'The search reference is no longer available.' };
+    let term;
+    try {
+      // Match literal search with Unicode-aware, case-insensitive matching.
+      term = new RegExp(operation.pattern, 'iu');
+    } catch {
+      // The protocol validates first, but a direct page call must still fail safely.
+      return { error: 'Invalid search pattern.' };
+    }
+    const { matches, omitted } = patternMatches(term, root);
+    const id = operation.snapshotId ?? searchReferenceId();
+    return {
+      title: clean(document.title),
+      omitted,
+      matches: matches.map(({ el, ...match }, index) => ({
+        ...match,
+        ...(el && { ref: stableRef(el, `${id}:${index + 1}`) }),
+      })),
+    };
+  }
+
+  function patternMatches(term, root) {
+    const scan = { term, found: [], named: [], line: undefined };
+    let visited = 0;
+    let textNodes = 0;
+    let omitted = false;
+    // Match literal search's scan budget so a broad pattern stays responsive on a large page.
+    const nodeLimit = 12_000;
+    const textLimit = 1800;
+    for (const { node } of walkTree(root)) {
+      const text = node.nodeType === 3; // Text nodes have node type 3.
+      omitted = ++visited > nodeLimit || (text && ++textNodes > textLimit) || scan.found.length > searchResults;
+      if (omitted) break;
+      if (text) patternText(node, scan);
+      else if (node.nodeType === 1) patternElement(node, scan);
+    }
+    endPatternLine(scan);
+    return { matches: scan.found.slice(0, searchResults), omitted: omitted || scan.found.length > searchResults };
+  }
+
+  // Text split by inline elements is one line, as in the page tree, so a pattern can match across the pieces.
+  function patternText(node, scan) {
+    const text = readableText(node) && treeCompact(node.nodeValue);
+    if (!text) return;
+    const flow = textFlow(node);
+    if (scan.line?.flow === flow) {
+      scan.line.text += ' ' + text;
+      return;
+    }
+    endPatternLine(scan);
+    scan.line = { flow, node, text };
+  }
+
+  function textFlow(node) {
+    let el = composedParent(node);
+    while (el && treePhrasing.has(el.localName)) el = composedParent(el);
+    return el;
+  }
+
+  function endPatternLine(scan) {
+    const { line } = scan;
+    scan.line = undefined;
+    if (!line) return;
+    // Compact again so a private number split across inline elements is masked as a whole.
+    const text = treeCompact(line.text);
+    const excerpt = matchExcerpt(text, scan.term);
+    // A matching heading, link or button already reports the text it is named by.
+    const reported = scan.named.some(({ el, name }) => name.includes(text) && containsComposed(el, line.node));
+    if (!excerpt || reported) return;
+    const parent = composedParent(line.node);
+    scan.found.push({ text: excerpt, context: patternContext(parent, parent) });
+  }
+
+  function patternElement(el, scan) {
+    if (!treePhrasing.has(el.localName)) endPatternLine(scan);
+    const role = treeRole(el);
+    const name = treeCompact(treeName(el, treeContentRoles.has(role)).text);
+    if (!name || !scan.term.test(name)) return;
+    const parent = composedParent(el);
+    if (!displayAllowed(el) || sensitive(el) || closestComposed(parent, privateText)) return;
+    scan.named.push({ el, name });
+    const shown = name.slice(0, patternExcerptChars);
+    const actionable = el.matches(treeActionable) && visible(el);
+    scan.found.push({ role, name: shown, label: shown, context: patternContext(el, parent), ...(actionable && { el }) });
+  }
+
+  function matchExcerpt(value, term) {
+    const index = value.search(term);
+    if (index < 0) return undefined;
+    const start = Math.max(0, index - patternLeadChars);
+    return value.slice(start, start + patternExcerptChars).trim();
+  }
+
+  function patternContext(el, nearest) {
+    const parts = [];
+    for (let ancestor = nearest; ancestor?.nodeType === 1; ancestor = composedParent(ancestor)) {
+      const role = treeRole(ancestor);
+      if (!treeQuiet.has(role)) {
+        const name = treeCompact(treeName(ancestor, treeContentRoles.has(role)).text);
+        if (name) parts.unshift(`${role} ${name}`);
+      }
+      if (parts.length === patternContextParts) break;
+    }
+    const nearby = nearbyText(el);
+    if (nearby) parts.push(nearby);
+    return clean(parts.join(' > '), patternContextChars);
   }
 
   function selectElements() {
@@ -2166,7 +2283,18 @@ export function operateOnDocument(operation) {
         cut = true;
       }
     }
+    const box = operation.boxes && entry.el && treeElementBox(entry.el);
+    if (box) node.box = box;
     return { node, cut };
+  }
+
+  function treeElementBox(el) {
+    if (!visible(el)) return undefined;
+    const rect = el.getBoundingClientRect();
+    if (!(rect.width > 0 && rect.height > 0)) return undefined;
+    // Keep subpixel layout values without long floating-point tails.
+    const round = (value) => Math.round(value * 100) / 100;
+    return { x: round(rect.left), y: round(rect.top), width: round(rect.width), height: round(rect.height) };
   }
 
   function treeRegister(page, { el, ref }) {
@@ -2246,6 +2374,7 @@ export function operateOnDocument(operation) {
     ['read-tree', readTree],
     ['read-find', findText],
     ['rank-find', rankFind],
+    ['pattern-find', patternFind],
     ['select-elements', selectElements],
     ['wait-probe', findText],
     ['extract', extract],

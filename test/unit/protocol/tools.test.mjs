@@ -117,6 +117,23 @@ test('console patterns must be valid regular expressions and are returned unchan
   assert.throws(() => validateCall('browser_evaluate', { tabId, expression: '' }), { message: 'Invalid expression.' });
 });
 
+test('find takes one search mode and reports an invalid pattern as a coded tool error', () => {
+  const pattern = { tabId, pattern: 'Log\\s+in', frameId: 0 };
+  assert.equal(validateCall('browser_find', pattern), pattern, 'a valid pattern is preserved');
+  const invalid = () => validateCall('browser_find', { tabId, pattern: '(' });
+  assert.throws(invalid, (error) => {
+    assert.equal(error.message, 'Invalid search pattern.');
+    assert.deepEqual(error.failure, { code: 'INVALID_PATTERN', retryable: false });
+    return true;
+  });
+  for (const mixed of [
+    { query: 'Log in', pattern: 'Log' },
+    { pattern: 'Log', selector: '#login' },
+  ]) {
+    assert.throws(() => validateCall('browser_find', { tabId, ...mixed }), /Choose one query, pattern or CSS selector/);
+  }
+});
+
 test('uploads accept many sidebar file IDs and local paths', () => {
   const paths = Array.from({ length: 12 }, (_, index) => `/tmp/file-${index}`);
   const input = { tabId, ref, paths };
@@ -222,7 +239,7 @@ test('page tree reads choose one start and continue with only a cursor', () => {
   assert.throws(() => validateCall('browser_read_page', { tabId, ref, frameId: 0 }), {
     message: 'Choose an element or a frame to read.',
   });
-  for (const extra of [{ depth: 2 }, { ref }, { filter: 'all' }]) {
+  for (const extra of [{ depth: 2 }, { ref }, { filter: 'all' }, { includeBoxes: true }]) {
     assert.throws(() => validateCall('browser_read_page', { tabId, cursor, ...extra }), {
       message: 'Continue a page read with only its cursor.',
     });
@@ -302,7 +319,7 @@ test('CSS targets are alternatives to refs, queries and screenshot regions', () 
   }
   assert.throws(
     () => validateCall('browser_find', { tabId, query: 'name', selector }),
-    /Choose one query or CSS selector/,
+    /Choose one query, pattern or CSS selector/,
   );
   assert.throws(() => validateCall('browser_find', { tabId, selector, ref }), /Use ref only to scope a query/);
   assert.throws(() => validateCall('browser_screenshot', { tabId, ref, selector }), /Choose an element/);

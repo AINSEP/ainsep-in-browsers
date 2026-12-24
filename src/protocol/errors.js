@@ -4,6 +4,7 @@ export const toolFailures = Object.freeze({
   noAccess: Object.freeze({ code: 'NO_ACCESS', retryable: false }),
   timeout: Object.freeze({ code: 'TIMEOUT', retryable: false }),
   tabClosed: Object.freeze({ code: 'TAB_CLOSED', retryable: false }),
+  invalidPattern: Object.freeze({ code: 'INVALID_PATTERN', retryable: false }),
 });
 
 export class BrowserToolError extends Error {

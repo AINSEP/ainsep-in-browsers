@@ -175,6 +175,9 @@ test('native framing and MCP advertise and route validated calls', async (t) => 
   assert.equal(initialized.serverInfo.version, ainsepVersion);
   assert.equal((await rpc(2, 'tools/list')).tools.length, platformTools('chrome').length);
   assert.equal((await rpc(3, 'tools/call', { name: 'browser_snapshot', arguments: { tabId: 1, code: 'x' } })).isError, true);
+  const invalidPattern = await rpc('pattern', 'tools/call', { name: 'browser_find', arguments: { tabId: 7, pattern: '(' } });
+  assert.equal(invalidPattern.isError, true);
+  assert.deepEqual(invalidPattern.structuredContent, { code: 'INVALID_PATTERN', retryable: false });
   assert.deepEqual((await rpc(4, 'tools/call', { name: 'browser_list_tabs' })).structuredContent, { tabs: [] });
   await rpc(5, 'tools/call', { name: 'browser_screenshot', arguments: { tabId: 7, imageBytes: 128_000 } });
   await rpc(6, 'tools/call', { name: 'browser_screenshot', arguments: { tabId: 7 } });

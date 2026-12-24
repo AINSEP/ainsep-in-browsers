@@ -113,30 +113,32 @@ const findResults = 10;
 const winningMargin = 2;
 
 export async function find(context, owner, { input }) {
-  const { tabId, query, ref, frameId } = input;
-  const { browser, newId } = context;
+  const { tabId, query, pattern } = input;
   const main = await documentScope(context, owner, tabId);
   const registry = main.references();
-  const { entry, target } = resolveReadTarget(registry, input);
-  const operation = { kind: 'rank-find', query };
-  const read =
-    ref || frameId !== undefined
-      ? await findInScope(context, owner, {
-          main,
-          target,
-          entry,
-          operation: { ...operation, ref, snapshotId: newId() },
-        })
-      : await findInFrames(browser, main, operation);
+  const operation = pattern ? { kind: 'pattern-find', pattern } : { kind: 'rank-find', query };
+  const read = await findMatches(context, owner, { main, registry, input, operation });
   await main.check();
-  const matches = read.matches.sort((a, b) => b.score - a.score).slice(0, findResults);
+  if (!pattern) read.matches.sort((a, b) => b.score - a.score);
+  const matches = read.matches.slice(0, findResults);
   for (const { ref, frameId, label } of matches) {
     const frame = read.targets.find((candidate) => candidate.frameId === frameId);
     if (ref) registry.set(ref, { ...frame, label, stable: true });
   }
-  const [first, second] = matches;
-  const best = first?.ref && first.score - (second?.score ?? 0) >= winningMargin ? first : undefined;
-  return { tabId, untrustedPageContent: true, matches, ...(best && { best }), omitted: read.omitted };
+  const cut = Boolean(pattern) && read.matches.length > matches.length; // Each frame can fill the reply by itself.
+  const best = pattern ? undefined : clearWinner(matches);
+  return { tabId, untrustedPageContent: true, matches, ...(best && { best }), omitted: read.omitted || cut };
+}
+
+function clearWinner([first, second]) {
+  return first?.ref && first.score - (second?.score ?? 0) >= winningMargin ? first : undefined;
+}
+
+async function findMatches(context, owner, { main, registry, input, operation }) {
+  const { ref, frameId } = input;
+  if (!ref && frameId === undefined) return findInFrames(context.browser, main, operation);
+  const scoped = { ...operation, ref, snapshotId: context.newId() };
+  return findInScope(context, owner, { main, ...resolveReadTarget(registry, input), operation: scoped });
 }
 
 async function findInScope(context, owner, { main, target, entry, operation }) {

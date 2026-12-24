@@ -96,6 +96,6 @@ The sidebar is always dark. Give instructions in your MCP client while sidebar C
 | `browser_download` | Save a file and verify its local path and size. Set `startOnly` to receive a `downloadId` when saving starts, then pass it with the same `tabId` to `browser_wait` with `until: "download_complete"`. |
 | `browser_artifact` | List or read completed downloads, extraction results and selected attachments by their portable ID, as text, CSV or Markdown. Pass an ID to `browser_upload` to reuse the file. |
 
-Common browser tool errors include a stable `code` and a `retryable` flag in MCP `structuredContent`, alongside the existing text. Refresh the ref for `STALE_REF`, inspect the page for `NAVIGATION_CHANGED` or `TIMEOUT`, restore sharing for `NO_ACCESS`, and select another tab for `TAB_CLOSED`. Batch and form receipts with a classified failure carry the same metadata in `errorDetails`.
+Common browser tool errors include a stable `code` and a `retryable` flag in MCP `structuredContent`, alongside the existing text. Refresh the ref for `STALE_REF`, inspect the page for `NAVIGATION_CHANGED` or `TIMEOUT`, restore sharing for `NO_ACCESS`, select another tab for `TAB_CLOSED`, and correct the expression for `INVALID_PATTERN`. Batch and form receipts with a classified failure carry the same metadata in `errorDetails`.
 
 The browser smokes use local fixtures and local MCP clients. The Chrome smoke also exercises the background chat path with a mock model. [Extension tools](docs/extension.md) · [Capability audit](docs/parity.md)

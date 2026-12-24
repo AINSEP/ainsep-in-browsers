@@ -201,6 +201,30 @@ export async function mapPoint(context, scope, localPoint) {
   return point;
 }
 
+// A read-only counterpart of mapPoint for observation boxes, which need no interaction grant.
+export async function mapObservationOrigin(context, scope) {
+  const { browser } = context;
+  const chain = await scope.check();
+  if (!chain) return { x: 0, y: 0 };
+  let origin = { x: 0, y: 0 };
+  for (let index = 0; index + 1 < chain.length; index++) {
+    const child = chain[index];
+    const parent = chain[index + 1];
+    const { index: childIndex } = await browser.frameGeometry(scope.tabId, child.documentId, {
+      kind: 'parent-index',
+      origin: webUrl(child.url).origin,
+    });
+    const owner = await browser.frameGeometry(scope.tabId, parent.documentId, {
+      kind: 'owner-origin',
+      origin: webUrl(parent.url).origin,
+      index: childIndex,
+    });
+    origin = { x: origin.x + owner.x, y: origin.y + owner.y };
+  }
+  await scope.check();
+  return origin;
+}
+
 export async function visualScope(context, tabId, owner) {
   const { tabs, browser } = context;
   const state = tabs.get(tabId);

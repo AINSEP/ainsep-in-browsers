@@ -231,6 +231,39 @@ test('ranked find merges available frames and binds references to their live doc
   state.frames = [root];
 });
 
+test('pattern find scans frames and returns context matches without a best pick', async (t) => {
+  const { browser, call, root } = await controllerFixture(t);
+  browser.runInFrames = async (_id, targets, operation) => {
+    assert.equal(operation.kind, 'pattern-find');
+    assert.equal(operation.pattern, 'Item\\s+\\d+');
+    return targets.map(({ documentId }) => ({
+      documentId,
+      result: { matches: [{ text: 'Item 4', context: 'Orders' }], omitted: documentId === root.documentId },
+    }));
+  };
+  const result = await call('browser_find', { pattern: 'Item\\s+\\d+' });
+  assert.equal(result.best, undefined);
+  assert.equal(result.omitted, true);
+  assert.deepEqual(result.matches, [
+    { text: 'Item 4', context: 'Orders', frameId: 0 },
+    { text: 'Item 4', context: 'Orders', frameId: 3 },
+  ]);
+});
+
+test('pattern find says when the matches from all frames exceed one reply', async (t) => {
+  const { browser, call, root } = await controllerFixture(t);
+  browser.runInFrames = async () => [
+    {
+      documentId: root.documentId,
+      result: { matches: Array.from({ length: 11 }, (_, index) => ({ text: `Item ${index}` })), omitted: false },
+    },
+  ];
+  browser.frames = async () => [root];
+  const result = await call('browser_find', { pattern: 'Item' });
+  assert.equal(result.matches.length, 10);
+  assert.equal(result.omitted, true);
+});
+
 test('waits observe element state and URL changes', async (t) => {
   const { browser, call, tab, timers } = await controllerFixture(t);
   const snapshot = await call('browser_snapshot');

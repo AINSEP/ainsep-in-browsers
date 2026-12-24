@@ -52,6 +52,8 @@ test('frame geometry verifies location, untransformed ancestry, coverage, paddin
     innerWidth: 300, innerHeight: 300, getComputedStyle: () => style });
   const args = { origin, index: 0, point: { x: 10, y: 12 } };
   assert.deepEqual(frameGeometry(args), { x: 57, y: 69 });
+  assert.deepEqual(frameGeometry({ ...args, kind: 'owner-origin', point: { x: 100, y: 4 } }), { x: 47, y: 57 },
+    'a box origin does not require the point to be inside either viewport');
   assert.match(frameGeometry({ ...args, origin: 'https://other.test' }).error, /changed sites/);
   assert.match(frameGeometry({ ...args, index: 3 }).error, /moved/);
   assert.match(frameGeometry({ ...args, point: { x: 100, y: 4 } }).error, /outside/);
@@ -626,6 +628,26 @@ test('inspect and embedded point verification still allow an ordinary file input
   const { label, signature } = operate('inspect', request);
   assert.equal(label, 'Attachment');
   assert.deepEqual(operate('pointer-point', { ...request, signature, forAct: true, frameLocal: true }), { x: 5, y: 5 });
+});
+
+test('pattern search returns nodes and text with context while skipping private content', (t) => {
+  const nav = new PageElement('nav', { attrs: { 'aria-label': 'Docs' }, children: [
+    new PageElement('p', { children: ['Release 12 notes'] }),
+    new PageInput('password', { 'aria-label': 'Password' }, 'Release 12 secret'),
+  ] });
+  const nested = new PageElement('nav', { attrs: { 'aria-label': 'One' }, children: [
+    new PageElement('nav', { attrs: { 'aria-label': 'Two' }, children: [
+      new PageElement('nav', { attrs: { 'aria-label': 'Three' }, children: [
+        new PageElement('p', { children: ['Release 12 deep'] }),
+      ] }),
+    ] }),
+  ] });
+  const operate = pageFixture(t, [nav, nested]);
+  const result = operate('pattern-find', { pattern: 'Release\\s+1\\d', snapshotId: 'pattern' });
+  const contexts = result.matches.filter(({ text }) => text).map(({ context }) => context);
+  assert.deepEqual(contexts, ['navigation Docs', 'navigation One > navigation Two > navigation Three']);
+  assert.ok(!JSON.stringify(result).includes('secret'), 'a sensitive value is never searched or returned');
+  assert.deepEqual(operate('pattern-find', { pattern: '(' }), { error: 'Invalid search pattern.' });
 });
 
 test('page text observation searches literally and distinguishes absent, incomplete, and changed targets', (t) => {
