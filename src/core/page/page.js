@@ -2373,6 +2373,7 @@ export function operateOnDocument(operation) {
     return event;
   }
 
+  /** @param {{ text: string, html?: string }} content */
   function insertByCommand({ text, html }) {
     if (html !== undefined) document.execCommand('insertHTML', false, html);
     else if (text) document.execCommand('insertText', false, text);
