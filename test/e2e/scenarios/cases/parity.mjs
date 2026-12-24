@@ -111,6 +111,48 @@ async function fillControls(session) {
   });
 }
 
+async function selectSeveral(session) {
+  const { mcp } = session;
+  const { tabId, page } = await visit(session, '/parity');
+  await page.evaluate(`globalThis.regionEvents = [];
+    for (const type of ['input', 'change']) document.querySelector('#regions').addEventListener(type, ({ target }) =>
+      regionEvents.push([type, ...Array.from(target.selectedOptions, ({ value }) => value)]));`);
+  const regions = async () => {
+    const { frames } = await mcp.call('browser_snapshot', { tabId });
+    return frames.flatMap(({ elements }) => elements).find(({ label }) => label === 'Regions').ref;
+  };
+  const ref = await regions();
+  await assertOutcome(
+    mcp,
+    { name: 'browser_select', args: { tabId, ref, labels: ['South', 'e'] } },
+    async ({ verified, selected }) => {
+      assert.equal(verified, true);
+      assert.deepEqual(selected, ['South', 'East']);
+      assert.deepEqual(await page.evaluate('regionEvents'), [
+        ['input', 's', 'e'],
+        ['change', 's', 'e'],
+      ]);
+    },
+  );
+  const refused = await mcp.callRaw('browser_select', { tabId, ref: await regions(), labels: ['North', 'Closed'] });
+  assert.equal(refused.isError, true);
+  assert.match(JSON.stringify(refused), /Choice 2 is disabled/);
+  const filled = await mcp.call('browser_form_fill', {
+    tabId,
+    fields: [
+      { label: 'Regions', value: ['North', 'East'] },
+      { label: 'Regions', value: ['Missing'] },
+    ],
+  });
+  assert.equal(filled.entries[0].verified, true);
+  assert.match(filled.entries[1].error, /Choice 1 is not an option/);
+  await page.evaluate(`document.querySelector('#regions').addEventListener('change', ({ target }) =>
+    target.replaceWith(target.cloneNode(true)));`);
+  const replaced = await mcp.call('browser_select', { tabId, ref: await regions(), labels: ['South'] });
+  assert.equal(replaced.verified, false);
+  assert.match(replaced.observed, /replaced this control/);
+}
+
 async function waitAndBatch(session) {
   const { mcp } = session;
   const { tabId, page } = await visit(session, '/parity');
@@ -286,6 +328,7 @@ async function waitForDelayedControl(session) {
 export const parity = [
   { id: 'find', title: 'Read frames and shadow DOM and rank repeated controls', run: findControls },
   { id: 'form-fill', title: 'Fill typed form fields and preserve manual entry', run: fillControls },
+  { id: 'select-several', title: 'Select several options and report the final set', run: selectSeveral },
   { id: 'wait-and-batch', title: 'Wait for browser conditions and collect batch outcomes', run: waitAndBatch },
   { id: 'wait-destination', title: 'Wait for a redirect destination and a delayed control', run: waitForDestination },
   { id: 'wait-locator', title: 'Resolve a delayed control in the page and in a frame', run: waitForDelayedControl },
