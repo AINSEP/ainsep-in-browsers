@@ -2408,6 +2408,7 @@ export function operateOnDocument(operation) {
   function pickerItems() {
     const found = { options: [], rows: [], days: [] };
     for (const { node } of walkTree(documentRoot)) {
+      // Days are found by their text nodes, because calendars use many different elements for them.
       if (node.nodeType === 3) {
         if (dayText(node)) found.days.push(composedParent(node));
       } else if (node instanceof HTMLElement && node.matches(`${pickerOptions}, li`) && visible(node)) {
@@ -2517,6 +2518,7 @@ export function operateOnDocument(operation) {
   function calendarLevels(state, box, days) {
     const levels = [];
     const inline = containsComposed(state.el, box);
+    // More than five levels up is usually the whole page.
     for (let area = box; area && area !== documentRoot && levels.length < 5; area = composedParent(area)) {
       if (!inline && containsComposed(area, state.el)) break;
       levels.push(calendarLevel(state, area, days));
@@ -2536,7 +2538,7 @@ export function operateOnDocument(operation) {
         addCalendarControl(state, node, { level, days });
       }
     }
-    level.text = clean(level.text, 400);
+    level.text = clean(level.text, 400); // A month name comes early in the text.
     return level;
   }
 

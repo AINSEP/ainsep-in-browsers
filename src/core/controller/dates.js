@@ -94,6 +94,7 @@ export function fieldDate({ year, month, day, iso }, { hint, text, lang }) {
   if (runs.length === 3 && new Set(kinds).size === 3) {
     const values = { year, month, day };
     let index = 0;
+    // Replace only the letters, so the field gets its own separators.
     return hint.trim().replace(/\p{L}+/gu, (run) => shorten(values[kinds[index++]], run.length));
   }
   const options = /** @type {Intl.DateTimeFormatOptions} */ ({ year: 'numeric', month: '2-digit', day: '2-digit' });

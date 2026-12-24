@@ -93,7 +93,7 @@ async function setMonth(run, fields, { month, names }) {
 const directions = [
   { forward: /next|following|forward/i, back: /prev|earlier/i },
   { forward: /[›→>]/, back: /[‹←<]/ },
-  { forward: /right/i, back: /left/i },
+  { forward: /right/i, back: /left/i }, // Icon classes often name only the side.
 ];
 // Arrows that turn a whole year or more.
 const farPattern = /year|decade|double|super|[»«]/i;
