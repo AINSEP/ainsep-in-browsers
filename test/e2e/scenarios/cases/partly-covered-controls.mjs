@@ -9,7 +9,7 @@ async function run(session) {
     return mcp.callRaw(name, { tabId, ref, ...args });
   };
   const click = async (label, id) => {
-    await page.evaluate('window.clicked = []; undefined');
+    await page.evaluate('void (window.clicked = [])');
     const result = await act('browser_click', label);
     assert.notEqual(result.isError, true, `${label}: ${result.content?.[0]?.text}`);
     const received = () => page.evaluate('window.clicked.join()');
@@ -27,10 +27,10 @@ async function run(session) {
   assert.equal(await page.evaluate("document.querySelector('#choice').checked"), true, 'The checkbox did not change.');
 
   // Keep the middle of the window covered so that only scrolling to an edge exposes the button.
-  await page.evaluate("document.querySelector('#band').hidden = false; undefined");
+  await page.evaluate("void (document.querySelector('#band').hidden = false)");
   await click('Partly covered', 'wide');
 
-  await page.evaluate('window.clicked = []; undefined');
+  await page.evaluate('void (window.clicked = [])');
   assertToolError(await act('browser_click', 'Fully covered'), 'The element is covered or out of view.');
   assert.equal(await page.evaluate('window.clicked.length'), 0, 'A covered button received a click.');
 }
