@@ -210,7 +210,11 @@ export async function extract(context, owner, { input: { tabId, ref, frameId, fi
 
 // Keep the extraction results as an artifact so later steps can read or re-export them as CSV or Markdown.
 function saveExtraction(artifacts, owner, { tabId, extraction, now }) {
-  const text = JSON.stringify({ fields: extraction.fields, omitted: extraction.omitted });
+  const text = JSON.stringify({
+    fields: extraction.fields,
+    omitted: extraction.omitted,
+    omissions: extraction.omissions,
+  });
   return artifacts.add(owner, {
     name: `extraction-${now()}.json`,
     mimeType: 'application/json',

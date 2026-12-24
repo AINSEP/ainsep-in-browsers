@@ -412,6 +412,235 @@ test('structured extraction uses referenced headings, table captions, and per-fi
   assert.deepEqual(result.omitted, ['sections', 'links', 'rows'], 'reports all fields cut short during extraction');
 });
 
+const orders = `
+  <section id="open">
+    <article class="order"><h3>Desk</h3><p class="total">$1,<b>234.50</b></p><time datetime="2026-03-05">5 March</time>
+      <label><input type="checkbox" checked> Paid</label><a href="/orders/1?view=full">Details</a><em>Fragile</em>
+      <span class="card">4111 1111 <b>1111 1111</b></span></article>
+    <article class="order"><h3>Lamp</h3><p class="total">On request</p><p class="total">$9</p>
+      <label><input type="checkbox"> Paid</label><a href="https://other.example/2">Details</a>
+      <span class="card">Invoice</span><input class="card" name="card number" value="private"></article>
+    <article class="order" hidden><h3>Draft</h3></article>
+    <iframe></iframe><iframe hidden></iframe>
+  </section>
+  <section id="closed"><article class="order"><h3>Chair</h3><time hidden>2026-01-01</time></article></section>`;
+
+function readRecords(page, request) {
+  const { fields, omitted, omissions, error } = page.run('extract', {
+    fields: [{ name: 'rows', kind: 'records', ...request }],
+  });
+  return error ? { error } : { rows: fields.rows, omitted, omissions: omissions.rows };
+}
+
+test('records give typed values for one of two similar sections and report what was left out', (t) => {
+  const page = domPage(t, orders);
+  const columns = [
+    { name: 'title', selector: 'h3' },
+    { name: 'total', selector: '.total', type: 'number' },
+    { name: 'due', selector: 'time', type: 'date' },
+    { name: 'paid', selector: 'input[type=checkbox]', type: 'boolean' },
+    { name: 'link', selector: 'a', type: 'link' },
+    { name: 'note', selector: 'em', optional: true },
+    { name: 'card', selector: '.card' },
+  ];
+  const opened = readRecords(page, { within: '#open', item: '.order', columns });
+  assert.deepEqual(opened, {
+    rows: [
+      {
+        title: 'Desk',
+        total: 1234.5,
+        due: '2026-03-05',
+        paid: true,
+        link: `${origin}/orders/1?view=full`,
+        note: 'Fragile',
+        card: '[masked]',
+      },
+      {
+        title: 'Lamp',
+        total: null,
+        due: null,
+        paid: false,
+        link: 'https://other.example/2',
+        note: null,
+        card: 'Invoice',
+      },
+    ],
+    omitted: [],
+    omissions: [
+      { reason: 'hidden', count: 1 },
+      { reason: 'embedded-frame', count: 1 },
+      { column: 'card', reason: 'sensitive', records: [0] },
+      { column: 'total', reason: 'type', text: 'On request', records: [1] },
+      { column: 'due', reason: 'missing', records: [1] },
+      { column: 'card', reason: 'first-of-several', records: [1] },
+    ],
+  });
+  const closed = readRecords(page, { within: '#closed', item: '.order', columns: columns.slice(0, 3) });
+  assert.deepEqual(closed.rows, [{ title: 'Chair', total: null, due: null }]);
+  assert.deepEqual(closed.omissions, [
+    { column: 'total', reason: 'missing', records: [0] },
+    { column: 'due', reason: 'hidden', records: [0] },
+  ]);
+  const filtered = readRecords(page, {
+    item: '.order',
+    match: 'INVOICE',
+    columns: [{ name: 'title', selector: 'h3' }],
+  });
+  assert.deepEqual(filtered.rows, [{ title: 'Lamp' }], 'the filter reads the text of the whole record');
+});
+
+test('records refuse an unclear section or an invalid selector and accept an empty list', (t) => {
+  const page = domPage(t, orders);
+  const columns = [{ name: 'title', selector: 'h3' }];
+  const item = '.order';
+  const unclear = (count) => ({
+    error: `rows: The within selector matched ${count} visible elements. Choose one section.`,
+  });
+  assert.deepEqual(readRecords(page, { within: 'section', item, columns }), unclear(2));
+  assert.deepEqual(readRecords(page, { within: '#missing', item, columns }), unclear(0));
+  for (const request of [
+    { item: '[', columns },
+    { item, within: '[', columns },
+    { item, columns: [{ name: 'title', selector: '[' }] },
+  ]) {
+    assert.deepEqual(readRecords(page, request), { error: 'rows: Invalid CSS selector.' });
+  }
+  assert.deepEqual(readRecords(page, { item: '.missing', columns }).rows, []);
+});
+
+test('record types convert only text with one clear reading', (t) => {
+  const samples = {
+    number: [
+      ['$1,234.50', 1234.5],
+      ['-€5', -5],
+      ['EUR 12', 12],
+      ['+7 USD', 7],
+      ['\u22123', -3],
+      ['12.5%', 12.5],
+      ['0.125', 0.125],
+      ['1.234', null],
+      ['1.234,50', null],
+      ['5k', null],
+      ['3 of 4', null],
+    ],
+    boolean: [
+      ['Yes', true],
+      ['false', false],
+      ['constructor', null],
+      ['<i role="switch" aria-checked="true">On</i>', true],
+    ],
+    date: [
+      ['2026-03-05', '2026-03-05'],
+      ['2026-03-05T10:20Z', '2026-03-05T10:20Z'],
+      ['03/05/2026', null],
+      ['2026-13-45', null],
+    ],
+    link: [['No link', null]],
+  };
+  const lists = Object.entries(samples).map(
+    ([type, rows]) => `<ul id="${type}">${rows.map(([text]) => `<li>${text}</li>`).join('')}</ul>`,
+  );
+  const page = domPage(t, lists.join(''));
+  for (const [type, rows] of Object.entries(samples)) {
+    const column = { name: 'value', type };
+    const read = readRecords(page, {
+      within: `#${type}`,
+      item: type === 'boolean' ? 'li, i' : 'li',
+      columns: [column],
+    });
+    const values = read.rows.map(({ value }) => value);
+    const expected = rows.map(([, value]) => value);
+    // The switch is a record inside the last list item, whose own text is not a yes or no.
+    if (type === 'boolean') expected.splice(-1, 0, null);
+    assert.deepEqual(values, expected, type);
+  }
+});
+
+test('records join inline text, name icons, withhold secrets and keep nested records apart', (t) => {
+  const page = domPage(
+    t,
+    `<ul><li class="row"><b>Nor</b>th<div>East</div>West<br>End
+      <ul><li class="row"><i role="img" aria-label="4 stars"></i><span id="cvv">123</span></li></ul></li></ul>
+      <li class="row" id="flat" style="display: contents"><i></i></li>
+      <li class="row"><p id="host"></p><p id="sealed"></p><p id="secret">Hidden key <i>7</i></p></li>`,
+  );
+  const open = page.get('host').attachShadow({ mode: 'open' });
+  open.innerHTML = '<i>Shadow value</i>';
+  const sealed = page.get('sealed').attachShadow({ mode: 'closed' });
+  sealed.innerHTML = '<i>Sealed value</i>';
+  page.closedRoots.set(page.get('sealed'), sealed);
+  page.get('flat').getClientRects = () => [];
+  const columns = [
+    { name: 'all' },
+    { name: 'icon', selector: 'i' },
+    { name: 'size', selector: '#cvv', type: 'number', optional: true },
+  ];
+  const { rows, omissions } = readRecords(page, { item: '.row', columns });
+  assert.deepEqual(rows, [
+    { all: 'North East West End', icon: null, size: null },
+    { all: null, icon: '4 stars', size: null },
+    { all: null, icon: null, size: null },
+    { all: 'Shadow value', icon: 'Shadow value', size: null },
+  ]);
+  assert.deepEqual(omissions, [
+    { reason: 'closed-shadow-root', count: 1 },
+    { column: 'icon', reason: 'missing', records: [0, 2] },
+    { column: 'all', reason: 'sensitive', records: [1, 3] },
+    { column: 'size', reason: 'sensitive', records: [1] },
+    { column: 'all', reason: 'missing', records: [2] },
+    { column: 'icon', reason: 'first-of-several', records: [3] },
+  ]);
+  const secret = readRecords(page, { item: '#secret i', columns: [{ name: 'all' }] });
+  assert.deepEqual(secret.rows, [{ all: null }], 'a value inside a sensitive element stays private');
+});
+
+test('a long record list continues from the reported position and always advances', (t) => {
+  const total = 30;
+  const long = 'x'.repeat(2100);
+  const page = domPage(t, `<ol>${`<li>${long}</li>`.repeat(total)}</ol><p>${long}</p><div id="many"></div>`);
+  const request = { item: 'li', columns: [{ name: 'text' }] };
+  const first = readRecords(page, request);
+  const count = first.rows.length;
+  assert.ok(count > 1 && count < total);
+  assert.equal(first.rows[0].text.length, 2000);
+  assert.deepEqual(first.omitted, ['rows']);
+  assert.deepEqual(first.omissions, [
+    { column: 'text', reason: 'truncated', records: Array.from({ length: count }, (_, index) => index) },
+    { reason: 'limit', count: total - count, next: count },
+  ]);
+  const rest = readRecords(page, { ...request, start: count });
+  assert.equal(rest.rows.length, total - count);
+  assert.deepEqual(rest.omitted, []);
+  assert.deepEqual(readRecords(page, { ...request, start: total + 1 }).rows, []);
+  const wide = Array.from({ length: 25 }, (_, index) => ({ name: `text${index}` }));
+  assert.deepEqual(
+    readRecords(page, { item: 'p', columns: wide }),
+    { rows: [], omitted: ['rows'], omissions: [{ reason: 'limit', count: 1, next: 1 }] },
+    'a record that is larger than a whole reply is stepped over',
+  );
+  const item = page.document.createElement('p');
+  item.textContent = 'Found';
+  const nodes = [item, ...Array(50_000).fill(page.document.createComment(''))];
+  Object.defineProperty(page.get('many'), 'childNodes', { value: nodes });
+  page.get('many').append(item);
+  assert.deepEqual(readRecords(page, { within: '#many', item: 'p', columns: [{ name: 'text' }] }), {
+    rows: [{ text: 'Found' }],
+    omitted: ['rows'],
+    omissions: [{ reason: 'scan-limit' }],
+  });
+});
+
+test('records do not take space from other fields', (t) => {
+  const page = domPage(t, `<h1>${'a'.repeat(150)}</h1>${`<h2>${'b'.repeat(150)}</h2>`.repeat(9)}<p>Item</p>`);
+  const headings = { name: 'headings', kind: 'headings' };
+  const records = { name: 'rows', kind: 'records', item: 'p', columns: [{ name: 'text' }] };
+  const alone = page.run('extract', { fields: [headings] });
+  const both = page.run('extract', { fields: [headings, records] });
+  assert.deepEqual(both.fields, { ...alone.fields, rows: [{ text: 'Item' }] });
+  assert.deepEqual(both.omissions, { rows: [] });
+  assert.equal('omissions' in alone, false);
+});
+
 test('local pointer hit testing descends open roots and stops on missing, repeated, or unrelated hits', (t) => {
   const { document, get, run, snapshot } = domPage(
     t,

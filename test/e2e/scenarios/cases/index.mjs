@@ -28,6 +28,7 @@ import { parity } from './parity.mjs';
 import { pauseTask } from './pause-task.mjs';
 import { popupTargets } from './popup-targets.mjs';
 import { recordClip } from './record-clip.mjs';
+import { repeatedRecords } from './repeated-records.mjs';
 import { selectors } from './selectors.mjs';
 import { shortcuts } from './shortcuts.mjs';
 
@@ -46,6 +47,7 @@ export const scenarios = [
   browserSwitch,
   shortcuts,
   selectors,
+  repeatedRecords,
   pauseTask,
   networkDetails,
   backgroundSidebar,
