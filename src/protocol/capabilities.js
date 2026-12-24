@@ -9,7 +9,7 @@ const capabilities = {
       'browser_request_tab', 'browser_open', 'browser_list_tabs', 'browser_release_tab', 'browser_chat_inbox', 'browser_chat_reply', 'browser_snapshot', 'browser_element',
       'browser_find', 'browser_wait', 'browser_click', 'browser_type', 'browser_press', 'browser_scroll',
       'browser_select', 'browser_check', 'browser_navigate', 'browser_history', 'browser_tab', 'browser_batch',
-      'browser_list_attachments', 'browser_upload', 'browser_download', 'browser_handoff', 'browser_verify',
+      'browser_list_attachments', 'browser_upload', 'browser_artifact', 'browser_download', 'browser_handoff', 'browser_verify',
       'browser_page_metrics', 'browser_fill_form', 'browser_form_fill', 'browser_diagnostics', 'browser_extract', 'browser_page_text', 'browser_resize',
       'browser_evaluate', 'browser_console', 'browser_network',
       'browser_read_page',
@@ -53,7 +53,7 @@ const capabilities = {
       browser_batch: { filterBatchSteps: true },
       // Firefox has no debugger API, so it cannot observe the file chooser a page control opens.
       browser_upload: {
-        description: 'Set files on a file input from the latest snapshot. Set drop to true to drop the files on a drag-and-drop area with synthetic drag events, which pages checking isTrusted may ignore; the receipt\'s accepted field says whether the page took the drop. Give exactly one source: fileIds from browser_list_attachments, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab\'s current viewport. The website controls when the upload starts.',
+        description: 'Set files on a file input from the latest snapshot. Set drop to true to drop the files on a drag-and-drop area with synthetic drag events, which pages checking isTrusted may ignore; the receipt\'s accepted field says whether the page took the drop. Give exactly one source: fileIds from browser_list_attachments or browser_artifact, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab\'s current viewport. The website controls when the upload starts.',
         hideProperties: ['chooser'],
       },
       // Firefox has no debugger API, so these tools use the page's main world, a console hook and webRequest.

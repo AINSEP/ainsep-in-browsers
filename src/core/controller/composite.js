@@ -191,7 +191,6 @@ function fieldFailure(error, { state, signal, dispatched }) {
 
 export function annotateTabFailure(error, state) {
   if (state?.closed) error.failure = toolFailures.tabClosed;
-  else if (error.message === 'The page changed. Take a fresh snapshot.') error.failure = toolFailures.navigation;
   else if (error.name === 'PageOperationError' && error.message.endsWith('Take a fresh snapshot.'))
     error.failure = toolFailures.staleRef;
   return error;

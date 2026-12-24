@@ -38,7 +38,7 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_read_page` | Read the accessibility tree across permitted frames and open shadow roots. Scope it by frame or subtree and filter by depth or interactivity |
 | `browser_find` | Find one element by CSS selector or rank controls by name, label, role, placeholder and nearby text |
 | `browser_element` | Read fixed metadata such as role, checked state or the path of a same-origin link |
-| `browser_wait` | Wait with a timeout for text, a ref or selector state, URL change, a top-level commit, a tracked download or network idle |
+| `browser_wait` | Wait with a timeout for text, a ref or selector state, a URL change or match, a top-level commit, a tracked download or network idle |
 | `browser_click` | Click by snapshot reference or CSS selector. Optional native gestures are `click`, `double`, and `right`. A link click reports `navigated: true` and the destination URL if observed shortly after dispatch |
 | `browser_type` | Replace the contents of a text field by reference or CSS selector |
 | `browser_press` | Send a supported key to a referenced element. Chrome can use trusted input for more keys |
@@ -51,7 +51,7 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_fill_form` | Preflight and update referenced fields in order |
 | `browser_form_fill` | Set fields by ref or exact label, with per-field receipts for text, textarea, select, radio, checkbox, contenteditable, date, and range |
 | `browser_list_attachments` | List file IDs chosen by the user for the current tab |
-| `browser_upload` | Set files on a file input from sidebar attachments, local paths on the companion computer, or a masked screenshot of the tab in Chrome. In Chrome, `chooser: true` clicks a visible control and uses the file chooser it opens for a hidden or dynamic input. `drop: true` drops the files on a drag-and-drop area |
+| `browser_upload` | Set files on a file input from sidebar attachments or artifact IDs, local paths on the companion computer, or a masked screenshot of the tab in Chrome. In Chrome, `chooser: true` clicks a visible control and uses the file chooser it opens for a hidden or dynamic input. `drop: true` drops the files on a drag-and-drop area |
 | `browser_screenshot` | Capture a masked viewport, region, visible element by reference or CSS selector, or stable full page. Regions and elements retain up to native resolution |
 | `browser_pointer` | Use a pointer gesture tied to the latest masked screenshot. Firefox sends synthetic events |
 | `browser_record` | Start, stop and export a masked GIF or WebM in Chrome with a viewport region and overlays |
@@ -69,6 +69,7 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_page_metrics` | Read aggregate page timings and resource categories |
 | `browser_pdf` | Print the shared page to PDF. Chrome saves to downloads and Firefox opens its save dialog |
 | `browser_download` | Save a file from an exact HTTP(S) URL. Use `startOnly` to receive a download ID for a subsequent `download_complete` wait |
+| `browser_artifact` | List or read completed downloads, extraction results and selected attachments by portable ID, as text, CSV or Markdown. The IDs are accepted by `browser_upload` |
 | `browser_batch` | Execute typed steps with per-step receipts. Set `continueOnError` to keep going after a failure |
 | `browser_release_tab` | Release a tab and its element references |
 | `browser_evaluate` | Run JavaScript in the shared page and return its value or exception |
