@@ -127,6 +127,11 @@ test('uploads accept many sidebar file IDs and local paths', () => {
     fileIds: paths.map((_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`),
   };
   assert.equal(validateCall('browser_upload', ids), ids);
+  const drop = { ...input, drop: true };
+  assert.equal(validateCall('browser_upload', drop), drop);
+  assert.throws(() => validateCall('browser_upload', { ...drop, chooser: true }), {
+    message: 'Choose chooser or drop.',
+  });
 });
 
 test('keyboard input takes either keys or text, and repeat only with keys', () => {
@@ -145,6 +150,21 @@ test('keyboard input takes either keys or text, and repeat only with keys', () =
   assert.throws(() => validateCall('browser_keyboard', { tabId, keys: 'a'.repeat(201) }), {
     message: `Unsupported key: ${'a'.repeat(201)}.`,
   });
+});
+
+test('paced typing applies only to text', () => {
+  for (const pacing of [0, 25, 5000]) {
+    const input = { tabId, text: 'hello', pacing };
+    assert.equal(validateCall('browser_keyboard', input), input);
+  }
+  assert.throws(() => validateCall('browser_keyboard', { tabId, keys: 'Tab', pacing: 20 }), {
+    message: 'Use pacing only with text.',
+  });
+  for (const pacing of [-1, 1.5, '20']) {
+    assert.throws(() => validateCall('browser_keyboard', { tabId, text: 'x', pacing }), {
+      message: 'Invalid pacing.',
+    });
+  }
 });
 
 test('keyboard input validates every token and accepts more than 500 presses', () => {
@@ -234,6 +254,7 @@ test('form fill, ranked find and condition waits validate their typed argument c
   const wait = (fields) => validateCall('browser_wait', { tabId, ...fields });
   for (const fields of [
     { until: 'url_changed', url: 'https://fixture.test/' },
+    { until: 'url_matches', url: 'https://fixture.test/destination' },
     { until: 'network_idle' },
     { ref, until: 'checked' },
     { ref, until: 'value', value: '' },
@@ -248,6 +269,14 @@ test('form fill, ranked find and condition waits validate their typed argument c
     { until: 'network_idle', url: 'https://fixture.test/' },
   ])
     assert.throws(() => wait(fields), /Tab waits/);
+  for (const fields of [
+    { until: 'url_matches' },
+    { until: 'url_matches', url: 'https://fixture.test/', query: 'Text' },
+    { until: 'url_matches', url: 'https://fixture.test/', ref },
+    { until: 'url_matches', url: 'https://fixture.test/', frameId: 0 },
+    { until: 'url_matches', url: 'https://fixture.test/', value: '' },
+  ])
+    assert.throws(() => wait(fields), /URL match waits/);
   assert.throws(() => wait({ query: 'Text', until: 'enabled' }), /reference for element state/);
   assert.throws(() => wait({ ref, until: 'value' }), /Provide a value/);
   assert.throws(() => wait({ ref, value: 'unused' }), /Provide a value/);
@@ -310,4 +339,25 @@ test('both routing tools validate registered builds and aliases before discovery
     }
     assert.throws(() => validateCall(name, { browser: 'unknown' }), /Invalid browser/);
   }
+});
+
+test('artifact reads list without arguments or read one file with an optional format', () => {
+  assert.deepEqual(validateCall('browser_artifact', { action: 'list' }), { action: 'list' });
+  const read = {
+    action: 'read',
+    fileId: '00000000-0000-4000-8000-000000000000',
+    format: 'markdown',
+    offset: 0,
+    maxChars: 1000,
+  };
+  assert.equal(validateCall('browser_artifact', read), read);
+  assert.throws(() => validateCall('browser_artifact', { action: 'list', fileId: read.fileId }), {
+    message: 'List artifacts without an ID, format, offset or maxChars.',
+  });
+  assert.throws(() => validateCall('browser_artifact', { action: 'read' }), {
+    message: 'Read an artifact by its file ID.',
+  });
+  assert.throws(() => validateCall('browser_artifact', { action: 'read', fileId: 'not-an-id' }), {
+    message: 'Invalid fileId.',
+  });
 });

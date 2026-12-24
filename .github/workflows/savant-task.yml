@@ -7,11 +7,11 @@ run-name: savant ${{ inputs.branch }} (${{ inputs.mode }})
 on:
   workflow_dispatch:
     inputs:
-      task_b64: { description: "Task spec, base64 UTF-8", required: true }
+      task_b64: { description: 'Task spec, base64 UTF-8', required: true }
       title: { required: true }
-      base: { description: "SHA or ref to start from", required: true }
+      base: { description: 'SHA or ref to start from', required: true }
       branch: { required: true }
-      mode: { description: "new or fix", default: "new" }
+      mode: { description: 'new or fix', default: 'new' }
 
 permissions:
   contents: write
