@@ -5,22 +5,28 @@ import {
 } from '../webext/capture.js';
 import { acquireDebugger } from './debugger-lease.js';
 
-async function verifyFullPageLayout(send, { documentSize, x, y, width, height }) {
-  const { cssContentSize, cssLayoutViewport, cssVisualViewport } = await send('Page.getLayoutMetrics');
-  const matchesViewport = (viewport) => viewport?.pageX === x && viewport.pageY === y
-    && viewport.clientWidth === width && viewport.clientHeight === height;
-  if (!matchesContentSize(cssContentSize, documentSize) || !matchesViewport(cssLayoutViewport)
-    || !matchesViewport(cssVisualViewport) || !isUnscaledViewport(cssVisualViewport)) {
+function verifyFullPageLayout({ cssContentSize, cssLayoutViewport, cssVisualViewport }, before) {
+  const { documentSize, x, y, width, height } = before;
+  // At a browser zoom, Chrome rounds some of these sizes to whole CSS pixels and reports others as fractions.
+  const tolerance = cssVisualViewport?.zoom === 1 ? 0 : 1;
+  const near = (first, second) => Math.abs(first - second) <= tolerance;
+  const matchesViewport = (viewport) => viewport && near(viewport.pageX, x) && near(viewport.pageY, y)
+    && near(viewport.clientWidth, width) && near(viewport.clientHeight, height);
+  const matchesContent = cssContentSize?.x === 0 && cssContentSize.y === 0
+    && near(cssContentSize.width, documentSize.width) && near(cssContentSize.height, documentSize.height);
+  if (!matchesContent || !matchesViewport(cssLayoutViewport) || !matchesViewport(cssVisualViewport)
+    || !isUnscaledViewport(cssVisualViewport)) {
     throw new Error('Chrome and the shared document reported different full-page geometry. Try a viewport screenshot.');
   }
 }
 
-function matchesContentSize(content, size) {
-  return content?.x === 0 && content.y === 0 && content.width === size.width && content.height === size.height;
+function isUnscaledViewport(viewport) {
+  return viewport.offsetX === 0 && viewport.offsetY === 0 && viewport.scale === 1;
 }
 
-function isUnscaledViewport(viewport) {
-  return viewport.offsetX === 0 && viewport.offsetY === 0 && viewport.scale === 1 && viewport.zoom === 1;
+// Chrome reads a screenshot clip in device-independent pixels, which differ from the page's CSS pixels at a browser zoom.
+function deviceClip({ x, y, width, height, scale }, { cssVisualViewport: { zoom } }) {
+  return { x: x * zoom, y: y * zoom, width: width * zoom, height: height * zoom, scale };
 }
 
 function visiblePointer(pointer, bounds) {
@@ -75,12 +81,13 @@ async function captureFrame(api, target, frame) {
   const viewport = captureViewport(before);
   const clipped = visibleRegion(before.selection ?? selection, viewport);
   const clip = screenshotClip(before, viewport, { fullPage, clipped });
-  if (fullPage) await verifyFullPageLayout(send, before);
+  const layout = await send('Page.getLayoutMetrics');
+  if (fullPage) verifyFullPageLayout(layout, before);
   verify();
   const format = fullPage ? 'png' : 'jpeg';
-  const { data } = await send('Page.captureScreenshot', screenshotOptions(format, clip, fullPage));
+  const { data } = await send('Page.captureScreenshot', screenshotOptions(format, deviceClip(clip, layout), fullPage));
   verify();
-  if (fullPage) await verifyFullPageLayout(send, before);
+  if (fullPage) verifyFullPageLayout(await send('Page.getLayoutMetrics'), before);
   const { picture: finalPicture, ...after } = await mask('finish');
   const pointer = readPointer ? visiblePointer(await readPointer(), after) : undefined;
   verify();

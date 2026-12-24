@@ -11,7 +11,9 @@ const geometry = {
   rects: [[12, 27, 1, 2], [91, 61, 3, 4]],
 };
 
-function fixture(onCapture = () => {}, onMask = () => geometry, layout) {
+const unzoomed = () => ({ cssVisualViewport: { zoom: 1 } });
+
+function fixture(onCapture = () => {}, onMask = () => geometry, layout = unzoomed) {
   const listeners = new Set();
   const calls = [];
   const api = {
@@ -77,7 +79,7 @@ test('regional capture clamps CSS bounds and encodes only the already masked cro
   t.after(() => session.close());
   const image = await session.frame();
 
-  assert.deepEqual(calls[0], { method: 'Page.captureScreenshot', params: {
+  assert.deepEqual(calls[1], { method: 'Page.captureScreenshot', params: {
     format: 'jpeg', quality: 68, fromSurface: true, captureBeyondViewport: false,
     clip: { x: 5, y: 45, width: 100, height: 80, scale: 1 },
   } });
@@ -102,7 +104,7 @@ test('a small region of a wide viewport keeps native pixels and a large one is s
   const session = await openTabCapture(api, { ...scope, region: { x: 100, y: 100, width: 300, height: 200 } });
   const zoomed = await session.frame();
   await session.close();
-  assert.equal(calls[0].params.clip.scale, 1, 'request the viewport at native resolution for a small region');
+  assert.equal(calls[1].params.clip.scale, 1, 'request the viewport at native resolution for a small region');
   assert.deepEqual([zoomed.width, zoomed.height, zoomed.regionsMasked], [300, 200, 1]);
   assert.deepEqual(operations[0].bounds, [100, 100, 300, 200, 0, 0, 300, 200]);
   assert.deepEqual(operations[1].bounds, [46, 46, 28, 18]);
@@ -303,7 +305,6 @@ test('a full-page frame rejects geometry disagreement and mask movement before r
     ['cssVisualViewport', { offsetX: 1 }],
     ['cssVisualViewport', { offsetY: 1 }],
     ['cssVisualViewport', { scale: 2 }],
-    ['cssVisualViewport', { zoom: 2 }],
   ]) {
     layout = { ...fullLayout, [field]: change && { ...fullLayout[field], ...change } };
     await assert.rejects(session.frame(), /reported different full-page geometry/,
@@ -314,6 +315,36 @@ test('a full-page frame rejects geometry disagreement and mask movement before r
   layout = fullLayout;
   await assert.rejects(session.frame(), /page shifted during capture/);
   assert.deepEqual(operations, []);
+});
+
+test('a zoomed page is requested in device pixels and measured in CSS pixels', async (t) => {
+  const { operations } = fakeGraphics(t);
+  const { api, calls } = fixture(undefined, undefined, () => ({ cssVisualViewport: { zoom: 1.25 } }));
+  const session = await openTabCapture(api, scope);
+  t.after(() => session.close());
+
+  const image = await session.frame();
+  assert.deepEqual(calls[1].params.clip, { x: 6.25, y: 56.25, width: 125, height: 100, scale: 1 });
+  assert.deepEqual(image.viewport, { width: 100, height: 80 });
+  assert.deepEqual(operations[1].bounds, [20, 50, 10, 12], 'masks follow the CSS size of the page');
+});
+
+test('a full-page frame of a zoomed page allows one pixel of rounding', async (t) => {
+  const { operations } = fakeGraphics(t, { width: 110, height: 264 });
+  const zoomed = { ...fullLayout.cssVisualViewport, zoom: 1.1, clientWidth: 100.6, clientHeight: 80.4 };
+  const layout = { ...fullLayout, cssContentSize: { x: 0, y: 0, width: 99, height: 239 }, cssVisualViewport: zoomed };
+  const page = { ...fullGeometry, pixelRatio: 1.1, width: 100.6, height: 80.4 };
+  let current = layout;
+  const { api, calls } = fixture(undefined, () => page, () => current);
+  const session = await openTabCapture(api, { ...scope, fullPage: true });
+  t.after(() => session.close());
+
+  await session.frame();
+  const { x, y, width, height, scale } = calls[1].params.clip;
+  assert.deepEqual([x, y, Math.round(width), Math.round(height), scale], [0, 0, 110, 264, 1]);
+  assert.deepEqual(operations.map(({ type }) => type), ['draw', 'mask', 'encode', 'close']);
+  current = { ...layout, cssContentSize: { ...layout.cssContentSize, height: 238 } };
+  await assert.rejects(session.frame(), /reported different full-page geometry/);
 });
 
 test('a full-page capture rejects a scroll change across debugger attachment and detachment', async (t) => {
@@ -599,8 +630,9 @@ test('a clip shares its debugger with a screenshot and serializes their frame pr
   const first = clip.frame(scope.documentId, () => gate.promise);
   const second = shot.frame();
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(calls.length, 1);
+  const methods = ['Page.getLayoutMetrics', 'Page.captureScreenshot'];
+  assert.deepEqual(calls.map(({ method }) => method), methods);
   gate.resolve();
   await Promise.all([first, second]);
-  assert.equal(calls.length, 2);
+  assert.deepEqual(calls.map(({ method }) => method), [...methods, ...methods]);
 });
