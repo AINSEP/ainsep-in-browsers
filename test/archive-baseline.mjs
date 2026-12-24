@@ -57,6 +57,8 @@ const sharedAdditions = [
   'core/controller/selectors.js',
   'core/controller/sessions.js',
   'core/controller/sites.js',
+  // Added for text searches across frames.
+  'core/controller/text-probe.js',
   // Added for uploads from local paths and screenshots.
   'core/controller/upload-sources.js',
   // Added for reusable file artifacts.

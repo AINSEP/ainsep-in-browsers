@@ -446,17 +446,18 @@ export function operateOnDocument(operation) {
     const matches = [];
     const seen = new Set();
     const term = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu');
+    const full = () => matches.length === limit;
     const append = (value, ref) => {
       const index = value.search(term);
-      if (index < 0) return;
+      if (index < 0) return false;
       const start = Math.max(0, index - 40);
       const excerpt = value.slice(start, start + 240).trim();
-      if (seen.has(excerpt)) return;
+      if (seen.has(excerpt) || full()) return true;
       seen.add(excerpt);
       matches.push({ text: excerpt, ...(ref ? { ref } : {}) });
+      return true;
     };
 
-    const full = () => matches.length === limit;
     const omitted = scanRefMatches(append, full, root) || scanTextMatches({ append, full, root, queryLength: query.length });
     return { matches, omitted };
   }
@@ -471,24 +472,90 @@ export function operateOnDocument(operation) {
     return false;
   }
 
+  // Ruby, tables and controls keep their own text. Other inline boxes continue the text around them.
+  function continuesLine(el) {
+    // Matches inline, inline-block, inline-flex and inline-grid, and slots or wrappers without a box of their own.
+    return /^(?:inline(?!-table)|contents)/.test(getComputedStyle(el).display)
+      && !el.matches('button, summary, select, option, textarea');
+  }
+
+  function textFlow(node) {
+    let el = composedParent(node);
+    while (el && continuesLine(el)) el = composedParent(el);
+    return el;
+  }
+
+  // Collects the pieces of each line of text, however many inline elements split it, and reports each finished line.
+  function textLines(report) {
+    let line;
+    function finish() {
+      const done = line;
+      line = undefined;
+      if (done) report(done);
+    }
+    return {
+      finish,
+      add(node, text) {
+        const flow = textFlow(node);
+        if (line?.flow !== flow) finish();
+        line ??= { flow, node, parts: [] };
+        line.parts.push(text);
+      },
+      // An empty block still separates the text before and after it. An element without boxes is not rendered.
+      enter(el) {
+        if (line && !continuesLine(el) && el.getClientRects().length) finish();
+      },
+      space() {
+        line?.parts.push(' ');
+      },
+    };
+  }
+
   function scanTextMatches({ append, full, root, queryLength }) {
     // Include enough of each node to search for a long query while keeping wait probes bounded.
     const scanLength = Math.max(1800, queryLength);
+    const lines = textLines(({ parts }) => {
+      // Joined numbers, such as a row of page links, can read as one private number, so try each piece first.
+      const found = parts.filter((part) => append(treeCompact(part)));
+      // Join without a space because "#<b>1</b>" reads as "#1".
+      if (!found.length && parts.length > 1) append(treeCompact(parts.join('')));
+    });
     let omitted = false;
     let visited = 0;
     let textNodes = 0;
     for (const { node } of walkTree(root)) {
+      const text = node.nodeType === 3; // Text nodes have node type 3.
       // Repeated wait probes must yield quickly even when the requested text is absent.
-      if (++visited > 12_000) return true;
-      if (node.nodeType !== 3) continue;
-      if (++textNodes > 1800) return true;
-      if (!readableText(node)) continue;
-      const raw = node.nodeValue;
-      omitted ||= raw.length > scanLength;
-      append(clean(raw.slice(0, scanLength + 80), scanLength));
+      if (++visited > 12_000 || (text && ++textNodes > 1800)) {
+        omitted = true;
+        break;
+      }
+      if (text) omitted = scanTextNode(node, lines, scanLength) || omitted;
+      else if (node.nodeType === 1) scanElement(node, lines);
       if (full()) return true;
     }
-    return omitted;
+    lines.finish();
+    return omitted || full();
+  }
+
+  function scanTextNode(node, lines, scanLength) {
+    if (!readableText(node)) return false;
+    const raw = node.nodeValue;
+    if (raw.length <= scanLength) {
+      lines.add(node, raw);
+      return false;
+    }
+    // The end of a cut node does not touch the text that follows it, so it cannot join a line.
+    lines.finish();
+    // Read past the cut so a private value that crosses it is masked as a whole.
+    lines.add(node, clean(raw.slice(0, scanLength + 80), scanLength));
+    lines.finish();
+    return true;
+  }
+
+  function scanElement(el, lines) {
+    if (el.localName === 'br') lines.space();
+    else lines.enter(el);
   }
 
   function isPointerBoundary(el, includeOpen = true) {
@@ -670,11 +737,23 @@ export function operateOnDocument(operation) {
 
   function findText() {
     if (operation.kind === 'wait-probe' && operation.ref) return waitForRef();
+    if (operation.embedded && undisplayedFrame()) return { matched: false, omitted: false };
     const query = String(operation.query ?? '').trim().replace(/\s+/g, ' ');
     if (!query) return { error: 'Provide a literal search term.' };
     const result = textMatches(query, operation.kind === 'wait-probe' ? 1 : 10);
     if (operation.kind === 'wait-probe') return { matched: result.matches.length > 0, omitted: !result.matches.length && result.omitted };
     return { title: clean(document.title), ...result };
+  }
+
+  // Text in a collapsed or hidden frame is not on the page. Only a same-origin frame can read its owner's style.
+  function undisplayedFrame() {
+    if (!window.innerWidth || !window.innerHeight) return true;
+    /** @type {Window} */
+    let view = window;
+    for (; view.frameElement; view = view.parent) {
+      if (!visible(view.frameElement)) return true;
+    }
+    return false;
   }
 
   const searchSynonyms = [
@@ -798,7 +877,7 @@ export function operateOnDocument(operation) {
   }
 
   function patternMatches(term, root) {
-    const scan = { term, found: [], named: [], line: undefined };
+    const scan = { term, found: [], named: [], lines: textLines((line) => patternLine(line, scan)) };
     let visited = 0;
     let textNodes = 0;
     let omitted = false;
@@ -812,45 +891,28 @@ export function operateOnDocument(operation) {
       if (text) patternText(node, scan);
       else if (node.nodeType === 1) patternElement(node, scan);
     }
-    endPatternLine(scan);
+    scan.lines.finish();
     return { matches: scan.found.slice(0, searchResults), omitted: omitted || scan.found.length > searchResults };
   }
 
-  // Text split by inline elements is one line, as in the page tree, so a pattern can match across the pieces.
   function patternText(node, scan) {
-    const text = readableText(node) && treeCompact(node.nodeValue);
-    if (!text) return;
-    const flow = textFlow(node);
-    if (scan.line?.flow === flow) {
-      scan.line.text += ' ' + text;
-      return;
-    }
-    endPatternLine(scan);
-    scan.line = { flow, node, text };
+    if (readableText(node)) scan.lines.add(node, node.nodeValue);
   }
 
-  function textFlow(node) {
-    let el = composedParent(node);
-    while (el && treePhrasing.has(el.localName)) el = composedParent(el);
-    return el;
-  }
-
-  function endPatternLine(scan) {
-    const { line } = scan;
-    scan.line = undefined;
-    if (!line) return;
-    // Compact again so a private number split across inline elements is masked as a whole.
-    const text = treeCompact(line.text);
-    const excerpt = matchExcerpt(text, scan.term);
+  function patternLine({ node, parts }, scan) {
+    // Compact the whole line so a private number split across inline elements is masked as a whole.
+    const text = treeCompact(parts.join(''));
+    const excerpt = text && matchExcerpt(text, scan.term);
     // A matching heading, link or button already reports the text it is named by.
-    const reported = scan.named.some(({ el, name }) => name.includes(text) && containsComposed(el, line.node));
+    const reported = scan.named.some(({ el, name }) => name.includes(text) && containsComposed(el, node));
     if (!excerpt || reported) return;
-    const parent = composedParent(line.node);
+    const parent = composedParent(node);
     scan.found.push({ text: excerpt, context: patternContext(parent, parent) });
   }
 
   function patternElement(el, scan) {
-    if (!treePhrasing.has(el.localName)) endPatternLine(scan);
+    if (el.localName === 'br') scan.lines.finish();
+    else scan.lines.enter(el);
     const role = treeRole(el);
     const name = treeCompact(treeName(el, treeContentRoles.has(role)).text);
     if (!name || !scan.term.test(name)) return;

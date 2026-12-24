@@ -65,7 +65,7 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_resize` | Resize the browser window that holds the shared tab |
 | `browser_dialog` | Chrome watches JavaScript alerts, confirms, prompts and beforeunload dialogs and can accept or dismiss them. Firefox requires browser interaction |
 | `browser_diagnostics` | Take a short sample of same-origin console and network counts. Optional detail includes timing and HTTP status. Chrome can also include source positions |
-| `browser_verify` | Check visible text or a referenced control's current state |
+| `browser_verify` | Check visible text in the main document and every readable frame, or a referenced control's current state |
 | `browser_page_metrics` | Read aggregate page timings and resource categories |
 | `browser_pdf` | Print the shared page to PDF. Chrome saves to downloads and Firefox opens its save dialog |
 | `browser_download` | Save a file from an exact HTTP(S) URL. Use `startOnly` to receive a download ID for a subsequent `download_complete` wait |
