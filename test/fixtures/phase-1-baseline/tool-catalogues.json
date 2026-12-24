@@ -264,7 +264,7 @@
     },
     {
       "name": "browser_type",
-      "description": "Replace the contents of one text field by current ref or CSS selector. Sensitive fields require manual entry. This tool never presses Enter.",
+      "description": "Replace the contents of one text field or rich-text editor by current ref or CSS selector. Set append to add to the end instead. Sensitive fields require manual entry. This tool never presses Enter.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -283,6 +283,9 @@
           },
           "text": {
             "type": "string"
+          },
+          "append": {
+            "type": "boolean"
           }
         },
         "required": ["tabId", "text"],
@@ -2147,7 +2150,7 @@
     },
     {
       "name": "browser_type",
-      "description": "Replace the contents of one text field by current ref or CSS selector. Sensitive fields require manual entry. This tool never presses Enter.",
+      "description": "Replace the contents of one text field or rich-text editor by current ref or CSS selector. Set append to add to the end instead. Sensitive fields require manual entry. This tool never presses Enter.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2166,6 +2169,9 @@
           },
           "text": {
             "type": "string"
+          },
+          "append": {
+            "type": "boolean"
           }
         },
         "required": ["tabId", "text"],
