@@ -131,13 +131,13 @@ export const tools = [
   },
   {
     name: 'browser_click',
-    description: 'Click one element by current ref or CSS selector. Set gesture to click, double, or right to use the native Chrome pointer. A download that starts promptly after the click is reported with its completed path and size, or with a downloadId for browser_wait when the outcome is uncertain.',
+    description: 'Click one element by current ref or CSS selector. Set gesture to click, double, or right to use the native Chrome pointer. A download that starts promptly after the click is reported with its completed path and size, or with a downloadId for browser_wait when the outcome is uncertain. The receipt lists what changed on the page, with refs for new or changed controls, and says None when nothing did.',
     inputSchema: body({ tabId, ref, selector, gesture: choice('click', 'double', 'right') }, ['tabId']),
     annotations: annotations(false),
   },
   {
     name: 'browser_type',
-    description: 'Replace the contents of one text field or rich-text editor by current ref or CSS selector. Set append to add to the end instead. Sensitive fields require manual entry. This tool never presses Enter.',
+    description: 'Replace the contents of one text field or rich-text editor by current ref or CSS selector. Set append to add to the end instead. Sensitive fields require manual entry. This tool never presses Enter. The receipt lists what changed on the page, such as suggestions or a validation error, with refs for new or changed controls.',
     inputSchema: body({ tabId, ref, selector, text: { type: 'string' }, append: { type: 'boolean' } }, ['tabId', 'text']),
     annotations: annotations(false),
   },

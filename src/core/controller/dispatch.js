@@ -3,6 +3,7 @@ import { validateCall } from '../../protocol/tools.js';
 import { safeUrl } from '../urls.js';
 import { act, changeTab, history, navigate, scroll } from './actions.js';
 import { manageArtifact } from './artifacts.js';
+import { withActionChanges } from './action-changes.js';
 import { noteAgentStep } from './agent-steps.js';
 import { withAgentGlowActivity } from './agent-glow.js';
 import { annotateTabFailure, batch, fillFields, fillForm } from './composite.js';
@@ -216,16 +217,20 @@ async function dispatchOnPage(context, owner, request) {
 
 async function dispatchTargetedTool(context, owner, request) {
   const { name, input } = request;
-  if (!input.selector || name === 'browser_wait') return dispatchTabTool(context, owner, request);
+  if (!input.selector || name === 'browser_wait') return dispatchWatched(context, owner, request);
   const match = await resolveSelector(context, owner, request);
   noteAgentStep(context, owner, { name, input: { ...input, ref: match.ref } });
   if (name === 'browser_find') {
     return { tabId: input.tabId, matches: [match], best: match, untrustedPageContent: true, omitted: false };
   }
-  return dispatchTabTool(context, owner, {
+  return dispatchWatched(context, owner, {
     ...request,
     input: { ...input, ref: match.ref, ...(match.frameId && { selectorFrame: match.frameId }) },
   });
+}
+
+function dispatchWatched(context, owner, request) {
+  return withActionChanges(context, owner, { request, run: () => dispatchTabTool(context, owner, request) });
 }
 
 function claimTab({ dialogs, busy }, input) {

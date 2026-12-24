@@ -15,7 +15,11 @@ async function hiddenInput({ mcp, openFixture, panel, waitFor }, state) {
   const hidden = () => page.evaluate("document.visibilityState === 'hidden'");
   await waitFor(hidden, `the ${state} page to be hidden`);
   await page.evaluate(`void (document.body.style.height = '3000px',
-    addEventListener('mousemove', () => { document.documentElement.dataset.moved = 'yes'; }))`);
+    addEventListener('mousemove', () => { document.documentElement.dataset.moved = 'yes'; }),
+    globalThis.inputEvents = [],
+    ['wheel', 'scroll', 'scrollend', 'visibilitychange'].forEach((type) => document.addEventListener(type, () => {
+      inputEvents.push(type + ' ' + document.visibilityState + ' ' + Math.round(performance.now()));
+    }, { passive: true })))`);
   // The console log keeps the debugger attached, so the input itself has to end the focus emulation.
   await mcp.call('browser_console', { tabId });
   const hover = await mcp.call('browser_mouse', { tabId, action: 'hover', point });
@@ -24,14 +28,17 @@ async function hiddenInput({ mcp, openFixture, panel, waitFor }, state) {
     () => page.evaluate("document.documentElement.dataset.moved === 'yes'"),
     `a hover in the ${state} page`,
   );
+  // Chrome rests a page that has been hidden for a while, and it then takes longer to start scrolling.
+  await new Promise((resolve) => setTimeout(resolve, 2000));
   const scroll = await mcp.call('browser_mouse', { tabId, action: 'scroll', point, direction: 'down', pixels: 300 });
   assert.equal(scroll.dispatched, true);
   let position;
   await waitFor(async () => {
     position = await page.evaluate('scrollY');
     return position === 300;
-  }, `the ${state} page to scroll`).catch((error) => {
-    throw new Error(`The ${state} page stayed at ${position}.`, { cause: error });
+  }, `the ${state} page to scroll`).catch(async (error) => {
+    const events = await page.evaluate("inputEvents.join(', ')");
+    throw new Error(`The ${state} page stayed at ${position}. Its events were: ${events}.`, { cause: error });
   });
   await waitFor(hidden, `the ${state} page to be hidden again after the input`);
 }

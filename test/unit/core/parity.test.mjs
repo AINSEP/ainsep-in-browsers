@@ -216,7 +216,7 @@ test('trusted key input inspects, approves, and rechecks the focused snapshot re
   assert.equal(keyboardCalls, 0);
   controller.finishApproval(review.id, true);
   assert.equal((await press).dispatched, true);
-  assert.deepEqual(operations.map(({ kind }) => kind), ['snapshot', 'inspect', 'key-focus', 'key-verify']);
+  assert.deepEqual(operations.map(({ kind }) => kind), ['snapshot', 'change-start', 'inspect', 'key-focus', 'key-verify']);
 });
 
 test('new tool schemas reject unreviewed coordinate, keyboard and form combinations', () => {

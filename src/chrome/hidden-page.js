@@ -1,9 +1,8 @@
-import { keepDrawing, pageHidden } from '../core/page/visibility.js';
+import { pageHidden, scrollEnded, watchScroll } from '../core/page/visibility.js';
 
-// Chrome answers a wheel before it scrolls. In a minimized window the scroll came after the next drawing, but within 300 ms.
-const scrollMs = 300;
-// An emulated page draws many times a second, so a longer wait means that it does not draw at all.
-const drawLimitMs = 1000;
+// A page that was hidden for a while can take longer than a few drawings to start scrolling. This limit is for a wheel
+// that scrolls nothing here, for example at the end of the page or over an embedded frame.
+const scrollLimitMs = 2000;
 
 async function isHidden(api, tabId) {
   try {
@@ -24,19 +23,21 @@ export function hiddenPageInput(api, tabId) {
     emulated = true;
     await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   }
-  // Chrome scrolls outside the page's own thread, and the page learns its new position at a later drawing. A page that
-  // stops drawing first keeps its old position.
-  async function settle() {
+  async function runInHiddenPage(func, args = []) {
     if (!emulated) return;
     try {
-      await api.scripting.executeScript({ target: { tabId }, func: keepDrawing, args: [scrollMs, drawLimitMs] });
+      await api.scripting.executeScript({ target: { tabId }, func, args });
     } catch {
-      // The scroll was sent, even if the page has gone since.
+      // The input does not depend on this script, and the page can go away at any point.
     }
   }
+  // Chrome answers a wheel before it scrolls, and the page learns its new position at a later drawing. A page that stops
+  // drawing first keeps its old position, so wait until the page itself reports the end of the scroll.
+  const expectScroll = () => runInHiddenPage(watchScroll);
+  const settle = () => runInHiddenPage(scrollEnded, [scrollLimitMs]);
   // Detaching ends the emulation. Another lease can keep the debugger attached, so turn it off for that lease.
   function restore({ send, shared }) {
     return emulated && shared ? send('Emulation.setFocusEmulationEnabled', { enabled: false }) : undefined;
   }
-  return { prepare, settle, restore };
+  return { prepare, expectScroll, settle, restore };
 }
