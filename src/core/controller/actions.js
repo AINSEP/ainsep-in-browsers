@@ -5,7 +5,7 @@ import { ask } from './approvals.js';
 import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
 import { getShared, record, release, tabChanged } from './sessions.js';
 import { shareLoadedTab, unsharedTabReceipt } from './sites.js';
-import { uploadFiles } from './upload-sources.js';
+import { chooserUpload, uploadFiles } from './upload-sources.js';
 
 export const actionNames = Object.freeze({
   browser_click: 'click',
@@ -18,7 +18,7 @@ export const actionNames = Object.freeze({
 
 export async function act(context, owner, toolCall) {
   const { input: args, signal } = toolCall;
-  const { browser, dialogs } = context;
+  const { browser, dialogs, nativeInput } = context;
   const { tabId, ref } = args;
   const { state, url } = await getShared(context, owner, tabId);
   const resolved = await resolveAction(context, owner, { state, toolCall });
@@ -26,11 +26,14 @@ export async function act(context, owner, toolCall) {
   const frame = entry.embedded ? await frameScope(context, owner, { tabId, target: entry }) : undefined;
   const request = actionRequest(resolved, ref, args);
   const target = await browser.runInPage(tabId, entry.documentId, { ...request, kind: 'inspect' });
+  if (args.chooser && !nativeInput?.upload)
+    throw new Error('This browser cannot attach files through a page control. Upload to the file input directly.');
   const description = describeAction(resolved, target, args);
   if (!(await ask(context, { owner, tabId, origin: entry.origin, description, preview, signal })))
     throw new Error('Action declined, cancelled, or timed out.');
   const current = await getShared(context, owner, tabId);
   checkApprovedAction(current, state, { ...resolved, args, signal });
+  if (args.chooser) return chooserUpload(context, owner, { tabId, ref, entry, target, files, signal });
   let requireLocalPoint;
   if (frame) {
     await frame.check();
@@ -93,8 +96,16 @@ async function resolveAction(context, owner, { state, toolCall }) {
 
 /** @param {Pick<ResolvedAction, 'entry' | 'action' | 'files'>} resolved */
 function actionRequest({ entry, action, files }, ref, args) {
-  const request = { origin: entry.origin, action, ref, label: args.label, key: args.key, checked: args.checked };
-  if (files) request.files = files.map(({ name, mimeType }) => ({ name, mimeType }));
+  const request = {
+    origin: entry.origin,
+    action,
+    ref,
+    label: args.label,
+    key: args.key,
+    checked: args.checked,
+    ...(args.chooser && { chooser: true }),
+    ...(files && { files: files.map(({ name, mimeType }) => ({ name, mimeType })) }),
+  };
   return request;
 }
 

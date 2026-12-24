@@ -17,6 +17,8 @@ export function operateOnDocument(operation) {
     '[role=menuitem], [role=menuitemcheckbox], [role=switch], [role=listbox], [role=option], [role=tab], [role=textbox]',
   ].join(', ');
   const documentRoot = document.body ?? document.documentElement;
+  // The debugger tags the input that a page control's file chooser belongs to.
+  const chooserAttribute = 'data-ainsep-file-chooser';
   // A page tree read gives references to the elements that the action tools can target.
   const treeActionable = 'a[href], area[href], button, input:not([type=hidden]), textarea, select, summary, [contenteditable=true], [contenteditable=""], [contenteditable=plaintext-only], [draggable=true], [tabindex]:not([tabindex="-1"]), [onclick], [role~="button"], [role~="link"], [role~="checkbox"], [role~="radio"], [role~="menuitem"], [role~="menuitemcheckbox"], [role~="menuitemradio"], [role~="switch"], [role~="listbox"], [role~="option"], [role~="tab"], [role~="textbox"], [role~="searchbox"], [role~="combobox"], [role~="slider"], [role~="spinbutton"], [role~="treeitem"]';
   const treeNativeControls = 'a[href], button, select, textarea, summary';
@@ -1623,7 +1625,8 @@ export function operateOnDocument(operation) {
   }
 
   function validateUpload(el) {
-    if (operation.action !== 'upload') return;
+    // A chooser request names the control. Its files are validated against the input that the chooser belongs to.
+    if (operation.action !== 'upload' || operation.chooser) return;
     if (!(el instanceof HTMLInputElement) || el.type !== 'file'
       || !operation.files?.length || (operation.files.length > 1 && !el.multiple)) {
       return 'Choose a file input that accepts this number of files.';
@@ -1891,6 +1894,25 @@ export function operateOnDocument(operation) {
       dispatched: true,
       observed: el.files?.length === data.files.length ? 'The file input reflects the selected attachments.' : 'The page changed the file input after attachment.',
     };
+  }
+
+  function chooserUpload() {
+    const el = chooserTarget();
+    // The chooser belongs to another document, or to an input that the page never inserted.
+    if (!el) return { unclaimed: true };
+    // The adapter inserted this input only so that this operation could reach it.
+    if (operation.detached) el.remove();
+    const error = validateUpload(el);
+    if (error) return { error };
+    return uploadFiles(el);
+  }
+
+  function chooserTarget() {
+    for (const { node } of walkTree(documentRoot, true)) {
+      if (node.nodeType !== 1 || node.getAttribute(chooserAttribute) !== operation.chooserToken) continue;
+      node.removeAttribute(chooserAttribute);
+      return node;
+    }
   }
 
   function treeCompact(text) {
@@ -2200,6 +2222,7 @@ export function operateOnDocument(operation) {
     ['snapshot', snapshot],
     ['scroll-inspect', scroll],
     ['scroll', scroll],
+    ['upload-chooser', chooserUpload],
   ]);
   return (handlers.get(operation.kind) ?? act)();
 }

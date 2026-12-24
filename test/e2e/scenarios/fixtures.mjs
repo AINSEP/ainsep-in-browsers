@@ -195,6 +195,9 @@ const toolInput = `<title>Tool input fixture</title><h1>Fixture input controls</
   <p><label>Updates <input type="checkbox" id="updates"></label></p>
   <p><label>Text entry <input id="entry"></label></p>
   <p><label>Fixture upload <input type="file"></label></p>
+  <p><button id="choose" type="button">Fixture chooser</button> <output id="chosen">none</output>
+    <input id="chooser-input" type="file" hidden></p>
+  <p><button id="choose-detached" type="button">Detached chooser</button> <output id="chosen-detached">none</output></p>
   <button id="press" type="button">Dispatch key</button><output id="pressed"></output>
   <button id="target" type="button">Pointer target</button><output id="clicks">0</output>
   <p><button draggable="true" id="drag" type="button">Drag source</button>
@@ -208,6 +211,22 @@ const toolInput = `<title>Tool input fixture</title><h1>Fixture input controls</
     document.querySelector('#drop').ondrop = event => {
       event.preventDefault();
       document.querySelector('#dropped').value = event.dataTransfer.getData('text/plain');
+    };
+    const watchChooser = (field, output) => {
+      field.oninput = () => { output.dataset.input = 'yes'; };
+      field.onchange = async () => {
+        output.dataset.change = 'yes';
+        output.dataset.connected = field.isConnected;
+        output.textContent = field.files[0].name + ':' + await field.files[0].text();
+      };
+    };
+    watchChooser(document.querySelector('#chooser-input'), document.querySelector('#chosen'));
+    document.querySelector('#choose').onclick = () => document.querySelector('#chooser-input').click();
+    document.querySelector('#choose-detached').onclick = () => {
+      const field = document.createElement('input');
+      field.type = 'file';
+      watchChooser(field, document.querySelector('#chosen-detached'));
+      field.click();
     };
   </script>`;
 

@@ -263,6 +263,7 @@ class PageElement {
   }
 
   getAttribute(name) { return this.attrs[name] ?? null; }
+  removeAttribute(name) { delete this.attrs[name]; }
   getClientRects() { return [{ width: 10, height: 10 }]; }
 
   closest(selector) {
@@ -1086,6 +1087,41 @@ test('uploads enforce file count and accept rules before dispatching input and c
   assert.deepEqual(operate('act', { ...request, files, signature }), {
     dispatched: true, observed: 'The page changed the file input after attachment.',
   }, 'detects a change listener clearing the attached files');
+});
+
+test('a chooser upload fills the tagged input with the direct upload rules', (t) => {
+  const button = new PageInput('button', { 'aria-label': 'Choose' });
+  const first = new PageInput('file', { 'aria-label': 'Other' });
+  const second = new PageInput('file', { 'aria-label': 'Attachment' });
+  first.accept = '';
+  second.accept = '.txt';
+  const operate = inputPage(t, ['plain text', button, first, second], button);
+  class DataTransfer {
+    files = [];
+    items = { add: (file) => { this.files.push(file); } };
+  }
+  globals(t, { DataTransfer });
+  const events = [];
+  second.dispatchEvent = (event) => { events.push(event.type); return true; };
+  second.remove = () => { events.push('remove'); };
+  const files = [{ name: 'note.txt', mimeType: 'text/plain', data: 'aGk=' }];
+  const request = { action: 'upload', files };
+  const ref = snapshotRefs(operate).Choose;
+  assert.equal(operate('inspect', { ...request, ref, chooser: true }).error, undefined, 'a chooser names a control');
+  assert.match(operate('inspect', { ...request, ref }).error, /Choose a file input/, 'a direct upload needs an input');
+  const fill = (extra) => operate('upload-chooser', { ...request, chooserToken: 'token', ...extra });
+  assert.deepEqual(fill(), { unclaimed: true }, 'no input holds the token yet');
+  second.attrs['data-ainsep-file-chooser'] = 'token';
+  assert.deepEqual(fill(), { dispatched: true, observed: 'The file input reflects the selected attachments.' });
+  assert.deepEqual(events, ['input', 'change']);
+  assert.equal(second.getAttribute('data-ainsep-file-chooser'), null, 'the tag is removed');
+  assert.equal(first.files, undefined, 'another input keeps its state');
+  events.length = 0;
+  second.attrs['data-ainsep-file-chooser'] = 'token';
+  assert.equal(fill({ detached: true }).dispatched, true);
+  assert.deepEqual(events, ['remove', 'input', 'change'], 'an inserted input is taken out before it is filled');
+  second.attrs['data-ainsep-file-chooser'] = 'token';
+  assert.match(fill({ files: [{ ...files[0], name: 'note.png', mimeType: 'image/png' }] }).error, /selected file types/);
 });
 
 test('select actions dispatch the unique enabled option and report the live selection', (t) => {
