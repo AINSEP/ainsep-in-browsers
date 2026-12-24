@@ -1,7 +1,9 @@
 import { maxAttachmentBytes } from '../../protocol/limits.js';
 import { artifactFile, requireUsableArtifact } from '../file-export.js';
 import { withAgentGlowHidden } from './agent-glow.js';
-import { documentScope } from './scopes.js';
+import { documentLifetime, pointerDialogOpening } from './native-tools.js';
+import { documentScope, frameScope, mapPoint } from './scopes.js';
+import { record } from './sessions.js';
 
 /**
  * Resolves the files for one upload from its single source: sidebar attachments or session artifacts, local
@@ -42,6 +44,53 @@ function base64Bytes(data) {
 
 function currentFile({ state, artifacts, owner }, id) {
   return state.files.get(id) ?? artifacts.get(owner, id);
+}
+
+/**
+ * Clicks the approved visible control and lets Chrome name the file chooser's input. The page operation then
+ * validates that input with the same attachment rules as a direct upload and fires its input and change events.
+ */
+export async function chooserUpload(context, owner, { tabId, ref, entry, target, files, signal }) {
+  const { browser, nativeInput, dialogs } = context;
+  const scope = await documentScope(context, owner, tabId);
+  const frame = entry.embedded
+    ? await frameScope(context, owner, { tabId, target: entry, preparedScope: scope })
+    : undefined;
+  const result = await nativeInput.upload({
+    tabId,
+    origin: entry.origin,
+    embedded: Boolean(frame),
+    signal: documentLifetime(scope, signal),
+    check: frame ? () => frame.check(true) : scope.check,
+    start: (reveal) => chooserPoint(context, { tabId, ref, entry, target, frame, reveal }),
+    setFiles: ({ token, detached = false }) =>
+      browser.runInPage(tabId, entry.documentId, {
+        origin: entry.origin,
+        action: 'upload',
+        kind: 'upload-chooser',
+        chooserToken: token,
+        detached,
+        files,
+      }),
+    dialogOpening: pointerDialogOpening(dialogs, tabId),
+  });
+  if (!result.requiresDialog) record(context, `Attached files through a page control on ${entry.origin}.`);
+  return { tabId, action: 'upload', ...result };
+}
+
+async function chooserPoint(context, { tabId, ref, entry, target, frame, reveal }) {
+  const { browser } = context;
+  const local = await browser.runInPage(tabId, entry.documentId, {
+    origin: entry.origin,
+    action: 'upload',
+    ref,
+    kind: 'pointer-point',
+    signature: target.signature,
+    reveal,
+    frameLocal: Boolean(frame),
+    forAct: true,
+  });
+  return frame ? mapPoint(context, frame, local) : local;
 }
 
 function companionFiles(upload, paths) {

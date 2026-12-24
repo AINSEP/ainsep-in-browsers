@@ -1,5 +1,6 @@
 import { minNativeDragDistance } from '../protocol/limits.js';
 import { withDebugger } from './debugger-lease.js';
+import { chooserFrames, fillClickedChooser, quietly, watchFileChooser } from './file-chooser.js';
 import { dialogBeforeInput, inputGuard, raceNativeInput, validPoint } from './input-common.js';
 import { insertText, pressKeys } from './keyboard-input.js';
 import { wheel } from './wheel-input.js';
@@ -283,10 +284,39 @@ async function pointer(api, { tabId, signal, cancelSignal = signal, check, start
   });
 }
 
+async function upload(api, { tabId, signal, check, start, setFiles, dialogOpening, origin, embedded }) {
+  const guard = inputGuard(signal, check);
+  await guard();
+  return withDebugger(api, { tabId, signal, kind: 'operation' }, async (session) => {
+    const guarded = async () => {
+      session.check();
+      await guard();
+      session.check();
+    };
+    const resolvePoint = bindPointResolver(guarded);
+    const chooser = watchFileChooser(api.debugger.onEvent, { tabId, signal });
+    try {
+      await session.send('Page.enable');
+      const frames = await chooserFrames(session, { embedded, origin });
+      await session.send('Page.setInterceptFileChooserDialog', { enabled: true });
+      const receipt = await movePointer(session, {
+        resolvePoint, start, gesture: 'click', signal, dialogOpening, guard: guarded, drag: { pressed: false },
+      });
+      if (receipt.requiresDialog) return receipt;
+      return await fillClickedChooser(session, chooser, { frames, embedded, setFiles });
+    } finally {
+      chooser.close();
+      // Another lease may keep this debugger session attached, so give the page its native picker back.
+      await quietly(() => session.send('Page.setInterceptFileChooserDialog', { enabled: false }));
+    }
+  });
+}
+
 export function createInteractionDriver(api) {
   return {
     keyboard(args) { return keyboard(api, args); },
     pointer(args) { return pointer(api, args); },
+    upload(args) { return upload(api, args); },
     keys(args) { return pressKeys(api, args); },
     insertText(args) { return insertText(api, args); },
     wheel(args) { return wheel(api, args); },
