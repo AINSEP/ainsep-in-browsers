@@ -45,6 +45,9 @@ async function verifyRequest({ mcp, waitFor }, { page, tabId }, { url, frame }) 
       '[redacted]',
       'the sensitive header is redacted, not dropped',
     );
+    // Browsers can withhold Set-Cookie from extensions, so check it only where it is reported.
+    const cookie = readHeader(entry.responseHeaders, 'set-cookie');
+    if (cookie !== undefined) assert.equal(cookie, '[redacted]');
     assert.deepEqual(entry.requestBody.body, { note: 'trace-request', password: '[redacted]' });
     assert.deepEqual(
       entry.responseBody.body,
