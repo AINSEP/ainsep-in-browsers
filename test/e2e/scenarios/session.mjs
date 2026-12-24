@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { startChrome } from './chrome.mjs';
-import { setNamedProfile, waitForConnectedPanel } from './controls.mjs';
+import { observeConnection, setNamedProfile, waitForConnectedPanel } from './controls.mjs';
 import { startFirefox } from './firefox.mjs';
 import { startFixture } from './fixtures.mjs';
 import { startMcp } from './mcp.mjs';
@@ -29,6 +29,7 @@ async function connectBrowser(options) {
   const views = await adapters[browser](context, manifest);
   if (!scenario.withoutPanel) {
     views.panel = await views.openPanel();
+    await observeConnection(views.panel);
     if (views.profile) await setNamedProfile(views.panel, { profile: views.profile, waitFor: runtime.waitFor });
     await waitForConnectedPanel(views.panel, runtime.waitFor);
   }
