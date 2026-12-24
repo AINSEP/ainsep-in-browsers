@@ -127,6 +127,11 @@ test('uploads accept many sidebar file IDs and local paths', () => {
     fileIds: paths.map((_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`),
   };
   assert.equal(validateCall('browser_upload', ids), ids);
+  const drop = { ...input, drop: true };
+  assert.equal(validateCall('browser_upload', drop), drop);
+  assert.throws(() => validateCall('browser_upload', { ...drop, chooser: true }), {
+    message: 'Choose chooser or drop.',
+  });
 });
 
 test('keyboard input takes either keys or text, and repeat only with keys', () => {
