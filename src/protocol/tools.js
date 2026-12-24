@@ -17,7 +17,6 @@ const annotations = (readOnlyHint) => ({
 export const nativeHostName = 'com.ainsep.browser';
 // Bridge 13 adds sidebar chat, MCP client names and click navigation receipts.
 // Bridge 15 returns completed download and Chrome PDF paths and sizes.
-// Bridge 19 adds reusable file artifacts and their portable receipt IDs.
 export const bridgeVersion = 19;
 export const ainsepVersion = '0.7.0';
 // Leave room for screenshot metadata and the MCP envelope in the shared message budget.
