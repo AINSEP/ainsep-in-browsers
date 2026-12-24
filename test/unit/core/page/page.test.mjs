@@ -335,9 +335,14 @@ test('snapshot and ref reads report ARIA check states, native radios, and select
     'rejects an action on an ARIA checkbox without a reported state',
   );
   assert.deepEqual(
-    run('inspect', { ref: elements[0].ref, action: 'select', label: 'One' }),
+    run('inspect', { ref: elements[5].ref, action: 'select', label: 'Three' }),
     { error: 'Choose a unique option from a single-choice dropdown.' },
-    'rejects option selection against a non-select element',
+    'rejects an option that the dropdown does not have',
+  );
+  assert.deepEqual(
+    run('inspect', { ref: elements[5].ref, action: 'select', date: '2026-08-12' }),
+    { error: 'Choose a date field or a calendar.' },
+    'rejects a date for a native dropdown',
   );
 });
 

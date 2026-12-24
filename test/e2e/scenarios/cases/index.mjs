@@ -1,6 +1,7 @@
 import { coverageFiles } from './coverage-files.mjs';
 import { coverageInput } from './coverage-input.mjs';
 import { coverageTabs } from './coverage-tabs.mjs';
+import { hiddenTabInput } from './hidden-tab-input.mjs';
 import { idleIndicators } from './idle-indicators.mjs';
 import { orphanTabGroups } from './orphan-tab-groups.mjs';
 import { autoConnectCompanion } from './auto-connect-companion.mjs';
@@ -8,8 +9,10 @@ import { clickNavigation, sidebarAgentChat } from './sidebar-agent-chat.mjs';
 import { cancelledScript } from './cancelled-script.mjs';
 import { batchAndFormDeadlines } from './batch-and-form-deadlines.mjs';
 import { closedShadowRoot } from './closed-shadow-root.mjs';
+import { customPickers } from './custom-pickers.mjs';
 import { dialogsAndLeases } from './dialogs-and-leases.mjs';
 import { firefoxNativeReconnect } from './firefox-native-reconnect.mjs';
+import { foreignExtensionFrame } from './foreign-extension-frame.mjs';
 import { formFillDialog } from './form-fill-dialog.mjs';
 import { manualActionGuard } from './manual-action-guard.mjs';
 import { pageRecording } from './page-recording.mjs';
@@ -20,9 +23,11 @@ import { pageWideText } from './page-wide-text.mjs';
 
 import { backgroundSidebar } from './background-sidebar.mjs';
 import { browserSwitch } from './browser-switch.mjs';
+import { blankFrames } from './blank-frames.mjs';
 import { captureGeometry } from './capture-geometry.mjs';
 import { crossSiteNavigation } from './cross-site-navigation.mjs';
 import { failedNavigation } from './failed-navigation.mjs';
+import { leavePrompt } from './leave-prompt.mjs';
 import { loginHandoff } from './login-handoff.mjs';
 import { networkDetails } from './network-details.mjs';
 import { openAndClick } from './open-and-click.mjs';
@@ -49,6 +54,7 @@ export const scenarios = [
   clickNavigation,
   crossSiteNavigation,
   failedNavigation,
+  leavePrompt,
   pageActions,
   captureGeometry,
   zoomedScreenshots,
@@ -64,6 +70,7 @@ export const scenarios = [
   backgroundSidebar,
   ...parity,
   dialogsAndLeases,
+  foreignExtensionFrame,
   batchAndFormDeadlines,
   cancelledScript,
   formFillDialog,
@@ -72,6 +79,7 @@ export const scenarios = [
   firefoxNativeReconnect,
   closedShadowRoot,
   partlyCoveredControls,
+  customPickers,
   staleElementIdentity,
   coverageFiles,
   coverageInput,
@@ -81,5 +89,7 @@ export const scenarios = [
   extendedWaits,
   openStreams,
   sessionWindow,
+  hiddenTabInput,
   pageWideText,
+  blankFrames,
 ];

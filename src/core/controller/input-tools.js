@@ -1,6 +1,7 @@
 import { parseKeyboardKeys } from '../../protocol/keyboard.js';
+import { frameChain } from '../frame-chain.js';
+import { frameSite } from '../frame-site.js';
 import { activeFrame } from '../scoped-document.js';
-import { webUrl } from '../urls.js';
 import { ask } from './approvals.js';
 import { cancellation, documentLifetime, pointerDialogOpening } from './native-tools.js';
 import { assertNoObservedDialog, documentScope } from './scopes.js';
@@ -27,9 +28,9 @@ async function focusedDocument(browser, scope, frameId) {
   if (frameId === 0) return scope;
   const frames = await browser.frames(scope.tabId);
   const frame = activeFrame(frames, frameId);
-  const origin = webUrl(frame?.url)?.origin;
-  if (!origin || !frame.documentId) throw new Error('The focused document changed before input.');
-  return { documentId: frame.documentId, origin };
+  const source = frame?.documentId && frameSite(frameChain(frames, frame.documentId));
+  if (!source) throw new Error('The focused document changed before input.');
+  return { documentId: frame.documentId, origin: source.origin };
 }
 
 function keyboardVerifier(browser, scope) {

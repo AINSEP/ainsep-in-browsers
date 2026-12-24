@@ -2,8 +2,10 @@ import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/er
 import { safeUrl, webUrl } from '../urls.js';
 import { clickOutcome, watchActivation } from './click-downloads.js';
 import { ask } from './approvals.js';
+import { leavePage } from './leaving.js';
 import { forgetLoadFailure } from './load-failures.js';
 import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
+import { pickFromControl } from './pick.js';
 import { getShared, record, release, tabChanged } from './sessions.js';
 import { shareLoadedTab, unsharedTabReceipt } from './sites.js';
 import { chooserUpload, uploadFiles } from './upload-sources.js';
@@ -30,7 +32,7 @@ export async function act(context, owner, toolCall) {
   if (args.chooser && !nativeInput?.upload)
     throw new Error('This browser cannot attach files through a page control. Upload to the file input directly.');
   const description = describeAction(resolved, target, args);
-  if (!(await ask(context, { owner, tabId, origin: entry.origin, description, preview, signal })))
+  if (!(await ask(context, { owner, tabId, origin: entry.site, description, preview, signal })))
     throw new Error('Action declined, cancelled, or timed out.');
   const current = await getShared(context, owner, tabId);
   checkApprovedAction(current, state, { ...resolved, signal });
@@ -44,7 +46,7 @@ export async function act(context, owner, toolCall) {
     signal?.throwIfAborted();
   }
   assertNoObservedDialog(dialogs, tabId);
-  const result = await dispatchAction(context, {
+  const outcome = await dispatchAction(context, {
     tabId,
     entry,
     action,
@@ -52,6 +54,7 @@ export async function act(context, owner, toolCall) {
     signal,
     request: { ...request, kind: 'act', signature: target.signature, text: args.text, files, requireLocalPoint },
   });
+  const result = outcome.picker ? await pickFromControl(context, owner, { tabId, entry, args, signal }) : outcome;
   if (result.dispatched !== 'unknown') recordAction(context, { tabId, action, entry, target, url, args, result });
   return { tabId, action, ...result };
 }
@@ -60,7 +63,7 @@ async function dispatchAction(context, { tabId, entry, action, target, signal, r
   const { browser, dialogs } = context;
   const opening = dialogs?.opening(tabId);
   const { role, destination } = target;
-  const control = { tabId, action, key: request.key, origin: entry.origin, role, destination };
+  const control = { tabId, action, key: request.key, origin: entry.site, role, destination };
   const activation = watchActivation(context, control, signal);
   try {
     const dispatch = browser.runInPage(tabId, entry.documentId, request);
@@ -84,7 +87,7 @@ async function dispatchAction(context, { tabId, entry, action, target, signal, r
 /**
  * @typedef {{name: string, mimeType: string, data: string}} ActionFile
  * @typedef {{refs: Map<string, ActionReference>, entry: ActionReference, action: string, files?: ActionFile[], preview?: string, verifyFiles?: () => boolean}} ResolvedAction
- * @typedef {{origin: string, documentId: string, embedded?: boolean}} ActionReference
+ * @typedef {{origin: string, site: string, documentId: string, embedded?: boolean}} ActionReference
  */
 
 /** @returns {Promise<ResolvedAction>} */
@@ -107,6 +110,7 @@ function actionRequest({ entry, action, files }, ref, args) {
     key: args.key,
     checked: args.checked,
     ...(args.labels && { labels: args.labels }),
+    ...(args.date && { date: args.date }),
     ...(args.chooser && { chooser: true }),
     ...(args.drop && { drop: true }),
     ...(args.append && { append: true }),
@@ -162,7 +166,7 @@ function describeTyping({ text, append }, element) {
   return append ? `Add ${preview} to the end of ${element}` : `Replace text in ${element} with ${preview}`;
 }
 
-function describeSelection({ label, labels = [label] }, element) {
+function describeSelection({ date, label = date, labels = [label] }, element) {
   if (!labels.length) return `Clear the selection in ${element}`;
   return `Select ${labels.map((name) => `“${name}”`).join(', ')} in ${element}`;
 }
@@ -178,16 +182,16 @@ function raceDialog(dispatch, opening) {
   ]);
 }
 
-// Saved workflows replay an upload against a file input and a selection by one label, so they cannot repeat a drop or a set.
+// Saved workflows replay an upload against a file input and a selection by one label, so they cannot repeat a drop, a set or a date.
 // They replay typing as a plain replacement.
-function replayable(action, { drop, labels, append, format }) {
-  if (drop || labels || append || format === 'html') return false;
+function replayable(action, { drop, labels, date, append, format }) {
+  if (drop || labels || date || append || format === 'html') return false;
   return !['press', 'check'].includes(action);
 }
 
 function recordAction(context, { tabId, action, entry, target, url, args, result }) {
   const { onOperation } = context;
-  record(context, `${action[0].toUpperCase() + action.slice(1)} dispatched on ${entry.origin}.`);
+  record(context, `${action[0].toUpperCase() + action.slice(1)} dispatched on ${entry.site}.`);
   if (!entry.embedded && result.dispatched === true && replayable(action, args) && !url.search && !url.hash) {
     onOperation({
       tabId,
@@ -209,14 +213,18 @@ export async function navigate(context, owner, { input: { tabId, url: destinatio
   const description = `Open ${safeUrl(next.href)}`;
   if (!(await ask(context, { owner, tabId, origin: url.origin, description, signal })))
     throw new Error('Navigation declined, cancelled, or timed out.');
-  const current = await getShared(context, owner, tabId);
-  signal?.throwIfAborted();
-  if (current.state !== state || current.url.href !== url.href) {
-    throw new BrowserToolError('The page or session changed before navigation.', toolFailures.navigation);
-  }
-  tabChanged(context, tabId, { status: 'loading' });
-  forgetLoadFailure(context, tabId);
-  await browser.navigate(tabId, next.href);
+  const leave = async () => {
+    const current = await getShared(context, owner, tabId);
+    signal?.throwIfAborted();
+    if (current.state !== state || current.url.href !== url.href) {
+      throw new BrowserToolError('The page or session changed before navigation.', toolFailures.navigation);
+    }
+    tabChanged(context, tabId, { status: 'loading' });
+    forgetLoadFailure(context, tabId);
+    await browser.navigate(tabId, next.href);
+  };
+  const prompt = await leavePage(context, owner, { tabId, leave });
+  if (prompt) return { tabId, ...prompt };
   record(context, `Navigation requested to ${next.origin}.`);
   if (next.origin === url.origin && !next.search && !next.hash)
     onOperation({ tabId, origin: url.origin, action: 'navigate', path: next.pathname });
@@ -231,6 +239,7 @@ export async function scroll(context, owner, { input: { tabId, direction, pixels
     ? await frameScope(context, owner, { tabId, target: reference, preparedScope: scope })
     : scope;
   const { origin, documentId, check } = frame;
+  const site = reference?.site ?? scope.origin;
   const target = reference?.documentId ?? documentId;
   const input = { origin, ref, direction, pixels };
   const { label } = await browser.runInPage(tabId, target, { ...input, kind: 'scroll-inspect' });
@@ -238,7 +247,7 @@ export async function scroll(context, owner, { input: { tabId, direction, pixels
     !(await ask(context, {
       owner,
       tabId,
-      origin,
+      origin: site,
       description: `Scroll ${label} ${direction} by ${pixels} pixels`,
       signal,
     }))
@@ -248,7 +257,7 @@ export async function scroll(context, owner, { input: { tabId, direction, pixels
   await check();
   signal?.throwIfAborted();
   const result = await browser.runInPage(tabId, target, { ...input, kind: 'scroll', label });
-  record(context, `Scroll dispatched on ${origin}.`);
+  record(context, `Scroll dispatched on ${site}.`);
   return { tabId, ...result };
 }
 
@@ -267,11 +276,15 @@ export async function history(context, owner, { input: { tabId, direction }, sig
   const description = direction === 'reload' ? `Reload ${safeUrl(href)}` : `Go ${direction} from ${safeUrl(href)}`;
   if (!(await ask(context, { owner, tabId, origin, description, signal })))
     throw new Error('Navigation declined, cancelled, or timed out.');
-  await check();
-  signal?.throwIfAborted();
-  tabChanged(context, tabId, { status: 'loading' });
-  forgetLoadFailure(context, tabId);
-  await browser[historyMethods[direction]](tabId);
+  const leave = async () => {
+    await check();
+    signal?.throwIfAborted();
+    tabChanged(context, tabId, { status: 'loading' });
+    forgetLoadFailure(context, tabId);
+    await browser[historyMethods[direction]](tabId);
+  };
+  const prompt = await leavePage(context, owner, { tabId, leave });
+  if (prompt) return { tabId, ...prompt };
   record(context, `History navigation requested on ${origin}.`);
   return { tabId, dispatched: true, observed: 'The browser accepted the navigation. Take a snapshot after it loads.' };
 }
@@ -286,7 +299,8 @@ export async function changeTab(context, owner, { input: { tabId, action, url: d
   const current = await getShared(context, owner, tabId);
   checkTabChange(current, { state, url }, signal);
   if (action === 'close') {
-    await browser.closeTab(tabId);
+    const prompt = await leavePage(context, owner, { tabId, leave: () => browser.closeTab(tabId) });
+    if (prompt) return { tabId, ...prompt };
     release(context, tabId);
     return { tabId, disposed: true };
   }

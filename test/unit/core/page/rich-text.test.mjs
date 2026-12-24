@@ -196,6 +196,75 @@ test('formatted text loses everything that could run code', async (t) => {
   }
 });
 
+test('an address that runs a script is removed however it is written', async (t) => {
+  const { field, type } = editorPage(t, editor('Draft'));
+  const holders = {
+    href: '<a href="URL">Text</a>',
+    src: '<iframe src="URL"></iframe>Text',
+    action: '<form action="URL">Text</form>',
+    formaction: '<button formaction="URL">Text</button>',
+    'xlink:href': '<svg><a xlink:href="URL"><text>Text</text></a></svg>',
+  };
+  const disguises = ['javascript:run()', ' \n javascript:run()', 'JaVaScRiPt:run()', 'java\tscr\nipt:run()'];
+  disguises.push('\u0001javascript:run()', 'java&Tab;script&colon;run()', '&#106;avascript:run()');
+  for (const [name, holder] of Object.entries(holders)) {
+    for (const address of disguises) {
+      await type({ text: holder.replace('URL', address), format: 'html' });
+      assert.equal(field.innerHTML, holder.replace(` ${name}="URL"`, ''), `${name}: ${JSON.stringify(address)}`);
+    }
+    const plain = holder.replace('URL', 'https://fixture.test/javascript:guide');
+    await type({ text: plain, format: 'html' });
+    assert.equal(field.innerHTML, plain, 'an ordinary address stays');
+  }
+});
+
+test('templates and nested SVG and MathML hide no code', async (t) => {
+  const { field, type } = editorPage(t, editor('Draft'));
+  const cases = [
+    ['<template><template><script>run()</script></template></template>One', 'One'],
+    ['<div><template shadowrootmode="open"><img onerror="run()"></template>Two</div>', '<div>Two</div>'],
+    [
+      '<svg><template><g onclick="run()"></g></template><script>run()</script><style>a{}</style></svg>Three',
+      '<svg></svg>Three',
+    ],
+    [
+      '<svg onload="run()"><foreignObject><p onclick="run()">Four</p></foreignObject></svg>',
+      '<svg><foreignObject><p>Four</p></foreignObject></svg>',
+    ],
+    [
+      '<svg><set attributeName="href" to="javascript:run()"></set><animate values="#; javascript:run()"></animate></svg>Five',
+      '<svg><set attributeName="href"></set><animate></animate></svg>Five',
+    ],
+    ['<svg><animate values="0;1"></animate></svg>Six', '<svg><animate values="0;1"></animate></svg>Six'],
+    ['<math href="javascript:run()"><mi onclick="run()">x</mi></math>', '<math><mi>x</mi></math>'],
+  ];
+  for (const [text, expected] of cases) {
+    await type({ text, format: 'html' });
+    assert.equal(field.innerHTML, expected);
+  }
+  // These read as harmless text at first and as elements once the cleaned markup is parsed again.
+  const image = '<img src="x" onerror="run()">';
+  const shifting = ['xmp', 'noembed', 'noframes', 'iframe', 'title', 'textarea'].flatMap((tag) => [
+    `<form><math><mtext></form><form><mglyph><${tag}></math>${image}</${tag}></mglyph></form></mtext></math></form>`,
+    `<math><mtext><table><mglyph><${tag}><!--</${tag}>${image}--></mglyph></table></mtext></math>`,
+    `<svg></p><${tag}><g title="</${tag}>${image.replaceAll('"', "'")}"></g></svg>`,
+  ]);
+  for (const text of shifting) {
+    await type({ text: `${text}End`, format: 'html' });
+    assert.match(field.textContent, /End/, text);
+    assert.equal(field.querySelector('[onerror]'), null, `${text} became ${field.innerHTML}`);
+  }
+});
+
+test('markup that never settles is refused before the editor changes', async (t) => {
+  const { field, commands, type } = editorPage(t, editor('Draft'));
+  // Each parse drops the first line break of a pre element.
+  const { error } = await type({ text: `<pre>${'\n'.repeat(20)}Text</pre>`, format: 'html' });
+  assert.match(error, /reads differently each time/);
+  assert.equal(field.textContent, 'Draft');
+  assert.deepEqual(commands, []);
+});
+
 test('a page in Firefox can read the pasted text', async (t) => {
   const { field, commands, type } = editorPage(t, editor('Draft'), { firefox: true });
   field.addEventListener('paste', (event) => {

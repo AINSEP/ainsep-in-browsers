@@ -108,7 +108,12 @@ export function frameGeometry({ kind, origin, index, point }) {
     return false;
   }
 
-  if (location.origin !== origin) return { error: 'The frame changed sites.' };
+  // The document ID identifies a blank frame, whose origin is "null" until its page writes it with document.open.
+  function changedSites() {
+    return origin !== 'null' && location.origin !== origin;
+  }
+
+  if (changedSites()) return { error: 'The frame changed sites.' };
   if (kind === 'parent-index') return parentIndex();
 
   const target = window.frames[index];

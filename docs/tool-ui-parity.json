@@ -1,7 +1,7 @@
 [
   {
     "tool": "browser_request_tab",
-    "ui": "Activate the page to share. In the sidebar's Tab sharing requested card, choose Share with MCP session or Transfer to MCP session for the requesting session."
+    "ui": "An agent can start using an open tab by its tabId. To hand over a tab yourself, activate the page to share. In the sidebar's Tab sharing requested card, choose Share with MCP session or Transfer to MCP session for the requesting session."
   },
   {
     "tool": "browser_open",
@@ -9,7 +9,7 @@
   },
   {
     "tool": "browser_list_tabs",
-    "reason": "The sidebar shows ownership for the current tab under Settings > Current tab. It has no combined list of tabs shared with a session."
+    "reason": "The sidebar shows ownership for the current tab under Settings > Current tab. It has no combined list of tabs shared with a session. The browser's own tab strip and tab search show every open tab."
   },
   {
     "tool": "browser_chat_inbox",
@@ -49,7 +49,7 @@
   },
   {
     "tool": "browser_select",
-    "ui": "Open the dropdown on the page and select the option by its displayed label. In a multiple-choice list, hold Command or Control to select several options."
+    "ui": "Open the dropdown on the page and select the option by its displayed label, or open the calendar and select the day. In a multiple-choice list, hold Command or Control to select several options."
   },
   {
     "tool": "browser_fill_form",
