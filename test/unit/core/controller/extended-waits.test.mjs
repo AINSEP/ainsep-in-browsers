@@ -43,7 +43,12 @@ test('navigation waits only match an active top-level document at the intended d
 
   const reload = call('browser_wait', { until });
   await setImmediate();
+  // A process swap can list a provisional document before the reload commits.
+  state.frames = [{ ...state.frames[0], documentId: 'provisional' }];
+  await poll(env);
+  await setImmediate();
   state.frames = [{ ...state.frames[0], documentId: 'reload' }];
+  controller.frameChanged({ tabId, ...state.frames[0] });
   await poll(env);
   assert.deepEqual(await reload, { tabId, until, conditionMet: true, url: origin + '/next' });
 });

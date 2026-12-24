@@ -376,9 +376,9 @@ async function navigationProbe(browser, tabId, { url, target, state }) {
     if (!root?.documentId) return { matched: false };
     const matched = destination
       ? root.url === destination.href && current.state.committedUrl === destination.href
-      : start
-        ? root.documentId !== start
-        : state.commitRevision !== revision;
+      : // During a process swap Firefox can list a provisional document that still has the old URL, so an ID that
+        // changed without a commit is not a navigation.
+        state.commitRevision !== revision && root.documentId !== start;
     return { matched, receipt: { url: safeUrl(root.url) } };
   };
 }
