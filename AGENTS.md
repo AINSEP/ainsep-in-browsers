@@ -40,7 +40,7 @@ Run `npm test`, `npm run lint` and `npm run format:check`. `npm install` sets `c
 
 ## Quality gates
 
-The CI workflow runs on pull requests, pushes to `main`, and manual dispatch from GitHub Actions. The Quality gates job reports each step's outcome and fails if a gate listed in `BLOCKING_GATES` did not succeed.
+The CI workflow runs on pull requests that are ready for review, pushes to `main`, and manual dispatch from GitHub Actions. Draft pull requests skip every job until they are marked ready. A newer commit replaces an unfinished run on the same branch, except on `main`. The Quality gates job reports each step's outcome and fails if a gate listed in `BLOCKING_GATES` did not succeed.
 
 | Gate | What it guards | Policy | CI command |
 | --- | --- | --- | --- |
