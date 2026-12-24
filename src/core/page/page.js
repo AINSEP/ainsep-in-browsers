@@ -2053,8 +2053,9 @@ export function operateOnDocument(operation) {
     if (!before) return { error: 'The page was not read before the action.' };
     if (operation.settle) await changePause();
     let changes = describeChanges(before);
-    // A browser slows timers in a background tab, so take only one look there.
-    if (nothingChanged(changes) && !document.hidden) {
+    // A background tab runs its timers about once a second. A pause there still ends after the page's own short timers,
+    // but two pauses would take longer than the wait for this answer.
+    if (nothingChanged(changes) && !(document.hidden && operation.settle)) {
       await changePause();
       changes = describeChanges(before);
     }

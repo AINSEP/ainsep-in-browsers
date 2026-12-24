@@ -13,6 +13,7 @@ async function run(session) {
   };
 
   const opened = await click({ selector: '#open' });
+  assert.equal(opened.controls?.length, 2, `The receipt missed the menu: ${JSON.stringify(opened)}`);
   const [button, item] = opened.controls;
   assert.deepEqual([button.label, button.expanded], ['Open menu', true], 'The receipt missed the opened menu.');
   assert.deepEqual([item.role, item.label], ['menuitem', 'Archive order'], 'The receipt missed the new menu item.');
@@ -22,9 +23,9 @@ async function run(session) {
 
   assert.deepEqual(await click({ selector: '#next' }), { shown: ['2 of 9'], gone: ['1 of 9'] });
 
-  const {
-    controls: [rejected],
-  } = await click({ selector: '#save' });
+  const saved = await click({ selector: '#save' });
+  assert.equal(saved.controls?.length, 1, `The receipt missed the rejected field: ${JSON.stringify(saved)}`);
+  const [rejected] = saved.controls;
   assert.equal(rejected.label, 'Quantity');
   assert.ok(rejected.message, 'The receipt did not say why the page rejected the field.');
 

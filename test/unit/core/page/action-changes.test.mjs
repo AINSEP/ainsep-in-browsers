@@ -116,8 +116,12 @@ test('an unchanged page is read again after a wait before the report says so', a
   Object.defineProperty(document, 'hidden', { value: true });
   start();
   waits.length = 0;
-  assert.deepEqual(await report(), { changes: {}, hidden: true });
-  assert.deepEqual(waits, [], 'a background tab is read only once');
+  late.change = () => (document.title = 'Late');
+  assert.deepEqual(await report(), { changes: { title: 'Late' }, hidden: true }, 'a background tab gets a second look');
+  start();
+  waits.length = 0;
+  assert.deepEqual(await report(true), { changes: {}, hidden: true });
+  assert.deepEqual(waits, [120], 'a background tab gets no second wait');
 });
 
 test('a report needs a reading from before the action', async (t) => {
