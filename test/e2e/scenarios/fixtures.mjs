@@ -98,9 +98,7 @@ const richText = `<title>AINSEP rich text fixture</title>
     editor.addEventListener('input', redraw);
     editor.addEventListener('paste', (event) => {
       event.preventDefault();
-      const html = event.clipboardData.getData('text/html');
-      const { body } = new DOMParser().parseFromString(html, 'text/html');
-      insert(html ? Array.from(body.children, (block) => block.innerHTML) : event.clipboardData.getData('text/plain').split('\\n'));
+      insert(event.clipboardData.getData('text/plain').split('\\n'));
     });
   </script>`;
 

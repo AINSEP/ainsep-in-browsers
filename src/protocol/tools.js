@@ -137,11 +137,8 @@ export const tools = [
   },
   {
     name: 'browser_type',
-    description: 'Replace the contents of one text field or rich-text editor by current ref or CSS selector. Set append to add to the end instead. In a rich-text editor, set format to html to insert formatted text. Sensitive fields require manual entry. This tool never presses Enter.',
-    inputSchema: body({
-      tabId, ref, selector, text: { type: 'string' }, append: { type: 'boolean' },
-      format: { ...choice('text', 'html'), description: 'How to read text. html works in rich-text editors only.' },
-    }, ['tabId', 'text']),
+    description: 'Replace the contents of one text field or rich-text editor by current ref or CSS selector. Set append to add to the end instead. Sensitive fields require manual entry. This tool never presses Enter.',
+    inputSchema: body({ tabId, ref, selector, text: { type: 'string' }, append: { type: 'boolean' } }, ['tabId', 'text']),
     annotations: annotations(false),
   },
   {

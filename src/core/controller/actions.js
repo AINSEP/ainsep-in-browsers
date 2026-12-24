@@ -110,7 +110,6 @@ function actionRequest({ entry, action, files }, ref, args) {
     ...(args.chooser && { chooser: true }),
     ...(args.drop && { drop: true }),
     ...(args.append && { append: true }),
-    ...(args.format && { format: args.format }),
     ...(files && { files: files.map(({ name, mimeType }) => ({ name, mimeType })) }),
   };
   return request;
@@ -180,9 +179,8 @@ function raceDialog(dispatch, opening) {
 
 // Saved workflows replay an upload against a file input and a selection by one label, so they cannot repeat a drop or a set.
 // They replay typing as a plain replacement.
-function replayable(action, { drop, labels, append, format }) {
-  if (drop || labels || append || format === 'html') return false;
-  return !['press', 'check'].includes(action);
+function replayable(action, { drop, labels, append }) {
+  return !drop && !labels && !append && !['press', 'check'].includes(action);
 }
 
 function recordAction(context, { tabId, action, entry, target, url, args, result }) {

@@ -55,11 +55,7 @@ test('DOM action review describes long text, select, press and an unchecked box 
   await call('browser_snapshot');
   const actions = [
     ['browser_type', { text: 'a'.repeat(181) }, `Replace text in textbox “Fixture” with “${'a'.repeat(180)}…”`],
-    [
-      'browser_type',
-      { text: '<b>Note</b>', append: true, format: 'html' },
-      'Add “<b>Note</b>” to the end of textbox “Fixture”',
-    ],
+    ['browser_type', { text: 'Note', append: true }, 'Add “Note” to the end of textbox “Fixture”'],
     ['browser_select', { label: 'Basic' }, 'Select “Basic” in textbox “Fixture”'],
     ['browser_select', { labels: ['North', 'South'] }, 'Select “North”, “South” in textbox “Fixture”'],
     ['browser_select', { labels: [] }, 'Clear the selection in textbox “Fixture”'],
@@ -79,11 +75,8 @@ test('DOM action review describes long text, select, press and an unchecked box 
   );
   const added = execute.mock.calls.map(({ arguments: [, , input] }) => input).filter(({ append }) => append);
   assert.deepEqual(
-    added.map(({ kind, format }) => [kind, format]),
-    [
-      ['inspect', 'html'],
-      ['act', 'html'],
-    ],
+    added.map(({ kind }) => kind),
+    ['inspect', 'act'],
     'send how to write the text to the check and to the action',
   );
   const sets = execute.mock.calls.map(({ arguments: [, , input] }) => input).filter(({ labels }) => labels);
