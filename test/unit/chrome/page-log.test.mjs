@@ -223,6 +223,31 @@ test('console reads remove handled rejections while retaining errors from a prev
   await devtools.stopLog(tabId);
 });
 
+test('logged objects are read as JSON before their references are released', async () => {
+  const replies = [];
+  const { api, emit, methods } = fakeChrome((method) => {
+    if (method === 'Runtime.getProperties') return new Promise((resolve) => replies.push(resolve));
+  });
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  emit('Runtime.executionContextCreated', context(1));
+  const user = { type: 'object', objectId: 'user', description: 'Object' };
+  emit('Runtime.consoleAPICalled', log('', { args: [{ type: 'string', value: 'user' }, user] }));
+  emit('Runtime.consoleAPICalled', log('', { args: [user], executionContextId: 9 }));
+  assert.equal(replies.length, 1, 'an object from an untracked context is not read');
+
+  devtools.readLog(tabId, { origin, kind: 'network', limit: 50 });
+  assert.equal(methods().includes('Runtime.releaseObjectGroup'), false, 'the pending copy keeps its references');
+  const reading = devtools.readLog(tabId, { origin, kind: 'console', limit: 50 });
+  replies[0]({ result: [{ name: 'id', enumerable: true, value: { type: 'number', value: 4 } }] });
+  const { entries } = await reading;
+  assert.deepEqual(
+    entries.map(({ text }) => text),
+    ['user {"id":4}'],
+  );
+  assert.equal(methods().at(-1), 'Runtime.releaseObjectGroup');
+});
+
 test('each console and network read releases the console object group', async () => {
   const { api, calls } = fakeChrome((method) => {
     if (method === 'Runtime.releaseObjectGroup') throw new Error('Chrome detached before releasing console objects');

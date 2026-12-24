@@ -31,16 +31,23 @@ export function hookPageConsole(eventName, enabled = true) {
   ]);
   const pageConsole = globalThis.console;
 
+  function describeObject(value, tag) {
+    // JSON writes every map and set as {}. Give the type and size, as Chrome does.
+    if (tag === '[object Map]') return `Map(${value.size})`;
+    if (tag === '[object Set]') return `Set(${value.size})`;
+    try {
+      return JSON.stringify(value) ?? tag;
+    } catch {
+      return tag;
+    }
+  }
+
   function describe(value) {
     if (typeof value === 'string') return value;
-    if (value instanceof Error || Object.prototype.toString.call(value) === '[object Error]')
+    const tag = Object.prototype.toString.call(value);
+    if (value instanceof Error || tag === '[object Error]')
       return value.stack ? `${value}\n${value.stack}` : String(value);
-    if (value === null || typeof value !== 'object') return String(value);
-    try {
-      return JSON.stringify(value) ?? Object.prototype.toString.call(value);
-    } catch {
-      return Object.prototype.toString.call(value);
-    }
+    return value === null || typeof value !== 'object' ? String(value) : describeObject(value, tag);
   }
 
   function caller() {

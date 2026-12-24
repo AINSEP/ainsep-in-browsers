@@ -209,7 +209,7 @@ export function operateOnDocument(operation) {
     return el.getAttribute('role')?.trim().split(/\s+/)[0] || ({
       A: 'link', BUTTON: 'button', SELECT: el.multiple || el.size > 1 ? 'listbox' : 'combobox', TEXTAREA: 'textbox', SUMMARY: 'button',
       INPUT: ({ button: 'button', submit: 'button', checkbox: 'checkbox', radio: 'radio', reset: 'button', file: 'file input' })[el.type] ?? 'textbox',
-    })[el.tagName] || (el.isContentEditable ? 'textbox' : 'control');
+    })[String(el.tagName).toUpperCase()] || (el.isContentEditable ? 'textbox' : 'control');
   }
 
   // Keep labels short in repeated snapshot and action receipts.
@@ -260,6 +260,15 @@ export function operateOnDocument(operation) {
     // SVG anchors expose an animated string rather than an HTML URL.
     const href = el?.href;
     return typeof href === 'string' ? href : href?.baseVal;
+  }
+
+  function svgLink(el) {
+    return !(el instanceof HTMLElement) && el.localName === 'a' && Boolean(linkHref(el));
+  }
+
+  function matchesControl(el, selector) {
+    // SVG links are not HTML elements, and the older xlink:href form never matches a[href].
+    return el instanceof HTMLElement ? el.matches(selector) : svgLink(el);
   }
 
   function description(el) {
@@ -612,14 +621,25 @@ export function operateOnDocument(operation) {
     return sameFocusedTarget(info, signature) && !actionTarget(el, info).manualAction;
   }
 
-  function viewportCenter(el) {
-    const bounds = el.getBoundingClientRect();
+  function viewportPart(bounds) {
     const left = Math.max(0, bounds.left);
     const top = Math.max(0, bounds.top);
     const right = Math.min(innerWidth, bounds.right);
     const bottom = Math.min(innerHeight, bounds.bottom);
-    if (right <= left || bottom <= top) return null;
-    return { x: (left + right) / 2, y: (top + bottom) / 2 };
+    return right <= left || bottom <= top ? null : { left, top, width: right - left, height: bottom - top };
+  }
+
+  // A sticky bar or widget can cover the middle of a control and leave its sides and corners clear.
+  const pointOffsets = [[0.5, 0.5], [0.1, 0.5], [0.9, 0.5], [0.5, 0.1], [0.5, 0.9], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]];
+  // A link rarely wraps over more lines than this, and each point costs a hit test.
+  const maxTargetRects = 6;
+
+  // The center of a wrapped link's bounding box can fall outside the link, so its line boxes are separate candidates.
+  function targetPoints(el) {
+    const lines = [...el.getClientRects()].slice(0, maxTargetRects);
+    const parts = [el.getBoundingClientRect(), ...(lines.length > 1 ? lines : [])].map(viewportPart).filter(Boolean);
+    return pointOffsets.flatMap(([across, down]) => parts.map(({ left, top, width, height }) => (
+      { x: left + width * across, y: top + height * down })));
   }
 
   function nativeViewportUnsupported(owner, native) {
@@ -660,25 +680,56 @@ export function operateOnDocument(operation) {
     return false;
   }
 
-  function hitAtPoint(target, owner, { x, y, native }) {
+  function hitAtPoint(target, owner, { x, y, native, labels }) {
     if (nativeViewportUnsupported(owner, native)) return null;
     const hit = openHit(owner.document, x, y);
-    return hit && containsComposed(target, hit) ? hit : null;
+    if (!hit) return null;
+    // Another control inside the label is the closest control there, so only the label's own area counts.
+    return containsComposed(target, hit) || labels.includes(closestComposed(hit, pointerControls)) ? hit : null;
   }
 
-  function hitPoint(el, /** @type {{clickGesture?: boolean, frameLocal?: boolean, native?: boolean, forAct?: boolean}} */ { clickGesture, frameLocal, native, forAct }) {
-    const center = viewportCenter(el);
-    if (!center) return null;
-    let { x, y } = center;
+  // A styled label often covers its native checkbox or radio, and pressing it operates that control.
+  function coveringLabels(el, forAct) {
+    return forAct && !operation.drop ? [...(el.labels ?? [])] : [];
+  }
+
+  /** @typedef {{clickGesture?: boolean, frameLocal?: boolean, native?: boolean, forAct?: boolean}} HitOptions */
+
+  function hitPoint(el, /** @type {HitOptions} */ options) {
+    const labels = coveringLabels(el, options.forAct);
+    let failure = null;
+    for (const local of [el, ...labels].flatMap(targetPoints)) {
+      const found = checkPoint(el, { ...options, labels, local });
+      if (found && !found.error) return found;
+      failure ??= found;
+    }
+    return failure;
+  }
+
+  // Scroll again only when a fixed or sticky cover hides every point at the first position.
+  function revealedPoint(el, blocks, /** @type {HitOptions} */ options) {
+    let failure = null;
+    for (const block of blocks) {
+      el.scrollIntoView({ block, inline: 'nearest', behavior: 'instant' });
+      const found = hitPoint(el, options);
+      if (found && !found.error) return found;
+      failure ??= found;
+    }
+    return failure;
+  }
+
+  function checkPoint(el, /** @type {HitOptions & {labels: Element[], local: {x: number, y: number}}} */ { clickGesture, frameLocal, native, forAct, labels, local }) {
+    let { x, y } = local;
+    let covering = labels;
     let target = el;
     /** @type {Window} */
     let owner = window;
     while (true) {
-      const hit = hitAtPoint(target, owner, { x, y, native });
+      const hit = hitAtPoint(target, owner, { x, y, native, labels: covering });
       if (!hit) return null;
       const error = hitError(hit, el, { target, native, forAct, clickGesture });
       if (error) return { error };
-      if (frameLocal || owner === owner.top) return { x, y };
+      if (frameLocal || owner === owner.top) return { x, y, local };
       target = owner.frameElement;
       if (!target || transformedFrame(target, owner, native)) return null;
       const frame = target.getBoundingClientRect();
@@ -686,6 +737,8 @@ export function operateOnDocument(operation) {
       x += frame.left + target.clientLeft + (parseFloat(style.paddingLeft) || 0);
       y += frame.top + target.clientTop + (parseFloat(style.paddingTop) || 0);
       owner = owner.parent;
+      // Labels belong to the control's own document.
+      covering = [];
     }
   }
 
@@ -766,7 +819,7 @@ export function operateOnDocument(operation) {
   }
 
   function rankedCandidate(el, query) {
-    if (!(el instanceof HTMLElement) || !el.matches(treeActionable) || !visible(el) || sensitive(el)) return undefined;
+    if (!matchesControl(el, treeActionable) || !visible(el) || sensitive(el)) return undefined;
     const role = treeRole(el);
     const name = clean(treeName(el, treeContentRoles.has(role)).text);
     const context = nearbyText(el);
@@ -874,7 +927,7 @@ export function operateOnDocument(operation) {
     if (!displayAllowed(el) || sensitive(el) || closestComposed(parent, privateText)) return;
     scan.named.push({ el, name });
     const shown = name.slice(0, patternExcerptChars);
-    const actionable = el.matches(treeActionable) && visible(el);
+    const actionable = (el.matches(treeActionable) || svgLink(el)) && visible(el);
     scan.found.push({ role, name: shown, label: shown, context: patternContext(el, parent), ...(actionable && { el }) });
   }
 
@@ -1443,13 +1496,16 @@ export function operateOnDocument(operation) {
     return resolvePointer(entry.el, { info, signature, forAct, clickGesture });
   }
 
+  const nearestFirst = ['nearest', 'center', 'start', 'end'];
+
   function resolvePointer(el, { info, signature, forAct, clickGesture }) {
     if (!forAct && isPointerBoundary(el, false)) return { error: 'Select a specific control instead of its frame or container.' };
     if (operation.kind === 'pointer-inspect')
       return { label: info.label, role: info.role, destination: info.destination || undefined, signature };
-    if (operation.reveal) el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-    const point = hitPoint(el, { clickGesture, frameLocal: operation.frameLocal === true, native: true, forAct });
-    return point ?? { error: 'The pointer target is covered, out of view, or in a transformed frame.' };
+    const options = { clickGesture, frameLocal: operation.frameLocal === true, native: true, forAct };
+    const point = operation.reveal ? revealedPoint(el, nearestFirst, options) : hitPoint(el, options);
+    if (!point) return { error: 'The pointer target is covered, out of view, or in a transformed frame.' };
+    return point.error ? point : { x: point.x, y: point.y };
   }
 
   function stopRecording() {
@@ -1932,7 +1988,7 @@ export function operateOnDocument(operation) {
     for (const { node: el } of walkTree(documentRoot)) {
       // A sparse page may never reach the element budget, so bound the traversal itself.
       if (++visited > 20_000) { omitted = true; break; }
-      if (!(el instanceof HTMLElement) || !el.matches(selector) || !visible(el)) continue;
+      if (!matchesControl(el, selector) || !visible(el)) continue;
       if (elements.length >= operation.maxElements) { omitted = true; break; }
       const info = description(el);
       const ref = `${operation.snapshotId}:${elements.length + 1}`;
@@ -2098,8 +2154,7 @@ export function operateOnDocument(operation) {
   function verifyNativeKeys(el, current) {
     if (operation.signature !== JSON.stringify(current)) return { error: 'The key target changed. Take a fresh snapshot.' };
     if (operation.kind === 'key-focus') {
-      el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-      if (!hitPoint(el, { native: true, forAct: true })) return { error: 'The key target is covered or out of view.' };
+      if (!revealedPoint(el, nearestFirst, { native: true, forAct: true })) return { error: 'The key target is covered or out of view.' };
       el.focus({ preventScroll: true });
     }
     if (!approvedKeyTarget(el, operation.signature)) {
@@ -2115,20 +2170,21 @@ export function operateOnDocument(operation) {
       return { label: current.label, role: current.role, destination: current.destination || undefined, signature };
     }
     if (operation.signature !== JSON.stringify(current)) return { error: 'The target changed while approval was pending. Take a fresh snapshot.' };
-    const error = verifyActionPoint(el);
-    if (error) return error;
-    return performAction(el, chosen);
+    const { error, point } = verifyActionPoint(el);
+    if (error) return { error };
+    return performAction(el, { chosen, point });
   }
 
   function verifyActionPoint(el) {
     const approvedPoint = operation.requireLocalPoint;
-    if (!approvedPoint) el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
-    const point = hitPoint(el, { frameLocal: Boolean(approvedPoint), native: Boolean(approvedPoint), forAct: true });
-    if (!point || point.error) return point ?? { error: 'The element is covered or out of view.' };
+    const found = approvedPoint ? hitPoint(el, { frameLocal: true, native: true, forAct: true })
+      : revealedPoint(el, ['center', 'start', 'end'], { forAct: true });
+    if (!found || found.error) return { error: 'The element is covered or out of view.' };
     if (approvedPoint && (!Number.isFinite(approvedPoint.x) || !Number.isFinite(approvedPoint.y)
-      || Math.hypot(point.x - approvedPoint.x, point.y - approvedPoint.y) > 1)) {
+      || Math.hypot(found.x - approvedPoint.x, found.y - approvedPoint.y) > 1)) {
       return { error: 'The embedded control moved after its position was verified.' };
     }
+    return { point: found.local };
   }
 
   function pageObservation() {
@@ -2144,13 +2200,13 @@ export function operateOnDocument(operation) {
     else el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
   }
 
-  function performAction(el, chosen) {
+  function performAction(el, { chosen, point }) {
     const before = pageObservation();
     if (operation.action === 'press') return pressKey(el, before);
     if (operation.action === 'type') return typeText(el);
     if (operation.action === 'check') return checkControl(el);
     if (operation.action === 'select') return selectOption(el, chosen);
-    if (operation.action === 'upload') return operation.drop ? dropFiles(el) : uploadFiles(el);
+    if (operation.action === 'upload') return operation.drop ? dropFiles(point) : uploadFiles(el);
     activateElement(el);
     return {
       dispatched: true,
@@ -2333,8 +2389,7 @@ export function operateOnDocument(operation) {
   }
 
   // Follows the browser's drag order: a page accepts a drag by cancelling dragover, and only then gets a drop.
-  async function dropFiles(el) {
-    const { x, y } = viewportCenter(el);
+  async function dropFiles({ x, y }) {
     const point = { clientX: x, clientY: y, bubbles: true, cancelable: true, composed: true, dataTransfer: fileTransfer(pageDataTransfer()) };
     const accepts = (target, type, relatedTarget = null) => !target.dispatchEvent(new DragEvent(type, { ...point, relatedTarget }));
     let target = openHit(document, x, y);
@@ -2398,7 +2453,7 @@ export function operateOnDocument(operation) {
     const explicit = el.getAttribute('role')?.trim().split(/\s+/)[0]; // The first listed role is the one browsers use.
     if (explicit) return explicit;
     if (el.localName === 'input') return treeInputRoles[el.type] ?? role(el);
-    if (el.matches(treeNativeControls)) return role(el);
+    if (el.matches(treeNativeControls) || svgLink(el)) return role(el);
     if (el.isContentEditable) return 'textbox';
     return treeImplicitRole(el);
   }
@@ -2486,7 +2541,7 @@ export function operateOnDocument(operation) {
   }
 
   function treeEntry(el, read) {
-    const actionable = el.matches(treeActionable);
+    const actionable = el.matches(treeActionable) || svgLink(el);
     if (read.filter === 'interactive' && !actionable) return undefined;
     const role = treeRole(el);
     const contentNamed = treeContentRoles.has(role);

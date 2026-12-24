@@ -188,6 +188,25 @@ const shadow = `<title>AINSEP shadow fixture</title>
     }
   </script>`;
 
+const partlyCovered = `<title>AINSEP partly covered fixture</title>
+  <style>
+    body { margin: 0; padding: 120vh 0; font: 16px/20px sans-serif; }
+    .row { position: relative; width: 300px; height: 60px; }
+    .fill { position: absolute; left: 0; top: 0; box-sizing: border-box; width: 300px; height: 40px; margin: 0; }
+    .word { display: inline-block; width: 60px; }
+  </style>
+  <div class="row"><button id="wide" class="fill">Partly covered</button>
+    <div style="position:absolute;left:100px;top:0;width:100px;height:40px;background:#fc0">Widget</div></div>
+  <div class="row"><button id="hidden" class="fill">Fully covered</button><div class="fill" style="background:#fc0">Cover</div></div>
+  <div class="row"><input id="choice" class="fill" type="checkbox"><label class="fill" style="background:#cfc" for="choice">Styled choice</label></div>
+  <div style="width:200px"><span style="display:inline-block;width:130px">Lead</span><a id="wrapped" href="#wrapped"><span class="word">Wrapped</span><span class="word">link</span></a></div>
+  <svg width="300" height="40"><a id="chart" href="#chart"><rect width="300" height="40" fill="#cdf"></rect><text y="24">Chart link</text></a></svg>
+  <div id="band" hidden style="position:fixed;left:0;top:30vh;width:100%;height:40vh;background:#fcc">Band</div>
+  <script>
+    window.clicked = [];
+    document.addEventListener('click', ({ target }) => window.clicked.push(target.closest('[id]')?.id ?? 'none'));
+  </script>`;
+
 function identityPage(label, extra = '') {
   return `<title>AINSEP identity fixture</title>
     <section id="controls"><button id="identity-target" type="button">${label}</button></section>
@@ -449,6 +468,7 @@ const pages = new Map([
   ['/payment', payment],
   ['/recording', recording],
   ['/shadow', shadow],
+  ['/partly-covered', partlyCovered],
   [
     '/identity',
     identityPage('Main identity button', '<iframe id="child" src="/identity-frame" title="Identity frame"></iframe>'),
