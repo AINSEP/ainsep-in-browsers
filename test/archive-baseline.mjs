@@ -56,6 +56,8 @@ const sharedAdditions = [
   'core/controller/sites.js',
   // Added for uploads from local paths and screenshots.
   'core/controller/upload-sources.js',
+  // Added for reusable file artifacts.
+  'core/controller/artifacts.js',
   // Added for the accessibility tree read.
   'core/controller/tree.js',
   'core/frame-chain.js',
@@ -117,6 +119,7 @@ const chromeChanges = {
   // Added after the Phase 1 baseline: JavaScript, console and network tools, and ref-free keyboard and wheel input.
   additions: [
     'platform/evaluate.js',
+    'platform/file-chooser.js',
     'platform/page-log.js',
     'platform/network-details.js',
     'platform/input-common.js',

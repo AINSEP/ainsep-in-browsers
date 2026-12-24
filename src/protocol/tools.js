@@ -15,8 +15,8 @@ const annotations = (readOnlyHint) => ({
 });
 
 export const nativeHostName = 'com.ainsep.browser';
-// Bridge 18 is the current wire protocol. Bump it when the native or socket message shape changes.
-export const bridgeVersion = 18;
+// Bump this when the native or socket message shape changes, so an outdated companion is told to update.
+export const bridgeVersion = 20;
 export const ainsepVersion = '0.7.0';
 // Leave room for screenshot metadata and the MCP envelope in the shared message budget.
 export const maxImageBytes = 128_000;
@@ -170,13 +170,24 @@ export const tools = [
   },
   {
     name: 'browser_upload',
-    description: 'Set files on a file input from the latest snapshot. Give exactly one source: fileIds from browser_list_attachments, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab\'s current viewport. The website controls when the upload starts.',
-    inputSchema: body({ tabId, ref, fileIds: { type: 'array', items: id, minItems: 1, uniqueItems: true },
+    description: 'Set files on a file input from the latest snapshot. Set chooser to true to click a visible control and use the file chooser it opens for a hidden or dynamic input. Set drop to true to drop the files on a drag-and-drop area with synthetic drag events, which pages checking isTrusted may ignore; the receipt\'s accepted field says whether the page took the drop. Give exactly one source: fileIds from browser_list_attachments or browser_artifact, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab\'s current viewport. The website controls when the upload starts.',
+    inputSchema: body({ tabId, ref, chooser: { type: 'boolean',
+        description: 'Click the referenced visible control and set the files on the input its file chooser opens.' },
+      drop: { type: 'boolean',
+        description: 'Drop the files on the referenced element, or on the overlay it shows during a drag, instead of setting a file input.' },
+      fileIds: { type: 'array', items: id, minItems: 1, uniqueItems: true },
       paths: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1,
         description: 'Absolute paths of local files that the companion reads and sends to the browser.' },
       screenshot: { type: 'boolean', description: 'Attach an image of the current viewport of this tab. Needs a browser with tab capture.' } },
     ['tabId', 'ref']),
     annotations: annotations(false),
+  },
+  {
+    name: 'browser_artifact',
+    description: 'List or read files saved by this session: completed downloads, extraction results and selected attachments. Each artifact has a portable ID that browser_upload accepts in fileIds. Read returns bounded text, with CSV or Markdown output for table-like JSON results. Continue long results from nextOffset.',
+    inputSchema: body({ action: choice('list', 'read'), fileId: id, format: choice('text', 'csv', 'markdown'),
+      offset: pageTextOffset, maxChars: pageTextChars }, ['action']),
+    annotations: annotations(true),
   },
   {
     name: 'browser_screenshot',
@@ -275,9 +286,9 @@ export const tools = [
   },
   {
     name: 'browser_wait',
-    description: 'Wait up to timeoutMs for text, an element state, URL change, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId. For url_changed, supply an optional starting URL. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download in this tab.',
+    description: 'Wait up to timeoutMs for text, an element state, a URL change or match, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId; the element or frame may appear later, and a match returns a fresh ref when available. For url_changed, supply an optional starting URL. For url_matches, supply the destination URL, with * for any part that varies. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download in this tab.',
     inputSchema: body({ tabId, query, ref, selector, frameId, url, downloadId: { type: 'integer', minimum: 0 }, value: { type: 'string' },
-      until: choice('present', 'absent', 'visible', 'hidden', 'enabled', 'disabled', 'checked', 'unchecked', 'value', 'url_changed', 'network_idle', 'navigation_committed', 'download_complete'),
+      until: choice('present', 'absent', 'visible', 'hidden', 'enabled', 'disabled', 'checked', 'unchecked', 'value', 'url_changed', 'url_matches', 'network_idle', 'navigation_committed', 'download_complete'),
       timeoutMs: waitTime }, ['tabId']),
     annotations: annotations(true),
   },
@@ -371,9 +382,10 @@ export const tools = [
   },
   {
     name: 'browser_keyboard',
-    description: 'Send Chrome keyboard input to the focused element in the shared tab. Use keys for space-separated presses with optional ctrl, alt, shift or meta modifiers joined by +, such as "ctrl+a Backspace" or "Tab Tab Enter", optionally repeated. Use text to type characters without pressing Enter.',
+    description: 'Send Chrome keyboard input to the focused element in the shared tab. Use keys for space-separated presses with optional ctrl, alt, shift or meta modifiers joined by +, such as "ctrl+a Backspace" or "Tab Tab Enter", optionally repeated. Use text to type characters without pressing Enter; pacing sends it as individual key events with that many milliseconds between characters.',
     inputSchema: body({ tabId, keys: { type: 'string', minLength: 1 },
-      text: { type: 'string', minLength: 1 }, repeat: { type: 'integer', minimum: 1 } }, ['tabId']),
+      text: { type: 'string', minLength: 1 }, repeat: { type: 'integer', minimum: 1 },
+      pacing: { type: 'integer', minimum: 0 } }, ['tabId']),
     annotations: annotations(false),
   },
   {
@@ -438,6 +450,12 @@ function validateToolArguments(input, { properties, required }) {
 function validateTabWait({ until, query, ref, frameId, url, value }) {
   if (query || ref || frameId !== undefined || value !== undefined || (url && until !== 'url_changed')) {
     throw new Error('Tab waits accept only a starting URL for url_changed.');
+  }
+}
+
+function validateMatchWait({ query, ref, frameId, url, value }) {
+  if (!url || query || ref || frameId !== undefined || value !== undefined) {
+    throw new Error('URL match waits require only a destination URL.');
   }
 }
 
@@ -509,6 +527,7 @@ const toolChecks = {
     if (input.selector) return validateSelectorWait(input);
     if (input.until === 'navigation_committed') return validateCommitWait(input);
     if (input.until === 'download_complete') return validateDownloadWait(input);
+    if (input.until === 'url_matches') return validateMatchWait(input);
     if (input.until === 'url_changed' || input.until === 'network_idle') return validateTabWait(input);
     return validatePageWait(input);
   },
@@ -540,8 +559,16 @@ const toolChecks = {
     }
   },
   browser_upload(input) {
+    if (input.chooser && input.drop) throw new Error('Choose chooser or drop.');
     if ([input.fileIds, input.paths, input.screenshot].filter(Boolean).length !== 1) {
       throw new Error('Choose exactly one of fileIds, paths or screenshot.');
+    }
+  },
+  browser_artifact(input) {
+    if (input.action === 'list') {
+      if (Object.keys(input).length !== 1) throw new Error('List artifacts without an ID, format, offset or maxChars.');
+    } else if (!input.fileId) {
+      throw new Error('Read an artifact by its file ID.');
     }
   },
   browser_pointer(input) {
@@ -552,6 +579,7 @@ const toolChecks = {
       throw new Error('Provide either keys or text.');
     }
     if (Object.hasOwn(input, 'repeat') && !input.keys) throw new Error('Use repeat only with keys.');
+    if (Object.hasOwn(input, 'pacing') && !Object.hasOwn(input, 'text')) throw new Error('Use pacing only with text.');
     if (input.keys) parseKeyboardKeys(input.keys);
   },
   browser_mouse(input) {

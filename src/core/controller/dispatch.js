@@ -2,6 +2,7 @@ import { browserSelectionError, chatTools, companionTools } from '../../protocol
 import { validateCall } from '../../protocol/tools.js';
 import { safeUrl } from '../urls.js';
 import { act, changeTab, history, navigate, scroll } from './actions.js';
+import { manageArtifact } from './artifacts.js';
 import { noteAgentStep } from './agent-steps.js';
 import { withAgentGlowActivity } from './agent-glow.js';
 import { annotateTabFailure, batch, fillFields, fillForm } from './composite.js';
@@ -132,6 +133,8 @@ async function dispatchCall(context, owner, { name, input, signal, checkpoint, u
       return openAgentSite(context, owner, { input: /** @type {{url: string}} */ (input), signal });
     case 'browser_list_tabs':
       return listTabs(context, owner);
+    case 'browser_artifact':
+      return manageArtifact(context, owner, { input });
     case 'browser_release_tab':
       await getShared(context, owner, input.tabId);
       release(context, input.tabId);

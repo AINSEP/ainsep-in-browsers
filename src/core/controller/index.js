@@ -1,3 +1,4 @@
+import { createArtifacts } from '../file-export.js';
 import { finishApproval } from './approvals.js';
 import { call } from './dispatch.js';
 import { popupOpened, tabClosed } from './popups.js';
@@ -21,9 +22,11 @@ import {
 
 /** @param {Pick<import('../ports.js').Ports, 'browser' | 'files' | 'nativeInput' | 'capture' | 'diagnostics' | 'devtools'> & {dialogs?: import('../ports.js').DialogTracker} & import('../ports.js').AgentServices} ports */
 export function createController(ports, options = {}) {
+  const settings = controllerSettings(options);
   return bindController({
     ...ports,
-    ...controllerSettings(options),
+    ...settings,
+    artifacts: createArtifacts(settings),
     tabs: new Map(),
     clients: new Map(),
     requests: new Map(),
