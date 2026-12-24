@@ -45,12 +45,17 @@ const capabilities = {
         description: 'Save a PDF of the shared page. Firefox brings the tab to the front and opens its save dialog so the user chooses the file. The call waits for the dialog and returns its result.',
       },
       browser_keyboard: {
-        description: 'Send synthetic keyboard input to whatever has focus in the shared tab. Firefox performs text entry, Backspace, Delete, Enter, Tab, arrow and page keys, and ctrl or meta shortcuts such as select all itself; pages that check isTrusted may ignore the events. Use keys for space-separated presses with optional ctrl, alt, shift or meta modifiers joined by +, such as "ctrl+a Backspace" or "Tab Tab Enter", optionally repeated. Use text to type characters without pressing Enter.',
+        description: 'Send synthetic keyboard input to whatever has focus in the shared tab. Firefox performs text entry, Backspace, Delete, Enter, Tab, arrow and page keys, and ctrl or meta shortcuts such as select all itself; pages that check isTrusted may ignore the events. Use keys for space-separated presses with optional ctrl, alt, shift or meta modifiers joined by +, such as "ctrl+a Backspace" or "Tab Tab Enter", optionally repeated. Use text to type characters without pressing Enter; pacing sends it as individual key events with that many milliseconds between characters.',
       },
       browser_mouse: {
         description: 'Click, double-click, right-click, hover, drag or wheel-scroll at viewport CSS coordinates in the shared tab, using synthetic events that pages checking isTrusted may ignore. A drag needs end. A scroll needs direction and optional pixels.',
       },
       browser_batch: { filterBatchSteps: true },
+      // Firefox has no debugger API, so it cannot observe the file chooser a page control opens.
+      browser_upload: {
+        description: 'Set files on a file input from the latest snapshot. Set drop to true to drop the files on a drag-and-drop area with synthetic drag events, which pages checking isTrusted may ignore; the receipt\'s accepted field says whether the page took the drop. Give exactly one source: fileIds from browser_list_attachments, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab\'s current viewport. The website controls when the upload starts.',
+        hideProperties: ['chooser'],
+      },
       // Firefox has no debugger API, so these tools use the page's main world, a console hook and webRequest.
       browser_diagnostics: {
         description: 'Sample top-level console events and observable same-origin network requests in the shared tab. Optional details include relative timing and HTTP status. The browser reports requests only for permitted hosts.',
@@ -80,9 +85,12 @@ export function platformNativeHostName(platform) {
 function applyToolOverrides(tool, { toolNames, toolOverrides }) {
   const overrides = toolOverrides[tool.name];
   if (!overrides) return tool;
-  const { description, filterBatchSteps } = overrides;
+  const { description, filterBatchSteps, hideProperties } = overrides;
   const copy = structuredClone(tool);
   if (description) copy.description = description;
+  if (hideProperties) {
+    for (const name of hideProperties) delete copy.inputSchema.properties[name];
+  }
   if (filterBatchSteps) {
     const step = copy.inputSchema.properties.steps.items.properties.name;
     step.enum = step.enum.filter((name) => toolNames.has(name));

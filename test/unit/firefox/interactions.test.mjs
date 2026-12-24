@@ -322,3 +322,156 @@ test('Firefox rechecks focus before each press and uses the checked document in 
     /sensitive action/,
   );
 });
+
+test('paced text sends one synthetic step per character with a delay between them', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { input, calls } = fixture([
+    { target: { tag: 'input', label: '' }, presses: 1, canceled: 0, emulated: ['insertText'] },
+    { target: { tag: 'input', label: '' }, inserted: true, emulated: ['insertText'] },
+  ]);
+  const typing = input.typeText({ tabId, check, text: 'aé', pacing: 20 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.length, 1, 'the second character waits for the pacing delay');
+  t.mock.timers.tick(20);
+  const receipt = await typing;
+  assert.deepEqual(
+    {
+      target: receipt.target,
+      dispatched: receipt.dispatched,
+      trusted: receipt.trusted,
+      typedCharacters: receipt.typedCharacters,
+      insertedCharacters: receipt.insertedCharacters,
+      canceled: receipt.canceled,
+      emulated: receipt.emulated,
+    },
+    {
+      target: { tag: 'input', label: '' },
+      dispatched: true,
+      trusted: false,
+      typedCharacters: 1,
+      insertedCharacters: 1,
+      canceled: 0,
+      emulated: ['insertText'],
+    },
+  );
+  assert.match(
+    receipt.observed,
+    /^Firefox typed 1 character as key events and inserted 1 that the key layout does not have\. The events are synthetic/,
+  );
+  assert.equal(calls[0].operation.kind, 'keys');
+  assert.equal(calls[0].operation.presses[0].key, 'a');
+  assert.deepEqual(calls[1].operation, { kind: 'text', text: 'é' });
+});
+
+test('paced text rechecks focus before each character and stops at a sensitive one', async () => {
+  const { input } = fixture([
+    { presses: 1, canceled: 0, emulated: [] },
+    { presses: 1, canceled: 0, emulated: [] },
+  ]);
+  const checked = [];
+  const verify = async ({ key }) => {
+    checked.push(key);
+    if (key === 'b') throw new Error('Complete this sensitive action manually.');
+  };
+  const receipt = await input.typeText({ tabId, check, text: 'ab', pacing: 0, verify });
+  assert.equal(receipt.dispatched, 'unknown');
+  assert.equal(receipt.trusted, false);
+  assert.equal(receipt.completedCharacters, 1);
+  assert.equal(receipt.error, 'Complete this sensitive action manually.');
+  assert.match(receipt.observed, /may have received part of the typed text/);
+  assert.deepEqual(checked, ['a', 'b']);
+  await assert.rejects(
+    input.typeText({
+      tabId,
+      check,
+      text: 'x',
+      verify: async () => {
+        throw new Error('Focus a writable text field before inserting text.');
+      },
+    }),
+    /Focus a writable text field/,
+  );
+});
+
+test('paced text checks cancellation before each character even without a delay', async () => {
+  const { input, calls } = fixture([
+    { presses: 1, canceled: 0, emulated: [] },
+    { presses: 1, canceled: 0, emulated: [] },
+  ]);
+  const controller = new AbortController();
+  let checks = 0;
+  const check = async () => {
+    if (++checks === 2) controller.abort(new Error('Stopped.'));
+  };
+  const receipt = await input.typeText({ tabId, check, signal: controller.signal, text: 'ab', pacing: 0 });
+  assert.deepEqual(
+    { dispatched: receipt.dispatched, completedCharacters: receipt.completedCharacters, error: receipt.error },
+    { dispatched: 'unknown', completedCharacters: 1, error: 'Stopped.' },
+  );
+  assert.equal(calls.length, 1, 'the cancelled call types no further characters');
+  await assert.rejects(
+    input.typeText({ tabId, check, signal: controller.signal, text: 'a', pacing: 0 }),
+    /Stopped/,
+    'an already cancelled call types nothing',
+  );
+  assert.equal(calls.length, 1);
+});
+
+test('typed uppercase and shifted punctuation hold Shift in the synthetic press', async () => {
+  const { input, calls } = fixture([
+    { presses: 1, canceled: 0, emulated: [] },
+    { presses: 1, canceled: 0, emulated: [] },
+  ]);
+  await input.typeText({ tabId, check, text: 'A!', pacing: 0 });
+  assert.deepEqual(
+    calls.map(({ operation }) => {
+      const [press] = operation.presses;
+      return [press.key, press.shift, press.modifiers.map(({ key }) => key)];
+    }),
+    [
+      ['A', true, ['Shift']],
+      ['!', true, ['Shift']],
+    ],
+  );
+});
+
+test('paced text reports refused insertions and mid-sequence platform failures', async () => {
+  const refused = fixture([{ target: {}, inserted: false, emulated: [] }]);
+  const receipt = await refused.input.typeText({ tabId, check, text: 'é' });
+  assert.equal(receipt.dispatched, false, 'nothing reached the page');
+  assert.equal(receipt.insertedCharacters, 0);
+  assert.equal(receipt.typedCharacters, 0);
+
+  const failing = fixture([
+    { presses: 1, canceled: 0, emulated: [] },
+    () => {
+      throw new Error('The page did not accept the synthetic input.');
+    },
+  ]);
+  const partial = await failing.input.typeText({ tabId, check, text: 'ab', pacing: 0 });
+  assert.equal(partial.dispatched, 'unknown');
+  assert.equal(partial.completedCharacters, 1);
+  assert.equal(partial.error, 'The page did not accept the synthetic input.');
+
+  const inserted = fixture([
+    { inserted: true, emulated: [] },
+    () => {
+      throw new Error('The page did not accept the synthetic input.');
+    },
+  ]);
+  const partialInsert = await inserted.input.typeText({ tabId, check, text: 'éa', pacing: 0 });
+  assert.equal(partialInsert.dispatched, 'unknown');
+  assert.equal(partialInsert.completedCharacters, 1);
+});
+
+test('a dialog opened while typing returns a queued receipt', async () => {
+  const { input } = fixture([() => new Promise(() => {})]);
+  const opening = { result: Promise.resolve(), close() {} };
+  const receipt = await input.typeText({ tabId, check, text: 'a', opening });
+  assert.deepEqual(receipt, {
+    dispatched: 'queued',
+    requiresDialog: true,
+    trusted: false,
+    observed: 'A JavaScript dialog opened during synthetic input. Handle it before continuing.',
+  });
+});

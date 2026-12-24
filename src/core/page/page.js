@@ -17,6 +17,8 @@ export function operateOnDocument(operation) {
     '[role=menuitem], [role=menuitemcheckbox], [role=switch], [role=listbox], [role=option], [role=tab], [role=textbox]',
   ].join(', ');
   const documentRoot = document.body ?? document.documentElement;
+  // The debugger tags the input that a page control's file chooser belongs to.
+  const chooserAttribute = 'data-ainsep-file-chooser';
   // A page tree read gives references to the elements that the action tools can target.
   const treeActionable = 'a[href], area[href], button, input:not([type=hidden]), textarea, select, summary, [contenteditable=true], [contenteditable=""], [contenteditable=plaintext-only], [draggable=true], [tabindex]:not([tabindex="-1"]), [onclick], [role~="button"], [role~="link"], [role~="checkbox"], [role~="radio"], [role~="menuitem"], [role~="menuitemcheckbox"], [role~="menuitemradio"], [role~="switch"], [role~="listbox"], [role~="option"], [role~="tab"], [role~="textbox"], [role~="searchbox"], [role~="combobox"], [role~="slider"], [role~="spinbutton"], [role~="treeitem"]';
   const treeNativeControls = 'a[href], button, select, textarea, summary';
@@ -1710,7 +1712,12 @@ export function operateOnDocument(operation) {
   }
 
   function validateUpload(el) {
-    if (operation.action !== 'upload') return;
+    // A chooser request names the control. Its files are validated against the input that the chooser belongs to.
+    // A drop names the element under the pointer, and the page decides which files it takes.
+    if (operation.action === 'upload' && !operation.chooser && !operation.drop) return fileInputError(el);
+  }
+
+  function fileInputError(el) {
     if (!(el instanceof HTMLInputElement) || el.type !== 'file'
       || !operation.files?.length || (operation.files.length > 1 && !el.multiple)) {
       return 'Choose a file input that accepts this number of files.';
@@ -1809,7 +1816,7 @@ export function operateOnDocument(operation) {
     if (operation.action === 'type') return typeText(el);
     if (operation.action === 'check') return checkControl(el);
     if (operation.action === 'select') return selectOption(el, choices);
-    if (operation.action === 'upload') return uploadFiles(el);
+    if (operation.action === 'upload') return operation.drop ? dropFiles(el) : uploadFiles(el);
     activateElement(el);
     return {
       dispatched: true,
@@ -1965,12 +1972,50 @@ export function operateOnDocument(operation) {
     return { dispatched: true, verified, observed: verified ? 'The requested option is selected.' : 'Selection changed after input.' };
   }
 
-  function uploadFiles(el) {
-    const data = new DataTransfer();
+  function fileTransfer(Transfer = DataTransfer) {
+    const data = new Transfer();
     for (const file of operation.files) {
       const bytes = Uint8Array.from(atob(file.data), (character) => character.charCodeAt(0));
       data.items.add(new File([bytes], file.name, { type: file.mimeType }));
     }
+    return data;
+  }
+
+  // Firefox shows synthetic drag data only to the principal that added it. A transfer that this isolated script builds
+  // looks empty to the page, so build it with the page's own constructor. Chrome has no such view and needs none.
+  function pageDataTransfer() {
+    return /** @type {any} */ (window).wrappedJSObject?.DataTransfer ?? DataTransfer;
+  }
+
+  // Follows the browser's drag order: a page accepts a drag by cancelling dragover, and only then gets a drop.
+  async function dropFiles(el) {
+    const { x, y } = viewportCenter(el);
+    const point = { clientX: x, clientY: y, bubbles: true, cancelable: true, composed: true, dataTransfer: fileTransfer(pageDataTransfer()) };
+    const accepts = (target, type, relatedTarget = null) => !target.dispatchEvent(new DragEvent(type, { ...point, relatedTarget }));
+    let target = openHit(document, x, y);
+    accepts(target, 'dragenter');
+    accepts(target, 'dragover');
+    // Many pages answer dragenter by rendering an overlay that takes the drop. Give it time to appear.
+    await new Promise((resolve) => { setTimeout(resolve, 150); });
+    const over = openHit(document, x, y);
+    if (over && over !== target) {
+      accepts(over, 'dragenter', target);
+      accepts(target, 'dragleave', over);
+      target = over;
+    }
+    if (!accepts(target, 'dragover')) {
+      accepts(target, 'dragleave');
+      return { dispatched: true, accepted: false,
+        observed: 'Synthetic drag events were dispatched, but nothing accepted them, so no files were dropped. Choose another element or upload to a file input.' };
+    }
+    const accepted = accepts(target, 'drop');
+    return { dispatched: true, accepted,
+      observed: accepted ? 'The page accepted the drop. Inspect the page to see what it did with the files.'
+        : 'The page allowed the drag but did not handle the drop. Inspect the page before retrying.' };
+  }
+
+  function uploadFiles(el) {
+    const data = fileTransfer();
     el.files = data.files;
     el.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
@@ -1978,6 +2023,25 @@ export function operateOnDocument(operation) {
       dispatched: true,
       observed: el.files?.length === data.files.length ? 'The file input reflects the selected attachments.' : 'The page changed the file input after attachment.',
     };
+  }
+
+  function chooserUpload() {
+    const el = chooserTarget();
+    // The chooser belongs to another document, or to an input that the page never inserted.
+    if (!el) return { unclaimed: true };
+    // The adapter inserted this input only so that this operation could reach it.
+    if (operation.detached) el.remove();
+    const error = validateUpload(el);
+    if (error) return { error };
+    return uploadFiles(el);
+  }
+
+  function chooserTarget() {
+    for (const { node } of walkTree(documentRoot, true)) {
+      if (node.nodeType !== 1 || node.getAttribute(chooserAttribute) !== operation.chooserToken) continue;
+      node.removeAttribute(chooserAttribute);
+      return node;
+    }
   }
 
   function treeCompact(text) {
@@ -2299,6 +2363,7 @@ export function operateOnDocument(operation) {
     ['snapshot', snapshot],
     ['scroll-inspect', scroll],
     ['scroll', scroll],
+    ['upload-chooser', chooserUpload],
   ]);
   return (handlers.get(operation.kind) ?? act)();
 }

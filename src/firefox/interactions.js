@@ -1,5 +1,13 @@
 import { syntheticInput } from '../core/page/synthetic-input.js';
-import { modifierKeys, parseKeys, pressedKey, repeatSequence } from '../webext/key-presses.js';
+import {
+  modifierKeys,
+  pacedSteps,
+  parseKeys,
+  pressedKey,
+  repeatSequence,
+  textSteps,
+  typedSummary,
+} from '../webext/key-presses.js';
 
 const gestures = new Set(['click', 'double', 'right']);
 // A positive deltaY scrolls down and a positive deltaX scrolls right, in CSS pixels.
@@ -222,6 +230,53 @@ async function insertText(api, options) {
   return dispatch(opening, async () => receipt(await runSynthetic(api, tabId, operation), 'text input'));
 }
 
+function typeStep(api, options, { press, insert }) {
+  const operation = press ? { kind: 'keys', presses: [syntheticPress(press)] } : { kind: 'text', text: insert };
+  return runSynthetic(api, options.tabId, { ...operation, beforeFrame: checkFocus(options, press) });
+}
+
+function addTypedStep(result, { press }, step) {
+  result.target ??= step.target;
+  if (!press) {
+    if (step.inserted !== false) result.inserted++;
+    return;
+  }
+  result.presses++;
+  result.canceled += step.canceled;
+  for (const emulation of step.emulated) result.emulated.add(emulation);
+}
+
+async function typeSequence(api, options) {
+  const result = { target: undefined, presses: 0, inserted: 0, canceled: 0, emulated: new Set() };
+  try {
+    for await (const step of pacedSteps(textSteps(options.text), options.pacing, options.signal))
+      addTypedStep(result, step, await typeStep(api, options, step));
+  } catch (error) {
+    if (!result.presses && !result.inserted) throw error;
+    return {
+      dispatched: 'unknown',
+      trusted: false,
+      completedCharacters: result.presses + result.inserted,
+      error: error.message,
+      observed: 'Firefox may have received part of the typed text. Inspect the page before retrying.',
+    };
+  }
+  return {
+    target: result.target,
+    dispatched: result.presses + result.inserted > 0,
+    trusted: false,
+    typedCharacters: result.presses,
+    insertedCharacters: result.inserted,
+    canceled: result.canceled,
+    emulated: [...result.emulated],
+    observed: `Firefox ${typedSummary(result.presses, result.inserted)}. ${untrusted}`,
+  };
+}
+
+async function typeText(api, options) {
+  return dispatch(options.opening, () => typeSequence(api, options));
+}
+
 async function wheel(api, { tabId, signal, check, point, direction, pixels, dialogOpening }) {
   const unit = wheelDirections.get(direction);
   if (!unit || !Number.isSafeInteger(pixels) || pixels < 1)
@@ -250,6 +305,7 @@ export function createSyntheticInput(api) {
     keyboard: (args) => keyboard(api, args),
     keys: (args) => keys(api, args),
     insertText: (args) => insertText(api, args),
+    typeText: (args) => typeText(api, args),
     wheel: (args) => wheel(api, args),
   };
 }

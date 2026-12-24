@@ -141,6 +141,11 @@ test('uploads accept many sidebar file IDs and local paths', () => {
     fileIds: paths.map((_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`),
   };
   assert.equal(validateCall('browser_upload', ids), ids);
+  const drop = { ...input, drop: true };
+  assert.equal(validateCall('browser_upload', drop), drop);
+  assert.throws(() => validateCall('browser_upload', { ...drop, chooser: true }), {
+    message: 'Choose chooser or drop.',
+  });
 });
 
 test('keyboard input takes either keys or text, and repeat only with keys', () => {
@@ -159,6 +164,21 @@ test('keyboard input takes either keys or text, and repeat only with keys', () =
   assert.throws(() => validateCall('browser_keyboard', { tabId, keys: 'a'.repeat(201) }), {
     message: `Unsupported key: ${'a'.repeat(201)}.`,
   });
+});
+
+test('paced typing applies only to text', () => {
+  for (const pacing of [0, 25, 5000]) {
+    const input = { tabId, text: 'hello', pacing };
+    assert.equal(validateCall('browser_keyboard', input), input);
+  }
+  assert.throws(() => validateCall('browser_keyboard', { tabId, keys: 'Tab', pacing: 20 }), {
+    message: 'Use pacing only with text.',
+  });
+  for (const pacing of [-1, 1.5, '20']) {
+    assert.throws(() => validateCall('browser_keyboard', { tabId, text: 'x', pacing }), {
+      message: 'Invalid pacing.',
+    });
+  }
 });
 
 test('keyboard input validates every token and accepts more than 500 presses', () => {

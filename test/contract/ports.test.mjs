@@ -154,6 +154,7 @@ function verifyOptional(ports) {
   assert.equal(typeof ports.nativeInput?.keyboard === 'function', supportsInput);
   assert.equal(typeof ports.nativeInput?.keys === 'function', tools.has('browser_keyboard'));
   assert.equal(typeof ports.nativeInput?.insertText === 'function', tools.has('browser_keyboard'));
+  assert.equal(typeof ports.nativeInput?.typeText === 'function', tools.has('browser_keyboard'));
   assert.equal(typeof ports.nativeInput?.wheel === 'function', tools.has('browser_mouse'));
   assert.equal(typeof ports.capture?.screenshot === 'function', tools.has('browser_screenshot'));
   assert.equal(typeof ports.capture?.open === 'function', tools.has('browser_screenshot'));
@@ -166,6 +167,11 @@ function verifyOptional(ports) {
   assert.equal(typeof ports.browser.fillField === 'function', tools.has('browser_form_fill'));
   const upload = tools.get('browser_upload');
   assert.ok(upload.inputSchema.properties.paths, 'both companion profiles accept local upload paths');
+  assert.equal(
+    typeof ports.nativeInput?.upload === 'function',
+    Boolean(upload.inputSchema.properties.chooser),
+    'only a browser that can observe a file chooser advertises chooser-backed uploads',
+  );
   verifyDevtools(ports.devtools, tools);
   // browser_open uses the required tab members, so every engine that loads must advertise it.
   assert.ok(tools.has('browser_open'), 'advertise agent-opened tabs');

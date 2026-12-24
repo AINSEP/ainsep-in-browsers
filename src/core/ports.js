@@ -71,7 +71,7 @@
  * @property {Record<string, Function> & {onPopupOpened: (listen: (target: {openerTabId: number, tabId: number}) => void) => void}} events
  * @property {{ nativeHostName: string, tools: () => object[], validateCall: Function, toolFailures: typeof import('../protocol/errors.js').toolFailures }} capabilities
  * @property {string} label
- * @property {{ pointer: Function, keyboard: Function, keys?: Function, insertText?: Function, wheel?: Function }} [nativeInput]
+ * @property {{ pointer: Function, keyboard: Function, keys?: Function, insertText?: Function, typeText?: Function, wheel?: Function, upload?: Function }} [nativeInput]
  * @property {{ screenshot: Function, open: Function }} [capture]
  * @property {(notify: Function, options: object) => DialogTracker} [dialogs]
  * @property {Function} [diagnostics]
