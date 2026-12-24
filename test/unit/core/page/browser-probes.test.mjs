@@ -1089,6 +1089,71 @@ test('uploads enforce file count and accept rules before dispatching input and c
   }, 'detects a change listener clearing the attached files');
 });
 
+test('a file drop follows the drag order and reports whether the page accepted it', async (t) => {
+  const zone = new PageElement('div', { attrs: { 'aria-label': 'Drop zone' } });
+  const overlay = new PageElement('div', { attrs: { 'aria-label': 'Release to upload' } });
+  const operate = inputPage(t, [zone], zone);
+  class DataTransfer {
+    files = [];
+    items = { add: (file) => { this.files.push(file); } };
+  }
+  class DragEvent {
+    constructor(type, init) { Object.assign(this, init, { type }); }
+  }
+  globals(t, { DataTransfer, DragEvent });
+  const events = [];
+  let accepted = [];
+  const listen = (el, name) => {
+    el.dispatchEvent = (event) => {
+      events.push([name, event.type, event.relatedTarget?.attrs['aria-label'], event.dataTransfer.files.map((file) => file.name),
+        event.dataTransfer.pageOwned]);
+      assert.deepEqual([event.clientX, event.clientY], [5, 5]);
+      assert.ok(event.bubbles && event.cancelable && event.composed);
+      return !accepted.includes(event.type);
+    };
+  };
+  listen(zone, 'zone');
+  listen(overlay, 'overlay');
+  const files = [{ name: 'note.txt', mimeType: 'text/plain', data: 'aGk=' }];
+  const request = { ref: snapshotRefs(operate)['Drop zone'], action: 'upload', drop: true, files };
+  const { signature } = operate('inspect', request);
+  const drop = async () => {
+    events.length = 0;
+    const { observed, ...receipt } = await operate('act', { ...request, signature });
+    return { receipt, observed, order: events.map(([name, type]) => `${name} ${type}`) };
+  };
+  const ignored = await drop();
+  assert.deepEqual(ignored.receipt, { dispatched: true, accepted: false });
+  assert.match(ignored.observed, /nothing accepted them/);
+  assert.deepEqual(ignored.order, ['zone dragenter', 'zone dragover', 'zone dragover', 'zone dragleave'], 'no drop is sent');
+
+  accepted = ['dragover'];
+  const unhandled = await drop();
+  assert.deepEqual(unhandled.receipt, { dispatched: true, accepted: false });
+  assert.match(unhandled.observed, /did not handle the drop/);
+  assert.equal(unhandled.order.at(-1), 'zone drop');
+
+  accepted = ['dragover', 'drop'];
+  const handled = await drop();
+  assert.deepEqual(handled.receipt, { dispatched: true, accepted: true });
+  assert.match(handled.observed, /accepted the drop/);
+  assert.deepEqual(events.at(-1), ['zone', 'drop', undefined, ['note.txt'], undefined], 'the page receives the file');
+
+  window.wrappedJSObject = { DataTransfer: class extends DataTransfer { pageOwned = true; } };
+  await drop();
+  assert.equal(events.at(-1)[4], true, 'Firefox drops carry a transfer that the page itself may read');
+
+  let hits = 0;
+  // The first hit test verifies the target and the second starts the drag. The overlay appears after them.
+  document.elementFromPoint = () => ++hits > 2 ? overlay : zone;
+  const covered = await drop();
+  assert.equal(covered.receipt.accepted, true);
+  assert.deepEqual(covered.order, [
+    'zone dragenter', 'zone dragover', 'overlay dragenter', 'zone dragleave', 'overlay dragover', 'overlay drop',
+  ]);
+  assert.deepEqual([events[2][2], events[3][2]], ['Drop zone', 'Release to upload'], 'enter and leave name each other');
+});
+
 test('a chooser upload fills the tagged input with the direct upload rules', (t) => {
   const button = new PageInput('button', { 'aria-label': 'Choose' });
   const first = new PageInput('file', { 'aria-label': 'Other' });

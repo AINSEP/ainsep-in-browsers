@@ -41,8 +41,8 @@ function chooserPage(browser) {
   return operations;
 }
 
-async function uploadFixture(t, ports = {}, install = uploadPage) {
-  const fixture = await controllerFixture(t, ports);
+async function uploadFixture(t, ports = {}, { install = uploadPage, ...options } = {}) {
+  const fixture = await controllerFixture(t, ports, options);
   const operations = install(fixture.browser);
   await fixture.call('browser_snapshot');
   const upload = (args, staged) =>
@@ -68,6 +68,32 @@ test('files the companion read from local paths reach the file input after appro
     'the page validates names and types before approval',
   );
   assert.deepEqual(act.files, staged, 'the approved action carries the file bytes');
+});
+
+test('a file drop asks to drop on the element and leaves no upload step for a saved workflow', async (t) => {
+  const steps = [];
+  const { upload, approve, operations } = await uploadFixture(t, {}, { onOperation: (step) => steps.push(step) });
+  const staged = [{ name: 'notes.txt', mimeType: 'text/plain', data: 'Zml4dHVyZQ==' }];
+  const dropping = upload({ paths: ['/files/notes.txt'], drop: true }, staged);
+  const review = await approve();
+  assert.equal(review.description, 'Drop notes.txt on button “Choose file”');
+  assert.equal((await dropping).dispatched, true);
+  assert.deepEqual(
+    operations.map(({ kind, drop }) => [kind, drop]),
+    [
+      ['inspect', true],
+      ['act', true],
+    ],
+  );
+  assert.deepEqual(operations[1].files, staged);
+  assert.deepEqual(steps, [], 'a workflow can only replay an upload into a file input');
+  const uploading = upload({ paths: ['/files/notes.txt'] }, staged);
+  await approve();
+  await uploading;
+  assert.deepEqual(
+    steps.map(({ action }) => action),
+    ['upload'],
+  );
 });
 
 test('a path upload without the matching staged files fails before the page is touched', async (t) => {
@@ -124,7 +150,7 @@ test('a chooser upload clicks the approved control and files the input its choos
       return input.setFiles({ token: 'chooser-token', mode: 'selectSingle' });
     },
   };
-  const { upload, approve, operations } = await uploadFixture(t, { nativeInput }, chooserPage);
+  const { upload, approve, operations } = await uploadFixture(t, { nativeInput }, { install: chooserPage });
   const uploading = upload({ paths: ['/files/notes.txt'], chooser: true }, staged);
   await approve();
   assert.deepEqual(await uploading, {
@@ -217,7 +243,7 @@ test('a chooser upload in a shared frame maps its point through the parent docum
 test('a dialog during a chooser click is returned without claiming that files were attached', async (t) => {
   const staged = [{ name: 'notes.txt', mimeType: 'text/plain', data: 'Zml4dHVyZQ==' }];
   const nativeInput = { upload: async () => ({ dispatched: 'queued', requiresDialog: true }) };
-  const { upload, approve, panel } = await uploadFixture(t, { nativeInput }, chooserPage);
+  const { upload, approve, panel } = await uploadFixture(t, { nativeInput }, { install: chooserPage });
   const uploading = upload({ paths: ['/files/notes.txt'], chooser: true }, staged);
   await approve();
   assert.deepEqual(await uploading, { tabId, action: 'upload', dispatched: 'queued', requiresDialog: true });
@@ -226,7 +252,7 @@ test('a dialog during a chooser click is returned without claiming that files we
 
 test('a chooser upload needs the native chooser port before asking', async (t) => {
   const staged = [{ name: 'notes.txt', mimeType: 'text/plain', data: 'Zml4dHVyZQ==' }];
-  const { upload, operations } = await uploadFixture(t, {}, chooserPage);
+  const { upload, operations } = await uploadFixture(t, {}, { install: chooserPage });
   await assert.rejects(upload({ paths: ['/files/notes.txt'], chooser: true }, staged), {
     message: 'This browser cannot attach files through a page control. Upload to the file input directly.',
   });

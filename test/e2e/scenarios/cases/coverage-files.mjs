@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { basename, isAbsolute } from 'node:path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { basename, isAbsolute, join } from 'node:path';
 import { panelRequest } from '../../panel-request.mjs';
 import { downloadContent } from '../fixtures.mjs';
 import { firefoxPdfPath } from '../firefox-pdf.mjs';
@@ -109,6 +109,34 @@ async function checkChooserUpload(session, { tabId, page }) {
   await checkChooserControl({ mcp, page, waitFor }, detached);
 }
 
+async function checkFileDrop(session, { tabId, page }) {
+  const { mcp, waitFor, scratch } = session;
+  const file = await stageChooserFile(session, tabId);
+  const localPath = join(scratch, 'dropped-fixture.md');
+  await writeFile(localPath, 'Dropped path bytes');
+  const frame = await mainFrame(session, tabId);
+  const zoneText = () => page.evaluate("document.querySelector('#zone-files').textContent");
+  const drop = (label, source) => ({
+    name: 'browser_upload',
+    args: { tabId, ref: elementRef(frame, label), drop: true, ...source },
+  });
+  await assertOutcome(mcp, drop('Inert zone', { fileIds: [file.id] }), async (receipt) => {
+    assert.equal(receipt.dispatched, true);
+    assert.equal(receipt.accepted, false);
+    assert.equal(await zoneText(), 'none', 'An area that never accepts the drag receives no drop.');
+  });
+  const expected = [
+    [{ fileIds: [file.id] }, `true|${file.name}:${file.mimeType}:${file.text}`],
+    [{ paths: [localPath] }, 'true|dropped-fixture.md:text/markdown:Dropped path bytes'],
+  ];
+  for (const [source, text] of expected) {
+    await assertOutcome(mcp, drop('File zone', source), async (receipt) => {
+      assert.equal(receipt.accepted, true);
+      await waitFor(async () => (await zoneText()) === text, 'the page to read the dropped file');
+    });
+  }
+}
+
 export const coverageFiles = {
   id: 'coverage-files',
   title: 'Exercise fixture attachment, upload, collision-safe download and PDF export',
@@ -119,6 +147,7 @@ export const coverageFiles = {
     const tab = await session.openFixture('/tool-input');
     await checkAttachment(session, tab);
     await checkChooserUpload(session, tab);
+    await checkFileDrop(session, tab);
     const { tabId, page } = tab;
     await session.mcp.call('browser_tab', { tabId, action: 'focus' });
     const ref = elementRef(await mainFrame(session, tabId), 'Fixture upload');
