@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { panelRequest } from '../../panel-request.mjs';
 import { downloadContent, pageDownloadContent, reportDownloadContent, scriptDownloadContent } from '../fixtures.mjs';
@@ -39,24 +39,28 @@ async function clickDownload(session, tabId, { label, content, gesture }) {
   });
 }
 
-async function savedLater({ download }) {
+async function savedLater({ download }, page) {
   if (!download?.path) return '';
   // Show whether the browser saved the second file after the receipt.
   await new Promise((resolve) => setTimeout(resolve, 3000));
-  return `Saved files: ${(await readdir(dirname(download.path))).join(', ')}`;
+  const folder = dirname(download.path);
+  const times = await Promise.all(
+    (await readdir(folder)).map(async (name) => `${name} ${(await stat(join(folder, name))).mtimeMs}`),
+  );
+  return `Saved files: ${times.join(', ')} Page: ${await page.evaluate('JSON.stringify(window.startTimes)')}`;
 }
 
-async function checkConcurrentDownloads(session, tabId) {
+async function checkConcurrentDownloads(session, { tabId, page }) {
   const ref = elementRef(await mainFrame(session, tabId), 'Download two files');
   await assertOutcome(session.mcp, { name: 'browser_click', args: { tabId, ref } }, async (receipt) => {
-    const evidence = `Competing downloads must not report one file as the outcome: ${JSON.stringify(receipt)} ${await savedLater(receipt)}`;
+    const evidence = `Competing downloads must not report one file as the outcome: ${JSON.stringify(receipt)} ${await savedLater(receipt, page)}`;
     assert.equal(receipt.download?.uncertain, true, evidence);
     assert.equal(receipt.download.downloadIds.length, 2, 'Report every download started by the action.');
   });
 }
 
 async function checkPageDownloads(session) {
-  const { tabId } = await session.openFixture('/page-download');
+  const { tabId, page } = await session.openFixture('/page-download');
   await clickDownload(session, tabId, { label: 'Download fixture file', content: pageDownloadContent });
   // A control without a link destination still starts a download.
   await clickDownload(session, tabId, { label: 'Download fixture script', content: scriptDownloadContent });
@@ -67,7 +71,7 @@ async function checkPageDownloads(session) {
     content: pageDownloadContent,
     gesture: 'click',
   });
-  await checkConcurrentDownloads(session, tabId);
+  await checkConcurrentDownloads(session, { tabId, page });
 }
 
 async function checkPdf({ browser, mcp, scratch }, tabId) {
