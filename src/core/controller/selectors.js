@@ -1,7 +1,7 @@
 import { withBrowserDeadline } from '../browser-deadline.js';
 import { documentScope, observationTargets } from './scopes.js';
 
-function uniqueMatch(matches, unread = 0) {
+function uniqueMatch(matches, unread) {
   if (!matches.length) {
     const missed = unread ? ` ${unread} embedded frame${unread === 1 ? '' : 's'} did not answer.` : '';
     throw new Error(`CSS selector matched no elements in the permitted documents.${missed}`);
