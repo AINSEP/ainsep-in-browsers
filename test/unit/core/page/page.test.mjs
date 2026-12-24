@@ -584,8 +584,9 @@ test('records join inline text, name icons, withhold secrets and keep nested rec
   ]);
   assert.deepEqual(omissions, [
     { reason: 'closed-shadow-root', count: 1 },
+    // The first record's own text also leaves out the private value of the record inside it.
+    { column: 'all', reason: 'sensitive', records: [0, 1, 3] },
     { column: 'icon', reason: 'missing', records: [0, 2] },
-    { column: 'all', reason: 'sensitive', records: [1, 3] },
     { column: 'size', reason: 'sensitive', records: [1] },
     { column: 'all', reason: 'missing', records: [2] },
     { column: 'icon', reason: 'first-of-several', records: [3] },
