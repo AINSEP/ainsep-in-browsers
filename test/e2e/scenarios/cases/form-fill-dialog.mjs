@@ -40,7 +40,7 @@ async function unobservedFill(session, tabId) {
       assertOutcome(mcp, { name: 'browser_form_fill', args }, (receipt) => {
         assert.equal(receipt.tabId, tabId);
         assert.equal(receipt.complete, false, 'The blocked write reported completion.');
-        assert.equal(receipt.requiresDialog, true, 'The blocked write did not ask for dialog inspection.');
+        assert.equal(receipt.dispatched, 'unknown', 'The blocked write did not report uncertain delivery.');
         assert.equal(receipt.entries[0].dispatched, 'unknown');
         assert.deepEqual(receipt.entries[0].errorDetails, { code: 'TIMEOUT', retryable: false });
       }),
@@ -73,5 +73,6 @@ export const formFillDialog = {
   title: 'Bound a form fill blocked by a JavaScript dialog and free the tab',
   browsers: ['chrome', 'firefox'],
   dpr: [1],
+  keepsDialogs: true,
   run,
 };

@@ -246,7 +246,7 @@ test('an unanswered field write returns an uncertain receipt when a dialog may b
   assert.deepEqual(await pending, {
     tabId,
     complete: false,
-    requiresDialog: true,
+    dispatched: 'unknown',
     entries: [
       {
         field: 1,
@@ -290,7 +290,7 @@ test('an unanswered scope check after the write is bounded and reports an uncert
   assert.deepEqual(await pending, {
     tabId,
     complete: false,
-    requiresDialog: true,
+    dispatched: 'unknown',
     entries: [
       {
         field: 1,

@@ -67,6 +67,8 @@ async function createDriverSession(address, { profile, executable, runtime, scen
   const alwaysMatch = {
     browserName: 'firefox',
     webSocketUrl: true,
+    // WebDriver closes page dialogs by default, so a scenario about an open dialog has to opt out.
+    ...(scenario.keepsDialogs && { unhandledPromptBehavior: 'ignore' }),
     'moz:firefoxOptions': { binary: executable, args },
   };
   const sessionsUrl = `http://${address}/session`;
