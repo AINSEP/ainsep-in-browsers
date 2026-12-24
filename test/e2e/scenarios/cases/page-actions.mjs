@@ -85,9 +85,14 @@ async function verifyMasking(session, tab) {
       const { frames } = toolContent('browser_snapshot', result);
       const count = frames[0].elements.filter(({ label, manual }) => label === 'Sensitive field' && manual).length;
       assert.equal(count, Object.keys(sensitive).length, 'The snapshot did not mark both sensitive fields.');
+      const required = frames[0].elements.filter((element) => element.required).map(({ label }) => label);
+      assert.deepEqual(required, ['Name', 'Email'], 'The snapshot did not mark exactly the required fields.');
       assertMasked(result, 'browser_snapshot');
     },
   );
+  const { tree } = await mcp.call('browser_read_page', { tabId, filter: 'interactive' });
+  const required = tree.filter(({ state }) => state?.required).map(({ name }) => name);
+  assert.deepEqual(required, ['Name', 'Email'], 'The page tree did not mark exactly the required fields.');
   const fields = [{ name: 'visible', kind: 'text' }];
   await assertOutcome(mcp, { name: 'browser_extract', raw: true, args: { tabId, fields } }, (result) => {
     toolContent('browser_extract', result);

@@ -296,6 +296,46 @@ test('accessible labels stop at the node and character budgets', (t) => {
   );
 });
 
+test('snapshots, tree reads and ref reads mark required fields without tying a reference to that state', (t) => {
+  const { get, run, snapshot } = domPage(
+    t,
+    `
+    <input id="name" aria-label="Name" required>
+    <select aria-label="Plan" required><option>Basic</option></select>
+    <div role="textbox" tabindex="0" aria-label="Notes" aria-required="true"></div>
+    <input aria-label="Company">
+    <input aria-label="Contradicting" required aria-required="false">
+    <div role="textbox" tabindex="0" aria-label="Optional" aria-required="false"></div>
+    <input type="password" required>
+  `,
+  );
+  const { elements } = snapshot();
+  const expected = [
+    ['Name', true],
+    ['Plan', true],
+    ['Notes', true],
+    ['Company', undefined],
+    ['Contradicting', true],
+    ['Optional', undefined],
+    ['Sensitive field', true],
+  ];
+  assert.deepEqual(
+    elements.map(({ label, required }) => [label, required]),
+    expected,
+    'the native attribute wins over a contradicting ARIA attribute',
+  );
+  const { tree } = run('read-tree', { snapshotId: 'tree', budget: 10_000, filter: 'interactive' });
+  assert.deepEqual(
+    tree.map(({ state }) => state?.required),
+    expected.map(([, required]) => required),
+    'a tree read marks the same fields as a snapshot',
+  );
+  const required = (index) => run('read-ref', { ref: elements[index].ref }).required;
+  assert.deepEqual([required(0), required(3), required(4), required(5)], [true, false, true, false]);
+  get('name').required = false;
+  assert.equal(required(0), false, 'a reference still works after the page stops requiring its field');
+});
+
 test('snapshot and ref reads report ARIA check states, native radios, and selected options', (t) => {
   const { run, snapshot } = domPage(
     t,
