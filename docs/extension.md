@@ -23,7 +23,7 @@ The **Agents** robot icon opens a live feed with each client’s name, shared ta
 
 A yellow glow and the “AINSEP is working here” pill appear on a tab while an external agent is using it. They stay visible for about three seconds after a call to avoid flicker between calls. Supported browsers also show a yellow tab group named **AINSEP** for active tabs when they can be grouped in place. Pinned tabs and existing user groups are left alone. Idle tabs stay shared and the indicators return on the next call. Disconnecting a client or ending the companion session releases its shares and clears the indicators without closing the tabs.
 
-Expand **Embedded frames** to share a specific cross-origin frame in the current tab. The current tab owner can then interact with that frame. Tree reads and ranked find can observe frames where the browser has host permission. Grant additional cross-origin parents when interacting with a nested frame. Replacing the embedded document or the main page ends that frame grant.
+Sharing a tab covers the frames embedded in it, including payment, sign-in and support frames from other sites. An agent can read them and use their controls by reference or by CSS selector. A selector for an action looks in the page's own documents first and searches embedded sites only when nothing there matches. A snapshot lists up to six documents and leaves out embedded sites with nothing to use or no answer within a second. A reference ends when its frame loads another document.
 
 | Tool | Behavior |
 | --- | --- |

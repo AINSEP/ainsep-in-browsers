@@ -12,7 +12,6 @@ const grant = {
   committedUrl: origin + '/first',
   origin,
   refs: [['ref', { documentId: 'page' }]],
-  embeds: [],
   files: [],
   handoff,
 };

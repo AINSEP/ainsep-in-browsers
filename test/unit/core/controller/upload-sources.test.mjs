@@ -212,7 +212,7 @@ test('a chooser upload in a shared frame maps its point through the parent docum
       return { ...(await request.setFiles({ token: 'frame-token', mode: 'selectSingle' })), point };
     },
   };
-  const { controller, call, approve } = await controllerFixture(t, {
+  const { controller, call, approve, child } = await controllerFixture(t, {
     nativeInput,
     browser: {
       runInPage: async (_id, documentId, operation) => {
@@ -234,8 +234,6 @@ test('a chooser upload in a shared frame maps its point through the parent docum
       },
     },
   });
-  const [grant] = await controller.embeddedFrames(tabId);
-  await controller.shareEmbedded({ tabId, ...grant, owner, enabled: true });
   await call('browser_snapshot');
   await controller.attachFiles(tabId, origin, [{ name: 'notes.txt', mimeType: 'text/plain', data: 'Zml4dHVyZQ==' }]);
   const { files } = await call('browser_list_attachments');
@@ -243,15 +241,15 @@ test('a chooser upload in a shared frame maps its point through the parent docum
   await approve();
   assert.deepEqual(await uploading, { tabId, action: 'upload', dispatched: true, point: { x: 14, y: 15 } });
   const point = reads.find(({ kind }) => kind === 'pointer-point');
-  assert.equal(point.documentId, grant.documentId, 'resolve the point in the embedded document');
+  assert.equal(point.documentId, child.documentId, 'resolve the point in the embedded document');
   assert.equal(point.frameLocal, true);
   const setFiles = reads.find(({ kind }) => kind === 'upload-chooser');
-  assert.equal(setFiles.documentId, grant.documentId);
+  assert.equal(setFiles.documentId, child.documentId);
   assert.equal(setFiles.chooserToken, 'frame-token');
   assert.deepEqual(
     geometry,
     [
-      { documentId: grant.documentId, kind: 'parent-index', origin: otherOrigin },
+      { documentId: child.documentId, kind: 'parent-index', origin: otherOrigin },
       { documentId: 'root', kind: 'owner-point', origin, index: 0, point: { x: 4, y: 5 } },
     ],
     'map the frame point onto the shared parent document',
