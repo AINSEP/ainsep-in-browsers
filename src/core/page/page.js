@@ -2354,11 +2354,19 @@ export function operateOnDocument(operation) {
   }
 
   function pasteEvent({ text, html }) {
-    const Transfer = pageDataTransfer();
-    const clipboardData = new Transfer();
-    clipboardData.setData('text/plain', text);
-    if (html !== undefined) clipboardData.setData('text/html', html);
-    return new ClipboardEvent('paste', { bubbles: true, cancelable: true, composed: true, clipboardData });
+    const fill = (transfer) => {
+      transfer.setData('text/plain', text);
+      if (html !== undefined) transfer.setData('text/html', html);
+      return transfer;
+    };
+    const event = new ClipboardEvent('paste', {
+      bubbles: true, cancelable: true, composed: true, clipboardData: fill(new DataTransfer()),
+    });
+    // Firefox ignores the transfer in these options and gives the event an empty one. Fill that one through the page's
+    // own view of the event, because the page cannot read data that this isolated script added.
+    const pageEvent = /** @type {any} */ (event).wrappedJSObject;
+    if (pageEvent) fill(pageEvent.clipboardData);
+    return event;
   }
 
   function insertByCommand({ text, html }) {

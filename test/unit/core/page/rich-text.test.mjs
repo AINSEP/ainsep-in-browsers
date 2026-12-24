@@ -25,12 +25,12 @@ function editingCommands(document, commands) {
     const range = document.getSelection().getRangeAt(0);
     range.deleteContents();
     if (name !== 'delete')
-      range.insertNode(name === 'insertHTML' ? range.createContextualFragment(value) : document.createTextNode(value));
+      range.insertNode(name === 'insertHTML' ? JSDOM.fragment(value) : document.createTextNode(value));
     return true;
   };
 }
 
-function editorPage(t, markup) {
+function editorPage(t, markup, { firefox = false } = {}) {
   const { window } = new JSDOM(markup, { url: `${origin}/start`, pretendToBeVisual: true });
   const { document } = window;
   // jsdom has no layout, so give rendered elements a nonzero box for visibility and pointer checks.
@@ -49,7 +49,8 @@ function editorPage(t, markup) {
   class ClipboardEvent extends window.Event {
     constructor(type, { clipboardData, ...options }) {
       super(type, options);
-      this.clipboardData = clipboardData;
+      this.clipboardData = firefox ? new Transfer() : clipboardData;
+      if (firefox) this.wrappedJSObject = { clipboardData: this.clipboardData };
     }
   }
   const bindings = {
@@ -128,7 +129,9 @@ test('an editor that takes the input event writes the text itself', async (t) =>
   field.addEventListener('beforeinput', (event) => {
     event.preventDefault();
     selected.push(String(document.getSelection()));
-    field.innerHTML = `<p>${event.data}</p>`;
+    const line = document.createElement('p');
+    line.textContent = event.data;
+    field.replaceChildren(line);
   });
   assert.deepEqual(await type({ text: 'Model text' }), kept);
   assert.deepEqual(selected, ['Draft']);
@@ -146,7 +149,7 @@ test('line breaks and formatted text arrive as a paste', async (t) => {
     if (!takes) return;
     event.preventDefault();
     const [text, html] = pastes.at(-1);
-    field.innerHTML = html || text.replace('\n', '<br>');
+    field.replaceChildren(html ? JSDOM.fragment(html) : text);
   });
   assert.deepEqual(await type({ text: 'One\nTwo' }), kept);
   const text =
@@ -163,6 +166,17 @@ test('line breaks and formatted text arrive as a paste', async (t) => {
     ['A bold', clean],
     ['A bold', clean],
   ]);
+});
+
+test('a page in Firefox can read the pasted text', async (t) => {
+  const { field, commands, type } = editorPage(t, editor('Draft'), { firefox: true });
+  field.addEventListener('paste', (event) => {
+    event.preventDefault();
+    field.textContent = event.clipboardData.getData('text/plain');
+  });
+  assert.deepEqual(await type({ text: 'One\nTwo' }), kept);
+  assert.equal(field.textContent, 'One\nTwo');
+  assert.deepEqual(commands, []);
 });
 
 test('a replacement that the editor swallows is offered again in other ways', async (t) => {
