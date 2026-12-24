@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { DownloadInterruptedError } from '../../../../src/core/file-export.js';
 import { toolFailures } from '../../../../src/protocol/errors.js';
 import { controllerFixture, origin, owner, ref, tabId } from './fixture.mjs';
 
@@ -47,6 +48,7 @@ test('selected attachments become session artifacts that can be read and uploade
     format: 'text',
     offset: 0,
     text: 'fixture',
+    untrustedPageContent: true,
   });
   assert.equal((await call('browser_upload', { ref, fileIds: [details.id] })).dispatched, true);
   assert.equal(operations.at(-1).files[0].data, attachedFile.data);
@@ -187,7 +189,7 @@ test('artifact reads report unfinished, cancelled, uncertain and failed exports 
   assert.equal(artifacts[0].state, 'pending');
   await assert.rejects(artifact({ action: 'read', fileId: started.fileId }), /is still being saved/);
   const failures = [
-    [new Error('Download 3 was interrupted.'), /was cancelled and has no content/],
+    [new DownloadInterruptedError(3), /was cancelled or interrupted and has no content/],
     [Object.assign(new Error('late'), { failure: toolFailures.timeout }), /may not have completed/],
     [Object.assign(new Error('aborted'), { name: 'AbortError' }), /may not have completed/],
     [new Error('disk full'), /could not be saved/],

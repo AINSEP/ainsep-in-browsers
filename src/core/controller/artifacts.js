@@ -25,5 +25,6 @@ function readArtifact(entry, { format = 'text', offset = 0, maxChars = defaultRe
     offset,
     text: fitted.text,
     ...(nextOffset !== undefined && { nextOffset }),
+    untrustedPageContent: true,
   };
 }

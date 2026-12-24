@@ -1,4 +1,5 @@
 import { staleRefError, toolFailures } from '../../protocol/errors.js';
+import { DownloadInterruptedError } from '../file-export.js';
 import { clickReceipt, watchClickNavigation } from './click-navigation.js';
 import { safeUrl, webUrl } from '../urls.js';
 import { withAgentGlowHidden } from './agent-glow.js';
@@ -490,8 +491,8 @@ function receiptFields({ path, filename, downloadId }) {
 
 function artifactFailureState(error) {
   if (error?.name === 'AbortError' || error?.failure === toolFailures.timeout) return 'unknown';
-  // The download tracker reports a browser or user cancellation as an interruption.
-  if (/was interrupted/.test(error?.message ?? '')) return 'cancelled';
+  // Browsers report a user's cancellation and a failed write as the same interruption.
+  if (error instanceof DownloadInterruptedError) return 'interrupted';
   return 'failed';
 }
 

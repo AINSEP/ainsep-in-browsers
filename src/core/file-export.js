@@ -165,7 +165,7 @@ function base64Text(chunks) {
 export function requireUsableArtifact(entry, id) {
   if (!entry) throw new Error(`Artifact ${id} is not available in this session.`);
   if (entry.state === 'pending') throw new Error(`Artifact ${id} is still being saved.`);
-  if (entry.state === 'cancelled') throw new Error(`Artifact ${id} was cancelled and has no content.`);
+  if (entry.state === 'interrupted') throw new Error(`Artifact ${id} was cancelled or interrupted and has no content.`);
   if (entry.state === 'unknown')
     throw new Error(`Artifact ${id} may not have completed. Check the page or downloads before retrying.`);
   if (entry.state !== 'complete') throw new Error(`Artifact ${id} could not be saved.`);
@@ -230,8 +230,12 @@ function markdownText(rows) {
 }
 
 function markdownRow(row) {
-  // A markdown table row cannot span lines, so both LF and CRLF become spaces.
-  const cells = row.map((value) => cell(value).replaceAll('|', '\\|').replaceAll(/\r?\n/g, ' '));
+  // Escape pipes, and the backslashes that would undo that escape. A table row cannot span lines.
+  const cells = row.map((value) =>
+    cell(value)
+      .replaceAll(/[\\|]/g, '\\$&')
+      .replaceAll(/\r\n?|\n/g, ' '),
+  );
   return `| ${cells.join(' | ')} |`;
 }
 
@@ -287,8 +291,14 @@ function trackDownloads(downloads, { setTimer, clearTimer }) {
   };
 }
 
+export class DownloadInterruptedError extends Error {
+  constructor(downloadId) {
+    super(`Download ${downloadId} was interrupted.`);
+  }
+}
+
 async function finishDownload(downloadId, completion, downloads) {
-  if ((await completion) === 'interrupted') throw new Error(`Download ${downloadId} was interrupted.`);
+  if ((await completion) === 'interrupted') throw new DownloadInterruptedError(downloadId);
   return { downloadId, ...(await downloads.readCompletedFile(downloadId)) };
 }
 
@@ -342,7 +352,16 @@ async function downloadFile(scope, { fetcher, verify, save }) {
   }
   const file = await readResponse(response, signal);
   signal.throwIfAborted();
-  return save(scope, file, { filename: downloadName(url), mimeType: 'application/octet-stream' });
+  // The browser may rename a saved file to match its type, so only the artifact keeps the type the site declared.
+  return save(scope, file, {
+    filename: downloadName(url),
+    mimeType: 'application/octet-stream',
+    contentType: declaredType(response),
+  });
+}
+
+function declaredType(response) {
+  return response.headers.get('content-type')?.split(';')[0].trim();
 }
 
 export function createFileExports(
@@ -351,7 +370,7 @@ export function createFileExports(
 ) {
   const track = trackDownloads(downloads, { setTimer, clearTimer });
 
-  async function save(scope, { chunks, bytes }, { filename, mimeType }) {
+  async function save(scope, { chunks, bytes }, { filename, mimeType, contentType = mimeType }) {
     if (!bytes) throw new Error('There were no bytes to save.');
     await verify(scope);
     const file = await prepareUrl(chunks, bytes, mimeType);
@@ -363,23 +382,22 @@ export function createFileExports(
       await file.revoke();
       throw error;
     }
-    const artifactId = scope.artifact?.started({ filename, mimeType, downloadId });
-    const completion = track(downloadId, file.revoke);
-    if (scope.startOnly) {
-      void finishDownload(downloadId, completion, downloads).then(
-        (receipt) => scope.artifact?.completed(artifactId, { ...receipt, chunks, mimeType }),
-        (error) => scope.artifact?.failed(artifactId, error),
-      );
-      return { downloadId, started: true, ...(artifactId && { fileId: artifactId }) };
-    }
+    const artifactId = scope.artifact?.started({ filename, mimeType: contentType, downloadId });
+    const reference = artifactId && { fileId: artifactId };
+    const finished = finishDownload(downloadId, track(downloadId, file.revoke), downloads);
+    // The download can finish after this call stops waiting, so its artifact follows the download itself.
+    void finished.then(
+      (receipt) => scope.artifact?.completed(artifactId, { ...receipt, chunks, mimeType: contentType }),
+      (error) => scope.artifact?.failed(artifactId, error),
+    );
+    if (scope.startOnly) return { downloadId, started: true, ...reference };
     try {
-      const receipt = await withCompletionDeadline(finishDownload(downloadId, completion, downloads), downloadId, {
+      const receipt = await withCompletionDeadline(finished, downloadId, {
         signal: scope.signal,
         setTimer,
         clearTimer,
       });
-      scope.artifact?.completed(artifactId, { ...receipt, chunks, mimeType });
-      return { ...receipt, ...(artifactId && { fileId: artifactId }) };
+      return { ...receipt, ...reference };
     } catch (error) {
       scope.artifact?.failed(artifactId, error);
       throw error;

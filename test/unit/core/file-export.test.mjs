@@ -55,14 +55,15 @@ function fixture(t, options = {}) {
   return { exports, fetcher, downloads, verify, prepareUrl, revoke, timers, changeState, phases };
 }
 
-function reply(url, { chunks = [bytes], length = null, cancel, read } = {}) {
+function reply(url, { chunks = [bytes], length = null, type = null, cancel, read } = {}) {
   const pending = [...chunks];
   const reader = {
     read: read ?? (async () => (pending.length ? { value: pending.shift() } : { done: true })),
     cancel: cancel ?? (async () => {}),
     releaseLock() {},
   };
-  return { url, ok: true, headers: { get: () => length }, body: { cancel: reader.cancel, getReader: () => reader } };
+  const headers = { get: (name) => (name === 'content-type' ? type : length) };
+  return { url, ok: true, headers, body: { cancel: reader.cancel, getReader: () => reader } };
 }
 
 test('save verifies around URL preparation and waits for the final file even if it completed before the ID arrived', async (t) => {
@@ -480,7 +481,7 @@ test('artifact states report precise availability errors', () => {
   });
   for (const [state, message] of [
     ['pending', `Artifact ${id} is still being saved.`],
-    ['cancelled', `Artifact ${id} was cancelled and has no content.`],
+    ['interrupted', `Artifact ${id} was cancelled or interrupted and has no content.`],
     ['unknown', `Artifact ${id} may not have completed. Check the page or downloads before retrying.`],
     ['failed', `Artifact ${id} could not be saved.`],
   ]) {
@@ -512,8 +513,8 @@ test('table-like JSON results export as CSV or Markdown', () => {
   ]);
   assert.equal(formatResults(rows, 'csv'), 'a,1\nb,');
   assert.equal(
-    formatResults(JSON.stringify([{ value: { ok: true }, text: 'x|y\nz' }]), 'markdown'),
-    '| value | text |\n| --- | --- |\n| {"ok":true} | x\\|y z |',
+    formatResults(JSON.stringify([{ value: { ok: true }, text: 'x|y\nz\rC:\\|' }]), 'markdown'),
+    '| value | text |\n| --- | --- |\n| {"ok":true} | x\\|y z C:\\\\\\| |',
     'objects are serialized and Markdown cells are escaped',
   );
   for (const invalid of ['not json', '{}', '[]', '[1,2]', '[null]']) {
@@ -621,6 +622,13 @@ test('a timed-out or aborted save reports its artifact instead of claiming succe
   deadline.callback();
   await assert.rejects(waiting, /still in progress or its final file could not be confirmed/);
   assert.deepEqual(timeoutEvents, [['artifact-1', 'TIMEOUT']]);
+  timeoutEnv.changeState(42, 'complete');
+  await setImmediate();
+  assert.deepEqual(
+    timeoutEvents,
+    [['artifact-1', 'TIMEOUT'], 'completed'],
+    'a download that finishes after the wait still completes its artifact',
+  );
 
   const abortEnv = fixture(t, { state: 'in_progress' });
   const abortEvents = [];
@@ -679,4 +687,25 @@ test('a save without an artifact ID returns the plain receipt in both modes', as
   const started = await late.exports.save({ origin, startOnly: true, artifact }, { chunks: [bytes], bytes: 2 }, format);
   assert.deepEqual(started, { downloadId: 42, started: true });
   late.changeState(42, 'complete');
+});
+
+test('a downloaded artifact keeps the type the site declared without changing how the browser saves the file', async (t) => {
+  const url = origin + '/report';
+  for (const [type, expected] of [
+    ['image/png; charset=binary', 'image/png'],
+    [null, 'application/octet-stream'],
+  ]) {
+    const env = fixture(t, { response: reply(url, { type }) });
+    const types = [];
+    const artifact = {
+      started: ({ mimeType }) => {
+        types.push(mimeType);
+        return 'artifact-1';
+      },
+      completed: (_id, { mimeType }) => types.push(mimeType),
+    };
+    await env.exports.download({ origin, url, artifact });
+    assert.deepEqual(types, [expected, expected]);
+    assert.equal(env.prepareUrl.mock.calls[0].arguments[2], 'application/octet-stream');
+  }
 });
