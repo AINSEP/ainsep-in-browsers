@@ -53,7 +53,7 @@ const capabilities = {
       browser_batch: { filterBatchSteps: true },
       // Firefox has no debugger API, so it cannot observe the file chooser a page control opens.
       browser_upload: {
-        description: 'Set files on a file input from the latest snapshot. Give exactly one source: fileIds from browser_list_attachments, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab\'s current viewport. The website controls when the upload starts.',
+        description: 'Set files on a file input from the latest snapshot. Set drop to true to drop the files on a drag-and-drop area with synthetic drag events, which pages checking isTrusted may ignore; the receipt\'s accepted field says whether the page took the drop. Give exactly one source: fileIds from browser_list_attachments, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab\'s current viewport. The website controls when the upload starts.',
         hideProperties: ['chooser'],
       },
       // Firefox has no debugger API, so these tools use the page's main world, a console hook and webRequest.

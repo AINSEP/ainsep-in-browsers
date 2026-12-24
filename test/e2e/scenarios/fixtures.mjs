@@ -198,6 +198,10 @@ const toolInput = `<title>Tool input fixture</title><h1>Fixture input controls</
   <p><button id="choose" type="button">Fixture chooser</button> <output id="chosen">none</output>
     <input id="chooser-input" type="file" hidden></p>
   <p><button id="choose-detached" type="button">Detached chooser</button> <output id="chosen-detached">none</output></p>
+  <div id="file-zone" aria-label="File zone" style="position: relative; height: 40px">Drop files here
+    <div id="file-overlay" style="position: absolute; inset: 0" hidden>Release to upload</div></div>
+  <output id="zone-files">none</output>
+  <div id="inert-zone" aria-label="Inert zone" style="height: 40px">Not a drop area</div>
   <button id="press" type="button">Dispatch key</button><output id="pressed"></output>
   <button id="target" type="button">Pointer target</button><output id="clicks">0</output>
   <p><button draggable="true" id="drag" type="button">Drag source</button>
@@ -212,6 +216,19 @@ const toolInput = `<title>Tool input fixture</title><h1>Fixture input controls</
       event.preventDefault();
       document.querySelector('#dropped').value = event.dataTransfer.getData('text/plain');
     };
+    const overlay = document.querySelector('#file-overlay');
+    // Show the overlay in a later task, as pages that render on a state change do.
+    document.querySelector('#file-zone').ondragenter = () => setTimeout(() => { overlay.hidden = false; });
+    overlay.ondragover = event => { event.preventDefault(); };
+    overlay.ondrop = async event => {
+      event.preventDefault();
+      overlay.hidden = true;
+      const files = [...event.dataTransfer.files];
+      const real = event.dataTransfer.types.includes('Files') && files.every(file => file instanceof File);
+      const texts = await Promise.all(files.map(async file => file.name + ':' + file.type + ':' + await file.text()));
+      document.querySelector('#zone-files').textContent = real + '|' + texts.join('|');
+    };
+    document.querySelector('#inert-zone').ondrop = () => { document.querySelector('#zone-files').textContent = 'inert'; };
     const watchChooser = (field, output) => {
       field.oninput = () => { output.dataset.input = 'yes'; };
       field.onchange = async () => {

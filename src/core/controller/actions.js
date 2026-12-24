@@ -104,6 +104,7 @@ function actionRequest({ entry, action, files }, ref, args) {
     key: args.key,
     checked: args.checked,
     ...(args.chooser && { chooser: true }),
+    ...(args.drop && { drop: true }),
     ...(files && { files: files.map(({ name, mimeType }) => ({ name, mimeType })) }),
   };
   return request;
@@ -144,7 +145,8 @@ function describeAction({ action, files }, target, args) {
   return {
     type: () => `Replace text in ${element} with “${args.text.slice(0, 180)}${args.text.length > 180 ? '…' : ''}”`,
     select: () => `Select “${args.label}” in ${element}`,
-    upload: () => `Attach ${files.map(({ name }) => name).join(', ')} to ${element}`,
+    upload: () =>
+      `${args.drop ? 'Drop' : 'Attach'} ${files.map(({ name }) => name).join(', ')} ${args.drop ? 'on' : 'to'} ${element}`,
     click: () => `Click ${element}`,
     press: () => `Press ${args.key} on ${element}`,
     check: () => `${args.checked ? 'Check' : 'Uncheck'} ${element}`,
@@ -162,16 +164,15 @@ function raceDialog(dispatch, opening) {
   ]);
 }
 
+// Saved workflows replay an upload against a file input, so they cannot repeat a drop.
+function replayable(action, { drop }) {
+  return !drop && !['press', 'check'].includes(action);
+}
+
 function recordAction(context, { tabId, action, entry, target, url, args, result }) {
   const { onOperation } = context;
   record(context, `${action[0].toUpperCase() + action.slice(1)} dispatched on ${entry.origin}.`);
-  if (
-    !entry.embedded &&
-    result.dispatched === true &&
-    !['press', 'check'].includes(action) &&
-    !url.search &&
-    !url.hash
-  ) {
+  if (!entry.embedded && result.dispatched === true && replayable(action, args) && !url.search && !url.hash) {
     onOperation({
       tabId,
       origin: url.origin,
