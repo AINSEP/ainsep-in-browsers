@@ -11,9 +11,9 @@ const leavePrompt = Object.freeze({
 
 /**
  * Runs a navigation or close, and returns a receipt when the page's leave prompt holds it up.
- * @param {{ tabId: number, leave: () => Promise<unknown> }} departure
+ * @typedef {{ tabId: number, leave: () => Promise<unknown> }} Departure
  */
-export async function leavePage(context, owner, { tabId, leave }) {
+export async function leavePage(context, owner, /** @type {Departure} */ { tabId, leave }) {
   const opening = await watchLeavePrompt(context, owner, tabId);
   if (!opening) {
     await leave();
