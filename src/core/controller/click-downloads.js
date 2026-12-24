@@ -1,10 +1,8 @@
-import { clickReceipt } from './click-navigation.js';
+import { activatesControl, clickReceipt, watchClickNavigation } from './click-navigation.js';
 
-// Only these gestures activate a control. A right-click opens a menu and starts nothing by itself.
-const downloadActions = new Set(['click', 'double']);
-
-export function watchClickDownload({ files, tabs }, { tabId, action, origin, destination }, signal) {
-  if (!downloadActions.has(action)) return undefined;
+export function watchClickDownload({ files, tabs }, control, signal) {
+  if (!activatesControl(control)) return undefined;
+  const { tabId, origin, destination } = control;
   const watch = files?.watchStartedDownload?.({ origin, destination, signal });
   if (!watch) return undefined;
   // A navigation replaces the tab's state but carries this set over, so take it before the click.
@@ -22,6 +20,20 @@ export function watchClickDownload({ files, tabs }, { tabId, action, origin, des
 function startedIds(download) {
   if (!download) return [];
   return download.downloadIds ?? [download.downloadId];
+}
+
+/** Watches for everything that activating a control can cause. Start it before the input, and always stop it. */
+export function watchActivation(context, control, signal) {
+  const navigation = watchClickNavigation(context, control, signal);
+  const download = watchClickDownload(context, control, signal);
+  return {
+    navigation,
+    download,
+    stop() {
+      navigation?.close();
+      download?.stop();
+    },
+  };
 }
 
 /** Waits for a navigation and a page-started download side by side, so a click never pays for both in turn. */

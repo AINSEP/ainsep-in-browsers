@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clickOutcome, watchClickDownload } from '../../../../src/core/controller/click-downloads.js';
+import { clickOutcome, watchActivation, watchClickDownload } from '../../../../src/core/controller/click-downloads.js';
 import { origin, tabId } from './fixture.mjs';
 
 const click = { tabId, action: 'click', origin, destination: origin + '/report' };
@@ -51,10 +51,24 @@ test('a click waits for a navigation and a download at the same time', async (t)
   assert.equal(download.stop.mock.callCount(), 0, 'keep collecting without a navigation');
 });
 
+test('activating a control watches navigation and downloads, and stop ends both', async (t) => {
+  const { context, stop } = watcher(t);
+  const clickNavigations = new Map();
+  const ports = { ...context, clickNavigations, setTimer: () => 1, clearTimer() {} };
+  const activation = watchActivation(ports, click);
+  assert.equal(clickNavigations.size, 1);
+  activation.stop();
+  assert.equal(clickNavigations.size, 0);
+  assert.equal(stop.mock.callCount(), 1);
+  const idle = watchActivation(ports, { ...click, action: 'press', key: 'Tab' });
+  assert.deepEqual([idle.navigation, idle.download], [undefined, undefined]);
+  idle.stop();
+});
+
 test('a navigation ends the download wait', async (t) => {
   const download = watcher(t);
   download.finish = () => download.stopped.then(() => ({}));
-  const navigation = { wait: async () => origin + '/next' };
+  const navigation = { wait: async () => ({ url: origin + '/next' }) };
   const receipt = await clickOutcome({ dispatched: true }, { navigation, download });
   assert.equal(receipt.navigated, true);
   assert.equal(download.stop.mock.callCount(), 1);

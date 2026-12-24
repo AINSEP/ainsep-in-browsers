@@ -69,6 +69,19 @@ test('native keyboard requires an available port, a current main ref, and user a
   assert.equal(keyboard.mock.callCount(), 0, 'send no unapproved key');
 });
 
+test('a native Enter reports the navigation it caused', async (t) => {
+  const keyboard = t.mock.fn(async () => ({ dispatched: true }));
+  const { controller, browser, call, approve } = await controllerFixture(t, { nativeInput: { keyboard } });
+  nativePage(browser);
+  await call('browser_snapshot');
+  const pending = call('browser_press', { key: 'Enter', ref, native: true });
+  await approve();
+  await setImmediate();
+  controller.frameChanged({ tabId, frameId: 0, documentId: 'next', url: origin + '/sent' });
+  const receipt = await pending;
+  assert.deepEqual([receipt.action, receipt.navigated, receipt.url], ['press', true, origin + '/sent']);
+});
+
 test('a keyboard failure closes the opening listener and keeps the original cancellation signal linked', async (t) => {
   const close = t.mock.fn();
   const opening = { close, result: new Promise(() => {}) };
@@ -270,7 +283,7 @@ test('a native click gesture watches page-started downloads for the approved tar
   const finish = t.mock.fn(async () => ({ download: { uncertain: true, downloadIds: [3, 4] } }));
   const stop = t.mock.fn();
   const watchStartedDownload = t.mock.fn(() => ({ finish, stop }));
-  const { browser, call, approve } = await controllerFixture(t, {
+  const { browser, call, approve, finishReceipt } = await controllerFixture(t, {
     nativeInput: { pointer },
     files: { watchStartedDownload },
   });
@@ -278,6 +291,7 @@ test('a native click gesture watches page-started downloads for the approved tar
   await call('browser_snapshot');
   const pending = call('browser_click', { ref, gesture: 'click' });
   await approve();
+  await finishReceipt();
   assert.deepEqual(
     (await pending).download,
     { uncertain: true, downloadIds: [3, 4] },

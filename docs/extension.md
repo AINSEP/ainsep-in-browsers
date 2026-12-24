@@ -39,9 +39,9 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_find` | Find one element by CSS selector, rank controls by name, label, role, placeholder and nearby text, or search observation text with a regular expression |
 | `browser_element` | Read fixed metadata such as role, checked state or the path of a same-origin link |
 | `browser_wait` | Wait with a timeout for text, a ref or selector state, a URL change or match, a top-level commit, a tracked download or network idle |
-| `browser_click` | Click by snapshot reference or CSS selector. Optional native gestures are `click`, `double`, and `right`. A link click reports `navigated: true` and the destination URL if observed shortly after dispatch. A download that the page starts promptly is reported under `download` with its completed path and size, or as uncertain with a `downloadId` for `browser_wait` |
+| `browser_click` | Click by snapshot reference or CSS selector. Optional native gestures are `click`, `double`, and `right`. A click reports `navigated: true` with the committed destination URL, or `childTabId` for a tab the page opened, if observed shortly after dispatch. A download that the page starts promptly is reported under `download` with its completed path and size, or as uncertain with a `downloadId` for `browser_wait` |
 | `browser_type` | Replace the contents of a text field by reference or CSS selector |
-| `browser_press` | Send a supported key to a referenced element. Chrome can use trusted input for more keys |
+| `browser_press` | Send a supported key to a referenced element. Chrome can use trusted input for more keys. Enter and Space report a navigation, child tab or download as `browser_click` does |
 | `browser_hover` | Move the pointer to an element by reference or CSS selector |
 | `browser_drag` | Drag one visible element onto another |
 | `browser_check` | Set a checkbox or switch state |

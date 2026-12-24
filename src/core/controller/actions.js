@@ -1,7 +1,6 @@
 import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/errors.js';
 import { safeUrl, webUrl } from '../urls.js';
-import { clickOutcome, watchClickDownload } from './click-downloads.js';
-import { watchClickNavigation } from './click-navigation.js';
+import { clickOutcome, watchActivation } from './click-downloads.js';
 import { ask } from './approvals.js';
 import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
 import { getShared, record, release, tabChanged } from './sessions.js';
@@ -59,13 +58,13 @@ export async function act(context, owner, toolCall) {
 async function dispatchAction(context, { tabId, entry, action, target, signal, request }) {
   const { browser, dialogs } = context;
   const opening = dialogs?.opening(tabId);
-  const navigation = watchClickNavigation(context, { tabId, action, role: target.role }, signal);
-  const { origin } = entry;
-  const download = watchClickDownload(context, { tabId, action, origin, destination: target.destination }, signal);
+  const { role, destination } = target;
+  const control = { tabId, action, key: request.key, origin: entry.origin, role, destination };
+  const activation = watchActivation(context, control, signal);
   try {
     const dispatch = browser.runInPage(tabId, entry.documentId, request);
     const result = opening ? await raceDialog(dispatch, opening) : await dispatch;
-    return await clickOutcome(result, { navigation, download });
+    return await clickOutcome(result, activation);
   } catch (error) {
     if (error.name === 'PageOperationError') throw error;
     return await clickOutcome(
@@ -73,12 +72,11 @@ async function dispatchAction(context, { tabId, entry, action, target, signal, r
         dispatched: 'unknown',
         observed: 'The document stopped responding. Inspect the page before retrying.',
       },
-      { navigation, download },
+      activation,
     );
   } finally {
-    download?.stop();
+    activation.stop();
     opening?.close();
-    navigation?.close();
   }
 }
 

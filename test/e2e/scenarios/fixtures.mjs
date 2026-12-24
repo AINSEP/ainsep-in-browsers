@@ -225,6 +225,12 @@ const popupOpener = `<title>AINSEP popup opener</title>
     };
   </script>`;
 
+const formRedirect = `<title>AINSEP form redirect fixture</title>
+  <form action="/redirect" method="get">
+    <p><label>Fixture query <input name="q" value="fixture"></label></p>
+    <button id="send" type="submit">Send fixture form</button>
+  </form>`;
+
 const toolInput = `<title>Tool input fixture</title><h1>Fixture input controls</h1>
   <p><label>Delivery <select><option value="slow">Standard</option><option value="fast">Express</option></select></label></p>
   <p><label>Updates <input type="checkbox" id="updates"></label></p>
@@ -309,6 +315,7 @@ export const downloadResults = JSON.stringify([
 const pages = new Map([
   ['/popup-opener', popupOpener],
   ['/popup-target', home],
+  ['/form-redirect', formRedirect],
   [
     '/wait-conditions',
     '<title>AINSEP wait fixture</title><button id="late-control" hidden disabled>Late control</button><a href="/next">Navigate</a>',
@@ -405,10 +412,16 @@ function serveNetworkDetails(request, response) {
     .end(JSON.stringify({ result: 'trace-result', token: 'mock-response-token' }));
 }
 
+const redirects = new Map([
+  ['/redirect', '/next'],
+  ['/redirect-middle', '/wait-destination'],
+]);
+
 function serveTimedRoute(request, response) {
   if (request.method !== 'GET') return false;
-  if (request.url === '/redirect-middle') {
-    response.writeHead(302, { Location: '/wait-destination' }).end();
+  const destination = redirects.get(request.url?.split('?')[0]); // A form submission adds a query.
+  if (destination) {
+    response.writeHead(302, { Location: destination }).end();
     return true;
   }
   if (request.url !== '/delayed') return false;

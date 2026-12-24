@@ -1,7 +1,6 @@
 import { staleRefError, toolFailures } from '../../protocol/errors.js';
 import { DownloadInterruptedError } from '../file-export.js';
-import { clickOutcome, watchClickDownload } from './click-downloads.js';
-import { watchClickNavigation } from './click-navigation.js';
+import { clickOutcome, watchActivation } from './click-downloads.js';
 import { safeUrl, webUrl } from '../urls.js';
 import { withAgentGlowHidden } from './agent-glow.js';
 import { ask } from './approvals.js';
@@ -22,6 +21,7 @@ export function cancellation(signal) {
 
 export async function pressNative(context, owner, { input: { tabId, ref, key, shift }, signal }) {
   const { nativeInput, tabs, browser, dialogs } = context;
+  const cancelSignal = cancellation(signal);
   if (!nativeInput?.keyboard) throw new Error('Native keys are unavailable in this browser.');
   const scope = await documentScope(context, owner, tabId);
   signal = documentLifetime(scope, signal);
@@ -38,6 +38,9 @@ export async function pressNative(context, owner, { input: { tabId, ref, key, sh
   signal?.throwIfAborted();
   assertNoObservedDialog(dialogs, tabId);
   const opening = dialogs?.opening(tabId);
+  const { role, destination } = target;
+  const control = { tabId, action: 'press', key, origin, role, destination };
+  const activation = watchActivation(context, control, cancelSignal);
   const probe = (kind) => browser.runInPage(tabId, documentId, { ...request, kind, signature: target.signature });
   try {
     const result = await nativeInput.keyboard({
@@ -51,8 +54,9 @@ export async function pressNative(context, owner, { input: { tabId, ref, key, sh
       verify: () => probe('key-verify'),
     });
     record(context, `Native key press requested on ${origin}.`);
-    return { tabId, action: 'press', ...result };
+    return { tabId, action: 'press', ...(await clickOutcome(result, activation)) };
   } finally {
+    activation.stop();
     opening?.close();
   }
 }
@@ -342,33 +346,27 @@ export async function movePointer(context, owner, { name, input: { tabId, ref, t
     throw new Error('Pointer action declined or cancelled.');
   await scope.check();
   signal?.throwIfAborted();
-  const navigation = watchClickNavigation(context, { tabId, action, role: start.role }, cancelSignal);
-  const { origin, destination } = start;
-  const download = watchClickDownload(context, { tabId, action, origin, destination }, cancelSignal);
-  const receipt = await pointerReceipt(
-    nativeInput,
-    { navigation, download },
-    {
-      tabId,
-      signal,
-      cancelSignal,
-      check: scope.check,
-      start: start.point,
-      end: end?.point,
-      gesture,
-      dialogOpening: pointerDialogOpening(dialogs, tabId),
-    },
-  );
+  const { origin, role, destination } = start;
+  const activation = watchActivation(context, { tabId, action, origin, role, destination }, cancelSignal);
+  const receipt = await pointerReceipt(nativeInput, activation, {
+    tabId,
+    signal,
+    cancelSignal,
+    check: scope.check,
+    start: start.point,
+    end: end?.point,
+    gesture,
+    dialogOpening: pointerDialogOpening(dialogs, tabId),
+  });
   record(context, `Pointer action dispatched on ${scope.origin}.`);
   return { tabId, ...receipt };
 }
 
-async function pointerReceipt(nativeInput, { navigation, download }, request) {
+async function pointerReceipt(nativeInput, activation, request) {
   try {
-    return await clickOutcome(await nativeInput.pointer(request), { navigation, download });
+    return await clickOutcome(await nativeInput.pointer(request), activation);
   } finally {
-    download?.stop();
-    navigation?.close();
+    activation.stop();
   }
 }
 
