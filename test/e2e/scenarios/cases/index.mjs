@@ -30,6 +30,7 @@ import { pauseTask } from './pause-task.mjs';
 import { popupTargets } from './popup-targets.mjs';
 import { recordClip } from './record-clip.mjs';
 import { repeatedRecords } from './repeated-records.mjs';
+import { richText } from './rich-text.mjs';
 import { selectors } from './selectors.mjs';
 import { shortcuts } from './shortcuts.mjs';
 
@@ -49,6 +50,7 @@ export const scenarios = [
   shortcuts,
   selectors,
   repeatedRecords,
+  richText,
   pauseTask,
   networkDetails,
   backgroundSidebar,

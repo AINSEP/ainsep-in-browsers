@@ -33,7 +33,7 @@
   },
   {
     "tool": "browser_type",
-    "ui": "Focus the text field, select its contents, and type the replacement without submitting the form."
+    "ui": "Focus the text field or editor, select its contents or go to the end, and type or paste without submitting the form."
   },
   {
     "tool": "browser_press",

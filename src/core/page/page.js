@@ -2231,7 +2231,7 @@ export function operateOnDocument(operation) {
   // Many editors keep their own document model and ignore or undo a direct DOM edit. Offer them the events that typing
   // and pasting produce. The browser's editing command writes the text when no handler takes the event.
   async function writeEditor(el, { text, append, format }, ready) {
-    const content = format === 'html' ? pastedContent(text) : { text };
+    const content = format === 'html' ? pastedContent(text) : { text, html: undefined };
     const added = solidText(content.text);
     const before = editorText(el);
     let dispatched = false;
@@ -2247,8 +2247,12 @@ export function operateOnDocument(operation) {
       // Repeating a replacement is harmless. Repeating an addition could insert the text twice.
       if (append || after !== before || after === added) break;
     }
-    const changed = after !== before;
-    return { dispatched, changed, verified: el.isConnected && (append ? changed && after.endsWith(added) : after === added) };
+    return { dispatched, changed: after !== before, verified: el.isConnected && editorHolds(added, { before, after, append }) };
+  }
+
+  function editorHolds(added, { before, after, append }) {
+    // An editor can replace its placeholder on the first addition, so only the end of the text is certain.
+    return append ? after !== before && after.endsWith(added) : after === added;
   }
 
   // Each offer returns whether a page handler took the content. The last one leaves it to the editing command.
@@ -2265,10 +2269,21 @@ export function operateOnDocument(operation) {
   function selectEditor(el, append) {
     const range = document.createRange();
     range.selectNodeContents(el);
-    if (append) range.collapse(false);
+    if (append) collapseToEnd(range, el);
     const selection = document.getSelection();
     selection.removeAllRanges();
     selection.addRange(range);
+  }
+
+  // The end of the editor itself is outside its last paragraph, where some browsers would start a line without one.
+  function collapseToEnd(range, el) {
+    let block = el;
+    while (block.lastChild?.isContentEditable && block.lastChild.firstChild) block = block.lastChild;
+    const last = block.lastChild;
+    range.setStart(block, block.childNodes.length);
+    // A closing line break only holds an empty line open, so the text goes before it.
+    if (last?.nodeName === 'BR') range.setStartBefore(last);
+    range.collapse(true);
   }
 
   function typingEvent(text) {
@@ -2376,7 +2391,7 @@ export function operateOnDocument(operation) {
   async function fillEditor(el) {
     el.focus();
     const ready = () => hasFocus(el) && el.isConnected && !actionError(actionTarget(el));
-    const { dispatched, verified } = await writeEditor(el, { text: String(operation.value) }, ready);
+    const { dispatched, verified } = await writeEditor(el, { text: String(operation.value), append: false, format: 'text' }, ready);
     return dispatched ? { dispatched, verified } : { error: 'Focus moved or the field changed before input.' };
   }
 
