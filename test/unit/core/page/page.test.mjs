@@ -1011,6 +1011,8 @@ test('an action scrolls past a sticky cover and still refuses a complete one', (
   clearAt = 'never';
   button.addEventListener('click', () => assert.fail('a covered control must not be clicked'));
   assert.deepEqual(click('click'), { error: 'The element is covered or out of view.' });
+  document.elementFromPoint = () => null;
+  assert.deepEqual(click('click'), { error: 'The element is covered or out of view.' }, 'nothing is painted there');
 });
 
 test('a control behind its own label is operable, but not behind anything else', (t) => {
