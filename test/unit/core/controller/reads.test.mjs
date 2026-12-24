@@ -274,6 +274,27 @@ test('network idle requires zero pending requests for the entire quiet interval'
   assert.deepEqual(await idle, { tabId, conditionMet: true, until: 'network_idle' });
 });
 
+test('network idle ignores quiet time from before the wait', async (t) => {
+  const { browser, call, state, share, timers } = await controllerFixture(t);
+  let activity = { pending: 0, changedAt: 0 };
+  browser.observeNetwork = () => ({ read: () => activity, stop() {} });
+  await share();
+  state.now = 5000;
+  const idle = call('browser_wait', { until: 'network_idle' });
+  const [firstTimer, firstPoll] = await nextTimer(timers, idle);
+  // The browser reports the page's request only after the first probe.
+  activity = { pending: 1, changedAt: state.now };
+  timers.delete(firstTimer);
+  state.now += 600;
+  firstPoll();
+  const [pendingTimer, pendingPoll] = await nextTimer(timers, idle);
+  activity = { pending: 0, changedAt: state.now };
+  timers.delete(pendingTimer);
+  state.now += 500;
+  pendingPoll();
+  assert.deepEqual(await idle, { tabId, conditionMet: true, until: 'network_idle' });
+});
+
 test('find detects a frame that detaches after scope resolution and waits respect share changes', async (t) => {
   const { browser, call, controller, state, child, timers, share } = await controllerFixture(t);
   const [frame] = await controller.embeddedFrames(tabId);
