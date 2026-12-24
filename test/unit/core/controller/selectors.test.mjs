@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { controllerFixture, origin, owner, tabId } from './fixture.mjs';
+import { setImmediate } from 'node:timers/promises';
+import { controllerFixture, origin, tabId } from './fixture.mjs';
 
 function findReply(operation, tag, label) {
   return { matches: [{ ref: operation.matchRef, tag, label }] };
@@ -39,32 +40,55 @@ test('selector find reports missing, invalid, or ambiguous targets across permit
   await assert.rejects(call('browser_find', { selector: '#lost' }), /permitted documents changed/);
 });
 
-test('selector actions search granted frames and reuse reference-based guards', async (t) => {
-  const { call, child, root, share, controller } = await controllerFixture(t, {
+test('selector actions prefer the page over embedded sites and reuse reference-based guards', async (t) => {
+  let pageHasField = true;
+  const inspected = [];
+  const { call } = await controllerFixture(t, {
     browser: {
       runInPage(_tab, documentId, operation) {
         if (operation.kind === 'select-elements') {
-          return documentId === 'root' ? { matches: [] } : findReply(operation, 'input', 'Sensitive field');
+          return documentId === 'root' && !pageHasField ? { matches: [] } : findReply(operation, 'input', documentId);
         }
         assert.equal(operation.kind, 'inspect');
+        inspected.push(documentId);
         throw new Error('Complete this sensitive action manually.');
       },
     },
   });
-  await assert.rejects(call('browser_type', { selector: 'input', text: 'fixture' }), /matched no elements/);
-  await share();
-  await controller.shareEmbedded({
-    tabId,
-    owner,
-    rootDocumentId: root.documentId,
-    documentId: child.documentId,
-    origin: new URL(child.url).origin,
-    enabled: true,
-  });
-  await assert.rejects(
-    call('browser_type', { selector: 'input', text: 'fixture' }),
-    /Complete this sensitive action manually/,
-  );
+  const type = () => call('browser_type', { selector: 'input', text: 'fixture' });
+  await assert.rejects(type(), /Complete this sensitive action manually/);
+  pageHasField = false;
+  await assert.rejects(type(), /Complete this sensitive action manually/);
+  assert.deepEqual(inspected, ['root', 'child'], 'search other sites only when the page has no match');
+});
+
+test('selector actions survive embedded frames that fail, stall or close during the search', async (t) => {
+  const { browser, call, child, state, timers } = await controllerFixture(t);
+  const frame = (frameId, documentId) => ({ ...child, frameId, documentId });
+  state.frames.push(frame(4, 'stalled'), frame(5, 'closing'));
+  let childMatches = false;
+  browser.runInPage = async (_tab, documentId, operation) => {
+    if (operation.kind === 'inspect') throw new Error(`Inspected ${documentId}`);
+    if (documentId === 'root') return { matches: [] };
+    if (documentId === 'stalled') return new Promise(() => {});
+    if (documentId === 'closing') {
+      state.frames = state.frames.filter((entry) => entry.documentId !== documentId);
+      return findReply(operation, 'button', 'Closed');
+    }
+    if (!childMatches) throw new Error('The frame navigated.');
+    return findReply(operation, 'button', 'Frame');
+  };
+  const click = async () => {
+    const pending = call('browser_click', { selector: 'button' }).catch((error) => error.message);
+    while (!timers.size) await setImmediate();
+    for (const expire of timers.values()) expire();
+    return pending;
+  };
+  assert.match(await click(), /matched no elements .* 2 embedded frames did not answer/);
+  childMatches = true;
+  assert.equal(await click(), 'Inspected child', 'use the frame that answered');
+  state.frames = state.frames.filter(({ documentId }) => documentId !== 'child');
+  assert.match(await click(), /matched no elements .* 1 embedded frame did not answer/);
 });
 
 test('selector search stops if a document loses host access or the call is cancelled', async (t) => {
@@ -168,15 +192,20 @@ test('main document selector screenshots retain element capture', async (t) => {
 test('a missing frame inventory or concurrent tab close cannot dispatch selector writes', async (t) => {
   for (const closed of [false, true]) {
     const { browser, call, controller, state } = await controllerFixture(t);
-    let reads = 0;
+    let searched = false;
+    browser.runInPage = async (_tab, _document, operation) => {
+      assert.equal(operation.kind, 'select-elements', 'only the search may reach the page');
+      searched = true;
+      return findReply(operation, 'button', 'Fixture');
+    };
     browser.frames = async () => {
-      if (++reads < 4) return state.frames;
+      if (!searched) return state.frames;
       if (closed) controller.tabClosed(tabId);
       return null;
     };
     await assert.rejects(
       call('browser_click', { selector: 'button' }),
-      closed ? /released/ : /page or session changed/,
+      closed ? /released|not shared/ : /page or session changed/,
     );
   }
 });

@@ -23,7 +23,7 @@ The **Agents** robot icon opens a live feed with each client’s name, shared ta
 
 A yellow glow and the “AINSEP is working here” pill appear on a tab while an external agent is using it. They stay visible for about three seconds after a call to avoid flicker between calls. Supported browsers also show a yellow tab group named **AINSEP** for active tabs when they can be grouped in place. Pinned tabs and existing user groups are left alone. Idle tabs stay shared and the indicators return on the next call. Disconnecting a client or ending the companion session releases its shares and clears the indicators without closing the tabs.
 
-Expand **Embedded frames** to share a specific cross-origin frame in the current tab. The current tab owner can then interact with that frame. Tree reads and ranked find can observe frames where the browser has host permission. Grant additional cross-origin parents when interacting with a nested frame. Replacing the embedded document or the main page ends that frame grant.
+Sharing a tab covers the frames embedded in it, including payment, sign-in and support frames from other sites. An agent can read them and use their controls by reference or by CSS selector. A selector for an action looks in the page's own documents first and searches embedded sites only when nothing there matches. A snapshot lists up to six documents and leaves out embedded sites with nothing to use or no answer within a second. A reference ends when its frame loads another document.
 
 | Tool | Behavior |
 | --- | --- |
@@ -144,6 +144,6 @@ Saved workflows use the available browser extension storage. A quota failure rep
 
 ## Build scope
 
-The build covers HTTP(S) tabs, active shared embedded documents, and open shadow roots. Both browsers provide accessibility tree reads, masked screenshots, PDF export, JavaScript evaluation, and console and network logs. Chrome also supports trusted input, debugger diagnostics and recording. Firefox sends synthetic pointer and keyboard events. Covered or transformed frames may require repositioning. Signed-in production sites require separate verification.
+The build covers HTTP(S) tabs, the documents embedded in them, and open shadow roots. Both browsers provide accessibility tree reads, masked screenshots, PDF export, JavaScript evaluation, and console and network logs. Chrome also supports trusted input, debugger diagnostics and recording. Firefox sends synthetic pointer and keyboard events. Covered or transformed frames may require repositioning. Signed-in production sites require separate verification.
 
 Run `npm test` from the project root. The real-browser smoke command `npm run smoke` uses Playwright's bundled Chromium. Set `AINSEP_CHROME` to use a separate Chrome for Testing executable. The smoke test uses a disposable profile and loopback fixtures with the packaged manifest.

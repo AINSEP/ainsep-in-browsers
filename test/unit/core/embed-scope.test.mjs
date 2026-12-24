@@ -3,7 +3,7 @@ import test from 'node:test';
 import { setImmediate, setTimeout as delay } from 'node:timers/promises';
 import { createController } from '../../../src/core/controller/index.js';
 
-test('cross-origin grants bind to the owner and both active documents', async () => {
+test('a shared tab covers its cross-origin frames until their documents change', async () => {
   const origin = 'https://host.test';
   const peer = 'https://peer.test';
   const urls = { root: `${origin}/`, child: `${peer}/` };
@@ -30,37 +30,24 @@ test('cross-origin grants bind to the owner and both active documents', async ()
   controller.connect('tab-owner', 'Owner');
   controller.connect('other-panel', 'Other panel');
   await controller.share({ tabId: 7, origin, panel: 'tab-owner', owner: 'tab-owner' });
-  const before = await controller.call('tab-owner', 'browser_snapshot', { args: { tabId: 7 } });
-  assert.equal(before.frames.length, 1);
-  const [available] = await controller.embeddedFrames(7);
-  assert.equal(available.shared, false);
-  assert.deepEqual(reads, [{ documentId: root, origin }], 'probe only the main document before sharing the embed');
-  await controller.shareEmbedded({ tabId: 7, ...available, owner: 'tab-owner', enabled: true });
-  const grant = await controller.call('tab-owner', 'browser_snapshot', { args: { tabId: 7 } });
-  const ref = grant.frames[1].elements[0].ref;
+  const snapshot = await controller.call('tab-owner', 'browser_snapshot', { args: { tabId: 7 } });
+  const ref = snapshot.frames[1].elements[0].ref;
   assert.equal((await controller.call('tab-owner', 'browser_element', { args: { tabId: 7, ref } })).element.label, 'peer-a');
-  assert.deepEqual(reads.slice(1), [
+  assert.deepEqual(reads, [
     { documentId: root, origin },
     { documentId: 'peer-a', origin: peer },
     { documentId: 'peer-a', origin: peer },
-  ], 'the snapshot and ref read both use the granted embedded document');
+  ], 'the snapshot and ref read both use the embedded document');
   await assert.rejects(controller.call('other-panel', 'browser_element', { args: { tabId: 7, ref } }), /not shared/);
 
   leaf = 'peer-b';
   controller.frameChanged({ tabId: 7, frameId: 2, documentId: leaf });
-  assert.equal((await controller.embeddedFrames(7))[0].shared, false);
   await assert.rejects(controller.call('tab-owner', 'browser_element', { args: { tabId: 7, ref } }), /Stale/);
-  await assert.rejects(controller.shareEmbedded({ tabId: 7, ...available, owner: 'tab-owner', enabled: true }), /frame changed/);
+  const next = await controller.call('tab-owner', 'browser_snapshot', { args: { tabId: 7 } });
+  assert.deepEqual(next.frames.map(({ title }) => title), [root, leaf], 'the replacement document needs no new share');
 
-  const [replacement] = await controller.embeddedFrames(7);
-  await controller.shareEmbedded({ tabId: 7, ...replacement, owner: 'tab-owner', enabled: true });
   await controller.share({ tabId: 7, origin, panel: 'other-panel', owner: 'other-panel', transfer: true });
-  assert.equal((await controller.embeddedFrames(7))[0].shared, false);
-
-  await controller.shareEmbedded({ tabId: 7, ...replacement, owner: 'other-panel', enabled: true });
-  root = 'root-b';
-  controller.frameChanged({ tabId: 7, frameId: 0, documentId: root });
-  assert.equal((await controller.embeddedFrames(7))[0].shared, false);
+  await assert.rejects(controller.call('tab-owner', 'browser_snapshot', { args: { tabId: 7 } }), /not shared/);
 });
 
 test('an approved embedded click still needs a verified path through its parent', async () => {
@@ -108,8 +95,6 @@ test('an approved embedded click still needs a verified path through its parent'
   }, { reviewActions: true });
   controller.connect('sidebar', 'Sidebar');
   await controller.share({ tabId: 7, origin: host, panel: 'sidebar', owner: 'sidebar' });
-  const [frame] = await controller.embeddedFrames(7);
-  await controller.shareEmbedded({ tabId: 7, ...frame, owner: 'sidebar', enabled: true });
   const snapshot = await controller.call('sidebar', 'browser_snapshot', { args: { tabId: 7 } });
   const ref = snapshot.frames[1].elements[0].ref;
 
@@ -152,11 +137,12 @@ async function embeddedFixture(t, nativeInput) {
     hasAccess: async () => true,
     frames: async () => [root, ...leaves],
   };
-  const controller = createController({ browser, nativeInput }, { reviewActions: true });
+  // Page reads settle in microtasks, so an immediate callback expires only the reads that never answer.
+  const timers = { setTimeout: globalThis.setImmediate, clearTimeout: globalThis.clearImmediate };
+  const controller = createController({ browser, nativeInput }, { reviewActions: true, ...timers });
   t.after(() => controller.stop());
   controller.connect(owner, 'Fixture sidebar');
   await controller.share({ tabId: tab.id, origin: new URL(tab.url).origin, owner, panel: owner });
-  const grants = (await controller.embeddedFrames(tab.id)).map((frame) => ({ tabId: tab.id, ...frame, owner, enabled: true }));
   const call = (name, args = {}) => controller.call(owner, name, { args: { tabId: tab.id, ...args } });
   async function approval() {
     for (let attempt = 0; attempt < 50; attempt++) {
@@ -166,80 +152,42 @@ async function embeddedFixture(t, nativeInput) {
     }
     assert.fail('The embedded action did not request approval.');
   }
-  return { controller, browser, root, leaves, grants, call, approval, tab };
+  return { controller, browser, root, leaves, call, approval, tab };
 }
 
-test('embedded grant release requires the current document, root and origin', async (t) => {
-  const { controller, grants, tab } = await embeddedFixture(t);
-  const [grant] = grants;
-  const release = { ...grant, enabled: false };
-  await controller.shareEmbedded(release);
-  await controller.shareEmbedded(grant);
-  for (const mismatch of [{ rootDocumentId: 'previous-root' }, { origin: 'https://other.test' }]) {
-    await controller.shareEmbedded({ ...release, ...mismatch });
-    const [current] = await controller.embeddedFrames(tab.id);
-    assert.equal(current.shared, true, 'ignore a release for a different root or origin');
-  }
-  await controller.shareEmbedded(release);
-  const [released] = await controller.embeddedFrames(tab.id);
-  assert.equal(released.shared, false, 'release the matching grant');
-});
-
-test('more than five embedded grants preserve ownership across concurrent permission checks', async (t) => {
-  const { controller, browser, leaves, grants } = await embeddedFixture(t);
-  for (const grant of grants.slice(0, 4)) await controller.shareEmbedded(grant);
-  const permissionStarted = Promise.withResolvers();
-  const permission = Promise.withResolvers();
-  browser.hasAccess = async (url) => {
-    if (url.href !== leaves[4].url) return true;
-    permissionStarted.resolve();
-    return permission.promise;
-  };
-  const pending = controller.shareEmbedded(grants[4]);
-  await permissionStarted.promise;
-  await controller.shareEmbedded(grants[5]);
-  permission.resolve(true);
-  await pending;
-  const frames = await controller.embeddedFrames(grants[0].tabId);
-  assert.deepEqual(frames.filter(({ shared }) => shared).map(({ documentId }) => documentId),
-    leaves.slice(0, 6).map(({ documentId }) => documentId), 'each concurrent permission preserves its own frame grant');
-});
-
-test('embedded grants reject denied access and a frame change during the permission check', async (t) => {
-  const { controller, browser, grants, leaves, tab } = await embeddedFixture(t);
-  const [grant] = grants;
-  browser.hasAccess = async (url) => url.href !== leaves[0].url;
-  await assert.rejects(
-    controller.shareEmbedded(grant),
-    { message: 'The embedded frame changed or site access was declined.' },
-    'reject a frame whose site access was declined',
-  );
-  browser.hasAccess = async (url) => {
-    if (url.href === leaves[0].url)
-      controller.frameChanged({ tabId: tab.id, frameId: grant.frameId, documentId: 'replacement' });
-    return true;
-  };
-  await assert.rejects(
-    controller.shareEmbedded(grant),
-    { message: 'The page or session changed before sharing the frame.' },
-    'reject a frame change that happens during the permission check',
-  );
-});
-
 test('snapshot skips failed embedded reads and propagates a main-document failure', async (t) => {
-  const { controller, browser, leaves, root, grants, call } = await embeddedFixture(t);
-  await controller.shareEmbedded(grants[0]);
-  let failingDocument = leaves[0].documentId;
+  const { browser, leaves, root, call } = await embeddedFixture(t);
+  let failing = leaves.map(({ documentId }) => documentId);
   const failure = new Error('Document read failed');
   browser.runInPage = async (_tabId, documentId) => {
-    if (documentId === failingDocument) throw failure;
+    if (failing.includes(documentId)) throw failure;
     return { title: documentId, elements: [] };
   };
   const snapshot = await call('browser_snapshot');
   assert.deepEqual(snapshot.frames.map(({ title }) => title), [root.documentId], 'keep the successful main read');
-  assert.equal(snapshot.skippedFrames, leaves.length, 'count the failing frame among the skipped frames');
-  failingDocument = root.documentId;
+  assert.equal(snapshot.skippedFrames, leaves.length, 'count the failing frames as skipped');
+  failing = [root.documentId];
   await assert.rejects(call('browser_snapshot'), (error) => error === failure, 'propagate the original main error');
+});
+
+test('a snapshot leaves out empty and unanswering frames and keeps six useful documents', async (t) => {
+  const { browser, leaves, root, call } = await embeddedFixture(t);
+  const [empty, stalled] = leaves;
+  browser.runInPage = async (_tabId, documentId, operation) => {
+    if (documentId === stalled.documentId) return new Promise(() => {});
+    const elements = documentId === empty.documentId ? [] : [{ ref: operation.snapshotId + ':1', label: documentId }];
+    return { title: documentId, elements };
+  };
+  const titles = ({ frames }) => frames.map(({ title }) => title);
+  const useful = [root, ...leaves.slice(2)].map(({ documentId }) => documentId);
+  const snapshot = await call('browser_snapshot');
+  assert.deepEqual(titles(snapshot), useful, 'read the frames that hold something to use');
+  assert.equal(snapshot.skippedFrames, 2);
+
+  leaves.push({ ...empty, frameId: 8, documentId: 'leaf-6' }, { ...empty, frameId: 9, documentId: 'local', url: 'https://host.test/own' });
+  const crowded = await call('browser_snapshot');
+  assert.deepEqual(titles(crowded), [root.documentId, 'local', ...useful.slice(1)], "keep the page's own frame ahead of other sites");
+  assert.equal(crowded.skippedFrames, 3);
 });
 
 test('a snapshot rejects refs that were invalidated during its final read', async (t) => {
@@ -256,7 +204,7 @@ test('a snapshot rejects refs that were invalidated during its final read', asyn
 });
 
 test('verify resolves both embedded text scopes and embedded references', async (t) => {
-  const { controller, browser, leaves, grants, call, tab } = await embeddedFixture(t);
+  const { browser, leaves, call, tab } = await embeddedFixture(t);
   const frame = leaves[0];
   const probes = [];
   browser.runInPage = async (_tabId, documentId, operation) => {
@@ -265,28 +213,27 @@ test('verify resolves both embedded text scopes and embedded references', async 
     probes.push({ documentId, ...operation });
     return { matched: true };
   };
-  await controller.shareEmbedded(grants[0]);
   const { frames } = await call('browser_snapshot');
   const [{ ref }] = frames[1].elements;
   assert.deepEqual(await call('browser_verify', { ref, condition: 'visible' }),
     { tabId: tab.id, condition: 'visible', conditionMet: true }, 'verify a reference in its embedded document');
   await call('browser_verify', { query: 'Options', condition: 'text_present', frameId: frame.frameId });
   assert.deepEqual(probes, [
-    { documentId: frame.documentId, origin: grants[0].origin, kind: 'verify-ref', ref, condition: 'visible', value: undefined },
-    { documentId: frame.documentId, origin: grants[0].origin, kind: 'wait-probe', query: 'Options' },
-  ], 'use the embedded document and its approved origin for both probes');
-  frame.frameId += 10;
+    { documentId: frame.documentId, origin: 'https://peer.test', kind: 'verify-ref', ref, condition: 'visible', value: undefined },
+    { documentId: frame.documentId, origin: 'https://peer.test', kind: 'wait-probe', query: 'Options' },
+  ], 'use the embedded document and its origin for both probes');
+  leaves.shift();
   await assert.rejects(
     call('browser_verify', { ref, condition: 'visible' }),
-    { message: 'The embedded document access was released.' },
-    'reject a current reference whose frame ID no longer matches the grant',
+    { message: 'That embedded document is no longer active.' },
+    'reject a reference whose frame has gone',
   );
 });
 
 test('an approved drag maps an embedded destination after probing both refs', async (t) => {
   const local = { x: 8, y: 12 };
   const mapped = { x: 108, y: 112 };
-  const { controller, browser, leaves, grants, call, approval } = await embeddedFixture(t, {
+  const { controller, browser, leaves, call, approval } = await embeddedFixture(t, {
     async pointer({ check, start, end, gesture }) {
       assert.equal(gesture, undefined, 'send the drag through the two-point path');
       await check();
@@ -311,7 +258,6 @@ test('an approved drag maps an embedded destination after probing both refs', as
     assert.deepEqual(operation.point, local, 'map the point from the embedded document');
     return mapped;
   };
-  await controller.shareEmbedded(grants[0]);
   const { frames } = await call('browser_snapshot');
   const [source, destination] = frames.map(({ elements }) => elements[0].ref);
   await assert.rejects(

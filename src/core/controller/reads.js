@@ -1,4 +1,5 @@
 import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/errors.js';
+import { withBrowserDeadline } from '../browser-deadline.js';
 import { frameChain } from '../frame-chain.js';
 import { matchesUrl, safeUrl, webUrl } from '../urls.js';
 import { allowedFrame, documentScope, frameScope, observationTargets } from './scopes.js';
@@ -6,6 +7,12 @@ import { getShared, requireSharedTab } from './sessions.js';
 import { probePageText, textIsAbsent, unreadReceipt } from './text-probe.js';
 
 const snapshotBudget = 4_600;
+// The outline covers the main document and the five most relevant frames that hold something to use.
+const snapshotFrames = 6;
+// One frame that is stalled or still loading must not hold up the outline of the rest of the page.
+const frameReadMs = 1000;
+// Enough for an embedded form or widget, while several frames still share one outline.
+const childElements = 10;
 const encoder = new TextEncoder();
 
 export async function snapshot(context, owner, { input: { tabId, includeText = false } }) {
@@ -15,45 +22,49 @@ export async function snapshot(context, owner, { input: { tabId, includeText = f
   const identity = { state, refs };
   state.refs = refs;
   const candidates = (await browser.frames(tabId)) ?? [];
-  const { main, selected } = selectSnapshotFrames(candidates, state, url);
-  const frames = [];
-  let skipped = candidates.length - selected.length;
-  const budget = { remaining: snapshotBudget };
-  for (const [index, frame] of selected.entries()) {
-    assertSnapshotCurrent(tabs, tabId, identity);
-    try {
-      const frameUrl = webUrl(frame.url);
-      const embedded =
-        frame !== main &&
-        frameChain(candidates, frame.documentId).some((entry) => webUrl(entry.url)?.origin !== url.origin);
-      if (embedded && !(await browser.hasAccess(frameUrl))) {
-        skipped++;
-        continue;
-      }
-      const read = await browser.runInPage(tabId, frame.documentId, {
-        kind: 'snapshot',
-        origin: frameUrl.origin,
-        snapshotId: newId(),
-        includeText,
-        maxElements: frame === main ? 40 : 10,
-      });
-      const result = packSnapshotFrame(read, frame, { frameUrl, embedded, includeText, main, budget, refs });
-      if (!result) {
-        skipped += selected.length - index;
-        break;
-      }
-      frames.push(result);
-    } catch (error) {
-      rethrowMainFrameFailure(frame, main, error);
-      skipped++;
-    }
-  }
+  const { main, children } = selectSnapshotFrames(candidates, url);
   assertSnapshotCurrent(tabs, tabId, identity);
-  return { tabId, untrustedPageContent: true, frames, skippedFrames: skipped };
+  const outline = (frame, maxElements) =>
+    browser.runInPage(tabId, frame.documentId, {
+      kind: 'snapshot',
+      origin: frame.origin,
+      snapshotId: newId(),
+      includeText,
+      maxElements,
+    });
+  const reads = [await outline(main, 40)]; // The main document gets most of the outline's space.
+  assertSnapshotCurrent(tabs, tabId, identity);
+  reads.push(...(await Promise.all(children.map((frame) => readSnapshotChild(context, frame, outline)))));
+  assertSnapshotCurrent(tabs, tabId, identity);
+  const frames = packSnapshot(reads, [main, ...children], { includeText, refs });
+  return { tabId, untrustedPageContent: true, frames, skippedFrames: candidates.length - frames.length };
 }
 
-function rethrowMainFrameFailure(frame, main, error) {
-  if (frame === main) throw error;
+async function readSnapshotChild({ browser, setTimer, clearTimer }, frame, outline) {
+  try {
+    if (!(await browser.hasAccess(webUrl(frame.url)))) return undefined;
+    const read = await withBrowserDeadline(outline(frame, childElements), 'The frame did not answer.', {
+      milliseconds: frameReadMs,
+      setTimeout: setTimer,
+      clearTimeout: clearTimer,
+    });
+    // Tracking frames and empty adverts would otherwise crowd out a frame with a form.
+    return frame.embedded && !read.elements.length && !read.text ? undefined : read;
+  } catch {
+    // The frame navigated, closed, refused the script or did not answer, so the reply counts it as skipped.
+    return undefined;
+  }
+}
+
+function packSnapshot(reads, selected, { includeText, refs }) {
+  const budget = { remaining: snapshotBudget };
+  const frames = [];
+  for (const [index, read] of reads.entries()) {
+    const result = read && packSnapshotFrame(read, selected[index], { includeText, budget, refs });
+    if (result) frames.push(result);
+    if (frames.length === snapshotFrames) break;
+  }
+  return frames;
 }
 
 function assertSnapshotCurrent(tabs, tabId, { state, refs }) {
@@ -61,24 +72,27 @@ function assertSnapshotCurrent(tabs, tabId, { state, refs }) {
     throw new BrowserToolError('The page changed during the snapshot.', toolFailures.navigation);
 }
 
-function selectSnapshotFrames(candidates, state, url) {
+function selectSnapshotFrames(candidates, url) {
   const main = candidates.find(
     (frame) => frame.frameId === 0 && frame.documentLifecycle === 'active' && frame.documentId,
   );
   if (!main || new URL(main.url).href !== url.href)
     throw new BrowserToolError('The page is still changing. Try a new snapshot.', toolFailures.navigation);
-  const eligible = candidates.filter(
-    (frame) =>
-      frame !== main &&
-      frame.documentId &&
-      frameChain(candidates, frame.documentId).at(-1)?.documentId === main.documentId &&
-      allowedFrame(state, frame, main),
-  );
-  // A snapshot probes frames serially. Keep the walk short and report all skipped frames.
-  return { main, selected: [main, ...eligible].slice(0, 6) };
+  const children = candidates
+    .filter((frame) => frame !== main && frame.documentId && allowedFrame(frame))
+    .map((frame) => ({ ...frame, chain: frameChain(candidates, frame.documentId) }))
+    .filter(({ chain }) => chain.at(-1)?.documentId === main.documentId)
+    .map(({ chain, ...frame }) => ({
+      ...frame,
+      origin: webUrl(frame.url).origin,
+      embedded: chain.some((entry) => webUrl(entry.url)?.origin !== url.origin),
+    }));
+  // The page's own frames come first when there are more frames than the outline can hold.
+  children.sort((a, b) => Number(a.embedded) - Number(b.embedded));
+  return { main: { ...main, origin: url.origin, embedded: false }, children };
 }
 
-function packSnapshotFrame(read, frame, { frameUrl, embedded, includeText, main, budget, refs }) {
+function packSnapshotFrame(read, frame, { includeText, budget, refs }) {
   const result = {
     frameId: frame.frameId,
     url: safeUrl(frame.url),
@@ -86,7 +100,8 @@ function packSnapshotFrame(read, frame, { frameUrl, embedded, includeText, main,
     elements: [],
     omitted: read.omitted,
   };
-  if (includeText) result.text = read.text.slice(0, frame === main ? 1100 : 160);
+  // The page's own text matters more than the text of any one frame.
+  if (includeText) result.text = read.text.slice(0, frame.frameId === 0 ? 1100 : 160);
   budget.remaining -= encoder.encode(JSON.stringify(result)).length + 1;
   if (budget.remaining < 0) return undefined;
   for (const element of read.elements) {
@@ -99,8 +114,8 @@ function packSnapshotFrame(read, frame, { frameUrl, embedded, includeText, main,
     refs.set(element.ref, {
       documentId: frame.documentId,
       frameId: frame.frameId,
-      origin: frameUrl.origin,
-      embedded,
+      origin: frame.origin,
+      embedded: frame.embedded,
       label: element.label,
     });
     result.elements.push(element);
@@ -144,7 +159,6 @@ async function findMatches(context, owner, { main, registry, input, operation })
 
 async function findInScope(context, owner, { main, target, entry, operation }) {
   const { tabId } = main;
-  // Stable find references support host-permitted reads. Explicit frame IDs use the existing embedded grant.
   const scope = target ? await frameScope(context, owner, { tabId, target, preparedScope: main }) : main;
   const targets = await observationTargets(context.browser, main);
   const documentId = entry?.documentId ?? scope.documentId;
@@ -185,9 +199,7 @@ export async function readElement(context, owner, { input: { tabId, ref } }) {
   const entry = main.references().get(ref);
   if (!entry) throw staleRefError();
   const scope =
-    entry.frameId === 0
-      ? main
-      : await frameScope(context, owner, { tabId, target: { ...entry, observe: entry.stable }, preparedScope: main });
+    entry.frameId === 0 ? main : await frameScope(context, owner, { tabId, target: entry, preparedScope: main });
   const element = await browser.runInPage(tabId, entry.documentId, { kind: 'read-ref', origin: scope.origin, ref });
   await scope.check();
   return { tabId, element, untrustedPageContent: true };
@@ -253,7 +265,7 @@ async function pageProbe(context, owner, { main, input, request }) {
 function resolveReadTarget(refs, { ref, frameId }) {
   const entry = ref && refs.get(ref);
   if (ref && !entry) throw staleRefError();
-  const target = entry?.frameId ? { ...entry, observe: entry.stable } : frameId ? { frameId } : undefined;
+  const target = entry?.frameId ? entry : frameId ? { frameId } : undefined;
   return { entry, target };
 }
 

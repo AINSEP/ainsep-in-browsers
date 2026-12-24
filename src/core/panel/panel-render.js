@@ -80,18 +80,6 @@ function renderShareRequests(active, requests, { $, button, elements, share }) {
   $('add-tab').disabled = !active || (elements.chatShare.disabled && !requests.length);
 }
 
-function renderEmbeddedFrames(active, embeds, { $, button, shareEmbedded }) {
-  $('embedded-frames').hidden = !active?.owner || !embeds.length;
-  if (!changed($('embedded-frame-actions'), [active?.id, embeds])) return;
-  $('embedded-frame-actions').replaceChildren(
-    ...embeds.map((frame) => {
-      const duplicates = embeds.filter(({ origin }) => frame.origin === origin).length > 1;
-      const source = duplicates ? `${frame.origin} (frame ${frame.frameId})` : frame.origin;
-      return button(`${frame.shared ? 'Release' : 'Share'} ${source}`, () => shareEmbedded(active.id, frame));
-    }),
-  );
-}
-
 function renderApprovals(approvals, { button, document, elements, review, screenshot }) {
   elements.reviews.hidden = approvals.length === 0;
   const nextApprovals = approvals.map(({ id }) => id).join();
@@ -214,7 +202,7 @@ export function renderStatus(next, { $, document, elements }) {
 }
 
 export function renderTab(next, controls) {
-  const { active, panel, paused, requests, approvals, embeds = [], handoffs = [] } = next;
+  const { active, panel, paused, requests, approvals, handoffs = [] } = next;
   const { $, elements, screenshot, snapshotTab } = controls;
   const own = active?.owner === panel;
   renderActiveHeading(elements, active, paused);
@@ -225,7 +213,6 @@ export function renderTab(next, controls) {
   $('take-over').hidden = !active?.owner || handoffs.some(({ tabId }) => tabId === active.id);
   if (!own || !matchesSnapshot(active, snapshotTab)) elements.outline.hidden = true;
   renderShareRequests(active, requests, controls);
-  renderEmbeddedFrames(active, embeds, controls);
   renderApprovals(approvals, controls);
   renderHandoffs(active, handoffs, controls);
 }

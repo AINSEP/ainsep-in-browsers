@@ -151,7 +151,6 @@ function render(next) {
     snapshotTab,
     button,
     share,
-    shareEmbedded,
     review,
     send,
     notice,
@@ -204,7 +203,6 @@ async function refreshState() {
         nativeEnabled: false,
         active: undefined,
         workflows: undefined,
-        embeds: [],
         requests: [],
         approvals: [],
         handoffs: [],
@@ -233,25 +231,6 @@ async function share(owner) {
       view.hasSiteAccess || (await ports.permissions.request({ origins: [permissionOrigin(new URL(active.origin))] }));
     if (!granted) throw new Error('The browser did not grant access to this site.');
     await send('share', { tabId: active.id, origin: active.origin, owner, transfer: Boolean(active.owner) });
-    queueRefresh();
-  } catch (error) {
-    notice(error);
-  }
-}
-
-async function shareEmbedded(tabId, frame) {
-  notice();
-  try {
-    if (!frame.shared && !(await ports.permissions.request({ origins: [permissionOrigin(new URL(frame.origin))] }))) {
-      throw new Error('The browser did not grant access to the embedded site.');
-    }
-    await send('share-embedded', {
-      tabId,
-      origin: frame.origin,
-      rootDocumentId: frame.rootDocumentId,
-      documentId: frame.documentId,
-      enabled: !frame.shared,
-    });
     queueRefresh();
   } catch (error) {
     notice(error);

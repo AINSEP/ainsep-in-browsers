@@ -160,10 +160,10 @@ async function readSharedTab(context, tabId, state) {
   return { tab, url };
 }
 
-/** @typedef {{tabId: number, origin: string, owner: string, panel: string, panelDocumentId?: string, transfer?: boolean, opened?: boolean}} ShareRequest */
+/** @typedef {{tabId: number, origin: string, owner: string, panel: string, transfer?: boolean, opened?: boolean}} ShareRequest */
 export async function share(
   context,
-  /** @type {ShareRequest} */ { tabId, origin, owner, panel, panelDocumentId, transfer, opened },
+  /** @type {ShareRequest} */ { tabId, origin, owner, panel, transfer, opened },
   canCommit,
 ) {
   const { clients, requests, browser, tabs } = context;
@@ -179,7 +179,7 @@ export async function share(
   assertShareConnection(context, { owner, panel }, 'The connection closed.');
   release(context, tabId);
   context.paused = false;
-  saveShare(context, current, { tabId, owner, origin, panelDocumentId });
+  saveShare(context, current, { tabId, owner, origin });
   const grant = tabs.get(tabId);
   // An adoption still awaiting its opener check cannot grant a different tab on replacement.
   grant.opening = opened;
@@ -213,13 +213,12 @@ function markOpenActivity(context, scope) {
   return withAgentGlowActivity(context, scope, async (result) => Boolean(await result));
 }
 
-function saveShare(context, current, { tabId, owner, origin, panelDocumentId }) {
+function saveShare(context, current, { tabId, owner, origin }) {
   // Native MCP sessions use the agent namespace. Sidebar shares stay available for manual use.
   const agent = owner.startsWith('agent:');
   context.tabs.set(tabId, {
     owner,
     agent,
-    panelDocumentId,
     tab: current,
     acting: 0,
     hiddenGlow: 0,
@@ -228,11 +227,9 @@ function saveShare(context, current, { tabId, owner, origin, panelDocumentId }) 
     commitRevision: 0,
     refs: new Map(),
     files: new Map(),
-    embeds: new Map(),
     popups: new Set(),
     downloadIds: new Set(),
     closed: false,
-    framesRevision: 0,
     documentRevision: 0,
     documentAbort: new AbortController(),
     logReadingApproved: false,
@@ -248,8 +245,8 @@ export function replaceShare(context, tabId, replacement) {
   if (replacement === undefined || context.tabs.has(replacement) || state.opening) return;
   // Replacement is a new document. Start fresh observers and references, retaining only tab-level state.
   // As on navigation, getShared reads the live URL and rechecks host access before use.
-  const { owner, origin, panelDocumentId, popups, downloadIds, handoff } = state;
-  saveShare(context, { ...state.tab, id: replacement }, { tabId: replacement, owner, origin, panelDocumentId });
+  const { owner, origin, popups, downloadIds, handoff } = state;
+  saveShare(context, { ...state.tab, id: replacement }, { tabId: replacement, owner, origin });
   const next = context.tabs.get(replacement);
   next.popups = popups;
   next.downloadIds = downloadIds;
@@ -291,7 +288,6 @@ export function frameChanged(context, { tabId, frameId, documentId, url }) {
   const { tabs, onChange } = context;
   const state = tabs.get(tabId);
   if (!state) return;
-  state.framesRevision++;
   if (frameId === 0) {
     state.commitRevision++;
     state.committedUrl = url;
@@ -299,10 +295,6 @@ export function frameChanged(context, { tabId, frameId, documentId, url }) {
     invalidateDocument(state);
     clearPicture(context, state);
     void syncAgentGlow(context, tabId);
-  }
-  for (const [id, grant] of state.embeds) {
-    if (frameId === 0 ? grant.rootDocumentId !== documentId : grant.frameId === frameId && id !== documentId)
-      state.embeds.delete(id);
   }
   if (
     frameId === 0 ||

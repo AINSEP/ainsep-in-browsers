@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { validateCall } from '../../../../src/protocol/tools.js';
-import { controllerFixture, origin, owner, ref, tabId } from './fixture.mjs';
+import { controllerFixture, origin, ref, tabId } from './fixture.mjs';
 
 async function poll({ timers, state }) {
   await setImmediate();
@@ -312,9 +312,7 @@ test('a control in a missing or uncommitted frame counts as hidden, not visible'
 
 test('a wait in a shared cross-site frame registers a frame reference', async (t) => {
   const env = await controllerFixture(t);
-  const { controller, browser, call, child } = env;
-  const [frame] = await controller.embeddedFrames(tabId);
-  await controller.shareEmbedded({ ...frame, tabId, owner, enabled: true });
+  const { browser, call, child } = env;
   const freshRef = '00000000-0000-4000-8000-000000000004:1';
   browser.runInPage = async (_id, documentId, operation) => {
     assert.equal(documentId, child.documentId);
@@ -388,18 +386,16 @@ for (const [change, lookup] of [
     assert.deepEqual(await waiting, { tabId, conditionMet: true, until: 'visible' });
   });
 
-test('frame waits report released frame access instead of timing out', async (t) => {
+test('frame waits report lost site access instead of timing out', async (t) => {
   const env = await controllerFixture(t);
-  const { browser, call, child, controller } = env;
-  const [frame] = await controller.embeddedFrames(tabId);
-  await controller.shareEmbedded({ ...frame, tabId, owner, enabled: true });
+  const { browser, call, child } = env;
   browser.runInPage = async () => ({ matched: false });
   const waiting = call('browser_wait', { selector: '#late', frameId: child.frameId, until: 'visible', timeoutMs: 450 });
   await poll(env);
-  await controller.shareEmbedded({ ...frame, tabId, owner, enabled: false });
-  const rejected = assert.rejects(waiting, /access was released/);
+  browser.hasAccess = async (url) => url.origin !== new URL(child.url).origin;
+  const rejected = assert.rejects(waiting, /does not let AINSEP use this embedded document/);
   await setImmediate();
-  // The poll already in flight can meet the release before another one is scheduled.
+  // The poll already in flight can meet the lost access before another one is scheduled.
   while (env.timers.size) await poll(env);
   await rejected;
 });

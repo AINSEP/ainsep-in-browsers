@@ -30,7 +30,7 @@ function treeScope(context, owner, { main, target }) {
   if (target.documentId === main.documentId) return main;
   return frameScope(context, owner, {
     tabId: main.tabId,
-    target: { ...target, observe: true },
+    target,
     preparedScope: main,
   });
 }
