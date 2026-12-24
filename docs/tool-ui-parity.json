@@ -65,7 +65,7 @@
   },
   {
     "tool": "browser_upload",
-    "ui": "Choose files in the page’s file picker. The sidebar’s Attach files control can stage files for the agent."
+    "ui": "Choose files in the page’s file picker, or drag them from the desktop onto the page’s drop area. The sidebar’s Attach files control can stage files for the agent."
   },
   {
     "tool": "browser_screenshot",
@@ -185,7 +185,7 @@
   },
   {
     "tool": "browser_keyboard",
-    "ui": "Click into the page or field, then press the keys or type the text on the keyboard."
+    "ui": "Click into the page or field, then press the keys or type the text on the keyboard, pacing characters when the page reacts to each key."
   },
   {
     "tool": "browser_mouse",
