@@ -1,9 +1,11 @@
 import { ask } from './approvals.js';
+import { pageMarkdown } from './page-markdown.js';
 import { documentScope } from './scopes.js';
 import { record } from './sessions.js';
 
 // A pure read of the shared document, like extraction, so it needs no approval.
-export async function pageText(context, owner, { input: { tabId, offset, maxChars } }) {
+export async function pageText(context, owner, { input: { tabId, offset, maxChars, format } }) {
+  if (format === 'markdown') return pageMarkdown(context, owner, { tabId, offset, maxChars });
   const scope = await documentScope(context, owner, tabId);
   const read = await context.browser.pageText(tabId, scope.documentId, { origin: scope.origin, offset, maxChars });
   await scope.check();
