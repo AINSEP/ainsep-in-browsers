@@ -339,3 +339,18 @@ test('typed form failures preserve page recovery details', async (t) => {
   const { entries } = await call('browser_form_fill', { fields: [{ label: 'First', value: 'a' }] });
   assert.deepEqual(entries[0].errorDetails, { code: 'STALE_REF', retryable: true });
 });
+
+test('a batch shortens a long change report before it drops the receipt', async () => {
+  const click = { name: 'browser_click', arguments: { tabId: 7 } };
+  const receipt = { tabId: 7, dispatched: true, changes: { shown: ['x'.repeat(1200)] } };
+  const { entries } = await batch(async () => receipt, [click]);
+  assert.deepEqual(entries, [
+    {
+      name: 'browser_click',
+      result: { ...receipt, changes: 'Too long for a batch. Take a snapshot to see the page.' },
+    },
+  ]);
+  const large = { ...receipt, note: 'x'.repeat(1200) };
+  const dropped = await batch(async () => large, [click]);
+  assert.deepEqual(dropped.entries, [{ name: 'browser_click', omitted: true, tabId: 7 }]);
+});

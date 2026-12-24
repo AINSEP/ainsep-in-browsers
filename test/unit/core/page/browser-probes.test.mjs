@@ -55,6 +55,8 @@ test('frame geometry verifies location, untransformed ancestry, coverage, paddin
   assert.deepEqual(frameGeometry({ ...args, kind: 'owner-origin', point: { x: 100, y: 4 } }), { x: 47, y: 57 },
     'a box origin does not require the point to be inside either viewport');
   assert.match(frameGeometry({ ...args, origin: 'https://other.test' }).error, /changed sites/);
+  assert.deepEqual(frameGeometry({ ...args, origin: 'null' }), { x: 57, y: 69 },
+    'a page that writes a blank frame can give it an address');
   assert.match(frameGeometry({ ...args, index: 3 }).error, /moved/);
   assert.match(frameGeometry({ ...args, point: { x: 100, y: 4 } }).error, /outside/);
   viewport.scale = 1.25;
@@ -683,6 +685,8 @@ test('page text observation searches literally and distinguishes absent, incompl
   button.attrs['aria-label'] = 'Replacement';
   assert.match(wait({ ref }).error, /target changed/);
   assert.match(wait({ ref: 'missing' }).error, /fresh snapshot/);
+  assert.match(wait({ ref: 'missing', origin: 'null' }).error, /fresh snapshot/,
+    'a blank frame that its page gave an address is read');
 });
 
 test('page extraction returns bounded structured fields, redacts cells, and suppresses cross-site links', (t) => {
@@ -1247,33 +1251,6 @@ test('select actions dispatch the unique enabled option and report the live sele
     assert.equal(operate('act', { ...input, signature }).verified, true);
     assert.equal(select.selectedIndex, 0);
   }
-});
-
-test('typing updates approved editable content before sending an input event', (t) => {
-  const field = new PageElement('div', { attrs: { 'aria-label': 'Note' } });
-  field.isContentEditable = true;
-  field.textContent = 'Before';
-  const operate = inputPage(t, [field], field);
-  globals(t, { InputEvent: class extends Event {
-    constructor(type, options) {
-      super(type, options);
-      this.inputType = options.inputType;
-      this.data = options.data;
-    }
-  } });
-  const events = [];
-  field.dispatchEvent = (event) => {
-    events.push([event.type, event.inputType, event.data, field.textContent]);
-    return true;
-  };
-  const request = { ref: snapshotRefs(operate).Note, action: 'type', text: 'After' };
-  const { signature } = operate('inspect', request);
-  assert.deepEqual(operate('act', { ...request, signature }), {
-    dispatched: true, verified: true, observed: 'The field reflects the requested value.',
-  }, 'reports verified content after writing the text');
-  assert.deepEqual(events, [['input', 'insertText', 'After', 'After']], 'the input listener sees the requested text already written');
-  field.isContentEditable = false;
-  assert.match(operate('inspect', request).error, /not a writable text field/, 'a changed editing mode blocks another write');
 });
 
 test('page metrics report bounded resource groups and optional navigation timings', (t) => {

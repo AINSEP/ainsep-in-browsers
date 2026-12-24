@@ -187,3 +187,12 @@ test('Firefox forwards reported frame lifecycles and tolerates a rejected sideba
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(unhandled.mock.callCount(), 0, 'the vendor rejection is handled within the same turn');
 });
+
+test('Firefox reads and writes the clipboard of its background page', async (t) => {
+  const readText = t.mock.fn(async () => 'Copied text');
+  const writeText = t.mock.fn(async () => {});
+  const { clipboard } = createFirefoxPorts({}, { clipboard: { readText, writeText } });
+  assert.equal(await clipboard.read(), 'Copied text');
+  await clipboard.write('New text');
+  assert.deepEqual(writeText.mock.calls[0].arguments, ['New text']);
+});

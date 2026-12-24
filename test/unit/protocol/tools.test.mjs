@@ -257,14 +257,18 @@ test('page tree reads choose one start and continue with only a cursor', () => {
   }
 });
 
-test('selection takes one label or a set of names', () => {
+test('selection takes one label, a set of names or a date', () => {
   const select = (input) => validateCall('browser_select', { tabId: 7, ref, ...input });
-  for (const input of [{ label: 'Ready' }, { labels: ['Ready', 'done'] }, { labels: [] }]) {
+  for (const input of [{ label: 'Ready' }, { labels: ['Ready', 'done'] }, { labels: [] }, { date: '2028-02-29' }]) {
     assert.deepEqual(select(input), { tabId: 7, ref, ...input });
   }
-  for (const input of [{}, { label: 'Ready', labels: ['Done'] }]) {
-    assert.throws(() => select(input), { message: 'Provide either label or labels.' });
+  for (const input of [{}, { label: 'Ready', labels: ['Done'] }, { label: 'Ready', date: '2026-08-12' }]) {
+    assert.throws(() => select(input), { message: 'Provide one of label, labels or date.' });
   }
+  for (const date of ['2026-02-30', '2026-13-01']) {
+    assert.throws(() => select({ date }), { message: 'Provide a date that exists, as YYYY-MM-DD.' });
+  }
+  assert.throws(() => select({ date: '12 August' }), { message: 'Invalid date.' });
   for (const labels of ['Ready', [''], [1]]) {
     assert.throws(() => select({ labels }), { message: 'Invalid labels.' });
   }
@@ -420,5 +424,18 @@ test('a scrolled read takes one records field, and a scroll needs a direction or
     assert.throws(() => validateCall('browser_scroll', input), {
       message: 'Provide a direction, or only a ref to bring into view.',
     });
+  }
+});
+
+test('clipboard calls read pages of text or write only text', () => {
+  const read = { action: 'read', offset: 0, maxChars: 1000 };
+  assert.equal(validateCall('browser_clipboard', read), read);
+  const write = { action: 'write', text: 'New text' };
+  assert.equal(validateCall('browser_clipboard', write), write);
+  assert.throws(() => validateCall('browser_clipboard', { action: 'read', text: 'New text' }), {
+    message: 'Read the clipboard without text.',
+  });
+  for (const args of [{ action: 'write' }, { ...write, offset: 0 }]) {
+    assert.throws(() => validateCall('browser_clipboard', args), { message: 'Write the clipboard with only text.' });
   }
 });

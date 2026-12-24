@@ -169,7 +169,10 @@ test('an embedded action rejects a dialog observed during point mapping', async 
   control.finishApproval((await approval(control, 'Click button “Open prompt”')).id, true);
   await rejected;
   assert.equal(dialogs.observed, dialog);
-  assert.deepEqual(requests, ['snapshot', 'snapshot', 'inspect', 'pointer-point']);
+  assert.deepEqual(
+    requests.filter((kind) => kind !== 'change-start'),
+    ['snapshot', 'snapshot', 'inspect', 'pointer-point'],
+  );
 });
 
 test('listing tabs releases a grant whose tab lookup fails and rejects disconnected calls', async () => {

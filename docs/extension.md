@@ -23,7 +23,7 @@ The **Agents** robot icon opens a live feed with each client’s name, shared ta
 
 A yellow glow and the “AINSEP is working here” pill appear on a tab while an external agent is using it. They stay visible for about three seconds after a call to avoid flicker between calls. Supported browsers also show a yellow tab group named **AINSEP** for active tabs when they can be grouped in place. Pinned tabs and existing user groups are left alone. Idle tabs stay shared and the indicators return on the next call. Disconnecting a client or ending the companion session releases its shares and clears the indicators without closing the tabs.
 
-Sharing a tab covers the frames embedded in it, including payment, sign-in and support frames from other sites. An agent can read them and use their controls by reference or by CSS selector. A selector for an action looks in the page's own documents first and searches embedded sites only when nothing there matches. A snapshot lists up to six documents and leaves out embedded sites with nothing to use or no answer within a second. A reference ends when its frame loads another document.
+Sharing a tab covers the frames embedded in it, including payment, sign-in and support frames from other sites. Blank and `srcdoc` frames count as part of the page that wrote them. An agent can read them and use their controls by reference or by CSS selector. A selector for an action looks in the page's own documents first and searches embedded sites and blank frames only when nothing there matches. A snapshot lists up to six documents and leaves out embedded sites with nothing to use or no answer within a second. A reference ends when its frame loads another document.
 
 | Tool | Behavior |
 | --- | --- |
@@ -34,20 +34,20 @@ Sharing a tab covers the frames embedded in it, including payment, sign-in and s
 | `browser_chat_reply` | Store `text` in the window’s chat transcript (not shown while sidebar Chat is disabled). Use `messageId` to address the originating window, or omit it to use the latest inbox message or active window |
 | `browser_snapshot` | Read a bounded outline and optional rendered text |
 | `browser_extract` | Extract named fields as text, headings, links, a table, or repeated records from the shared page or an element, including lists that load rows as they scroll. See [repeated records](#repeated-records) |
-| `browser_page_text` | Read the main readable text of the shared page in pages, like a reader view |
+| `browser_page_text` | Read the main readable text of the shared page in pages, like a reader view. `format: "markdown"` keeps headings, links, lists, tables, code and image descriptions, and adds the text of embedded frames |
 | `browser_read_page` | Read the accessibility tree across permitted frames and open shadow roots. Scope it by frame or subtree, filter by depth or interactivity, and set `includeBoxes` for viewport CSS element boxes. `coordinateSpace` is `viewport-css`, or `frame-css` when a hidden or transformed frame keeps its boxes relative to itself |
 | `browser_find` | Find one element by CSS selector, rank controls by name, label, role, placeholder and nearby text, or search observation text with a regular expression |
 | `browser_element` | Read fixed metadata such as role, checked state or the path of a same-origin link |
 | `browser_wait` | Wait with a timeout for text, a ref or selector state, a URL change or match, a top-level commit, a tracked download or network idle |
 | `browser_click` | Click by snapshot reference or CSS selector. Optional native gestures are `click`, `double`, and `right`. A click reports `navigated: true` with the committed destination URL, or `childTabId` for a tab the page opened, if observed shortly after dispatch. A download that the page starts promptly is reported under `download` with its completed path and size, or as uncertain with a `downloadId` for `browser_wait` |
-| `browser_type` | Replace the contents of a text field by reference or CSS selector |
+| `browser_type` | Replace the contents of a text field or rich-text editor by reference or CSS selector, or add to its end with `append`. With `format: "html"`, a rich-text editor receives formatted text as if it were pasted, without scripts, event handlers or `javascript:` addresses. Both browsers send the editor the typing and paste events that it listens for, and report whether its text matches afterward. The receipt lists the page changes, such as suggestions or a validation error |
 | `browser_press` | Send a supported key to a referenced element. Chrome can use trusted input for more keys. Enter and Space report a navigation, child tab or download as `browser_click` does |
 | `browser_hover` | Move the pointer to an element by reference or CSS selector |
 | `browser_drag` | Drag one visible element onto another |
 | `browser_check` | Set a checkbox or switch state |
 | `browser_scroll` | Scroll a viewport or the region around a referenced element, or leave out `direction` to bring that element into view. `remaining` gives the pixels left in the direction |
 | `browser_history` | Reload or traverse browser history, including across origins. Use `{ "action": "list_tasks" }` to list saved sidebar tasks |
-| `browser_select` | Select a dropdown option by `label`, or the complete set for a multiple-choice list with `labels`, which takes option labels or values. The receipt lists the options that are `selected` after the page's input and change events. An empty set clears the list |
+| `browser_select` | Select a dropdown option by `label`, a day by `date` (YYYY-MM-DD), or the complete set for a native multiple-choice list with `labels`, which takes option labels or values. In a scripted dropdown or search field, the tool opens the control, searches or scrolls its list and chooses the option. In a scripted calendar it goes to the month and chooses the day. The receipt says whether the control shows the choice, and lists `options` when no single option matches. For native lists it lists the options that are `selected` after the page's input and change events. An empty set clears the list |
 | `browser_fill_form` | Preflight and update referenced fields in order. A select field takes `label` or `labels` as `browser_select` does |
 | `browser_form_fill` | Set fields by ref or exact label, with per-field receipts for text, textarea, select, radio, checkbox, contenteditable, date, and range. An array sets the complete selection of a multiple-choice list |
 | `browser_list_attachments` | List file IDs chosen by the user for the current tab |
@@ -76,7 +76,8 @@ Sharing a tab covers the frames embedded in it, including payment, sign-in and s
 | `browser_console` | Read console messages and uncaught exceptions from the shared site |
 | `browser_network` | List the shared site’s request URLs, methods, status and timing. Use `detail: true` for available headers and structured bodies across origins |
 | `browser_keyboard` | Send key presses with modifiers or insert text at the current focus. Set pacing with text for per-character key events. Firefox sends synthetic events |
-| `browser_mouse` | Click, double-click, right-click, hover, drag or scroll at viewport coordinates. Firefox sends synthetic events |
+| `browser_mouse` | Click, double-click, right-click, hover, drag or scroll at viewport coordinates, also in background tabs and minimized windows. Firefox sends synthetic events |
+| `browser_clipboard` | Read or replace the computer's clipboard text, which the user and other apps share. It needs no shared tab. Long text continues from `nextOffset`. A write reads the clipboard back and reports `verified`. Images and other formats are not returned |
 
 Tree and find references stay valid for live elements through DOM updates and expire on navigation. The extension checks the target's identity and whether it is covered before dispatch. History receipts report when the browser accepts the request. Take a fresh snapshot to confirm the destination. If the browser shows its own error page instead, page tools and the `navigation_committed` and `url_matches` waits say that the page could not be loaded and give the browser's reason, such as `net::ERR_NAME_NOT_RESOLVED` in Chrome or `dnsNotFound` in Firefox. `browser_navigate` and `browser_history` still work from there. Receipts report the dispatch and observed page change separately. The in-page guards require user handoff for password fields and detected payment or credential actions.
 
@@ -90,7 +91,9 @@ On Firefox, `browser_evaluate` uses page JavaScript in the main world. A page wh
 
 For MCP batches and forms, the companion sets an absolute deadline of 110 seconds per form field or batch step. If it expires, inspect the page before continuing from the [partial result](companion.md#tool-deadlines). Clients can impose their own shorter timeout.
 
-Batch results omit individual payloads over 1,100 bytes. By default, a tool error ends the batch and reports `failedTool` and `error` alongside the earlier receipts. With `continueOnError` enabled, errors appear among the per-step receipts. Run a standalone snapshot when you need new element references. Every snapshot replaces the prior references for that tab. A fresh accessibility tree read replaces earlier tree refs for the same document. Continue with `nextCursor` to keep refs from earlier pages of that read.
+Receipts for input tools carry a `changes` field about 120 ms after the input. It can hold the new page title and address, up to 12 new or changed controls with refs you can use at once, up to 12 lines of new text (`shown`), and up to 8 lines that went away (`gone`). A field that the page rejected includes the browser's validation message. `changes` is the word `None` when nothing changed. In a background tab it says that the action may have worked, because pages there can update late, so check before you repeat the action. Sensitive fields stay masked. The field is left out when a page or frame that took part cannot be read, for example after a navigation. Later changes need `browser_wait` or a fresh snapshot.
+
+In a batch, a receipt whose change report is too long keeps the rest of the receipt. Batch results omit other individual payloads over 1,100 bytes. By default, a tool error ends the batch and reports `failedTool` and `error` alongside the earlier receipts. With `continueOnError` enabled, errors appear among the per-step receipts. Run a standalone snapshot when you need new element references. Every snapshot replaces the prior references for that tab. A fresh accessibility tree read replaces earlier tree refs for the same document. Continue with `nextCursor` to keep refs from earlier pages of that read.
 
 ### Repeated records
 

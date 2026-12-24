@@ -58,7 +58,7 @@ export async function chooserUpload(context, owner, { tabId, ref, entry, target,
     : undefined;
   const result = await nativeInput.upload({
     tabId,
-    origin: entry.origin,
+    origin: entry.site,
     embedded: Boolean(frame),
     signal: documentLifetime(scope, signal),
     check: frame ? () => frame.check(true) : scope.check,
@@ -74,7 +74,7 @@ export async function chooserUpload(context, owner, { tabId, ref, entry, target,
       }),
     dialogOpening: pointerDialogOpening(dialogs, tabId),
   });
-  if (!result.requiresDialog) record(context, `Attached files through a page control on ${entry.origin}.`);
+  if (!result.requiresDialog) record(context, `Attached files through a page control on ${entry.site}.`);
   return { tabId, action: 'upload', ...result };
 }
 

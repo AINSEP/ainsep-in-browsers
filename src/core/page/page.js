@@ -1,6 +1,8 @@
 // Chrome serializes this function and executes it in the extension's isolated world.
 export function operateOnDocument(operation) {
-  if (location.origin !== operation.origin && !operation.origins?.includes(location.origin)) {
+  // A blank frame has the origin "null" until its page writes it with document.open, which gives it the page's address.
+  // Its document ID already identifies it, so the origin adds nothing there.
+  if (operation.origin !== 'null' && location.origin !== operation.origin && !operation.origins?.includes(location.origin)) {
     return { error: 'The page changed to a different site.' };
   }
 
@@ -230,9 +232,7 @@ export function operateOnDocument(operation) {
   }
 
   function options(el) {
-    return el instanceof HTMLSelectElement
-      ? Array.from(el.options).filter((option) => !option.disabled && !option.closest('optgroup[disabled]'))
-      : [];
+    return Array.from(el.options).filter((option) => !option.disabled && !option.closest('optgroup[disabled]'));
   }
 
   function checkboxState(el) {
@@ -419,7 +419,10 @@ export function operateOnDocument(operation) {
   function readableText(node) {
     const el = composedParent(node);
     if (!el || !displayAllowed(el) || closestComposed(el, privateText)) return false;
-    if (insideSensitive(el)) return false;
+    return !insideSensitive(el) && textHasBox(node, el);
+  }
+
+  function textHasBox(node, el) {
     if ([...el.getClientRects()].some((rect) => rect.width > 0 && rect.height > 0)) return true;
     const range = document.createRange();
     range.selectNodeContents(node);
@@ -1543,7 +1546,7 @@ export function operateOnDocument(operation) {
     if (info.sensitive || info.credentialForm || el.matches('input[type=password], input[type=file], input[type=hidden]')) {
       return { error: 'Sensitive field values require manual verification.' };
     }
-    if (el.isContentEditable) return { matched: el.textContent === operation.value };
+    if (el.isContentEditable) return { matched: editorText(el) === solidText(operation.value) };
     if (el instanceof HTMLTextAreaElement || isTextInput(el)) return { matched: el.value === operation.value };
     return { error: 'Choose an editable text field to verify its value.' };
   }
@@ -2118,16 +2121,17 @@ export function operateOnDocument(operation) {
       ...selection };
   }
 
+  const controlSelector = 'a[href], button, input:not([type=hidden]), textarea, select, summary, [contenteditable=true], [contenteditable=""], [contenteditable=plaintext-only], [draggable=true], [aria-label], [aria-labelledby], [role~="button"], [role~="link"], [role~="checkbox"], [role~="radio"], [role~="menuitem"], [role~="menuitemcheckbox"], [role~="switch"], [role~="listbox"], [role~="option"], [role~="tab"], [role~="textbox"], [role~="searchbox"], [role~="combobox"], [role~="slider"], [role~="spinbutton"]';
+
   function snapshot() {
     const nodes = new Map();
     const elements = [];
-    const selector = 'a[href], button, input:not([type=hidden]), textarea, select, summary, [contenteditable=true], [contenteditable=""], [contenteditable=plaintext-only], [draggable=true], [aria-label], [aria-labelledby], [role~="button"], [role~="link"], [role~="checkbox"], [role~="radio"], [role~="menuitem"], [role~="menuitemcheckbox"], [role~="switch"], [role~="listbox"], [role~="option"], [role~="tab"], [role~="textbox"], [role~="searchbox"], [role~="combobox"], [role~="slider"], [role~="spinbutton"]';
     let visited = 0;
     let omitted = false;
     for (const { node: el } of walkTree(documentRoot)) {
       // A sparse page may never reach the element budget, so bound the traversal itself.
       if (++visited > 20_000) { omitted = true; break; }
-      if (!matchesControl(el, selector) || !visible(el)) continue;
+      if (!matchesControl(el, controlSelector) || !visible(el)) continue;
       if (elements.length >= operation.maxElements) { omitted = true; break; }
       const info = description(el);
       const ref = `${operation.snapshotId}:${elements.length + 1}`;
@@ -2156,6 +2160,205 @@ export function operateOnDocument(operation) {
       ...(!info.sensitive && info.choices ? { options: info.choices.slice(0, 12).map(([label]) => label) } : {}),
       ...(!info.sensitive && info.checked !== undefined ? { checked: info.checked } : {}),
     };
+  }
+
+  // A whole new view can hold hundreds of lines, so a report keeps the first few of each kind and says that it left some out.
+  const changeLimits = { controls: 12, shown: 12, gone: 8 };
+  // Long enough to read a message or a table row without repeating a paragraph.
+  const changeTextLimit = 200;
+  const changeAttributes = { expanded: 'aria-expanded', selected: 'aria-selected', pressed: 'aria-pressed', invalid: 'aria-invalid' };
+
+  function changeStart() {
+    globalThis.__ainsepChanges?.stop();
+    const invalid = new Set();
+    const reject = ({ target }) => invalid.add(target);
+    // A blocked submission fires this event on each field that fails validation. It does not bubble, so capture it.
+    document.addEventListener('invalid', reject, true);
+    const { elements, ...page } = readChangeState();
+    globalThis.__ainsepChanges = {
+      ...page,
+      invalid,
+      signatures: new WeakMap(elements),
+      stop() {
+        document.removeEventListener('invalid', reject, true);
+        delete globalThis.__ainsepChanges;
+      },
+    };
+    return { ready: true };
+  }
+
+  async function changeReport() {
+    const before = globalThis.__ainsepChanges;
+    if (!before) return { error: 'The page was not read before the action.' };
+    if (operation.settle) await changePause();
+    let changes = describeChanges(before);
+    // A background tab runs its timers about once a second. A pause there still ends after the page's own short timers,
+    // but two pauses would take longer than the wait for this answer.
+    if (nothingChanged(changes) && !(document.hidden && operation.settle)) {
+      await changePause();
+      changes = describeChanges(before);
+    }
+    before.stop();
+    return { changes, hidden: document.hidden };
+  }
+
+  function changePause() {
+    // Menus and messages usually appear within a frame or two of the event, after a short script delay.
+    return new Promise((resolve) => { setTimeout(resolve, 120); });
+  }
+
+  function nothingChanged(changes) {
+    return Object.keys(changes).every((name) => name === 'omitted');
+  }
+
+  function readChangeState() {
+    const state = { title: document.title, href: location.href, lines: new Map(), names: new Map(), controls: new Map(), elements: [], cut: false };
+    const readable = textReader();
+    const lines = textLines(({ parts }) => countKey(state.lines, treeCompact(parts.join(''))));
+    let visited = 0;
+    for (const { node } of walkTree(documentRoot)) {
+      // Menus are often added at the end of the body, so read further than the searches that repeat while waiting.
+      if (++visited > 50_000) {
+        state.cut = true;
+        break;
+      }
+      if (node.nodeType === 1) readChangeElement(node, lines, state);
+      else if (node.nodeType !== 3) continue; // Node types 1 and 3 are elements and text.
+      else if (!node.nodeValue.trim()) lines.space();
+      else if (readable(node)) lines.add(node, node.nodeValue);
+    }
+    lines.finish();
+    return state;
+  }
+
+  function readChangeElement(el, lines, state) {
+    scanElement(el, lines);
+    if (el.matches(embeddedFrame) && visible(el)) {
+      lines.finish();
+      countKey(state.lines, `Embedded frame: ${clean(el.title || el.name || 'untitled')}`);
+    }
+    if (!matchesControl(el, controlSelector) || !visible(el)) return;
+    const control = controlState(el);
+    const signature = JSON.stringify(control);
+    state.elements.push([el, signature]);
+    countKey(state.controls, signature);
+    // A control without text of its own leaves no line behind when it goes away.
+    if (!labelText(el)) countKey(state.names, control.label);
+  }
+
+  // Remembers the answer for each ancestor, because reading a whole page would otherwise repeat them for every line.
+  function textReader() {
+    const known = new Map();
+    const open = (el) => {
+      if (!el) return true;
+      if (!known.has(el)) known.set(el, readableLevel(el) && open(composedParent(el)));
+      return known.get(el);
+    };
+    return (node) => {
+      const el = composedParent(node);
+      return getComputedStyle(el).visibility === 'visible' && open(el) && textHasBox(node, el);
+    };
+  }
+
+  function readableLevel(el) {
+    const { opacity, display } = getComputedStyle(el);
+    if (opacity === '0' || display === 'none') return false;
+    return !el.matches('[hidden], [inert], [aria-hidden="true"]') && !el.matches(privateText) && !sensitive(el);
+  }
+
+  function countKey(counts, key) {
+    if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+
+  function addedKeys(before, now) {
+    return [...now.keys()].filter((key) => now.get(key) > (before.get(key) ?? 0));
+  }
+
+  function controlState(el) {
+    const info = description(el);
+    const value = clean(treeValue(el));
+    if (info.sensitive && el.type !== 'file') return { role: info.role, label: 'Sensitive field', manual: true };
+    return {
+      role: info.role,
+      label: info.label,
+      ...(value && { value }),
+      ...(info.disabled && { disabled: true }),
+      ...(info.checked !== undefined && { checked: info.checked }),
+      ...attributeStates(el),
+    };
+  }
+
+  function attributeStates(el) {
+    const states = {};
+    for (const [name, attribute] of Object.entries(changeAttributes)) {
+      const value = el.getAttribute(attribute);
+      // A valid field needs no mention, while a closed menu or an unselected tab does.
+      if (!value || (name === 'invalid' && value === 'false')) continue;
+      states[name] = value === 'true' || (value !== 'false' && clean(value));
+    }
+    return states;
+  }
+
+  function describeChanges(before) {
+    const now = readChangeState();
+    const controls = changedControls(before, now);
+    // The text of a listed control is already in its label or value.
+    const listed = new Set(controls.slice(0, changeLimits.controls).flatMap(({ state }) => [state.label, state.value]));
+    const lost = addedKeys(now.lines, before.lines);
+    const lists = {
+      controls,
+      shown: addedKeys(before.lines, now.lines).filter((line) => !listed.has(line)).map((line) => changedPart(line, lost)),
+      gone: [...lost.map((line) => clean(line, changeTextLimit)), ...addedKeys(now.names, before.names)],
+    };
+    /** @type {Record<string, any>} */
+    const changes = {
+      ...(now.title !== before.title && { title: clean(now.title) || 'None' }),
+      ...(now.href !== before.href && { url: now.href }),
+    };
+    let omitted = before.cut || now.cut;
+    for (const [name, limit] of Object.entries(changeLimits)) {
+      const list = lists[name];
+      omitted ||= list.length > limit;
+      if (list.length) changes[name] = list.slice(0, limit);
+    }
+    if (changes.controls) changes.controls = changes.controls.map(changedControl);
+    return { ...changes, ...(omitted && { omitted }) };
+  }
+
+  function changedControl({ el, state }, index) {
+    return { ref: stableRef(el, `${operation.refPrefix}:${index + 1}`), ...state };
+  }
+
+  function changedControls(before, now) {
+    const rejected = [...before.invalid].filter((el) => el.validationMessage && visible(el)).map(rejectedField);
+    const listed = new Set(rejected.map(({ el }) => el));
+    const extra = new Map(addedKeys(before.controls, now.controls)
+      .map((signature) => [signature, now.controls.get(signature) - (before.controls.get(signature) ?? 0)]));
+    const changed = now.elements.filter(([el, signature]) => {
+      // A page that redraws a list replaces every element, so count equal controls instead of listing all of them.
+      if (listed.has(el) || !extra.get(signature) || before.signatures.get(el) === signature) return false;
+      extra.set(signature, extra.get(signature) - 1);
+      return true;
+    });
+    return [...rejected, ...changed.map(([el, signature]) => ({ el, state: JSON.parse(signature) }))];
+  }
+
+  function rejectedField(el) {
+    const state = controlState(el);
+    // A browser message can quote the value, so a sensitive field gets a fixed one.
+    const message = state.manual ? 'The page rejected this field.' : clean(el.validationMessage);
+    return { el, state: { ...state, message } };
+  }
+
+  // A long line can change after its first part, so start the excerpt near the first difference.
+  function changedPart(line, lost) {
+    if (line.length <= changeTextLimit) return line;
+    const previous = lost.find((other) => other.startsWith(line.slice(0, changeTextLimit)));
+    if (!previous) return line.slice(0, changeTextLimit);
+    let start = changeTextLimit;
+    while (line[start] === previous[start]) start++;
+    // Keep some of the unchanged text so that the place in the line stays recognizable.
+    return `…${line.slice(start - 40, start - 40 + changeTextLimit)}`;
   }
 
   function scroll() {
@@ -2228,6 +2431,7 @@ export function operateOnDocument(operation) {
 
   function controlActionError(el, editable) {
     if (operation.action === 'type' && !editable) return 'This element is not a writable text field.';
+    if (operation.format === 'html' && !el.isContentEditable) return 'This field holds plain text only. Type without the html format.';
     if (operation.action === 'check' && (checkboxState(el) === undefined || typeof operation.checked !== 'boolean')) {
       return 'Choose a checkbox or switch with an observable checked state.';
     }
@@ -2250,8 +2454,11 @@ export function operateOnDocument(operation) {
 
   function requestedChoices(el) {
     if (operation.action !== 'select') return {};
+    const native = el instanceof HTMLSelectElement;
+    if (operation.date) return native ? { error: 'Choose a date field or a calendar.' } : {};
     if (operation.labels) return chooseOptions(el, operation.labels, [selectOptions, optionsByValue]);
-    if (el instanceof HTMLSelectElement && el.multiple) return { error: 'This list takes several options. Pass them in labels.' };
+    if (!native) return {};
+    if (el.multiple) return { error: 'This list takes several options. Pass them in labels.' };
     const choices = selectOptions(el, operation.label);
     return choices.length === 1 ? { chosen: new Set(choices) } : { error: 'Choose a unique option from a single-choice dropdown.' };
   }
@@ -2360,7 +2567,7 @@ export function operateOnDocument(operation) {
     if (operation.action === 'press') return pressKey(el, before);
     if (operation.action === 'type') return typeText(el);
     if (operation.action === 'check') return checkControl(el);
-    if (operation.action === 'select') return selectOption(el, chosen);
+    if (operation.action === 'select') return chosen ? selectOption(el, chosen) : openPicker(el);
     if (operation.action === 'upload') return operation.drop ? dropFiles(point) : uploadFiles(el);
     activateElement(el);
     return {
@@ -2398,19 +2605,168 @@ export function operateOnDocument(operation) {
 
   function typeText(el) {
     el.focus();
-    if (!hasFocus(el) || !el.isConnected || !sameFocusedTarget(description(el), operation.signature)) {
-      return { error: 'Focus moved or the field changed before input.' };
-    }
-    if (el.isContentEditable) {
-      el.textContent = operation.text;
-    } else {
-      const prototype = el instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
-      Object.getOwnPropertyDescriptor(prototype, 'value').set.call(el, operation.text);
-    }
+    const ready = () => hasFocus(el) && el.isConnected && sameFocusedTarget(description(el), operation.signature);
+    if (!ready()) return { error: 'Focus moved or the field changed before input.' };
+    if (el.isContentEditable) return typeInEditor(el, ready);
+    const text = operation.append ? el.value + operation.text : operation.text;
+    setNativeValue(el, text);
     el.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: operation.text }));
-    const verified = (el.isContentEditable ? el.textContent : el.value) === operation.text;
+    const verified = el.value === text;
     return { dispatched: true, verified, observed: verified
       ? 'The field reflects the requested value.' : 'No matching field value was observed.' };
+  }
+
+  function setNativeValue(el, value) {
+    const prototype = el instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+    Object.getOwnPropertyDescriptor(prototype, 'value').set.call(el, value);
+  }
+
+  async function typeInEditor(el, ready) {
+    const { text, append, format } = operation;
+    const content = format === 'html' ? pastedContent(text) : { text };
+    if (!content) return { error: 'This markup reads differently each time it is parsed. Send simpler HTML or plain text.' };
+    const { dispatched, verified, changed } = await writeEditor(el, { content, append }, ready);
+    if (!dispatched) return { error: 'Focus moved or the field changed before input.' };
+    if (verified) return { dispatched, verified, observed: 'The editor shows the requested text.' };
+    return { dispatched, verified, observed: changed
+      ? 'The editor changed, but its text does not match the request. Read it before retrying.'
+      : 'The editor text did not change. Read it before retrying, or click in it and use browser_keyboard.' };
+  }
+
+  // Editors read a new selection and redraw their content shortly after the event, not during it.
+  const editorSettleMs = 150;
+
+  function editorSettles() {
+    return new Promise((resolve) => { setTimeout(resolve, editorSettleMs); });
+  }
+
+  // Editors split text into blocks and add invisible characters to hold the caret, so compare without either.
+  function solidText(text) {
+    return String(text).replace(/[\s\u200B]/gu, ''); // Whitespace and the zero-width space.
+  }
+
+  function editorText(el) {
+    return solidText(el.textContent);
+  }
+
+  // Many editors keep their own document model and ignore or undo a direct DOM edit. Offer them the events that typing
+  // and pasting produce. The browser's editing command writes the text when no handler takes the event.
+  async function writeEditor(el, { content, append }, ready) {
+    const added = solidText(content.text);
+    const before = editorText(el);
+    let dispatched = false;
+    let after = before;
+    for (const offer of editorOffers(content)) {
+      selectEditor(el, append);
+      await editorSettles();
+      if (!ready()) break;
+      dispatched = true;
+      if (!offer(el)) insertByCommand(content);
+      await editorSettles();
+      after = editorText(el);
+      // Repeating a replacement is harmless. Repeating an addition could insert the text twice.
+      if (append || after !== before || after === added) break;
+    }
+    return { dispatched, changed: after !== before, verified: el.isConnected && editorHolds(added, { before, after, append }) };
+  }
+
+  function editorHolds(added, { before, after, append }) {
+    // An editor can replace its placeholder on the first addition, so only the end of the text is certain.
+    return append ? after !== before && after.endsWith(added) : after === added;
+  }
+
+  // Each offer returns whether a page handler took the content. The last one leaves it to the editing command.
+  function editorOffers(content) {
+    const paste = (el) => !el.dispatchEvent(pasteEvent(content));
+    const type = (el) => !el.dispatchEvent(typingEvent(content.text));
+    const command = () => false;
+    // Typed text carries no formatting, and a typed line break can submit a message.
+    const pasted = content.html !== undefined || /[\r\n]/u.test(content.text);
+    if (pasted) return [paste, command];
+    return content.text ? [type, paste, command] : [type, command];
+  }
+
+  function selectEditor(el, append) {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    if (append) collapseToEnd(range, el);
+    const selection = document.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
+  // The end of the editor itself is outside its last paragraph, where some browsers would start a line without one.
+  function collapseToEnd(range, el) {
+    let block = el;
+    while (block.lastChild?.isContentEditable && block.lastChild.firstChild) block = block.lastChild;
+    const last = block.lastChild;
+    range.setStart(block, block.childNodes.length);
+    // A closing line break only holds an empty line open, so the text goes before it.
+    if (last?.nodeName === 'BR') range.setStartBefore(last);
+    range.collapse(true);
+  }
+
+  function typingEvent(text) {
+    const { startContainer, startOffset, endContainer, endOffset } = document.getSelection().getRangeAt(0);
+    return new InputEvent('beforeinput', {
+      bubbles: true, cancelable: true, composed: true, data: text || null,
+      inputType: text ? 'insertText' : 'deleteContentBackward',
+      targetRanges: [new StaticRange({ startContainer, startOffset, endContainer, endOffset })],
+    });
+  }
+
+  function pasteEvent({ text, html }) {
+    const fill = (transfer) => {
+      transfer.setData('text/plain', text);
+      if (html !== undefined) transfer.setData('text/html', html);
+      return transfer;
+    };
+    const event = new ClipboardEvent('paste', {
+      bubbles: true, cancelable: true, composed: true, clipboardData: fill(new DataTransfer()),
+    });
+    // Firefox ignores the transfer in these options and gives the event an empty one. Fill that one through the page's
+    // own view of the event, because the page cannot read data that this isolated script added.
+    const pageEvent = /** @type {any} */ (event).wrappedJSObject;
+    if (pageEvent) fill(pageEvent.clipboardData);
+    return event;
+  }
+
+  /** @param {{ text: string, html?: string }} content */
+  function insertByCommand({ text, html }) {
+    if (html !== undefined) document.execCommand('insertHTML', false, html);
+    else if (text) document.execCommand('insertText', false, text);
+    else document.execCommand('delete');
+  }
+
+  // Text inside noscript and template elements can turn into live elements when the markup is parsed a second time.
+  const unsafeElements = 'script, style, noscript, template';
+
+  // A browser drops everything that can run code from pasted markup. The editing command does not, so drop it here.
+  // The editor parses the result again, and nested SVG, MathML and forms can come out differently the second time. So
+  // repeat until another parse changes nothing, which shows that the editor gets exactly what was checked.
+  function pastedContent(markup) {
+    let html = markup;
+    // Ordinary markup settles in two or three rounds.
+    for (let round = 0; round < 10; round++) {
+      const { body } = new DOMParser().parseFromString(html, 'text/html');
+      for (const el of body.querySelectorAll('*')) dropCode(el);
+      if (body.innerHTML === html) return { html, text: body.textContent };
+      html = body.innerHTML;
+    }
+    return undefined;
+  }
+
+  function dropCode(el) {
+    if (el.matches(unsafeElements)) el.remove();
+    for (const name of el.getAttributeNames()) if (runsCode(name, el.getAttribute(name))) el.removeAttribute(name);
+  }
+
+  function runsCode(name, value) {
+    // A browser skips control characters and spaces when it reads the scheme of an address. Several attributes hold
+    // addresses, and an SVG animation can write one later from its list of values, so check every value.
+    const address = Array.from(value).filter((character) => character > ' ').join('').toLowerCase();
+    const addresses = name === 'values' ? address.split(';') : [address];
+    return name.startsWith('on') || name === 'srcdoc' || addresses.some((item) => item.startsWith('javascript:'));
   }
 
   const fillSelector = 'input, textarea, select, [contenteditable]:not([contenteditable=false])';
@@ -2440,12 +2796,7 @@ export function operateOnDocument(operation) {
   }
 
   function setFillText(el, value) {
-    if (el.isContentEditable) {
-      el.textContent = value;
-      return () => el.textContent === value;
-    }
-    const prototype = el instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
-    Object.getOwnPropertyDescriptor(prototype, 'value').set.call(el, value);
+    setNativeValue(el, value);
     return () => el.value === value;
   }
 
@@ -2484,6 +2835,17 @@ export function operateOnDocument(operation) {
     if (!el || !visible(el)) return { error: 'The field is missing, hidden or ambiguous. Use a current ref.' };
     const error = actionError(actionTarget(el));
     if (error) return { error };
+    return el.isContentEditable && !Array.isArray(operation.value) ? fillEditor(el) : fillControl(el);
+  }
+
+  async function fillEditor(el) {
+    el.focus();
+    const ready = () => hasFocus(el) && el.isConnected && !actionError(actionTarget(el));
+    const { dispatched, verified } = await writeEditor(el, { content: { text: String(operation.value) }, append: false }, ready);
+    return dispatched ? { dispatched, verified } : { error: 'Focus moved or the field changed before input.' };
+  }
+
+  function fillControl(el) {
     const written = writeField(el, operation.value);
     if (typeof written === 'object' && 'error' in written) return { error: written.error };
     if (typeof written === 'object') return { dispatched: true, verified: el.isConnected && written.verify() };
@@ -2516,6 +2878,355 @@ export function operateOnDocument(operation) {
     const verified = verify();
     if (operation.labels) return selectionReceipt(el, verified);
     return { dispatched: true, verified, observed: verified ? 'The requested option is selected.' : 'Selection changed after input.' };
+  }
+
+  const pickerOptions = '[role=option], [role=menuitemradio], [role=menuitemcheckbox], [role=menuitem], [role=treeitem]';
+  // Some calendars draw their arrows as plain elements that only a class name identifies.
+  const pickerControls = 'button, a, [role=button], [class*=next], [class*=prev]';
+  const pickerChosen = '[aria-selected=true], [aria-checked=true], [aria-pressed=true]';
+
+  // Opens a scripted dropdown or calendar. The controller reads what appears and chooses in further steps.
+  function openPicker(el) {
+    if (operation.date && el instanceof HTMLInputElement && el.type === 'date' && !el.readOnly) return setNativeDate(el);
+    const { options: choices, rows, days } = pickerItems();
+    const expanded = el.getAttribute('aria-expanded') === 'true';
+    const inline = [...choices, ...days].some((item) => containsComposed(el, item));
+    const state = {
+      el, items: [], text: fieldText(el), focus: deepActiveElement(),
+      // Only what appears after the press belongs to the control, unless it was open before.
+      known: new Set(expanded ? [] : [...choices, ...rows, ...days]),
+    };
+    globalThis.__ainsepPicker = state;
+    if (expanded || inline || dateSegments(el).length) return { picker: true };
+    state.last = JSON.stringify(pickerView(state));
+    pressItem(el);
+    return { picker: true };
+  }
+
+  function setNativeDate(el) {
+    const verify = setFillText(el, operation.date);
+    el.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    const verified = verify();
+    return { dispatched: true, verified, observed: verified ? 'The field holds the date.' : 'The field does not accept this date.' };
+  }
+
+  // A day of the month from 1 to 31, with or without a leading zero.
+  const dayPattern = /^\s*(?:0?[1-9]|[12]\d|3[01])\s*$/;
+
+  function dayNumber(day) {
+    // A cell can also hold a price or a marker, so read only the text that is a day.
+    return Number(Array.from(day.childNodes).find((node) => node.nodeType === 3 && dayPattern.test(node.nodeValue)).nodeValue);
+  }
+
+  function pickerItems() {
+    const found = { options: [], rows: [], days: [] };
+    for (const { node } of walkTree(documentRoot)) {
+      // Days are found by their text nodes, because calendars use many different elements for them.
+      if (node.nodeType === 3) {
+        if (dayText(node)) found.days.push(composedParent(node));
+      } else if (node instanceof HTMLElement && node.matches(`${pickerOptions}, li`) && visible(node)) {
+        (node.matches(pickerOptions) ? found.options : found.rows).push(node);
+      }
+    }
+    return found;
+  }
+
+  function dayText(node) {
+    if (!dayPattern.test(node.nodeValue)) return false;
+    const parent = composedParent(node);
+    // Row headers hold week numbers.
+    return parent instanceof HTMLElement && !closestComposed(parent, 'th, [role=rowheader], [role=columnheader]') && visible(parent);
+  }
+
+  function pickerRoots(el) {
+    const owners = [el, closestComposed(el, '[role=combobox]'), el.querySelector('[aria-controls], [aria-owns]')].filter(Boolean);
+    const ids = owners.flatMap((owner) => ['aria-controls', 'aria-owns'].map((name) => owner.getAttribute(name)));
+    // The IDs in these attributes are separated by spaces.
+    const popups = ids.filter(Boolean).flatMap((value) => value.trim().split(/\s+/)).map((id) => el.getRootNode().getElementById?.(id));
+    return [el, ...popups.filter(Boolean)];
+  }
+
+  function pickerView(state) {
+    const { el, known } = state;
+    state.items = [];
+    const roots = pickerRoots(el);
+    const related = (item) => !known.has(item) || roots.some((root) => containsComposed(root, item));
+    const found = pickerItems();
+    const calendars = pickerCalendars(state, found.days.filter(related));
+    const choices = found.options.filter(related);
+    // Older widgets use plain list items as their options.
+    const shown = choices.length || calendars.length ? choices : found.rows.filter(related);
+    return {
+      options: shown.map((item) => ({
+        index: pickerItem(state, item), label: clean(labelText(item)) || label(item),
+        selected: item.matches(pickerChosen), disabled: pickerDisabled(item),
+      })),
+      calendars,
+      segments: dateSegments(el).map((item) => ({
+        index: pickerItem(state, item), max: Number(item.getAttribute('aria-valuemax')),
+      })),
+      writable: writable(el), hint: el.getAttribute('placeholder') ?? '', text: fieldText(el),
+      lang: document.documentElement.lang,
+    };
+  }
+
+  function pickerItem({ items }, item) {
+    return items.push(item) - 1;
+  }
+
+  function pickerDisabled(item) {
+    // Calendar libraries mark days they do not offer with a class such as "day-disabled".
+    return disabled(item) || Boolean(item.closest(':disabled')) || [item, item.parentElement].some((el) => /(?:^|[\s_-])disabled(?:\s|$)/.test(el?.className));
+  }
+
+  function fieldText(el) {
+    // A button also has a value, which is not the text it shows.
+    return clean(el.matches('input, textarea') ? el.value : labelText(el));
+  }
+
+  // A date field made of separate month, day and year parts.
+  function dateSegments(el) {
+    if (!operation.date) return [];
+    const group = el.matches('[role=spinbutton]') ? el.closest('[role=group]') ?? el.parentElement : el;
+    return [...group.querySelectorAll('[role=spinbutton][aria-valuemax]')].filter(visible);
+  }
+
+  // A month has at least 28 numbered days, so the smallest element that holds 28 of them is its calendar.
+  const shortestMonth = 28;
+
+  function pickerCalendars(state, days) {
+    const counts = new Map();
+    for (const day of days) {
+      for (let box = day; box; box = composedParent(box)) counts.set(box, (counts.get(box) ?? 0) + 1);
+    }
+    const groups = new Map();
+    for (const day of days) {
+      let box = day;
+      while (box && counts.get(box) < shortestMonth) box = composedParent(box);
+      if (box) groups.set(box, [...groups.get(box) ?? [], day]);
+    }
+    return [...groups].map(([box, cells]) => ({
+      days: cells.map((day) => ({
+        index: pickerItem(state, day), day: dayNumber(day), disabled: pickerDisabled(day),
+      })),
+      dates: cells.map((day) => dayName(day, counts)),
+      levels: calendarLevels(state, box, cells),
+    }));
+  }
+
+  // Collects the attributes that can hold a day's full date.
+  function dayName(day, counts) {
+    const names = [];
+    // An element around several days says nothing about one of them.
+    for (let el = day; counts.get(el) === 1; el = composedParent(el)) {
+      for (const { name, value } of el.attributes) {
+        // Calendars keep the date in one of these attributes, and data attributes have many names.
+        if (/^(?:aria-label|title|datetime|data-.+)$/.test(name)) names.push(value.slice(0, 80));
+      }
+    }
+    return clean(names.join(' '));
+  }
+
+  // The month name and the arrows are in the calendar or in an element around it.
+  function calendarLevels(state, box, days) {
+    const levels = [];
+    const inline = containsComposed(state.el, box);
+    // More than five levels up is usually the whole page.
+    for (let area = box; area && area !== documentRoot && levels.length < 5; area = composedParent(area)) {
+      if (!inline && containsComposed(area, state.el)) break;
+      levels.push(calendarLevel(state, area, days));
+    }
+    return levels;
+  }
+
+  function calendarLevel(state, area, days) {
+    const level = { text: '', fields: [], controls: [] };
+    let visited = 0;
+    for (const { node } of walkTree(area)) {
+      // Calendars are small. A larger element is a part of the page around an inline one.
+      if (++visited > 2000) break;
+      if (node.nodeType === 3) {
+        if (!days.includes(composedParent(node)) && readableText(node)) level.text += ` ${node.nodeValue}`;
+      } else if (node instanceof HTMLElement && visible(node)) {
+        addCalendarControl(state, node, { level, days });
+      }
+    }
+    level.text = clean(level.text, 400); // A month name comes early in the text.
+    return level;
+  }
+
+  function addCalendarControl(state, node, { level, days }) {
+    if (node.matches('select, input[type=number]') && !sensitive(node)) {
+      const shown = node.selectedOptions ? node.selectedOptions[0]?.label ?? '' : node.value;
+      level.text += ` ${shown}`;
+      const choices = Array.from(node.options ?? [], (option) => clean(option.label));
+      level.fields.push({ index: pickerItem(state, node), value: clean(shown), options: choices });
+    } else if (node.matches(pickerControls) && !days.some((day) => node.contains(day))) {
+      level.controls.push({ index: pickerItem(state, node), name: `${label(node)} ${node.className}` });
+    }
+  }
+
+  function pickerPause(ms) {
+    return new Promise((resolve) => { setTimeout(() => resolve(undefined), ms); });
+  }
+
+  // A short interval notices a popup soon after it is drawn without keeping the page busy.
+  const pickerPollMs = 50;
+
+  // Reads the open popup. With a patience it first waits for a view that differs from the last one.
+  async function readPicker(state) {
+    // Plain list items stay out, because any page has many of them.
+    if (operation.anywhere) state.known = new Set([...state.known].filter((item) => item.matches(`li:not(${pickerOptions})`)));
+    const end = performance.now() + operation.patience;
+    let view = pickerView(state);
+    while (JSON.stringify(view) === state.last && performance.now() < end) {
+      await pickerPause(pickerPollMs);
+      view = pickerView(state);
+    }
+    state.last = JSON.stringify(view);
+    return view;
+  }
+
+  function pressPicked(state) {
+    const item = state.items[operation.index];
+    if (!item.isConnected || !visible(item)) return { error: 'The list or calendar changed while it was open. Take a fresh snapshot.' };
+    const error = actionError(actionTarget(item));
+    if (error) return { error };
+    state.pressed = item;
+    pressItem(item);
+    return { pressed: true };
+  }
+
+  // Widgets listen to different parts of a press, so send all of them in the browser's order.
+  function pressItem(el) {
+    const { left, top, width, height } = el.getBoundingClientRect();
+    const mouse = { bubbles: true, cancelable: true, composed: true, detail: 1, clientX: left + width / 2, clientY: top + height / 2 };
+    const pointer = { ...mouse, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+    el.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, buttons: 1 }));
+    if (el.dispatchEvent(new MouseEvent('mousedown', { ...mouse, buttons: 1 }))) el.focus({ preventScroll: true });
+    el.dispatchEvent(new PointerEvent('pointerup', pointer));
+    el.dispatchEvent(new MouseEvent('mouseup', mouse));
+    activateElement(el);
+  }
+
+  function pickerKey(el, key) {
+    for (const type of ['keydown', 'keyup']) {
+      el.dispatchEvent(new KeyboardEvent(type, { key, code: key, bubbles: true, cancelable: true, composed: true }));
+    }
+  }
+
+  function pressPickerKey({ el }) {
+    el.focus({ preventScroll: true });
+    pickerKey(el, operation.key);
+    return { pressed: true };
+  }
+
+  // Types into the control itself, or into the search field that its popup focused.
+  function typePicked(state) {
+    const { el, focus } = state;
+    const active = deepActiveElement();
+    const candidates = [el, ...el.querySelectorAll('input'), ...(active && active !== focus ? [active] : [])];
+    const field = candidates.find((item) => writable(item) && visible(item) && !sensitive(item));
+    if (!field) return { typed: false };
+    state.typed ??= { field, text: field.isContentEditable ? field.textContent : field.value };
+    field.focus({ preventScroll: true });
+    setPickerText(field, operation.text);
+    return { typed: true };
+  }
+
+  function setPickerText(field, text) {
+    if (field.isContentEditable) {
+      selectEditor(field, false);
+      insertByCommand({ text }); // The command sends its own input event.
+    } else {
+      setNativeValue(field, text);
+      field.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: text }));
+    }
+    // Older widgets filter on keyup, and date fields read their text on change.
+    pickerKey(field, 'Unidentified');
+    if (operation.date) field.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  // Moves a long list by most of its height, because some lists keep only their visible options.
+  function scrollPicked({ items }) {
+    const area = findScrollableArea(items[operation.index], false);
+    if (!area) return { moved: false };
+    const before = area.scrollTop;
+    if (operation.restart) area.scrollTop = 0;
+    else area.scrollTop += area.clientHeight * 0.8; // Keep some options in view so none are skipped.
+    // A background tab sends no scroll events, and the list draws its next options on one.
+    if (document.hidden) area.dispatchEvent(new Event('scroll'));
+    return { moved: area.scrollTop !== before };
+  }
+
+  // Sets the year or month field of a calendar.
+  function setPicked({ items }) {
+    const field = items[operation.index];
+    if (field instanceof HTMLSelectElement) {
+      field.selectedIndex = Array.from(field.options).findIndex((option) => clean(option.label) === operation.text);
+    } else setFillText(field, operation.text);
+    for (const type of ['input', 'change']) field.dispatchEvent(new Event(type, { bubbles: true }));
+    pickerKey(field, 'Unidentified');
+    return { set: true };
+  }
+
+  // Steps one part of a segmented date field with the arrow keys until it holds the value.
+  async function stepPicked({ items }) {
+    const el = items[operation.index];
+    const reading = () => Number(el.getAttribute('aria-valuenow') || NaN);
+    el.focus({ preventScroll: true });
+    let distance = Infinity;
+    while (reading() !== operation.value) {
+      const before = el.getAttribute('aria-valuenow');
+      if (!el.isConnected || !hasFocus(el)) return { set: false };
+      pickerKey(el, reading() > operation.value ? 'ArrowDown' : 'ArrowUp');
+      await undefined; // Most fields answer before the next task, which a background tab delays.
+      // The field answers within a frame or two. Ten short waits are enough for a slow one.
+      for (let wait = 0; wait < 10 && el.getAttribute('aria-valuenow') === before; wait++) await pickerPause(pickerPollMs / 5);
+      const left = Math.abs(reading() - operation.value);
+      if (!(left < distance)) return { set: false };
+      distance = left;
+    }
+    return { set: true };
+  }
+
+  // Reports what the control shows after the choice.
+  async function checkPicked(state) {
+    const { el, pressed } = state;
+    const chosen = () => pressed?.isConnected && Boolean(pressed.closest(pickerChosen));
+    const end = performance.now() + operation.patience;
+    while (performance.now() < end && fieldText(el) === state.text && !chosen()) await pickerPause(pickerPollMs);
+    const open = pickerOpen(state);
+    // Some widgets show the choice next to a search field, which itself becomes empty.
+    const around = el.parentElement?.parentElement ?? el;
+    // The text of a control that holds the whole list or calendar names every choice.
+    const text = pressed && containsComposed(el, pressed) ? '' : fieldText(el);
+    return { text, chosen: Boolean(chosen()), open, around: open ? '' : clean(labelText(around)) };
+  }
+
+  function pickerOpen(state) {
+    const { options: choices, calendars } = pickerView(state);
+    return choices.length + calendars.length > 0;
+  }
+
+  function endPicker(state) {
+    delete globalThis.__ainsepPicker;
+    if (!operation.cancel) return { ended: true };
+    if (state.typed) setPickerText(state.typed.field, state.typed.text);
+    // Escape could close a dialog around the control if its own popup is closed already.
+    if (pickerOpen(state)) pickerKey(state.el, 'Escape');
+    return { ended: true };
+  }
+
+  const pickerSteps = {
+    read: readPicker, press: pressPicked, key: pressPickerKey, type: typePicked, scroll: scrollPicked,
+    set: setPicked, step: stepPicked, check: checkPicked, end: endPicker,
+  };
+
+  function pick() {
+    const state = globalThis.__ainsepPicker;
+    return state ? pickerSteps[operation.step](state) : { error: 'The dropdown or calendar is no longer open.' };
   }
 
   function selectionReceipt(el, matches) {
@@ -2875,6 +3586,108 @@ export function operateOnDocument(operation) {
     return treePage(read, operation.cursor?.offset ?? 0);
   }
 
+  // These elements show no text of their own, or only field values, media and other documents.
+  const contentSkipped = `${treeSkipped}, ${treeLeaf}, input, select, [hidden=until-found]`;
+  const contentMarks = { b: 'strong', strong: 'strong', i: 'em', em: 'em', s: 'del', del: 'del', code: 'code', kbd: 'code', samp: 'code' };
+  // Table sections and columns only group the rows.
+  const contentTransparent = new Set(['thead', 'tbody', 'tfoot', 'colgroup', 'col']);
+  /** @type {Record<string, (element: any) => {tag: string} | undefined>} */
+  const contentElements = {
+    a: contentLink, img: contentImage,
+    pre: (el) => ({ tag: 'pre', text: el.innerText, language: contentLanguage(el) }),
+    br: () => ({ tag: 'br' }), hr: () => ({ tag: 'hr' }), li: () => ({ tag: 'li' }), blockquote: () => ({ tag: 'blockquote' }),
+    ul: () => ({ tag: 'ul' }), menu: () => ({ tag: 'ul' }), ol: ({ start }) => ({ tag: 'ol', start }),
+    table: (el) => ({ tag: 'table', layout: el.matches('[role=presentation], [role=none]') }),
+    tr: () => ({ tag: 'row' }),
+    td: ({ colSpan, rowSpan }) => ({ tag: 'cell', colSpan, rowSpan }),
+    th: ({ colSpan, rowSpan }) => ({ tag: 'heading-cell', colSpan, rowSpan }),
+  };
+
+  // Reads the main content as a flat list of elements and text, which the controller writes as Markdown.
+  function readContent() {
+    const { source, root } = operation.embedded ? { source: 'body', root: documentRoot } : contentRoot();
+    const tokens = [];
+    if (!operation.embedded || !undisplayedFrame()) contentNode(root, { style: getComputedStyle(root), tokens });
+    // Long titles are rare; 300 characters keep the receipt small.
+    return { title: document.title.slice(0, 300).toWellFormed(), source, tokens };
+  }
+
+  // Chooses the same part of the page as the plain text reader.
+  function contentRoot() {
+    const shown = (selector) => [...document.querySelectorAll(selector)].filter((el) => visible(el) && el.innerText?.trim());
+    const [main] = shown('main, [role="main"]');
+    if (main) return { source: 'main', root: main };
+    const articles = shown('article');
+    if (!articles.length) return { source: 'body', root: documentRoot };
+    const root = articles.reduce((longest, el) => (el.innerText.length > longest.innerText.length ? el : longest));
+    return { source: 'article', root };
+  }
+
+  function contentNode(node, { style, tokens }) {
+    if (node.nodeType === 3) contentText(node, { style, tokens }); // 3 is a text node.
+    else if (node.nodeType === 1 && pageNode(node) && !node.matches(contentSkipped)) contentElement(node, tokens);
+  }
+
+  function contentElement(el, tokens) {
+    const style = getComputedStyle(el);
+    if (style.display === 'none') return;
+    const token = contentToken(el, style);
+    if (['img', 'pre', 'br', 'hr'].includes(token?.tag)) {
+      if (style.visibility === 'visible') tokens.push(token);
+      return;
+    }
+    if (token) tokens.push(token);
+    for (const child of contentChildren(el)) contentNode(child, { style, tokens });
+    if (token) tokens.push({ end: token.tag });
+  }
+
+  function contentChildren(node) {
+    // A closed section keeps only its summary on the page.
+    if (node.localName === 'details' && !node.open) return node.querySelectorAll(':scope > summary');
+    const shadow = elementShadow(node);
+    // A component that is closed to the page gives only the content the page put into it, as innerText does.
+    return composedChildren(node, shadow?.mode === 'closed' ? null : shadow);
+  }
+
+  function contentText({ nodeValue }, { style, tokens }) {
+    if (style.visibility !== 'visible') return;
+    // Styles such as pre-wrap keep the line breaks of the text, as in many chats.
+    const keepsLines = /^(?:pre|break)/.test(style.whiteSpace);
+    // Drop control characters other than tab and newline. JSON would expand each one to a six-byte escape.
+    const text = nodeValue.toWellFormed().replace(/[^\P{Cc}\t\n]/gu, '');
+    tokens.push(keepsLines ? text : text.replace(/\s+/g, ' '));
+  }
+
+  function contentToken(el, { display }) {
+    if (contentTransparent.has(el.localName)) return undefined;
+    const block = !/^(?:inline|contents|ruby)/.test(display); // Anything else starts a new line.
+    const level = el.matches('h1, h2, h3, h4, h5, h6, [role=heading]') && headingLevel(el);
+    if (level) return { tag: 'heading', level };
+    const mark = contentMarks[el.localName];
+    const token = mark ? { tag: mark } : contentElements[el.localName]?.(el);
+    if (token) return block ? { ...token, block } : token;
+    return block ? { tag: 'div' } : undefined;
+  }
+
+  function contentLink(el) {
+    // Script links lead nowhere outside the page, so only their text remains.
+    if (!/^(?:https?|mailto|tel):/.test(el.href)) return undefined;
+    return { tag: 'a', href: el.href, name: clean(el.getAttribute('aria-label') || el.title) };
+  }
+
+  function contentImage(el) {
+    const name = clean(el.alt);
+    const src = el.currentSrc || el.src;
+    // An image without a description is decoration. A data URL would repeat the whole file.
+    return name ? { tag: 'img', name, src: /^https?:/.test(src) ? src : '' } : undefined;
+  }
+
+  function contentLanguage(el) {
+    // Highlighters name the language in a class of the block or of the code inside it.
+    const names = `${el.className} ${el.querySelector('code')?.className ?? ''}`;
+    return /(?:^|\s)lang(?:uage)?-([\w+#-]+)/.exec(names)?.[1];
+  }
+
   function authState() {
     // Match common dedicated auth URL segments without mistaking links to them for a visible challenge.
     const authPath = /(?:^|\/)(?:login|log-in|signin|sign-in|captcha|challenge|verify)(?:\/|$)/i;
@@ -2895,6 +3708,7 @@ export function operateOnDocument(operation) {
     ['form-field', fillField],
     ['auth-state', authState],
     ['read-tree', readTree],
+    ['read-content', readContent],
     ['read-find', findText],
     ['rank-find', rankFind],
     ['pattern-find', patternFind],
@@ -2918,9 +3732,12 @@ export function operateOnDocument(operation) {
     ['mask', mask],
     ['embedded-capture-selection', embeddedCaptureSelection],
     ['snapshot', snapshot],
+    ['change-start', changeStart],
+    ['change-report', changeReport],
     ['scroll-inspect', scroll],
     ['scroll', scroll],
     ['upload-chooser', chooserUpload],
+    ['pick', pick],
   ]);
   return (handlers.get(operation.kind) ?? act)();
 }

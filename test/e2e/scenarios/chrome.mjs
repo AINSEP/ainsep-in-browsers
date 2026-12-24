@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { selectTestChromium } from '../../../scripts/test-browser.mjs';
 import { pointAt } from './controls.mjs';
 import { configureNativeLauncher } from './package.mjs';
+import { pageExpression } from './page-check.mjs';
 import { openBrowserRpc } from './rpc.mjs';
 import { waitForSpawn } from './runtime.mjs';
 
@@ -49,7 +50,7 @@ async function attach(send, targetId) {
   const command = (method, params) => send(method, params, { sessionId });
   async function evaluate(expression) {
     const { exceptionDetails, result } = await command('Runtime.evaluate', {
-      expression,
+      expression: pageExpression(expression),
       awaitPromise: true,
       returnByValue: true,
     });

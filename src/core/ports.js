@@ -63,6 +63,7 @@
  * @typedef {object} Ports
  * @property {Browser} browser
  * @property {{ download: Function, readDownload: (downloadId: number) => Promise<object>, watchStartedDownload?: Function, exportPdf?: Function }} files
+ * @property {{ read: () => Promise<string>, write: (text: string) => Promise<void> }} clipboard The computer's clipboard text.
  * @property {{ connect: (host: string) => Channel }} nativeChannel
  * @property {{ connect: () => Channel }} panelChannel
  * @property {{ local: StorageArea, session: StorageArea }} storage

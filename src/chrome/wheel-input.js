@@ -1,4 +1,5 @@
 import { withDebugger } from './debugger-lease.js';
+import { hiddenPageInput } from './hidden-page.js';
 import { inputGuard, raceNativeInput, validPoint } from './input-common.js';
 
 // Chrome's wheel deltas are CSS pixels. A positive deltaY scrolls down and a positive deltaX scrolls right.
@@ -36,7 +37,8 @@ export async function wheel(api, { tabId, signal, check, point, direction, pixel
   const delta = { x: unit.x * pixels, y: unit.y * pixels };
   const guard = inputGuard(signal, check);
   await guard();
-  return withDebugger(api, { tabId, signal, kind: 'operation' }, async (session) => {
+  const hiddenPage = hiddenPageInput(api, tabId);
+  return withDebugger(api, { tabId, signal, kind: 'operation', cleanup: hiddenPage.restore }, async (session) => {
     const guarded = async () => {
       session.check();
       await guard();
@@ -45,7 +47,13 @@ export async function wheel(api, { tabId, signal, check, point, direction, pixel
     try {
       return await raceNativeInput(
         session,
-        (send, sendApproved) => dispatchWheel({ send, sendApproved }, { guard: guarded, point, delta }),
+        async (send, sendApproved) => {
+          await hiddenPage.prepare(send);
+          await hiddenPage.expectScroll();
+          const receipt = await dispatchWheel({ send, sendApproved }, { guard: guarded, point, delta });
+          await hiddenPage.settle();
+          return receipt;
+        },
         { opening, input: 'pointer' },
       );
     } finally {

@@ -1,13 +1,16 @@
 import { coverageFiles } from './coverage-files.mjs';
 import { coverageInput } from './coverage-input.mjs';
 import { coverageTabs } from './coverage-tabs.mjs';
+import { hiddenTabInput } from './hidden-tab-input.mjs';
 import { idleIndicators } from './idle-indicators.mjs';
 import { orphanTabGroups } from './orphan-tab-groups.mjs';
+import { actionChanges } from './action-changes.mjs';
 import { autoConnectCompanion } from './auto-connect-companion.mjs';
 import { clickNavigation, sidebarAgentChat } from './sidebar-agent-chat.mjs';
 import { cancelledScript } from './cancelled-script.mjs';
 import { batchAndFormDeadlines } from './batch-and-form-deadlines.mjs';
 import { closedShadowRoot } from './closed-shadow-root.mjs';
+import { customPickers } from './custom-pickers.mjs';
 import { dialogsAndLeases } from './dialogs-and-leases.mjs';
 import { firefoxNativeReconnect } from './firefox-native-reconnect.mjs';
 import { foreignExtensionFrame } from './foreign-extension-frame.mjs';
@@ -21,7 +24,10 @@ import { pageWideText } from './page-wide-text.mjs';
 
 import { backgroundSidebar } from './background-sidebar.mjs';
 import { browserSwitch } from './browser-switch.mjs';
+import { blankFrames } from './blank-frames.mjs';
+import { pageMarkdown } from './page-markdown.mjs';
 import { captureGeometry } from './capture-geometry.mjs';
+import { clipboard } from './clipboard.mjs';
 import { crossSiteNavigation } from './cross-site-navigation.mjs';
 import { failedNavigation } from './failed-navigation.mjs';
 import { leavePrompt } from './leave-prompt.mjs';
@@ -36,6 +42,7 @@ import { popupTargets } from './popup-targets.mjs';
 import { recordClip } from './record-clip.mjs';
 import { repeatedRecords } from './repeated-records.mjs';
 import { scrollingLists } from './scrolling-lists.mjs';
+import { richText } from './rich-text.mjs';
 import { selectors } from './selectors.mjs';
 import { openStreams } from './open-streams.mjs';
 import { sessionWindow } from './session-window.mjs';
@@ -62,6 +69,8 @@ export const scenarios = [
   selectors,
   repeatedRecords,
   scrollingLists,
+  richText,
+  clipboard,
   pauseTask,
   networkDetails,
   backgroundSidebar,
@@ -76,7 +85,9 @@ export const scenarios = [
   firefoxNativeReconnect,
   closedShadowRoot,
   partlyCoveredControls,
+  customPickers,
   staleElementIdentity,
+  actionChanges,
   coverageFiles,
   coverageInput,
   coverageTabs,
@@ -85,5 +96,8 @@ export const scenarios = [
   extendedWaits,
   openStreams,
   sessionWindow,
+  hiddenTabInput,
   pageWideText,
+  blankFrames,
+  pageMarkdown,
 ];

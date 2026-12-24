@@ -5,6 +5,7 @@ import { ask } from './approvals.js';
 import { leavePage } from './leaving.js';
 import { forgetLoadFailure } from './load-failures.js';
 import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
+import { pickFromControl } from './pick.js';
 import { getShared, record, release, tabChanged } from './sessions.js';
 import { shareLoadedTab, unsharedTabReceipt } from './sites.js';
 import { chooserUpload, uploadFiles } from './upload-sources.js';
@@ -31,7 +32,7 @@ export async function act(context, owner, toolCall) {
   if (args.chooser && !nativeInput?.upload)
     throw new Error('This browser cannot attach files through a page control. Upload to the file input directly.');
   const description = describeAction(resolved, target, args);
-  if (!(await ask(context, { owner, tabId, origin: entry.origin, description, preview, signal })))
+  if (!(await ask(context, { owner, tabId, origin: entry.site, description, preview, signal })))
     throw new Error('Action declined, cancelled, or timed out.');
   const current = await getShared(context, owner, tabId);
   checkApprovedAction(current, state, { ...resolved, signal });
@@ -45,7 +46,7 @@ export async function act(context, owner, toolCall) {
     signal?.throwIfAborted();
   }
   assertNoObservedDialog(dialogs, tabId);
-  const result = await dispatchAction(context, {
+  const outcome = await dispatchAction(context, {
     tabId,
     entry,
     action,
@@ -53,6 +54,7 @@ export async function act(context, owner, toolCall) {
     signal,
     request: { ...request, kind: 'act', signature: target.signature, text: args.text, files, requireLocalPoint },
   });
+  const result = outcome.picker ? await pickFromControl(context, owner, { tabId, entry, args, signal }) : outcome;
   if (result.dispatched !== 'unknown') recordAction(context, { tabId, action, entry, target, url, args, result });
   return { tabId, action, ...result };
 }
@@ -61,7 +63,7 @@ async function dispatchAction(context, { tabId, entry, action, target, signal, r
   const { browser, dialogs } = context;
   const opening = dialogs?.opening(tabId);
   const { role, destination } = target;
-  const control = { tabId, action, key: request.key, origin: entry.origin, role, destination };
+  const control = { tabId, action, key: request.key, origin: entry.site, role, destination };
   const activation = watchActivation(context, control, signal);
   try {
     const dispatch = browser.runInPage(tabId, entry.documentId, request);
@@ -85,7 +87,7 @@ async function dispatchAction(context, { tabId, entry, action, target, signal, r
 /**
  * @typedef {{name: string, mimeType: string, data: string}} ActionFile
  * @typedef {{refs: Map<string, ActionReference>, entry: ActionReference, action: string, files?: ActionFile[], preview?: string, verifyFiles?: () => boolean}} ResolvedAction
- * @typedef {{origin: string, documentId: string, embedded?: boolean}} ActionReference
+ * @typedef {{origin: string, site: string, documentId: string, embedded?: boolean}} ActionReference
  */
 
 /** @returns {Promise<ResolvedAction>} */
@@ -108,8 +110,11 @@ function actionRequest({ entry, action, files }, ref, args) {
     key: args.key,
     checked: args.checked,
     ...(args.labels && { labels: args.labels }),
+    ...(args.date && { date: args.date }),
     ...(args.chooser && { chooser: true }),
     ...(args.drop && { drop: true }),
+    ...(args.append && { append: true }),
+    ...(args.format && { format: args.format }),
     ...(files && { files: files.map(({ name, mimeType }) => ({ name, mimeType })) }),
   };
   return request;
@@ -143,7 +148,7 @@ function embeddedActionRequest(request, target) {
 function describeAction({ action, files }, target, args) {
   const element = `${target.role} “${target.label}”`;
   return {
-    type: () => `Replace text in ${element} with “${args.text.slice(0, 180)}${args.text.length > 180 ? '…' : ''}”`,
+    type: () => describeTyping(args, element),
     select: () => describeSelection(args, element),
     upload: () =>
       `${args.drop ? 'Drop' : 'Attach'} ${files.map(({ name }) => name).join(', ')} ${args.drop ? 'on' : 'to'} ${element}`,
@@ -153,7 +158,15 @@ function describeAction({ action, files }, target, args) {
   }[action]();
 }
 
-function describeSelection({ label, labels = [label] }, element) {
+// Long text would push the rest of the request out of view.
+const typedPreviewChars = 180;
+
+function describeTyping({ text, append }, element) {
+  const preview = `“${text.slice(0, typedPreviewChars)}${text.length > typedPreviewChars ? '…' : ''}”`;
+  return append ? `Add ${preview} to the end of ${element}` : `Replace text in ${element} with ${preview}`;
+}
+
+function describeSelection({ date, label = date, labels = [label] }, element) {
   if (!labels.length) return `Clear the selection in ${element}`;
   return `Select ${labels.map((name) => `“${name}”`).join(', ')} in ${element}`;
 }
@@ -169,14 +182,16 @@ function raceDialog(dispatch, opening) {
   ]);
 }
 
-// Saved workflows replay an upload against a file input and a selection by one label, so they cannot repeat a drop or a set.
-function replayable(action, { drop, labels }) {
-  return !drop && !labels && !['press', 'check'].includes(action);
+// Saved workflows replay an upload against a file input and a selection by one label, so they cannot repeat a drop, a set or a date.
+// They replay typing as a plain replacement.
+function replayable(action, { drop, labels, date, append, format }) {
+  if (drop || labels || date || append || format === 'html') return false;
+  return !['press', 'check'].includes(action);
 }
 
 function recordAction(context, { tabId, action, entry, target, url, args, result }) {
   const { onOperation } = context;
-  record(context, `${action[0].toUpperCase() + action.slice(1)} dispatched on ${entry.origin}.`);
+  record(context, `${action[0].toUpperCase() + action.slice(1)} dispatched on ${entry.site}.`);
   if (!entry.embedded && result.dispatched === true && replayable(action, args) && !url.search && !url.hash) {
     onOperation({
       tabId,
@@ -224,6 +239,7 @@ export async function scroll(context, owner, { input: { tabId, direction, pixels
     ? await frameScope(context, owner, { tabId, target: reference, preparedScope: scope })
     : scope;
   const { origin, documentId, check } = frame;
+  const site = reference?.site ?? scope.origin;
   const target = reference?.documentId ?? documentId;
   const input = { origin, ref, direction, pixels };
   const { label } = await browser.runInPage(tabId, target, { ...input, kind: 'scroll-inspect' });
@@ -231,7 +247,7 @@ export async function scroll(context, owner, { input: { tabId, direction, pixels
     !(await ask(context, {
       owner,
       tabId,
-      origin,
+      origin: site,
       description: direction ? `Scroll ${label} ${direction} by ${pixels} pixels` : `Scroll to an element ${label}`,
       signal,
     }))
@@ -241,7 +257,7 @@ export async function scroll(context, owner, { input: { tabId, direction, pixels
   await check();
   signal?.throwIfAborted();
   const result = await browser.runInPage(tabId, target, { ...input, kind: 'scroll', label });
-  record(context, `Scroll dispatched on ${origin}.`);
+  record(context, `Scroll dispatched on ${site}.`);
   return { tabId, ...result };
 }
 

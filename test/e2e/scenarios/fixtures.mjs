@@ -98,6 +98,57 @@ const scrollingLists = `<title>AINSEP scrolling lists fixture</title>
     });
   </script>`;
 
+// The menu opens a moment after its click, and one counter changes without a change in length.
+const actionChanges = `<title>AINSEP action changes fixture</title>
+  <button id="open" type="button" aria-expanded="false">Open menu</button><div id="menu"></div>
+  <p id="count">1 of 9</p><button id="next" type="button">Next page</button>
+  <button id="idle" type="button">Idle button</button><p id="outcome"></p>
+  <form><label>Quantity <input id="quantity" required></label><button id="save">Save order</button></form>
+  <script>
+    const at = (id) => document.getElementById(id);
+    at('open').addEventListener('click', () => setTimeout(() => {
+      at('open').setAttribute('aria-expanded', 'true');
+      at('menu').innerHTML = '<button role="menuitem">Archive order</button><p>One action</p>';
+      at('menu').firstChild.addEventListener('click', () => { at('outcome').textContent = 'Order archived'; });
+    }, 60));
+    at('next').addEventListener('click', () => { at('count').textContent = '2 of 9'; });
+  </script>`;
+
+// The second editor keeps its own document, redraws from it, and undoes edits that arrive without an input event it knows.
+const richText = `<title>AINSEP rich text fixture</title>
+  <div id="plain" contenteditable="true" role="textbox" aria-label="Plain editor"><p>First <strong>bold</strong> line</p></div>
+  <div id="model" contenteditable="true" role="textbox" aria-label="Model editor"><p>Draft</p></div>
+  <label>Plain field <input id="field" value="One"></label>
+  <script>
+    const editor = document.querySelector('#model');
+    window.editorDocument = { blocks: ['Draft'], selected: false };
+    const solid = (text) => text.replace(/\\s/g, '');
+    const redraw = () => setTimeout(() => {
+      editor.innerHTML = editorDocument.blocks.map((block) => '<p>' + block + '</p>').join('');
+    });
+    const insert = ([first, ...rest]) => {
+      const { blocks, selected } = editorDocument;
+      editorDocument.blocks = selected ? [first, ...rest] : [...blocks.slice(0, -1), blocks.at(-1) + first, ...rest];
+      redraw();
+    };
+    document.addEventListener('selectionchange', () => {
+      const selection = getSelection();
+      const inside = editor.contains(selection.anchorNode);
+      editorDocument.selected = inside && !selection.isCollapsed && solid(String(selection)) === solid(editor.textContent);
+    });
+    editor.addEventListener('beforeinput', (event) => {
+      event.preventDefault();
+      insert([event.data ?? '']);
+    });
+    editor.addEventListener('input', redraw);
+    editor.addEventListener('paste', (event) => {
+      event.preventDefault();
+      const html = event.clipboardData.getData('text/html');
+      const { body } = new DOMParser().parseFromString(html, 'text/html');
+      insert(html ? Array.from(body.children, (block) => block.innerHTML) : event.clipboardData.getData('text/plain').split('\\n'));
+    });
+  </script>`;
+
 const crossSiteForm = `<title>AINSEP cross-site form fixture</title>
   <h1>Cross-site form</h1><output id="saved"></output><iframe id="outside" title="Outside form"></iframe>
   <script>
@@ -245,6 +296,83 @@ const partlyCovered = `<title>AINSEP partly covered fixture</title>
     document.addEventListener('click', ({ target }) => window.clicked.push(target.closest('[id]')?.id ?? 'none'));
   </script>`;
 
+// Each control behaves like a common scripted widget: suggestions from a server, a list that keeps
+// only its visible rows in the page, and a calendar that turns one month at a time.
+const pickers = `<title>AINSEP picker fixture</title>
+  <style>
+    [role=listbox], #calendar { width: 260px; border: 1px solid; background: #fff; }
+    #rows { height: 100px; overflow-y: auto; }
+    #space { position: relative; height: 1200px; }
+    #space [role=option] { position: absolute; height: 20px; }
+  </style>
+  <ul><li>Home</li><li>Lisbon guide</li></ul>
+  <div><input id="city" role="combobox" aria-label="City" aria-expanded="false" aria-controls="cities" autocomplete="off">
+    <div id="cities" role="listbox" hidden></div></div>
+  <div><button id="row" type="button" aria-haspopup="listbox">Choose a row</button>
+    <div id="rows" role="listbox" hidden><div id="space"></div></div></div>
+  <div><button id="departure" type="button">Departure</button>
+    <div id="calendar" hidden><button id="back" type="button" aria-label="Previous month">&lt;</button>
+      <b id="heading"></b><button id="next" type="button" aria-label="Next month">&gt;</button><div id="days"></div></div></div>
+  <label>Birthday <input id="birthday" type="date"></label>
+  <script>
+    const get = (id) => document.getElementById(id);
+    const option = (label, choose) => {
+      const item = document.createElement('div');
+      item.setAttribute('role', 'option');
+      item.textContent = label;
+      item.addEventListener('click', () => choose(label));
+      return item;
+    };
+
+    const pickCity = (label) => { get('city').value = label; get('cities').hidden = true; };
+    get('city').addEventListener('input', ({ target: { value } }) => {
+      setTimeout(() => {
+        if (document.activeElement !== get('city')) return;
+        const names = ['Lima', 'Lisbon', 'London'].filter((name) => value && name.startsWith(value));
+        get('cities').replaceChildren(...names.map((name) => option(name, pickCity)));
+        get('cities').hidden = names.length === 0;
+      }, 300);
+    });
+    get('city').addEventListener('keydown', ({ key }) => { if (key === 'Escape') get('cities').hidden = true; });
+
+    const pickRow = (label) => { get('row').textContent = label; get('rows').hidden = true; };
+    const drawRows = () => {
+      const first = Math.floor(get('rows').scrollTop / 20);
+      get('space').replaceChildren(...Array.from({ length: 6 }, (_, offset) => first + offset).filter((index) => index < 60).map((index) => {
+        const item = option('Row ' + (index + 1), pickRow);
+        item.style.top = index * 20 + 'px';
+        return item;
+      }));
+    };
+    get('rows').addEventListener('scroll', drawRows);
+    get('row').addEventListener('click', () => { get('rows').hidden = !get('rows').hidden; drawRows(); });
+    get('row').addEventListener('keydown', ({ key }) => { if (key === 'Escape') get('rows').hidden = true; });
+
+    const shown = new Date(2026, 7, 1);
+    const month = (options) => shown.toLocaleDateString('en-US', options);
+    const pickDay = (day) => {
+      get('departure').textContent = month({ month: 'short' }) + ' ' + day + ', ' + shown.getFullYear();
+      get('calendar').hidden = true;
+    };
+    const drawMonth = () => {
+      get('heading').textContent = month({ month: 'long', year: 'numeric' });
+      const length = new Date(shown.getFullYear(), shown.getMonth() + 1, 0).getDate();
+      get('days').replaceChildren(...Array.from({ length }, (_, index) => {
+        const day = document.createElement('button');
+        day.type = 'button';
+        day.textContent = index + 1;
+        day.disabled = index === 14;
+        day.addEventListener('click', () => pickDay(index + 1));
+        return day;
+      }));
+    };
+    const turn = (step) => { shown.setMonth(shown.getMonth() + step); drawMonth(); };
+    get('back').addEventListener('click', () => turn(-1));
+    get('next').addEventListener('click', () => turn(1));
+    get('departure').addEventListener('click', () => { get('calendar').hidden = false; drawMonth(); });
+    get('departure').addEventListener('keydown', ({ key }) => { if (key === 'Escape') get('calendar').hidden = true; });
+  </script>`;
+
 function identityPage(label, extra = '') {
   return `<title>AINSEP identity fixture</title>
     <section id="controls"><button id="identity-target" type="button">${label}</button></section>
@@ -266,7 +394,7 @@ function identityPage(label, extra = '') {
         detach() { target.remove(); },
         reattach() { controls.append(target); },
       };
-    </script>`;
+  </script>`;
 }
 
 const pageDownload = `<title>AINSEP download fixture</title>
@@ -416,6 +544,48 @@ const pages = new Map([
   <iframe id="blank" title="Blank frame"></iframe>
   <iframe title="Hidden frame" style="display:none" srcdoc="<p>Text nobody sees</p>"></iframe>`,
   ],
+  // The last two frames cover a frame that its page fills later and one that is closed to its page.
+  [
+    '/blank-frames',
+    `<title>AINSEP blank frame fixture</title>
+  <iframe id="written" title="Written form"
+    srcdoc="<label>Written name <input id=name></label><button onclick='this.textContent=&quot;Form sent&quot;'>Send written form</button>"></iframe>
+  <iframe id="editor" title="Editor frame"></iframe>
+  <iframe id="sandboxed" title="Sandboxed frame" sandbox="allow-scripts"
+    srcdoc="<button onclick='this.textContent=&quot;Sandbox answered&quot;'>Ask the sandbox</button>"></iframe>
+  <script>
+    const written = document.querySelector('#editor').contentDocument;
+    written.open();
+    written.write('<body contenteditable="true" role="textbox" aria-label="Frame editor"><br></body>');
+    written.close();
+  </script>`,
+  ],
+  [
+    '/markdown',
+    `<title>AINSEP Markdown fixture</title>
+  <nav>Menu outside the main content</nav>
+  <main>
+    <h1>Shipping guide</h1>
+    <p>Read the <a href="/next">delivery terms</a> <b>before</b> you order.</p>
+    <ol><li>Choose a size</li><li>Pay<ul><li>Card</li><li>Invoice</li></ul></li></ol>
+    <table><thead><tr><th>Size</th><th>Price</th></tr></thead>
+      <tbody><tr><td>Small</td><td>4 | 5</td></tr><tr><td>Large</td><td>9</td></tr></tbody></table>
+    <pre><code class="language-sh">ship --size small\n  --fast</code></pre>
+    <p><img alt="A red parcel" src="/parcel.png"></p>
+    <p style="display:none">Text nobody sees</p>
+    <label hidden>Note <input value="A typed value"></label>
+    <div id="component"></div>
+  </main>
+  <iframe title="Opening hours" srcdoc="<h2>Opening hours</h2><p>Monday to <em>Friday</em></p>"></iframe>
+  <script>
+    const root = document.querySelector('#component').attachShadow({ mode: 'open' });
+    root.append(Object.assign(document.createElement('p'), { textContent: 'Shown by a component' }));
+  </script>`,
+  ],
+  [
+    '/sparse',
+    '<title>Example</title><div><h1>Example</h1><p>This page is for examples.</p><p><a href="/next">More information</a></p></div>',
+  ],
   ['/split-frame', '<p>Payment <b>accepted</b></p>'],
   ['/wait-destination', '<title>AINSEP destination fixture</title><button id="arrived">Arrived</button>'],
   [
@@ -453,6 +623,7 @@ const pages = new Map([
   ['/form-dialog', formDialog],
   ['/records', records],
   ['/scrolling-lists', scrollingLists],
+  ['/rich-text', richText],
   ['/parity', parity],
   ['/selector-frames', '<title>Selectors</title><iframe src="/local-frame"></iframe><input type="password">'],
   ['/local-frame', '<button>Local frame action</button>'],
@@ -493,10 +664,12 @@ const pages = new Map([
   ['/zoomed', zoomed],
   ['/shadow', shadow],
   ['/partly-covered', partlyCovered],
+  ['/pickers', pickers],
   [
     '/identity',
     identityPage('Main identity button', '<iframe id="child" src="/identity-frame" title="Identity frame"></iframe>'),
   ],
+  ['/action-changes', actionChanges],
   ['/identity-frame', identityPage('Frame identity button')],
 ]);
 

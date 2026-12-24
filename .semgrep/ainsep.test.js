@@ -87,6 +87,29 @@ export function htmlParsingSinks(frame, range, element, parser, input) {
   frame.srcdoc = '<p>literal</p>';
 }
 
+// ruleid: ainsep-pasted-content-scope
+function pastedContent(markup) {
+  // ok: ainsep-dynamic-html
+  return new DOMParser().parseFromString(markup, 'text/html');
+}
+
+export function cleanedMarkup(markup) {
+  // ruleid: ainsep-dynamic-html
+  const { body } = new DOMParser().parseFromString(markup, 'text/html');
+  // ok: ainsep-pasted-content-scope
+  return [body, pastedContent(markup)];
+}
+
+export const cleanedElsewhere = (markup) => {
+  // ruleid: ainsep-dynamic-html
+  return new DOMParser().parseFromString(markup, 'text/html');
+};
+
+export function insertCleaned(element, markup) {
+  // ruleid: ainsep-dynamic-html
+  element.innerHTML = pastedContent(markup);
+}
+
 export function debuggerCommands(debuggerApi, target, send, sendCommand, lease, parameters) {
   // ruleid: ainsep-cdp-code-strings
   debuggerApi.sendCommand(target, 'Runtime.evaluate', parameters);

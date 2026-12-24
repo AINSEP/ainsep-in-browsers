@@ -3,9 +3,11 @@ import { validateCall } from '../../protocol/tools.js';
 import { safeUrl } from '../urls.js';
 import { act, changeTab, history, navigate, scroll } from './actions.js';
 import { manageArtifact } from './artifacts.js';
+import { withActionChanges } from './action-changes.js';
 import { noteAgentStep } from './agent-steps.js';
 import { withAgentGlowActivity } from './agent-glow.js';
 import { annotateTabFailure, batch, fillFields, fillForm } from './composite.js';
+import { useClipboard } from './clipboard.js';
 import { evaluate, readConsole, readNetwork } from './devtools.js';
 import { keyboardInput, mouseInput } from './input-tools.js';
 import { explainPageError } from './load-failures.js';
@@ -23,6 +25,12 @@ import { readPage } from './tree.js';
 const serviceTools = new Map([
   ['browser_shortcuts', 'shortcuts'],
   ['browser_record', 'recording'],
+]);
+
+// Tools that work on the session or the computer, not on one tab.
+const sessionTools = new Map([
+  ['browser_artifact', manageArtifact],
+  ['browser_clipboard', useClipboard],
 ]);
 
 const tabTools = Object.freeze({
@@ -85,6 +93,7 @@ function callReadyTool(context, owner, request) {
   if (!input.selector || name === 'browser_wait') noteAgentStep(context, owner, request);
   if (serviceTools.has(name))
     return withAgentGlowActivity(context, { tabId: input.tabId, owner }, () => callService(context, owner, request));
+  if (sessionTools.has(name)) return sessionTools.get(name)(context, owner, request);
   return dispatchCall(context, owner, request);
 }
 
@@ -135,8 +144,6 @@ async function dispatchCall(context, owner, { name, input, signal, checkpoint, u
       return openAgentSite(context, owner, { input: /** @type {{url: string}} */ (input), signal });
     case 'browser_list_tabs':
       return input.all || input.query ? listOpenTabs(context, owner, input) : listTabs(context, owner);
-    case 'browser_artifact':
-      return manageArtifact(context, owner, { input });
     case 'browser_release_tab':
       await getShared(context, owner, input.tabId);
       release(context, input.tabId);
@@ -210,16 +217,20 @@ async function dispatchOnPage(context, owner, request) {
 
 async function dispatchTargetedTool(context, owner, request) {
   const { name, input } = request;
-  if (!input.selector || name === 'browser_wait') return dispatchTabTool(context, owner, request);
+  if (!input.selector || name === 'browser_wait') return dispatchWatched(context, owner, request);
   const match = await resolveSelector(context, owner, request);
   noteAgentStep(context, owner, { name, input: { ...input, ref: match.ref } });
   if (name === 'browser_find') {
     return { tabId: input.tabId, matches: [match], best: match, untrustedPageContent: true, omitted: false };
   }
-  return dispatchTabTool(context, owner, {
+  return dispatchWatched(context, owner, {
     ...request,
     input: { ...input, ref: match.ref, ...(match.frameId && { selectorFrame: match.frameId }) },
   });
+}
+
+function dispatchWatched(context, owner, request) {
+  return withActionChanges(context, owner, { request, run: () => dispatchTabTool(context, owner, request) });
 }
 
 function claimTab({ dialogs, busy }, input) {

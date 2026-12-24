@@ -28,11 +28,22 @@ async function rejectClick(session, { tabId, ref }, message) {
 }
 
 async function click(session, { tabId, ref, target }, count) {
-  const receipt = await session.mcp.call('browser_click', { tabId, ref });
+  const { changes, ...receipt } = await session.mcp.call('browser_click', { tabId, ref });
   assert.deepEqual(
     receipt,
-    { tabId, action: 'click', dispatched: true, observed: 'Page text, title, URL or control state changed.' },
+    {
+      tabId,
+      action: 'click',
+      dispatched: true,
+      observed: 'Page text, title, URL or control state changed.',
+      untrustedPageContent: true,
+    },
     `Unexpected receipt for "${target.label}".`,
+  );
+  assert.deepEqual(
+    changes,
+    { shown: [String(count)], gone: [String(count - 1)] },
+    `Wrong changes for "${target.label}".`,
   );
   assert.equal(await countClicks(session, target), count, `Wrong click count for "${target.label}".`);
 }

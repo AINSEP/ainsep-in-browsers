@@ -21,7 +21,7 @@ import {
   waitForTask,
 } from './sessions.js';
 
-/** @param {Pick<import('../ports.js').Ports, 'browser' | 'files' | 'nativeInput' | 'capture' | 'diagnostics' | 'devtools'> & {dialogs?: import('../ports.js').DialogTracker} & import('../ports.js').AgentServices} ports */
+/** @param {Pick<import('../ports.js').Ports, 'browser' | 'files' | 'clipboard' | 'nativeInput' | 'capture' | 'diagnostics' | 'devtools'> & {dialogs?: import('../ports.js').DialogTracker} & import('../ports.js').AgentServices} ports */
 export function createController(ports, options = {}) {
   const settings = controllerSettings(options);
   return bindController({
@@ -49,12 +49,24 @@ function controllerSettings({
   onInvalidated = () => {},
   onDisconnect = () => {},
   reviewActions = false,
+  reportChanges = true,
   now = Date.now,
   setTimeout: setTimer = setTimeout,
   clearTimeout: clearTimer = clearTimeout,
   newId = () => crypto.randomUUID(),
 }) {
-  return { onChange, onOperation, onInvalidated, onDisconnect, reviewActions, now, setTimer, clearTimer, newId };
+  return {
+    onChange,
+    onOperation,
+    onInvalidated,
+    onDisconnect,
+    reviewActions,
+    reportChanges,
+    now,
+    setTimer,
+    clearTimer,
+    newId,
+  };
 }
 
 function bindController(context) {
