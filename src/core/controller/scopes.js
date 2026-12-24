@@ -22,6 +22,7 @@ export async function documentScope(context, owner, tabId) {
     throw new BrowserToolError('The page is still changing. Try again once it loads.', toolFailures.navigation);
   const refs = state.refs;
   const documentSignal = state.documentAbort.signal;
+  const pageSignal = state.pageAbort.signal;
   async function check() {
     const current = await getShared(context, owner, tabId);
     const frames = await browser.frames(tabId);
@@ -48,7 +49,8 @@ export async function documentScope(context, owner, tabId) {
     return state.refs;
   }
   await check();
-  return { tabId, origin: url.origin, href: url.href, documentId: frame.documentId, documentSignal, check, references };
+  const { documentId } = frame;
+  return { tabId, origin: url.origin, href: url.href, documentId, documentSignal, pageSignal, check, references };
 }
 
 /**
