@@ -1296,26 +1296,6 @@ export function operateOnDocument(operation) {
     return { error: 'Choose an editable text field to verify its value.' };
   }
 
-  function pageMetrics() {
-    const navigation = /** @type {PerformanceNavigationTiming | undefined} */ (performance.getEntriesByType('navigation')[0]);
-    const metric = (value) => Number.isFinite(value) && value > 0 ? Math.min(3_600_000, Math.round(value)) : undefined;
-    const resourceTypes = { script: 0, stylesheet: 0, image: 0, request: 0, frame: 0, other: 0 };
-    const group = { script: 'script', css: 'stylesheet', link: 'stylesheet', img: 'image', image: 'image',
-      fetch: 'request', xmlhttprequest: 'request', iframe: 'frame', frame: 'frame' };
-    const resources = /** @type {PerformanceResourceTiming[]} */ (performance.getEntriesByType('resource'));
-    for (const entry of resources.slice(0, 500)) {
-      resourceTypes[Object.hasOwn(group, entry.initiatorType) ? group[entry.initiatorType] : 'other']++;
-    }
-    return {
-      readyState: document.readyState,
-      viewport: { width: Math.round(visualViewport?.width ?? innerWidth), height: Math.round(visualViewport?.height ?? innerHeight) },
-      ...(navigation && { timingMs: { responseStart: metric(navigation.responseStart),
-        domInteractive: metric(navigation.domInteractive), domContentLoaded: metric(navigation.domContentLoadedEventEnd),
-        load: metric(navigation.loadEventEnd) } }),
-      resourceTypes, sampledResources: Math.min(resources.length, 500), sampleLimited: resources.length > 500,
-    };
-  }
-
   function readRef() {
     const entry = globalThis.__ainsepDocumentNodes?.get(operation.ref);
     if (!entry?.el || !visible(entry.el)) return { error: 'The element is no longer visible. Take a fresh snapshot.' };
@@ -1403,7 +1383,8 @@ export function operateOnDocument(operation) {
 
   function resolvePointer(el, { info, signature, forAct, clickGesture }) {
     if (!forAct && isPointerBoundary(el, false)) return { error: 'Select a specific control instead of its frame or container.' };
-    if (operation.kind === 'pointer-inspect') return { label: info.label, role: info.role, signature };
+    if (operation.kind === 'pointer-inspect')
+      return { label: info.label, role: info.role, destination: info.destination || undefined, signature };
     if (operation.reveal) el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     const point = hitPoint(el, { clickGesture, frameLocal: operation.frameLocal === true, native: true, forAct });
     return point ?? { error: 'The pointer target is covered, out of view, or in a transformed frame.' };
@@ -2069,7 +2050,7 @@ export function operateOnDocument(operation) {
     if (operation.kind === 'inspect') {
       const signature = JSON.stringify(current);
       if (!entry.stable && signature !== entry.signature) return { error: 'The target changed after the snapshot. Take a fresh snapshot.' };
-      return { label: current.label, role: current.role, signature };
+      return { label: current.label, role: current.role, destination: current.destination || undefined, signature };
     }
     if (operation.signature !== JSON.stringify(current)) return { error: 'The target changed while approval was pending. Take a fresh snapshot.' };
     const error = verifyActionPoint(el);
@@ -2650,7 +2631,6 @@ export function operateOnDocument(operation) {
     ['extract', extract],
     ['verify-ref', verifyRef],
     ['verify-selector', verifySelector],
-    ['page-metrics', pageMetrics],
     ['read-ref', readRef],
     ['focus-sensitive', focusSensitive],
     ['coordinate-point', coordinatePoint],

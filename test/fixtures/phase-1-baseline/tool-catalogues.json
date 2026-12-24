@@ -217,7 +217,7 @@
     },
     {
       "name": "browser_click",
-      "description": "Click one element by current ref or CSS selector. Set gesture to click, double, or right to use the native Chrome pointer.",
+      "description": "Click one element by current ref or CSS selector. Set gesture to click, double, or right to use the native Chrome pointer. A download that starts promptly after the click is reported with its completed path and size, or with a downloadId for browser_wait when the outcome is uncertain.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1211,7 +1211,7 @@
     },
     {
       "name": "browser_wait",
-      "description": "Wait up to timeoutMs for text, an element state, a URL change or match, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId; the element or frame may appear later, and a match returns a fresh ref when available. For url_changed, supply an optional starting URL. For url_matches, supply the destination URL, with * for any part that varies. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download in this tab.",
+      "description": "Wait up to timeoutMs for text, an element state, a URL change or match, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId; the element or frame may appear later, and a match returns a fresh ref when available. For url_changed, supply an optional starting URL. For url_matches, supply the destination URL, with * for any part that varies. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download or a click receipt in this tab.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2087,7 +2087,7 @@
     },
     {
       "name": "browser_click",
-      "description": "Click one element by current ref or CSS selector. Set gesture to click, double, or right to dispatch synthetic pointer events at the element. Pages that ignore untrusted events may not react to them.",
+      "description": "Click one element by current ref or CSS selector. Set gesture to click, double, or right to dispatch synthetic pointer events at the element. Pages that ignore untrusted events may not react to them. A download that starts promptly after the click is reported with its completed path and size, or with a downloadId for browser_wait when the outcome is uncertain.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3008,7 +3008,7 @@
     },
     {
       "name": "browser_wait",
-      "description": "Wait up to timeoutMs for text, an element state, a URL change or match, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId; the element or frame may appear later, and a match returns a fresh ref when available. For url_changed, supply an optional starting URL. For url_matches, supply the destination URL, with * for any part that varies. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download in this tab.",
+      "description": "Wait up to timeoutMs for text, an element state, a URL change or match, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId; the element or frame may appear later, and a match returns a fresh ref when available. For url_changed, supply an optional starting URL. For url_matches, supply the destination URL, with * for any part that varies. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download or a click receipt in this tab.",
       "inputSchema": {
         "type": "object",
         "properties": {

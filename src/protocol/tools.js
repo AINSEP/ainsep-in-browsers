@@ -131,7 +131,7 @@ export const tools = [
   },
   {
     name: 'browser_click',
-    description: 'Click one element by current ref or CSS selector. Set gesture to click, double, or right to use the native Chrome pointer.',
+    description: 'Click one element by current ref or CSS selector. Set gesture to click, double, or right to use the native Chrome pointer. A download that starts promptly after the click is reported with its completed path and size, or with a downloadId for browser_wait when the outcome is uncertain.',
     inputSchema: body({ tabId, ref, selector, gesture: choice('click', 'double', 'right') }, ['tabId']),
     annotations: annotations(false),
   },
@@ -303,7 +303,7 @@ export const tools = [
   },
   {
     name: 'browser_wait',
-    description: 'Wait up to timeoutMs for text, an element state, a URL change or match, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId; the element or frame may appear later, and a match returns a fresh ref when available. For url_changed, supply an optional starting URL. For url_matches, supply the destination URL, with * for any part that varies. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download in this tab.',
+    description: 'Wait up to timeoutMs for text, an element state, a URL change or match, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId; the element or frame may appear later, and a match returns a fresh ref when available. For url_changed, supply an optional starting URL. For url_matches, supply the destination URL, with * for any part that varies. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download or a click receipt in this tab.',
     inputSchema: body({ tabId, query, ref, selector, frameId, url, downloadId: { type: 'integer', minimum: 0 }, value: { type: 'string' },
       until: choice('present', 'absent', 'visible', 'hidden', 'enabled', 'disabled', 'checked', 'unchecked', 'value', 'url_changed', 'url_matches', 'network_idle', 'navigation_committed', 'download_complete'),
       timeoutMs: waitTime }, ['tabId']),
@@ -484,7 +484,7 @@ function validateCommitWait({ query, ref, frameId, value }) {
 
 function validateDownloadWait({ downloadId, query, ref, frameId, url, value }) {
   if (downloadId === undefined || query || ref || frameId !== undefined || url || value !== undefined) {
-    throw new Error('Download waits require only the downloadId from browser_download.');
+    throw new Error('Download waits require only the downloadId from browser_download or a click receipt.');
   }
 }
 

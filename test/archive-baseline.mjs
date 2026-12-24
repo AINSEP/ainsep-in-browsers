@@ -38,6 +38,9 @@ const sharedAdditions = [
   'core/controller/actions.js',
   'core/controller/agent-glow.js',
   'core/controller/agent-steps.js',
+  // Added for downloads that a page starts from a click.
+  'core/controller/click-downloads.js',
+  'core/started-download.js',
   'core/controller/click-navigation.js',
   'core/controller/approvals.js',
   'core/controller/composite.js',
@@ -78,6 +81,8 @@ const sharedAdditions = [
   'core/sidebar-tasks.js',
   'core/controller/sidebar-session.js',
   'core/page/page-text.js',
+  'core/page/page-metrics.js',
+  'core/page/operations.js',
   'core/page/agent-glow.js',
   'core/panel-router.js',
   'core/native-retry.js',

@@ -1,9 +1,13 @@
 import { safeUrl } from '../urls.js';
+import { noticePopupOpened } from './click-navigation.js';
 import { getShared, replaceShare, TabReleasedError } from './sessions.js';
 import { shareLoadedTab } from './sites.js';
 
-export function popupOpened({ tabs }, { openerTabId, tabId }) {
-  tabs.get(openerTabId)?.popups.add(tabId);
+export function popupOpened(context, { openerTabId, tabId }) {
+  const opener = context.tabs.get(openerTabId);
+  if (!opener) return;
+  opener.popups.add(tabId);
+  noticePopupOpened(context.clickNavigations, openerTabId, tabId);
 }
 
 export function tabClosed(context, tabId, replacement) {

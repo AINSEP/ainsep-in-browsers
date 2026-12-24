@@ -202,6 +202,27 @@ function identityPage(label, extra = '') {
     </script>`;
 }
 
+const pageDownload = `<title>AINSEP download fixture</title>
+  <a id="download-link" href="/attachment-download.txt">Download fixture file</a>
+  <button id="download-script" type="button">Download fixture script</button>
+  <form method="post" action="/attachment-report"><button id="download-submit" type="submit">Export fixture report</button></form>
+  <button id="download-both" type="button">Download two files</button>
+  <script>
+    const startDownload = (path) => {
+      const link = document.createElement('a');
+      link.href = path;
+      document.body.append(link);
+      link.click();
+      link.remove();
+    };
+    document.querySelector('#download-script').onclick = () => startDownload('/attachment-script.txt');
+    document.querySelector('#download-both').onclick = () => {
+      startDownload('/attachment-download.txt?first');
+      // Let the first download register before the competing one, so both fall inside the watch window.
+      setTimeout(() => startDownload('/attachment-second.txt'), 100);
+    };
+  </script>`;
+
 const delayedLink = `<title>AINSEP delayed link fixture</title>
   <a id="delayed-link" href="/next">Open the next fixture</a>
   <script>
@@ -222,6 +243,12 @@ const popupOpener = `<title>AINSEP popup opener</title>
       window.open(target, 'fixture-popup', 'popup,width=520,height=420');
     };
   </script>`;
+
+const formRedirect = `<title>AINSEP form redirect fixture</title>
+  <form action="/redirect" method="get">
+    <p><label>Fixture query <input name="q" value="fixture"></label></p>
+    <button id="send" type="submit">Send fixture form</button>
+  </form>`;
 
 const toolInput = `<title>Tool input fixture</title><h1>Fixture input controls</h1>
   <p><label>Delivery <select><option value="slow">Standard</option><option value="fast">Express</option></select></label></p>
@@ -295,6 +322,10 @@ const toolInput = `<title>Tool input fixture</title><h1>Fixture input controls</
   </script>`;
 
 export const downloadContent = 'AINSEP controlled fixture bytes';
+export const pageDownloadContent = 'AINSEP page-started download bytes';
+export const scriptDownloadContent = 'AINSEP scripted download bytes';
+export const concurrentDownloadContent = 'AINSEP concurrent download bytes';
+export const reportDownloadContent = 'AINSEP posted report bytes';
 export const downloadResults = JSON.stringify([
   { name: 'alpha', size: 2 },
   { name: 'beta', size: 1 },
@@ -303,6 +334,7 @@ export const downloadResults = JSON.stringify([
 const pages = new Map([
   ['/popup-opener', popupOpener],
   ['/popup-target', home],
+  ['/form-redirect', formRedirect],
   [
     '/wait-conditions',
     '<title>AINSEP wait fixture</title><button id="late-control" hidden disabled>Late control</button><a href="/next">Navigate</a>',
@@ -336,6 +368,7 @@ const pages = new Map([
   </script>`,
   ],
   ['/tool-input', toolInput],
+  ['/page-download', pageDownload],
   ['/delayed-link', delayedLink],
   ['/', home],
   ['/form', form],
@@ -399,10 +432,16 @@ function serveNetworkDetails(request, response) {
     .end(JSON.stringify({ result: 'trace-result', token: 'mock-response-token' }));
 }
 
+const redirects = new Map([
+  ['/redirect', '/next'],
+  ['/redirect-middle', '/wait-destination'],
+]);
+
 function serveTimedRoute(request, response) {
   if (request.method !== 'GET') return false;
-  if (request.url === '/redirect-middle') {
-    response.writeHead(302, { Location: '/wait-destination' }).end();
+  const destination = redirects.get(request.url?.split('?')[0]); // A form submission adds a query.
+  if (destination) {
+    response.writeHead(302, { Location: destination }).end();
     return true;
   }
   if (request.url !== '/delayed') return false;
@@ -411,19 +450,50 @@ function serveTimedRoute(request, response) {
   return true;
 }
 
-function serveDownload(path, response, download) {
-  if (path === '/fixture-download.txt')
-    return response.writeHead(200, { 'Content-Type': 'text/plain' }).end(downloadContent);
-  if (path === '/fixture-results.json')
-    return response.writeHead(200, { 'Content-Type': 'application/json' }).end(downloadResults);
-  if (path !== '/slow-download.txt') return false;
+function attachment(response, filename, content) {
+  response
+    .writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+    })
+    .end(content);
+  return true;
+}
+
+const inlineDownloads = new Map([
+  ['/fixture-download.txt', { type: 'text/plain', content: downloadContent }],
+  ['/fixture-results.json', { type: 'application/json', content: downloadResults }],
+]);
+
+const attachmentDownloads = new Map([
+  ['/attachment-download.txt', ['page-download.txt', pageDownloadContent]],
+  ['/attachment-script.txt', ['script-download.txt', scriptDownloadContent]],
+  ['/attachment-second.txt', ['second-download.txt', concurrentDownloadContent]],
+]);
+
+function serveDownload(request, response, download) {
+  const { method } = request;
+  const path = request.url?.split('?')[0];
+  const inline = method === 'GET' && inlineDownloads.get(path);
+  if (inline) return response.writeHead(200, { 'Content-Type': inline.type }).end(inline.content);
+  const attached = method === 'GET' && attachmentDownloads.get(path);
+  if (attached) return attachment(response, ...attached);
+  if (method === 'POST' && path === '/attachment-report') {
+    request.resume();
+    return attachment(response, 'fixture-report.txt', reportDownloadContent);
+  }
+  if (method !== 'GET' || path !== '/slow-download.txt') return false;
+  serveSlowDownload(response, download);
+  return true;
+}
+
+function serveSlowDownload(response, download) {
   response.writeHead(200, {
     'Content-Type': 'application/octet-stream',
     'Content-Length': Buffer.byteLength(downloadContent),
   });
   response.write(downloadContent.slice(0, -1));
   void download.promise.then(() => response.end(downloadContent.slice(-1)));
-  return true;
 }
 
 export async function startFixture(runtime) {
@@ -432,7 +502,7 @@ export async function startFixture(runtime) {
   const download = Promise.withResolvers();
   const server = createServer((request, response) => {
     if (request.url?.split('?')[0] === '/network-details') return serveNetworkDetails(request, response);
-    if (request.method === 'GET' && serveDownload(request.url, response, download)) return;
+    if (serveDownload(request, response, download)) return;
     if (request.url === '/mock-model' && model.handle) return model.handle(request, response);
     if (serveTimedRoute(request, response)) return;
     const body = pages.get(request.url);

@@ -73,8 +73,13 @@ export async function controllerFixture(t, ports = {}, options = {}) {
     }
     assert.fail('The action did not request approval.');
   }
+  // Ends the short windows in which a click receipt waits for a navigation, child tab or download.
+  async function finishReceipt() {
+    await setImmediate();
+    for (const [{ delay }, expire] of [...timers]) if (delay === 300 || delay === 500) expire();
+  }
   controller.connect(owner, 'Fixture sidebar');
   t.after(() => controller.stop());
   await share();
-  return { controller, browser, tab, root, child, state, timers, share, call, panel, approve };
+  return { controller, browser, tab, root, child, state, timers, share, call, panel, approve, finishReceipt };
 }
