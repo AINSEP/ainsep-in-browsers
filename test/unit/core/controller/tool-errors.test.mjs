@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { BrowserToolError, toolFailures } from '../../../../src/protocol/errors.js';
 import { controllerFixture, origin, ref, tabId } from './fixture.mjs';
 
 test('common controller failures preserve messages and supply recovery metadata', async (t) => {
@@ -43,7 +44,7 @@ test('page adapter ref errors keep their type and gain retry guidance', async (t
     failure: { code: 'STALE_REF', retryable: true },
   });
   browser.runInPage = async () => {
-    throw new Error('The page changed. Take a fresh snapshot.');
+    throw new BrowserToolError('The page changed. Take a fresh snapshot.', toolFailures.navigation);
   };
   await assert.rejects(call('browser_click', { ref }), {
     message: 'The page changed. Take a fresh snapshot.',

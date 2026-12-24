@@ -695,9 +695,9 @@ export function operateOnDocument(operation) {
     const shown = Boolean(element && visible(element));
     if (operation.condition === 'hidden') return { matched: !shown };
     const matched = operation.condition === 'visible' ? shown : shown && !disabled(element);
-    // A matched selector can hand back a reference so the caller acts on the element it waited for.
-    if (!matched || !operation.matchRef || sensitive(element)) return { matched };
-    return { matched, ref: stableRef(element, operation.matchRef), label: clean(label(element)) };
+    if (!matched) return { matched };
+    // Return a reference so the caller acts on the element it waited for.
+    return { matched, ref: stableRef(element, operation.matchRef), label: selectorDescription(element).label };
   }
 
   function selectorDescription(element) {

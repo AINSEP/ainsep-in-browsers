@@ -241,7 +241,7 @@ test('URL match waits resolve only at the exact destination and honor timeout an
 
   tab.url = 'about:blank';
   tab.status = 'loading';
-  const provisional = call('browser_wait', { until, url: destination, timeoutMs: 850 });
+  const provisional = call('browser_wait', { until, url: origin + '/dest*', timeoutMs: 850 });
   await setImmediate();
   tab.url = destination;
   tab.status = 'complete';
@@ -289,6 +289,20 @@ test('waits resolve a frame that appears later and register the returned ref', a
     condition: 'visible',
     conditionMet: true,
   });
+});
+
+test('a control in a missing or uncommitted frame counts as hidden, not visible', async (t) => {
+  const env = await controllerFixture(t);
+  const { call, state, root, child } = env;
+  const blank = { ...child, frameId: 4, documentId: 'blank', url: 'about:blank' };
+  for (const frames of [[root], [root, blank]]) {
+    state.frames = frames;
+    const wait = (until) => call('browser_wait', { until, selector: '#late', frameId: blank.frameId, timeoutMs: 50 });
+    assert.deepEqual(await wait('hidden'), { tabId, until: 'hidden', conditionMet: true });
+    const visible = wait('visible');
+    await poll(env);
+    assert.equal((await visible).timedOut, true);
+  }
 });
 
 test('a wait in a shared cross-site frame registers a frame reference', async (t) => {
@@ -341,23 +355,33 @@ test('frame waits retry when the target document is replaced during a probe', as
   assert.equal(probes, 2);
 });
 
-test('frame waits retry when the frame commits between target lookup and scope resolution', async (t) => {
-  const env = await controllerFixture(t);
-  const { browser, call, state, root, child } = env;
-  const first = { ...child, frameId: 6, documentId: 'first', url: origin + '/frame' };
-  const second = { ...first, documentId: 'second' };
-  state.frames = [root, first];
-  let reads = 0;
-  browser.frames = async () => {
-    reads++;
-    // The first three reads are scope setup and the target lookup; the frame scope then sees the commit.
-    return reads < 4 ? [root, first] : [root, second];
-  };
-  browser.runInPage = async (_id, documentId) => ({ matched: documentId === 'second' });
-  const waiting = call('browser_wait', { selector: '#late', frameId: first.frameId, until: 'visible', timeoutMs: 450 });
-  await poll(env);
-  assert.deepEqual(await waiting, { tabId, conditionMet: true, until: 'visible' });
-});
+for (const [change, lookup] of [
+  ['commits', (first) => first],
+  ['is briefly unavailable', () => null],
+])
+  test(`frame waits retry when the frame ${change} between target lookup and scope resolution`, async (t) => {
+    const env = await controllerFixture(t);
+    const { browser, call, state, root, child } = env;
+    const first = { ...child, frameId: 6, documentId: 'first', url: origin + '/frame' };
+    const second = { ...first, documentId: 'second' };
+    state.frames = [root, first];
+    let reads = 0;
+    browser.frames = async () => {
+      reads++;
+      // The first three reads are scope setup and the target lookup; the frame scope then sees the commit.
+      if (reads === 3) return lookup([root, first]);
+      return reads < 3 ? [root, first] : [root, second];
+    };
+    browser.runInPage = async (_id, documentId) => ({ matched: documentId === 'second' });
+    const waiting = call('browser_wait', {
+      selector: '#late',
+      frameId: first.frameId,
+      until: 'visible',
+      timeoutMs: 450,
+    });
+    await poll(env);
+    assert.deepEqual(await waiting, { tabId, conditionMet: true, until: 'visible' });
+  });
 
 test('frame waits report released frame access instead of timing out', async (t) => {
   const env = await controllerFixture(t);
@@ -384,7 +408,7 @@ test('frame waits retry a document replaced during injection', async (t) => {
     probes++;
     if (documentId !== 'first') return { matched: true };
     state.frames = [root, second];
-    throw new Error('The page changed. Take a fresh snapshot.');
+    throw new Error('No document with that id.');
   };
   const waiting = call('browser_wait', { selector: '#late', frameId: first.frameId, until: 'visible', timeoutMs: 450 });
   await poll(env);
@@ -416,7 +440,7 @@ test('locator waits rebuild the main scope after a replacement during injection'
     probes++;
     if (probes > 1) return { matched: true };
     state.frames = [{ ...root, documentId: 'next-root' }];
-    throw new Error('The page changed. Take a fresh snapshot.');
+    throw new Error('No document with that id.');
   };
   const waiting = call('browser_wait', { selector: '#late', until: 'visible', timeoutMs: 450 });
   await poll(env);

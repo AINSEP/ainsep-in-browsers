@@ -17,7 +17,7 @@ const annotations = (readOnlyHint) => ({
 export const nativeHostName = 'com.ainsep.browser';
 // Bridge 13 adds sidebar chat, MCP client names and click navigation receipts.
 // Bridge 15 returns completed download and Chrome PDF paths and sizes.
-export const bridgeVersion = 18;
+export const bridgeVersion = 19;
 export const ainsepVersion = '0.7.0';
 // Leave room for screenshot metadata and the MCP envelope in the shared message budget.
 export const maxImageBytes = 128_000;
@@ -276,7 +276,7 @@ export const tools = [
   },
   {
     name: 'browser_wait',
-    description: 'Wait up to timeoutMs for text, an element state, a URL change or match, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId; the element or frame may appear later, and a match returns a fresh ref when available. For url_changed, supply an optional starting URL. For url_matches, supply the destination URL. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download in this tab.',
+    description: 'Wait up to timeoutMs for text, an element state, a URL change or match, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId; the element or frame may appear later, and a match returns a fresh ref when available. For url_changed, supply an optional starting URL. For url_matches, supply the destination URL, with * for any part that varies. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download in this tab.',
     inputSchema: body({ tabId, query, ref, selector, frameId, url, downloadId: { type: 'integer', minimum: 0 }, value: { type: 'string' },
       until: choice('present', 'absent', 'visible', 'hidden', 'enabled', 'disabled', 'checked', 'unchecked', 'value', 'url_changed', 'url_matches', 'network_idle', 'navigation_committed', 'download_complete'),
       timeoutMs: waitTime }, ['tabId']),

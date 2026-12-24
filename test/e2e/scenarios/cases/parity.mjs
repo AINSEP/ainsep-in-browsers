@@ -192,9 +192,12 @@ async function dismissBeforeUnload(session, { page, dialog }) {
 
 async function waitForDestination(session) {
   const { mcp, fixture } = session;
-  const { tabId, page } = await visit(session, '/redirect-chain');
+  const { tabId, page } = await visit(session, '/wait-conditions');
   const until = 'url_matches';
   const destination = fixture.url('/wait-destination');
+  // Start the redirect late enough that the wait observes the page before it.
+  const redirect = `void setTimeout(() => { location.href = '/redirect-middle'; }, 350)`;
+  await page.evaluate(redirect);
   await assertOutcome(
     mcp,
     { name: 'browser_wait', args: { tabId, until, url: destination, timeoutMs: 5000 } },
@@ -210,6 +213,19 @@ async function waitForDestination(session) {
     timedOut: true,
     scanLimited: false,
   });
+  const pattern = `${fixture.url('/wait-dest')}*`;
+  await mcp.call('browser_navigate', { tabId, url: fixture.url('/wait-conditions') });
+  await waitForPage({ page, waitFor: session.waitFor }, fixture.url('/wait-conditions'));
+  await page.evaluate(redirect);
+  await assertOutcome(
+    mcp,
+    { name: 'browser_wait', args: { tabId, until: 'visible', selector: '#arrived', timeoutMs: 5000 } },
+    ({ conditionMet, ref, label }) => {
+      assert.deepEqual({ conditionMet, label }, { conditionMet: true, label: 'Arrived' });
+      assert.ok(ref, 'the wait across a navigation did not return a ref');
+    },
+  );
+  assert.equal((await mcp.call('browser_wait', { tabId, until, url: pattern })).url, destination);
 }
 
 async function waitForDelayedControl(session) {

@@ -62,23 +62,23 @@ test('selector waits observe visibility and enabled state and reference a matche
     t,
     '<button id="target" hidden disabled>Target</button><button>Other</button><label>Password <input type="password" id="secret"></label>',
   );
-  const check = (condition, selector = '#target', matchRef) =>
-    run('verify-selector', { selector, condition, ...(matchRef && { matchRef }) });
+  const check = (condition, selector = '#target') =>
+    run('verify-selector', { selector, condition, matchRef: `wait:${selector.slice(1)}` });
   assert.deepEqual(check('hidden'), { matched: true });
   assert.deepEqual(check('visible'), { matched: false });
   assert.deepEqual(check('hidden', '#missing'), { matched: true });
   assert.deepEqual(check('enabled', '#missing'), { matched: false });
   const target = get('target');
   target.hidden = false;
-  assert.deepEqual(check('visible'), { matched: true }, 'a match without a requested ref stays plain');
+  const reference = { matched: true, ref: 'wait:target', label: 'Target' };
+  assert.deepEqual(check('visible'), reference);
   assert.deepEqual(check('hidden'), { matched: false });
   assert.deepEqual(check('enabled'), { matched: false });
-  assert.deepEqual(check('enabled', '#target', 'wait:1'), { matched: false }, 'a disabled control has no ref');
   target.disabled = false;
-  assert.deepEqual(check('enabled', '#target', 'wait:1'), { matched: true, ref: 'wait:1', label: 'Target' });
-  assert.equal(globalThis.__ainsepDocumentNodes.get('wait:1').el, target);
-  assert.deepEqual(check('visible', '#secret', 'wait:2'), { matched: true }, 'sensitive controls are not referenced');
-  assert.equal(globalThis.__ainsepDocumentNodes.has('wait:2'), false);
+  assert.deepEqual(check('enabled'), reference);
+  assert.equal(globalThis.__ainsepDocumentNodes.get('wait:target').el, target);
+  const secret = { matched: true, ref: 'wait:secret', label: 'Sensitive field' };
+  assert.deepEqual(check('visible', '#secret'), secret, 'sensitive labels stay masked');
   assert.deepEqual(check('enabled', 'button'), {
     error: 'CSS selector matched multiple elements. Choose a unique selector.',
   });

@@ -220,11 +220,7 @@ const pages = new Map([
     '/wait-conditions',
     '<title>AINSEP wait fixture</title><button id="late-control" hidden disabled>Late control</button><a href="/next">Navigate</a>',
   ],
-  [
-    '/redirect-chain',
-    '<title>AINSEP redirect fixture</title><h1>Redirecting</h1><script>setTimeout(() => { location.href = "/redirect-middle"; }, 700);</script>',
-  ],
-  ['/wait-destination', '<title>AINSEP destination fixture</title><h1>Destination</h1>'],
+  ['/wait-destination', '<title>AINSEP destination fixture</title><button id="arrived">Arrived</button>'],
   [
     '/wait-locator',
     `<title>AINSEP locator fixture</title>
