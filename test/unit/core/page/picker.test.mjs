@@ -226,8 +226,12 @@ test('text goes into the search field that the popup focused, and into editable 
   assert.equal(popup.get('search').value, 'North');
 
   const editable = pickerPage(t, '<div id="control" role="combobox" tabindex="0">Peru</div>');
-  // jsdom does not implement contenteditable.
+  // jsdom does not implement contenteditable or its editing commands.
   Object.defineProperty(editable.control, 'isContentEditable', { value: true });
+  editable.document.execCommand = (_name, _ui, value) => {
+    editable.control.textContent = value;
+    return true;
+  };
   editable.open({ label: 'North' });
   editable.step('type', { text: 'North' });
   assert.equal(editable.control.textContent, 'North');

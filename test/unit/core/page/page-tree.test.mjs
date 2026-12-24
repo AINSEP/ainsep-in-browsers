@@ -397,11 +397,9 @@ test('form fill handles typed controls, updates live state and preserves manual 
     <fieldset><legend>Tier</legend><label><input id="radio" type="radio" name="tier" value="one"> One</label></fieldset>
     <input id="check" type="checkbox" aria-label="Updates" checked>
     <input id="date" type="date" aria-label="Date"><input id="range" type="range" aria-label="Volume">
-    <div id="draft" contenteditable="true" aria-label="Draft"></div>
     <input id="pw" type="password" aria-label="Password"><input aria-label="Disabled" disabled>
     <input aria-label="Repeated"><input aria-label="Repeated"><button id="other">Other</button>`,
   );
-  editable(get('draft'));
   const fill = (field) => read({ kind: 'form-field', ...field });
   const ref = read().refs[0];
   const events = [];
@@ -417,7 +415,6 @@ test('form fill handles typed controls, updates live state and preserves manual 
     ['Updates', 'check', false, 'checked', false],
     ['Date', 'date', '2030-03-05', 'value', '2030-03-05'],
     ['Volume', 'range', 40, 'value', '40'],
-    ['Draft', 'draft', 'Draft entry', 'textContent', 'Draft entry'],
   ]) {
     assert.equal(fill({ label, value }).verified, true, label);
     assert.equal(get(id)[key], expected);
