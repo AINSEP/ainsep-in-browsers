@@ -106,7 +106,7 @@ async function sendSteps({ send, sendApproved, guard, held }, steps, runStep) {
   }
 }
 
-async function withKeyboard(api, { tabId, signal, check, opening, input }, run) {
+async function withKeyboard(api, /** @type {Record<string, any>} */ { tabId, signal, check, opening, input }, run) {
   const guard = inputGuard(signal, check);
   await guard();
   const held = new Map();
