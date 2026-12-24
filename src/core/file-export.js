@@ -230,11 +230,11 @@ function markdownText(rows) {
 }
 
 function markdownRow(row) {
-  // Escape pipes, and the backslashes that would undo that escape. A table row cannot span lines.
+  // Escape pipes, and the backslashes that would undo that escape.
   const cells = row.map((value) =>
     cell(value)
       .replaceAll(/[\\|]/g, '\\$&')
-      .replaceAll(/\r\n?|\n/g, ' '),
+      .replaceAll(/\r\n?|\n/g, ' '), // A table row cannot span lines.
   );
   return `| ${cells.join(' | ')} |`;
 }
