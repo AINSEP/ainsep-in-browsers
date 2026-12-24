@@ -2,7 +2,7 @@ const sharedEvents = {
   runtime: ['onConnect', 'onStartup', 'onInstalled', 'onMessage'],
   alarms: ['onAlarm'],
   tabs: ['onRemoved', 'onUpdated', 'onActivated'],
-  webNavigation: ['onCommitted', 'onCompleted', 'onCreatedNavigationTarget'],
+  webNavigation: ['onCommitted', 'onCompleted', 'onCreatedNavigationTarget', 'onDOMContentLoaded', 'onErrorOccurred'],
   permissions: ['onRemoved'],
 };
 

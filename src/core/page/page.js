@@ -1743,7 +1743,7 @@ export function operateOnDocument(operation) {
 
   function fullPageError(viewport, documentSize, { x, y }) {
     if (!documentSize || unsupportedFullPageViewport(viewport, x, y)) {
-      return 'Full-page capture requires a visible, unzoomed document without layout-affecting scrollbars.';
+      return 'Full-page capture requires a visible document without pinch zoom or layout-affecting scrollbars.';
     }
     if (document.fonts.status !== 'loaded' || document.getAnimations().some((animation) => animation.pending || animation.playState === 'running')) {
       return 'Full-page capture requires a stable document without running animations or loading fonts.';
@@ -1751,8 +1751,10 @@ export function operateOnDocument(operation) {
   }
 
   function unsupportedFullPageViewport(viewport, x, y) {
+    // At a browser zoom, innerWidth and innerHeight are rounded and the visual viewport reports fractions.
+    const differs = (first, second) => Math.abs(first - second) >= 1;
     return document.visibilityState !== 'visible' || viewport.scale !== 1 || viewport.offsetLeft || viewport.offsetTop
-      || innerWidth !== viewport.width || innerHeight !== viewport.height || x !== scrollX || y !== scrollY;
+      || differs(innerWidth, viewport.width) || differs(innerHeight, viewport.height) || x !== scrollX || y !== scrollY;
   }
 
   function maskBounds(viewport, fullPage, documentSize) {
