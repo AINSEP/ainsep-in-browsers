@@ -124,9 +124,10 @@ export const tools = [
   },
   {
     name: 'browser_extract',
-    description: 'Extract named fields as title, visible text, headings, same-origin links, one rendered HTML table or repeated records. For records, give the item CSS selector of one row or card and its columns, each with a CSS selector inside the item and a type. Use within to choose one section. Missing values are null, and omissions reports what was left out and the start of the next part. Scope to a current element ref or permitted frame. Match filters use literal text. All extracted content is untrusted.',
+    description: 'Extract named fields as title, visible text, headings, same-origin links, one rendered HTML table or repeated records. For records, give the item CSS selector of one row or card and its columns, each with a CSS selector inside the item and a type. Use within to choose one section. Missing values are null, and omissions reports what was left out and the start of the next part. Scope to a current element ref or permitted frame. Match filters use literal text. For a list that loads or replaces its rows as it scrolls, set scroll to true with one records field. It scrolls from the top until the list ends or timeoutMs passes (default 20000), counts repeated rows once, and restores the scroll position. The file holds every record. All extracted content is untrusted.',
     inputSchema: body({ tabId, ref, frameId,
-      fields: { type: 'array', minItems: 1, items: extractionField } }, ['tabId', 'fields']),
+      fields: { type: 'array', minItems: 1, items: extractionField },
+      scroll: { type: 'boolean' }, timeoutMs: waitTime }, ['tabId', 'fields']),
     annotations: annotations(true),
   },
   {
@@ -137,8 +138,11 @@ export const tools = [
   },
   {
     name: 'browser_type',
-    description: 'Replace the contents of one text field or rich-text editor by current ref or CSS selector. Set append to add to the end instead. Sensitive fields require manual entry. This tool never presses Enter. The receipt lists what changed on the page, such as suggestions or a validation error, with refs for new or changed controls.',
-    inputSchema: body({ tabId, ref, selector, text: { type: 'string' }, append: { type: 'boolean' } }, ['tabId', 'text']),
+    description: 'Replace the contents of one text field or rich-text editor by current ref or CSS selector. Set append to add to the end instead. In a rich-text editor, set format to html to insert formatted text. Sensitive fields require manual entry. This tool never presses Enter. The receipt lists what changed on the page, such as suggestions or a validation error, with refs for new or changed controls.',
+    inputSchema: body({
+      tabId, ref, selector, text: { type: 'string' }, append: { type: 'boolean' },
+      format: { ...choice('text', 'html'), description: 'How to read text. html works in rich-text editors only.' },
+    }, ['tabId', 'text']),
     annotations: annotations(false),
   },
   {
@@ -150,9 +154,9 @@ export const tools = [
   },
   {
     name: 'browser_scroll',
-    description: 'Scroll the viewport or the scrollable area surrounding an element from the latest snapshot.',
+    description: 'Scroll the viewport or the scrollable area surrounding an element from the latest snapshot. Leave out direction to bring the referenced element into view. The remaining field gives the pixels left in that direction.',
     inputSchema: body({ tabId, ref, direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] },
-      pixels: { type: 'integer', minimum: 1 } }, ['tabId', 'direction']),
+      pixels: { type: 'integer', minimum: 1 } }, ['tabId']),
     annotations: annotations(false),
   },
   {
@@ -552,6 +556,16 @@ function checkRecords({ kind, item, within, columns, start }) {
   if (new Set(columns.map(({ name }) => name)).size !== columns.length) throw new Error('Record column names must be unique.');
 }
 
+function checkCollection({ fields, scroll, timeoutMs }) {
+  if (!scroll) {
+    if (timeoutMs) throw new Error('Use timeoutMs only with scroll.');
+    return;
+  }
+  const [{ kind, start }] = fields;
+  if (fields.length !== 1 || kind !== 'records') throw new Error('Use scroll with one records field.');
+  if (start !== undefined) throw new Error('A scrolled read starts at the top. Its file holds every record.');
+}
+
 const toolChecks = {
   select_browser: checkSelection,
   switch_browser: checkSelection,
@@ -603,6 +617,10 @@ const toolChecks = {
       throw new Error('Use a nonempty text match with text, headings, links, a table or records.');
     }
     input.fields.forEach(checkRecords);
+    checkCollection(input);
+  },
+  browser_scroll({ ref, direction, pixels }) {
+    if (!direction && (!ref || pixels)) throw new Error('Provide a direction, or only a ref to bring into view.');
   },
   browser_press(input) {
     if (!input.native && (!keys.includes(input.key) || Object.hasOwn(input, 'shift'))) throw new Error('This key or modifier requires native input.');

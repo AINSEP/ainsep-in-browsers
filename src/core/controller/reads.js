@@ -1,6 +1,7 @@
 import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/errors.js';
 import { withBrowserDeadline } from '../browser-deadline.js';
 import { matchesUrl, safeUrl, webUrl } from '../urls.js';
+import { collectRecords, replyPart } from './collect.js';
 import { assertPageLoaded } from './load-failures.js';
 import { childTarget, documentScope, frameScope, observationTargets } from './scopes.js';
 import { getShared, requireSharedTab } from './sessions.js';
@@ -203,20 +204,20 @@ export async function readElement(context, owner, { input: { tabId, ref } }) {
   return { tabId, element, untrustedPageContent: true };
 }
 
-export async function extract(context, owner, { input: { tabId, ref, frameId, fields } }) {
+export async function extract(context, owner, { input, signal }) {
+  const { tabId, ref, frameId, fields } = input;
   const { browser, artifacts, now } = context;
   const main = await documentScope(context, owner, tabId);
   const { entry, target } = resolveReadTarget(main.references(), { ref, frameId });
   const scope = target ? await frameScope(context, owner, { tabId, target, preparedScope: main }) : main;
-  const extraction = await browser.runInPage(tabId, entry?.documentId ?? scope.documentId, {
-    kind: 'extract',
-    origin: scope.origin,
-    ref,
-    fields,
-  });
+  const run = (operation) =>
+    browser.runInPage(tabId, entry?.documentId ?? scope.documentId, { ...operation, origin: scope.origin, ref });
+  const extraction = input.scroll
+    ? await collectRecords({ run, now, check: scope.check, signal }, input)
+    : await run({ kind: 'extract', fields });
   await scope.check();
   const fileId = saveExtraction(artifacts, owner, { tabId, extraction, now });
-  return { tabId, ...extraction, fileId, untrustedPageContent: true };
+  return { tabId, ...(input.scroll ? replyPart(extraction) : extraction), fileId, untrustedPageContent: true };
 }
 
 // Keep the extraction results as an artifact so later steps can read or re-export them as CSV or Markdown.

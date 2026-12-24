@@ -1024,14 +1024,20 @@ export function operateOnDocument(operation) {
   }
 
   function extract() {
-    if (!operation.ref) return extractFields(documentRoot);
+    const { root, error } = extractionRoot();
+    return error ? { error } : extractFields(root);
+  }
+
+  /** @returns {{ root?: Element, error?: string }} */
+  function extractionRoot() {
+    if (!operation.ref) return { root: documentRoot };
     const entry = globalThis.__ainsepDocumentNodes?.get(operation.ref);
     if (!entry?.el || !visible(entry.el) || entry.signature !== JSON.stringify(description(entry.el))) {
       return { error: 'The extraction target changed. Take a fresh snapshot.' };
     }
     const root = entry.el;
     if (sensitive(root) || closestComposed(root, privateText)) return { error: 'This element requires manual inspection.' };
-    return extractFields(root);
+    return { root };
   }
 
   function extractFields(root) {
@@ -1058,29 +1064,28 @@ export function operateOnDocument(operation) {
 
   /** @returns {{ value?: any, limited?: boolean, omissions?: object[], error?: string }} */
   function extractRequest(root, request, budgets) {
-    const { kind, match } = request;
+    const { kind } = request;
     // Snapshots cut the title to the same length.
     if (kind === 'title') return { value: clean(document.title, 160) };
-    // Compare text the way it reads, with each whitespace run as one space.
-    const query = match?.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
-    const matches = (value) => !query || value.toLocaleLowerCase().includes(query);
+    const matches = phraseMatcher(request);
     const field = extractionField(new TextEncoder(), kind === 'records' ? budgets.records : budgets.other);
-    if (kind === 'records') return extractRecords(root, request, { field, matches });
+    if (kind === 'records') return extractRecords(root, request, field);
     if (kind === 'text') extractText(root, field, matches);
     else extractElements(root, kind, { field, matches });
     return { value: kind === 'text' ? field.parts.join(' ') : field.parts, limited: field.limited };
   }
 
+  function phraseMatcher({ match }) {
+    // Compare text the way it reads, with each whitespace run as one space.
+    const query = match?.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+    return (value) => !query || value.toLocaleLowerCase().includes(query);
+  }
+
   /** @returns {{ value?: any, limited?: boolean, omissions?: object[], error?: string }} */
-  function extractRecords(root, request, { field, matches }) {
-    const { item, within, columns, match, start = 0 } = request;
-    if (![item, within, ...columns.map(({ selector }) => selector)].every(validSelector)) return { error: 'Invalid CSS selector.' };
-    const section = within ? scanRecords(root, within) : { shown: [root] };
-    if (section.shown.length !== 1) {
-      return { error: `The within selector matched ${section.shown.length} visible elements. Choose one section.` };
-    }
-    const scan = scanRecords(section.shown[0], item);
-    const items = match ? scan.shown.filter((el) => matches(recordContent(el).text)) : scan.shown;
+  function extractRecords(root, request, field) {
+    const { item, columns, start = 0 } = request;
+    const { scan, items, error } = recordItems(root, request);
+    if (error) return { error };
     for (const el of items.slice(start)) {
       if (!field.add(readRecord(el, item, columns))) break;
     }
@@ -1092,6 +1097,140 @@ export function operateOnDocument(operation) {
       ...(left ? [{ reason: 'limit', count: left, next: start + Math.max(field.parts.length, 1) }] : []),
     ];
     return { value: field.parts.map(({ values }) => values), limited: left > 0 || scan.cut, omissions };
+  }
+
+  /** @returns {{ section?: Element, scan?: any, items?: Element[], error?: string }} */
+  function recordItems(root, request) {
+    const { item, within, columns, match } = request;
+    if (![item, within, ...columns.map(({ selector }) => selector)].every(validSelector)) return { error: 'Invalid CSS selector.' };
+    const sections = within ? scanRecords(root, within).shown : [root];
+    if (sections.length !== 1) {
+      return { error: `The within selector matched ${sections.length} visible elements. Choose one section.` };
+    }
+    const [section] = sections;
+    const scan = scanRecords(section, item);
+    const matches = phraseMatcher(request);
+    const items = match ? scan.shown.filter((el) => matches(recordContent(el).text)) : scan.shown;
+    return { section, scan, items };
+  }
+
+  // A list can load more rows as it scrolls, or keep only the visible ones on the page. Read it one step at a time.
+  // The controller asks for each step, so a stopped task ends the scrolling at once.
+  async function collectStart() {
+    const { root, error } = extractionRoot();
+    if (error) return { error };
+    const list = recordItems(root, operation.field);
+    if (list.error) return { error: list.error };
+    const area = listArea(list);
+    if (!area) return { error: 'This document has no scrollable area.' };
+    globalThis.__ainsepCollection = {
+      root, area, top: area.scrollTop, scan: list.scan, counts: new Map(), problems: [], empty: 0,
+    };
+    if (area.scrollTop) await scrollList(area, -area.scrollTop);
+    return { ready: true };
+  }
+
+  /** @param {{ section?: Element, items?: Element[] }} list */
+  function listArea({ section, items }) {
+    const area = findScrollableArea(items[0] ?? section, false);
+    // The viewport takes over the body's scrolling, unless the root element has its own.
+    const viewport = !area || (area === document.body && getComputedStyle(document.documentElement).overflowY === 'visible');
+    return viewport ? document.scrollingElement : area;
+  }
+
+  /** @returns {Promise<{ records?: object[], more?: boolean, moved?: boolean, hidden?: boolean, error?: string }>} */
+  async function collectStep() {
+    const state = globalThis.__ainsepCollection;
+    if (!state) return { error: 'The list is no longer being read. Start again.' };
+    const list = recordItems(state.root, operation.field);
+    if (list.error) return { error: list.error };
+    state.scan = list.scan;
+    // An app can replace the whole list while it loads.
+    if (!state.area.isConnected) state.area = listArea(list);
+    const { records, more, awaited } = unseenRecords(list.items, state);
+    if (awaited) await pageChanged(1000, () => true); // The same patience as at the end of the list.
+    const moved = !more && await scrollList(state.area, state.area.clientHeight * listOverlap);
+    return { records, more, moved, hidden: document.hidden };
+  }
+
+  // Overlap neighboring steps so that a list that keeps only its visible rows never skips one.
+  const listOverlap = 0.8;
+
+  function unseenRecords(items, state) {
+    const { item, columns } = operation.field;
+    const onPage = new Map();
+    const records = [];
+    let size = 0;
+    let empty = 0;
+    for (const el of items) {
+      const { values, problems } = readRecord(el, item, columns);
+      const key = JSON.stringify(values);
+      if (Object.values(values).every((value) => value === null)) empty += 1;
+      else if (!countedBefore(key, onPage, state.counts)) {
+        size += key.length;
+        // Keep one reply between the page and the extension at a moderate size, with at least one record.
+        if (records.length && size > 48_000) return { records, more: true };
+        state.counts.set(key, onPage.get(key));
+        state.problems.push({ problems });
+        records.push(values);
+      }
+    }
+    const awaited = awaitedRows(empty, state);
+    return { records, more: awaited, awaited };
+  }
+
+  // Rows leave and return as a list scrolls. Equal records are separate only if the page shows them together.
+  function countedBefore(key, onPage, counts) {
+    const count = (onPage.get(key) ?? 0) + 1;
+    onPage.set(key, count);
+    return count <= (counts.get(key) ?? 0);
+  }
+
+  // Placeholder rows fill in a moment later, while a header row stays empty. Wait once for each new group.
+  function awaitedRows(empty, state) {
+    const added = empty > state.empty;
+    state.empty = empty;
+    return added;
+  }
+
+  async function scrollList(area, top) {
+    const { scrollTop, scrollHeight } = area;
+    area.scrollBy({ top, behavior: 'instant' });
+    // Browsers send no scroll events in a background tab, and many lists need them to show their next rows.
+    if (document.hidden) (area === document.scrollingElement ? document : area).dispatchEvent(new Event('scroll'));
+    const moved = area.scrollTop !== scrollTop;
+    // At the end, more rows can take a while to arrive. Between steps, the page needs only a moment to draw.
+    await pageChanged(moved ? 60 : 1000, () => moved || area.scrollHeight > scrollHeight);
+    return moved || area.scrollHeight > scrollHeight;
+  }
+
+  // Waits up to the given time for a change that counts, and then until the page is still.
+  function pageChanged(patience, counts) {
+    return new Promise((/** @type {(value?: any) => void} */ resolve) => {
+      const finish = () => {
+        observer.disconnect();
+        clearTimeout(timer);
+        clearTimeout(last);
+        resolve();
+      };
+      const observer = new MutationObserver(() => {
+        if (!counts()) return;
+        clearTimeout(timer);
+        timer = setTimeout(finish, 60); // Long enough for a list that draws its rows in several parts.
+      });
+      observer.observe(document, { childList: true, subtree: true, characterData: true });
+      let timer = setTimeout(finish, patience);
+      const last = setTimeout(finish, patience + 300); // An animated page never becomes still.
+    });
+  }
+
+  function collectStop() {
+    const state = globalThis.__ainsepCollection;
+    if (!state) return { omissions: [] };
+    delete globalThis.__ainsepCollection;
+    state.area.scrollTo({ top: state.top, behavior: 'instant' });
+    const { scan, empty, problems } = state;
+    return { omissions: [...regionOmissions(scan), ...(empty ? [{ reason: 'empty', count: empty }] : []), ...columnOmissions(problems)] };
   }
 
   function validSelector(selector) {
@@ -2230,11 +2369,18 @@ export function operateOnDocument(operation) {
     const label = entry ? `near “${description(entry.el).label}”` : 'the page';
     if (operation.kind === 'scroll-inspect') return { label };
     if (label !== operation.label) return { error: 'The scroll target changed while approval was pending.' };
-    return scrollArea(entry);
+    return operation.direction ? scrollArea(entry) : scrollIntoSight(entry.el);
   }
 
   function staleScrollTarget(entry) {
     return !entry?.el || !visible(entry.el) || entry.signature !== JSON.stringify(description(entry.el));
+  }
+
+  function scrollIntoSight(el) {
+    const before = el.getBoundingClientRect();
+    el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    const after = el.getBoundingClientRect();
+    return { dispatched: true, deltaX: before.left - after.left, deltaY: before.top - after.top };
   }
 
   function scrollArea(entry) {
@@ -2245,7 +2391,16 @@ export function operateOnDocument(operation) {
     const x = area.scrollLeft;
     const y = area.scrollTop;
     area.scrollBy({ left: horizontal ? amount : 0, top: horizontal ? 0 : amount, behavior: 'instant' });
-    return { dispatched: true, deltaX: area.scrollLeft - x, deltaY: area.scrollTop - y };
+    return { dispatched: true, deltaX: area.scrollLeft - x, deltaY: area.scrollTop - y, remaining: scrollRoom(area) };
+  }
+
+  function scrollRoom(area) {
+    const { scrollLeft, scrollTop, scrollWidth, scrollHeight, clientWidth, clientHeight } = area;
+    const room = {
+      up: scrollTop, down: scrollHeight - clientHeight - scrollTop,
+      left: scrollLeft, right: scrollWidth - clientWidth - scrollLeft,
+    };
+    return Math.max(0, Math.round(room[operation.direction]));
   }
 
   function findScrollableArea(area, horizontal) {
@@ -2276,6 +2431,7 @@ export function operateOnDocument(operation) {
 
   function controlActionError(el, editable) {
     if (operation.action === 'type' && !editable) return 'This element is not a writable text field.';
+    if (operation.format === 'html' && !el.isContentEditable) return 'This field holds plain text only. Type without the html format.';
     if (operation.action === 'check' && (checkboxState(el) === undefined || typeof operation.checked !== 'boolean')) {
       return 'Choose a checkbox or switch with an observable checked state.';
     }
@@ -2466,8 +2622,10 @@ export function operateOnDocument(operation) {
   }
 
   async function typeInEditor(el, ready) {
-    const { text, append } = operation;
-    const { dispatched, verified, changed } = await writeEditor(el, { text, append }, ready);
+    const { text, append, format } = operation;
+    const content = format === 'html' ? pastedContent(text) : { text };
+    if (!content) return { error: 'This markup reads differently each time it is parsed. Send simpler HTML or plain text.' };
+    const { dispatched, verified, changed } = await writeEditor(el, { content, append }, ready);
     if (!dispatched) return { error: 'Focus moved or the field changed before input.' };
     if (verified) return { dispatched, verified, observed: 'The editor shows the requested text.' };
     return { dispatched, verified, observed: changed
@@ -2493,17 +2651,17 @@ export function operateOnDocument(operation) {
 
   // Many editors keep their own document model and ignore or undo a direct DOM edit. Offer them the events that typing
   // and pasting produce. The browser's editing command writes the text when no handler takes the event.
-  async function writeEditor(el, { text, append }, ready) {
-    const added = solidText(text);
+  async function writeEditor(el, { content, append }, ready) {
+    const added = solidText(content.text);
     const before = editorText(el);
     let dispatched = false;
     let after = before;
-    for (const offer of editorOffers(text)) {
+    for (const offer of editorOffers(content)) {
       selectEditor(el, append);
       await editorSettles();
       if (!ready()) break;
       dispatched = true;
-      if (!offer(el)) insertByCommand(text);
+      if (!offer(el)) insertByCommand(content);
       await editorSettles();
       after = editorText(el);
       // Repeating a replacement is harmless. Repeating an addition could insert the text twice.
@@ -2518,13 +2676,14 @@ export function operateOnDocument(operation) {
   }
 
   // Each offer returns whether a page handler took the content. The last one leaves it to the editing command.
-  function editorOffers(text) {
-    const paste = (el) => !el.dispatchEvent(pasteEvent(text));
-    const type = (el) => !el.dispatchEvent(typingEvent(text));
+  function editorOffers(content) {
+    const paste = (el) => !el.dispatchEvent(pasteEvent(content));
+    const type = (el) => !el.dispatchEvent(typingEvent(content.text));
     const command = () => false;
-    // A typed line break can submit a message.
-    if (/[\r\n]/u.test(text)) return [paste, command];
-    return text ? [type, paste, command] : [type, command];
+    // Typed text carries no formatting, and a typed line break can submit a message.
+    const pasted = content.html !== undefined || /[\r\n]/u.test(content.text);
+    if (pasted) return [paste, command];
+    return content.text ? [type, paste, command] : [type, command];
   }
 
   function selectEditor(el, append) {
@@ -2556,19 +2715,58 @@ export function operateOnDocument(operation) {
     });
   }
 
-  function pasteEvent(text) {
-    const clipboardData = new DataTransfer();
-    clipboardData.setData('text/plain', text);
-    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, composed: true, clipboardData });
+  function pasteEvent({ text, html }) {
+    const fill = (transfer) => {
+      transfer.setData('text/plain', text);
+      if (html !== undefined) transfer.setData('text/html', html);
+      return transfer;
+    };
+    const event = new ClipboardEvent('paste', {
+      bubbles: true, cancelable: true, composed: true, clipboardData: fill(new DataTransfer()),
+    });
     // Firefox ignores the transfer in these options and gives the event an empty one. Fill that one through the page's
     // own view of the event, because the page cannot read data that this isolated script added.
-    /** @type {any} */ (event).wrappedJSObject?.clipboardData.setData('text/plain', text);
+    const pageEvent = /** @type {any} */ (event).wrappedJSObject;
+    if (pageEvent) fill(pageEvent.clipboardData);
     return event;
   }
 
-  function insertByCommand(text) {
-    if (text) document.execCommand('insertText', false, text);
+  /** @param {{ text: string, html?: string }} content */
+  function insertByCommand({ text, html }) {
+    if (html !== undefined) document.execCommand('insertHTML', false, html);
+    else if (text) document.execCommand('insertText', false, text);
     else document.execCommand('delete');
+  }
+
+  // Text inside noscript and template elements can turn into live elements when the markup is parsed a second time.
+  const unsafeElements = 'script, style, noscript, template';
+
+  // A browser drops everything that can run code from pasted markup. The editing command does not, so drop it here.
+  // The editor parses the result again, and nested SVG, MathML and forms can come out differently the second time. So
+  // repeat until another parse changes nothing, which shows that the editor gets exactly what was checked.
+  function pastedContent(markup) {
+    let html = markup;
+    // Ordinary markup settles in two or three rounds.
+    for (let round = 0; round < 10; round++) {
+      const { body } = new DOMParser().parseFromString(html, 'text/html');
+      for (const el of body.querySelectorAll('*')) dropCode(el);
+      if (body.innerHTML === html) return { html, text: body.textContent };
+      html = body.innerHTML;
+    }
+    return undefined;
+  }
+
+  function dropCode(el) {
+    if (el.matches(unsafeElements)) el.remove();
+    for (const name of el.getAttributeNames()) if (runsCode(name, el.getAttribute(name))) el.removeAttribute(name);
+  }
+
+  function runsCode(name, value) {
+    // A browser skips control characters and spaces when it reads the scheme of an address. Several attributes hold
+    // addresses, and an SVG animation can write one later from its list of values, so check every value.
+    const address = Array.from(value).filter((character) => character > ' ').join('').toLowerCase();
+    const addresses = name === 'values' ? address.split(';') : [address];
+    return name.startsWith('on') || name === 'srcdoc' || addresses.some((item) => item.startsWith('javascript:'));
   }
 
   const fillSelector = 'input, textarea, select, [contenteditable]:not([contenteditable=false])';
@@ -2643,7 +2841,7 @@ export function operateOnDocument(operation) {
   async function fillEditor(el) {
     el.focus();
     const ready = () => hasFocus(el) && el.isConnected && !actionError(actionTarget(el));
-    const { dispatched, verified } = await writeEditor(el, { text: String(operation.value), append: false }, ready);
+    const { dispatched, verified } = await writeEditor(el, { content: { text: String(operation.value) }, append: false }, ready);
     return dispatched ? { dispatched, verified } : { error: 'Focus moved or the field changed before input.' };
   }
 
@@ -2940,7 +3138,7 @@ export function operateOnDocument(operation) {
   function setPickerText(field, text) {
     if (field.isContentEditable) {
       selectEditor(field, false);
-      insertByCommand(text); // The command sends its own input event.
+      insertByCommand({ text }); // The command sends its own input event.
     } else {
       setNativeValue(field, text);
       field.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: text }));
@@ -3517,6 +3715,9 @@ export function operateOnDocument(operation) {
     ['select-elements', selectElements],
     ['wait-probe', findText],
     ['extract', extract],
+    ['collect-start', collectStart],
+    ['collect-step', collectStep],
+    ['collect-stop', collectStop],
     ['verify-ref', verifyRef],
     ['verify-selector', verifySelector],
     ['read-ref', readRef],

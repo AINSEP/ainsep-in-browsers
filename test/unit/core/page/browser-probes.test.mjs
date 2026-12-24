@@ -1306,14 +1306,21 @@ test('scroll probes revalidate the label and fall back to the document scroller'
   const request = { ref, direction: 'left', pixels: 20 };
   assert.deepEqual(operate('scroll-inspect', request), { label: 'near “Details”' }, 'scoped inspection labels the original target');
   assert.match(operate('scroll', { ...request, label: 'old label' }).error, /approval was pending/, 'rejects the stale approved label');
-  assert.deepEqual(operate('scroll', { ...request, label: 'near “Details”' }), { dispatched: true, deltaX: -20, deltaY: 0 },
-    'finds and moves the nearest horizontal scroller');
+  assert.deepEqual(operate('scroll', { ...request, label: 'near “Details”' }), {
+    dispatched: true, deltaX: -20, deltaY: 0, remaining: 30,
+  }, 'finds and moves the nearest horizontal scroller');
   assert.deepEqual(operate('scroll', { ...request, direction: 'up', label: 'near “Details”' }), {
-    dispatched: true, deltaX: 0, deltaY: -20,
+    dispatched: true, deltaX: 0, deltaY: -20, remaining: 40,
   }, 'finds the same scroller through its vertical overflow and height');
   assert.deepEqual(operate('scroll', { direction: 'down', pixels: 12, label: 'the page' }), {
-    dispatched: true, deltaX: 0, deltaY: 12,
+    dispatched: true, deltaX: 0, deltaY: 12, remaining: 28,
   }, 'scrolls the document when there is no reference');
+  const boxes = [{ left: 5, top: 400 }, { left: 5, top: 50 }];
+  item.getBoundingClientRect = () => boxes.shift();
+  item.scrollIntoView = (options) => assert.deepEqual(options, { block: 'center', inline: 'nearest', behavior: 'instant' });
+  assert.deepEqual(operate('scroll', { ref, label: 'near “Details”' }), { dispatched: true, deltaX: 0, deltaY: 350 },
+    'brings the referenced element into view without a direction');
+  delete item.getBoundingClientRect;
   item.isConnected = false;
   assert.match(operate('scroll-inspect', request).error, /scroll target changed/, 'rejects a stale reference before scrolling');
   document.scrollingElement = null;
