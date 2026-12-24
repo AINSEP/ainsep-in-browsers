@@ -230,14 +230,14 @@ function markdownText(rows) {
 }
 
 function markdownRow(row) {
+  return `| ${row.map(markdownCell).join(' | ')} |`;
+}
+
+function markdownCell(value) {
   // Escape pipes, and the backslashes that would undo that escape.
-  const cells = row.map(
-    (value) =>
-      cell(value)
-        .replaceAll(/[\\|]/g, '\\$&')
-        .replaceAll(/\r\n?|\n/g, ' '), // A table row cannot span lines.
-  );
-  return `| ${cells.join(' | ')} |`;
+  const escaped = cell(value).replaceAll(/[\\|]/g, '\\$&');
+  // A table row cannot span lines.
+  return escaped.replaceAll(/\r\n?|\n/g, ' ');
 }
 
 async function readResponse(response, signal) {
