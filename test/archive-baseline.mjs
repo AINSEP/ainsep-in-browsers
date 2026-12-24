@@ -81,6 +81,8 @@ const sharedAdditions = [
   'core/sidebar-tasks.js',
   'core/controller/sidebar-session.js',
   'core/page/page-text.js',
+  'core/page/page-metrics.js',
+  'core/page/operations.js',
   'core/page/agent-glow.js',
   'core/panel-router.js',
   'core/native-retry.js',

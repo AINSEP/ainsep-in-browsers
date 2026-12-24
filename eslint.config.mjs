@@ -8,6 +8,7 @@ import architecture from './scripts/eslint/architecture.mjs';
 // may exceed the function-size limit; its inner functions obey every rule.
 const injectedPageFunctions = [
   'src/core/page/page.js',
+  'src/core/page/page-metrics.js',
   'src/core/page/frame-geometry.js',
   'src/core/page/page-text.js',
   'src/core/page/evaluate.js',
@@ -19,6 +20,7 @@ const injectedPageFunctions = [
 // The outer wrappers exempt from the size limit, by name. Keep in step with AGENTS.md.
 const injectedWrappers = [
   'operateOnDocument',
+  'pageMetricsEntry',
   'frameGeometry',
   'observeVisualPointer',
   'evaluateRequestedPageScript',

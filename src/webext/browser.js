@@ -1,6 +1,7 @@
 import { observeNetwork } from './network.js';
 import { createTabActions } from './tabs.js';
 import { operateOnDocument } from '../core/page/page.js';
+import { pageEntry } from '../core/page/operations.js';
 import { frameGeometry } from '../core/page/frame-geometry.js';
 import { readPageText } from '../core/page/page-text.js';
 import { agentGlowCss, renderAgentGlow } from '../core/page/agent-glow.js';
@@ -107,7 +108,7 @@ export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames 
     closeTab: (tabId) => api.tabs.remove(tabId),
     setAgentGlow: createGlowPort(api),
     runInPage: (tabId, documentId, operation) =>
-      injectDocument(api, tabId, { documentId, func: operateOnDocument, operation }),
+      injectDocument(api, tabId, { documentId, func: pageEntry(operation.kind), operation }),
     runInFrames: (tabId, targets, operation) => runInFrames(api, tabId, { targets, operation }),
     fillField: (tabId, documentId, operation) =>
       injectDocument(api, tabId, {
