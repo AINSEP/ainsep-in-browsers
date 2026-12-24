@@ -1627,7 +1627,10 @@ export function operateOnDocument(operation) {
   function validateUpload(el) {
     // A chooser request names the control. Its files are validated against the input that the chooser belongs to.
     // A drop names the element under the pointer, and the page decides which files it takes.
-    if (operation.action !== 'upload' || operation.chooser || operation.drop) return;
+    if (operation.action === 'upload' && !operation.chooser && !operation.drop) return fileInputError(el);
+  }
+
+  function fileInputError(el) {
     if (!(el instanceof HTMLInputElement) || el.type !== 'file'
       || !operation.files?.length || (operation.files.length > 1 && !el.multiple)) {
       return 'Choose a file input that accepts this number of files.';
