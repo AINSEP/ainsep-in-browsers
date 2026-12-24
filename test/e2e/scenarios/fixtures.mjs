@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 
@@ -474,10 +475,27 @@ function serveTimedRoute(request, response) {
     response.writeHead(302, { Location: destination }).end();
     return true;
   }
+  if (request.url === '/events') {
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' }).write('data: ready\n\n');
+    return true; // The stream stays open until the page or fixture closes.
+  }
+  if (request.url === '/held') return true; // A long poll with no news never gets a reply.
   if (request.url !== '/delayed') return false;
   // Let the scenario enter its network wait while this request is still outstanding.
   setTimeout(() => response.writeHead(200).end('delayed response'), 900);
   return true;
+}
+
+const sockets = new Set(); // An upgraded socket leaves the server's own connection list.
+const socketSalt = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'; // RFC 6455 requires this value in the handshake.
+
+function acceptSocket({ headers }, socket) {
+  sockets.add(socket.on('error', () => {}).on('close', () => sockets.delete(socket)));
+  const accept = createHash('sha1')
+    .update(headers['sec-websocket-key'] + socketSalt)
+    .digest('base64');
+  const lines = ['HTTP/1.1 101 Switching Protocols', 'Upgrade: websocket', 'Connection: Upgrade'];
+  socket.write([...lines, `Sec-WebSocket-Accept: ${accept}`, '', ''].join('\r\n'));
 }
 
 function attachment(response, filename, content) {
@@ -543,7 +561,9 @@ export async function startFixture(runtime) {
     response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     response.end(`<!doctype html><html lang="en"><meta charset="utf-8">${body}</html>`);
   });
+  server.on('upgrade', acceptSocket);
   runtime.defer(() => {
+    for (const socket of sockets) socket.destroy();
     server.close();
     server.closeAllConnections();
   });

@@ -105,8 +105,6 @@ export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames 
     goBack: (tabId) => api.tabs.goBack(tabId),
     goForward: (tabId) => api.tabs.goForward(tabId),
     reload: (tabId) => api.tabs.reload(tabId),
-    openBackgroundTab: (url) => api.tabs.create({ url, active: false }),
-    closeTab: (tabId) => api.tabs.remove(tabId),
     setAgentGlow: createGlowPort(api),
     runInPage: (tabId, documentId, operation) =>
       injectDocument(api, tabId, { documentId, func: pageEntry(operation.kind), operation }),

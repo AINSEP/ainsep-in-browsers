@@ -31,6 +31,8 @@ import { popupTargets } from './popup-targets.mjs';
 import { recordClip } from './record-clip.mjs';
 import { repeatedRecords } from './repeated-records.mjs';
 import { selectors } from './selectors.mjs';
+import { openStreams } from './open-streams.mjs';
+import { sessionWindow } from './session-window.mjs';
 import { shortcuts } from './shortcuts.mjs';
 
 export const scenarios = [
@@ -67,5 +69,7 @@ export const scenarios = [
   popupTargets,
   structuredToolErrors,
   extendedWaits,
+  openStreams,
+  sessionWindow,
   pageWideText,
 ];
