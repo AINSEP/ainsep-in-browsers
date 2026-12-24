@@ -32,6 +32,8 @@ const sharedAdditions = [
   'core/agent-chat.js',
   'core/bounded-text.js',
   'core/network-details.js',
+  // Added for frames without a web address of their own.
+  'core/frame-site.js',
   'core/page/console-hook.js',
   'core/page/evaluate.js',
   'core/background.js',

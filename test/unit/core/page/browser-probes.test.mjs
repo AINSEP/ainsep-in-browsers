@@ -55,6 +55,8 @@ test('frame geometry verifies location, untransformed ancestry, coverage, paddin
   assert.deepEqual(frameGeometry({ ...args, kind: 'owner-origin', point: { x: 100, y: 4 } }), { x: 47, y: 57 },
     'a box origin does not require the point to be inside either viewport');
   assert.match(frameGeometry({ ...args, origin: 'https://other.test' }).error, /changed sites/);
+  assert.deepEqual(frameGeometry({ ...args, origin: 'null' }), { x: 57, y: 69 },
+    'a page that writes a blank frame can give it an address');
   assert.match(frameGeometry({ ...args, index: 3 }).error, /moved/);
   assert.match(frameGeometry({ ...args, point: { x: 100, y: 4 } }).error, /outside/);
   viewport.scale = 1.25;
@@ -683,6 +685,8 @@ test('page text observation searches literally and distinguishes absent, incompl
   button.attrs['aria-label'] = 'Replacement';
   assert.match(wait({ ref }).error, /target changed/);
   assert.match(wait({ ref: 'missing' }).error, /fresh snapshot/);
+  assert.match(wait({ ref: 'missing', origin: 'null' }).error, /fresh snapshot/,
+    'a blank frame that its page gave an address is read');
 });
 
 test('page extraction returns bounded structured fields, redacts cells, and suppresses cross-site links', (t) => {

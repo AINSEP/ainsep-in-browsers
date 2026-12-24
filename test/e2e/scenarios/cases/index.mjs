@@ -22,6 +22,7 @@ import { pageWideText } from './page-wide-text.mjs';
 
 import { backgroundSidebar } from './background-sidebar.mjs';
 import { browserSwitch } from './browser-switch.mjs';
+import { blankFrames } from './blank-frames.mjs';
 import { captureGeometry } from './capture-geometry.mjs';
 import { clipboard } from './clipboard.mjs';
 import { crossSiteNavigation } from './cross-site-navigation.mjs';
@@ -90,4 +91,5 @@ export const scenarios = [
   sessionWindow,
   hiddenTabInput,
   pageWideText,
+  blankFrames,
 ];
