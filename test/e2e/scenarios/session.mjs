@@ -29,7 +29,8 @@ async function connectBrowser(options) {
   const views = await adapters[browser](context, manifest);
   if (!scenario.withoutPanel) {
     views.panel = await views.openPanel();
-    await observeConnection(views.panel);
+    // Chrome returns the panel's target before its document has loaded.
+    await runtime.waitFor(() => observeConnection(views.panel), 'the sidebar document to load');
     if (views.profile) await setNamedProfile(views.panel, { profile: views.profile, waitFor: runtime.waitFor });
     await waitForConnectedPanel(views.panel, runtime.waitFor);
   }
