@@ -27,11 +27,14 @@ import { networkDetails } from './network-details.mjs';
 import { openAndClick } from './open-and-click.mjs';
 import { pageActions } from './page-actions.mjs';
 import { parity } from './parity.mjs';
+import { partlyCoveredControls } from './partly-covered-controls.mjs';
 import { pauseTask } from './pause-task.mjs';
 import { popupTargets } from './popup-targets.mjs';
 import { recordClip } from './record-clip.mjs';
 import { repeatedRecords } from './repeated-records.mjs';
 import { selectors } from './selectors.mjs';
+import { openStreams } from './open-streams.mjs';
+import { sessionWindow } from './session-window.mjs';
 import { shortcuts } from './shortcuts.mjs';
 
 export const scenarios = [
@@ -62,6 +65,7 @@ export const scenarios = [
   pageRecording,
   firefoxNativeReconnect,
   closedShadowRoot,
+  partlyCoveredControls,
   staleElementIdentity,
   coverageFiles,
   coverageInput,
@@ -69,5 +73,7 @@ export const scenarios = [
   popupTargets,
   structuredToolErrors,
   extendedWaits,
+  openStreams,
+  sessionWindow,
   pageWideText,
 ];

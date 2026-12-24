@@ -247,3 +247,51 @@ test('a failed neutralization still relinquishes the group', async () => {
   assert.equal(tab.groupId, user.groupId);
   assert.deepEqual(calls, attempted);
 });
+
+function windowFixture(windows, tabs = []) {
+  const calls = [];
+  const actions = createTabActions({
+    tabs: {
+      get: async (id) => tabs.find((tab) => tab.id === id),
+      query: async ({ windowId }) => tabs.filter((tab) => tab.windowId === windowId),
+      create: async (args) => {
+        calls.push(['createTab', args]);
+        const target = args.windowId ?? windows.find(({ type }) => type === 'normal')?.id;
+        if (windows.find(({ id }) => id === target)?.type !== 'normal') throw new Error('No current window');
+        return { id: 7 };
+      },
+      remove: async (id) => { calls.push(['removeTab', id]); },
+    },
+    windows: {
+      get: async (id) => windows.find((entry) => entry.id === id),
+      getAll: async () => windows,
+      create: async (args) => { calls.push(['createWindow', args]); return { tabs: [{ id: 8 }] }; },
+    },
+  });
+  return { actions, calls };
+}
+
+test('a background tab opens in the requested window, another normal window, or a new one', async () => {
+  const url = 'https://fixture.test/page';
+  const normal = { id: 1, type: 'normal' };
+  const popup = { id: 2, type: 'popup' };
+  const requested = windowFixture([normal, popup]);
+  assert.deepEqual(await requested.actions.openBackgroundTab(url, 1), { id: 7 });
+  assert.deepEqual(requested.calls, [['createTab', { url, active: false, windowId: 1 }]]);
+  assert.deepEqual(await requested.actions.openBackgroundTab(url, 2), { id: 7 }, 'a popup cannot hold the tab');
+  assert.deepEqual(requested.calls.at(-1), ['createTab', { url, active: false }]);
+  const none = windowFixture([popup]);
+  assert.deepEqual(await none.actions.openBackgroundTab(url), { id: 8 });
+  assert.deepEqual(none.calls.at(-1), ['createWindow', { url }]);
+});
+
+test('closing the last visible tab keeps a normal window open with an empty tab', async () => {
+  const windows = [{ id: 1, type: 'normal' }, { id: 2, type: 'popup' }, { id: 3, type: 'normal' }];
+  const { actions, calls } = windowFixture(windows, [
+    { id: 11, windowId: 1 }, { id: 12, windowId: 1, hidden: true },
+    { id: 21, windowId: 2 },
+    { id: 31, windowId: 3 }, { id: 32, windowId: 3 },
+  ]);
+  for (const id of [11, 21, 31]) await actions.closeTab(id);
+  assert.deepEqual(calls, [['createTab', { windowId: 1 }], ['removeTab', 11], ['removeTab', 21], ['removeTab', 31]]);
+});

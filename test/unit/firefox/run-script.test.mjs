@@ -47,6 +47,10 @@ test('Firefox reports descriptions, undefined and exceptions in the Chrome shape
       { type: 'object', subtype: 'map', description: 'Map(1)' },
     ],
     [
+      { type: 'object', subtype: 'set', description: 'Set(1)', value: '[1]' },
+      { type: 'object', subtype: 'set', description: 'Set(1)', value: '[1]' },
+    ],
+    [
       { type: 'object', description: 'Point' },
       { type: 'object', description: 'Point' },
     ],

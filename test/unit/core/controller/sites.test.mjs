@@ -85,6 +85,27 @@ test('browser_open shares new sites without a review and preserves pending manua
   });
 });
 
+test('browser_open uses the window of the latest tab the session still has', async (t) => {
+  const { controller, browser } = await controllerFixture(t);
+  const { pages } = openedTabs(browser);
+  const as = 'agent:fixture';
+  controller.connect(as, 'Agent');
+  const openTab = browser.openBackgroundTab;
+  const windows = [];
+  browser.openBackgroundTab = async (url, windowId) => {
+    windows.push(windowId);
+    const opened = await openTab(url);
+    pages.get(opened.id).windowId = 10 + windows.length;
+    return opened;
+  };
+  for (let count = 0; count < 3; count++) await open(controller, { as });
+  pages.get(102).lookup = () => {
+    throw new Error('The tab closed.');
+  };
+  await open(controller, { as });
+  assert.deepEqual(windows, [undefined, 11, 12, 12], 'ignore the tab another session shares and one that closed');
+});
+
 test('browser_open waits for a web URL and shares a committed redirect destination', async (t) => {
   const { controller, browser, timers } = await controllerFixture(t);
   const { pages } = openedTabs(browser);

@@ -84,6 +84,8 @@ Before filling a form whose field handlers may open a JavaScript dialog, start `
 
 Chrome blocks the debugger while another extension has a frame in the page, such as a password manager's inline menu. Tools that need the debugger then return an error that says how to clear it. Snapshots and clicks by ref keep working, and the other tools recover once the frame is gone.
 
+Console entries show logged objects and arrays as JSON text. A map or set shows its type and size there, and `browser_evaluate` lists the items of a map, set or typed array as well. Chrome reads a logged object just after the call, so a page that changes the object at once can show the newer values. It keeps its own short description for objects nested more than five levels deep.
+
 On Firefox, `browser_evaluate` uses page JavaScript in the main world. A page whose content security policy blocks eval refuses it, and Firefox cannot interrupt a script that is already running. Console tracking starts when the hook is installed on each top-level page. Firefox reports network requests when the extension can access both the page and request sites.
 
 For MCP batches and forms, the companion sets an absolute deadline of 110 seconds per form field or batch step. If it expires, inspect the page before continuing from the [partial result](companion.md#tool-deadlines). Clients can impose their own shorter timeout.
