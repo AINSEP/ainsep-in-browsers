@@ -22,7 +22,7 @@ These come from the approved [architecture plan](docs/architecture-plan.md#conve
 7. **Injected page functions** live in `core/page/` or `chrome/visual/`. They are self-contained, never import, and use `(globalThis.browser ?? globalThis.chrome)`. Only the outer wrappers are exempt from the function-size rule. Their inner functions obey every rule that applies to the file. The global-usage exemption still applies to the injected files.
 8. **Background listeners** are registered synchronously at top level. Timers that must survive suspension use `alarms`.
 9. **Size and complexity.**
-   - Lint errors enforce a maximum of 50 lines per function, excluding blank lines and comments. The size rule exempts `*.test.js` and `*.test.mjs` files, `test/unit/`, `test/contract/`, `test/fixtures/`, top-level `test/*.mjs` scripts, and the top-level injected wrappers `operateOnDocument`, `frameGeometry`, `observeVisualPointer`, `evaluateRequestedPageScript`, `hookPageConsole`, and `syntheticInput`.
+   - Lint errors enforce a maximum of 50 lines per function, excluding blank lines and comments. The size rule exempts `*.test.js` and `*.test.mjs` files, `test/unit/`, `test/contract/`, `test/fixtures/`, top-level `test/*.mjs` scripts, and the top-level injected wrappers `operateOnDocument`, `pageMetricsEntry`, `frameGeometry`, `observeVisualPointer`, `evaluateRequestedPageScript`, `hookPageConsole`, and `syntheticInput`.
    - Lint errors enforce cyclomatic and cognitive complexity of at most 11, nesting depth of at most 3, and at most 3 parameters. When grouping additional arguments, use required arguments first, then one options object.
    - Files over 500 lines, excluding blank lines and comments, trigger a lint warning.
    - `eslint-suppressions.json` is empty and must stay empty. Fix a violation instead of suppressing it, and do not add `eslint-disable` comments.
@@ -40,7 +40,7 @@ Run `npm test`, `npm run lint` and `npm run format:check`. `npm install` sets `c
 
 ## Quality gates
 
-The CI workflow runs on pull requests, pushes to `main`, and manual dispatch from GitHub Actions. The Quality gates job reports each step's outcome and fails if a gate listed in `BLOCKING_GATES` did not succeed.
+The CI workflow runs on pull requests that are ready for review, pushes to `main`, and manual dispatch from GitHub Actions. Draft pull requests skip every job until they are marked ready. A newer commit replaces an unfinished run on the same branch, except on `main`. The Quality gates job reports each step's outcome and fails if a gate listed in `BLOCKING_GATES` did not succeed.
 
 | Gate | What it guards | Policy | CI command |
 | --- | --- | --- | --- |

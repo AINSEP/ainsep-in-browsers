@@ -384,7 +384,8 @@ async function navigationProbe(browser, tabId, { url, target, state }) {
 }
 
 function downloadProbe(files, state, downloadId) {
-  if (!state.downloadIds.has(downloadId)) throw new Error('Use a downloadId from browser_download in this shared tab.');
+  if (!state.downloadIds.has(downloadId))
+    throw new Error('Use a downloadId from browser_download or a click receipt in this shared tab.');
   return async () => {
     const { state, ...file } = await files.readDownload(downloadId);
     if (!state) throw new Error(`Download ${downloadId} is no longer available.`);

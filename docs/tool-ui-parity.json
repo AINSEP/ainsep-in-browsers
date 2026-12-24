@@ -29,7 +29,7 @@
   },
   {
     "tool": "browser_click",
-    "ui": "Click, double-click, or right-click the target control directly on the page."
+    "ui": "Click, double-click, or right-click the target control directly on the page. A download started by the page appears in the browser's downloads; the MCP receipt reports its path and size."
   },
   {
     "tool": "browser_type",
@@ -49,7 +49,7 @@
   },
   {
     "tool": "browser_select",
-    "ui": "Open the dropdown on the page and select the option by its displayed label."
+    "ui": "Open the dropdown on the page and select the option by its displayed label. In a multiple-choice list, hold Command or Control to select several options."
   },
   {
     "tool": "browser_fill_form",

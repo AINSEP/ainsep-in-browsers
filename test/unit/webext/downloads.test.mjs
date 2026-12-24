@@ -105,3 +105,44 @@ test('completed download sizes accept the exact safe integer boundaries', async 
       });
   }
 });
+
+test('created downloads are normalized for the core and can be unobserved', (t) => {
+  let created;
+  const removeListener = t.mock.fn();
+  const api = {
+    onCreated: {
+      addListener: (listener) => {
+        created = listener;
+      },
+      removeListener,
+    },
+  };
+  const seen = [];
+  const stop = createDownloadPort(api).onCreated((item) => seen.push(item));
+  const item = {
+    id: 7,
+    url: 'https://fixture.test/report',
+    finalUrl: 'https://fixture.test/report.csv',
+    referrer: 'https://fixture.test/page',
+    byExtensionId: 'extension',
+    filename: '/downloads/report.csv',
+    state: 'in_progress',
+  };
+  created(item);
+  const expected = {
+    id: 7,
+    url: item.url,
+    finalUrl: item.finalUrl,
+    referrer: item.referrer,
+    byExtensionId: 'extension',
+  };
+  assert.deepEqual(seen, [expected], 'forward only the attribution fields the core reads');
+  stop();
+  assert.deepEqual(removeListener.mock.calls[0].arguments, [created], 'remove the exact listener');
+  for (const downloads of [undefined, {}, { onCreated: { addListener() {} } }]) {
+    assert.doesNotThrow(
+      createDownloadPort(downloads).onCreated(() => {}),
+      'a browser without the event or its removal yields a no-op unsubscribe',
+    );
+  }
+});
