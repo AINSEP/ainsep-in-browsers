@@ -251,7 +251,7 @@
     },
     {
       "name": "browser_type",
-      "description": "Replace the contents of one text field or rich-text editor by current ref or CSS selector. Set append to add to the end instead. Sensitive fields require manual entry. This tool never presses Enter.",
+      "description": "Replace the contents of one text field or rich-text editor by current ref or CSS selector. Set append to add to the end instead. In a rich-text editor, set format to html to insert formatted text. Sensitive fields require manual entry. This tool never presses Enter.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -273,6 +273,11 @@
           },
           "append": {
             "type": "boolean"
+          },
+          "format": {
+            "type": "string",
+            "enum": ["text", "html"],
+            "description": "How to read text. html works in rich-text editors only."
           }
         },
         "required": ["tabId", "text"],
@@ -2124,7 +2129,7 @@
     },
     {
       "name": "browser_type",
-      "description": "Replace the contents of one text field or rich-text editor by current ref or CSS selector. Set append to add to the end instead. Sensitive fields require manual entry. This tool never presses Enter.",
+      "description": "Replace the contents of one text field or rich-text editor by current ref or CSS selector. Set append to add to the end instead. In a rich-text editor, set format to html to insert formatted text. Sensitive fields require manual entry. This tool never presses Enter.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2146,6 +2151,11 @@
           },
           "append": {
             "type": "boolean"
+          },
+          "format": {
+            "type": "string",
+            "enum": ["text", "html"],
+            "description": "How to read text. html works in rich-text editors only."
           }
         },
         "required": ["tabId", "text"],

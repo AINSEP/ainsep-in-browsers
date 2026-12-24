@@ -6,7 +6,7 @@ import { globals } from '../../../fixtures/panel-dom.mjs';
 
 const origin = 'https://fixture.test';
 const constructors = ['HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLButtonElement'];
-constructors.push('HTMLSelectElement', 'HTMLOptionElement', 'Event', 'InputEvent', 'StaticRange');
+constructors.push('HTMLSelectElement', 'HTMLOptionElement', 'Event', 'InputEvent', 'StaticRange', 'DOMParser');
 
 class Transfer {
   #data = new Map();
@@ -24,7 +24,8 @@ function editingCommands(document, commands) {
     commands.push([name, value]);
     const range = document.getSelection().getRangeAt(0);
     range.deleteContents();
-    if (name !== 'delete') range.insertNode(document.createTextNode(value));
+    if (name !== 'delete')
+      range.insertNode(name === 'insertHTML' ? JSDOM.fragment(value) : document.createTextNode(value));
     return true;
   };
 }
@@ -137,24 +138,62 @@ test('an editor that takes the input event writes the text itself', async (t) =>
   assert.deepEqual(commands, []);
 });
 
-test('text with line breaks arrives as a paste', async (t) => {
+test('line breaks and formatted text arrive as a paste', async (t) => {
   const { field, commands, type } = editorPage(t, editor('Draft'));
   const pastes = [];
   let takes = true;
   field.addEventListener('beforeinput', () => assert.fail('pasted text must not be typed'));
   field.addEventListener('paste', (event) => {
-    pastes.push(event.clipboardData.getData('text/plain'));
+    const { clipboardData } = event;
+    pastes.push([clipboardData.getData('text/plain'), clipboardData.getData('text/html')]);
     if (!takes) return;
     event.preventDefault();
-    field.textContent = pastes.at(-1);
+    const [text, html] = pastes.at(-1);
+    field.replaceChildren(html ? JSDOM.fragment(html) : text);
   });
   assert.deepEqual(await type({ text: 'One\nTwo' }), kept);
+  const text =
+    '<p onclick="run()" title="Kept">A <b>bold</b></p><script>run()</script><style>p{}</style><img onerror="run()">';
+  const clean = '<p title="Kept">A <b>bold</b></p><img>';
+  assert.deepEqual(await type({ text, format: 'html' }), kept);
   assert.deepEqual(commands, []);
   takes = false;
-  assert.deepEqual(await type({ text: 'Three\nFour' }), kept);
-  assert.equal(field.textContent, 'Three\nFour');
-  assert.deepEqual(commands, [['insertText', 'Three\nFour']]);
-  assert.deepEqual(pastes, ['One\nTwo', 'Three\nFour']);
+  assert.deepEqual(await type({ text, format: 'html' }), kept);
+  assert.equal(field.innerHTML, clean);
+  assert.deepEqual(commands, [['insertHTML', clean]]);
+  assert.deepEqual(pastes, [
+    ['One\nTwo', ''],
+    ['A bold', clean],
+    ['A bold', clean],
+  ]);
+});
+
+test('formatted text loses everything that could run code', async (t) => {
+  const { field, type } = editorPage(t, editor('Draft'));
+  const cases = [
+    ['<a href="javascript:run()">One</a>', '<a>One</a>'],
+    ['<a href=" java\nscript&#58;run()">Two</a>', '<a>Two</a>'],
+    ['<a href="/javascript:guide">Three</a>', '<a href="/javascript:guide">Three</a>'],
+    [
+      '<iframe src="JavaScript:run()" srcdoc="&lt;script&gt;run()&lt;/script&gt;"></iframe>Four',
+      '<iframe></iframe>Four',
+    ],
+    [
+      '<form action="javascript:run()"><button formaction="javascript:run()">Five</button></form>',
+      '<form><button>Five</button></form>',
+    ],
+    [
+      '<svg><a xlink:href="javascript:run()"></a><animate to="javascript:run()"></animate></svg>Six',
+      '<svg><a></a><animate></animate></svg>Six',
+    ],
+    ['<noscript><p title="</noscript><img onerror=run()>"></p></noscript>Seven', 'Seven'],
+    ['<template><img onerror="run()"></template>Eight', 'Eight'],
+    ['<p ONCLICK="run()">Nine</p>', '<p>Nine</p>'],
+  ];
+  for (const [text, expected] of cases) {
+    assert.equal((await type({ text, format: 'html' })).verified, true, text);
+    assert.equal(field.innerHTML, expected);
+  }
 });
 
 test('a page in Firefox can read the pasted text', async (t) => {
@@ -224,7 +263,7 @@ test('form fill writes an editor and a value check ignores its block structure',
   assert.match(run('inspect', { ...request, text: 'Late' }).error, /not a writable text field/);
 });
 
-test('a plain field accepts added text', async (t) => {
+test('a plain field accepts added text and refuses formatted text', async (t) => {
   const { field, type } = editorPage(t, '<input id="field" aria-label="Note" value="One">');
   assert.deepEqual(await type({ text: ' two', append: true }), {
     dispatched: true,
@@ -232,4 +271,5 @@ test('a plain field accepts added text', async (t) => {
     observed: 'The field reflects the requested value.',
   });
   assert.equal(field.value, 'One two');
+  assert.match((await type({ text: '<b>No</b>', format: 'html' })).error, /plain text only/);
 });
