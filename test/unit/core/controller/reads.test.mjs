@@ -154,7 +154,7 @@ test('frame reads use current scopes for find, extract, verify and wait', async 
   );
   await controller.shareEmbedded({ ...frame, tabId, owner, enabled: false });
   await assert.rejects(call('browser_find', { ...frameInput, query: 'Fixture' }), {
-    message: 'The embedded document changed or its access was released.',
+    message: 'The embedded document access was released.',
   });
 });
 

@@ -270,6 +270,34 @@ const pages = new Map([
     '/wait-conditions',
     '<title>AINSEP wait fixture</title><button id="late-control" hidden disabled>Late control</button><a href="/next">Navigate</a>',
   ],
+  ['/wait-destination', '<title>AINSEP destination fixture</title><button id="arrived">Arrived</button>'],
+  [
+    '/wait-locator',
+    `<title>AINSEP locator fixture</title>
+  <button id="static-control" type="button">Static fixture control</button>
+  <div id="host"></div>
+  <iframe id="late-frame" title="Late frame" src="/late-frame"></iframe>
+  <script>
+    setTimeout(() => {
+      const control = document.createElement('button');
+      control.id = 'late-control';
+      control.textContent = 'Late fixture control';
+      document.querySelector('#host').append(control);
+    }, 300);
+  </script>`,
+  ],
+  [
+    '/late-frame',
+    `<title>AINSEP late frame</title>
+  <script>
+    setTimeout(() => {
+      const control = document.createElement('button');
+      control.id = 'frame-control';
+      control.textContent = 'Frame fixture control';
+      document.body.append(control);
+    }, 400);
+  </script>`,
+  ],
   ['/tool-input', toolInput],
   ['/delayed-link', delayedLink],
   ['/', home],
@@ -330,6 +358,18 @@ function serveNetworkDetails(request, response) {
     .end(JSON.stringify({ result: 'trace-result', token: 'mock-response-token' }));
 }
 
+function serveTimedRoute(request, response) {
+  if (request.method !== 'GET') return false;
+  if (request.url === '/redirect-middle') {
+    response.writeHead(302, { Location: '/wait-destination' }).end();
+    return true;
+  }
+  if (request.url !== '/delayed') return false;
+  // Let the scenario enter its network wait while this request is still outstanding.
+  setTimeout(() => response.writeHead(200).end('delayed response'), 900);
+  return true;
+}
+
 function serveDownload(path, response, download) {
   if (path === '/fixture-download.txt')
     return response.writeHead(200, { 'Content-Type': 'text/plain' }).end(downloadContent);
@@ -351,11 +391,7 @@ export async function startFixture(runtime) {
     if (request.url?.split('?')[0] === '/network-details') return serveNetworkDetails(request, response);
     if (request.method === 'GET' && serveDownload(request.url, response, download)) return;
     if (request.url === '/mock-model' && model.handle) return model.handle(request, response);
-    if (request.method === 'GET' && request.url === '/delayed') {
-      // Let the scenario enter its network wait while this request is still outstanding.
-      setTimeout(() => response.writeHead(200).end('delayed response'), 900);
-      return;
-    }
+    if (serveTimedRoute(request, response)) return;
     const body = pages.get(request.url);
     if (request.method !== 'GET' || !body) {
       response.writeHead(404).end();

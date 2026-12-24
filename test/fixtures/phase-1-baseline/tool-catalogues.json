@@ -1112,7 +1112,7 @@
     },
     {
       "name": "browser_wait",
-      "description": "Wait up to timeoutMs for text, an element state, URL change, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId. For url_changed, supply an optional starting URL. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download in this tab.",
+      "description": "Wait up to timeoutMs for text, an element state, a URL change or match, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId; the element or frame may appear later, and a match returns a fresh ref when available. For url_changed, supply an optional starting URL. For url_matches, supply the destination URL, with * for any part that varies. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download in this tab.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1161,6 +1161,7 @@
               "unchecked",
               "value",
               "url_changed",
+              "url_matches",
               "network_idle",
               "navigation_committed",
               "download_complete"
@@ -2806,7 +2807,7 @@
     },
     {
       "name": "browser_wait",
-      "description": "Wait up to timeoutMs for text, an element state, URL change, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId. For url_changed, supply an optional starting URL. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download in this tab.",
+      "description": "Wait up to timeoutMs for text, an element state, a URL change or match, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId; the element or frame may appear later, and a match returns a fresh ref when available. For url_changed, supply an optional starting URL. For url_matches, supply the destination URL, with * for any part that varies. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download in this tab.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2855,6 +2856,7 @@
               "unchecked",
               "value",
               "url_changed",
+              "url_matches",
               "network_idle",
               "navigation_committed",
               "download_complete"

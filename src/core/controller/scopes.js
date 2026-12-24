@@ -145,7 +145,7 @@ export async function frameScope(
       frame.documentLifecycle === 'active' &&
       (target.documentId ? frame.documentId === target.documentId : frame.frameId === target.frameId),
   );
-  if (!found) throw new Error('That embedded document is no longer active.');
+  if (!found) throw new BrowserToolError('That embedded document is no longer active.', toolFailures.navigation);
   const { documentId } = found;
   const origin = webUrl(found.url)?.origin;
   async function check(forPointer = false) {
@@ -173,12 +173,9 @@ export async function frameScope(
 function currentFrameChain(chain, state, { documentId, origin, observe }) {
   const root = chain.at(-1);
   const leaf = chain[0];
-  if (
-    root?.documentId !== documentId ||
-    webUrl(leaf?.url)?.origin !== origin ||
-    (!observe && !allowedFrame(state, leaf, root))
-  )
-    throw new Error('The embedded document changed or its access was released.');
+  if (root?.documentId !== documentId || webUrl(leaf?.url)?.origin !== origin)
+    throw new BrowserToolError('The embedded document changed.', toolFailures.navigation);
+  if (!observe && !allowedFrame(state, leaf, root)) throw new Error('The embedded document access was released.');
   return { root, leaf };
 }
 
