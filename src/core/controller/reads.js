@@ -2,6 +2,7 @@ import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/er
 import { withBrowserDeadline } from '../browser-deadline.js';
 import { frameChain } from '../frame-chain.js';
 import { matchesUrl, safeUrl, webUrl } from '../urls.js';
+import { assertPageLoaded } from './load-failures.js';
 import { allowedFrame, documentScope, frameScope, observationTargets } from './scopes.js';
 import { getShared, requireSharedTab } from './sessions.js';
 import { probePageText, textIsAbsent, unreadReceipt } from './text-probe.js';
@@ -304,6 +305,7 @@ export async function waitForPage(context, owner, { input, signal }) {
   return { tabId, conditionMet: false, until, timedOut: true, scanLimited: limited, ...unreadReceipt(result) };
 }
 
+const documentConditions = ['navigation_committed', 'url_matches'];
 const tabConditions = ['url_changed', 'url_matches', 'network_idle', 'navigation_committed', 'download_complete'];
 
 async function waitProbe(context, owner, { input, until }) {
@@ -332,6 +334,7 @@ async function tabWaitProbe(context, owner, { input, until }) {
     const current = await read();
     if (!current) return { matched: false };
     if (current.state !== state) throw new Error('The tab share changed during the wait.');
+    if (documentConditions.includes(until)) await assertPageLoaded(context, tabId);
     return probe(current);
   };
 }
@@ -341,8 +344,7 @@ async function readTabDuringWait(context, owner, { tabId, until }) {
     return await getShared(context, owner, tabId);
   } catch (error) {
     // A process swap can briefly show a provisional about:blank before the next main document commits.
-    const waitsForDocument = ['navigation_committed', 'url_matches'].includes(until);
-    if (waitsForDocument && error.failure === toolFailures.navigation) return undefined;
+    if (documentConditions.includes(until) && error.failure === toolFailures.navigation) return undefined;
     throw error;
   }
 }
