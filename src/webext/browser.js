@@ -4,6 +4,7 @@ import { operateOnDocument } from '../core/page/page.js';
 import { frameGeometry } from '../core/page/frame-geometry.js';
 import { readPageText } from '../core/page/page-text.js';
 import { agentGlowCss, renderAgentGlow } from '../core/page/agent-glow.js';
+import { BrowserToolError, toolFailures } from '../protocol/errors.js';
 import { permissionOrigin } from '../core/urls.js';
 
 export async function injectDocument(api, tabId, { documentId, func, operation }) {
@@ -12,7 +13,8 @@ export async function injectDocument(api, tabId, { documentId, func, operation }
     func,
     args: [operation],
   });
-  if (!entry?.result || entry.documentId !== documentId) throw new Error('The page changed. Take a fresh snapshot.');
+  if (!entry?.result || entry.documentId !== documentId)
+    throw new BrowserToolError('The page changed. Take a fresh snapshot.', toolFailures.navigation);
   if (entry.result.error) {
     const error = new Error(entry.result.error);
     error.name = 'PageOperationError';

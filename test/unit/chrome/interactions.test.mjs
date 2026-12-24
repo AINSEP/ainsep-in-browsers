@@ -713,9 +713,11 @@ test('the driver exposes ref-free keys, typed text and wheel input', async () =>
   const scope = { tabId: 7, check: async () => {} };
   await driver.keys({ ...scope, keys: 'Tab', repeat: 1 });
   await driver.insertText({ ...scope, text: 'x' });
+  await driver.typeText({ ...scope, text: 'y', pacing: 0 });
   await driver.wheel({ ...scope, point: a, direction: 'down', pixels: 10 });
   assert.deepEqual(sent, [
     ['Input.dispatchKeyEvent', 'rawKeyDown'], ['Input.dispatchKeyEvent', 'keyUp'], ['Input.insertText', 'x'],
+    ['Input.dispatchKeyEvent', 'keyDown'], ['Input.dispatchKeyEvent', 'keyUp'],
     ['Input.dispatchMouseEvent', 'mouseMoved'], ['Input.dispatchMouseEvent', 'mouseWheel'],
   ]);
 });
