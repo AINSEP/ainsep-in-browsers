@@ -198,7 +198,7 @@ export async function navigate(context, owner, { input: { tabId, url: destinatio
   const description = `Open ${safeUrl(next.href)}`;
   if (!(await ask(context, { owner, tabId, origin: url.origin, description, signal })))
     throw new Error('Navigation declined, cancelled, or timed out.');
-  const prompt = await leavePage(context, owner, tabId, async () => {
+  const leave = async () => {
     const current = await getShared(context, owner, tabId);
     signal?.throwIfAborted();
     if (current.state !== state || current.url.href !== url.href) {
@@ -207,7 +207,8 @@ export async function navigate(context, owner, { input: { tabId, url: destinatio
     tabChanged(context, tabId, { status: 'loading' });
     forgetLoadFailure(context, tabId);
     await browser.navigate(tabId, next.href);
-  });
+  };
+  const prompt = await leavePage(context, owner, { tabId, leave });
   if (prompt) return { tabId, ...prompt };
   record(context, `Navigation requested to ${next.origin}.`);
   if (next.origin === url.origin && !next.search && !next.hash)
@@ -259,13 +260,14 @@ export async function history(context, owner, { input: { tabId, direction }, sig
   const description = direction === 'reload' ? `Reload ${safeUrl(href)}` : `Go ${direction} from ${safeUrl(href)}`;
   if (!(await ask(context, { owner, tabId, origin, description, signal })))
     throw new Error('Navigation declined, cancelled, or timed out.');
-  const prompt = await leavePage(context, owner, tabId, async () => {
+  const leave = async () => {
     await check();
     signal?.throwIfAborted();
     tabChanged(context, tabId, { status: 'loading' });
     forgetLoadFailure(context, tabId);
     await browser[historyMethods[direction]](tabId);
-  });
+  };
+  const prompt = await leavePage(context, owner, { tabId, leave });
   if (prompt) return { tabId, ...prompt };
   record(context, `History navigation requested on ${origin}.`);
   return { tabId, dispatched: true, observed: 'The browser accepted the navigation. Take a snapshot after it loads.' };
@@ -281,7 +283,7 @@ export async function changeTab(context, owner, { input: { tabId, action, url: d
   const current = await getShared(context, owner, tabId);
   checkTabChange(current, { state, url }, signal);
   if (action === 'close') {
-    const prompt = await leavePage(context, owner, tabId, () => browser.closeTab(tabId));
+    const prompt = await leavePage(context, owner, { tabId, leave: () => browser.closeTab(tabId) });
     if (prompt) return { tabId, ...prompt };
     release(context, tabId);
     return { tabId, disposed: true };
