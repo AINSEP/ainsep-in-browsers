@@ -1,4 +1,5 @@
 import { createClipEncoder } from './clip-encoder.js';
+import { createClipboard } from './clipboard.js';
 
 const files = new Map();
 // The encoded length also fits the next decoded byte, so enforce the byte budget after decoding.
@@ -41,9 +42,9 @@ function createFile(message, reply) {
 }
 
 /**
- * @typedef {{type?: string, id?: string, operation?: string, url?: string, mimeType?: string, data?: unknown, input?: object, frame?: object}} LocalFileMessage
+ * @typedef {{type?: string, id?: string, operation?: string, url?: string, mimeType?: string, data?: unknown, text?: string, input?: object, frame?: object}} LocalFileMessage
  * @typedef {{id?: string, tab?: object}} MessageSender
- * @typedef {(result: {url?: string, error?: string, bytes?: number, mimeType?: string}) => void} LocalFileReply
+ * @typedef {(result: {url?: string, text?: string, error?: string, bytes?: number, mimeType?: string}) => void} LocalFileReply
  * @typedef {(message: LocalFileMessage, sender: MessageSender, reply: LocalFileReply) => void | true} LocalFileListener
  * @typedef {{runtime: {id: string, onMessage: {addListener: (listener: LocalFileListener) => void}}}} OffscreenChrome
  */
@@ -74,4 +75,14 @@ function createFile(message, reply) {
     return true; // Keep the reply channel open while decoding or flushing a clip.
   };
   chrome.runtime.onMessage.addListener(onClipMessage);
+
+  const clipboard = createClipboard(document);
+  chrome.runtime.onMessage.addListener((message, sender, reply) => {
+    if (message?.type !== 'ainsep-clipboard' || sender.id !== chrome.runtime.id || sender.tab) return;
+    try {
+      reply({ text: message.operation === 'write' ? clipboard.write(message.text) : clipboard.read() });
+    } catch (error) {
+      reply({ error: error.message });
+    }
+  });
 }

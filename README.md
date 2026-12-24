@@ -61,7 +61,7 @@ The portable ZIP contains the unpacked packages under `apps/chrome-extension/` a
 
 If you previously installed from `apps/chrome-native-host/ainsep.mjs`, re-run `install` from `src/companion/ainsep.mjs` and switch your MCP client to companion discovery. The old entry keeps existing launchers working for one release.
 
-Chrome advertises 50 MCP tools. Firefox advertises 48 MCP tools. The packaged smoke tests exercise agent-opened tabs, prompt-free clicks, cross-site history, stale references, reconnect, and Stop.
+Chrome advertises 51 MCP tools. Firefox advertises 49 MCP tools. The packaged smoke tests exercise agent-opened tabs, prompt-free clicks, cross-site history, stale references, reconnect, and Stop.
 
 In the earlier 0.6.0 live run with a regular Chrome 158 profile and the native companion, a local MCP client discovered 32 tools. The client shared a loopback fixture, read its button, verified that Chrome delivered a trusted click after sidebar approval, and released the tab. The first share request appeared after one sidebar reopen.
 

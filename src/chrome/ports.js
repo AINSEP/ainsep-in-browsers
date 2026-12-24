@@ -1,6 +1,7 @@
 import { capabilityProfile } from '../protocol/capabilities.js';
 import { injectDocument } from '../webext/browser.js';
 import { createWebExtensionPorts } from '../webext/ports.js';
+import { createChromeClipboard } from './clipboard.js';
 import { captureTab, openTabCapture } from './capture.js';
 import { collectDiagnostics } from './diagnostics.js';
 import { createDialogTracker } from './dialogs.js';
@@ -54,6 +55,7 @@ export function createChromePorts(api, options = {}) {
     get files() {
       return (files ??= createChromeExports(api, { ...options, getFrames: browser.frames, ensureOffscreen }));
     },
+    clipboard: createChromeClipboard(api, ensureOffscreen),
     nativeInput: createInteractionDriver(api),
     capture,
     diagnostics: (scope) => collectDiagnostics(api, scope),
