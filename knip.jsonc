@@ -30,5 +30,6 @@
     "scripts/coverage/loader.mjs": ["exports"],
   },
   // scripts/lint-firefox.mjs launches web-ext by its computed executable path.
-  "ignoreDependencies": ["web-ext"],
+  // The package.json override for web-ext's linter refers to the domutils entry.
+  "ignoreDependencies": ["domutils", "web-ext"],
 }
