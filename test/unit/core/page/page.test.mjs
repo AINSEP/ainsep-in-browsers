@@ -944,6 +944,111 @@ test('checkbox and select actions report if the requested state did not persist'
   );
 });
 
+const regions = `
+  <select id="regions" multiple aria-label="Regions">
+    <option value="n" selected>North</option><option value="s">South</option><option value="e">East</option>
+    <option value="w1">West</option><option value="w2">West</option><option value="x" disabled>Closed</option>
+  </select>
+  <select id="plan" aria-label="Plan"><option value="a">Basic</option><option value="b">Plus</option></select>
+  <input id="note" aria-label="Note">`;
+
+function regionPage(t) {
+  const { document, get, run, snapshot } = domPage(t, regions);
+  const { elements } = snapshot();
+  const refs = Object.fromEntries(elements.map(({ label, ref }) => [label, ref]));
+  const inspect = (label, args) => run('inspect', { ref: refs[label], action: 'select', ...args });
+  const select = (label, args) => {
+    document.elementFromPoint = () => get(label.toLowerCase());
+    const { signature } = inspect(label, args);
+    return run('act', { ref: refs[label], action: 'select', ...args, signature });
+  };
+  const values = (id) => Array.from(get(id).selectedOptions, ({ value }) => value);
+  return { get, run, inspect, select, values };
+}
+
+test('selecting several options replaces the whole set and reports it after input and change', (t) => {
+  const { get, select, values } = regionPage(t);
+  const events = [];
+  for (const type of ['input', 'change'])
+    get('regions').addEventListener(type, () => events.push([type, values('regions')]));
+  assert.deepEqual(select('Regions', { labels: ['South', 'e', 'South'] }), {
+    dispatched: true,
+    verified: true,
+    selected: ['South', 'East'],
+    observed: 'The requested options are selected.',
+  });
+  assert.deepEqual(events, [
+    ['input', ['s', 'e']],
+    ['change', ['s', 'e']],
+  ]);
+  assert.deepEqual(
+    select('Regions', { labels: ['w1', 'w2'] }).selected,
+    ['West', 'West'],
+    'values tell equal labels apart',
+  );
+  assert.deepEqual(select('Regions', { labels: [] }).selected, [], 'an empty list clears the selection');
+  assert.deepEqual(select('Plan', { labels: ['Plus'] }).selected, ['Plus'], 'one name also fits a dropdown');
+});
+
+test('a selection that the page changes or replaces is not reported as verified', (t) => {
+  const { get, select } = regionPage(t);
+  const list = get('regions');
+  const drop = () => {
+    list.options[1].selected = false;
+  };
+  list.addEventListener('change', drop);
+  const changed = { dispatched: true, verified: false, observed: 'Selection changed after input.' };
+  assert.deepEqual(select('Regions', { labels: ['North', 'South'] }), { ...changed, selected: ['North'] });
+  list.removeEventListener('change', drop);
+  const swap = () => {
+    list.options[1].selected = false;
+    list.options[2].selected = true;
+  };
+  list.addEventListener('change', swap);
+  assert.deepEqual(select('Regions', { labels: ['North', 'South'] }), { ...changed, selected: ['North', 'East'] });
+  list.removeEventListener('change', swap);
+  list.addEventListener('change', () => list.replaceWith(list.cloneNode(true)));
+  assert.deepEqual(select('Regions', { labels: ['North', 'South'] }), {
+    dispatched: true,
+    verified: false,
+    observed: 'The page replaced this control. Take a fresh snapshot.',
+  });
+});
+
+test('a choice that cannot be selected is named by its position before anything changes', (t) => {
+  const { inspect, run, values } = regionPage(t);
+  for (const [label, args, error] of [
+    ['Regions', { labels: ['North', 'Closed'] }, 'Choice 2 is disabled.'],
+    ['Regions', { labels: ['x'] }, 'Choice 1 is disabled.'],
+    ['Regions', { labels: ['South', 'Unknown'] }, 'Choice 2 is not an option.'],
+    ['Regions', { labels: ['West'] }, 'Choice 1 matches more than one option. Use its value.'],
+    ['Regions', { label: 'South' }, 'This list takes several options. Pass them in labels.'],
+    ['Plan', { labels: ['Basic', 'Plus'] }, 'This dropdown takes exactly one option.'],
+    ['Plan', { labels: [] }, 'This dropdown takes exactly one option.'],
+    ['Note', { labels: ['North'] }, 'Choose a dropdown or list.'],
+  ]) {
+    assert.deepEqual(inspect(label, args), { error });
+  }
+  assert.deepEqual(run('form-field', { label: 'Regions', value: ['South', 'x'] }), { error: 'Choice 2 is disabled.' });
+  assert.match(run('form-field', { label: 'Note', value: ['South'] }).error, /writable field value/);
+  assert.deepEqual(values('regions'), ['n'], 'a refused set leaves the earlier selection');
+});
+
+test('form fill sets several options from one field', (t) => {
+  const { run, values } = regionPage(t);
+  const fill = (label, value) => run('form-field', { label, value });
+  assert.deepEqual(fill('Regions', ['s', 'East']), { dispatched: true, verified: true });
+  assert.deepEqual(values('regions'), ['s', 'e']);
+  assert.deepEqual(
+    fill('Regions', 'North'),
+    { dispatched: true, verified: true },
+    'one value still selects one option',
+  );
+  assert.deepEqual(values('regions'), ['n']);
+  assert.deepEqual(fill('Plan', ['Plus']), { dispatched: true, verified: true });
+  assert.deepEqual(values('plan'), ['b']);
+});
+
 test('form fill matches a long label and distinguishes controls that share its prefix', (t) => {
   const label = 'Long visible form label '.repeat(20).trim();
   const value = 'Extended input '.repeat(200);

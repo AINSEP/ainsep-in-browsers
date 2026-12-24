@@ -103,6 +103,7 @@ function actionRequest({ entry, action, files }, ref, args) {
     label: args.label,
     key: args.key,
     checked: args.checked,
+    ...(args.labels && { labels: args.labels }),
     ...(args.chooser && { chooser: true }),
     ...(args.drop && { drop: true }),
     ...(files && { files: files.map(({ name, mimeType }) => ({ name, mimeType })) }),
@@ -139,13 +140,18 @@ function describeAction({ action, files }, target, args) {
   const element = `${target.role} “${target.label}”`;
   return {
     type: () => `Replace text in ${element} with “${args.text.slice(0, 180)}${args.text.length > 180 ? '…' : ''}”`,
-    select: () => `Select “${args.label}” in ${element}`,
+    select: () => describeSelection(args, element),
     upload: () =>
       `${args.drop ? 'Drop' : 'Attach'} ${files.map(({ name }) => name).join(', ')} ${args.drop ? 'on' : 'to'} ${element}`,
     click: () => `Click ${element}`,
     press: () => `Press ${args.key} on ${element}`,
     check: () => `${args.checked ? 'Check' : 'Uncheck'} ${element}`,
   }[action]();
+}
+
+function describeSelection({ label, labels = [label] }, element) {
+  if (!labels.length) return `Clear the selection in ${element}`;
+  return `Select ${labels.map((name) => `“${name}”`).join(', ')} in ${element}`;
 }
 
 function raceDialog(dispatch, opening) {
@@ -159,9 +165,9 @@ function raceDialog(dispatch, opening) {
   ]);
 }
 
-// Saved workflows replay an upload against a file input, so they cannot repeat a drop.
-function replayable(action, { drop }) {
-  return !drop && !['press', 'check'].includes(action);
+// Saved workflows replay an upload against a file input and a selection by one label, so they cannot repeat a drop or a set.
+function replayable(action, { drop, labels }) {
+  return !drop && !labels && !['press', 'check'].includes(action);
 }
 
 function recordAction(context, { tabId, action, entry, target, url, args, result }) {

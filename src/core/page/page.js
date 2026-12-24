@@ -294,6 +294,48 @@ export function operateOnDocument(operation) {
     return exact.length ? exact : choices.filter((option) => clean(option.label) === label);
   }
 
+  function optionsByValue(el, value) {
+    return options(el).filter((option) => option.value === value);
+  }
+
+  // The form tools document labels or values first, so each caller passes its own lookup order.
+  function namedOptions(el, name, lookups) {
+    for (const lookup of lookups) {
+      const matches = lookup(el, name);
+      if (matches.length) return matches;
+    }
+    return [];
+  }
+
+  function choiceError(el, name, count) {
+    if (count) return 'matches more than one option. Use its value.';
+    const known = Array.from(el.options).some((option) => option.value === name || clean(option.label, Infinity) === name);
+    return known ? 'is disabled.' : 'is not an option.';
+  }
+
+  // Errors name a choice by its position so they never repeat page text.
+  function chooseOptions(el, names, lookups) {
+    if (!(el instanceof HTMLSelectElement)) return { error: 'Choose a dropdown or list.' };
+    const chosen = new Set();
+    for (const [index, name] of names.entries()) {
+      const matches = namedOptions(el, name, lookups);
+      if (matches.length !== 1) return { error: `Choice ${index + 1} ${choiceError(el, name, matches.length)}` };
+      chosen.add(matches[0]);
+    }
+    if (!el.multiple && chosen.size !== 1) return { error: 'This dropdown takes exactly one option.' };
+    return { chosen };
+  }
+
+  function applyChoices(el, chosen) {
+    if (!el.multiple) {
+      const [choice] = chosen;
+      el.selectedIndex = choice.index;
+      return () => el.options[el.selectedIndex] === choice;
+    }
+    for (const option of el.options) option.selected = chosen.has(option);
+    return () => Array.from(el.options).every((option) => option.selected === chosen.has(option));
+  }
+
   function selectChoices(el) {
     return el instanceof HTMLSelectElement ? options(el).map((option) => [clean(option.label), option.value]) : undefined;
   }
@@ -1939,17 +1981,23 @@ export function operateOnDocument(operation) {
     const editable = writable(el);
     const error = controlActionError(el, editable);
     if (error) return { error };
-    const choices = operation.action === 'select' ? selectOptions(el, operation.label) : [];
-    if (operation.action === 'select' && (choices.length !== 1 || el.multiple)) {
-      return { error: 'Choose a unique option from a single-choice dropdown.' };
-    }
+    const { chosen, error: selectionError } = requestedChoices(el);
+    if (selectionError) return { error: selectionError };
     const uploadError = validateUpload(el);
     if (uploadError) return { error: uploadError };
     if (operation.action === 'press' && operation.native) {
       const result = prepareNativeKeys(el, current, editable);
       if (result) return result;
     }
-    return verifyAction(el, current, { entry, choices });
+    return verifyAction(el, current, { entry, chosen });
+  }
+
+  function requestedChoices(el) {
+    if (operation.action !== 'select') return {};
+    if (operation.labels) return chooseOptions(el, operation.labels, [selectOptions, optionsByValue]);
+    if (el instanceof HTMLSelectElement && el.multiple) return { error: 'This list takes several options. Pass them in labels.' };
+    const choices = selectOptions(el, operation.label);
+    return choices.length === 1 ? { chosen: new Set(choices) } : { error: 'Choose a unique option from a single-choice dropdown.' };
   }
 
   function validateUpload(el) {
@@ -2015,7 +2063,7 @@ export function operateOnDocument(operation) {
     return { focused: true };
   }
 
-  function verifyAction(el, current, { entry, choices }) {
+  function verifyAction(el, current, { entry, chosen }) {
     if (operation.kind === 'inspect') {
       const signature = JSON.stringify(current);
       if (!entry.stable && signature !== entry.signature) return { error: 'The target changed after the snapshot. Take a fresh snapshot.' };
@@ -2024,7 +2072,7 @@ export function operateOnDocument(operation) {
     if (operation.signature !== JSON.stringify(current)) return { error: 'The target changed while approval was pending. Take a fresh snapshot.' };
     const error = verifyActionPoint(el);
     if (error) return error;
-    return performAction(el, choices);
+    return performAction(el, chosen);
   }
 
   function verifyActionPoint(el) {
@@ -2051,12 +2099,12 @@ export function operateOnDocument(operation) {
     else el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
   }
 
-  function performAction(el, choices) {
+  function performAction(el, chosen) {
     const before = pageObservation();
     if (operation.action === 'press') return pressKey(el, before);
     if (operation.action === 'type') return typeText(el);
     if (operation.action === 'check') return checkControl(el);
-    if (operation.action === 'select') return selectOption(el, choices);
+    if (operation.action === 'select') return selectOption(el, chosen);
     if (operation.action === 'upload') return operation.drop ? dropFiles(el) : uploadFiles(el);
     activateElement(el);
     return {
@@ -2146,13 +2194,11 @@ export function operateOnDocument(operation) {
   }
 
   function setFillChoice(el, value) {
-    const enabled = options(el);
-    const byValue = enabled.filter((option) => option.value === value);
-    const choices = byValue.length ? byValue : enabled.filter((option) => treeCompact(option.label) === value);
-    if (choices.length !== 1) return undefined;
-    const [choice] = choices;
-    el.selectedIndex = choice.index;
-    return () => el.options[el.selectedIndex] === choice;
+    const several = Array.isArray(value);
+    const { chosen, error } = chooseOptions(el, several ? value : [value], [optionsByValue, selectOptions]);
+    if (chosen) return applyChoices(el, chosen);
+    // A single value has no position to name, so it keeps the general field error.
+    return several ? { error } : undefined;
   }
 
   function setFillChecked(el, value) {
@@ -2171,6 +2217,7 @@ export function operateOnDocument(operation) {
 
   function writeField(el, value) {
     if (el instanceof HTMLSelectElement) return setFillChoice(el, value);
+    if (Array.isArray(value)) return undefined;
     if (el instanceof HTMLInputElement && ['checkbox', 'radio'].includes(el.type)) return setFillChecked(el, value);
     const dateOrRange = el instanceof HTMLInputElement && ['date', 'range', 'time', 'datetime-local', 'month', 'week', 'color'].includes(el.type) && !el.readOnly;
     if (writable(el) || dateOrRange) return setFillText(el, String(value));
@@ -2182,6 +2229,7 @@ export function operateOnDocument(operation) {
     const error = actionError(actionTarget(el));
     if (error) return { error };
     const written = writeField(el, operation.value);
+    if (typeof written === 'object' && 'error' in written) return { error: written.error };
     if (typeof written === 'object') return { dispatched: true, verified: el.isConnected && written.verify() };
     const verify = written;
     if (!verify) return { error: 'The value does not identify a writable field value or a unique choice.' };
@@ -2205,12 +2253,23 @@ export function operateOnDocument(operation) {
     };
   }
 
-  function selectOption(el, choices) {
-    el.selectedIndex = choices[0].index;
+  function selectOption(el, chosen) {
+    const verify = applyChoices(el, chosen);
     el.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
-    const verified = el.selectedOptions[0] === choices[0];
+    const verified = verify();
+    if (operation.labels) return selectionReceipt(el, verified);
     return { dispatched: true, verified, observed: verified ? 'The requested option is selected.' : 'Selection changed after input.' };
+  }
+
+  function selectionReceipt(el, matches) {
+    if (!el.isConnected) {
+      return { dispatched: true, verified: false, observed: 'The page replaced this control. Take a fresh snapshot.' };
+    }
+    return {
+      dispatched: true, verified: matches, selected: Array.from(el.options).filter((option) => option.selected).map((option) => clean(option.label)),
+      observed: matches ? 'The requested options are selected.' : 'Selection changed after input.',
+    };
   }
 
   function fileTransfer(Transfer = DataTransfer) {

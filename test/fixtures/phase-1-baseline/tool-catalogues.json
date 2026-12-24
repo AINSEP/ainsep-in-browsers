@@ -398,7 +398,7 @@
     },
     {
       "name": "browser_select",
-      "description": "Select a dropdown option by its displayed label. Snapshot the page first.",
+      "description": "Select a dropdown option by its displayed label. For a multiple-choice list, pass labels with the complete set of option labels or values. Other options are deselected, and an empty list clears the selection. Snapshot the page first.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -414,9 +414,16 @@
           "label": {
             "type": "string",
             "minLength": 1
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         },
-        "required": ["tabId", "ref", "label"],
+        "required": ["tabId", "ref"],
         "additionalProperties": false
       },
       "annotations": {
@@ -428,7 +435,7 @@
     },
     {
       "name": "browser_fill_form",
-      "description": "Preflight and update different form controls using the latest snapshot. Stops on failure and returns which fields ran.",
+      "description": "Preflight and update different form controls using the latest snapshot. A select field takes label, or labels for a multiple-choice list. Stops on failure and returns which fields ran.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -457,6 +464,13 @@
                   "type": "string",
                   "minLength": 1
                 },
+                "labels": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
                 "checked": {
                   "type": "boolean"
                 }
@@ -479,7 +493,7 @@
     },
     {
       "name": "browser_form_fill",
-      "description": "Fill fields in order by ref or exact label. Supports text, textarea, select, radio, checkbox, contenteditable, date and range. Use booleans for checkboxes and radio refs, or the option label or value for a named radio group. Returns an outcome for every field.",
+      "description": "Fill fields in order by ref or exact label. Supports text, textarea, select, radio, checkbox, contenteditable, date and range. Use booleans for checkboxes and radio refs, or the option label or value for a named radio group. For a multiple-choice list, use an array with the complete set of option labels or values. Returns an outcome for every field.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -502,7 +516,11 @@
                   "minLength": 1
                 },
                 "value": {
-                  "type": ["string", "number", "boolean"]
+                  "type": ["string", "number", "boolean", "array"],
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
                 }
               },
               "required": ["value"],
@@ -2250,7 +2268,7 @@
     },
     {
       "name": "browser_select",
-      "description": "Select a dropdown option by its displayed label. Snapshot the page first.",
+      "description": "Select a dropdown option by its displayed label. For a multiple-choice list, pass labels with the complete set of option labels or values. Other options are deselected, and an empty list clears the selection. Snapshot the page first.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2266,9 +2284,16 @@
           "label": {
             "type": "string",
             "minLength": 1
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         },
-        "required": ["tabId", "ref", "label"],
+        "required": ["tabId", "ref"],
         "additionalProperties": false
       },
       "annotations": {
@@ -2280,7 +2305,7 @@
     },
     {
       "name": "browser_fill_form",
-      "description": "Preflight and update different form controls using the latest snapshot. Stops on failure and returns which fields ran.",
+      "description": "Preflight and update different form controls using the latest snapshot. A select field takes label, or labels for a multiple-choice list. Stops on failure and returns which fields ran.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2309,6 +2334,13 @@
                   "type": "string",
                   "minLength": 1
                 },
+                "labels": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
                 "checked": {
                   "type": "boolean"
                 }
@@ -2331,7 +2363,7 @@
     },
     {
       "name": "browser_form_fill",
-      "description": "Fill fields in order by ref or exact label. Supports text, textarea, select, radio, checkbox, contenteditable, date and range. Use booleans for checkboxes and radio refs, or the option label or value for a named radio group. Returns an outcome for every field.",
+      "description": "Fill fields in order by ref or exact label. Supports text, textarea, select, radio, checkbox, contenteditable, date and range. Use booleans for checkboxes and radio refs, or the option label or value for a named radio group. For a multiple-choice list, use an array with the complete set of option labels or values. Returns an outcome for every field.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2354,7 +2386,11 @@
                   "minLength": 1
                 },
                 "value": {
-                  "type": ["string", "number", "boolean"]
+                  "type": ["string", "number", "boolean", "array"],
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
                 }
               },
               "required": ["value"],
