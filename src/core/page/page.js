@@ -2494,20 +2494,20 @@ export function operateOnDocument(operation) {
       days: cells.map((day) => ({
         index: pickerItem(state, day), day: dayNumber(day), disabled: pickerDisabled(day),
       })),
-      dates: cells.map((day) => dayName(day, box)),
+      dates: cells.map((day) => dayName(day, counts)),
       levels: calendarLevels(state, box, cells),
     }));
   }
 
   // Collects the attributes that can hold a day's full date.
-  function dayName(day, box) {
+  function dayName(day, counts) {
     const names = [];
-    for (let el = day; el && el !== box && names.length < 12; el = composedParent(el)) {
+    // An element around several days says nothing about one of them.
+    for (let el = day; counts.get(el) === 1; el = composedParent(el)) {
       for (const { name, value } of el.attributes) {
+        // Calendars keep the date in one of these attributes, and data attributes have many names.
         if (/^(?:aria-label|title|datetime|data-.+)$/.test(name)) names.push(value.slice(0, 80));
       }
-      // A cell is the last element that belongs to one day.
-      if (el.matches('td, button, [role=gridcell]')) break;
     }
     return clean(names.join(' '));
   }
