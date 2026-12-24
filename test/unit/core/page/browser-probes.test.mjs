@@ -685,6 +685,8 @@ test('page text observation searches literally and distinguishes absent, incompl
   button.attrs['aria-label'] = 'Replacement';
   assert.match(wait({ ref }).error, /target changed/);
   assert.match(wait({ ref: 'missing' }).error, /fresh snapshot/);
+  assert.match(wait({ ref: 'missing', origin: 'null' }).error, /fresh snapshot/,
+    'a blank frame that its page gave an address is read');
 });
 
 test('page extraction returns bounded structured fields, redacts cells, and suppresses cross-site links', (t) => {
@@ -1299,8 +1301,6 @@ test('page metrics report bounded resource groups and optional navigation timing
     /different site/, 'rejects a document outside the shared origin list');
   assert.equal(operate('page-metrics', { origin: 'https://other.test', origins: [origin] }).readyState, 'complete',
     'accepts the document through a shared origin list');
-  assert.equal(operate('page-metrics', { origin: 'null' }).readyState, 'complete',
-    'accepts a blank frame that its page gave an address');
 });
 
 function scrollable(element, overflow) {
