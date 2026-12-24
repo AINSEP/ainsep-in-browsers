@@ -2092,6 +2092,7 @@ export function operateOnDocument(operation) {
   function readChangeElement(el, lines, state) {
     scanElement(el, lines);
     if (el.matches(embeddedFrame) && visible(el)) {
+      lines.finish();
       countKey(state.lines, `Embedded frame: ${clean(el.title || el.name || 'untitled')}`);
     }
     if (!matchesControl(el, controlSelector) || !visible(el)) return;
