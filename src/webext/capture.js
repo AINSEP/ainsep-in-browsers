@@ -49,7 +49,8 @@ function fitsDocument({ x, y, width, height }, pageWidth, pageHeight) {
   return (
     [pageWidth, pageHeight].every(Number.isSafeInteger) &&
     [x, y].every(Number.isFinite) &&
-    !(x < 0 || y < 0 || x + width > pageWidth || y + height > pageHeight) &&
+    // At a browser zoom, the viewport has a fractional size and the document size is rounded to whole pixels.
+    !(x < 0 || y < 0 || x + width >= pageWidth + 1 || y + height >= pageHeight + 1) &&
     pageWidth <= maxPageWidth &&
     pageHeight <= maxPageHeight &&
     pageWidth * pageHeight <= maxPageArea

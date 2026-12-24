@@ -6,10 +6,12 @@ import { orphanTabGroups } from './orphan-tab-groups.mjs';
 import { actionChanges } from './action-changes.mjs';
 import { autoConnectCompanion } from './auto-connect-companion.mjs';
 import { clickNavigation, sidebarAgentChat } from './sidebar-agent-chat.mjs';
+import { cancelledScript } from './cancelled-script.mjs';
 import { batchAndFormDeadlines } from './batch-and-form-deadlines.mjs';
 import { closedShadowRoot } from './closed-shadow-root.mjs';
 import { dialogsAndLeases } from './dialogs-and-leases.mjs';
 import { firefoxNativeReconnect } from './firefox-native-reconnect.mjs';
+import { foreignExtensionFrame } from './foreign-extension-frame.mjs';
 import { formFillDialog } from './form-fill-dialog.mjs';
 import { manualActionGuard } from './manual-action-guard.mjs';
 import { pageRecording } from './page-recording.mjs';
@@ -22,6 +24,7 @@ import { backgroundSidebar } from './background-sidebar.mjs';
 import { browserSwitch } from './browser-switch.mjs';
 import { captureGeometry } from './capture-geometry.mjs';
 import { crossSiteNavigation } from './cross-site-navigation.mjs';
+import { failedNavigation } from './failed-navigation.mjs';
 import { loginHandoff } from './login-handoff.mjs';
 import { networkDetails } from './network-details.mjs';
 import { openAndClick } from './open-and-click.mjs';
@@ -36,6 +39,7 @@ import { selectors } from './selectors.mjs';
 import { openStreams } from './open-streams.mjs';
 import { sessionWindow } from './session-window.mjs';
 import { shortcuts } from './shortcuts.mjs';
+import { zoomedScreenshots } from './zoomed-screenshots.mjs';
 
 export const scenarios = [
   autoConnectCompanion,
@@ -45,8 +49,10 @@ export const scenarios = [
   sidebarAgentChat,
   clickNavigation,
   crossSiteNavigation,
+  failedNavigation,
   pageActions,
   captureGeometry,
+  zoomedScreenshots,
   recordClip,
   loginHandoff,
   browserSwitch,
@@ -58,7 +64,9 @@ export const scenarios = [
   backgroundSidebar,
   ...parity,
   dialogsAndLeases,
+  foreignExtensionFrame,
   batchAndFormDeadlines,
+  cancelledScript,
   formFillDialog,
   manualActionGuard,
   pageRecording,

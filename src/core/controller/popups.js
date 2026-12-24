@@ -1,5 +1,6 @@
 import { safeUrl } from '../urls.js';
 import { noticePopupOpened } from './click-navigation.js';
+import { forgetLoadFailure } from './load-failures.js';
 import { getShared, replaceShare, TabReleasedError } from './sessions.js';
 import { shareLoadedTab } from './sites.js';
 
@@ -14,6 +15,7 @@ export function tabClosed(context, tabId, replacement) {
   for (const state of context.tabs.values()) {
     if (state.popups.delete(tabId) && replacement !== undefined) state.popups.add(replacement);
   }
+  forgetLoadFailure(context, tabId);
   replaceShare(context, tabId, replacement);
 }
 

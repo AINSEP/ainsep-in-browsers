@@ -42,6 +42,7 @@ function bindTabEvents(events, { controller, notify, visual, dialogs }) {
       void dialogs?.stop(event.tabId)?.catch(() => {});
     }
   });
+  events.onPageLoadFailed(controller.pageLoadFailed);
   events.onPermissionRemoved(notify);
 }
 

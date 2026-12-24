@@ -1,6 +1,7 @@
 import { createArtifacts } from '../file-export.js';
 import { finishApproval } from './approvals.js';
 import { call } from './dispatch.js';
+import { pageLoadFailed } from './load-failures.js';
 import { popupOpened, tabClosed } from './popups.js';
 import { restoreSidebar, sidebarCheckpoint } from './sidebar-session.js';
 import { visualScope } from './scopes.js';
@@ -33,6 +34,7 @@ export function createController(ports, options = {}) {
     approvals: new Map(),
     busy: new Set(),
     clickNavigations: new Map(),
+    loadFailures: new Map(),
     taskPauses: new Map(),
     agentSteps: new Map(),
     activity: [],
@@ -84,6 +86,7 @@ function bindController(context) {
     popupOpened: popupOpened.bind(null, context),
     tabClosed: tabClosed.bind(null, context),
     frameChanged: frameChanged.bind(null, context),
+    pageLoadFailed: pageLoadFailed.bind(null, context),
     stateFor: stateFor.bind(null, context),
     finishApproval: finishApproval.bind(null, context),
     attachFiles: (tabId, origin, files) => attachFiles(context, tabId, { origin, files }),

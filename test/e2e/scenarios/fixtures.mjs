@@ -175,6 +175,15 @@ const payment = `<title>AINSEP payment fixture</title>
     };
   </script>`;
 
+const zoomed = `<title>AINSEP zoom fixture</title>
+<style>
+  html { scrollbar-width: none; }
+  body { height: 2000px; margin: 0; }
+  div { background: #f00; position: absolute; }
+</style>
+<div style="left: 40px; top: 40px; width: 80px; height: 40px" onclick="window.clicked = true"></div>
+<div style="left: 100px; top: 1500px; width: 200px; height: 50px"></div>`;
+
 const recording = `<title>AINSEP workflow fixture</title>
   <p><label>Workflow note <input id="note"></label></p>
   <p><label>Password <input id="password" type="password"></label></p>
@@ -467,6 +476,7 @@ const pages = new Map([
   ['/leased-dialogs', leasedDialogs],
   ['/payment', payment],
   ['/recording', recording],
+  ['/zoomed', zoomed],
   ['/shadow', shadow],
   ['/partly-covered', partlyCovered],
   [

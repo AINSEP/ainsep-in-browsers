@@ -1,3 +1,5 @@
+import { onPageLoadFailed } from './load-failures.js';
+
 export function createEvents(api, onPanelConnect) {
   return {
     onPanelConnect,
@@ -14,6 +16,7 @@ export function createEvents(api, onPanelConnect) {
       ),
     onNavigationCommitted: (listen) => api.webNavigation.onCommitted.addListener(listen),
     onNavigationCompleted: (listen) => api.webNavigation.onCompleted.addListener(listen),
+    onPageLoadFailed: (listen) => onPageLoadFailed(api, listen),
     onPermissionRemoved: (listen) => api.permissions.onRemoved.addListener(listen),
     onRecordedStep(listen) {
       api.runtime.onMessage.addListener((message, sender) => {
