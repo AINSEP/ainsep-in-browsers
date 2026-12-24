@@ -35,6 +35,7 @@ export async function chooserFrames(session, { embedded, origin }) {
 export function watchFileChooser(events, { tabId, signal }) {
   const choosers = [];
   let ended = false;
+  /** @type {(value?: unknown) => void} */
   let wake = () => {};
   const opened = (source, method, params) => {
     if (source.tabId !== tabId || source.sessionId || method !== 'Page.fileChooserOpened') return;
