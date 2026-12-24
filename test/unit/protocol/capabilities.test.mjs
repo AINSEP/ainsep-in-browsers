@@ -103,7 +103,11 @@ test('each platform advertises the registry minus its unavailable tools', () => 
     const profile = capabilityProfile(platform);
     const unavailable = Object.keys(profile.unavailableTools ?? {});
     const advertised = profile.tools().map(({ name }) => name);
-    assert.deepEqual(advertised, registry.filter((name) => !unavailable.includes(name)), platform);
+    assert.deepEqual(
+      advertised,
+      registry.filter((name) => !unavailable.includes(name)),
+      platform,
+    );
     assert.deepEqual(
       unavailable.filter((name) => !registry.includes(name)),
       [],
@@ -118,10 +122,15 @@ test('platform exclusions and overrides stay consistent with the advertised cata
   for (const name of Object.keys(firefox.unavailableTools)) assert.equal(advertised.has(name), false, name);
   for (const name of Object.keys(firefox.toolOverrides)) assert.equal(advertised.has(name), true, name);
   const batchNames = (platform) => {
-    const tool = capabilityProfile(platform).tools().find(({ name }) => name === 'browser_batch');
+    const tool = capabilityProfile(platform)
+      .tools()
+      .find(({ name }) => name === 'browser_batch');
     return tool.inputSchema.properties.steps.items.properties.name.enum;
   };
-  assert.deepEqual(batchNames('firefox'), batchNames('chrome').filter((name) => advertised.has(name)));
+  assert.deepEqual(
+    batchNames('firefox'),
+    batchNames('chrome').filter((name) => advertised.has(name)),
+  );
 });
 
 test('MCP-only tools name registered tools', () => {
