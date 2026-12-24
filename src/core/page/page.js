@@ -17,7 +17,7 @@ export function operateOnDocument(operation) {
     '[role=menuitem], [role=menuitemcheckbox], [role=switch], [role=listbox], [role=option], [role=tab], [role=textbox]',
   ].join(', ');
   const documentRoot = document.body ?? document.documentElement;
-  // The debugger tags the input a page control's file chooser opened so this document can claim it.
+  // The debugger tags the input that a page control's file chooser belongs to.
   const chooserAttribute = 'data-ainsep-file-chooser';
   // A page tree read gives references to the elements that the action tools can target.
   const treeActionable = 'a[href], area[href], button, input:not([type=hidden]), textarea, select, summary, [contenteditable=true], [contenteditable=""], [contenteditable=plaintext-only], [draggable=true], [tabindex]:not([tabindex="-1"]), [onclick], [role~="button"], [role~="link"], [role~="checkbox"], [role~="radio"], [role~="menuitem"], [role~="menuitemcheckbox"], [role~="menuitemradio"], [role~="switch"], [role~="listbox"], [role~="option"], [role~="tab"], [role~="textbox"], [role~="searchbox"], [role~="combobox"], [role~="slider"], [role~="spinbutton"], [role~="treeitem"]';
@@ -1026,12 +1026,7 @@ export function operateOnDocument(operation) {
     const clickGesture = !forAct && ['click', 'double', 'right'].includes(operation.action);
     const error = pointerError(entry.el, info, { forAct, clickGesture });
     if (error) return { error };
-    watchPointerChooser();
     return resolvePointer(entry.el, { info, signature, forAct, clickGesture });
-  }
-
-  function watchPointerChooser() {
-    if (operation.chooser && operation.kind === 'pointer-point') watchChooserInputs();
   }
 
   function resolvePointer(el, { info, signature, forAct, clickGesture }) {
@@ -1630,19 +1625,13 @@ export function operateOnDocument(operation) {
   }
 
   function validateUpload(el) {
-    if (operation.action !== 'upload') return;
-    // A chooser request is validated against the input the chooser opens, not the control that opens it.
-    if (operation.chooser && operation.kind !== 'upload-chooser') return;
-    const targetError = uploadTargetError(el);
-    if (targetError) return targetError;
-    if (el.accept.trim() && rejectsUploadType(el)) return 'The form does not accept one of the selected file types.';
-  }
-
-  function uploadTargetError(el) {
+    // A chooser request names the control. Its files are validated against the input that the chooser belongs to.
+    if (operation.action !== 'upload' || operation.chooser) return;
     if (!(el instanceof HTMLInputElement) || el.type !== 'file'
       || !operation.files?.length || (operation.files.length > 1 && !el.multiple)) {
       return 'Choose a file input that accepts this number of files.';
     }
+    if (el.accept.trim() && rejectsUploadType(el)) return 'The form does not accept one of the selected file types.';
   }
 
   function rejectsUploadType(el) {
@@ -1908,69 +1897,22 @@ export function operateOnDocument(operation) {
   }
 
   function chooserUpload() {
-    const el = chooserTarget(operation.chooserToken);
-    // A second chooser or a replacement document must not receive the approved files.
-    if (!el) return { error: 'The file chooser target changed. Try again.' };
+    const el = chooserTarget();
+    // The chooser belongs to another document, or to an input that the page never inserted.
+    if (!el) return { unclaimed: true };
+    // The adapter inserted this input only so that this operation could reach it.
+    if (operation.detached) el.remove();
     const error = validateUpload(el);
     if (error) return { error };
     return uploadFiles(el);
   }
 
-  function watchChooserInputs() {
-    if (globalThis.__ainsepChooser) return;
-    const records = [];
-    const observer = new MutationObserver((batch) => records.push(...batch));
-    // Keep old values: a mutation record has no new value, so a moved token must still name its first input.
-    const options = { subtree: true, attributes: true, attributeFilter: [chooserAttribute], attributeOldValue: true };
-    observer.observe(documentRoot, options);
-    // Shadow roots are separate mutation scopes, so watch the ones that exist when the click starts.
+  function chooserTarget() {
     for (const { node } of walkTree(documentRoot, true)) {
-      const shadow = elementShadow(node);
-      if (shadow) observer.observe(shadow, options);
-    }
-    globalThis.__ainsepChooser = { records, observer };
-  }
-
-  function takeChooserWatch() {
-    const watcher = globalThis.__ainsepChooser;
-    if (!watcher) return;
-    watcher.records.push(...watcher.observer.takeRecords());
-    watcher.observer.disconnect();
-    delete globalThis.__ainsepChooser;
-    return watcher.records;
-  }
-
-  function firstTokenTarget(records, token) {
-    // A record has no new value, so replay backwards to give each one the value it left behind.
-    const after = new Map();
-    const values = [];
-    for (let index = records.length - 1; index >= 0; index--) {
-      const record = records[index];
-      values[index] = after.has(record.target) ? after.get(record.target) : record.target.getAttribute(chooserAttribute);
-      after.set(record.target, record.oldValue);
-    }
-    const index = records.findIndex((record, at) => record.oldValue !== token && values[at] === token);
-    return index < 0 ? undefined : records[index].target;
-  }
-
-  function clearChooserToken(token) {
-    const matches = [];
-    for (const { node } of walkTree(documentRoot, true)) {
-      if (node.nodeType !== 1 || node.getAttribute(chooserAttribute) !== token) continue;
-      matches.push(node);
+      if (node.nodeType !== 1 || node.getAttribute(chooserAttribute) !== operation.chooserToken) continue;
       node.removeAttribute(chooserAttribute);
+      return node;
     }
-    return matches;
-  }
-
-  function chooserTarget(token) {
-    if (typeof token !== 'string' || !token) return;
-    const records = takeChooserWatch();
-    // The first observed recipient wins even if the page moved the token afterwards.
-    const claimed = records && firstTokenTarget(records, token);
-    const matches = clearChooserToken(token);
-    const el = claimed ?? (matches.length === 1 ? matches[0] : undefined);
-    return el?.isConnected ? el : undefined;
   }
 
   function treeCompact(text) {

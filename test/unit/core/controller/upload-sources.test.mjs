@@ -151,6 +151,8 @@ test('a chooser upload clicks the approved control and files the input its choos
   const setFiles = rest.at(-1);
   assert.equal(setFiles.kind, 'upload-chooser');
   assert.equal(setFiles.chooserToken, 'chooser-token');
+  assert.equal(setFiles.detached, false);
+  assert.equal(request.embedded, false);
   assert.deepEqual(setFiles.files, staged, 'the chooser input receives the approved bytes');
   assert.equal(typeof request.check, 'function');
 });
@@ -210,6 +212,16 @@ test('a chooser upload in a shared frame maps its point through the parent docum
     'map the frame point onto the shared parent document',
   );
   assert.equal(geometry.length, 2, 'frame sharing checks do not add geometry probes');
+});
+
+test('a dialog during a chooser click is returned without claiming that files were attached', async (t) => {
+  const staged = [{ name: 'notes.txt', mimeType: 'text/plain', data: 'Zml4dHVyZQ==' }];
+  const nativeInput = { upload: async () => ({ dispatched: 'queued', requiresDialog: true }) };
+  const { upload, approve, panel } = await uploadFixture(t, { nativeInput }, chooserPage);
+  const uploading = upload({ paths: ['/files/notes.txt'], chooser: true }, staged);
+  await approve();
+  assert.deepEqual(await uploading, { tabId, action: 'upload', dispatched: 'queued', requiresDialog: true });
+  assert.doesNotMatch(JSON.stringify(panel().activity), /Attached files/);
 });
 
 test('a chooser upload needs the native chooser port before asking', async (t) => {

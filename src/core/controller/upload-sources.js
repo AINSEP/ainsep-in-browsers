@@ -29,20 +29,22 @@ export async function chooserUpload(context, owner, { tabId, ref, entry, target,
   const result = await nativeInput.upload({
     tabId,
     origin: entry.origin,
+    embedded: Boolean(frame),
     signal: documentLifetime(scope, signal),
     check: frame ? () => frame.check(true) : scope.check,
     start: (reveal) => chooserPoint(context, { tabId, ref, entry, target, frame, reveal }),
-    setFiles: ({ token }) =>
+    setFiles: ({ token, detached = false }) =>
       browser.runInPage(tabId, entry.documentId, {
         origin: entry.origin,
         action: 'upload',
         kind: 'upload-chooser',
         chooserToken: token,
+        detached,
         files,
       }),
     dialogOpening: pointerDialogOpening(dialogs, tabId),
   });
-  record(context, `Attached files through a page control on ${entry.origin}.`);
+  if (!result.requiresDialog) record(context, `Attached files through a page control on ${entry.origin}.`);
   return { tabId, action: 'upload', ...result };
 }
 
@@ -57,7 +59,6 @@ async function chooserPoint(context, { tabId, ref, entry, target, frame, reveal 
     reveal,
     frameLocal: Boolean(frame),
     forAct: true,
-    chooser: true,
   });
   return frame ? mapPoint(context, frame, local) : local;
 }

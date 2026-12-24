@@ -77,37 +77,36 @@ async function stageChooserFile({ panel, fixture, mcp }, tabId) {
   return { ...file, id: files[0].id };
 }
 
-async function readChooser(page, selector) {
-  return page.evaluate(`(async () => {
-    const field = document.querySelector(${JSON.stringify(selector)});
-    const [file] = field.files;
-    const output = field.closest('p').querySelector('output');
-    return { count: field.files.length, name: file?.name, text: file && await file.text(),
-      output: output.textContent, input: output.dataset.input, change: output.dataset.change };
-  })()`);
+async function checkChooserControl({ mcp, page, waitFor }, { args, output, file, connected }) {
+  await assertOutcome(mcp, { name: 'browser_upload', args }, async () => {
+    const read = () =>
+      page.evaluate(`(() => {
+        const output = document.querySelector(${JSON.stringify(output)});
+        return { text: output.textContent, ...output.dataset };
+      })()`);
+    await waitFor(async () => (await read()).text !== 'none', 'the page to read the chosen file');
+    assert.deepEqual(await read(), {
+      text: `${file.name}:${file.text}`,
+      input: 'yes',
+      change: 'yes',
+      connected: String(connected),
+    });
+  });
 }
 
 async function checkChooserUpload(session, { tabId, page }) {
-  const { browser, mcp } = session;
+  const { browser, mcp, waitFor } = session;
   const file = await stageChooserFile(session, tabId);
   const frame = await mainFrame(session, tabId);
-  const args = { tabId, ref: elementRef(frame, 'Fixture chooser'), fileIds: [file.id], chooser: true };
+  const argsFor = (label) => ({ tabId, ref: elementRef(frame, label), fileIds: [file.id], chooser: true });
   if (browser !== 'chrome') {
-    assertToolError(await mcp.callRaw('browser_upload', args), chooserUnavailable);
+    assertToolError(await mcp.callRaw('browser_upload', argsFor('Fixture chooser')), chooserUnavailable);
     return;
   }
-  await assertOutcome(mcp, { name: 'browser_upload', args }, async () => {
-    assert.deepEqual(await readChooser(page, '#chooser-input'), {
-      count: 1,
-      name: file.name,
-      text: file.text,
-      output: file.name,
-      input: 'yes',
-      change: 'yes',
-    });
-    const other = await readChooser(page, '#other-input');
-    assert.equal(other.count, 0, 'a different chooser kept its input empty');
-  });
+  const hidden = { args: argsFor('Fixture chooser'), output: '#chosen', file, connected: true };
+  await checkChooserControl({ mcp, page, waitFor }, hidden);
+  const detached = { args: argsFor('Detached chooser'), output: '#chosen-detached', file, connected: false };
+  await checkChooserControl({ mcp, page, waitFor }, detached);
 }
 
 export const coverageFiles = {
