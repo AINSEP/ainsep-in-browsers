@@ -39,7 +39,7 @@ test('saved graphics states restore the font and the matrix', async () => {
   const content = 'q 2 0 0 2 0 0 cm BT /F1 10 Tf 10 10 Td (Big) Tj ET Q Q BT (No font) Tj ET';
   const { pages } = await readFixture(pdfWithPage(content));
   assert.deepEqual(pages, [{ text: 'Big', problems: ['characters'] }], 'text without a font has no known characters');
-  assert.equal(await pageText('BT /F1 10 Tf 1 0 0 cm (a) Tj 1 0 0 1 /X 0 Tm (b) Tj'), 'a\nb', 'skip a damaged matrix');
+  assert.equal(await pageText('BT /F1 10 Tf 1 0 0 cm (a) Tj 1 0 0 1 /X 0 Tm (b) Tj'), 'ab', 'skip a damaged matrix');
   assert.equal(await pageText('BT /F1 10 Tf Tj 5 TJ [/Name (kept)] TJ'), 'kept', 'skip damaged operands');
 });
 

@@ -15,12 +15,13 @@ const special = "¡¢£⁄¥ƒ§¤'“«‹›ﬁﬂ�–†‡·�¶•‚„
 const twoByteEncoding = /^\/(?:Identity|Uni\w+-UCS2)-[HV]$/;
 
 /** Prepares a font. Its `read` splits a PDF string into characters. Their text is undefined if the file does not tell it. */
-export async function openFont(file, font) {
+export async function openFont(file, value) {
+  const font = value instanceof Map ? value : new Map(); // A damaged file can lack a font. Its text is unknown.
   const composite = file.get(font, '/Subtype') === '/Type0';
-  const texts = readUnicodeMap(await file.content(font?.get('/ToUnicode')), file.work);
+  const texts = readUnicodeMap(await file.content(font.get('/ToUnicode')), file.work);
   const text = composite ? compositeText(file, font, texts) : simpleText(file, font, texts);
   const width = composite ? compositeWidth(file, font) : simpleWidth(file, font);
-  const scale = file.list(font?.get('/FontMatrix'))[0] ?? usualScale;
+  const scale = file.list(font.get('/FontMatrix'))[0] ?? usualScale;
   const size = composite ? 2 : 1; // Bytes for each character.
   function* read(bytes) {
     for (let at = 0; at < bytes.length; at += size) {
@@ -118,7 +119,7 @@ const hasOwnNames = (file, font) => file.get(font, '/Subtype') === '/Type3';
 
 // The codes of these fonts mean something only inside the font: symbols, or letters in an order of their own.
 function hasOwnCodes(file, font, base) {
-  if (!(font instanceof Map) || hasOwnNames(file, font)) return true;
+  if (!font.size || hasOwnNames(file, font)) return true;
   if (base) return false;
   const symbolic = file.get(file.get(font, '/FontDescriptor'), '/Flags') & 4; // The bit for a font with its own codes.
   return Boolean(symbolic) || /Symbol|Dingbats/.test(file.get(font, '/BaseFont')); // Two standard fonts hold symbols.
@@ -148,7 +149,7 @@ function differences(values) {
 
 function simpleWidth(file, font) {
   const first = file.get(font, '/FirstChar') ?? 0;
-  const widths = file.list(font?.get('/Widths'));
+  const widths = file.list(font.get('/Widths'));
   const missing = file.get(file.get(font, '/FontDescriptor'), '/MissingWidth') || usualWidth;
   return (character) => widths[character - first] ?? missing;
 }
