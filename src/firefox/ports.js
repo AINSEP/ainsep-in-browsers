@@ -47,6 +47,11 @@ export function createFirefoxPorts(api, options = {}) {
     get files() {
       return (files ??= createFirefoxExports(api, { ...options, getFrames: shared.browser.frames }));
     },
+    // The background page has the clipboard permissions, so it needs no focus or user gesture.
+    clipboard: {
+      read: () => options.clipboard.readText(),
+      write: (text) => options.clipboard.writeText(text),
+    },
     devtools: createDevtools(api, shared.browser.frames),
     diagnostics: (scope) => collectDiagnostics(api, { ...scope, getFrames: shared.browser.frames }),
     nativeInput: createSyntheticInput(api),

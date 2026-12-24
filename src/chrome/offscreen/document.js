@@ -14,8 +14,8 @@ export function createOffscreenDocument(api) {
         if (!contexts.length) {
           await api.offscreen.createDocument({
             url: offscreenPage,
-            reasons: ['BLOBS'],
-            justification: 'Encode masked clips and prepare temporary local file URLs.',
+            reasons: ['BLOBS', 'CLIPBOARD'],
+            justification: 'Encode masked clips, prepare temporary local file URLs and use the clipboard.',
           });
         }
       })().finally(() => {

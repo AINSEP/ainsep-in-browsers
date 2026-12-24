@@ -25,6 +25,7 @@ import { backgroundSidebar } from './background-sidebar.mjs';
 import { browserSwitch } from './browser-switch.mjs';
 import { blankFrames } from './blank-frames.mjs';
 import { captureGeometry } from './capture-geometry.mjs';
+import { clipboard } from './clipboard.mjs';
 import { crossSiteNavigation } from './cross-site-navigation.mjs';
 import { failedNavigation } from './failed-navigation.mjs';
 import { leavePrompt } from './leave-prompt.mjs';
@@ -65,6 +66,7 @@ export const scenarios = [
   selectors,
   repeatedRecords,
   richText,
+  clipboard,
   pauseTask,
   networkDetails,
   backgroundSidebar,

@@ -38,6 +38,7 @@ const required = {
     'resizeWindow',
   ],
   files: ['download', 'readDownload', 'watchStartedDownload'],
+  clipboard: ['read', 'write'],
   nativeChannel: ['connect'],
   panelChannel: ['connect'],
   alarms: ['create', 'get', 'clear'],
@@ -265,12 +266,13 @@ const toolNames = [
   'browser_keyboard',
   'browser_mouse',
   'browser_read_page',
+  'browser_clipboard',
 ];
 const exclusions = { chrome: [], firefox: ['browser_dialog', 'browser_record'] };
 
 for (const [name, label, buildPorts, toolCount] of [
-  ['chrome', 'AINSEP in Chrome', createChromePorts, 50],
-  ['firefox', 'AINSEP in Firefox', createFirefoxPorts, 48],
+  ['chrome', 'AINSEP in Chrome', createChromePorts, 51],
+  ['firefox', 'AINSEP in Firefox', createFirefoxPorts, 49],
 ]) {
   test(`${label} exposes the required ports and exactly its advertised browser capabilities`, () => {
     const { api } = fakeApi(name);

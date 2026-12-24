@@ -403,3 +403,16 @@ test('artifact reads list without arguments or read one file with an optional fo
     message: 'Invalid fileId.',
   });
 });
+
+test('clipboard calls read pages of text or write only text', () => {
+  const read = { action: 'read', offset: 0, maxChars: 1000 };
+  assert.equal(validateCall('browser_clipboard', read), read);
+  const write = { action: 'write', text: 'New text' };
+  assert.equal(validateCall('browser_clipboard', write), write);
+  assert.throws(() => validateCall('browser_clipboard', { action: 'read', text: 'New text' }), {
+    message: 'Read the clipboard without text.',
+  });
+  for (const args of [{ action: 'write' }, { ...write, offset: 0 }]) {
+    assert.throws(() => validateCall('browser_clipboard', args), { message: 'Write the clipboard with only text.' });
+  }
+});
