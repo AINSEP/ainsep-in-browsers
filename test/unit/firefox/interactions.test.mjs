@@ -356,7 +356,7 @@ test('paced text sends one synthetic step per character with a delay between the
   );
   assert.match(
     receipt.observed,
-    /^Firefox dispatched synthetic keyboard events for 2 approved characters\. The events are synthetic/,
+    /^Firefox typed 1 character as key events and inserted 1 that the key layout does not have\. The events are synthetic/,
   );
   assert.equal(calls[0].operation.kind, 'keys');
   assert.equal(calls[0].operation.presses[0].key, 'a');
@@ -438,6 +438,7 @@ test('typed uppercase and shifted punctuation hold Shift in the synthetic press'
 test('paced text reports refused insertions and mid-sequence platform failures', async () => {
   const refused = fixture([{ target: {}, inserted: false, emulated: [] }]);
   const receipt = await refused.input.typeText({ tabId, check, text: 'é' });
+  assert.equal(receipt.dispatched, false, 'nothing reached the page');
   assert.equal(receipt.insertedCharacters, 0);
   assert.equal(receipt.typedCharacters, 0);
 

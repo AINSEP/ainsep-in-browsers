@@ -19,15 +19,8 @@ test('key sequences parse names, characters and modifiers in a fixed modifier or
 test('text steps press layout characters and leave the rest for insertion', () => {
   const steps = textSteps('aA!é\n ');
   assert.deepEqual(
-    steps.map(({ press, insert }) => [press.key, press.modifiers, insert]),
-    [
-      ['a', [], undefined],
-      ['A', ['Shift'], undefined],
-      ['!', ['Shift'], undefined],
-      ['é', [], 'é'],
-      ['\n', [], '\n'],
-      [' ', [], undefined],
-    ],
+    steps.map(({ press, insert }) => (press ? [press.key, press.modifiers] : insert)),
+    [['a', []], ['A', ['Shift']], ['!', ['Shift']], 'é', '\n', [' ', []]],
   );
   assert.deepEqual(pressedKey(steps[0].press), { key: 'a', code: 'KeyA', keyCode: 65, text: 'a' });
   assert.deepEqual(pressedKey(steps[1].press), { key: 'A', code: 'KeyA', keyCode: 65, text: 'A' });

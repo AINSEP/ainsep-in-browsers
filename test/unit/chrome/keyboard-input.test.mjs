@@ -362,7 +362,7 @@ test('paced text types each character as its own key event', async (t) => {
     dispatched: true,
     typedCharacters: 2,
     insertedCharacters: 0,
-    observed: 'Chrome typed 2 approved characters as key events. Check the page for its result.',
+    observed: 'Chrome typed 2 characters as key events. Check the page for its result.',
   });
 });
 
@@ -371,7 +371,7 @@ test('characters without a key layout are inserted at the caret instead', async 
   const receipt = await typeText({ text: 'aé', pacing: 0 });
   assert.equal(receipt.typedCharacters, 1);
   assert.equal(receipt.insertedCharacters, 1);
-  assert.match(receipt.observed, /inserted 1 without a key layout/);
+  assert.match(receipt.observed, /typed 1 character as key events and inserted 1 that the key layout does not have/);
   assert.deepEqual(
     events.filter(({ method }) => method === 'Input.insertText'),
     [{ method: 'Input.insertText', params: { text: 'é' } }],
@@ -402,6 +402,40 @@ test('paced text rechecks focus before each character and reports a partial resu
     }),
     /Focus a writable text field/,
   );
+});
+
+test('a Shift handler that moves focus to a sensitive field stops the shifted character', async () => {
+  let focus = 'text';
+  const { events, typeText } = fixture({
+    onCommand: ({ key: name }) => {
+      if (name === 'Shift') focus = 'password';
+    },
+  });
+  const verify = async () => {
+    if (focus === 'password') throw new Error('Complete this sensitive action manually.');
+  };
+  const receipt = await typeText({ text: 'A', verify });
+  assert.equal(receipt.dispatched, 'unknown');
+  assert.equal(receipt.error, 'Complete this sensitive action manually.');
+  assert.deepEqual(
+    keyEvents(events).map(({ type, key: name }) => [type, name]),
+    [
+      ['rawKeyDown', 'Shift'],
+      ['keyUp', 'Shift'],
+    ],
+    'the character is not sent and Shift is released',
+  );
+});
+
+test('an inserted character needs a writable field, like unpaced text', async () => {
+  const { events, typeText } = fixture();
+  const verify = async (press) => {
+    if (!press) throw new Error('Focus a writable text field before inserting text.');
+  };
+  const receipt = await typeText({ text: 'aé', verify });
+  assert.equal(receipt.completedCharacters, 1);
+  assert.equal(receipt.error, 'Focus a writable text field before inserting text.');
+  assert.ok(!events.some(({ method }) => method === 'Input.insertText'));
 });
 
 test('cancelling during a pacing pause sends no further characters', async (t) => {

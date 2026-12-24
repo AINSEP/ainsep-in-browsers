@@ -100,16 +100,28 @@ export function* repeatSequence(sequence, repeat) {
   for (let index = 0; index < repeat; index++) yield* sequence;
 }
 
-// Printable text becomes one press per character. Control characters and characters outside the
-// US layout have no key entry, so the caller inserts them instead of pressing a key.
+// Text becomes one press per character. A control character or one outside the US layout has no key
+// entry, so its step names the text to insert instead of a key press.
 export function textSteps(text) {
   return [...text].map((character) => {
     const entry = characters.get(character) ?? (character === ' ' ? namedKeys.get('space') : undefined);
+    if (!entry) return { insert: character };
     // Uppercase letters and shifted punctuation only produce their character while Shift is held.
-    const modifiers = entry?.shifted === character ? ['Shift'] : [];
-    const press = { key: character, modifiers, printable: true, ...(entry && { entry }) };
-    return { press, insert: entry ? undefined : character };
+    const modifiers = entry.shifted === character ? ['Shift'] : [];
+    return { press: { key: character, modifiers, printable: true, entry } };
   });
+}
+
+export async function* pacedSteps(steps, pacing, signal) {
+  for (const [index, step] of steps.entries()) {
+    if (index > 0) await pause(pacing, signal);
+    yield step;
+  }
+}
+
+export function typedSummary(typed, inserted) {
+  const keyed = `typed ${typed} character${typed === 1 ? '' : 's'} as key events`;
+  return inserted ? `${keyed} and inserted ${inserted} that the key layout does not have` : keyed;
 }
 
 // Pacing waits between characters and gives up as soon as the call is cancelled.
