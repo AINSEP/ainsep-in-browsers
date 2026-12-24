@@ -2559,9 +2559,11 @@ export function operateOnDocument(operation) {
 
   // Reads the open popup. With a patience it first waits for a view that differs from the last one.
   async function readPicker(state) {
-    if (operation.anywhere) state.known.clear();
+    // Plain list items stay out, because any page has many of them.
+    if (operation.anywhere) state.known = new Set([...state.known].filter((item) => item.matches(`li:not(${pickerOptions})`)));
+    const end = performance.now() + operation.patience;
     let view = pickerView(state);
-    for (let waited = 0; JSON.stringify(view) === state.last && waited < operation.patience; waited += pickerPollMs) {
+    while (JSON.stringify(view) === state.last && performance.now() < end) {
       await pickerPause(pickerPollMs);
       view = pickerView(state);
     }
@@ -2631,6 +2633,8 @@ export function operateOnDocument(operation) {
     const before = area.scrollTop;
     if (operation.restart) area.scrollTop = 0;
     else area.scrollTop += area.clientHeight * 0.8; // Keep some options in view so none are skipped.
+    // A background tab sends no scroll events, and the list draws its next options on one.
+    if (document.hidden) area.dispatchEvent(new Event('scroll'));
     return { moved: area.scrollTop !== before };
   }
 
@@ -2655,6 +2659,7 @@ export function operateOnDocument(operation) {
       const before = el.getAttribute('aria-valuenow');
       if (!el.isConnected || !hasFocus(el)) return { set: false };
       pickerKey(el, reading() > operation.value ? 'ArrowDown' : 'ArrowUp');
+      await undefined; // Most fields answer before the next task, which a background tab delays.
       // The field answers within a frame or two. Ten short waits are enough for a slow one.
       for (let wait = 0; wait < 10 && el.getAttribute('aria-valuenow') === before; wait++) await pickerPause(pickerPollMs / 5);
       const left = Math.abs(reading() - operation.value);
@@ -2668,13 +2673,14 @@ export function operateOnDocument(operation) {
   async function checkPicked(state) {
     const { el, pressed } = state;
     const chosen = () => pressed?.isConnected && Boolean(pressed.closest(pickerChosen));
-    for (let waited = 0; waited < operation.patience && fieldText(el) === state.text && !chosen(); waited += pickerPollMs) {
-      await pickerPause(pickerPollMs);
-    }
+    const end = performance.now() + operation.patience;
+    while (performance.now() < end && fieldText(el) === state.text && !chosen()) await pickerPause(pickerPollMs);
     const open = pickerOpen(state);
     // Some widgets show the choice next to a search field, which itself becomes empty.
     const around = el.parentElement?.parentElement ?? el;
-    return { text: fieldText(el), chosen: Boolean(chosen()), open, around: open ? '' : clean(labelText(around)) };
+    // The text of a control that holds the whole list or calendar names every choice.
+    const text = pressed && containsComposed(el, pressed) ? '' : fieldText(el);
+    return { text, chosen: Boolean(chosen()), open, around: open ? '' : clean(labelText(around)) };
   }
 
   function pickerOpen(state) {

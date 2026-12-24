@@ -4,6 +4,7 @@ import { clickOutcome, watchActivation } from './click-downloads.js';
 import { ask } from './approvals.js';
 import { forgetLoadFailure } from './load-failures.js';
 import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
+import { pickFromControl } from './pick.js';
 import { getShared, record, release, tabChanged } from './sessions.js';
 import { shareLoadedTab, unsharedTabReceipt } from './sites.js';
 import { chooserUpload, uploadFiles } from './upload-sources.js';
@@ -44,7 +45,7 @@ export async function act(context, owner, toolCall) {
     signal?.throwIfAborted();
   }
   assertNoObservedDialog(dialogs, tabId);
-  const result = await dispatchAction(context, {
+  const outcome = await dispatchAction(context, {
     tabId,
     entry,
     action,
@@ -52,6 +53,7 @@ export async function act(context, owner, toolCall) {
     signal,
     request: { ...request, kind: 'act', signature: target.signature, text: args.text, files, requireLocalPoint },
   });
+  const result = outcome.picker ? await pickFromControl(context, owner, { tabId, entry, args, signal }) : outcome;
   if (result.dispatched !== 'unknown') recordAction(context, { tabId, action, entry, target, url, args, result });
   return { tabId, action, ...result };
 }
@@ -107,6 +109,7 @@ function actionRequest({ entry, action, files }, ref, args) {
     key: args.key,
     checked: args.checked,
     ...(args.labels && { labels: args.labels }),
+    ...(args.date && { date: args.date }),
     ...(args.chooser && { chooser: true }),
     ...(args.drop && { drop: true }),
     ...(files && { files: files.map(({ name, mimeType }) => ({ name, mimeType })) }),
@@ -152,7 +155,7 @@ function describeAction({ action, files }, target, args) {
   }[action]();
 }
 
-function describeSelection({ label, labels = [label] }, element) {
+function describeSelection({ date, label = date, labels = [label] }, element) {
   if (!labels.length) return `Clear the selection in ${element}`;
   return `Select ${labels.map((name) => `“${name}”`).join(', ')} in ${element}`;
 }
@@ -168,9 +171,9 @@ function raceDialog(dispatch, opening) {
   ]);
 }
 
-// Saved workflows replay an upload against a file input and a selection by one label, so they cannot repeat a drop or a set.
-function replayable(action, { drop, labels }) {
-  return !drop && !labels && !['press', 'check'].includes(action);
+// Saved workflows replay an upload against a file input and a selection by one label, so they cannot repeat a drop, a set or a date.
+function replayable(action, { drop, labels, date }) {
+  return !drop && !labels && !date && !['press', 'check'].includes(action);
 }
 
 function recordAction(context, { tabId, action, entry, target, url, args, result }) {
