@@ -436,6 +436,22 @@ const pages = new Map([
   <iframe id="blank" title="Blank frame"></iframe>
   <iframe title="Hidden frame" style="display:none" srcdoc="<p>Text nobody sees</p>"></iframe>`,
   ],
+  // The last two frames cover a frame that its page fills later and one that is closed to its page.
+  [
+    '/blank-frames',
+    `<title>AINSEP blank frame fixture</title>
+  <iframe id="written" title="Written form"
+    srcdoc="<label>Written name <input id=name></label><button onclick='this.textContent=&quot;Form sent&quot;'>Send written form</button>"></iframe>
+  <iframe id="editor" title="Editor frame"></iframe>
+  <iframe id="sandboxed" title="Sandboxed frame" sandbox="allow-scripts"
+    srcdoc="<button onclick='this.textContent=&quot;Sandbox answered&quot;'>Ask the sandbox</button>"></iframe>
+  <script>
+    const written = document.querySelector('#editor').contentDocument;
+    written.open();
+    written.write('<body contenteditable="true" role="textbox" aria-label="Frame editor"><br></body>');
+    written.close();
+  </script>`,
+  ],
   ['/split-frame', '<p>Payment <b>accepted</b></p>'],
   ['/wait-destination', '<title>AINSEP destination fixture</title><button id="arrived">Arrived</button>'],
   [

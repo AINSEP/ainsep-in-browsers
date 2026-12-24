@@ -1,13 +1,72 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { allowedFrame, observationTargets } from '../../../../src/core/controller/scopes.js';
-import { controllerFixture, origin, otherOrigin, owner, tabId } from './fixture.mjs';
+import { childTarget, observationTargets } from '../../../../src/core/controller/scopes.js';
+import { childRef, controllerFixture, origin, otherOrigin, owner, tabId } from './fixture.mjs';
 
-test('a tab share covers every active web frame', () => {
-  const child = { url: otherOrigin, documentLifecycle: 'active' };
-  assert.equal(allowedFrame(child), true, 'another site needs no share of its own');
-  assert.equal(allowedFrame({ ...child, url: 'about:blank' }), false, 'leave out frames without a web address');
-  assert.equal(allowedFrame({ ...child, documentLifecycle: 'cached' }), false, 'leave out inactive frames');
+test('a tab share covers every active web frame and the blank frames their pages write', () => {
+  const main = { documentId: 'root', origin };
+  const active = { documentLifecycle: 'active' };
+  const root = { ...active, frameId: 0, documentId: 'root', url: `${origin}/start` };
+  const inside = (frameId, url, parent = root) => ({
+    ...active,
+    frameId,
+    documentId: `frame ${frameId}`,
+    parentFrameId: parent.frameId,
+    url,
+  });
+  const other = inside(1, `${otherOrigin}/widget`);
+  const written = inside(3, 'about:srcdoc#top', other);
+  const frames = [root, other, inside(2, 'about:blank'), written, inside(4, `${origin}/nested`, written)];
+  frames.push(inside(5, `${origin}/frame`), { ...inside(6, otherOrigin), documentLifecycle: 'cached' });
+  frames.push(inside(7, 'data:text/plain,fixture'), { ...inside(8, otherOrigin), documentId: undefined });
+  const [, ...targets] = frames.map((frame) => childTarget(frames, frame, main));
+  assert.deepEqual(targets.slice(5), [undefined, undefined, undefined], 'leave out inactive and non-web documents');
+  assert.deepEqual(
+    targets.slice(0, 5).map(({ url, site, origin: reported, embedded }) => [url, site, reported, embedded]),
+    [
+      [`${otherOrigin}/widget`, otherOrigin, otherOrigin, true],
+      ['about:blank', origin, 'null', true],
+      ['about:srcdoc', otherOrigin, 'null', true],
+      [`${origin}/nested`, origin, origin, true],
+      [`${origin}/frame`, origin, origin, false],
+    ],
+  );
+});
+
+test('an agent reads and acts in a blank frame under the site that wrote it', async (t) => {
+  const { browser, child, state, call, approve } = await controllerFixture(t);
+  child.url = 'about:srcdoc';
+  const geometry = [];
+  const permissions = [];
+  const read = browser.runInPage;
+  browser.hasAccess = async (url) => permissions.push(url.origin) > 0;
+  browser.frameGeometry = async (_tab, documentId, operation) => {
+    geometry.push([documentId, operation.kind, operation.origin]);
+    return operation.kind === 'parent-index' ? { index: 0 } : { x: 11, y: 22 };
+  };
+  browser.runInPage = async (...request) => {
+    const [, documentId, operation] = request;
+    if (operation.kind === 'snapshot') return read(...request);
+    assert.deepEqual([documentId, operation.origin], ['child', 'null']);
+    if (operation.kind === 'inspect') return { label: 'Fixture', role: 'textbox', signature: 'fixture' };
+    if (operation.kind === 'pointer-point') return { x: 1, y: 2 };
+    return { dispatched: true, observed: 'Fixture' };
+  };
+  const { frames } = await call('browser_snapshot');
+  assert.deepEqual(
+    frames.map(({ url }) => url),
+    [`${origin}/start`, 'about:srcdoc'],
+  );
+  const typed = call('browser_type', { ref: childRef, text: 'Fixture' });
+  assert.equal((await approve()).origin, origin, 'the review names the site');
+  assert.equal((await typed).dispatched, true);
+  assert.deepEqual(geometry, [
+    ['child', 'parent-index', 'null'],
+    ['root', 'owner-point', origin],
+  ]);
+  assert.deepEqual([...new Set(permissions)], [origin]);
+  state.frames = [state.frames[0]];
+  await assert.rejects(call('browser_type', { ref: childRef, text: 'Fixture' }), /no longer active/);
 });
 
 test('document scopes reject inactive roots and frame scopes recheck navigation and access', async (t) => {
@@ -33,6 +92,9 @@ test('document scopes reject inactive roots and frame scopes recheck navigation 
   browser.frames = () => (++reads === 5 ? [{ ...child, url: 'https://navigated.test/' }, root] : read());
   await assert.rejects(verify(), /embedded document changed/, 'reject a leaf that changed origin between checks');
   browser.frames = read;
+  state.frames = [root, { ...child, parentDocumentId: 'replaced' }];
+  await assert.rejects(verify(), /embedded document changed/, 'reject a frame whose parent document is gone');
+  state.frames = [root, child];
   browser.hasAccess = async (url) => url.origin !== otherOrigin;
   await assert.rejects(verify(), /browser does not let AINSEP use this embedded document/, 'recheck site access');
 });
@@ -93,6 +155,7 @@ test('observation can synthesize the shared root when the browser returns no fra
       documentId: 'root',
       frameId: 0,
       origin: main.origin,
+      site: main.origin,
       url: main.href,
       embedded: false,
     },
