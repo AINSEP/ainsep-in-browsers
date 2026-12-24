@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { frameChain } from '../../../../src/core/frame-chain.js';
 import { frameGeometry } from '../../../../src/core/page/frame-geometry.js';
-import { operateOnDocument } from '../../../../src/core/page/page.js';
+import { pageEntry } from '../../../../src/core/page/operations.js';
 import { createInteractionDriver } from '../../../../src/chrome/interactions.js';
 import { observeVisualPointer } from '../../../../src/chrome/visual/visual-pointer.js';
 
@@ -304,7 +304,7 @@ function pageFixture(t, children, extra = {}) {
     __ainsepDocumentNodes: undefined,
     ...extra,
   });
-  return (kind, values) => operateOnDocument({ kind, origin, ...values });
+  return (kind, values) => pageEntry(kind)({ kind, origin, ...values });
 }
 
 const manualAction = 'Complete this action manually.';
@@ -1291,6 +1291,12 @@ test('page metrics report bounded resource groups and optional navigation timing
     resourceTypes: { script: 0, stylesheet: 0, image: 0, request: 0, frame: 0, other: 0 },
     sampledResources: 0, sampleLimited: false,
   }, 'uses the layout viewport and omits timing when navigation data is absent');
+  assert.match(operate('page-metrics', { origin: 'https://other.test' }).error, /different site/,
+    'rejects a document that changed site');
+  assert.match(operate('page-metrics', { origin: 'https://other.test', origins: ['https://elsewhere.test'] }).error,
+    /different site/, 'rejects a document outside the shared origin list');
+  assert.equal(operate('page-metrics', { origin: 'https://other.test', origins: [origin] }).readyState, 'complete',
+    'accepts the document through a shared origin list');
 });
 
 function scrollable(element, overflow) {

@@ -1,4 +1,5 @@
 import { BrowserToolError, toolFailures } from '../protocol/errors.js';
+import { watchStartedDownload } from './started-download.js';
 
 const maxFileBytes = 8 * 1024 * 1024;
 // A long session can save many large files. Keep the newest ones within both a byte and an entry budget.
@@ -370,6 +371,8 @@ export function createFileExports(
   { fetcher = fetch, setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout } = {},
 ) {
   const track = trackDownloads(downloads, { setTimer, clearTimer });
+  const withinDeadline = (finished, downloadId, signal) =>
+    withCompletionDeadline(finished, downloadId, { signal, setTimer, clearTimer });
 
   async function save(scope, { chunks, bytes }, { filename, mimeType, contentType = mimeType }) {
     if (!bytes) throw new Error('There were no bytes to save.');
@@ -393,11 +396,7 @@ export function createFileExports(
     );
     if (scope.startOnly) return { downloadId, started: true, ...reference };
     try {
-      const receipt = await withCompletionDeadline(finished, downloadId, {
-        signal: scope.signal,
-        setTimer,
-        clearTimer,
-      });
+      const receipt = await withinDeadline(finished, downloadId, scope.signal);
       return { ...receipt, ...reference };
     } catch (error) {
       scope.artifact?.failed(artifactId, error);
@@ -405,9 +404,15 @@ export function createFileExports(
     }
   }
 
+  function waitForFile(downloadId, signal) {
+    const completion = track(downloadId, async () => {});
+    return withinDeadline(finishDownload(downloadId, completion, downloads), downloadId, signal);
+  }
+
   return {
     save,
     download: (scope) => downloadFile(scope, { fetcher, verify, save }),
     readDownload: downloads.readDownload,
+    watchStartedDownload: (scope) => watchStartedDownload(downloads, scope, { waitForFile, setTimer, clearTimer }),
   };
 }

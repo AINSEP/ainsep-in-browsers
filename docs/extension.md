@@ -39,17 +39,17 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_find` | Find one element by CSS selector, rank controls by name, label, role, placeholder and nearby text, or search observation text with a regular expression |
 | `browser_element` | Read fixed metadata such as role, checked state or the path of a same-origin link |
 | `browser_wait` | Wait with a timeout for text, a ref or selector state, a URL change or match, a top-level commit, a tracked download or network idle |
-| `browser_click` | Click by snapshot reference or CSS selector. Optional native gestures are `click`, `double`, and `right`. A link click reports `navigated: true` and the destination URL if observed shortly after dispatch |
+| `browser_click` | Click by snapshot reference or CSS selector. Optional native gestures are `click`, `double`, and `right`. A click reports `navigated: true` with the committed destination URL, or `childTabId` for a tab the page opened, if observed shortly after dispatch. A download that the page starts promptly is reported under `download` with its completed path and size, or as uncertain with a `downloadId` for `browser_wait` |
 | `browser_type` | Replace the contents of a text field by reference or CSS selector |
-| `browser_press` | Send a supported key to a referenced element. Chrome can use trusted input for more keys |
+| `browser_press` | Send a supported key to a referenced element. Chrome can use trusted input for more keys. Enter and Space report a navigation, child tab or download as `browser_click` does |
 | `browser_hover` | Move the pointer to an element by reference or CSS selector |
 | `browser_drag` | Drag one visible element onto another |
 | `browser_check` | Set a checkbox or switch state |
 | `browser_scroll` | Scroll a viewport or the region around a referenced element |
 | `browser_history` | Reload or traverse browser history, including across origins. Use `{ "action": "list_tasks" }` to list saved sidebar tasks |
-| `browser_select` | Select a dropdown option |
-| `browser_fill_form` | Preflight and update referenced fields in order |
-| `browser_form_fill` | Set fields by ref or exact label, with per-field receipts for text, textarea, select, radio, checkbox, contenteditable, date, and range |
+| `browser_select` | Select a dropdown option by `label`, or the complete set for a multiple-choice list with `labels`, which takes option labels or values. The receipt lists the options that are `selected` after the page's input and change events. An empty set clears the list |
+| `browser_fill_form` | Preflight and update referenced fields in order. A select field takes `label` or `labels` as `browser_select` does |
+| `browser_form_fill` | Set fields by ref or exact label, with per-field receipts for text, textarea, select, radio, checkbox, contenteditable, date, and range. An array sets the complete selection of a multiple-choice list |
 | `browser_list_attachments` | List file IDs chosen by the user for the current tab |
 | `browser_upload` | Set files on a file input from sidebar attachments or artifact IDs, local paths on the companion computer, or a masked screenshot of the tab in Chrome. In Chrome, `chooser: true` clicks a visible control and uses the file chooser it opens for a hidden or dynamic input. `drop: true` drops the files on a drag-and-drop area |
 | `browser_screenshot` | Capture a masked viewport, region, visible element by reference or CSS selector, or stable full page. Regions and elements retain up to native resolution |

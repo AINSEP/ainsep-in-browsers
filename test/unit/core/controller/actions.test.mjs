@@ -3,13 +3,13 @@ import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { childRef, controllerFixture, origin, ref, owner, tabId } from './fixture.mjs';
 
-function actionPage(browser, t, role = 'textbox') {
+function actionPage(browser, t, { role = 'textbox', inspect = {} } = {}) {
   const original = browser.runInPage;
   const state = { response: { dispatched: true } };
   const execute = t.mock.fn(async (id, documentId, input) => {
     switch (input.kind) {
       case 'inspect':
-        return { role, label: 'Fixture', signature: 'fingerprint' };
+        return { role, label: 'Fixture', signature: 'fingerprint', ...inspect };
       case 'act':
         if (state.error) throw state.error;
         return state.response;
@@ -44,24 +44,27 @@ async function replaceGrantBeforeDispatch({ browser, share, controller, panel })
 
 test('DOM action review describes long text, select, press and an unchecked box accurately', async (t) => {
   const changes = [];
-  const { browser, call, approve, tab, root } = await controllerFixture(
+  const { browser, call, approve, tab, root, finishReceipt } = await controllerFixture(
     t,
     {},
     {
       onOperation: (entry) => changes.push(entry),
     },
   );
-  actionPage(browser, t);
+  const { execute } = actionPage(browser, t);
   await call('browser_snapshot');
   const actions = [
     ['browser_type', { text: 'a'.repeat(181) }, `Replace text in textbox “Fixture” with “${'a'.repeat(180)}…”`],
     ['browser_select', { label: 'Basic' }, 'Select “Basic” in textbox “Fixture”'],
+    ['browser_select', { labels: ['North', 'South'] }, 'Select “North”, “South” in textbox “Fixture”'],
+    ['browser_select', { labels: [] }, 'Clear the selection in textbox “Fixture”'],
     ['browser_press', { key: 'Enter' }, 'Press Enter on textbox “Fixture”'],
     ['browser_check', { checked: false }, 'Uncheck textbox “Fixture”'],
   ];
   for (const [name, input, description] of actions) {
     const pending = call(name, { ref, ...input });
     assert.equal((await approve()).description, description, 'describe the exact approved operation');
+    await finishReceipt();
     assert.equal((await pending).dispatched, true, 'dispatch the confirmed action');
   }
   assert.deepEqual(
@@ -69,11 +72,23 @@ test('DOM action review describes long text, select, press and an unchecked box 
     ['type', 'select'],
     'record only replayable operations',
   );
+  const sets = execute.mock.calls.map(({ arguments: [, , input] }) => input).filter(({ labels }) => labels);
+  assert.deepEqual(
+    sets.map(({ kind, labels }) => [kind, labels]),
+    [
+      ['inspect', ['North', 'South']],
+      ['act', ['North', 'South']],
+      ['inspect', []],
+      ['act', []],
+    ],
+    'send the whole requested set to the check and to the action',
+  );
   for (const suffix of ['?private=1', '#private']) {
     tab.url = origin + '/start' + suffix;
     root.url = tab.url;
     const pending = call('browser_click', { ref });
     await approve();
+    await finishReceipt();
     await pending;
   }
   assert.equal(changes.length, 2, 'omit actions on pages with private URL components');
@@ -81,7 +96,7 @@ test('DOM action review describes long text, select, press and an unchecked box 
 
 test('a hash change reported only by tabChanged completes a link click receipt', async (t) => {
   const { browser, call, approve, controller, tab, timers } = await controllerFixture(t);
-  actionPage(browser, t, 'link');
+  actionPage(browser, t, { role: 'link' });
   await call('browser_snapshot');
   const pending = call('browser_click', { ref });
   await approve();
@@ -93,6 +108,67 @@ test('a hash change reported only by tabChanged completes a link click receipt',
   const receipt = await pending;
   assert.equal(receipt.navigated, true);
   assert.equal(receipt.url, initial, 'keep the fragment out of the receipt');
+});
+
+test('a pushState change completes a click receipt while the browser reports the tab as loading', async (t) => {
+  const { browser, call, approve, controller, tab } = await controllerFixture(t);
+  actionPage(browser, t, { role: 'button' });
+  await call('browser_snapshot');
+  const pending = call('browser_click', { ref });
+  await approve();
+  await setImmediate();
+  tab.url = origin + '/pushed';
+  // Chrome reports loading for same-document changes too, and no commit follows them.
+  controller.tabChanged(tabId, { status: 'loading', url: tab.url });
+  const receipt = await pending;
+  assert.equal(receipt.navigated, true);
+  assert.equal(receipt.url, tab.url);
+});
+
+test('a click receipt reports a page-opened child tab that stays unshared until adopted', async (t) => {
+  const { browser, controller, call, approve, tab } = await controllerFixture(t);
+  const childId = tabId + 1;
+  const childUrl = origin + '/child';
+  const child = { id: childId, url: childUrl, windowId: 1 };
+  const read = browser.tab;
+  browser.tab = async (id) => (id === childId ? child : read(id));
+  actionPage(browser, t, { role: 'button' });
+  await call('browser_snapshot');
+  const pending = call('browser_click', { ref });
+  await approve();
+  await setImmediate();
+  controller.popupOpened({ openerTabId: tabId, tabId: childId });
+  const receipt = await pending;
+  assert.equal(receipt.childTabId, childId);
+  assert.equal(receipt.navigated, undefined, 'a child tab is not a same-tab commit');
+  assert.deepEqual((await call('browser_tab', { action: 'list_popups' })).popups, [
+    { tabId: childId, url: childUrl, windowId: 1, shared: false },
+  ]);
+  assert.deepEqual(await call('browser_tab', { action: 'adopt_popup', popupTabId: childId }), {
+    tabId: childId,
+    url: childUrl,
+    shared: true,
+  });
+  assert.deepEqual((await controller.call(owner, 'browser_list_tabs')).tabs, [
+    { tabId, url: tab.url },
+    { tabId: childId, url: childUrl },
+  ]);
+});
+
+test('a click receipt waits for the committed destination and ignores unrelated child tabs', async (t) => {
+  const { controller, browser, call, approve, timers } = await controllerFixture(t);
+  actionPage(browser, t, { role: 'button' });
+  await call('browser_snapshot');
+  const pending = call('browser_click', { ref });
+  await approve();
+  await setImmediate();
+  controller.popupOpened({ openerTabId: tabId + 1, tabId: tabId + 2 });
+  assert.equal(timers.size, 1, 'a child tab of another opener leaves the receipt waiting');
+  controller.frameChanged({ tabId, frameId: 0, documentId: 'next', url: origin + '/destination' });
+  const receipt = await pending;
+  assert.equal(receipt.navigated, true);
+  assert.equal(receipt.url, origin + '/destination');
+  assert.equal(receipt.childTabId, undefined);
 });
 
 test('DOM actions preserve structured page failures and reject stale approvals', async (t) => {
@@ -283,3 +359,56 @@ test('an opened tab stays unshared if Stop or caller cancellation wins before po
 function expectedInvalidation(reason) {
   return reason === 'abort' ? { name: 'AbortError' } : /changed before the action/;
 }
+
+test('a click on a destinationless control still watches page-started downloads', async (t) => {
+  const stop = t.mock.fn();
+  const finish = t.mock.fn(async () => ({}));
+  const watchStartedDownload = t.mock.fn(() => ({ finish, stop }));
+  const { browser, call, approve, finishReceipt } = await controllerFixture(t, { files: { watchStartedDownload } });
+  actionPage(browser, t, { role: 'button' });
+  await call('browser_snapshot');
+  const pending = call('browser_click', { ref });
+  await approve();
+  await finishReceipt();
+  await pending;
+  const [scope] = watchStartedDownload.mock.calls[0].arguments;
+  assert.deepEqual(
+    { destination: scope.destination, origin: scope.origin },
+    { destination: undefined, origin },
+    'watch a control without a resolved destination',
+  );
+  assert.equal(finish.mock.callCount(), 1, 'wait for the started download once');
+  assert.equal(stop.mock.callCount(), 1, 'stop the watch after the receipt');
+});
+
+test('a click reports a page-started download that belongs to the approved action', async (t) => {
+  const stop = t.mock.fn();
+  const finish = t.mock.fn(async () => ({
+    download: { downloadId: 11, path: '/fixture/report.csv', filename: 'report.csv', bytes: 9 },
+  }));
+  const watchStartedDownload = t.mock.fn(() => ({ finish, stop }));
+  const { browser, call, approve, timers } = await controllerFixture(t, {
+    files: { watchStartedDownload },
+  });
+  actionPage(browser, t, { role: 'link', inspect: { destination: origin + '/report' } });
+  await call('browser_snapshot');
+  const pending = call('browser_click', { ref });
+  await approve();
+  await setImmediate();
+  const [timer] = [...timers.keys()].filter(({ delay }) => delay === 500);
+  timers.get(timer)();
+  assert.deepEqual((await pending).download, {
+    downloadId: 11,
+    path: '/fixture/report.csv',
+    filename: 'report.csv',
+    bytes: 9,
+  });
+  const [scope] = watchStartedDownload.mock.calls[0].arguments;
+  assert.deepEqual(
+    { destination: scope.destination, origin: scope.origin },
+    { destination: origin + '/report', origin },
+    'watch only the approved site and resolved destination',
+  );
+  assert.equal(finish.mock.callCount(), 1, 'wait for the started download once');
+  assert.equal(stop.mock.callCount(), 1, 'stop the watch after the receipt');
+});

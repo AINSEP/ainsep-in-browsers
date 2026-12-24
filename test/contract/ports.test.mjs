@@ -6,6 +6,7 @@ import { observeVisualPointer } from '../../src/chrome/visual/visual-pointer.js'
 import { frameGeometry } from '../../src/core/page/frame-geometry.js';
 import { readPageText } from '../../src/core/page/page-text.js';
 import { operateOnDocument } from '../../src/core/page/page.js';
+import { pageMetricsEntry } from '../../src/core/page/page-metrics.js';
 import { createFirefoxPorts } from '../../src/firefox/ports.js';
 import { startBackground } from '../../src/core/background.js';
 import { bridgeVersion } from '../../src/protocol/tools.js';
@@ -35,7 +36,7 @@ const required = {
     'pageText',
     'resizeWindow',
   ],
-  files: ['download', 'readDownload'],
+  files: ['download', 'readDownload', 'watchStartedDownload'],
   nativeChannel: ['connect'],
   panelChannel: ['connect'],
   alarms: ['create', 'get', 'clear'],
@@ -294,6 +295,7 @@ for (const [name, label, buildPorts, toolCount] of [
     const { browser, recording } = buildPorts(api);
     const probes = [
       [browser.runInPage, operateOnDocument, { kind: 'snapshot' }],
+      [browser.runInPage, pageMetricsEntry, { kind: 'page-metrics' }],
       [browser.frameGeometry, frameGeometry, { kind: 'measure' }],
       [browser.pageText, readPageText, { origin: 'https://fixture.test', maxChars: 1000 }],
     ];

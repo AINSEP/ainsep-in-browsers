@@ -2,6 +2,11 @@ export function createDownloadPort(downloads) {
   return {
     save: (url, filename) => downloads.download({ url, filename, conflictAction: 'uniquify', saveAs: false }),
     onStateChanged: (listen) => downloads?.onChanged?.addListener(({ id, state }) => listen(id, state?.current)),
+    onCreated(listen) {
+      const handler = (item) => listen(startedItem(item));
+      downloads?.onCreated?.addListener(handler);
+      return () => downloads?.onCreated?.removeListener?.(handler);
+    },
     async readCompletedFile(id) {
       const [file] = await downloads.search({ id });
       return completedFile(file, id);
@@ -18,6 +23,16 @@ export function createDownloadPort(downloads) {
         .then(([entry]) => listen(entry?.state))
         .catch(() => {});
     },
+  };
+}
+
+function startedItem(item) {
+  return {
+    id: item.id,
+    url: item.url,
+    finalUrl: item.finalUrl,
+    referrer: item.referrer,
+    byExtensionId: item.byExtensionId,
   };
 }
 
