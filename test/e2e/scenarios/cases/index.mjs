@@ -36,6 +36,7 @@ import { selectors } from './selectors.mjs';
 import { openStreams } from './open-streams.mjs';
 import { sessionWindow } from './session-window.mjs';
 import { shortcuts } from './shortcuts.mjs';
+import { zoomedScreenshots } from './zoomed-screenshots.mjs';
 
 export const scenarios = [
   autoConnectCompanion,
@@ -47,6 +48,7 @@ export const scenarios = [
   crossSiteNavigation,
   pageActions,
   captureGeometry,
+  zoomedScreenshots,
   recordClip,
   loginHandoff,
   browserSwitch,
