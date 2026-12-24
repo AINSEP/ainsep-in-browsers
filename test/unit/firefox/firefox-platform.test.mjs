@@ -39,6 +39,8 @@ test('Firefox advertises its synthetic input, capture and PDF tools and rejects 
   assert.throws(() => validatePlatformCall('firefox', 'browser_dialog', {}), /tool is unavailable/);
   const paths = { tabId, ref, paths: ['/tmp/fixture'] };
   assert.equal(validatePlatformCall('firefox', 'browser_upload', paths), paths);
+  assert.ok(Object.hasOwn(firefox.get('browser_upload').inputSchema.properties, 'drop'));
+  assert.match(firefox.get('browser_upload').description, /synthetic drag events/);
   const right = { tabId, ref, gesture: 'right' };
   assert.deepEqual(validatePlatformCall('firefox', 'browser_click', right), right);
   assert.throws(() => validatePlatformCall('firefox', 'browser_dialog', { tabId, action: 'watch' }), /tool is unavailable/);
