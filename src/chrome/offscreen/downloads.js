@@ -42,6 +42,18 @@ function createFile(message, reply) {
 }
 
 /**
+ * @param {ReturnType<typeof createClipboard>} clipboard
+ * @param {LocalFileMessage} message
+ */
+function exchangeText(clipboard, { operation, text }) {
+  try {
+    return { text: operation === 'copy' ? clipboard.write(text) : clipboard.read() };
+  } catch (error) {
+    return { error: error.message };
+  }
+}
+
+/**
  * @typedef {{type?: string, id?: string, operation?: string, url?: string, mimeType?: string, data?: unknown, text?: string, input?: object, frame?: object}} LocalFileMessage
  * @typedef {{id?: string, tab?: object}} MessageSender
  * @typedef {(result: {url?: string, text?: string, error?: string, bytes?: number, mimeType?: string}) => void} LocalFileReply
@@ -52,6 +64,7 @@ function createFile(message, reply) {
 {
   // Keep the typed binding local to this listener.
   const chrome = /** @type {OffscreenChrome} */ (globalThis.chrome);
+  const clipboard = createClipboard(document);
   const encode = createClipEncoder({ document, MediaRecorder, createImageBitmap: (blob) => createImageBitmap(blob), url: URL, now: () => performance.now() });
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     // Match the background's UUID and accept requests only from internal extension pages.
@@ -63,6 +76,8 @@ function createFile(message, reply) {
       return;
     }
     if (message.operation === 'create') createFile(message, reply);
+    // The clipboard shares this channel, so its text passes the same sender check as file bytes.
+    if (message.operation === 'copy' || message.operation === 'paste') reply(exchangeText(clipboard, message));
   });
 
   /** @type {LocalFileListener} */
@@ -75,14 +90,4 @@ function createFile(message, reply) {
     return true; // Keep the reply channel open while decoding or flushing a clip.
   };
   chrome.runtime.onMessage.addListener(onClipMessage);
-
-  const clipboard = createClipboard(document);
-  chrome.runtime.onMessage.addListener((message, sender, reply) => {
-    if (message?.type !== 'ainsep-clipboard' || sender.id !== chrome.runtime.id || sender.tab) return;
-    try {
-      reply({ text: message.operation === 'write' ? clipboard.write(message.text) : clipboard.read() });
-    } catch (error) {
-      reply({ error: error.message });
-    }
-  });
 }

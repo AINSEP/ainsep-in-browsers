@@ -80,15 +80,16 @@ test('local download blobs require the extension sender, valid bytes, and one of
   assert.match(message({ data: {} }).error, /unsupported size or format/);
   assert.match(message({ data: '*****' }).error, /could not decode/);
 
-  const clipboard = { type: 'ainsep-clipboard', operation: 'read' };
+  const clipboard = { operation: 'paste' };
   assert.deepEqual(message(clipboard), { text: 'Copied text' });
-  assert.deepEqual(message({ ...clipboard, operation: 'write', text: 'One\r\nTwo' }), { text: 'One\r\nTwo' });
+  assert.deepEqual(message({ ...clipboard, operation: 'copy', text: 'One\r\nTwo' }), { text: 'One\r\nTwo' });
   assert.equal(page.held.text, 'One\r\nTwo', 'the text keeps its line endings');
   page.held.allowed = false;
   assert.deepEqual(message(clipboard), { error: 'Chrome did not allow access to the clipboard.' });
   assert.equal(page.held.fields, 0, 'no command leaves its field behind');
   assert.equal(message(clipboard, { id: 'another-extension' }), undefined);
   assert.equal(message(clipboard, { id: ownId, tab: { id: 7 } }), undefined);
+  assert.equal(message({ ...clipboard, id: 'not-a-uuid' }), undefined);
 
   const limit = 8 * 1024 * 1024;
   const boundary = (length) => Buffer.alloc(length).toString('base64');
