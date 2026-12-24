@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { childRef, controllerFixture, ref, owner, tabId } from './fixture.mjs';
+import { childRef, controllerFixture, ref, origin, owner, tabId } from './fixture.mjs';
 
 const point = { x: 10, y: 15 };
 const bounds = { x: 0, y: 0, width: 100, height: 100 };
@@ -19,7 +19,7 @@ function nativePage(browser) {
   const original = browser.runInPage;
   browser.runInPage = async (id, documentId, input) => {
     if (['inspect', 'pointer-inspect'].includes(input.kind)) {
-      return { role: 'button', label: 'Fixture', signature: 'signature' };
+      return { role: 'button', label: 'Fixture', signature: 'signature', destination: origin + '/fixture' };
     }
     if (['picture-point', 'pointer-point'].includes(input.kind)) return { ...point, role: 'button', label: 'Fixture' };
     if (['key-focus', 'key-verify'].includes(input.kind)) return {};
@@ -67,6 +67,19 @@ test('native keyboard requires an available port, a current main ref, and user a
   );
   await denied;
   assert.equal(keyboard.mock.callCount(), 0, 'send no unapproved key');
+});
+
+test('a native Enter reports the navigation it caused', async (t) => {
+  const keyboard = t.mock.fn(async () => ({ dispatched: true }));
+  const { controller, browser, call, approve } = await controllerFixture(t, { nativeInput: { keyboard } });
+  nativePage(browser);
+  await call('browser_snapshot');
+  const pending = call('browser_press', { key: 'Enter', ref, native: true });
+  await approve();
+  await setImmediate();
+  controller.frameChanged({ tabId, frameId: 0, documentId: 'next', url: origin + '/sent' });
+  const receipt = await pending;
+  assert.deepEqual([receipt.action, receipt.navigated, receipt.url], ['press', true, origin + '/sent']);
 });
 
 test('a keyboard failure closes the opening listener and keeps the original cancellation signal linked', async (t) => {
@@ -260,6 +273,37 @@ test('screenshot sharing rechecks an allowed review against late cancellation an
   controller.finishApproval(review.id, true);
   abort.abort();
   await pending;
+});
+
+test('a native click gesture watches page-started downloads for the approved target', async (t) => {
+  const pointer = t.mock.fn(async ({ start }) => {
+    await start();
+    return { dispatched: true };
+  });
+  const finish = t.mock.fn(async () => ({ download: { uncertain: true, downloadIds: [3, 4] } }));
+  const stop = t.mock.fn();
+  const watchStartedDownload = t.mock.fn(() => ({ finish, stop }));
+  const { browser, call, approve, finishReceipt } = await controllerFixture(t, {
+    nativeInput: { pointer },
+    files: { watchStartedDownload },
+  });
+  nativePage(browser);
+  await call('browser_snapshot');
+  const pending = call('browser_click', { ref, gesture: 'click' });
+  await approve();
+  await finishReceipt();
+  assert.deepEqual(
+    (await pending).download,
+    { uncertain: true, downloadIds: [3, 4] },
+    'merge the download receipt into the native click receipt',
+  );
+  const [scope] = watchStartedDownload.mock.calls[0].arguments;
+  assert.deepEqual(
+    { destination: scope.destination, origin: scope.origin },
+    { destination: origin + '/fixture', origin },
+    'watch the approved site and pointer destination',
+  );
+  assert.equal(stop.mock.callCount(), 1, 'stop the watch after the receipt');
 });
 
 test('element pointer review can decline without pointer dispatch and rejects a stale reference', async (t) => {

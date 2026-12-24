@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename, isAbsolute, join } from 'node:path';
 import { panelRequest } from '../../panel-request.mjs';
-import { downloadContent } from '../fixtures.mjs';
+import { downloadContent, pageDownloadContent, reportDownloadContent, scriptDownloadContent } from '../fixtures.mjs';
 import { firefoxPdfPath } from '../firefox-pdf.mjs';
 import { assertOutcome, assertToolError, elementRef, mainFrame } from './helpers.mjs';
 
@@ -27,6 +27,40 @@ async function checkDownloads({ mcp }, { tabId, url }) {
     assert.equal((await readSaved(receipt)).toString(), downloadContent);
     assert.equal((await readSaved(first)).toString(), downloadContent);
   });
+}
+
+async function clickDownload(session, tabId, { label, content, gesture }) {
+  const ref = elementRef(await mainFrame(session, tabId), label);
+  const args = { tabId, ref, ...(gesture && { gesture }) };
+  await assertOutcome(session.mcp, { name: 'browser_click', args }, async (receipt) => {
+    assert.equal(receipt.dispatched, true, 'The download click was not dispatched.');
+    assert.ok(receipt.download, 'The click receipt did not include the page-started download.');
+    assert.equal((await readSaved(receipt.download)).toString(), content);
+  });
+}
+
+async function checkConcurrentDownloads(session, tabId) {
+  const ref = elementRef(await mainFrame(session, tabId), 'Download two files');
+  await assertOutcome(session.mcp, { name: 'browser_click', args: { tabId, ref } }, (receipt) => {
+    const evidence = `Competing downloads must not report one file as the outcome: ${JSON.stringify(receipt)}`;
+    assert.equal(receipt.download?.uncertain, true, evidence);
+    assert.equal(receipt.download.downloadIds.length, 2, 'Report every download started by the action.');
+  });
+}
+
+async function checkPageDownloads(session) {
+  const { tabId } = await session.openFixture('/page-download');
+  await clickDownload(session, tabId, { label: 'Download fixture file', content: pageDownloadContent });
+  // A control without a link destination still starts a download.
+  await clickDownload(session, tabId, { label: 'Download fixture script', content: scriptDownloadContent });
+  await clickDownload(session, tabId, { label: 'Export fixture report', content: reportDownloadContent });
+  // The native pointer gesture must produce the same download receipt.
+  await clickDownload(session, tabId, {
+    label: 'Download fixture file',
+    content: pageDownloadContent,
+    gesture: 'click',
+  });
+  await checkConcurrentDownloads(session, tabId);
 }
 
 async function checkPdf({ browser, mcp, scratch }, tabId) {
@@ -188,7 +222,8 @@ async function checkFileDrop(session, { tabId, page }) {
 
 export const coverageFiles = {
   id: 'coverage-files',
-  title: 'Exercise fixture attachment, upload, collision-safe download and PDF export',
+  title:
+    'Exercise fixture attachment, upload, collision-safe download, page-started and concurrent downloads and PDF export',
   browsers: ['chrome', 'firefox'],
   dpr: [1],
   pdfPicker: true,
@@ -212,5 +247,6 @@ export const coverageFiles = {
     await checkArtifact(session, { ...tab, url: session.fixture.url('/fixture-download.txt') });
     await checkArtifactFormats(session, { tabId: tab.tabId, url: session.fixture.url('/fixture-results.json') });
     await checkPdf(session, tab.tabId);
+    await checkPageDownloads(session);
   },
 };

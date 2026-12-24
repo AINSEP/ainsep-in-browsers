@@ -77,6 +77,7 @@ async function preflightForm(context, owner, { input: { tabId, fields }, scope, 
       ref,
       action: actionNames[name],
       label: value.label,
+      labels: value.labels,
       checked: value.checked,
     });
     await frame.check();

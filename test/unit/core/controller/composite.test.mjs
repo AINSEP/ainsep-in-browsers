@@ -88,6 +88,16 @@ test('form preflight rejects unknown refs and uses the granted document for embe
   );
   assert.equal(operations.at(-1).label, 'Basic', 'send the approved option to the page');
   assert.equal(state.reads.length, 2, 'only the two successful snapshot reads preceded selection');
+  operations.length = 0;
+  const labels = ['Basic', 'Plus'];
+  const several = call('browser_fill_form', { fields: [{ ref: childRef, kind: 'select', labels }] });
+  await approve();
+  assert.equal((await several).complete, true);
+  assert.deepEqual(
+    operations.map((operation) => operation.labels),
+    [labels, labels, labels, labels],
+    'check and select the whole requested set',
+  );
 });
 
 test('multi-field form fill continues through stale, guarded, and unconfirmed writes', async (t) => {
