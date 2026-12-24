@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { childRef, controllerFixture, ref, origin, owner, tabId } from './fixture.mjs';
+import { childRef, controllerFixture, ref, origin, tabId } from './fixture.mjs';
 
 const point = { x: 10, y: 15 };
 const bounds = { x: 0, y: 0, width: 100, height: 100 };
@@ -47,11 +47,9 @@ test('native keyboard requires an available port, a current main ref, and user a
     'require native pointer input for screenshots',
   );
   const keyboard = t.mock.fn(async () => ({ dispatched: true }));
-  const { controller, browser, call, approve } = await controllerFixture(t, { nativeInput: { keyboard } });
+  const { browser, call, approve } = await controllerFixture(t, { nativeInput: { keyboard } });
   nativePage(browser);
   await assert.rejects(call('browser_press', args), /Stale or unknown/, 'require a snapshot reference');
-  const [embedded] = await controller.embeddedFrames(tabId);
-  await controller.shareEmbedded({ ...embedded, tabId, owner, enabled: true });
   await call('browser_snapshot');
   await assert.rejects(
     call('browser_press', { ...args, ref: childRef }),

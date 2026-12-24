@@ -135,12 +135,10 @@ test('switches panes and sends share, transfer, companion profile, handoff, and 
   ui.click('activity-tab');
   assert.equal(ui.document.activeElement.id, 'agents-heading', 'The history icon returns to the selected main view');
 
-  const frame = { origin: 'https://embed.test', rootDocumentId: 'top', documentId: 'nested' };
   const handoff = { id: 'manual', tabId: 17, origin: ownedTab.origin, label: 'Sidebar', reason: 'Review the page' };
   await ui.refresh(
     panelState({
       active: { ...ownedTab, owner: 'another' },
-      embeds: [frame],
       requests: [{ id: 'agent', label: 'Agent' }],
     }),
   );
@@ -156,33 +154,24 @@ test('switches panes and sends share, transfer, companion profile, handoff, and 
     'The browser did not grant access to this site.',
     'Tab permission denial is visible',
   );
-  ui.node('embedded-frame-actions').querySelector('button').click();
-  await settle();
-  assert.equal(
-    ui.text('notice-message'),
-    'The browser did not grant access to the embedded site.',
-    'Embed denial is visible',
-  );
   assert.deepEqual(ui.commands(), [], 'Permission denial sends no share command');
   assert.deepEqual(
     request.mock.calls.map(({ arguments: args }) => args[0]),
-    [{ origins: ['https://fixture.test/*'] }, { origins: ['https://embed.test/*'] }],
+    [{ origins: ['https://fixture.test/*'] }],
     'Permission is requested for the selected origin',
   );
 
   request.mock.mockImplementation(async () => true);
   ui.click('share');
   ui.node('requests').querySelector('button').click();
-  ui.node('embedded-frame-actions').querySelector('button').click();
   await settle();
   assert.deepEqual(
     ui.commands(),
     [
       { type: 'share', tabId: 17, origin: ownedTab.origin, owner: undefined, transfer: true },
       { type: 'share', tabId: 17, origin: ownedTab.origin, owner: 'agent', transfer: true },
-      { type: 'share-embedded', tabId: 17, ...frame, enabled: true },
     ],
-    'Sharing targets the current tab, requested agent, and exact child document',
+    'Sharing targets the current tab, and requested agent',
   );
 
   await ui.refresh(panelState({ hasSiteAccess: true, active: { ...ownedTab, owner: undefined } }));
@@ -194,24 +183,22 @@ test('switches panes and sends share, transfer, companion profile, handoff, and 
     'Existing access permits sharing an unowned tab',
   );
 
-  await ui.refresh(panelState({ embeds: [{ ...frame, shared: true }], handoffs: [handoff] }));
-  ui.node('embedded-frame-actions').querySelector('button').click();
+  await ui.refresh(panelState({ handoffs: [handoff] }));
   ui.node('handoffs').querySelector('button').click();
   ui.node('companion-profile').value = 'fixture_profile';
   assert.equal(ui.event('companion-profile-form', 'submit'), false, 'Profile submission stays in the panel');
   ui.click('stop');
   await settle();
   assert.deepEqual(
-    ui.commands().slice(-4),
+    ui.commands().slice(-3),
     [
-      { type: 'share-embedded', tabId: 17, ...frame, enabled: false },
       { type: 'resume-handoff', handoffId: 'manual', tabId: 17 },
       { type: 'companion-profile', profile: 'fixture_profile' },
       { type: 'stop' },
     ],
     'Controls send their scoped messages',
   );
-  assert.equal(request.mock.callCount(), 5, 'Existing tab access and releasing an embed require no permission prompt');
+  assert.equal(request.mock.callCount(), 3, 'Existing tab access requires no permission prompt');
 
   await ui.refresh(panelState({ nativeEnabled: true }));
   ui.click('connect');

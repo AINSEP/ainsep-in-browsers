@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { clearPicture, listAttachments } from '../../../../src/core/controller/sessions.js';
 import { setImmediate } from 'node:timers/promises';
-import { controllerFixture, origin, owner, ref, tabId } from './fixture.mjs';
+import { childRef, controllerFixture, origin, owner, ref, tabId } from './fixture.mjs';
 
 test('session requests and grant lookup expose only the owning live session', async (t) => {
   const { controller, tab, share, panel } = await controllerFixture(t);
@@ -137,17 +137,13 @@ test('a provisional non-web URL leaves navigation free to finish without droppin
   assert.equal((await call('browser_snapshot')).frames[0].title, 'root');
 });
 
-test('frame changes preserve grants for the same documents and skip released tabs', async (t) => {
+test('frame changes keep references to the same documents and skip released tabs', async (t) => {
   const onChange = t.mock.fn();
-  const { controller, root, child } = await controllerFixture(t, {}, { onChange });
-  const [frame] = await controller.embeddedFrames(tabId);
-  await controller.shareEmbedded({ ...frame, tabId, owner, enabled: true });
-
-  for (const { frameId, documentId } of [root, child]) {
-    controller.frameChanged({ tabId, frameId, documentId });
-    const [current] = await controller.embeddedFrames(tabId);
-    assert.equal(current.shared, true, `keep the frame grant for the same ${documentId} document`);
-  }
+  const { browser, controller, call, child } = await controllerFixture(t, {}, { onChange });
+  await call('browser_snapshot');
+  browser.runInPage = async (_id, documentId) => ({ role: 'button', label: documentId });
+  controller.frameChanged({ tabId, frameId: child.frameId, documentId: child.documentId });
+  assert.equal((await call('browser_element', { ref: childRef })).element.label, child.documentId);
 
   controller.release(tabId);
   const changeCount = onChange.mock.callCount();
