@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { controllerFixture, owner, ref, runTimers, tabId } from './fixture.mjs';
+
+const reloaded = /unloaded this page .* loaded it again/;
+
+// The browser unloads the shared tab after the agent has read it.
+async function sleepingFixture(t, wakes) {
+  const reload = t.mock.fn(async () => {});
+  const env = await controllerFixture(t, { browser: { reload } }, { reviewActions: false });
+  const { tab, root, state, timers } = env;
+  tab.status = 'complete';
+  await env.call('browser_snapshot');
+  state.reads.length = 0;
+  Object.assign(tab, { discarded: true });
+  reload.mock.mockImplementation(async () => wakes?.(env));
+  // Runs a call to its end while moving the clock with each timer.
+  async function settle(name, args, signal) {
+    const reply = env.call(name, args, signal).then(
+      (value) => ({ value }),
+      (error) => ({ error }),
+    );
+    await runTimers(timers, ({ delay }) => (state.now += delay));
+    return reply;
+  }
+  return { ...env, reload, settle, root };
+}
+
+function finishLoading({ tab, root }) {
+  Object.assign(tab, { discarded: false, status: 'complete' });
+  root.documentId = 'reloaded';
+}
+
+test('a tool wakes a tab that fell asleep and says that the page was loaded again', async (t) => {
+  const { settle, reload, state } = await sleepingFixture(t, finishLoading);
+  const { value } = await settle('browser_snapshot');
+  assert.equal(value.frames[0].title, 'reloaded', 'the snapshot reads the new document');
+  assert.match(value.pageReloaded, reloaded);
+  assert.deepEqual(
+    reload.mock.calls.map(({ arguments: args }) => args),
+    [[tabId]],
+  );
+  assert.equal(state.reads[0].documentId, 'reloaded');
+  const next = await settle('browser_snapshot');
+  assert.equal('pageReloaded' in next.value, false, 'a page that is awake is left alone');
+  assert.equal(reload.mock.callCount(), 1);
+});
+
+test('a reference from before the page was unloaded is refused with the reason', async (t) => {
+  const { settle, reload } = await sleepingFixture(t, finishLoading);
+  const { error } = await settle('browser_click', { ref });
+  assert.match(error.message, reloaded);
+  assert.match(error.message, /Take a fresh snapshot\.$/);
+  assert.equal(error.failure.code, 'STALE_REF');
+  assert.equal(reload.mock.callCount(), 1);
+});
+
+test('waking waits until the same document has finished loading twice in a row', async (t) => {
+  const lookups = [];
+  const { settle, browser, state } = await sleepingFixture(t, ({ tab, root }) => {
+    Object.assign(tab, { discarded: false, status: 'loading' });
+    const steps = [
+      () => (tab.status = 'complete'),
+      () => (root.documentId = 'restored'),
+      () => (root.documentId = 'reloaded'),
+      () => {},
+    ];
+    browser.frames = async () => {
+      lookups.push(root.documentId);
+      return state.frames;
+    };
+    const { tab: read } = browser;
+    browser.tab = async (id) => {
+      steps.shift()?.();
+      return read(id);
+    };
+  });
+  const { value } = await settle('browser_snapshot');
+  assert.equal(value.frames[0].title, 'reloaded');
+  assert.deepEqual(lookups.slice(0, 4), ['root', 'restored', 'reloaded', 'reloaded']);
+});
+
+test('a page that never finishes loading is used as it is after the wait', async (t) => {
+  const { settle, state } = await sleepingFixture(t, ({ tab }) => {
+    Object.assign(tab, { discarded: false, status: 'loading' });
+  });
+  const { value } = await settle('browser_snapshot');
+  assert.match(value.pageReloaded, reloaded);
+  assert.equal(state.now, 10_000);
+});
+
+test('waking stops with the call or with the share', async (t) => {
+  const cancel = new AbortController();
+  const cancelled = await sleepingFixture(t, () => cancel.abort(new Error('Cancelled by the test.')));
+  assert.match((await cancelled.settle('browser_snapshot', {}, cancel.signal)).error.message, /Cancelled by the test/);
+
+  const released = await sleepingFixture(t, ({ controller }) => controller.release(tabId));
+  assert.match((await released.settle('browser_snapshot')).error.message, /not shared with your session/);
+  assert.equal(released.state.now, 0, 'a released tab is not waited for');
+});
+
+test('calls that do not need the page leave the tab asleep', async (t) => {
+  const { settle, reload, browser, controller } = await sleepingFixture(t);
+  browser.navigate = async () => {};
+  assert.equal((await settle('browser_navigate', { url: 'https://fixture.test/next' })).value.dispatched, true);
+  assert.equal(reload.mock.callCount(), 0);
+  assert.equal((await settle('browser_history', { direction: 'reload' })).value.dispatched, true);
+  assert.equal(reload.mock.callCount(), 1, 'the reload itself wakes the tab');
+
+  controller.connect('agent:other', 'Another agent');
+  await assert.rejects(controller.call('agent:other', 'browser_snapshot', { args: { tabId } }), /not shared/);
+  assert.equal(reload.mock.callCount(), 1, 'another session cannot reload the tab');
+  controller.stop();
+  await assert.rejects(controller.call(owner, 'browser_snapshot', { args: { tabId } }), /not shared/);
+  assert.equal(reload.mock.callCount(), 1);
+});

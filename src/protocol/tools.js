@@ -88,7 +88,7 @@ const batchNames = [
 export const tools = [
   {
     name: 'browser_request_tab',
-    description: 'Use a tab the user already has open. Pass its tabId from browser_list_tabs with all or query to start using it at once. Without a tabId, the user is asked to choose a tab in the AINSEP sidebar.',
+    description: 'Use a tab the user already has open. Pass its tabId from browser_list_tabs with all or query to start using it at once. If the browser had unloaded the page to save memory, it is loaded again first. Without a tabId, the user is asked to choose a tab in the AINSEP sidebar.',
     inputSchema: body({ tabId }),
     annotations: annotations(false),
   },

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { controllerFixture, origin, owner, tabId } from './fixture.mjs';
+import { controllerFixture, origin, owner, runTimers, tabId } from './fixture.mjs';
 
 const agent = 'agent:one';
 const peer = 'agent:two';
@@ -129,11 +129,19 @@ test('an agent is told why it cannot take a tab', async (t) => {
   assert.equal((await two('browser_list_tabs')).tabs[0].tabId, 21, 'the first session keeps the tab');
 });
 
-test('a tab the browser unloaded is loaded again', async (t) => {
+test('a tab the browser unloaded is loaded again when an agent takes it', async (t) => {
   const sleeping = { id: 30, title: 'Asleep', url: 'https://sleep.test/', windowId: 1, discarded: true };
-  const { one, reloads } = await openTabsFixture(t, [sleeping]);
-  const taken = await one('browser_request_tab', { tabId: 30 });
-  assert.equal(taken.reloading, true);
-  assert.match(taken.next, /Wait/);
+  const { one, browser, reloads, timers } = await openTabsFixture(t, [sleeping]);
+  browser.reload = async (id) => {
+    reloads.push(id);
+    Object.assign(sleeping, { discarded: false, status: 'complete' });
+  };
+  const taking = one('browser_request_tab', { tabId: 30 });
+  await runTimers(timers);
+  const taken = await taking;
+  assert.equal(taken.shared, true);
+  assert.match(taken.pageReloaded, /loaded it again/);
+  assert.deepEqual(reloads, [30]);
+  assert.equal('pageReloaded' in (await one('browser_request_tab', { tabId: 30 })), false, 'the page is awake now');
   assert.deepEqual(reloads, [30]);
 });
