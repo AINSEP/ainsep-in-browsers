@@ -3388,6 +3388,108 @@ export function operateOnDocument(operation) {
     return treePage(read, operation.cursor?.offset ?? 0);
   }
 
+  // These elements show no text of their own, or only field values, media and other documents.
+  const contentSkipped = `${treeSkipped}, ${treeLeaf}, input, select, [hidden=until-found]`;
+  const contentMarks = { b: 'strong', strong: 'strong', i: 'em', em: 'em', s: 'del', del: 'del', code: 'code', kbd: 'code', samp: 'code' };
+  // Table sections and columns only group the rows.
+  const contentTransparent = new Set(['thead', 'tbody', 'tfoot', 'colgroup', 'col']);
+  /** @type {Record<string, (element: any) => {tag: string} | undefined>} */
+  const contentElements = {
+    a: contentLink, img: contentImage,
+    pre: (el) => ({ tag: 'pre', text: el.innerText, language: contentLanguage(el) }),
+    br: () => ({ tag: 'br' }), hr: () => ({ tag: 'hr' }), li: () => ({ tag: 'li' }), blockquote: () => ({ tag: 'blockquote' }),
+    ul: () => ({ tag: 'ul' }), menu: () => ({ tag: 'ul' }), ol: ({ start }) => ({ tag: 'ol', start }),
+    table: (el) => ({ tag: 'table', layout: el.matches('[role=presentation], [role=none]') }),
+    tr: () => ({ tag: 'row' }),
+    td: ({ colSpan, rowSpan }) => ({ tag: 'cell', colSpan, rowSpan }),
+    th: ({ colSpan, rowSpan }) => ({ tag: 'heading-cell', colSpan, rowSpan }),
+  };
+
+  // Reads the main content as a flat list of elements and text, which the controller writes as Markdown.
+  function readContent() {
+    const { source, root } = operation.embedded ? { source: 'body', root: documentRoot } : contentRoot();
+    const tokens = [];
+    if (!operation.embedded || !undisplayedFrame()) contentNode(root, { style: getComputedStyle(root), tokens });
+    // Long titles are rare; 300 characters keep the receipt small.
+    return { title: document.title.slice(0, 300).toWellFormed(), source, tokens };
+  }
+
+  // Chooses the same part of the page as the plain text reader.
+  function contentRoot() {
+    const shown = (selector) => [...document.querySelectorAll(selector)].filter((el) => visible(el) && el.innerText?.trim());
+    const [main] = shown('main, [role="main"]');
+    if (main) return { source: 'main', root: main };
+    const articles = shown('article');
+    if (!articles.length) return { source: 'body', root: documentRoot };
+    const root = articles.reduce((longest, el) => (el.innerText.length > longest.innerText.length ? el : longest));
+    return { source: 'article', root };
+  }
+
+  function contentNode(node, { style, tokens }) {
+    if (node.nodeType === 3) contentText(node, { style, tokens }); // 3 is a text node.
+    else if (node.nodeType === 1 && pageNode(node) && !node.matches(contentSkipped)) contentElement(node, tokens);
+  }
+
+  function contentElement(el, tokens) {
+    const style = getComputedStyle(el);
+    if (style.display === 'none') return;
+    const token = contentToken(el, style);
+    if (['img', 'pre', 'br', 'hr'].includes(token?.tag)) {
+      if (style.visibility === 'visible') tokens.push(token);
+      return;
+    }
+    if (token) tokens.push(token);
+    for (const child of contentChildren(el)) contentNode(child, { style, tokens });
+    if (token) tokens.push({ end: token.tag });
+  }
+
+  function contentChildren(node) {
+    // A closed section keeps only its summary on the page.
+    if (node.localName === 'details' && !node.open) return node.querySelectorAll(':scope > summary');
+    const shadow = elementShadow(node);
+    // A component that is closed to the page gives only the content the page put into it, as innerText does.
+    return composedChildren(node, shadow?.mode === 'closed' ? null : shadow);
+  }
+
+  function contentText({ nodeValue }, { style, tokens }) {
+    if (style.visibility !== 'visible') return;
+    // Styles such as pre-wrap keep the line breaks of the text, as in many chats.
+    const keepsLines = /^(?:pre|break)/.test(style.whiteSpace);
+    // Drop control characters other than tab and newline. JSON would expand each one to a six-byte escape.
+    const text = nodeValue.toWellFormed().replace(/[^\P{Cc}\t\n]/gu, '');
+    tokens.push(keepsLines ? text : text.replace(/\s+/g, ' '));
+  }
+
+  function contentToken(el, { display }) {
+    if (contentTransparent.has(el.localName)) return undefined;
+    const block = !/^(?:inline|contents|ruby)/.test(display); // Anything else starts a new line.
+    const level = el.matches('h1, h2, h3, h4, h5, h6, [role=heading]') && headingLevel(el);
+    if (level) return { tag: 'heading', level };
+    const mark = contentMarks[el.localName];
+    const token = mark ? { tag: mark } : contentElements[el.localName]?.(el);
+    if (token) return block ? { ...token, block } : token;
+    return block ? { tag: 'div' } : undefined;
+  }
+
+  function contentLink(el) {
+    // Script links lead nowhere outside the page, so only their text remains.
+    if (!/^(?:https?|mailto|tel):/.test(el.href)) return undefined;
+    return { tag: 'a', href: el.href, name: clean(el.getAttribute('aria-label') || el.title) };
+  }
+
+  function contentImage(el) {
+    const name = clean(el.alt);
+    const src = el.currentSrc || el.src;
+    // An image without a description is decoration. A data URL would repeat the whole file.
+    return name ? { tag: 'img', name, src: /^https?:/.test(src) ? src : '' } : undefined;
+  }
+
+  function contentLanguage(el) {
+    // Highlighters name the language in a class of the block or of the code inside it.
+    const names = `${el.className} ${el.querySelector('code')?.className ?? ''}`;
+    return /(?:^|\s)lang(?:uage)?-([\w+#-]+)/.exec(names)?.[1];
+  }
+
   function authState() {
     // Match common dedicated auth URL segments without mistaking links to them for a visible challenge.
     const authPath = /(?:^|\/)(?:login|log-in|signin|sign-in|captcha|challenge|verify)(?:\/|$)/i;
@@ -3408,6 +3510,7 @@ export function operateOnDocument(operation) {
     ['form-field', fillField],
     ['auth-state', authState],
     ['read-tree', readTree],
+    ['read-content', readContent],
     ['read-find', findText],
     ['rank-find', rankFind],
     ['pattern-find', patternFind],

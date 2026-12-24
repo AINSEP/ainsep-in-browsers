@@ -59,6 +59,9 @@ const sharedAdditions = [
   'core/controller/native-tools.js',
   // Added for the page text and window resize tools.
   'core/controller/page-tools.js',
+  // Added for page text as Markdown.
+  'core/controller/page-markdown.js',
+  'core/markdown.js',
   'core/controller/open-tabs.js',
   'core/controller/popups.js',
   'core/controller/reads.js',

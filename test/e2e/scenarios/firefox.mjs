@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { pointAt } from './controls.mjs';
 import { installPdfPicker } from './firefox-pdf.mjs';
 import { configureNativeLauncher } from './package.mjs';
+import { pageExpression } from './page-check.mjs';
 import { openBrowserRpc } from './rpc.mjs';
 import { waitForSpawn } from './runtime.mjs';
 
@@ -112,7 +113,7 @@ function bindContext(send, context) {
     // Transfer JSON by value so BiDi and CDP expose the same plain data to the scenarios.
     const result = await send('script.evaluate', {
       target: { context },
-      expression: `(async () => JSON.stringify(await (${expression})))()`,
+      expression: `(async () => JSON.stringify(await ${pageExpression(expression)}))()`,
       awaitPromise: true,
     });
     if (result.type === 'exception') throw new Error(result.exceptionDetails.text);
