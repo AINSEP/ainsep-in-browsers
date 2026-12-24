@@ -23,19 +23,28 @@ function describe(argument) {
 // JSON leaves these out of objects and writes null for them in arrays.
 const omittedTypes = new Set(['undefined', 'function', 'symbol']);
 
+// Skip getters, which have no value, and what JSON leaves out: hidden and symbol properties.
+function isListed({ value, enumerable, symbol }) {
+  return enumerable && value && !symbol;
+}
+
+function assemble(remote, entries) {
+  if (remote.subtype === 'array') return entries.map(([, item]) => item);
+  // A Response, for example, has only getters on its prototype. Its class name says more than {}.
+  return entries.length || remote.description === 'Object' ? Object.fromEntries(entries) : describe(remote);
+}
+
 async function copyValue(send, remote, { depth, budget }) {
   if (omittedTypes.has(remote.type)) return undefined;
   if (depth === 0 || budget.objects === 0 || !isCopied(remote)) return describe(remote);
   budget.objects--;
   const { result } = await send('Runtime.getProperties', { objectId: remote.objectId, ownProperties: true });
   const entries = [];
-  for (const { name, value, enumerable, symbol } of result) {
-    if (enumerable && value && !symbol)
-      entries.push([name, await copyValue(send, value, { depth: depth - 1, budget })]);
+  for (const property of result.filter(isListed)) {
+    const copy = await copyValue(send, property.value, { depth: depth - 1, budget });
+    entries.push([property.name, copy]);
   }
-  if (remote.subtype === 'array') return entries.map(([, item]) => item);
-  // A Response, for example, has only getters on its prototype. Its class name says more than {}.
-  return entries.length || remote.description === 'Object' ? Object.fromEntries(entries) : describe(remote);
+  return assemble(remote, entries);
 }
 
 async function copiedText(send, argument) {
