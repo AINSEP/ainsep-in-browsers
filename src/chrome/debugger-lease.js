@@ -2,6 +2,8 @@ const sessionsByApi = new WeakMap();
 const detachBound = new WeakSet();
 const busyMessage = 'Finish the current Chrome debugger activity on this tab first.';
 const endedMessage = 'The Chrome debugger session ended.';
+// Longer than the 500 ms cleanup limit, so a cancelled operation can still report what Chrome received.
+const cancelledReplyMs = 1000;
 
 export function bindDebuggerDetach(api) {
   if (detachBound.has(api)) return;
@@ -159,10 +161,27 @@ export async function acquireDebugger(api, /** @type {DebuggerScope} */ { tabId,
   return createLease(api, session, { kind, signal, cleanup, onClose }).open();
 }
 
+// Chrome may never answer a command, for example a script that awaits a promise which never settles. Detaching
+// rejects that command, but another lease can keep the debugger attached, so a cancelled operation stops waiting.
+async function untilCancelled(work, signal) {
+  const abandoned = Promise.withResolvers();
+  let timer;
+  const abort = () => {
+    timer = setTimeout(() => abandoned.reject(signal.reason), cancelledReplyMs);
+  };
+  signal?.addEventListener('abort', abort, { once: true });
+  try {
+    return await Promise.race([work, abandoned.promise]);
+  } finally {
+    signal?.removeEventListener('abort', abort);
+    clearTimeout(timer);
+  }
+}
+
 export async function withDebugger(api, scope, perform) {
   const session = await acquireDebugger(api, scope);
   try {
-    return await perform(session);
+    return await untilCancelled(perform(session), scope.signal);
   } finally {
     await session.close();
   }

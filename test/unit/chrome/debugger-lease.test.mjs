@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { acquireDebugger, bindDebuggerDetach } from '../../../src/chrome/debugger-lease.js';
+import { acquireDebugger, bindDebuggerDetach, withDebugger } from '../../../src/chrome/debugger-lease.js';
 
 const tabId = 7;
 const target = { tabId };
@@ -316,4 +316,39 @@ test('an attach failure after external detach cannot forget the replacement leas
     ['attach', 'attach', 'detach'],
     'the replacement alone detaches the live transport',
   );
+});
+
+test('a cancelled operation stops waiting for a reply Chrome never sends while a log stays attached', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { api, acquire, transportCalls } = fixture();
+  const log = await acquire('log');
+  const started = Promise.withResolvers();
+  const abort = new AbortController();
+  const scope = { tabId, kind: 'operation', signal: abort.signal };
+  const running = withDebugger(api, scope, () => {
+    started.resolve();
+    return new Promise(() => {});
+  });
+  const rejected = assert.rejects(running, /Cancelled by the caller/, 'report the cancellation');
+  await started.promise;
+  // Let the operation begin waiting before the caller gives up.
+  await new Promise((resolve) => setImmediate(resolve));
+  abort.abort(new Error('Cancelled by the caller'));
+  t.mock.timers.tick(1000);
+  await rejected;
+
+  assert.equal(await withDebugger(api, { tabId, kind: 'operation' }, async () => 'next'), 'next');
+  assert.equal(transportCalls().length, 1, 'the log keeps the debugger attached');
+  await log.close();
+});
+
+test('a cancelled operation still reports a reply that arrives while it is closing', async () => {
+  const { api } = fixture();
+  const reply = Promise.withResolvers();
+  const abort = new AbortController();
+  const running = withDebugger(api, { tabId, kind: 'operation', signal: abort.signal }, () => reply.promise);
+  await new Promise((resolve) => setImmediate(resolve));
+  abort.abort(new Error('The page changed'));
+  reply.reject(new Error('Chrome may have received a button press.'));
+  await assert.rejects(running, /may have received a button press/);
 });
