@@ -4,6 +4,7 @@ import { frameChain } from '../frame-chain.js';
 import { matchesUrl, safeUrl, webUrl } from '../urls.js';
 import { allowedFrame, documentScope, frameScope, observationTargets } from './scopes.js';
 import { getShared, requireSharedTab } from './sessions.js';
+import { probePageText, textIsAbsent, unreadReceipt } from './text-probe.js';
 
 const snapshotBudget = 4_600;
 // The outline covers the main document and the five most relevant frames that hold something to use.
@@ -230,19 +231,28 @@ function saveExtraction(artifacts, owner, { tabId, extraction, now }) {
 }
 
 export async function verify(context, owner, { input: { tabId, ref, query, frameId, condition, value } }) {
-  const { browser } = context;
   const main = await documentScope(context, owner, tabId);
-  const { entry, target } = resolveReadTarget(main.references(), { ref, frameId });
-  const scope = target ? await frameScope(context, owner, { tabId, target, preparedScope: main }) : main;
   const request = ref ? { kind: 'verify-ref', ref, condition, value } : { kind: 'wait-probe', query };
-  const result = await browser.runInPage(tabId, entry?.documentId ?? scope.documentId, {
-    ...request,
-    origin: scope.origin,
-  });
-  await scope.check();
+  const probe = await pageProbe(context, owner, { main, input: { tabId, ref, query, frameId }, request });
+  const result = await probe();
   const scanLimited = Boolean(result.omitted);
-  const conditionMet = condition === 'text_absent' ? !result.matched && !scanLimited : result.matched;
-  return { tabId, condition, conditionMet, ...(scanLimited && { scanLimited }) };
+  const conditionMet = condition === 'text_absent' ? textIsAbsent(result) : result.matched;
+  return { tabId, condition, conditionMet, ...(scanLimited && { scanLimited }), ...unreadReceipt(result) };
+}
+
+// Text without a reference or frame can be anywhere on the page. Other probes read one document.
+async function pageProbe(context, owner, { main, input, request }) {
+  const { tabId, query, ref, frameId } = input;
+  if (!ref && frameId === undefined) return () => probePageText(context, main, query);
+  const { entry, target } = resolveReadTarget(main.references(), input);
+  const scope = target ? await frameScope(context, owner, { tabId, target, preparedScope: main }) : main;
+  const documentId = entry?.documentId ?? scope.documentId;
+  return async () => {
+    await scope.check();
+    const result = await context.browser.runInPage(tabId, documentId, { ...request, origin: scope.origin });
+    await scope.check();
+    return result;
+  };
 }
 
 function resolveReadTarget(refs, { ref, frameId }) {
@@ -273,17 +283,18 @@ export async function waitForPage(context, owner, { input, signal }) {
   const probe = await waitProbe(context, owner, { input, until });
   const deadline = now() + timeoutMs;
   let limited = false;
+  let result;
   for (;;) {
     signal?.throwIfAborted();
-    const { matched, omitted, receipt } = await probe();
+    result = await probe();
     signal?.throwIfAborted();
-    if (matched) return { tabId, conditionMet: true, until, ...receipt };
-    limited ||= Boolean(omitted);
+    if (result.matched) return { tabId, conditionMet: true, until, ...result.receipt };
+    limited ||= Boolean(result.omitted);
     const remaining = deadline - now();
     if (remaining <= 0) break;
     await waitPoll(context, signal, Math.min(waitPollMs, remaining));
   }
-  return { tabId, conditionMet: false, until, timedOut: true, scanLimited: limited };
+  return { tabId, conditionMet: false, until, timedOut: true, scanLimited: limited, ...unreadReceipt(result) };
 }
 
 const tabConditions = ['url_changed', 'url_matches', 'network_idle', 'navigation_committed', 'download_complete'];
@@ -374,9 +385,9 @@ async function navigationProbe(browser, tabId, { url, target, state }) {
     if (!root?.documentId) return { matched: false };
     const matched = destination
       ? root.url === destination.href && current.state.committedUrl === destination.href
-      : start
-        ? root.documentId !== start
-        : state.commitRevision !== revision;
+      : // During a process swap Firefox can list a provisional document that still has the old URL, so an ID that
+        // changed without a commit is not a navigation.
+        state.commitRevision !== revision && root.documentId !== start;
     return { matched, receipt: { url: safeUrl(root.url) } };
   };
 }
@@ -393,18 +404,12 @@ function downloadProbe(files, state, downloadId) {
 }
 
 async function pageWaitProbe(context, owner, { input, until }) {
-  const { tabId } = input;
-  const { browser } = context;
-  const main = await documentScope(context, owner, tabId);
-  const { entry, target } = resolveReadTarget(main.references(), input);
-  const scope = target ? await frameScope(context, owner, { tabId, target, preparedScope: main }) : main;
-  const documentId = entry?.documentId ?? scope.documentId;
-  const request = pageWaitRequest(input, until);
+  const main = await documentScope(context, owner, input.tabId);
+  const probe = await pageProbe(context, owner, { main, input, request: pageWaitRequest(input, until) });
+  if (until !== 'absent') return probe;
   return async () => {
-    await scope.check();
-    const probe = await browser.runInPage(tabId, documentId, { ...request, origin: scope.origin });
-    await scope.check();
-    return until === 'absent' ? { ...probe, matched: !probe.matched && !probe.omitted } : probe;
+    const result = await probe();
+    return { ...result, matched: textIsAbsent(result) };
   };
 }
 
