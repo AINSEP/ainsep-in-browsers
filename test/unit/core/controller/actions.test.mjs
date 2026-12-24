@@ -296,8 +296,8 @@ test('a click on a destinationless control still watches page-started downloads'
   await pending;
   const [scope] = watchStartedDownload.mock.calls[0].arguments;
   assert.deepEqual(
-    { tabId: scope.tabId, action: scope.action, destination: scope.destination, documentUrl: scope.documentUrl },
-    { tabId, action: 'click', destination: undefined, documentUrl: origin + '/start' },
+    { destination: scope.destination, origin: scope.origin },
+    { destination: undefined, origin },
     'watch a control without a resolved destination',
   );
   assert.equal(finish.mock.callCount(), 1, 'wait for the started download once');
@@ -328,9 +328,9 @@ test('a click reports a page-started download that belongs to the approved actio
   });
   const [scope] = watchStartedDownload.mock.calls[0].arguments;
   assert.deepEqual(
-    { tabId: scope.tabId, action: scope.action, destination: scope.destination, documentUrl: scope.documentUrl },
-    { tabId, action: 'click', destination: origin + '/report', documentUrl: origin + '/start' },
-    'watch only the approved tab and resolved destination',
+    { destination: scope.destination, origin: scope.origin },
+    { destination: origin + '/report', origin },
+    'watch only the approved site and resolved destination',
   );
   assert.equal(finish.mock.callCount(), 1, 'wait for the started download once');
   assert.equal(stop.mock.callCount(), 1, 'stop the watch after the receipt');

@@ -32,7 +32,6 @@ function startedItem(item) {
     url: item.url,
     finalUrl: item.finalUrl,
     referrer: item.referrer,
-    tabId: item.tabId,
     byExtensionId: item.byExtensionId,
   };
 }

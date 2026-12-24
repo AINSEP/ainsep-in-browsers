@@ -124,7 +124,6 @@ test('created downloads are normalized for the core and can be unobserved', (t) 
     url: 'https://fixture.test/report',
     finalUrl: 'https://fixture.test/report.csv',
     referrer: 'https://fixture.test/page',
-    tabId: 3,
     byExtensionId: 'extension',
     filename: '/downloads/report.csv',
     state: 'in_progress',
@@ -135,7 +134,6 @@ test('created downloads are normalized for the core and can be unobserved', (t) 
     url: item.url,
     finalUrl: item.finalUrl,
     referrer: item.referrer,
-    tabId: 3,
     byExtensionId: 'extension',
   };
   assert.deepEqual(seen, [expected], 'forward only the attribution fields the core reads');

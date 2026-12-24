@@ -277,9 +277,9 @@ test('a native click gesture watches page-started downloads for the approved tar
   );
   const [scope] = watchStartedDownload.mock.calls[0].arguments;
   assert.deepEqual(
-    { tabId: scope.tabId, action: scope.action, destination: scope.destination, documentUrl: scope.documentUrl },
-    { tabId, action: 'click', destination: origin + '/fixture', documentUrl: origin + '/start' },
-    'watch the approved tab, document and pointer destination',
+    { destination: scope.destination, origin: scope.origin },
+    { destination: origin + '/fixture', origin },
+    'watch the approved site and pointer destination',
   );
   assert.equal(stop.mock.callCount(), 1, 'stop the watch after the receipt');
 });

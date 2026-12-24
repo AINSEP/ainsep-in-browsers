@@ -1,11 +1,10 @@
 import { BrowserToolError, toolFailures } from '../protocol/errors.js';
+import { watchStartedDownload } from './started-download.js';
 
 const maxFileBytes = 8 * 1024 * 1024;
 const lifetimeMs = 120_000;
 // Leave time to deliver the receipt after the 30-second fetch and before the 45-second scenario RPC deadline.
 const completionWaitMs = 10_000;
-// A page-started download can register shortly after its action returns, so wait briefly for one.
-const startedDownloadWaitMs = 1000;
 
 function checkedDestination(value) {
   let url;
@@ -154,83 +153,6 @@ async function downloadFile(scope, { fetcher, verify, save }) {
   return save(scope, file, { filename: downloadName(url), mimeType: 'application/octet-stream' });
 }
 
-function matchingDestination(item, destination) {
-  return Boolean(destination) && [item.url, item.finalUrl].includes(destination);
-}
-
-function matchingDocument(referrer, documentUrl) {
-  if (!referrer || !documentUrl) return false;
-  try {
-    const source = new URL(referrer);
-    const page = new URL(documentUrl);
-    return source.href === page.href || (source.origin === page.origin && source.pathname === page.pathname);
-  } catch {
-    return false;
-  }
-}
-
-// A download belongs to the approved action when its destination, initiating tab or referring document
-// matches. Browsers expose different attribution fields, so accept any of the three and reject a
-// download that the platform attributes to another tab.
-function initiatedDownload(item, { tabId, documentUrl, destination }) {
-  if (!item || item.byExtensionId) return false;
-  if (Number.isInteger(item.tabId) && item.tabId > 0 && item.tabId !== tabId) return false;
-  return matchingDestination(item, destination) || item.tabId === tabId || matchingDocument(item.referrer, documentUrl);
-}
-
-function startedDownloadWatch(downloads, scope, { track, setTimer, clearTimer }) {
-  const ids = [];
-  let stopped = false;
-  const { promise: startWindow, resolve: closeWindow } = Promise.withResolvers();
-  const timer = setTimer(closeWindow, startedDownloadWaitMs);
-  const wake = () => {
-    clearTimer(timer);
-    closeWindow();
-  };
-  const collect = (item) => {
-    if (!initiatedDownload(item, scope)) return;
-    ids.push(item.id);
-    // Two distinct downloads already make the receipt uncertain, so no further evidence can help.
-    if (new Set(ids).size > 1) wake();
-  };
-  const unsubscribe = downloads.onCreated?.(collect);
-  function stop() {
-    if (stopped) return;
-    stopped = true;
-    unsubscribe?.();
-    wake();
-  }
-  /** @param {{navigated?: boolean}} [receipt] */
-  async function finish({ navigated } = {}) {
-    // Keep collecting for the whole window: a competing download can arrive just after the first.
-    if (!navigated) await startWindow;
-    stop();
-    return startedDownloadReceipt(ids, { ...scope, track, downloads, setTimer, clearTimer });
-  }
-  return { finish, stop };
-}
-
-async function startedDownloadReceipt(ids, { downloads, track, signal, setTimer, clearTimer }) {
-  const downloadIds = [...new Set(ids)];
-  if (!downloadIds.length) return {};
-  if (downloadIds.length > 1) return { download: { uncertain: true, downloadIds } };
-  const downloadId = downloadIds[0];
-  try {
-    const file = await withCompletionDeadline(
-      finishDownload(
-        downloadId,
-        track(downloadId, async () => {}),
-        downloads,
-      ),
-      downloadId,
-      { signal, setTimer, clearTimer },
-    );
-    return { download: file };
-  } catch (error) {
-    return { download: { downloadId, uncertain: true, observed: error.message } };
-  }
-}
-
 export function createFileExports(
   { downloads, verify, prepareUrl },
   { fetcher = fetch, setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout } = {},
@@ -258,10 +180,19 @@ export function createFileExports(
     });
   }
 
+  function waitForFile(downloadId, signal) {
+    const completion = track(downloadId, async () => {});
+    return withCompletionDeadline(finishDownload(downloadId, completion, downloads), downloadId, {
+      signal,
+      setTimer,
+      clearTimer,
+    });
+  }
+
   return {
     save,
     download: (scope) => downloadFile(scope, { fetcher, verify, save }),
     readDownload: downloads.readDownload,
-    watchStartedDownload: (scope) => startedDownloadWatch(downloads, scope, { track, setTimer, clearTimer }),
+    watchStartedDownload: (scope) => watchStartedDownload(downloads, scope, { waitForFile, setTimer, clearTimer }),
   };
 }

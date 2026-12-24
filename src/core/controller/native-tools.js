@@ -1,6 +1,6 @@
 import { staleRefError } from '../../protocol/errors.js';
-import { watchActionDownload } from './actions.js';
-import { clickReceipt, watchClickNavigation } from './click-navigation.js';
+import { clickOutcome, watchClickDownload } from './click-downloads.js';
+import { watchClickNavigation } from './click-navigation.js';
 import { safeUrl, webUrl } from '../urls.js';
 import { withAgentGlowHidden } from './agent-glow.js';
 import { ask } from './approvals.js';
@@ -342,28 +342,29 @@ export async function movePointer(context, owner, { name, input: { tabId, ref, t
   await scope.check();
   signal?.throwIfAborted();
   const navigation = watchClickNavigation(context, { tabId, action, role: start.role }, cancelSignal);
-  const download = ['click', 'double', 'right'].includes(action)
-    ? watchActionDownload(context, { tabId, signal: cancelSignal, url: scope.href, destination: start.destination })
-    : undefined;
-  const receipt = await pointerReceipt(nativeInput, navigation, {
-    tabId,
-    signal,
-    cancelSignal,
-    check: scope.check,
-    start: start.point,
-    end: end?.point,
-    gesture,
-    dialogOpening: pointerDialogOpening(dialogs, tabId),
-    download,
-  });
+  const { origin, destination } = start;
+  const download = watchClickDownload(context, { tabId, action, origin, destination }, cancelSignal);
+  const receipt = await pointerReceipt(
+    nativeInput,
+    { navigation, download },
+    {
+      tabId,
+      signal,
+      cancelSignal,
+      check: scope.check,
+      start: start.point,
+      end: end?.point,
+      gesture,
+      dialogOpening: pointerDialogOpening(dialogs, tabId),
+    },
+  );
   record(context, `Pointer action dispatched on ${scope.origin}.`);
   return { tabId, ...receipt };
 }
 
-async function pointerReceipt(nativeInput, navigation, { download, ...request }) {
+async function pointerReceipt(nativeInput, { navigation, download }, request) {
   try {
-    const receipt = await clickReceipt(await nativeInput.pointer(request), navigation);
-    return { ...receipt, ...(download ? await download.finish(receipt) : {}) };
+    return await clickOutcome(await nativeInput.pointer(request), { navigation, download });
   } finally {
     download?.stop();
     navigation?.close();

@@ -1,6 +1,7 @@
 import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/errors.js';
 import { safeUrl, webUrl } from '../urls.js';
-import { clickReceipt, watchClickNavigation } from './click-navigation.js';
+import { clickOutcome, watchClickDownload } from './click-downloads.js';
+import { watchClickNavigation } from './click-navigation.js';
 import { ask } from './approvals.js';
 import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
 import { getShared, record, release, tabChanged } from './sessions.js';
@@ -46,50 +47,36 @@ export async function act(context, owner, toolCall) {
     action,
     target,
     signal,
-    url: current.url.href,
     request: { ...request, kind: 'act', signature: target.signature, text: args.text, files, requireLocalPoint },
   });
   if (result.dispatched !== 'unknown') recordAction(context, { tabId, action, entry, target, url, args, result });
   return { tabId, action, ...result };
 }
 
-async function dispatchAction(context, { tabId, entry, action, target, signal, request, url }) {
+async function dispatchAction(context, { tabId, entry, action, target, signal, request }) {
   const { browser, dialogs } = context;
   const opening = dialogs?.opening(tabId);
   const navigation = watchClickNavigation(context, { tabId, action, role: target.role }, signal);
-  const download = action === 'click'
-    ? watchActionDownload(context, { tabId, signal, url, destination: target.destination })
-    : undefined;
+  const { origin } = entry;
+  const download = watchClickDownload(context, { tabId, action, origin, destination: target.destination }, signal);
   try {
     const dispatch = browser.runInPage(tabId, entry.documentId, request);
     const result = opening ? await raceDialog(dispatch, opening) : await dispatch;
-    const receipt = await clickReceipt(result, navigation);
-    return { ...receipt, ...(download ? await download.finish(receipt) : {}) };
+    return await clickOutcome(result, { navigation, download });
   } catch (error) {
     if (error.name === 'PageOperationError') throw error;
-    return await clickReceipt(
+    return await clickOutcome(
       {
         dispatched: 'unknown',
         observed: 'The document stopped responding. Inspect the page before retrying.',
       },
-      navigation,
+      { navigation, download },
     );
   } finally {
     download?.stop();
     opening?.close();
     navigation?.close();
   }
-}
-
-export function watchActionDownload({ files }, { tabId, signal, url, destination }) {
-  if (!files?.watchStartedDownload) return undefined;
-  return files.watchStartedDownload({
-    tabId,
-    action: 'click',
-    documentUrl: url,
-    destination,
-    signal,
-  });
 }
 
 /**
