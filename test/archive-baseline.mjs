@@ -58,6 +58,9 @@ const sharedAdditions = [
   'core/controller/native-tools.js',
   // Added for the page text and window resize tools.
   'core/controller/page-tools.js',
+  // Added for page text as Markdown.
+  'core/controller/page-markdown.js',
+  'core/markdown.js',
   'core/controller/open-tabs.js',
   'core/controller/popups.js',
   'core/controller/reads.js',
@@ -71,6 +74,8 @@ const sharedAdditions = [
   'core/controller/upload-sources.js',
   // Added for reusable file artifacts.
   'core/controller/artifacts.js',
+  // Added for reading and writing the clipboard.
+  'core/controller/clipboard.js',
   // Added for the accessibility tree read.
   'core/controller/tree.js',
   'core/frame-chain.js',
@@ -136,6 +141,7 @@ const chromeChanges = {
   removals: new Set(['background.html', 'lib/extension-api.js']),
   // Added after the Phase 1 baseline: JavaScript, console and network tools, and ref-free keyboard and wheel input.
   additions: [
+    'platform/clipboard.js',
     'platform/console-values.js',
     'platform/evaluate.js',
     'platform/file-chooser.js',
@@ -146,6 +152,7 @@ const chromeChanges = {
     'platform/wheel-input.js',
     'platform/hidden-page.js',
     'platform/offscreen/clip-encoder.js',
+    'platform/offscreen/clipboard.js',
     'platform/offscreen/document.js',
     'platform/visual/agent-recording.js',
     'platform/visual/recording-files.js',

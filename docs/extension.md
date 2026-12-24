@@ -34,7 +34,7 @@ Sharing a tab covers the frames embedded in it, including payment, sign-in and s
 | `browser_chat_reply` | Store `text` in the window’s chat transcript (not shown while sidebar Chat is disabled). Use `messageId` to address the originating window, or omit it to use the latest inbox message or active window |
 | `browser_snapshot` | Read a bounded outline and optional rendered text |
 | `browser_extract` | Extract named fields as text, headings, links, a table, or repeated records from the shared page or an element. See [repeated records](#repeated-records) |
-| `browser_page_text` | Read the main readable text of the shared page in pages, like a reader view |
+| `browser_page_text` | Read the main readable text of the shared page in pages, like a reader view. `format: "markdown"` keeps headings, links, lists, tables, code and image descriptions, and adds the text of embedded frames |
 | `browser_read_page` | Read the accessibility tree across permitted frames and open shadow roots. Scope it by frame or subtree, filter by depth or interactivity, and set `includeBoxes` for viewport CSS element boxes. `coordinateSpace` is `viewport-css`, or `frame-css` when a hidden or transformed frame keeps its boxes relative to itself |
 | `browser_find` | Find one element by CSS selector, rank controls by name, label, role, placeholder and nearby text, or search observation text with a regular expression |
 | `browser_element` | Read fixed metadata such as role, checked state or the path of a same-origin link |
@@ -77,6 +77,7 @@ Sharing a tab covers the frames embedded in it, including payment, sign-in and s
 | `browser_network` | List the shared site’s request URLs, methods, status and timing. Use `detail: true` for available headers and structured bodies across origins |
 | `browser_keyboard` | Send key presses with modifiers or insert text at the current focus. Set pacing with text for per-character key events. Firefox sends synthetic events |
 | `browser_mouse` | Click, double-click, right-click, hover, drag or scroll at viewport coordinates, also in background tabs and minimized windows. Firefox sends synthetic events |
+| `browser_clipboard` | Read or replace the computer's clipboard text, which the user and other apps share. It needs no shared tab. Long text continues from `nextOffset`. A write reads the clipboard back and reports `verified`. Images and other formats are not returned |
 
 Tree and find references stay valid for live elements through DOM updates and expire on navigation. The extension checks the target's identity and whether it is covered before dispatch. History receipts report when the browser accepts the request. Take a fresh snapshot to confirm the destination. If the browser shows its own error page instead, page tools and the `navigation_committed` and `url_matches` waits say that the page could not be loaded and give the browser's reason, such as `net::ERR_NAME_NOT_RESOLVED` in Chrome or `dnsNotFound` in Firefox. `browser_navigate` and `browser_history` still work from there. Receipts report the dispatch and observed page change separately. The in-page guards require user handoff for password fields and detected payment or credential actions.
 

@@ -2,6 +2,8 @@
   "chrome": {
     "permissions": [
       "alarms",
+      "clipboardRead",
+      "clipboardWrite",
       "debugger",
       "downloads",
       "nativeMessaging",
@@ -24,6 +26,8 @@
   "firefox": {
     "permissions": [
       "alarms",
+      "clipboardRead",
+      "clipboardWrite",
       "downloads",
       "nativeMessaging",
       "scripting",

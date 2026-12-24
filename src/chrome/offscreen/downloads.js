@@ -1,4 +1,5 @@
 import { createClipEncoder } from './clip-encoder.js';
+import { createClipboard } from './clipboard.js';
 
 const files = new Map();
 // The encoded length also fits the next decoded byte, so enforce the byte budget after decoding.
@@ -41,9 +42,21 @@ function createFile(message, reply) {
 }
 
 /**
- * @typedef {{type?: string, id?: string, operation?: string, url?: string, mimeType?: string, data?: unknown, input?: object, frame?: object}} LocalFileMessage
+ * @param {ReturnType<typeof createClipboard>} clipboard
+ * @param {LocalFileMessage} message
+ */
+function exchangeText(clipboard, { operation, text }) {
+  try {
+    return { text: operation === 'copy' ? clipboard.write(text) : clipboard.read() };
+  } catch (error) {
+    return { error: error.message };
+  }
+}
+
+/**
+ * @typedef {{type?: string, id?: string, operation?: string, url?: string, mimeType?: string, data?: unknown, text?: string, input?: object, frame?: object}} LocalFileMessage
  * @typedef {{id?: string, tab?: object}} MessageSender
- * @typedef {(result: {url?: string, error?: string, bytes?: number, mimeType?: string}) => void} LocalFileReply
+ * @typedef {(result: {url?: string, text?: string, error?: string, bytes?: number, mimeType?: string}) => void} LocalFileReply
  * @typedef {(message: LocalFileMessage, sender: MessageSender, reply: LocalFileReply) => void | true} LocalFileListener
  * @typedef {{runtime: {id: string, onMessage: {addListener: (listener: LocalFileListener) => void}}}} OffscreenChrome
  */
@@ -51,6 +64,7 @@ function createFile(message, reply) {
 {
   // Keep the typed binding local to this listener.
   const chrome = /** @type {OffscreenChrome} */ (globalThis.chrome);
+  const clipboard = createClipboard(document);
   const encode = createClipEncoder({ document, MediaRecorder, createImageBitmap: (blob) => createImageBitmap(blob), url: URL, now: () => performance.now() });
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     // Match the background's UUID and accept requests only from internal extension pages.
@@ -62,6 +76,8 @@ function createFile(message, reply) {
       return;
     }
     if (message.operation === 'create') createFile(message, reply);
+    // The clipboard shares this channel, so its text passes the same sender check as file bytes.
+    if (message.operation === 'copy' || message.operation === 'paste') reply(exchangeText(clipboard, message));
   });
 
   /** @type {LocalFileListener} */
