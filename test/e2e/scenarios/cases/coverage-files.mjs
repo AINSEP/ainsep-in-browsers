@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
-import { basename, isAbsolute, join } from 'node:path';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { panelRequest } from '../../panel-request.mjs';
 import { downloadContent, pageDownloadContent, reportDownloadContent, scriptDownloadContent } from '../fixtures.mjs';
 import { firefoxPdfPath } from '../firefox-pdf.mjs';
@@ -39,10 +39,17 @@ async function clickDownload(session, tabId, { label, content, gesture }) {
   });
 }
 
+async function savedLater({ download }) {
+  if (!download?.path) return '';
+  // Show whether the browser saved the second file after the receipt.
+  await new Promise((resolve) => setTimeout(resolve, 3000));
+  return `Saved files: ${(await readdir(dirname(download.path))).join(', ')}`;
+}
+
 async function checkConcurrentDownloads(session, tabId) {
   const ref = elementRef(await mainFrame(session, tabId), 'Download two files');
-  await assertOutcome(session.mcp, { name: 'browser_click', args: { tabId, ref } }, (receipt) => {
-    const evidence = `Competing downloads must not report one file as the outcome: ${JSON.stringify(receipt)}`;
+  await assertOutcome(session.mcp, { name: 'browser_click', args: { tabId, ref } }, async (receipt) => {
+    const evidence = `Competing downloads must not report one file as the outcome: ${JSON.stringify(receipt)} ${await savedLater(receipt)}`;
     assert.equal(receipt.download?.uncertain, true, evidence);
     assert.equal(receipt.download.downloadIds.length, 2, 'Report every download started by the action.');
   });
