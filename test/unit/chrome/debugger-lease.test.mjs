@@ -317,3 +317,43 @@ test('an attach failure after external detach cannot forget the replacement leas
     'the replacement alone detaches the live transport',
   );
 });
+
+const foreignFrame = new Error('Cannot access a chrome-extension:// URL of different extension');
+const foreignFrameAdvice = /^Another extension has a frame in this page.*turn the extension off for this site/;
+
+test('another extension’s frame gives an error that says what to do', async () => {
+  const { api, acquire, pending } = fixture();
+  pending.attach = Promise.reject(foreignFrame);
+  await assert.rejects(acquire(), { message: foreignFrameAdvice, cause: foreignFrame });
+  delete pending.attach;
+  const lease = await acquire();
+  api.debugger.sendCommand = async () => {
+    throw foreignFrame;
+  };
+  await assert.rejects(lease.send('Page.enable'), { message: foreignFrameAdvice, cause: foreignFrame });
+  await lease.close();
+});
+
+test('a refused detach does not block the next session', async () => {
+  const { api, acquire, pending, transportCalls } = fixture();
+  let attached = false;
+  api.debugger.attach = async () => {
+    if (attached) throw new Error('Another debugger is already attached to the tab with id: 7.');
+    attached = true;
+  };
+  const { detach } = api.debugger;
+  api.debugger.detach = async (source) => {
+    await detach(source);
+    attached = false;
+  };
+  const watch = await acquire('watch');
+  pending.detach = Promise.reject(foreignFrame);
+  await watch.close();
+  assert.equal(attached, true, 'Chrome kept the attachment');
+  await assert.rejects(acquire(), { message: foreignFrameAdvice }, 'the frame is still in the page');
+  delete pending.detach;
+  const lease = await acquire();
+  assert.equal(transportCalls().length, 3, 'the leftover attachment is detached first');
+  await lease.close();
+  assert.equal(attached, false);
+});
