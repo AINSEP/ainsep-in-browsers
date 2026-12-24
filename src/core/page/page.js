@@ -2373,7 +2373,7 @@ export function operateOnDocument(operation) {
 
   // Opens a scripted dropdown or calendar. The controller reads what appears and chooses in further steps.
   function openPicker(el) {
-    if (operation.date && el instanceof HTMLInputElement && el.type === 'date') return setNativeDate(el);
+    if (operation.date && el instanceof HTMLInputElement && el.type === 'date' && !el.readOnly) return setNativeDate(el);
     const { options: choices, rows, days } = pickerItems();
     const expanded = el.getAttribute('aria-expanded') === 'true';
     const inline = [...choices, ...days].some((item) => containsComposed(el, item));

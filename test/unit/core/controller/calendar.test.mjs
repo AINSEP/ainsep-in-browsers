@@ -18,11 +18,11 @@ const lengthOf = (serial) => new Date(Date.UTC(yearOf(serial), (serial % 12) + 1
  */
 function calendar(options = {}) {
   const { controls = arrows, fields = [], turn = (serial) => serial, heading, dates, lead = [29, 30, 31] } = options;
-  const { disabled = [], months = 1, stale = 0 } = options;
+  const { disabled = [], months = 1, stale = 0, trail = [1, 2] } = options;
   const state = { serial: options.serial ?? august, steps: [], stale: 0 };
   const month = (serial, offset) => {
     const own = Array.from({ length: lengthOf(serial) }, (_, index) => index + 1);
-    const days = [...lead, ...own, 1, 2].map((day, index) => ({
+    const days = [...lead, ...own, ...trail].map((day, index) => ({
       day,
       index: offset + index,
       disabled: disabled.includes(day),
@@ -67,7 +67,11 @@ test('a day of the shown month is pressed, not the same day of the month before'
 test('arrows turn the calendar in both directions, through an animation', async () => {
   const forward = calendar({ turn: (serial, step) => (step.index < 100 ? serial : byArrow(serial, step)), stale: 1 });
   assert.equal(await forward.choose('2026-10-03'), undefined);
-  assert.deepEqual(forward.state.steps, [['press', 101], ['press', 101], ['press', 5]]);
+  assert.deepEqual(forward.state.steps, [
+    ['press', 101],
+    ['press', 101],
+    ['press', 5],
+  ]);
 
   for (const controls of [
     ['‹', '›'],
@@ -76,9 +80,19 @@ test('arrows turn the calendar in both directions, through an animation', async 
     ['Previous year', 'Previous month', 'Next month', 'Next year'],
   ]) {
     const back = controls.length === 4 ? 101 : 100;
-    const { choose, state } = calendar({ controls, turn: (serial, { index }) => (index === back ? serial - 1 : serial) });
+    const { choose, state } = calendar({
+      controls,
+      turn: (serial, { index }) => (index === back ? serial - 1 : serial),
+    });
     assert.equal(await choose('2026-07-04'), undefined);
-    assert.deepEqual(state.steps, [['press', back], ['press', 6]], controls.join());
+    assert.deepEqual(
+      state.steps,
+      [
+        ['press', back],
+        ['press', 6],
+      ],
+      controls.join(),
+    );
   }
 });
 
@@ -93,9 +107,16 @@ test('year and month fields lead straight to a far month', async () => {
     const year = (serial) => ({ value: String(yearOf(serial)), options });
     const { choose, state } = calendar({ fields: [year, month], turn: setField });
     assert.equal(await choose('1990-02-05'), undefined);
-    assert.deepEqual(state.steps, [['set', 200, '1990'], ['set', 201, 'February'], ['press', 7]]);
+    assert.deepEqual(state.steps, [
+      ['set', 200, '1990'],
+      ['set', 201, 'February'],
+      ['press', 7],
+    ]);
   }
-  const unlisted = calendar({ fields: [(serial) => ({ value: String(yearOf(serial)), options: ['2026'] })], controls: [] });
+  const unlisted = calendar({
+    fields: [(serial) => ({ value: String(yearOf(serial)), options: ['2026'] })],
+    controls: [],
+  });
   assert.match(await unlisted.choose('2027-08-05'), /no control that leads to 2027-08-05/);
 });
 
@@ -114,7 +135,7 @@ test('two months side by side share one heading, and the nearest one is used', a
 });
 
 test('a month without its past days ends before the first days of the next one', async () => {
-  const { choose, state } = calendar({ lead: [] });
+  const { choose, state } = calendar({ lead: [], trail: [] });
   assert.equal(await choose('2026-08-01'), undefined);
   assert.deepEqual(state.steps, [['press', 0]]);
 
