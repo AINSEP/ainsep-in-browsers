@@ -5,6 +5,7 @@ import { idleIndicators } from './idle-indicators.mjs';
 import { orphanTabGroups } from './orphan-tab-groups.mjs';
 import { autoConnectCompanion } from './auto-connect-companion.mjs';
 import { clickNavigation, sidebarAgentChat } from './sidebar-agent-chat.mjs';
+import { cancelledScript } from './cancelled-script.mjs';
 import { batchAndFormDeadlines } from './batch-and-form-deadlines.mjs';
 import { closedShadowRoot } from './closed-shadow-root.mjs';
 import { dialogsAndLeases } from './dialogs-and-leases.mjs';
@@ -37,6 +38,7 @@ import { selectors } from './selectors.mjs';
 import { openStreams } from './open-streams.mjs';
 import { sessionWindow } from './session-window.mjs';
 import { shortcuts } from './shortcuts.mjs';
+import { zoomedScreenshots } from './zoomed-screenshots.mjs';
 
 export const scenarios = [
   autoConnectCompanion,
@@ -50,6 +52,7 @@ export const scenarios = [
   leavePrompt,
   pageActions,
   captureGeometry,
+  zoomedScreenshots,
   recordClip,
   loginHandoff,
   browserSwitch,
@@ -62,6 +65,7 @@ export const scenarios = [
   ...parity,
   dialogsAndLeases,
   batchAndFormDeadlines,
+  cancelledScript,
   formFillDialog,
   manualActionGuard,
   pageRecording,

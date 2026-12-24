@@ -35,6 +35,7 @@ test('full-page clips scale to the image limit and captures need a stable, nonem
   const page = { documentSize: { width: 1100, height: 3000 }, x: 0, y: 0, width: 1100, height: 700, pixelRatio: 2 };
   assert.deepEqual(fullPageClip(page), { x: 0, y: 0, width: 1100, height: 3000, scale: 2200 / 6000 });
   assert.throws(() => fullPageClip({ ...page, pixelRatio: 5 }), /too large or has unsupported geometry/);
+  assert.equal(fullPageClip({ ...page, width: 1100.4 }).width, 1100, 'accept the fractional viewport of a zoomed page');
   assert.deepEqual(captureViewport({ width: 3, height: 4 }), { width: 3, height: 4 });
   assert.throws(() => captureViewport({ width: 0, height: 4 }), /no visible viewport/);
   verifyCaptureGeometry({ x: 1 }, { x: 1 });
