@@ -129,7 +129,11 @@ test('artifact reads bound the encoded reply and continue from nextOffset', asyn
 });
 
 test('extraction results become artifacts that export as CSV or Markdown', async (t) => {
-  const results = { fields: { topic: 'Title', links: [{ text: 'Home', path: '/' }] }, omitted: [] };
+  const results = {
+    fields: { topic: 'Title', links: [{ text: 'Home', path: '/' }] },
+    omitted: [],
+    omissions: { links: [{ reason: 'hidden', count: 1 }] },
+  };
   const { controller, browser } = await controllerFixture(t, {}, { reviewActions: false });
   const original = browser.runInPage;
   browser.runInPage = async (id, documentId, operation) =>

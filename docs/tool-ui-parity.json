@@ -25,7 +25,7 @@
   },
   {
     "tool": "browser_extract",
-    "reason": "Read or copy the titles, text, headings, links, and tables directly from the page. The sidebar has no control for assembling named fields from a page, element, or frame."
+    "reason": "Read or copy the titles, text, headings, links, tables, and records directly from the page. The sidebar has no control for assembling named fields from a page, element, or frame."
   },
   {
     "tool": "browser_click",
