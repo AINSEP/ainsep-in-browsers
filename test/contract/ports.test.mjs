@@ -35,6 +35,7 @@ const required = {
     'runInFrames',
     'frameGeometry',
     'pageText',
+    'readFile',
     'resizeWindow',
   ],
   files: ['download', 'readDownload', 'watchStartedDownload'],

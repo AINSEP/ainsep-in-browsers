@@ -42,6 +42,7 @@
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} fillField Fill a control in one exact document.
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} frameGeometry
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} pageText
+ * @property {(url: string, signal?: AbortSignal) => Promise<Uint8Array>} readFile Fetch the file that a tab shows.
  * @property {(tabId: number, size: { width: number, height: number }) => Promise<{ width: number, height: number }>} resizeWindow
  */
 

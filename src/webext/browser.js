@@ -68,6 +68,13 @@ async function resizeWindow(api, tabId, { width, height }) {
   return { width: resized.width, height: resized.height };
 }
 
+// The extension reads the file with the sign-ins of the browser, as the tab that shows it did.
+async function readFile(url, signal) {
+  const response = await fetch(url, { credentials: 'include', cache: 'force-cache', signal });
+  if (!response.ok) throw new Error('The file could not be fetched.');
+  return new Uint8Array(await response.arrayBuffer());
+}
+
 function createGlowPort(api) {
   const pending = new Map();
   return function setAgentGlow(tabId, state) {
@@ -119,6 +126,7 @@ export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames 
       injectDocument(api, tabId, { documentId, func: frameGeometry, operation }),
     pageText: (tabId, documentId, operation) =>
       injectDocument(api, tabId, { documentId, func: readPageText, operation }),
+    readFile,
     resizeWindow: (tabId, size) => resizeWindow(api, tabId, size),
   };
 }
