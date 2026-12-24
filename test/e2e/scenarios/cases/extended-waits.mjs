@@ -78,7 +78,7 @@ async function waitForFile({ mcp, fixture, openFixture }, tabId) {
   const args = { tabId, until, downloadId, timeoutMs: 5000 };
   assertToolError(
     await mcp.callRaw('browser_wait', { ...args, tabId: other.tabId }),
-    'Use a downloadId from browser_download in this shared tab.',
+    'Use a downloadId from browser_download or a click receipt in this shared tab.',
   );
   await assertOutcome(mcp, { name: 'browser_wait', args }, async (receipt) => {
     assert.ok(isAbsolute(receipt.path));

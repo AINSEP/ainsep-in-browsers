@@ -169,6 +169,27 @@ function identityPage(label, extra = '') {
     </script>`;
 }
 
+const pageDownload = `<title>AINSEP download fixture</title>
+  <a id="download-link" href="/attachment-download.txt">Download fixture file</a>
+  <button id="download-script" type="button">Download fixture script</button>
+  <form method="post" action="/attachment-report"><button id="download-submit" type="submit">Export fixture report</button></form>
+  <button id="download-both" type="button">Download two files</button>
+  <script>
+    const startDownload = (path) => {
+      const link = document.createElement('a');
+      link.href = path;
+      document.body.append(link);
+      link.click();
+      link.remove();
+    };
+    document.querySelector('#download-script').onclick = () => startDownload('/attachment-script.txt');
+    document.querySelector('#download-both').onclick = () => {
+      startDownload('/attachment-download.txt?first');
+      // Let the first download register before the competing one, so both fall inside the watch window.
+      setTimeout(() => startDownload('/attachment-second.txt'), 100);
+    };
+  </script>`;
+
 const delayedLink = `<title>AINSEP delayed link fixture</title>
   <a id="delayed-link" href="/next">Open the next fixture</a>
   <script>
@@ -201,6 +222,13 @@ const toolInput = `<title>Tool input fixture</title><h1>Fixture input controls</
   <p><label>Updates <input type="checkbox" id="updates"></label></p>
   <p><label>Text entry <input id="entry"></label></p>
   <p><label>Fixture upload <input type="file"></label></p>
+  <p><button id="choose" type="button">Fixture chooser</button> <output id="chosen">none</output>
+    <input id="chooser-input" type="file" hidden></p>
+  <p><button id="choose-detached" type="button">Detached chooser</button> <output id="chosen-detached">none</output></p>
+  <div id="file-zone" aria-label="File zone" style="position: relative; height: 40px">Drop files here
+    <div id="file-overlay" style="position: absolute; inset: 0" hidden>Release to upload</div></div>
+  <output id="zone-files">none</output>
+  <div id="inert-zone" aria-label="Inert zone" style="height: 40px">Not a drop area</div>
   <button id="press" type="button">Dispatch key</button><output id="pressed"></output>
   <button id="target" type="button">Pointer target</button><output id="clicks">0</output>
   <p><button draggable="true" id="drag" type="button">Drag source</button>
@@ -215,9 +243,42 @@ const toolInput = `<title>Tool input fixture</title><h1>Fixture input controls</
       event.preventDefault();
       document.querySelector('#dropped').value = event.dataTransfer.getData('text/plain');
     };
+    const overlay = document.querySelector('#file-overlay');
+    // Show the overlay in a later task, as pages that render on a state change do.
+    document.querySelector('#file-zone').ondragenter = () => setTimeout(() => { overlay.hidden = false; });
+    overlay.ondragover = event => { event.preventDefault(); };
+    overlay.ondrop = async event => {
+      event.preventDefault();
+      overlay.hidden = true;
+      const files = [...event.dataTransfer.files];
+      const real = event.dataTransfer.types.includes('Files') && files.every(file => file instanceof File);
+      const texts = await Promise.all(files.map(async file => file.name + ':' + file.type + ':' + await file.text()));
+      document.querySelector('#zone-files').textContent = real + '|' + texts.join('|');
+    };
+    document.querySelector('#inert-zone').ondrop = () => { document.querySelector('#zone-files').textContent = 'inert'; };
+    const watchChooser = (field, output) => {
+      field.oninput = () => { output.dataset.input = 'yes'; };
+      field.onchange = async () => {
+        output.dataset.change = 'yes';
+        output.dataset.connected = field.isConnected;
+        output.textContent = field.files[0].name + ':' + await field.files[0].text();
+      };
+    };
+    watchChooser(document.querySelector('#chooser-input'), document.querySelector('#chosen'));
+    document.querySelector('#choose').onclick = () => document.querySelector('#chooser-input').click();
+    document.querySelector('#choose-detached').onclick = () => {
+      const field = document.createElement('input');
+      field.type = 'file';
+      watchChooser(field, document.querySelector('#chosen-detached'));
+      field.click();
+    };
   </script>`;
 
 export const downloadContent = 'AINSEP controlled fixture bytes';
+export const pageDownloadContent = 'AINSEP page-started download bytes';
+export const scriptDownloadContent = 'AINSEP scripted download bytes';
+export const concurrentDownloadContent = 'AINSEP concurrent download bytes';
+export const reportDownloadContent = 'AINSEP posted report bytes';
 
 const pages = new Map([
   ['/popup-opener', popupOpener],
@@ -228,6 +289,7 @@ const pages = new Map([
     '<title>AINSEP wait fixture</title><button id="late-control" hidden disabled>Late control</button><a href="/next">Navigate</a>',
   ],
   ['/tool-input', toolInput],
+  ['/page-download', pageDownload],
   ['/delayed-link', delayedLink],
   ['/', home],
   ['/form', form],
@@ -287,17 +349,45 @@ function serveNetworkDetails(request, response) {
     .end(JSON.stringify({ result: 'trace-result', token: 'mock-response-token' }));
 }
 
-function serveDownload(path, response, download) {
-  if (path === '/fixture-download.txt')
+function attachment(response, filename, content) {
+  response
+    .writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+    })
+    .end(content);
+  return true;
+}
+
+const attachmentDownloads = new Map([
+  ['/attachment-download.txt', ['page-download.txt', pageDownloadContent]],
+  ['/attachment-script.txt', ['script-download.txt', scriptDownloadContent]],
+  ['/attachment-second.txt', ['second-download.txt', concurrentDownloadContent]],
+]);
+
+function serveDownload(request, response, download) {
+  const { method } = request;
+  const path = request.url?.split('?')[0];
+  if (method === 'GET' && path === '/fixture-download.txt')
     return response.writeHead(200, { 'Content-Type': 'text/plain' }).end(downloadContent);
-  if (path !== '/slow-download.txt') return false;
+  const attached = method === 'GET' && attachmentDownloads.get(path);
+  if (attached) return attachment(response, ...attached);
+  if (method === 'POST' && path === '/attachment-report') {
+    request.resume();
+    return attachment(response, 'fixture-report.txt', reportDownloadContent);
+  }
+  if (method !== 'GET' || path !== '/slow-download.txt') return false;
+  serveSlowDownload(response, download);
+  return true;
+}
+
+function serveSlowDownload(response, download) {
   response.writeHead(200, {
     'Content-Type': 'application/octet-stream',
     'Content-Length': Buffer.byteLength(downloadContent),
   });
   response.write(downloadContent.slice(0, -1));
   void download.promise.then(() => response.end(downloadContent.slice(-1)));
-  return true;
 }
 
 export async function startFixture(runtime) {
@@ -306,7 +396,7 @@ export async function startFixture(runtime) {
   const download = Promise.withResolvers();
   const server = createServer((request, response) => {
     if (request.url?.split('?')[0] === '/network-details') return serveNetworkDetails(request, response);
-    if (request.method === 'GET' && serveDownload(request.url, response, download)) return;
+    if (serveDownload(request, response, download)) return;
     if (request.url === '/mock-model' && model.handle) return model.handle(request, response);
     if (request.method === 'GET' && request.url?.startsWith('/redirect')) {
       response.writeHead(302, { Location: '/next' }).end();

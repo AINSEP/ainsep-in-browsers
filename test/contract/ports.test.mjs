@@ -35,7 +35,7 @@ const required = {
     'pageText',
     'resizeWindow',
   ],
-  files: ['download', 'readDownload'],
+  files: ['download', 'readDownload', 'watchStartedDownload'],
   nativeChannel: ['connect'],
   panelChannel: ['connect'],
   alarms: ['create', 'get', 'clear'],
@@ -165,6 +165,11 @@ function verifyOptional(ports) {
   assert.equal(typeof ports.browser.fillField === 'function', tools.has('browser_form_fill'));
   const upload = tools.get('browser_upload');
   assert.ok(upload.inputSchema.properties.paths, 'both companion profiles accept local upload paths');
+  assert.equal(
+    typeof ports.nativeInput?.upload === 'function',
+    Boolean(upload.inputSchema.properties.chooser),
+    'only a browser that can observe a file chooser advertises chooser-backed uploads',
+  );
   verifyDevtools(ports.devtools, tools);
   // browser_open uses the required tab members, so every engine that loads must advertise it.
   assert.ok(tools.has('browser_open'), 'advertise agent-opened tabs');

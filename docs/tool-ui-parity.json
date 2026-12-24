@@ -29,7 +29,7 @@
   },
   {
     "tool": "browser_click",
-    "ui": "Click, double-click, or right-click the target control directly on the page."
+    "ui": "Click, double-click, or right-click the target control directly on the page. A download started by the page appears in the browser's downloads; the MCP receipt reports its path and size."
   },
   {
     "tool": "browser_type",
@@ -65,7 +65,7 @@
   },
   {
     "tool": "browser_upload",
-    "ui": "Choose files in the page’s file picker. The sidebar’s Attach files control can stage files for the agent."
+    "ui": "Choose files in the page’s file picker, or drag them from the desktop onto the page’s drop area. The sidebar’s Attach files control can stage files for the agent."
   },
   {
     "tool": "browser_screenshot",

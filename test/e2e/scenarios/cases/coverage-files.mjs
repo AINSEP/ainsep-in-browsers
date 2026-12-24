@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { basename, isAbsolute } from 'node:path';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { panelRequest } from '../../panel-request.mjs';
-import { downloadContent } from '../fixtures.mjs';
+import { downloadContent, pageDownloadContent, reportDownloadContent, scriptDownloadContent } from '../fixtures.mjs';
 import { firefoxPdfPath } from '../firefox-pdf.mjs';
-import { assertOutcome, elementRef, mainFrame } from './helpers.mjs';
+import { assertOutcome, assertToolError, elementRef, mainFrame } from './helpers.mjs';
+
+const chooserUnavailable =
+  'This browser cannot attach files through a page control. Upload to the file input directly.';
 
 async function readSaved(receipt) {
   assert.ok(isAbsolute(receipt.path), 'The receipt must contain an absolute path.');
@@ -24,6 +27,47 @@ async function checkDownloads({ mcp }, { tabId, url }) {
     assert.equal((await readSaved(receipt)).toString(), downloadContent);
     assert.equal((await readSaved(first)).toString(), downloadContent);
   });
+}
+
+async function clickDownload(session, tabId, { label, content, gesture }) {
+  const ref = elementRef(await mainFrame(session, tabId), label);
+  const args = { tabId, ref, ...(gesture && { gesture }) };
+  await assertOutcome(session.mcp, { name: 'browser_click', args }, async (receipt) => {
+    assert.equal(receipt.dispatched, true, 'The download click was not dispatched.');
+    assert.ok(receipt.download, 'The click receipt did not include the page-started download.');
+    assert.equal((await readSaved(receipt.download)).toString(), content);
+  });
+}
+
+async function savedLater({ download }) {
+  if (!download?.path) return '';
+  // Show whether the browser saved the second file after the receipt.
+  await new Promise((resolve) => setTimeout(resolve, 3000));
+  return `Saved files: ${(await readdir(dirname(download.path))).join(', ')}`;
+}
+
+async function checkConcurrentDownloads(session, tabId) {
+  const ref = elementRef(await mainFrame(session, tabId), 'Download two files');
+  await assertOutcome(session.mcp, { name: 'browser_click', args: { tabId, ref } }, async (receipt) => {
+    const evidence = `Competing downloads must not report one file as the outcome: ${JSON.stringify(receipt)} ${await savedLater(receipt)}`;
+    assert.equal(receipt.download?.uncertain, true, evidence);
+    assert.equal(receipt.download.downloadIds.length, 2, 'Report every download started by the action.');
+  });
+}
+
+async function checkPageDownloads(session) {
+  const { tabId } = await session.openFixture('/page-download');
+  await clickDownload(session, tabId, { label: 'Download fixture file', content: pageDownloadContent });
+  // A control without a link destination still starts a download.
+  await clickDownload(session, tabId, { label: 'Download fixture script', content: scriptDownloadContent });
+  await clickDownload(session, tabId, { label: 'Export fixture report', content: reportDownloadContent });
+  // The native pointer gesture must produce the same download receipt.
+  await clickDownload(session, tabId, {
+    label: 'Download fixture file',
+    content: pageDownloadContent,
+    gesture: 'click',
+  });
+  await checkConcurrentDownloads(session, tabId);
 }
 
 async function checkPdf({ browser, mcp, scratch }, tabId) {
@@ -63,15 +107,89 @@ async function checkAttachment(session, { tabId, page }) {
   });
 }
 
+async function stageChooserFile({ panel, fixture, mcp }, tabId) {
+  const file = { name: 'chooser-fixture.txt', mimeType: 'text/plain', text: 'Chooser fixture bytes' };
+  await panelRequest(panel.evaluate, 'attachments', {
+    tabId,
+    origin: new URL(fixture.url('/')).origin,
+    files: [{ name: file.name, mimeType: file.mimeType, data: Buffer.from(file.text).toString('base64') }],
+  });
+  const { files } = await mcp.call('browser_list_attachments', { tabId });
+  return { ...file, id: files[0].id };
+}
+
+async function checkChooserControl({ mcp, page, waitFor }, { args, output, file, connected }) {
+  await assertOutcome(mcp, { name: 'browser_upload', args }, async () => {
+    const read = () =>
+      page.evaluate(`(() => {
+        const output = document.querySelector(${JSON.stringify(output)});
+        return { text: output.textContent, ...output.dataset };
+      })()`);
+    await waitFor(async () => (await read()).text !== 'none', 'the page to read the chosen file');
+    assert.deepEqual(await read(), {
+      text: `${file.name}:${file.text}`,
+      input: 'yes',
+      change: 'yes',
+      connected: String(connected),
+    });
+  });
+}
+
+async function checkChooserUpload(session, { tabId, page }) {
+  const { browser, mcp, waitFor } = session;
+  const file = await stageChooserFile(session, tabId);
+  const frame = await mainFrame(session, tabId);
+  const argsFor = (label) => ({ tabId, ref: elementRef(frame, label), fileIds: [file.id], chooser: true });
+  if (browser !== 'chrome') {
+    assertToolError(await mcp.callRaw('browser_upload', argsFor('Fixture chooser')), chooserUnavailable);
+    return;
+  }
+  const hidden = { args: argsFor('Fixture chooser'), output: '#chosen', file, connected: true };
+  await checkChooserControl({ mcp, page, waitFor }, hidden);
+  const detached = { args: argsFor('Detached chooser'), output: '#chosen-detached', file, connected: false };
+  await checkChooserControl({ mcp, page, waitFor }, detached);
+}
+
+async function checkFileDrop(session, { tabId, page }) {
+  const { mcp, waitFor, scratch } = session;
+  const file = await stageChooserFile(session, tabId);
+  const localPath = join(scratch, 'dropped-fixture.md');
+  await writeFile(localPath, 'Dropped path bytes');
+  const frame = await mainFrame(session, tabId);
+  const zoneText = () => page.evaluate("document.querySelector('#zone-files').textContent");
+  const drop = (label, source) => ({
+    name: 'browser_upload',
+    args: { tabId, ref: elementRef(frame, label), drop: true, ...source },
+  });
+  await assertOutcome(mcp, drop('Inert zone', { fileIds: [file.id] }), async (receipt) => {
+    assert.equal(receipt.dispatched, true);
+    assert.equal(receipt.accepted, false);
+    assert.equal(await zoneText(), 'none', 'An area that never accepts the drag receives no drop.');
+  });
+  const expected = [
+    [{ fileIds: [file.id] }, `true|${file.name}:${file.mimeType}:${file.text}`],
+    [{ paths: [localPath] }, 'true|dropped-fixture.md:text/markdown:Dropped path bytes'],
+  ];
+  for (const [source, text] of expected) {
+    await assertOutcome(mcp, drop('File zone', source), async (receipt) => {
+      assert.equal(receipt.accepted, true);
+      await waitFor(async () => (await zoneText()) === text, 'the page to read the dropped file');
+    });
+  }
+}
+
 export const coverageFiles = {
   id: 'coverage-files',
-  title: 'Exercise fixture attachment, upload, collision-safe download and PDF export',
+  title:
+    'Exercise fixture attachment, upload, collision-safe download, page-started and concurrent downloads and PDF export',
   browsers: ['chrome', 'firefox'],
   dpr: [1],
   pdfPicker: true,
   async run(session) {
     const tab = await session.openFixture('/tool-input');
     await checkAttachment(session, tab);
+    await checkChooserUpload(session, tab);
+    await checkFileDrop(session, tab);
     const { tabId, page } = tab;
     await session.mcp.call('browser_tab', { tabId, action: 'focus' });
     const ref = elementRef(await mainFrame(session, tabId), 'Fixture upload');
@@ -85,5 +203,6 @@ export const coverageFiles = {
     });
     await checkDownloads(session, { tabId: tab.tabId, url: session.fixture.url('/fixture-download.txt') });
     await checkPdf(session, tab.tabId);
+    await checkPageDownloads(session);
   },
 };

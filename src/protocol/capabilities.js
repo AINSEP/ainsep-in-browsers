@@ -24,7 +24,7 @@ const capabilities = {
     // Firefox has no trusted input for extensions, so its pointer and keyboard tools say they send synthetic events.
     toolOverrides: {
       browser_click: {
-        description: 'Click one element by current ref or CSS selector. Set gesture to click, double, or right to dispatch synthetic pointer events at the element. Pages that ignore untrusted events may not react to them.',
+        description: 'Click one element by current ref or CSS selector. Set gesture to click, double, or right to dispatch synthetic pointer events at the element. Pages that ignore untrusted events may not react to them. A download that starts promptly after the click is reported with its completed path and size, or with a downloadId for browser_wait when the outcome is uncertain.',
       },
       browser_press: {
         description: 'Press a key on a referenced control. Set native to true to send synthetic key events to a main-page control; Firefox then performs the default action of Tab, Backspace, Delete, Enter, Space and arrow keys itself. Shift is available with native input. Take a fresh snapshot afterward.',
@@ -51,6 +51,11 @@ const capabilities = {
         description: 'Click, double-click, right-click, hover, drag or wheel-scroll at viewport CSS coordinates in the shared tab, using synthetic events that pages checking isTrusted may ignore. A drag needs end. A scroll needs direction and optional pixels.',
       },
       browser_batch: { filterBatchSteps: true },
+      // Firefox has no debugger API, so it cannot observe the file chooser a page control opens.
+      browser_upload: {
+        description: 'Set files on a file input from the latest snapshot. Set drop to true to drop the files on a drag-and-drop area with synthetic drag events, which pages checking isTrusted may ignore; the receipt\'s accepted field says whether the page took the drop. Give exactly one source: fileIds from browser_list_attachments, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab\'s current viewport. The website controls when the upload starts.',
+        hideProperties: ['chooser'],
+      },
       // Firefox has no debugger API, so these tools use the page's main world, a console hook and webRequest.
       browser_diagnostics: {
         description: 'Sample top-level console events and observable same-origin network requests in the shared tab. Optional details include relative timing and HTTP status. The browser reports requests only for permitted hosts.',
@@ -80,9 +85,12 @@ export function platformNativeHostName(platform) {
 function applyToolOverrides(tool, { toolNames, toolOverrides }) {
   const overrides = toolOverrides[tool.name];
   if (!overrides) return tool;
-  const { description, filterBatchSteps } = overrides;
+  const { description, filterBatchSteps, hideProperties } = overrides;
   const copy = structuredClone(tool);
   if (description) copy.description = description;
+  if (hideProperties) {
+    for (const name of hideProperties) delete copy.inputSchema.properties[name];
+  }
   if (filterBatchSteps) {
     const step = copy.inputSchema.properties.steps.items.properties.name;
     step.enum = step.enum.filter((name) => toolNames.has(name));

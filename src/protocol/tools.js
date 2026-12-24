@@ -17,7 +17,7 @@ const annotations = (readOnlyHint) => ({
 export const nativeHostName = 'com.ainsep.browser';
 // Bridge 13 adds sidebar chat, MCP client names and click navigation receipts.
 // Bridge 15 returns completed download and Chrome PDF paths and sizes.
-export const bridgeVersion = 18;
+export const bridgeVersion = 20;
 export const ainsepVersion = '0.7.0';
 // Leave room for screenshot metadata and the MCP envelope in the shared message budget.
 export const maxImageBytes = 128_000;
@@ -115,7 +115,7 @@ export const tools = [
   },
   {
     name: 'browser_click',
-    description: 'Click one element by current ref or CSS selector. Set gesture to click, double, or right to use the native Chrome pointer.',
+    description: 'Click one element by current ref or CSS selector. Set gesture to click, double, or right to use the native Chrome pointer. A download that starts promptly after the click is reported with its completed path and size, or with a downloadId for browser_wait when the outcome is uncertain.',
     inputSchema: body({ tabId, ref, selector, gesture: choice('click', 'double', 'right') }, ['tabId']),
     annotations: annotations(false),
   },
@@ -171,8 +171,12 @@ export const tools = [
   },
   {
     name: 'browser_upload',
-    description: 'Set files on a file input from the latest snapshot. Give exactly one source: fileIds from browser_list_attachments, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab\'s current viewport. The website controls when the upload starts.',
-    inputSchema: body({ tabId, ref, fileIds: { type: 'array', items: id, minItems: 1, uniqueItems: true },
+    description: 'Set files on a file input from the latest snapshot. Set chooser to true to click a visible control and use the file chooser it opens for a hidden or dynamic input. Set drop to true to drop the files on a drag-and-drop area with synthetic drag events, which pages checking isTrusted may ignore; the receipt\'s accepted field says whether the page took the drop. Give exactly one source: fileIds from browser_list_attachments, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab\'s current viewport. The website controls when the upload starts.',
+    inputSchema: body({ tabId, ref, chooser: { type: 'boolean',
+        description: 'Click the referenced visible control and set the files on the input its file chooser opens.' },
+      drop: { type: 'boolean',
+        description: 'Drop the files on the referenced element, or on the overlay it shows during a drag, instead of setting a file input.' },
+      fileIds: { type: 'array', items: id, minItems: 1, uniqueItems: true },
       paths: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1,
         description: 'Absolute paths of local files that the companion reads and sends to the browser.' },
       screenshot: { type: 'boolean', description: 'Attach an image of the current viewport of this tab. Needs a browser with tab capture.' } },
@@ -276,7 +280,7 @@ export const tools = [
   },
   {
     name: 'browser_wait',
-    description: 'Wait up to timeoutMs for text, an element state, URL change, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId. For url_changed, supply an optional starting URL. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download in this tab.',
+    description: 'Wait up to timeoutMs for text, an element state, URL change, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId. For url_changed, supply an optional starting URL. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download or a click receipt in this tab.',
     inputSchema: body({ tabId, query, ref, selector, frameId, url, downloadId: { type: 'integer', minimum: 0 }, value: { type: 'string' },
       until: choice('present', 'absent', 'visible', 'hidden', 'enabled', 'disabled', 'checked', 'unchecked', 'value', 'url_changed', 'network_idle', 'navigation_committed', 'download_complete'),
       timeoutMs: waitTime }, ['tabId']),
@@ -450,7 +454,7 @@ function validateCommitWait({ query, ref, frameId, value }) {
 
 function validateDownloadWait({ downloadId, query, ref, frameId, url, value }) {
   if (downloadId === undefined || query || ref || frameId !== undefined || url || value !== undefined) {
-    throw new Error('Download waits require only the downloadId from browser_download.');
+    throw new Error('Download waits require only the downloadId from browser_download or a click receipt.');
   }
 }
 
@@ -541,6 +545,7 @@ const toolChecks = {
     }
   },
   browser_upload(input) {
+    if (input.chooser && input.drop) throw new Error('Choose chooser or drop.');
     if ([input.fileIds, input.paths, input.screenshot].filter(Boolean).length !== 1) {
       throw new Error('Choose exactly one of fileIds, paths or screenshot.');
     }

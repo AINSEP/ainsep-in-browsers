@@ -38,6 +38,9 @@ const sharedAdditions = [
   'core/controller/actions.js',
   'core/controller/agent-glow.js',
   'core/controller/agent-steps.js',
+  // Added for downloads that a page starts from a click.
+  'core/controller/click-downloads.js',
+  'core/started-download.js',
   'core/controller/click-navigation.js',
   'core/controller/approvals.js',
   'core/controller/composite.js',
@@ -117,6 +120,7 @@ const chromeChanges = {
   // Added after the Phase 1 baseline: JavaScript, console and network tools, and ref-free keyboard and wheel input.
   additions: [
     'platform/evaluate.js',
+    'platform/file-chooser.js',
     'platform/page-log.js',
     'platform/network-details.js',
     'platform/input-common.js',

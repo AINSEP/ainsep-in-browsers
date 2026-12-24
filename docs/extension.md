@@ -39,9 +39,9 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_find` | Find one element by CSS selector or rank controls by name, label, role, placeholder and nearby text |
 | `browser_element` | Read fixed metadata such as role, checked state or the path of a same-origin link |
 | `browser_wait` | Wait with a timeout for text, a ref or selector state, URL change, a top-level commit, a tracked download or network idle |
-| `browser_click` | Click by snapshot reference or CSS selector. Optional native gestures are `click`, `double`, and `right`. A click or press reports `navigated: true` with the committed destination URL, or `childTabId` for a tab the page opened, if observed shortly after dispatch |
+| `browser_click` | Click by snapshot reference or CSS selector. Optional native gestures are `click`, `double`, and `right`. A click reports `navigated: true` with the committed destination URL, or `childTabId` for a tab the page opened, if observed shortly after dispatch. A download that the page starts promptly is reported under `download` with its completed path and size, or as uncertain with a `downloadId` for `browser_wait` |
 | `browser_type` | Replace the contents of a text field by reference or CSS selector |
-| `browser_press` | Send a supported key to a referenced element. Chrome can use trusted input for more keys |
+| `browser_press` | Send a supported key to a referenced element. Chrome can use trusted input for more keys. Enter and Space report a navigation, child tab or download as `browser_click` does |
 | `browser_hover` | Move the pointer to an element by reference or CSS selector |
 | `browser_drag` | Drag one visible element onto another |
 | `browser_check` | Set a checkbox or switch state |
@@ -51,7 +51,7 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_fill_form` | Preflight and update referenced fields in order |
 | `browser_form_fill` | Set fields by ref or exact label, with per-field receipts for text, textarea, select, radio, checkbox, contenteditable, date, and range |
 | `browser_list_attachments` | List file IDs chosen by the user for the current tab |
-| `browser_upload` | Set files on a file input from sidebar attachments, local paths on the companion computer, or a masked screenshot of the tab in Chrome |
+| `browser_upload` | Set files on a file input from sidebar attachments, local paths on the companion computer, or a masked screenshot of the tab in Chrome. In Chrome, `chooser: true` clicks a visible control and uses the file chooser it opens for a hidden or dynamic input. `drop: true` drops the files on a drag-and-drop area |
 | `browser_screenshot` | Capture a masked viewport, region, visible element by reference or CSS selector, or stable full page. Regions and elements retain up to native resolution |
 | `browser_pointer` | Use a pointer gesture tied to the latest masked screenshot. Firefox sends synthetic events |
 | `browser_record` | Start, stop and export a masked GIF or WebM in Chrome with a viewport region and overlays |
@@ -97,7 +97,8 @@ Batch results omit individual payloads over 1,100 bytes. By default, a tool erro
 - **Record clip** records masked tab frames at about two frames per second for up to two minutes. The tab shows a red **REC** badge. Choose **Show pointer and click times** or enter a caption before recording to draw them on the exported clip. Use **Stop recording** to preview and download WebM or GIF. Enable **Continue across pages on this site** to follow the tab through same-origin navigation. Tab release, a site change, or **Stop all** ends recording. The sidebar keeps the clip in memory until you discard it, replace it, or close the panel.
 - **Agent recording** uses `browser_record` with `action: "start"`, a `tabId`, an optional CSS-pixel `region`, `format: "gif"` or `"webm"`, and optional `pointer`, `clicks`, and `caption` overlays. `stop` and `export` use the returned `recordingId`. Export returns the absolute path of the completed local browser download, along with its byte count and MIME type. The glow and pill stay out of every frame.
 - **Attach files** lets the user stage files totaling up to 6 MiB. Each attachment is scoped to the current tab and session. The site may start an upload when its file input changes.
-- Pass absolute `paths` on the computer running the companion to upload local files. The companion infers MIME types from extensions and streams files in chunks below the message size limit. Pass `screenshot: true` in Chrome to attach the masked image of the shared tab’s viewport.
+- Pass absolute `paths` on the computer running the companion to upload local files. The companion infers MIME types from extensions and streams files in chunks below the message size limit. Pass `screenshot: true` in Chrome to attach the masked image of the shared tab’s viewport. In Chrome, pass `chooser: true` with the ref of a visible control to attach through the file chooser it opens, even when the input is hidden or created on demand.
+- Pass `drop: true` with the ref of a drag-and-drop area to drop the files there, in Chrome and Firefox. `browser_find` with a CSS `selector` returns a ref for an area that is not a control. The page receives real `File` objects through dragenter, dragover and drop, but the events are synthetic, so a page that checks `isTrusted` may ignore them. The receipt has `accepted: true` when the page cancelled the drop event, which is how a page takes a drop. It has `accepted: false` when nothing accepted the drag, and then no drop event is sent, or when the page allowed the drag but did not handle the drop. Inspect the page to confirm what it did with the files.
 - **PDF and file downloads** save up to 8 MiB in browser downloads. PDF export in Firefox opens the save dialog. A tool returns a save receipt.
 
 ### Shortcuts and workflows

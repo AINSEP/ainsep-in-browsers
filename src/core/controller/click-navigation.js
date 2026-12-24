@@ -2,11 +2,23 @@ import { safeUrl } from '../urls.js';
 
 // Link clicks can return before the next page commits. A short window catches normal commits without delaying other clicks.
 const clickCommitWindowMs = 500;
-// These actions can commit a document or open a child tab. Text and form-field writes cannot.
-const receiptActions = new Set(['click', 'press']);
+// A control with no known destination usually changes only its own page, so its click waits less for a script to act.
+const scriptedCommitWindowMs = 300;
 
-export function watchClickNavigation({ clickNavigations, setTimer, clearTimer }, { tabId, action }, signal) {
-  if (!receiptActions.has(action)) return undefined;
+// Only these gestures activate a control. A right-click opens a menu and starts nothing by itself.
+const activatingGestures = new Set(['click', 'double']);
+// Buttons and links react to these keys, and Enter submits a form. Other keys move or edit.
+const activatingKeys = new Set(['Enter', 'Space']);
+
+/** Whether an action can make the page navigate, open a tab or start a download. */
+export function activatesControl({ action, key }) {
+  return activatingGestures.has(action) || (action === 'press' && activatingKeys.has(key));
+}
+
+export function watchClickNavigation({ clickNavigations, setTimer, clearTimer }, control, signal) {
+  if (!activatesControl(control)) return undefined;
+  const { tabId, role, destination } = control;
+  const windowMs = role === 'link' || destination ? clickCommitWindowMs : scriptedCommitWindowMs;
   const { promise: result, resolve } = Promise.withResolvers();
   let timer;
   let finished = false;
@@ -25,7 +37,7 @@ export function watchClickNavigation({ clickNavigations, setTimer, clearTimer },
     close,
     wait() {
       // Start the short grace period after dispatch so script scheduling does not consume it.
-      if (!finished) timer = setTimer(() => close(), clickCommitWindowMs);
+      if (!finished) timer = setTimer(() => close(), windowMs);
       return result;
     },
   };

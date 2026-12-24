@@ -1,4 +1,5 @@
 import { BrowserToolError, toolFailures } from '../protocol/errors.js';
+import { watchStartedDownload } from './started-download.js';
 
 const maxFileBytes = 8 * 1024 * 1024;
 const lifetimeMs = 120_000;
@@ -179,9 +180,19 @@ export function createFileExports(
     });
   }
 
+  function waitForFile(downloadId, signal) {
+    const completion = track(downloadId, async () => {});
+    return withCompletionDeadline(finishDownload(downloadId, completion, downloads), downloadId, {
+      signal,
+      setTimer,
+      clearTimer,
+    });
+  }
+
   return {
     save,
     download: (scope) => downloadFile(scope, { fetcher, verify, save }),
     readDownload: downloads.readDownload,
+    watchStartedDownload: (scope) => watchStartedDownload(downloads, scope, { waitForFile, setTimer, clearTimer }),
   };
 }

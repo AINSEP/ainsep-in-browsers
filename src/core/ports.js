@@ -60,7 +60,7 @@
  *
  * @typedef {object} Ports
  * @property {Browser} browser
- * @property {{ download: Function, readDownload: (downloadId: number) => Promise<object>, exportPdf?: Function }} files
+ * @property {{ download: Function, readDownload: (downloadId: number) => Promise<object>, watchStartedDownload?: Function, exportPdf?: Function }} files
  * @property {{ connect: (host: string) => Channel }} nativeChannel
  * @property {{ connect: () => Channel }} panelChannel
  * @property {{ local: StorageArea, session: StorageArea }} storage
@@ -71,7 +71,7 @@
  * @property {Record<string, Function> & {onPopupOpened: (listen: (target: {openerTabId: number, tabId: number}) => void) => void}} events
  * @property {{ nativeHostName: string, tools: () => object[], validateCall: Function, toolFailures: typeof import('../protocol/errors.js').toolFailures }} capabilities
  * @property {string} label
- * @property {{ pointer: Function, keyboard: Function, keys?: Function, insertText?: Function, wheel?: Function }} [nativeInput]
+ * @property {{ pointer: Function, keyboard: Function, keys?: Function, insertText?: Function, wheel?: Function, upload?: Function }} [nativeInput]
  * @property {{ screenshot: Function, open: Function }} [capture]
  * @property {(notify: Function, options: object) => DialogTracker} [dialogs]
  * @property {Function} [diagnostics]
