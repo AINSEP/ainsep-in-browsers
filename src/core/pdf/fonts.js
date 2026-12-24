@@ -75,16 +75,16 @@ function readUnicodeMap(source, work) {
 
 const codeIn = (value) => codeOf(value.bytes ?? '');
 
-// The text is UTF-16 with the high byte first.
+// The text is UTF-16 with the high byte first. In a damaged map it can be missing, which leaves the character unknown.
 function wideText(value) {
-  const { bytes = '' } = value;
+  if (value?.bytes === undefined) return undefined;
   // Two bytes make one unit. One character stands for a few of them, so a longer text is damaged.
-  const units = bytes.slice(0, 100).match(/[^]{2}/g) ?? [];
+  const units = value.bytes.slice(0, 100).match(/[^]{2}/g) ?? [];
   return String.fromCharCode(...units.map(codeOf));
 }
 
 /**
- * @param {Map<number, string>} texts
+ * @param {Map<number, string | undefined>} texts
  * @param {any[]} range
  */
 function addRange(texts, [first, last, target]) {
@@ -92,7 +92,7 @@ function addRange(texts, [first, last, target]) {
   // A damaged range could name billions of codes, while a real one stays within two bytes.
   const count = Math.min(codeIn(last) - start, 0xffff);
   for (let index = 0; index <= count; index++) {
-    texts.set(start + index, Array.isArray(target) ? wideText(target[index] ?? {}) : followingText(target, index));
+    texts.set(start + index, Array.isArray(target) ? wideText(target[index]) : followingText(target, index));
   }
 }
 

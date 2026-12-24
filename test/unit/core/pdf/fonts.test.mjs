@@ -48,6 +48,13 @@ test('characters without a known text show as one mark, and the page says so', a
     objects: { 6: pdfStream(map) },
   });
   await assertUnknown('<00410042> Tj', '<< /Subtype /Type0 /Encoding /Identity-H >>');
+  // This damaged map has a number for a text, and a list that ends before its range.
+  const damaged = pdfStream('<0001> 5 endbfchar <0002> <0003> [<0061>] endbfrange');
+  const composite = '<< /Subtype /Type0 /Encoding /Identity-H /ToUnicode 6 0 R >>';
+  assert.deepEqual(await readPage('<000100020003> Tj', { font: composite, objects: { 6: damaged } }), {
+    text: '\ufffda\ufffd',
+    problems: ['characters'],
+  });
   await assertUnknown('(AB) Tj', '<< /Subtype /Type0 /Encoding /90ms-RKSJ-H >>');
   await assertUnknown('(aAb) Tj', '<< /Encoding << /Differences [65 /unknownglyph] >> >>', 'a\ufffdb');
   await assertUnknown('(aAb) Tj', '<< /Encoding << /Differences [65 /u110000] >> >>', 'a\ufffdb');
