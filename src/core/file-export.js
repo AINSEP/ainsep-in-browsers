@@ -195,8 +195,10 @@ function resultRows(text) {
   return recordRows(value);
 }
 
-// An extraction result groups values by field name, so each field becomes one table row.
+// One extracted list becomes the table. Otherwise, each field becomes one table row.
 function extractionRows(fields) {
+  const [list, ...others] = Object.values(fields);
+  if (!others.length && Array.isArray(list) && list.length && list.every(isRecord)) return recordRows(list);
   const rows = Object.entries(fields).map(([field, value]) => ({ field, value }));
   return rows.length ? recordRows(rows) : undefined;
 }

@@ -502,6 +502,17 @@ test('extraction results export their fields as CSV or Markdown', () => {
   assert.throws(() => formatResults('null', 'markdown'), /does not contain table rows/);
 });
 
+test('an extraction of one list exports that list as the table', () => {
+  const orders = [
+    { title: 'Desk', total: 1234.5 },
+    { title: 'Lamp', total: null },
+  ];
+  const table = (fields) => formatResults(JSON.stringify({ fields }), 'csv');
+  assert.equal(table({ orders }), 'title,total\nDesk,1234.5\nLamp,');
+  assert.equal(table({ orders: [] }), 'field,value\norders,[]');
+  assert.equal(table({ rows: [['Desk']] }), 'field,value\nrows,"[[""Desk""]]"');
+});
+
 test('table-like JSON results export as CSV or Markdown', () => {
   const records = JSON.stringify([{ name: 'alpha', note: 'a,b' }, { name: 'beta' }]);
   assert.equal(formatResults('plain text', 'text'), 'plain text');
