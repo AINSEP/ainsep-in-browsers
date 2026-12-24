@@ -324,6 +324,17 @@ const pages = new Map([
     '/wait-conditions',
     '<title>AINSEP wait fixture</title><button id="late-control" hidden disabled>Late control</button><a href="/next">Navigate</a>',
   ],
+  [
+    '/split-text',
+    `<title>AINSEP split text fixture</title>
+  <p>Hello <b>Ann</b>, order <b>#</b><i>1</i> is confirmed</p>
+  <p>First block</p><p>second block</p>
+  <iframe id="outside" title="Outside frame"></iframe>
+  <iframe id="written" title="Written frame" srcdoc="<p>Written <b>inside</b> the page</p>"></iframe>
+  <iframe id="blank" title="Blank frame"></iframe>
+  <iframe title="Hidden frame" style="display:none" srcdoc="<p>Text nobody sees</p>"></iframe>`,
+  ],
+  ['/split-frame', '<p>Payment <b>accepted</b></p>'],
   ['/wait-destination', '<title>AINSEP destination fixture</title><button id="arrived">Arrived</button>'],
   [
     '/wait-locator',

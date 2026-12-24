@@ -159,7 +159,8 @@ test('frame reads use current scopes for find, extract, verify and wait', async 
 });
 
 test('wait uses bounded polling and honors late success and cancellation without real time', async (t) => {
-  const { browser, state, timers, call } = await controllerFixture(t);
+  const { browser, root, state, timers, call } = await controllerFixture(t);
+  state.frames = [root];
   // Under until: 'absent', a limited scan or a present match keeps the wait polling.
   const outcomes = [{ matched: false, omitted: true }, { matched: true }, { matched: true }];
   browser.runInPage = async () => outcomes.shift();

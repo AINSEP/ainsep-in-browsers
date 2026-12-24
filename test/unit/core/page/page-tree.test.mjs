@@ -618,3 +618,63 @@ test('pattern find bounds very large element scans', (t) => {
   const { read } = treePage(t, '<i></i>'.repeat(12_001));
   assert.equal(read({ kind: 'pattern-find', pattern: 'absent' }).omitted, true);
 });
+
+const wait = (read, query, options) => read({ kind: 'wait-probe', query, ...options });
+
+test('text split by inline elements reads as one line in literal and pattern searches', (t) => {
+  const { get, read } = treePage(
+    t,
+    `<p>Hello <b>Ann</b></p><p>Order <b>#</b><i>1</i> <u>confirmed</u></p>
+    <p>First</p><p>second</p><div>before<hr>after</div>
+    <div>one<span id="unseen" style="display:none">secret<div id="nested">words</div></span>two</div>
+    <p>left<span style="display:flex">right</span></p>
+    <p><br>Line<br>break</p><p>Save <button>Draft</button> now</p>
+    <p>Code <span contenteditable="true">private</span> end</p>`,
+  );
+  // Browsers give an unrendered element no boxes.
+  for (const id of ['unseen', 'nested']) get(id).getClientRects = () => [];
+  for (const query of ['Hello Ann', 'Order #1 confirmed', 'onetwo', 'Line break'])
+    assert.deepEqual(wait(read, query), { matched: true, omitted: false }, query);
+  for (const query of ['First second', 'Firstsecond', 'beforeafter', 'leftright', 'secret', 'Save Draft', 'private'])
+    assert.deepEqual(wait(read, query), { matched: false, omitted: false }, query);
+  const found = read({ kind: 'pattern-find', pattern: 'Order #\\d' });
+  assert.deepEqual(
+    found.matches.map(({ text }) => text),
+    ['Order #1 confirmed'],
+  );
+  assert.deepEqual(
+    read({ kind: 'read-find', query: 'Order #1' }).matches.map(({ text }) => text),
+    ['Order #1 confirmed'],
+  );
+});
+
+test('a split private number stays masked and a cut scan never joins across the cut', (t) => {
+  const { read } = treePage(t, `<p>Card 4111 1111 <b>1111 1111</b> saved</p><p>${'x'.repeat(1900)}<b>tail</b></p>`);
+  assert.equal(wait(read, '1111 1111 1111').matched, false);
+  // The mask pattern also takes the space after the last digit.
+  assert.equal(wait(read, 'Card [masked]saved').matched, true);
+  assert.deepEqual(wait(read, 'xtail'), { matched: false, omitted: true });
+});
+
+test('a line that the scan limit interrupts is still searched', (t) => {
+  const { read } = treePage(t, `<p>${'<i>ab</i>'.repeat(1801)}</p>`);
+  assert.deepEqual(wait(read, 'abab'), { matched: true, omitted: false });
+  assert.deepEqual(wait(read, 'missing'), { matched: false, omitted: true });
+});
+
+test('a page-wide search skips the text of frames that are not displayed', (t) => {
+  const { get, read } = treePage(t, '<p>Frame text</p><iframe id="shown"></iframe><iframe id="gone" hidden></iframe>');
+  const embedded = (view) => {
+    globalThis.window = view;
+    return wait(read, 'Frame text', { embedded: true }).matched;
+  };
+  const size = { innerWidth: 300, innerHeight: 150 };
+  const top = { ...size, frameElement: null };
+  const inside = (id, parent = top) => ({ ...size, frameElement: get(id), parent });
+  assert.equal(embedded(top), true, 'a frame from another origin cannot read its owner');
+  assert.equal(embedded(inside('shown')), true);
+  assert.equal(embedded(inside('gone')), false);
+  assert.equal(embedded(inside('shown', inside('gone'))), false);
+  assert.equal(embedded({ ...top, innerWidth: 0 }), false);
+  assert.equal(embedded({ ...top, innerHeight: 0 }), false);
+});

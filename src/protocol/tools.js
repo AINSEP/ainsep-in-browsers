@@ -292,7 +292,7 @@ export const tools = [
   },
   {
     name: 'browser_wait',
-    description: 'Wait up to timeoutMs for text, an element state, a URL change or match, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId; the element or frame may appear later, and a match returns a fresh ref when available. For url_changed, supply an optional starting URL. For url_matches, supply the destination URL, with * for any part that varies. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download or a click receipt in this tab.',
+    description: 'Wait up to timeoutMs for text, an element state, a URL change or match, a committed top-level document, a download, or network idle. A query looks in the main document and every readable frame; frameId narrows it to one, with 0 for the main document. absent succeeds only when all of them were read, and a timeout lists unreadFrames. Use selector for a visible, hidden, or enabled element in the main document or frameId; the element or frame may appear later, and a match returns a fresh ref when available. For url_changed, supply an optional starting URL. For url_matches, supply the destination URL, with * for any part that varies. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download or a click receipt in this tab.',
     inputSchema: body({ tabId, query, ref, selector, frameId, url, downloadId: { type: 'integer', minimum: 0 }, value: { type: 'string' },
       until: choice('present', 'absent', 'visible', 'hidden', 'enabled', 'disabled', 'checked', 'unchecked', 'value', 'url_changed', 'url_matches', 'network_idle', 'navigation_committed', 'download_complete'),
       timeoutMs: waitTime }, ['tabId']),
@@ -300,7 +300,7 @@ export const tools = [
   },
   {
     name: 'browser_verify',
-    description: 'Check whether a referenced element is visible, enabled, checked or has an expected editable value, or verify literal page text. Values and page text are never echoed.',
+    description: 'Check whether a referenced element is visible, enabled, checked or has an expected editable value, or verify literal page text in the main document and every readable frame. frameId narrows the text check to one frame, with 0 for the main document. text_absent is met only when all of them were read; otherwise unreadFrames lists the rest. Values and page text are never echoed.',
     inputSchema: body({ tabId, ref, query, frameId, value: { type: 'string' },
       condition: choice('visible', 'hidden', 'enabled', 'disabled', 'checked', 'unchecked', 'value', 'text_present', 'text_absent') }, ['tabId', 'condition']),
     annotations: annotations(true),
