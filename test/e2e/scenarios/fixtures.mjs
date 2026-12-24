@@ -175,9 +175,7 @@ const pageDownload = `<title>AINSEP download fixture</title>
   <form method="post" action="/attachment-report"><button id="download-submit" type="submit">Export fixture report</button></form>
   <button id="download-both" type="button">Download two files</button>
   <script>
-    window.startTimes = [];
     const startDownload = (path) => {
-      startTimes.push([path, Date.now(), document.visibilityState]);
       const link = document.createElement('a');
       link.href = path;
       document.body.append(link);

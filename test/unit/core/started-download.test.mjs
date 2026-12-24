@@ -72,7 +72,7 @@ test('a page-started download is attributed to the action and reported as a comp
     const watch = env.watch({ origin, ...scope });
     env.create({ id: 5, ...item });
     const result = watch.finish();
-    await env.expire(500);
+    await env.expire(1200);
     env.change(5, 'complete');
     assert.deepEqual(await result, { download: { downloadId: 5, ...file } }, name);
     assert.equal(env.timers.size, 0, 'clear the start window and retention after completion');
@@ -111,8 +111,8 @@ test('the wait starts after dispatch and depends on what the control is likely t
   const pending = watch.finish();
   assert.deepEqual(env.delays(), [300], 'an ordinary control waits briefly');
   env.create({ id: 5, url: report, referrer: page });
-  assert.deepEqual(env.delays(), [500], 'a match leaves time for a competing download');
-  await env.expire(500);
+  assert.deepEqual(env.delays(), [1200], 'a match leaves time for a competing download');
+  await env.expire(1200);
   env.change(5, 'complete');
   assert.equal((await pending).download.downloadId, 5);
 
@@ -152,7 +152,7 @@ test('an interrupted, expired or cancelled page download reports uncertainty', a
     const watch = env.watch({ origin, destination: report, signal: abort.signal });
     env.create({ id: 5, url: report });
     const pending = watch.finish();
-    await env.expire(500);
+    await env.expire(1200);
     if (outcome === 'abort') abort.abort(new Error('task stopped'));
     else if (outcome === 'expired') await env.expire(10_000);
     else env.change(5, 'interrupted');
