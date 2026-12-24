@@ -194,6 +194,10 @@ const toolInput = `<title>Tool input fixture</title><h1>Fixture input controls</
   <p><label>Delivery <select><option value="slow">Standard</option><option value="fast">Express</option></select></label></p>
   <p><label>Updates <input type="checkbox" id="updates"></label></p>
   <p><label>Text entry <input id="entry"></label></p>
+  <p><label>Autocomplete <input id="autocomplete" autocomplete="off"></label></p>
+  <output id="autokeys"></output><output id="autovalue"></output><output id="suggestion"></output>
+  <p><label>Follow-up <input id="follow-up"></label></p>
+  <p><label>Secret <input id="secret" type="password"></label></p>
   <p><label>Fixture upload <input type="file"></label></p>
   <p><button id="choose" type="button">Fixture chooser</button> <output id="chosen">none</output>
     <input id="chooser-input" type="file" hidden></p>
@@ -208,6 +212,16 @@ const toolInput = `<title>Tool input fixture</title><h1>Fixture input controls</
   <button id="drop" type="button" style="margin-left: 120px">Drop target</button>
   <output id="dropped"></output></p>
   <script>
+    const autocomplete = document.querySelector('#autocomplete');
+    const pressedCharacters = [];
+    autocomplete.onkeydown = event => {
+      if (event.key.length !== 1) return;
+      pressedCharacters.push(event.key);
+      document.querySelector('#autokeys').value = pressedCharacters.join('');
+      document.querySelector('#suggestion').value = autocomplete.value + event.key === 'ap' ? 'apple' : '';
+      if (event.key === 'b') setTimeout(() => document.querySelector('#follow-up').focus(), 0);
+    };
+    autocomplete.oninput = () => { document.querySelector('#autovalue').value = autocomplete.value; };
     document.querySelector('#press').onkeydown = event => { document.querySelector('#pressed').value = event.key; };
     document.querySelector('#target').onclick = () => { document.querySelector('#clicks').value++; };
     document.querySelector('#drag').ondragstart = event => { event.dataTransfer.setData('text/plain', 'fixture card'); };

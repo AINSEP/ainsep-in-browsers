@@ -1,4 +1,12 @@
-import { modifierKeys, parseKeys, pressedKey, repeatSequence } from '../webext/key-presses.js';
+import {
+  modifierKeys,
+  pacedSteps,
+  parseKeys,
+  pressedKey,
+  repeatSequence,
+  textSteps,
+  typedSummary,
+} from '../webext/key-presses.js';
 import { withDebugger } from './debugger-lease.js';
 import { inputGuard, raceNativeInput } from './input-common.js';
 
@@ -69,41 +77,36 @@ async function dispatchPress({ press, events }, { dispatch, verify }) {
   }
 }
 
-async function sendSequence({ send, sendApproved }, { sequence, repeat, guard, held, verify }) {
+// Runs each step behind the guard. A failure before any input rejects, and a later one reports the finished steps.
+async function sendSteps({ send, sendApproved, guard, held }, steps, runStep) {
   let sent = false;
-  let completedPresses = 0;
-  function dispatch(event) {
-    trackKey(held, event);
-    const reply = sendApproved('Input.dispatchKeyEvent', event);
+  let completed = 0;
+  function approved(method, params) {
+    const reply = sendApproved(method, params);
     sent = true;
     return reply;
   }
+  function dispatch(event) {
+    trackKey(held, event);
+    return approved('Input.dispatchKeyEvent', event);
+  }
   try {
-    for (const step of repeatSequence(sequence, repeat)) {
+    for await (const step of steps) {
       await guard();
-      await dispatchPress(step, { dispatch, verify });
-      completedPresses++;
+      await runStep(step, { dispatch, approved });
+      completed++;
     }
+    return { completed };
   } catch (error) {
     if (!sent) throw error;
-    return {
-      dispatched: 'unknown',
-      error: error.message,
-      completedPresses,
-      observed: 'Chrome may have received part of the key sequence. Inspect the page before retrying.',
-    };
+    return { completed, error };
   } finally {
     // Release whatever is still down without waiting, so a stalled reply cannot hold the call open.
     void releaseHeld(held, send);
   }
-  const presses = completedPresses === 1 ? 'key press' : `${completedPresses} key presses`;
-  return { dispatched: true, observed: `Chrome received the approved ${presses}. Check the page for its result.` };
 }
 
-export async function pressKeys(api, { tabId, signal, check, keys, repeat, opening, verify }) {
-  const presses = parseKeys(keys);
-  const { os } = await api.runtime.getPlatformInfo();
-  const sequence = presses.map((press) => ({ press, events: pressEvents(press, os === 'mac') }));
+async function withKeyboard(api, /** @type {Record<string, any>} */ { tabId, signal, check, opening, input }, run) {
   const guard = inputGuard(signal, check);
   await guard();
   const held = new Map();
@@ -115,15 +118,61 @@ export async function pressKeys(api, { tabId, signal, check, keys, repeat, openi
       await guard();
       session.check();
     };
-    return raceNativeInput(
-      session,
-      (send, sendApproved) => sendSequence({ send, sendApproved }, { sequence, repeat, guard: guarded, held, verify }),
-      {
-        opening,
-        input: 'keyboard',
-        beforeClose: cleanup,
-      },
+    return raceNativeInput(session, (send, sendApproved) => run({ send, sendApproved, guard: guarded, held }), {
+      opening,
+      input,
+      beforeClose: cleanup,
+    });
+  });
+}
+
+export async function pressKeys(api, { keys, repeat, verify, ...options }) {
+  const presses = parseKeys(keys);
+  const { os } = await api.runtime.getPlatformInfo();
+  const sequence = presses.map((press) => ({ press, events: pressEvents(press, os === 'mac') }));
+  return withKeyboard(api, { ...options, input: 'keyboard' }, async (session) => {
+    const steps = repeatSequence(sequence, repeat);
+    const { completed, error } = await sendSteps(session, steps, (step, { dispatch }) =>
+      dispatchPress(step, { dispatch, verify }),
     );
+    if (error) {
+      return {
+        dispatched: 'unknown',
+        error: error.message,
+        completedPresses: completed,
+        observed: 'Chrome may have received part of the key sequence. Inspect the page before retrying.',
+      };
+    }
+    const received = completed === 1 ? 'key press' : `${completed} key presses`;
+    return { dispatched: true, observed: `Chrome received the approved ${received}. Check the page for its result.` };
+  });
+}
+
+export async function typeText(api, { text, pacing, verify, ...options }) {
+  return withKeyboard(api, { ...options, input: 'text' }, async (session) => {
+    let inserted = 0;
+    const steps = pacedSteps(textSteps(text), pacing, options.signal);
+    const { completed, error } = await sendSteps(session, steps, async ({ press, insert }, { dispatch, approved }) => {
+      if (press) return dispatchPress({ press, events: pressEvents(press) }, { dispatch, verify });
+      await verify?.();
+      await approved('Input.insertText', { text: insert });
+      inserted++;
+    });
+    if (error) {
+      return {
+        dispatched: 'unknown',
+        error: error.message,
+        completedCharacters: completed,
+        observed: 'Chrome may have received part of the typed text. Inspect the page before retrying.',
+      };
+    }
+    const typed = completed - inserted;
+    return {
+      dispatched: true,
+      typedCharacters: typed,
+      insertedCharacters: inserted,
+      observed: `Chrome ${typedSummary(typed, inserted)}. Check the page for its result.`,
+    };
   });
 }
 

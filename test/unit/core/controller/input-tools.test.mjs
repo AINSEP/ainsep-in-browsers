@@ -312,3 +312,46 @@ test('focused keyboard guards check the document identified by the browser adapt
   assert.equal((await result).dispatched, true);
   assert.deepEqual(checks, ['local']);
 });
+
+test('paced text reaches the per-character driver and keeps the focus guard', async (t) => {
+  const runInPage = t.mock.fn(async () => ({ sensitive: false, editable: true }));
+  const typeText = t.mock.fn(async ({ verify }) => {
+    await verify({ key: 'h', printable: true });
+    return { dispatched: true, typedCharacters: 2 };
+  });
+  const insertText = t.mock.fn();
+  const { call, approve, root } = await controllerFixture(t, {
+    nativeInput: { keys: t.mock.fn(), insertText, typeText },
+    browser: { runInPage },
+  });
+  const typed = call('browser_keyboard', { text: 'hi', pacing: 25 });
+  assert.equal(
+    (await approve()).description,
+    `Type 2 characters with 25 ms between keys into the focused element on ${origin}: “hi”`,
+  );
+  assert.deepEqual(await typed, { tabId, action: 'text', dispatched: true, typedCharacters: 2 });
+  const [args] = typeText.mock.calls[0].arguments;
+  assert.equal(args.text, 'hi');
+  assert.equal(args.pacing, 25);
+  assert.equal(insertText.mock.callCount(), 0);
+  assert.deepEqual(runInPage.mock.calls.at(-1).arguments, [
+    tabId,
+    root.documentId,
+    { kind: 'focus-sensitive', origin },
+  ]);
+});
+
+test('pacing falls back to one insertion when the browser cannot send per-character keys', async (t) => {
+  const insertText = t.mock.fn(async () => ({ dispatched: true, observed: 'Fixture text.' }));
+  const { call, approve } = await controllerFixture(t, { nativeInput: { keys: t.mock.fn(), insertText } });
+  const typed = call('browser_keyboard', { text: 'hi', pacing: 10 });
+  await approve();
+  assert.deepEqual(await typed, {
+    tabId,
+    action: 'text',
+    dispatched: true,
+    observed: 'Fixture text.',
+    paced: false,
+  });
+  assert.equal(insertText.mock.callCount(), 1);
+});
