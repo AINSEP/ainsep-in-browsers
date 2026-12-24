@@ -87,6 +87,13 @@ test('the hook reports console calls once and still calls the page console', (t)
   );
 });
 
+test('the hook gives maps and sets their type and size', (t) => {
+  const page = fakePage(t);
+  hookPageConsole(page.eventName);
+  page.pageConsole.log(new Map([['a', 1]]), new Set([1, 2]));
+  assert.equal(page.entries[0].text, 'Map(1) Set(2)');
+});
+
 test('the hook reads the calling script position from a Firefox stack', (t) => {
   const page = fakePage(t);
   hookPageConsole(page.eventName);

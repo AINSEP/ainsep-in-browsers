@@ -7,8 +7,10 @@ const maxValueBytes = 64 * 1024;
 // Stop runaway synchronous work, such as an endless loop, so the tab and its debugger lease are released.
 const evaluationTimeoutMs = 30_000;
 const objectGroup = 'ainsep-evaluate';
-// Plain objects and arrays are copied as JSON. Nodes, maps, errors and other objects keep Chrome's description.
+// Plain objects and arrays are copied as JSON. Nodes, errors and other objects keep Chrome's description.
 const copiedSubtypes = new Set([undefined, 'array']);
+// JSON has no form for these, so list their items and keep the description that names the collection.
+const listedSubtypes = new Set(['map', 'set', 'typedarray']);
 
 function watchMainContext(events, { tabId, frameId }) {
   let current;
@@ -69,15 +71,18 @@ async function evaluateRequestedScript(send, { expression, uniqueContextId }, st
   }
   const { result, exceptionDetails } = outcome;
   if (exceptionDetails) return { exceptionDetails };
-  if (!result.objectId || result.type !== 'object' || !copiedSubtypes.has(result.subtype)) return { result };
+  const listed = listedSubtypes.has(result.subtype);
+  if (!result.objectId || result.type !== 'object' || !(listed || copiedSubtypes.has(result.subtype)))
+    return { result };
   try {
     // Copy the returned object by value without running the requested script a second time.
     const copy = await send('Runtime.callFunctionOn', {
       objectId: result.objectId,
-      functionDeclaration: 'function () { return this; }',
+      functionDeclaration: listed ? 'function () { return [...this]; }' : 'function () { return this; }',
       returnByValue: true,
     });
-    return { result: copy.exceptionDetails ? result : copy.result };
+    if (copy.exceptionDetails) return { result };
+    return { result: listed ? { ...result, value: copy.result.value } : copy.result };
   } catch {
     // Cyclic or oversized objects cannot be returned by value. Their description still identifies them.
     return { result };
@@ -109,11 +114,13 @@ function describeOutcome({ result, exceptionDetails }) {
   if (exceptionDetails) return bounded('exception', describeException(exceptionDetails));
   const { type, subtype } = result;
   if (type === 'undefined') return { type };
-  if (Object.hasOwn(result, 'value')) return { type, ...bounded('value', JSON.stringify(result.value)) };
+  const value = Object.hasOwn(result, 'value') && bounded('value', JSON.stringify(result.value));
+  if (value && !listedSubtypes.has(subtype)) return { type, ...value };
   return {
     type,
     ...(subtype && { subtype }),
     ...bounded('description', result.unserializableValue ?? result.description ?? type),
+    ...value,
   };
 }
 

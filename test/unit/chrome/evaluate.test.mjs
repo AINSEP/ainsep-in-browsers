@@ -99,6 +99,24 @@ test('plain objects and arrays are copied by value without running the script ag
   assert.equal(methods().filter((method) => method === 'Runtime.evaluate').length, 1);
 });
 
+test('collections list their items beside the description Chrome gives them', async () => {
+  for (const [subtype, description, value] of [
+    ['map', 'Map(1)', [['a', 1]]],
+    ['set', 'Set(2)', [1, 2]],
+    ['typedarray', 'Uint8Array(2)', [3, 4]],
+  ]) {
+    const { calls, run } = fakeChrome((method) => {
+      if (method === 'Runtime.evaluate')
+        return { result: { type: 'object', subtype, objectId: 'items', description, className: 'Items' } };
+      if (method === 'Runtime.callFunctionOn')
+        return { result: { type: 'object', subtype: 'array', description: 'Array', value } };
+    });
+    assert.deepEqual(await run(), { type: 'object', subtype, description, value: JSON.stringify(value) });
+    const [, copy] = calls.find(([method]) => method === 'Runtime.callFunctionOn');
+    assert.equal(copy.functionDeclaration, 'function () { return [...this]; }');
+  }
+});
+
 test('objects that cannot be copied fall back to their description', async () => {
   const array = { type: 'object', subtype: 'array', objectId: 'array-1', description: 'Array(2)' };
   const failing = fakeChrome((method) => {

@@ -55,11 +55,11 @@ async function evaluateRequestedPageScript(expression) {
     return subtypes.get(Object.prototype.toString.call(value).slice(tagStart, -1));
   }
 
-  function serialize(value) {
+  function serialize(value, listed) {
     try {
-      return JSON.stringify(value);
+      return JSON.stringify(listed ? [...value] : value);
     } catch {
-      // Cyclic objects and BigInt members cannot be copied as JSON. Their description still identifies them.
+      // Cyclic objects, BigInt members and data views cannot be copied as JSON. Their description still identifies them.
       return undefined;
     }
   }
@@ -73,6 +73,11 @@ async function evaluateRequestedPageScript(expression) {
     return { type, value: JSON.stringify(value) };
   }
 
+  function nameOf(value, subtype) {
+    const name = value.constructor?.name || 'Object';
+    return describers[subtype]?.(value, name) ?? name;
+  }
+
   /** @returns {{type: string, subtype?: string, value?: string, description?: string}} */
   function describe(value) {
     const type = typeof value;
@@ -80,10 +85,11 @@ async function evaluateRequestedPageScript(expression) {
     if (type !== 'object') return describePrimitive(value, type);
     try {
       const subtype = subtypeOf(value);
-      const json = ['null', 'array', undefined].includes(subtype) ? serialize(value) : undefined;
-      if (json !== undefined) return { type, value: json };
-      const name = value.constructor?.name || 'Object';
-      return { type, ...(subtype && { subtype }), description: describers[subtype]?.(value, name) ?? name };
+      // JSON has no form for a collection, so list its items and keep the description that names it.
+      const listed = ['map', 'set', 'typedarray'].includes(subtype);
+      const json = listed || ['null', 'array', undefined].includes(subtype) ? serialize(value, listed) : undefined;
+      if (json !== undefined && !listed) return { type, value: json };
+      return { type, ...(subtype && { subtype }), description: nameOf(value, subtype), ...(json && { value: json }) };
     } catch {
       // Cross-origin wrappers and revoked proxies can throw on any property access.
       return { type, description: 'Object' };

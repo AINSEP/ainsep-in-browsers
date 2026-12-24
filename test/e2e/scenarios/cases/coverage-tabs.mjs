@@ -89,22 +89,33 @@ async function observePage({ mcp, waitFor }, { tabId, page }) {
     assert.equal(result.readyState, 'complete');
     assert.ok(result.resourceTypes.request > 0);
   });
+}
+
+async function readScriptValues({ mcp, waitFor }, { tabId, page }) {
   const pattern = 'Fixture console marker';
   await mcp.call('browser_console', { tabId, pattern });
-  await page.evaluate(`void console.warn(${JSON.stringify(pattern)})`);
+  await page.evaluate(`void console.warn(${JSON.stringify(pattern)}, { user: { ids: [4] } }, new Map([['a', 1]]))`);
   await waitFor(
     async () => (await mcp.call('browser_console', { tabId, pattern })).entries.length,
     'the fixture console message',
   );
   await assertOutcome(mcp, { name: 'browser_console', args: { tabId, pattern } }, ({ entries }) => {
     assert.equal(entries.length, 1);
-    assert.equal(entries[0].text, pattern);
+    assert.equal(entries[0].text, `${pattern} {"user":{"ids":[4]}} Map(1)`);
+  });
+  const expression = "new Map([['a', { b: 1 }]])";
+  await assertOutcome(mcp, { name: 'browser_evaluate', args: { tabId, expression } }, (result) => {
+    const { type, subtype, description, value } = result;
+    assert.deepEqual(
+      { type, subtype, description, value },
+      { type: 'object', subtype: 'map', description: 'Map(1)', value: '[["a",{"b":1}]]' },
+    );
   });
 }
 
 export const coverageTabs = {
   id: 'coverage-tabs',
-  title: 'Exercise sharing, release, open tabs, resize, page metrics and console reads',
+  title: 'Exercise sharing, release, open tabs, resize, page metrics, console reads and script values',
   browsers: ['chrome', 'firefox'],
   dpr: [1],
   async run(session) {
@@ -112,5 +123,6 @@ export const coverageTabs = {
     await requestAndRelease(session, tab.tabId);
     await useOpenTab(session);
     await observePage(session, tab);
+    await readScriptValues(session, tab);
   },
 };
