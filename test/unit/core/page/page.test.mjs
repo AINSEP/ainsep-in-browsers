@@ -595,6 +595,21 @@ test('records join inline text, name icons, withhold secrets and keep nested rec
   assert.deepEqual(secret.rows, [{ all: null }], 'a value inside a sensitive element stays private');
 });
 
+test('record text splits where the page shows a new line, whatever the element is', (t) => {
+  const page = domPage(
+    t,
+    `<ul><li><span style="display: block">Two</span>lines</li>
+      <li>One<div style="display: inline">word</div></li>
+      <li>$<b>1</b>,<b>250</b></li></ul>`,
+  );
+  const columns = [{ name: 'text' }, { name: 'number', type: 'number', optional: true }];
+  assert.deepEqual(readRecords(page, { item: 'li', columns }).rows, [
+    { text: 'Two lines', number: null },
+    { text: 'Oneword', number: null },
+    { text: '$1,250', number: 1250 },
+  ]);
+});
+
 test('a long record list continues from the reported position and always advances', (t) => {
   const total = 30;
   const long = 'x'.repeat(2100);
