@@ -196,8 +196,7 @@ test('a receipt says when the editor kept other text or was removed', async (t) 
 
 test('typing stops when focus leaves the editor before the text is sent', async (t) => {
   const { document, field, commands, type, run } = editorPage(t, `${editor('Draft')}<button id="other">Other</button>`);
-  const steal = () => document.querySelector('#other').focus();
-  document.addEventListener('selectionchange', steal);
+  field.addEventListener('focus', () => queueMicrotask(() => document.querySelector('#other').focus()));
   const error = 'Focus moved or the field changed before input.';
   assert.deepEqual(await type({ text: 'Lost' }), { error });
   assert.deepEqual(await run('form-field', { label: 'Note', value: 'Lost' }), { error });
