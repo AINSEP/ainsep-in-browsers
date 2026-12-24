@@ -34,6 +34,7 @@ test('Chrome adapter uses explicit window, tab and site targets', async () => {
     tabs: {
       get: async (id) => ({ id }),
       query: async (query) => {
+        if (!Object.keys(query).length) return [activeTab, { id: 9 }];
         assert.deepEqual(query, query.windowId ? { active: true, windowId: 3 } : { active: true, lastFocusedWindow: true });
         return query.windowId ? [activeTab] : [];
       },
@@ -48,6 +49,7 @@ test('Chrome adapter uses explicit window, tab and site targets', async () => {
   assert.deepEqual(await browser.tab(tabId), { id: tabId });
   assert.equal(await browser.activeTab(3), activeTab);
   assert.equal(await browser.activeTab(), undefined);
+  assert.deepEqual(await browser.openTabs(), [activeTab, { id: 9 }], 'every window counts');
   assert.equal(await browser.hasAccess(new URL(url)), true);
   assert.equal(await browser.navigate(tabId, url), activeTab);
   assert.equal(await browser.openBackgroundTab(url), activeTab);

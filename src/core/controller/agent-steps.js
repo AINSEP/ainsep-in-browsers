@@ -6,6 +6,7 @@ const summaries = {
   browser_page_text: 'Read page text',
   browser_screenshot: 'Captured a screenshot',
   browser_scroll: 'Scrolled',
+  browser_request_tab: 'Started using an open tab',
   browser_open: 'Opened',
   browser_navigate: 'Opened',
   browser_click: 'Clicked',

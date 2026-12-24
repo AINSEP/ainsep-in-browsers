@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { assertOutcome, assertToolError, buttonRef, fixtureRef, waitForPage } from './helpers.mjs';
+import { assertOutcome, assertToolError, buttonRef, fixtureRef, waitForPage, notSharedMessage } from './helpers.mjs';
 
 async function discover({ mcp, fixture, waitFor }, { tabId, page }) {
   const list = { tabId, action: 'list_popups' };
@@ -26,7 +26,7 @@ async function discover({ mcp, fixture, waitFor }, { tabId, page }) {
 
 async function usePopup({ mcp, findPage, waitFor }, openerId, popup) {
   const { tabId, url } = popup;
-  assertToolError(await mcp.callRaw('browser_snapshot', { tabId }), 'This tab is not shared with your session.');
+  assertToolError(await mcp.callRaw('browser_snapshot', { tabId }), notSharedMessage);
   const adopt = { tabId: openerId, action: 'adopt_popup', popupTabId: tabId };
   await assertOutcome(mcp, { name: 'browser_tab', args: adopt }, (receipt) => {
     assert.deepEqual(receipt, { tabId, url, shared: true });

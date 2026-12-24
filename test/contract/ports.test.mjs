@@ -14,6 +14,7 @@ import { bridgeVersion } from '../../src/protocol/tools.js';
 const required = {
   browser: [
     'tab',
+    'openTabs',
     'activeTab',
     'frames',
     'hasAccess',

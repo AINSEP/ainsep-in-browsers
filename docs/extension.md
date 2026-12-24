@@ -7,7 +7,7 @@ AINSEP connects external MCP agents to your signed-in Chrome or Firefox browser.
 1. Open `chrome://extensions` and turn on Developer mode.
 2. Choose **Load unpacked** and select `dist/chrome` after building the checkout, or `apps/chrome-extension` inside the extracted portable ZIP. Use **Reload** to refresh a build already loaded from that location.
 3. Open an HTTP or HTTPS page and choose **Open AINSEP** in the toolbar.
-4. For an existing tab, ask the agent to request it, then choose **Share with MCP session** in the sidebar. To inspect a page yourself, use **Settings → Current tab → Share with sidebar**, then **Inspect**.
+4. To use an existing tab, tell the agent which one. It can find and use any open web tab. To inspect a page yourself, use **Settings → Current tab → Share with sidebar**, then **Inspect**.
 
 For Firefox 153 or later, load the Firefox XPI temporarily from `about:debugging#/runtime/this-firefox` and use the toolbar action to open the sidebar. The Firefox build exposes its supported tools to both the sidebar and the local companion.
 
@@ -17,7 +17,7 @@ The always-dark sidebar opens to **Agents** by default and remembers your last t
 
 ## Connect a local agent
 
-After [companion setup](companion.md), the native host connects automatically. The handshake in the header is green when connected, amber while connecting and red when not connected. Select it to open **Settings → Companion** for the install command and connection controls. The header’s **Task history** icon opens Activity with recent tab shares, releases and agent actions. The agent can call `browser_open` to open a site in a new background tab and share its committed page. The extension declares host access at installation, and shared tabs stay available when they navigate to a different site. To use a tab you already have, the agent calls `browser_request_tab` to ask for a page. Activate the page you want it to use and choose **Share with MCP session**. When another session owns the tab, the sidebar offers an explicit transfer. **Release** removes the current tab from the session. **Stop all** appears while a sidebar task, agent tab action, workflow or recording is running. It releases shared tabs, stops running work, pauses scheduled checks and shows a summary.
+After [companion setup](companion.md), the native host connects automatically. The handshake in the header is green when connected, amber while connecting and red when not connected. Select it to open **Settings → Companion** for the install command and connection controls. The header’s **Task history** icon opens Activity with recent tab shares, releases and agent actions. The agent can call `browser_open` to open a site in a new background tab and share its committed page. The extension declares host access at installation, and shared tabs stay available when they navigate to a different site. To use a tab you already have, the agent finds it with `browser_list_tabs` and starts using it with `browser_request_tab` and its `tabId`. You do not need to share it first. The agent can take a tab from the sidebar, but not from another agent. It can also ask you to choose: activate the page you want it to use and select **Share with MCP session**. When another session owns the tab, the sidebar offers an explicit transfer. **Release** removes the current tab from the session. **Stop all** appears while a sidebar task, agent tab action, workflow or recording is running. It releases shared tabs, stops running work, pauses scheduled checks and shows a summary.
 
 The **Agents** robot icon opens a live feed with each client’s name, shared tabs and steps. A dot shows when a client is acting. Use **Stop** on a client’s card to end that session and release just its tabs. When no agents appear, use **How to connect an agent** for companion setup. The MCP inbox and reply tools remain available, but the sidebar does not send or display chat messages.
 
@@ -27,9 +27,9 @@ Sharing a tab covers the frames embedded in it, including payment, sign-in and s
 
 | Tool | Behavior |
 | --- | --- |
-| `browser_request_tab` | Ask the user to share a page |
+| `browser_request_tab` | Use a tab the user already has open. Pass its `tabId` to start at once, or leave it out to ask the user to choose a tab |
 | `browser_open` | Open an HTTP(S) URL in a new background tab and share it with the caller |
-| `browser_list_tabs` | List tabs shared with the caller |
+| `browser_list_tabs` | List tabs shared with the caller. Set `all` to list every open web tab, or pass a `query` to search their titles and addresses |
 | `browser_chat_inbox` | Poll for new sidebar messages with optional `waitMs` (defaults to 15 seconds, or use 0 to check immediately). Each message has an `id`, `text`, `tabId` and `url` |
 | `browser_chat_reply` | Store `text` in the window’s chat transcript (not shown while sidebar Chat is disabled). Use `messageId` to address the originating window, or omit it to use the latest inbox message or active window |
 | `browser_snapshot` | Read a bounded outline and optional rendered text |

@@ -2,7 +2,7 @@
 
 # AINSEP in Browsers
 
-AINSEP lets external MCP agents work in your signed-in Chrome or Firefox browser. An agent can open an HTTP(S) site in a new tab and act without a site or action approval prompt. Tabs stay shared with their owning session across site changes. The sidebar and local MCP companion use the same browser tools.
+AINSEP lets external MCP agents work in your signed-in Chrome or Firefox browser. An agent can open an HTTP(S) site in a new tab, or find and use a tab you already have open, and act without a site or action approval prompt. Tabs stay shared with their owning session across site changes. The sidebar and local MCP companion use the same browser tools.
 
 ## Install in Chrome
 
@@ -11,7 +11,7 @@ From a source checkout, run `npm ci` and `npm run build:dev` before loading eith
 1. Open `chrome://extensions` and enable Developer mode.
 2. Choose **Load unpacked** and select `dist/chrome` from a checkout or `apps/chrome-extension` from the extracted portable ZIP.
 3. Choose **Open AINSEP** from the toolbar. **Agents** opens by default and remembers your last tab. It shows connected agents and their work. Sidebar Chat is coming soon. The **Task history** icon opens Activity. The **⋯** menu opens Settings or Shortcuts and workflows. The native companion connects automatically when installed. Find its controls, the current tab and visual recording in Settings.
-4. Connect an MCP client and ask it to open a site or request an existing tab. To share an existing tab, switch to it and choose **Share with MCP session**. Both browser packages declare host access at installation.
+4. Connect an MCP client and ask it to open a site or use a tab you already have open. Both browser packages declare host access at installation.
 
 On macOS and Linux, the companion uses Node.js 22 or later. [Extension guide](docs/extension.md) · [Companion setup](docs/companion.md)
 
@@ -76,7 +76,7 @@ In the earlier 0.6.0 live run with a regular Chrome 158 profile and the native c
 | Connected agents | Connect a local MCP client through the companion and follow its steps in **Agents**. Sidebar Chat is coming soon. |
 | Page inspection | Bounded snapshots, readable page text, search, waits, structured extraction, and assertions. Open shadow roots are inspectable. Sharing a tab covers its cross-origin frames, so an agent can read them and act in them. |
 | Browser actions | Click, type, select, check, scroll, navigate, traverse history, resize the window, and fill multiple fields by ref or label with `browser_form_fill`. Both browsers support screenshot-bound gestures, coordinate mouse input, and focused keyboard input. Chrome sends trusted events and supports JavaScript dialogs. Firefox sends synthetic input events. The page-action guards require manual handoff for password fields and detected payment or credential actions. |
-| Multiple sites and profiles | Open a background tab with `browser_open` or open a child with `browser_tab`. Shared tabs retain ownership across origins and navigation invalidates references. Use `list_connected_browsers` and `select_browser` or `switch_browser` to route one MCP session among connected profile aliases. |
+| Multiple sites and profiles | List and search every open web tab with `browser_list_tabs` (`all` or `query`), and use one with `browser_request_tab` and its `tabId`. Open a background tab with `browser_open` or open a child with `browser_tab`. Shared tabs retain ownership across origins and navigation invalidates references. Use `list_connected_browsers` and `select_browser` or `switch_browser` to route one MCP session among connected profile aliases. |
 | Screenshots and recordings | Chrome captures masked viewport, regional, element, and stable full-page images. The sidebar and `browser_record` export masked WebM and GIF clips with optional pointer, click and caption overlays. Clips can follow navigation on the recording's site. |
 | Login and verification handoff | Use `browser_handoff` to pause and wait for **Continue** or a detected signed-in page. The sidebar also has **Take over**. Pause and resume a whole task with `browser_handoff` actions `pause_task` and `resume_task`. |
 | Files and diagnostics | Upload staged attachments or companion-local files on Chrome and Firefox. Chrome can also attach a masked viewport screenshot. Both browsers save files from HTTP(S) URLs and export PDFs; completed saves and staged attachments become reusable artifacts with portable IDs. Firefox opens its save dialog. Both browsers sample console and network counts with `browser_diagnostics`. Chrome detail can include source positions. |

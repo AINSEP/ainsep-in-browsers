@@ -109,8 +109,9 @@ export async function waitForTask(context, owner, signal) {
 }
 
 class TabNotSharedError extends BrowserToolError {
-  constructor() {
-    super('This tab is not shared with your session.', toolFailures.noAccess);
+  constructor(owner) {
+    const next = owner.startsWith('agent:') ? ' Call browser_request_tab with its tabId to use it.' : '';
+    super(`This tab is not shared with your session.${next}`, toolFailures.noAccess);
     this.name = 'TabNotSharedError';
   }
 }
@@ -124,7 +125,7 @@ export class TabReleasedError extends Error {
 
 export function requireSharedTab({ tabs, clients, paused }, owner, tabId) {
   const state = tabs.get(tabId);
-  if (paused || !clients.has(owner) || state?.owner !== owner) throw new TabNotSharedError();
+  if (paused || !clients.has(owner) || state?.owner !== owner) throw new TabNotSharedError(owner);
   return state;
 }
 

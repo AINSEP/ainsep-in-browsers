@@ -18,6 +18,7 @@
 /**
  * @typedef {object} Browser
  * @property {(tabId: number) => Promise<object>} tab
+ * @property {() => Promise<object[]>} openTabs Every tab in every window of this profile, not only the shared ones.
  * @property {(windowId?: number) => Promise<object | undefined>} activeTab
  * @property {(tabId: number) => Promise<object[] | null>} frames
  * @property {(tabId: number) => {read: () => {pending: number, changedAt: number}, stop: () => void}} observeNetwork
