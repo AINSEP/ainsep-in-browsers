@@ -2779,7 +2779,7 @@ export function operateOnDocument(operation) {
   function setPickerText(field, text) {
     if (field.isContentEditable) {
       selectEditor(field, false);
-      insertByCommand(text); // The command sends its own input event.
+      insertByCommand({ text }); // The command sends its own input event.
     } else {
       setNativeValue(field, text);
       field.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: text }));
