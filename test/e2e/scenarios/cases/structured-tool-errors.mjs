@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
-import { assertToolError, buttonRef, waitForPage } from './helpers.mjs';
+import { assertToolError, buttonRef, waitForPage, notSharedMessage } from './helpers.mjs';
 
 const query = 'This fixture text will never appear.';
 
@@ -30,7 +30,7 @@ async function interruptWait(session, { tabId, page }) {
   const closing = mcp.callRaw('browser_wait', args);
   await waitForActiveCall(session, tabId);
   await panel.evaluate(`(globalThis.browser ?? globalThis.chrome).tabs.remove(${tabId})`);
-  assertFailure(await closing, 'This tab is not shared with your session.', { code: 'TAB_CLOSED' });
+  assertFailure(await closing, notSharedMessage, { code: 'TAB_CLOSED' });
 }
 
 async function run(session) {
@@ -63,7 +63,7 @@ async function run(session) {
   const preflight = await mcp.callRaw('browser_fill_form', { tabId, fields: [{ ref, kind: 'text', text: 'Sample' }] });
   assertFailure(preflight, 'Stale or unknown form reference. Take a fresh snapshot.', staleDetails);
   await interruptWait(session, first);
-  assertFailure(await mcp.callRaw('browser_snapshot', { tabId }), 'This tab is not shared with your session.', {
+  assertFailure(await mcp.callRaw('browser_snapshot', { tabId }), notSharedMessage, {
     code: 'NO_ACCESS',
   });
   const second = await openFixture();

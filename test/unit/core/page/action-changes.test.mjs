@@ -61,7 +61,7 @@ test('a change report lists new text, removed text and changed controls with ref
     t,
     `<title>Orders</title><h1>Orders</h1><p id="status">No   orders</p>
      <button id="menu" aria-expanded="false">Menu</button><button id="icon" aria-label="Remove filter"></button>
-     <input id="search" aria-label="Search"><input>`,
+     <input id="search" aria-label="Search"><input><button aria-label=" "></button>`,
   );
   assert.deepEqual(start(), { ready: true });
   get('menu').setAttribute('aria-expanded', 'true');
@@ -166,12 +166,14 @@ test('a redrawn list reports only the controls that it gained', async (t) => {
   const row = (name) => `<li><input type="checkbox" aria-label="${name}" aria-invalid="false"></li>`;
   const { get, start, report } = changingPage(t, `<ul id="list">${row('Desk')}${row('Lamp')}</ul>`);
   start();
-  get('list').innerHTML = [row('Desk'), row('Lamp'), row('Lamp')].join('');
+  const [desk, lamps] = get('list').children;
+  const copies = [desk, lamps, lamps].map((item) => item.cloneNode(true));
+  get('list').replaceChildren(...copies);
   const lamp = { role: 'checkbox', label: 'Lamp', checked: false };
   assert.deepEqual((await report()).changes, { controls: [{ ref: 'changes:1', ...lamp }] });
 
   start();
-  get('list').insertAdjacentHTML('beforeend', row('Lamp'));
+  get('list').append(lamps.cloneNode(true));
   assert.deepEqual((await report()).changes, { controls: [{ ref: 'changes:1', ...lamp }] });
   const { el } = globalThis.__ainsepDocumentNodes.get('changes:1');
   assert.equal(el, get('list').lastElementChild.firstElementChild, 'the unchanged rows are not the new control');
@@ -207,8 +209,11 @@ test('a long line starts near its first change and a long report is cut', async 
   assert.equal(changes.gone[0].length, 200);
 
   start();
-  const lines = Array.from({ length: 13 }, (_, index) => `<p>Line ${index} ${'long '.repeat(50)}</p>`);
-  document.body.insertAdjacentHTML('beforeend', lines.join(''));
+  for (let index = 0; index < 13; index++) {
+    const line = document.createElement('p');
+    line.textContent = `Line ${index} ${'long '.repeat(50)}`;
+    document.body.append(line);
+  }
   const cut = (await report()).changes;
   assert.equal(cut.shown.length, 12);
   assert.ok(cut.shown.every((line) => line.length === 200));

@@ -1407,7 +1407,7 @@ export function operateOnDocument(operation) {
     if (info.sensitive || info.credentialForm || el.matches('input[type=password], input[type=file], input[type=hidden]')) {
       return { error: 'Sensitive field values require manual verification.' };
     }
-    if (el.isContentEditable) return { matched: el.textContent === operation.value };
+    if (el.isContentEditable) return { matched: editorText(el) === solidText(operation.value) };
     if (el instanceof HTMLTextAreaElement || isTextInput(el)) return { matched: el.value === operation.value };
     return { error: 'Choose an editable text field to verify its value.' };
   }
@@ -2446,19 +2446,126 @@ export function operateOnDocument(operation) {
 
   function typeText(el) {
     el.focus();
-    if (!hasFocus(el) || !el.isConnected || !sameFocusedTarget(description(el), operation.signature)) {
-      return { error: 'Focus moved or the field changed before input.' };
-    }
-    if (el.isContentEditable) {
-      el.textContent = operation.text;
-    } else {
-      const prototype = el instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
-      Object.getOwnPropertyDescriptor(prototype, 'value').set.call(el, operation.text);
-    }
+    const ready = () => hasFocus(el) && el.isConnected && sameFocusedTarget(description(el), operation.signature);
+    if (!ready()) return { error: 'Focus moved or the field changed before input.' };
+    if (el.isContentEditable) return typeInEditor(el, ready);
+    const text = operation.append ? el.value + operation.text : operation.text;
+    setNativeValue(el, text);
     el.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: operation.text }));
-    const verified = (el.isContentEditable ? el.textContent : el.value) === operation.text;
+    const verified = el.value === text;
     return { dispatched: true, verified, observed: verified
       ? 'The field reflects the requested value.' : 'No matching field value was observed.' };
+  }
+
+  function setNativeValue(el, value) {
+    const prototype = el instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+    Object.getOwnPropertyDescriptor(prototype, 'value').set.call(el, value);
+  }
+
+  async function typeInEditor(el, ready) {
+    const { text, append } = operation;
+    const { dispatched, verified, changed } = await writeEditor(el, { text, append }, ready);
+    if (!dispatched) return { error: 'Focus moved or the field changed before input.' };
+    if (verified) return { dispatched, verified, observed: 'The editor shows the requested text.' };
+    return { dispatched, verified, observed: changed
+      ? 'The editor changed, but its text does not match the request. Read it before retrying.'
+      : 'The editor text did not change. Read it before retrying, or click in it and use browser_keyboard.' };
+  }
+
+  // Editors read a new selection and redraw their content shortly after the event, not during it.
+  const editorSettleMs = 150;
+
+  function editorSettles() {
+    return new Promise((resolve) => { setTimeout(resolve, editorSettleMs); });
+  }
+
+  // Editors split text into blocks and add invisible characters to hold the caret, so compare without either.
+  function solidText(text) {
+    return String(text).replace(/[\s\u200B]/gu, ''); // Whitespace and the zero-width space.
+  }
+
+  function editorText(el) {
+    return solidText(el.textContent);
+  }
+
+  // Many editors keep their own document model and ignore or undo a direct DOM edit. Offer them the events that typing
+  // and pasting produce. The browser's editing command writes the text when no handler takes the event.
+  async function writeEditor(el, { text, append }, ready) {
+    const added = solidText(text);
+    const before = editorText(el);
+    let dispatched = false;
+    let after = before;
+    for (const offer of editorOffers(text)) {
+      selectEditor(el, append);
+      await editorSettles();
+      if (!ready()) break;
+      dispatched = true;
+      if (!offer(el)) insertByCommand(text);
+      await editorSettles();
+      after = editorText(el);
+      // Repeating a replacement is harmless. Repeating an addition could insert the text twice.
+      if (append || after !== before || after === added) break;
+    }
+    return { dispatched, changed: after !== before, verified: el.isConnected && editorHolds(added, { before, after, append }) };
+  }
+
+  function editorHolds(added, { before, after, append }) {
+    // An editor can replace its placeholder on the first addition, so only the end of the text is certain.
+    return append ? after !== before && after.endsWith(added) : after === added;
+  }
+
+  // Each offer returns whether a page handler took the content. The last one leaves it to the editing command.
+  function editorOffers(text) {
+    const paste = (el) => !el.dispatchEvent(pasteEvent(text));
+    const type = (el) => !el.dispatchEvent(typingEvent(text));
+    const command = () => false;
+    // A typed line break can submit a message.
+    if (/[\r\n]/u.test(text)) return [paste, command];
+    return text ? [type, paste, command] : [type, command];
+  }
+
+  function selectEditor(el, append) {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    if (append) collapseToEnd(range, el);
+    const selection = document.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
+  // The end of the editor itself is outside its last paragraph, where some browsers would start a line without one.
+  function collapseToEnd(range, el) {
+    let block = el;
+    while (block.lastChild?.isContentEditable && block.lastChild.firstChild) block = block.lastChild;
+    const last = block.lastChild;
+    range.setStart(block, block.childNodes.length);
+    // A closing line break only holds an empty line open, so the text goes before it.
+    if (last?.nodeName === 'BR') range.setStartBefore(last);
+    range.collapse(true);
+  }
+
+  function typingEvent(text) {
+    const { startContainer, startOffset, endContainer, endOffset } = document.getSelection().getRangeAt(0);
+    return new InputEvent('beforeinput', {
+      bubbles: true, cancelable: true, composed: true, data: text || null,
+      inputType: text ? 'insertText' : 'deleteContentBackward',
+      targetRanges: [new StaticRange({ startContainer, startOffset, endContainer, endOffset })],
+    });
+  }
+
+  function pasteEvent(text) {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', text);
+    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, composed: true, clipboardData });
+    // Firefox ignores the transfer in these options and gives the event an empty one. Fill that one through the page's
+    // own view of the event, because the page cannot read data that this isolated script added.
+    /** @type {any} */ (event).wrappedJSObject?.clipboardData.setData('text/plain', text);
+    return event;
+  }
+
+  function insertByCommand(text) {
+    if (text) document.execCommand('insertText', false, text);
+    else document.execCommand('delete');
   }
 
   const fillSelector = 'input, textarea, select, [contenteditable]:not([contenteditable=false])';
@@ -2488,12 +2595,7 @@ export function operateOnDocument(operation) {
   }
 
   function setFillText(el, value) {
-    if (el.isContentEditable) {
-      el.textContent = value;
-      return () => el.textContent === value;
-    }
-    const prototype = el instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
-    Object.getOwnPropertyDescriptor(prototype, 'value').set.call(el, value);
+    setNativeValue(el, value);
     return () => el.value === value;
   }
 
@@ -2532,6 +2634,17 @@ export function operateOnDocument(operation) {
     if (!el || !visible(el)) return { error: 'The field is missing, hidden or ambiguous. Use a current ref.' };
     const error = actionError(actionTarget(el));
     if (error) return { error };
+    return el.isContentEditable && !Array.isArray(operation.value) ? fillEditor(el) : fillControl(el);
+  }
+
+  async function fillEditor(el) {
+    el.focus();
+    const ready = () => hasFocus(el) && el.isConnected && !actionError(actionTarget(el));
+    const { dispatched, verified } = await writeEditor(el, { text: String(operation.value), append: false }, ready);
+    return dispatched ? { dispatched, verified } : { error: 'Focus moved or the field changed before input.' };
+  }
+
+  function fillControl(el) {
     const written = writeField(el, operation.value);
     if (typeof written === 'object' && 'error' in written) return { error: written.error };
     if (typeof written === 'object') return { dispatched: true, verified: el.isConnected && written.verify() };

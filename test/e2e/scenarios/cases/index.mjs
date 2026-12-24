@@ -25,6 +25,7 @@ import { browserSwitch } from './browser-switch.mjs';
 import { captureGeometry } from './capture-geometry.mjs';
 import { crossSiteNavigation } from './cross-site-navigation.mjs';
 import { failedNavigation } from './failed-navigation.mjs';
+import { leavePrompt } from './leave-prompt.mjs';
 import { loginHandoff } from './login-handoff.mjs';
 import { networkDetails } from './network-details.mjs';
 import { openAndClick } from './open-and-click.mjs';
@@ -35,6 +36,7 @@ import { pauseTask } from './pause-task.mjs';
 import { popupTargets } from './popup-targets.mjs';
 import { recordClip } from './record-clip.mjs';
 import { repeatedRecords } from './repeated-records.mjs';
+import { richText } from './rich-text.mjs';
 import { selectors } from './selectors.mjs';
 import { openStreams } from './open-streams.mjs';
 import { sessionWindow } from './session-window.mjs';
@@ -50,6 +52,7 @@ export const scenarios = [
   clickNavigation,
   crossSiteNavigation,
   failedNavigation,
+  leavePrompt,
   pageActions,
   captureGeometry,
   zoomedScreenshots,
@@ -59,6 +62,7 @@ export const scenarios = [
   shortcuts,
   selectors,
   repeatedRecords,
+  richText,
   pauseTask,
   networkDetails,
   backgroundSidebar,

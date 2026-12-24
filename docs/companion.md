@@ -102,7 +102,7 @@ To remove a registration, use `node src/companion/ainsep.mjs uninstall` with the
 
 The [AINSEP agent plugin](../agent-plugin/README.md) discovers the installed companion at startup. For a host app with its own MCP configuration, use the record's `node` as the stdio server command and `[entry, "mcp"]` as the argument array. Pass each argument separately so paths containing spaces work. Append `["--browser", "firefox"]` to pick Firefox, or `["--profile", "work"]` to start on a named profile.
 
-Enable `browser_list_tabs` and `browser_snapshot` for basic reads, `browser_open` for new tabs, and `browser_request_tab` for existing tabs. Enable the action tools you want the agent to use. `browser_batch` can run any step listed in its schema. Page actions on shared tabs run without AINSEP approval prompts. If a call times out, inspect the page state before retrying. The companion uses a 256 KiB message budget and chunks file transfers. Request a smaller `imageBytes` if your client needs a smaller screenshot. Clients set their own call timeouts.
+Enable `browser_list_tabs` and `browser_snapshot` for basic reads, `browser_open` for new tabs, and `browser_request_tab` for existing tabs. An agent can list every open web tab in the profile and use one without a step in the sidebar. Enable the action tools you want the agent to use. `browser_batch` can run any step listed in its schema. Page actions on shared tabs run without AINSEP approval prompts. If a call times out, inspect the page state before retrying. The companion uses a 256 KiB message budget and chunks file transfers. Request a smaller `imageBytes` if your client needs a smaller screenshot. Clients set their own call timeouts.
 
 ## Browser selection
 

@@ -1249,33 +1249,6 @@ test('select actions dispatch the unique enabled option and report the live sele
   }
 });
 
-test('typing updates approved editable content before sending an input event', (t) => {
-  const field = new PageElement('div', { attrs: { 'aria-label': 'Note' } });
-  field.isContentEditable = true;
-  field.textContent = 'Before';
-  const operate = inputPage(t, [field], field);
-  globals(t, { InputEvent: class extends Event {
-    constructor(type, options) {
-      super(type, options);
-      this.inputType = options.inputType;
-      this.data = options.data;
-    }
-  } });
-  const events = [];
-  field.dispatchEvent = (event) => {
-    events.push([event.type, event.inputType, event.data, field.textContent]);
-    return true;
-  };
-  const request = { ref: snapshotRefs(operate).Note, action: 'type', text: 'After' };
-  const { signature } = operate('inspect', request);
-  assert.deepEqual(operate('act', { ...request, signature }), {
-    dispatched: true, verified: true, observed: 'The field reflects the requested value.',
-  }, 'reports verified content after writing the text');
-  assert.deepEqual(events, [['input', 'insertText', 'After', 'After']], 'the input listener sees the requested text already written');
-  field.isContentEditable = false;
-  assert.match(operate('inspect', request).error, /not a writable text field/, 'a changed editing mode blocks another write');
-});
-
 test('page metrics report bounded resource groups and optional navigation timings', (t) => {
   const navigation = [{ responseStart: 12.8, domInteractive: 0, domContentLoadedEventEnd: 4_000_000, loadEventEnd: Infinity }];
   const resources = ['script', 'css', 'img', 'fetch', 'frame', '__proto__'].map((initiatorType) => ({ initiatorType }));

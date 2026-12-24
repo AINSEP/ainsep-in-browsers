@@ -2,6 +2,7 @@ import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/er
 import { safeUrl, webUrl } from '../urls.js';
 import { clickOutcome, watchActivation } from './click-downloads.js';
 import { ask } from './approvals.js';
+import { leavePage } from './leaving.js';
 import { forgetLoadFailure } from './load-failures.js';
 import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
 import { getShared, record, release, tabChanged } from './sessions.js';
@@ -109,6 +110,7 @@ function actionRequest({ entry, action, files }, ref, args) {
     ...(args.labels && { labels: args.labels }),
     ...(args.chooser && { chooser: true }),
     ...(args.drop && { drop: true }),
+    ...(args.append && { append: true }),
     ...(files && { files: files.map(({ name, mimeType }) => ({ name, mimeType })) }),
   };
   return request;
@@ -142,7 +144,7 @@ function embeddedActionRequest(request, target) {
 function describeAction({ action, files }, target, args) {
   const element = `${target.role} “${target.label}”`;
   return {
-    type: () => `Replace text in ${element} with “${args.text.slice(0, 180)}${args.text.length > 180 ? '…' : ''}”`,
+    type: () => describeTyping(args, element),
     select: () => describeSelection(args, element),
     upload: () =>
       `${args.drop ? 'Drop' : 'Attach'} ${files.map(({ name }) => name).join(', ')} ${args.drop ? 'on' : 'to'} ${element}`,
@@ -150,6 +152,14 @@ function describeAction({ action, files }, target, args) {
     press: () => `Press ${args.key} on ${element}`,
     check: () => `${args.checked ? 'Check' : 'Uncheck'} ${element}`,
   }[action]();
+}
+
+// Long text would push the rest of the request out of view.
+const typedPreviewChars = 180;
+
+function describeTyping({ text, append }, element) {
+  const preview = `“${text.slice(0, typedPreviewChars)}${text.length > typedPreviewChars ? '…' : ''}”`;
+  return append ? `Add ${preview} to the end of ${element}` : `Replace text in ${element} with ${preview}`;
 }
 
 function describeSelection({ label, labels = [label] }, element) {
@@ -169,8 +179,9 @@ function raceDialog(dispatch, opening) {
 }
 
 // Saved workflows replay an upload against a file input and a selection by one label, so they cannot repeat a drop or a set.
-function replayable(action, { drop, labels }) {
-  return !drop && !labels && !['press', 'check'].includes(action);
+// They replay typing as a plain replacement.
+function replayable(action, { drop, labels, append }) {
+  return !drop && !labels && !append && !['press', 'check'].includes(action);
 }
 
 function recordAction(context, { tabId, action, entry, target, url, args, result }) {
@@ -197,14 +208,18 @@ export async function navigate(context, owner, { input: { tabId, url: destinatio
   const description = `Open ${safeUrl(next.href)}`;
   if (!(await ask(context, { owner, tabId, origin: url.origin, description, signal })))
     throw new Error('Navigation declined, cancelled, or timed out.');
-  const current = await getShared(context, owner, tabId);
-  signal?.throwIfAborted();
-  if (current.state !== state || current.url.href !== url.href) {
-    throw new BrowserToolError('The page or session changed before navigation.', toolFailures.navigation);
-  }
-  tabChanged(context, tabId, { status: 'loading' });
-  forgetLoadFailure(context, tabId);
-  await browser.navigate(tabId, next.href);
+  const leave = async () => {
+    const current = await getShared(context, owner, tabId);
+    signal?.throwIfAborted();
+    if (current.state !== state || current.url.href !== url.href) {
+      throw new BrowserToolError('The page or session changed before navigation.', toolFailures.navigation);
+    }
+    tabChanged(context, tabId, { status: 'loading' });
+    forgetLoadFailure(context, tabId);
+    await browser.navigate(tabId, next.href);
+  };
+  const prompt = await leavePage(context, owner, { tabId, leave });
+  if (prompt) return { tabId, ...prompt };
   record(context, `Navigation requested to ${next.origin}.`);
   if (next.origin === url.origin && !next.search && !next.hash)
     onOperation({ tabId, origin: url.origin, action: 'navigate', path: next.pathname });
@@ -255,11 +270,15 @@ export async function history(context, owner, { input: { tabId, direction }, sig
   const description = direction === 'reload' ? `Reload ${safeUrl(href)}` : `Go ${direction} from ${safeUrl(href)}`;
   if (!(await ask(context, { owner, tabId, origin, description, signal })))
     throw new Error('Navigation declined, cancelled, or timed out.');
-  await check();
-  signal?.throwIfAborted();
-  tabChanged(context, tabId, { status: 'loading' });
-  forgetLoadFailure(context, tabId);
-  await browser[historyMethods[direction]](tabId);
+  const leave = async () => {
+    await check();
+    signal?.throwIfAborted();
+    tabChanged(context, tabId, { status: 'loading' });
+    forgetLoadFailure(context, tabId);
+    await browser[historyMethods[direction]](tabId);
+  };
+  const prompt = await leavePage(context, owner, { tabId, leave });
+  if (prompt) return { tabId, ...prompt };
   record(context, `History navigation requested on ${origin}.`);
   return { tabId, dispatched: true, observed: 'The browser accepted the navigation. Take a snapshot after it loads.' };
 }
@@ -274,7 +293,8 @@ export async function changeTab(context, owner, { input: { tabId, action, url: d
   const current = await getShared(context, owner, tabId);
   checkTabChange(current, { state, url }, signal);
   if (action === 'close') {
-    await browser.closeTab(tabId);
+    const prompt = await leavePage(context, owner, { tabId, leave: () => browser.closeTab(tabId) });
+    if (prompt) return { tabId, ...prompt };
     release(context, tabId);
     return { tabId, disposed: true };
   }

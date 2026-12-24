@@ -85,6 +85,39 @@ const actionChanges = `<title>AINSEP action changes fixture</title>
     at('next').addEventListener('click', () => { at('count').textContent = '2 of 9'; });
   </script>`;
 
+// The second editor keeps its own document, redraws from it, and undoes edits that arrive without an input event it knows.
+const richText = `<title>AINSEP rich text fixture</title>
+  <div id="plain" contenteditable="true" role="textbox" aria-label="Plain editor"><p>First <strong>bold</strong> line</p></div>
+  <div id="model" contenteditable="true" role="textbox" aria-label="Model editor"><p>Draft</p></div>
+  <label>Plain field <input id="field" value="One"></label>
+  <script>
+    const editor = document.querySelector('#model');
+    window.editorDocument = { blocks: ['Draft'], selected: false };
+    const solid = (text) => text.replace(/\\s/g, '');
+    const redraw = () => setTimeout(() => {
+      editor.innerHTML = editorDocument.blocks.map((block) => '<p>' + block + '</p>').join('');
+    });
+    const insert = ([first, ...rest]) => {
+      const { blocks, selected } = editorDocument;
+      editorDocument.blocks = selected ? [first, ...rest] : [...blocks.slice(0, -1), blocks.at(-1) + first, ...rest];
+      redraw();
+    };
+    document.addEventListener('selectionchange', () => {
+      const selection = getSelection();
+      const inside = editor.contains(selection.anchorNode);
+      editorDocument.selected = inside && !selection.isCollapsed && solid(String(selection)) === solid(editor.textContent);
+    });
+    editor.addEventListener('beforeinput', (event) => {
+      event.preventDefault();
+      insert([event.data ?? '']);
+    });
+    editor.addEventListener('input', redraw);
+    editor.addEventListener('paste', (event) => {
+      event.preventDefault();
+      insert(event.clipboardData.getData('text/plain').split('\\n'));
+    });
+  </script>`;
+
 const crossSiteForm = `<title>AINSEP cross-site form fixture</title>
   <h1>Cross-site form</h1><output id="saved"></output><iframe id="outside" title="Outside form"></iframe>
   <script>
@@ -253,7 +286,7 @@ function identityPage(label, extra = '') {
         detach() { target.remove(); },
         reattach() { controls.append(target); },
       };
-    </script>`;
+  </script>`;
 }
 
 const pageDownload = `<title>AINSEP download fixture</title>
@@ -439,6 +472,7 @@ const pages = new Map([
   ['/form', form],
   ['/form-dialog', formDialog],
   ['/records', records],
+  ['/rich-text', richText],
   ['/parity', parity],
   ['/selector-frames', '<title>Selectors</title><iframe src="/local-frame"></iframe><input type="password">'],
   ['/local-frame', '<button>Local frame action</button>'],

@@ -18,6 +18,7 @@
 /**
  * @typedef {object} Browser
  * @property {(tabId: number) => Promise<object>} tab
+ * @property {() => Promise<object[]>} openTabs Every tab in every window of this profile, not only the shared ones.
  * @property {(windowId?: number) => Promise<object | undefined>} activeTab
  * @property {(tabId: number) => Promise<object[] | null>} frames
  * @property {(tabId: number) => {read: () => {pending: number, streams: number, changedAt: number}, stop: () => void}} observeNetwork
@@ -83,9 +84,10 @@
 /**
  * @typedef {object} DialogTracker
  * @property {Function} observed
- * @property {Function} opening
+ * @property {(tabId: number) => {result: Promise<unknown>, ended: Promise<void>, close: () => void} | undefined} opening
  * @property {Function} respond
  * @property {Function} watch
+ * @property {(scope: object) => Promise<void>} watchLeaving Watch a page that may ask before it is left.
  * @property {Function} stop
  */
 
