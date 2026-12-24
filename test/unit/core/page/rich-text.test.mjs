@@ -63,7 +63,8 @@ function editorPage(t, markup) {
     DataTransfer: Transfer,
     ClipboardEvent,
     setTimeout: (callback, delay) => {
-      waits.push(delay);
+      // jsdom schedules its own selection events without a delay.
+      if (delay) waits.push(delay);
       setImmediate(callback);
     },
     __ainsepDocumentNodes: undefined,
