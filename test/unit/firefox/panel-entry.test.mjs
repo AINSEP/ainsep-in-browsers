@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { parse } from 'parse5';
+import { firefoxAddonId } from '../../../src/protocol/targets.js';
 
 class Element {
   children = [];
@@ -213,6 +214,10 @@ test('the Firefox panel initializes its shared controls, renders approvals and h
   assert.equal(control('chat-share').textContent, 'Tab shared');
   assert.equal(control('workflow-unavailable').hidden, true);
   assert.equal(control('companion-profile').value, 'fixture');
+  assert.equal(
+    control('companion-install-command').textContent,
+    `node src/companion/ainsep.mjs install ${firefoxAddonId} --browser firefox`,
+  );
   assert.equal(control('activity').children.length, 1);
 
   await exerciseControls(control, requests, origin);

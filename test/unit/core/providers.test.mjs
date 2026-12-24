@@ -1,4 +1,4 @@
-import { capabilityProfile } from '../../../src/protocol/capabilities.js';
+import { capabilityProfile, mcpOnlyTools } from '../../../src/protocol/capabilities.js';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
@@ -7,11 +7,6 @@ import { providerDefaults, providerUrl, runAssistant as runWithPorts } from '../
 
 const screenshot = { mimeType: 'image/jpeg', data: 'Zml4dHVyZQ==' };
 const response = (data) => Response.json(data);
-
-const mcpOnlyTools = new Set([
-  'browser_request_tab', 'browser_release_tab', 'browser_chat_inbox', 'browser_chat_reply',
-  'list_connected_browsers', 'select_browser', 'switch_browser',
-]);
 
 function expectedModelTools(platform, schemaKey) {
   return capabilityProfile(platform).tools()

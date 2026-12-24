@@ -1,6 +1,6 @@
 import { parseKeyboardKeys } from './keyboard.js';
 import { browserTargetNames, validateProfileAlias } from './targets.js';
-import { minNativeDragDistance } from './limits.js';
+import { defaultInboxWaitMs, minNativeDragDistance } from './limits.js';
 
 const tabId = { type: 'integer', minimum: 1 };
 const frameId = { type: 'integer', minimum: 0 };
@@ -15,8 +15,7 @@ const annotations = (readOnlyHint) => ({
 });
 
 export const nativeHostName = 'com.ainsep.browser';
-// Bridge 13 adds sidebar chat, MCP client names and click navigation receipts.
-// Bridge 15 returns completed download and Chrome PDF paths and sizes.
+// Bump this when the native or socket message shape changes, so an outdated companion is told to update.
 export const bridgeVersion = 20;
 export const ainsepVersion = '0.7.0';
 // Leave room for screenshot metadata and the MCP envelope in the shared message budget.
@@ -90,7 +89,7 @@ export const tools = [
   },
   {
     name: 'browser_chat_inbox',
-    description: 'Receive new sidebar chat messages for the connected agent, waiting up to waitMs milliseconds (default 15000, or 0 to check immediately). Active tab context does not grant access to the tab.',
+    description: `Receive new sidebar chat messages for the connected agent, waiting up to waitMs milliseconds (default ${defaultInboxWaitMs}, or 0 to check immediately). Active tab context does not grant access to the tab.`,
     inputSchema: body({ waitMs: { type: 'integer', minimum: 0 } }),
     annotations: annotations(false),
   },

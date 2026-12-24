@@ -2,6 +2,7 @@ import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { validateProfileAlias } from '../protocol/profile.js';
+import { firefoxAddonId } from '../protocol/targets.js';
 import { startCompanion } from './companion.mjs';
 import { installPlan, registerBrowsers, registrationPlan, unregisterBrowser } from './install.mjs';
 import { serveMcp } from './mcp.mjs';
@@ -84,7 +85,7 @@ function browserPlans(values, extensionId) {
   }
   const options = registrationOptions({ ...values, browser: undefined });
   return browsers.map((browser) => {
-    const id = browserTarget(browser).platform === 'firefox' ? 'ainsep-in-firefox@ainsep.local' : values['chrome-id'];
+    const id = browserTarget(browser).platform === 'firefox' ? firefoxAddonId : values['chrome-id'];
     return installPlan({ ...options, browser, extensionId: extensionId ?? id, entry: fileURLToPath(import.meta.url) });
   });
 }

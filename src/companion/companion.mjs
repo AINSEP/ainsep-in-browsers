@@ -7,8 +7,19 @@ import { performance } from 'node:perf_hooks';
 import { fitsMessage, fitToolReply } from '../protocol/replies.js';
 import { readToolFailure, toolFailures } from '../protocol/errors.js';
 import { bridgeVersion } from '../protocol/tools.js';
-import { companionTools, callWorkUnits, validatePlatformCall } from '../protocol/capabilities.js';
-import { callWorkUnitMs, defaultInboxWaitMs, maxCompoundReceiptBytes, maxTimerDelayMs } from '../protocol/limits.js';
+import {
+  browserSelectionError,
+  companionTools,
+  callWorkUnits,
+  validatePlatformCall,
+} from '../protocol/capabilities.js';
+import {
+  callWorkUnitMs,
+  defaultInboxWaitMs,
+  maxCompoundReceiptBytes,
+  maxPendingCalls,
+  maxTimerDelayMs,
+} from '../protocol/limits.js';
 import { targetPlatform } from './registration/targets.mjs';
 import { socketPath } from './registration/socket-path.mjs';
 import { sendFiles } from './upload.mjs';
@@ -17,7 +28,6 @@ import { encodeMessage, readMessages } from './wire.mjs';
 export { socketPath } from './registration/socket-path.mjs';
 
 const maxClients = 16;
-const maxPending = 12;
 const timeoutError = 'The browser call timed out. Inspect the page before retrying an action.';
 const partialTimeoutError = 'The browser call timed out. Delivery of the in-flight step is uncertain. Inspect the page before retrying.';
 
@@ -43,8 +53,8 @@ function receiveClientRequest(request, client, bridge) {
   if (request?.type !== 'call' || typeof request.id !== 'string' || client.requests.has(request.id)) return;
   let args;
   try {
-    if (client.requests.size >= maxPending) throw new Error('Too many pending browser tool calls.');
-    if (companionTools.has(request.name)) throw new Error('Browser selection belongs to the MCP session.');
+    if (client.requests.size >= maxPendingCalls) throw new Error('Too many pending browser tool calls.');
+    if (companionTools.has(request.name)) throw new Error(browserSelectionError);
     args = validatePlatformCall(bridge.platform, request.name, request.args);
   } catch (error) {
     response(client.connection, { id: request.id, error: error.message });

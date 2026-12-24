@@ -1,4 +1,4 @@
-import { validateProfileAlias } from '../protocol/profile.js';
+import { hostNameWithAlias, validateProfileAlias } from '../protocol/profile.js';
 import { toolErrorFields } from '../protocol/errors.js';
 import { fitToolReply } from '../protocol/replies.js';
 import { bridgeVersion } from '../protocol/tools.js';
@@ -128,7 +128,7 @@ function createConnection(ports, options) {
     try {
       const alias = await profile();
       if (startedAt !== generation) return;
-      port = ports.nativeChannel.connect(alias ? `${hostName}.${alias}` : hostName);
+      port = ports.nativeChannel.connect(hostNameWithAlias(hostName, alias));
       bindNativeChannel(port, { isCurrent: (channel) => channel === port, lost, ready, state, sessions });
       handshakeTimer = setTimer(() => lost(), handshakeTimeoutMs);
     } catch {
