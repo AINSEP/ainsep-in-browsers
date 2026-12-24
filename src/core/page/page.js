@@ -327,9 +327,13 @@ export function operateOnDocument(operation) {
   }
 
   function applyChoices(el, chosen) {
-    if (el.multiple) for (const option of el.options) option.selected = chosen.has(option);
-    else el.selectedIndex = [...chosen][0].index;
-    return () => el.selectedOptions.length === chosen.size && Array.from(el.selectedOptions).every((option) => chosen.has(option));
+    if (!el.multiple) {
+      const [choice] = chosen;
+      el.selectedIndex = choice.index;
+      return () => el.options[el.selectedIndex] === choice;
+    }
+    for (const option of el.options) option.selected = chosen.has(option);
+    return () => Array.from(el.options).every((option) => option.selected === chosen.has(option));
   }
 
   function selectChoices(el) {
@@ -2054,7 +2058,7 @@ export function operateOnDocument(operation) {
       return { dispatched: true, verified: false, observed: 'The page replaced this control. Take a fresh snapshot.' };
     }
     return {
-      dispatched: true, verified: matches, selected: Array.from(el.selectedOptions, (option) => clean(option.label)),
+      dispatched: true, verified: matches, selected: Array.from(el.options).filter((option) => option.selected).map((option) => clean(option.label)),
       observed: matches ? 'The requested options are selected.' : 'Selection changed after input.',
     };
   }

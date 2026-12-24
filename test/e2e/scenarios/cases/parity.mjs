@@ -114,9 +114,12 @@ async function fillControls(session) {
 async function selectSeveral(session) {
   const { mcp } = session;
   const { tabId, page } = await visit(session, '/parity');
-  await page.evaluate(`globalThis.regionEvents = [];
+  // Firefox evaluates a single expression.
+  await page.evaluate(`(() => {
+    globalThis.regionEvents = [];
     for (const type of ['input', 'change']) document.querySelector('#regions').addEventListener(type, ({ target }) =>
-      regionEvents.push([type, ...Array.from(target.selectedOptions, ({ value }) => value)]));`);
+      regionEvents.push([type, ...Array.from(target.selectedOptions, ({ value }) => value)]));
+  })()`);
   const regions = async () => {
     const { frames } = await mcp.call('browser_snapshot', { tabId });
     return frames.flatMap(({ elements }) => elements).find(({ label }) => label === 'Regions').ref;
@@ -147,7 +150,7 @@ async function selectSeveral(session) {
   assert.equal(filled.entries[0].verified, true);
   assert.match(filled.entries[1].error, /Choice 1 is not an option/);
   await page.evaluate(`document.querySelector('#regions').addEventListener('change', ({ target }) =>
-    target.replaceWith(target.cloneNode(true)));`);
+    target.replaceWith(target.cloneNode(true)))`);
   const replaced = await mcp.call('browser_select', { tabId, ref: await regions(), labels: ['South'] });
   assert.equal(replaced.verified, false);
   assert.match(replaced.observed, /replaced this control/);
