@@ -33,7 +33,14 @@ async function run(session) {
   const clicked = await session.mcp.call('browser_click', { tabId, ref });
   assert.deepEqual(
     clicked,
-    { tabId, action: 'click', dispatched: true, observed: 'Page text, title, URL or control state changed.' },
+    {
+      tabId,
+      action: 'click',
+      dispatched: true,
+      observed: 'Page text, title, URL or control state changed.',
+      changes: { shown: ['open clicked'], gone: ['Waiting'] },
+      untrustedPageContent: true,
+    },
     'The ref for the open shadow button did not produce a successful click receipt.',
   );
   assert.equal(

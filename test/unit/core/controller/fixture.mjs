@@ -47,6 +47,8 @@ export async function controllerFixture(t, ports = {}, options = {}) {
     { ...ports, browser },
     {
       reviewActions: true,
+      // Most tests look at the action itself, so the extra page readings around it are off here.
+      reportChanges: false,
       newId: () => `00000000-0000-4000-8000-${String(++sequence).padStart(12, '0')}`,
       setTimeout(callback, delay) {
         const timer = { delay };

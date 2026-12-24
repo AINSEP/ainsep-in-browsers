@@ -69,6 +69,22 @@ const parity = `<title>AINSEP observation and form fixture</title>
     document.querySelector('#external').src = outside.href;
   </script>`;
 
+// The menu opens a moment after its click, and one counter changes without a change in length.
+const actionChanges = `<title>AINSEP action changes fixture</title>
+  <button id="open" type="button" aria-expanded="false">Open menu</button><div id="menu"></div>
+  <p id="count">1 of 9</p><button id="next" type="button">Next page</button>
+  <button id="idle" type="button">Idle button</button><p id="outcome"></p>
+  <form><label>Quantity <input id="quantity" required></label><button id="save">Save order</button></form>
+  <script>
+    const at = (id) => document.getElementById(id);
+    at('open').addEventListener('click', () => setTimeout(() => {
+      at('open').setAttribute('aria-expanded', 'true');
+      at('menu').innerHTML = '<button role="menuitem">Archive order</button><p>One action</p>';
+      at('menu').firstChild.addEventListener('click', () => { at('outcome').textContent = 'Order archived'; });
+    }, 60));
+    at('next').addEventListener('click', () => { at('count').textContent = '2 of 9'; });
+  </script>`;
+
 // The second editor keeps its own document, redraws from it, and undoes edits that arrive without an input event it knows.
 const richText = `<title>AINSEP rich text fixture</title>
   <div id="plain" contenteditable="true" role="textbox" aria-label="Plain editor"><p>First <strong>bold</strong> line</p></div>
@@ -623,6 +639,7 @@ const pages = new Map([
     '/identity',
     identityPage('Main identity button', '<iframe id="child" src="/identity-frame" title="Identity frame"></iframe>'),
   ],
+  ['/action-changes', actionChanges],
   ['/identity-frame', identityPage('Frame identity button')],
 ]);
 
