@@ -35,7 +35,7 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_snapshot` | Read a bounded outline and optional rendered text |
 | `browser_extract` | Extract named fields as text, headings, links, or a table from the shared page or an element |
 | `browser_page_text` | Read the main readable text of the shared page in pages, like a reader view |
-| `browser_read_page` | Read the accessibility tree across permitted frames and open shadow roots. Scope it by frame or subtree, filter by depth or interactivity, and set `includeBoxes` for viewport CSS element boxes in the shared page coordinate space |
+| `browser_read_page` | Read the accessibility tree across permitted frames and open shadow roots. Scope it by frame or subtree, filter by depth or interactivity, and set `includeBoxes` for viewport CSS element boxes. `coordinateSpace` is `viewport-css`, or `frame-css` when a hidden or transformed frame keeps its boxes relative to itself |
 | `browser_find` | Find one element by CSS selector, rank controls by name, label, role, placeholder and nearby text, or search observation text with a regular expression |
 | `browser_element` | Read fixed metadata such as role, checked state or the path of a same-origin link |
 | `browser_wait` | Wait with a timeout for text, a ref or selector state, URL change, a top-level commit, a tracked download or network idle |

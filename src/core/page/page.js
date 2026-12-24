@@ -703,38 +703,68 @@ export function operateOnDocument(operation) {
   }
 
   function patternMatches(term, root) {
-    const scan = { term, found: [], seen: new Set() };
+    const scan = { term, found: [], named: [], line: undefined };
     let visited = 0;
     let textNodes = 0;
+    let omitted = false;
     // Match literal search's scan budget so a broad pattern stays responsive on a large page.
     const nodeLimit = 12_000;
     const textLimit = 1800;
     for (const { node } of walkTree(root)) {
-      if (++visited > nodeLimit || (node.nodeType === 3 && ++textNodes > textLimit)) {
-        return { matches: scan.found.slice(0, searchResults), omitted: true };
-      }
-      if (node.nodeType === 3) patternText(node, scan);
+      const text = node.nodeType === 3;
+      omitted = ++visited > nodeLimit || (text && ++textNodes > textLimit) || scan.found.length > searchResults;
+      if (omitted) break;
+      if (text) patternText(node, scan);
       else if (node.nodeType === 1) patternElement(node, scan);
-      if (scan.found.length > searchResults) return { matches: scan.found.slice(0, searchResults), omitted: true };
     }
-    return { matches: scan.found, omitted: false };
+    endPatternLine(scan);
+    return { matches: scan.found.slice(0, searchResults), omitted: omitted || scan.found.length > searchResults };
   }
 
+  // Text split by inline elements is one line, as in the page tree, so a pattern can match across the pieces.
   function patternText(node, scan) {
-    if (!readableText(node)) return;
-    const excerpt = matchExcerpt(treeCompact(node.nodeValue), scan.term);
-    if (!excerpt || scan.seen.has(excerpt)) return;
-    scan.seen.add(excerpt);
-    scan.found.push({ text: excerpt, context: patternContext(composedParent(node)) });
+    const text = readableText(node) && treeCompact(node.nodeValue);
+    if (!text) return;
+    const flow = textFlow(node);
+    if (scan.line?.flow === flow) {
+      scan.line.text += ' ' + text;
+      return;
+    }
+    endPatternLine(scan);
+    scan.line = { flow, node, text };
+  }
+
+  function textFlow(node) {
+    let el = composedParent(node);
+    while (el && treePhrasing.has(el.localName)) el = composedParent(el);
+    return el;
+  }
+
+  function endPatternLine(scan) {
+    const { line } = scan;
+    scan.line = undefined;
+    if (!line) return;
+    // Compact again so a private number split across inline elements is masked as a whole.
+    const text = treeCompact(line.text);
+    const excerpt = matchExcerpt(text, scan.term);
+    // A matching heading, link or button already reports the text it is named by.
+    const reported = scan.named.some(({ el, name }) => name.includes(text) && containsComposed(el, line.node));
+    if (!excerpt || reported) return;
+    const parent = composedParent(line.node);
+    scan.found.push({ text: excerpt, context: patternContext(parent, parent) });
   }
 
   function patternElement(el, scan) {
-    if (sensitive(el) || closestComposed(el, privateText)) return;
+    if (!treePhrasing.has(el.localName)) endPatternLine(scan);
     const role = treeRole(el);
     const name = treeCompact(treeName(el, treeContentRoles.has(role)).text);
     if (!name || !scan.term.test(name)) return;
+    const parent = composedParent(el);
+    if (!displayAllowed(el) || sensitive(el) || closestComposed(parent, privateText)) return;
+    scan.named.push({ el, name });
+    const shown = name.slice(0, patternExcerptChars);
     const actionable = el.matches(treeActionable) && visible(el);
-    scan.found.push({ role, name, label: name, context: patternContext(el), ...(actionable && { el }) });
+    scan.found.push({ role, name: shown, label: shown, context: patternContext(el, parent), ...(actionable && { el }) });
   }
 
   function matchExcerpt(value, term) {
@@ -744,9 +774,9 @@ export function operateOnDocument(operation) {
     return value.slice(start, start + patternExcerptChars).trim();
   }
 
-  function patternContext(el) {
+  function patternContext(el, nearest) {
     const parts = [];
-    for (let ancestor = el; ancestor?.nodeType === 1; ancestor = composedParent(ancestor)) {
+    for (let ancestor = nearest; ancestor?.nodeType === 1; ancestor = composedParent(ancestor)) {
       const role = treeRole(ancestor);
       if (!treeQuiet.has(role)) {
         const name = treeCompact(treeName(ancestor, treeContentRoles.has(role)).text);

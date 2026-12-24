@@ -126,8 +126,11 @@ test('find takes one search mode and reports an invalid pattern as a coded tool 
     assert.deepEqual(error.failure, { code: 'INVALID_PATTERN', retryable: false });
     return true;
   });
-  for (const mixed of [{ query: 'Log in', pattern: 'Log' }, { pattern: 'Log', selector: '#login' }]) {
-    assert.throws(() => validateCall('browser_find', { tabId, ...mixed }), /Choose one search mode/);
+  for (const mixed of [
+    { query: 'Log in', pattern: 'Log' },
+    { pattern: 'Log', selector: '#login' },
+  ]) {
+    assert.throws(() => validateCall('browser_find', { tabId, ...mixed }), /Choose one query, pattern or CSS selector/);
   }
 });
 
@@ -307,7 +310,7 @@ test('CSS targets are alternatives to refs, queries and screenshot regions', () 
   }
   assert.throws(
     () => validateCall('browser_find', { tabId, query: 'name', selector }),
-    /Choose one query or CSS selector/,
+    /Choose one query, pattern or CSS selector/,
   );
   assert.throws(() => validateCall('browser_find', { tabId, selector, ref }), /Use ref only to scope a query/);
   assert.throws(() => validateCall('browser_screenshot', { tabId, ref, selector }), /Choose an element/);

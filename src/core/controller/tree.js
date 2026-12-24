@@ -19,11 +19,11 @@ export async function readPage(context, owner, { input }) {
   const id = newId();
   const { refs, nextOffset, ...read } = await browser.runInPage(tabId, target.documentId, treeOperation({ id, plan }));
   await scope.check();
-  if (plan.boxes) translateBoxes(read.tree, await mapObservationOrigin(context, scope));
+  const coordinateSpace = plan.boxes && (await placeBoxes(context, scope, read.tree));
   for (const ref of refs) state.refs.set(ref, { ...target, stable: true });
   const next = nextTreePage(plan, { id, nextOffset });
   state.treeRead = next && { ...next, refs: state.refs };
-  return treeReply({ tabId, read, target }, { next, frames: plan.frames, boxes: plan.boxes });
+  return treeReply({ tabId, read, target }, { next, frames: plan.frames, coordinateSpace });
 }
 
 function treeScope(context, owner, { main, target }) {
@@ -59,6 +59,20 @@ function boxNumber(value) {
   return Math.round(value * 100) / 100;
 }
 
+// The page tree is still useful when a frame is hidden, transformed or inside a frame the agent cannot read,
+// so its boxes then stay relative to the frame and the reply says so.
+async function placeBoxes(context, scope, tree) {
+  let origin;
+  try {
+    origin = await mapObservationOrigin(context, scope);
+  } catch {
+    await scope.check();
+    return 'frame-css';
+  }
+  translateBoxes(tree, origin);
+  return 'viewport-css';
+}
+
 function translateBoxes(nodes, origin) {
   for (const node of nodes) {
     if (node.box) node.box = { ...node.box, x: boxNumber(node.box.x + origin.x), y: boxNumber(node.box.y + origin.y) };
@@ -70,14 +84,14 @@ function replyBytes(value) {
   return encodedSize(value) + encodedSize(JSON.stringify(value));
 }
 
-function treeReply({ tabId, read, target }, { next, frames, boxes }) {
+function treeReply({ tabId, read, target }, { next, frames, coordinateSpace }) {
   return {
     tabId,
     untrustedPageContent: true,
     ...read,
     ...(next && { nextCursor: next.token }),
     ...treeMetadata(target.url, frames),
-    ...(boxes && { coordinateSpace: 'viewport-css' }),
+    ...(coordinateSpace && { coordinateSpace }),
     frameId: target.frameId,
   };
 }

@@ -541,7 +541,13 @@ test('pattern find returns matching nodes and text with local context and skips 
     'navigation One > navigation Two > navigation Three',
     'keep the nearest three named ancestors',
   );
-  assert.equal(read({ kind: 'pattern-find', pattern: 'Same' }).matches.length, 1, 'one match per distinct text');
+  const same = read({ kind: 'pattern-find', pattern: 'Same' }).matches;
+  assert.deepEqual(
+    same.map(({ text }) => text),
+    ['Same words', 'Same words'],
+    'equal text in two places is two matches',
+  );
+  assert.notEqual(same[0].context, same[1].context, 'the context tells equal matches apart');
   assert.equal(
     read({ kind: 'pattern-find', pattern: 'Order' }).matches[0].ref,
     undefined,
@@ -555,12 +561,44 @@ test('pattern find returns matching nodes and text with local context and skips 
   assert.match(read({ kind: 'pattern-find', pattern: 'Item', ref: 'missing' }).error, /no longer available/);
 });
 
+test('pattern find reads a line across inline elements and reports named elements once', (t) => {
+  const { read } = treePage(
+    t,
+    `<p>Total: <b>$42</b> due<br>Later: <b>$7</b></p><p>Card 4111 1111 <b>1111 1111</b></p>
+      <h2>Invoice <i>42</i></h2><p>See <a href="/terms">the terms</a> first</p>
+      <div style="display:none"><button aria-label="Terms menu">Menu</button></div>
+      <input type="password" aria-label="Terms password">
+      <div contenteditable="true"><button>Terms draft</button></div>`,
+  );
+  const find = (pattern) => read({ kind: 'pattern-find', pattern }).matches;
+  assert.deepEqual(
+    find('^total: \\$\\d+ due$').map(({ text }) => text),
+    ['Total: $42 due'],
+    'a line break ends the line',
+  );
+  assert.equal(find('Card')[0].text, 'Card [masked]', 'mask a private number split by an inline element');
+  assert.deepEqual(
+    find('invoice').map(({ role, name, text }) => ({ role, name, text })),
+    [{ role: 'heading', name: 'Invoice 42', text: undefined }],
+  );
+  const terms = find('terms');
+  assert.deepEqual(
+    terms.map(({ name, text }) => name ?? text),
+    ['the terms', 'See the terms first'],
+    'hidden controls and private content are not matches',
+  );
+  assert.ok(terms[0].ref);
+});
+
 test('pattern find stops at the result limit and reports an incomplete scan', (t) => {
   const items = Array.from({ length: 12 }, (_, index) => `<p>Item ${index}</p>`).join('');
   const { read } = treePage(t, items);
   const capped = read({ kind: 'pattern-find', pattern: 'Item' });
   assert.equal(capped.matches.length, 10);
   assert.equal(capped.omitted, true);
+  const last = read({ kind: 'pattern-find', pattern: '^Item (?!0)' });
+  assert.equal(last.matches.length, 10);
+  assert.equal(last.omitted, true, 'a match on the last line past the limit is reported as omitted');
   assert.deepEqual(read({ kind: 'pattern-find', pattern: 'Missing' }), { title: '', matches: [], omitted: false });
 });
 

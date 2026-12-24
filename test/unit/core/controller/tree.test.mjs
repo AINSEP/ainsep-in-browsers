@@ -97,6 +97,7 @@ test('tree boxes are translated from nested frames into the shared viewport and 
     { refs: [], tree, nextOffset: 1 },
     { refs: [] },
     { refs: [] },
+    { refs: [], tree: structuredClone(tree) },
   ]);
   const requests = [];
   browser.frameGeometry = async (_tabId, documentId, operation) => {
@@ -123,6 +124,12 @@ test('tree boxes are translated from nested frames into the shared viewport and 
   await call('browser_read_page', { frameId: 0, includeBoxes: true });
   assert.equal(operations[2].boxes, true);
   assert.equal(requests.length, frameRequests, 'the main document needs no frame translation');
+  browser.frameGeometry = async () => {
+    throw new Error('The embedded frame is hidden or transformed.');
+  };
+  const unplaced = await call('browser_read_page', { frameId: grand.frameId, includeBoxes: true });
+  assert.equal(unplaced.coordinateSpace, 'frame-css', 'a frame that cannot be placed keeps its own coordinates');
+  assert.deepEqual(unplaced.tree[0].children[0].box, box);
   const staleCursor = call('browser_read_page', { cursor: first.nextCursor });
   await assert.rejects(staleCursor, /read expired/, 'a newer observation invalidates the old cursor');
 });

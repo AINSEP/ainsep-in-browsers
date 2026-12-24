@@ -250,6 +250,20 @@ test('pattern find scans frames and returns context matches without a best pick'
   ]);
 });
 
+test('pattern find says when the matches from all frames exceed one reply', async (t) => {
+  const { browser, call, root } = await controllerFixture(t);
+  browser.runInFrames = async () => [
+    {
+      documentId: root.documentId,
+      result: { matches: Array.from({ length: 11 }, (_, index) => ({ text: `Item ${index}` })), omitted: false },
+    },
+  ];
+  browser.frames = async () => [root];
+  const result = await call('browser_find', { pattern: 'Item' });
+  assert.equal(result.matches.length, 10);
+  assert.equal(result.omitted, true);
+});
+
 test('waits observe element state and URL changes', async (t) => {
   const { browser, call, tab, timers } = await controllerFixture(t);
   const snapshot = await call('browser_snapshot');

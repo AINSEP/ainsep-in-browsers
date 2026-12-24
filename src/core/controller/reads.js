@@ -135,8 +135,9 @@ export async function find(context, owner, { input }) {
     if (ref) registry.set(ref, { ...frame, label, stable: true });
   }
   const [first, second] = matches;
+  const cut = Boolean(pattern) && read.matches.length > matches.length; // Each frame can fill the reply by itself.
   const best = !pattern && first?.ref && first.score - (second?.score ?? 0) >= winningMargin ? first : undefined;
-  return { tabId, untrustedPageContent: true, matches, ...(best && { best }), omitted: read.omitted };
+  return { tabId, untrustedPageContent: true, matches, ...(best && { best }), omitted: read.omitted || cut };
 }
 
 async function findInScope(context, owner, { main, target, entry, operation }) {
