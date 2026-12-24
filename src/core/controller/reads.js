@@ -347,7 +347,8 @@ async function makeTabProbe(context, { state, url }, { input, until }) {
   return () => {
     const activity = state.network.read();
     const quietSince = Math.max(activity.changedAt, startedAt);
-    return { matched: activity.pending === 0 && context.now() - quietSince >= quietNetworkMs };
+    const matched = activity.pending === 0 && context.now() - quietSince >= quietNetworkMs;
+    return { matched, receipt: activity.streams ? { openRequests: activity.streams } : {} };
   };
 }
 

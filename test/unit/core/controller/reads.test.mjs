@@ -307,6 +307,18 @@ test('network idle requires zero pending requests for the entire quiet interval'
   assert.deepEqual(await idle, { tabId, conditionMet: true, until: 'network_idle' });
 });
 
+test('network idle reports the open streams it left out', async (t) => {
+  const { browser, call, state, share, timers } = await controllerFixture(t);
+  browser.observeNetwork = () => ({ read: () => ({ pending: 0, streams: 2, changedAt: 0 }), stop() {} });
+  await share();
+  const idle = call('browser_wait', { until: 'network_idle' });
+  const [timer, poll] = await nextTimer(timers, idle);
+  timers.delete(timer);
+  state.now += 500;
+  poll();
+  assert.deepEqual(await idle, { tabId, conditionMet: true, until: 'network_idle', openRequests: 2 });
+});
+
 test('network idle ignores quiet time from before the wait', async (t) => {
   const { browser, call, state, share, timers } = await controllerFixture(t);
   let activity = { pending: 0, changedAt: 0 };

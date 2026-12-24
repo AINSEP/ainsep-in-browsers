@@ -20,16 +20,17 @@
  * @property {(tabId: number) => Promise<object>} tab
  * @property {(windowId?: number) => Promise<object | undefined>} activeTab
  * @property {(tabId: number) => Promise<object[] | null>} frames
- * @property {(tabId: number) => {read: () => {pending: number, changedAt: number}, stop: () => void}} observeNetwork
+ * @property {(tabId: number) => {read: () => {pending: number, streams: number, changedAt: number}, stop: () => void}} observeNetwork
+ *   Count requests the page may still be waiting for as pending, and sockets, event streams and long polls as streams.
  * @property {(url: URL) => Promise<boolean>} hasAccess
  * @property {(tabId: number, url: string) => Promise<object>} navigate
  * @property {(tabId: number) => Promise<void>} goBack
  * @property {(tabId: number) => Promise<void>} goForward
  * @property {(tabId: number) => Promise<void>} reload
  * @property {(url: string, opener: object) => Promise<object>} openTab
- * @property {(url: string) => Promise<object>} openBackgroundTab
+ * @property {(url: string, windowId?: number) => Promise<object>} openBackgroundTab
  * @property {(tabId: number) => Promise<object>} focusTab
- * @property {(tabId: number) => Promise<void>} closeTab
+ * @property {(tabId: number) => Promise<void>} closeTab Close a tab. The last one in a browser window leaves an empty tab.
  * @property {() => Promise<void>} clearOrphanedTabGroups
  * @property {(tab: object, owner: string) => Promise<boolean>} groupTab
  * @property {(tabId: number) => Promise<void>} ungroupTab
