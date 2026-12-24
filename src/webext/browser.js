@@ -95,6 +95,7 @@ export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames 
   return {
     ...createTabActions(api),
     tab: (id) => api.tabs.get(id),
+    openTabs: () => api.tabs.query({}),
     activeTab: async (windowId) =>
       (await api.tabs.query(windowId ? { active: true, windowId } : { active: true, lastFocusedWindow: true }))[0],
     observeNetwork: (tabId) => observeNetwork(api, tabId),

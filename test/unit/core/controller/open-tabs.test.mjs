@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { controllerFixture, origin, owner, tabId } from './fixture.mjs';
+
+const agent = 'agent:one';
+const peer = 'agent:two';
+
+async function openTabsFixture(t, extra = []) {
+  const reloads = [];
+  const env = await controllerFixture(t, { browser: { reload: async (id) => void reloads.push(id) } });
+  const open = [
+    { ...env.tab, title: 'Shared fixture', windowId: 1, lastAccessed: 5 },
+    {
+      id: 20,
+      title: 'Quarterly\nReport',
+      url: 'https://docs.test/report?key=1#top',
+      windowId: 1,
+      lastAccessed: 9,
+      active: true,
+    },
+    { id: 21, title: 'Mail', url: 'https://mail.test/inbox', windowId: 2 },
+    { id: 22, title: 'Settings', url: 'about:preferences', windowId: 2, lastAccessed: 99 },
+    { id: 23, windowId: 2, lastAccessed: 98 },
+    ...extra,
+  ];
+  env.browser.openTabs = async () => open;
+  env.browser.tab = async (id) => {
+    const tab = open.find((entry) => entry.id === id);
+    if (!tab) throw new Error(`No tab with id: ${id}.`);
+    return tab;
+  };
+  env.controller.connect(agent, 'First agent');
+  env.controller.connect(peer, 'Second agent');
+  const as = (session) => (name, args) => env.controller.call(session, name, { args });
+  return { ...env, open, reloads, one: as(agent), two: as(peer) };
+}
+
+test('an agent lists every open web tab with who uses it', async (t) => {
+  const { one, two } = await openTabsFixture(t);
+  await two('browser_request_tab', { tabId: 21 });
+  await one('browser_request_tab', { tabId: 20 });
+  assert.deepEqual(await one('browser_list_tabs', { all: true }), {
+    tabs: [
+      {
+        tabId: 20,
+        title: 'Quarterly\nReport',
+        url: 'https://docs.test/report',
+        windowId: 1,
+        active: true,
+        shared: true,
+      },
+      { tabId, title: 'Shared fixture', url: origin + '/start', windowId: 1, sharedWith: 'Fixture sidebar' },
+      { tabId: 21, title: 'Mail', url: 'https://mail.test/inbox', windowId: 2, sharedWith: 'Second agent' },
+    ],
+    paused: false,
+    untrustedPageContent: true,
+  });
+  assert.deepEqual(
+    await one('browser_list_tabs', { all: false }),
+    { tabs: [{ tabId: 20, url: 'https://docs.test/report' }], paused: false },
+    'the plain list still holds only shared tabs',
+  );
+});
+
+test('a query finds open tabs by every word in the title or address', async (t) => {
+  const { one } = await openTabsFixture(t);
+  const found = async (query) => (await one('browser_list_tabs', { query })).tabs.map((tab) => tab.tabId);
+  assert.deepEqual(await found('  REPORT   docs.test '), [20]);
+  assert.deepEqual(await found('quarterly report'), [20], 'a line break in the title separates words');
+  assert.deepEqual(await found('key=1'), [20], 'the whole address is searched');
+  assert.deepEqual(await found('report mail'), []);
+});
+
+test('a long list says how many tabs it left out', async (t) => {
+  const extra = Array.from({ length: 60 }, (_, index) => ({
+    id: 100 + index,
+    url: `https://many.test/${index}`,
+    windowId: 3,
+  }));
+  const { one } = await openTabsFixture(t, extra);
+  const listed = await one('browser_list_tabs', { all: true });
+  assert.equal(listed.tabs.length, 50);
+  assert.equal(listed.omitted, 13);
+  assert.match(listed.next, /query/);
+  assert.equal(listed.tabs.at(-1).title, '', 'an untitled tab is still listed');
+});
+
+test('an agent takes an open tab at once, with no step for the user', async (t) => {
+  const { one, panel, controller, open } = await openTabsFixture(t);
+  await one('browser_request_tab');
+  const taken = { tabId: 20, title: 'Quarterly\nReport', url: 'https://docs.test/report', shared: true };
+  assert.deepEqual(await one('browser_request_tab', { tabId: 20 }), taken);
+  assert.deepEqual(panel().requests, [], 'the earlier request for a tab is settled');
+  assert.deepEqual(await one('browser_request_tab', { tabId: 20 }), taken, 'asking again changes nothing');
+  const [feed] = controller.stateFor(owner, open[1]).agents;
+  assert.deepEqual(feed.tabs, [{ tabId: 20, origin: 'https://docs.test' }]);
+  assert.equal(feed.steps[1], 'Started using an open tab');
+  assert.equal((await one('browser_request_tab', { tabId })).shared, true, 'a tab in the sidebar moves to the agent');
+  assert.equal(panel().active.owner, agent);
+  open[1].title = undefined;
+  assert.equal((await one('browser_request_tab', { tabId: 20 })).title, '');
+});
+
+test('an agent is told why it cannot take a tab', async (t) => {
+  const { one, two, browser } = await openTabsFixture(t);
+  await assert.rejects(one('browser_snapshot', { tabId: 20 }), {
+    message: 'This tab is not shared with your session. Call browser_request_tab with its tabId to use it.',
+  });
+  await one('browser_request_tab', { tabId: 20 });
+  await assert.rejects(two('browser_request_tab', { tabId: 20 }), {
+    message: 'First agent is using that tab. Choose another tab or open the page with browser_open.',
+    failure: { code: 'NO_ACCESS', retryable: false },
+  });
+  await assert.rejects(one('browser_request_tab', { tabId: 404 }), {
+    message: 'That tab is closed. List the open tabs again.',
+    failure: { code: 'TAB_CLOSED', retryable: false },
+  });
+  await assert.rejects(one('browser_request_tab', { tabId: 22 }), /does not show a web page/);
+  const { tab } = browser;
+  let raced = false;
+  browser.tab = async (id) => {
+    if (id === 21 && !raced) {
+      raced = true;
+      await two('browser_request_tab', { tabId: 21 });
+    }
+    return tab(id);
+  };
+  await assert.rejects(one('browser_request_tab', { tabId: 21 }), /Another session took the tab/);
+  assert.equal((await two('browser_list_tabs')).tabs[0].tabId, 21, 'the first session keeps the tab');
+});
+
+test('a tab the browser unloaded is loaded again', async (t) => {
+  const sleeping = { id: 30, title: 'Asleep', url: 'https://sleep.test/', windowId: 1, discarded: true };
+  const { one, reloads } = await openTabsFixture(t, [sleeping]);
+  const taken = await one('browser_request_tab', { tabId: 30 });
+  assert.equal(taken.reloading, true);
+  assert.match(taken.next, /Wait/);
+  assert.deepEqual(reloads, [30]);
+});
