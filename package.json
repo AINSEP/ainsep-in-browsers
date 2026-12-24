@@ -30,6 +30,7 @@
     "@eslint/js": "^9.39.5",
     "css-tree": "^3.2.1",
     "dependency-cruiser": "^18.9.0",
+    "domutils": "file:tools/domutils-compat",
     "eslint": "^9.39.5",
     "eslint-plugin-sonarjs": "^4.2.3",
     "globals": "^17.15.0",
@@ -47,7 +48,7 @@
   },
   "overrides": {
     "cheerio": {
-      "domutils": "^4.1.2",
+      "domutils": "$domutils",
       "parse5": "$parse5",
       "parse5-parser-stream": "^8.0.0",
       "parse5-htmlparser2-tree-adapter": "^8.0.0"
