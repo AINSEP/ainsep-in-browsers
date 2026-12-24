@@ -35,7 +35,7 @@ const required = {
     'pageText',
     'resizeWindow',
   ],
-  files: ['download', 'readDownload'],
+  files: ['download', 'readDownload', 'watchStartedDownload'],
   nativeChannel: ['connect'],
   panelChannel: ['connect'],
   alarms: ['create', 'get', 'clear'],
