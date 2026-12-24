@@ -3,10 +3,10 @@ export function pageHidden() {
   return document.visibilityState === 'hidden';
 }
 
-// Runs in the page. Resolves once the page draws, or after a limit that keeps a page that draws nothing from holding input.
-export function nextDrawing(limitMs) {
+// Runs in the page. Resolves at the first drawing after the duration, or at the limit if the page draws nothing.
+export function keepDrawing(durationMs, limitMs) {
   return new Promise((resolve) => {
-    requestAnimationFrame(resolve);
+    setTimeout(() => requestAnimationFrame(resolve), durationMs);
     setTimeout(resolve, limitMs);
   });
 }

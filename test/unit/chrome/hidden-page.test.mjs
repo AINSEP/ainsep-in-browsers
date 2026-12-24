@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { acquireDebugger } from '../../../src/chrome/debugger-lease.js';
 import { createInteractionDriver } from '../../../src/chrome/interactions.js';
-import { nextDrawing, pageHidden } from '../../../src/core/page/visibility.js';
+import { keepDrawing, pageHidden } from '../../../src/core/page/visibility.js';
 import { globals } from '../../fixtures/panel-dom.mjs';
 
 const tabId = 7;
@@ -15,8 +15,8 @@ function fixture(readHidden, draw = async () => {}) {
     scripting: {
       async executeScript({ target, func, args }) {
         assert.deepEqual(target, { tabId });
-        if (func === nextDrawing) {
-          assert.deepEqual(args, [500]);
+        if (func === keepDrawing) {
+          assert.deepEqual(args, [300, 1000]);
           events.push('drawn');
           return draw();
         }
@@ -84,15 +84,18 @@ test('a scroll is reported even if the page goes away before it draws', async ()
   assert.deepEqual(events, ['focus true', 'mouseMoved', 'mouseWheel', 'drawn', 'detach']);
 });
 
-test('the wait for a drawing ends when the page draws or at its limit', async (t) => {
+test('the wait after a scroll ends at a drawing or at its limit', async (t) => {
   const frames = [];
   globals(t, { requestAnimationFrame: (draw) => frames.push(draw) });
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const drawn = nextDrawing(500);
+  const drawn = keepDrawing(300, 1000);
+  t.mock.timers.tick(299);
+  assert.equal(frames.length, 0, 'an early drawing can still show the old position');
+  t.mock.timers.tick(1);
   frames[0]();
   await drawn;
-  const still = nextDrawing(500);
-  t.mock.timers.tick(500);
+  const still = keepDrawing(300, 1000);
+  t.mock.timers.tick(1000);
   await still;
 });
 

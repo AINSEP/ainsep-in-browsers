@@ -1,7 +1,9 @@
-import { nextDrawing, pageHidden } from '../core/page/visibility.js';
+import { keepDrawing, pageHidden } from '../core/page/visibility.js';
 
+// Chrome answers a wheel before it scrolls. In a minimized window the scroll came after the next drawing, but within 300 ms.
+const scrollMs = 300;
 // An emulated page draws many times a second, so a longer wait means that it does not draw at all.
-const drawLimitMs = 500;
+const drawLimitMs = 1000;
 
 async function isHidden(api, tabId) {
   try {
@@ -22,12 +24,12 @@ export function hiddenPageInput(api, tabId) {
     emulated = true;
     await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   }
-  // Chrome scrolls outside the page's own thread, and the page learns its new position at its next drawing. A page that
+  // Chrome scrolls outside the page's own thread, and the page learns its new position at a later drawing. A page that
   // stops drawing first keeps its old position.
   async function settle() {
     if (!emulated) return;
     try {
-      await api.scripting.executeScript({ target: { tabId }, func: nextDrawing, args: [drawLimitMs] });
+      await api.scripting.executeScript({ target: { tabId }, func: keepDrawing, args: [scrollMs, drawLimitMs] });
     } catch {
       // The scroll was sent, even if the page has gone since.
     }
