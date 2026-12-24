@@ -9,6 +9,7 @@ import { batchAndFormDeadlines } from './batch-and-form-deadlines.mjs';
 import { closedShadowRoot } from './closed-shadow-root.mjs';
 import { dialogsAndLeases } from './dialogs-and-leases.mjs';
 import { firefoxNativeReconnect } from './firefox-native-reconnect.mjs';
+import { formFillDialog } from './form-fill-dialog.mjs';
 import { manualActionGuard } from './manual-action-guard.mjs';
 import { pageRecording } from './page-recording.mjs';
 import { staleElementIdentity } from './stale-element-identity.mjs';
@@ -51,6 +52,7 @@ export const scenarios = [
   ...parity,
   dialogsAndLeases,
   batchAndFormDeadlines,
+  formFillDialog,
   manualActionGuard,
   pageRecording,
   firefoxNativeReconnect,

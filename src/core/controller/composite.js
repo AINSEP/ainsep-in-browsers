@@ -4,6 +4,8 @@ import { actionNames } from './actions.js';
 import { assertNoObservedDialog, documentScope, frameScope } from './scopes.js';
 
 const encoder = new TextEncoder();
+// A modal dialog blocks the renderer until it closes, so bound a field write and its scope check together.
+const fillResponseMs = 10_000;
 
 /** @param {{signal?: AbortSignal, checkpoint?: Function, continueOnError?: boolean}} [options] */
 export async function batch(run, steps, options = {}) {
@@ -126,43 +128,65 @@ export async function fillFields(context, owner, { input, signal, checkpoint }) 
   const entries = [];
   for (const [index, field] of fields.entries()) {
     signal?.throwIfAborted();
-    const outcome = await fillField(context, owner, { field, main, refs });
+    const { interruption, ...outcome } = await fillField(context, owner, { field, main, refs, signal });
     const entry = { field: index + 1, ...outcome };
     entries.push(entry);
     checkpoint?.(entries.length, entry);
+    // A dialog or an unanswered write can block the next field too.
+    if (interruption) return { tabId, complete: false, ...interruption, entries };
   }
   return { tabId, complete: entries.every(({ verified }) => verified), entries };
 }
 
-async function fillField(context, owner, { field, main, refs }) {
+async function fillField(context, owner, { field, main, refs, signal }) {
   const { tabId } = main;
-  const state = context.tabs.get(tabId);
   const entry = refs.get(field.ref);
   if (field.ref && !entry)
     return { dispatched: false, error: 'Stale or unknown form reference.', errorDetails: toolFailures.staleRef };
-  let dispatched = false;
+  const progress = { dispatched: false };
+  // One dialog opening covers both the write and the scope check that follows it.
+  const opening = context.dialogs?.opening(tabId);
   try {
-    // A dialog from the previous field can also stall the next document lookup.
-    assertNoObservedDialog(context.dialogs, tabId);
-    await main.check();
-    const scope = entry?.embedded
-      ? await frameScope(context, owner, { tabId, target: entry, preparedScope: main })
-      : main;
-    assertNoObservedDialog(context.dialogs, tabId);
-    dispatched = true;
-    const result = await dispatchField(
-      context,
-      { tabId, documentId: entry?.documentId ?? scope.documentId },
-      { ...field, origin: scope.origin },
-    );
-    await scope.check();
-    return result;
+    const scope = await fieldScope(context, owner, { main, entry });
+    signal?.throwIfAborted();
+    const documentId = entry?.documentId ?? scope.documentId;
+    const write = writeField(context, { tabId, documentId, scope, field, progress });
+    return await answeredWrite(context, { write, opening, signal });
   } catch (error) {
-    return {
-      dispatched: dispatched && error.name !== 'PageOperationError' ? 'unknown' : false,
-      ...toolErrorFields(annotateTabFailure(error, state)),
-    };
+    return fieldFailure(error, { state: context.tabs.get(tabId), signal, dispatched: progress.dispatched });
+  } finally {
+    opening?.close();
   }
+}
+
+async function fieldScope(context, owner, { main, entry }) {
+  const { tabId } = main;
+  // A dialog from the previous field can also stall the next document lookup.
+  assertNoObservedDialog(context.dialogs, tabId);
+  await main.check();
+  const scope = entry?.embedded
+    ? await frameScope(context, owner, { tabId, target: entry, preparedScope: main })
+    : main;
+  assertNoObservedDialog(context.dialogs, tabId);
+  return scope;
+}
+
+async function writeField({ browser }, { tabId, documentId, scope, field, progress }) {
+  progress.dispatched = true;
+  const result = await browser.fillField(tabId, documentId, { ...field, origin: scope.origin });
+  await scope.check();
+  return result;
+}
+
+function fieldFailure(error, { state, signal, dispatched }) {
+  const failure = signal?.aborted
+    ? interruptedWrite('Form entry was interrupted. Inspect the field before continuing.', {})
+    : annotateTabFailure(error, state);
+  return {
+    interruption: failure.interruption,
+    dispatched: dispatched && error.name !== 'PageOperationError' ? 'unknown' : false,
+    ...toolErrorFields(failure),
+  };
 }
 
 export function annotateTabFailure(error, state) {
@@ -172,18 +196,33 @@ export function annotateTabFailure(error, state) {
   return error;
 }
 
-async function dispatchField({ dialogs, browser }, { tabId, documentId }, field) {
-  const opening = dialogs?.opening(tabId);
+// The interruption fields go into the reply for the whole form, which also stops a fail-fast batch.
+function interruptedWrite(message, interruption) {
+  return Object.assign(new Error(message), { interruption });
+}
+
+function stalledWrite() {
+  const message = 'The field did not answer. A dialog may be open; inspect the field before continuing.';
+  return Object.assign(interruptedWrite(message, { dispatched: 'unknown' }), { failure: toolFailures.timeout });
+}
+
+function dialogInterruption(opening) {
+  return opening.result.then(() => {
+    const message = 'A dialog opened during form entry. Check the field before continuing.';
+    throw interruptedWrite(message, { requiresDialog: true });
+  });
+}
+
+/** Returns the write's result, or fails once a dialog, a cancelled call or a silent page interrupts it. */
+async function answeredWrite({ setTimer, clearTimer }, { write, opening, signal }) {
+  const { promise: interrupted, reject } = Promise.withResolvers();
+  const cancel = () => reject(signal.reason);
+  const timer = setTimer(() => reject(stalledWrite()), fillResponseMs);
+  signal?.addEventListener('abort', cancel, { once: true });
   try {
-    const sent = browser.fillField(tabId, documentId, field);
-    if (!opening) return await sent;
-    return await Promise.race([
-      sent,
-      opening.result.then(() => {
-        throw new Error('A dialog opened during form entry. Check the field before continuing.');
-      }),
-    ]);
+    return await Promise.race([write, interrupted, ...(opening ? [dialogInterruption(opening)] : [])]);
   } finally {
-    opening?.close();
+    clearTimer(timer);
+    signal?.removeEventListener('abort', cancel);
   }
 }
