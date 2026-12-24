@@ -528,7 +528,7 @@ test('pattern find returns matching nodes and text with local context and skips 
     <span style="display:none">Item 42 hidden</span>
     <nav aria-label="One"><nav aria-label="Two"><nav aria-label="Three"><p>Deep item</p></nav></nav></nav>
     <button id="ghost" aria-label="Ghost item">Ghost item</button>
-    <p>Other words</p>`,
+    <p>Other words</p><ul><li>Solo entry</li></ul>`,
   );
   get('ghost').getClientRects = () => [];
   const found = read({ kind: 'pattern-find', pattern: 'Item\\s+4\\d', snapshotId: 'pattern' });
@@ -541,6 +541,13 @@ test('pattern find returns matching nodes and text with local context and skips 
     'navigation One > navigation Two > navigation Three',
     'keep the nearest three named ancestors',
   );
+  assert.equal(
+    read({ kind: 'pattern-find', pattern: 'Solo entry' }).matches[0].context,
+    '',
+    'skip ancestors without a name',
+  );
+  const generated = read({ kind: 'pattern-find', pattern: 'Repeat', snapshotId: undefined }).matches;
+  assert.match(generated[0].ref, /^[0-9a-f-]{36}:1$/, 'a search across frames creates its own reference prefix');
   const same = read({ kind: 'pattern-find', pattern: 'Same' }).matches;
   assert.deepEqual(
     same.map(({ text }) => text),

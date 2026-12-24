@@ -711,7 +711,7 @@ export function operateOnDocument(operation) {
     const nodeLimit = 12_000;
     const textLimit = 1800;
     for (const { node } of walkTree(root)) {
-      const text = node.nodeType === 3;
+      const text = node.nodeType === 3; // Text nodes have node type 3.
       omitted = ++visited > nodeLimit || (text && ++textNodes > textLimit) || scan.found.length > searchResults;
       if (omitted) break;
       if (text) patternText(node, scan);

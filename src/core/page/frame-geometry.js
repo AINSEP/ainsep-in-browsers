@@ -100,6 +100,14 @@ export function frameGeometry({ kind, origin, index, point }) {
     return hit;
   }
 
+  function concealed(owner) {
+    const parentElement = (element) => element.assignedSlot ?? element.parentElement ?? element.getRootNode().host;
+    for (let element = owner; element; element = parentElement(element)) {
+      if (hiddenOrTransformed(element)) return true;
+    }
+    return false;
+  }
+
   if (location.origin !== origin) return { error: 'The frame changed sites.' };
   if (kind === 'parent-index') return parentIndex();
 
@@ -108,11 +116,7 @@ export function frameGeometry({ kind, origin, index, point }) {
   const owner = findOwner(target);
   if (!owner) return { error: 'The embedded frame owner could not be verified.' };
   if (zoomedViewport()) return { error: 'The embedded frame is in a zoomed viewport.' };
-
-  const parentElement = (element) => element.assignedSlot ?? element.parentElement ?? element.getRootNode().host;
-  for (let element = owner; element; element = parentElement(element)) {
-    if (hiddenOrTransformed(element)) return { error: 'The embedded frame is hidden or transformed.' };
-  }
+  if (concealed(owner)) return { error: 'The embedded frame is hidden or transformed.' };
   // A tree box needs the frame's content origin even when the frame is scrolled partly outside the viewport.
   if (kind === 'owner-origin') {
     const { x, y } = frameMetrics(owner);
