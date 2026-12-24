@@ -371,6 +371,8 @@ export function createFileExports(
   { fetcher = fetch, setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout } = {},
 ) {
   const track = trackDownloads(downloads, { setTimer, clearTimer });
+  const withinDeadline = (finished, downloadId, signal) =>
+    withCompletionDeadline(finished, downloadId, { signal, setTimer, clearTimer });
 
   async function save(scope, { chunks, bytes }, { filename, mimeType, contentType = mimeType }) {
     if (!bytes) throw new Error('There were no bytes to save.');
@@ -394,11 +396,7 @@ export function createFileExports(
     );
     if (scope.startOnly) return { downloadId, started: true, ...reference };
     try {
-      const receipt = await withCompletionDeadline(finished, downloadId, {
-        signal: scope.signal,
-        setTimer,
-        clearTimer,
-      });
+      const receipt = await withinDeadline(finished, downloadId, scope.signal);
       return { ...receipt, ...reference };
     } catch (error) {
       scope.artifact?.failed(artifactId, error);
@@ -408,11 +406,7 @@ export function createFileExports(
 
   function waitForFile(downloadId, signal) {
     const completion = track(downloadId, async () => {});
-    return withCompletionDeadline(finishDownload(downloadId, completion, downloads), downloadId, {
-      signal,
-      setTimer,
-      clearTimer,
-    });
+    return withinDeadline(finishDownload(downloadId, completion, downloads), downloadId, signal);
   }
 
   return {
