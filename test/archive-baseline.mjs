@@ -49,6 +49,7 @@ const sharedAdditions = [
   'core/controller/handoff.js',
   'core/controller/input-tools.js',
   'core/controller/load-failures.js',
+  'core/controller/leaving.js',
   'core/controller/native-tools.js',
   // Added for the page text and window resize tools.
   'core/controller/page-tools.js',
@@ -87,6 +88,7 @@ const sharedAdditions = [
   'core/page/page-metrics.js',
   'core/page/operations.js',
   'core/page/agent-glow.js',
+  'core/page/user-activation.js',
   'core/panel-router.js',
   'core/native-retry.js',
   'core/native-uploads.js',

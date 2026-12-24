@@ -399,6 +399,11 @@ async function locatePointerTarget(context, scope, { owner, ref, action }) {
   };
 }
 
+// A load that has only started can still open a leave prompt in the current page.
+function watchLifetime({ pageSignal }, signal) {
+  return signal ? AbortSignal.any([pageSignal, signal]) : pageSignal;
+}
+
 export async function manageDialog(context, owner, { input: { tabId, action, text }, signal }) {
   const { dialogs } = context;
   const { url } = await getShared(context, owner, tabId);
@@ -409,7 +414,7 @@ export async function manageDialog(context, owner, { input: { tabId, action, tex
   }
   const scope = await documentScope(context, owner, tabId);
   if (action === 'watch')
-    return { tabId, ...(await dialogs.watch({ ...scope, signal: documentLifetime(scope, signal) })) };
+    return { tabId, ...(await dialogs.watch({ ...scope, signal: watchLifetime(scope, signal) })) };
   const dialog = dialogs.observed(tabId);
   if (!dialog) throw new Error('There is no observed dialog in this tab.');
   if (dialog.manual) throw new Error('Handle this dialog directly in Chrome.');
