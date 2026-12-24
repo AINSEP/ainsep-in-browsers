@@ -96,6 +96,18 @@ test('arrows turn the calendar in both directions, through an animation', async 
   }
 });
 
+test('the last control of a heading without known names turns the calendar forward', async () => {
+  const { choose, state } = calendar({
+    controls: ['Früher', 'Heute', 'Später'],
+    turn: (serial, { index }) => (index === 102 ? serial + 1 : serial),
+  });
+  assert.equal(await choose('2026-09-04'), undefined);
+  assert.deepEqual(state.steps, [
+    ['press', 102],
+    ['press', 6],
+  ]);
+});
+
 test('year and month fields lead straight to a far month', async () => {
   const months = Array.from({ length: 12 }, (_, index) => nameOf(index));
   const setField = (serial, { index, text }) => {

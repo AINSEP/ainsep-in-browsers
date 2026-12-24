@@ -230,9 +230,7 @@ export function operateOnDocument(operation) {
   }
 
   function options(el) {
-    return el instanceof HTMLSelectElement
-      ? Array.from(el.options).filter((option) => !option.disabled && !option.closest('optgroup[disabled]'))
-      : [];
+    return Array.from(el.options).filter((option) => !option.disabled && !option.closest('optgroup[disabled]'));
   }
 
   function checkboxState(el) {
