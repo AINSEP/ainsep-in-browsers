@@ -34,11 +34,12 @@ test('Chrome adapter uses explicit window, tab and site targets', async () => {
     tabs: {
       get: async (id) => ({ id }),
       query: async (query) => {
+        if (!query.active) return [activeTab, { id: tabId + 1 }];
         assert.deepEqual(query, query.windowId ? { active: true, windowId: 3 } : { active: true, lastFocusedWindow: true });
         return query.windowId ? [activeTab] : [];
       },
       update: async (id, update) => { assert.deepEqual([id, update], [tabId, { url }]); return activeTab; },
-      create: async (update) => { assert.deepEqual(update, { url, active: false }); return activeTab; },
+      create: async (update) => { assert.deepEqual(update, { url, active: false, windowId: undefined }); return activeTab; },
       remove: async (id) => assert.equal(id, tabId),
     },
     webNavigation: { getAllFrames: async (request) => { assert.deepEqual(request, { tabId }); return frames; } },
