@@ -53,9 +53,10 @@ function readUnicodeMap(source, work) {
       for (let at = 0; at + 1 < operands.length; at += 2) texts.set(codeIn(operands[at]), wideText(operands[at + 1]));
     },
     endbfrange: () => {
+      // Each range has three parts: its first code, its last code and the text.
       for (let at = 0; at + 2 < operands.length; at += 3) {
         work.check();
-        addRange(texts, operands.slice(at, at + 3)); // First, last, text.
+        addRange(texts, operands.slice(at, at + 3));
       }
     },
   };
