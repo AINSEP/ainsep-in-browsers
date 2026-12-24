@@ -296,9 +296,13 @@ test('waits resolve a frame that appears later and register the returned ref', a
   });
 });
 
-test('a control in a missing or uncommitted frame counts as hidden, not visible', async (t) => {
+test('a control in a missing or blank frame counts as hidden, not visible', async (t) => {
   const env = await controllerFixture(t);
-  const { call, state, root, child } = env;
+  const { browser, call, state, root, child } = env;
+  browser.runInPage = async (_id, documentId, { origin: reported, condition }) => {
+    assert.deepEqual([documentId, reported], ['blank', 'null']);
+    return { matched: condition === 'hidden' };
+  };
   const blank = { ...child, frameId: 4, documentId: 'blank', url: 'about:blank' };
   for (const frames of [[root], [root, blank]]) {
     state.frames = frames;

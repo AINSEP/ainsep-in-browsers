@@ -14,9 +14,8 @@ function uniqueMatch(matches, unread) {
 }
 
 async function selectInFrame(browser, tabId, { target, selector, matchRef }) {
-  const { documentId, origin, frameId } = target;
-  if (!(await browser.hasAccess(new URL(origin))))
-    throw new Error('Access to the selector document changed. Try again.');
+  const { documentId, origin, site, frameId } = target;
+  if (!(await browser.hasAccess(new URL(site)))) throw new Error('Access to the selector document changed. Try again.');
   const result = await browser.runInPage(tabId, documentId, { kind: 'select-elements', selector, matchRef, origin });
   if (result.invalid) throw new Error('Invalid CSS selector.');
   return result.matches.map((match) => ({ ...match, frameId, target }));
@@ -30,7 +29,7 @@ async function searchTargets({ browser, newId }, main, { selector, targets }) {
   return matches.flat();
 }
 
-// Embedded sites load, stall and close on their own, so one of them must not fail the search of the others.
+// Embedded frames load, stall and close on their own, so one of them must not fail the search of the others.
 async function searchEmbedded({ browser, newId, setTimer, clearTimer }, main, { selector, targets }) {
   const settled = await Promise.allSettled(
     targets.map((target) =>
@@ -55,21 +54,28 @@ export async function resolveSelector(context, owner, { name, input: { tabId, se
   const find = name === 'browser_find';
   const permitted = async () =>
     (await observationTargets(browser, main)).filter((target) => frameId === undefined || target.frameId === frameId);
-  const first = (targets) => targets.filter(({ embedded }) => find || !embedded);
+  const first = ({ embedded }) => frameId !== undefined || !embedded;
+  const compared = (targets) => JSON.stringify(targets.filter((target) => find || first(target)));
   const targets = await permitted();
-  let found = { matches: await searchTargets(context, main, { selector, targets: first(targets) }), unread: 0 };
+  const matches = await searchTargets(context, main, { selector, targets: targets.filter(first) });
   const current = await permitted();
   await main.check();
   signal?.throwIfAborted();
-  if (JSON.stringify(first(targets)) !== JSON.stringify(first(current)))
+  if (compared(targets) !== compared(current))
     throw new Error('The permitted documents changed during the selector search. Try again.');
+  let unread = 0;
   // An action uses the page's own control when there is one, so an advert cannot make its selector ambiguous.
-  if (!found.matches.length && !find) {
-    found = await searchEmbedded(context, main, { selector, targets: current.filter(({ embedded }) => embedded) });
+  if (find || !matches.length) {
+    const embedded = await searchEmbedded(context, main, {
+      selector,
+      targets: current.filter((target) => !first(target)),
+    });
+    matches.push(...embedded.matches);
+    unread = embedded.unread;
     await main.check();
     signal?.throwIfAborted();
   }
-  const { target, ref, ...match } = uniqueMatch(found.matches, found.unread);
+  const { target, ref, ...match } = uniqueMatch(matches, unread);
   tabs.get(tabId).refs.set(ref, { ...target, label: match.label, stable: true });
   return { ref, ...match };
 }

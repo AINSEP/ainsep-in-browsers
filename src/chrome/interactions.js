@@ -1,6 +1,7 @@
 import { minNativeDragDistance } from '../protocol/limits.js';
 import { withDebugger } from './debugger-lease.js';
 import { chooserFrames, fillClickedChooser, quietly, watchFileChooser } from './file-chooser.js';
+import { hiddenPageInput } from './hidden-page.js';
 import { dialogBeforeInput, inputGuard, raceNativeInput, validPoint } from './input-common.js';
 import { insertText, pressKeys, typeText } from './keyboard-input.js';
 import { wheel } from './wheel-input.js';
@@ -240,10 +241,11 @@ async function captureWithDialog(dialogOpening, capture) {
  * @typedef {PointerDispatchOptions & {
  *   approve?: (approval: PointerApproval) => unknown,
  *   dialogOpening?: () => DialogOpening | undefined,
+ *   hiddenPage: ReturnType<typeof hiddenPageInput>,
  * }} PointerMoveOptions
  */
 
-async function movePointer(session, /** @type {PointerMoveOptions} */ { approve, dialogOpening, ...options }) {
+async function movePointer(session, /** @type {PointerMoveOptions} */ { approve, dialogOpening, hiddenPage, ...options }) {
   const { resolvePoint, start, end } = options;
   if (approve) {
     // Let the Chrome debugger banner settle before comparing the captured viewport.
@@ -254,7 +256,10 @@ async function movePointer(session, /** @type {PointerMoveOptions} */ { approve,
   }
   const opening = dialogOpening?.();
   try {
-    return await raceNativeInput(session, (send, sendApproved) => dispatchPointer(send, sendApproved, options), { opening, input: 'pointer' });
+    return await raceNativeInput(session, async (send, sendApproved) => {
+      await hiddenPage.prepare(send);
+      return dispatchPointer(send, sendApproved, options);
+    }, { opening, input: 'pointer' });
   } finally {
     opening?.close();
   }
@@ -267,27 +272,29 @@ async function pointer(api, { tabId, signal, cancelSignal = signal, check, start
 
   const guard = inputGuard(signal, check);
   const drag = { pressed: false };
-  function cancelDrag({ send }) {
+  const hiddenPage = hiddenPageInput(api, tabId);
+  function cleanup(lease) {
     // A stale target or cancelled session must end an active drag without sending a drop.
-    if (drag.pressed) return send('Input.cancelDragging');
+    return Promise.all([drag.pressed && lease.send('Input.cancelDragging'), hiddenPage.restore(lease)]);
   }
 
   await guard();
-  return withDebugger(api, { tabId, signal, kind: 'operation', cleanup: end ? cancelDrag : undefined }, (session) => {
+  return withDebugger(api, { tabId, signal, kind: 'operation', cleanup }, (session) => {
     const guarded = async () => {
       session.check();
       await guard();
       session.check();
     };
     const resolvePoint = bindPointResolver(guarded);
-    return movePointer(session, { approve, resolvePoint, start, end, gesture, signal, cancelSignal, guard: guarded, checkMotion, drag, dialogOpening });
+    return movePointer(session, { approve, resolvePoint, start, end, gesture, signal, cancelSignal, guard: guarded, checkMotion, drag, dialogOpening, hiddenPage });
   });
 }
 
 async function upload(api, { tabId, signal, check, start, setFiles, dialogOpening, origin, embedded }) {
   const guard = inputGuard(signal, check);
   await guard();
-  return withDebugger(api, { tabId, signal, kind: 'operation' }, async (session) => {
+  const hiddenPage = hiddenPageInput(api, tabId);
+  return withDebugger(api, { tabId, signal, kind: 'operation', cleanup: hiddenPage.restore }, async (session) => {
     const guarded = async () => {
       session.check();
       await guard();
@@ -300,7 +307,7 @@ async function upload(api, { tabId, signal, check, start, setFiles, dialogOpenin
       const frames = await chooserFrames(session, { embedded, origin });
       await session.send('Page.setInterceptFileChooserDialog', { enabled: true });
       const receipt = await movePointer(session, {
-        resolvePoint, start, gesture: 'click', signal, dialogOpening, guard: guarded, drag: { pressed: false },
+        resolvePoint, start, gesture: 'click', signal, dialogOpening, guard: guarded, drag: { pressed: false }, hiddenPage,
       });
       if (receipt.requiresDialog) return receipt;
       return await fillClickedChooser(session, chooser, { frames, embedded, setFiles });

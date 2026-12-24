@@ -1,6 +1,7 @@
 import { coverageFiles } from './coverage-files.mjs';
 import { coverageInput } from './coverage-input.mjs';
 import { coverageTabs } from './coverage-tabs.mjs';
+import { hiddenTabInput } from './hidden-tab-input.mjs';
 import { idleIndicators } from './idle-indicators.mjs';
 import { orphanTabGroups } from './orphan-tab-groups.mjs';
 import { autoConnectCompanion } from './auto-connect-companion.mjs';
@@ -22,6 +23,7 @@ import { pageWideText } from './page-wide-text.mjs';
 
 import { backgroundSidebar } from './background-sidebar.mjs';
 import { browserSwitch } from './browser-switch.mjs';
+import { blankFrames } from './blank-frames.mjs';
 import { captureGeometry } from './capture-geometry.mjs';
 import { crossSiteNavigation } from './cross-site-navigation.mjs';
 import { failedNavigation } from './failed-navigation.mjs';
@@ -87,5 +89,7 @@ export const scenarios = [
   extendedWaits,
   openStreams,
   sessionWindow,
+  hiddenTabInput,
   pageWideText,
+  blankFrames,
 ];
