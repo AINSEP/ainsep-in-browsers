@@ -191,7 +191,7 @@ export async function readElement(context, owner, { input: { tabId, ref } }) {
 }
 
 export async function extract(context, owner, { input: { tabId, ref, frameId, fields } }) {
-  const { browser } = context;
+  const { browser, artifacts, now } = context;
   const main = await documentScope(context, owner, tabId);
   const { entry, target } = resolveReadTarget(main.references(), { ref, frameId });
   const scope = target ? await frameScope(context, owner, { tabId, target, preparedScope: main }) : main;
@@ -202,7 +202,20 @@ export async function extract(context, owner, { input: { tabId, ref, frameId, fi
     fields,
   });
   await scope.check();
-  return { tabId, ...extraction, untrustedPageContent: true };
+  const fileId = saveExtraction(artifacts, owner, { tabId, extraction, now });
+  return { tabId, ...extraction, fileId, untrustedPageContent: true };
+}
+
+// Keep the extraction results as an artifact so later steps can read or re-export them as CSV or Markdown.
+function saveExtraction(artifacts, owner, { tabId, extraction, now }) {
+  const text = JSON.stringify({ fields: extraction.fields, omitted: extraction.omitted });
+  return artifacts.add(owner, {
+    name: `extraction-${now()}.json`,
+    mimeType: 'application/json',
+    source: 'extraction',
+    tabId,
+    chunks: [new TextEncoder().encode(text)],
+  }).id;
 }
 
 export async function verify(context, owner, { input: { tabId, ref, query, frameId, condition, value } }) {

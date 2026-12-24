@@ -340,3 +340,24 @@ test('both routing tools validate registered builds and aliases before discovery
     assert.throws(() => validateCall(name, { browser: 'unknown' }), /Invalid browser/);
   }
 });
+
+test('artifact reads list without arguments or read one file with an optional format', () => {
+  assert.deepEqual(validateCall('browser_artifact', { action: 'list' }), { action: 'list' });
+  const read = {
+    action: 'read',
+    fileId: '00000000-0000-4000-8000-000000000000',
+    format: 'markdown',
+    offset: 0,
+    maxChars: 1000,
+  };
+  assert.equal(validateCall('browser_artifact', read), read);
+  assert.throws(() => validateCall('browser_artifact', { action: 'list', fileId: read.fileId }), {
+    message: 'List artifacts without an ID, format, offset or maxChars.',
+  });
+  assert.throws(() => validateCall('browser_artifact', { action: 'read' }), {
+    message: 'Read an artifact by its file ID.',
+  });
+  assert.throws(() => validateCall('browser_artifact', { action: 'read', fileId: 'not-an-id' }), {
+    message: 'Invalid fileId.',
+  });
+});

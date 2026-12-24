@@ -75,7 +75,13 @@ async function waitForFile({ mcp, fixture, openFixture }, tabId) {
     { name: 'browser_download', args: { tabId, url, startOnly: true } },
     (receipt) => {
       assert.ok(Number.isInteger(receipt.downloadId));
-      assert.deepEqual(receipt, { tabId, downloadId: receipt.downloadId, started: true });
+      assert.ok(receipt.fileId, 'A started download returns an artifact ID.');
+      assert.deepEqual(receipt, {
+        tabId,
+        downloadId: receipt.downloadId,
+        started: true,
+        fileId: receipt.fileId,
+      });
     },
   );
   const until = 'download_complete';

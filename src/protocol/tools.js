@@ -171,7 +171,7 @@ export const tools = [
   },
   {
     name: 'browser_upload',
-    description: 'Set files on a file input from the latest snapshot. Set chooser to true to click a visible control and use the file chooser it opens for a hidden or dynamic input. Set drop to true to drop the files on a drag-and-drop area with synthetic drag events, which pages checking isTrusted may ignore; the receipt\'s accepted field says whether the page took the drop. Give exactly one source: fileIds from browser_list_attachments, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab\'s current viewport. The website controls when the upload starts.',
+    description: 'Set files on a file input from the latest snapshot. Set chooser to true to click a visible control and use the file chooser it opens for a hidden or dynamic input. Set drop to true to drop the files on a drag-and-drop area with synthetic drag events, which pages checking isTrusted may ignore; the receipt\'s accepted field says whether the page took the drop. Give exactly one source: fileIds from browser_list_attachments or browser_artifact, absolute paths of files on the computer running the companion, or screenshot to attach an image of the tab\'s current viewport. The website controls when the upload starts.',
     inputSchema: body({ tabId, ref, chooser: { type: 'boolean',
         description: 'Click the referenced visible control and set the files on the input its file chooser opens.' },
       drop: { type: 'boolean',
@@ -182,6 +182,13 @@ export const tools = [
       screenshot: { type: 'boolean', description: 'Attach an image of the current viewport of this tab. Needs a browser with tab capture.' } },
     ['tabId', 'ref']),
     annotations: annotations(false),
+  },
+  {
+    name: 'browser_artifact',
+    description: 'List or read files saved by this session: completed downloads, extraction results and selected attachments. Each artifact has a portable ID that browser_upload accepts in fileIds. Read returns bounded text, with CSV or Markdown output for table-like JSON results. Continue long results from nextOffset.',
+    inputSchema: body({ action: choice('list', 'read'), fileId: id, format: choice('text', 'csv', 'markdown'),
+      offset: pageTextOffset, maxChars: pageTextChars }, ['action']),
+    annotations: annotations(true),
   },
   {
     name: 'browser_screenshot',
@@ -556,6 +563,13 @@ const toolChecks = {
     if (input.chooser && input.drop) throw new Error('Choose chooser or drop.');
     if ([input.fileIds, input.paths, input.screenshot].filter(Boolean).length !== 1) {
       throw new Error('Choose exactly one of fileIds, paths or screenshot.');
+    }
+  },
+  browser_artifact(input) {
+    if (input.action === 'list') {
+      if (Object.keys(input).length !== 1) throw new Error('List artifacts without an ID, format, offset or maxChars.');
+    } else if (!input.fileId) {
+      throw new Error('Read an artifact by its file ID.');
     }
   },
   browser_pointer(input) {

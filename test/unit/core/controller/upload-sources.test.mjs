@@ -108,6 +108,25 @@ test('a path upload without the matching staged files fails before the page is t
   assert.deepEqual(operations, []);
 });
 
+test('uploaded artifact IDs share the aggregate attachment limit', async (t) => {
+  const { upload, operations, controller, share } = await uploadFixture(t);
+  const half = Math.floor(maxAttachmentBytes / 2) + 1;
+  const file = (name) => ({
+    name,
+    mimeType: 'application/octet-stream',
+    data: Buffer.alloc(half).toString('base64'),
+  });
+  await controller.attachFiles(tabId, origin, [file('first.bin')]);
+  await share({ tabId: 8 });
+  await controller.attachFiles(8, origin, [file('second.bin')]);
+  const ids = (await controller.call(owner, 'browser_artifact', { args: { action: 'list' } })).artifacts.map(
+    ({ id }) => id,
+  );
+  assert.equal(ids.length, 2);
+  await assert.rejects(upload({ fileIds: ids }), { message: 'Attachments must total at most 6 MiB.' });
+  assert.deepEqual(operations, [], 'the oversized selection never reaches the page');
+});
+
 test('a screenshot of the shared viewport is attached with a preview in the approval', async (t) => {
   const captures = [];
   let mimeType = 'image/jpeg';

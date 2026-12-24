@@ -23,9 +23,10 @@ export function clearPicture(context, state) {
 }
 
 export function release(context, tabId) {
-  const { tabs, onInvalidated, onChange } = context;
+  const { tabs, onInvalidated, onChange, artifacts } = context;
   const state = tabs.get(tabId);
   if (!tabs.delete(tabId)) return;
+  artifacts.dropWhere(state.owner, (entry) => entry.source === 'attachment' && entry.tabId === tabId);
   clearAgentActivity(context, tabId, state);
   state.documentAbort.abort(new TabReleasedError());
   state.network?.stop();
@@ -45,13 +46,14 @@ function releaseIfCurrent(context, tabId, state) {
 }
 
 export function disconnect(context, owner) {
-  const { clients, requests, tabs, onChange } = context;
+  const { clients, requests, tabs, onChange, artifacts } = context;
   clients.delete(owner);
   resumeTask(context, owner);
   context.onDisconnect(owner);
   context.agentSteps.delete(owner);
   requests.delete(owner);
   for (const [tabId, tab] of tabs) if (tab.owner === owner) release(context, tabId);
+  artifacts.dropOwner(owner);
   onChange();
 }
 
@@ -63,13 +65,14 @@ export function connect(context, owner, label) {
 }
 
 export function stop(context) {
-  const { requests, tabs } = context;
+  const { requests, tabs, artifacts } = context;
   context.paused = true;
   context.stopEpoch++;
   context.agentSteps.clear();
   requests.clear();
   for (const owner of context.taskPauses.keys()) resumeTask(context, owner);
   for (const id of tabs.keys()) release(context, id);
+  artifacts.clear();
   record(context, 'Stopped. All shared tabs were released.');
 }
 
@@ -317,24 +320,37 @@ function invalidateDocument(state) {
 }
 
 export async function attachFiles(context, tabId, { origin, files }) {
-  const { tabs, newId, onChange } = context;
+  const { tabs, onChange, artifacts } = context;
   const state = tabs.get(tabId);
   if (!state || state.origin !== origin) throw new Error('Share this tab before choosing attachments.');
   await getShared(context, state.owner, tabId);
   if (tabs.get(tabId) !== state || state.origin !== origin) throw new TabReleasedError();
   if (!Array.isArray(files)) throw new Error('Provide a list of attachments.');
+  const staged = stageAttachments(files);
+  artifacts.dropWhere(state.owner, (entry) => entry.source === 'attachment' && entry.tabId === tabId);
+  state.files = storeAttachments(artifacts, staged, { owner: state.owner, tabId });
+  onChange();
+}
+
+function stageAttachments(files) {
   let length = 0;
-  const stored = new Map();
-  for (const file of files) {
+  return files.map((file) => {
     assertValidAttachment(file);
     // Each base64 quartet encodes three bytes, minus one byte for each padding character.
-    const padding = Number(file.data.endsWith('=')) + Number(file.data.endsWith('=='));
-    length += (file.data.length / 4) * 3 - padding;
+    const bytes = (file.data.length / 4) * 3 - Number(file.data.endsWith('=')) - Number(file.data.endsWith('=='));
+    length += bytes;
     if (length > maxAttachmentBytes) throw new Error('Attachments must total at most 6 MiB.');
-    stored.set(newId(), { name: file.name, mimeType: file.mimeType, data: file.data });
+    return { name: file.name, mimeType: file.mimeType, data: file.data, bytes };
+  });
+}
+
+function storeAttachments(artifacts, files, { owner, tabId }) {
+  const stored = new Map();
+  for (const file of files) {
+    const artifact = artifacts.add(owner, { ...file, source: 'attachment', tabId });
+    stored.set(artifact.id, artifact);
   }
-  state.files = stored;
-  onChange();
+  return stored;
 }
 
 function assertValidAttachment(file) {

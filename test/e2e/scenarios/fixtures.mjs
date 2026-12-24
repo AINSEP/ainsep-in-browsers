@@ -262,6 +262,10 @@ const toolInput = `<title>Tool input fixture</title><h1>Fixture input controls</
   </script>`;
 
 export const downloadContent = 'AINSEP controlled fixture bytes';
+export const downloadResults = JSON.stringify([
+  { name: 'alpha', size: 2 },
+  { name: 'beta', size: 1 },
+]);
 
 const pages = new Map([
   ['/popup-opener', popupOpener],
@@ -373,6 +377,8 @@ function serveTimedRoute(request, response) {
 function serveDownload(path, response, download) {
   if (path === '/fixture-download.txt')
     return response.writeHead(200, { 'Content-Type': 'text/plain' }).end(downloadContent);
+  if (path === '/fixture-results.json')
+    return response.writeHead(200, { 'Content-Type': 'application/json' }).end(downloadResults);
   if (path !== '/slow-download.txt') return false;
   response.writeHead(200, {
     'Content-Type': 'application/octet-stream',
