@@ -1,16 +1,30 @@
 import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
 import { withAgentGlowHidden } from './agent-glow.js';
 import { frameChain } from '../frame-chain.js';
-import { webUrl } from '../urls.js';
+import { frameSite } from '../frame-site.js';
 import { getShared, TabReleasedError } from './sessions.js';
 
 export function assertNoObservedDialog(dialogs, tabId) {
   if (dialogs?.observed(tabId)) throw new Error('Handle the Chrome dialog before using other tools in this tab.');
 }
 
-// Frames follow the tab share: the agent may use every active web document the browser lets the extension reach.
-export function allowedFrame(frame) {
-  return frame.documentLifecycle === 'active' && Boolean(webUrl(frame.url));
+// Lists a document with its parents up to the main document, each with the web page behind it.
+function siteChain(frames, documentId) {
+  const chain = frameChain(frames, documentId);
+  return chain.map((frame, index) => ({ documentId: frame.documentId, ...frameSite(chain.slice(index)) }));
+}
+
+/**
+ * Describes a frame inside the main document, or returns undefined when no web page is behind it. Frames follow the
+ * tab share: the agent may use every active document the browser lets the extension reach.
+ */
+export function childTarget(frames, { frameId, documentId }, main) {
+  const chain = siteChain(frames, documentId);
+  if (!documentId || !chain[0]?.site || chain.at(-1).documentId !== main.documentId) return undefined;
+  const { site, origin, url } = chain[0];
+  // A sandboxed blank frame looks like any other from outside, so every blank frame is treated as closed to its parent.
+  const embedded = chain.some((frame) => frame.blank || frame.site !== main.origin);
+  return { documentId, frameId, origin, site, url, embedded };
 }
 
 export async function documentScope(context, owner, tabId) {
@@ -52,7 +66,7 @@ export async function documentScope(context, owner, tabId) {
 }
 
 /**
- * @typedef {{frameId?: number, documentId?: string, origin?: string, embedded?: boolean}} FrameTarget
+ * @typedef {{frameId?: number, documentId?: string, origin?: string, site?: string, embedded?: boolean}} FrameTarget
  */
 export async function frameScope(
   context,
@@ -73,25 +87,24 @@ export async function frameScope(
   );
   if (!found) throw new BrowserToolError('That embedded document is no longer active.', toolFailures.navigation);
   const { documentId } = found;
-  const origin = webUrl(found.url)?.origin;
+  const { origin, site, embedded } = childTarget(frames, found, scope) ?? {};
   async function check(forPointer = false) {
     await scope.check();
     const current = (await browser.frames(tabId)) ?? [];
-    const chain = frameChain(current, documentId);
-    if (chain.at(-1)?.documentId !== scope.documentId || webUrl(chain[0]?.url)?.origin !== origin)
+    const chain = siteChain(current, documentId);
+    if (chain.at(-1)?.documentId !== scope.documentId || chain[0].site !== site)
       throw new BrowserToolError('The embedded document changed.', toolFailures.navigation);
     await assertFrameAccess(browser, forPointer ? chain : chain.slice(0, 1));
     await scope.check();
     return chain;
   }
   await check();
-  return { tabId, documentId, origin, check };
+  return { tabId, documentId, origin, site, embedded, check };
 }
 
 async function assertFrameAccess(browser, frames) {
-  for (const frame of frames) {
-    const url = webUrl(frame.url);
-    if (!url || !(await browser.hasAccess(url)))
+  for (const { site } of frames) {
+    if (!site || !(await browser.hasAccess(new URL(site))))
       throw new Error('The browser does not let AINSEP use this embedded document or its parent frames.');
   }
 }
@@ -105,11 +118,11 @@ export async function mapPoint(context, scope, localPoint) {
     const parent = chain[index + 1];
     const { index: childIndex } = await browser.frameGeometry(scope.tabId, child.documentId, {
       kind: 'parent-index',
-      origin: webUrl(child.url).origin,
+      origin: child.origin,
     });
     point = await browser.frameGeometry(scope.tabId, parent.documentId, {
       kind: 'owner-point',
-      origin: webUrl(parent.url).origin,
+      origin: parent.origin,
       index: childIndex,
       point,
     });
@@ -129,11 +142,11 @@ export async function mapObservationOrigin(context, scope) {
     const parent = chain[index + 1];
     const { index: childIndex } = await browser.frameGeometry(scope.tabId, child.documentId, {
       kind: 'parent-index',
-      origin: webUrl(child.url).origin,
+      origin: child.origin,
     });
     const owner = await browser.frameGeometry(scope.tabId, parent.documentId, {
       kind: 'owner-origin',
-      origin: webUrl(parent.url).origin,
+      origin: parent.origin,
       index: childIndex,
     });
     origin = { x: origin.x + owner.x, y: origin.y + owner.y };
@@ -175,15 +188,12 @@ export async function visualScope(context, tabId, owner) {
 // Lists the main document and every frame the browser lets the extension reach.
 export async function observationTargets(browser, main) {
   const frames = (await browser.frames(main.tabId)) ?? [];
-  const root = { documentId: main.documentId, frameId: 0, origin: main.origin, url: main.href, embedded: false };
+  const { documentId, origin, href: url } = main;
+  const root = { documentId, frameId: 0, origin, site: origin, url, embedded: false };
   const targets = [root];
   for (const frame of frames) {
-    if (frame.frameId === 0 || !frame.documentId) continue;
-    const chain = frameChain(frames, frame.documentId);
-    const url = webUrl(frame.url);
-    if (chain.at(-1)?.documentId !== root.documentId || !url || !(await browser.hasAccess(url))) continue;
-    const embedded = chain.some((ancestor) => webUrl(ancestor.url)?.origin !== main.origin);
-    targets.push({ documentId: frame.documentId, frameId: frame.frameId, origin: url.origin, url: url.href, embedded });
+    const target = frame.frameId === 0 ? undefined : childTarget(frames, frame, main);
+    if (target && (await browser.hasAccess(new URL(target.site)))) targets.push(target);
   }
   return targets;
 }

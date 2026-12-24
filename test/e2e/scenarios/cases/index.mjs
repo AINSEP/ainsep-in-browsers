@@ -19,6 +19,7 @@ import { pageWideText } from './page-wide-text.mjs';
 
 import { backgroundSidebar } from './background-sidebar.mjs';
 import { browserSwitch } from './browser-switch.mjs';
+import { blankFrames } from './blank-frames.mjs';
 import { captureGeometry } from './capture-geometry.mjs';
 import { crossSiteNavigation } from './cross-site-navigation.mjs';
 import { loginHandoff } from './login-handoff.mjs';
@@ -72,4 +73,5 @@ export const scenarios = [
   openStreams,
   sessionWindow,
   pageWideText,
+  blankFrames,
 ];

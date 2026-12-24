@@ -29,7 +29,7 @@ export async function act(context, owner, toolCall) {
   if (args.chooser && !nativeInput?.upload)
     throw new Error('This browser cannot attach files through a page control. Upload to the file input directly.');
   const description = describeAction(resolved, target, args);
-  if (!(await ask(context, { owner, tabId, origin: entry.origin, description, preview, signal })))
+  if (!(await ask(context, { owner, tabId, origin: entry.site, description, preview, signal })))
     throw new Error('Action declined, cancelled, or timed out.');
   const current = await getShared(context, owner, tabId);
   checkApprovedAction(current, state, { ...resolved, signal });
@@ -59,7 +59,7 @@ async function dispatchAction(context, { tabId, entry, action, target, signal, r
   const { browser, dialogs } = context;
   const opening = dialogs?.opening(tabId);
   const { role, destination } = target;
-  const control = { tabId, action, key: request.key, origin: entry.origin, role, destination };
+  const control = { tabId, action, key: request.key, origin: entry.site, role, destination };
   const activation = watchActivation(context, control, signal);
   try {
     const dispatch = browser.runInPage(tabId, entry.documentId, request);
@@ -83,7 +83,7 @@ async function dispatchAction(context, { tabId, entry, action, target, signal, r
 /**
  * @typedef {{name: string, mimeType: string, data: string}} ActionFile
  * @typedef {{refs: Map<string, ActionReference>, entry: ActionReference, action: string, files?: ActionFile[], preview?: string, verifyFiles?: () => boolean}} ResolvedAction
- * @typedef {{origin: string, documentId: string, embedded?: boolean}} ActionReference
+ * @typedef {{origin: string, site: string, documentId: string, embedded?: boolean}} ActionReference
  */
 
 /** @returns {Promise<ResolvedAction>} */
@@ -174,7 +174,7 @@ function replayable(action, { drop, labels }) {
 
 function recordAction(context, { tabId, action, entry, target, url, args, result }) {
   const { onOperation } = context;
-  record(context, `${action[0].toUpperCase() + action.slice(1)} dispatched on ${entry.origin}.`);
+  record(context, `${action[0].toUpperCase() + action.slice(1)} dispatched on ${entry.site}.`);
   if (!entry.embedded && result.dispatched === true && replayable(action, args) && !url.search && !url.hash) {
     onOperation({
       tabId,
@@ -217,6 +217,7 @@ export async function scroll(context, owner, { input: { tabId, direction, pixels
     ? await frameScope(context, owner, { tabId, target: reference, preparedScope: scope })
     : scope;
   const { origin, documentId, check } = frame;
+  const site = reference?.site ?? scope.origin;
   const target = reference?.documentId ?? documentId;
   const input = { origin, ref, direction, pixels };
   const { label } = await browser.runInPage(tabId, target, { ...input, kind: 'scroll-inspect' });
@@ -224,7 +225,7 @@ export async function scroll(context, owner, { input: { tabId, direction, pixels
     !(await ask(context, {
       owner,
       tabId,
-      origin,
+      origin: site,
       description: `Scroll ${label} ${direction} by ${pixels} pixels`,
       signal,
     }))
@@ -234,7 +235,7 @@ export async function scroll(context, owner, { input: { tabId, direction, pixels
   await check();
   signal?.throwIfAborted();
   const result = await browser.runInPage(tabId, target, { ...input, kind: 'scroll', label });
-  record(context, `Scroll dispatched on ${origin}.`);
+  record(context, `Scroll dispatched on ${site}.`);
   return { tabId, ...result };
 }
 

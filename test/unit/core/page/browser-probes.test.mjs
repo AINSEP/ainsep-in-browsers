@@ -55,6 +55,8 @@ test('frame geometry verifies location, untransformed ancestry, coverage, paddin
   assert.deepEqual(frameGeometry({ ...args, kind: 'owner-origin', point: { x: 100, y: 4 } }), { x: 47, y: 57 },
     'a box origin does not require the point to be inside either viewport');
   assert.match(frameGeometry({ ...args, origin: 'https://other.test' }).error, /changed sites/);
+  assert.deepEqual(frameGeometry({ ...args, origin: 'null' }), { x: 57, y: 69 },
+    'a page that writes a blank frame can give it an address');
   assert.match(frameGeometry({ ...args, index: 3 }).error, /moved/);
   assert.match(frameGeometry({ ...args, point: { x: 100, y: 4 } }).error, /outside/);
   viewport.scale = 1.25;
@@ -1297,6 +1299,8 @@ test('page metrics report bounded resource groups and optional navigation timing
     /different site/, 'rejects a document outside the shared origin list');
   assert.equal(operate('page-metrics', { origin: 'https://other.test', origins: [origin] }).readyState, 'complete',
     'accepts the document through a shared origin list');
+  assert.equal(operate('page-metrics', { origin: 'null' }).readyState, 'complete',
+    'accepts a blank frame that its page gave an address');
 });
 
 function scrollable(element, overflow) {

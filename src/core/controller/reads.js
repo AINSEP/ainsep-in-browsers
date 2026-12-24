@@ -1,8 +1,7 @@
 import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/errors.js';
 import { withBrowserDeadline } from '../browser-deadline.js';
-import { frameChain } from '../frame-chain.js';
 import { matchesUrl, safeUrl, webUrl } from '../urls.js';
-import { allowedFrame, documentScope, frameScope, observationTargets } from './scopes.js';
+import { childTarget, documentScope, frameScope, observationTargets } from './scopes.js';
 import { getShared, requireSharedTab } from './sessions.js';
 import { probePageText, textIsAbsent, unreadReceipt } from './text-probe.js';
 
@@ -42,7 +41,7 @@ export async function snapshot(context, owner, { input: { tabId, includeText = f
 
 async function readSnapshotChild({ browser, setTimer, clearTimer }, frame, outline) {
   try {
-    if (!(await browser.hasAccess(webUrl(frame.url)))) return undefined;
+    if (!(await browser.hasAccess(new URL(frame.site)))) return undefined;
     const read = await withBrowserDeadline(outline(frame, childElements), 'The frame did not answer.', {
       milliseconds: frameReadMs,
       setTimeout: setTimer,
@@ -78,24 +77,21 @@ function selectSnapshotFrames(candidates, url) {
   );
   if (!main || new URL(main.url).href !== url.href)
     throw new BrowserToolError('The page is still changing. Try a new snapshot.', toolFailures.navigation);
+  const root = { ...main, origin: url.origin, site: url.origin, embedded: false };
   const children = candidates
-    .filter((frame) => frame !== main && frame.documentId && allowedFrame(frame))
-    .map((frame) => ({ ...frame, chain: frameChain(candidates, frame.documentId) }))
-    .filter(({ chain }) => chain.at(-1)?.documentId === main.documentId)
-    .map(({ chain, ...frame }) => ({
-      ...frame,
-      origin: webUrl(frame.url).origin,
-      embedded: chain.some((entry) => webUrl(entry.url)?.origin !== url.origin),
-    }));
+    .filter((frame) => frame !== main)
+    .map((frame) => childTarget(candidates, frame, root))
+    .filter(Boolean);
   // The page's own frames come first when there are more frames than the outline can hold.
-  children.sort((a, b) => Number(a.embedded) - Number(b.embedded));
-  return { main: { ...main, origin: url.origin, embedded: false }, children };
+  const foreign = ({ site }) => Number(site !== url.origin);
+  children.sort((a, b) => foreign(a) - foreign(b));
+  return { main: root, children };
 }
 
 function packSnapshotFrame(read, frame, { includeText, budget, refs }) {
   const result = {
     frameId: frame.frameId,
-    url: safeUrl(frame.url),
+    url: safeUrl(frame.url) || frame.url,
     title: read.title,
     elements: [],
     omitted: read.omitted,
@@ -115,6 +111,7 @@ function packSnapshotFrame(read, frame, { includeText, budget, refs }) {
       documentId: frame.documentId,
       frameId: frame.frameId,
       origin: frame.origin,
+      site: frame.site,
       embedded: frame.embedded,
       label: element.label,
     });
@@ -440,15 +437,13 @@ function selectorWaitProbe(context, owner, { input: { tabId, selector, frameId }
 }
 
 async function selectorWaitTarget(context, owner, { main, frameId }) {
-  if (!frameId) return { scope: main, frameId: 0, embedded: false };
+  if (!frameId) return { scope: main, frameId: 0, site: main.origin, embedded: false };
   const frames = (await context.browser.frames(main.tabId)) ?? [];
   const frame = frames.find((entry) => entry.frameId === frameId && entry.documentLifecycle === 'active');
-  // A new frame shows about:blank until its own document commits.
-  if (!frame?.documentId || frame.url === 'about:blank') return undefined;
+  if (!frame?.documentId) return undefined;
   const { documentId } = frame;
   const scope = await frameScope(context, owner, { tabId: main.tabId, target: { documentId }, preparedScope: main });
-  const embedded = frameChain(frames, documentId).some((entry) => webUrl(entry.url)?.origin !== main.origin);
-  return { scope, frameId, embedded };
+  return { scope, frameId, site: scope.site, embedded: scope.embedded };
 }
 
 async function probeSelector({ browser }, { main, target }, operation) {

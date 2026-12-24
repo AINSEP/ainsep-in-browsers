@@ -384,7 +384,7 @@ async function locatePointerTarget(context, scope, { owner, ref, action }) {
     label: target.label,
     role: target.role,
     destination: target.destination,
-    origin: entry.origin,
+    origin: entry.site,
     point: async (reveal) => {
       await frame?.check(true);
       const local = await browser.runInPage(tabId, entry.documentId, {
