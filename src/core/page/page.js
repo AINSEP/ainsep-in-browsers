@@ -1001,13 +1001,11 @@ export function operateOnDocument(operation) {
   }
 
   function scanElement(el, { closed, item, scan }) {
-    const frame = el.matches(embeddedFrame);
-    if (!closed && !frame && !item) return;
-    const shown = recordShown(el);
-    if (closed && shown) scan.closed += 1;
-    if (frame && shown) scan.frames += 1;
-    if (item && shown) scan.shown.push(el);
-    if (item && !shown) scan.hidden += 1;
+    // An embedded frame cannot host a shadow root, so an element counts as one or the other.
+    if ((closed || el.matches(embeddedFrame)) && recordShown(el)) scan[closed ? 'closed' : 'frames'] += 1;
+    if (!item) return;
+    if (recordShown(el)) scan.shown.push(el);
+    else scan.hidden += 1;
   }
 
   // Rows laid out with display: contents show their cells but have no box of their own.
@@ -1039,17 +1037,16 @@ export function operateOnDocument(operation) {
   }
 
   function readRecord(el, item, columns) {
-    const roots = [el];
-    for (const { node, closed } of walkTree(el)) {
-      if (node.nodeType === 1 && !closed && elementShadow(node)) roots.push(elementShadow(node));
-    }
+    const elements = [...walkTree(el)].map(({ node }) => node).filter((node) => node.nodeType === 1);
+    const roots = [el, ...elements.map(elementShadow).filter((shadow) => shadow?.mode === 'open')];
     const values = {};
     const problems = [];
     for (const column of columns) {
       const { name, selector } = column;
-      const found = selector ? roots.flatMap((root) => [...root.querySelectorAll(selector)]) : [el];
+      const found = new Set(selector ? roots.flatMap((root) => [...root.querySelectorAll(selector)]) : [el]);
+      // Keep the order in which the page shows the elements, also across shadow roots.
       // A record inside this one is returned on its own, so its values do not belong here.
-      const own = found.filter((node) => closestComposed(node, item) === el);
+      const own = elements.filter((node) => found.has(node) && closestComposed(node, item) === el);
       const { value = null, ...problem } = readColumn(own, column);
       values[name] = value;
       if (problem.reason) problems.push({ column: name, ...problem });
@@ -1064,10 +1061,15 @@ export function operateOnDocument(operation) {
     if (!el) return found.length ? { reason: 'hidden' } : missingColumn(column);
     const { text, withheld } = recordContent(el);
     if (withheld) return { value: type === 'text' ? recordText(text) : undefined, reason: 'sensitive' };
+    return typedValue({ el, text }, column, others.length > 0);
+  }
+
+  function typedValue({ el, text }, column, several) {
+    const { type = 'text' } = column;
     const value = recordTypes[type]({ el, text });
     // Return a short sample of the text that did not convert so the caller can interpret it.
     if (value === undefined) return text ? { reason: 'type', text: text.slice(0, 160) } : missingColumn(column);
-    if (others.length) return { value, reason: 'first-of-several' };
+    if (several) return { value, reason: 'first-of-several' };
     return { value, reason: type === 'text' && value.length < text.length ? 'truncated' : undefined };
   }
 
