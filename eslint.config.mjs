@@ -15,6 +15,7 @@ const injectedPageFunctions = [
   'src/core/page/console-hook.js',
   'src/core/page/synthetic-input.js',
   'src/core/page/agent-glow.js',
+  'src/core/page/visibility.js',
   'src/core/page/user-activation.js',
   'src/chrome/visual/visual-pointer.js',
 ];

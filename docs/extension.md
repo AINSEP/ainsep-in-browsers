@@ -76,7 +76,7 @@ Sharing a tab covers the frames embedded in it, including payment, sign-in and s
 | `browser_console` | Read console messages and uncaught exceptions from the shared site |
 | `browser_network` | List the shared site’s request URLs, methods, status and timing. Use `detail: true` for available headers and structured bodies across origins |
 | `browser_keyboard` | Send key presses with modifiers or insert text at the current focus. Set pacing with text for per-character key events. Firefox sends synthetic events |
-| `browser_mouse` | Click, double-click, right-click, hover, drag or scroll at viewport coordinates. Firefox sends synthetic events |
+| `browser_mouse` | Click, double-click, right-click, hover, drag or scroll at viewport coordinates, also in background tabs and minimized windows. Firefox sends synthetic events |
 
 Tree and find references stay valid for live elements through DOM updates and expire on navigation. The extension checks the target's identity and whether it is covered before dispatch. History receipts report when the browser accepts the request. Take a fresh snapshot to confirm the destination. If the browser shows its own error page instead, page tools and the `navigation_committed` and `url_matches` waits say that the page could not be loaded and give the browser's reason, such as `net::ERR_NAME_NOT_RESOLVED` in Chrome or `dnsNotFound` in Firefox. `browser_navigate` and `browser_history` still work from there. Receipts report the dispatch and observed page change separately. The in-page guards require user handoff for password fields and detected payment or credential actions.
 
