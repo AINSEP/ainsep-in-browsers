@@ -48,6 +48,7 @@ const sharedAdditions = [
   'core/controller/dispatch.js',
   'core/controller/handoff.js',
   'core/controller/input-tools.js',
+  'core/controller/load-failures.js',
   'core/controller/native-tools.js',
   // Added for the page text and window resize tools.
   'core/controller/page-tools.js',
@@ -99,6 +100,7 @@ const sharedAdditions = [
   'webext/channels.js',
   'webext/downloads.js',
   'webext/events.js',
+  'webext/load-failures.js',
   'webext/ports.js',
   'webext/tab-groups.js',
   // Added for Firefox screenshots and synthetic input: the page input function and the code both browsers share.

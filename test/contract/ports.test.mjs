@@ -55,6 +55,7 @@ const required = {
     'onPopupOpened',
     'onNavigationCommitted',
     'onNavigationCompleted',
+    'onPageLoadFailed',
     'onPermissionRemoved',
     'onRecordedStep',
   ],
