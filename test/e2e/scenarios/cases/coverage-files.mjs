@@ -39,7 +39,8 @@ async function clickDownload(session, tabId, { label, content, gesture }) {
 async function checkConcurrentDownloads(session, tabId) {
   const ref = elementRef(await mainFrame(session, tabId), 'Download two files');
   await assertOutcome(session.mcp, { name: 'browser_click', args: { tabId, ref } }, (receipt) => {
-    assert.equal(receipt.download?.uncertain, true, 'Competing downloads must not report one file as the outcome.');
+    const evidence = `Competing downloads must not report one file as the outcome: ${JSON.stringify(receipt)}`;
+    assert.equal(receipt.download?.uncertain, true, evidence);
     assert.equal(receipt.download.downloadIds.length, 2, 'Report every download started by the action.');
   });
 }

@@ -79,14 +79,14 @@ test('download waits track exact IDs on the owning tab and report completion, ti
   const until = 'download_complete';
   const wait = (downloadId = id, timeoutMs) =>
     call('browser_wait', { until, downloadId, ...(timeoutMs === undefined ? {} : { timeoutMs }) });
-  await assert.rejects(wait(), /downloadId from browser_download in this shared tab/);
+  await assert.rejects(wait(), /downloadId from browser_download or a click receipt in this shared tab/);
   assert.deepEqual(await call('browser_download', { url: origin + '/file', startOnly: true }), {
     tabId,
     downloadId: id,
     started: true,
   });
   assert.equal(files.download.mock.calls[0].arguments[0].startOnly, true);
-  await assert.rejects(wait(id + 1), /downloadId from browser_download in this shared tab/);
+  await assert.rejects(wait(id + 1), /downloadId from browser_download or a click receipt in this shared tab/);
   const elapsed = wait(id, 50);
   await poll(env);
   assert.deepEqual(await elapsed, { tabId, conditionMet: false, until, timedOut: true, scanLimited: false });

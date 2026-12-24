@@ -15,6 +15,10 @@ function downloadSource({ referrer, url }) {
 
 // Browsers do not say which tab started a download. The clicked control's destination, the referring site and the
 // site that built a blob are the evidence they do give. A data URL names no site, so only its timing speaks for it.
+/**
+ * @param {any} item
+ * @param {{origin: string, destination?: string}} scope
+ */
 function startedByAction(item, { origin, destination }) {
   if (!item || item.byExtensionId) return false;
   if (destination && [item.url, item.finalUrl].includes(destination)) return true;
