@@ -1,5 +1,6 @@
 import { observeNetwork } from './network.js';
 import { createTabActions } from './tabs.js';
+import { operateOnDocument } from '../core/page/page.js';
 import { pageEntry } from '../core/page/operations.js';
 import { frameGeometry } from '../core/page/frame-geometry.js';
 import { readPageText } from '../core/page/page-text.js';
@@ -30,7 +31,7 @@ async function runInFrames(api, tabId, { targets, operation }) {
   try {
     const entries = await api.scripting.executeScript({
       target: { tabId, documentIds: [...documentIds] },
-      func: pageEntry(operation.kind),
+      func: operateOnDocument,
       args: [{ ...operation, origins }],
     });
     return entries.filter(({ documentId }) => documentIds.has(documentId));
@@ -45,7 +46,7 @@ async function observeExactFrames(api, tabId, { targets, operation }) {
     targets.map(async ({ documentId, origin }) => {
       const result = await injectDocument(api, tabId, {
         documentId,
-        func: pageEntry(operation.kind),
+        func: operateOnDocument,
         operation: { ...operation, origin },
       });
       return { documentId, result };
@@ -112,7 +113,7 @@ export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames 
     fillField: (tabId, documentId, operation) =>
       injectDocument(api, tabId, {
         documentId,
-        func: pageEntry('form-field'),
+        func: operateOnDocument,
         operation: { ...operation, kind: 'form-field' },
       }),
     frameGeometry: (tabId, documentId, operation) =>

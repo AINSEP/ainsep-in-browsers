@@ -1,4 +1,4 @@
-import { pageEntry } from '../core/page/operations.js';
+import { operateOnDocument } from '../core/page/page.js';
 
 // The page-side mask probe and the image pipeline that Chrome and Firefox share. Each browser supplies only the
 // step that turns a page rectangle into pixels.
@@ -6,7 +6,7 @@ import { pageEntry } from '../core/page/operations.js';
 async function maskRegions(api, { tabId, documentId }, options) {
   const [capture] = await api.scripting.executeScript({
     target: { tabId, documentIds: [documentId] },
-    func: pageEntry('mask'),
+    func: operateOnDocument,
     args: [{ kind: 'mask', ...options }],
   });
   if (capture?.documentId !== documentId || !capture.result) throw new Error('The page changed before capture.');
