@@ -221,6 +221,10 @@ const toolInput = `<title>Tool input fixture</title><h1>Fixture input controls</
   <p><label>Delivery <select><option value="slow">Standard</option><option value="fast">Express</option></select></label></p>
   <p><label>Updates <input type="checkbox" id="updates"></label></p>
   <p><label>Text entry <input id="entry"></label></p>
+  <p><label>Autocomplete <input id="autocomplete" autocomplete="off"></label></p>
+  <output id="autokeys"></output><output id="autovalue"></output><output id="suggestion"></output>
+  <p><label>Follow-up <input id="follow-up"></label></p>
+  <p><label>Secret <input id="secret" type="password"></label></p>
   <p><label>Fixture upload <input type="file"></label></p>
   <p><button id="choose" type="button">Fixture chooser</button> <output id="chosen">none</output>
     <input id="chooser-input" type="file" hidden></p>
@@ -235,6 +239,16 @@ const toolInput = `<title>Tool input fixture</title><h1>Fixture input controls</
   <button id="drop" type="button" style="margin-left: 120px">Drop target</button>
   <output id="dropped"></output></p>
   <script>
+    const autocomplete = document.querySelector('#autocomplete');
+    const pressedCharacters = [];
+    autocomplete.onkeydown = event => {
+      if (event.key.length !== 1) return;
+      pressedCharacters.push(event.key);
+      document.querySelector('#autokeys').value = pressedCharacters.join('');
+      document.querySelector('#suggestion').value = autocomplete.value + event.key === 'ap' ? 'apple' : '';
+      if (event.key === 'b') setTimeout(() => document.querySelector('#follow-up').focus(), 0);
+    };
+    autocomplete.oninput = () => { document.querySelector('#autovalue').value = autocomplete.value; };
     document.querySelector('#press').onkeydown = event => { document.querySelector('#pressed').value = event.key; };
     document.querySelector('#target').onclick = () => { document.querySelector('#clicks').value++; };
     document.querySelector('#drag').ondragstart = event => { event.dataTransfer.setData('text/plain', 'fixture card'); };
@@ -279,6 +293,10 @@ export const pageDownloadContent = 'AINSEP page-started download bytes';
 export const scriptDownloadContent = 'AINSEP scripted download bytes';
 export const concurrentDownloadContent = 'AINSEP concurrent download bytes';
 export const reportDownloadContent = 'AINSEP posted report bytes';
+export const downloadResults = JSON.stringify([
+  { name: 'alpha', size: 2 },
+  { name: 'beta', size: 1 },
+]);
 
 const pages = new Map([
   ['/popup-opener', popupOpener],
@@ -287,6 +305,34 @@ const pages = new Map([
   [
     '/wait-conditions',
     '<title>AINSEP wait fixture</title><button id="late-control" hidden disabled>Late control</button><a href="/next">Navigate</a>',
+  ],
+  ['/wait-destination', '<title>AINSEP destination fixture</title><button id="arrived">Arrived</button>'],
+  [
+    '/wait-locator',
+    `<title>AINSEP locator fixture</title>
+  <button id="static-control" type="button">Static fixture control</button>
+  <div id="host"></div>
+  <iframe id="late-frame" title="Late frame" src="/late-frame"></iframe>
+  <script>
+    setTimeout(() => {
+      const control = document.createElement('button');
+      control.id = 'late-control';
+      control.textContent = 'Late fixture control';
+      document.querySelector('#host').append(control);
+    }, 300);
+  </script>`,
+  ],
+  [
+    '/late-frame',
+    `<title>AINSEP late frame</title>
+  <script>
+    setTimeout(() => {
+      const control = document.createElement('button');
+      control.id = 'frame-control';
+      control.textContent = 'Frame fixture control';
+      document.body.append(control);
+    }, 400);
+  </script>`,
   ],
   ['/tool-input', toolInput],
   ['/page-download', pageDownload],
@@ -349,6 +395,24 @@ function serveNetworkDetails(request, response) {
     .end(JSON.stringify({ result: 'trace-result', token: 'mock-response-token' }));
 }
 
+const redirects = new Map([
+  ['/redirect', '/next'],
+  ['/redirect-middle', '/wait-destination'],
+]);
+
+function serveTimedRoute(request, response) {
+  if (request.method !== 'GET') return false;
+  const destination = redirects.get(request.url?.split('?')[0]); // A form submission adds a query.
+  if (destination) {
+    response.writeHead(302, { Location: destination }).end();
+    return true;
+  }
+  if (request.url !== '/delayed') return false;
+  // Let the scenario enter its network wait while this request is still outstanding.
+  setTimeout(() => response.writeHead(200).end('delayed response'), 900);
+  return true;
+}
+
 function attachment(response, filename, content) {
   response
     .writeHead(200, {
@@ -359,6 +423,11 @@ function attachment(response, filename, content) {
   return true;
 }
 
+const inlineDownloads = new Map([
+  ['/fixture-download.txt', { type: 'text/plain', content: downloadContent }],
+  ['/fixture-results.json', { type: 'application/json', content: downloadResults }],
+]);
+
 const attachmentDownloads = new Map([
   ['/attachment-download.txt', ['page-download.txt', pageDownloadContent]],
   ['/attachment-script.txt', ['script-download.txt', scriptDownloadContent]],
@@ -368,8 +437,8 @@ const attachmentDownloads = new Map([
 function serveDownload(request, response, download) {
   const { method } = request;
   const path = request.url?.split('?')[0];
-  if (method === 'GET' && path === '/fixture-download.txt')
-    return response.writeHead(200, { 'Content-Type': 'text/plain' }).end(downloadContent);
+  const inline = method === 'GET' && inlineDownloads.get(path);
+  if (inline) return response.writeHead(200, { 'Content-Type': inline.type }).end(inline.content);
   const attached = method === 'GET' && attachmentDownloads.get(path);
   if (attached) return attachment(response, ...attached);
   if (method === 'POST' && path === '/attachment-report') {
@@ -398,15 +467,7 @@ export async function startFixture(runtime) {
     if (request.url?.split('?')[0] === '/network-details') return serveNetworkDetails(request, response);
     if (serveDownload(request, response, download)) return;
     if (request.url === '/mock-model' && model.handle) return model.handle(request, response);
-    if (request.method === 'GET' && request.url?.startsWith('/redirect')) {
-      response.writeHead(302, { Location: '/next' }).end();
-      return;
-    }
-    if (request.method === 'GET' && request.url === '/delayed') {
-      // Let the scenario enter its network wait while this request is still outstanding.
-      setTimeout(() => response.writeHead(200).end('delayed response'), 900);
-      return;
-    }
+    if (serveTimedRoute(request, response)) return;
     const body = pages.get(request.url);
     if (request.method !== 'GET' || !body) {
       response.writeHead(404).end();

@@ -2,8 +2,9 @@
 const startWindowMs = 300;
 // A link or form target asks a server for its answer, which can take longer than page code that builds a file.
 const destinationWindowMs = 1000;
-// One action can start several files. Allow a second one to appear before reporting the first as the outcome.
-const competingWindowMs = 500;
+// One action can start several files. A background tab runs page timers about once a second, so give a second file
+// that long before reporting the first as the outcome. Only a click that started a download waits for this.
+const competingWindowMs = 1200;
 
 // Only these URLs say who made the file. Any other URL needs a referrer to connect it to a page.
 const generatedUrl = /^(?:blob|data):/;

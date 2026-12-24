@@ -57,25 +57,32 @@ function domPage(t, markup) {
   return { document, run, snapshot, get, closedRoots };
 }
 
-test('selector waits observe visibility and enabled state without registering references', (t) => {
-  const { run, get } = domPage(t, '<button id="target" hidden disabled>Target</button><button>Other</button>');
-  const check = (condition, selector = '#target') => run('verify-selector', { selector, condition });
+test('selector waits observe visibility and enabled state and reference a matched control', (t) => {
+  const { run, get } = domPage(
+    t,
+    '<button id="target" hidden disabled>Target</button><button>Other</button><label>Password <input type="password" id="secret"></label>',
+  );
+  const check = (condition, selector = '#target') =>
+    run('verify-selector', { selector, condition, matchRef: `wait:${selector.slice(1)}` });
   assert.deepEqual(check('hidden'), { matched: true });
   assert.deepEqual(check('visible'), { matched: false });
   assert.deepEqual(check('hidden', '#missing'), { matched: true });
   assert.deepEqual(check('enabled', '#missing'), { matched: false });
   const target = get('target');
   target.hidden = false;
-  assert.deepEqual(check('visible'), { matched: true });
+  const reference = { matched: true, ref: 'wait:target', label: 'Target' };
+  assert.deepEqual(check('visible'), reference);
   assert.deepEqual(check('hidden'), { matched: false });
   assert.deepEqual(check('enabled'), { matched: false });
   target.disabled = false;
-  assert.deepEqual(check('enabled'), { matched: true });
+  assert.deepEqual(check('enabled'), reference);
+  assert.equal(globalThis.__ainsepDocumentNodes.get('wait:target').el, target);
+  const secret = { matched: true, ref: 'wait:secret', label: 'Sensitive field' };
+  assert.deepEqual(check('visible', '#secret'), secret, 'sensitive labels stay masked');
   assert.deepEqual(check('enabled', 'button'), {
     error: 'CSS selector matched multiple elements. Choose a unique selector.',
   });
   assert.deepEqual(check('visible', '['), { error: 'Invalid CSS selector.' });
-  assert.equal(globalThis.__ainsepDocumentNodes, undefined);
 });
 
 test('the focused keyboard probe finds a sensitive field inside shadow roots and same-origin frames', (t) => {

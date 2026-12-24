@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFile, readdir, writeFile } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join } from 'node:path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { basename, isAbsolute, join } from 'node:path';
 import { panelRequest } from '../../panel-request.mjs';
 import { downloadContent, pageDownloadContent, reportDownloadContent, scriptDownloadContent } from '../fixtures.mjs';
 import { firefoxPdfPath } from '../firefox-pdf.mjs';
@@ -39,17 +39,10 @@ async function clickDownload(session, tabId, { label, content, gesture }) {
   });
 }
 
-async function savedLater({ download }) {
-  if (!download?.path) return '';
-  // Show whether the browser saved the second file after the receipt.
-  await new Promise((resolve) => setTimeout(resolve, 3000));
-  return `Saved files: ${(await readdir(dirname(download.path))).join(', ')}`;
-}
-
 async function checkConcurrentDownloads(session, tabId) {
   const ref = elementRef(await mainFrame(session, tabId), 'Download two files');
-  await assertOutcome(session.mcp, { name: 'browser_click', args: { tabId, ref } }, async (receipt) => {
-    const evidence = `Competing downloads must not report one file as the outcome: ${JSON.stringify(receipt)} ${await savedLater(receipt)}`;
+  await assertOutcome(session.mcp, { name: 'browser_click', args: { tabId, ref } }, (receipt) => {
+    const evidence = `Competing downloads must not report one file as the outcome: ${JSON.stringify(receipt)}`;
     assert.equal(receipt.download?.uncertain, true, evidence);
     assert.equal(receipt.download.downloadIds.length, 2, 'Report every download started by the action.');
   });
@@ -105,6 +98,50 @@ async function checkAttachment(session, { tabId, page }) {
     })()`);
     assert.deepEqual(value, { name, text: downloadContent });
   });
+}
+
+async function checkArtifact(session, { tabId, page, url }) {
+  const { mcp } = session;
+  const saved = await assertOutcome(mcp, { name: 'browser_download', args: { tabId, url } }, (receipt) => {
+    assert.ok(receipt.fileId, 'A completed download returns an artifact ID.');
+    assert.equal(receipt.filename, basename(receipt.path));
+    assert.equal(receipt.bytes, Buffer.byteLength(downloadContent));
+    return receipt;
+  });
+  await assertOutcome(mcp, { name: 'browser_artifact', args: { action: 'list' } }, ({ artifacts }) => {
+    const artifact = artifacts.find(({ id }) => id === saved.fileId);
+    assert.ok(artifact, 'The artifact list contains the completed download.');
+    assert.deepEqual(
+      { name: artifact.name, bytes: artifact.bytes, source: artifact.source, state: artifact.state },
+      { name: saved.filename, bytes: saved.bytes, source: 'download', state: 'complete' },
+    );
+  });
+  await assertOutcome(mcp, { name: 'browser_artifact', args: { action: 'read', fileId: saved.fileId } }, ({ text }) => {
+    assert.equal(text, downloadContent);
+  });
+  const ref = elementRef(await mainFrame(session, tabId), 'Fixture upload');
+  await assertOutcome(mcp, { name: 'browser_upload', args: { tabId, ref, fileIds: [saved.fileId] } }, async () => {
+    const value = await page.evaluate(`(async () => {
+      const [file] = document.querySelector('input[type=file]').files;
+      return { name: file.name, text: await file.text() };
+    })()`);
+    assert.deepEqual(value, { name: saved.filename, text: downloadContent });
+  });
+}
+
+async function checkArtifactFormats(session, { tabId, url }) {
+  const { mcp } = session;
+  const saved = await assertOutcome(mcp, { name: 'browser_download', args: { tabId, url } }, (receipt) => receipt);
+  await assertOutcome(
+    mcp,
+    { name: 'browser_artifact', args: { action: 'read', fileId: saved.fileId, format: 'csv' } },
+    ({ text }) => assert.equal(text, 'name,size\nalpha,2\nbeta,1'),
+  );
+  await assertOutcome(
+    mcp,
+    { name: 'browser_artifact', args: { action: 'read', fileId: saved.fileId, format: 'markdown', maxChars: 1000 } },
+    ({ text }) => assert.equal(text, '| name | size |\n| --- | --- |\n| alpha | 2 |\n| beta | 1 |'),
+  );
 }
 
 async function stageChooserFile({ panel, fixture, mcp }, tabId) {
@@ -202,6 +239,8 @@ export const coverageFiles = {
       assert.ok(image.size > 0);
     });
     await checkDownloads(session, { tabId: tab.tabId, url: session.fixture.url('/fixture-download.txt') });
+    await checkArtifact(session, { ...tab, url: session.fixture.url('/fixture-download.txt') });
+    await checkArtifactFormats(session, { tabId: tab.tabId, url: session.fixture.url('/fixture-results.json') });
     await checkPdf(session, tab.tabId);
     await checkPageDownloads(session);
   },

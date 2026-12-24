@@ -38,7 +38,7 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_read_page` | Read the accessibility tree across permitted frames and open shadow roots. Scope it by frame or subtree and filter by depth or interactivity |
 | `browser_find` | Find one element by CSS selector or rank controls by name, label, role, placeholder and nearby text |
 | `browser_element` | Read fixed metadata such as role, checked state or the path of a same-origin link |
-| `browser_wait` | Wait with a timeout for text, a ref or selector state, URL change, a top-level commit, a tracked download or network idle |
+| `browser_wait` | Wait with a timeout for text, a ref or selector state, a URL change or match, a top-level commit, a tracked download or network idle |
 | `browser_click` | Click by snapshot reference or CSS selector. Optional native gestures are `click`, `double`, and `right`. A click reports `navigated: true` with the committed destination URL, or `childTabId` for a tab the page opened, if observed shortly after dispatch. A download that the page starts promptly is reported under `download` with its completed path and size, or as uncertain with a `downloadId` for `browser_wait` |
 | `browser_type` | Replace the contents of a text field by reference or CSS selector |
 | `browser_press` | Send a supported key to a referenced element. Chrome can use trusted input for more keys. Enter and Space report a navigation, child tab or download as `browser_click` does |
@@ -51,7 +51,7 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_fill_form` | Preflight and update referenced fields in order |
 | `browser_form_fill` | Set fields by ref or exact label, with per-field receipts for text, textarea, select, radio, checkbox, contenteditable, date, and range |
 | `browser_list_attachments` | List file IDs chosen by the user for the current tab |
-| `browser_upload` | Set files on a file input from sidebar attachments, local paths on the companion computer, or a masked screenshot of the tab in Chrome. In Chrome, `chooser: true` clicks a visible control and uses the file chooser it opens for a hidden or dynamic input. `drop: true` drops the files on a drag-and-drop area |
+| `browser_upload` | Set files on a file input from sidebar attachments or artifact IDs, local paths on the companion computer, or a masked screenshot of the tab in Chrome. In Chrome, `chooser: true` clicks a visible control and uses the file chooser it opens for a hidden or dynamic input. `drop: true` drops the files on a drag-and-drop area |
 | `browser_screenshot` | Capture a masked viewport, region, visible element by reference or CSS selector, or stable full page. Regions and elements retain up to native resolution |
 | `browser_pointer` | Use a pointer gesture tied to the latest masked screenshot. Firefox sends synthetic events |
 | `browser_record` | Start, stop and export a masked GIF or WebM in Chrome with a viewport region and overlays |
@@ -69,12 +69,13 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_page_metrics` | Read aggregate page timings and resource categories |
 | `browser_pdf` | Print the shared page to PDF. Chrome saves to downloads and Firefox opens its save dialog |
 | `browser_download` | Save a file from an exact HTTP(S) URL. Use `startOnly` to receive a download ID for a subsequent `download_complete` wait |
+| `browser_artifact` | List or read completed downloads, extraction results and selected attachments by portable ID, as text, CSV or Markdown. The IDs are accepted by `browser_upload` |
 | `browser_batch` | Execute typed steps with per-step receipts. Set `continueOnError` to keep going after a failure |
 | `browser_release_tab` | Release a tab and its element references |
 | `browser_evaluate` | Run JavaScript in the shared page and return its value or exception |
 | `browser_console` | Read console messages and uncaught exceptions from the shared site |
 | `browser_network` | List the shared site’s request URLs, methods, status and timing. Use `detail: true` for available headers and structured bodies across origins |
-| `browser_keyboard` | Send key presses with modifiers or insert text at the current focus. Firefox sends synthetic events |
+| `browser_keyboard` | Send key presses with modifiers or insert text at the current focus. Set pacing with text for per-character key events. Firefox sends synthetic events |
 | `browser_mouse` | Click, double-click, right-click, hover, drag or scroll at viewport coordinates. Firefox sends synthetic events |
 
 Tree and find references stay valid for live elements through DOM updates and expire on navigation. The extension checks the target's identity and whether it is covered before dispatch. History receipts report when the browser accepts the request. Take a fresh snapshot to confirm the destination. Receipts report the dispatch and observed page change separately. The in-page guards require user handoff for password fields and detected payment or credential actions.
