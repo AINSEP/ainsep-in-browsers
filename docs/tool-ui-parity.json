@@ -68,6 +68,10 @@
     "ui": "Choose files in the page’s file picker, or drag them from the desktop onto the page’s drop area. The sidebar’s Attach files control can stage files for the agent."
   },
   {
+    "tool": "browser_artifact",
+    "reason": "The sidebar shows staged attachment names under Settings > Current tab. Listing, reading or formatting saved download, extraction and attachment artifacts has no sidebar control."
+  },
+  {
     "tool": "browser_screenshot",
     "ui": "In Chrome, share the tab with the sidebar, choose Settings > Current tab > Screenshot to see the masked viewport image there. Choose Download screenshot to save it. Region, element, and full-page capture have no dedicated sidebar controls."
   },
@@ -125,7 +129,7 @@
   },
   {
     "tool": "browser_wait",
-    "ui": "Watch the page for the control or text to appear, disappear or become enabled. Use Find in page for known text, the address bar for a navigation, the Downloads view for a file, and the Network developer tools for request activity."
+    "ui": "Watch the page for the control or text to appear, disappear or become enabled. Use Find in page for known text, the address bar for a navigation or destination, the Downloads view for a file, and the Network developer tools for request activity."
   },
   {
     "tool": "browser_verify",

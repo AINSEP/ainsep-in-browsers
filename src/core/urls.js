@@ -15,6 +15,21 @@ export function webUrl(value) {
   }
 }
 
+// Treats each * in the pattern as any run of characters and compares everything else exactly.
+export function matchesUrl(pattern, href) {
+  const [start, ...middle] = pattern.split('*');
+  const end = middle.pop();
+  if (end === undefined) return href === pattern;
+  if (!href.startsWith(start)) return false;
+  let position = start.length;
+  for (const part of middle) {
+    const found = href.indexOf(part, position);
+    if (found < 0) return false;
+    position = found + part.length;
+  }
+  return href.endsWith(end) && href.length - end.length >= position;
+}
+
 export function permissionOrigin(url) {
   return `${url.protocol}//${url.hostname}/*`;
 }
