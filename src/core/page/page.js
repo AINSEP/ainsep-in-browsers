@@ -1885,8 +1885,8 @@ export function operateOnDocument(operation) {
     return { dispatched: true, verified, observed: verified ? 'The requested option is selected.' : 'Selection changed after input.' };
   }
 
-  function fileTransfer() {
-    const data = new DataTransfer();
+  function fileTransfer(Transfer = DataTransfer) {
+    const data = new Transfer();
     for (const file of operation.files) {
       const bytes = Uint8Array.from(atob(file.data), (character) => character.charCodeAt(0));
       data.items.add(new File([bytes], file.name, { type: file.mimeType }));
@@ -1894,10 +1894,16 @@ export function operateOnDocument(operation) {
     return data;
   }
 
+  // Firefox shows synthetic drag data only to the principal that added it. A transfer that this isolated script builds
+  // looks empty to the page, so build it with the page's own constructor. Chrome has no such view and needs none.
+  function pageDataTransfer() {
+    return /** @type {any} */ (window).wrappedJSObject?.DataTransfer ?? DataTransfer;
+  }
+
   // Follows the browser's drag order: a page accepts a drag by cancelling dragover, and only then gets a drop.
   async function dropFiles(el) {
     const { x, y } = viewportCenter(el);
-    const point = { clientX: x, clientY: y, bubbles: true, cancelable: true, composed: true, dataTransfer: fileTransfer() };
+    const point = { clientX: x, clientY: y, bubbles: true, cancelable: true, composed: true, dataTransfer: fileTransfer(pageDataTransfer()) };
     const accepts = (target, type, relatedTarget = null) => !target.dispatchEvent(new DragEvent(type, { ...point, relatedTarget }));
     let target = openHit(document, x, y);
     accepts(target, 'dragenter');

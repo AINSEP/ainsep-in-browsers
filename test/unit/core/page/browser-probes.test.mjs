@@ -1105,7 +1105,8 @@ test('a file drop follows the drag order and reports whether the page accepted i
   let accepted = [];
   const listen = (el, name) => {
     el.dispatchEvent = (event) => {
-      events.push([name, event.type, event.relatedTarget?.attrs['aria-label'], event.dataTransfer.files.map((file) => file.name)]);
+      events.push([name, event.type, event.relatedTarget?.attrs['aria-label'], event.dataTransfer.files.map((file) => file.name),
+        event.dataTransfer.pageOwned]);
       assert.deepEqual([event.clientX, event.clientY], [5, 5]);
       assert.ok(event.bubbles && event.cancelable && event.composed);
       return !accepted.includes(event.type);
@@ -1136,7 +1137,11 @@ test('a file drop follows the drag order and reports whether the page accepted i
   const handled = await drop();
   assert.deepEqual(handled.receipt, { dispatched: true, accepted: true });
   assert.match(handled.observed, /accepted the drop/);
-  assert.deepEqual(events.at(-1), ['zone', 'drop', undefined, ['note.txt']], 'the page receives the file');
+  assert.deepEqual(events.at(-1), ['zone', 'drop', undefined, ['note.txt'], undefined], 'the page receives the file');
+
+  window.wrappedJSObject = { DataTransfer: class extends DataTransfer { pageOwned = true; } };
+  await drop();
+  assert.equal(events.at(-1)[4], true, 'Firefox drops carry a transfer that the page itself may read');
 
   let hits = 0;
   // The first hit test verifies the target and the second starts the drag. The overlay appears after them.
