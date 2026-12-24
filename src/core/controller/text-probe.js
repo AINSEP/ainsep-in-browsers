@@ -1,6 +1,6 @@
 import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
 import { frameChain } from '../frame-chain.js';
-import { webUrl } from '../urls.js';
+import { frameSite } from '../frame-site.js';
 
 // One frame that is stalled or still loading must not hold up the answer from the rest of the page.
 const frameProbeMs = 1000;
@@ -53,12 +53,9 @@ async function childFrames({ browser }, main) {
   );
 }
 
-// Blank and srcdoc frames belong to the page that wrote them and report the origin "null".
 async function readableOrigin(browser, chain) {
-  const owner = chain.find(({ url }) => !['about:blank', 'about:srcdoc'].includes(url));
-  const url = webUrl(owner?.url);
-  if (!url || !(await browser.hasAccess(url))) return undefined;
-  return owner === chain[0] ? url.origin : 'null';
+  const source = frameSite(chain);
+  return source && (await browser.hasAccess(new URL(source.site))) ? source.origin : undefined;
 }
 
 async function probeFrame({ browser, setTimer, clearTimer }, tabId, { frame, operation }) {

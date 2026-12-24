@@ -292,6 +292,7 @@ test('focused keyboard guards check the document identified by the browser adapt
     await assert.rejects(verify({ key: 'Enter' }, 5), /focused document changed/);
     await assert.rejects(verify({ key: 'Enter' }, 6), /focused document changed/);
     await assert.rejects(verify({ key: 'Enter' }, 7), /focused document changed/);
+    assert.equal(await verify({ key: 'b', printable: true }, 8), 'blank');
     return { dispatched: true };
   };
   const { browser, state, root, child, call, approve } = await controllerFixture(t, {
@@ -300,17 +301,21 @@ test('focused keyboard guards check the document identified by the browser adapt
   state.frames = [
     root,
     { ...child, frameId: 4, documentId: 'local', url: origin + '/frame' },
-    { ...child, frameId: 5, url: 'about:blank' },
+    { ...child, frameId: 5, url: 'data:text/plain,fixture' },
     { ...child, frameId: 6, documentId: undefined },
+    { ...child, frameId: 8, documentId: 'blank', url: 'about:blank' },
   ];
-  browser.runInPage = async (_tabId, documentId) => {
-    checks.push(documentId);
+  browser.runInPage = async (_tabId, documentId, operation) => {
+    checks.push([documentId, operation.origin]);
     return { sensitive: false, editable: true };
   };
   const result = call('browser_keyboard', { keys: 'Tab a' });
   await approve();
   assert.equal((await result).dispatched, true);
-  assert.deepEqual(checks, ['local']);
+  assert.deepEqual(checks, [
+    ['local', origin],
+    ['blank', 'null'],
+  ]);
 });
 
 test('paced text reaches the per-character driver and keeps the focus guard', async (t) => {

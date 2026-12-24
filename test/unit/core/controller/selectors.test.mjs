@@ -91,6 +91,20 @@ test('selector actions survive embedded frames that fail, stall or close during 
   assert.match(await click(), /matched no elements .* 1 embedded frame did not answer/);
 });
 
+test('find lists the matches of every frame that answered', async (t) => {
+  const { browser, call, child, state } = await controllerFixture(t);
+  state.frames.push({ ...child, frameId: 4, documentId: 'failing' });
+  browser.runInPage = async (_tab, documentId, operation) => {
+    if (documentId === 'failing') throw new Error('The frame navigated.');
+    return documentId === 'child' ? findReply(operation, 'button', 'Frame') : { matches: [] };
+  };
+  const { matches } = await call('browser_find', { selector: 'button' });
+  assert.deepEqual(
+    matches.map(({ frameId, label }) => [frameId, label]),
+    [[child.frameId, 'Frame']],
+  );
+});
+
 test('selector search stops if a document loses host access or the call is cancelled', async (t) => {
   let loseAccess = false;
   const abort = new AbortController();
