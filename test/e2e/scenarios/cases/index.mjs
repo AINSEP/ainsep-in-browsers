@@ -31,6 +31,7 @@ import { pauseTask } from './pause-task.mjs';
 import { popupTargets } from './popup-targets.mjs';
 import { recordClip } from './record-clip.mjs';
 import { repeatedRecords } from './repeated-records.mjs';
+import { scrollingLists } from './scrolling-lists.mjs';
 import { selectors } from './selectors.mjs';
 import { openStreams } from './open-streams.mjs';
 import { sessionWindow } from './session-window.mjs';
@@ -52,6 +53,7 @@ export const scenarios = [
   shortcuts,
   selectors,
   repeatedRecords,
+  scrollingLists,
   pauseTask,
   networkDetails,
   backgroundSidebar,

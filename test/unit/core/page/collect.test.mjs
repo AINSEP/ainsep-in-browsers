@@ -1,0 +1,214 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { JSDOM } from 'jsdom';
+import { pageEntry } from '../../../../src/core/page/operations.js';
+import { globals } from '../../../fixtures/panel-dom.mjs';
+
+const origin = 'https://fixture.test';
+const rowHeight = 10;
+const listHeight = 100;
+const field = { name: 'rows', kind: 'records', item: 'li', columns: [{ name: 'title', selector: 'b' }] };
+
+function listPage(t, markup, { hidden = false } = {}) {
+  const { window } = new JSDOM(markup, { url: `${origin}/list`, pretendToBeVisual: true });
+  const { document } = window;
+  const box = { left: 1, top: 1, right: 9, bottom: 9, width: 8, height: 8 };
+  // jsdom has no layout, so every element and text has a box unless it is hidden.
+  window.Element.prototype.getClientRects = () => [box];
+  window.Element.prototype.getBoundingClientRect = () => box;
+  window.Range.prototype.getClientRects = () => [box];
+  Object.defineProperty(document, 'hidden', { value: hidden });
+  const waits = [];
+  const { setTimeout: realTimeout } = globalThis;
+  globals(t, {
+    window,
+    document,
+    location: window.location,
+    Event: window.Event,
+    MutationObserver: window.MutationObserver,
+    HTMLElement: window.HTMLElement,
+    HTMLInputElement: window.HTMLInputElement,
+    HTMLTextAreaElement: window.HTMLTextAreaElement,
+    getComputedStyle: (element) => ({
+      visibility: 'visible',
+      display: window.getComputedStyle(element).display,
+      overflowY: element.dataset.overflow ?? 'visible',
+    }),
+    chrome: { dom: { openOrClosedShadowRoot: () => null } },
+    __ainsepDocumentNodes: undefined,
+    __ainsepCollection: undefined,
+  });
+  // Keep the order of the waits and make them short.
+  t.mock.method(globalThis, 'setTimeout', (run, delay) => {
+    waits.push(delay);
+    return realTimeout(run, delay / 20);
+  });
+  t.after(() => window.close());
+  const run = async (part, options) =>
+    pageEntry(`collect-${part}`)({ kind: `collect-${part}`, origin, field, ...options });
+  return { document, run, waits, get: (id) => document.getElementById(id) };
+}
+
+// Gives an element a scroll range. The callback stands for the site's own reaction to scrolling.
+function scroller(element, { height, position = 0, onScroll = () => {} }) {
+  const area = { top: position };
+  const move = (top) => {
+    const furthest = Math.max(0, height() - listHeight);
+    const next = Math.min(Math.max(top, 0), furthest);
+    if (next === area.top) return;
+    area.top = next;
+    onScroll(next);
+  };
+  Object.defineProperties(element, {
+    clientHeight: { value: listHeight },
+    scrollHeight: { get: height },
+    scrollTop: { get: () => area.top },
+    scrollBy: { value: ({ top }) => move(area.top + top) },
+    scrollTo: { value: ({ top }) => move(top) },
+  });
+  return area;
+}
+
+const row = (title) => `<li><b>${title}</b></li>`;
+
+// Reads steps until one brings neither movement nor records, as the controller does.
+async function collect(run, options) {
+  const titles = [];
+  const steps = [];
+  do {
+    const step = await run('step', options);
+    assert.equal(step.error, undefined);
+    steps.push(step);
+    titles.push(...step.records.map(({ title }) => title));
+  } while (steps.at(-1).moved || steps.at(-1).more || steps.at(-1).records.length);
+  return { titles, steps };
+}
+
+test('a list that keeps only its visible rows is read once from the top, and its position comes back', async (t) => {
+  // Rows 7 and 8 are equal and stay two records, because the page shows them together.
+  const titles = Array.from({ length: 40 }, (_, index) => (index === 8 ? 'Row 7' : `Row ${index}`));
+  const { run, get } = listPage(t, '<ul id="list" data-overflow="auto"></ul>');
+  const list = get('list');
+  const draw = (top) => {
+    const first = Math.floor(top / rowHeight);
+    // The header row has no title and stays on the page.
+    list.innerHTML = `<li>Orders</li>${titles
+      .slice(first, first + listHeight / rowHeight)
+      .map(row)
+      .join('')}`;
+  };
+  const area = scroller(list, { height: () => titles.length * rowHeight, position: 150, onScroll: draw });
+  draw(area.top);
+  assert.deepEqual(await run('start'), { ready: true });
+  assert.equal(area.top, 0, 'the read starts at the top');
+  const read = await collect(run);
+  assert.deepEqual(read.titles, titles);
+  assert.deepEqual(await run('stop'), { omissions: [{ reason: 'empty', count: 1 }] });
+  assert.equal(area.top, 150);
+  assert.deepEqual(await run('stop'), { omissions: [] }, 'a second stop has nothing to undo');
+  assert.match((await run('step')).error, /no longer being read/);
+});
+
+test('rows that arrive late at the end of the page are waited for', async (t) => {
+  const { document, run, get, waits } = listPage(t, `<main id="list">${row('One')}</main>`);
+  let height = 200;
+  const load = () => {
+    get('list').insertAdjacentHTML('beforeend', row('Two'));
+    height = 300;
+  };
+  scroller(document.documentElement, { height: () => height });
+  Object.defineProperty(document, 'scrollingElement', { value: document.documentElement });
+  await run('start');
+  const first = await run('step');
+  assert.deepEqual([first.records, first.moved], [[{ title: 'One' }], true]);
+  const second = await run('step');
+  assert.deepEqual([second.records, second.moved], [[], true], 'the last part of a screen still counts as a move');
+  const end = run('step');
+  // A loading message changes the page without making it longer, so the wait goes on.
+  get('list').append('Loading');
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  load();
+  assert.deepEqual((await end).moved, true, 'a longer page is progress');
+  assert.ok(waits.includes(1000));
+  assert.deepEqual((await collect(run)).titles, ['Two']);
+});
+
+test('a new group of placeholders gets one wait before the next scroll', async (t) => {
+  const { run, get } = listPage(t, `<ul id="list" data-overflow="scroll">${row('')}${row('')}</ul>`);
+  const list = get('list');
+  const area = scroller(list, { height: () => 200 });
+  await run('start');
+  const waiting = run('step');
+  list.innerHTML = row('Desk') + row('');
+  assert.deepEqual(await waiting, { records: [], more: true, moved: false, hidden: false });
+  assert.equal(area.top, 0, 'the list does not scroll past rows that are still loading');
+  assert.deepEqual((await run('step')).records, [{ title: 'Desk' }]);
+  assert.equal(area.top, 80);
+});
+
+test('a background tab tells the page about the scroll itself', async (t) => {
+  const { document, run, get } = listPage(t, `<ul id="list" data-overflow="auto">${row('Desk')}</ul>`, {
+    hidden: true,
+  });
+  const events = [];
+  scroller(get('list'), { height: () => 200 });
+  get('list').addEventListener('scroll', () => events.push('list'));
+  document.addEventListener('scroll', () => events.push('page'));
+  await run('start');
+  assert.equal((await run('step')).hidden, true);
+  assert.deepEqual(events, ['list']);
+  await run('stop');
+  Object.defineProperty(document, 'scrollingElement', { value: document.documentElement });
+  scroller(document.documentElement, { height: () => 200 });
+  delete get('list').dataset.overflow;
+  await run('start');
+  await run('step');
+  assert.deepEqual(events, ['list', 'page']);
+});
+
+test('the viewport scrolls a page whose body takes over its overflow, unless the root has its own', async (t) => {
+  const { document, run } = listPage(t, `<body data-overflow="auto">${row('Desk')}</body>`);
+  const viewport = scroller(document.documentElement, { height: () => 200 });
+  const body = scroller(document.body, { height: () => 200 });
+  Object.defineProperty(document, 'scrollingElement', { value: document.documentElement });
+  await run('start');
+  await run('step');
+  assert.deepEqual([viewport.top, body.top], [80, 0]);
+  await run('stop');
+  document.documentElement.dataset.overflow = 'hidden';
+  await run('start');
+  await run('step');
+  assert.deepEqual([viewport.top, body.top], [0, 80]);
+});
+
+test('a list that the page replaces is followed, and a missing one is an error', async (t) => {
+  const markup = `<ul id="list" data-overflow="auto">${row('Desk')}</ul>`;
+  const { document, run, get } = listPage(t, markup);
+  const within = { field: { ...field, within: 'ul' } };
+  scroller(get('list'), { height: () => 200 });
+  await run('start', within);
+  document.body.innerHTML = markup.replace('Desk', 'Lamp');
+  const area = scroller(get('list'), { height: () => 200 });
+  assert.deepEqual((await run('step', within)).records, [{ title: 'Lamp' }]);
+  assert.equal(area.top, 80);
+  document.body.textContent = '';
+  assert.match((await run('step', within)).error, /matched 0 visible elements/);
+  assert.match((await run('start', within)).error, /matched 0 visible elements/);
+  assert.match((await run('start', { ref: 'missing' })).error, /extraction target changed/);
+  Object.defineProperty(document, 'scrollingElement', { value: null });
+  assert.match((await run('start')).error, /no scrollable area/);
+});
+
+test('one step sends a moderate amount and continues without scrolling', async (t) => {
+  const { run, get } = listPage(t, '<ul id="list" data-overflow="auto"></ul>');
+  // A title is cut at 2,000 characters, so 30 of them need two steps.
+  const titles = Array.from({ length: 30 }, (_, index) => String(index).padEnd(2000, 'x'));
+  get('list').innerHTML = titles.map(row).join('');
+  const area = scroller(get('list'), { height: () => 200 });
+  await run('start');
+  const first = await run('step');
+  assert.deepEqual([first.more, first.moved, area.top], [true, false, 0]);
+  const second = await run('step');
+  assert.deepEqual([second.more, area.top], [false, 80]);
+  assert.equal(first.records.length + second.records.length, titles.length);
+});

@@ -69,6 +69,35 @@ const parity = `<title>AINSEP observation and form fixture</title>
     document.querySelector('#external').src = outside.href;
   </script>`;
 
+// The first list keeps only its visible rows. The page itself loads two more parts after a scroll to its end.
+const scrollingLists = `<title>AINSEP scrolling lists fixture</title>
+  <style>#window { height: 200px; overflow-y: auto } #window li { height: 20px } .post { height: 300px }</style>
+  <div id="window"><ul id="rows" style="margin: 0; padding: 0; position: relative; height: 2000px"></ul></div>
+  <main id="feed"></main><p id="last">Last line</p><button id="corner" type="button">Corner button</button>
+  <script>
+    const list = document.getElementById('window');
+    const draw = () => {
+      const first = Math.floor(list.scrollTop / 20);
+      document.getElementById('rows').innerHTML = Array.from({ length: Math.min(12, 100 - first) }, (_, index) =>
+        '<li style="position: absolute; top: ' + (first + index) * 20 + 'px">Row <b>' + (first + index) + '</b></li>').join('');
+    };
+    list.addEventListener('scroll', draw);
+    draw();
+    let parts = 0;
+    const load = () => {
+      parts += 1;
+      document.getElementById('feed').insertAdjacentHTML('beforeend', '<article class="post"><h3>Post ' + parts
+        + '</h3></article><article class="post"><h3>Advert</h3></article>');
+    };
+    load();
+    let loading = false;
+    document.addEventListener('scroll', () => {
+      if (loading || parts === 3 || innerHeight + scrollY < document.documentElement.scrollHeight - 5) return;
+      loading = true;
+      setTimeout(() => { load(); loading = false; }, 300);
+    });
+  </script>`;
+
 const crossSiteForm = `<title>AINSEP cross-site form fixture</title>
   <h1>Cross-site form</h1><output id="saved"></output><iframe id="outside" title="Outside form"></iframe>
   <script>
@@ -414,6 +443,7 @@ const pages = new Map([
   ['/form', form],
   ['/form-dialog', formDialog],
   ['/records', records],
+  ['/scrolling-lists', scrollingLists],
   ['/parity', parity],
   ['/selector-frames', '<title>Selectors</title><iframe src="/local-frame"></iframe><input type="password">'],
   ['/local-frame', '<button>Local frame action</button>'],

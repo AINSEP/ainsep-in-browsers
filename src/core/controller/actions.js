@@ -225,7 +225,7 @@ export async function scroll(context, owner, { input: { tabId, direction, pixels
       owner,
       tabId,
       origin,
-      description: `Scroll ${label} ${direction} by ${pixels} pixels`,
+      description: direction ? `Scroll ${label} ${direction} by ${pixels} pixels` : `Scroll to an element ${label}`,
       signal,
     }))
   ) {

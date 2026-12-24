@@ -33,7 +33,7 @@ Sharing a tab covers the frames embedded in it, including payment, sign-in and s
 | `browser_chat_inbox` | Poll for new sidebar messages with optional `waitMs` (defaults to 15 seconds, or use 0 to check immediately). Each message has an `id`, `text`, `tabId` and `url` |
 | `browser_chat_reply` | Store `text` in the window’s chat transcript (not shown while sidebar Chat is disabled). Use `messageId` to address the originating window, or omit it to use the latest inbox message or active window |
 | `browser_snapshot` | Read a bounded outline and optional rendered text |
-| `browser_extract` | Extract named fields as text, headings, links, a table, or repeated records from the shared page or an element. See [repeated records](#repeated-records) |
+| `browser_extract` | Extract named fields as text, headings, links, a table, or repeated records from the shared page or an element, including lists that load rows as they scroll. See [repeated records](#repeated-records) |
 | `browser_page_text` | Read the main readable text of the shared page in pages, like a reader view |
 | `browser_read_page` | Read the accessibility tree across permitted frames and open shadow roots. Scope it by frame or subtree, filter by depth or interactivity, and set `includeBoxes` for viewport CSS element boxes. `coordinateSpace` is `viewport-css`, or `frame-css` when a hidden or transformed frame keeps its boxes relative to itself |
 | `browser_find` | Find one element by CSS selector, rank controls by name, label, role, placeholder and nearby text, or search observation text with a regular expression |
@@ -45,7 +45,7 @@ Sharing a tab covers the frames embedded in it, including payment, sign-in and s
 | `browser_hover` | Move the pointer to an element by reference or CSS selector |
 | `browser_drag` | Drag one visible element onto another |
 | `browser_check` | Set a checkbox or switch state |
-| `browser_scroll` | Scroll a viewport or the region around a referenced element |
+| `browser_scroll` | Scroll a viewport or the region around a referenced element, or leave out `direction` to bring that element into view. `remaining` gives the pixels left in the direction |
 | `browser_history` | Reload or traverse browser history, including across origins. Use `{ "action": "list_tasks" }` to list saved sidebar tasks |
 | `browser_select` | Select a dropdown option by `label`, or the complete set for a multiple-choice list with `labels`, which takes option labels or values. The receipt lists the options that are `selected` after the page's input and change events. An empty set clears the list |
 | `browser_fill_form` | Preflight and update referenced fields in order. A select field takes `label` or `labels` as `browser_select` does |
@@ -115,6 +115,10 @@ Use the `records` kind of `browser_extract` to read a list of rows or cards as t
 - `omissions` lists what each field left out. An entry for a column gives the reason and the positions of its records in this reply. Reasons are `missing`, `hidden`, `sensitive`, `type`, `truncated` and `first-of-several`. A missing value in an `optional` column is not reported.
 - Other entries cover hidden records, embedded frames and closed shadow roots in the section, and the reply and scan limits. To read an embedded frame, call the tool with its `frameId`.
 - Password, card and other sensitive values stay masked.
+- For a list that loads more rows as it scrolls, or keeps only the visible ones on the page, set `scroll` to `true` next to `fields` and give one `records` field. AINSEP scrolls from the top of the list to its end, collects each row once, and restores the scroll position. `timeoutMs` sets how long it may take (20 seconds by default).
+- `scroll.stopped` in the result is `end` when the list brought nothing new for about three seconds at its end, `time` when the time ran out first, and `background` when the tab was in the background, where many sites do not load more rows. Focus the tab and read again to confirm such an end. The read does not click **Load more** buttons.
+- Rows with equal values count as separate records only if the page shows them together. Add a column that tells them apart, such as a link. Rows without any value, such as a header, are left out and reported as `empty`.
+- The reply holds up to about 48 KB of a scrolled list. The file in `fileId` holds all of it. Read the rest with `browser_artifact`.
 - Export a result that has one list as a CSV or Markdown table with `browser_artifact`. Each record becomes a row.
 
 ### Screenshots, visual recording, and attachments
