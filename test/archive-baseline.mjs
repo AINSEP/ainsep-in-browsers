@@ -46,6 +46,7 @@ const sharedAdditions = [
   'core/started-download.js',
   'core/controller/click-navigation.js',
   'core/controller/approvals.js',
+  'core/controller/collect.js',
   'core/controller/composite.js',
   'core/controller/calendar.js',
   'core/controller/dates.js',

@@ -18,11 +18,15 @@ async function run({ mcp, openFixture }) {
   assert.equal(await page.evaluate("document.querySelector('#plain strong').textContent"), 'bold');
   assert.equal(await page.evaluate("document.querySelector('#plain').children.length"), 1);
   await typed('Plain editor', { text: 'Fresh text' }, [plainText, 'Fresh text']);
+  await typed('Plain editor', { text: '<p>One <strong>two</strong></p>', format: 'html' }, [plainText, 'One two']);
+  assert.equal(await page.evaluate("document.querySelector('#plain strong').textContent"), 'two');
 
   // The editor's own document proves that it took the text instead of redrawing over it.
   await typed('Model editor', { text: ' note', append: true }, [modelBlocks, 'Draft note']);
   await typed('Model editor', { text: 'Replaced' }, [modelBlocks, 'Replaced']);
   await typed('Model editor', { text: 'One\nTwo' }, [modelBlocks, 'One|Two']);
+  const formatted = { text: '<p>A <em>new</em></p><p>note</p>', format: 'html' };
+  await typed('Model editor', formatted, [modelBlocks, 'A <em>new</em>|note']);
 
   const fields = [
     { label: 'Plain editor', value: 'Filled plain' },
@@ -35,12 +39,13 @@ async function run({ mcp, openFixture }) {
   });
 
   await typed('Plain field', { text: ' two', append: true }, ["document.querySelector('#field').value", 'One two']);
+  await assert.rejects(type('Plain field', { text: '<b>No</b>', format: 'html' }), /plain text only/);
   mcp.evidence.add('browser_type');
 }
 
 export const richText = {
   id: 'rich-text',
-  title: 'Replace and add text in a plain editor and in one with its own document',
+  title: 'Replace, add and format text in a plain editor and in one with its own document',
   browsers: ['chrome', 'firefox'],
   dpr: [1],
   run,

@@ -404,6 +404,29 @@ test('artifact reads list without arguments or read one file with an optional fo
   });
 });
 
+test('a scrolled read takes one records field, and a scroll needs a direction or an element', () => {
+  const rows = { name: 'rows', kind: 'records', item: 'li', columns: [{ name: 'title' }] };
+  const valid = { tabId, fields: [rows], scroll: true, timeoutMs: 60_000 };
+  assert.equal(validateCall('browser_extract', valid), valid);
+  const title = { name: 'title', kind: 'title' };
+  for (const [change, message] of [
+    [{ scroll: false }, 'Use timeoutMs only with scroll.'],
+    [{ fields: [title] }, 'Use scroll with one records field.'],
+    [{ fields: [rows, title] }, 'Use scroll with one records field.'],
+    [{ fields: [{ ...rows, start: 5 }] }, 'A scrolled read starts at the top. Its file holds every record.'],
+  ]) {
+    assert.throws(() => validateCall('browser_extract', { ...valid, ...change }), { message });
+  }
+  const ref = '00000000-0000-4000-8000-000000000001:1';
+  const show = { tabId, ref };
+  assert.equal(validateCall('browser_scroll', show), show);
+  for (const input of [{ tabId }, { ...show, pixels: 100 }]) {
+    assert.throws(() => validateCall('browser_scroll', input), {
+      message: 'Provide a direction, or only a ref to bring into view.',
+    });
+  }
+});
+
 test('clipboard calls read pages of text or write only text', () => {
   const read = { action: 'read', offset: 0, maxChars: 1000 };
   assert.equal(validateCall('browser_clipboard', read), read);

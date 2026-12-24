@@ -68,6 +68,35 @@ rules:
           # Allow raw template text and escaped dollars. The range may omit the closing backtick.
           regex: |-
             (?sx)\A(?!(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^$\x60\\]|\$(?!\{))*\x60?)\z)
+      # One narrow exception, approved by the owner: browser_type can insert formatted text into a rich-text editor.
+      # The function pastedContent has to parse that markup to remove everything that could run code from it. It
+      # parses into a separate document, which runs no scripts. ainsep-pasted-content-scope keeps its only definition
+      # in src/core/page/page.js, so the name cannot be reused to widen the exception.
+      - pattern-not-inside: |
+          function pastedContent(...) {
+            ...
+          }
+
+  - id: ainsep-pasted-content-scope
+    languages: [javascript]
+    severity: ERROR
+    # ainsep-dynamic-html trusts this function name. A definition anywhere else would extend that trust.
+    message: Define pastedContent only in src/core/page/page.js, where browser_type cleans formatted text.
+    paths:
+      exclude:
+        - src/core/page/page.js
+    pattern-either:
+      - pattern: |
+          async function pastedContent(...) {
+            ...
+          }
+      - pattern: |
+          function pastedContent(...) {
+            ...
+          }
+      - pattern: const pastedContent = $VALUE;
+      - pattern: let pastedContent = $VALUE;
+      - pattern: var pastedContent = $VALUE;
 
   - id: ainsep-cdp-code-strings
     languages: [javascript]
