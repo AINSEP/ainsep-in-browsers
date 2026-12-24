@@ -10,6 +10,7 @@ import { clickNavigation, sidebarAgentChat } from './sidebar-agent-chat.mjs';
 import { cancelledScript } from './cancelled-script.mjs';
 import { batchAndFormDeadlines } from './batch-and-form-deadlines.mjs';
 import { closedShadowRoot } from './closed-shadow-root.mjs';
+import { customPickers } from './custom-pickers.mjs';
 import { dialogsAndLeases } from './dialogs-and-leases.mjs';
 import { firefoxNativeReconnect } from './firefox-native-reconnect.mjs';
 import { foreignExtensionFrame } from './foreign-extension-frame.mjs';
@@ -25,6 +26,7 @@ import { backgroundSidebar } from './background-sidebar.mjs';
 import { browserSwitch } from './browser-switch.mjs';
 import { blankFrames } from './blank-frames.mjs';
 import { captureGeometry } from './capture-geometry.mjs';
+import { clipboard } from './clipboard.mjs';
 import { crossSiteNavigation } from './cross-site-navigation.mjs';
 import { failedNavigation } from './failed-navigation.mjs';
 import { leavePrompt } from './leave-prompt.mjs';
@@ -65,6 +67,7 @@ export const scenarios = [
   selectors,
   repeatedRecords,
   richText,
+  clipboard,
   pauseTask,
   networkDetails,
   backgroundSidebar,
@@ -79,6 +82,7 @@ export const scenarios = [
   firefoxNativeReconnect,
   closedShadowRoot,
   partlyCoveredControls,
+  customPickers,
   staleElementIdentity,
   actionChanges,
   coverageFiles,

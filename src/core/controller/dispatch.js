@@ -7,6 +7,7 @@ import { withActionChanges } from './action-changes.js';
 import { noteAgentStep } from './agent-steps.js';
 import { withAgentGlowActivity } from './agent-glow.js';
 import { annotateTabFailure, batch, fillFields, fillForm } from './composite.js';
+import { useClipboard } from './clipboard.js';
 import { evaluate, readConsole, readNetwork } from './devtools.js';
 import { keyboardInput, mouseInput } from './input-tools.js';
 import { explainPageError } from './load-failures.js';
@@ -24,6 +25,12 @@ import { readPage } from './tree.js';
 const serviceTools = new Map([
   ['browser_shortcuts', 'shortcuts'],
   ['browser_record', 'recording'],
+]);
+
+// Tools that work on the session or the computer, not on one tab.
+const sessionTools = new Map([
+  ['browser_artifact', manageArtifact],
+  ['browser_clipboard', useClipboard],
 ]);
 
 const tabTools = Object.freeze({
@@ -86,6 +93,7 @@ function callReadyTool(context, owner, request) {
   if (!input.selector || name === 'browser_wait') noteAgentStep(context, owner, request);
   if (serviceTools.has(name))
     return withAgentGlowActivity(context, { tabId: input.tabId, owner }, () => callService(context, owner, request));
+  if (sessionTools.has(name)) return sessionTools.get(name)(context, owner, request);
   return dispatchCall(context, owner, request);
 }
 
@@ -136,8 +144,6 @@ async function dispatchCall(context, owner, { name, input, signal, checkpoint, u
       return openAgentSite(context, owner, { input: /** @type {{url: string}} */ (input), signal });
     case 'browser_list_tabs':
       return input.all || input.query ? listOpenTabs(context, owner, input) : listTabs(context, owner);
-    case 'browser_artifact':
-      return manageArtifact(context, owner, { input });
     case 'browser_release_tab':
       await getShared(context, owner, input.tabId);
       release(context, input.tabId);

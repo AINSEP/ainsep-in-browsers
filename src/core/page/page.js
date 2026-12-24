@@ -232,9 +232,7 @@ export function operateOnDocument(operation) {
   }
 
   function options(el) {
-    return el instanceof HTMLSelectElement
-      ? Array.from(el.options).filter((option) => !option.disabled && !option.closest('optgroup[disabled]'))
-      : [];
+    return Array.from(el.options).filter((option) => !option.disabled && !option.closest('optgroup[disabled]'));
   }
 
   function checkboxState(el) {
@@ -2300,8 +2298,11 @@ export function operateOnDocument(operation) {
 
   function requestedChoices(el) {
     if (operation.action !== 'select') return {};
+    const native = el instanceof HTMLSelectElement;
+    if (operation.date) return native ? { error: 'Choose a date field or a calendar.' } : {};
     if (operation.labels) return chooseOptions(el, operation.labels, [selectOptions, optionsByValue]);
-    if (el instanceof HTMLSelectElement && el.multiple) return { error: 'This list takes several options. Pass them in labels.' };
+    if (!native) return {};
+    if (el.multiple) return { error: 'This list takes several options. Pass them in labels.' };
     const choices = selectOptions(el, operation.label);
     return choices.length === 1 ? { chosen: new Set(choices) } : { error: 'Choose a unique option from a single-choice dropdown.' };
   }
@@ -2410,7 +2411,7 @@ export function operateOnDocument(operation) {
     if (operation.action === 'press') return pressKey(el, before);
     if (operation.action === 'type') return typeText(el);
     if (operation.action === 'check') return checkControl(el);
-    if (operation.action === 'select') return selectOption(el, chosen);
+    if (operation.action === 'select') return chosen ? selectOption(el, chosen) : openPicker(el);
     if (operation.action === 'upload') return operation.drop ? dropFiles(point) : uploadFiles(el);
     activateElement(el);
     return {
@@ -2679,6 +2680,355 @@ export function operateOnDocument(operation) {
     const verified = verify();
     if (operation.labels) return selectionReceipt(el, verified);
     return { dispatched: true, verified, observed: verified ? 'The requested option is selected.' : 'Selection changed after input.' };
+  }
+
+  const pickerOptions = '[role=option], [role=menuitemradio], [role=menuitemcheckbox], [role=menuitem], [role=treeitem]';
+  // Some calendars draw their arrows as plain elements that only a class name identifies.
+  const pickerControls = 'button, a, [role=button], [class*=next], [class*=prev]';
+  const pickerChosen = '[aria-selected=true], [aria-checked=true], [aria-pressed=true]';
+
+  // Opens a scripted dropdown or calendar. The controller reads what appears and chooses in further steps.
+  function openPicker(el) {
+    if (operation.date && el instanceof HTMLInputElement && el.type === 'date' && !el.readOnly) return setNativeDate(el);
+    const { options: choices, rows, days } = pickerItems();
+    const expanded = el.getAttribute('aria-expanded') === 'true';
+    const inline = [...choices, ...days].some((item) => containsComposed(el, item));
+    const state = {
+      el, items: [], text: fieldText(el), focus: deepActiveElement(),
+      // Only what appears after the press belongs to the control, unless it was open before.
+      known: new Set(expanded ? [] : [...choices, ...rows, ...days]),
+    };
+    globalThis.__ainsepPicker = state;
+    if (expanded || inline || dateSegments(el).length) return { picker: true };
+    state.last = JSON.stringify(pickerView(state));
+    pressItem(el);
+    return { picker: true };
+  }
+
+  function setNativeDate(el) {
+    const verify = setFillText(el, operation.date);
+    el.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    const verified = verify();
+    return { dispatched: true, verified, observed: verified ? 'The field holds the date.' : 'The field does not accept this date.' };
+  }
+
+  // A day of the month from 1 to 31, with or without a leading zero.
+  const dayPattern = /^\s*(?:0?[1-9]|[12]\d|3[01])\s*$/;
+
+  function dayNumber(day) {
+    // A cell can also hold a price or a marker, so read only the text that is a day.
+    return Number(Array.from(day.childNodes).find((node) => node.nodeType === 3 && dayPattern.test(node.nodeValue)).nodeValue);
+  }
+
+  function pickerItems() {
+    const found = { options: [], rows: [], days: [] };
+    for (const { node } of walkTree(documentRoot)) {
+      // Days are found by their text nodes, because calendars use many different elements for them.
+      if (node.nodeType === 3) {
+        if (dayText(node)) found.days.push(composedParent(node));
+      } else if (node instanceof HTMLElement && node.matches(`${pickerOptions}, li`) && visible(node)) {
+        (node.matches(pickerOptions) ? found.options : found.rows).push(node);
+      }
+    }
+    return found;
+  }
+
+  function dayText(node) {
+    if (!dayPattern.test(node.nodeValue)) return false;
+    const parent = composedParent(node);
+    // Row headers hold week numbers.
+    return parent instanceof HTMLElement && !closestComposed(parent, 'th, [role=rowheader], [role=columnheader]') && visible(parent);
+  }
+
+  function pickerRoots(el) {
+    const owners = [el, closestComposed(el, '[role=combobox]'), el.querySelector('[aria-controls], [aria-owns]')].filter(Boolean);
+    const ids = owners.flatMap((owner) => ['aria-controls', 'aria-owns'].map((name) => owner.getAttribute(name)));
+    // The IDs in these attributes are separated by spaces.
+    const popups = ids.filter(Boolean).flatMap((value) => value.trim().split(/\s+/)).map((id) => el.getRootNode().getElementById?.(id));
+    return [el, ...popups.filter(Boolean)];
+  }
+
+  function pickerView(state) {
+    const { el, known } = state;
+    state.items = [];
+    const roots = pickerRoots(el);
+    const related = (item) => !known.has(item) || roots.some((root) => containsComposed(root, item));
+    const found = pickerItems();
+    const calendars = pickerCalendars(state, found.days.filter(related));
+    const choices = found.options.filter(related);
+    // Older widgets use plain list items as their options.
+    const shown = choices.length || calendars.length ? choices : found.rows.filter(related);
+    return {
+      options: shown.map((item) => ({
+        index: pickerItem(state, item), label: clean(labelText(item)) || label(item),
+        selected: item.matches(pickerChosen), disabled: pickerDisabled(item),
+      })),
+      calendars,
+      segments: dateSegments(el).map((item) => ({
+        index: pickerItem(state, item), max: Number(item.getAttribute('aria-valuemax')),
+      })),
+      writable: writable(el), hint: el.getAttribute('placeholder') ?? '', text: fieldText(el),
+      lang: document.documentElement.lang,
+    };
+  }
+
+  function pickerItem({ items }, item) {
+    return items.push(item) - 1;
+  }
+
+  function pickerDisabled(item) {
+    // Calendar libraries mark days they do not offer with a class such as "day-disabled".
+    return disabled(item) || Boolean(item.closest(':disabled')) || [item, item.parentElement].some((el) => /(?:^|[\s_-])disabled(?:\s|$)/.test(el?.className));
+  }
+
+  function fieldText(el) {
+    // A button also has a value, which is not the text it shows.
+    return clean(el.matches('input, textarea') ? el.value : labelText(el));
+  }
+
+  // A date field made of separate month, day and year parts.
+  function dateSegments(el) {
+    if (!operation.date) return [];
+    const group = el.matches('[role=spinbutton]') ? el.closest('[role=group]') ?? el.parentElement : el;
+    return [...group.querySelectorAll('[role=spinbutton][aria-valuemax]')].filter(visible);
+  }
+
+  // A month has at least 28 numbered days, so the smallest element that holds 28 of them is its calendar.
+  const shortestMonth = 28;
+
+  function pickerCalendars(state, days) {
+    const counts = new Map();
+    for (const day of days) {
+      for (let box = day; box; box = composedParent(box)) counts.set(box, (counts.get(box) ?? 0) + 1);
+    }
+    const groups = new Map();
+    for (const day of days) {
+      let box = day;
+      while (box && counts.get(box) < shortestMonth) box = composedParent(box);
+      if (box) groups.set(box, [...groups.get(box) ?? [], day]);
+    }
+    return [...groups].map(([box, cells]) => ({
+      days: cells.map((day) => ({
+        index: pickerItem(state, day), day: dayNumber(day), disabled: pickerDisabled(day),
+      })),
+      dates: cells.map((day) => dayName(day, counts)),
+      levels: calendarLevels(state, box, cells),
+    }));
+  }
+
+  // Collects the attributes that can hold a day's full date.
+  function dayName(day, counts) {
+    const names = [];
+    // An element around several days says nothing about one of them.
+    for (let el = day; counts.get(el) === 1; el = composedParent(el)) {
+      for (const { name, value } of el.attributes) {
+        // Calendars keep the date in one of these attributes, and data attributes have many names.
+        if (/^(?:aria-label|title|datetime|data-.+)$/.test(name)) names.push(value.slice(0, 80));
+      }
+    }
+    return clean(names.join(' '));
+  }
+
+  // The month name and the arrows are in the calendar or in an element around it.
+  function calendarLevels(state, box, days) {
+    const levels = [];
+    const inline = containsComposed(state.el, box);
+    // More than five levels up is usually the whole page.
+    for (let area = box; area && area !== documentRoot && levels.length < 5; area = composedParent(area)) {
+      if (!inline && containsComposed(area, state.el)) break;
+      levels.push(calendarLevel(state, area, days));
+    }
+    return levels;
+  }
+
+  function calendarLevel(state, area, days) {
+    const level = { text: '', fields: [], controls: [] };
+    let visited = 0;
+    for (const { node } of walkTree(area)) {
+      // Calendars are small. A larger element is a part of the page around an inline one.
+      if (++visited > 2000) break;
+      if (node.nodeType === 3) {
+        if (!days.includes(composedParent(node)) && readableText(node)) level.text += ` ${node.nodeValue}`;
+      } else if (node instanceof HTMLElement && visible(node)) {
+        addCalendarControl(state, node, { level, days });
+      }
+    }
+    level.text = clean(level.text, 400); // A month name comes early in the text.
+    return level;
+  }
+
+  function addCalendarControl(state, node, { level, days }) {
+    if (node.matches('select, input[type=number]') && !sensitive(node)) {
+      const shown = node.selectedOptions ? node.selectedOptions[0]?.label ?? '' : node.value;
+      level.text += ` ${shown}`;
+      const choices = Array.from(node.options ?? [], (option) => clean(option.label));
+      level.fields.push({ index: pickerItem(state, node), value: clean(shown), options: choices });
+    } else if (node.matches(pickerControls) && !days.some((day) => node.contains(day))) {
+      level.controls.push({ index: pickerItem(state, node), name: `${label(node)} ${node.className}` });
+    }
+  }
+
+  function pickerPause(ms) {
+    return new Promise((resolve) => { setTimeout(() => resolve(undefined), ms); });
+  }
+
+  // A short interval notices a popup soon after it is drawn without keeping the page busy.
+  const pickerPollMs = 50;
+
+  // Reads the open popup. With a patience it first waits for a view that differs from the last one.
+  async function readPicker(state) {
+    // Plain list items stay out, because any page has many of them.
+    if (operation.anywhere) state.known = new Set([...state.known].filter((item) => item.matches(`li:not(${pickerOptions})`)));
+    const end = performance.now() + operation.patience;
+    let view = pickerView(state);
+    while (JSON.stringify(view) === state.last && performance.now() < end) {
+      await pickerPause(pickerPollMs);
+      view = pickerView(state);
+    }
+    state.last = JSON.stringify(view);
+    return view;
+  }
+
+  function pressPicked(state) {
+    const item = state.items[operation.index];
+    if (!item.isConnected || !visible(item)) return { error: 'The list or calendar changed while it was open. Take a fresh snapshot.' };
+    const error = actionError(actionTarget(item));
+    if (error) return { error };
+    state.pressed = item;
+    pressItem(item);
+    return { pressed: true };
+  }
+
+  // Widgets listen to different parts of a press, so send all of them in the browser's order.
+  function pressItem(el) {
+    const { left, top, width, height } = el.getBoundingClientRect();
+    const mouse = { bubbles: true, cancelable: true, composed: true, detail: 1, clientX: left + width / 2, clientY: top + height / 2 };
+    const pointer = { ...mouse, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+    el.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, buttons: 1 }));
+    if (el.dispatchEvent(new MouseEvent('mousedown', { ...mouse, buttons: 1 }))) el.focus({ preventScroll: true });
+    el.dispatchEvent(new PointerEvent('pointerup', pointer));
+    el.dispatchEvent(new MouseEvent('mouseup', mouse));
+    activateElement(el);
+  }
+
+  function pickerKey(el, key) {
+    for (const type of ['keydown', 'keyup']) {
+      el.dispatchEvent(new KeyboardEvent(type, { key, code: key, bubbles: true, cancelable: true, composed: true }));
+    }
+  }
+
+  function pressPickerKey({ el }) {
+    el.focus({ preventScroll: true });
+    pickerKey(el, operation.key);
+    return { pressed: true };
+  }
+
+  // Types into the control itself, or into the search field that its popup focused.
+  function typePicked(state) {
+    const { el, focus } = state;
+    const active = deepActiveElement();
+    const candidates = [el, ...el.querySelectorAll('input'), ...(active && active !== focus ? [active] : [])];
+    const field = candidates.find((item) => writable(item) && visible(item) && !sensitive(item));
+    if (!field) return { typed: false };
+    state.typed ??= { field, text: field.isContentEditable ? field.textContent : field.value };
+    field.focus({ preventScroll: true });
+    setPickerText(field, operation.text);
+    return { typed: true };
+  }
+
+  function setPickerText(field, text) {
+    if (field.isContentEditable) {
+      selectEditor(field, false);
+      insertByCommand(text); // The command sends its own input event.
+    } else {
+      setNativeValue(field, text);
+      field.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: text }));
+    }
+    // Older widgets filter on keyup, and date fields read their text on change.
+    pickerKey(field, 'Unidentified');
+    if (operation.date) field.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  // Moves a long list by most of its height, because some lists keep only their visible options.
+  function scrollPicked({ items }) {
+    const area = findScrollableArea(items[operation.index], false);
+    if (!area) return { moved: false };
+    const before = area.scrollTop;
+    if (operation.restart) area.scrollTop = 0;
+    else area.scrollTop += area.clientHeight * 0.8; // Keep some options in view so none are skipped.
+    // A background tab sends no scroll events, and the list draws its next options on one.
+    if (document.hidden) area.dispatchEvent(new Event('scroll'));
+    return { moved: area.scrollTop !== before };
+  }
+
+  // Sets the year or month field of a calendar.
+  function setPicked({ items }) {
+    const field = items[operation.index];
+    if (field instanceof HTMLSelectElement) {
+      field.selectedIndex = Array.from(field.options).findIndex((option) => clean(option.label) === operation.text);
+    } else setFillText(field, operation.text);
+    for (const type of ['input', 'change']) field.dispatchEvent(new Event(type, { bubbles: true }));
+    pickerKey(field, 'Unidentified');
+    return { set: true };
+  }
+
+  // Steps one part of a segmented date field with the arrow keys until it holds the value.
+  async function stepPicked({ items }) {
+    const el = items[operation.index];
+    const reading = () => Number(el.getAttribute('aria-valuenow') || NaN);
+    el.focus({ preventScroll: true });
+    let distance = Infinity;
+    while (reading() !== operation.value) {
+      const before = el.getAttribute('aria-valuenow');
+      if (!el.isConnected || !hasFocus(el)) return { set: false };
+      pickerKey(el, reading() > operation.value ? 'ArrowDown' : 'ArrowUp');
+      await undefined; // Most fields answer before the next task, which a background tab delays.
+      // The field answers within a frame or two. Ten short waits are enough for a slow one.
+      for (let wait = 0; wait < 10 && el.getAttribute('aria-valuenow') === before; wait++) await pickerPause(pickerPollMs / 5);
+      const left = Math.abs(reading() - operation.value);
+      if (!(left < distance)) return { set: false };
+      distance = left;
+    }
+    return { set: true };
+  }
+
+  // Reports what the control shows after the choice.
+  async function checkPicked(state) {
+    const { el, pressed } = state;
+    const chosen = () => pressed?.isConnected && Boolean(pressed.closest(pickerChosen));
+    const end = performance.now() + operation.patience;
+    while (performance.now() < end && fieldText(el) === state.text && !chosen()) await pickerPause(pickerPollMs);
+    const open = pickerOpen(state);
+    // Some widgets show the choice next to a search field, which itself becomes empty.
+    const around = el.parentElement?.parentElement ?? el;
+    // The text of a control that holds the whole list or calendar names every choice.
+    const text = pressed && containsComposed(el, pressed) ? '' : fieldText(el);
+    return { text, chosen: Boolean(chosen()), open, around: open ? '' : clean(labelText(around)) };
+  }
+
+  function pickerOpen(state) {
+    const { options: choices, calendars } = pickerView(state);
+    return choices.length + calendars.length > 0;
+  }
+
+  function endPicker(state) {
+    delete globalThis.__ainsepPicker;
+    if (!operation.cancel) return { ended: true };
+    if (state.typed) setPickerText(state.typed.field, state.typed.text);
+    // Escape could close a dialog around the control if its own popup is closed already.
+    if (pickerOpen(state)) pickerKey(state.el, 'Escape');
+    return { ended: true };
+  }
+
+  const pickerSteps = {
+    read: readPicker, press: pressPicked, key: pressPickerKey, type: typePicked, scroll: scrollPicked,
+    set: setPicked, step: stepPicked, check: checkPicked, end: endPicker,
+  };
+
+  function pick() {
+    const state = globalThis.__ainsepPicker;
+    return state ? pickerSteps[operation.step](state) : { error: 'The dropdown or calendar is no longer open.' };
   }
 
   function selectionReceipt(el, matches) {
@@ -3083,6 +3433,7 @@ export function operateOnDocument(operation) {
     ['scroll-inspect', scroll],
     ['scroll', scroll],
     ['upload-chooser', chooserUpload],
+    ['pick', pick],
   ]);
   return (handlers.get(operation.kind) ?? act)();
 }

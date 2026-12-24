@@ -9,6 +9,21 @@ export function clip(text, maxLength) {
   return text.length > maxLength ? `${text.slice(0, maxLength)}…` : text;
 }
 
+// Long enough for most documents in one reply, and short enough to leave an agent room to work.
+const defaultPageChars = 32_000;
+// The companion repeats the reply as text and structured content in one 256 KiB MCP message.
+const maxPageBytes = 64 * 1024;
+
+// One page of a long text, with the offset that continues it.
+export function textPage(text, { offset = 0, maxChars = defaultPageChars }) {
+  // A code unit is at least one encoded byte, so a longer slice could never fit the reply bound.
+  const slice = text.slice(offset, offset + Math.min(maxChars, maxPageBytes));
+  // JSON escaping can expand control characters and quotes, so bound the encoded slice, not its length.
+  const fitted = fitEncoded(slice, maxPageBytes);
+  const end = offset + fitted.text.length;
+  return { offset, text: fitted.text, ...(end < text.length && { nextOffset: end }) };
+}
+
 // Shorten text until its JSON encoding fits, so escapes and multibyte characters cannot exceed the bound.
 export function fitEncoded(text, maxBytes) {
   // JSON needs two quote bytes even when there is no text to retain.

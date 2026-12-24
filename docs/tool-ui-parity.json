@@ -49,7 +49,7 @@
   },
   {
     "tool": "browser_select",
-    "ui": "Open the dropdown on the page and select the option by its displayed label. In a multiple-choice list, hold Command or Control to select several options."
+    "ui": "Open the dropdown on the page and select the option by its displayed label, or open the calendar and select the day. In a multiple-choice list, hold Command or Control to select several options."
   },
   {
     "tool": "browser_fill_form",
@@ -198,5 +198,9 @@
   {
     "tool": "browser_read_page",
     "ui": "Open the browser's developer tools on the page and read its accessibility tree in the Accessibility pane or panel."
+  },
+  {
+    "tool": "browser_clipboard",
+    "ui": "Copy text in any app to replace the clipboard, or paste it into a text field to read it."
   }
 ]
