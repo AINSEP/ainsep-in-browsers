@@ -341,9 +341,13 @@ async function makeTabProbe(context, { state, url }, { input, until }) {
       return { matched: matchesUrl(destination.href, href), receipt: { url: safeUrl(href) } };
     };
   }
+  // The browser can report a request shortly after the page starts it. Quiet time from before this wait would hide
+  // that request, so the whole interval must pass during the wait.
+  const startedAt = context.now();
   return () => {
     const activity = state.network.read();
-    return { matched: activity.pending === 0 && context.now() - activity.changedAt >= quietNetworkMs };
+    const quietSince = Math.max(activity.changedAt, startedAt);
+    return { matched: activity.pending === 0 && context.now() - quietSince >= quietNetworkMs };
   };
 }
 
