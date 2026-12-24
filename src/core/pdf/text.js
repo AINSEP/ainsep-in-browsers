@@ -97,6 +97,8 @@ function joinPieces(pieces) {
   const text = pieces.map((piece, index) => (index ? separator(pieces[index - 1], piece) : '') + piece.text).join('');
   return (
     text
+      // Some fonts draw letters such as f and i as one character. This is the range of those.
+      .replace(/[\ufb00-\ufb06]/g, (joined) => joined.normalize('NFKC'))
       // One space is enough between words, and none around line breaks. Keep at most one empty line.
       .replace(/[ \t]+/g, ' ')
       .replace(/ ?\n ?/g, '\n')

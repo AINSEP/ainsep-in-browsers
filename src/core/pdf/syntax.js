@@ -4,12 +4,12 @@
 
 // Each pattern is sticky, so it matches only at the current position. PDF counts the null character as white space.
 const patterns = {
-  space: /(?:[\0\t\n\f\r ]|%[^\r\n]*)+/y,
-  reference: /(\d+)[\0\t\n\f\r ]+\d+[\0\t\n\f\r ]+R(?![^\0\t\n\f\r ()<>[\]{}/%])/y,
-  number: /[+-]?(?:\d+\.?\d*|\.\d+)/y,
-  name: /\/[^\0\t\n\f\r ()<>[\]{}/%]*/y,
-  hex: /<([\dA-Fa-f\0\t\n\f\r ]*)>/y,
-  word: /[^\0\t\n\f\r ()<>[\]{}/%]+/y,
+  space: /(?:[\0\t\n\f\r ]|%[^\r\n]*)+/y, // White space and comments.
+  reference: /(\d+)[\0\t\n\f\r ]+\d+[\0\t\n\f\r ]+R(?![^\0\t\n\f\r ()<>[\]{}/%])/y, // Such as 12 0 R.
+  number: /[+-]?(?:\d+\.?\d*|\.\d+)/y, // It can start or end with its point.
+  name: /\/[^\0\t\n\f\r ()<>[\]{}/%]*/y, // It ends at white space or a bracket.
+  hex: /<([\dA-Fa-f\0\t\n\f\r ]*)>/y, // White space between the digits does not count.
+  word: /[^\0\t\n\f\r ()<>[\]{}/%]+/y, // It ends where a name does.
   // The data of an image inside page content ends at this mark, with white space on both sides.
   image: /[^]*?[\0\t\n\f\r ]EI(?=[\0\t\n\f\r ]|$)/y,
 };

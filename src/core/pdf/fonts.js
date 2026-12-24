@@ -5,20 +5,13 @@ import { createReader, readValue } from './syntax.js';
 const usualWidth = 500;
 // Widths are thousandths of the font size, except in a font that brings its own scale.
 const usualScale = 0.001;
-// Without a named encoding, these codes differ from the Windows one: curly quotes, ligatures and dashes.
-const standardCodes = {
-  0x27: '’',
-  0x60: '‘',
-  0xae: 'fi',
-  0xaf: 'fl',
-  0xb1: '–',
-  0xd0: '—',
-  0xb7: '•',
-  0xaa: '“',
-  0xba: '”',
-};
+// Without a named encoding, a font uses the oldest one. It equals ASCII up to code 126, except for two quotes.
+const oldQuotes = { 39: '’', 96: '‘' }; // These codes are the straight quotes of ASCII.
+// Its other characters start at code 161. The mark stands for the codes without a character.
+const firstSpecial = 161;
+const special = "¡¢£⁄¥ƒ§¤'“«‹›ﬁﬂ�–†‡·�¶•‚„”»…‰�¿�`´ˆ˜¯˘˙¨�˚¸�˝˛ˇ—����������������Æ�ª����ŁØŒº�����æ���ı��łøœß";
 
-// Only these encodings of composite fonts use two bytes for every character. Others mix lengths.
+// Only these encodings of composite fonts use two bytes for every character. Others mix lengths. This matches their names.
 const twoByteEncoding = /^\/(?:Identity|Uni\w+-UCS2)-[HV]$/;
 
 /** Prepares a font. Its `read` splits a PDF string into characters. Their text is undefined if the file does not tell it. */
@@ -131,9 +124,14 @@ function hasOwnCodes(file, font, base) {
 }
 
 function standardText(base) {
+  if (!base) return oldText;
   const decoder = new TextDecoder(base === '/MacRomanEncoding' ? 'macintosh' : 'windows-1252');
-  const special = base ? {} : standardCodes;
-  return (character) => special[character] ?? decoder.decode(Uint8Array.of(character));
+  return (character) => decoder.decode(Uint8Array.of(character));
+}
+
+function oldText(character) {
+  if (character < 127) return oldQuotes[character] ?? String.fromCharCode(character); // ASCII text ends before this code.
+  return special[character - firstSpecial];
 }
 
 // The list holds a code followed by the names of the characters from that code on.

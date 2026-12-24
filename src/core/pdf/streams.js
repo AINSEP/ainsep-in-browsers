@@ -51,7 +51,7 @@ async function unpack(data, work) {
 function ascii85(data) {
   const digits = data
     .split('~')[0]
-    .replace(/[^!-uz]/g, '')
+    .replace(/[^!-uz]/g, '') // Drop line breaks, which are not digits.
     .replaceAll('z', '!!!!!'); // z stands for four zero bytes.
   let text = '';
   for (let at = 0; at < digits.length; at += 5) text += fourBytes(digits.slice(at, at + 5)); // Five digits make four bytes.

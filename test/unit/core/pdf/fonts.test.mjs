@@ -20,7 +20,9 @@ async function assertUnknown(content, font, text = '\ufffd') {
 test('named encodings give the text of a simple font', async () => {
   assert.equal(await pageText('(\\223Hi\\224 \\351) Tj'), '“Hi” é');
   assert.equal(await pageText('(\\216) Tj', { font: '<< /Encoding /MacRomanEncoding >>' }), 'é');
-  assert.equal(await pageText("(it's \\256ne) Tj", { font: '<< /Subtype /Type1 >>' }), 'it’s fine');
+  const font = '<< /Subtype /Type1 >>';
+  assert.equal(await pageText("(it's \\256ne \\361) Tj", { font }), 'it’s fine æ');
+  await assertUnknown('(a\\200\\260\\377b) Tj', font, 'a\ufffdb');
 });
 
 test('glyph names give the text of the characters they replace', async () => {
