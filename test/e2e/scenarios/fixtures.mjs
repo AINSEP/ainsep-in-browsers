@@ -68,6 +68,21 @@ const parity = `<title>AINSEP observation and form fixture</title>
     document.querySelector('#external').src = outside.href;
   </script>`;
 
+const records = `<title>AINSEP records fixture</title>
+  <section id="open"><h2>Open orders</h2>
+    <article class="order"><h3>Desk</h3><p class="total">$1,<b>234.50</b></p><time datetime="2026-03-05">5 March</time>
+      <label><input type="checkbox" checked> Paid</label><a href="/form">Details</a><em>Fragile</em>
+      <p class="card">4111 1111 <b>1111 1111</b></p></article>
+    <article class="order"><h3>Lamp</h3><p class="total">On request</p><time datetime="2026-04-01">1 April</time>
+      <label><input type="checkbox"> Paid</label><a href="/form">Details</a>
+      <input class="card" type="password" value="Fixture secret"></article>
+    <article class="order" hidden><h3>Draft</h3></article>
+    <iframe title="Order help" src="/local-frame"></iframe>
+  </section>
+  <section id="closed"><h2>Closed orders</h2>
+    <article class="order"><h3>Chair</h3><p class="total">$80</p></article>
+  </section>`;
+
 const formDialog = `<title>AINSEP form dialog fixture</title>
   <h1>Form dialog</h1>
   <p><label>Watched <input id="watched" name="watched"></label></p>
@@ -369,6 +384,7 @@ const pages = new Map([
   ['/', home],
   ['/form', form],
   ['/form-dialog', formDialog],
+  ['/records', records],
   ['/parity', parity],
   ['/selector-frames', '<title>Selectors</title><iframe src="/local-frame"></iframe><input type="password">'],
   ['/local-frame', '<button>Local frame action</button>'],

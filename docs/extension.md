@@ -33,7 +33,7 @@ Expand **Embedded frames** to share a specific cross-origin frame in the current
 | `browser_chat_inbox` | Poll for new sidebar messages with optional `waitMs` (defaults to 15 seconds, or use 0 to check immediately). Each message has an `id`, `text`, `tabId` and `url` |
 | `browser_chat_reply` | Store `text` in the window’s chat transcript (not shown while sidebar Chat is disabled). Use `messageId` to address the originating window, or omit it to use the latest inbox message or active window |
 | `browser_snapshot` | Read a bounded outline and optional rendered text |
-| `browser_extract` | Extract named fields as text, headings, links, or a table from the shared page or an element |
+| `browser_extract` | Extract named fields as text, headings, links, a table, or repeated records from the shared page or an element. See [repeated records](#repeated-records) |
 | `browser_page_text` | Read the main readable text of the shared page in pages, like a reader view |
 | `browser_read_page` | Read the accessibility tree across permitted frames and open shadow roots. Scope it by frame or subtree, filter by depth or interactivity, and set `includeBoxes` for viewport CSS element boxes. `coordinateSpace` is `viewport-css`, or `frame-css` when a hidden or transformed frame keeps its boxes relative to itself |
 | `browser_find` | Find one element by CSS selector, rank controls by name, label, role, placeholder and nearby text, or search observation text with a regular expression |
@@ -87,6 +87,33 @@ On Firefox, `browser_evaluate` uses page JavaScript in the main world. A page wh
 For MCP batches and forms, the companion sets an absolute deadline of 110 seconds per form field or batch step. If it expires, inspect the page before continuing from the [partial result](companion.md#tool-deadlines). Clients can impose their own shorter timeout.
 
 Batch results omit individual payloads over 1,100 bytes. By default, a tool error ends the batch and reports `failedTool` and `error` alongside the earlier receipts. With `continueOnError` enabled, errors appear among the per-step receipts. Run a standalone snapshot when you need new element references. Every snapshot replaces the prior references for that tab. A fresh accessibility tree read replaces earlier tree refs for the same document. Continue with `nextCursor` to keep refs from earlier pages of that read.
+
+### Repeated records
+
+Use the `records` kind of `browser_extract` to read a list of rows or cards as typed values. `item` is the CSS selector of one record, and each column has a `name`, a `selector` inside the record and a `type`. A column without a `selector` reads the whole record.
+
+```json
+{
+  "name": "orders",
+  "kind": "records",
+  "within": "#open-orders",
+  "item": ".order",
+  "columns": [
+    { "name": "title", "selector": "h3" },
+    { "name": "total", "selector": ".total", "type": "number" },
+    { "name": "due", "selector": "time", "type": "date" },
+    { "name": "note", "selector": ".note", "optional": true }
+  ]
+}
+```
+
+- `within` limits the read to one section when a page has several similar lists. It must match exactly one visible element.
+- Types are `text` (the default), `number`, `boolean`, `date` and `link`. Dates must be in ISO format or in a `datetime` attribute. A value that has no clear reading, such as `1.234` or `03/05/2026`, is `null` and its text is reported.
+- `match` keeps the records whose text contains a phrase. `start` skips records. To continue a long list, pass the `next` value from the `limit` entry as `start`.
+- `omissions` lists what each field left out. An entry for a column gives the reason and the positions of its records in this reply. Reasons are `missing`, `hidden`, `sensitive`, `type`, `truncated` and `first-of-several`. A missing value in an `optional` column is not reported.
+- Other entries cover hidden records, embedded frames and closed shadow roots in the section, and the reply and scan limits. To read an embedded frame, call the tool with its `frameId`.
+- Password, card and other sensitive values stay masked.
+- Export a result that has one list as a CSV or Markdown table with `browser_artifact`. Each record becomes a row.
 
 ### Screenshots, visual recording, and attachments
 

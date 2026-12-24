@@ -355,6 +355,21 @@ test('extraction accepts many distinct fields and limits matches to text-bearing
   }
 });
 
+test('extraction describes repeated records by an item selector and named, typed columns', () => {
+  const extract = (field) => validateCall('browser_extract', { tabId, fields: [{ name: 'orders', kind: 'records', ...field }] });
+  const columns = [{ name: 'title', selector: 'h3' }, { name: 'total', selector: '.total', type: 'number', optional: true }];
+  const request = { item: '.order', within: '#open', columns, match: 'desk', start: 0 };
+  assert.deepEqual(extract(request).fields, [{ name: 'orders', kind: 'records', ...request }]);
+  for (const field of [{ columns }, { item: '.order' }]) assert.throws(() => extract(field), /item selector and columns/);
+  assert.throws(() => extract({ item: '.order', columns: [columns[0], columns[0]] }), /column names must be unique/);
+  for (const field of [{ item: '.order' }, { within: '#open' }, { columns }, { start: 0 }]) {
+    assert.throws(() => extract({ kind: 'text', ...field }), /only with records/);
+  }
+  for (const invalid of [[], [{ selector: 'h3' }], [{ name: 'total', type: 'money' }]]) {
+    assert.throws(() => extract({ item: '.order', columns: invalid }), /Invalid fields/);
+  }
+});
+
 test('schema validation preserves the order and wording of argument errors', () => {
   const invalidArguments = { message: 'Invalid tool arguments.' };
   assert.throws(() => validateCall('unknown', null), { message: 'Unknown Ainsep tool.' }, 'tool lookup precedes validation');
