@@ -47,12 +47,24 @@ function controllerSettings({
   onInvalidated = () => {},
   onDisconnect = () => {},
   reviewActions = false,
+  reportChanges = true,
   now = Date.now,
   setTimeout: setTimer = setTimeout,
   clearTimeout: clearTimer = clearTimeout,
   newId = () => crypto.randomUUID(),
 }) {
-  return { onChange, onOperation, onInvalidated, onDisconnect, reviewActions, now, setTimer, clearTimer, newId };
+  return {
+    onChange,
+    onOperation,
+    onInvalidated,
+    onDisconnect,
+    reviewActions,
+    reportChanges,
+    now,
+    setTimer,
+    clearTimer,
+    newId,
+  };
 }
 
 function bindController(context) {

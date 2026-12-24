@@ -3,6 +3,7 @@ import { coverageInput } from './coverage-input.mjs';
 import { coverageTabs } from './coverage-tabs.mjs';
 import { idleIndicators } from './idle-indicators.mjs';
 import { orphanTabGroups } from './orphan-tab-groups.mjs';
+import { actionChanges } from './action-changes.mjs';
 import { autoConnectCompanion } from './auto-connect-companion.mjs';
 import { clickNavigation, sidebarAgentChat } from './sidebar-agent-chat.mjs';
 import { batchAndFormDeadlines } from './batch-and-form-deadlines.mjs';
@@ -65,6 +66,7 @@ export const scenarios = [
   closedShadowRoot,
   partlyCoveredControls,
   staleElementIdentity,
+  actionChanges,
   coverageFiles,
   coverageInput,
   coverageTabs,

@@ -35,6 +35,7 @@ const sharedAdditions = [
   'core/page/console-hook.js',
   'core/page/evaluate.js',
   'core/background.js',
+  'core/controller/action-changes.js',
   'core/controller/actions.js',
   'core/controller/agent-glow.js',
   'core/controller/agent-steps.js',
