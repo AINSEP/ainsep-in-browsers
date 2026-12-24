@@ -393,7 +393,9 @@ test('frame waits report released frame access instead of timing out', async (t)
   await poll(env);
   await controller.shareEmbedded({ ...frame, tabId, owner, enabled: false });
   const rejected = assert.rejects(waiting, /access was released/);
-  await poll(env);
+  await setImmediate();
+  // The poll already in flight can meet the release before another one is scheduled.
+  while (env.timers.size) await poll(env);
   await rejected;
 });
 
