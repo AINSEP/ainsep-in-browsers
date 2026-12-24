@@ -287,9 +287,9 @@ export const tools = [
   },
   {
     name: 'browser_wait',
-    description: 'Wait up to timeoutMs for text, an element state, URL change, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId. For url_changed, supply an optional starting URL. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download in this tab.',
+    description: 'Wait up to timeoutMs for text, an element state, a URL change or match, a committed top-level document, a download, or network idle. Use selector for a visible, hidden, or enabled element in the main document or frameId; the element or frame may appear later, and a match returns a fresh ref when available. For url_changed, supply an optional starting URL. For url_matches, supply the destination URL, with * for any part that varies. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download in this tab.',
     inputSchema: body({ tabId, query, ref, selector, frameId, url, downloadId: { type: 'integer', minimum: 0 }, value: { type: 'string' },
-      until: choice('present', 'absent', 'visible', 'hidden', 'enabled', 'disabled', 'checked', 'unchecked', 'value', 'url_changed', 'network_idle', 'navigation_committed', 'download_complete'),
+      until: choice('present', 'absent', 'visible', 'hidden', 'enabled', 'disabled', 'checked', 'unchecked', 'value', 'url_changed', 'url_matches', 'network_idle', 'navigation_committed', 'download_complete'),
       timeoutMs: waitTime }, ['tabId']),
     annotations: annotations(true),
   },
@@ -454,6 +454,12 @@ function validateTabWait({ until, query, ref, frameId, url, value }) {
   }
 }
 
+function validateMatchWait({ query, ref, frameId, url, value }) {
+  if (!url || query || ref || frameId !== undefined || value !== undefined) {
+    throw new Error('URL match waits require only a destination URL.');
+  }
+}
+
 function validateCommitWait({ query, ref, frameId, value }) {
   if (query || ref || frameId !== undefined || value !== undefined) {
     throw new Error('Navigation commit waits accept only a destination URL.');
@@ -522,6 +528,7 @@ const toolChecks = {
     if (input.selector) return validateSelectorWait(input);
     if (input.until === 'navigation_committed') return validateCommitWait(input);
     if (input.until === 'download_complete') return validateDownloadWait(input);
+    if (input.until === 'url_matches') return validateMatchWait(input);
     if (input.until === 'url_changed' || input.until === 'network_idle') return validateTabWait(input);
     return validatePageWait(input);
   },
