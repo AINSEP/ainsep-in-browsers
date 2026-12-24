@@ -40,8 +40,11 @@ async function runStep(run, { name, arguments: args }, signal) {
 }
 
 function batchReceipt(name, result) {
-  const bytes = encoder.encode(JSON.stringify(result)).length;
-  return { name, ...(bytes <= maxCompoundReceiptBytes ? { result } : { omitted: true, tabId: result.tabId }) };
+  const fits = (receipt) => encoder.encode(JSON.stringify(receipt)).length <= maxCompoundReceiptBytes;
+  if (fits(result)) return { name, result };
+  // The outcome of an action matters more than the list of what changed around it.
+  const shortened = result.changes && { ...result, changes: 'Too long for a batch. Take a snapshot to see the page.' };
+  return { name, ...(shortened && fits(shortened) ? { result: shortened } : { omitted: true, tabId: result.tabId }) };
 }
 
 function stopsBatch(name, args, result) {

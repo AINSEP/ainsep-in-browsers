@@ -2,26 +2,22 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { acquireDebugger } from '../../../src/chrome/debugger-lease.js';
 import { createInteractionDriver } from '../../../src/chrome/interactions.js';
-import { keepDrawing, pageHidden } from '../../../src/core/page/visibility.js';
+import { pageHidden, scrollEnded, watchScroll } from '../../../src/core/page/visibility.js';
 import { globals } from '../../fixtures/panel-dom.mjs';
 
 const tabId = 7;
 const point = { x: 40, y: 30 };
 const focus = 'Emulation.setFocusEmulationEnabled';
 
-function fixture(readHidden, draw = async () => {}) {
+function fixture(readHidden, runScript = async () => {}) {
   const events = [];
   const api = {
     scripting: {
       async executeScript({ target, func, args }) {
         assert.deepEqual(target, { tabId });
-        if (func === keepDrawing) {
-          assert.deepEqual(args, [300, 1000]);
-          events.push('drawn');
-          return draw();
-        }
-        assert.equal(func, pageHidden);
-        return readHidden();
+        if (func === pageHidden) return readHidden();
+        events.push([func.name, ...args].join(' '));
+        return runScript();
       },
     },
     debugger: {
@@ -54,9 +50,10 @@ for (const [visibilityState, hidden] of [
   });
 }
 
+const wholeScroll = ['watchScroll', 'mouseMoved', 'mouseWheel', 'scrollEnded 2000'];
 for (const [input, sent] of [
   ['hover', ['mouseMoved']],
-  ['scroll', ['mouseMoved', 'mouseWheel', 'drawn']],
+  ['scroll', wholeScroll],
 ]) {
   test(`a ${input} on a hidden page makes the page draw before any mouse input`, async () => {
     const { events, ...actions } = fixture(async () => [{ result: true }]);
@@ -73,7 +70,7 @@ for (const [input, sent] of [
   });
 }
 
-test('a scroll is reported even if the page goes away before it draws', async () => {
+test('a scroll is reported even if the page cannot tell when it ends', async () => {
   const { events, scroll } = fixture(
     async () => [{ result: true }],
     async () => {
@@ -81,25 +78,29 @@ test('a scroll is reported even if the page goes away before it draws', async ()
     },
   );
   assert.equal((await scroll()).dispatched, true);
-  assert.deepEqual(events, ['focus true', 'mouseMoved', 'mouseWheel', 'drawn', 'detach']);
+  assert.deepEqual(events, ['focus true', ...wholeScroll, 'detach']);
 });
 
-test('the wait after a scroll ends at a drawing or at its limit', async (t) => {
-  const frames = [];
-  globals(t, { requestAnimationFrame: (draw) => frames.push(draw) });
+test('the wait after a scroll ends with the scroll or at its limit', async (t) => {
+  const document = new EventTarget();
+  globals(t, { document, __ainsepScrollEnd: undefined });
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const drawn = keepDrawing(300, 1000);
-  t.mock.timers.tick(299);
-  assert.equal(frames.length, 0, 'an early drawing can still show the old position');
+  watchScroll();
+  document.dispatchEvent(new Event('scrollend'));
+  assert.equal(await scrollEnded(2000), undefined, 'a scroll that ended before the wait still counts');
+  watchScroll();
+  let ended = false;
+  const waiting = scrollEnded(2000).then(() => {
+    ended = true;
+  });
+  t.mock.timers.tick(1999);
+  await Promise.resolve();
+  assert.equal(ended, false);
   t.mock.timers.tick(1);
-  frames[0]();
-  await drawn;
-  const still = keepDrawing(300, 1000);
-  t.mock.timers.tick(1000);
-  await still;
+  await waiting;
 });
 
-test('a scroll on a visible page does not wait for a drawing', async () => {
+test('a scroll on a visible page does not wait for its end', async () => {
   const { events, scroll } = fixture(async () => [{ result: false }]);
   await scroll();
   assert.deepEqual(events, ['mouseMoved', 'mouseWheel', 'detach']);
