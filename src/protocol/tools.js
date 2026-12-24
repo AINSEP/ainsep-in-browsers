@@ -42,11 +42,13 @@ const extractionField = body({
 const viewportPoint = body({ x: regionOrigin, y: regionOrigin }, ['x', 'y']);
 // IDs use the same fixed length and character set as the generated UUIDs.
 const id = { type: 'string', pattern: '^[a-f0-9-]{36}$', maxLength: 36 };
+// Each name is a displayed label or a value. An empty list clears a multiple-choice list.
+const optionNames = { type: 'array', items: { type: 'string', minLength: 1 } };
 const formField = body({ ref, kind: choice('text', 'select', 'check'), text: { type: 'string' },
-  label: { type: 'string', minLength: 1 }, checked: { type: 'boolean' } }, ['ref', 'kind']);
+  label: { type: 'string', minLength: 1 }, labels: optionNames, checked: { type: 'boolean' } }, ['ref', 'kind']);
 const fillField = body({
   ref, label: query,
-  value: { type: ['string', 'number', 'boolean'] },
+  value: { type: ['string', 'number', 'boolean', 'array'], items: { type: 'string', minLength: 1 } },
 }, ['value']);
 const keys = ['Enter', 'Space', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'];
 // Make each text page useful because every read gathers and normalizes the full visible text again.
@@ -150,19 +152,19 @@ export const tools = [
   },
   {
     name: 'browser_select',
-    description: 'Select a dropdown option by its displayed label. Snapshot the page first.',
-    inputSchema: body({ tabId, ref, label: { type: 'string', minLength: 1 } }, ['tabId', 'ref', 'label']),
+    description: 'Select a dropdown option by its displayed label. For a multiple-choice list, pass labels with the complete set of option labels or values. Other options are deselected, and an empty list clears the selection. Snapshot the page first.',
+    inputSchema: body({ tabId, ref, label: { type: 'string', minLength: 1 }, labels: optionNames }, ['tabId', 'ref']),
     annotations: annotations(false),
   },
   {
     name: 'browser_fill_form',
-    description: 'Preflight and update different form controls using the latest snapshot. Stops on failure and returns which fields ran.',
+    description: 'Preflight and update different form controls using the latest snapshot. A select field takes label, or labels for a multiple-choice list. Stops on failure and returns which fields ran.',
     inputSchema: body({ tabId, fields: { type: 'array', items: formField, minItems: 1 } }, ['tabId', 'fields']),
     annotations: annotations(false),
   },
   {
     name: 'browser_form_fill',
-    description: 'Fill fields in order by ref or exact label. Supports text, textarea, select, radio, checkbox, contenteditable, date and range. Use booleans for checkboxes and radio refs, or the option label or value for a named radio group. Returns an outcome for every field.',
+    description: 'Fill fields in order by ref or exact label. Supports text, textarea, select, radio, checkbox, contenteditable, date and range. Use booleans for checkboxes and radio refs, or the option label or value for a named radio group. For a multiple-choice list, use an array with the complete set of option labels or values. Returns an outcome for every field.',
     inputSchema: body({ tabId, fields: { type: 'array', items: fillField, minItems: 1 } }, ['tabId', 'fields']),
     annotations: annotations(false),
   },
@@ -417,7 +419,7 @@ function matchesObject(value, schema) {
 }
 
 function matchesArray(value, schema) {
-  return Array.isArray(value) && value.length >= schema.minItems
+  return Array.isArray(value) && value.length >= (schema.minItems ?? 0)
     && (!schema.uniqueItems || new Set(value).size === value.length)
     && value.every((item) => matches(item, schema.items));
 }
@@ -432,7 +434,7 @@ function matchesInteger(value, schema) {
 }
 
 function matches(value, schema) {
-  if (Array.isArray(schema.type)) return schema.type.includes(typeof value);
+  if (Array.isArray(schema.type)) return schema.type.some((type) => matches(value, { ...schema, type }));
   if (schema.type === 'object') return matchesObject(value, schema);
   if (schema.type === 'array') return matchesArray(value, schema);
   if (schema.type === 'integer') return matchesInteger(value, schema);
@@ -642,6 +644,9 @@ const toolChecks = {
     }
     if ((input.condition === 'value') !== Object.hasOwn(input, 'value')) throw new Error('Provide a value only for a value check.');
   },
+  browser_select(input) {
+    if (Object.hasOwn(input, 'label') === Object.hasOwn(input, 'labels')) throw new Error('Provide either label or labels.');
+  },
   browser_form_fill(input) {
     if (input.fields.some(({ ref, label, value }) =>
       Boolean(ref) === Boolean(label) || (typeof value === 'number' && !Number.isFinite(value)))) {
@@ -649,9 +654,9 @@ const toolChecks = {
     }
   },
   browser_fill_form(input) {
-    const valueKeys = { text: 'text', select: 'label', check: 'checked' };
+    const valueKeys = { text: ['text'], select: ['label', 'labels'], check: ['checked'] };
     if (new Set(input.fields.map((field) => field.ref)).size !== input.fields.length || input.fields.some(({ kind, ...field }) => {
-      return Object.keys(field).length !== 2 || !Object.hasOwn(field, valueKeys[kind]);
+      return Object.keys(field).length !== 2 || !valueKeys[kind].some((key) => Object.hasOwn(field, key));
     })) throw new Error('Use a different ref for every field and provide the value matching its kind.');
   },
   browser_batch(input) {

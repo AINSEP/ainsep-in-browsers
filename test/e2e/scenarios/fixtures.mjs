@@ -56,6 +56,10 @@ const parity = `<title>AINSEP observation and form fixture</title>
     <label>Date <input type="date"></label>
     <label>Volume <input type="range"></label>
     <label>Password <input type="password"></label>
+    <label>Regions <select id="regions" multiple>
+      <option value="n">North</option><option value="s">South</option>
+      <option value="e">East</option><option value="x" disabled>Closed</option>
+    </select></label>
   </form>
   <script>
     document.querySelector('#shadow').attachShadow({ mode: 'open' }).innerHTML = '<button>Shadow action</button>';

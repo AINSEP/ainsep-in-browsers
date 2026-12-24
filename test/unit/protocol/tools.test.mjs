@@ -78,10 +78,14 @@ test('form fields require exactly one value matching their kind', () => {
   const fill = (field) => ({ tabId, fields: [field] });
   const valid = fill(selected);
   assert.equal(validateCall('browser_fill_form', valid), valid, 'a select field uses its label as the sole value');
+  const several = fill({ ref, kind: 'select', labels: ['Ready', 'Done'] });
+  assert.equal(validateCall('browser_fill_form', several), several, 'a select field can use a set of names instead');
 
   for (const field of [
     { ref, kind: 'select' },
     { ...selected, checked: false },
+    { ...selected, labels: ['Ready'] },
+    { ref, kind: 'text', labels: ['Ready'] },
     { ref, kind: 'select', text: 'Ready' },
   ]) {
     assert.throws(
@@ -253,6 +257,19 @@ test('page tree reads choose one start and continue with only a cursor', () => {
   }
 });
 
+test('selection takes one label or a set of names', () => {
+  const select = (input) => validateCall('browser_select', { tabId: 7, ref, ...input });
+  for (const input of [{ label: 'Ready' }, { labels: ['Ready', 'done'] }, { labels: [] }]) {
+    assert.deepEqual(select(input), { tabId: 7, ref, ...input });
+  }
+  for (const input of [{}, { label: 'Ready', labels: ['Done'] }]) {
+    assert.throws(() => select(input), { message: 'Provide either label or labels.' });
+  }
+  for (const labels of ['Ready', [''], [1]]) {
+    assert.throws(() => select({ labels }), { message: 'Invalid labels.' });
+  }
+});
+
 test('form fill, ranked find and condition waits validate their typed argument combinations', () => {
   const tabId = 7;
   const ref = '00000000-0000-4000-8000-000000000001:1';
@@ -261,13 +278,17 @@ test('form fill, ranked find and condition waits validate their typed argument c
     { ref, value: true },
     { label: 'Range', value: 42 },
     { label: 'Notes', value: '' },
+    { label: 'Regions', value: ['North', 'South'] },
+    { label: 'Regions', value: [] },
   ]) {
     assert.deepEqual(fill(field).fields, [field]);
   }
   for (const field of [{ value: 'x' }, { ref, label: 'Both', value: 'x' }, { ref, value: Infinity }]) {
     assert.throws(() => fill(field), /either a ref or a label/);
   }
-  assert.throws(() => fill({ ref, value: ['invalid'] }), /Invalid fields/);
+  for (const value of [[1], [''], null, { name: 'North' }]) {
+    assert.throws(() => fill({ ref, value }), /Invalid fields/);
+  }
   const wait = (fields) => validateCall('browser_wait', { tabId, ...fields });
   for (const fields of [
     { until: 'url_changed', url: 'https://fixture.test/' },

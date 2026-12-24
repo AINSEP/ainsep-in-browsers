@@ -51,11 +51,13 @@ test('DOM action review describes long text, select, press and an unchecked box 
       onOperation: (entry) => changes.push(entry),
     },
   );
-  actionPage(browser, t);
+  const { execute } = actionPage(browser, t);
   await call('browser_snapshot');
   const actions = [
     ['browser_type', { text: 'a'.repeat(181) }, `Replace text in textbox “Fixture” with “${'a'.repeat(180)}…”`],
     ['browser_select', { label: 'Basic' }, 'Select “Basic” in textbox “Fixture”'],
+    ['browser_select', { labels: ['North', 'South'] }, 'Select “North”, “South” in textbox “Fixture”'],
+    ['browser_select', { labels: [] }, 'Clear the selection in textbox “Fixture”'],
     ['browser_press', { key: 'Enter' }, 'Press Enter on textbox “Fixture”'],
     ['browser_check', { checked: false }, 'Uncheck textbox “Fixture”'],
   ];
@@ -69,6 +71,17 @@ test('DOM action review describes long text, select, press and an unchecked box 
     changes.map(({ action }) => action),
     ['type', 'select'],
     'record only replayable operations',
+  );
+  const sets = execute.mock.calls.map(({ arguments: [, , input] }) => input).filter(({ labels }) => labels);
+  assert.deepEqual(
+    sets.map(({ kind, labels }) => [kind, labels]),
+    [
+      ['inspect', ['North', 'South']],
+      ['act', ['North', 'South']],
+      ['inspect', []],
+      ['act', []],
+    ],
+    'send the whole requested set to the check and to the action',
   );
   for (const suffix of ['?private=1', '#private']) {
     tab.url = origin + '/start' + suffix;
