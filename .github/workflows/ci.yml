@@ -4,18 +4,22 @@ on:
   push:
     branches: [main]
   pull_request:
+    # Draft pull requests skip every job, so marking one ready has to start a run.
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# One group per branch, so a newer commit replaces its older run. Runs on main always finish.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   test:
     name: Unit tests and coverage ratchet
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -40,6 +44,7 @@ jobs:
 
   lint:
     name: ESLint, Prettier and web-ext lint
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -56,6 +61,7 @@ jobs:
 
   chromium-smoke:
     name: Headless Chrome for Testing smoke
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -83,6 +89,7 @@ jobs:
 
   panel-screenshots:
     name: Sidebar screenshots
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -108,6 +115,7 @@ jobs:
 
   firefox-smoke:
     name: Headless Firefox smoke
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -136,6 +144,7 @@ jobs:
 
   chrome-scenarios:
     name: Chrome for Testing agent scenarios
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -198,6 +207,7 @@ jobs:
 
   firefox-scenarios:
     name: Firefox agent scenarios
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -251,7 +261,8 @@ jobs:
 
   tool-behavior-coverage:
     name: Every-tool behavior coverage
-    if: always()
+    # Report failed scenarios, but stay quiet when the run was cancelled or the pull request is a draft.
+    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
     needs: [chrome-scenarios, firefox-scenarios]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -272,6 +283,7 @@ jobs:
 
   quality-gates:
     name: Quality gates
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
