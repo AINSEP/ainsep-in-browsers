@@ -69,6 +69,15 @@ const parity = `<title>AINSEP observation and form fixture</title>
     document.querySelector('#external').src = outside.href;
   </script>`;
 
+const crossSiteForm = `<title>AINSEP cross-site form fixture</title>
+  <h1>Cross-site form</h1><output id="saved"></output><iframe id="outside" title="Outside form"></iframe>
+  <script>
+    addEventListener('message', ({ data }) => { document.querySelector('#saved').textContent = data; });
+    const outside = new URL('/outside-form', location.href);
+    outside.hostname = 'localhost';
+    document.querySelector('#outside').src = outside.href;
+  </script>`;
+
 const records = `<title>AINSEP records fixture</title>
   <section id="open"><h2>Open orders</h2>
     <article class="order"><h3>Desk</h3><p class="total">$1,<b>234.50</b></p><time datetime="2026-03-05">5 March</time>
@@ -418,6 +427,16 @@ const pages = new Map([
   </script>`,
   ],
   ['/outside-frame', '<button>Outside frame action</button>'],
+  ['/cross-site-form', crossSiteForm],
+  [
+    '/outside-form',
+    `<title>Outside form</title><label>Outside note <input id="outside-note"></label><button id="outside-save">Save outside note</button>
+  <script>
+    document.querySelector('#outside-save').addEventListener('click', () => {
+      parent.postMessage(document.querySelector('#outside-note').value, '*');
+    });
+  </script>`,
+  ],
   ['/dialogs', dialogs],
   [
     '/login',

@@ -383,7 +383,8 @@ try {
   assert.match(rendered, /Save note/);
   assert.match(rendered, /Sensitive field/);
   assert.match(rendered, /Shadow action/);
-  assert.doesNotMatch(rendered, /Peer frame button|closed fixture input/);
+  assert.match(rendered, /Peer frame button/, 'the share covers a frame from another site');
+  assert.doesNotMatch(rendered, /closed fixture input/);
   assert.doesNotMatch(rendered, /example-secret/);
   // Open a second trusted panel port so the full Chrome controller can be exercised
   // through the same message boundary used by the sidebar.
@@ -538,12 +539,8 @@ try {
   assert.equal((await run('browser_dialog', { action: 'stop' })).result.watching, false);
   await page("document.querySelector('button').onclick = () => { document.querySelector('output').textContent = 'Saved'; }; true");
 
-  const unshared = (await request('state')).result.embeds.find((entry) => entry.origin === peer);
-  assert.ok(unshared && !unshared.shared);
-  assert.match((await run('browser_find', { frameId: unshared.frameId, query: 'Peer frame text' })).error, /access was released/);
-  await panel("document.querySelector('#embedded-frames').open = true; document.querySelector('#embedded-frame-actions button').click()", true);
-  await retry(async () => (await request('state')).result.embeds.some((entry) => entry.origin === peer && entry.shared), 'embedded frame grant');
-  const embedded = (await run('browser_snapshot')).result.frames.find((frame) => frame.frameId === unshared.frameId);
+  const embedded = await retry(async () =>
+    (await run('browser_snapshot')).result.frames.find((frame) => frame.url.startsWith(peer)), 'embedded frame in the snapshot');
   const peerRef = embedded.elements.find(({ label }) => label === 'Peer frame button').ref;
   const scopedText = (await run('browser_find', { frameId: embedded.frameId, query: 'Peer frame text' })).result;
   assert.ok(scopedText.matches.length);
@@ -555,9 +552,8 @@ try {
   await assert.rejects(toolResult(run('browser_click', { ref: peerRef })), /hidden or transformed/);
   await page("document.querySelector('#peer-frame').style.opacity = ''; true");
   await page(`document.querySelector('#peer-frame').src = ${JSON.stringify(peer + '/replacement')}; true`);
-  await retry(async () => (await request('state')).result.embeds.some((entry) => entry.origin === peer
-    && entry.documentId !== unshared.documentId && !entry.shared), 'new frame has no inherited grant');
-  assert.match((await run('browser_element', { ref: peerRef })).error, /Stale|reference|released/);
+  await retry(async () => (await run('browser_find', { query: 'Replacement peer page' })).result?.matches.length, 'replacement frame is readable');
+  assert.match((await run('browser_element', { ref: peerRef })).error, /Stale/);
 
   const diagnostic = run('browser_diagnostics', { durationMs: 2200 });
   await page(`(() => {

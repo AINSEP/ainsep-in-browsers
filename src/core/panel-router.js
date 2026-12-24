@@ -7,8 +7,7 @@ async function state(
 ) {
   const active = await deadline(browser.activeTab(windowId), 'The browser did not return the active tab.');
   const url = webUrl(active?.url);
-  const [embeds, workflowState, companionProfile, tasks, hasSiteAccess] = await Promise.all([
-    active ? deadline(controller.embeddedFrames(active.id), 'Embedded frames did not respond.').catch(() => []) : [],
+  const [workflowState, companionProfile, tasks, hasSiteAccess] = await Promise.all([
     deadline(workflows.state(), 'Workflow storage did not respond.').catch(() => undefined),
     native.profile().catch(() => undefined),
     taskHistory && deadline(taskHistory.list(), 'Task history did not respond.').catch(() => []),
@@ -18,7 +17,6 @@ async function state(
   return {
     ...state,
     running: runningCounts({ workflows, visual, tasks: sidebarTasks }, state.agents),
-    embeds,
     nativeStatus: native.status,
     nativeEnabled: native.enabled,
     companionProfile,
@@ -83,16 +81,8 @@ const commands = {
     return tasks.clear(windowId);
   },
   cancel: ({ callId }, { calls }) => calls.get(callId)?.abort(),
-  share: async (request, { controller, panel, panelDocumentId }) => {
-    await controller.share({ ...request, panel, owner: request.owner || panel, panelDocumentId });
-  },
-  'share-embedded': async (request, { browser, controller, panel, panelDocumentId }) => {
-    checkActiveTab(await browser.activeTab(request.windowId), request);
-    const { tabId, rootDocumentId, documentId, origin, enabled } = request;
-    await controller.shareEmbeddedFromPanel(
-      { tabId, rootDocumentId, documentId, origin, enabled: enabled === true },
-      { owner: panel, documentId: panelDocumentId },
-    );
+  share: async (request, { controller, panel }) => {
+    await controller.share({ ...request, panel, owner: request.owner || panel });
   },
   attachments: async ({ tabId, origin, files }, { controller }) => {
     await controller.attachFiles(tabId, origin, files);
@@ -225,7 +215,7 @@ export function bindPanelConnections(events, services) {
     timers: { setTimeout, clearTimeout } = {},
   } = services;
   const deadline = (promise, message) => withBrowserDeadline(promise, message, { setTimeout, clearTimeout });
-  events.onPanelConnect((port, panelDocumentId) => {
+  events.onPanelConnect((port) => {
     const panel = `panel:${newId()}`;
     const abort = new AbortController();
     const calls = new Map();
@@ -235,7 +225,7 @@ export function bindPanelConnections(events, services) {
       port.disconnect();
       return;
     }
-    const context = { ...services, panelOwners, deadline, panel, panelDocumentId, calls, signal: abort.signal };
+    const context = { ...services, panelOwners, deadline, panel, calls, signal: abort.signal };
     registerOwner(panelOwners, panel);
     panels.add(port);
     port.onClose(() => {

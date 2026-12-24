@@ -133,16 +133,16 @@ test('a stalled frame does not hold up the answer, and a timeout lists it', asyn
 test('an explicit main frame or reference reads one document', async (t) => {
   const { browser, call } = await controllerFixture(t);
   await call('browser_snapshot');
-  const operations = answer(browser, { root: miss });
+  const operations = answer(browser, { root: miss, child: miss });
   assert.deepEqual(await call('browser_verify', { query, frameId: 0, condition: 'text_absent' }), {
     tabId,
     condition: 'text_absent',
     conditionMet: true,
   });
   assert.equal((await call('browser_wait', { ref, until: 'absent' })).conditionMet, true);
+  assert.equal((await call('browser_wait', { ref: childRef, until: 'absent' })).conditionMet, true);
   assert.deepEqual(
     operations.map(({ documentId }) => documentId),
-    ['root', 'root'],
+    ['root', 'root', 'child'],
   );
-  await assert.rejects(call('browser_wait', { ref: childRef }), /Stale/);
 });
