@@ -9,6 +9,7 @@ import { clickNavigation, sidebarAgentChat } from './sidebar-agent-chat.mjs';
 import { cancelledScript } from './cancelled-script.mjs';
 import { batchAndFormDeadlines } from './batch-and-form-deadlines.mjs';
 import { closedShadowRoot } from './closed-shadow-root.mjs';
+import { customPickers } from './custom-pickers.mjs';
 import { dialogsAndLeases } from './dialogs-and-leases.mjs';
 import { firefoxNativeReconnect } from './firefox-native-reconnect.mjs';
 import { foreignExtensionFrame } from './foreign-extension-frame.mjs';
@@ -79,6 +80,7 @@ export const scenarios = [
   firefoxNativeReconnect,
   closedShadowRoot,
   partlyCoveredControls,
+  customPickers,
   staleElementIdentity,
   coverageFiles,
   coverageInput,

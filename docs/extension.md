@@ -47,7 +47,7 @@ Sharing a tab covers the frames embedded in it, including payment, sign-in and s
 | `browser_check` | Set a checkbox or switch state |
 | `browser_scroll` | Scroll a viewport or the region around a referenced element |
 | `browser_history` | Reload or traverse browser history, including across origins. Use `{ "action": "list_tasks" }` to list saved sidebar tasks |
-| `browser_select` | Select a dropdown option by `label`, or the complete set for a multiple-choice list with `labels`, which takes option labels or values. The receipt lists the options that are `selected` after the page's input and change events. An empty set clears the list |
+| `browser_select` | Select a dropdown option by `label`, a day by `date` (YYYY-MM-DD), or the complete set for a native multiple-choice list with `labels`, which takes option labels or values. In a scripted dropdown or search field, the tool opens the control, searches or scrolls its list and chooses the option. In a scripted calendar it goes to the month and chooses the day. The receipt says whether the control shows the choice, and lists `options` when no single option matches. For native lists it lists the options that are `selected` after the page's input and change events. An empty set clears the list |
 | `browser_fill_form` | Preflight and update referenced fields in order. A select field takes `label` or `labels` as `browser_select` does |
 | `browser_form_fill` | Set fields by ref or exact label, with per-field receipts for text, textarea, select, radio, checkbox, contenteditable, date, and range. An array sets the complete selection of a multiple-choice list |
 | `browser_list_attachments` | List file IDs chosen by the user for the current tab |

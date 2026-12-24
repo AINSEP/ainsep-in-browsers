@@ -49,7 +49,7 @@
   },
   {
     "tool": "browser_select",
-    "ui": "Open the dropdown on the page and select the option by its displayed label. In a multiple-choice list, hold Command or Control to select several options."
+    "ui": "Open the dropdown on the page and select the option by its displayed label, or open the calendar and select the day. In a multiple-choice list, hold Command or Control to select several options."
   },
   {
     "tool": "browser_fill_form",
