@@ -4,6 +4,8 @@ import { createReader, readValue, skipImage } from './syntax.js';
 const identity = [1, 0, 0, 1, 0, 0];
 // A form can contain itself in a damaged file. Real files nest only a few levels.
 const deepest = 12;
+/** Stands for characters whose text the file does not tell. */
+export const unknownMark = '\ufffd';
 
 /**
  * Combines two matrices. Each holds six numbers: two for each axis and two for the position.
@@ -33,6 +35,7 @@ export async function readPieces(file, source, resources) {
 async function run(context, { source, resources, matrix }) {
   const drawing = {
     pieces: context.pieces,
+    work: context.file.work,
     // Text settings belong to the graphics state, so q and Q save and restore them with the matrix.
     state: { matrix, size: 0, character: 0, word: 0, stretch: 1, leading: 0, rise: 0 },
     saved: [],
@@ -52,6 +55,7 @@ async function run(context, { source, resources, matrix }) {
   let operands = [];
   for (let value = readValue(reader); value !== undefined; value = readValue(reader)) {
     if (value.op) {
+      drawing.work.check();
       operators[value.op]?.(drawing, operands);
       await loading[value.op]?.(operands);
       operands = [];
@@ -86,12 +90,19 @@ function advance(drawing, distance) {
 }
 
 function show(drawing, value) {
-  const { state, pieces } = drawing;
-  if (!state.font || value?.bytes === undefined) return;
+  const { state, pieces, work } = drawing;
+  if (value?.bytes === undefined) return;
+  if (!state.font) {
+    work.problems.add('characters');
+    return;
+  }
   const start = place(drawing);
   let text = '';
   for (const glyph of state.font.read(value.bytes)) {
-    text += glyph.text ?? '';
+    if (glyph.text === undefined) work.problems.add('characters');
+    const shown = glyph.text ?? unknownMark;
+    work.spend(shown.length);
+    text += shown;
     advance(drawing, glyph.width * state.size + state.character + (glyph.space ? state.word : 0));
   }
   if (text) pieces.push({ text, ...start, end: place(drawing).start });

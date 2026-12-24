@@ -16,8 +16,11 @@ const patterns = {
 // A backslash in a string starts one of these, an octal character code, or a line break that does not count.
 const escapes = { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f' };
 
-/** A reader is the source and the position of the next value. */
-export const createReader = (source, at = 0) => ({ source, at });
+// A damaged file can open brackets without end. Real files nest only a few levels.
+const deepest = 50;
+
+/** A reader is the source, the position of the next value and the number of open brackets around it. */
+export const createReader = (source, at = 0) => ({ source, at, depth: 0 });
 
 function take(reader, name) {
   const pattern = patterns[name];
@@ -42,8 +45,10 @@ export function skipImage(reader) {
 export function readValue(reader) {
   take(reader, 'space');
   if (reader.at >= reader.source.length) return undefined;
-  if (takeText(reader, '<<')) return dictionary(readList(reader, '>>'));
-  if (takeText(reader, '[')) return readList(reader, ']');
+  if (reader.depth < deepest) {
+    if (takeText(reader, '<<')) return dictionary(readList(reader, '>>'));
+    if (takeText(reader, '[')) return readList(reader, ']');
+  }
   if (takeText(reader, '(')) return { bytes: readLiteral(reader) };
   return readSimple(reader);
 }
@@ -63,9 +68,11 @@ function readSimple(reader) {
 
 function readList(reader, end) {
   const values = [];
+  reader.depth++;
   for (let value = readValue(reader); value !== undefined && value.op !== end; value = readValue(reader)) {
     values.push(value);
   }
+  reader.depth--;
   return values;
 }
 

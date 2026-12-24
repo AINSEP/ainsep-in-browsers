@@ -132,11 +132,13 @@ const accents = {
   dotaccent: '\u0307',
 };
 
-/** Returns the text of a glyph name such as '/eacute', or an empty string for an unknown one. */
+/** Returns the text of a glyph name such as '/eacute', or undefined for an unknown one. */
 export function glyphText(name) {
+  if (name === '/.notdef') return ''; // This name stands for no character.
   // A period starts a variant of the same character, and an underscore joins characters.
   const [base] = name.slice(1).split('.');
-  return base.split('_').map(partText).join('');
+  const parts = base.split('_').map(partText);
+  return parts.includes(undefined) ? undefined : parts.join('');
 }
 
 function partText(part) {
@@ -148,9 +150,9 @@ function partText(part) {
 
 function accented(part) {
   const accent = accents[part.slice(1)];
-  return accent ? `${part[0]}${accent}`.normalize('NFC') : '';
+  return accent ? `${part[0]}${accent}`.normalize('NFC') : undefined;
 }
 
 function unicodeText(code) {
-  return code <= 0x10ffff ? String.fromCodePoint(code) : ''; // Unicode ends at this number.
+  return code <= 0x10ffff ? String.fromCodePoint(code) : undefined; // Unicode ends at this number.
 }

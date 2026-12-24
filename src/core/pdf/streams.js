@@ -9,36 +9,43 @@ export function byteString(bytes) {
 }
 
 const filters = {
-  '/FlateDecode': inflate,
+  '/FlateDecode': unpack,
   '/ASCII85Decode': ascii85,
   '/ASCIIHexDecode': (data) => hexBytes(data.split('>')[0]),
 };
 
-/** Undoes the filters of a stream. Returns an empty string for a filter that is not supported, such as one for images. */
-export async function decodeStream(data, names) {
+/**
+ * Undoes the filters of a stream. A filter that is not supported, such as one for images, gives an empty string.
+ * @param {string} data
+ * @param {any[]} names
+ * @param {ReturnType<typeof import('./work.js').createWork>} work
+ */
+export async function decodeStream(data, names, work) {
   let text = data;
   for (const name of names) {
-    if (!filters[name]) return '';
-    text = await filters[name](text);
+    if (!filters[name]) {
+      work.problems.add('format');
+      return '';
+    }
+    text = await filters[name](text, work);
   }
   return text;
 }
 
-async function inflate(data) {
-  const unpacked = new Blob([Uint8Array.from(data, (character) => character.charCodeAt(0))])
-    .stream()
-    .pipeThrough(new DecompressionStream('deflate'));
+async function unpack(data, work) {
+  const bytes = Uint8Array.from(data, (character) => character.charCodeAt(0));
   let text = '';
   try {
-    for await (const chunk of chunks(unpacked.getReader())) text += byteString(chunk);
+    for await (const piece of work.inflate(bytes)) {
+      work.spend(piece.length);
+      text += byteString(piece);
+    }
   } catch {
+    work.check();
     // The data is damaged or cut short. Keep the part that was unpacked before that.
+    work.problems.add('damaged');
   }
   return text;
-}
-
-async function* chunks(reader) {
-  for (let part = await reader.read(); !part.done; part = await reader.read()) yield part.value;
 }
 
 function ascii85(data) {

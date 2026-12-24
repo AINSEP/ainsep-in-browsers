@@ -18,22 +18,30 @@ const standardCodes = {
   0xba: '”',
 };
 
-/** Prepares a font. Its `read` splits a PDF string into characters with their text, width and code. */
+// Only these encodings of composite fonts use two bytes for every character. Others mix lengths.
+const twoByteEncoding = /^\/(?:Identity|Uni\w+-UCS2)-[HV]$/;
+
+/** Prepares a font. Its `read` splits a PDF string into characters. Their text is undefined if the file does not tell it. */
 export async function openFont(file, font) {
   const composite = file.get(font, '/Subtype') === '/Type0';
-  const map = readUnicodeMap(await file.content(font?.get('/ToUnicode')));
-  const text = composite ? (code) => map.texts.get(code) : simpleText(file, font, map.texts);
+  const texts = readUnicodeMap(await file.content(font?.get('/ToUnicode')), file.work);
+  const text = composite ? compositeText(file, font, texts) : simpleText(file, font, texts);
   const width = composite ? compositeWidth(file, font) : simpleWidth(file, font);
   const scale = file.list(font?.get('/FontMatrix'))[0] ?? usualScale;
-  // Composite fonts nearly always use two bytes for a character, and the map says so when they do not.
-  const size = composite ? (map.size ?? 2) : 1;
+  const size = composite ? 2 : 1; // Bytes for each character.
   function* read(bytes) {
     for (let at = 0; at < bytes.length; at += size) {
       const code = codeOf(bytes.slice(at, at + size));
-      yield { code, text: text(code), width: width(code) * scale, space: size === 1 && code === 32 }; // 32 is the space.
+      yield { text: knownText(text(code)), width: width(code) * scale, space: size === 1 && code === 32 }; // 32 is the space.
     }
   }
   return { read };
+}
+
+// Some files map a character to a control code, a private code or a replacement mark, which all say nothing about it.
+function knownText(text) {
+  const plain = text?.replace(/[\t\n\r]/g, ' '); // White space inside a line of text is a space.
+  return plain === undefined || /[\p{Cc}\p{Co}\p{Cs}\ufffd]/u.test(plain) ? undefined : plain; // The categories of such codes.
 }
 
 function codeOf(bytes) {
@@ -43,39 +51,40 @@ function codeOf(bytes) {
 }
 
 // The map lists which text each character code stands for.
-function readUnicodeMap(source) {
+function readUnicodeMap(source, work) {
   const texts = new Map();
-  let size;
   const reader = createReader(source);
   let operands = [];
   const sections = {
-    endcodespacerange: () => {
-      size = operands[0]?.bytes?.length;
-    },
     endbfchar: () => {
-      for (let at = 0; at + 1 < operands.length; at += 2) texts.set(code(operands[at]), wideText(operands[at + 1]));
+      for (let at = 0; at + 1 < operands.length; at += 2) texts.set(codeIn(operands[at]), wideText(operands[at + 1]));
     },
     endbfrange: () => {
-      for (let at = 0; at + 2 < operands.length; at += 3) addRange(texts, operands.slice(at, at + 3)); // First, last, text.
+      for (let at = 0; at + 2 < operands.length; at += 3) {
+        work.check();
+        addRange(texts, operands.slice(at, at + 3)); // First, last, text.
+      }
     },
   };
   for (let value = readValue(reader); value !== undefined; value = readValue(reader)) {
     if (value.op) {
+      work.check();
       sections[value.op]?.();
       operands = [];
     } else {
       operands.push(value);
     }
   }
-  return { texts, size };
+  return texts;
 }
 
-const code = (value) => codeOf(value.bytes ?? '');
+const codeIn = (value) => codeOf(value.bytes ?? '');
 
 // The text is UTF-16 with the high byte first.
 function wideText(value) {
   const { bytes = '' } = value;
-  const units = bytes.match(/[^]{2}/g) ?? []; // Two bytes make one unit.
+  // Two bytes make one unit. One character stands for a few of them, so a longer text is damaged.
+  const units = bytes.slice(0, 100).match(/[^]{2}/g) ?? [];
   return String.fromCharCode(...units.map(codeOf));
 }
 
@@ -84,9 +93,9 @@ function wideText(value) {
  * @param {any[]} range
  */
 function addRange(texts, [first, last, target]) {
-  const start = code(first);
+  const start = codeIn(first);
   // A damaged range could name billions of codes, while a real one stays within two bytes.
-  const count = Math.min(code(last) - start, 0xffff);
+  const count = Math.min(codeIn(last) - start, 0xffff);
   for (let index = 0; index <= count; index++) {
     texts.set(start + index, Array.isArray(target) ? wideText(target[index] ?? {}) : followingText(target, index));
   }
@@ -98,17 +107,33 @@ function followingText(target, index) {
   return text && text.slice(0, -1) + String.fromCharCode(text.charCodeAt(text.length - 1) + index);
 }
 
+const compositeText = (file, font, texts) =>
+  twoByteEncoding.test(file.get(font, '/Encoding')) ? (character) => texts.get(character) : () => undefined;
+
 function simpleText(file, font, texts) {
   const encoding = file.get(font, '/Encoding');
   const base = typeof encoding === 'string' ? encoding : file.get(encoding, '/BaseEncoding');
+  const named = hasOwnNames(file, font) ? new Map() : differences(file.list(file.get(encoding, '/Differences')));
+  const standard = hasOwnCodes(file, font, base) ? () => undefined : standardText(base);
+  return (character) =>
+    texts.get(character) ?? (named.has(character) ? glyphText(named.get(character)) : standard(character));
+}
+
+// A Type 3 font draws its characters itself and can give them any name.
+const hasOwnNames = (file, font) => file.get(font, '/Subtype') === '/Type3';
+
+// The codes of these fonts mean something only inside the font: symbols, or letters in an order of their own.
+function hasOwnCodes(file, font, base) {
+  if (!(font instanceof Map) || hasOwnNames(file, font)) return true;
+  if (base) return false;
+  const symbolic = file.get(file.get(font, '/FontDescriptor'), '/Flags') & 4; // The bit for a font with its own codes.
+  return Boolean(symbolic) || /Symbol|Dingbats/.test(file.get(font, '/BaseFont')); // Two standard fonts hold symbols.
+}
+
+function standardText(base) {
   const decoder = new TextDecoder(base === '/MacRomanEncoding' ? 'macintosh' : 'windows-1252');
   const special = base ? {} : standardCodes;
-  const names = differences(file.list(encoding instanceof Map ? encoding.get('/Differences') : undefined));
-  return (character) =>
-    texts.get(character) ??
-    (names.has(character)
-      ? glyphText(names.get(character))
-      : (special[character] ?? decoder.decode(Uint8Array.of(character))));
+  return (character) => special[character] ?? decoder.decode(Uint8Array.of(character));
 }
 
 // The list holds a code followed by the names of the characters from that code on.
@@ -134,7 +159,10 @@ function compositeWidth(file, font) {
   const usual = file.get(descendant, '/DW') ?? 1000; // The PDF standard names this width when the font does not.
   const widths = new Map();
   const values = file.list(descendant?.get('/W'));
-  for (let at = 0; at < values.length;) at += addWidths(widths, values.slice(at, at + 3)); // At most three values belong together.
+  for (let at = 0; at < values.length;) {
+    file.work.check();
+    at += addWidths(widths, values.slice(at, at + 3)); // At most three values belong together.
+  }
   return (character) => widths.get(character) ?? usual;
 }
 
@@ -149,6 +177,8 @@ function addWidths(widths, [first, second, third]) {
     second.forEach((width, index) => widths.set(first + index, width));
     return 2;
   }
-  for (let character = first; character <= Math.min(second, 0xffff); character++) widths.set(character, third); // Two-byte codes end here.
+  // Two-byte codes end here, which bounds the range in a damaged file.
+  for (let character = Math.max(first, 0); character <= Math.min(second, 0xffff); character++)
+    widths.set(character, third);
   return 3; // This form has three values.
 }

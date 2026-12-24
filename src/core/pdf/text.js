@@ -1,37 +1,79 @@
-import { readPieces } from './content.js';
+import { readPieces, unknownMark } from './content.js';
 import { openPdf } from './file.js';
+import { createWork, PdfLimitError, pdfLimits } from './work.js';
 
 /**
- * Reads the text of a PDF file. The source holds one character per byte.
+ * Reads the text of a PDF file. The source holds one character per byte. A file that goes over a limit gives the pages
+ * before that. Each page names the problems that hide a part of its text.
  * @param {string} source
- * @returns {Promise<{ title: string, pages: string[] }>}
+ * @param {Parameters<typeof createWork>[0]} tools
  */
-export async function readPdfText(source) {
-  const file = await openPdf(source);
-  const pages = [];
-  for (const { page, resources } of findPages(file)) {
-    pages.push(joinPieces(await readPieces(file, await pageContent(file, page), resources)));
+export async function readPdfText(source, tools, limits = pdfLimits) {
+  const work = createWork(tools, limits);
+  const result = { title: '', total: 0, pages: [], problems: [], limit: undefined };
+  try {
+    const file = await openPdf(source, work);
+    result.title = documentText(file.get(file.info, '/Title')?.bytes ?? '');
+    const found = findPages(file);
+    result.total = found.length;
+    result.problems = takeProblems(work);
+    for (const page of found) {
+      if (result.pages.length === limits.pages) throw new PdfLimitError(`only ${limits.pages} pages are read`);
+      result.pages.push(await readPage(file, page));
+    }
+  } catch (error) {
+    if (!(error instanceof PdfLimitError)) throw error;
+    result.limit = error.message;
   }
-  return { title: documentText(file.get(file.info, '/Title')?.bytes ?? ''), pages };
+  return result;
+}
+
+function takeProblems({ problems }) {
+  const taken = [...problems];
+  problems.clear();
+  return taken;
+}
+
+async function readPage(file, { page, resources }) {
+  const { work } = file;
+  let text = '';
+  try {
+    text = joinPieces(await readPieces(file, await pageContent(file, page), resources));
+  } catch (error) {
+    if (error instanceof PdfLimitError) throw error;
+    work.check();
+    // A value of the wrong type can stop a page of a damaged file. The other pages can still be fine.
+    work.problems.add('damaged');
+  }
+  return { text, problems: takeProblems(work) };
 }
 
 function findPages(file) {
-  const pages = [];
-  const seen = new Set();
-
-  // Pages hang in a tree, and a branch can hold the resources for all pages below it.
-  function visit(node, inherited) {
-    if (!(node instanceof Map) || seen.has(node)) return;
-    seen.add(node);
-    const resources = file.get(node, '/Resources') ?? inherited;
-    if (node.has('/Kids')) for (const child of file.list(node.get('/Kids'))) visit(child, resources);
-    else pages.push({ page: node, resources });
-  }
-
-  visit(file.get(file.root, '/Pages'));
+  const pages = pagesBelow(file, file.get(file.root, '/Pages'));
   if (pages.length) return pages;
   // A damaged file can lack the tree. Its pages are then in the order of the file.
-  for (const value of file.all()) if (file.get(value, '/Type') === '/Page') visit(value);
+  return file
+    .all()
+    .filter((value) => file.get(value, '/Type') === '/Page')
+    .map((page) => ({ page, resources: file.get(page, '/Resources') }));
+}
+
+// Pages hang in a tree, and a branch can hold the resources for all pages below it.
+function pagesBelow(file, root) {
+  const pages = [];
+  const seen = new Set();
+  const waiting = [{ node: root, inherited: undefined }];
+  while (waiting.length) {
+    file.work.check();
+    const { node, inherited } = waiting.pop();
+    if (!(node instanceof Map) || seen.has(node)) continue;
+    seen.add(node);
+    const resources = file.get(node, '/Resources') ?? inherited;
+    // The last one added is the next one read, so add the children from the end.
+    if (node.has('/Kids'))
+      for (const child of file.list(node.get('/Kids')).reverse()) waiting.push({ node: child, inherited: resources });
+    else pages.push({ page: node, resources });
+  }
   return pages;
 }
 
@@ -49,16 +91,18 @@ function documentText(bytes) {
   return new TextDecoder(encoding).decode(Uint8Array.from(bytes, (character) => character.charCodeAt(0))).trim();
 }
 
+const marks = new RegExp(`${unknownMark}(?:\\s*${unknownMark})+`, 'g'); // Marks with only white space between them.
+
 function joinPieces(pieces) {
   const text = pieces.map((piece, index) => (index ? separator(pieces[index - 1], piece) : '') + piece.text).join('');
   return (
     text
-      // A lone surrogate or a control character would grow to a long escape in the reply.
-      .toWellFormed()
-      .replace(/[^\P{Cc}\t\n]/gu, '')
-      // Drop spaces around line breaks, and keep at most one empty line.
-      .replace(/[ \t]*\n[ \t]*/g, '\n')
+      // One space is enough between words, and none around line breaks. Keep at most one empty line.
+      .replace(/[ \t]+/g, ' ')
+      .replace(/ ?\n ?/g, '\n')
       .replace(/\n{3,}/g, '\n\n')
+      // One mark is enough for characters that follow each other.
+      .replace(marks, unknownMark)
       .trim()
   );
 }

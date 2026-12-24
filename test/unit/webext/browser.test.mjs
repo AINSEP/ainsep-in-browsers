@@ -76,3 +76,31 @@ test('agent glow updates are ordered per tab and tolerate a lost document', asyn
     ],
   );
 });
+
+test('the shared browser adapter reads the file of a tab with its sign-ins and stops after the size limit', async (t) => {
+  const { readFile } = createWebExtensionBrowser({});
+  const { signal } = new AbortController();
+  const parts = [Uint8Array.of(1, 2), Uint8Array.of(3), Uint8Array.of(4)];
+  const cancelled = t.mock.fn();
+  const answer = () =>
+    new Response(
+      new ReadableStream(
+        {
+          start: (controller) => parts.forEach((part) => controller.enqueue(part)),
+          cancel: cancelled,
+        },
+        { highWaterMark: 0 },
+      ),
+    );
+  const fetchFile = t.mock.method(globalThis, 'fetch', async () => answer());
+  assert.deepEqual(await readFile('https://site.test/file.pdf', { maxBytes: 2, signal }), Uint8Array.of(1, 2, 3));
+  assert.equal(cancelled.mock.callCount(), 1);
+  assert.deepEqual(fetchFile.mock.calls[0].arguments, [
+    'https://site.test/file.pdf',
+    { credentials: 'include', cache: 'force-cache', signal },
+  ]);
+  fetchFile.mock.mockImplementation(async () => new Response('whole'));
+  assert.deepEqual(await readFile('https://site.test/file.pdf', { maxBytes: 5 }), new TextEncoder().encode('whole'));
+  fetchFile.mock.mockImplementation(async () => new Response('', { status: 404 }));
+  await assert.rejects(readFile('https://site.test/file.pdf', { maxBytes: 5 }), /could not be fetched/);
+});

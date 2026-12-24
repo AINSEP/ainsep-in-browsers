@@ -1,3 +1,4 @@
+import { inflate } from './inflate.js';
 import { observeNetwork } from './network.js';
 import { createTabActions } from './tabs.js';
 import { operateOnDocument } from '../core/page/page.js';
@@ -69,10 +70,19 @@ async function resizeWindow(api, tabId, { width, height }) {
 }
 
 // The extension reads the file with the sign-ins of the browser, as the tab that shows it did.
-async function readFile(url, signal) {
+async function readFile(url, { maxBytes, signal }) {
   const response = await fetch(url, { credentials: 'include', cache: 'force-cache', signal });
   if (!response.ok) throw new Error('The file could not be fetched.');
-  return new Uint8Array(await response.arrayBuffer());
+  const reader = response.body.getReader();
+  const parts = [];
+  let size = 0;
+  for (let part = await reader.read(); !part.done; part = await reader.read()) {
+    parts.push(part.value);
+    size += part.value.length;
+    if (size > maxBytes) break;
+  }
+  await reader.cancel();
+  return new Uint8Array(await new Blob(parts).arrayBuffer());
 }
 
 function createGlowPort(api) {
@@ -127,6 +137,7 @@ export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames 
     pageText: (tabId, documentId, operation) =>
       injectDocument(api, tabId, { documentId, func: readPageText, operation }),
     readFile,
+    inflate,
     resizeWindow: (tabId, size) => resizeWindow(api, tabId, size),
   };
 }

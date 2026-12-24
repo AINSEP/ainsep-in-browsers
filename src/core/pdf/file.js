@@ -7,21 +7,27 @@ const encrypted = /\/Encrypt[\0\t\n\f\r ]*(?:\d+[\0\t\n\f\r ]+\d+[\0\t\n\f\r ]+R
  * Opens the objects of a PDF file.
  * It finds them by scanning the file instead of reading its index, which also works for a file with a damaged index.
  */
-export async function openPdf(source) {
+export async function openPdf(source, work) {
   if (encrypted.test(source)) throw new Error('This PDF is encrypted, so its text cannot be read.');
-  const objects = scanObjects(source);
-  const file = createFile(objects);
+  const objects = scanObjects(source, work);
+  const file = createFile(objects, work);
   for (const object of objects.values()) await unpack(file, objects, object);
-  // The end of the file names its main objects. Each edit appends a new end, so the last one counts.
-  const root = [...source.matchAll(/\/Root[\0\t\n\f\r ]+(\d+)/g)].at(-1);
-  const info = [...source.matchAll(/\/Info[\0\t\n\f\r ]+(\d+)/g)].at(-1);
-  return { ...file, root: file.resolve({ ref: Number(root?.[1]) }), info: file.resolve({ ref: Number(info?.[1]) }) };
+  return { ...file, root: file.resolve(lastValue(source, '/Root')), info: file.resolve(lastValue(source, '/Info')) };
 }
 
-function scanObjects(source) {
+// The end of the file names its main objects. Each edit appends a new end, so the last one counts.
+function lastValue(source, name) {
+  const at = source.lastIndexOf(name);
+  return at < 0 ? undefined : readValue(createReader(source, at + name.length));
+}
+
+function scanObjects(source, work) {
   const objects = new Map();
-  // An object starts with its number and generation. A later copy replaces an earlier one, because edits are appended.
-  for (const match of source.matchAll(/(\d+)[\0\t\n\f\r ]+\d+[\0\t\n\f\r ]+obj(?![a-z])/g)) {
+  // An object starts with its number and generation. The bounds keep a file full of digits from slowing the search.
+  const starts = /(?<!\d)(\d{1,10})[\0\t\n\f\r ]{1,9}\d{1,5}[\0\t\n\f\r ]{1,9}obj(?![a-z])/g;
+  // A later copy replaces an earlier one, because edits are appended.
+  for (const match of source.matchAll(starts)) {
+    work.check();
     const at = match.index;
     objects.set(Number(match[1]), { at, read: () => readObject(source, at + match[0].length) });
   }
@@ -36,7 +42,7 @@ function readObject(source, start) {
   return { dictionary: value, source, start: reader.at };
 }
 
-function createFile(objects) {
+function createFile(objects, work) {
   const values = new Map();
 
   /** Follows a reference to its object. A missing object counts as undefined, as the PDF standard asks. */
@@ -58,13 +64,18 @@ function createFile(objects) {
 
   /** Reads a stream. Returns an empty string if the value is no stream or uses an unsupported filter. */
   async function content(value) {
+    work.check();
     const stream = resolve(value);
     if (!stream?.dictionary) return '';
-    return decodeStream(streamData(stream, get(stream.dictionary, '/Length')), list(stream.dictionary.get('/Filter')));
+    const { dictionary } = stream;
+    // A predictor rearranges the data to pack it better. Text rarely uses one.
+    const rearranged = list(dictionary.get('/DecodeParms')).some((settings) => get(settings, '/Predictor') > 1);
+    const filters = rearranged ? ['/Predictor'] : list(dictionary.get('/Filter'));
+    return decodeStream(streamData(stream, get(dictionary, '/Length')), filters, work);
   }
 
   const all = () => [...objects.keys()].map((ref) => resolve({ ref }));
-  return { resolve, get, list, content, all };
+  return { work, resolve, get, list, content, all };
 }
 
 function streamData({ source, start }, length) {
