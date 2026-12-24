@@ -24,6 +24,9 @@ export function buttonRef(mcp, tabId) {
   return fixtureRef(mcp, tabId, fixtureButton);
 }
 
+export const notSharedMessage =
+  'This tab is not shared with your session. Call browser_request_tab with its tabId to use it.';
+
 export function assertToolError(result, message) {
   assert.equal(result.isError, true, `Expected an MCP tool error: ${message}`);
   assert.equal(result.content?.[0]?.text, message, 'Unexpected MCP tool error.');
