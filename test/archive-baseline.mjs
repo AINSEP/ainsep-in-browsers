@@ -125,6 +125,7 @@ const chromeChanges = {
   removals: new Set(['background.html', 'lib/extension-api.js']),
   // Added after the Phase 1 baseline: JavaScript, console and network tools, and ref-free keyboard and wheel input.
   additions: [
+    'platform/console-values.js',
     'platform/evaluate.js',
     'platform/file-chooser.js',
     'platform/page-log.js',

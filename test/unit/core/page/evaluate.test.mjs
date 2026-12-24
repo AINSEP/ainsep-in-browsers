@@ -24,14 +24,7 @@ test('values without a JSON form keep a description', async () => {
   });
   assert.deepEqual(await run('new Date(0)'), { type: 'object', subtype: 'date', description: String(new Date(0)) });
   assert.deepEqual(await run('/a+/g'), { type: 'object', subtype: 'regexp', description: '/a+/g' });
-  assert.deepEqual(await run('new Map([[1, 2]])'), { type: 'object', subtype: 'map', description: 'Map(1)' });
-  assert.deepEqual(await run('new Set([1, 2])'), { type: 'object', subtype: 'set', description: 'Set(2)' });
   assert.deepEqual(await run('new WeakMap()'), { type: 'object', subtype: 'weakmap', description: 'WeakMap' });
-  assert.deepEqual(await run('new Uint8Array(3)'), {
-    type: 'object',
-    subtype: 'typedarray',
-    description: 'Uint8Array(3)',
-  });
   assert.deepEqual(await run('({ nodeType: 1, nodeName: "DIV" })'), {
     type: 'object',
     subtype: 'node',
@@ -42,6 +35,21 @@ test('values without a JSON form keep a description', async () => {
   assert.match(error.description, /^TypeError: bad\n/);
   const bare = await run('Object.assign(new Error("plain"), { stack: "" })');
   assert.deepEqual(bare, { type: 'object', subtype: 'error', description: 'Error: plain' });
+});
+
+test('collections list their items beside a description', async () => {
+  for (const [script, subtype, description, value] of [
+    ['new Map([["a", { b: 1 }]])', 'map', 'Map(1)', '[["a",{"b":1}]]'],
+    ['new Set([1, "two"])', 'set', 'Set(2)', '[1,"two"]'],
+    ['new Uint8Array([1, 2, 255])', 'typedarray', 'Uint8Array(3)', '[1,2,255]'],
+    ['new Map()', 'map', 'Map(0)', '[]'],
+  ])
+    assert.deepEqual(await run(script), { type: 'object', subtype, description, value });
+  assert.deepEqual(await run('new BigInt64Array(1)'), {
+    type: 'object',
+    subtype: 'typedarray',
+    description: 'BigInt64Array(1)',
+  });
 });
 
 test('objects that cannot be copied as JSON are described by their constructor', async () => {
