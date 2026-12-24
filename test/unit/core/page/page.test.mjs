@@ -946,7 +946,7 @@ test('account and pin controls remain visible while credential fields stay manua
   }
 });
 
-function rect(left, top, right, bottom) {
+function rect([left, top, right, bottom]) {
   return { left, top, right, bottom, width: right - left, height: bottom - top };
 }
 
@@ -955,12 +955,12 @@ function layout(document, regions) {
   for (const [el, ...boxes] of regions) {
     el.getClientRects = () => boxes;
     el.getBoundingClientRect = () =>
-      rect(
+      rect([
         Math.min(...boxes.map(({ left }) => left)),
         Math.min(...boxes.map(({ top }) => top)),
         Math.max(...boxes.map(({ right }) => right)),
         Math.max(...boxes.map(({ bottom }) => bottom)),
-      );
+      ]);
   }
   document.elementFromPoint = (x, y) =>
     regions.find(([, ...boxes]) =>
@@ -983,9 +983,9 @@ test('a control stays reachable when a widget covers its center or its text wrap
   );
   const [wide, wrapped] = snapshot().elements;
   layout(document, [
-    [get('widget'), rect(30, 0, 60, 20)],
-    [get('wide'), rect(0, 0, 90, 20)],
-    [get('wrapped'), rect(70, 40, 100, 50), rect(0, 50, 20, 60)],
+    [get('widget'), rect([30, 0, 60, 20])],
+    [get('wide'), rect([0, 0, 90, 20])],
+    [get('wrapped'), rect([70, 40, 100, 50]), rect([0, 50, 20, 60])],
   ]);
   const point = (ref) => {
     const { signature } = run('pointer-inspect', { ref, action: 'click' });
@@ -1020,8 +1020,11 @@ test('a control behind its own label is operable, but not behind anything else',
     <label id="other" for="elsewhere">Other</label>`,
   );
   const choice = get('choice');
-  const { ref } = snapshot().elements.find(({ role }) => role === 'checkbox');
-  const act = actionsFor(run, ref);
+  // The snapshot records the checked state, so each change needs a fresh reference.
+  const act = (...args) => {
+    const { ref } = snapshot().elements.find(({ role }) => role === 'checkbox');
+    return actionsFor(run, ref)(...args);
+  };
   const cover = (id) => {
     document.elementFromPoint = () => get(id);
   };
@@ -1039,8 +1042,8 @@ test('a control behind its own label is operable, but not behind anything else',
   );
   // A visually hidden native control is often a clipped pixel away from the label that people press.
   layout(document, [
-    [get('own'), rect(20, 0, 80, 20)],
-    [choice, rect(0, 0, 1, 1)],
+    [get('own'), rect([20, 0, 80, 20])],
+    [choice, rect([0, 0, 1, 1])],
   ]);
   const hit = document.elementFromPoint;
   document.elementFromPoint = (x, y) => (x < 1 ? document.body : hit(x, y));
