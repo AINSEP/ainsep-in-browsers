@@ -49,7 +49,10 @@ async function findControls(session) {
   const pattern = await mcp.call('browser_find', { tabId, pattern: 'Log\\s+in' });
   assert.equal(pattern.matches.filter(({ ref }) => ref).length, 2);
   for (const heading of ['Billing', 'Shipping'])
-    assert.ok(pattern.matches.some(({ context }) => context.includes(heading)), heading);
+    assert.ok(
+      pattern.matches.some(({ context }) => context.includes(heading)),
+      heading,
+    );
   const framedPattern = await mcp.call('browser_find', { tabId, ref: framed.best.ref, pattern: 'Outside' });
   assert.ok(framedPattern.matches.some(({ name }) => name === 'Outside frame action'));
   const invalid = await mcp.callRaw('browser_find', { tabId, pattern: '(' });

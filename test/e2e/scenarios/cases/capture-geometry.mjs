@@ -118,8 +118,9 @@ async function checkFrameTreeBoxes(session) {
   const outline = await mcp.call('browser_read_page', { tabId });
   const frame = outline.frames?.find(({ url }) => url.endsWith('/local-frame'));
   assert.ok(frame, 'The fixture local frame is missing.');
-  const button = (await readBoxedNodes(mcp, tabId, { frameId: frame.frameId }))
-    .find(({ name }) => name === 'Local frame action');
+  const button = (await readBoxedNodes(mcp, tabId, { frameId: frame.frameId })).find(
+    ({ name }) => name === 'Local frame action',
+  );
   const expected = await page.evaluate(`(() => {
     const owner = document.querySelector('iframe[src="/local-frame"]');
     const own = owner.getBoundingClientRect();
