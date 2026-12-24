@@ -1,7 +1,10 @@
 import { acquireDebugger, bindDebuggerDetach } from './debugger-lease.js';
+import { userWasActive } from '../core/page/user-activation.js';
 import { webUrl } from '../core/urls.js';
 
 const lifetimeMs = 90_000;
+// A frozen page never answers, and leaving it must still work.
+const leavingCheckMs = 1000;
 const sensitive = /password|passcode|token|secret|api.key|credit.card|verification.code/i;
 
 function display(text) {
@@ -26,6 +29,7 @@ export function createDialogTracker(api, /** @type {DialogTrackerOptions} */ { o
     active.delete(tabId);
     clearTimer(watch.timer);
     watch.listeners.clear();
+    watch.end();
     onChange();
   }
 
@@ -47,14 +51,17 @@ export function createDialogTracker(api, /** @type {DialogTrackerOptions} */ { o
     let listener;
     const result = new Promise((resolve) => { listener = resolve; });
     watch.listeners.add(listener);
-    return { result, close: () => watch.listeners.delete(listener) };
+    return { result, ended: watch.ended, close: () => watch.listeners.delete(listener) };
   }
 
   bindDebuggerDetach(api);
   bindDialogEvents(api, { active, onChange, newId });
 
+  const watch = (scope) => watchDialog(api, { active, onChange, forget, stop, setTimer }, scope);
+
   return {
-    watch: (scope) => watchDialog(api, { active, onChange, forget, stop, setTimer }, scope),
+    watch,
+    watchLeaving: (scope) => watchLeaving(api, { watch, setTimer, clearTimer }, scope),
     stop, observed, opening,
     respond: (tabId, id, /** @type {{accept?: boolean, input?: string}} */ { accept, input } = {}) =>
       respond({ active, onChange }, { tabId, id, accept, input }),
@@ -110,6 +117,35 @@ async function respond({ active, onChange }, { tabId, id, accept, input }) {
   return { dispatched: true, type: dialog.type, accepted: accept };
 }
 
+// Chrome shows a leave prompt only on a page that the user or native input has touched. The debugger can answer the prompt
+// only if it was attached before the prompt opened.
+async function watchLeaving(api, { watch, setTimer, clearTimer }, scope) {
+  const abort = new AbortController();
+  const { promise: expired, reject } = Promise.withResolvers();
+  const timer = setTimer(() => {
+    const failure = new Error('The page did not answer before it was left.');
+    abort.abort(failure);
+    reject(failure);
+  }, leavingCheckMs);
+  const signal = AbortSignal.any([scope.pageSignal, abort.signal]);
+  const start = async () => {
+    if (await wasUsed(api, scope)) await watch({ ...scope, signal });
+  };
+  try {
+    await Promise.race([start(), expired]);
+  } finally {
+    clearTimer(timer);
+  }
+}
+
+async function wasUsed(api, { tabId, documentId }) {
+  const [entry] = await api.scripting.executeScript({
+    target: { tabId, documentIds: [documentId] },
+    func: userWasActive,
+  });
+  return entry.result;
+}
+
 async function watchDialog(api, { active, onChange, forget, stop, setTimer }, { tabId, origin, check, signal }) {
   if (active.has(tabId)) return { watching: true };
   await check();
@@ -117,7 +153,8 @@ async function watchDialog(api, { active, onChange, forget, stop, setTimer }, { 
   if (active.has(tabId)) return { watching: true };
   const abort = new AbortController();
   const lifetime = signal ? AbortSignal.any([signal, abort.signal]) : abort.signal;
-  const state = { origin, abort, listeners: new Set() };
+  const { promise: ended, resolve: end } = Promise.withResolvers();
+  const state = { origin, abort, ended, end, listeners: new Set() };
   active.set(tabId, state);
   try {
     const lease = await acquireDebugger(api, {
@@ -133,11 +170,19 @@ async function watchDialog(api, { active, onChange, forget, stop, setTimer }, { 
     state.enabling = true;
     await lease.send('Page.enable');
     lease.check();
-    state.timer = setTimer(() => { void stop(tabId, state); }, lifetimeMs);
+    expireWatch(state, { setTimer, stop: () => stop(tabId, state) });
     onChange();
     return { watching: true, expiresInMs: lifetimeMs };
   } catch (error) {
     await stop(tabId, state);
     throw error;
   }
+}
+
+// Nothing can answer an open dialog once its watch ends, so the watch outlasts the dialog.
+function expireWatch(state, { setTimer, stop }) {
+  state.timer = setTimer(() => {
+    if (state.dialog) expireWatch(state, { setTimer, stop });
+    else void stop();
+  }, lifetimeMs);
 }

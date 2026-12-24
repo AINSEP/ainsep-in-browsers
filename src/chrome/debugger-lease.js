@@ -2,6 +2,14 @@ const sessionsByApi = new WeakMap();
 const detachBound = new WeakSet();
 const busyMessage = 'Finish the current Chrome debugger activity on this tab first.';
 const endedMessage = 'The Chrome debugger session ended.';
+// Chrome refuses every debugger call, including detach, while the page holds a frame of another extension.
+const foreignFrame = /chrome-extension:\/\/ URL of different extension/;
+const foreignFrameMessage =
+  'Another extension has a frame in this page, so Chrome blocks the debugger on this tab. ' +
+  'Close that extension’s menu or panel in the page, or turn the extension off for this site, then retry. ' +
+  'Snapshots and clicks by ref still work.';
+// Chrome keeps one attachment for each extension, so this one is ours. DevTools does not cause it.
+const leftoverAttachment = /^Another debugger is already attached/;
 // Longer than the 500 ms cleanup limit, so a cancelled operation can still report what Chrome received.
 const cancelledReplyMs = 1000;
 
@@ -11,6 +19,25 @@ export function bindDebuggerDetach(api) {
     if (!sessionId) sessionsByApi.get(api)?.get(tabId)?.end();
   });
   detachBound.add(api);
+}
+
+async function explained(reply) {
+  try {
+    return await reply;
+  } catch (error) {
+    throw foreignFrame.test(error?.message) ? new Error(foreignFrameMessage, { cause: error }) : error;
+  }
+}
+
+async function attach(api, target) {
+  try {
+    await api.debugger.attach(target, '1.3');
+  } catch (error) {
+    if (!leftoverAttachment.test(error?.message)) throw error;
+    // Chrome refused an earlier detach, so the tab still holds an attachment that no session owns.
+    await api.debugger.detach(target);
+    await api.debugger.attach(target, '1.3');
+  }
 }
 
 function createSession(api, sessions, tabId) {
@@ -37,7 +64,7 @@ function createSession(api, sessions, tabId) {
       await session.ready;
       if (!session.ended) await api.debugger.detach(target);
     } catch {
-      // The attach may have failed or Chrome may already have detached.
+      // The attach may have failed or Chrome may already have detached. If Chrome refused, the next attach recovers.
     } finally {
       end();
       forget();
@@ -46,7 +73,7 @@ function createSession(api, sessions, tabId) {
   sessions.set(tabId, session);
   if (standalone) api.debugger.onDetach?.addListener(onDetach);
   session.ready = Promise.resolve()
-    .then(() => api.debugger.attach(target, '1.3'))
+    .then(() => explained(attach(api, target)))
     .catch((error) => {
       end();
       throw error;
@@ -119,7 +146,7 @@ function createLease(api, session, { kind, signal, cleanup, onClose }) {
   }
   function send(method, params, sessionId = undefined) {
     check();
-    return api.debugger.sendCommand(sessionId ? { ...target, sessionId } : target, method, params);
+    return explained(api.debugger.sendCommand(sessionId ? { ...target, sessionId } : target, method, params));
   }
   async function open() {
     try {
