@@ -385,7 +385,8 @@ textarea {
 #connect {
   margin-inline-start: auto;
 }
-#companion-install-command {
+/* Give the command its own line. Beside the button, a longer profile name would move the button. */
+.companion > code {
   flex-basis: 100%;
   overflow-wrap: anywhere;
 }
