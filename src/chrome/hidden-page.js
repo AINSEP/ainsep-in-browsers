@@ -1,4 +1,7 @@
-import { pageHidden } from '../core/page/visibility.js';
+import { nextDrawing, pageHidden } from '../core/page/visibility.js';
+
+// An emulated page draws many times a second, so a longer wait means that it does not draw at all.
+const drawLimitMs = 500;
 
 async function isHidden(api, tabId) {
   try {
@@ -19,9 +22,19 @@ export function hiddenPageInput(api, tabId) {
     emulated = true;
     await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   }
+  // Chrome scrolls outside the page's own thread, and the page learns its new position at its next drawing. A page that
+  // stops drawing first keeps its old position.
+  async function settle() {
+    if (!emulated) return;
+    try {
+      await api.scripting.executeScript({ target: { tabId }, func: nextDrawing, args: [drawLimitMs] });
+    } catch {
+      // The scroll was sent, even if the page has gone since.
+    }
+  }
   // Detaching ends the emulation. Another lease can keep the debugger attached, so turn it off for that lease.
   function restore({ send, shared }) {
     return emulated && shared ? send('Emulation.setFocusEmulationEnabled', { enabled: false }) : undefined;
   }
-  return { prepare, restore };
+  return { prepare, settle, restore };
 }

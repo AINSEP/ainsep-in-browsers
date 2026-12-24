@@ -26,7 +26,13 @@ async function hiddenInput({ mcp, openFixture, panel, waitFor }, state) {
   );
   const scroll = await mcp.call('browser_mouse', { tabId, action: 'scroll', point, direction: 'down', pixels: 300 });
   assert.equal(scroll.dispatched, true);
-  await waitFor(() => page.evaluate('scrollY === 300'), `the ${state} page to scroll`);
+  let position;
+  await waitFor(async () => {
+    position = await page.evaluate('scrollY');
+    return position === 300;
+  }, `the ${state} page to scroll`).catch((error) => {
+    throw new Error(`The ${state} page stayed at ${position}.`, { cause: error });
+  });
   await waitFor(hidden, `the ${state} page to be hidden again after the input`);
 }
 

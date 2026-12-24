@@ -2,19 +2,24 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { acquireDebugger } from '../../../src/chrome/debugger-lease.js';
 import { createInteractionDriver } from '../../../src/chrome/interactions.js';
-import { pageHidden } from '../../../src/core/page/visibility.js';
+import { nextDrawing, pageHidden } from '../../../src/core/page/visibility.js';
 import { globals } from '../../fixtures/panel-dom.mjs';
 
 const tabId = 7;
 const point = { x: 40, y: 30 };
 const focus = 'Emulation.setFocusEmulationEnabled';
 
-function fixture(readHidden) {
+function fixture(readHidden, draw = async () => {}) {
   const events = [];
   const api = {
     scripting: {
-      async executeScript({ target, func }) {
+      async executeScript({ target, func, args }) {
         assert.deepEqual(target, { tabId });
+        if (func === nextDrawing) {
+          assert.deepEqual(args, [500]);
+          events.push('drawn');
+          return draw();
+        }
         assert.equal(func, pageHidden);
         return readHidden();
       },
@@ -51,7 +56,7 @@ for (const [visibilityState, hidden] of [
 
 for (const [input, sent] of [
   ['hover', ['mouseMoved']],
-  ['scroll', ['mouseMoved', 'mouseWheel']],
+  ['scroll', ['mouseMoved', 'mouseWheel', 'drawn']],
 ]) {
   test(`a ${input} on a hidden page makes the page draw before any mouse input`, async () => {
     const { events, ...actions } = fixture(async () => [{ result: true }]);
@@ -67,6 +72,35 @@ for (const [input, sent] of [
     await log.close();
   });
 }
+
+test('a scroll is reported even if the page goes away before it draws', async () => {
+  const { events, scroll } = fixture(
+    async () => [{ result: true }],
+    async () => {
+      throw new Error('No tab with id: 7.');
+    },
+  );
+  assert.equal((await scroll()).dispatched, true);
+  assert.deepEqual(events, ['focus true', 'mouseMoved', 'mouseWheel', 'drawn', 'detach']);
+});
+
+test('the wait for a drawing ends when the page draws or at its limit', async (t) => {
+  const frames = [];
+  globals(t, { requestAnimationFrame: (draw) => frames.push(draw) });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const drawn = nextDrawing(500);
+  frames[0]();
+  await drawn;
+  const still = nextDrawing(500);
+  t.mock.timers.tick(500);
+  await still;
+});
+
+test('a scroll on a visible page does not wait for a drawing', async () => {
+  const { events, scroll } = fixture(async () => [{ result: false }]);
+  await scroll();
+  assert.deepEqual(events, ['mouseMoved', 'mouseWheel', 'detach']);
+});
 
 for (const [label, readHidden] of [
   ['is visible', async () => [{ result: false }]],

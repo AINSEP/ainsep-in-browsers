@@ -49,7 +49,9 @@ export async function wheel(api, { tabId, signal, check, point, direction, pixel
         session,
         async (send, sendApproved) => {
           await hiddenPage.prepare(send);
-          return dispatchWheel({ send, sendApproved }, { guard: guarded, point, delta });
+          const receipt = await dispatchWheel({ send, sendApproved }, { guard: guarded, point, delta });
+          await hiddenPage.settle();
+          return receipt;
         },
         { opening, input: 'pointer' },
       );
