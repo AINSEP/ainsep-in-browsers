@@ -2,6 +2,7 @@ import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/er
 import { safeUrl, webUrl } from '../urls.js';
 import { clickOutcome, watchActivation } from './click-downloads.js';
 import { ask } from './approvals.js';
+import { forgetLoadFailure } from './load-failures.js';
 import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
 import { getShared, record, release, tabChanged } from './sessions.js';
 import { shareLoadedTab, unsharedTabReceipt } from './sites.js';
@@ -202,6 +203,7 @@ export async function navigate(context, owner, { input: { tabId, url: destinatio
     throw new BrowserToolError('The page or session changed before navigation.', toolFailures.navigation);
   }
   tabChanged(context, tabId, { status: 'loading' });
+  forgetLoadFailure(context, tabId);
   await browser.navigate(tabId, next.href);
   record(context, `Navigation requested to ${next.origin}.`);
   if (next.origin === url.origin && !next.search && !next.hash)
@@ -256,6 +258,7 @@ export async function history(context, owner, { input: { tabId, direction }, sig
   await check();
   signal?.throwIfAborted();
   tabChanged(context, tabId, { status: 'loading' });
+  forgetLoadFailure(context, tabId);
   await browser[historyMethods[direction]](tabId);
   record(context, `History navigation requested on ${origin}.`);
   return { tabId, dispatched: true, observed: 'The browser accepted the navigation. Take a snapshot after it loads.' };

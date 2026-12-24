@@ -6,7 +6,7 @@ const field = { name: 'rows', kind: 'records', item: 'li', columns: [{ name: 'ti
 const still = { records: [], more: false, moved: false, hidden: false };
 
 // Plays back the page's answers to each step. The last answer repeats.
-async function collecting(t, { steps, omissions = [], clock = { time: 0 } }) {
+async function collecting(t, { steps, stop = () => ({ omissions: [] }), clock = { time: 0 } }) {
   const operations = [];
   const browser = {
     async runInPage(_id, documentId, operation) {
@@ -17,7 +17,7 @@ async function collecting(t, { steps, omissions = [], clock = { time: 0 } }) {
       }
       operations.push([kind, documentId, operation]);
       if (kind === 'collect-start') return { ready: true };
-      if (kind === 'collect-stop') return { omissions };
+      if (kind === 'collect-stop') return stop();
       assert.equal(kind, 'collect-step');
       const step = steps.length > 1 ? steps.shift() : steps[0];
       return typeof step === 'function' ? step() : step;
@@ -40,7 +40,7 @@ test('a scrolled list is read until three rounds bring nothing new', async (t) =
     still,
   ];
   const omissions = [{ reason: 'hidden', count: 1 }];
-  const { collect, readFile, operations } = await collecting(t, { steps, omissions });
+  const { collect, readFile, operations } = await collecting(t, { steps, stop: () => ({ omissions }) });
   const { fileId, ...result } = await collect();
   const rows = [{ title: 'One' }, { title: 'Two' }];
   assert.deepEqual(result, {
@@ -78,7 +78,7 @@ test('a long list stops at its time, and the reply holds a part of what the file
     { ...missing, records: [0, 39] },
     { column: 'title', reason: 'type', text: 'x', records: [39] },
   ];
-  const { readFile, collect, operations } = await collecting(t, { steps: [step], omissions, clock });
+  const { readFile, collect, operations } = await collecting(t, { steps: [step], stop: () => ({ omissions }), clock });
   const result = await collect({ timeoutMs: 3000 });
   assert.equal(kinds(operations).filter((kind) => kind === 'step').length, 3);
   assert.deepEqual(result.scroll, { collected: 40, stopped: 'time' });
@@ -101,6 +101,9 @@ test('a failed or cancelled read restores the page and reports the first error',
         throw new Error('The list is gone.');
       },
     ],
+    stop() {
+      throw new Error('The page is gone too.');
+    },
   });
   await assert.rejects(failed.collect(), /The list is gone/);
   assert.deepEqual(kinds(failed.operations), ['start', 'step', 'stop']);

@@ -248,6 +248,9 @@ test('scroll, history, navigation and tab management decline without browser sid
   );
   await scroll;
   assert.equal(page.execute.mock.calls.at(-1).arguments[1], child.documentId, 'dispatch scroll in the approved frame');
+  const reveal = call('browser_scroll', { ref: childRef });
+  assert.equal((await approve()).description, 'Scroll to an element Fixture pane');
+  await reveal;
   assert.equal(tab.url, root.url, 'keep the original location');
 });
 

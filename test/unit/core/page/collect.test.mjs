@@ -46,7 +46,13 @@ function listPage(t, markup, { hidden = false } = {}) {
   t.after(() => window.close());
   const run = async (part, options) =>
     pageEntry(`collect-${part}`)({ kind: `collect-${part}`, origin, field, ...options });
-  return { document, run, waits, get: (id) => document.getElementById(id) };
+  const item = (title) => {
+    const element = document.createElement('li');
+    element.append(document.createElement('b'));
+    element.firstChild.textContent = title;
+    return element;
+  };
+  return { document, run, waits, item, get: (id) => document.getElementById(id) };
 }
 
 // Gives an element a scroll range. The callback stands for the site's own reaction to scrolling.
@@ -87,15 +93,14 @@ async function collect(run, options) {
 test('a list that keeps only its visible rows is read once from the top, and its position comes back', async (t) => {
   // Rows 7 and 8 are equal and stay two records, because the page shows them together.
   const titles = Array.from({ length: 40 }, (_, index) => (index === 8 ? 'Row 7' : `Row ${index}`));
-  const { run, get } = listPage(t, '<ul id="list" data-overflow="auto"></ul>');
+  const { document, run, get, item } = listPage(t, '<ul id="list" data-overflow="auto"></ul>');
   const list = get('list');
   const draw = (top) => {
     const first = Math.floor(top / rowHeight);
     // The header row has no title and stays on the page.
-    list.innerHTML = `<li>Orders</li>${titles
-      .slice(first, first + listHeight / rowHeight)
-      .map(row)
-      .join('')}`;
+    const header = document.createElement('li');
+    header.textContent = 'Orders';
+    list.replaceChildren(header, ...titles.slice(first, first + listHeight / rowHeight).map(item));
   };
   const area = scroller(list, { height: () => titles.length * rowHeight, position: 150, onScroll: draw });
   draw(area.top);
@@ -110,10 +115,10 @@ test('a list that keeps only its visible rows is read once from the top, and its
 });
 
 test('rows that arrive late at the end of the page are waited for', async (t) => {
-  const { document, run, get, waits } = listPage(t, `<main id="list">${row('One')}</main>`);
+  const { document, run, get, waits, item } = listPage(t, `<main id="list">${row('One')}</main>`);
   let height = 200;
   const load = () => {
-    get('list').insertAdjacentHTML('beforeend', row('Two'));
+    get('list').append(item('Two'));
     height = 300;
   };
   scroller(document.documentElement, { height: () => height });
@@ -134,12 +139,12 @@ test('rows that arrive late at the end of the page are waited for', async (t) =>
 });
 
 test('a new group of placeholders gets one wait before the next scroll', async (t) => {
-  const { run, get } = listPage(t, `<ul id="list" data-overflow="scroll">${row('')}${row('')}</ul>`);
+  const { run, get, item } = listPage(t, `<ul id="list" data-overflow="scroll">${row('')}${row('')}</ul>`);
   const list = get('list');
   const area = scroller(list, { height: () => 200 });
   await run('start');
   const waiting = run('step');
-  list.innerHTML = row('Desk') + row('');
+  list.replaceChildren(item('Desk'), item(''));
   assert.deepEqual(await waiting, { records: [], more: true, moved: false, hidden: false });
   assert.equal(area.top, 0, 'the list does not scroll past rows that are still loading');
   assert.deepEqual((await run('step')).records, [{ title: 'Desk' }]);
@@ -182,12 +187,13 @@ test('the viewport scrolls a page whose body takes over its overflow, unless the
 });
 
 test('a list that the page replaces is followed, and a missing one is an error', async (t) => {
-  const markup = `<ul id="list" data-overflow="auto">${row('Desk')}</ul>`;
-  const { document, run, get } = listPage(t, markup);
+  const { document, run, get } = listPage(t, `<ul id="list" data-overflow="auto">${row('Desk')}</ul>`);
   const within = { field: { ...field, within: 'ul' } };
   scroller(get('list'), { height: () => 200 });
   await run('start', within);
-  document.body.innerHTML = markup.replace('Desk', 'Lamp');
+  const replacement = get('list').cloneNode(true);
+  replacement.querySelector('b').textContent = 'Lamp';
+  get('list').replaceWith(replacement);
   const area = scroller(get('list'), { height: () => 200 });
   assert.deepEqual((await run('step', within)).records, [{ title: 'Lamp' }]);
   assert.equal(area.top, 80);
@@ -200,10 +206,10 @@ test('a list that the page replaces is followed, and a missing one is an error',
 });
 
 test('one step sends a moderate amount and continues without scrolling', async (t) => {
-  const { run, get } = listPage(t, '<ul id="list" data-overflow="auto"></ul>');
+  const { run, get, item } = listPage(t, '<ul id="list" data-overflow="auto"></ul>');
   // A title is cut at 2,000 characters, so 30 of them need two steps.
   const titles = Array.from({ length: 30 }, (_, index) => String(index).padEnd(2000, 'x'));
-  get('list').innerHTML = titles.map(row).join('');
+  get('list').replaceChildren(...titles.map(item));
   const area = scroller(get('list'), { height: () => 200 });
   await run('start');
   const first = await run('step');

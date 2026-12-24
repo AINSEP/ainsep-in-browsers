@@ -967,8 +967,16 @@ test('full-page masking rejects unstable layouts and changed finish geometry', (
   const { operate, viewport, observers } = capturePage(t, [node]);
   const phase = (phase) => operate('mask', { fullPage: { phase, id: 'unstable' } });
   viewport.offsetTop = 1;
-  assert.match(phase('start').error, /visible, unzoomed document/, 'rejects a shifted viewport');
+  const unsupported = /visible document without pinch zoom/;
+  assert.match(phase('start').error, unsupported, 'rejects a shifted viewport');
   viewport.offsetTop = 0;
+  viewport.width = 99;
+  assert.match(phase('start').error, unsupported, 'rejects a scrollbar that takes layout space');
+  viewport.width = 99.6;
+  assert.equal(phase('start').error, undefined, 'accepts the fractional viewport of a zoomed page');
+  phase('cancel');
+  observers.length = 0;
+  viewport.width = 100;
   document.fonts.status = 'loading';
   assert.match(phase('start').error, /running animations or loading fonts/, 'rejects loading fonts');
   document.fonts.status = 'loaded';
