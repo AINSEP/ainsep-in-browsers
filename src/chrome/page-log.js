@@ -1,6 +1,7 @@
 import { append, createActivity, maxEntries, readActivity, trackingResult } from '../core/activity-log.js';
 import { unavailableBody } from '../core/network-details.js';
 import { clip } from '../core/bounded-text.js';
+import { consoleText, copyLoggedObjects, settleCopies } from './console-values.js';
 import { acquireDebugger } from './debugger-lease.js';
 import { verifyDocument } from '../core/scoped-document.js';
 import { describeRequest, describeResponse, readResponseBody } from './network-details.js';
@@ -37,6 +38,7 @@ function createState(startedAt) {
     replayCutoff: -Infinity,
     detailed: false,
     childTargets: new Map(),
+    copies: new Set(),
   };
 }
 
@@ -48,16 +50,11 @@ function location(url, lineNumber) {
   };
 }
 
-function argumentText(argument) {
-  if (Object.hasOwn(argument, 'value')) return String(argument.value);
-  return argument.unserializableValue ?? argument.description ?? argument.type;
-}
-
 function consoleEntry(event) {
   const frame = event.stackTrace?.callFrames?.[0];
   return {
     level: consoleLevels.get(event.type) ?? 'other',
-    text: clip((event.args ?? []).map(argumentText).join(' '), maxTextLength),
+    text: clip(consoleText(event.args ?? []), maxTextLength),
     ...location(frame?.url, frame?.lineNumber),
     timestamp: event.timestamp,
   };
@@ -80,7 +77,17 @@ function recordConsole(state, contextId, entry) {
   const context = state.contexts.get(contextId);
   if (!context || !Number.isFinite(entry.timestamp) || entry.timestamp <= state.replayCutoff) return;
   state.latestConsole = Math.max(state.latestConsole, entry.timestamp);
-  append(state.console, { origin: context.origin, ...entry });
+  const recorded = { origin: context.origin, ...entry };
+  append(state.console, recorded);
+  return recorded;
+}
+
+function consoleCalled(state, event) {
+  const recorded = recordConsole(state, event.executionContextId, consoleEntry(event));
+  if (!recorded) return;
+  copyLoggedObjects({ copies: state.copies, send: state.lease.send }, event.args ?? [], (text) => {
+    recorded.text = clip(text, maxTextLength);
+  });
 }
 
 /**
@@ -172,7 +179,7 @@ const handlers = {
     state.contexts.clear();
     markReplay(state);
   },
-  'Runtime.consoleAPICalled': (state, event) => recordConsole(state, event.executionContextId, consoleEntry(event)),
+  'Runtime.consoleAPICalled': consoleCalled,
   'Runtime.exceptionThrown': exceptionThrown,
   'Runtime.exceptionRevoked': exceptionRevoked,
 };
@@ -324,8 +331,14 @@ async function startLog(api, logs, { target, now }) {
 }
 
 function readLog(state, query) {
-  // The tracker copies text as events arrive, so the remote console objects can be released on every read.
-  if (state) void releaseConsoleObjects(state.lease);
+  if (query.kind === 'console' && state?.copies.size)
+    return settleCopies(state.copies).then(() => readNow(state, query));
+  return readNow(state, query);
+}
+
+function readNow(state, query) {
+  // The tracker copies text as events arrive, so a read can release the console objects that no copy still needs.
+  if (state?.copies.size === 0) void releaseConsoleObjects(state.lease);
   if (query.detail && state && !state.detailsReady) {
     return enableNetworkDetails(state).then(() => readActivity(state, query));
   }

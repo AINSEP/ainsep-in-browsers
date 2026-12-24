@@ -40,14 +40,12 @@ function fixture(t, { recording = true, setup } = {}) {
       'call',
       'waitForTask',
       'share',
-      'shareEmbeddedFromPanel',
       'attachFiles',
       'stop',
       'release',
       'finishApproval',
       'resumeHandoff',
     ),
-    embeddedFrames: t.mock.fn(async () => ['embedded']),
     stateFor: t.mock.fn((owner, active) => ({ owner, active })),
   };
   const workflows = {
@@ -87,14 +85,13 @@ function fixture(t, { recording = true, setup } = {}) {
 }
 
 test('panel state includes the active tab and recovers independently from read failures', async (t) => {
-  const { port, controller, workflows, native, browser, visual } = fixture(t);
+  const { port, workflows, native, browser, visual } = fixture(t);
   assert.deepEqual(
     (await port.request('state', { windowId: 5 })).result,
     {
       owner: panel,
       active: tab,
       running: { tasks: 0, agents: 0, workflows: 0, recordings: 1 },
-      embeds: ['embedded'],
       nativeStatus: 'Disconnected',
       nativeEnabled: false,
       companionProfile: 'fixture',
@@ -105,7 +102,7 @@ test('panel state includes the active tab and recovers independently from read f
     'assemble all panel state',
   );
   assert.deepEqual(browser.activeTab.mock.calls[0].arguments, [5], 'read the panel window');
-  for (const fn of [controller.embeddedFrames, workflows.state, native.profile, browser.hasAccess]) {
+  for (const fn of [workflows.state, native.profile, browser.hasAccess]) {
     fn.mock.mockImplementation(async () => {
       throw new Error('unavailable');
     });
@@ -117,7 +114,6 @@ test('panel state includes the active tab and recovers independently from read f
       owner: panel,
       active: tab,
       running: { tasks: 0, agents: 0, workflows: 0, recordings: 0 },
-      embeds: [],
       nativeStatus: 'Disconnected',
       nativeEnabled: false,
       companionProfile: undefined,
@@ -130,11 +126,15 @@ test('panel state includes the active tab and recovers independently from read f
   browser.activeTab.mock.mockImplementation(async () => ({ ...tab, url: 'about:blank' }));
   assert.equal((await port.request('state')).result.hasSiteAccess, false, 'skip site permission on non-web tabs');
   browser.activeTab.mock.mockImplementation(async () => undefined);
-  assert.deepEqual((await port.request('state')).result.embeds, [], 'skip frame reads if there is no active tab');
+  assert.equal(
+    (await port.request('state')).result.hasSiteAccess,
+    false,
+    'report no site permission without an active tab',
+  );
 });
 
 test('panel commands forward ownership, active tab, and boolean choices', async (t) => {
-  const { port, controller, native, browser } = fixture(t);
+  const { port, controller, native } = fixture(t);
   const files = [{ name: 'fixture.txt' }];
   const details = { tabId: tab.id, origin: 'https://fixture.test' };
   const calls = [
@@ -142,14 +142,9 @@ test('panel commands forward ownership, active tab, and boolean choices', async 
       'share',
       { ...details, owner: 'agent' },
       controller.share,
-      [{ id: 1, type: 'share', ...details, owner: 'agent', panel, panelDocumentId: undefined }],
+      [{ id: 1, type: 'share', ...details, owner: 'agent', panel }],
     ],
-    [
-      'share',
-      details,
-      controller.share,
-      [{ id: 1, type: 'share', ...details, owner: panel, panel, panelDocumentId: undefined }],
-    ],
+    ['share', details, controller.share, [{ id: 1, type: 'share', ...details, owner: panel, panel }]],
     ['attachments', { ...details, files }, controller.attachFiles, [tab.id, details.origin, files]],
     ['release', { tabId: tab.id }, controller.release, [tab.id]],
     ['review', { approvalId: 'approval', allow: true }, controller.finishApproval, ['approval', true]],
@@ -169,26 +164,6 @@ test('panel commands forward ownership, active tab, and boolean choices', async 
       [expected],
     );
   }
-  for (const [offset, enabled] of [true, false].entries()) {
-    const id = calls.length + offset + 1;
-    const frame = { tabId: tab.id, rootDocumentId: 'root', documentId: 'child', origin: 'https://peer.test' };
-    const fields = { ...frame, windowId: 5, owner: 'spoofed', panelDocumentId: 'forged', enabled: enabled ? true : 1 };
-    assert.deepEqual(await port.request('share-embedded', fields), { id, result: undefined });
-    assert.deepEqual(
-      controller.shareEmbeddedFromPanel.mock.calls[offset].arguments,
-      [
-        { ...frame, enabled },
-        { owner: panel, documentId: undefined },
-      ],
-      'take authority from the connection and require explicit true to enable a grant',
-    );
-  }
-  assert.deepEqual(browser.activeTab.mock.calls.at(-1).arguments, [5], 'check the requested window');
-  assert.equal(
-    (await port.request('share-embedded', { tabId: 8 })).error,
-    'The active tab changed.',
-    'reject embedded grants for a different active tab',
-  );
   controller.resumeHandoff = undefined;
   assert.equal(
     (await port.request('resume-handoff', { tabId: tab.id })).error,

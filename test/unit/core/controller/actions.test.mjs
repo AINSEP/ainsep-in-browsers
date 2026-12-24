@@ -227,7 +227,7 @@ test('DOM actions preserve structured page failures and reject stale approvals',
 });
 
 test('scroll, history, navigation and tab management decline without browser side effects', async (t) => {
-  const { controller, browser, call, approve, child, root, tab } = await controllerFixture(t);
+  const { browser, call, approve, child, root, tab } = await controllerFixture(t);
   const page = actionPage(browser, t);
   const navigate = t.mock.fn();
   const reload = t.mock.fn();
@@ -253,8 +253,6 @@ test('scroll, history, navigation and tab management decline without browser sid
     'run only inspection probes for declined actions',
   );
 
-  const [frame] = await controller.embeddedFrames(tabId);
-  await controller.shareEmbedded({ ...frame, tabId, owner, enabled: true });
   await call('browser_snapshot');
   const scroll = call('browser_scroll', { direction: 'down', ref: childRef });
   assert.equal(

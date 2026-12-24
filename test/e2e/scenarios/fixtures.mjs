@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 
@@ -101,6 +102,15 @@ const richText = `<title>AINSEP rich text fixture</title>
       const { body } = new DOMParser().parseFromString(html, 'text/html');
       insert(html ? Array.from(body.children, (block) => block.innerHTML) : event.clipboardData.getData('text/plain').split('\\n'));
     });
+  </script>`;
+
+const crossSiteForm = `<title>AINSEP cross-site form fixture</title>
+  <h1>Cross-site form</h1><output id="saved"></output><iframe id="outside" title="Outside form"></iframe>
+  <script>
+    addEventListener('message', ({ data }) => { document.querySelector('#saved').textContent = data; });
+    const outside = new URL('/outside-form', location.href);
+    outside.hostname = 'localhost';
+    document.querySelector('#outside').src = outside.href;
   </script>`;
 
 const records = `<title>AINSEP records fixture</title>
@@ -213,6 +223,25 @@ const shadow = `<title>AINSEP shadow fixture</title>
     }
   </script>`;
 
+const partlyCovered = `<title>AINSEP partly covered fixture</title>
+  <style>
+    body { margin: 0; padding: 120vh 0; font: 16px/20px sans-serif; }
+    .row { position: relative; width: 300px; height: 60px; }
+    .fill { position: absolute; left: 0; top: 0; box-sizing: border-box; width: 300px; height: 40px; margin: 0; }
+    .word { display: inline-block; width: 60px; }
+  </style>
+  <div class="row"><button id="wide" class="fill">Partly covered</button>
+    <div style="position:absolute;left:100px;top:0;width:100px;height:40px;background:#fc0">Widget</div></div>
+  <div class="row"><button id="hidden" class="fill">Fully covered</button><div class="fill" style="background:#fc0">Cover</div></div>
+  <div class="row"><input id="choice" class="fill" type="checkbox"><label class="fill" style="background:#cfc" for="choice">Styled choice</label></div>
+  <div style="width:200px"><span style="display:inline-block;width:130px">Lead</span><a id="wrapped" href="#wrapped"><span class="word">Wrapped</span><span class="word">link</span></a></div>
+  <svg width="300" height="40"><a id="chart" href="#chart"><rect width="300" height="40" fill="#cdf"></rect><text y="24">Chart link</text></a></svg>
+  <div id="band" hidden style="position:fixed;left:0;top:30vh;width:100%;height:40vh;background:#fcc">Band</div>
+  <script>
+    window.clicked = [];
+    document.addEventListener('click', ({ target }) => window.clicked.push(target.closest('[id]')?.id ?? 'none'));
+  </script>`;
+
 function identityPage(label, extra = '') {
   return `<title>AINSEP identity fixture</title>
     <section id="controls"><button id="identity-target" type="button">${label}</button></section>
@@ -234,7 +263,7 @@ function identityPage(label, extra = '') {
         detach() { target.remove(); },
         reattach() { controls.append(target); },
       };
-    </script>`;
+  </script>`;
 }
 
 const pageDownload = `<title>AINSEP download fixture</title>
@@ -434,6 +463,16 @@ const pages = new Map([
   </script>`,
   ],
   ['/outside-frame', '<button>Outside frame action</button>'],
+  ['/cross-site-form', crossSiteForm],
+  [
+    '/outside-form',
+    `<title>Outside form</title><label>Outside note <input id="outside-note"></label><button id="outside-save">Save outside note</button>
+  <script>
+    document.querySelector('#outside-save').addEventListener('click', () => {
+      parent.postMessage(document.querySelector('#outside-note').value, '*');
+    });
+  </script>`,
+  ],
   ['/dialogs', dialogs],
   [
     '/login',
@@ -449,6 +488,7 @@ const pages = new Map([
   ['/payment', payment],
   ['/recording', recording],
   ['/shadow', shadow],
+  ['/partly-covered', partlyCovered],
   [
     '/identity',
     identityPage('Main identity button', '<iframe id="child" src="/identity-frame" title="Identity frame"></iframe>'),
@@ -491,10 +531,27 @@ function serveTimedRoute(request, response) {
     response.writeHead(302, { Location: destination }).end();
     return true;
   }
+  if (request.url === '/events') {
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' }).write('data: ready\n\n');
+    return true; // The stream stays open until the page or fixture closes.
+  }
+  if (request.url === '/held') return true; // A long poll with no news never gets a reply.
   if (request.url !== '/delayed') return false;
   // Let the scenario enter its network wait while this request is still outstanding.
   setTimeout(() => response.writeHead(200).end('delayed response'), 900);
   return true;
+}
+
+const sockets = new Set(); // An upgraded socket leaves the server's own connection list.
+const socketSalt = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'; // RFC 6455 requires this value in the handshake.
+
+function acceptSocket({ headers }, socket) {
+  sockets.add(socket.on('error', () => {}).on('close', () => sockets.delete(socket)));
+  const accept = createHash('sha1')
+    .update(headers['sec-websocket-key'] + socketSalt)
+    .digest('base64');
+  const lines = ['HTTP/1.1 101 Switching Protocols', 'Upgrade: websocket', 'Connection: Upgrade'];
+  socket.write([...lines, `Sec-WebSocket-Accept: ${accept}`, '', ''].join('\r\n'));
 }
 
 function attachment(response, filename, content) {
@@ -560,7 +617,9 @@ export async function startFixture(runtime) {
     response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     response.end(`<!doctype html><html lang="en"><meta charset="utf-8">${body}</html>`);
   });
+  server.on('upgrade', acceptSocket);
   runtime.defer(() => {
+    for (const socket of sockets) socket.destroy();
     server.close();
     server.closeAllConnections();
   });

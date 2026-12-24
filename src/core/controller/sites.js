@@ -36,6 +36,16 @@ export function unsharedTabReceipt(tabId) {
   };
 }
 
+// The user may have moved to another window while the agent works, so follow the session's most recent tab.
+async function sessionWindow({ browser, tabs }, owner) {
+  const ids = [...tabs].filter(([, state]) => state.owner === owner).map(([id]) => id);
+  for (const id of ids.reverse()) {
+    const tab = await browser.tab(id).catch(() => undefined);
+    if (tab) return tab.windowId;
+  }
+  return undefined;
+}
+
 export async function openSite(context, owner, { input: { url: destination }, signal }) {
   const { browser, clients } = context;
   const url = webUrl(destination);
@@ -43,7 +53,9 @@ export async function openSite(context, owner, { input: { url: destination }, si
   signal?.throwIfAborted();
   const startedAt = context.stopEpoch;
   const canShare = () => !signal?.aborted && clients.has(owner) && startedAt === context.stopEpoch;
-  const opened = await browser.openBackgroundTab(url.href);
+  const windowId = await sessionWindow(context, owner);
+  signal?.throwIfAborted();
+  const opened = await browser.openBackgroundTab(url.href, windowId);
   const shared = await shareLoadedTab(context, owner, { tabId: opened.id, canShare });
   if (!shared) return unsharedTabReceipt(opened.id);
   const { tab, grouped } = shared;

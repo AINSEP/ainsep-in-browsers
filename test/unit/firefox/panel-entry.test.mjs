@@ -141,7 +141,6 @@ function sharedView(origin) {
       { id: 'review', label: 'MCP', origin, description: 'Review action', preview: 'data:image/jpeg;base64,dGVzdA==' },
     ],
     handoffs: [{ id: 'handoff', label: 'MCP', origin, tabId: 7, instructions: 'Continue manually' }],
-    embeds: [{ frameId: 2, origin: 'https://embedded.test', documentId: 'embedded', rootDocumentId: 'root' }],
     activity: [{ at: 0, message: 'Tab shared' }],
     workflows: { items: [], running: [] },
   };
@@ -157,7 +156,6 @@ async function exerciseControls(control, requests, origin) {
   assert.equal(control('page-outline').hidden, false);
 
   await control('requests').children[0].trigger('click');
-  await control('embedded-frame-actions').children[0].trigger('click');
   const [reviewTitle, , layer, reviewActions] = control('reviews').children[0].children;
   assert.equal(layer.children[0].src, 'data:image/jpeg;base64,dGVzdA==');
   assert.equal(reviewTitle.textContent, 'Review action');
@@ -174,14 +172,6 @@ async function exerciseControls(control, requests, origin) {
     }),
     [
       { type: 'share', tabId: 7, origin, owner: 'client', transfer: true },
-      {
-        type: 'share-embedded',
-        tabId: 7,
-        origin: 'https://embedded.test',
-        rootDocumentId: 'root',
-        documentId: 'embedded',
-        enabled: true,
-      },
       { type: 'review', approvalId: 'review', allow: true },
       { type: 'resume-handoff', handoffId: 'handoff', tabId: 7 },
       { type: 'stop' },

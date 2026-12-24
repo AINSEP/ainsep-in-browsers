@@ -60,23 +60,14 @@ test('sidebar renders tab ownership, attachments, and the existing approval and 
   const preview = { data: 'fixture' };
   const points = [{ x: 2, y: 3 }];
   const approvals = [{ id: 'approval', origin: active.origin, description: 'Approve', preview, points }];
-  const embeds = [
-    { origin: 'https://embedded.test', frameId: 1 },
-    { origin: 'https://embedded.test', frameId: 2, shared: true },
-  ];
   const handoffs = [
     { id: 'handoff', tabId: 7, reason: 'Login' },
     { id: 'other-tab', tabId: 6 },
   ];
-  const shared = { ...view, active, approvals, embeds, handoffs };
+  const shared = { ...view, active, approvals, handoffs };
   renderTab(shared, controls);
   assert.equal($('chat-share').textContent, 'Transfer to chat', 'offer to transfer the agent-owned tab');
   assert.equal($('attachment-names').textContent, 'a.pdf', 'show the attachment on the active tab');
-  assert.deepEqual(
-    Array.from($('embedded-frame-actions').children, ({ textContent }) => textContent),
-    ['Share https://embedded.test (frame 1)', 'Release https://embedded.test (frame 2)'],
-    'identify frames when they share an origin',
-  );
   const [card] = $('reviews').children;
   assert.equal(card.children[2], previewNode, 'place the masked preview before review actions');
   card.children[3].children[1].click();

@@ -14,9 +14,12 @@ function bounded(key, text) {
 
 function describeOutcome({ type, subtype, value, description, exception }) {
   if (exception !== undefined) return bounded('exception', exception);
-  if (value !== undefined) return { type, ...bounded('value', value) };
-  if (description === undefined) return { type };
-  return { type, ...(subtype && { subtype }), ...bounded('description', description) };
+  return {
+    type,
+    ...(subtype && { subtype }),
+    ...(description !== undefined && bounded('description', description)),
+    ...(value !== undefined && bounded('value', value)),
+  };
 }
 
 // Firefox cannot stop a script that is already running, but a cancelled call stops waiting for it.
