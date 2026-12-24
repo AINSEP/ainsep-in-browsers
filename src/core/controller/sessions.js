@@ -29,6 +29,7 @@ export function release(context, tabId) {
   artifacts.dropWhere(state.owner, (entry) => entry.source === 'attachment' && entry.tabId === tabId);
   clearAgentActivity(context, tabId, state);
   state.documentAbort.abort(new TabReleasedError());
+  state.pageAbort.abort(new TabReleasedError());
   state.network?.stop();
   state.handoffWait?.resolve(false);
   clearPicture(context, state);
@@ -109,8 +110,9 @@ export async function waitForTask(context, owner, signal) {
 }
 
 class TabNotSharedError extends BrowserToolError {
-  constructor() {
-    super('This tab is not shared with your session.', toolFailures.noAccess);
+  constructor(owner) {
+    const next = owner?.startsWith('agent:') ? ' Call browser_request_tab with its tabId to use it.' : '';
+    super(`This tab is not shared with your session.${next}`, toolFailures.noAccess);
     this.name = 'TabNotSharedError';
   }
 }
@@ -124,7 +126,7 @@ export class TabReleasedError extends Error {
 
 export function requireSharedTab({ tabs, clients, paused }, owner, tabId) {
   const state = tabs.get(tabId);
-  if (paused || !clients.has(owner) || state?.owner !== owner) throw new TabNotSharedError();
+  if (paused || !clients.has(owner) || state?.owner !== owner) throw new TabNotSharedError(owner);
   return state;
 }
 
@@ -232,6 +234,8 @@ function saveShare(context, current, { tabId, owner, origin }) {
     closed: false,
     documentRevision: 0,
     documentAbort: new AbortController(),
+    // Lasts until the document is replaced. documentAbort also ends when a load starts, which a leave prompt can still stop.
+    pageAbort: new AbortController(),
     logReadingApproved: false,
     network: observeTabNetwork(context.browser, tabId),
   });
@@ -293,6 +297,8 @@ export function frameChanged(context, { tabId, frameId, documentId, url }) {
     state.committedUrl = url;
     noticeClickNavigation(context.clickNavigations, tabId, url);
     invalidateDocument(state);
+    state.pageAbort.abort(new Error('The page changed.'));
+    state.pageAbort = new AbortController();
     clearPicture(context, state);
     void syncAgentGlow(context, tabId);
   }

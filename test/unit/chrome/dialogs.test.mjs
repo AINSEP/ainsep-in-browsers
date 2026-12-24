@@ -16,6 +16,7 @@ function fixture(options) {
   let onEvent;
   let onDetach;
   const api = {
+    scripting: { executeScript: async (injection) => [{ result: await state.used?.(injection) }] },
     debugger: {
       onEvent: { addListener(fn) { onEvent = fn; } },
       onDetach: { addListener(fn) { onDetach = fn; }, removeListener(fn) { if (onDetach === fn) onDetach = undefined; } },
@@ -221,6 +222,57 @@ test('expiring a watch disables its events while an operation keeps the attach a
   ]);
 });
 
+test('an open dialog keeps its watch past the usual expiry', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { tracker, open, close } = fixture();
+  await tracker.watch(scope);
+  open();
+  t.mock.timers.tick(90_000);
+  assert.equal(tracker.observed(tabId).type, 'confirm', 'the dialog can still be answered');
+  close();
+  t.mock.timers.tick(90_000);
+  assert.equal(tracker.status(tabId).watching, false);
+});
+
+const leavingScope = () => ({ ...scope, documentId: 'main', pageSignal: new AbortController().signal });
+const attached = (calls) => calls.filter(([method]) => method === 'attach').length;
+
+test('leaving a page attaches the debugger only after the page was used', async (t) => {
+  const { tracker, state, calls, open } = fixture();
+  t.after(() => tracker.stop(tabId));
+  const injections = [];
+  state.used = (injection) => {
+    injections.push(injection.target);
+    return injections.length > 1;
+  };
+  await tracker.watchLeaving(leavingScope());
+  assert.equal(attached(calls), 0);
+  assert.equal(tracker.opening(tabId), undefined);
+
+  await tracker.watchLeaving(leavingScope());
+  assert.deepEqual(injections[1], { tabId, documentIds: ['main'] });
+  const opening = tracker.opening(tabId);
+  open({ type: 'beforeunload', message: '' });
+  assert.equal((await opening.result).type, 'beforeunload');
+  assert.equal(tracker.observed(tabId).manual, false);
+  await tracker.stop(tabId);
+  await opening.ended;
+});
+
+test('a frozen page is left without a watch', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { tracker, state, calls } = fixture();
+  const answer = Promise.withResolvers();
+  state.used = () => answer.promise;
+  const leaving = assert.rejects(tracker.watchLeaving(leavingScope()), /did not answer before it was left/);
+  t.mock.timers.tick(1000);
+  await leaving;
+  answer.resolve(true);
+  await nextTurn();
+  assert.equal(attached(calls), 0, 'a late answer does not attach the debugger');
+  assert.equal(tracker.status(tabId).watching, false);
+});
+
 async function sharedController() {
   const { api, tracker, calls } = fixture();
   const captureReady = Promise.withResolvers();
@@ -253,7 +305,7 @@ async function sharedController() {
   return { controller, tracker, calls, call, share, captureReady, revoke: () => { access = false; } };
 }
 
-for (const invalidate of ['lost grant', 'release', 'Stop all', 'navigation', 'committed navigation']) {
+for (const invalidate of ['lost grant', 'release', 'Stop all', 'committed navigation']) {
   test(`${invalidate} closes both leases and clears the dialog watch`, async () => {
     const { controller, tracker, calls, call, captureReady, revoke } = await sharedController();
     await call('browser_dialog', { action: 'watch' });
@@ -266,7 +318,6 @@ for (const invalidate of ['lost grant', 'release', 'Stop all', 'navigation', 'co
     }
     if (invalidate === 'release') await call('browser_release_tab');
     if (invalidate === 'Stop all') controller.stop();
-    if (invalidate === 'navigation') controller.tabChanged(tabId, { status: 'loading' });
     if (invalidate === 'committed navigation') controller.frameChanged({ tabId, frameId: 0, documentId: 'b' });
     await cancelled;
     await new Promise((resolve) => setImmediate(resolve));
@@ -276,6 +327,15 @@ for (const invalidate of ['lost grant', 'release', 'Stop all', 'navigation', 'co
     ]);
   });
 }
+
+test('a load that has only started keeps the dialog watch until the page is replaced', async () => {
+  const { controller, tracker, call } = await sharedController();
+  await call('browser_dialog', { action: 'watch' });
+  controller.tabChanged(tabId, { status: 'loading' });
+  assert.equal(tracker.status(tabId).watching, true);
+  controller.frameChanged({ tabId, frameId: 0, documentId: 'b' });
+  assert.equal(tracker.status(tabId).watching, false);
+});
 
 const inputPoint = { x: 12, y: 30, role: 'button', label: 'Open dialog' };
 const inputTarget = { role: inputPoint.role, label: inputPoint.label, signature: 'same' };

@@ -289,7 +289,7 @@ test('background routes tab invalidations and tolerates failed dialog cleanup an
   assert.equal((await request('state')).result.active.owner, undefined, 'tab replacement releases the removed tab');
   assert.equal(visual.navigation.mock.callCount(), 2, 'notify recording of commits and loading');
   assert.equal(visual.stopTab.mock.callCount(), 3, 'stop recording on detach, removal and replacement');
-  assert.equal(stop.mock.callCount(), 4, 'attempt dialog cleanup for each top-level invalidation');
+  assert.equal(stop.mock.callCount(), 3, 'attempt dialog cleanup on commit, removal and replacement, not when a load starts');
   assert.deepEqual(
     stopLog.mock.calls.map(({ arguments: [id] }) => id),
     [tab.id, tab.id],

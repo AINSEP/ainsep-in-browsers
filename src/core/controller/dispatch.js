@@ -11,6 +11,7 @@ import { keyboardInput, mouseInput } from './input-tools.js';
 import { explainPageError } from './load-failures.js';
 import { exportPage, manageDialog, movePointer, pointAtPicture, pressNative, screenshot } from './native-tools.js';
 import { pageText, resize } from './page-tools.js';
+import { listOpenTabs, takeOpenTab } from './open-tabs.js';
 import { popupAction } from './popups.js';
 import { extract, find, pageMetrics, readElement, snapshot, verify, waitForPage } from './reads.js';
 import { assertNoObservedDialog } from './scopes.js';
@@ -129,11 +130,11 @@ async function dispatchCall(context, owner, { name, input, signal, checkpoint, u
         interrupt: false,
       });
     case 'browser_request_tab':
-      return requestTab(context, owner);
+      return input.tabId ? takeOpenTab(context, owner, input) : requestTab(context, owner);
     case 'browser_open':
       return openAgentSite(context, owner, { input: /** @type {{url: string}} */ (input), signal });
     case 'browser_list_tabs':
-      return listTabs(context, owner);
+      return input.all || input.query ? listOpenTabs(context, owner, input) : listTabs(context, owner);
     case 'browser_artifact':
       return manageArtifact(context, owner, { input });
     case 'browser_release_tab':

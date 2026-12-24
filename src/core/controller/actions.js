@@ -2,6 +2,7 @@ import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/er
 import { safeUrl, webUrl } from '../urls.js';
 import { clickOutcome, watchActivation } from './click-downloads.js';
 import { ask } from './approvals.js';
+import { leavePage } from './leaving.js';
 import { forgetLoadFailure } from './load-failures.js';
 import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
 import { pickFromControl } from './pick.js';
@@ -200,14 +201,18 @@ export async function navigate(context, owner, { input: { tabId, url: destinatio
   const description = `Open ${safeUrl(next.href)}`;
   if (!(await ask(context, { owner, tabId, origin: url.origin, description, signal })))
     throw new Error('Navigation declined, cancelled, or timed out.');
-  const current = await getShared(context, owner, tabId);
-  signal?.throwIfAborted();
-  if (current.state !== state || current.url.href !== url.href) {
-    throw new BrowserToolError('The page or session changed before navigation.', toolFailures.navigation);
-  }
-  tabChanged(context, tabId, { status: 'loading' });
-  forgetLoadFailure(context, tabId);
-  await browser.navigate(tabId, next.href);
+  const leave = async () => {
+    const current = await getShared(context, owner, tabId);
+    signal?.throwIfAborted();
+    if (current.state !== state || current.url.href !== url.href) {
+      throw new BrowserToolError('The page or session changed before navigation.', toolFailures.navigation);
+    }
+    tabChanged(context, tabId, { status: 'loading' });
+    forgetLoadFailure(context, tabId);
+    await browser.navigate(tabId, next.href);
+  };
+  const prompt = await leavePage(context, owner, { tabId, leave });
+  if (prompt) return { tabId, ...prompt };
   record(context, `Navigation requested to ${next.origin}.`);
   if (next.origin === url.origin && !next.search && !next.hash)
     onOperation({ tabId, origin: url.origin, action: 'navigate', path: next.pathname });
@@ -258,11 +263,15 @@ export async function history(context, owner, { input: { tabId, direction }, sig
   const description = direction === 'reload' ? `Reload ${safeUrl(href)}` : `Go ${direction} from ${safeUrl(href)}`;
   if (!(await ask(context, { owner, tabId, origin, description, signal })))
     throw new Error('Navigation declined, cancelled, or timed out.');
-  await check();
-  signal?.throwIfAborted();
-  tabChanged(context, tabId, { status: 'loading' });
-  forgetLoadFailure(context, tabId);
-  await browser[historyMethods[direction]](tabId);
+  const leave = async () => {
+    await check();
+    signal?.throwIfAborted();
+    tabChanged(context, tabId, { status: 'loading' });
+    forgetLoadFailure(context, tabId);
+    await browser[historyMethods[direction]](tabId);
+  };
+  const prompt = await leavePage(context, owner, { tabId, leave });
+  if (prompt) return { tabId, ...prompt };
   record(context, `History navigation requested on ${origin}.`);
   return { tabId, dispatched: true, observed: 'The browser accepted the navigation. Take a snapshot after it loads.' };
 }
@@ -277,7 +286,8 @@ export async function changeTab(context, owner, { input: { tabId, action, url: d
   const current = await getShared(context, owner, tabId);
   checkTabChange(current, { state, url }, signal);
   if (action === 'close') {
-    await browser.closeTab(tabId);
+    const prompt = await leavePage(context, owner, { tabId, leave: () => browser.closeTab(tabId) });
+    if (prompt) return { tabId, ...prompt };
     release(context, tabId);
     return { tabId, disposed: true };
   }

@@ -24,6 +24,7 @@ import { browserSwitch } from './browser-switch.mjs';
 import { captureGeometry } from './capture-geometry.mjs';
 import { crossSiteNavigation } from './cross-site-navigation.mjs';
 import { failedNavigation } from './failed-navigation.mjs';
+import { leavePrompt } from './leave-prompt.mjs';
 import { loginHandoff } from './login-handoff.mjs';
 import { networkDetails } from './network-details.mjs';
 import { openAndClick } from './open-and-click.mjs';
@@ -49,6 +50,7 @@ export const scenarios = [
   clickNavigation,
   crossSiteNavigation,
   failedNavigation,
+  leavePrompt,
   pageActions,
   captureGeometry,
   zoomedScreenshots,
