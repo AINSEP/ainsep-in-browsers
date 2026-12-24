@@ -2466,7 +2466,8 @@ export function operateOnDocument(operation) {
   }
 
   function fieldText(el) {
-    return clean(el.value ?? labelText(el));
+    // A button also has a value, which is not the text it shows.
+    return clean(el.matches('input, textarea') ? el.value : labelText(el));
   }
 
   // A date field made of separate month, day and year parts.

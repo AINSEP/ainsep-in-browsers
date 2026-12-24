@@ -59,8 +59,7 @@ async function pickOption(run, label) {
     find(view) ?? (await typedOption(search)) ?? (await scrolledOption(search)) ?? (await openOption(search));
   if (!option) return refused(...missingOption(label, [...seen.keys()]));
   if (option.disabled) return refused(`The option “${option.label}” is disabled.`);
-  if (option.selected)
-    return selected;
+  if (option.selected) return selected;
   await run('press', { index: option.index });
   return optionReceipt(await run('check', { patience: openMs }), option.label);
 }

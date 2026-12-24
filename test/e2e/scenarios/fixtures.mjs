@@ -216,6 +216,83 @@ const partlyCovered = `<title>AINSEP partly covered fixture</title>
     document.addEventListener('click', ({ target }) => window.clicked.push(target.closest('[id]')?.id ?? 'none'));
   </script>`;
 
+// Each control behaves like a common scripted widget: suggestions from a server, a list that keeps
+// only its visible rows in the page, and a calendar that turns one month at a time.
+const pickers = `<title>AINSEP picker fixture</title>
+  <style>
+    [role=listbox], #calendar { width: 260px; border: 1px solid; background: #fff; }
+    #rows { height: 100px; overflow-y: auto; }
+    #space { position: relative; height: 1200px; }
+    #space [role=option] { position: absolute; height: 20px; }
+  </style>
+  <ul><li>Home</li><li>Lisbon guide</li></ul>
+  <div><input id="city" role="combobox" aria-label="City" aria-expanded="false" aria-controls="cities" autocomplete="off">
+    <div id="cities" role="listbox" hidden></div></div>
+  <div><button id="row" type="button" aria-haspopup="listbox">Choose a row</button>
+    <div id="rows" role="listbox" hidden><div id="space"></div></div></div>
+  <div><button id="departure" type="button">Departure</button>
+    <div id="calendar" hidden><button id="back" type="button" aria-label="Previous month">&lt;</button>
+      <b id="heading"></b><button id="next" type="button" aria-label="Next month">&gt;</button><div id="days"></div></div></div>
+  <label>Birthday <input id="birthday" type="date"></label>
+  <script>
+    const get = (id) => document.getElementById(id);
+    const option = (label, choose) => {
+      const item = document.createElement('div');
+      item.setAttribute('role', 'option');
+      item.textContent = label;
+      item.addEventListener('click', () => choose(label));
+      return item;
+    };
+
+    const pickCity = (label) => { get('city').value = label; get('cities').hidden = true; };
+    get('city').addEventListener('input', ({ target: { value } }) => {
+      setTimeout(() => {
+        if (document.activeElement !== get('city')) return;
+        const names = ['Lima', 'Lisbon', 'London'].filter((name) => value && name.startsWith(value));
+        get('cities').replaceChildren(...names.map((name) => option(name, pickCity)));
+        get('cities').hidden = names.length === 0;
+      }, 300);
+    });
+    get('city').addEventListener('keydown', ({ key }) => { if (key === 'Escape') get('cities').hidden = true; });
+
+    const pickRow = (label) => { get('row').textContent = label; get('rows').hidden = true; };
+    const drawRows = () => {
+      const first = Math.floor(get('rows').scrollTop / 20);
+      get('space').replaceChildren(...Array.from({ length: 6 }, (_, offset) => first + offset).filter((index) => index < 60).map((index) => {
+        const item = option('Row ' + (index + 1), pickRow);
+        item.style.top = index * 20 + 'px';
+        return item;
+      }));
+    };
+    get('rows').addEventListener('scroll', drawRows);
+    get('row').addEventListener('click', () => { get('rows').hidden = !get('rows').hidden; drawRows(); });
+    get('row').addEventListener('keydown', ({ key }) => { if (key === 'Escape') get('rows').hidden = true; });
+
+    const shown = new Date(2026, 7, 1);
+    const month = (options) => shown.toLocaleDateString('en-US', options);
+    const pickDay = (day) => {
+      get('departure').textContent = month({ month: 'short' }) + ' ' + day + ', ' + shown.getFullYear();
+      get('calendar').hidden = true;
+    };
+    const drawMonth = () => {
+      get('heading').textContent = month({ month: 'long', year: 'numeric' });
+      const length = new Date(shown.getFullYear(), shown.getMonth() + 1, 0).getDate();
+      get('days').replaceChildren(...Array.from({ length }, (_, index) => {
+        const day = document.createElement('button');
+        day.type = 'button';
+        day.textContent = index + 1;
+        day.disabled = index === 14;
+        day.addEventListener('click', () => pickDay(index + 1));
+        return day;
+      }));
+    };
+    const turn = (step) => { shown.setMonth(shown.getMonth() + step); drawMonth(); };
+    get('back').addEventListener('click', () => turn(-1));
+    get('next').addEventListener('click', () => turn(1));
+    get('departure').addEventListener('click', () => { get('calendar').hidden = false; drawMonth(); });
+    get('departure').addEventListener('keydown', ({ key }) => { if (key === 'Escape') get('calendar').hidden = true; });
+  </script>`;
+
 function identityPage(label, extra = '') {
   return `<title>AINSEP identity fixture</title>
     <section id="controls"><button id="identity-target" type="button">${label}</button></section>
@@ -463,6 +540,7 @@ const pages = new Map([
   ['/zoomed', zoomed],
   ['/shadow', shadow],
   ['/partly-covered', partlyCovered],
+  ['/pickers', pickers],
   [
     '/identity',
     identityPage('Main identity button', '<iframe id="child" src="/identity-frame" title="Identity frame"></iframe>'),
