@@ -436,6 +436,32 @@ const pages = new Map([
     written.close();
   </script>`,
   ],
+  [
+    '/markdown',
+    `<title>AINSEP Markdown fixture</title>
+  <nav>Menu outside the main content</nav>
+  <main>
+    <h1>Shipping guide</h1>
+    <p>Read the <a href="/next">delivery terms</a> <b>before</b> you order.</p>
+    <ol><li>Choose a size</li><li>Pay<ul><li>Card</li><li>Invoice</li></ul></li></ol>
+    <table><thead><tr><th>Size</th><th>Price</th></tr></thead>
+      <tbody><tr><td>Small</td><td>4 | 5</td></tr><tr><td>Large</td><td>9</td></tr></tbody></table>
+    <pre><code class="language-sh">ship --size small\n  --fast</code></pre>
+    <p><img alt="A red parcel" src="/parcel.png"></p>
+    <p style="display:none">Text nobody sees</p>
+    <label hidden>Note <input value="A typed value"></label>
+    <div id="component"></div>
+  </main>
+  <iframe title="Opening hours" srcdoc="<h2>Opening hours</h2><p>Monday to <em>Friday</em></p>"></iframe>
+  <script>
+    const root = document.querySelector('#component').attachShadow({ mode: 'open' });
+    root.append(Object.assign(document.createElement('p'), { textContent: 'Shown by a component' }));
+  </script>`,
+  ],
+  [
+    '/sparse',
+    '<title>Example</title><div><h1>Example</h1><p>This page is for examples.</p><p><a href="/next">More information</a></p></div>',
+  ],
   ['/split-frame', '<p>Payment <b>accepted</b></p>'],
   ['/wait-destination', '<title>AINSEP destination fixture</title><button id="arrived">Arrived</button>'],
   [
