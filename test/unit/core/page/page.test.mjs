@@ -1190,3 +1190,134 @@ test('account and pin controls remain visible while credential fields stay manua
     assert.deepEqual(run('inspect', { ref, action: 'click' }), { error: 'Complete this sensitive action manually.' });
   }
 });
+
+function rect([left, top, right, bottom]) {
+  return { left, top, right, bottom, width: right - left, height: bottom - top };
+}
+
+// jsdom does no layout or hit testing, so give elements boxes and report the first region that contains a point.
+function layout(document, regions) {
+  for (const [el, ...boxes] of regions) {
+    el.getClientRects = () => boxes;
+    el.getBoundingClientRect = () =>
+      rect([
+        Math.min(...boxes.map(({ left }) => left)),
+        Math.min(...boxes.map(({ top }) => top)),
+        Math.max(...boxes.map(({ right }) => right)),
+        Math.max(...boxes.map(({ bottom }) => bottom)),
+      ]);
+  }
+  document.elementFromPoint = (x, y) =>
+    regions.find(([, ...boxes]) =>
+      boxes.some(({ left, top, right, bottom }) => x >= left && x < right && y >= top && y < bottom),
+    )?.[0] ?? document.body;
+}
+
+function actionsFor(run, ref) {
+  return (action, options) => {
+    const request = { ref, action, ...options };
+    const { signature } = run('inspect', request);
+    return run('act', { ...request, signature });
+  };
+}
+
+test('a control stays reachable when a widget covers its center or its text wraps', (t) => {
+  const { document, get, run, snapshot } = domPage(
+    t,
+    '<button id="wide">Wide</button><a id="wrapped" href="/next">Wrapped</a><div id="widget"></div>',
+  );
+  const [wide, wrapped] = snapshot().elements;
+  layout(document, [
+    [get('widget'), rect([30, 0, 60, 20])],
+    [get('wide'), rect([0, 0, 90, 20])],
+    [get('wrapped'), rect([70, 40, 100, 50]), rect([0, 50, 20, 60])],
+  ]);
+  const point = (ref) => {
+    const { signature } = run('pointer-inspect', { ref, action: 'click' });
+    return run('pointer-point', { ref, action: 'click', signature });
+  };
+  assert.deepEqual(point(wide.ref), { x: 9, y: 10 }, 'uses a clear side of the partly covered button');
+  assert.deepEqual(point(wrapped.ref), { x: 85, y: 45 }, 'uses the first line box of the wrapped link');
+  assert.equal(actionsFor(run, wide.ref)('click').dispatched, true);
+  assert.equal(actionsFor(run, wrapped.ref)('click').dispatched, true);
+});
+
+test('an action scrolls past a sticky cover and still refuses a complete one', (t) => {
+  const { document, get, run, snapshot } = domPage(t, '<button id="save">Save</button><div id="bar"></div>');
+  const [{ ref }] = snapshot().elements;
+  const button = get('save');
+  const blocks = [];
+  let clearAt = 'end';
+  button.scrollIntoView = ({ block }) => blocks.push(block);
+  document.elementFromPoint = () => (blocks.at(-1) === clearAt ? button : get('bar'));
+  const click = actionsFor(run, ref);
+  assert.equal(click('click').dispatched, true);
+  assert.deepEqual(blocks, ['center', 'start', 'end']);
+  clearAt = 'never';
+  button.addEventListener('click', () => assert.fail('a covered control must not be clicked'));
+  assert.deepEqual(click('click'), { error: 'The element is covered or out of view.' });
+  document.elementFromPoint = () => null;
+  assert.deepEqual(click('click'), { error: 'The element is covered or out of view.' }, 'nothing is painted there');
+});
+
+test('a control behind its own label is operable, but not behind anything else', (t) => {
+  const { document, get, run, snapshot } = domPage(
+    t,
+    `<input id="choice" type="checkbox"><label id="own" for="choice">Choice <a id="terms" href="/terms">terms</a></label>
+    <label id="other" for="elsewhere">Other</label>`,
+  );
+  const choice = get('choice');
+  // The snapshot records the checked state, so each change needs a fresh reference.
+  const act = (...args) => {
+    const { ref } = snapshot().elements.find(({ role }) => role === 'checkbox');
+    return actionsFor(run, ref)(...args);
+  };
+  const cover = (id) => {
+    document.elementFromPoint = () => get(id);
+  };
+  for (const id of ['terms', 'other']) {
+    cover(id);
+    assert.deepEqual(act('check', { checked: true }), { error: 'The element is covered or out of view.' }, id);
+  }
+  cover('own');
+  assert.equal(act('check', { checked: true }).checked, true);
+  assert.equal(choice.checked, true);
+  assert.deepEqual(
+    act('upload', { drop: true, files: [] }),
+    { error: 'The element is covered or out of view.' },
+    'a drop would land on the label instead of the control',
+  );
+  // A visually hidden native control is often a clipped pixel away from the label that people press.
+  layout(document, [
+    [get('own'), rect([20, 0, 80, 20])],
+    [choice, rect([0, 0, 1, 1])],
+  ]);
+  const hit = document.elementFromPoint;
+  document.elementFromPoint = (x, y) => (x < 1 ? document.body : hit(x, y));
+  assert.equal(act('check', { checked: false }).checked, false);
+});
+
+test('SVG links appear in snapshots, page trees and searches', (t) => {
+  const { document, get, run, snapshot } = domPage(
+    t,
+    '<svg><a id="chart"><text>Quarterly chart</text></a><a id="anchor"><text>Not a link</text></a></svg>',
+  );
+  const link = get('chart');
+  // jsdom has no SVG link interface, so supply the animated string that browsers expose.
+  Object.defineProperty(link, 'href', { value: { baseVal: '/chart' } });
+  const { elements } = snapshot();
+  assert.deepEqual(
+    elements.map(({ role, label }) => [role, label]),
+    [['link', 'Quarterly chart']],
+  );
+  const [ranked] = run('rank-find', { query: 'quarterly chart', snapshotId: 'rank' }).matches;
+  assert.equal(ranked.role, 'link');
+  const tree = run('read-tree', { snapshotId: 'tree', filter: 'interactive', budget: 16 * 1024 });
+  assert.match(JSON.stringify(tree), /"link".*Quarterly chart/);
+  assert.doesNotMatch(JSON.stringify(tree), /Not a link/);
+  let clicks = 0;
+  link.addEventListener('click', () => clicks++);
+  document.elementFromPoint = () => link.firstElementChild;
+  assert.equal(actionsFor(run, elements[0].ref)('click').dispatched, true);
+  assert.equal(clicks, 1);
+});

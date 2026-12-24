@@ -26,6 +26,7 @@ import { networkDetails } from './network-details.mjs';
 import { openAndClick } from './open-and-click.mjs';
 import { pageActions } from './page-actions.mjs';
 import { parity } from './parity.mjs';
+import { partlyCoveredControls } from './partly-covered-controls.mjs';
 import { pauseTask } from './pause-task.mjs';
 import { popupTargets } from './popup-targets.mjs';
 import { recordClip } from './record-clip.mjs';
@@ -62,6 +63,7 @@ export const scenarios = [
   pageRecording,
   firefoxNativeReconnect,
   closedShadowRoot,
+  partlyCoveredControls,
   staleElementIdentity,
   coverageFiles,
   coverageInput,
