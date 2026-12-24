@@ -152,6 +152,21 @@ test('keyboard input takes either keys or text, and repeat only with keys', () =
   });
 });
 
+test('paced typing applies only to text', () => {
+  for (const pacing of [0, 25, 5000]) {
+    const input = { tabId, text: 'hello', pacing };
+    assert.equal(validateCall('browser_keyboard', input), input);
+  }
+  assert.throws(() => validateCall('browser_keyboard', { tabId, keys: 'Tab', pacing: 20 }), {
+    message: 'Use pacing only with text.',
+  });
+  for (const pacing of [-1, 1.5, '20']) {
+    assert.throws(() => validateCall('browser_keyboard', { tabId, text: 'x', pacing }), {
+      message: 'Invalid pacing.',
+    });
+  }
+});
+
 test('keyboard input validates every token and accepts more than 500 presses', () => {
   const valid = { tabId, keys: 'CTRL++\t Space\nshift+A eSC f12 Tab '.repeat(10), repeat: 101 };
   assert.equal(validateCall('browser_keyboard', valid), valid);

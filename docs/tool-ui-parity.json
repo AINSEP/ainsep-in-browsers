@@ -185,7 +185,7 @@
   },
   {
     "tool": "browser_keyboard",
-    "ui": "Click into the page or field, then press the keys or type the text on the keyboard."
+    "ui": "Click into the page or field, then press the keys or type the text on the keyboard, pacing characters when the page reacts to each key."
   },
   {
     "tool": "browser_mouse",

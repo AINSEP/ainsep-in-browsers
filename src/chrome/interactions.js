@@ -2,7 +2,7 @@ import { minNativeDragDistance } from '../protocol/limits.js';
 import { withDebugger } from './debugger-lease.js';
 import { chooserFrames, fillClickedChooser, quietly, watchFileChooser } from './file-chooser.js';
 import { dialogBeforeInput, inputGuard, raceNativeInput, validPoint } from './input-common.js';
-import { insertText, pressKeys } from './keyboard-input.js';
+import { insertText, pressKeys, typeText } from './keyboard-input.js';
 import { wheel } from './wheel-input.js';
 
 const motionSteps = 8;
@@ -319,6 +319,7 @@ export function createInteractionDriver(api) {
     upload(args) { return upload(api, args); },
     keys(args) { return pressKeys(api, args); },
     insertText(args) { return insertText(api, args); },
+    typeText(args) { return typeText(api, args); },
     wheel(args) { return wheel(api, args); },
   };
 }

@@ -153,6 +153,7 @@ function verifyOptional(ports) {
   assert.equal(typeof ports.nativeInput?.keyboard === 'function', supportsInput);
   assert.equal(typeof ports.nativeInput?.keys === 'function', tools.has('browser_keyboard'));
   assert.equal(typeof ports.nativeInput?.insertText === 'function', tools.has('browser_keyboard'));
+  assert.equal(typeof ports.nativeInput?.typeText === 'function', tools.has('browser_keyboard'));
   assert.equal(typeof ports.nativeInput?.wheel === 'function', tools.has('browser_mouse'));
   assert.equal(typeof ports.capture?.screenshot === 'function', tools.has('browser_screenshot'));
   assert.equal(typeof ports.capture?.open === 'function', tools.has('browser_screenshot'));

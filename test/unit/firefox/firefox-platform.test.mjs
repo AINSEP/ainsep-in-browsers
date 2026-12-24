@@ -105,7 +105,7 @@ test('Firefox uses exact document targeting and ignores frames that lack an iden
   assert.deepEqual(injectedInto, { tabId: 7, documentIds: ['root-document'] });
   assert.equal(typeof ports.capture.screenshot, 'function');
   assert.equal(typeof ports.capture.open, 'function');
-  assert.deepEqual(Object.keys(ports.nativeInput), ['pointer', 'keyboard', 'keys', 'insertText', 'wheel']);
+  assert.deepEqual(Object.keys(ports.nativeInput), ['pointer', 'keyboard', 'keys', 'insertText', 'typeText', 'wheel']);
 });
 
 test('Firefox saves a bounded cross-site download from its background page', async () => {
