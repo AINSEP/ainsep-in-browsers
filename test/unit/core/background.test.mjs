@@ -73,7 +73,7 @@ test('the extension worker binds only its own sidebar and releases session grant
     webRequest: { onBeforeRequest: eventSource(), onHeadersReceived: eventSource(), onCompleted: eventSource(), onErrorOccurred: eventSource() },
     webNavigation: {
       onCompleted: eventSource(), onCommitted: eventSource(),
-      onCreatedNavigationTarget: eventSource(),
+      onCreatedNavigationTarget: eventSource(), onDOMContentLoaded: eventSource(), onErrorOccurred: eventSource(),
       getAllFrames: async () => [root, child],
     },
   };
@@ -179,7 +179,8 @@ for (const namespace of ['browser', 'chrome']) test(`the Firefox event page bind
       onRemoved: eventSource(), onUpdated: eventSource(), onActivated: eventSource(),
       query: async () => [],
     },
-    webNavigation: { onCompleted: eventSource(), onCommitted: eventSource(), onCreatedNavigationTarget: eventSource() },
+    webNavigation: { onCompleted: eventSource(), onCommitted: eventSource(), onCreatedNavigationTarget: eventSource(),
+      onDOMContentLoaded: eventSource(), onErrorOccurred: eventSource() },
   };
   for (const name of ['browser', 'chrome']) {
     const previous = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -212,7 +213,7 @@ for (const namespace of ['browser', 'chrome']) test(`the Firefox event page bind
 function backgroundPorts(t, visual, dialogs) {
   const names = ['Alarm', 'NavigationCompleted', 'RecordedStep', 'TabRemoved', 'TabReplaced', 'TabUpdated',
     'TabActivated', 'NavigationCommitted', 'PermissionRemoved', 'Startup', 'Installed', 'PanelConnect', 'TabDetached',
-    'PopupOpened'];
+    'PopupOpened', 'PageLoadFailed'];
   const emitters = Object.fromEntries(names.map((name) => [name, eventSource()]));
   const events = Object.fromEntries(names.map((name) => ['on' + name, emitters[name].addListener]));
   const url = 'https://fixture.test/';
@@ -288,7 +289,7 @@ test('background routes tab invalidations and tolerates failed dialog cleanup an
   assert.equal((await request('state')).result.active.owner, undefined, 'tab replacement releases the removed tab');
   assert.equal(visual.navigation.mock.callCount(), 2, 'notify recording of commits and loading');
   assert.equal(visual.stopTab.mock.callCount(), 3, 'stop recording on detach, removal and replacement');
-  assert.equal(stop.mock.callCount(), 4, 'attempt dialog cleanup for each top-level invalidation');
+  assert.equal(stop.mock.callCount(), 3, 'attempt dialog cleanup on commit, removal and replacement, not when a load starts');
   assert.deepEqual(
     stopLog.mock.calls.map(({ arguments: [id] }) => id),
     [tab.id, tab.id],

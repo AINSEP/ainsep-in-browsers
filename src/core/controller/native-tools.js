@@ -408,8 +408,11 @@ export async function manageDialog(context, owner, { input: { tabId, action, tex
     return { tabId, watching: false };
   }
   const scope = await documentScope(context, owner, tabId);
-  if (action === 'watch')
-    return { tabId, ...(await dialogs.watch({ ...scope, signal: documentLifetime(scope, signal) })) };
+  if (action === 'watch') {
+    // A load that has only started can still open a leave prompt in the current page.
+    const lifetime = documentLifetime({ documentSignal: scope.pageSignal }, signal);
+    return { tabId, ...(await dialogs.watch({ ...scope, signal: lifetime })) };
+  }
   const dialog = dialogs.observed(tabId);
   if (!dialog) throw new Error('There is no observed dialog in this tab.');
   if (dialog.manual) throw new Error('Handle this dialog directly in Chrome.');

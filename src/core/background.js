@@ -42,6 +42,7 @@ function bindTabEvents(events, { controller, notify, visual, dialogs }) {
       void dialogs?.stop(event.tabId)?.catch(() => {});
     }
   });
+  events.onPageLoadFailed(controller.pageLoadFailed);
   events.onPermissionRemoved(notify);
 }
 
@@ -62,8 +63,9 @@ function invalidateTab(tabId, reason, { visual, devtools, dialogs }) {
     void settleAndReport(() => visual?.stopTab(tabId));
     // Tracking follows the tab across navigation. Releases discard its recorded activity.
     void devtools?.stopLog(tabId).catch(() => {});
+    // A page that starts to navigate can still ask whether to leave, so its watch ends at the commit instead.
+    void dialogs?.stop(tabId)?.catch(() => {});
   }
-  void dialogs?.stop(tabId)?.catch(() => {});
 }
 
 function createBackgroundController(ports, options, services) {

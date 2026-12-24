@@ -8,6 +8,7 @@ import { withAgentGlowActivity } from './agent-glow.js';
 import { annotateTabFailure, batch, fillFields, fillForm } from './composite.js';
 import { evaluate, readConsole, readNetwork } from './devtools.js';
 import { keyboardInput, mouseInput } from './input-tools.js';
+import { explainPageError } from './load-failures.js';
 import { exportPage, manageDialog, movePointer, pointAtPicture, pressNative, screenshot } from './native-tools.js';
 import { pageText, resize } from './page-tools.js';
 import { listOpenTabs, takeOpenTab } from './open-tabs.js';
@@ -193,9 +194,17 @@ async function invokeOnTab(context, owner, request) {
     return withAgentGlowActivity(context, scope, () => manageDialog(context, owner, request));
   claimTab(context, input);
   try {
-    return await withAgentGlowActivity(context, scope, () => dispatchTargetedTool(context, owner, request));
+    return await withAgentGlowActivity(context, scope, () => dispatchOnPage(context, owner, request));
   } finally {
     context.busy.delete(input.tabId);
+  }
+}
+
+async function dispatchOnPage(context, owner, request) {
+  try {
+    return await dispatchTargetedTool(context, owner, request);
+  } catch (error) {
+    throw await explainPageError(context, request, error);
   }
 }
 

@@ -67,7 +67,11 @@ async function useOpenTab({ mcp, panel, fixture, waitFor }) {
     assert.equal(receipt.shared, true, 'no sidebar step is needed');
     const { frames } = await mcp.call('browser_snapshot', { tabId: opened });
     assert.equal(frames[0].url, fixture.url('/next'));
-    assert.deepEqual(await panel.evaluate("document.querySelectorAll('#requests button').length"), 0);
+    // The sidebar redraws on a timer, which a background tab runs at most once a second.
+    await waitFor(
+      async () => (await panel.evaluate("document.querySelectorAll('#requests button').length")) === 0,
+      'the sidebar to show no pending share request',
+    );
   });
   await mcp.call('browser_tab', { tabId: opened, action: 'close' });
 }

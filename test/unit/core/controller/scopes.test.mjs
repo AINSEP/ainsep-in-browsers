@@ -92,6 +92,9 @@ test('document scopes reject inactive roots and frame scopes recheck navigation 
   browser.frames = () => (++reads === 5 ? [{ ...child, url: 'https://navigated.test/' }, root] : read());
   await assert.rejects(verify(), /embedded document changed/, 'reject a leaf that changed origin between checks');
   browser.frames = read;
+  state.frames = [root, { ...child, parentDocumentId: 'replaced' }];
+  await assert.rejects(verify(), /embedded document changed/, 'reject a frame whose parent document is gone');
+  state.frames = [root, child];
   browser.hasAccess = async (url) => url.origin !== otherOrigin;
   await assert.rejects(verify(), /browser does not let AINSEP use this embedded document/, 'recheck site access');
 });
