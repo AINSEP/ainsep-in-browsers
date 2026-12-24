@@ -136,7 +136,7 @@ test('Firefox saves a bounded cross-site download from its background page', asy
   });
   const scope = { tabId: 7, documentId: 'fixture-document', origin };
   assert.equal((await download({ ...scope, url })).bytes, content.length);
-  await assert.rejects(fetch(objectUrl));
+  await assert.rejects(fetch(objectUrl), TypeError);
 });
 
 test('Firefox uses the vendor frame lookup and default export options', async (t) => {

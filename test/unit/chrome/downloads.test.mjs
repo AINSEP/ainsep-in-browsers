@@ -77,7 +77,7 @@ test('local download blobs require the extension sender, valid bytes, and one of
   for (const id of ids.slice(1, 4)) assert.match(message({ id, mimeType: 'application/octet-stream' }).url, /^blob:/);
   assert.match(message({ id: ids[4] }).error, /Finish an existing local download/);
   assert.deepEqual(message({ id: ids[0], operation: 'revoke' }), {});
-  await assert.rejects(fetch(url));
+  await assert.rejects(fetch(url), TypeError);
   const { url: expiring } = message({ id: ids[4] });
   assert.match(expiring, /^blob:/, 'revocation frees the slot');
   t.mock.timers.tick(120_000);

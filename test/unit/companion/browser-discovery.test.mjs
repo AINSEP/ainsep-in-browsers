@@ -99,6 +99,9 @@ test('discovery reports only ready, private, live companion sockets without star
     { browser: 'chrome', profile: '' },
     { browser: 'firefox', profile: 'work' },
   ]);
+  for (const seen of [chrome.seen, firefox.seen]) {
+    assert.ok(seen.length > 0, 'each discovered bridge exchanged messages');
+  }
   assert.ok([...chrome.seen, ...firefox.seen].every(({ type }) => type !== 'session-start'));
 });
 

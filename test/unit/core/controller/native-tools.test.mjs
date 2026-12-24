@@ -146,9 +146,12 @@ test('screenshot pointers reject wrong documents, stale timers and out-of-bounds
 
 test('picture pointer rechecks element bounds and uses its motion probe during a drag', async (t) => {
   let region = bounds;
+  const captureSessions = [];
+  const verificationSignals = [];
   const capture = {
     async screenshot({ elementRef, session, signal }) {
-      if (session) assert.equal(signal.aborted, false, 'use the live document signal during verification');
+      captureSessions.push(Boolean(session));
+      if (session) verificationSignals.push(signal.aborted);
       const target = elementRef ? { role: 'button', label: 'Fixture' } : undefined;
       return { ...masked, region, target };
     },
@@ -178,6 +181,11 @@ test('picture pointer rechecks element bounds and uses its motion probe during a
     'mark both approved points',
   );
   assert.equal((await drag).dispatched, true, 'allow matching captured bounds');
+  assert.deepEqual(captureSessions, [false, true, true], 'the preview capture is followed by two session rechecks');
+  assert.ok(
+    verificationSignals.every((aborted) => !aborted),
+    'verification uses the live document signal',
+  );
 
   const next = await takePicture(env, { ref });
   const failed = assert.rejects(

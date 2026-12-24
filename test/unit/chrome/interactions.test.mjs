@@ -228,6 +228,7 @@ test('drag moves through the browser and releases at the re-checked destination'
   const mouse = events.filter(({ method }) => method === 'Input.dispatchMouseEvent').map(({ params }) => params);
   assert.equal(mouse[1].type, 'mousePressed');
   assert.equal(mouse[1].x, a.x);
+  assert.ok(mouse.length > 3, 'the drag dispatches moves between press and release');
   assert.ok(mouse.slice(2, -1).every(({ type, buttons }) => type === 'mouseMoved' && buttons === 1));
   assert.deepEqual(mouse.at(-1), { type: 'mouseReleased', ...b, button: 'left', buttons: 0, clickCount: 1 });
   assert.deepEqual(events.at(-1), { detach: 3 });

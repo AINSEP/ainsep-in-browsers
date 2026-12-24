@@ -53,8 +53,13 @@ async function checkAttachment(session, { tabId, page }) {
   });
   const { files } = await assertOutcome(mcp, { name: 'browser_list_attachments', args: { tabId } }, (receipt) => {
     assert.equal(receipt.files.length, 1);
-    assert.deepEqual(receipt.files[0], { id: receipt.files[0].id, name, mimeType });
-    assert.ok(receipt.files[0].id);
+    const { id, ...rest } = receipt.files[0];
+    assert.deepEqual(rest, { name, mimeType });
+    assert.match(
+      id,
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u,
+      'the attachment has a generated id',
+    );
   });
   const ref = elementRef(await mainFrame(session, tabId), 'Fixture upload');
   await assertOutcome(mcp, { name: 'browser_upload', args: { tabId, ref, fileIds: [files[0].id] } }, async () => {

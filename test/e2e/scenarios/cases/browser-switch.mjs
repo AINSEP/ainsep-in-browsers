@@ -17,6 +17,8 @@ export const browserSwitch = {
     const engine = peerEngine(browser);
     if (process.env.AINSEP_REQUIRE_PEER) assert.notEqual(engine, browser);
     const { endpoint: peer, panel: peerPanel } = await openPeer(engine);
+    const route = engine === browser ? 'profile' : 'browser';
+    assert.notEqual(peer[route], endpoint[route], `the ${engine} peer needs its own ${route}`);
     await assertOutcome(mcp, { name: 'list_connected_browsers' }, (listing) => {
       const byRoute = (left, right) =>
         left.browser.localeCompare(right.browser) || left.profile.localeCompare(right.profile);
