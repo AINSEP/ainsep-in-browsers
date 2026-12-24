@@ -11,6 +11,8 @@ const snapshotBudget = 4_600;
 const snapshotFrames = 6;
 // One frame that is stalled or still loading must not hold up the outline of the rest of the page.
 const frameReadMs = 1000;
+// Enough for an embedded form or widget, while several frames still share one outline.
+const childElements = 10;
 const encoder = new TextEncoder();
 
 export async function snapshot(context, owner, { input: { tabId, includeText = false } }) {
@@ -41,7 +43,7 @@ export async function snapshot(context, owner, { input: { tabId, includeText = f
 async function readSnapshotChild({ browser, setTimer, clearTimer }, frame, outline) {
   try {
     if (!(await browser.hasAccess(webUrl(frame.url)))) return undefined;
-    const read = await withBrowserDeadline(outline(frame, 10), 'The frame did not answer.', {
+    const read = await withBrowserDeadline(outline(frame, childElements), 'The frame did not answer.', {
       milliseconds: frameReadMs,
       setTimeout: setTimer,
       clearTimeout: clearTimer,
@@ -98,6 +100,7 @@ function packSnapshotFrame(read, frame, { includeText, budget, refs }) {
     elements: [],
     omitted: read.omitted,
   };
+  // The page's own text matters more than the text of any one frame.
   if (includeText) result.text = read.text.slice(0, frame.frameId === 0 ? 1100 : 160);
   budget.remaining -= encoder.encode(JSON.stringify(result)).length + 1;
   if (budget.remaining < 0) return undefined;

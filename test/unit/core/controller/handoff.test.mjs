@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
 import { authState, shouldResumeHandoff } from '../../../../src/core/controller/handoff.js';
-import { controllerFixture, owner, ref, tabId } from './fixture.mjs';
+import { childRef, controllerFixture, owner, ref, tabId } from './fixture.mjs';
 
 const status = { ready: { tabId, status: 'ready' }, waiting: { tabId, status: 'waiting_for_user' } };
 
@@ -25,7 +25,10 @@ test('handoff waits for Continue without losing the owning tab', async (t) => {
       frameId,
       elements,
     })),
-    [{ frameId: 0, elements: [{ ref, role: 'textbox', label: 'Fixture' }] }],
+    [
+      { frameId: 0, elements: [{ ref, role: 'textbox', label: 'Fixture' }] },
+      { frameId: 3, elements: [{ ref: childRef, role: 'textbox', label: 'Fixture' }] },
+    ],
   );
   assert.deepEqual(panel().handoffs, []);
 });

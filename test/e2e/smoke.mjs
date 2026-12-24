@@ -383,7 +383,8 @@ try {
   assert.match(rendered, /Save note/);
   assert.match(rendered, /Sensitive field/);
   assert.match(rendered, /Shadow action/);
-  assert.doesNotMatch(rendered, /Peer frame button|closed fixture input/);
+  assert.match(rendered, /Peer frame button/, 'the share covers a frame from another site');
+  assert.doesNotMatch(rendered, /closed fixture input/);
   assert.doesNotMatch(rendered, /example-secret/);
   // Open a second trusted panel port so the full Chrome controller can be exercised
   // through the same message boundary used by the sidebar.
