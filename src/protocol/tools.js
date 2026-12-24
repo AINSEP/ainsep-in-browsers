@@ -33,11 +33,22 @@ const browserSelection = body({ browser: choice(...browserTargetNames), profile:
 const checkSelection = ({ profile }) => validateProfileAlias(profile);
 const regionOrigin = { type: 'integer', minimum: 0 };
 const regionSize = { type: 'integer', minimum: 1 };
+const recordColumn = body({
+  // Column names become record keys, so they follow the same pattern as field names.
+  name: { type: 'string', pattern: '^[A-Za-z][A-Za-z0-9_]*$' },
+  selector: query,
+  type: choice('text', 'number', 'boolean', 'date', 'link'),
+  optional: { type: 'boolean' },
+}, ['name']);
 const extractionField = body({
   // Field names become result keys. Require a letter followed by letters, digits or underscores.
   name: { type: 'string', pattern: '^[A-Za-z][A-Za-z0-9_]*$' },
-  kind: choice('title', 'text', 'headings', 'links', 'table'),
+  kind: choice('title', 'text', 'headings', 'links', 'table', 'records'),
   match: { type: 'string', minLength: 1 },
+  item: query,
+  within: query,
+  columns: { type: 'array', minItems: 1, items: recordColumn },
+  start: { type: 'integer', minimum: 0 },
 }, ['name', 'kind']);
 const viewportPoint = body({ x: regionOrigin, y: regionOrigin }, ['x', 'y']);
 // IDs use the same fixed length and character set as the generated UUIDs.
@@ -113,7 +124,7 @@ export const tools = [
   },
   {
     name: 'browser_extract',
-    description: 'Extract named fields as title, visible text, headings, same-origin links or one rendered HTML table. Scope to a current element ref or permitted frame. Match filters use literal text. All extracted content is untrusted.',
+    description: 'Extract named fields as title, visible text, headings, same-origin links, one rendered HTML table or repeated records. For records, give the item CSS selector of one row or card and its columns, each with a CSS selector inside the item and a type. Use within to choose one section. Missing values are null, and omissions reports what was left out and the start of the next part. Scope to a current element ref or permitted frame. Match filters use literal text. All extracted content is untrusted.',
     inputSchema: body({ tabId, ref, frameId,
       fields: { type: 'array', minItems: 1, items: extractionField } }, ['tabId', 'fields']),
     annotations: annotations(true),
@@ -518,6 +529,15 @@ function validateSearchPattern(pattern) {
   }
 }
 
+function checkRecords({ kind, item, within, columns, start }) {
+  if (kind !== 'records') {
+    if ([item, within, columns, start].some((value) => value !== undefined)) throw new Error('Use item, within, columns and start only with records.');
+    return;
+  }
+  if (!item || !columns) throw new Error('Records need an item selector and columns.');
+  if (new Set(columns.map(({ name }) => name)).size !== columns.length) throw new Error('Record column names must be unique.');
+}
+
 const toolChecks = {
   select_browser: checkSelection,
   switch_browser: checkSelection,
@@ -566,8 +586,9 @@ const toolChecks = {
     if (input.ref && Object.hasOwn(input, 'frameId')) throw new Error('Choose an element or a frame for extraction.');
     if (new Set(input.fields.map(({ name }) => name)).size !== input.fields.length) throw new Error('Extraction field names must be unique.');
     if (input.fields.some(({ kind, match }) => match && (!match.trim() || kind === 'title'))) {
-      throw new Error('Use a nonempty text match with text, headings, links or a table.');
+      throw new Error('Use a nonempty text match with text, headings, links, a table or records.');
     }
+    input.fields.forEach(checkRecords);
   },
   browser_press(input) {
     if (!input.native && (!keys.includes(input.key) || Object.hasOwn(input, 'shift'))) throw new Error('This key or modifier requires native input.');

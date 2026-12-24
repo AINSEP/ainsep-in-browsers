@@ -409,12 +409,17 @@ export function operateOnDocument(operation) {
     if (info.manualAction) return 'Complete this action manually.';
   }
 
+  function insideSensitive(el) {
+    for (let ancestor = el; ancestor; ancestor = composedParent(ancestor)) {
+      if (sensitive(ancestor)) return true;
+    }
+    return false;
+  }
+
   function readableText(node) {
     const el = composedParent(node);
     if (!el || !displayAllowed(el) || closestComposed(el, privateText)) return false;
-    for (let ancestor = el; ancestor; ancestor = composedParent(ancestor)) {
-      if (sensitive(ancestor)) return false;
-    }
+    if (insideSensitive(el)) return false;
     if ([...el.getClientRects()].some((rect) => rect.width > 0 && rect.height > 0)) return true;
     const range = document.createRange();
     range.selectNodeContents(node);
@@ -1027,25 +1032,229 @@ export function operateOnDocument(operation) {
   }
 
   function extractFields(root) {
-    const encoder = new TextEncoder();
-    // Share the extraction reply budget across all requested fields.
-    const fieldBudget = Math.floor(3800 / operation.fields.length);
+    const lists = operation.fields.filter(({ kind }) => kind === 'records').length;
+    const budgets = {
+      // The reply carries a result twice, so keep both copies of the records well inside the message limit.
+      records: Math.floor(48_000 / lists),
+      // Share the extraction reply budget across all other requested fields.
+      other: Math.floor(3800 / (operation.fields.length - lists)),
+    };
     const results = [];
     const omitted = [];
-    for (const { name, kind, match } of operation.fields) {
-      const query = match?.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
-      if (kind === 'title') {
-        results.push([name, clean(document.title, 160)]);
-        continue;
-      }
-      const field = extractionField(encoder, fieldBudget);
-      const matches = (value) => !query || value.toLocaleLowerCase().includes(query);
-      if (kind === 'text') extractText(root, field, matches);
-      else extractElements(root, kind, { field, matches });
-      if (field.limited) omitted.push(name);
-      results.push([name, kind === 'text' ? field.parts.join(' ') : field.parts]);
+    const omissions = {};
+    for (const request of operation.fields) {
+      const { name } = request;
+      const read = extractRequest(root, request, budgets);
+      if (read.error) return { error: `${name}: ${read.error}` };
+      if (read.limited) omitted.push(name);
+      if (read.omissions) omissions[name] = read.omissions;
+      results.push([name, read.value]);
     }
-    return { fields: Object.fromEntries(results), omitted };
+    return { fields: Object.fromEntries(results), omitted, ...(lists && { omissions }) };
+  }
+
+  /** @returns {{ value?: any, limited?: boolean, omissions?: object[], error?: string }} */
+  function extractRequest(root, request, budgets) {
+    const { kind, match } = request;
+    // Snapshots cut the title to the same length.
+    if (kind === 'title') return { value: clean(document.title, 160) };
+    // Compare text the way it reads, with each whitespace run as one space.
+    const query = match?.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+    const matches = (value) => !query || value.toLocaleLowerCase().includes(query);
+    const field = extractionField(new TextEncoder(), kind === 'records' ? budgets.records : budgets.other);
+    if (kind === 'records') return extractRecords(root, request, { field, matches });
+    if (kind === 'text') extractText(root, field, matches);
+    else extractElements(root, kind, { field, matches });
+    return { value: kind === 'text' ? field.parts.join(' ') : field.parts, limited: field.limited };
+  }
+
+  /** @returns {{ value?: any, limited?: boolean, omissions?: object[], error?: string }} */
+  function extractRecords(root, request, { field, matches }) {
+    const { item, within, columns, match, start = 0 } = request;
+    if (![item, within, ...columns.map(({ selector }) => selector)].every(validSelector)) return { error: 'Invalid CSS selector.' };
+    const section = within ? scanRecords(root, within) : { shown: [root] };
+    if (section.shown.length !== 1) {
+      return { error: `The within selector matched ${section.shown.length} visible elements. Choose one section.` };
+    }
+    const scan = scanRecords(section.shown[0], item);
+    const items = match ? scan.shown.filter((el) => matches(recordContent(el).text)) : scan.shown;
+    for (const el of items.slice(start)) {
+      if (!field.add(readRecord(el, item, columns))) break;
+    }
+    const left = Math.max(items.length - start - field.parts.length, 0);
+    const omissions = [
+      ...regionOmissions(scan),
+      ...columnOmissions(field.parts),
+      // Step over a record that is too large for a whole reply, so a continued read always advances.
+      ...(left ? [{ reason: 'limit', count: left, next: start + Math.max(field.parts.length, 1) }] : []),
+    ];
+    return { value: field.parts.map(({ values }) => values), limited: left > 0 || scan.cut, omissions };
+  }
+
+  function validSelector(selector) {
+    try {
+      if (selector) document.createDocumentFragment().querySelector(selector);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // Walk the composed tree because lists built from web components keep their items in shadow roots.
+  function scanRecords(root, selector) {
+    const scan = { shown: [], hidden: 0, frames: 0, closed: 0, cut: false };
+    let visited = 0;
+    for (const { node, closed } of walkTree(root)) {
+      // A continued read walks the list again, so allow a longer scan than the other fields.
+      if (++visited > 50_000) {
+        scan.cut = true;
+        break;
+      }
+      if (node.nodeType === 1) scanRecordElement(node, { closed, item: node.matches(selector), scan });
+    }
+    return scan;
+  }
+
+  function scanRecordElement(el, { closed, item, scan }) {
+    // An embedded frame cannot host a shadow root, so an element counts as one or the other.
+    if ((closed || el.matches(embeddedFrame)) && recordShown(el)) scan[closed ? 'closed' : 'frames'] += 1;
+    if (!item) return;
+    if (recordShown(el)) scan.shown.push(el);
+    else scan.hidden += 1;
+  }
+
+  // Rows laid out with display: contents show their cells but have no box of their own.
+  function recordShown(el) {
+    return visible(el) || (getComputedStyle(el).display === 'contents' && displayAllowed(el));
+  }
+
+  function regionOmissions({ hidden, frames, closed, cut }) {
+    return [
+      ...Object.entries({ hidden, 'embedded-frame': frames, 'closed-shadow-root': closed })
+        .filter(([, count]) => count)
+        .map(([reason, count]) => ({ reason, count })),
+      ...(cut ? [{ reason: 'scan-limit' }] : []),
+    ];
+  }
+
+  // Group equal problems so one column that fails in every record takes one entry.
+  function columnOmissions(records) {
+    const groups = new Map();
+    for (const [index, { problems }] of records.entries()) {
+      for (const problem of problems) {
+        const key = JSON.stringify(problem);
+        const group = groups.get(key) ?? { ...problem, records: [] };
+        group.records.push(index);
+        groups.set(key, group);
+      }
+    }
+    return [...groups.values()];
+  }
+
+  function readRecord(el, item, columns) {
+    const elements = [...walkTree(el)].map(({ node }) => node).filter((node) => node.nodeType === 1);
+    const roots = [el, ...elements.map(elementShadow).filter((shadow) => shadow?.mode === 'open')];
+    const values = {};
+    const problems = [];
+    for (const column of columns) {
+      const { name, selector } = column;
+      const found = new Set(selector ? roots.flatMap((root) => [...root.querySelectorAll(selector)]) : [el]);
+      // Keep the order in which the page shows the elements, also across shadow roots.
+      // A record inside this one is returned on its own, so its values do not belong here.
+      const own = elements.filter((node) => found.has(node) && closestComposed(node, item) === el);
+      const { value = null, ...problem } = readColumn(own, column);
+      values[name] = value;
+      if (problem.reason) problems.push({ column: name, ...problem });
+    }
+    return { values, problems };
+  }
+
+  /** @returns {{ value?: any, reason?: string, text?: string }} */
+  function readColumn(found, column) {
+    const { type = 'text' } = column;
+    const [el, ...others] = found.filter(recordShown);
+    if (!el) return found.length ? { reason: 'hidden' } : missingColumn(column);
+    const { text, withheld } = recordContent(el);
+    if (withheld) return { value: type === 'text' ? recordText(text) : undefined, reason: 'sensitive' };
+    return typedValue({ el, text }, column, others.length > 0);
+  }
+
+  function typedValue({ el, text }, column, several) {
+    const { type = 'text' } = column;
+    const value = recordTypes[type]({ el, text });
+    // Return a short sample of the text that did not convert so the caller can interpret it.
+    if (value === undefined) return text ? { reason: 'type', text: text.slice(0, 160) } : missingColumn(column);
+    if (several) return { value, reason: 'first-of-several' };
+    return { value, reason: type === 'text' && value.length < text.length ? 'truncated' : undefined };
+  }
+
+  function missingColumn({ optional }) {
+    return optional ? {} : { reason: 'missing' };
+  }
+
+  // One long value must not use the space for all other records.
+  function recordText(text) {
+    return text.slice(0, 2000) || undefined;
+  }
+
+  const recordTypes = {
+    text: ({ text }) => recordText(text),
+    number: ({ text }) => recordNumber(text),
+    boolean: ({ el, text }) => controlChecked(el) ?? recordBoolean(text),
+    date: ({ el, text }) => recordDate(el.getAttribute('datetime') ?? text),
+    link: ({ el }) => linkHref(closestComposed(el, 'a[href], area[href]')),
+  };
+
+  function recordNumber(text) {
+    // Allow a currency symbol or three-letter code, a sign, comma thousands groups, a decimal point and a percent sign.
+    const parts = /^(?:[A-Z]{3}\s*)?([-+\u2212]?)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(?:%|[A-Z]{3})?$/.exec(text.replace(/\p{Sc}/gu, '').trim());
+    if (!parts) return undefined;
+    const [, sign, whole, fraction = ''] = parts;
+    // A point before exactly three digits can separate thousands, as in 1.234, so report the text instead of guessing.
+    if (/^[1-9]\d{0,2}$/.test(whole) && fraction.length === 4) return undefined;
+    const value = Number(whole.replaceAll(',', '') + fraction);
+    return sign && sign !== '+' ? -value : value;
+  }
+
+  function recordBoolean(text) {
+    if (/^(?:true|yes)$/i.test(text)) return true; // Accept only whole words so a sentence is not a value.
+    if (/^(?:false|no)$/i.test(text)) return false; // Any other text is reported instead of guessed.
+    return undefined;
+  }
+
+  function recordDate(text) {
+    // Accept an ISO date with an optional time and zone. Other formats can swap the day and month.
+    const iso = /^(\d{4}-\d{2}-\d{2})(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[-+]\d{2}:?\d{2})?)?$/.exec(text.trim());
+    return iso && !Number.isNaN(Date.parse(iso[1])) ? iso[0] : undefined;
+  }
+
+  function recordContent(el) {
+    if (insideSensitive(el)) return { text: '', withheld: true };
+    if (el.isContentEditable || el.matches('input, textarea, select, progress, meter')) return recordReading(treeValue(el));
+    const { texts, hidden } = recordLines(el);
+    // Read all lines together so a private number that continues on another line is masked as a whole.
+    const { text, withheld } = recordReading(texts.join(' '));
+    // Icons and rating widgets carry their meaning in an accessible name.
+    return { text: text || treeCompact(treeName(el, false).text), withheld: withheld || hidden };
+  }
+
+  function recordLines(root) {
+    const texts = [];
+    const lines = textLines(({ parts }) => texts.push(parts.join('')));
+    let hidden = false;
+    for (const { node } of walkTree(root)) {
+      if (node.nodeType === 1) {
+        scanElement(node, lines);
+        hidden ||= sensitive(node) && displayAllowed(node);
+      } else if (node.nodeType === 3 && readableText(node)) lines.add(node, node.nodeValue); // Text nodes have node type 3.
+    }
+    lines.finish();
+    return { texts, hidden };
+  }
+
+  function recordReading(raw) {
+    const text = treeCompact(raw);
+    return { text, withheld: text.includes('[masked]') };
   }
 
   function extractionField(encoder, budget) {
