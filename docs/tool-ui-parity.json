@@ -173,7 +173,7 @@
   },
   {
     "tool": "browser_console",
-    "ui": "Open the browser's developer tools on the page and read the Console panel."
+    "ui": "Open the browser’s Console panel to watch live messages and review retained entries."
   },
   {
     "tool": "browser_network",

@@ -829,10 +829,24 @@ function serveSlowDownload(response, download) {
   void download.promise.then(() => response.end(downloadContent.slice(-1)));
 }
 
+const workerConsoleScript = `
+self.addEventListener('install', (event) => event.waitUntil(self.skipWaiting()));
+self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', (event) => {
+  if (new URL(event.request.url).pathname !== '/worker-console-marker') return;
+  console.info('worker-console-marker');
+  event.respondWith(new Response('worker-served'));
+});
+`;
+
 function serveNetworkFixture({ request, response }, routes) {
   const path = request.url?.split('?')[0];
   if (path === '/network-details') return (serveNetworkDetails(request, response), true);
   if (path === '/network-har') return (serveNetworkHar(request, response), true);
+  if (path === '/worker-console.js') {
+    response.writeHead(200, { 'Content-Type': 'text/javascript' }).end(workerConsoleScript);
+    return true;
+  }
   if (path === '/network-route-counter') return (response.end(String(routes.requests)), true);
   if (path !== '/network-route') return false;
   routes.requests++;

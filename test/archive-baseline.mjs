@@ -28,6 +28,7 @@ const protocolAdditions = [
   'protocol/action-fields.js',
   'protocol/browser-tool-definitions.js',
   'protocol/input-tool-definitions.js',
+  'protocol/developer-events.js',
   'protocol/page-tool-definitions.js',
   'protocol/schema-overrides.js',
   'protocol/session-tool-definitions.js',
@@ -43,6 +44,7 @@ const sharedAdditions = [
   'platform/ports.js',
   // Added after the Phase 1 baseline: shared developer tool buffers and page functions.
   'core/activity-log.js',
+  'core/console-feed.js',
   'core/agent-chat.js',
   'core/bounded-text.js',
   'core/network-details.js',
@@ -280,6 +282,7 @@ const portableAdditions = [
   'src/companion/ainsep.mjs',
   'src/companion/upload.mjs',
   'src/companion/browser-discovery.mjs',
+  'src/companion/developer-events.mjs',
   'src/companion/registration/socket-path.mjs',
   'src/protocol/capabilities.js',
   'src/protocol/errors.js',

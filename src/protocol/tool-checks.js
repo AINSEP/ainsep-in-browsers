@@ -104,6 +104,18 @@ function checkCollection({ fields, scroll, timeoutMs }) {
   if (start !== undefined) throw new Error('A scrolled read starts at the top. Its file holds every record.');
 }
 
+const consoleActions = {
+  read: { optional: ['pattern', 'onlyErrors', 'limit', 'clear', 'after'] },
+  subscribe: { optional: ['pattern', 'onlyErrors', 'after'] },
+  unsubscribe: { required: ['subscriptionId'] },
+};
+
+function checkTabAction(input, actions, fallback) {
+  const fields = { ...input, action: input.action ?? fallback };
+  delete fields.tabId;
+  checkActionFields(fields, actions);
+}
+
 const networkActions = {
   list: { optional: ['urlPattern', 'limit', 'clear', 'detail'] },
   get: { required: ['requestId'], optional: ['output', 'saveAs'] },
@@ -125,7 +137,10 @@ const shortcutActions = {
 function checkRoute({ action, response }) {
   if (action === 'block' && !response) return;
   if (action === 'block' || !response) throw new Error('Block takes no response. Other rules require a response.');
-  const { body, base64Body, fileId, status, statusText, headers = [] } = response;
+  checkResponse(action, response);
+}
+
+function checkResponse(action, { body, base64Body, fileId, status, statusText, headers = [] }) {
   const sources = [body, base64Body, fileId].filter((source) => source !== undefined).length;
   if (sources > 1 || (action === 'replaceBody' && sources !== 1)) throw new Error('Provide one response body source.');
   if (action === 'replaceBody' && (status !== undefined || statusText !== undefined))
@@ -274,13 +289,11 @@ export const toolChecks = {
   },
   browser_network(input) {
     const { action = 'list' } = input;
-    const fields = { ...input };
-    delete fields.tabId;
-    checkActionFields({ ...fields, action }, networkActions);
-    if (action === 'har' && fields.output === 'inline') {
+    checkTabAction(input, networkActions, 'list');
+    if (action === 'har' && input.output === 'inline') {
       throw new BrowserToolError('HAR requires artifact or file output.', toolFailures.invalidCombination);
     }
-    if (action === 'route') checkRoute(fields.route);
+    if (action === 'route') checkRoute(input.route);
   },
   browser_shortcuts(input) {
     checkActionFields(input, shortcutActions);
@@ -332,6 +345,7 @@ export const toolChecks = {
       throw new Error('Use a different ref for every field and provide the value matching its kind.');
   },
   browser_console(input) {
+    checkTabAction(input, consoleActions, 'read');
     if (!Object.hasOwn(input, 'pattern')) return;
     try {
       // Compile the pattern with the flag the console filter uses, so invalid patterns fail before any read.

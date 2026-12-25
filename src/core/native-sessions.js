@@ -148,6 +148,17 @@ function cancelSessionCall(id, owner, { calls, uploads }) {
   uploads.drop(id);
 }
 
+function developerPoster(channel, { owner: nativeOwner }, { owner, owners, isCurrent, channelLost }) {
+  return (event) => {
+    if (!owners.has(owner) || !isCurrent(channel)) return;
+    try {
+      channel.post({ type: 'developer-event', ...event, owner: nativeOwner });
+    } catch {
+      channelLost(channel);
+    }
+  };
+}
+
 async function runCall(channel, message, context) {
   const { owner, isCurrent, uploads, calls, controller, capabilities, channelLost, transitions } = context;
   const call = new AbortController();
@@ -160,7 +171,12 @@ async function runCall(channel, message, context) {
   try {
     const upload = uploads.take(message.id, message.owner);
     const args = capabilities.validateCall(message.name, message.args);
-    reply = { result: await controller.call(owner, message.name, { args, signal, checkpoint, upload, afterReply }) };
+    const emitDeveloper =
+      message.name === 'browser_console' && args.action === 'subscribe'
+        ? developerPoster(channel, message, context)
+        : undefined;
+    const options = { args, signal, checkpoint, upload, afterReply, ...(emitDeveloper && { emitDeveloper }) };
+    reply = { result: await controller.call(owner, message.name, options) };
   } catch (error) {
     reply = toolErrorFields(error);
   }

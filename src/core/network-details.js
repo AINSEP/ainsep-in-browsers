@@ -90,3 +90,18 @@ function safeRelativeLocation(value) {
   const path = safe.slice(placeholder.length);
   return value.startsWith('/') ? path : path.slice(1);
 }
+
+// Use the page reader’s token and payment-number patterns for plain diagnostic text.
+const privateText = /\b(?:\d[ -]?){13,19}\b|\b(?:sk-[a-z0-9_-]{12,}|Bearer\s+[a-z0-9_.-]{12,})\b/gi;
+// Console objects and error messages often contain key-value pairs in JSON or compact text form.
+const namedText = /(["']?[\w-]+["']?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;}{\]]+)/gu;
+
+export function redactText(text) {
+  return String(text)
+    .replace(privateText, masked)
+    .replace(namedText, (match, label) => {
+      const key = label.trim().slice(0, -1).trim();
+      if (!privateName.test(key)) return match;
+      return label + JSON.stringify(masked);
+    });
+}

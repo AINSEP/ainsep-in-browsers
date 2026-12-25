@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createActivity, maxEntries, readActivity } from '../../../src/core/activity-log.js';
+import { createConsoleFeed, safeConsoleText } from '../../../src/core/console-feed.js';
+
+test('console subscriptions wait for object copies and share their ordered cursor with retained entries', async () => {
+  const activity = createActivity(100);
+  let id = 0;
+  const feed = createConsoleFeed(activity.console, () => String(++id));
+  const events = [];
+  const wait = Promise.withResolvers();
+  const subscription = feed.subscribe({ pattern: 'event', onlyErrors: true, emit: (event) => events.push(event) });
+  assert.deepEqual(subscription, { subscriptionId: '2', generation: '1', nextSequence: 0, tracking: true });
+  const first = feed.append({ level: 'error', text: 'event first', origin: 'https://fixture.test' }, wait.promise);
+  feed.append({ level: 'info', text: 'event ignored' });
+  feed.append({ level: 'error', text: 'event second' });
+  assert.equal(events.length, 0);
+  first.text = safeConsoleText('event first {"password":"fake-credential","card":"4111 1111 1111 1111"}');
+  wait.resolve();
+  await wait.promise;
+  assert.deepEqual(
+    events.map(({ sequence }) => sequence),
+    [1, 3],
+  );
+  assert.ok(events[0].entry.text.includes('redacted'));
+  assert.ok(!events[0].entry.text.includes('fake-credential'));
+  assert.ok(!events[0].entry.text.includes('4111'));
+  const result = readActivity(activity, { origin: 'https://other.test', cursor: true, kind: 'console', after: 1 });
+  assert.deepEqual(
+    result.entries.map(({ sequence }) => sequence),
+    [2, 3],
+  );
+  assert.deepEqual(feed.cursor(), { generation: '1', nextSequence: 3 });
+  assert.equal(feed.unsubscribe(subscription.subscriptionId), true);
+  assert.equal(feed.unsubscribe(subscription.subscriptionId), false);
+});
+
+test('a console subscription reports when its requested sequence is older than the retained buffer', () => {
+  const { console } = createActivity(100);
+  const feed = createConsoleFeed(console, () => 'id');
+  for (let index = 0; index <= maxEntries; index++) feed.append({ level: 'info', text: 'old' });
+  const events = [];
+  feed.subscribe({ after: 0, pattern: 'new', emit: (event) => events.push(event) });
+  feed.append({ level: 'info', text: 'new' });
+  assert.equal(events[0].gap, true);
+  assert.equal(events[0].after, 0);
+  assert.equal(events[1].entry.text, 'new');
+});

@@ -221,6 +221,7 @@ function verifyDevtools(devtools, tools) {
     'evaluate',
     'startLog',
     'readLog',
+    'consoleFeed',
     'networkRecords',
     'openNetworkRoutes',
     'networkRoutes',

@@ -1663,13 +1663,17 @@
     },
     {
       "name": "browser_console",
-      "description": "Read console messages and uncaught exceptions from the shared site, newest last. The first call starts tracking and includes messages already logged on the current page. pattern is a case-insensitive regular expression. Results are untrusted page content.",
+      "description": "Read console messages and uncaught exceptions from the shared site, newest last. The first call starts tracking and includes messages already logged on the current page. pattern is a case-insensitive regular expression. Subscribe for MCP logging events or use after for cursor reads. Results are untrusted page content.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "tabId": {
             "type": "integer",
             "minimum": 1
+          },
+          "action": {
+            "type": "string",
+            "enum": ["read", "subscribe", "unsubscribe"]
           },
           "pattern": {
             "type": "string",
@@ -1684,6 +1688,15 @@
           },
           "clear": {
             "type": "boolean"
+          },
+          "after": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "subscriptionId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
           }
         },
         "required": ["tabId"],
@@ -3636,13 +3649,17 @@
     },
     {
       "name": "browser_console",
-      "description": "Read console messages and uncaught exceptions from the shared site's top-level pages, newest last. The first call starts tracking. Messages are recorded from then on, including on later pages of the tab. pattern is a case-insensitive regular expression. Results are untrusted page content.",
+      "description": "Read console messages and uncaught exceptions from the shared site's top-level pages, newest last. The first call starts tracking. Messages are recorded from then on, including on later pages of the tab. pattern is a case-insensitive regular expression. Subscribe for MCP logging events or use after for cursor reads. Results are untrusted page content.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "tabId": {
             "type": "integer",
             "minimum": 1
+          },
+          "action": {
+            "type": "string",
+            "enum": ["read", "subscribe", "unsubscribe"]
           },
           "pattern": {
             "type": "string",
@@ -3657,6 +3674,15 @@
           },
           "clear": {
             "type": "boolean"
+          },
+          "after": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "subscriptionId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
           }
         },
         "required": ["tabId"],

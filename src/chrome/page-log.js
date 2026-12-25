@@ -1,4 +1,5 @@
-import { append, createActivity, maxEntries, readActivity, trackingResult } from '../core/activity-log.js';
+import { createActivity, maxEntries, readActivity, trackingResult } from '../core/activity-log.js';
+import { createConsoleFeed, safeConsoleText } from '../core/console-feed.js';
 import { unavailableBody } from '../core/network-details.js';
 import { recordHeaders, requestMetadata, retainedRequests, trackBody, trackRequest } from '../core/network-records.js';
 import { addExtra, allowExtra, finishTiming, headerEntries, noteRedirect, responseTiming } from './network-events.js';
@@ -10,8 +11,6 @@ import { acquireDebugger } from './debugger-lease.js';
 import { verifyDocument } from '../core/scoped-document.js';
 import { describeRequest, describeResponse, readResponseBody } from './network-details.js';
 
-// Long enough for a typical message with its stack trace.
-const maxTextLength = 2000;
 // Data and tracking URLs can be very long. Their start identifies them.
 const maxUrlLength = 1000;
 // Chrome reports network times in seconds.
@@ -34,8 +33,10 @@ function originOf(value) {
 }
 
 function createState(startedAt, newId) {
+  const activity = createActivity(startedAt);
   return {
-    ...createActivity(startedAt),
+    ...activity,
+    feed: createConsoleFeed(activity.console, newId),
     requests: new Map(),
     extraHeaders: new Map(),
     appliedRoutes: new Map(),
@@ -60,7 +61,7 @@ function consoleEntry(event) {
   const frame = event.stackTrace?.callFrames?.[0];
   return {
     level: consoleLevels.get(event.type) ?? 'other',
-    text: clip(consoleText(event.args ?? []), maxTextLength),
+    text: safeConsoleText(consoleText(event.args ?? [])),
     ...location(frame?.url, frame?.lineNumber),
     timestamp: event.timestamp,
   };
@@ -76,17 +77,16 @@ function recordConsole(state, contextId, entry) {
   const origin = context?.auxData?.isDefault && originOf(context.origin);
   if (!origin || !Number.isFinite(entry.timestamp) || entry.timestamp <= state.replayCutoff) return;
   state.latestConsole = Math.max(state.latestConsole, entry.timestamp);
-  const recorded = { origin, ...entry };
-  append(state.console, recorded);
-  return recorded;
+  return { origin, ...entry };
 }
 
 function consoleCalled(state, event) {
   const recorded = recordConsole(state, event.executionContextId, consoleEntry(event));
   if (!recorded) return;
-  copyLoggedObjects({ copies: state.copies, send: state.lease.send }, event.args ?? [], (text) => {
-    recorded.text = clip(text, maxTextLength);
+  const copy = copyLoggedObjects({ copies: state.copies, send: state.lease.send }, event.args ?? [], (text) => {
+    recorded.text = safeConsoleText(text);
   });
+  state.feed.append(recorded, copy && settleCopies(new Set([copy])));
 }
 
 /**
@@ -104,14 +104,15 @@ function exceptionThrown(
   /** @type {{exceptionDetails?: ExceptionDetails, timestamp: number}} */ { exceptionDetails: details = {}, timestamp },
 ) {
   const contextId = details.executionContextId;
-  recordConsole(state, contextId, {
+  const recorded = recordConsole(state, contextId, {
     level: 'error',
     exception: true,
     exceptionSource: { id: details.exceptionId, contextId, uniqueId: state.lease.contexts.byId(contextId)?.uniqueId },
-    text: clip(details.exception?.description ?? details.text ?? 'Uncaught', maxTextLength),
+    text: safeConsoleText(details.exception?.description ?? details.text ?? 'Uncaught'),
     ...location(details.url, details.lineNumber),
     timestamp,
   });
+  if (recorded) state.feed.append(recorded);
 }
 
 function exceptionRevoked(state, { exceptionId }) {
@@ -168,14 +169,17 @@ function requestStarted(state, event) {
   if (event.request.headers) recordHeaders(entry, 'requestHeaders', headerEntries(event.request.headers));
   const pending = describeRequest(state, request, event);
   if (pending) trackBody(entry, pending);
-  const applied = state.appliedRoutes.get(event.requestId);
-  if (applied) {
-    entry.route = applied;
-    state.appliedRoutes.delete(event.requestId);
-  }
+  attachAppliedRoute(state, event.requestId, entry);
   state.requests.set(event.requestId, request);
   // Requests that never finish, such as long polls, must not keep the map growing.
   if (state.requests.size > maxEntries) state.requests.delete(state.requests.keys().next().value);
+}
+
+function attachAppliedRoute(state, requestId, entry) {
+  const applied = state.appliedRoutes.get(requestId);
+  if (!applied) return;
+  entry.route = applied;
+  state.appliedRoutes.delete(requestId);
 }
 
 function requestFailed(state, event) {
@@ -374,6 +378,7 @@ function readNow(state, query) {
 
 function logResult(state, query) {
   const result = readActivity(state, query);
+  if (query.cursor) return { ...result, ...state.feed.cursor() };
   if (query.detail && state.children?.partial()) return { ...result, childTargetCoverage: 'partial' };
   return result;
 }
@@ -449,6 +454,7 @@ export function createPageLog(api, options = {}) {
       return joinStartup(starting.get(tabId), signal);
     },
     read: (tabId, query) => readLog(logs.get(tabId), query),
+    consoleFeed: (tabId) => logs.get(tabId)?.feed,
     openNetworkRoutes: (target) => attachRouting(api, logs.get(target.tabId), target),
     networkRoutes: (tabId) => logs.get(tabId)?.routes?.rules,
     async networkRecords(tabId, query) {

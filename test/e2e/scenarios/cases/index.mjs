@@ -37,6 +37,8 @@ import { leavePrompt } from './leave-prompt.mjs';
 import { loginHandoff } from './login-handoff.mjs';
 import { networkDetails } from './network-details.mjs';
 import { networkRoutes } from './network-routes.mjs';
+import { liveConsole } from './live-console.mjs';
+import { workerConsole } from './worker-console.mjs';
 import { openSeveralPages } from './open-several-pages.mjs';
 import { openAndClick } from './open-and-click.mjs';
 import { pageActions } from './page-actions.mjs';
@@ -83,6 +85,8 @@ export const scenarios = [
   pauseTask,
   networkDetails,
   networkRoutes,
+  liveConsole,
+  workerConsole,
   backgroundSidebar,
   ...parity,
   dialogsAndLeases,

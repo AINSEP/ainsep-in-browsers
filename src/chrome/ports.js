@@ -20,6 +20,7 @@ function createDevtools(api, getFrames) {
     evaluate: (target) => evaluateInPage(api, { ...target, getFrames }),
     startLog: (target) => pageLog.start({ ...target, getFrames }),
     readLog: pageLog.read,
+    consoleFeed: pageLog.consoleFeed,
     networkRecords: pageLog.networkRecords,
     openNetworkRoutes: pageLog.openNetworkRoutes,
     networkRoutes: pageLog.networkRoutes,

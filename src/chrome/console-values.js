@@ -70,6 +70,7 @@ export function copyLoggedObjects({ copies, send }, args, setText) {
     setText(texts.join(' '));
   });
   copies.add(copy);
+  return copy;
 }
 
 export async function settleCopies(copies) {

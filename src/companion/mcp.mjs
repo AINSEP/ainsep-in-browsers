@@ -2,6 +2,8 @@ import net from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import { fitsMessage, fitToolReply } from '../protocol/replies.js';
+import { developerEvent, loggingLevels, loggingNotification } from '../protocol/developer-events.js';
+import { developerEventWriter } from './developer-events.mjs';
 import { readToolFailure } from '../protocol/errors.js';
 import { ainsepVersion } from '../protocol/tools.js';
 import { companionTools, platformTools, validatePlatformCall } from '../protocol/capabilities.js';
@@ -38,7 +40,12 @@ function clearPendingChannel(pending, channel, fail) {
   }
 }
 
-function receiveToolResult(message, { pending, channel, send, toolError, state }) {
+function receiveToolResult(message, { pending, channel, send, toolError, state, notify }) {
+  if (message?.type === 'developer-event') {
+    const event = developerEvent(message);
+    if (event) notify(event);
+    return;
+  }
   if (message?.type === 'unavailable') {
     channel.destroy();
     clearPendingChannel(pending, channel, (id) => toolError(id, message.error));
@@ -77,7 +84,7 @@ function formatToolReply(id, { image, imageData, ...metadata }, structured) {
   return fitted.error ? fitted : wrap(fitted);
 }
 
-function bindCompanionConnection({ socket, pending, state, send, toolError }) {
+function bindCompanionConnection({ socket, pending, state, send, toolError, notify }) {
   let connection;
   let connecting;
   let active;
@@ -110,7 +117,7 @@ function bindCompanionConnection({ socket, pending, state, send, toolError }) {
     });
     readMessages(channel, {
       onError: () => channel.destroy(),
-      onMessage: (message) => receiveToolResult(message, { pending, channel, send, toolError, state }),
+      onMessage: (message) => receiveToolResult(message, { pending, channel, send, toolError, state, notify }),
     });
     return connecting;
   }
@@ -175,7 +182,7 @@ function initialize(params, state) {
   state.label = typeof name === 'string' ? name.trim().slice(0, 80) : '';
   return {
     protocolVersion,
-    capabilities: { tools: { listChanged: true } },
+    capabilities: { logging: {}, tools: { listChanged: true } },
     serverInfo: { name: 'ainsep-browser', title: 'AINSEP in Browsers', version: ainsepVersion },
     instructions: browserInstructions,
   };
@@ -184,6 +191,12 @@ function initialize(params, state) {
 function invokeTool(id, params, { routing, ...context }) {
   if (companionTools.has(params?.name)) return routing.call(id, params);
   return callTool(id, params, { ...routing.current(), ...context });
+}
+
+function setLoggingLevel(state, level) {
+  if (!loggingLevels.has(level)) return false;
+  state.logLevel = level;
+  return true;
 }
 
 function bindDispatch({ routing, pending, state, send, error, toolError }) {
@@ -204,6 +217,10 @@ function bindDispatch({ routing, pending, state, send, error, toolError }) {
     if (method === 'ping') { send(id, {}); return; }
     if (!state.initialized) { error(id, -32002, 'Initialize first.'); return; }
     if (method === 'tools/list') { send(id, { tools: platformTools(routing.current().platform) }); return; }
+    if (method === 'logging/setLevel') {
+      if (!setLoggingLevel(state, params?.level)) return error(id, -32602, 'Invalid logging level.');
+      return send(id, {});
+    }
     if (method !== 'tools/call') { error(id, -32601, 'Method not found.'); return; }
     return invokeTool(id, params, { routing, pending, state, toolError });
   };
@@ -220,7 +237,10 @@ function createRouting({ browser, profile, socket, socketDirectory }, connection
     const { browser, profile } = selected;
     const address = browser === initialSelection.browser && profile === initialSelection.profile
       ? initial : socketPath(profile, directory, browser);
-    if (!connections.has(address)) connections.set(address, bindCompanionConnection({ socket: address, ...connectionOptions }));
+    if (!connections.has(address)) {
+      const notify = (event) => connectionOptions.notify(event, { browser, profile });
+      connections.set(address, bindCompanionConnection({ ...connectionOptions, socket: address, notify }));
+    }
     return { ...selected, connect: connections.get(address).connect };
   }
   const initialSelection = selected;
@@ -260,7 +280,7 @@ function createRouting({ browser, profile, socket, socketDirectory }, connection
 export function serveMcp({ input = process.stdin, output = process.stdout, profile, browser = 'chrome',
   socketDirectory, socket = socketPath(profile, socketDirectory, browser) } = {}) {
   const pending = new Map();
-  const state = { initialized: false, stopped: false, structured: false };
+  const state = { initialized: false, stopped: false, structured: false, logLevel: 'debug' };
   const write = (message) => output.write(encodeMessage({ jsonrpc: '2.0', ...message }));
   const send = (id, result) => write({ id, result });
   const error = (id, code, message) => {
@@ -273,8 +293,14 @@ export function serveMcp({ input = process.stdin, output = process.stdout, profi
   });
 
   const respond = (id, metadata) => send(id, { content: [{ type: 'text', text: JSON.stringify(metadata) }], ...(state.structured && { structuredContent: metadata }) });
+  const emit = developerEventWriter(output, (event) => write(loggingNotification(event, event.endpoint)));
+  const notify = (event, endpoint) => {
+    if (!state.initialized || state.stopped) return;
+    const { level } = loggingNotification(event, endpoint).params;
+    if (event.gap || loggingLevels.get(level) >= loggingLevels.get(state.logLevel)) emit({ ...event, endpoint });
+  };
   const routing = createRouting({ browser, profile: validateProfileAlias(profile), socket, socketDirectory },
-    { pending, state, send, toolError }, { write, respond });
+    { pending, state, send, toolError, notify }, { write, respond });
   const dispatch = bindDispatch({ routing, pending, state, send, error, toolError });
 
   function close() {

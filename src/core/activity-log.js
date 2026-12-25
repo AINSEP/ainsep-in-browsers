@@ -25,14 +25,20 @@ export function append(buffer, entry) {
   }
 }
 
-function entryFilter({ kind, pattern, urlPattern, onlyErrors }) {
-  if (kind === 'network') return (entry) => !urlPattern || entry.url.includes(urlPattern);
+export function consoleFilter({ pattern, onlyErrors }) {
   // The protocol validated the pattern. Matching ignores case like the DevTools console filter.
   const expression = pattern && new RegExp(pattern, 'i');
   return (entry) => (!onlyErrors || entry.level === 'error') && (!expression || expression.test(entry.text));
 }
 
-function newestEntries(matches, { limit, detail }) {
+function entryFilter(query) {
+  const { kind, urlPattern, after } = query;
+  if (kind === 'network') return (entry) => !urlPattern || entry.url.includes(urlPattern);
+  const matches = consoleFilter(query);
+  return (entry) => (after === undefined || entry.sequence > after) && matches(entry);
+}
+
+function newestEntries(matches, { limit, detail, cursor }) {
   const entries = [];
   let bytes = 0;
   for (let index = matches.length - 1; index >= 0 && entries.length < limit; index--) {
@@ -41,6 +47,10 @@ function newestEntries(matches, { limit, detail }) {
     delete entry.origin;
     delete entry.exceptionSource;
     if (!detail) delete entry.details;
+    if (!cursor) {
+      delete entry.sequence;
+      delete entry.source;
+    }
     bytes += encodedSize(entry);
     if (bytes > maxLogReplyBytes) break;
     entries.push(entry);
@@ -58,9 +68,9 @@ export function readActivity(activity, query) {
   const buffer = activity[kind];
   const keep = entryFilter(query);
   // Detailed network reads cover the tracked tab, including its embedded documents.
-  const tabNetwork = kind === 'network' && query.detail;
-  const matches = buffer.entries.filter((entry) => (tabNetwork || entry.origin === origin) && keep(entry));
-  const entries = newestEntries(matches, { limit, detail: query.detail });
+  const tabWide = query.cursor || (kind === 'network' && query.detail);
+  const matches = buffer.entries.filter((entry) => (tabWide || entry.origin === origin) && keep(entry));
+  const entries = newestEntries(matches, { limit, detail: query.detail, cursor: query.cursor });
   const { discarded } = buffer;
   if (clear) {
     buffer.entries = [];

@@ -577,3 +577,30 @@ test('a detached checkbox keeps its unknown state in a timeout checkpoint',async
  clock.advance(220_000);
  assert.deepEqual((await result(2)).result.structuredContent.entries,entries);
 });
+
+test('MCP delivers validated console events only for its native owner and honors logging level', async (t) => {
+  const { start, request, tool, result, messages, received } = await fixture(t);
+  const host = await start();
+  const initialized = await request(1, 'initialize');
+  assert.deepEqual(initialized.result.capabilities.logging, {});
+  await request(2, 'logging/setLevel', { level: 'error' });
+  assert.equal((await request(3, 'logging/setLevel', { level: 'invalid' })).error.code, -32602);
+  tool(4, 'browser_console', { tabId: 7, action: 'subscribe' });
+  const call = await find(() => messages.find(({ type }) => type === 'call'));
+  const subscriptionId = '12345678-1234-4234-9234-123456789012';
+  const generation = '00000000-0000-4000-8000-000000000000';
+  const event = { type: 'developer-event', tabId: 7, subscriptionId, generation, sequence: 1, owner: call.owner };
+  host.reply({ ...event, owner: 'different-owner', entry: { source: 'page', level: 'error', text: 'wrong' } });
+  host.reply({ ...event, sequence: -1, entry: { source: 'page', level: 'error', text: 'wrong' } });
+  host.reply({ ...event, entry: { source: 'page', level: 'info', text: 'filtered' } });
+  host.reply({ ...event, sequence: 2, entry: { source: 'page', level: 'error', text: 'expected' } });
+  host.reply({ ...event, sequence: 3, gap: true, after: 2 });
+  host.reply({ type: 'result', id: call.id, result: { subscriptionId } });
+  assert.equal((await result(4)).result.structuredContent.subscriptionId, subscriptionId);
+  const logs = received.filter(({ method }) => method === 'notifications/message').map(({ params }) => params);
+  assert.equal(logs.length, 2);
+  assert.equal(logs[0].data.text, 'expected');
+  assert.equal(logs[0].data.browser, 'chrome');
+  assert.equal(logs[1].data.gap, true);
+  assert.ok(logs.every(({ data }) => data.untrustedPageContent));
+});

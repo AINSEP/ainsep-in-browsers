@@ -1,5 +1,5 @@
 import { ask } from './approvals.js';
-import { documentScope } from './scopes.js';
+import { documentScope, grantScope } from './scopes.js';
 import { record } from './sessions.js';
 
 // Long enough to recognize the script on the approval card without filling the sidebar.
@@ -75,18 +75,44 @@ export async function activityScope(context, owner, { tabId, signal }) {
   return { devtools, scope };
 }
 
-async function readActivity(context, owner, { input, signal, kind }) {
-  const { tabId, pattern, urlPattern, onlyErrors, limit, clear } = input;
+async function readConsoleEntries(context, owner, { input, signal }) {
+  const { tabId, pattern, onlyErrors, limit, clear, after } = input;
   const { devtools, scope } = await activityScope(context, owner, { tabId, signal });
-  const query = { origin: scope.origin, kind, pattern, urlPattern, onlyErrors, limit, clear };
-  if (input.detail) Object.assign(query, { detail: true });
-  scope.grantSignal.throwIfAborted();
+  const query = { origin: scope.origin, kind: 'console', pattern, urlPattern: undefined, onlyErrors, limit, clear };
+  if (input.action || after !== undefined) Object.assign(query, { cursor: true, after });
   const activity = await devtools.readLog(tabId, query);
   scope.grantSignal.throwIfAborted();
-  if (input.detail) await scope.check();
   return { tabId, ...activity, untrustedPageContent: true };
 }
 
+async function subscribeConsole(context, owner, { input, signal, emitDeveloper }) {
+  const { tabId, pattern, onlyErrors, after } = input;
+  const { devtools, scope } = await activityScope(context, owner, { tabId, signal });
+  const feed = devtools.consoleFeed(tabId);
+  const id = context.newId();
+  const subscription = await scope.features.start(`console:${id}`, {
+    signal,
+    create: async (active) => {
+      const emit = (event) => {
+        if (!active.aborted) emitDeveloper?.({ tabId, ...event });
+      };
+      const value = feed.subscribe({ id, after, pattern, onlyErrors, emit });
+      return { value, dispose: () => feed.unsubscribe(id) };
+    },
+  });
+  return { tabId, ...subscription };
+}
+
+async function unsubscribeConsole(context, owner, { tabId, subscriptionId }) {
+  const scope = await grantScope(context, owner, tabId);
+  const dispose = scope.features.disposer(`console:${subscriptionId}`);
+  await dispose?.();
+  return { tabId, subscriptionId, removed: Boolean(dispose) };
+}
+
 export function readConsole(context, owner, request) {
-  return readActivity(context, owner, { ...request, kind: 'console' });
+  const { action } = request.input;
+  if (action === 'subscribe') return subscribeConsole(context, owner, request);
+  if (action === 'unsubscribe') return unsubscribeConsole(context, owner, request.input);
+  return readConsoleEntries(context, owner, request);
 }

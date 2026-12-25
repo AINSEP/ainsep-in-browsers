@@ -133,6 +133,7 @@ export function hasControllerToolHandler(name) {
  * @property {(progress: number, entry: object) => void} [checkpoint]
  * @property {import('./actions.js').ActionFile[]} [upload]
  * @property {import('../reply-effect.js').AfterReply} [afterReply]
+ * @property {(event: object) => void} [emitDeveloper]
  */
 
 /** Runs a call that a session made itself. The calls that a tool makes in turn go through `call`. */
@@ -144,7 +145,7 @@ export async function callFromSession(context, owner, /** @type {CallOptions & {
 async function call(
   context,
   owner,
-  /** @type {CallOptions & {name: string}} */ { name, args, signal, checkpoint, upload, afterReply },
+  /** @type {CallOptions & {name: string}} */ { name, args, signal, checkpoint, upload, afterReply, emitDeveloper },
 ) {
   signal?.throwIfAborted();
   if (!context.clients.has(owner)) throw new Error('The session is disconnected.');
@@ -156,7 +157,7 @@ async function call(
     return setTaskPaused(context, owner, input.action === 'pause_task');
   }
   if (context.taskPauses.has(owner)) await waitForTask(context, owner, signal);
-  return callReadyTool(context, owner, { name, input, signal, checkpoint, upload, afterReply });
+  return callReadyTool(context, owner, { name, input, signal, checkpoint, upload, afterReply, emitDeveloper });
 }
 
 function callReadyTool(context, owner, request) {
