@@ -47,6 +47,9 @@ test('every shipped language provides the same keys and placeholders', async () 
 
 test('catalogue lookup matches browser regions, handles plural rules and falls back to English', async () => {
   assert.equal(matchSidebarLanguage('en-GB').tag, 'en');
+  assert.equal(matchSidebarLanguage('es-MX').tag, 'es');
+  assert.equal(matchSidebarLanguage('zh-TW').tag, 'zh-Hant');
+  assert.equal(matchSidebarLanguage('ru-RU').tag, 'en');
   const supported = ['en', 'zh-Hans', 'zh-Hant', 'pt-BR', 'fr'].map((tag) => ({ tag }));
   for (const [browser, expected] of [
     ['zh-TW', 'zh-Hant'],
