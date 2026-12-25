@@ -11,10 +11,10 @@ async function narrowSidebar({ messages, expected }) {
   frame.height = '850';
   frame.style.border = 'none';
   document.body.append(frame);
+  const { bindPanelPreferences } = await import('../core/panel/panel-preferences.js');
+  const { applyPanelLanguage } = await import('../core/panel/panel-copy.js');
+  const { createSidebarTranslator, sidebarLanguages } = await import('../core/sidebar-language.js');
   try {
-    const { bindPanelPreferences } = await import('../core/panel/panel-preferences.js');
-    const { applyPanelLanguage } = await import('../core/panel/panel-copy.js');
-    const { createSidebarTranslator, sidebarLanguages } = await import('../core/sidebar-language.js');
     const markup = new DOMParser().parseFromString(await (await fetch(location.href)).text(), 'text/html');
     markup.querySelector('script').remove();
     const sheet = markup.querySelector('link[rel="stylesheet"]');
@@ -38,6 +38,8 @@ async function narrowSidebar({ messages, expected }) {
       },
     );
   } finally {
+    const [language] = sidebarLanguages;
+    applyPanelLanguage(document, language, createSidebarTranslator(language.tag));
     frame.remove();
   }
 }

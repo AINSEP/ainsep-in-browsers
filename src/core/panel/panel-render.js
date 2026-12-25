@@ -209,6 +209,7 @@ export function renderStatus(next, { $, document, elements }) {
   $('companion-install-profile').textContent = next.companionProfile ? ` --profile ${next.companionProfile}` : '';
   setPanelText(elements.connect, nativeEnabled ? 'disconnectCompanion' : 'connectCompanion');
   setIcon(elements.connect, nativeEnabled ? 'unplug' : 'plug');
+  elements.connect.classList.toggle('primary', !nativeEnabled);
   elements.connect.disabled = false;
   renderCompanionIcon($('companion-status'), elements.light, nativeStatus);
   const profile = $('companion-profile');

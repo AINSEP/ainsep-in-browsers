@@ -209,18 +209,15 @@ button:where(:hover:enabled) {
 button:where(:active:enabled) {
   background: var(--ainsep-control-pressed-bg);
 }
-button.primary,
-.companion:has(.connection[data-state='off']) #connect:enabled {
+button.primary {
   border-color: transparent;
   background: var(--ainsep-primary);
   color: var(--ainsep-primary-ink);
 }
-button.primary:where(:hover:enabled),
-.companion:has(.connection[data-state='off']) #connect:enabled:hover {
+button.primary:where(:hover:enabled) {
   background: var(--ainsep-primary-hover);
 }
-button.primary:where(:active:enabled),
-.companion:has(.connection[data-state='off']) #connect:enabled:active {
+button.primary:where(:active:enabled) {
   background: var(--ainsep-primary-pressed);
 }
 button.stop {

@@ -8,6 +8,10 @@ function renderAlerts(button, status, enabled) {
   setIcon(status.parentElement, enabled ? 'bellring' : 'belloff');
   setIcon(button, enabled ? 'belloff' : 'bellring');
   setPanelText(status, enabled ? 'alertsOn' : 'alertsOff');
+  setPanelText(
+    button.closest('.desktop-alerts').querySelector('.alerts-copy > .secondary'),
+    enabled ? 'desktopAlertsDescription' : 'desktopAlertsOffDescription',
+  );
   setPanelText(button, enabled ? 'turnOffAlerts' : 'enableAlerts');
   const accessibleName = enabled ? 'turnOffDesktopAlerts' : 'enableAlerts';
   button.dataset.copyLabel = accessibleName;
@@ -15,20 +19,29 @@ function renderAlerts(button, status, enabled) {
   button.classList.toggle('primary', !enabled);
 }
 
-/** @param {import('../ports.js').StorageArea} local */
-export function bindPanelPreferences(window, local, { languages = sidebarLanguages, changed, failed }) {
-  const { document, navigator } = window;
-  const service = createSidebarSettings({ local }, { languages });
+function preferenceControls(window, languages) {
+  const { document } = window;
   const appearance = [...document.querySelectorAll('input[name="appearance"]')].map(
     (input) => /** @type {HTMLInputElement} */ (input),
   );
   const language = /** @type {HTMLSelectElement} */ (document.getElementById('sidebar-language'));
-  const alerts = document.getElementById('alert-toggle');
-  const status = document.getElementById('desktop-alerts-status');
+  for (const { tag, name } of languages) language.append(new window.Option(name, tag));
+  return {
+    appearance,
+    language,
+    alerts: document.getElementById('alert-toggle'),
+    status: document.getElementById('desktop-alerts-status'),
+  };
+}
+
+/** @param {import('../ports.js').StorageArea} local */
+export function bindPanelPreferences(window, local, { languages = sidebarLanguages, changed, failed }) {
+  const { document, navigator } = window;
+  const service = createSidebarSettings({ local }, { languages });
+  const { appearance, language, alerts, status } = preferenceControls(window, languages);
   let revision = 0;
   let activeLanguage = 'en';
   let enabled = true;
-  for (const { tag, name } of languages) language.append(new window.Option(name, tag));
 
   async function refresh() {
     const generation = ++revision;

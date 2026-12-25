@@ -537,6 +537,19 @@ function bindPanelViews(window, timers) {
   renderAgents = bindAgentFeed($, document, (owner) => send('stop-agent', { owner }).catch(notice));
 }
 
+function bindPreferences(window, languages) {
+  preferences = bindPanelPreferences(window, ports.storage.local, {
+    languages,
+    failed: notice,
+    changed(enabled) {
+      alertsEnabled = enabled;
+      if (view) render(view);
+      toasts.refresh();
+      refreshTooltip();
+    },
+  });
+}
+
 function watchPanel(window, setRefreshInterval) {
   window.addEventListener('focus', queueRefresh);
   document.addEventListener('visibilitychange', () => {
@@ -606,16 +619,7 @@ export function startPanel(
   bindTabTools({ $, document, window, send, readView, notice, saveSnapshot: rememberSnapshot });
   screenshot = bindScreenshot?.({ send, notice, readView });
   bindChatControls();
-  preferences = bindPanelPreferences(window, ports.storage.local, {
-    languages,
-    failed: notice,
-    changed(enabled) {
-      alertsEnabled = enabled;
-      if (view) render(view);
-      toasts.refresh();
-      refreshTooltip();
-    },
-  });
+  bindPreferences(window, languages);
   queueRefresh();
   watchPanel(window, setRefreshInterval);
 }
