@@ -10,6 +10,10 @@ export function createNotifications(api, local, options = {}) {
   const settings = createSidebarSettings({ local }, { languages });
   return {
     allowed: async () => (await settings.read()).desktopAlerts,
+    permission: async () => {
+      if (!api.notifications?.getPermissionLevel) return undefined;
+      return api.notifications.getPermissionLevel();
+    },
     async show(title, message, id) {
       const { desktopAlerts, language } = await settings.read();
       if (!desktopAlerts) return false;

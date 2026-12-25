@@ -2,6 +2,7 @@ const mainTabs = ['agents', 'chat'];
 const tabViews = [...mainTabs, 'activity', 'settings'];
 const panes = [...tabViews, 'credentials', 'workflows'];
 const defaultTab = mainTabs[0];
+const sidebarTabKey = 'ainsepSidebarTab';
 
 function bindPopup($, document, id) {
   const trigger = $(id);
@@ -97,9 +98,21 @@ function paneFocus(view, chatEnabled) {
   return `${view}-heading`;
 }
 
+function paneElementId(pane) {
+  return pane === 'workflows' ? 'workflow-settings' : `pane-${pane}`;
+}
+
+function updatePanes($, view) {
+  for (const pane of panes) $(paneElementId(pane)).hidden = pane !== view;
+}
+
+function dismissAll(closers) {
+  for (const dismiss of closers) dismiss();
+}
+
 async function storeTab(storage, view) {
   try {
-    await storage.set({ ainsepSidebarTab: view });
+    await storage.set({ [sidebarTabKey]: view });
   } catch {
     // Navigation still works when storage is unavailable.
   }
@@ -107,38 +120,53 @@ async function storeTab(storage, view) {
 
 async function restoreTab(storage, apply) {
   try {
-    const { ainsepSidebarTab } = await storage.get('ainsepSidebarTab');
-    if (mainTabs.includes(ainsepSidebarTab)) apply(ainsepSidebarTab);
+    const { [sidebarTabKey]: view } = await storage.get(sidebarTabKey);
+    if (mainTabs.includes(view)) apply(view);
   } catch {
     // The static Agents pane is already open if the preference cannot be read.
   }
 }
 
+function watchTab(storage, apply) {
+  storage.watch?.((changed) => {
+    if (Object.hasOwn(changed, sidebarTabKey)) void restoreTab(storage, apply);
+  });
+}
+
+function syncStoredTab(storage, state, show) {
+  void restoreTab(storage, (view) => {
+    // A slow storage read must not overwrite a selection made while opening the sidebar.
+    if (state.navigated) return;
+    state.selected = view;
+    show(view, false);
+  });
+  watchTab(storage, (view) => {
+    if (view === state.selected) return;
+    state.selected = view;
+    if (mainTabs.includes(state.current)) show(view, false);
+  });
+}
+
 export function bindPanelNavigation($, document, { storage, chatEnabled, clearChat }) {
-  let selected = defaultTab;
-  let navigated = false;
+  const state = { selected: defaultTab, current: defaultTab, navigated: false };
   const close = [bindPopup($, document, 'more')];
   function show(view, focus = true) {
-    navigated = true;
-    for (const dismiss of close) dismiss();
-    for (const pane of panes) $(pane === 'workflows' ? 'workflow-settings' : `pane-${pane}`).hidden = pane !== view;
+    state.navigated = true;
+    state.current = view;
+    dismissAll(close);
+    updatePanes($, view);
     syncMainTabs(tabViews.includes(view) ? view : 'settings');
     if (focus) $(paneFocus(view, chatEnabled)).focus();
   }
   const syncMainTabs = bindMainTabs($, (view, focus = false) => {
     if (mainTabs.includes(view)) {
-      selected = view;
+      state.selected = view;
       void storeTab(storage, view);
     }
     show(view, focus);
   });
-  bindDestinations($, show, () => show(selected));
+  bindDestinations($, show, () => show(state.selected));
   if (chatEnabled) close.push(...bindChatDestinations($, document, { show, clearChat }));
-  void restoreTab(storage, (view) => {
-    // A slow storage read must not overwrite a selection made while opening the sidebar.
-    if (navigated) return;
-    selected = view;
-    show(view, false);
-  });
+  syncStoredTab(storage, state, show);
   return show;
 }

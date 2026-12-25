@@ -6,6 +6,7 @@ import { createTaskHistory } from './task-history.js';
 import { createSidebarTasks } from './sidebar-tasks.js';
 import { createAgentChat } from './agent-chat.js';
 import { bindPanelConnections } from './panel-router.js';
+import { createSettingsControl } from './settings.js';
 
 async function settleAndReport(run, fallback = 'Background operation failed.') {
   try {
@@ -69,6 +70,7 @@ function createBackgroundController(ports, options, services) {
         call: (request) => services.agentChat.call(request),
       },
       shortcuts: { call: (input) => services.workflows.shortcut(input) },
+      settings: { call: (request) => services.settings.call(request) },
       recording: ports.recording && { call: (input) => services.visual.call(input) },
     },
     {
@@ -116,7 +118,11 @@ export function startBackground(ports, options = {}) {
     },
   });
   const agentChat = createAgentChat(ports, { ...options, tasks, newId });
-  bindBackgroundEvents(events, Object.assign(services, { controller, visual, workflows, native, tasks, agentChat }));
+  const settings = createSettingsControl(services, options);
+  bindBackgroundEvents(
+    events,
+    Object.assign(services, { controller, visual, workflows, native, tasks, agentChat, settings }),
+  );
   // A service worker or event page can wake without an install or browser startup event.
   void settleAndReport(() => ports.browser.clearOrphanedTabGroups());
   ui.installActionBehavior();

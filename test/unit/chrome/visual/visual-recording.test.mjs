@@ -373,3 +373,19 @@ test('grant release during pointer setup still closes the capture', async () => 
   assert.equal(events.at(-1).type, 'capture-close');
   assert.equal(recorder.active(), false);
 });
+
+test('status reports active recording options and clears when idle', async (t) => {
+  const { recorder } = fixture();
+  t.after(() => recorder.stopAll());
+
+  assert.equal(recorder.status() ?? null, null, 'an idle recorder has no active status');
+
+  await recorder.start({ ...configuration, followNavigation: true, pointerOverlay: true });
+  assert.deepEqual(recorder.status(), { followNavigation: true, pointerOverlay: true });
+
+  await recorder.stopAll();
+  assert.equal(recorder.status() ?? null, null, 'stopping clears recording status');
+
+  await recorder.start({ ...configuration, followNavigation: false, pointerOverlay: false });
+  assert.deepEqual(recorder.status(), { followNavigation: false, pointerOverlay: false });
+});

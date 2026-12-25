@@ -54,6 +54,7 @@ export function createWebExtensionPorts(api, options = {}) {
     notifications: createNotifications(api, local),
     ui: {
       currentWindow: () => api.windows.getCurrent(),
+      version: () => api.runtime.getManifest().version,
       setBadge: (tabId, text) => api.action.setBadgeText({ tabId, text }),
       setBadgeColor: (tabId, color) => api.action.setBadgeBackgroundColor({ tabId, color }),
     },

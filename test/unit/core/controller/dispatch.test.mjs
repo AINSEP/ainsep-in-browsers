@@ -292,3 +292,17 @@ test('controller rejects a name without a handler before reaching a page', async
     /No controller handler for "browser_unregistered"/,
   );
 });
+
+test('browser_settings reaches its service with the reply hook, and shared tabs are counted', async (t) => {
+  const service = { call: t.mock.fn(async () => ({ saved: true })) };
+  const control = createController({ browser: {}, settings: service });
+  control.connect(owner, 'Fixture sidebar');
+  const args = { action: 'stop_all' };
+  const afterReply = () => {};
+  await control.call(owner, 'browser_settings', { args });
+  await control.call(owner, 'browser_settings', { args, afterReply });
+  const [plain, deferred] = service.call.mock.calls.map(({ arguments: [request] }) => request);
+  assert.equal(Object.hasOwn(plain, 'afterReply'), false);
+  assert.equal(deferred.afterReply, afterReply);
+  assert.equal(control.sharedTabs(), 0);
+});

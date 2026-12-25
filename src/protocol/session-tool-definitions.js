@@ -43,6 +43,49 @@ export const sessionTools = {
     inputSchema: body({ all: { type: 'boolean' }, query }),
     annotations: annotations(true),
   },
+  browser_settings: {
+    name: 'browser_settings',
+    description:
+      'Read or change extension and sidebar settings, or stop connected agents. ' +
+      'Use get to read current browser, companion, sidebar, alert, session, active tab, agent, workflow and visual recording status (optionally for a given windowId), ' +
+      'set_profile to change the companion profile (closes the caller connection after the reply when reconnecting), ' +
+      'set_main_tab to switch the sidebar main tab between agents and chat, ' +
+      'set_language to set the sidebar language, ' +
+      'set_appearance to set the sidebar appearance, ' +
+      'set_alerts to turn desktop alerts on or off, ' +
+      'stop_agent to stop one connected agent by agentId, ' +
+      'and stop_all to stop all connected agents, stop recordings and pause workflow schedules. ' +
+      'Stop actions disconnect agents and leave open pages open.',
+    inputSchema: body(
+      {
+        action: choice(
+          'get',
+          'set_profile',
+          'set_main_tab',
+          'set_language',
+          'set_appearance',
+          'set_alerts',
+          'stop_agent',
+          'stop_all',
+        ),
+        // Browser window IDs are positive integers.
+        windowId: { type: 'integer', minimum: 1 },
+        profile: { type: 'string' },
+        mainTab: choice('agents', 'chat'),
+        language: {
+          type: 'string',
+          description:
+            "Sidebar language: 'browser' or one of en, es, pt-BR, fr, de, ja, ko, zh-Hans, zh-Hant, vi, th, hi, sw.",
+        },
+        appearance: choice('system', 'light', 'dark'),
+        enabled: { type: 'boolean' },
+        // Agent IDs are non-empty identifiers.
+        agentId: { type: 'string', minLength: 1 },
+      },
+      ['action'],
+    ),
+    annotations: annotations(false),
+  },
   browser_chat_inbox: {
     name: 'browser_chat_inbox',
     description: `Receive new sidebar chat messages for the connected agent, waiting up to waitMs milliseconds (default ${defaultInboxWaitMs}, or 0 to check immediately). Active tab context does not grant access to the tab.`,

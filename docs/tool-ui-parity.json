@@ -92,6 +92,10 @@
     "ui": "Use the sidebar to create and schedule page checks, record workflows, and run saved shortcuts."
   },
   {
+    "tool": "browser_settings",
+    "ui": "Use Settings for the companion profile, language, appearance and desktop alerts, the main tabs, and the Stop buttons in the Agents view."
+  },
+  {
     "tool": "list_connected_browsers",
     "reason": "The local companion discovers connected browser and profile aliases. Each sidebar shows the connection in its own browser."
   },

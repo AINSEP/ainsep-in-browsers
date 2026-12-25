@@ -96,9 +96,9 @@
  * @property {(scope: object, operation: object) => Promise<object>} [siteStorage] Read or change the selected document's web application data.
  * @property {{ create: Function, get: Function, clear: Function }} alarms
  * @property {{ request: (request: object) => Promise<boolean> }} permissions
- * @property {{ allowed: () => Promise<boolean>, show: (title: NotificationText, message: NotificationText, id?: string) => Promise<boolean>, clear: (id: string) => Promise<void> }} notifications
+ * @property {{ allowed: () => Promise<boolean>, permission?: () => Promise<string | undefined>, show: (title: NotificationText, message: NotificationText, id?: string) => Promise<boolean>, clear: (id: string) => Promise<void> }} notifications
  *   Desktop alerts. Show returns false when desktop alerts are off or unavailable. An alert with a used ID replaces the earlier one.
- * @property {{ installActionBehavior: Function, currentWindow: Function, setBadge: Function, setBadgeColor: Function }} ui
+ * @property {{ installActionBehavior: Function, currentWindow: Function, version: () => string, setBadge: Function, setBadgeColor: Function }} ui
  * @property {Record<string, Function> & {onPopupOpened: (listen: (target: {openerTabId: number, tabId: number}) => void) => void}} events
  * @property {{ nativeHostName: string, tools: () => object[], validateCall: Function, toolFailures: typeof import('../protocol/errors.js').toolFailures }} capabilities
  * @property {string} label
@@ -129,6 +129,7 @@
  * @typedef {object} AgentServices
  * @property {{ call: (request: object) => Promise<object> }} [shortcuts]
  * @property {{ call: (request: object) => Promise<object> }} [recording]
+ * @property {{ call: (request: object) => Promise<object> }} [settings]
  * @property {{ list: () => Promise<object[]> }} [taskHistory]
  * @property {{ call: (request: object) => Promise<object> }} [agentChat]
  */

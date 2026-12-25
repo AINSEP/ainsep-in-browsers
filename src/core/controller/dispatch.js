@@ -40,6 +40,7 @@ import { readPage } from './tree.js';
 const serviceTools = new Map([
   ['browser_shortcuts', 'shortcuts'],
   ['browser_record', 'recording'],
+  ['browser_settings', 'settings'],
 ]);
 
 // Tools that work on the session or the computer, not on one tab.
@@ -228,12 +229,12 @@ function isTaskControl(name, input) {
   return name === 'browser_handoff' && ['pause_task', 'resume_task'].includes(input.action);
 }
 
-function callService(context, owner, { name, input, signal }) {
+function callService(context, owner, { name, input, signal, afterReply }) {
   const service = context[serviceTools.get(name)];
   if (!service) {
     throw new BrowserToolError('This tool is unavailable in this browser.', toolFailures.unsupportedCapability);
   }
-  return service.call({ input, owner, signal });
+  return service.call({ input, owner, signal, ...(afterReply && { afterReply }) });
 }
 
 function dispatchCall(context, owner, request) {

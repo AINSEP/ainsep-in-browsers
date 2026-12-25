@@ -89,6 +89,7 @@ function bindController(context) {
     share: share.bind(null, context),
     stop: stop.bind(null, context),
     release: release.bind(null, context),
+    sharedTabs: () => context.tabs.size,
     call(owner, name, /** @type {import('./dispatch.js').CallOptions} */ options = {}) {
       return callFromSession(context, owner, { ...options, name });
     },

@@ -279,3 +279,50 @@ test('agent tab changes preserve focus on the same tab or its agent heading', as
   await ui.refresh({ ...ui.env.state, agents: [] });
   assert.equal(ui.document.activeElement, ui.node('agents-heading'));
 });
+
+test('reacts to storage.watch updates for ainsepSidebarTab without interrupting non-main views', async (t) => {
+  let preference = 'agents';
+  const listeners = [];
+  const notify = (changed) => {
+    for (const listener of listeners) listener(changed);
+  };
+  const storage = {
+    local: {
+      get: async () => ({ ainsepSidebarTab: preference }),
+      set: t.mock.fn(async ({ ainsepSidebarTab }) => {
+        preference = ainsepSidebarTab;
+      }),
+      watch: (listener) => {
+        listeners.push(listener);
+        return () => {};
+      },
+    },
+  };
+  const ui = await panel(t, { ports: { storage } });
+  await settle();
+  assert.equal(ui.node('pane-agents').hidden, false);
+
+  preference = 'chat';
+  notify({ otherSetting: { newValue: true } });
+  await settle();
+  assert.equal(ui.node('pane-agents').hidden, false, 'Unrelated storage keys do not switch tabs');
+
+  notify({ ainsepSidebarTab: { newValue: 'chat' } });
+  await settle();
+  assert.equal(ui.node('pane-chat').hidden, false);
+  assert.equal(ui.node('chat-tab').getAttribute('aria-selected'), 'true');
+
+  notify({ ainsepSidebarTab: { newValue: 'chat' } });
+  await settle();
+  assert.equal(ui.node('pane-chat').hidden, false, 'A duplicate tab change is ignored');
+
+  ui.click('settings-tab');
+  assert.equal(ui.node('pane-settings').hidden, false);
+  preference = 'agents';
+  notify({ ainsepSidebarTab: { newValue: 'agents' } });
+  await settle();
+  assert.equal(ui.node('pane-settings').hidden, false, 'External tab updates do not leave Settings');
+  ui.click('back-main');
+  assert.equal(ui.node('pane-agents').hidden, false);
+  assert.equal(ui.node('agents-tab').getAttribute('aria-selected'), 'true');
+});

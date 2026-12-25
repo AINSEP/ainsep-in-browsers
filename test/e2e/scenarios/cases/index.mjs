@@ -72,6 +72,7 @@ import { sessionWindow } from './session-window.mjs';
 import { shortcuts } from './shortcuts.mjs';
 import { sleepingTabs } from './sleeping-tabs.mjs';
 import { batchPageTools } from './batch-page-tools.mjs';
+import { settingsCases } from './settings.mjs';
 import { visualDiff } from './visual-diff.mjs';
 import { screenshotFormats, zoomedScreenshots } from './zoomed-screenshots.mjs';
 
@@ -96,6 +97,7 @@ export const scenarios = [
   browserSwitch,
   nativeTransition,
   shortcuts,
+  ...settingsCases,
   selectors,
   repeatedRecords,
   scrollingLists,

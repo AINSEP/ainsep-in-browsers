@@ -393,6 +393,11 @@ test('background routes the shortcut and recording services and a user takeover'
   await emitters.PanelConnect.emit(port);
   const call = async (name, args) => (await request('call', { name, args })).result;
   assert.deepEqual(await call('browser_shortcuts', { action: 'list' }), { shortcuts: [] });
+  assert.deepEqual(await call('browser_settings', { action: 'set_appearance', appearance: 'dark' }), {
+    action: 'set_appearance',
+    appearance: 'dark',
+    saved: true,
+  });
   assert.deepEqual(await call('browser_record', { action: 'start', tabId: tab.id }), { status: 'start' });
   assert.deepEqual(reply.mock.calls.map(({ arguments: [request] }) => request.input), [{ action: 'start', tabId: tab.id }]);
   await request('share', { tabId: tab.id, origin: new URL(tab.url).origin });

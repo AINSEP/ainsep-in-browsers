@@ -315,8 +315,8 @@ const exclusions = {
 };
 
 for (const [name, label, buildPorts, toolCount] of [
-  ['chrome', 'AINSEP in Chrome', createChromePorts, 57],
-  ['firefox', 'AINSEP in Firefox', createFirefoxPorts, 52],
+  ['chrome', 'AINSEP in Chrome', createChromePorts, 58],
+  ['firefox', 'AINSEP in Firefox', createFirefoxPorts, 53],
 ]) {
   test(`${label} exposes the required ports and exactly its advertised browser capabilities`, () => {
     const { api } = fakeApi(name);
