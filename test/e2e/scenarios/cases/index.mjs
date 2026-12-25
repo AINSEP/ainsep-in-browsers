@@ -49,7 +49,7 @@ import { elementStyleHighlight } from './element-style-highlight.mjs';
 import { evaluateRefFile } from './evaluate-ref-file.mjs';
 import { lateDownload } from './late-download.mjs';
 import { typeEnter } from './type-enter.mjs';
-import { mouseButtons } from './mouse-buttons.mjs';
+import { mouseButtons, stopHeldPointer } from './mouse-buttons.mjs';
 import { holdReleasedOnTimeout, pressAndHold } from './press-and-hold.mjs';
 import { recordClip } from './record-clip.mjs';
 import { repeatedRecords } from './repeated-records.mjs';
@@ -125,6 +125,7 @@ export const scenarios = [
   blankFrames,
   pageMarkdown,
   mouseButtons,
+  stopHeldPointer,
   typeEnter,
   lateDownload,
   evaluateRefFile,

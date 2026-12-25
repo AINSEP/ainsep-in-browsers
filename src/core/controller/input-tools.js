@@ -125,7 +125,7 @@ function dispatchMouse(nativeInput, input, { resolve, ...options }) {
   });
 }
 
-export async function mouseInput(context, owner, { input, signal }) {
+export async function mouseInput(context, owner, { input, signal, onPointerHold }) {
   const { tabId, action, pixels = defaultScrollPixels } = input;
   const { nativeInput, browser, dialogs } = context;
   if (!(action === 'scroll' ? nativeInput?.wheel : nativeInput?.pointer))
@@ -135,7 +135,7 @@ export async function mouseInput(context, owner, { input, signal }) {
   signal = documentLifetime(scope, signal);
   const { origin, documentId, check } = scope;
   const resolve = (point) => browser.runInPage(tabId, documentId, { kind: 'coordinate-point', origin, point });
-  const held = await heldPointerAction(context, scope, { input, signal, cancelSignal, resolve });
+  const held = await heldPointerAction(context, scope, { input, signal, cancelSignal, resolve, onPointerHold });
   if (held) return held;
   const description = describeMouse({ ...input, pixels }, origin);
   if (!(await ask(context, { owner, tabId, origin, description, signal })))

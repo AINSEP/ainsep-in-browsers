@@ -23,6 +23,16 @@ function release(state, send, position = state) {
   return send('Input.dispatchMouseEvent', event('mouseReleased', position));
 }
 
+async function cancelHold(state, { send }) {
+  if (!state.held) return;
+  state.held = false;
+  await send('Input.cancelDragging');
+  // Chrome determines click eligibility on mouse down, even under pointer capture. Reset it outside the viewport.
+  const position = { ...state, point: { x: -40, y: -40 } };
+  await send('Input.dispatchMouseEvent', { ...event('mousePressed', position), clickCount: 0 });
+  await send('Input.dispatchMouseEvent', { ...event('mouseReleased', position), clickCount: 0 });
+}
+
 function deliver(lease, request, perform) {
   const opening = request.dialogOpening?.();
   // A watched dialog can block the renderer. The grant still owns the press after the call returns.
@@ -68,7 +78,13 @@ export async function beginPointer(api, request) {
     kind: 'pointerHold',
     signal: lifetime,
     onClose,
-    cleanup: (session) => Promise.all([release(state, session.send), hiddenPage.restore(session)]),
+    cleanup: async (session) => {
+      try {
+        await cancelHold(state, session);
+      } finally {
+        await hiddenPage.restore(session);
+      }
+    },
   });
   try {
     const receipt = await deliver(lease, request, async (send, sendApproved) => {

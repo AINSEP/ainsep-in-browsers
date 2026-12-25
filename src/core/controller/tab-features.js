@@ -1,3 +1,9 @@
+export const pointerHoldFeature = 'pointerHold';
+
+export function pointerHoldDisposer(state) {
+  return state?.developer?.features.disposer(pointerHoldFeature);
+}
+
 /**
  * Owns the resources of a single grant. A replacement waits for pending startup and teardown
  * before opening a resource in an adapter that addresses its handles by tab ID.

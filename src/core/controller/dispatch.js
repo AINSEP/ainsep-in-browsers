@@ -1,3 +1,4 @@
+import { assertNoPointerHold } from './pointer-session.js';
 import { fetchPage, siteTools } from './page-requests.js';
 import { dismiss } from './dismiss.js';
 import { browserSelectionError, chatTools, companionTools } from '../../protocol/capabilities.js';
@@ -94,14 +95,7 @@ const unclaimedTabTools = {
 };
 
 const directTools = {
-  browser_batch: (context, owner, { input, signal, checkpoint }) =>
-    batch(context, owner, {
-      run: (name, args, signal) => call(context, owner, { name, args: batchArguments(name, args), signal }),
-      steps: input.steps,
-      signal,
-      checkpoint,
-      continueOnError: input.continueOnError,
-    }),
+  browser_batch: runBatchCall,
   browser_handoff: (context, owner, { input, signal }) => {
     if (input.action === 'done')
       return finishTask(context, owner, /** @type {Parameters<typeof finishTask>[2]} */ (input));
@@ -133,6 +127,7 @@ export function hasControllerToolHandler(name) {
 
 /**
  * @typedef {object} CallOptions
+ * @property {(dispose: () => Promise<void>) => void} [onPointerHold] Tracks a press owned by a compound call.
  * @property {object} [args]
  * @property {AbortSignal} [signal]
  * @property {(progress: number, entry: object) => void} [checkpoint]
@@ -149,7 +144,7 @@ export async function callFromSession(context, owner, /** @type {CallOptions & {
 async function call(
   context,
   owner,
-  /** @type {CallOptions & {name: string}} */ { name, args, signal, checkpoint, upload, afterReply },
+  /** @type {CallOptions & {name: string}} */ { name, args, signal, checkpoint, upload, afterReply, onPointerHold },
 ) {
   signal?.throwIfAborted();
   if (!context.clients.has(owner)) throw new Error('The session is disconnected.');
@@ -161,7 +156,7 @@ async function call(
     return setTaskPaused(context, owner, input.action === 'pause_task');
   }
   if (context.taskPauses.has(owner)) await waitForTask(context, owner, signal);
-  return callReadyTool(context, owner, { name, input, signal, checkpoint, upload, afterReply });
+  return callReadyTool(context, owner, { name, input, signal, checkpoint, upload, afterReply, onPointerHold });
 }
 
 function callReadyTool(context, owner, request) {
@@ -299,6 +294,7 @@ async function dispatchOnPage(context, owner, request) {
 
 async function dispatchTargetedTool(context, owner, request) {
   const { name, input } = request;
+  assertNoPointerHold(context, name, input);
   if (!input.selector || name === 'browser_wait') return dispatchWatched(context, owner, request);
   const match = await resolveSelector(context, owner, request);
   noteAgentStep(context, owner, { name, input: { ...input, ref: match.ref } });
@@ -313,6 +309,31 @@ async function dispatchTargetedTool(context, owner, request) {
 
 function dispatchWatched(context, owner, request) {
   return withActionChanges(context, owner, { request, run: () => dispatchTabTool(context, owner, request) });
+}
+
+async function runBatchCall(context, owner, { input, signal, checkpoint }) {
+  const holds = new Set();
+  const run = (name, args, signal) =>
+    call(context, owner, {
+      name,
+      args: batchArguments(name, args),
+      signal,
+      onPointerHold: (dispose) => holds.add(dispose),
+    });
+  let complete = false;
+  try {
+    const result = await batch(context, owner, {
+      run,
+      steps: input.steps,
+      signal,
+      checkpoint,
+      continueOnError: input.continueOnError,
+    });
+    complete = result.complete;
+    return result;
+  } finally {
+    if (!complete) await Promise.allSettled([...holds].map((dispose) => dispose()));
+  }
 }
 
 function batchArguments(name, args) {

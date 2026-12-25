@@ -448,3 +448,21 @@ test('mouse hold reports uncertain press delivery and can be detached by the nat
   const unsupported = await controllerFixture(t, { nativeInput: { pointer } });
   await assert.rejects(unsupported.call(name, { action: 'press', point }), /Separate mouse events/u);
 });
+
+test('one tab hold rejects intervening pointer actions and is cancelled before handoff', async (t) => {
+  const close = t.mock.fn(async () => {});
+  const pointer = t.mock.fn();
+  const beginPointer = async () => ({ receipt: { dispatched: true }, close });
+  const { call } = await controllerFixture(t, { nativeInput: { beginPointer, pointer } }, { reviewActions: false });
+  await call('browser_mouse', { action: 'press', point });
+  for (const [name, args] of [
+    ['browser_click', { selector: '#submit' }],
+    ['browser_mouse', { action: 'drag', point, end }],
+  ]) {
+    await assert.rejects(call(name, args), /browser_mouse action release/u);
+  }
+  assert.equal(pointer.mock.callCount(), 0);
+  assert.equal(close.mock.callCount(), 0);
+  assert.equal((await call('browser_handoff', { action: 'request', reason: 'manual' })).status, 'waiting_for_user');
+  assert.equal(close.mock.callCount(), 1);
+});

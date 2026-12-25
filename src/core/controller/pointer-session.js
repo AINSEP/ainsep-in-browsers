@@ -1,8 +1,8 @@
 import { clickOutcome, watchActivation } from './click-downloads.js';
 import { pointerDialogOpening } from './native-tools.js';
 import { record } from './sessions.js';
+import { pointerHoldDisposer, pointerHoldFeature as slot } from './tab-features.js';
 
-const slot = 'pointerHold';
 const noPress = 'No mouse button is held in this tab.';
 const heldActions = new Set(['press', 'move', 'release']);
 // DOM buttons masks for the primary, secondary and auxiliary buttons.
@@ -24,10 +24,11 @@ function checkedPoint(scope, request, point) {
 }
 
 async function press(context, scope, request) {
-  const { input, signal, cancelSignal } = request;
+  const { input, signal, cancelSignal, onPointerHold } = request;
   const { tabId, point, button = 'left', modifiers = [] } = input;
   const { features, documentSignal } = scope;
-  if (features.disposer(slot)) throw new Error('Release the held mouse button before pressing another.');
+  if (features.disposer(slot))
+    throw new Error('Release the held mouse button with browser_mouse action release before pressing another.');
   let dispatched = false;
   const position = { point, button, modifiers };
   const info = { ...position, tabId, action: input.action };
@@ -56,6 +57,8 @@ async function press(context, scope, request) {
         return { value: { handle, position }, dispose: handle.close };
       },
     });
+    const stop = features.disposer(slot);
+    if (stop) onPointerHold?.(stop);
     return describe(info, held.handle.receipt);
   } catch (error) {
     if (!dispatched || cancelSignal.aborted) throw error;
@@ -107,4 +110,15 @@ export async function heldPointerAction(context, scope, request) {
   const receipt = await (action === 'press' ? press(context, scope, request) : update(context, scope, request));
   if (receipt) record(context, 'activityCoordinatePointer', { origin: scope.origin });
   return receipt;
+}
+
+const pointerTools = new Set(['browser_click', 'browser_drag', 'browser_hover', 'browser_pointer', 'browser_dismiss']);
+
+export function assertNoPointerHold({ tabs }, name, input) {
+  if (!pointerHoldDisposer(tabs.get(input.tabId))) return;
+  const otherMouse = name === 'browser_mouse' && !heldActions.has(input.action);
+  const pointerUpload = name === 'browser_upload' && (input.chooser || input.drop);
+  if (pointerTools.has(name) || otherMouse || pointerUpload) {
+    throw new Error('Release the held mouse button with browser_mouse action release before another pointer action.');
+  }
 }

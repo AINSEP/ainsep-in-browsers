@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { panelRequest } from '../../panel-request.mjs';
 import { assertOutcome, fixtureRef } from './helpers.mjs';
 
 const events = (page) => page.evaluate('JSON.stringify(mouseEvents)').then(JSON.parse);
@@ -72,5 +73,29 @@ export const mouseButtons = {
     await session.mcp.call('browser_tab', { tabId: tab.tabId, action: 'focus' });
     await modifiedClicks(session, tab);
     await separateEvents(session, tab);
+  },
+};
+
+export const stopHeldPointer = {
+  id: 'stop-held-pointer',
+  title: 'Stop a Chrome press with pointer capture without clicking the button',
+  browsers: ['chrome'],
+  dpr: [1],
+  async run({ mcp, openFixture, panel, waitFor }) {
+    const { tabId, page } = await openFixture('/mouse-buttons');
+    await mcp.call('browser_tab', { tabId, action: 'focus' });
+    await page.evaluate(`(() => {
+      const target = document.getElementById('pick');
+      target.onpointerdown = event => target.setPointerCapture(event.pointerId);
+    })()`);
+    const point = await pointAt(page, 'pick');
+    const pressed = await mcp.call('browser_mouse', { tabId, action: 'press', point });
+    assert.equal(pressed.held, true);
+    await panelRequest(panel.evaluate, 'stop');
+    await waitFor(
+      async () => (await events(page)).some(({ name }) => name === 'pointerup'),
+      'the cancelled press to clear',
+    );
+    assert.equal((await events(page)).filter(({ name }) => name === 'click').length, 0);
   },
 };

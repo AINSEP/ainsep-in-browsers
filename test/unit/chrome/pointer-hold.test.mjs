@@ -16,7 +16,7 @@ function fixture(perform = () => undefined) {
       async detach() {},
       async sendCommand(_target, method, params) {
         calls.push({ method, ...params });
-        return perform(params);
+        return perform(params ?? {});
       },
     },
   };
@@ -76,22 +76,21 @@ test('a held press can share the tab with capture, log, dialog and recording lea
   );
 });
 
-test('document loss and explicit close together issue one release at the last confirmed point', async () => {
+test('document loss and close cancel dragging and clear the button without a click sequence', async () => {
   const { api, calls, life, start } = fixture();
   const held = await beginPointer(api, start);
   const request = { signal: start.signal, check: start.check, position: { point: end } };
   await held.move(request);
   life.abort();
   await held.close();
-  assert.deepEqual(calls.at(-1), {
-    method: 'Input.dispatchMouseEvent',
-    type: 'mouseReleased',
-    ...end,
-    button: 'middle',
-    buttons: 0,
-    modifiers: 9,
-    clickCount: 1,
-  });
+  assert.deepEqual(
+    calls.slice(-3).map(({ method, type, x, y, clickCount }) => [method, type, x, y, clickCount]),
+    [
+      ['Input.cancelDragging', undefined, undefined, undefined, undefined],
+      ['Input.dispatchMouseEvent', 'mousePressed', -40, -40, 0],
+      ['Input.dispatchMouseEvent', 'mouseReleased', -40, -40, 0],
+    ],
+  );
   assert.equal(calls.filter(({ type }) => type === 'mouseReleased').length, 1);
 });
 
@@ -106,14 +105,14 @@ test('a failed final release closes the lease and attempts the event once', asyn
 });
 
 test('a failed native press reports uncertain delivery and cleans up', async () => {
-  const { api, calls, start } = fixture(({ type }) => {
-    if (type === 'mousePressed') throw new Error('Press failed.');
+  const { api, calls, start } = fixture(({ type, clickCount }) => {
+    if (type === 'mousePressed' && clickCount) throw new Error('Press failed.');
   });
   const handle = await beginPointer(api, start);
   assert.deepEqual(handle.receipt, { trusted: true, dispatched: 'unknown', error: 'Press failed.' });
   assert.deepEqual(
-    calls.map(({ type }) => type),
-    ['mousePressed', 'mouseReleased'],
+    calls.map(({ method, type }) => type ?? method),
+    ['mousePressed', 'Input.cancelDragging', 'mousePressed', 'mouseReleased'],
   );
   await assert.rejects(
     beginPointer(api, {
@@ -130,8 +129,8 @@ test('a failed native press reports uncertain delivery and cleans up', async () 
 
 test('a watched dialog can return while the press still owns its lease', async () => {
   const opened = Promise.withResolvers();
-  const { api, calls, start } = fixture(({ type }) => {
-    if (type === 'mousePressed') {
+  const { api, calls, start } = fixture(({ type, clickCount }) => {
+    if (type === 'mousePressed' && clickCount) {
       opened.resolve();
       return new Promise(() => {});
     }
@@ -144,7 +143,7 @@ test('a watched dialog can return while the press still owns its lease', async (
   assert.equal(handle.receipt.requiresDialog, true);
   await handle.close();
   assert.deepEqual(
-    calls.map(({ type }) => type),
-    ['mousePressed', 'mouseReleased'],
+    calls.map(({ method, type }) => type ?? method),
+    ['mousePressed', 'Input.cancelDragging', 'mousePressed', 'mouseReleased'],
   );
 });
