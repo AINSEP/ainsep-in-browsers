@@ -775,6 +775,8 @@ const pages = new Map([
         parent.postMessage({ pointerReport: 'down', buttons: event.buttons }, '*');
       };
       target.onpointerup = event => parent.postMessage({ pointerReport: 'up', buttons: event.buttons }, '*');
+      target.onlostpointercapture = event => parent.postMessage({ pointerReport: 'lost', buttons: event.buttons }, '*');
+      target.onpointermove = event => parent.postMessage({ pointerReport: 'move', buttons: event.buttons }, '*');
       target.onclick = () => parent.postMessage({ pointerReport: 'click' }, '*');
     </script>`,
   ],

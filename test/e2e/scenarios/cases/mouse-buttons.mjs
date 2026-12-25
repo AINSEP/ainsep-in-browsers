@@ -150,17 +150,19 @@ async function stopFramePress({ mcp, openFixture, panel, waitFor, fixture }) {
     frame.src = ${JSON.stringify(fixture.otherUrl('/stop-pointer-frame'))};
     document.body.append(frame);
   }))()`);
-  const pressed = await mcp.call('browser_mouse', {
-    tabId,
-    action: 'press',
-    point: await pointAt(page, 'pointer-frame'),
-  });
+  const point = await pointAt(page, 'pointer-frame');
+  const pressed = await mcp.call('browser_mouse', { tabId, action: 'press', point });
   assert.equal(pressed.held, true);
+  const next = { x: point.x + 5, y: point.y + 5 };
+  await mcp.call('browser_mouse', { tabId, action: 'move', point: next });
   await waitFor(() => page.evaluate("pointerReports.some(event => event.pointerReport === 'down')"), 'the frame press');
   await panelRequest(panel.evaluate, 'stop');
-  await waitFor(
-    () => page.evaluate("pointerReports.some(event => event.pointerReport === 'up' && event.buttons === 0)"),
-    'the frame release',
-  );
+  // The outside release can bypass the frame. Its next idle movement should report lost capture and no held buttons.
+  await waitFor(async () => {
+    await page.command('Input.dispatchMouseEvent', { type: 'mouseMoved', ...next, button: 'none', buttons: 0 });
+    return page.evaluate(
+      "['lost', 'move'].every(type => pointerReports.some(event => event.pointerReport === type && event.buttons === 0))",
+    );
+  }, 'the frame to lose pointer capture with the button cleared');
   assert.equal(await page.evaluate("pointerReports.some(event => event.pointerReport === 'click')"), false);
 }

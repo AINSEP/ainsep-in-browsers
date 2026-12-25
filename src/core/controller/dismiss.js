@@ -100,6 +100,10 @@ async function performDismissal(context, owner, state) {
     preferences ||= type === 'manage';
     outcome = await scanDismissal(context, { ...state, kind, choice }, { preferences });
   }
+  return unresolvedDismissal(state, { base, outcome });
+}
+
+function unresolvedDismissal(state, { base, outcome }) {
   const exhausted = state.steps.length === maxDismissSteps && outcome.control;
   return dismissalReceipt(state, {
     ...base,
