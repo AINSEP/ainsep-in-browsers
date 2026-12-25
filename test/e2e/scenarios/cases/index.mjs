@@ -34,6 +34,7 @@ import { failedNavigation } from './failed-navigation.mjs';
 import { leavePrompt } from './leave-prompt.mjs';
 import { loginHandoff } from './login-handoff.mjs';
 import { networkDetails } from './network-details.mjs';
+import { openSeveralPages } from './open-several-pages.mjs';
 import { openAndClick } from './open-and-click.mjs';
 import { pageActions } from './page-actions.mjs';
 import { parity } from './parity.mjs';
@@ -100,6 +101,7 @@ export const scenarios = [
   openStreams,
   sessionWindow,
   sleepingTabs,
+  openSeveralPages,
   hiddenTabInput,
   pageWideText,
   blankFrames,

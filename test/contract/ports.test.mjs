@@ -181,6 +181,7 @@ function verifyOptional(ports) {
   verifyDevtools(ports.devtools, tools);
   // browser_open uses the required tab members, so every engine that loads must advertise it.
   assert.ok(tools.has('browser_open'), 'advertise agent-opened tabs');
+  assert.equal(typeof ports.browser.pageText, 'function', 'browser_open can read the pages it opens');
 }
 
 function verifyAgentTools(ports, tools) {

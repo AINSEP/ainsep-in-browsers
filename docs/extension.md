@@ -28,7 +28,7 @@ Sharing a tab covers the frames embedded in it, including payment, sign-in and s
 | Tool | Behavior |
 | --- | --- |
 | `browser_request_tab` | Use a tab the user already has open. Pass its `tabId` to start at once, or leave it out to ask the user to choose a tab. A page that the browser unloaded to save memory is loaded again |
-| `browser_open` | Open an HTTP(S) URL in a new background tab and share it with the caller |
+| `browser_open` | Open an HTTP(S) URL in a new background tab and share it with the caller. Pass `urls` to open several pages, each reported separately, and `read` to include the main text of each page |
 | `browser_list_tabs` | List tabs shared with the caller. Set `all` to list every open web tab, or pass a `query` to search their titles and addresses |
 | `browser_chat_inbox` | Poll for new sidebar messages with optional `waitMs` (defaults to 15 seconds, or use 0 to check immediately). Each message has an `id`, `text`, `tabId` and `url` |
 | `browser_chat_reply` | Store `text` in the window’s chat transcript (not shown while sidebar Chat is disabled). Use `messageId` to address the originating window, or omit it to use the latest inbox message or active window |

@@ -1,10 +1,7 @@
 import { forgetLoadFailure } from './load-failures.js';
+import { untilLoaded } from './page-load.js';
 import { tabChanged } from './sessions.js';
 
-// Long enough for a slow page. A page that never finishes loading is used as it is after this.
-const wakeWindowMs = 10_000;
-// Several lookups per second notice the load quickly without flooding the tabs API.
-const wakePollMs = 125;
 // These calls replace or close the page, or never look at it.
 const pagelessTools = new Set(['browser_navigate', 'browser_tab', 'browser_download']);
 const pageReloaded =
@@ -41,27 +38,6 @@ export async function wakeTab(context, { id }, signal) {
   tabChanged(context, id, { status: 'loading' });
   forgetLoadFailure(context, id);
   await context.browser.reload(id);
-  await loaded(context, id, { state, signal });
+  await untilLoaded(context, id, { state, signal });
   return { pageReloaded };
-}
-
-async function loaded(context, tabId, { state, signal }) {
-  const { now, setTimer, tabs } = context;
-  const until = now() + wakeWindowMs;
-  let previous;
-  // Firefox can restore the page and then reload it, so the same document has to be there twice in a row.
-  while (now() < until && tabs.get(tabId) === state) {
-    const current = await loadedDocument(context, tabId);
-    if (current && current === previous) return;
-    previous = current;
-    await new Promise((resolve) => setTimer(resolve, wakePollMs));
-    signal?.throwIfAborted();
-  }
-}
-
-async function loadedDocument({ browser }, tabId) {
-  const tab = await browser.tab(tabId);
-  if (tab.discarded || tab.status !== 'complete') return undefined;
-  const frames = await browser.frames(tabId);
-  return frames?.find(({ frameId }) => frameId === 0)?.documentId;
 }

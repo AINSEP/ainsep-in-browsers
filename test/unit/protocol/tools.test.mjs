@@ -372,6 +372,20 @@ test('CSS targets are alternatives to refs, queries and screenshot regions', () 
   assert.throws(() => validateCall('browser_screenshot', { tabId, ref, selector }), /Choose an element/);
 });
 
+test('browser_open takes one address or a list, and a text length only when it reads', () => {
+  const url = 'https://fixture.test';
+  for (const input of [{ url }, { url, read: 'text' }, { urls: [url], read: 'markdown', maxChars: 1000 }]) {
+    assert.deepEqual(validateCall('browser_open', input), input);
+  }
+  for (const input of [{}, { url, urls: [url] }]) {
+    assert.throws(() => validateCall('browser_open', input), { message: 'Provide either url or urls.' });
+  }
+  assert.throws(() => validateCall('browser_open', { urls: [] }), { message: 'Invalid urls.' });
+  assert.throws(() => validateCall('browser_open', { url, maxChars: 1000 }), {
+    message: 'Provide maxChars only with read.',
+  });
+});
+
 test('session pause and resume omit the tab and reject manual-handoff fields', () => {
   assert.deepEqual(validateCall('browser_handoff', { action: 'pause_task' }), { action: 'pause_task' });
   assert.deepEqual(validateCall('browser_handoff', { action: 'resume_task' }), { action: 'resume_task' });

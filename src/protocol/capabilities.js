@@ -115,6 +115,7 @@ export function validatePlatformCall(platform, name, input) {
 export function callWorkUnits(name, args) {
   if (name === 'browser_fill_form' || name === 'browser_form_fill') return args.fields.length;
   if (name === 'browser_batch') return args.steps.length;
+  if (name === 'browser_open' && args.urls) return args.urls.length;
   return 1;
 }
 
