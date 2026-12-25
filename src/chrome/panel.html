@@ -546,8 +546,14 @@
           </div>
           <div id="visual-result" hidden>
             <video id="visual-preview" controls playsinline hidden></video>
-            <a id="visual-download" download="ainsep-clip.webm" hidden data-copy="downloadWebm"></a>
-            <a id="visual-download-gif" download="ainsep-clip.gif" hidden data-copy="downloadGif"></a>
+            <a id="visual-download" class="clip-download" download="ainsep-clip.webm" hidden
+              ><svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#download"></use></svg
+              ><span data-copy="downloadWebm"></span
+            ></a>
+            <a id="visual-download-gif" class="clip-download" download="ainsep-clip.gif" hidden
+              ><svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#download"></use></svg
+              ><span data-copy="downloadGif"></span
+            ></a>
             <button id="visual-discard" type="button" hidden>
               <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#trash"></use></svg
               ><span data-copy-part data-copy="discardClip"></span>
@@ -582,6 +588,13 @@
           <select id="sidebar-language">
             <option value="browser" data-copy="matchBrowser"></option>
           </select>
+          <p
+            id="sidebar-language-error"
+            class="secondary"
+            role="status"
+            data-copy="sidebarLanguageUnavailable"
+            hidden
+          ></p>
         </section>
         <button class="settings settings-link" id="settings-credentials" type="button">
           <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#key"></use></svg

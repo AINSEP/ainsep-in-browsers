@@ -2,6 +2,9 @@ import { compareScreenshotFiles, compareScreenshotView } from './image-diff.js';
 import { createWebExtensionBrowser } from './browser.js';
 import { createChannels } from './channels.js';
 import { createEvents } from './events.js';
+import { createWebPerformance } from './performance.js';
+import { createLibrary } from './library.js';
+import { createSiteStorage } from './site-storage.js';
 import { createNotifications } from './notifications.js';
 
 function storageArea(getArea, watch) {
@@ -20,7 +23,7 @@ function watchLocalStorage(api, listen) {
   return () => api.storage.onChanged.removeListener(changed);
 }
 
-/** @param {import('./channels.js').ChannelOptions & Parameters<typeof createWebExtensionBrowser>[1]} [options] */
+/** @param {import('./channels.js').ChannelOptions & Parameters<typeof createWebExtensionBrowser>[1] & {firefoxContainers?: boolean}} [options] */
 export function createWebExtensionPorts(api, options = {}) {
   const { nativeChannel, panelChannel, onPanelConnect } = createChannels(api.runtime, options);
   const local = storageArea(
@@ -30,6 +33,9 @@ export function createWebExtensionPorts(api, options = {}) {
   return {
     captureDiff: { compareFiles: compareScreenshotFiles, compareView: compareScreenshotView },
     browser: createWebExtensionBrowser(api, options),
+    siteStorage: createSiteStorage(api, options),
+    library: createLibrary(api),
+    performance: createWebPerformance(api),
     nativeChannel,
     panelChannel,
     events: createEvents(api, onPanelConnect),

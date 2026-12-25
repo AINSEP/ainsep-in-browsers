@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readElements, renderStatus, renderTab } from '../../../../src/core/panel/panel-render.js';
 import { validateProfileAlias } from '../../../../src/protocol/profile.js';
-import { panelDom } from '../../../fixtures/panel-dom.mjs';
+import { sessionTools } from '../../../../src/protocol/session-tool-definitions.js';
+import { deferred, panelDom, settle } from '../../../fixtures/panel-dom.mjs';
 
 async function fixture(t) {
   const { document, node: $ } = await panelDom(t, 'firefox');
@@ -61,7 +62,7 @@ test('sidebar renders tab ownership, attachments, and the existing approval and 
   const points = [{ x: 2, y: 3 }];
   const approvals = [{ id: 'approval', origin: active.origin, description: 'Approve', preview, points }];
   const handoffs = [
-    { id: 'handoff', tabId: 7, reason: 'Login' },
+    { id: 'handoff', tabId: 7, reason: 'login' },
     { id: 'other-tab', tabId: 6 },
   ];
   const shared = { ...view, active, approvals, handoffs };
@@ -229,4 +230,91 @@ test('task history stays expanded when its live result changes', async (t) => {
   const details = $('task-history').querySelector('details');
   assert.equal(details.open, true);
   assert.equal(details.querySelector('.history-result').textContent, 'Notes found.');
+  assert.equal(details.querySelector('.history-outcome').textContent, 'Completed');
+});
+
+test('every protocol handoff reason is displayed without raw codes', async (t) => {
+  const { $, controls } = await fixture(t);
+  const view = { requests: [], approvals: [], active: { id: 7, attachments: [] } };
+  const titles = {
+    login: 'Sign in to continue',
+    verification: 'Verify to continue',
+    sensitive_input: 'Enter sensitive information to continue',
+    payment: 'Complete the payment to continue',
+    permission: 'Review the permission request to continue',
+    manual: 'You have control of this tab',
+  };
+  for (const reason of sessionTools.browser_handoff.inputSchema.properties.reason.enum) {
+    renderTab({ ...view, handoffs: [{ id: reason, tabId: 7, reason, label: 'Notes agent' }] }, controls);
+    const card = $('handoffs').querySelector('article');
+    assert.equal(card.querySelector('h2').textContent, titles[reason]);
+    assert.equal(card.textContent.includes('Notes agent needs you'), reason !== 'manual');
+  }
+});
+
+test('pending Continue is guarded across handoff card rebuilds', async (t) => {
+  const { $, controls } = await fixture(t);
+  $('task-prompts').hidden = false;
+  const result = deferred();
+  const send = t.mock.fn(() => result.promise);
+  const notice = t.mock.fn();
+  const view = {
+    requests: [],
+    approvals: [],
+    active: { id: 7, attachments: [] },
+    handoffs: [{ id: 'waiting', tabId: 7, reason: 'manual', instructions: 'Use the fixture.' }],
+  };
+  const button = () => $('handoffs').querySelector('button');
+  const render = (alerts) => renderTab({ ...view, alerts }, { ...controls, send, notice });
+  render(true);
+  button().focus();
+  button().click();
+  button().onclick();
+  assert.equal(button().getAttribute('aria-disabled'), 'true');
+  assert.equal(controls.document.activeElement, button());
+  render(false);
+  button().onclick();
+  assert.equal(button().getAttribute('aria-disabled'), 'true');
+  assert.equal(controls.document.activeElement, button());
+  assert.equal(send.mock.callCount(), 1);
+  const error = new Error('Please retry');
+  result.reject(error);
+  await settle();
+  assert.equal(notice.mock.calls[0].arguments[0], error);
+  assert.equal(button().hasAttribute('aria-disabled'), false);
+  assert.equal(controls.document.activeElement, button());
+});
+
+test('approval rebuilds keep focus on the same action and request', async (t) => {
+  const { $, controls } = await fixture(t);
+  $('task-prompts').hidden = false;
+  const original = { id: 'original', description: 'Review this change' };
+  const added = { id: 'added', description: 'Review another change' };
+  const view = { requests: [], approvals: [original] };
+  renderTab(view, controls);
+  const decline = $('reviews').querySelector('button:last-child');
+  decline.focus();
+  assert.equal(controls.document.activeElement, decline);
+  renderTab({ ...view, approvals: [added, original] }, controls);
+  const rebuilt = $('reviews').lastElementChild.querySelector('button:last-child');
+  assert.notEqual(rebuilt, decline);
+  assert.equal(controls.document.activeElement, rebuilt);
+  renderTab({ ...view, approvals: [added] }, controls);
+  assert.equal(controls.document.activeElement, $('agents-tab'));
+});
+
+test('manual closure of companion setup persists through reconnect attempts', async (t) => {
+  const { $, controls } = await fixture(t);
+  const setup = $('companion-setup');
+  const render = (nativeStatus) => renderStatus({ activity: [], nativeStatus, nativeEnabled: true }, controls);
+  render('Disconnected');
+  assert.equal(setup.open, true);
+  setup.open = false;
+  for (const status of ['Connecting…', 'Disconnected', 'Connected', 'Connecting…', 'Disconnected']) {
+    render(status);
+    assert.equal(setup.open, false, status);
+  }
+  setup.open = true;
+  render('Connecting…');
+  assert.equal(setup.open, true, 'a later manual choice remains in effect');
 });

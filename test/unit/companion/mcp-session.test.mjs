@@ -60,7 +60,7 @@ async function fixture(t, browser = 'chrome', { profile, timing = {} } = {}) {
   const result = (id) => find(() => replies.get(id));
   const request = (id, method, params) => { begin(id, method, params); return result(id); };
   const tool = (id, name, args) => begin(id, 'tools/call', { name, arguments: args });
-  return { start, request, tool, result, send, messages, replies, received, socket };
+  return { start, request, tool, result, send, messages, replies, received, socket, mcp, mcpOut };
 }
 
 test('MCP reports JSON-RPC errors, advertises its platform tools, and rejects invalid calls before they reach the browser', async (t) => {
@@ -576,4 +576,55 @@ test('a detached checkbox keeps its unknown state in a timeout checkpoint',async
  host.reply(checkpoint(entries,{entries}));
  clock.advance(220_000);
  assert.deepEqual((await result(2)).result.structuredContent.entries,entries);
+});
+
+test('MCP delivers validated console events only for its native owner and honors logging level', async (t) => {
+  const { start, request, tool, result, messages, received } = await fixture(t);
+  const host = await start();
+  const initialized = await request(1, 'initialize');
+  assert.deepEqual(initialized.result.capabilities.logging, {});
+  await request(2, 'logging/setLevel', { level: 'error' });
+  assert.equal((await request(3, 'logging/setLevel', { level: 'invalid' })).error.code, -32602);
+  tool(4, 'browser_console', { tabId: 7, action: 'subscribe' });
+  const call = await find(() => messages.find(({ type }) => type === 'call'));
+  const subscriptionId = '12345678-1234-4234-9234-123456789012';
+  const generation = '00000000-0000-4000-8000-000000000000';
+  const event = { type: 'developer-event', tabId: 7, subscriptionId, generation, sequence: 1, owner: call.owner };
+  host.reply({ ...event, owner: 'different-owner', entry: { source: 'page', level: 'error', text: 'wrong' } });
+  host.reply({ ...event, sequence: -1, entry: { source: 'page', level: 'error', text: 'wrong' } });
+  host.reply({ ...event, entry: { source: 'page', level: 'info', text: 'filtered' } });
+  host.reply({ ...event, sequence: 2, entry: { source: 'page', level: 'error', text: 'expected' } });
+  host.reply({ ...event, sequence: 3, gap: true, after: 2 });
+  host.reply({ type: 'result', id: call.id, result: { subscriptionId } });
+  assert.equal((await result(4)).result.structuredContent.subscriptionId, subscriptionId);
+  const logs = received.filter(({ method }) => method === 'notifications/message').map(({ params }) => params);
+  assert.equal(logs.length, 2);
+  assert.equal(logs[0].data.text, 'expected');
+  assert.equal(logs[0].data.browser, 'chrome');
+  assert.equal(logs[1].data.gap, true);
+  assert.equal(logs[1].level, 'error');
+  assert.ok(logs.every(({ data }) => data.untrustedPageContent));
+});
+
+test('MCP discards a malformed unsolicited event on its socket without dropping the pending tool reply', async (t) => {
+  const { request, received, socket, mcp, mcpOut } = await fixture(t);
+  readMessages(mcpOut, { onError: assert.fail, onMessage(message) {
+    if (message.id === 2) mcp.close();
+  } });
+  const server = net.createServer((channel) => readMessages(channel, { onError: assert.fail, onMessage(message) {
+    if (message.type !== 'call') return;
+    const malformed = { type: 'developer-event', tabId: 7, subscriptionId: 'invalid', sequence: 1 };
+    const late = {
+      ...malformed, sequence: 2, subscriptionId: '12345678-1234-4234-9234-123456789012',
+      generation: '00000000-0000-4000-8000-000000000000', entry: { source: 'page', level: 'error', text: 'late' },
+    };
+    const reply = { type: 'result', id: message.id, result: { tabs: [] } };
+    channel.write(Buffer.concat([malformed, reply, late].map((event) => encodeMessage(event))));
+  } }));
+  await new Promise((ready) => server.listen(socket, ready));
+  t.after(() => new Promise((done) => server.close(done)));
+  await request(1, 'initialize');
+  const response = await request(2, 'tools/call', { name: 'browser_list_tabs', arguments: {} });
+  assert.deepEqual(response.result.structuredContent, { tabs: [] });
+  assert.equal(received.some(({ method }) => method === 'notifications/message'), false);
 });

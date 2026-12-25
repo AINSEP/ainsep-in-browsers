@@ -1,6 +1,6 @@
-import { resetPanelLanguage, setPanelRaw, setPanelText, t } from './panel-copy.js';
+import { resetPanelLanguage, setPanelText, t } from './panel-copy.js';
 import { bindPanelPreferences } from './panel-preferences.js';
-import { localizedNotice } from './panel-status-copy.js';
+import { setPanelNotice } from './panel-status-copy.js';
 import { prependIcon, setIcon } from './panel-icons.js';
 import { permissionOrigin } from '../urls.js';
 import { providerDefaults, providerUrl } from '../providers.js';
@@ -226,7 +226,7 @@ async function refreshState() {
     setPanelText(elements.title, 'browserStatusUnavailable');
     elements.connect.disabled = true;
     if (error.name === 'TimeoutError') setPanelText($('browser-status-message'), 'backgroundTimeout');
-    else setPanelRaw($('browser-status-message'), localizedNotice(error));
+    else setPanelNotice($('browser-status-message'), error);
     $('browser-status-error').hidden = false;
     syncTaskPrompts();
   } finally {
@@ -535,7 +535,14 @@ function bindPanelViews(window, timers) {
   refreshTooltip = bindHeaderTooltip(window);
   showPane = bindPanelNavigation($, document, { storage: ports.storage.local, chatEnabled, clearChat });
   toasts = bindNotices($, timers);
-  renderAgents = bindAgentFeed($, document, (owner) => send('stop-agent', { owner }).catch(notice));
+  renderAgents = bindAgentFeed($, document, {
+    stop: (owner) => send('stop-agent', { owner }).catch(notice),
+    focusTab: (tabId) =>
+      ports.browser
+        .focusTab(tabId)
+        .then(queueRefresh)
+        .catch(() => notice('agentTabOpenFailed')),
+  });
 }
 
 function bindPreferences(window, { languages, requestCatalogue }) {

@@ -5,6 +5,8 @@ import net from 'node:net';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fitsMessage, fitToolReply } from '../protocol/replies.js';
+import { developerEvent } from '../protocol/developer-events.js';
+import { developerEventWriter } from './developer-events.mjs';
 import { readToolFailure, toolFailures } from '../protocol/errors.js';
 import { bridgeVersion } from '../protocol/tools.js';
 import {
@@ -192,7 +194,8 @@ function bindClients(state, clients, bridge) {
           end({ type: 'unavailable', error: 'The Ainsep extension is not ready for another session.' });
           return;
         }
-        client = { owner: randomUUID(), connection, end, requests: new Map() };
+        const notify = developerEventWriter(connection, (event) => response(connection, event));
+        client = { owner: randomUUID(), connection, end, requests: new Map(), notify };
         clients.set(client.owner, client);
         post({ type: 'session-start', owner: client.owner, label: request.label });
         receiveClientRequest(request, client, bridge);
@@ -297,6 +300,16 @@ function receiveNativeMessage(message, { state, clients, bridge, close }) {
   }
   if (sessionClosures.has(message?.type)) closeClient(clients, message, bridge);
   if (message?.type === 'result' || message?.type === 'checkpoint') receiveNativeReply(message, bridge);
+}
+
+function receiveNativeTraffic(message, context) {
+  const { clients } = context;
+  if (message?.type === 'developer-event') {
+    const event = developerEvent(message);
+    if (event) clients.get(message.owner)?.notify(event);
+    return;
+  }
+  receiveNativeMessage(message, context);
 }
 
 const sessionClosures = new Map([
@@ -460,7 +473,7 @@ export async function startCompanion({ input = process.stdin, output = process.s
   readMessages(input, {
     native: true,
     onError: close,
-    onMessage: (message) => receiveNativeMessage(message, { state, clients, bridge, close }),
+    onMessage: (message) => receiveNativeTraffic(message, { state, clients, bridge, close }),
   });
   post({ type: 'hello', version: bridgeVersion, confirmsReady: true });
   return { close };

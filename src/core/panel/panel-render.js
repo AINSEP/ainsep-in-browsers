@@ -1,11 +1,14 @@
 import { formatList, formatTime, panelLanguage, setPanelRaw, setPanelText, t } from './panel-copy.js';
 import { localizedStatus } from './panel-status-copy.js';
+import { rememberCardFocus } from './panel-focus.js';
 import { prependIcon, setIcon } from './panel-icons.js';
 import { matchesSnapshot } from './panel-tab-tools.js';
 
 // Keep the current controls and their focus when polling returns the same data.
 const rendered = new WeakMap();
 const displayedProfiles = new WeakMap();
+const setupStates = new WeakMap();
+const pendingHandoffs = new WeakMap();
 function changed(node, value) {
   const key = JSON.stringify([panelLanguage(), value]);
   if (rendered.get(node) === key) return false;
@@ -88,55 +91,103 @@ function renderShareRequests(active, requests, { $, button, elements, share }) {
   $('add-tab').disabled = !active || (elements.chatShare.disabled && !requests.length);
 }
 
-function renderApprovals(approvals, { button, document, elements, review, screenshot }) {
-  elements.reviews.hidden = approvals.length === 0;
-  const nextApprovals = approvals.map(({ id }) => id).join();
-  if (changed(elements.reviews, nextApprovals))
-    elements.reviews.replaceChildren(
-      ...approvals.map(({ id, label, origin, description, preview, points = [] }) => {
-        const block = document.createElement('article');
-        block.className = 'review';
-        const heading = document.createElement('h2');
-        heading.textContent = description;
-        const details = document.createElement('p');
-        details.className = 'secondary';
-        details.textContent = `${label} · ${origin}`;
-        const actions = document.createElement('div');
-        actions.className = 'actions';
-        actions.append(
-          button(t('reviewAllow'), () => review(id, true), { className: 'primary', icon: 'check' }),
-          button(t('reviewDecline'), () => review(id, false), { icon: 'close' }),
-        );
-        block.append(heading, details);
-        if (preview && screenshot) block.append(screenshot.approvalPreview(preview, points));
-        block.append(actions);
-        return block;
-      }),
-    );
+function approvalCard({ id, label, origin, description, preview, points = [] }, controls) {
+  const { button, document, review, screenshot } = controls;
+  const block = document.createElement('article');
+  block.className = 'review';
+  block.dataset.focusItem = id;
+  const heading = document.createElement('h2');
+  heading.textContent = description;
+  const details = document.createElement('p');
+  details.className = 'secondary';
+  details.textContent = `${label} · ${origin}`;
+  const actions = document.createElement('div');
+  actions.className = 'actions';
+  const allow = button(t('reviewAllow'), () => review(id, true), { className: 'primary', icon: 'check' });
+  const decline = button(t('reviewDecline'), () => review(id, false), { icon: 'close' });
+  allow.dataset.focusControl = 'allow';
+  decline.dataset.focusControl = 'decline';
+  actions.append(allow, decline);
+  block.append(heading, details);
+  if (preview && screenshot) block.append(screenshot.approvalPreview(preview, points));
+  block.append(actions);
+  return block;
 }
+
+function renderApprovals(approvals, controls) {
+  const { document, elements } = controls;
+  const list = elements.reviews;
+  if (
+    !changed(
+      list,
+      approvals.map(({ id }) => id),
+    )
+  )
+    return;
+  const restore = rememberCardFocus(list, document.querySelector('.main-tabs [aria-selected="true"]'));
+  list.replaceChildren(...approvals.map((approval) => approvalCard(approval, controls)));
+  list.hidden = approvals.length === 0;
+  restore();
+}
+
+const handoffTitles = new Map(
+  Object.entries({
+    login: 'handoffLogin',
+    verification: 'handoffVerification',
+    sensitive_input: 'handoffSensitiveInput',
+    payment: 'handoffPayment',
+    permission: 'handoffPermission',
+    manual: 'handoffManual',
+  }),
+);
 
 function handoffHeading(document, { label, reason }) {
   const header = document.createElement('header');
   prependIcon(header, 'lock');
   const copy = document.createElement('div');
-  if (label) {
+  if (label && reason !== 'manual') {
     const status = document.createElement('p');
     status.className = 'secondary';
     setPanelText(status, 'alertHandoffTitle', { agent: label });
     copy.append(status);
   }
   const heading = document.createElement('h2');
-  const titles = { login: 'handoffLogin', verification: 'handoffVerification' };
-  setPanelText(heading, titles[reason] ?? 'handoffOther');
+  setPanelText(heading, handoffTitles.get(reason) ?? 'handoffOther');
   copy.append(heading);
   header.append(copy);
   return header;
 }
 
+function handoffContinue({ id, tabId }, { button, notice, send, pending }) {
+  const control = button(t('handoffContinue'), undefined, { className: 'primary', icon: 'arrow' });
+  control.dataset.focusControl = 'continue';
+  control.onclick = async () => {
+    if (pending.has(id)) return;
+    // Keep the button focusable while blocking duplicate requests.
+    control.setAttribute('aria-disabled', 'true');
+    pending.set(id, control);
+    try {
+      await send('resume-handoff', { handoffId: id, tabId });
+    } catch (error) {
+      notice(error);
+    } finally {
+      // A language change or poll can replace the button while the request is pending.
+      pending.get(id).removeAttribute('aria-disabled');
+      pending.delete(id);
+    }
+  };
+  if (pending.has(id)) {
+    control.setAttribute('aria-disabled', 'true');
+    pending.set(id, control);
+  }
+  return control;
+}
+
 function handoffCard({ id, tabId, origin, label, reason, instructions }, alerts, controls) {
-  const { button, document, notice, send, enableAlerts } = controls;
+  const { button, document, enableAlerts } = controls;
   const request = document.createElement('article');
   request.className = 'review handoff';
+  request.dataset.focusItem = id;
   const site = document.createElement('p');
   site.className = 'secondary request-site';
   if (origin) {
@@ -146,28 +197,27 @@ function handoffCard({ id, tabId, origin, label, reason, instructions }, alerts,
   site.hidden = !origin;
   const details = document.createElement('p');
   const reasonKeys = { login: 'handoffReasonLogin', verification: 'handoffReasonVerification' };
-  details.textContent = instructions || (reasonKeys[reason] ? t(reasonKeys[reason]) : (reason ?? ''));
+  details.textContent = instructions || (Object.hasOwn(reasonKeys, reason) ? t(reasonKeys[reason]) : '');
+  details.hidden = !details.textContent;
   const actions = document.createElement('div');
   actions.className = 'actions';
-  actions.append(
-    button(t('handoffContinue'), () => send('resume-handoff', { handoffId: id, tabId }).catch(notice), {
-      className: 'primary',
-      icon: 'arrow',
-    }),
-  );
+  actions.append(handoffContinue({ id, tabId }, controls));
   if (alerts === false) actions.append(button(t('enableAlerts'), enableAlerts, { icon: 'bellring' }));
   request.append(handoffHeading(document, { label, reason }), site, details, actions);
   return request;
 }
 
 function renderHandoffs({ active, handoffs = [], alerts }, controls) {
-  const { $ } = controls;
+  const { $, document } = controls;
   const activeHandoffs = handoffs.filter(({ tabId }) => tabId === active?.id);
   const list = $('handoffs');
+  if (!changed(list, [alerts, activeHandoffs])) return;
+  const restore = rememberCardFocus(list, document.querySelector('.main-tabs [aria-selected="true"]'));
   list.hidden = !activeHandoffs.length;
-  if (changed(list, [alerts, activeHandoffs])) {
-    list.replaceChildren(...activeHandoffs.map((handoff) => handoffCard(handoff, alerts, controls)));
-  }
+  if (!pendingHandoffs.has(list)) pendingHandoffs.set(list, new Map());
+  const context = { ...controls, pending: pendingHandoffs.get(list) };
+  list.replaceChildren(...activeHandoffs.map((handoff) => handoffCard(handoff, alerts, context)));
+  restore();
 }
 
 function activityItem(document, { at, message, copy }) {
@@ -192,7 +242,7 @@ function historyItem(document, { id, prompt, tabs, steps, outcome, result }, ope
   const badge = document.createElement('span');
   badge.className = 'pill history-outcome';
   badge.dataset.outcome = outcome;
-  badge.textContent = localizedStatus(outcome);
+  badge.textContent = outcome === 'completed' ? t('historyCompletedBadge') : localizedStatus(outcome);
   if (outcome === 'completed') prependIcon(badge, 'check');
   const name = document.createElement('h3');
   name.textContent = prompt;
@@ -249,6 +299,17 @@ function renderHistory(list, tasks, document) {
   list.replaceChildren(...tasks.map((entry) => historyItem(document, entry, opened.has(entry.id))));
 }
 
+function renderCompanionSetup(setup, connected) {
+  const previous = setupStates.get(setup) ?? true;
+  if (previous === 'manual') return;
+  if (setup.open !== previous) {
+    setupStates.set(setup, 'manual');
+    return;
+  }
+  setup.open = !connected;
+  setupStates.set(setup, setup.open);
+}
+
 export function renderStatus(next, { $, document, elements }) {
   const { activity, nativeStatus, nativeEnabled, tasks = [] } = next;
   renderHistory($('task-history'), tasks, document);
@@ -263,11 +324,10 @@ export function renderStatus(next, { $, document, elements }) {
   setIcon(elements.connect, nativeEnabled ? 'unplug' : 'plug');
   elements.connect.classList.toggle('primary', !nativeEnabled);
   elements.connect.disabled = false;
-  const previous = elements.light.dataset.state;
   renderCompanionIcon($('companion-status'), elements.light, nativeStatus);
   const connected = nativeStatus === 'Connected';
   $('agent-settings').dataset.connected = String(connected);
-  if (previous !== elements.light.dataset.state) $('companion-setup').open = !connected;
+  renderCompanionSetup($('companion-setup'), connected);
   const profile = $('companion-profile-label');
   profile.hidden = !connected;
   if (next.companionProfile) setPanelRaw(profile, next.companionProfile);

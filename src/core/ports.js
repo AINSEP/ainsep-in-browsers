@@ -63,6 +63,13 @@
  * @property {Function} [siteTools] Uses the native document tool discovery and invocation APIs.
  * @property {Function} [evaluateElement] Runs a page function with a validated referenced element.
  * @property {(target: object) => Promise<object>} startLog Start recording console messages and network requests.
+ * @property {(target: object) => Promise<() => unknown>} [openNetworkRoutes] Start intercepting requests for the grant.
+ * @property {(tabId: number) => ReturnType<typeof import('./network-routes.js').createRouteRules>} [networkRoutes] Manage installed request rules.
+ * @property {(tabId: number, query: object) => Promise<object[]>} networkRecords Read full retained request records.
+ * @property {(tabId: number) => ReturnType<typeof import('./console-feed.js').createConsoleFeed>} [consoleFeed] Subscribe to retained console entries.
+ * @property {(tabId: number) => Promise<object>} [startWorkerLog] Observe associated service workers for a tracked tab.
+ * @property {(target: object) => Promise<{value: object, dispose: () => Promise<void>}>} [openLogpoints] Start non-pausing script observations for the tab.
+ * @property {(tabId: number) => object} [logpoints] Manage installed script logpoints.
  * @property {(tabId: number, query: object) => object | Promise<object>} readLog Read recorded console or network entries.
  * @property {(tabId: number) => Promise<void>} stopLog Stop recording and forget the entries.
  * @property {(tabId: number) => boolean} tracking Whether the tab is being recorded.
@@ -85,6 +92,8 @@
  * @property {{ connect: (host: string) => Channel }} nativeChannel
  * @property {{ connect: () => Channel }} panelChannel
  * @property {{ local: StorageArea, session: StorageArea }} storage
+ * @property {{search: (options: object) => Promise<object>}} [library] Search visited pages and bookmarked addresses.
+ * @property {(scope: object, operation: object) => Promise<object>} [siteStorage] Read or change the selected document's web application data.
  * @property {{ create: Function, get: Function, clear: Function }} alarms
  * @property {{ request: (request: object) => Promise<boolean> }} permissions
  * @property {{ allowed: () => Promise<boolean>, show: (title: NotificationText, message: NotificationText, id?: string) => Promise<boolean>, clear: (id: string) => Promise<void> }} notifications
@@ -97,6 +106,10 @@
  * @property {{ screenshot: Function, open: Function, compareFiles?: Function, compareView?: Function }} [capture]
  * @property {(notify: Function, options: object) => DialogTracker} [dialogs]
  * @property {Function} [diagnostics]
+ * @property {{metrics: Function, open: Function, navigationCommitted: Function, receive: Function}} [performance]
+ * @property {Function} [engineTrace]
+ * @property {{current: Function, open: Function}} [authenticators] Manage ephemeral virtual WebAuthn devices.
+ * @property {{current: Function, open: Function}} [emulation] Change tab-scoped browser environment settings.
  * @property {DevTools} [devtools]
  * @property {{ create: Function, observePointer: Function, encode: { start: Function, add: Function, finish: Function, discard: Function, export: Function } }} [recording]
  */

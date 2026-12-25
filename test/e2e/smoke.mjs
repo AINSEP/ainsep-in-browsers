@@ -829,7 +829,14 @@ try {
   console.log(`Chrome full-page capture passed off-screen pixel checks ${JSON.stringify(fullColors)}, unchanged scroll, and layout rejection.`);
   await openCaptureFixture('/other');
 
-  await panel("document.querySelector('#visual-pointer').checked = true; document.querySelector('#visual-caption').value = 'Ainsep fixture caption'; document.querySelector('#visual-start').click()");
+  await panel(`document.querySelector('#settings-nav-tab').click();
+    document.querySelector('#visual-recording').open = true;
+    document.querySelector('#visual-pointer').checked = true;
+    document.querySelector('#visual-caption').value = 'Ainsep fixture caption';
+    const start = document.querySelector('#visual-start');
+    start.focus();
+    start.click();`);
+  assert.equal(await panel("document.activeElement.id"), 'visual-stop', 'Stop takes focus when Record clip hides');
   await retry(() => panel("document.querySelector('#visual-status').textContent.startsWith('Recording ')"), 'visual recording started');
   assert.equal(await panel(`chrome.action.getBadgeText({ tabId: ${tabId} })`), 'REC');
   const pointer = await page(`(() => {
@@ -842,6 +849,10 @@ try {
   await delay(1_400);
   await panel("document.querySelector('#visual-stop').click()");
   await retry(() => panel("!document.querySelector('#visual-download').hidden"), 'local clip export');
+  assert.equal(await panel(`!document.querySelector('#visual-options').hidden
+    && !document.querySelector('#visual-caption').disabled
+    && Boolean(document.querySelector('#visual-download use[href$="#download"]'))
+    && Boolean(document.querySelector('#visual-download-gif use[href$="#download"]'))`), true);
   const webmHeader = await panel(`fetch(document.querySelector('#visual-download').href)
     .then(response => response.arrayBuffer()).then(bytes => [...new Uint8Array(bytes.slice(0, 4))])`);
   assert.deepEqual(webmHeader, [26, 69, 223, 163]);

@@ -1,5 +1,6 @@
 import {
   tabId,
+  frameId,
   ref,
   selector,
   body,
@@ -14,12 +15,139 @@ import {
   maxImageBytes,
 } from './tool-schemas.js';
 
+const positiveNumber = { type: 'number', exclusiveMinimum: 0 };
+const nonnegative = { type: 'number', minimum: 0 };
+const positiveInteger = { type: 'integer', minimum: 1 };
+const boolean = { type: 'boolean' };
+export const emulationSettings = {
+  viewport: body(
+    {
+      width: positiveInteger,
+      height: positiveInteger,
+      deviceScaleFactor: positiveNumber,
+      mobile: boolean,
+      orientation: choice('portrait', 'landscape'),
+    },
+    ['width', 'height'],
+  ),
+  touch: body({ enabled: boolean, maxTouchPoints: positiveInteger }, ['enabled']),
+  geolocation: body(
+    {
+      // Valid coordinates are bounded by the poles and antimeridian.
+      latitude: { type: 'number', minimum: -90, maximum: 90 },
+      longitude: { type: 'number', minimum: -180, maximum: 180 },
+      accuracy: nonnegative,
+    },
+    ['latitude', 'longitude'],
+  ),
+  timezone: url,
+  locale: url,
+  media: body({
+    type: choice('screen', 'print'),
+    features: { type: 'array', items: body({ name: url, value: url }, ['name', 'value']) },
+  }),
+  cpuSlowdown: { type: 'number', minimum: 1 },
+  network: body({
+    offline: boolean,
+    latencyMs: nonnegative,
+    downloadBytesPerSecond: positiveNumber,
+    uploadBytesPerSecond: positiveNumber,
+  }),
+};
+
+const cookieInput = body(
+  {
+    name: url,
+    value: { type: 'string' },
+    domain: url,
+    path: url,
+    secure: boolean,
+    sameSite: choice('strict', 'lax', 'no_restriction', 'unspecified'),
+    expirationDate: { type: 'number' },
+  },
+  ['name', 'value'],
+);
+
+const authenticatorOptions = body({
+  protocol: choice('ctap2', 'u2f'),
+  transport: choice('usb', 'nfc', 'ble', 'internal'),
+  residentKey: boolean,
+  userVerification: boolean,
+  automaticPresence: boolean,
+  verified: boolean,
+});
+
 export const browserTools = {
+  browser_webauthn: {
+    name: 'browser_webauthn',
+    description:
+      'Create and manage ephemeral virtual authenticators for testing WebAuthn in a shared Chrome tab. Configure automatic presence and verification on an existing test device.',
+    inputSchema: body(
+      {
+        tabId,
+        action: choice('create', 'list', 'configure', 'remove', 'clear'),
+        authenticatorId: id,
+        options: authenticatorOptions,
+      },
+      ['tabId', 'action'],
+    ),
+    annotations: annotations(false),
+  },
+  browser_storage: {
+    name: 'browser_storage',
+    description:
+      'List, read, set, delete or clear application cookies, local or session storage, and IndexedDB records in the selected document. Sensitive values are marked hidden.',
+    inputSchema: body(
+      {
+        tabId,
+        area: choice('cookies', 'local', 'session', 'indexedDB'),
+        action: choice('list', 'get', 'set', 'delete', 'clear'),
+        frameId,
+        key: { type: 'string' },
+        value: { type: 'string' },
+        cookie: cookieInput,
+        cookieId: id,
+        database: url,
+        store: url,
+        index: url,
+        idbKey: { type: 'string' },
+        json: { type: 'string' },
+        cursor: url,
+        limit: positiveInteger,
+      },
+      ['tabId', 'area', 'action'],
+    ),
+    annotations: annotations(false),
+  },
+  browser_emulate: {
+    name: 'browser_emulate',
+    description:
+      'Set, inspect or reset viewport, touch, location, time zone, locale, media, CPU or network emulation for a Chrome tab share. Applies to the top page. Cross-site frames and workers are outside emulation coverage.',
+    inputSchema: body(
+      {
+        tabId,
+        action: choice('set', 'status', 'reset'),
+        ...emulationSettings,
+        reset: { type: 'array', items: choice(...Object.keys(emulationSettings)) },
+      },
+      ['tabId', 'action'],
+    ),
+    annotations: annotations(false),
+  },
   browser_history: {
     name: 'browser_history',
     description:
-      'Reload the shared page or move one entry backward or forward in its browser history. Take a fresh snapshot afterward. Use action list_tasks without a tab or direction to read past sidebar tasks.',
-    inputSchema: body({ tabId, direction: choice('back', 'forward', 'reload'), action: choice('list_tasks') }),
+      'Reload the shared page or move one entry backward or forward in its browser history. Take a fresh snapshot afterward. Use list_tasks for saved sidebar tasks, or search_history and search_bookmarks to browse the browser library.',
+    inputSchema: body({
+      tabId,
+      direction: choice('back', 'forward', 'reload'),
+      action: choice('list_tasks', 'search_history', 'search_bookmarks'),
+      query: { type: 'string' },
+      startTime: { type: 'integer', minimum: 0 },
+      endTime: { type: 'integer', minimum: 0 },
+      offset: { type: 'integer', minimum: 0 },
+      count: positiveInteger,
+    }),
     annotations: annotations(false),
   },
   browser_screenshot: {
@@ -105,9 +233,21 @@ export const browserTools = {
   browser_diagnostics: {
     name: 'browser_diagnostics',
     description:
-      'Observe console and network event counts on the shared tab. Enable detail to include bounded individual timing and status events.',
+      'Observe console and network event counts on the shared tab. Enable detail to include bounded individual timing and status events. Start, stop or discard a Chrome engine trace for the tab share.',
     // A minimum sample gives event listeners time to observe delayed page activity.
-    inputSchema: body({ tabId, detail: { type: 'boolean' }, durationMs: { type: 'integer', minimum: 250 } }, ['tabId']),
+    inputSchema: body(
+      {
+        tabId,
+        action: choice('sample', 'startTrace', 'traceStatus', 'stopTrace', 'discardTrace'),
+        detail: boolean,
+        // A sample needs a useful observation window before returning diagnostics.
+        durationMs: { type: 'integer', minimum: 250 },
+        traceId: id,
+        output: choice('artifact', 'file'),
+        saveAs: url,
+      },
+      ['tabId'],
+    ),
     annotations: annotations(true),
   },
   browser_pdf: {

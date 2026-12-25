@@ -12,11 +12,15 @@ import { noteAgentStep } from './agent-steps.js';
 import { withAgentGlowActivity } from './agent-glow.js';
 import { annotateTabFailure, batch, fillFields, fillForm } from './composite.js';
 import { useClipboard } from './clipboard.js';
+import { withDeveloperInterruption } from './developer-interruptions.js';
+import { emulate } from './emulation-tools.js';
 import { finishTask } from './finish-task.js';
-import { evaluate, readConsole, readNetwork } from './devtools.js';
+import { evaluate, readConsole } from './devtools.js';
+import { readNetwork } from './network-tools.js';
 import { keyboardInput, mouseInput } from './input-tools.js';
 import { explainPageError } from './load-failures.js';
 import { exportPage, manageDialog, movePointer, pointAtPicture, pressNative, screenshot } from './native-tools.js';
+import { manageTrace } from './performance-tools.js';
 import { pageText, resize } from './page-tools.js';
 import { openPages, readOpenedPage } from './open-pages.js';
 import { listOpenTabs, takeOpenTab, takeSessionTabs } from './open-tabs.js';
@@ -27,8 +31,10 @@ import { assertNoObservedDialog } from './scopes.js';
 import { resolveSelector } from './selectors.js';
 import { getShared, handoff, listAttachments, release, requestTab, setTaskPaused, waitForTask } from './sessions.js';
 import { withSessionKey } from './session-keys.js';
+import { manageStorage } from './storage-tools.js';
 import { openSite } from './sites.js';
 import { withAwakePage } from './sleeping-tabs.js';
+import { manageAuthenticators } from './webauthn-tools.js';
 import { readPage } from './tree.js';
 
 const serviceTools = new Map([
@@ -55,7 +61,10 @@ const tabTools = Object.freeze({
   browser_check: act,
   browser_hover: movePointer,
   browser_drag: movePointer,
-  browser_diagnostics: exportPage,
+  browser_diagnostics: (context, owner, request) =>
+    request.input.action && request.input.action !== 'sample'
+      ? manageTrace(context, owner, request)
+      : exportPage(context, owner, request),
   browser_download: exportPage,
   browser_fetch: fetchPage,
   browser_pdf: exportPage,
@@ -78,6 +87,9 @@ const tabTools = Object.freeze({
       ? popupAction(context, owner, request)
       : changeTab(context, owner, request),
   browser_evaluate: evaluate,
+  browser_emulate: emulate,
+  browser_storage: manageStorage,
+  browser_webauthn: manageAuthenticators,
   browser_webmcp: siteTools,
   browser_console: readConsole,
   browser_network: readNetwork,
@@ -133,6 +145,7 @@ export function hasControllerToolHandler(name) {
  * @property {(progress: number, entry: object) => void} [checkpoint]
  * @property {import('./actions.js').ActionFile[]} [upload]
  * @property {import('../reply-effect.js').AfterReply} [afterReply]
+ * @property {(event: object) => void} [emitDeveloper]
  */
 
 /** Runs a call that a session made itself. The calls that a tool makes in turn go through `call`. */
@@ -144,7 +157,16 @@ export async function callFromSession(context, owner, /** @type {CallOptions & {
 async function call(
   context,
   owner,
-  /** @type {CallOptions & {name: string}} */ { name, args, signal, checkpoint, upload, afterReply, onPointerHold },
+  /** @type {CallOptions & {name: string}} */ {
+    name,
+    args,
+    signal,
+    checkpoint,
+    upload,
+    afterReply,
+    onPointerHold,
+    emitDeveloper,
+  },
 ) {
   signal?.throwIfAborted();
   if (!context.clients.has(owner)) throw new Error('The session is disconnected.');
@@ -156,17 +178,33 @@ async function call(
     return setTaskPaused(context, owner, input.action === 'pause_task');
   }
   if (context.taskPauses.has(owner)) await waitForTask(context, owner, signal);
-  return callReadyTool(context, owner, { name, input, signal, checkpoint, upload, afterReply, onPointerHold });
+  return callReadyTool(context, owner, {
+    name,
+    input,
+    signal,
+    checkpoint,
+    upload,
+    afterReply,
+    onPointerHold,
+    emitDeveloper,
+  });
 }
 
 function callReadyTool(context, owner, request) {
   const { name, input } = request;
-  if (name === 'browser_history' && input.action === 'list_tasks') return savedTasks(context.taskHistory);
+  if (name === 'browser_history' && input.action) return searchLibrary(context, input);
   if (!input.selector || name === 'browser_wait') noteAgentStep(context, owner, request);
   if (serviceTools.has(name))
     return withAgentGlowActivity(context, { tabId: input.tabId, owner }, () => callService(context, owner, request));
   if (sessionTools.has(name)) return sessionTools.get(name)(context, owner, request);
   return dispatchCall(context, owner, request);
+}
+
+function searchLibrary({ taskHistory, library }, input) {
+  if (input.action === 'list_tasks') return savedTasks(taskHistory);
+  if (!library)
+    throw new BrowserToolError('Browser history and bookmarks are unavailable.', toolFailures.unsupportedCapability);
+  return library.search(input);
 }
 
 async function savedTasks(history) {
@@ -251,7 +289,7 @@ async function callOnTab(context, owner, request) {
       'The tab is waiting for you to resume it in the sidebar. Use browser_handoff wait to continue after takeover.',
     );
   try {
-    return await invokeOnTab(context, owner, request);
+    return await withDeveloperInterruption(ownedState, request.name, () => invokeOnTab(context, owner, request));
   } catch (error) {
     throw annotateTabFailure(error, ownedState);
   }

@@ -79,6 +79,20 @@ test('an object that Chrome no longer has keeps its description', async () => {
   assert.equal(result, 'Object {"a":1}');
 });
 
+test('Chrome masks nested diagnostic values before formatting arguments and object copies', async () => {
+  const inline = { type: 'object', value: { token: { nested: 'inline-secret' }, visible: true } };
+  assert.equal(consoleText([inline]), '{"token":"[redacted]","visible":true}');
+  const properties = {
+    root: [own('password', object('nested')), own('settings', text('{"cardNumber":{"suffix":"string-secret"}}'))],
+    nested: [own('value', text('copy-secret'))],
+  };
+  const { text: outcome } = await logged(properties, [text('event'), object('root')]);
+  assert.deepEqual(JSON.parse(outcome.slice('event '.length)), {
+    password: '[redacted]',
+    settings: '{"cardNumber":"[redacted]"}',
+  });
+});
+
 test('an object without readable properties keeps its class name', async () => {
   const properties = {
     response: [],

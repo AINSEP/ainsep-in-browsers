@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg">
+  <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
   <symbol id="agents" viewBox="0 0 24 24"><path d="M12 7V3.5M5 7h14a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 5 7ZM9 11.5v2M15 11.5v2M1.5 12v2.5M22.5 12v2.5"/></symbol>
   <symbol id="chat" viewBox="0 0 24 24"><path d="M5 4.5h14A1.5 1.5 0 0 1 20.5 6v9.5A1.5 1.5 0 0 1 19 17h-7l-4.5 3.8V17H5a1.5 1.5 0 0 1-1.5-1.5V6A1.5 1.5 0 0 1 5 4.5ZM8 9h8M8 12.5h5"/></symbol>
   <symbol id="activity" viewBox="0 0 24 24"><path d="M2.5 12.5H7L10 5l4 14.5 3-7h4.5"/></symbol>

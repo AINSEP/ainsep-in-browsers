@@ -29,9 +29,18 @@ function preferenceControls(window, languages) {
   return {
     appearance,
     language,
+    languageError: document.getElementById('sidebar-language-error'),
     alerts: document.getElementById('alert-toggle'),
     status: document.getElementById('desktop-alerts-status'),
   };
+}
+
+function bindPreferenceControls({ appearance, language, alerts }, write, alertsEnabled) {
+  alerts.onclick = () => write({ desktopAlerts: !alertsEnabled() });
+  for (const control of appearance) {
+    control.onchange = () => write({ appearance: control.value });
+  }
+  language.onchange = () => write({ language: language.value });
 }
 
 /** @param {import('../ports.js').StorageArea} local */
@@ -42,9 +51,11 @@ export function bindPanelPreferences(
 ) {
   const { document, navigator } = window;
   const service = createSidebarSettings({ local }, { languages });
-  const { appearance, language, alerts, status } = preferenceControls(window, languages);
+  const controls = preferenceControls(window, languages);
+  const { appearance, language, languageError, alerts, status } = controls;
   let revision = 0;
   let activeLanguage = 'en';
+  let visiblePreference = language.value;
   let enabled = true;
 
   async function refresh() {
@@ -54,13 +65,19 @@ export function bindPanelPreferences(
     document.documentElement.dataset.appearance = next.appearance;
     const locale = next.language === 'browser' ? navigator.language : next.language;
     const selected = matchSidebarLanguage(locale, languages);
-    const translator = selected.tag !== activeLanguage && (await loadPanelLanguage(selected, requestCatalogue));
+    const switching = selected.tag !== activeLanguage;
+    const translator = switching && (await loadPanelLanguage(selected, requestCatalogue).catch(() => undefined));
     if (generation !== revision) return;
-    if (translator) applyPanelLanguage(document, selected, translator);
-    activeLanguage = selected.tag;
+    if (translator) {
+      applyPanelLanguage(document, selected, translator);
+      activeLanguage = selected.tag;
+    }
+    languageError.hidden = !switching || Boolean(translator);
+    if (languageError.hidden) visiblePreference = next.language;
     delete document.documentElement.dataset.preferencesLoading;
     for (const control of appearance) control.checked = control.value === next.appearance;
-    language.value = next.language;
+    // A failed selection must be selectable again, including Match browser at startup.
+    language.value = !languageError.hidden && next.language === visiblePreference ? '' : visiblePreference;
     enabled = next.desktopAlerts;
     renderAlerts(alerts, status, enabled);
     changed(enabled);
@@ -75,14 +92,9 @@ export function bindPanelPreferences(
     await refresh();
   }
 
-  const enableAlerts = () => write({ desktopAlerts: true });
-  alerts.onclick = () => write({ desktopAlerts: !enabled });
-  for (const control of appearance) {
-    control.onchange = () => write({ appearance: control.value });
-  }
-  language.onchange = () => write({ language: language.value });
+  bindPreferenceControls(controls, write, () => enabled);
   service.watch(() => void refresh());
   window.addEventListener('languagechange', () => void refresh());
   void refresh();
-  return { enableAlerts };
+  return { enableAlerts: () => write({ desktopAlerts: true }) };
 }

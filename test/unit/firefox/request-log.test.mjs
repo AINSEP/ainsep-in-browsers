@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createActivity, readActivity } from '../../../src/core/activity-log.js';
+import { createActivity, maxEntries, readActivity } from '../../../src/core/activity-log.js';
+import { createRouteRules } from '../../../src/core/network-routes.js';
+import { requestHeaders, responseHeaders } from '../../../src/firefox/network-details.js';
 import { watchRequests } from '../../../src/firefox/request-log.js';
 
 const tabId = 7;
@@ -30,7 +32,8 @@ function fakeWebRequest() {
 
 function watch() {
   const api = fakeWebRequest();
-  const state = { ...createActivity(0), requests: new Map() };
+  let serial = 0;
+  const state = { ...createActivity(0), requests: new Map(), newId: () => String(++serial) };
   const stop = watchRequests(api, { tabId, state });
   const read = (query = {}) => readActivity(state, { origin, kind: 'network', ...query }).entries;
   return { api, state, stop, read, ...api.webRequest };
@@ -86,6 +89,7 @@ test('completed requests report status, type, MIME type and duration', () => {
   log.onBeforeRequest.emit(started('other', { type: 'object' }));
   assert.deepEqual(log.read(), [
     {
+      requestId: '1',
       url: `${origin}/api`,
       method: 'POST',
       type: 'XHR',
@@ -94,9 +98,9 @@ test('completed requests report status, type, MIME type and duration', () => {
       mimeType: 'application/json',
       durationMs: 12,
     },
-    { url: `${origin}/page`, method: 'GET', type: 'Document', status: 200 },
-    { url: `${origin}/font`, method: 'POST', type: 'Font', durationMs: 1 },
-    { url: `${origin}/other`, method: 'POST', type: 'Other' },
+    { requestId: '2', url: `${origin}/page`, method: 'GET', type: 'Document', status: 200 },
+    { requestId: '3', url: `${origin}/font`, method: 'POST', type: 'Font', durationMs: 1 },
+    { requestId: '4', url: `${origin}/other`, method: 'POST', type: 'Other' },
   ]);
 });
 
@@ -106,6 +110,9 @@ test('redirects end an entry and the next hop starts another', () => {
   log.onBeforeRedirect.emit({ requestId: 'moved', statusCode: 302, statusLine: 'HTTP/1.1 302 Found', timeStamp: 1005 });
   log.onBeforeRequest.emit(started('moved', { url: `${origin}/target`, timeStamp: 1006 }));
   log.onCompleted.emit({ requestId: 'moved', statusCode: 200, timeStamp: 1010 });
+  const [first, second] = log.read();
+  assert.notEqual(second.requestId, first.requestId);
+  assert.equal(second.redirectFrom, first.requestId);
   assert.deepEqual(
     log.read().map(({ url, status, statusText, durationMs }) => ({ url, status, statusText, durationMs })),
     [
@@ -272,4 +279,185 @@ test('detail collection drops decoded uploads and detaches pending streams on st
   assert.equal(Object.hasOwn(log.state.requests.get('post'), 'requestBody'), false);
   log.stop();
   assert.equal(disconnected, 1);
+});
+
+test('Firefox reuses its observation stream when a route replaces a response', async () => {
+  const log = watch();
+  log.state.detailed = true;
+  log.state.routes = createRouteRules(() => 'replacement');
+  const url = origin + '/routed';
+  log.state.routes.add({
+    url,
+    action: 'replaceBody',
+    response: { bytes: new TextEncoder().encode('{"note":"replaced"}'), headers: [] },
+  });
+  const writes = [];
+  let streams = 0;
+  const filter = { write: (bytes) => writes.push(new TextDecoder().decode(bytes)), close: () => writes.push('close') };
+  log.api.webRequest.filterResponseData = () => {
+    streams++;
+    return filter;
+  };
+  log.onBeforeRequest.emit(started('routed'));
+  log.onHeadersReceived.emit({
+    requestId: 'routed',
+    url,
+    statusCode: 202,
+    timeStamp: 1005,
+    responseHeaders: [
+      { name: 'Content-Type', value: 'application/json' },
+      { name: 'Content-Length', value: '999' },
+    ],
+  });
+  filter.ondata({ data: new TextEncoder().encode('upstream') });
+  log.onCompleted.emit({ requestId: 'routed', statusCode: 202, timeStamp: 1010 });
+  assert.deepEqual(writes, ['{"note":"replaced"}', 'close']);
+  assert.equal(streams, 1);
+  const [entry] = log.read({ detail: true });
+  assert.deepEqual(entry.route, { routeId: 'replacement', action: 'replaceBody', upstreamRequest: true, status: 202 });
+  assert.equal(entry.status, 202);
+  assert.deepEqual(entry.details.responseHeaders, { 'Content-Type': 'application/json' });
+  assert.deepEqual(entry.details.responseBody, { format: 'json', body: { note: 'replaced' } });
+  log.stop();
+});
+
+test('Firefox blocks before opening a stream and bodyless statuses keep their upstream response', () => {
+  const log = watch();
+  log.state.detailed = true;
+  let sequence = 0;
+  log.state.routes = createRouteRules(() => 'route-' + ++sequence);
+  log.state.routes.add({ url: origin + '/blocked', action: 'block' });
+  log.state.routes.add({
+    url: origin + '/empty',
+    action: 'replaceBody',
+    response: { bytes: new Uint8Array(), headers: [] },
+  });
+  let opened = 0;
+  const writes = [];
+  const filter = {
+    write: (bytes) => writes.push(bytes),
+    close: () => writes.push('closed'),
+    disconnect: () => writes.push('disconnected'),
+  };
+  log.api.webRequest.filterResponseData = () => {
+    opened++;
+    return filter;
+  };
+  log.onBeforeRequest.emit(started('blocked'));
+  assert.equal(opened, 0);
+  log.onErrorOccurred.emit({ requestId: 'blocked', error: 'NS_BINDING_ABORTED', timeStamp: 1010 });
+  log.onBeforeRequest.emit(started('empty'));
+  log.onHeadersReceived.emit({ requestId: 'empty', url: origin + '/empty', statusCode: 204, responseHeaders: [] });
+  filter.onstop();
+  log.onCompleted.emit({ requestId: 'empty', statusCode: 204, timeStamp: 1010 });
+  assert.equal(opened, 1);
+  assert.deepEqual(writes, ['closed']);
+  assert.equal(log.read()[0].route.action, 'block');
+  assert.equal(log.read()[1].route, undefined);
+  log.stop();
+});
+
+test('Firefox replaces an empty upstream stream and disconnects if Firefox rejects the replacement', () => {
+  const log = watch();
+  log.state.detailed = true;
+  log.state.routes = createRouteRules(() => 'replacement');
+  log.state.routes.add({
+    url: origin + '/*',
+    action: 'replaceBody',
+    response: {
+      bytes: new TextEncoder().encode('{"replacement":true}'),
+      headers: [{ name: 'Content-Type', value: 'application/json' }],
+    },
+  });
+  const writes = [];
+  let fail = false;
+  const filter = {
+    write(bytes) {
+      if (fail) throw new Error('The stream is transitioning');
+      writes.push(new TextDecoder().decode(bytes));
+    },
+    close: () => writes.push('closed'),
+    disconnect: () => writes.push('disconnected'),
+  };
+  log.api.webRequest.filterResponseData = () => filter;
+  for (const requestId of ['empty', 'failed']) {
+    const request = started(requestId);
+    log.onBeforeRequest.emit(request);
+    log.onHeadersReceived.emit({ ...request, statusCode: 200 });
+    filter.onstop();
+    log.onCompleted.emit({ ...request, statusCode: 200 });
+    fail = true;
+  }
+  assert.deepEqual(writes, ['{"replacement":true}', 'closed', 'disconnected']);
+  const [success, failure] = log.read({ detail: true });
+  assert.equal(success.details.responseBody.body.replacement, true);
+  assert.match(failure.details.responseBody.unavailable, /rejected/);
+  log.stop();
+});
+
+test('a Firefox route may replace a successful response with a zero-byte body', () => {
+  const log = watch();
+  log.state.detailed = true;
+  log.state.routes = createRouteRules(() => 'empty');
+  const details = started('empty');
+  log.state.routes.add({ url: details.url, action: 'replaceBody', response: { bytes: new Uint8Array(), headers: [] } });
+  let closed = false;
+  const filter = {
+    write: () => assert.fail('there are no replacement bytes'),
+    close: () => {
+      closed = true;
+    },
+  };
+  log.api.webRequest.filterResponseData = () => filter;
+  log.onBeforeRequest.emit(details);
+  log.onHeadersReceived.emit({ ...details, statusCode: 200, responseHeaders: [] });
+  filter.onstop();
+  assert.equal(closed, true);
+  assert.equal(log.read()[0].route.routeId, 'empty');
+  log.stop();
+});
+
+test('Firefox marks unsuccessful and redirect hops without waiting for pending stream callbacks', () => {
+  const log = watch();
+  log.state.detailed = true;
+  log.api.webRequest.filterResponseData = () => ({ disconnect() {} });
+  const needsBody = started('failed');
+  log.onBeforeRequest.emit(needsBody);
+  log.onErrorOccurred.emit({ ...needsBody, error: 'Network failure' });
+  const redirect = started('redirected');
+  log.onBeforeRequest.emit(redirect);
+  log.onBeforeRedirect.emit({ ...redirect, statusCode: 302, redirectUrl: origin + '/new' });
+  const [failure, intermediate] = log.read({ detail: true });
+  assert.equal(failure.details.responseBody.unavailable, 'request failed');
+  assert.match(intermediate.details.responseBody.unavailable, /redirect/);
+  log.stop();
+});
+
+test('unobserved redirect destinations use the same bound as the retained network entries', () => {
+  const log = watch();
+  const unknown = started('not-observed');
+  log.onBeforeRedirect.emit({ ...unknown, statusCode: 302 });
+  assert.equal(log.state.redirects.size, 0);
+  for (let index = 0; index <= maxEntries; index++) {
+    const request = started(String(index));
+    log.onBeforeRequest.emit(request);
+    log.onBeforeRedirect.emit({ ...request, statusCode: 302 });
+  }
+  assert.equal(log.state.redirects.size, maxEntries);
+  assert.equal(log.state.redirects.has('0'), false);
+  log.stop();
+});
+
+test('Firefox header observation tolerates orphan headers and captures a basic request without upload details', () => {
+  const headers = [{ name: 'Content-Type', value: 'application/json' }];
+  assert.doesNotThrow(() => requestHeaders(undefined, headers));
+  assert.doesNotThrow(() => responseHeaders(undefined, headers));
+  const log = watch();
+  const request = started('basic');
+  log.onBeforeRequest.emit(request);
+  log.onBeforeSendHeaders.emit({ ...request, requestHeaders: headers });
+  log.state.detailed = true;
+  const [record] = log.read({ detail: true });
+  assert.equal(record.details, undefined);
+  log.stop();
 });

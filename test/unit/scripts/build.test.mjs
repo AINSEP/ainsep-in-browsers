@@ -144,6 +144,10 @@ for (const browser of browsers) {
     // AINSEP uses manifest host access for agent-opened tabs and cross-site navigation.
     delete baseline.optional_host_permissions;
     baseline.host_permissions = ['<all_urls>'];
+    // Chrome's overlay keeps its original permission order. Firefox takes the shared base order.
+    const library = ['cookies', 'history', 'bookmarks'];
+    const insertAt = browser === 'chrome' ? baseline.permissions.length : baseline.permissions.indexOf('storage') + 1;
+    baseline.permissions.splice(insertAt, 0, ...library);
     // Added after the Phase 1 baseline: agents read and write the clipboard text.
     delete baseline.optional_permissions;
     baseline.permissions = [...baseline.permissions, 'clipboardRead', 'clipboardWrite', 'notifications'];

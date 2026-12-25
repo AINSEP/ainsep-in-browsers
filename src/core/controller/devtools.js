@@ -1,7 +1,8 @@
+import { manageLogpoints } from './logpoint-tools.js';
 import { ask } from './approvals.js';
 import { presentEvaluation } from './evaluation-results.js';
 import { documentLifetime } from './native-tools.js';
-import { documentScope, referenceScope } from './scopes.js';
+import { documentScope, grantScope, referenceScope } from './scopes.js';
 import { record } from './sessions.js';
 
 // Long enough to recognize the script on the approval card without filling the sidebar.
@@ -71,13 +72,17 @@ async function startReading(context, { owner, scope, devtools, signal }) {
   if (state.logReadingApproved && devtools.tracking(scope.tabId)) return;
   const description = `Let this session read console messages and network requests on ${scope.origin}?`;
   await approve(context, { owner, scope, description, signal }, 'Console and network access declined or cancelled.');
-  await scope.features.start('activity-log', {
-    signal,
-    reuse: () => devtools.tracking(scope.tabId),
-    create: (active) => openLog(devtools, scope, active),
-  });
+  await startActivityLog(context, { scope, devtools, signal });
   state.logReadingApproved = true;
   record(context, 'activityDiagnostics', { origin: scope.origin });
+}
+
+export function startActivityLog(context, { scope, devtools, signal }) {
+  return scope.features.start('activity-log', {
+    signal,
+    reuse: () => devtools.tracking(scope.tabId),
+    create: (active) => openLog(devtools, { ...scope, newId: context.newId }, active),
+  });
 }
 
 async function openLog(devtools, scope, signal) {
@@ -93,24 +98,62 @@ async function openLog(devtools, scope, signal) {
   return { value: undefined, dispose };
 }
 
-async function readActivity(context, owner, { input, signal, kind }) {
+export async function activityScope(context, owner, { tabId, signal }) {
   const devtools = devtoolsPort(context);
-  const { tabId, pattern, urlPattern, onlyErrors, limit, clear } = input;
   const scope = await documentScope(context, owner, tabId);
   await startReading(context, { owner, scope, devtools, signal });
-  const query = { origin: scope.origin, kind, pattern, urlPattern, onlyErrors, limit, clear };
-  if (input.detail) Object.assign(query, { detail: true });
   scope.grantSignal.throwIfAborted();
+  return { devtools, scope };
+}
+
+async function readConsoleEntries(context, owner, { input, signal }) {
+  const { tabId, pattern, onlyErrors, limit, clear, after, source } = input;
+  const { devtools, scope } = await activityScope(context, owner, { tabId, signal });
+  const query = { origin: scope.origin, kind: 'console', pattern, urlPattern: undefined, onlyErrors, limit, clear };
+  const workers = await workerCoverage(devtools, { tabId, source });
+  if (input.action || after !== undefined || source) Object.assign(query, { cursor: true, after, source });
   const activity = await devtools.readLog(tabId, query);
   scope.grantSignal.throwIfAborted();
-  if (input.detail) await scope.check();
-  return { tabId, ...activity, untrustedPageContent: true };
+  return { tabId, ...activity, ...workers, untrustedPageContent: true };
 }
+
+function workerCoverage(devtools, { tabId, source }) {
+  if (source === 'service_worker' || source === 'all') return devtools.startWorkerLog(tabId);
+  return undefined;
+}
+
+async function subscribeConsole(context, owner, { input, signal, emitDeveloper }) {
+  const { tabId, pattern, onlyErrors, after, source } = input;
+  const { devtools, scope } = await activityScope(context, owner, { tabId, signal });
+  const workers = await workerCoverage(devtools, { tabId, source });
+  const feed = devtools.consoleFeed(tabId);
+  const id = context.newId();
+  const subscription = await scope.features.start(`console:${id}`, {
+    signal,
+    create: async (active) => {
+      const emit = (event) => {
+        if (!active.aborted) emitDeveloper?.({ tabId, ...event });
+      };
+      const value = feed.subscribe({ id, after, pattern, onlyErrors, source, emit });
+      return { value, dispose: () => feed.unsubscribe(id) };
+    },
+  });
+  return { tabId, ...subscription, ...workers };
+}
+
+async function unsubscribeConsole(context, owner, { tabId, subscriptionId }) {
+  const scope = await grantScope(context, owner, tabId);
+  const dispose = scope.features.disposer(`console:${subscriptionId}`);
+  await dispose?.();
+  return { tabId, subscriptionId, removed: Boolean(dispose) };
+}
+
+const logpointActions = new Set(['setLogpoint', 'logpoints', 'removeLogpoint', 'clearLogpoints']);
 
 export function readConsole(context, owner, request) {
-  return readActivity(context, owner, { ...request, kind: 'console' });
-}
-
-export function readNetwork(context, owner, request) {
-  return readActivity(context, owner, { ...request, kind: 'network' });
+  const { action } = request.input;
+  if (logpointActions.has(action)) return manageLogpoints(context, owner, { ...request, startActivityLog });
+  if (action === 'subscribe') return subscribeConsole(context, owner, request);
+  if (action === 'unsubscribe') return unsubscribeConsole(context, owner, request.input);
+  return readConsoleEntries(context, owner, request);
 }

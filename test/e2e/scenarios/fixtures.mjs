@@ -650,6 +650,24 @@ export const downloadResults = JSON.stringify([
 ]);
 
 const pages = new Map([
+  ['/library-first', '<title>Library fixture first</title><p>First library entry</p>'],
+  ['/library-second', '<title>Library fixture second</title><p>Second library entry</p>'],
+  [
+    '/workflow-record-fixture',
+    `<title>Workflow recording fixture</title>
+    <button id="prepare" onclick="this.textContent = 'Prepared'">Prepare report</button>
+    <label>Report note <input id="record-note" oninput="sessionStorage.setItem('record-note', this.value)"></label>`,
+  ],
+  ['/virtual-authenticator', '<title>Virtual authenticator fixture</title><h1>Passkey test application</h1>'],
+  [
+    '/performance-trace',
+    '<title>Performance fixture</title><button onclick="window.performWork()">Run performance task</button><div id="items">Performance fixture</div><script src="/performance-fixture.js"></script>',
+  ],
+  [
+    '/emulation',
+    '<title>Device fixture</title><meta name="viewport" content="width=device-width, initial-scale=1"><label>Device input <input id="device-input"></label>',
+  ],
+  ['/logpoints', '<title>Logpoints</title><script src="/logpoint-fixture.js"></script>'],
   ['/popup-opener', popupOpener],
   ['/popup-target', home],
   ['/form-redirect', formRedirect],
@@ -971,6 +989,23 @@ function serveNetworkDetails(request, response) {
     .end(JSON.stringify({ result: 'trace-result', token: 'mock-response-token' }));
 }
 
+function serveNetworkHar(request, response) {
+  const url = new URL(request.url, 'http://fixture.test');
+  const mode = url.searchParams.get('mode');
+  if (mode === 'redirect') {
+    response.writeHead(307, { Location: '/network-har?mode=form&token=mock-redirect-token' }).end();
+    return;
+  }
+  if (mode === 'abort') {
+    response.writeHead(200, { 'Content-Type': 'application/json' }).write('{"open":');
+    return;
+  }
+  const body = mode === 'large' ? { text: 'x'.repeat(100_000) } : { result: 'har-fixture' };
+  request.resume();
+  response.writeHead(mode === 'missing' ? 404 : 200, { 'Content-Type': 'application/json' });
+  response.end(JSON.stringify(body));
+}
+
 const redirects = new Map([
   ['/redirect', '/next'],
   ['/redirect-middle', '/wait-destination'],
@@ -1053,6 +1088,55 @@ function serveSlowDownload(response, download) {
   void download.promise.then(() => response.end(downloadContent.slice(-1)));
 }
 
+const workerConsoleScript = `
+self.addEventListener('install', (event) => event.waitUntil(self.skipWaiting()));
+self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', (event) => {
+  if (new URL(event.request.url).pathname !== '/worker-console-marker') return;
+  console.info('worker-console-marker', new URL(event.request.url).searchParams.get('label') ?? '');
+  event.respondWith(new Response('worker-served'));
+});
+`;
+
+const logpointScript = `window.fixtureLogpoint = (value, source = 'page-source', values = 'page-values') => {
+  debugger;
+  return value + 1;
+};
+window.fixtureEvalBlocked = (() => {
+  try { eval('true'); return false; }
+  catch (error) { return error instanceof EvalError; }
+})();`;
+
+const performanceScript = `
+window.performWork = () => {
+  const deadline = performance.now() + 80;
+  while (performance.now() < deadline) {}
+  document.getElementById('items').style.marginTop = '60px';
+  performance.mark('fixture-work');
+};
+`;
+
+const developerScripts = new Map([
+  ['/worker-console.js', workerConsoleScript],
+  ['/performance-fixture.js', performanceScript],
+  ['/logpoint-fixture.js', logpointScript],
+]);
+
+function serveNetworkFixture({ request, response }, routes) {
+  const path = request.url?.split('?')[0];
+  if (path === '/network-details') return (serveNetworkDetails(request, response), true);
+  if (path === '/network-har') return (serveNetworkHar(request, response), true);
+  if (developerScripts.has(path)) {
+    response.writeHead(200, { 'Content-Type': 'text/javascript' }).end(developerScripts.get(path));
+    return true;
+  }
+  if (path === '/network-route-counter') return (response.end(String(routes.requests)), true);
+  if (path !== '/network-route') return false;
+  routes.requests++;
+  response.writeHead(202, { 'Content-Type': 'text/plain' }).end('upstream');
+  return true;
+}
+
 function signedInReport(request, response) {
   const signedIn = request.headers.cookie?.includes('fixture_session=active');
   return response
@@ -1069,7 +1153,8 @@ function servePage(request, response) {
   if (request.url === '/signed-in-fetch')
     response.setHeader('Set-Cookie', 'fixture_session=active; Path=/; HttpOnly; SameSite=Lax');
   if (request.url === '/private-report') return signedInReport(request, response);
-  if (request.url === '/evaluate-csp') response.setHeader('Content-Security-Policy', "script-src 'self'");
+  if (request.url === '/evaluate-csp' || request.url === '/logpoints')
+    response.setHeader('Content-Security-Policy', "script-src 'self'");
   if (request.method !== 'GET' || !body) {
     response.writeHead(404).end();
     return;
@@ -1083,8 +1168,15 @@ export async function startFixture(runtime) {
   const model = { handle: undefined };
   const documents = new Map(); // Paths and the bytes of PDF files that a scenario adds.
   const download = Promise.withResolvers();
+  const routes = { requests: 0 };
+  const report = { ready: false };
   const server = createServer((request, response) => {
-    if (request.url?.split('?')[0] === '/network-details') return serveNetworkDetails(request, response);
+    if (serveNetworkFixture({ request, response }, routes)) return;
+    if (request.url === '/reports') {
+      return response
+        .writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' })
+        .end(report.ready ? '<p>Ready to download</p>' : '<p>Report pending</p>');
+    }
     if (serveDownload(request, response, download)) return;
     if (request.url === '/mock-model' && model.handle) return model.handle(request, response);
     if (serveTimedRoute(request, response)) return;
@@ -1107,6 +1199,9 @@ export async function startFixture(runtime) {
     url: (path) => new URL(path, origin).href,
     model,
     documents,
+    setReportReady: (ready) => {
+      report.ready = ready;
+    },
     finishDownload: download.resolve,
     // The alternate loopback hostname exercises a different site without contacting an external server.
     otherUrl: (path) => new URL(path, `http://localhost:${server.address().port}`).href,

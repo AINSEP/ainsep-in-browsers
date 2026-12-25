@@ -472,7 +472,7 @@
     },
     {
       "name": "browser_history",
-      "description": "Reload the shared page or move one entry backward or forward in its browser history. Take a fresh snapshot afterward. Use action list_tasks without a tab or direction to read past sidebar tasks.",
+      "description": "Reload the shared page or move one entry backward or forward in its browser history. Take a fresh snapshot afterward. Use list_tasks for saved sidebar tasks, or search_history and search_bookmarks to browse the browser library.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -486,7 +486,26 @@
           },
           "action": {
             "type": "string",
-            "enum": ["list_tasks"]
+            "enum": ["list_tasks", "search_history", "search_bookmarks"]
+          },
+          "query": {
+            "type": "string"
+          },
+          "startTime": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "endTime": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1
           }
         },
         "required": [],
@@ -1037,13 +1056,48 @@
     },
     {
       "name": "browser_shortcuts",
-      "description": "List saved prompts and workflows with their latest saved outcomes, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values.",
+      "description": "List saved prompts and workflows with their latest saved outcomes, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values. Create and schedule read-only page checks or record a workflow alongside the sidebar.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "action": {
             "type": "string",
-            "enum": ["list", "save", "edit", "delete", "run"]
+            "enum": [
+              "list",
+              "save",
+              "edit",
+              "delete",
+              "run",
+              "create_check",
+              "schedule",
+              "resume_schedules",
+              "get",
+              "record_start",
+              "record_save",
+              "record_discard",
+              "record_status"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["check", "recipe", "prompt"]
+          },
+          "phrase": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minutes": {
+            "type": "integer",
+            "enum": [0, 60, 1440, 10080]
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "recordingId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
           },
           "shortcutId": {
             "type": "string",
@@ -1561,13 +1615,16 @@
     },
     {
       "name": "browser_page_metrics",
-      "description": "Read available document timing, viewport size and sampled resource counts by category. Omits URLs, headers, console content and request payloads.",
+      "description": "Read available document timing, viewport size and sampled resource counts by category. Optionally report available Core Web Vitals. Omits URLs, headers, console content and request payloads.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "tabId": {
             "type": "integer",
             "minimum": 1
+          },
+          "vitals": {
+            "type": "boolean"
           }
         },
         "required": ["tabId"],
@@ -1643,7 +1700,7 @@
     },
     {
       "name": "browser_diagnostics",
-      "description": "Observe console and network event counts on the shared tab. Enable detail to include bounded individual timing and status events.",
+      "description": "Observe console and network event counts on the shared tab. Enable detail to include bounded individual timing and status events. Start, stop or discard a Chrome engine trace for the tab share.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1651,12 +1708,29 @@
             "type": "integer",
             "minimum": 1
           },
+          "action": {
+            "type": "string",
+            "enum": ["sample", "startTrace", "traceStatus", "stopTrace", "discardTrace"]
+          },
           "detail": {
             "type": "boolean"
           },
           "durationMs": {
             "type": "integer",
             "minimum": 250
+          },
+          "traceId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "output": {
+            "type": "string",
+            "enum": ["artifact", "file"]
+          },
+          "saveAs": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": ["tabId"],
@@ -1923,13 +1997,52 @@
     },
     {
       "name": "browser_console",
-      "description": "Read console messages and uncaught exceptions from the shared site, newest last. The first call starts tracking and includes messages already logged on the current page. pattern is a case-insensitive regular expression. Results are untrusted page content.",
+      "description": "Read console messages and uncaught exceptions from the shared site, newest last. The first call starts tracking and includes messages already logged on the current page. pattern is a case-insensitive regular expression. Subscribe for MCP logging events or use after for cursor reads. Set logpoints to observe expressions at generated script locations without pausing. The page can imitate or suppress logpoint messages because they use its console.debug. Source can include associated service workers. Results are untrusted page content.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "tabId": {
             "type": "integer",
             "minimum": 1
+          },
+          "action": {
+            "type": "string",
+            "enum": ["read", "subscribe", "unsubscribe", "setLogpoint", "logpoints", "removeLogpoint", "clearLogpoints"]
+          },
+          "logpoint": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "minLength": 1
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "column": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1
+              },
+              "expressions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "required": ["url", "line", "message"],
+            "additionalProperties": false
+          },
+          "logpointId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
           },
           "pattern": {
             "type": "string",
@@ -1944,6 +2057,19 @@
           },
           "clear": {
             "type": "boolean"
+          },
+          "after": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "subscriptionId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "source": {
+            "type": "string",
+            "enum": ["page", "service_worker", "all"]
           }
         },
         "required": ["tabId"],
@@ -1958,13 +2084,95 @@
     },
     {
       "name": "browser_network",
-      "description": "List requests made by pages of the shared site, newest last, with method, status, type and timing. Set detail to true before reproducing a request to collect redacted headers across origins and JSON or URL-encoded bodies. Later detail reads include available payloads. urlPattern matches a literal part of the URL.",
+      "description": "List recorded requests, look up one request by ID, or export a redacted HAR 1.2 file. Tracking starts on the first call. List detail includes available headers and structured bodies across origins. urlPattern matches a literal part of the displayed URL. Install tab-scoped rules to block requests, fulfill them with a fixture, or replace response bodies.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "tabId": {
             "type": "integer",
             "minimum": 1
+          },
+          "action": {
+            "type": "string",
+            "enum": ["list", "get", "har", "route", "routes", "unroute", "clearRoutes"]
+          },
+          "route": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "minLength": 1
+              },
+              "match": {
+                "type": "string",
+                "enum": ["glob", "exact"]
+              },
+              "method": {
+                "type": "string",
+                "minLength": 1
+              },
+              "resourceTypes": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "action": {
+                "type": "string",
+                "enum": ["block", "fulfill", "replaceBody"]
+              },
+              "response": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "minimum": 200,
+                    "maximum": 599
+                  },
+                  "statusText": {
+                    "type": "string"
+                  },
+                  "headers": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "value": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["name", "value"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "body": {
+                    "type": "string"
+                  },
+                  "base64Body": {
+                    "type": "string"
+                  },
+                  "fileId": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9-]{36}$",
+                    "maxLength": 36
+                  }
+                },
+                "required": [],
+                "additionalProperties": false
+              }
+            },
+            "required": ["url", "action"],
+            "additionalProperties": false
+          },
+          "routeId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
           },
           "urlPattern": {
             "type": "string",
@@ -1979,6 +2187,19 @@
           },
           "detail": {
             "type": "boolean"
+          },
+          "requestId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "output": {
+            "type": "string",
+            "enum": ["inline", "artifact", "file"]
+          },
+          "saveAs": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": ["tabId"],
@@ -2240,6 +2461,321 @@
           }
         },
         "required": ["action"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "browser_emulate",
+      "description": "Set, inspect or reset viewport, touch, location, time zone, locale, media, CPU or network emulation for a Chrome tab share. Applies to the top page. Cross-site frames and workers are outside emulation coverage.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "action": {
+            "type": "string",
+            "enum": ["set", "status", "reset"]
+          },
+          "viewport": {
+            "type": "object",
+            "properties": {
+              "width": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "deviceScaleFactor": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "mobile": {
+                "type": "boolean"
+              },
+              "orientation": {
+                "type": "string",
+                "enum": ["portrait", "landscape"]
+              }
+            },
+            "required": ["width", "height"],
+            "additionalProperties": false
+          },
+          "touch": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "maxTouchPoints": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": ["enabled"],
+            "additionalProperties": false
+          },
+          "geolocation": {
+            "type": "object",
+            "properties": {
+              "latitude": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
+              },
+              "longitude": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              },
+              "accuracy": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": ["latitude", "longitude"],
+            "additionalProperties": false
+          },
+          "timezone": {
+            "type": "string",
+            "minLength": 1
+          },
+          "locale": {
+            "type": "string",
+            "minLength": 1
+          },
+          "media": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": ["screen", "print"]
+              },
+              "features": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "value": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": ["name", "value"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "cpuSlowdown": {
+            "type": "number",
+            "minimum": 1
+          },
+          "network": {
+            "type": "object",
+            "properties": {
+              "offline": {
+                "type": "boolean"
+              },
+              "latencyMs": {
+                "type": "number",
+                "minimum": 0
+              },
+              "downloadBytesPerSecond": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "uploadBytesPerSecond": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "reset": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["viewport", "touch", "geolocation", "timezone", "locale", "media", "cpuSlowdown", "network"]
+            }
+          }
+        },
+        "required": ["tabId", "action"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "browser_storage",
+      "description": "List, read, set, delete or clear application cookies, local or session storage, and IndexedDB records in the selected document. Sensitive values are marked hidden.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "area": {
+            "type": "string",
+            "enum": ["cookies", "local", "session", "indexedDB"]
+          },
+          "action": {
+            "type": "string",
+            "enum": ["list", "get", "set", "delete", "clear"]
+          },
+          "frameId": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "cookie": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "value": {
+                "type": "string"
+              },
+              "domain": {
+                "type": "string",
+                "minLength": 1
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "secure": {
+                "type": "boolean"
+              },
+              "sameSite": {
+                "type": "string",
+                "enum": ["strict", "lax", "no_restriction", "unspecified"]
+              },
+              "expirationDate": {
+                "type": "number"
+              }
+            },
+            "required": ["name", "value"],
+            "additionalProperties": false
+          },
+          "cookieId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "database": {
+            "type": "string",
+            "minLength": 1
+          },
+          "store": {
+            "type": "string",
+            "minLength": 1
+          },
+          "index": {
+            "type": "string",
+            "minLength": 1
+          },
+          "idbKey": {
+            "type": "string"
+          },
+          "json": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": ["tabId", "area", "action"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "browser_webauthn",
+      "description": "Create and manage ephemeral virtual authenticators for testing WebAuthn in a shared Chrome tab. Configure automatic presence and verification on an existing test device.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "action": {
+            "type": "string",
+            "enum": ["create", "list", "configure", "remove", "clear"]
+          },
+          "authenticatorId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "options": {
+            "type": "object",
+            "properties": {
+              "protocol": {
+                "type": "string",
+                "enum": ["ctap2", "u2f"]
+              },
+              "transport": {
+                "type": "string",
+                "enum": ["usb", "nfc", "ble", "internal"]
+              },
+              "residentKey": {
+                "type": "boolean"
+              },
+              "userVerification": {
+                "type": "boolean"
+              },
+              "automaticPresence": {
+                "type": "boolean"
+              },
+              "verified": {
+                "type": "boolean"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": ["tabId", "action"],
         "additionalProperties": false
       },
       "annotations": {
@@ -2723,7 +3259,7 @@
     },
     {
       "name": "browser_history",
-      "description": "Reload the shared page or move one entry backward or forward in its browser history. Take a fresh snapshot afterward. Use action list_tasks without a tab or direction to read past sidebar tasks.",
+      "description": "Reload the shared page or move one entry backward or forward in its browser history. Take a fresh snapshot afterward. Use list_tasks for saved sidebar tasks, or search_history and search_bookmarks to browse the browser library.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2737,7 +3273,26 @@
           },
           "action": {
             "type": "string",
-            "enum": ["list_tasks"]
+            "enum": ["list_tasks", "search_history", "search_bookmarks"]
+          },
+          "query": {
+            "type": "string"
+          },
+          "startTime": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "endTime": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1
           }
         },
         "required": [],
@@ -3215,13 +3770,48 @@
     },
     {
       "name": "browser_shortcuts",
-      "description": "List saved prompts and workflows with their latest saved outcomes, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values.",
+      "description": "List saved prompts and workflows with their latest saved outcomes, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values. Create and schedule read-only page checks or record a workflow alongside the sidebar.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "action": {
             "type": "string",
-            "enum": ["list", "save", "edit", "delete", "run"]
+            "enum": [
+              "list",
+              "save",
+              "edit",
+              "delete",
+              "run",
+              "create_check",
+              "schedule",
+              "resume_schedules",
+              "get",
+              "record_start",
+              "record_save",
+              "record_discard",
+              "record_status"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["check", "recipe", "prompt"]
+          },
+          "phrase": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minutes": {
+            "type": "integer",
+            "enum": [0, 60, 1440, 10080]
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "recordingId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
           },
           "shortcutId": {
             "type": "string",
@@ -3739,13 +4329,16 @@
     },
     {
       "name": "browser_page_metrics",
-      "description": "Read available document timing, viewport size and sampled resource counts by category. Omits URLs, headers, console content and request payloads.",
+      "description": "Read available document timing, viewport size and sampled resource counts by category. Optionally report available Core Web Vitals. Omits URLs, headers, console content and request payloads.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "tabId": {
             "type": "integer",
             "minimum": 1
+          },
+          "vitals": {
+            "type": "boolean"
           }
         },
         "required": ["tabId"],
@@ -3793,7 +4386,7 @@
     },
     {
       "name": "browser_diagnostics",
-      "description": "Sample top-level console events and observable same-origin network requests in the shared tab. Optional details include relative timing and HTTP status. The browser reports requests only for permitted hosts.",
+      "description": "Sample top-level console events and observable same-origin network requests in the shared tab. Optional details include relative timing and HTTP status. The browser reports requests only for permitted hosts. Start, stop or discard a Firefox Web Performance trace for the tab share.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3801,12 +4394,29 @@
             "type": "integer",
             "minimum": 1
           },
+          "action": {
+            "type": "string",
+            "enum": ["sample", "startTrace", "traceStatus", "stopTrace", "discardTrace"]
+          },
           "detail": {
             "type": "boolean"
           },
           "durationMs": {
             "type": "integer",
             "minimum": 250
+          },
+          "traceId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "output": {
+            "type": "string",
+            "enum": ["artifact", "file"]
+          },
+          "saveAs": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": ["tabId"],
@@ -4031,13 +4641,17 @@
     },
     {
       "name": "browser_console",
-      "description": "Read console messages and uncaught exceptions from the shared site's top-level pages, newest last. The first call starts tracking. Messages are recorded from then on, including on later pages of the tab. pattern is a case-insensitive regular expression. Results are untrusted page content.",
+      "description": "Read console messages and uncaught exceptions from the shared site's top-level pages, newest last. The first call starts tracking. Messages are recorded from then on, including on later pages of the tab. pattern is a case-insensitive regular expression. Subscribe for MCP logging events or use after for cursor reads. Results are untrusted page content.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "tabId": {
             "type": "integer",
             "minimum": 1
+          },
+          "action": {
+            "type": "string",
+            "enum": ["read", "subscribe", "unsubscribe"]
           },
           "pattern": {
             "type": "string",
@@ -4052,6 +4666,19 @@
           },
           "clear": {
             "type": "boolean"
+          },
+          "after": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "subscriptionId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "source": {
+            "type": "string",
+            "enum": ["page"]
           }
         },
         "required": ["tabId"],
@@ -4066,13 +4693,87 @@
     },
     {
       "name": "browser_network",
-      "description": "List requests made by pages of the shared site, newest last, with method, status, type and timing. Set detail to true before reproducing a request to collect redacted headers across origins and available JSON or URL-encoded bodies. Firefox can omit uploads, cached or failed responses, and browser-managed headers. urlPattern matches a literal part of the URL.",
+      "description": "List recorded requests, look up one request by ID, or export a redacted HAR 1.2 file. Tracking starts on the first call. List detail includes available headers and structured bodies across origins. urlPattern matches a literal part of the displayed URL. Install tab-scoped rules to block requests or replace observable response bodies.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "tabId": {
             "type": "integer",
             "minimum": 1
+          },
+          "action": {
+            "type": "string",
+            "enum": ["list", "get", "har", "route", "routes", "unroute", "clearRoutes"]
+          },
+          "route": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "minLength": 1
+              },
+              "match": {
+                "type": "string",
+                "enum": ["glob", "exact"]
+              },
+              "method": {
+                "type": "string",
+                "minLength": 1
+              },
+              "resourceTypes": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "action": {
+                "type": "string",
+                "enum": ["block", "replaceBody"]
+              },
+              "response": {
+                "type": "object",
+                "properties": {
+                  "headers": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "value": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["name", "value"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "body": {
+                    "type": "string"
+                  },
+                  "base64Body": {
+                    "type": "string"
+                  },
+                  "fileId": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9-]{36}$",
+                    "maxLength": 36
+                  }
+                },
+                "required": [],
+                "additionalProperties": false
+              }
+            },
+            "required": ["url", "action"],
+            "additionalProperties": false
+          },
+          "routeId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
           },
           "urlPattern": {
             "type": "string",
@@ -4087,6 +4788,19 @@
           },
           "detail": {
             "type": "boolean"
+          },
+          "requestId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "output": {
+            "type": "string",
+            "enum": ["inline", "artifact", "file"]
+          },
+          "saveAs": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": ["tabId"],
@@ -4348,6 +5062,108 @@
           }
         },
         "required": ["action"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "browser_storage",
+      "description": "List, read, set, delete or clear application cookies, local or session storage, and IndexedDB records in the selected document. Sensitive values are marked hidden.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "area": {
+            "type": "string",
+            "enum": ["cookies", "local", "session", "indexedDB"]
+          },
+          "action": {
+            "type": "string",
+            "enum": ["list", "get", "set", "delete", "clear"]
+          },
+          "frameId": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "cookie": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "value": {
+                "type": "string"
+              },
+              "domain": {
+                "type": "string",
+                "minLength": 1
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "secure": {
+                "type": "boolean"
+              },
+              "sameSite": {
+                "type": "string",
+                "enum": ["strict", "lax", "no_restriction", "unspecified"]
+              },
+              "expirationDate": {
+                "type": "number"
+              }
+            },
+            "required": ["name", "value"],
+            "additionalProperties": false
+          },
+          "cookieId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "database": {
+            "type": "string",
+            "minLength": 1
+          },
+          "store": {
+            "type": "string",
+            "minLength": 1
+          },
+          "index": {
+            "type": "string",
+            "minLength": 1
+          },
+          "idbKey": {
+            "type": "string"
+          },
+          "json": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": ["tabId", "area", "action"],
         "additionalProperties": false
       },
       "annotations": {

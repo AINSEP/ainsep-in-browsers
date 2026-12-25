@@ -25,27 +25,54 @@ export function append(buffer, entry) {
   }
 }
 
-function entryFilter({ kind, pattern, urlPattern, onlyErrors }) {
-  if (kind === 'network') return (entry) => !urlPattern || entry.url.includes(urlPattern);
+/** @param {{pattern?: string, onlyErrors?: boolean, source?: string}} options */
+export function consoleFilter({ pattern, onlyErrors, source = 'page' }) {
   // The protocol validated the pattern. Matching ignores case like the DevTools console filter.
   const expression = pattern && new RegExp(pattern, 'i');
-  return (entry) => (!onlyErrors || entry.level === 'error') && (!expression || expression.test(entry.text));
+  return (entry) =>
+    matchesSource(entry.source, source) &&
+    (!onlyErrors || entry.level === 'error') &&
+    (!expression || expression.test(entry.text));
 }
 
-function newestEntries(matches, { limit, detail }) {
+function matchesSource(entrySource, source) {
+  if (source === 'all') return true;
+  return source === 'service_worker' ? entrySource === source : entrySource !== 'service_worker';
+}
+
+function entryFilter(query) {
+  const { kind, urlPattern, after } = query;
+  if (kind === 'network') return (entry) => !urlPattern || entry.url.includes(urlPattern);
+  const matches = consoleFilter(query);
+  return (entry) => (after === undefined || entry.sequence > after) && matches(entry);
+}
+
+function projectEntry(source, { detail, cursor }) {
+  const entry = { ...source };
+  // Keep the matching origin and internal exception bookkeeping out of the reply.
+  delete entry.origin;
+  delete entry.exceptionSource;
+  if (!detail) delete entry.details;
+  if (!cursor) {
+    delete entry.sequence;
+    if (entry.source !== 'logpoint') delete entry.source;
+  }
+  return entry;
+}
+
+function visibleEntries(matches, { limit, detail, cursor, after }) {
   const entries = [];
   let bytes = 0;
-  for (let index = matches.length - 1; index >= 0 && entries.length < limit; index--) {
-    const entry = { ...matches[index] };
-    // Keep the matching origin and internal exception bookkeeping out of the reply.
-    delete entry.origin;
-    delete entry.exceptionSource;
-    if (!detail) delete entry.details;
+  const forward = cursor && after !== undefined;
+  const ordered = forward ? matches : matches.toReversed();
+  for (const source of ordered) {
+    if (entries.length >= limit) break;
+    const entry = projectEntry(source, { detail, cursor });
     bytes += encodedSize(entry);
     if (bytes > maxLogReplyBytes) break;
     entries.push(entry);
   }
-  return entries.reverse();
+  return forward ? entries : entries.reverse();
 }
 
 export function trackingResult(activity) {
@@ -58,9 +85,9 @@ export function readActivity(activity, query) {
   const buffer = activity[kind];
   const keep = entryFilter(query);
   // Detailed network reads cover the tracked tab, including its embedded documents.
-  const tabNetwork = kind === 'network' && query.detail;
-  const matches = buffer.entries.filter((entry) => (tabNetwork || entry.origin === origin) && keep(entry));
-  const entries = newestEntries(matches, { limit, detail: query.detail });
+  const tabWide = query.cursor || (kind === 'network' && query.detail);
+  const matches = buffer.entries.filter((entry) => (tabWide || entry.origin === origin) && keep(entry));
+  const entries = visibleEntries(matches, { ...query, limit });
   const { discarded } = buffer;
   if (clear) {
     buffer.entries = [];

@@ -396,3 +396,25 @@ test('a cancelled operation still reports a reply that arrives while it is closi
   reply.reject(new Error('Chrome may have received a button press.'));
   await assert.rejects(running, /may have received a button press/);
 });
+
+test('shared debugger recovery coalesces across leases and accepts follow-up calls after detach', async () => {
+  const { acquire, pending, transportCalls } = fixture();
+  const log = await acquire('log');
+  const routes = await acquire('routes');
+  const detaching = Promise.withResolvers();
+  pending.detach = detaching.promise;
+  const recovery = routes.recover();
+  assert.equal(log.recover(), recovery);
+  assert.equal(routes.attached(), true);
+  await assert.rejects(acquire('watch'), busy);
+  detaching.resolve();
+  await recovery;
+  assert.equal(log.attached(), false);
+  await log.recover();
+  assert.deepEqual(transportCalls(), [
+    ['attach', target, '1.3'],
+    ['detach', target],
+  ]);
+  const replacement = await acquire('operation');
+  await replacement.close();
+});

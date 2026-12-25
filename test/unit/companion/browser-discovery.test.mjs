@@ -136,7 +136,7 @@ test('one MCP session switches engines and preserves each browser connection and
   await host(t, dir, { browser: 'firefox', profile: 'work' });
   const { request, tool, replies } = startMcp(t, dir);
   const initialize = await request(1, 'initialize');
-  assert.deepEqual(initialize.capabilities, { tools: { listChanged: true } });
+  assert.deepEqual(initialize.capabilities, { logging: {}, tools: { listChanged: true } });
 
   const listed = await tool(2, 'list_connected_browsers');
   assert.deepEqual(listed.structuredContent, {
