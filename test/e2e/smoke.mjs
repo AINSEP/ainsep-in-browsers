@@ -374,7 +374,7 @@ try {
   await retry(() => panel(`(() => {
     const notice = !document.querySelector('#notice').hidden && document.querySelector('#notice-message').textContent;
     if (notice) throw new Error(notice);
-    return document.querySelector('#tab-badge').textContent === 'Ainsep sidebar';
+    return document.querySelector('#tab-badge').textContent === 'Shared with sidebar';
   })()`), 'tab share');
   assert.equal(await panel("!document.querySelector('#pane-settings').hidden && document.querySelector('#pane-chat').hidden"), true);
   await panel("document.querySelector('#inspect').click()");

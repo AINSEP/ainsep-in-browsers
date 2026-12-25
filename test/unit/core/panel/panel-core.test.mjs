@@ -98,7 +98,7 @@ test('drops stale tab details on state errors and reconnects after a restart', a
   assert.deepEqual(ui.commands(), [{ type: 'release', tabId: 17 }], 'Release uses the active tab');
   assert.equal(
     ui.text('notice-message'),
-    'Ainsep restarted. Share the tab again.',
+    'AINSEP restarted. Share the tab again.',
     'Closing a channel rejects pending actions',
   );
   ui.env.respond = ui.defaultReply;
@@ -223,7 +223,8 @@ test('desktop alerts start on, can be toggled without a browser prompt and repor
   await settle();
   assert.deepEqual(prefs, { ainsepDesktopAlerts: false });
   assert.equal(ui.text('desktop-alerts-status'), 'Off');
-  ui.click('workflow-alerts');
+  assert.equal(ui.node('workflow-alerts'), null);
+  ui.click('alert-toggle');
   await settle();
   assert.deepEqual(prefs, { ainsepDesktopAlerts: true });
   assert.equal(ui.text('desktop-alerts-status'), 'On');
@@ -391,7 +392,7 @@ test('workflow controls use the real select, confirmation, and replay forms', as
   const ui = await panel(t, { state });
   await ui.clock.run(30);
   ui.click('settings-tab');
-  ui.node('workflow-settings').open = true;
+  ui.click('settings-workflows');
   const list = ui.node('workflow-list');
   const select = list.querySelector('select');
   assert.deepEqual(
@@ -464,6 +465,7 @@ test('the sidebar can save, edit, run and delete shortcuts, and take over a tab'
   ui.click('take-over');
   assert.deepEqual(ui.commands().at(-1), { type: 'take-over', tabId: ownedTab.id });
 
+  ui.click('settings-workflows');
   ui.click('new-shortcut');
   ui.node('shortcut-name').value = 'A new prompt';
   ui.node('shortcut-prompt').value = 'Search the page.';
@@ -502,7 +504,15 @@ test('the sidebar can save, edit, run and delete shortcuts, and take over a tab'
   await settle();
   assert.deepEqual(ui.commands().at(-1).args, { action: 'edit', shortcutId: check.id, name: check.name });
   shortcutButton(2, 'Edit').click();
+  const editor = ui.node('shortcut-editor');
+  assert.equal(editor.parentElement, ui.node('workflow-list').children[2]);
+  ui.node('shortcut-name').value = 'Keep editing';
+  await ui.refresh(panelState({ workflows: { items: [prompt, recipe, { ...check, minutes: 60 }], running: [] } }));
+  assert.equal(editor.parentElement, ui.node('workflow-list').children[2]);
+  assert.equal(ui.node('shortcut-name').value, 'Keep editing');
+  assert.equal(ui.document.activeElement, ui.node('shortcut-name'));
   ui.click('cancel-shortcut');
+  assert.equal(ui.document.activeElement, shortcutButton(2, 'Edit'));
   assert.equal(ui.node('shortcut-editor').hidden, true);
 
   ui.env.respond = (message) =>
@@ -532,4 +542,33 @@ test('inactive tab actions are inert and failed reconnects back off', async (t) 
   ui.env.respond = ui.defaultReply;
   assert.equal(await ui.clock.run(120), 1);
   assert.equal(ui.channels.length, 3);
+});
+
+test('Current tab actions follow ownership and handoffs on the open sidebar', async (t) => {
+  const ui = await panel(t, { screenshots: true });
+  await ui.clock.run(30);
+  ui.click('settings-tab');
+  const actions = () =>
+    [...ui.node('tab-heading').closest('.tab-card').querySelectorAll('.tab-tools button, .ownership button')]
+      .filter((button) => !button.hidden)
+      .map(({ id }) => id);
+  const state = (owner, handoffs = []) => panelState({ active: { ...ownedTab, owner }, handoffs });
+  await ui.refresh(state(undefined));
+  assert.deepEqual(actions(), ['share']);
+  await ui.refresh(state('sidebar'));
+  assert.deepEqual(actions(), ['inspect', 'capture', 'attach', 'take-over', 'release']);
+  await ui.refresh(state('agent'));
+  assert.deepEqual(actions(), ['share', 'attach', 'take-over', 'release']);
+  assert.equal(ui.text('share'), 'Transfer to sidebar');
+  await ui.refresh(
+    state('agent', [
+      { id: 'handoff', tabId: ownedTab.id, label: 'Notes agent', reason: 'login', origin: ownedTab.origin },
+    ]),
+  );
+  assert.deepEqual(actions(), ['share', 'attach', 'release']);
+  assert.match(ui.text('handoffs'), /Notes agent needs you/);
+  await ui.refresh(state(undefined));
+  assert.deepEqual(actions(), ['share']);
+  assert.equal(ui.text('share'), 'Share with sidebar');
+  assert.equal(ui.node('handoffs').hidden, true);
 });

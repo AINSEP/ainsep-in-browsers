@@ -201,7 +201,6 @@ try {
     && ['#connect', '#connection-status'].every(selector => document.querySelector('#agent-settings').querySelector(selector))
     && !document.querySelector('#requests').closest('main > section')
     && !document.querySelector('#reviews').closest('main > section')`), true);
-  await ui("document.querySelector('#agent-settings').open = true; true");
   console.log('Firefox opens to Agents, remembers the selected tab, and keeps Chat disabled.');
   const scope = JSON.parse(await ui(`(async () => {
     const tab = (await browser.tabs.query({})).find(candidate => candidate.url === ${JSON.stringify(site)});

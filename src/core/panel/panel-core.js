@@ -506,7 +506,6 @@ function bindWorkflowControls(window) {
     readForm: (form) => Object.fromEntries(new window.FormData(form)),
     send,
     notice,
-    enableAlerts,
     button,
     readView,
     runPrompt: chatEnabled ? runShortcutPrompt : undefined,

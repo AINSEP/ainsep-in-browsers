@@ -1,6 +1,6 @@
 const mainTabs = ['agents', 'chat'];
 const tabViews = [...mainTabs, 'activity', 'settings'];
-const panes = [...tabViews, 'credentials'];
+const panes = [...tabViews, 'credentials', 'workflows'];
 const defaultTab = mainTabs[0];
 
 function bindPopup($, document, id) {
@@ -59,15 +59,21 @@ function bindMainTabs($, select) {
 }
 
 function bindDestinations($, show, back) {
-  function showSettings(details, heading) {
+  $('companion-status').addEventListener('click', () => {
     show('settings', false);
-    $(details).open = true;
-    $(heading).focus();
-  }
-  $('companion-status').addEventListener('click', () => showSettings('agent-settings', 'companion-heading'));
+    $('companion-heading').focus();
+  });
   $('back-main').addEventListener('click', back);
   $('settings-tab').addEventListener('click', () => show('settings'));
-  $('workflows-tab').addEventListener('click', () => showSettings('workflow-settings', 'workflows-heading'));
+  $('workflows-tab').addEventListener('click', () => show('workflows'));
+  for (const view of ['credentials', 'workflows']) {
+    const link = $(`settings-${view}`);
+    link.addEventListener('click', () => show(view));
+    $(`${view}-back`).addEventListener('click', () => {
+      show('settings', false);
+      link.focus();
+    });
+  }
 }
 
 function bindChatDestinations($, document, { show, clearChat }) {
@@ -112,8 +118,8 @@ export function bindPanelNavigation($, document, { storage, chatEnabled, clearCh
   function show(view, focus = true) {
     navigated = true;
     for (const dismiss of close) dismiss();
-    for (const pane of panes) $(`pane-${pane}`).hidden = pane !== view;
-    syncMainTabs(view === 'credentials' ? 'settings' : view);
+    for (const pane of panes) $(pane === 'workflows' ? 'workflow-settings' : `pane-${pane}`).hidden = pane !== view;
+    syncMainTabs(tabViews.includes(view) ? view : 'settings');
     if (focus) $(paneFocus(view, chatEnabled)).focus();
   }
   const syncMainTabs = bindMainTabs($, (view, focus = false) => {

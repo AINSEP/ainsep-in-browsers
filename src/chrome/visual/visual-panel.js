@@ -19,7 +19,8 @@ function visualControls(document) {
   const followNavigation = document.getElementById('visual-follow');
   const pointerOverlay = document.getElementById('visual-pointer');
   const caption = document.getElementById('visual-caption');
-  return { startButton, stopButton, status, preview, download, discard, gifDownload, followNavigation, pointerOverlay, caption };
+  const options = document.getElementById('visual-options');
+  return { startButton, stopButton, status, preview, download, discard, gifDownload, followNavigation, pointerOverlay, caption, options };
 }
 
 function bindClipPreview({ preview, download, discard, gifDownload }, clip) {
@@ -63,16 +64,17 @@ function hasRecordingStatus(status) {
   return ![undefined, 'visualShareFirst', 'visualReady'].includes(status.dataset.copy);
 }
 
-function renderRecording(view, { startButton, stopButton, followNavigation, pointerOverlay, caption, discard, status },
+function renderRecording(view, { startButton, stopButton, followNavigation, pointerOverlay, caption, options, status },
   { current, clip, setStatus }) {
   const shared = Boolean(view?.active?.owner);
-  startButton.disabled = !shared || Boolean(current) || Boolean(view?.visualActive);
+  startButton.hidden = Boolean(current || clip.url);
+  startButton.disabled = !shared || startButton.hidden || Boolean(view?.visualActive);
+  options.hidden = startButton.disabled;
   followNavigation.disabled = startButton.disabled;
   pointerOverlay.disabled = startButton.disabled;
   caption.disabled = startButton.disabled;
   stopButton.hidden = !current;
   stopButton.disabled = Boolean(current?.abort.signal.aborted);
-  discard.disabled = Boolean(current);
   if (!current && !clip.url && !hasRecordingStatus(status)) {
     setStatus(shared ? 'visualReady' : 'visualShareFirst');
   }
@@ -225,7 +227,7 @@ export function bindVisualPanel({ document, send, readView }) {
   async function start() {
     const { followNavigation, pointerOverlay, caption } = controls;
     const tabId = readView()?.active?.id;
-    if (!tabId || state.current || readView().visualActive) return;
+    if (!tabId || startButton.hidden || readView().visualActive) return;
     if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported('video/webm')) {
       setStatus('visualWebmUnavailable');
       return;

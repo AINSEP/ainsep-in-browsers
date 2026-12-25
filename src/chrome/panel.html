@@ -114,58 +114,63 @@
       </div>
     </header>
     <div id="header-tooltip" class="header-tooltip" aria-hidden="true"></div>
-    <aside class="toasts" data-copy-label="notifications">
-      <div id="browser-status-error" class="toast" hidden>
-        <div>
-          <p id="browser-status-message" role="status"></p>
-          <button id="retry-browser-status" class="toast-action" type="button">
-            <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#refresh"></use></svg
-            ><span data-copy-part data-copy="retryBrowserStatus"></span>
+    <div class="panel-messages">
+      <aside class="toasts" data-copy-label="notifications">
+        <div id="browser-status-error" class="toast" hidden>
+          <div>
+            <p id="browser-status-message" role="status"></p>
+            <button id="retry-browser-status" class="toast-action" type="button">
+              <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#refresh"></use></svg
+              ><span data-copy-part data-copy="retryBrowserStatus"></span>
+            </button>
+          </div>
+          <button
+            id="dismiss-browser-status"
+            class="icon-button toast-close"
+            type="button"
+            data-copy-label="dismissBrowserStatus"
+            data-copy-title="dismiss"
+          >
+            <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#close"></use></svg>
           </button>
         </div>
-        <button
-          id="dismiss-browser-status"
-          class="icon-button toast-close"
-          type="button"
-          data-copy-label="dismissBrowserStatus"
-          data-copy-title="dismiss"
-        >
-          <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#close"></use></svg>
-        </button>
+        <div id="notice" class="toast" hidden>
+          <p id="notice-message" role="status"></p>
+          <button
+            id="dismiss-notice"
+            class="icon-button toast-close"
+            type="button"
+            data-copy-label="dismissNotice"
+            data-copy-title="dismiss"
+          >
+            <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#close"></use></svg>
+          </button>
+        </div>
+        <div id="stop-toast" class="toast" hidden>
+          <p id="stop-message" role="status"></p>
+          <button
+            id="dismiss-stop"
+            class="icon-button toast-close"
+            type="button"
+            data-copy-label="dismissStopSummary"
+            data-copy-title="dismiss"
+          >
+            <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#close"></use></svg>
+          </button>
+        </div>
+      </aside>
+      <div id="task-prompts" hidden>
+        <section id="share-request" class="review" aria-labelledby="share-request-title" hidden>
+          <h2 id="share-request-title" class="section-title">
+            <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#share"></use></svg
+            ><span data-copy="tabSharingRequested"></span>
+          </h2>
+          <p id="share-request-site" class="secondary"></p>
+          <div id="requests" class="actions"></div>
+        </section>
+        <section id="reviews" data-copy-label="pendingApprovals" hidden></section>
+        <section id="handoffs" data-copy-label="requestsForYou" hidden></section>
       </div>
-      <div id="notice" class="toast" hidden>
-        <p id="notice-message" role="status"></p>
-        <button
-          id="dismiss-notice"
-          class="icon-button toast-close"
-          type="button"
-          data-copy-label="dismissNotice"
-          data-copy-title="dismiss"
-        >
-          <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#close"></use></svg>
-        </button>
-      </div>
-      <div id="stop-toast" class="toast" hidden>
-        <p id="stop-message" role="status"></p>
-        <button
-          id="dismiss-stop"
-          class="icon-button toast-close"
-          type="button"
-          data-copy-label="dismissStopSummary"
-          data-copy-title="dismiss"
-        >
-          <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#close"></use></svg>
-        </button>
-      </div>
-    </aside>
-    <div id="task-prompts" hidden>
-      <section id="share-request" class="review" aria-labelledby="share-request-title" hidden>
-        <h2 id="share-request-title" data-copy="tabSharingRequested"></h2>
-        <p id="share-request-site" class="secondary"></p>
-        <div id="requests" class="actions"></div>
-      </section>
-      <section id="reviews" data-copy-label="pendingApprovals" hidden></section>
-      <section id="handoffs" data-copy-label="requestsForYou" hidden></section>
     </div>
     <main>
       <section id="pane-chat" role="tabpanel" aria-labelledby="chat-tab" class="conversation" hidden>
@@ -333,14 +338,20 @@
 
       <section id="pane-activity" role="tabpanel" aria-labelledby="activity-tab" class="activity-view" hidden>
         <h2 id="activity-heading" class="page-heading" tabindex="-1" data-copy="activity"></h2>
-        <ol id="task-history" class="activity-feed" data-copy-label="sidebarTaskHistory"></ol>
-        <ul id="activity" class="activity-feed" data-copy-label="recentActivity"></ul>
+        <h3 class="list-heading" id="task-history-heading" data-copy="sidebarTaskHistory"></h3>
+        <ol id="task-history" class="activity-feed" aria-labelledby="task-history-heading"></ol>
+        <h3 class="list-heading" id="recent-activity-heading" data-copy="recentActivity"></h3>
+        <ul id="activity" class="activity-feed" aria-labelledby="recent-activity-heading"></ul>
         <p class="activity-empty"><span data-copy="activityEmpty"></span></p>
       </section>
 
       <section id="pane-credentials" aria-labelledby="credentials-heading" class="settings-view" hidden>
+        <button class="quiet back-link" id="credentials-back" type="button">
+          <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#left"></use></svg
+          ><span data-copy-part data-copy="settings"></span>
+        </button>
+        <h2 id="credentials-heading" class="page-heading" tabindex="-1" data-copy="apiKeys"></h2>
         <div class="settings" id="model-settings">
-          <h2 id="credentials-heading" class="page-heading" tabindex="-1" data-copy="apiKeys"></h2>
           <form id="model-form">
             <label
               ><span data-copy="provider"></span
@@ -381,16 +392,19 @@
 
       <section id="pane-settings" role="tabpanel" aria-labelledby="settings-nav-tab" class="settings-view" hidden>
         <h2 id="settings-heading" class="page-heading" tabindex="-1" data-copy="settings"></h2>
-        <details class="settings" id="agent-settings" open>
-          <summary id="companion-heading">
-            <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#plug"></use></svg
-            ><span id="companion-name" data-copy="companion"></span>
-          </summary>
-          <div class="companion" role="group" aria-labelledby="companion-name">
-            <span id="connection-light" class="connection" data-state="pending" aria-hidden="true"></span>
-            <p class="companion-text">
-              <span id="connection-status" class="secondary" role="status" data-copy="connecting"></span>
-            </p>
+        <section class="settings" id="agent-settings" aria-labelledby="companion-name">
+          <div class="companion">
+            <div class="companion-text">
+              <h3 class="section-title" id="companion-heading" tabindex="-1">
+                <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#plug"></use></svg
+                ><span id="companion-name" data-copy="companion"></span>
+              </h3>
+              <p class="companion-state">
+                <span id="connection-light" class="connection" data-state="pending" aria-hidden="true"></span>
+                <span id="connection-status" class="secondary" role="status" data-copy="connecting"></span>
+                <span id="companion-profile-label" class="secondary" hidden></span>
+              </p>
+            </div>
             <button id="connect" type="button" data-copy-label="disconnectCompanion" disabled>
               <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#unplug"></use></svg
               ><span data-copy-part data-copy="disconnect"></span>
@@ -420,7 +434,7 @@
               ><span id="companion-install-command"></span><span id="companion-install-profile"></span
             ></code>
           </details>
-        </details>
+        </section>
 
         <section class="settings desktop-alerts" aria-labelledby="desktop-alerts-heading">
           <div class="alerts-copy">
@@ -441,8 +455,15 @@
             <h2 id="tab-heading" data-copy="currentTab"></h2>
             <span id="tab-badge" class="pill" data-copy="unshared"></span>
           </div>
-          <p id="tab-title" class="tab-title"><span data-copy="checkingTheActiveTab"></span></p>
-          <p id="tab-origin" class="secondary"></p>
+          <div class="tab-page">
+            <span class="tab-avatar"
+              ><svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#tab"></use></svg
+            ></span>
+            <div>
+              <p id="tab-title" class="tab-title"><span data-copy="checkingTheActiveTab"></span></p>
+              <p id="tab-origin" class="secondary"></p>
+            </div>
+          </div>
           <div class="actions tab-tools">
             <button id="share" class="primary" type="button" disabled>
               <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#share"></use></svg
@@ -452,7 +473,7 @@
               <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#inspect"></use></svg
               ><span data-copy-part data-copy="inspect"></span>
             </button>
-            <button id="capture" type="button" disabled>
+            <button id="capture" type="button" hidden disabled>
               <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#camera"></use></svg
               ><span data-copy-part data-copy="screenshot"></span>
             </button>
@@ -492,18 +513,22 @@
             ><span data-copy="visualRecording"></span>
           </summary>
           <p id="visual-status" class="secondary" role="status"><span data-copy="visualShareFirst"></span></p>
-          <label class="clip-toggle"
-            ><input id="visual-follow" type="checkbox" disabled /><span data-copy="continueAcrossPagesOnThisSite"></span
-          ></label>
-          <label class="clip-toggle"
-            ><input id="visual-pointer" type="checkbox" disabled /><span data-copy="showPointerAndClickTimes"></span
-          ></label>
-          <label class="clip-caption"
-            ><span data-copy="clipCaptionOptional"></span
-            ><input id="visual-caption" type="text" maxlength="100" autocomplete="off" disabled />
-          </label>
+          <div class="clip-options" id="visual-options" hidden>
+            <label class="clip-toggle"
+              ><input id="visual-follow" type="checkbox" disabled /><span
+                data-copy="continueAcrossPagesOnThisSite"
+              ></span
+            ></label>
+            <label class="clip-toggle"
+              ><input id="visual-pointer" type="checkbox" disabled /><span data-copy="showPointerAndClickTimes"></span
+            ></label>
+            <label class="clip-caption"
+              ><span data-copy="clipCaptionOptional"></span
+              ><input id="visual-caption" type="text" maxlength="100" autocomplete="off" disabled />
+            </label>
+          </div>
           <div class="actions">
-            <button id="visual-start" type="button" disabled>
+            <button id="visual-start" class="primary" type="button" disabled>
               <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#record"></use></svg
               ><span data-copy-part data-copy="recordClip"></span>
             </button>
@@ -549,78 +574,89 @@
             <option value="browser" data-copy="matchBrowser"></option>
           </select>
         </section>
-        <details class="settings" id="workflow-settings">
-          <summary id="workflows-heading"><span data-copy="shortcutsAndWorkflows"></span></summary>
-          <p id="workflow-unavailable" class="secondary" hidden>
-            <span data-copy="workflowStorageIsUnavailable"></span>
-          </p>
-          <p id="schedule-paused" class="secondary" hidden>
-            <span data-copy="schedulesPaused"></span
-            ><button id="resume-schedule" type="button">
-              <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#play"></use></svg
-              ><span data-copy-part data-copy="resumeSchedules"></span>
-            </button>
-          </p>
+        <button class="settings settings-link" id="settings-credentials" type="button">
+          <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#key"></use></svg
+          ><span data-copy-part data-copy="apiKeys"></span
+          ><svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#right"></use></svg>
+        </button>
+        <button class="settings settings-link" id="settings-workflows" type="button">
+          <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#flow"></use></svg
+          ><span data-copy-part data-copy="shortcutsAndWorkflows"></span
+          ><svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#right"></use></svg>
+        </button>
+      </section>
+      <section id="workflow-settings" class="settings-view" aria-labelledby="workflows-heading" hidden>
+        <button class="quiet back-link" id="workflows-back" type="button">
+          <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#left"></use></svg
+          ><span data-copy-part data-copy="settings"></span>
+        </button>
+        <h2 id="workflows-heading" class="page-heading" tabindex="-1" data-copy="shortcutsAndWorkflows"></h2>
+        <p id="workflow-unavailable" class="secondary" hidden>
+          <span data-copy="workflowStorageIsUnavailable"></span>
+        </p>
+        <p id="schedule-paused" class="secondary" hidden>
+          <span data-copy="schedulesPaused"></span
+          ><button id="resume-schedule" type="button">
+            <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#play"></use></svg
+            ><span data-copy-part data-copy="resumeSchedules"></span>
+          </button>
+        </p>
+        <button id="record-action" type="button" disabled>
+          <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#record"></use></svg
+          ><span data-copy-part data-copy="recordWorkflow"></span>
+        </button>
+        <form class="settings workflow-editor" id="save-workflow" hidden>
+          <label><span data-copy="workflowName"></span><input id="workflow-name" required maxlength="80" /></label>
           <div class="actions">
-            <button id="record-action" type="button" disabled>
-              <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#record"></use></svg
-              ><span data-copy-part data-copy="recordWorkflow"></span>
+            <button class="primary" type="submit">
+              <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#save"></use></svg
+              ><span data-copy-part data-copy="saveRecording"></span>
             </button>
-            <button id="workflow-alerts" type="button">
-              <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#bellring"></use></svg
-              ><span data-copy-part data-copy="enableAlerts"></span>
+            <button id="cancel-record" type="button">
+              <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#trash"></use></svg
+              ><span data-copy-part data-copy="discard"></span>
             </button>
           </div>
-          <form id="save-workflow" hidden>
-            <label><span data-copy="workflowName"></span><input id="workflow-name" required maxlength="80" /></label>
-            <div class="actions">
-              <button class="primary" type="submit">
-                <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#save"></use></svg
-                ><span data-copy-part data-copy="saveRecording"></span>
-              </button>
-              <button id="cancel-record" type="button">
-                <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#trash"></use></svg
-                ><span data-copy-part data-copy="discard"></span>
-              </button>
-            </div>
-          </form>
-          <form id="replay-form" hidden></form>
-          <button id="new-shortcut" type="button">
-            <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#plus"></use></svg
-            ><span data-copy-part data-copy="saveAPrompt"></span>
-          </button>
-          <form id="shortcut-editor" hidden>
-            <label><span data-copy="name"></span><input id="shortcut-name" name="name" required /></label>
-            <label id="shortcut-prompt-field"
-              ><span data-copy="prompt"></span><textarea id="shortcut-prompt" name="prompt" rows="4"></textarea>
+        </form>
+        <form class="workflow-editor" id="replay-form" hidden></form>
+        <button id="new-shortcut" type="button" aria-controls="shortcut-editor" aria-expanded="false">
+          <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#plus"></use></svg
+          ><span data-copy-part data-copy="saveAPrompt"></span>
+        </button>
+        <form class="workflow-editor" id="shortcut-editor" hidden>
+          <label><span data-copy="name"></span><input id="shortcut-name" name="name" required /></label>
+          <label id="shortcut-prompt-field"
+            ><span data-copy="prompt"></span><textarea id="shortcut-prompt" name="prompt" rows="4"></textarea>
+          </label>
+          <div id="shortcut-recipe-fields" hidden>
+            <label><span data-copy="startPage"></span><input id="shortcut-url" name="url" type="url" /></label>
+            <label
+              ><span data-copy="workflowStepsJson"></span
+              ><textarea id="shortcut-steps" name="steps" rows="8"></textarea>
             </label>
-            <div id="shortcut-recipe-fields" hidden>
-              <label><span data-copy="startPage"></span><input id="shortcut-url" name="url" type="url" /></label>
-              <label
-                ><span data-copy="workflowStepsJson"></span
-                ><textarea id="shortcut-steps" name="steps" rows="8"></textarea>
-              </label>
-            </div>
-            <div class="actions">
-              <button type="submit" class="primary">
-                <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#save"></use></svg
-                ><span data-copy-part data-copy="saveShortcut"></span>
-              </button>
-              <button id="cancel-shortcut" type="button"><span data-copy-part data-copy="cancel"></span></button>
-            </div>
+          </div>
+          <div class="actions">
+            <button type="submit" class="primary">
+              <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#save"></use></svg
+              ><span data-copy-part data-copy="saveShortcut"></span>
+            </button>
+            <button id="cancel-shortcut" type="button"><span data-copy-part data-copy="cancel"></span></button>
+          </div>
+        </form>
+        <div id="workflow-list"></div>
+        <details class="settings" id="new-check">
+          <summary>
+            <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#plus"></use></svg
+            ><span data-copy="newPageCheck"></span>
+          </summary>
+          <form id="check-form">
+            <label><span data-copy="name"></span><input id="check-name" required maxlength="80" /></label>
+            <label><span data-copy="textToLookFor"></span><input id="check-phrase" required maxlength="180" /></label>
+            <button class="primary" id="save-check" type="submit" disabled>
+              <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#save"></use></svg
+              ><span data-copy-part data-copy="saveCheckForThisTab"></span>
+            </button>
           </form>
-          <div id="workflow-list"></div>
-          <details class="nested">
-            <summary><span data-copy="newPageCheck"></span></summary>
-            <form id="check-form">
-              <label><span data-copy="name"></span><input id="check-name" required maxlength="80" /></label>
-              <label><span data-copy="textToLookFor"></span><input id="check-phrase" required maxlength="180" /></label>
-              <button class="primary" id="save-check" type="submit" disabled>
-                <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#save"></use></svg
-                ><span data-copy-part data-copy="saveCheckForThisTab"></span>
-              </button>
-            </form>
-          </details>
         </details>
       </section>
     </main>

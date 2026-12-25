@@ -196,7 +196,9 @@ button {
   font-size: var(--ainsep-font-size-sm);
   font-weight: 500;
   line-height: 18px;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
   cursor: pointer;
   transition:
     background-color var(--ainsep-duration-fast) var(--ainsep-ease-out),
@@ -423,11 +425,17 @@ textarea {
   background: var(--ainsep-surface);
 }
 .companion {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--ainsep-space-2);
-  padding: var(--ainsep-space-2) 0;
+}
+.companion-state {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ainsep-space-1);
+  margin-block-start: var(--ainsep-space-1);
 }
 .connection {
   flex: none;
@@ -440,31 +448,39 @@ textarea {
   border-color: var(--ainsep-accent-green);
   background: var(--ainsep-accent-green);
 }
-.companion-text {
-  display: grid;
-  flex: 1 1 4.5rem;
-  min-width: 0;
-}
-.connection[data-state='connected'] + .companion-text #connection-status {
+.connection[data-state='connected'] + #connection-status {
   color: var(--ainsep-accent-green);
 }
-#connect {
-  margin-inline-start: auto;
-}
-/* Give the command its own line. Beside the button, a longer profile name would move the button. */
-.companion > code {
-  flex-basis: 100%;
+#companion-profile-label {
   overflow-wrap: anywhere;
+}
+#companion-profile-label::before {
+  content: '·';
+  margin-inline-end: var(--ainsep-space-1);
+}
+#agent-settings[data-connected='false'] #connect {
+  grid-column: 1 / -1;
+}
+#connect {
+  min-height: 32px;
 }
 
 /* Sharing requests, handoffs and status messages */
-#task-prompts {
-  display: grid;
-  gap: var(--ainsep-space-2);
+.panel-messages {
+  flex: none;
   max-height: min(45dvh, 22.5rem);
   overflow-y: auto;
+}
+.panel-messages:has(.toast:not([hidden]), #task-prompts:not([hidden])) {
+  display: grid;
+  gap: var(--ainsep-space-2);
   padding: var(--ainsep-space-2) var(--ainsep-space-4);
 }
+.toasts:not(:has(.toast:not([hidden]))) {
+  display: none;
+}
+.toasts,
+#task-prompts,
 #reviews,
 #handoffs {
   display: grid;
@@ -487,14 +503,33 @@ textarea {
 .review > p:not(.secondary) {
   margin-top: var(--ainsep-space-2);
 }
-/* Notifications float above the transcript without shifting the composer. */
-.toasts {
-  position: fixed;
-  z-index: 3;
-  inset: 96px var(--ainsep-space-3) auto;
+.handoff {
   display: grid;
+  gap: var(--ainsep-space-3);
+}
+.handoff header,
+.request-site {
+  display: flex;
+  align-items: center;
   gap: var(--ainsep-space-2);
-  pointer-events: none;
+}
+.handoff header > .panel-icon {
+  width: 36px;
+  height: 36px;
+  padding: var(--ainsep-space-2);
+  border-radius: var(--ainsep-radius);
+  background: var(--ainsep-primary);
+  color: var(--ainsep-primary-ink);
+}
+.handoff h2 {
+  font-size: 17px;
+  line-height: 23px;
+}
+.handoff p {
+  margin: 0;
+}
+.handoff .actions {
+  margin: 0;
 }
 .toast {
   display: grid;
@@ -508,7 +543,6 @@ textarea {
   box-shadow: var(--ainsep-shadow-sm);
   font-size: var(--ainsep-font-size-sm);
   overflow-wrap: anywhere;
-  pointer-events: auto;
 }
 .toast-close {
   min-height: 1.5rem;
@@ -545,7 +579,7 @@ main {
 #messages:empty {
   visibility: hidden;
 }
-#task-history:empty + #activity:empty + .activity-empty {
+#task-history:empty ~ #activity:empty ~ .activity-empty {
   display: block;
 }
 .activity-empty {
@@ -715,36 +749,71 @@ main {
   background: var(--ainsep-chat-user-bubble);
   color: var(--ainsep-text);
 }
+.list-heading {
+  margin-block: var(--ainsep-space-3) var(--ainsep-space-2);
+  color: var(--ainsep-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.list-heading:has(+ :empty) {
+  display: none;
+}
 .activity-feed {
-  margin: 0;
+  display: grid;
+  gap: var(--ainsep-space-2);
   padding: 0;
   list-style: none;
 }
-.activity-feed li {
-  display: grid;
-  grid-template-columns: 4.75rem minmax(0, 1fr);
-  align-items: baseline;
-  gap: var(--ainsep-space-2);
-  padding: var(--ainsep-space-2) var(--ainsep-space-3);
+#activity:not(:empty),
+#task-history:not(:empty) {
+  border: 0;
+  background: transparent;
 }
-#task-history > li {
-  display: block;
+#activity li {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--ainsep-space-3);
+  padding-block: var(--ainsep-space-3);
+  border-block-start: 1px solid var(--ainsep-border);
+  font-size: 13px;
+}
+#task-history details {
+  padding: var(--ainsep-space-3);
+  border: 1px solid var(--ainsep-border);
+  border-radius: var(--ainsep-chat-radius-lg);
+  background: var(--ainsep-surface);
+}
+#task-history summary h3 {
+  margin-block-start: var(--ainsep-space-2);
+  overflow-wrap: anywhere;
 }
 #task-history ol {
   padding-inline-start: var(--ainsep-space-4);
 }
-#task-history ol li {
-  display: list-item;
-  padding: 0;
-  border: 0;
+#task-history ol,
+.history-result {
+  margin-block-start: var(--ainsep-space-2);
+  font-size: 13px;
 }
-.activity-feed li + li {
-  border-top: 1px solid var(--ainsep-border);
+.history-result {
+  padding-inline-start: var(--ainsep-space-2);
+  border-inline-start: 2px solid var(--ainsep-text);
+  white-space: pre-wrap;
+}
+.history-outcome[data-outcome='completed'] {
+  color: var(--ainsep-accent-green);
+  background: var(--ainsep-connected-bg);
+}
+.history-outcome .panel-icon {
+  width: 13px;
+  height: 13px;
 }
 .activity-time {
   color: var(--ainsep-muted);
   font-size: var(--ainsep-font-size-2xs);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .activity-empty {
   padding: var(--ainsep-space-6) var(--ainsep-space-2);
@@ -870,19 +939,12 @@ li {
   display: grid;
   gap: var(--ainsep-space-1);
   color: var(--ainsep-muted);
-  font-size: var(--ainsep-font-size-xs);
-  font-weight: var(--ainsep-font-weight-semibold);
+  font-size: var(--ainsep-font-size-sm);
+  font-weight: 500;
 }
 #model-form button,
 #workflow-settings form button {
   justify-self: start;
-}
-/* Keep the companion info tip inline so its copy wraps inside the settings card. */
-#agent-settings > .secondary {
-  padding: var(--ainsep-space-2) var(--ainsep-space-3);
-  border: 1px solid var(--ainsep-border);
-  border-radius: var(--ainsep-radius-sm);
-  background: var(--ainsep-bg-subtle);
 }
 #companion-profile-form {
   gap: var(--ainsep-space-1);
@@ -951,22 +1013,68 @@ li {
 }
 
 /* Workflows and visual recording */
+#workflow-list,
+.workflow,
+.clip-options {
+  display: grid;
+  gap: var(--ainsep-space-3);
+}
+#workflow-list:empty {
+  display: none;
+}
 .workflow {
-  margin-top: var(--ainsep-space-3);
-  padding-top: var(--ainsep-space-3);
-  border-top: 1px solid var(--ainsep-border);
   overflow-wrap: anywhere;
 }
-.workflow header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
+.workflow-editor {
+  padding-block-start: var(--ainsep-space-3);
+  border-block-start: 1px solid var(--ainsep-border);
+}
+#shortcut-recipe-fields {
+  display: grid;
+  gap: var(--ainsep-space-3);
+}
+.workflow-detail {
+  display: grid;
+  gap: var(--ainsep-space-1);
+  padding-block: var(--ainsep-space-2);
+  border-block: 1px solid var(--ainsep-border);
+}
+#workflow-settings .schedule-field {
+  grid-template-columns: minmax(0, 1fr) minmax(9rem, 1.5fr);
+  align-items: center;
   gap: var(--ainsep-space-2);
 }
-.workflow select {
-  width: auto;
-  max-width: 100%;
+.workflow-status {
+  color: var(--ainsep-text);
+}
+.workflow-actions {
+  justify-content: start;
+}
+button.danger {
+  color: var(--ainsep-danger);
+}
+button.settings-link {
+  justify-content: start;
+  min-height: 50px;
+  text-align: start;
+  font-size: var(--ainsep-font-size-base);
+}
+.settings-link > .panel-icon:last-child {
+  margin-inline-start: auto;
+}
+button.back-link {
+  min-height: 28px;
+  justify-self: start;
+  padding-inline: 0 var(--ainsep-space-3);
+}
+:is(.back-link, .settings-link):dir(rtl) .panel-icon {
+  scale: -1 1;
+}
+#new-check summary {
+  justify-content: start;
+}
+#new-check summary::after {
+  margin-inline-start: auto;
 }
 #visual-recording > :not(summary) + * {
   margin-top: var(--ainsep-space-2);
@@ -1020,7 +1128,7 @@ li {
 .main-tabs .icon-button[aria-selected='true']::after {
   content: '';
   position: absolute;
-  inset: auto var(--ainsep-space-2) -2px;
+  inset: auto var(--ainsep-space-2) -1px;
   height: 2px;
   border-radius: 2px;
   background: currentColor;
@@ -1075,7 +1183,8 @@ li {
 .agent-tabs,
 .agent-steps {
   margin: var(--ainsep-space-2) 0 0;
-  padding-inline-start: var(--ainsep-space-4);
+  padding: 0;
+  list-style: none;
   color: var(--ainsep-muted);
 }
 .agent-tabs:empty,
@@ -1243,7 +1352,6 @@ li {
     justify-content: flex-start;
   }
   .desktop-alerts,
-  .tab-tools,
   .review .actions {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1344,11 +1452,9 @@ li {
 #back-main {
   gap: 6px;
 }
-#companion-heading,
 #visual-title {
   justify-content: flex-start;
 }
-#companion-heading::after,
 #visual-title::after,
 .companion-setup summary::after {
   margin-inline-start: auto;
@@ -1380,11 +1486,9 @@ li {
   min-height: 32px;
   padding-block: var(--ainsep-space-1);
 }
-#new-shortcut {
-  margin-block-start: var(--ainsep-space-2);
-}
 .agent-identity {
   display: flex;
+  min-inline-size: 0;
   align-items: center;
   gap: var(--ainsep-space-2);
 }
@@ -1406,6 +1510,8 @@ li {
   line-height: 19px;
 }
 .agent-card .stop {
+  flex: 0 0 auto;
+  max-inline-size: 58%;
   color: var(--ainsep-danger);
 }
 .agent-card .stop:enabled:hover {
@@ -1416,7 +1522,107 @@ li {
   #back-main {
     gap: var(--ainsep-space-1);
   }
-  #connect {
-    width: 100%;
+  .companion {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .workflow-actions > button {
+    flex: 1 1 auto;
+  }
+  .workflow-actions > .primary {
+    flex-basis: 100%;
+  }
+  .panel-messages:has(.toast:not([hidden]), #task-prompts:not([hidden])) {
+    padding-inline: var(--ainsep-space-3);
+  }
+}
+
+.tab-card {
+  display: grid;
+  gap: var(--ainsep-space-3);
+}
+.tab-info {
+  margin: 0;
+}
+.tab-page {
+  display: flex;
+  align-items: center;
+  gap: var(--ainsep-space-2);
+}
+.tab-page > div {
+  min-inline-size: 0;
+}
+.tab-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: var(--ainsep-radius);
+  background: var(--ainsep-accent-bg);
+}
+#tab-badge[data-shared='true'] {
+  color: var(--ainsep-text);
+  background: var(--ainsep-accent-bg);
+}
+.agent-tabs > li {
+  display: flex;
+  align-items: center;
+  gap: var(--ainsep-space-2);
+}
+.agent-tabs .panel-icon {
+  width: 15px;
+  height: 15px;
+}
+.agent-steps > li {
+  position: relative;
+  padding-block: var(--ainsep-space-1);
+  padding-inline: var(--ainsep-space-5) 0;
+}
+.agent-steps > li::before {
+  content: '';
+  position: absolute;
+  inset-block-start: 10px;
+  inset-inline-start: 4px;
+  z-index: 1;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--ainsep-control-border);
+  border-radius: 50%;
+  background: var(--ainsep-surface);
+}
+.agent-steps > li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  inset-block: 16px -10px;
+  inset-inline-start: 7px;
+  width: 1px;
+  background: var(--ainsep-border);
+}
+.agent-steps > li:last-child {
+  color: var(--ainsep-text);
+}
+.agent-steps > li:last-child::before {
+  border-color: var(--ainsep-accent-green);
+  background: var(--ainsep-accent-green);
+}
+.agent-status {
+  display: flex;
+  align-items: center;
+  gap: var(--ainsep-space-1);
+}
+.agent-status::before {
+  content: '';
+  flex: none;
+  inline-size: 7px;
+  block-size: 7px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+.agent-status[data-working='true']::before {
+  background: currentColor;
+}
+@media (prefers-reduced-motion: reduce) {
+  .header-tooltip[data-visible='true'] {
+    transition: none;
   }
 }

@@ -231,8 +231,8 @@ test('restores a completed transcript and durable task history when the sidebar 
   });
   assert.deepEqual(chatRows(ui), [['assistant', 'Updated reply']]);
   const list = ui.node('task-history');
-  assert.match(list.textContent, /<strong>Prior task A<\/strong> · completedTab 7browser_click · completedSaved reply/);
-  assert.match(list.textContent, /Prior task B · interruptedNo tabs used/);
+  assert.match(list.textContent, /completed<strong>Prior task A<\/strong>Tab 7browser_click · completedSaved reply/);
+  assert.match(list.textContent, /interruptedPrior task BNo tabs used/);
   assert.equal(list.querySelector('strong'), null);
   ui.env.respond = ({ type }) => (type === 'start-chat' ? { error: 'Storage' } : ui.defaultReply({ type }));
   prompt(ui, 'Continue after storage failure');
@@ -281,7 +281,9 @@ test('the minimal header and composer expose the agent, secondary views, and dis
   ui.click('more');
   ui.click('workflows-tab');
   assert.equal(ui.document.activeElement, ui.node('workflows-heading'));
-  assert.equal(ui.node('workflow-settings').open, true);
+  assert.equal(ui.node('workflow-settings').hidden, false);
+  ui.click('workflows-back');
+  assert.equal(ui.document.activeElement, ui.node('settings-workflows'));
   ui.click('chat-tab');
   ui.click('model-picker');
   ui.click('manage-model');
@@ -309,9 +311,8 @@ test('the minimal header and composer expose the agent, secondary views, and dis
     assert.equal(icon.getAttribute('aria-label'), label);
     assert.equal(ui.node('notice').hidden, true, 'normal connection changes do not interrupt chat');
   }
-  ui.node('agent-settings').open = false;
   ui.click('companion-status');
-  assert.equal(ui.node('agent-settings').open, true);
+  assert.equal(ui.node('companion-setup').open, false);
   assert.equal(ui.node('pane-settings').hidden, false);
   assert.equal(ui.document.activeElement, ui.node('companion-heading'));
   assert.match(ui.text('companion-install-command'), /ainsep.mjs install/u);

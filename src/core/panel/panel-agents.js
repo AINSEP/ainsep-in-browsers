@@ -1,4 +1,5 @@
 import { setPanelText, t } from './panel-copy.js';
+import { prependIcon } from './panel-icons.js';
 
 function listItem(document, text) {
   const item = document.createElement('li');
@@ -28,7 +29,13 @@ function updateCard(document, card, agent) {
   card.empty.hidden = Boolean(agent.tabs.length);
   const shared = agent.tabs.map(({ origin, tabId }) => t('agentTab', { origin, tab: String(tabId) }));
   if (shared.join('\n') !== card.shared) {
-    card.tabs.replaceChildren(...shared.map((line) => listItem(document, line)));
+    card.tabs.replaceChildren(
+      ...shared.map((line) => {
+        const item = listItem(document, line);
+        prependIcon(item, 'tab');
+        return item;
+      }),
+    );
     card.shared = shared.join('\n');
   }
   const steps = agent.steps.map((step) => (typeof step === 'string' ? step : t(step.key, step.values)));
