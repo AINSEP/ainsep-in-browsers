@@ -26,6 +26,7 @@ test('a key goes to the Keychain and no list or local record carries it', async 
   ]);
   assert.equal(listed.defaultId, id);
   assert.doesNotMatch(JSON.stringify([listed, local.values]), /sample-secret/);
+  assert.equal((await keys.resolve(id)).effort, 'high');
   assert.equal(changes, 1);
 });
 
@@ -92,6 +93,8 @@ test('a compatible endpoint may have no key and other providers need one', async
   await keys.save({ ...compatible, keyId, endpoint: 'https://elsewhere.test/v1' });
   await assert.rejects(keys.save({ ...sampleEntry, key: '' }), { message: 'Enter an API key.' });
   await assert.rejects(keys.save({ ...sampleEntry, keyId, key: '' }), { message: 'Enter an API key.' });
+  await keys.remove(keyId);
+  assert.deepEqual((await keys.list()).entries, []);
 });
 
 test('entry details are checked before anything is stored', async () => {

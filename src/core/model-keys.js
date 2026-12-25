@@ -41,9 +41,8 @@ function describe(input) {
   return entry;
 }
 
-const orphan = (data, id) => {
-  if (!data.orphans.includes(id)) data.orphans.push(id);
-};
+// Only a Keychain entry is orphaned, and storing it again takes it off the list, so ids cannot repeat.
+const orphan = (data, id) => void data.orphans.push(id);
 const adopt = (data, id) => {
   data.orphans = data.orphans.filter((other) => other !== id);
 };

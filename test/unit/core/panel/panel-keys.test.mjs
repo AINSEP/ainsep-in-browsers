@@ -203,6 +203,7 @@ test('the composer sends to the chosen key, falling back to the default and then
   assert.equal(ui.node('model-menu').hidden, true);
   assert.equal(ui.document.activeElement, ui.node('prompt'));
   assert.equal(chosen.getAttribute('aria-pressed'), 'true');
+  sendPrompt(ui, '   ');
   sendPrompt(ui, 'First');
   await settle();
   assert.deepEqual(ui.commands(), [{ type: 'start-chat', prompt: 'First', keyId: 'work' }]);

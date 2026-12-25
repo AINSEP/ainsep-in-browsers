@@ -883,6 +883,11 @@ main {
 .page-head .page-heading {
   margin: 0;
 }
+/* A scrolling pane already pads its content, so its title row must not pad a second time. */
+.settings-view > .page-head {
+  padding: 0;
+  margin-bottom: var(--ainsep-space-1);
+}
 #key-list {
   display: grid;
   gap: var(--ainsep-space-3);

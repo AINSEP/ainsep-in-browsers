@@ -1,6 +1,6 @@
 import { createModelKeys } from '../../src/core/model-keys.js';
 
-export function memoryArea(values = {}) {
+function memoryArea(values = {}) {
   return {
     values,
     // Storage returns copies, so a caller cannot change what it saved.
