@@ -102,8 +102,8 @@ const privateText = /\b(?:\d[ -]?){13,19}\b|\b(?:sk-[a-z0-9_-]{12,}|Bearer\s+[a-
 const namedText = /(?<![\w-])(["']?[\w-]+["']?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[[{]|[^\s,;}{\]]+)/gu;
 // Authorization credentials contain spaces, and cookies can contain multiple values on one header line.
 const credentialLine = /(?<![\w-])(["']?(?:(?:proxy-)?authorization|(?:set-)?cookie)["']?[ \t]*[:=][ \t]*)[^\r\n]+/gi;
-// Absolute display URLs can include parentheses in the path and brackets around an IPv6 host.
-const textUrl = /(?:https?|wss?):\/\/[^\s<>"'`]+/gi;
+// Accept URL path parentheses and IPv6 hosts, stopping between a Markdown label and its destination.
+const textUrl = /(?:https?|wss?):\/\/(?:(?!\]\()[^\s<>"'`])+/gi;
 const wrapperEnds = { '(': ')', '[': ']', '{': '}' };
 
 function containerEnd(text, start) {
