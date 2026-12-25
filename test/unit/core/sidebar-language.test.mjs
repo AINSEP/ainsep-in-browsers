@@ -72,17 +72,21 @@ test('catalogue lookup matches browser regions, handles plural rules and falls b
   assert.equal(fallback.text('settings'), 'Settings');
 });
 
+function checkAttributes(node) {
+  for (const { name, value } of node.attributes) {
+    assert.ok(!['alt', 'title', 'aria-label', 'placeholder'].includes(name) || !value, `${node.localName} ${name}`);
+    if (name === 'data-copy' || (name.startsWith('data-copy-') && name !== 'data-copy-part')) {
+      assert.ok(Object.hasOwn(english, value), value);
+    }
+  }
+}
+
 function checkMarkup(root) {
   for (const node of root.childNodes) {
     if (node.nodeType === 3 && node.textContent.trim())
       assert.ok(node.parentElement.hasAttribute('data-copy'), node.textContent);
     if (node.nodeType !== 1) continue;
-    for (const { name, value } of node.attributes) {
-      assert.ok(!['alt', 'title', 'aria-label', 'placeholder'].includes(name) || !value, `${node.localName} ${name}`);
-      if (name === 'data-copy' || (name.startsWith('data-copy-') && name !== 'data-copy-part')) {
-        assert.ok(Object.hasOwn(english, value), value);
-      }
-    }
+    checkAttributes(node);
     checkMarkup(node.localName === 'template' ? node.content : node);
   }
 }

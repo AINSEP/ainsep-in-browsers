@@ -366,7 +366,8 @@ try {
     pane.removeAttribute('tabindex');
     return colorScheme.includes('light') && outlineStyle === 'solid' && borderTopWidth === '0px';
   })()`), true, 'a light system preference applies and the Agents pane has visible keyboard focus');
-  await verifyNarrowSidebar(panel);
+  const sidebarEnglish = JSON.parse(await readFile(`${extension}/core/locales/en.json`, 'utf8'));
+  await verifyNarrowSidebar(panel, sidebarEnglish);
   await panel("document.querySelector('#chat-tab').click()");
   assert.equal(await panel(`!document.querySelector('#pane-chat').hidden
     && document.querySelector('#prompt').disabled

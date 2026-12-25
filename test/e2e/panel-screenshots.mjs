@@ -64,19 +64,16 @@ async function devtools(profile) {
 
 // Page functions below run inside the panel document and must stay self-contained.
 function fillCopy(catalogue) {
-  for (const root of [document, document.getElementById('agent-template').content]) {
-    for (const [selector, attribute] of [
-      ['copy', 'textContent'],
-      ['copy-label', 'aria-label'],
-      ['copy-placeholder', 'placeholder'],
-    ]) {
-      for (const node of root.querySelectorAll(`[data-${selector}]`)) {
-        const text = catalogue[node.getAttribute(`data-${selector}`)];
-        if (attribute === 'textContent') node.textContent = text;
-        else node.setAttribute(attribute, text);
-      }
-    }
-  }
+  const set = (root) => {
+    for (const node of root.querySelectorAll('[data-copy]')) node.textContent = catalogue[node.dataset.copy];
+    for (const node of root.querySelectorAll('[data-copy-label]'))
+      node.setAttribute('aria-label', catalogue[node.dataset.copyLabel]);
+    for (const node of root.querySelectorAll('[data-copy-placeholder]'))
+      node.setAttribute('placeholder', catalogue[node.dataset.copyPlaceholder]);
+  };
+  set(document);
+  set(document.getElementById('agent-template').content);
+  delete document.documentElement.dataset.preferencesLoading;
 }
 
 function selectView(name) {

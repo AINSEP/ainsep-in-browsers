@@ -1,22 +1,20 @@
 import assert from 'node:assert/strict';
-import english from '../../src/core/locales/en.json' with { type: 'json' };
 import { pseudoCatalogue } from '../fixtures/pseudo-language.mjs';
-
-const pseudo = pseudoCatalogue(english);
 
 // Use a same-origin, 280 px document so the normal extension session stays intact.
 async function narrowSidebar({ messages, expected }) {
+  const markup = document.documentElement.cloneNode(true);
+  markup.querySelector('script').remove();
   const frame = document.createElement('iframe');
   frame.width = '280';
   frame.height = '850';
   frame.style.border = 'none';
   document.body.append(frame);
-  const { bindPanelPreferences } = await import('../core/panel/panel-preferences.js');
-  const { applyPanelLanguage } = await import('../core/panel/panel-copy.js');
-  const { createSidebarTranslator, sidebarLanguages } = await import('../core/sidebar-language.js');
+  const runtime = (globalThis.browser ?? globalThis.chrome).runtime;
+  const { bindPanelPreferences } = await import(runtime.getURL('core/panel/panel-preferences.js'));
+  const { applyPanelLanguage } = await import(runtime.getURL('core/panel/panel-copy.js'));
+  const { createSidebarTranslator, sidebarLanguages } = await import(runtime.getURL('core/sidebar-language.js'));
   try {
-    const markup = new DOMParser().parseFromString(await (await fetch(location.href)).text(), 'text/html');
-    markup.querySelector('script').remove();
     const sheet = markup.querySelector('link[rel="stylesheet"]');
     const loaded = new Promise((resolve, reject) => {
       sheet.addEventListener('load', resolve, { once: true });
@@ -24,7 +22,7 @@ async function narrowSidebar({ messages, expected }) {
     });
     sheet.href = new URL(sheet.getAttribute('href'), location.href).href;
     const { contentDocument: doc, contentWindow: win } = frame;
-    doc.replaceChild(markup.documentElement, doc.documentElement);
+    doc.replaceChild(markup, doc.documentElement);
     await loaded;
     for (const svg of doc.querySelectorAll('use'))
       svg.setAttribute('href', new URL(svg.getAttribute('href'), location.href));
@@ -93,7 +91,8 @@ async function switchAndMeasure({ doc, win, messages, expected }, dependencies) 
   };
 }
 
-export async function verifyNarrowSidebar(panel) {
+export async function verifyNarrowSidebar(panel, english) {
+  const pseudo = pseudoCatalogue(english);
   const input = JSON.stringify({ messages: pseudo, expected: pseudo.settings });
   // Pass both self-contained helpers to the browser through the existing smoke-test connection.
   const result = await panel(`(() => {

@@ -7,14 +7,7 @@ export const loginHandoff = {
   browsers: ['chrome', 'firefox'],
   dpr: [1],
   async run({ mcp, fixture, panel, findPage, waitFor, note }) {
-    assert.equal(
-      await panel.evaluate(
-        "(globalThis.browser ?? globalThis.chrome).storage.local.get('ainsepDesktopAlerts').then(prefs => prefs.ainsepDesktopAlerts ?? true)",
-      ),
-      true,
-      'desktop alerts start on',
-    );
-    await panel.evaluate('(globalThis.browser ?? globalThis.chrome).storage.local.set({ ainsepDesktopAlerts: false })');
+    await turnOffAlerts(panel);
     const url = fixture.url('/login');
     const { tabId } = await mcp.call('browser_open', { url });
     const page = await findPage(url);
@@ -61,6 +54,17 @@ export const loginHandoff = {
     );
   },
 };
+
+async function turnOffAlerts(panel) {
+  assert.equal(
+    await panel.evaluate(
+      "(globalThis.browser ?? globalThis.chrome).storage.local.get('ainsepDesktopAlerts').then(prefs => prefs.ainsepDesktopAlerts ?? true)",
+    ),
+    true,
+    'desktop alerts start on',
+  );
+  await panel.evaluate('(globalThis.browser ?? globalThis.chrome).storage.local.set({ ainsepDesktopAlerts: false })');
+}
 
 async function resumeFromContinue({ mcp, panel, waitFor }, tabId) {
   await mcp.call('browser_handoff', { tabId, action: 'request', reason: 'verification' });

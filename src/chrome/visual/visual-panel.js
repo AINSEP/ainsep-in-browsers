@@ -58,6 +58,11 @@ function bindClipPreview({ preview, download, discard, gifDownload }, clip) {
   return { clearClip, showClip };
 }
 
+function hasRecordingStatus(status) {
+  if ('error' in status.dataset) return true;
+  return ![undefined, 'visualShareFirst', 'visualReady'].includes(status.dataset.copy);
+}
+
 function renderRecording(view, { startButton, stopButton, followNavigation, pointerOverlay, caption, discard, status },
   { current, clip, setStatus }) {
   const shared = Boolean(view?.active?.owner);
@@ -68,7 +73,7 @@ function renderRecording(view, { startButton, stopButton, followNavigation, poin
   stopButton.hidden = !current;
   stopButton.disabled = Boolean(current?.abort.signal.aborted);
   discard.disabled = Boolean(current);
-  if (!current && !clip.url && !('error' in status.dataset) && (!status.dataset.copy || ['visualShareFirst', 'visualReady'].includes(status.dataset.copy))) {
+  if (!current && !clip.url && !hasRecordingStatus(status)) {
     setStatus(shared ? 'visualReady' : 'visualShareFirst');
   }
 }
@@ -179,6 +184,7 @@ async function recordClip(tabId, { run, media }, { send, setStatus, stop, showCl
   }
 }
 
+/** @param {{ recording?: boolean, values?: import('../../core/sidebar-language.js').MessageValues, error?: string }} [options] */
 function setRecordingStatus(status, key, { recording = false, values, error } = {}) {
   if (error) {
     setPanelRaw(status, localizedNotice(error));

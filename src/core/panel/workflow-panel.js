@@ -20,6 +20,14 @@ const frequencies = [[0, 'scheduleUnscheduled'], [60, 'scheduleHourly'], [1440, 
  * @property {() => {active?: {id: number, owner?: string}}} [readView]
  */
 
+function renderRecordingControls($, { workflows, active, running, recording }) {
+  const canRecord = Boolean(workflows && active?.owner);
+  /** @type {HTMLButtonElement} */ ($('record-action')).disabled = !canRecord || Boolean(recording) || running.length > 0;
+  /** @type {HTMLButtonElement} */ ($('save-check')).disabled = !canRecord;
+  $('save-workflow').hidden = !recording;
+  setPanelText($('record-action'), recording ? 'recordingActions' : 'recordWorkflow', { count: recording?.count });
+}
+
 export function bindWorkflowPanel(/** @type {WorkflowPanelOptions} */ { document, makeOption, readForm, confirm, send, notice, enableAlerts, button, readView, runPrompt } = {}) {
   const $ = (id) => document.getElementById(id);
   const dispatch = (request, values = {}) => send(request, values).then(() => notice()).catch(notice);
@@ -35,15 +43,12 @@ export function bindWorkflowPanel(/** @type {WorkflowPanelOptions} */ { document
   let previous;
   function render({ active, panel, workflows, alerts }) {
     setPanelText($('workflow-alerts'), alerts ? 'alertsEnabled' : 'enableAlerts');
-    $('workflow-alerts').disabled = alerts === true;
+    /** @type {HTMLButtonElement} */ ($('workflow-alerts')).disabled = alerts === true;
     const { paused, items, running, recording } = workflows ?? { items: [], running: [] };
     $('workflow-unavailable').hidden = Boolean(workflows);
-    /** @type {HTMLButtonElement} */ ($('record-action')).disabled = !workflows || !active?.owner || !!recording || !!running.length;
-    /** @type {HTMLButtonElement} */ ($('save-check')).disabled = !workflows || !active?.owner;
     $('schedule-paused').hidden = !paused;
-    $('save-workflow').hidden = !recording;
+    renderRecordingControls($, { workflows, active, running, recording });
     if (!workflows) resetForm();
-    setPanelText($('record-action'), recording ? 'recordingActions' : 'recordWorkflow', { count: recording?.count });
     const key = JSON.stringify([panelLanguage(), identity(active), panel, workflows]);
     if (previous === key) return;
     previous = key;

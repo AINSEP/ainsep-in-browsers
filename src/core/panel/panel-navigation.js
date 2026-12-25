@@ -29,7 +29,7 @@ function bindPopup($, document, id) {
   return () => toggle(false);
 }
 
-function tabTarget(tabs, index, key, rtl) {
+function tabTarget(tabs, index, { key, rtl }) {
   if (key === 'Home') return tabs[0];
   if (key === 'End') return tabs.at(-1);
   const forward = (key === 'ArrowRight') !== rtl;
@@ -45,7 +45,7 @@ function bindMainTabs($, select) {
     button.addEventListener('keydown', (event) => {
       if (!tabKeys.has(event.key)) return;
       event.preventDefault();
-      const target = tabTarget(tabs, index, event.key, button.ownerDocument.dir === 'rtl');
+      const target = tabTarget(tabs, index, { key: event.key, rtl: button.ownerDocument.dir === 'rtl' });
       select(target.view);
       target.button.focus();
     });

@@ -196,7 +196,8 @@ try {
   await openPane('settings');
   assert.equal(await ui(`['#agent-settings', '#companion-profile', '#share', '#inspect'].every(selector =>
     document.querySelector('#pane-settings').querySelector(selector))
-    && ['#activity-tab', '#clear', '#more', '#stop'].every(selector => document.querySelector('.app-header').querySelector(selector))
+    && ['#activity-tab', '#settings-nav-tab', '#more', '#stop'].every(selector => document.querySelector('.app-header').querySelector(selector))
+    && document.querySelector('#clear').closest('#pane-chat')
     && ['#connect', '#connection-status'].every(selector => document.querySelector('#agent-settings').querySelector(selector))
     && !document.querySelector('#requests').closest('main > section')
     && !document.querySelector('#reviews').closest('main > section')`), true);

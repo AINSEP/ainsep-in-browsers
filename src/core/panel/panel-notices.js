@@ -42,6 +42,7 @@ export function bindNotices($, timers) {
   const browserStatus = $('browser-status-error');
   const stop = bindStopNotice($, timers);
   let lastStatus;
+  /** @type {string | Error} */
   let message = '';
   $('dismiss-notice').addEventListener('click', () => (notice.hidden = true));
   $('dismiss-browser-status').addEventListener('click', () => (browserStatus.hidden = true));

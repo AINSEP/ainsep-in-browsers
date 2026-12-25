@@ -276,6 +276,8 @@ test('release smoke flags pass the unpacked extension and portable archive to th
     await build.put('Chromium.app/Contents/Info.plist',
       '<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>org.chromium.Chromium</string></dict></plist>');
   }
+  await build.put('test/e2e/sidebar-preferences.mjs', 'export {}');
+  await build.put('test/fixtures/pseudo-language.mjs', 'export {}');
   await build.put('test/e2e/smoke.mjs', `
     import assert from 'node:assert/strict';
     import { readFile } from 'node:fs/promises';
@@ -284,6 +286,8 @@ test('release smoke flags pass the unpacked extension and portable archive to th
     assert.equal(JSON.parse(await readFile(join(AINSEP_EXTENSION_DIR, 'manifest.json'))).name, 'Release fixture');
     assert.equal(JSON.parse(await readFile('src/package.json')).type, 'module');
     assert.match(await readFile('scripts/test-browser.mjs', 'utf8'), /selectTestChromium/);
+    assert.equal(await readFile('test/e2e/sidebar-preferences.mjs', 'utf8'), 'export {}');
+    assert.equal(await readFile('test/fixtures/pseudo-language.mjs', 'utf8'), 'export {}');
     assert.equal(AINSEP_CHROME, ${JSON.stringify(join(build.root, browser))});
     console.log('checked Chrome fixture');
   `);

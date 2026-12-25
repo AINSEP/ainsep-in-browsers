@@ -2,7 +2,15 @@
 // Screenshot markers use percentage styles, so these interactions need no layout API stubs.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { globals, panelChannel, panelClock, panelDom, panelState, settle } from '../../fixtures/panel-dom.mjs';
+import {
+  globals,
+  panelChannel,
+  panelClock,
+  panelDom,
+  panelState,
+  settle,
+  storageChangeEvent,
+} from '../../fixtures/panel-dom.mjs';
 
 const image = { mimeType: 'image/jpeg', data: 'YXBwcm92ZWQ=' };
 const imageUrl = `data:${image.mimeType};base64,${image.data}`;
@@ -51,7 +59,7 @@ test('Chrome binds masked approval previews, screenshots, and recording controls
       },
     },
     windows: { getCurrent: async () => ({ id: 27 }) },
-    storage: { local: { get: async () => ({}) } },
+    storage: { onChanged: storageChangeEvent(), local: { get: async () => ({}) } },
   };
   globals(t, {
     browser: undefined,
