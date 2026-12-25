@@ -28,7 +28,6 @@
 
   --ainsep-primary-ink: #141005;
   --ainsep-text-disabled: var(--ainsep-muted);
-  --ainsep-accent-ring: color-mix(in srgb, var(--ainsep-accent-green) 16%, transparent);
   --ainsep-font-ui: system-ui, sans-serif;
   --ainsep-font-size-2xs: 0.75rem;
   --ainsep-font-size-xs: 0.75rem;
@@ -432,16 +431,13 @@ textarea {
 }
 .connection {
   flex: none;
-  width: 0.625rem;
-  height: 0.625rem;
-  border: 2px solid var(--ainsep-muted);
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid var(--ainsep-muted);
   border-radius: 50%;
 }
-.connection:is([data-state='pending'], [data-state='connected']) {
-  border-color: var(--ainsep-accent-green);
-  box-shadow: 0 0 0 3px var(--ainsep-accent-ring);
-}
 .connection[data-state='connected'] {
+  border-color: var(--ainsep-accent-green);
   background: var(--ainsep-accent-green);
 }
 .companion-text {
@@ -449,12 +445,7 @@ textarea {
   flex: 1 1 4.5rem;
   min-width: 0;
 }
-.companion-name {
-  font-size: var(--ainsep-font-size-sm);
-  font-weight: var(--ainsep-font-weight-semibold);
-  line-height: var(--ainsep-line-tight);
-}
-.connection:is([data-state='pending'], [data-state='connected']) + .companion-text #connection-status {
+.connection[data-state='connected'] + .companion-text #connection-status {
   color: var(--ainsep-accent-green);
 }
 #connect {
@@ -608,7 +599,8 @@ main {
   box-shadow: var(--ainsep-shadow-sm);
 }
 #prompt-form:focus-within {
-  border-color: var(--ainsep-accent-green);
+  outline: 2px solid var(--ainsep-text);
+  outline-offset: 2px;
 }
 #prompt {
   outline: none;
@@ -840,6 +832,9 @@ summary:dir(rtl)::after {
 }
 details[open] > summary::after {
   transform: rotate(45deg);
+}
+details[open] > summary:dir(rtl)::after {
+  transform: rotate(-45deg);
 }
 details[open] > summary {
   margin-bottom: var(--ainsep-space-2);
@@ -1176,6 +1171,11 @@ li {
   align-items: center;
   gap: var(--ainsep-space-2);
 }
+.section-title > .panel-icon {
+  width: 17px;
+  height: 17px;
+  color: var(--ainsep-muted);
+}
 .alerts-copy .secondary {
   margin-block-start: var(--ainsep-space-1);
 }
@@ -1234,6 +1234,14 @@ li {
     padding-inline: var(--ainsep-space-3);
     padding-block-start: var(--ainsep-space-4);
   }
+  .tab-info {
+    align-items: start;
+    flex-direction: column;
+    gap: var(--ainsep-space-1);
+  }
+  .tab-tools button {
+    justify-content: flex-start;
+  }
   .desktop-alerts,
   .tab-tools,
   .review .actions {
@@ -1267,6 +1275,7 @@ li {
     background-image: none;
   }
   :focus-visible,
+  #prompt-form:focus-within,
   .appearance-option:has(:focus-visible) {
     outline-color: Highlight;
   }

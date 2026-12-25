@@ -384,12 +384,11 @@
         <details class="settings" id="agent-settings" open>
           <summary id="companion-heading">
             <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#plug"></use></svg
-            ><span data-copy="companion"></span>
+            ><span id="companion-name" data-copy="companion"></span>
           </summary>
           <div class="companion" role="group" aria-labelledby="companion-name">
             <span id="connection-light" class="connection" data-state="pending" aria-hidden="true"></span>
             <p class="companion-text">
-              <span id="companion-name" class="sr-only" data-copy="companion"></span>
               <span id="connection-status" class="secondary" role="status" data-copy="connecting"></span>
             </p>
             <button id="connect" type="button" data-copy-label="disconnectCompanion" disabled>

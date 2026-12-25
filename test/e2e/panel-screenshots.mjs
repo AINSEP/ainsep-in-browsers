@@ -154,8 +154,11 @@ function checkGreenAccent() {
   const dot = document.getElementById('agents-active');
   if (!dot.hidden && getComputedStyle(dot).backgroundColor !== accent) throw new Error('Activity dot color differs');
   const composer = document.getElementById('prompt-form');
-  if (composer.matches(':focus-within') && getComputedStyle(composer).borderColor !== accent) {
-    throw new Error('Focused composer color differs');
+  if (
+    composer.matches(':focus-within') &&
+    getComputedStyle(composer).outlineColor !== getComputedStyle(document.body).color
+  ) {
+    throw new Error('Focused composer does not use the shared focus color');
   }
 }
 

@@ -110,6 +110,8 @@ test('a waiting card offers alerts only while they are off', async (t) => {
   $('handoffs').querySelectorAll('button')[1].click();
   assert.equal(enableAlerts.mock.callCount(), 1);
   assert.deepEqual(sends, [], 'the wait continues');
+  renderTab({ ...view, alerts: true, handoffs: [{ id: 'older-handoff', tabId: 7 }] }, { ...controls, enableAlerts });
+  assert.equal($('handoffs').querySelectorAll('p')[1].textContent, '', 'an older request can omit optional detail');
 });
 
 test('refresh preserves a focused profile edit', async (t) => {

@@ -80,7 +80,7 @@ async function switchAndMeasure({ doc, win, messages, expected }, dependencies) 
   await switched;
   const after = heading.textContent;
   const overflowing = [...doc.querySelectorAll('main *, header *')]
-    .filter((node) => node.clientWidth > 0 && node.scrollWidth > node.clientWidth + 1)
+    .filter((node) => !node.closest('.sr-only') && node.clientWidth > 0 && node.scrollWidth > node.clientWidth + 1)
     .map((node) => node.id || node.localName);
   return {
     before,
