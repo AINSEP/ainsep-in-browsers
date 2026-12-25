@@ -4,6 +4,8 @@ import { loadSidebarTranslator, matchSidebarLanguage } from '../core/sidebar-lan
 const shareId = 'ainsep-send-to-agent';
 const pictureId = 'ainsep-send-page-picture';
 const picturePrefix = `${pictureId}:`;
+// 'all' would add the toolbar icon, where a click could send the element of an earlier, dismissed right-click.
+const pageContexts = ['page', 'frame', 'selection', 'link', 'editable', 'image', 'video', 'audio'];
 
 function menuTitle(title) {
   // Native menus interpret & as a mnemonic and %s as an instruction to insert selected text.
@@ -19,7 +21,7 @@ async function rebuild(api, { agents, settings }) {
   );
   const menus = api.contextMenus;
   await menus.removeAll();
-  const create = (entry) => menus.create({ contexts: ['all'], ...entry }, () => void api.runtime.lastError);
+  const create = (entry) => menus.create({ contexts: pageContexts, ...entry }, () => void api.runtime.lastError);
   create({ id: shareId, title: menuTitle(title) });
   create({ id: pictureId, title: menuTitle(pictureTitle) });
   if (agents.length < 2) return;

@@ -233,3 +233,14 @@ test('stopAgents handles default options, missing optional ports, absent agents 
   assert.deepEqual(counts, { tasks: 0, agents: 1, workflows: 0, recordings: 0 });
   assert.deepEqual(stopped, [{ owner: 'agent:other', hook: undefined }]);
 });
+
+test('stopAgents still stops the calling agent when pausing workflows fails', async () => {
+  const stopped = [];
+  const ports = {
+    native: { stopClient: (owner) => stopped.push(owner) > 0 },
+    controller: { stateFor: () => ({ agents: [{ id: 'agent:caller' }] }), stop() {} },
+    workflows: { pause: async () => Promise.reject(new Error('Storage failed')) },
+  };
+  await assert.rejects(stopAgents(ports, { caller: 'agent:caller', afterReply() {} }), /Storage failed/);
+  assert.deepEqual(stopped, ['agent:caller']);
+});

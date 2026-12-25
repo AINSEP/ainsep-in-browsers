@@ -302,6 +302,8 @@ export function replaceShare(context, tabId, replacement) {
   const { owner, origin, popups, downloadIds, handoff } = state;
   saveShare(context, { ...state.tab, id: replacement }, { tabId: replacement, owner, origin });
   const next = context.tabs.get(replacement);
+  // Follow must treat the replacement as the same tab, or the agent's next call pulls the user back to it.
+  if (context.follow.tabs.get(owner) === tabId) context.follow.tabs.set(owner, replacement);
   next.popups = popups;
   next.downloadIds = downloadIds;
   if (handoff) {
@@ -322,7 +324,9 @@ function updateTabIcon(state, change) {
   const url = change.url ?? previous.url;
   const moved = url !== previous.url;
   if (moved || change.favIconUrl !== undefined) {
-    state.tab = { ...previous, url, favIconUrl: change.favIconUrl };
+    // pushState and hash changes report no icon again, so a move within one site keeps the icon it has.
+    const kept = webUrl(url)?.origin === webUrl(previous.url)?.origin ? previous.favIconUrl : undefined;
+    state.tab = { ...previous, url, favIconUrl: change.favIconUrl ?? kept };
   }
 }
 

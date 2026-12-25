@@ -41,7 +41,11 @@ export async function stopAgents(ports, options = {}) {
   agentChat?.stop();
   tasks?.stop();
   controller.stop();
-  await Promise.all([workflows.pause(), visual?.stopAll()]);
-  if (deferCaller) stopAgent(ports, caller, { caller, afterReply });
+  try {
+    await Promise.all([workflows.pause(), visual?.stopAll()]);
+  } finally {
+    // The calling agent is stopped last so it can read the reply, and must still stop when cleanup fails.
+    if (deferCaller) stopAgent(ports, caller, { caller, afterReply });
+  }
   return counts;
 }

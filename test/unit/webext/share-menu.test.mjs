@@ -7,6 +7,7 @@ const tab = { id: 3 };
 const shareId = 'ainsep-send-to-agent';
 const first = { id: 'agent:1', label: 'R&D %s' };
 const second = { id: 'agent:2', label: 'Reports' };
+const pageContexts = ['page', 'frame', 'selection', 'link', 'editable', 'image', 'video', 'audio'];
 
 test('browser menus escape native formatting and send only the selected recipient and source frame', async (t) => {
   const create = t.mock.fn((_entry, completed) => completed());
@@ -49,19 +50,19 @@ test('browser menus escape native formatting and send only the selected recipien
   assert.deepEqual(
     create.mock.calls.slice(-4).map(({ arguments: [entry] }) => entry),
     [
-      { id: first.id, parentId: shareId, title: 'R&&D %\u200bs', contexts: ['all'] },
+      { id: first.id, parentId: shareId, title: 'R&&D %\u200bs', contexts: pageContexts },
       {
         id: `ainsep-send-page-picture:${first.id}`,
         parentId: 'ainsep-send-page-picture',
         title: 'R&&D %\u200bs',
-        contexts: ['all'],
+        contexts: pageContexts,
       },
-      { id: second.id, parentId: shareId, title: second.label, contexts: ['all'] },
+      { id: second.id, parentId: shareId, title: second.label, contexts: pageContexts },
       {
         id: `ainsep-send-page-picture:${second.id}`,
         parentId: 'ainsep-send-page-picture',
         title: second.label,
-        contexts: ['all'],
+        contexts: pageContexts,
       },
     ],
   );

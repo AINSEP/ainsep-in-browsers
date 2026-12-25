@@ -64,6 +64,19 @@ test('ending a session or stopping removes Follow and its last tab', async (t) =
   assert.equal(controller.stateFor(agent).agents[0].following, false);
 });
 
+test('Follow moves to the tab that replaces the followed one', async (t) => {
+  const activateTab = t.mock.fn(async () => {});
+  const env = await controllerFixture(t, { browser: { activateTab } });
+  const { controller } = env;
+  await grantToAgent(env);
+  controller.setFollow(agent, true);
+  await callAgent(controller, 'browser_snapshot');
+  controller.tabClosed(tabId, tabId + 1);
+  controller.setFollow(agent, false);
+  controller.setFollow(agent, true);
+  assert.deepEqual(activateTab.mock.calls.at(-1).arguments, [tabId + 1]);
+});
+
 test('page messages use refs only for the intended session and exact current document', async (t) => {
   const env = await controllerFixture(t);
   const { controller, root } = env;

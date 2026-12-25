@@ -110,8 +110,10 @@ test('agent tab icons update without invalidating a shared document', async (t) 
   controller.tabChanged(7, { favIconUrl: 'data:image/png;base64,AQID' });
   assert.equal(listed().icon, 'data:image/png;base64,AQID');
   assert.equal(invalidated.mock.callCount(), 0);
+  controller.tabChanged(7, { url: `${url}#section` });
+  assert.equal(listed().icon, 'data:image/png;base64,AQID', 'a move within the site keeps its icon');
   controller.tabChanged(7, { url: 'https://new.fixture.test/' });
   assert.equal(listed().origin, 'https://new.fixture.test');
   assert.equal(listed().icon, undefined);
-  assert.equal(invalidated.mock.callCount(), 1);
+  assert.equal(invalidated.mock.callCount(), 2);
 });
