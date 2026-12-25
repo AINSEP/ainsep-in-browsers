@@ -522,6 +522,9 @@ export function syntheticInput(operation) {
 
   function keys() {
     const focused = deepActiveElement();
+    if (operation.ref && globalThis.__ainsepDocumentNodes?.get(operation.ref)?.el !== focused) {
+      return { error: 'The original field lost focus before Enter.' };
+    }
     if (isFrame(focused)) return frameHop(focused, {});
     let canceled = 0;
     for (const press of operation.presses) canceled += pressKey(press) ? 0 : 1;

@@ -89,9 +89,9 @@ function askDocuments({ browser, newId, setTimer, clearTimer }, tabId, { targets
 }
 
 // The tools that activate a control have already waited for a navigation, which gave the page time to react.
-function alreadyWaited({ name, input: { gesture = 'click', key } }) {
+function alreadyWaited({ name, input: { gesture = 'click', key, enter } }) {
   const action = { browser_click: gesture, browser_press: 'press' }[name];
-  return activatesControl({ action, key });
+  return (name === 'browser_type' && enter) || activatesControl({ action, key });
 }
 
 async function finishWatch(context, owner, { request, watch }) {

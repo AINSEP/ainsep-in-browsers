@@ -106,6 +106,7 @@ export function callWorkUnits(name, args) {
   if (name === 'browser_batch') {
     return args.steps.reduce((total, step) => total + callWorkUnits(step.name, step.arguments), 0);
   }
+  if (name === 'browser_type' && args.enter) return 2; // Typing and triggering Enter are separate steps.
   if (name === 'browser_open' && args.urls) return args.urls.length;
   return 1;
 }

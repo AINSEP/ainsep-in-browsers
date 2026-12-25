@@ -47,7 +47,11 @@ async function injectFrame(api, { target, operation }) {
   });
   const result = entry?.result;
   if (!result) throw new Error('The page did not accept the synthetic input.');
-  if (result.error) throw new Error(result.error);
+  if (result.error) {
+    const error = new Error(result.error);
+    if (operation.ref) error.name = 'PageOperationError';
+    throw error;
+  }
   return result;
 }
 
@@ -198,7 +202,7 @@ async function pointer(
   }
 }
 
-function waitForPointer(promise, signal) {
+function waitForSyntheticInput(promise, signal) {
   const { promise: aborted, reject } = Promise.withResolvers();
   const abort = () => reject(signal.reason);
   signal.addEventListener('abort', abort, { once: true });
@@ -213,7 +217,7 @@ function pointerStep(api, request, { action, point, modifiers, beforeFrame, pres
     const operation = { kind: 'pointer', action, point, modifiers, beforeFrame, pressId, button: request.button };
     return receipt(await runSynthetic(api, request.tabId, operation), 'pointer');
   };
-  return waitForPointer(dispatch(opening, run), request.signal).finally(() => opening?.close());
+  return waitForSyntheticInput(dispatch(opening, run), request.signal).finally(() => opening?.close());
 }
 
 function cleanupPress(api, operation, target) {
@@ -292,6 +296,22 @@ function syntheticPress(press) {
 async function sendKeys(api, { tabId, presses, opening, beforeFrame }) {
   const operation = { kind: 'keys', presses, beforeFrame };
   return dispatch(opening, async () => receipt(await runSynthetic(api, tabId, operation), 'keyboard'));
+}
+
+async function enterTarget(api, { tabId, documentId, ref, signal, verify }) {
+  const target = { tabId, documentIds: [documentId] };
+  const presses = parseKeys('Enter').map(syntheticPress);
+  const operation = { kind: 'keys', ref, presses };
+  await verify();
+  signal.throwIfAborted();
+  try {
+    const result = await waitForSyntheticInput(injectFrame(api, { target, operation }), signal);
+    return receipt(result, 'keyboard');
+  } catch (error) {
+    // The renderer can disappear after the key submitted the page.
+    if (error.name === 'PageOperationError') throw error;
+    return { dispatched: 'unknown', trusted: false, error: error.message };
+  }
 }
 
 async function keyboard(api, { tabId, signal, check, prepare, verify, key, shift, opening }) {
@@ -421,6 +441,7 @@ export function createSyntheticInput(api) {
   return {
     beginPointer: (args) => beginPointer(api, args),
     pointer: (args) => pointer(api, args),
+    enterTarget: (args) => enterTarget(api, args),
     keyboard: (args) => keyboard(api, args),
     keys: (args) => keys(api, args),
     insertText: (args) => insertText(api, args),

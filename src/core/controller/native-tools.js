@@ -38,19 +38,17 @@ export async function pressNative(context, owner, { input: { tabId, ref, key, sh
   await check();
   signal?.throwIfAborted();
   assertNoObservedDialog(dialogs, tabId);
-  const opening = dialogs?.opening(tabId);
   const { role, destination } = target;
   const control = { tabId, action: 'press', key, origin, role, destination };
   const activation = watchActivation(context, control, cancelSignal);
   const probe = (kind) => browser.runInPage(tabId, documentId, { ...request, kind, signature: target.signature });
   try {
-    const result = await nativeInput.keyboard({
+    const result = await dispatchNativeKeys(context, {
       tabId,
       signal,
       check,
       key,
       shift,
-      opening,
       prepare: () => probe('key-focus'),
       verify: () => probe('key-verify'),
     });
@@ -58,6 +56,14 @@ export async function pressNative(context, owner, { input: { tabId, ref, key, sh
     return { tabId, action: 'press', ...(await clickOutcome(result, activation)) };
   } finally {
     activation.stop();
+  }
+}
+
+export async function dispatchNativeKeys({ dialogs, nativeInput }, options) {
+  const opening = dialogs?.opening(options.tabId);
+  try {
+    return await nativeInput.keyboard({ ...options, opening });
+  } finally {
     opening?.close();
   }
 }

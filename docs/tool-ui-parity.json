@@ -33,7 +33,7 @@
   },
   {
     "tool": "browser_type",
-    "ui": "Focus the text field or editor, select its contents or go to the end, and type or paste without submitting the form."
+    "ui": "Focus the text field or editor, select its contents or go to the end, and type or paste text. Press Enter afterward when the field calls for it."
   },
   {
     "tool": "browser_press",

@@ -1399,3 +1399,27 @@ test('removing a requested option invalidates both selection and form fill', (t)
   });
   assert.deepEqual(values('regions'), ['n']);
 });
+
+test('checked Enter refuses a replacement, preserves focus and honors canceled keydown', (t) => {
+  const { run, get, snapshot } = domPage(
+    t,
+    '<form id="form"><label>Query<input id="query"></label><button id="submit">Search</button></form><input id="other">',
+  );
+  const ref = snapshot().elements.find(({ label }) => label === 'Query').ref;
+  const query = get('query');
+  const form = get('form');
+  const calls = [];
+  form.requestSubmit = (button) => calls.push(button);
+  query.focus();
+  assert.equal(run('typed-enter-check', { ref }).native, true);
+  assert.deepEqual(run('typed-enter-page', { ref }), { dispatched: true, trusted: false, canceled: false });
+  assert.deepEqual(calls, [get('submit')]);
+  query.addEventListener('keydown', (event) => event.preventDefault(), { once: true });
+  assert.equal(run('typed-enter-page', { ref }).canceled, true);
+  assert.equal(calls.length, 1);
+  get('other').focus();
+  assert.match(run('typed-enter-check', { ref }).error, /lost focus/);
+  query.replaceWith(query.cloneNode());
+  get('query').focus();
+  assert.match(run('typed-enter-check', { ref }).error, /replaced/);
+});

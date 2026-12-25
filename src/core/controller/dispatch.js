@@ -18,6 +18,7 @@ import { pageText, resize } from './page-tools.js';
 import { openPages, readOpenedPage } from './open-pages.js';
 import { listOpenTabs, takeOpenTab, takeSessionTabs } from './open-tabs.js';
 import { popupAction } from './popups.js';
+import { typeAndEnter } from './type-and-enter.js';
 import { extract, find, pageMetrics, readElement, snapshot, verify, waitForPage } from './reads.js';
 import { assertNoObservedDialog } from './scopes.js';
 import { resolveSelector } from './selectors.js';
@@ -317,6 +318,7 @@ function claimTab({ dialogs, busy }, input) {
 
 function dispatchTabTool(context, owner, request) {
   const { name, input } = request;
+  if (name === 'browser_type' && input.enter) return typeAndEnter(context, owner, request);
   if (name === 'browser_press' && input.native) return pressNative(context, owner, request);
   // A plain click runs in the page. Explicit pointer options select pointer events.
   if (name === 'browser_click' && (input.gesture || input.holdMs || input.modifiers))

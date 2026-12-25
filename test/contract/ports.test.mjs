@@ -773,6 +773,19 @@ test('both browser profiles expose the same modified and separate pointer contra
   }
 });
 
+test('type and Enter uses the same standalone and nested schema', () => {
+  const plain = { tabId: 7, ref: '00000000-0000-4000-8000-000000000000:1', text: '' };
+  for (const [platform, createPorts] of browsers) {
+    const { capabilities, nativeInput } = createPorts(fakeApi(platform).api);
+    assert.equal(typeof nativeInput.enterTarget, platform === 'firefox' ? 'function' : 'undefined');
+    for (const args of [plain, { ...plain, enter: false }, { ...plain, enter: true }]) {
+      assert.deepEqual(capabilities.validateCall('browser_type', args), args);
+      const batch = { steps: [{ name: 'browser_type', arguments: args }] };
+      assert.deepEqual(capabilities.validateCall('browser_batch', batch), batch);
+    }
+  }
+});
+
 test('compound schemas reject element references beyond the three-digit slot limit', () => {
   const tabId = 7;
   const ref = '00000000-0000-4000-8000-000000000000:1000';

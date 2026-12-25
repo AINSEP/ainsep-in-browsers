@@ -305,7 +305,7 @@
     },
     {
       "name": "browser_type",
-      "description": "Replace the contents of one text field or rich-text editor by current ref or CSS selector. Set append to add to the end instead. In a rich-text editor, set format to html to insert formatted text. Sensitive fields require manual entry. This tool never presses Enter. The receipt lists what changed on the page, such as suggestions or a validation error, with refs for new or changed controls.",
+      "description": "Replace the contents of one text field or rich-text editor by current ref or CSS selector. Set append to add to the end instead. In a rich-text editor, set format to html to insert formatted text. Sensitive fields require manual entry. Set enter to true to press Enter once on the same field after verifying the text. The receipt reports the two outcomes separately. The receipt lists what changed on the page, such as suggestions or a validation error, with refs for new or changed controls.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -326,6 +326,9 @@
             "type": "string"
           },
           "append": {
+            "type": "boolean"
+          },
+          "enter": {
             "type": "boolean"
           },
           "format": {
@@ -2312,7 +2315,7 @@
     },
     {
       "name": "browser_type",
-      "description": "Replace the contents of one text field or rich-text editor by current ref or CSS selector. Set append to add to the end instead. In a rich-text editor, set format to html to insert formatted text. Sensitive fields require manual entry. This tool never presses Enter. The receipt lists what changed on the page, such as suggestions or a validation error, with refs for new or changed controls.",
+      "description": "Replace the contents of one text field or rich-text editor by current ref or CSS selector. Set append to add to the end instead. In a rich-text editor, set format to html to insert formatted text. Sensitive fields require manual entry. Set enter to true to press Enter once on the same field after verifying the text. The receipt reports the two outcomes separately. The receipt lists what changed on the page, such as suggestions or a validation error, with refs for new or changed controls.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2333,6 +2336,9 @@
             "type": "string"
           },
           "append": {
+            "type": "boolean"
+          },
+          "enter": {
             "type": "boolean"
           },
           "format": {

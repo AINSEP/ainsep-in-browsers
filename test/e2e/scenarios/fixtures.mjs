@@ -38,6 +38,26 @@ const form = `<title>AINSEP scenario form</title>
     });
   </script>`;
 
+const typeEnter = `<title>Type and Enter</title>
+  <form id="search" action="/next">
+    <label>Search term <input type="search"></label>
+    <button type="submit">Find</button>
+  </form>
+  <label>Multiline notes <textarea id="notes"></textarea></label>
+  <label>Replaced field <input id="replace"></label>
+  <script>
+    search.addEventListener('submit', () => {
+      sessionStorage.setItem('submissions', String(Number(sessionStorage.getItem('submissions')) + 1));
+      sessionStorage.setItem('typed-search', search.querySelector('input').value);
+    });
+    document.querySelector('#replace').addEventListener('input', (event) => {
+      const field = event.target;
+      const fresh = field.cloneNode();
+      field.replaceWith(fresh);
+      fresh.focus();
+    });
+  </script>`;
+
 const mouseButtons = `<title>Pointer events</title>
   <button id="pick" type="button">Select items</button>
   <button id="drag" type="button" style="display:block;width:320px;height:140px;margin-top:24px">Drag area</button>
@@ -678,6 +698,7 @@ const pages = new Map([
   ['/form', form],
   ['/hold', hold],
   ['/mouse-buttons', mouseButtons],
+  ['/type-enter', typeEnter],
   ['/form-dialog', formDialog],
   ['/records', records],
   ['/scrolling-lists', scrollingLists],

@@ -2506,6 +2506,37 @@ export function operateOnDocument(operation) {
     if (key === 'Enter' && textInput) return formSubmitError(el);
   }
 
+  function typedEnterTarget() {
+    const el = globalThis.__ainsepDocumentNodes?.get(operation.ref)?.el;
+    if (!el || !visible(el)) return { error: 'The typed field was replaced or is no longer visible. Take a fresh snapshot.' };
+    if (!writable(el) || !hasFocus(el)) return { error: 'The original field changed or lost focus after typing.' };
+    const info = actionTarget(el);
+    const error = actionError(info) || formSubmitError(el);
+    if (error) return { error };
+    if (operation.kind === 'typed-enter-page') return pressTypedEnter(el);
+    const native = window === window.top && document.visibilityState === 'visible';
+    return { native, role: info.role, destination: info.destination };
+  }
+
+  function typedEnterDefault(el) {
+    if (el.isContentEditable) return document.execCommand('insertParagraph');
+    if (el.matches('textarea')) return document.execCommand('insertText', false, '\n');
+    const form = el.form;
+    const submit = form && [...form.elements].find((field) => ['submit', 'image'].includes(field.type));
+    if (form && !submit?.disabled) form.requestSubmit(submit);
+  }
+
+  function pressTypedEnter(el) {
+    const key = (type) => new KeyboardEvent(type, {
+      key: 'Enter', code: 'Enter', bubbles: true, cancelable: true, composed: true,
+    });
+    const down = el.dispatchEvent(key('keydown'));
+    const allowed = down && el.isConnected && hasFocus(el) && el.dispatchEvent(key('keypress'));
+    if (allowed && el.isConnected && hasFocus(el) && !formSubmitError(el)) typedEnterDefault(el);
+    if (el.isConnected && hasFocus(el)) el.dispatchEvent(key('keyup'));
+    return { dispatched: true, trusted: false, canceled: !allowed };
+  }
+
   function formSubmitError(el) {
     const form = el.form ?? closestComposed(el, 'form');
     if (!form) return;
@@ -3742,6 +3773,8 @@ export function operateOnDocument(operation) {
     ['verify-selector', verifySelector],
     ['read-ref', readRef],
     ['focus-sensitive', focusSensitive],
+    ['typed-enter-check', typedEnterTarget],
+    ['typed-enter-page', typedEnterTarget],
     ['coordinate-point', coordinatePoint],
     ['pointer-inspect', pointer],
     ['pointer-point', pointer],
