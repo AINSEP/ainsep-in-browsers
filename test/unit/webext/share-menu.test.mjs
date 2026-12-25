@@ -98,6 +98,18 @@ test('menus tolerate missing vendor APIs and retry a refused rebuild', async (t)
   assert.equal(removeAll.mock.callCount(), 2);
 });
 
+test('a refused rebuild does not invalidate a newer queued menu', async (t) => {
+  const removeAll = t.mock.fn(async () => {});
+  removeAll.mock.mockImplementationOnce(async () => {
+    throw new Error('Old menus closed');
+  });
+  const menu = createShareMenu({ runtime: {}, contextMenus: { create() {}, removeAll } }, { get: async () => ({}) });
+  void menu.update([first]);
+  await menu.update([first, second]);
+  await menu.update([first, second]);
+  assert.equal(removeAll.mock.callCount(), 2);
+});
+
 test('a menu language change reads localized titles from the package', async (t) => {
   const request = t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(english)));
   const create = t.mock.fn();

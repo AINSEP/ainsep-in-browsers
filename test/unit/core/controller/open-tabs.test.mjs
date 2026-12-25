@@ -103,6 +103,15 @@ test('only the active tab in the focused window is marked and placed first', asy
   assert.ok(unmarked.tabs.every(({ active }) => !active));
 });
 
+test('a sidebar session taking an open tab does not activate it', async (t) => {
+  const { browser, controller } = await openTabsFixture(t);
+  const activate = t.mock.fn(async () => {});
+  browser.activateTab = activate;
+  const taken = await controller.call(owner, 'browser_request_tab', { args: { tabId: 20 } });
+  assert.equal(taken.shared, true);
+  assert.equal(activate.mock.callCount(), 0);
+});
+
 test('an agent takes an open tab at once, with no step for the user', async (t) => {
   const { one, panel, controller, open } = await openTabsFixture(t);
   await one('browser_request_tab');

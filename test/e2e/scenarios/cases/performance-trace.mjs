@@ -13,6 +13,8 @@ async function verifyVitals(mcp, tabId) {
 
 async function run({ browser, mcp, openFixture, waitFor }) {
   const { tabId, page } = await openFixture('/performance-trace');
+  const fixtureReady = () => page.evaluate('typeof window.performWork === "function"');
+  await waitFor(fixtureReady, 'the performance fixture script to load');
   const format = browser === 'chrome' ? 'chrome-trace' : 'web-performance';
   const started = await mcp.call('browser_diagnostics', { tabId, action: 'startTrace' });
   const { traceId } = started;
@@ -20,7 +22,7 @@ async function run({ browser, mcp, openFixture, waitFor }) {
   await page.evaluate('void window.performWork()');
   await verifyVitals(mcp, tabId);
   await mcp.call('browser_history', { tabId, direction: 'reload' });
-  await waitFor(() => page.evaluate('typeof window.performWork === "function"'), 'the performance fixture reloaded');
+  await waitFor(fixtureReady, 'the performance fixture reloaded');
   await page.evaluate('void window.performWork()');
   const status = await mcp.call('browser_diagnostics', { tabId, action: 'traceStatus', traceId });
   assert.equal(status.active, true);
