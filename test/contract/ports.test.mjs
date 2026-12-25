@@ -806,3 +806,17 @@ test('Firefox network routing omits synthetic fulfillment and status fields', ()
   assert.deepEqual(schema.action.enum, ['block', 'replaceBody']);
   assert.ok(!Object.hasOwn(schema.response.properties, 'statusText'));
 });
+
+test('only Chrome exposes logpoint actions and the matching adapter', () => {
+  const chrome = createChromePorts(fakeApi('chrome').api);
+  const firefox = createFirefoxPorts(fakeApi('firefox').api);
+  const input = {
+    tabId: 7,
+    action: 'setLogpoint',
+    logpoint: { url: 'https://fixture.test/script.js', line: 1, message: 'log' },
+  };
+  assert.deepEqual(chrome.capabilities.validateCall('browser_console', input), input);
+  assert.equal(typeof chrome.devtools.openLogpoints, 'function');
+  assert.throws(() => firefox.capabilities.validateCall('browser_console', input));
+  assert.equal(firefox.devtools.openLogpoints, undefined);
+});

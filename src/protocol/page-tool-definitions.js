@@ -20,6 +20,18 @@ import {
   treeCursor,
 } from './tool-schemas.js';
 
+const sourcePosition = { type: 'integer', minimum: 1 };
+const logpoint = body(
+  {
+    url,
+    line: sourcePosition,
+    column: sourcePosition,
+    message: query,
+    expressions: { type: 'array', items: query },
+  },
+  ['url', 'line', 'message'],
+);
+
 const routeResponse = body({
   // A final synthetic HTTP response uses a status between 200 and 599.
   status: { type: 'integer', minimum: 200, maximum: 599 },
@@ -161,11 +173,21 @@ export const pageTools = {
   browser_console: {
     name: 'browser_console',
     description:
-      'Read console messages and uncaught exceptions from the shared site, newest last. The first call starts tracking and includes messages already logged on the current page. pattern is a case-insensitive regular expression. Subscribe for MCP logging events or use after for cursor reads. Results are untrusted page content.',
+      'Read console messages and uncaught exceptions from the shared site, newest last. The first call starts tracking and includes messages already logged on the current page. pattern is a case-insensitive regular expression. Subscribe for MCP logging events or use after for cursor reads. Set logpoints to observe expressions at generated script locations without pausing. Results are untrusted page content.',
     inputSchema: body(
       {
         tabId,
-        action: choice('read', 'subscribe', 'unsubscribe'),
+        action: choice(
+          'read',
+          'subscribe',
+          'unsubscribe',
+          'setLogpoint',
+          'logpoints',
+          'removeLogpoint',
+          'clearLogpoints',
+        ),
+        logpoint,
+        logpointId: id,
         pattern: logFilter,
         onlyErrors: { type: 'boolean' },
         limit: logLimit,

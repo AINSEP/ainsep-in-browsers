@@ -298,13 +298,18 @@ function receiveNativeMessage(message, { state, clients, bridge, close }) {
     } else close();
     return;
   }
+  if (sessionClosures.has(message?.type)) closeClient(clients, message, bridge);
+  if (message?.type === 'result' || message?.type === 'checkpoint') receiveNativeReply(message, bridge);
+}
+
+function receiveNativeTraffic(message, context) {
+  const { clients } = context;
   if (message?.type === 'developer-event') {
     const event = developerEvent(message);
     if (event) clients.get(message.owner)?.notify(event);
     return;
   }
-  if (sessionClosures.has(message?.type)) closeClient(clients, message, bridge);
-  if (message?.type === 'result' || message?.type === 'checkpoint') receiveNativeReply(message, bridge);
+  receiveNativeMessage(message, context);
 }
 
 const sessionClosures = new Map([
@@ -468,7 +473,7 @@ export async function startCompanion({ input = process.stdin, output = process.s
   readMessages(input, {
     native: true,
     onError: close,
-    onMessage: (message) => receiveNativeMessage(message, { state, clients, bridge, close }),
+    onMessage: (message) => receiveNativeTraffic(message, { state, clients, bridge, close }),
   });
   post({ type: 'hello', version: bridgeVersion, confirmsReady: true });
   return { close };

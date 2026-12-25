@@ -31,9 +31,20 @@ function validEventHeader({ tabId, generation, sequence, subscriptionId }) {
   );
 }
 
+function pointId({ source, logpointId }) {
+  return source === 'logpoint' && typeof logpointId === 'string' && eventId.test(logpointId) ? logpointId : undefined;
+}
+
 function projectEntry(entry) {
-  if (!entry || entry.source !== 'page' || typeof entry.text !== 'string' || !eventLevels.has(entry.level)) return;
+  if (
+    !entry ||
+    !['page', 'logpoint'].includes(entry.source) ||
+    typeof entry.text !== 'string' ||
+    !eventLevels.has(entry.level)
+  )
+    return;
   const { source, level, text } = entry;
+  const logpointId = pointId(entry);
   return {
     source,
     level,
@@ -41,6 +52,7 @@ function projectEntry(entry) {
     ...(typeof entry.url === 'string' && { url: entry.url }),
     ...(Number.isSafeInteger(entry.line) && { line: entry.line }),
     ...(entry.exception === true && { exception: true }),
+    ...(logpointId && { logpointId }),
   };
 }
 

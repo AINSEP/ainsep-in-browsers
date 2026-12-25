@@ -173,7 +173,7 @@
   },
   {
     "tool": "browser_console",
-    "ui": "Open the browser’s Console panel to watch live messages and review retained entries."
+    "ui": "Use the Console panel to watch messages. Chrome’s Sources panel can add logpoints."
   },
   {
     "tool": "browser_network",

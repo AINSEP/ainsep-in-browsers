@@ -40,12 +40,7 @@ function clearPendingChannel(pending, channel, fail) {
   }
 }
 
-function receiveToolResult(message, { pending, channel, send, toolError, state, notify }) {
-  if (message?.type === 'developer-event') {
-    const event = developerEvent(message);
-    if (event) notify(event);
-    return;
-  }
+function receiveToolResult(message, { pending, channel, send, toolError, state }) {
   if (message?.type === 'unavailable') {
     channel.destroy();
     clearPendingChannel(pending, channel, (id) => toolError(id, message.error));
@@ -61,6 +56,16 @@ function receiveToolResult(message, { pending, channel, send, toolError, state, 
   const reply = formatToolReply(item.id, message.result ?? {}, state.structured);
   if (reply.error) toolError(item.id, reply.error);
   else send(item.id, reply.result);
+}
+
+function receiveCompanionMessage(message, context) {
+  const { notify } = context;
+  if (message?.type === 'developer-event') {
+    const event = developerEvent(message);
+    if (event) notify(event);
+    return;
+  }
+  receiveToolResult(message, context);
 }
 
 function formatToolReply(id, { image, imageData, ...metadata }, structured) {
@@ -117,7 +122,7 @@ function bindCompanionConnection({ socket, pending, state, send, toolError, noti
     });
     readMessages(channel, {
       onError: () => channel.destroy(),
-      onMessage: (message) => receiveToolResult(message, { pending, channel, send, toolError, state, notify }),
+      onMessage: (message) => receiveCompanionMessage(message, { pending, channel, send, toolError, state, notify }),
     });
     return connecting;
   }
@@ -199,6 +204,16 @@ function setLoggingLevel(state, level) {
   return true;
 }
 
+function dispatchMethod({ id, method, params }, { routing, pending, state, send, error, toolError }) {
+  if (method === 'tools/list') { send(id, { tools: platformTools(routing.current().platform) }); return; }
+  if (method === 'logging/setLevel') {
+    if (!setLoggingLevel(state, params?.level)) return error(id, -32602, 'Invalid logging level.');
+    return send(id, {});
+  }
+  if (method !== 'tools/call') { error(id, -32601, 'Method not found.'); return; }
+  return invokeTool(id, params, { routing, pending, state, toolError });
+}
+
 function bindDispatch({ routing, pending, state, send, error, toolError }) {
   return async function dispatch(request) {
     const { id, method, params } = request ?? {};
@@ -216,13 +231,7 @@ function bindDispatch({ routing, pending, state, send, error, toolError }) {
     }
     if (method === 'ping') { send(id, {}); return; }
     if (!state.initialized) { error(id, -32002, 'Initialize first.'); return; }
-    if (method === 'tools/list') { send(id, { tools: platformTools(routing.current().platform) }); return; }
-    if (method === 'logging/setLevel') {
-      if (!setLoggingLevel(state, params?.level)) return error(id, -32602, 'Invalid logging level.');
-      return send(id, {});
-    }
-    if (method !== 'tools/call') { error(id, -32601, 'Method not found.'); return; }
-    return invokeTool(id, params, { routing, pending, state, toolError });
+    return dispatchMethod({ id, method, params }, { routing, pending, state, send, error, toolError });
   };
 }
 

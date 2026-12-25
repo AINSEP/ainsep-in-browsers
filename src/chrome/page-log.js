@@ -6,6 +6,7 @@ import { addExtra, allowExtra, finishTiming, headerEntries, noteRedirect, respon
 import { clip } from '../core/bounded-text.js';
 import { consoleText, copyLoggedObjects, settleCopies } from './console-values.js';
 import { metadataNetworkSettings } from './debugger-domains.js';
+import { openLogpoints } from './logpoints.js';
 import { openChromeRoutes } from './network-routes.js';
 import { acquireDebugger } from './debugger-lease.js';
 import { verifyDocument } from '../core/scoped-document.js';
@@ -80,10 +81,21 @@ function recordConsole(state, contextId, entry) {
   return { origin, ...entry };
 }
 
+function observedLogpoint(state, args) {
+  const marker = state.feed.cursor().generation;
+  const id = args[1]?.value;
+  if (args[0]?.value === marker && state.logpoints?.has(id)) return id;
+  return undefined;
+}
+
 function consoleCalled(state, event) {
-  const recorded = recordConsole(state, event.executionContextId, consoleEntry(event));
+  const args = event.args ?? [];
+  const logpointId = observedLogpoint(state, args);
+  const data = logpointId ? { ...event, args: args.slice(2) } : event;
+  const recorded = recordConsole(state, event.executionContextId, consoleEntry(data));
   if (!recorded) return;
-  const copy = copyLoggedObjects({ copies: state.copies, send: state.lease.send }, event.args ?? [], (text) => {
+  if (logpointId) Object.assign(recorded, { source: 'logpoint', logpointId });
+  const copy = copyLoggedObjects({ copies: state.copies, send: state.lease.send }, data.args ?? [], (text) => {
     recorded.text = safeConsoleText(text);
   });
   state.feed.append(recorded, copy && settleCopies(new Set([copy])));
@@ -301,6 +313,7 @@ async function enableLog(state, target) {
 
 async function stopLog(state) {
   state.stopping = true;
+  await state.closeLogpoints?.();
   state.unlisten();
   try {
     await releaseConsoleObjects(state.lease);
@@ -431,6 +444,18 @@ async function attachRouting(api, state, target) {
   return handle.dispose;
 }
 
+async function attachLogpoints(state, target) {
+  const handle = await openLogpoints(state.lease, { ...target, marker: state.feed.cursor().generation });
+  state.logpoints = handle.points;
+  let closing;
+  function dispose() {
+    state.logpoints = undefined;
+    return (closing ??= handle.dispose());
+  }
+  state.closeLogpoints = dispose;
+  return { value: handle.points, dispose };
+}
+
 export function createPageLog(api, options = {}) {
   const { now = Date.now } = options;
   const logs = new Map();
@@ -455,6 +480,8 @@ export function createPageLog(api, options = {}) {
     },
     read: (tabId, query) => readLog(logs.get(tabId), query),
     consoleFeed: (tabId) => logs.get(tabId)?.feed,
+    openLogpoints: (target) => attachLogpoints(logs.get(target.tabId), target),
+    logpoints: (tabId) => logs.get(tabId)?.logpoints,
     openNetworkRoutes: (target) => attachRouting(api, logs.get(target.tabId), target),
     networkRoutes: (tabId) => logs.get(tabId)?.routes?.rules,
     async networkRecords(tabId, query) {

@@ -25,6 +25,7 @@ export function append(buffer, entry) {
   }
 }
 
+/** @param {{pattern?: string, onlyErrors?: boolean}} options */
 export function consoleFilter({ pattern, onlyErrors }) {
   // The protocol validated the pattern. Matching ignores case like the DevTools console filter.
   const expression = pattern && new RegExp(pattern, 'i');
@@ -49,7 +50,7 @@ function newestEntries(matches, { limit, detail, cursor }) {
     if (!detail) delete entry.details;
     if (!cursor) {
       delete entry.sequence;
-      delete entry.source;
+      if (entry.source !== 'logpoint') delete entry.source;
     }
     bytes += encodedSize(entry);
     if (bytes > maxLogReplyBytes) break;

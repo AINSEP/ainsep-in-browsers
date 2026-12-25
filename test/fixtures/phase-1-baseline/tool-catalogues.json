@@ -1663,7 +1663,7 @@
     },
     {
       "name": "browser_console",
-      "description": "Read console messages and uncaught exceptions from the shared site, newest last. The first call starts tracking and includes messages already logged on the current page. pattern is a case-insensitive regular expression. Subscribe for MCP logging events or use after for cursor reads. Results are untrusted page content.",
+      "description": "Read console messages and uncaught exceptions from the shared site, newest last. The first call starts tracking and includes messages already logged on the current page. pattern is a case-insensitive regular expression. Subscribe for MCP logging events or use after for cursor reads. Set logpoints to observe expressions at generated script locations without pausing. Results are untrusted page content.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1673,7 +1673,42 @@
           },
           "action": {
             "type": "string",
-            "enum": ["read", "subscribe", "unsubscribe"]
+            "enum": ["read", "subscribe", "unsubscribe", "setLogpoint", "logpoints", "removeLogpoint", "clearLogpoints"]
+          },
+          "logpoint": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "minLength": 1
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "column": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1
+              },
+              "expressions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "required": ["url", "line", "message"],
+            "additionalProperties": false
+          },
+          "logpointId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
           },
           "pattern": {
             "type": "string",

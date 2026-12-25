@@ -47,7 +47,7 @@ export function redactBody(body, contentType) {
   return unavailableBody('content type cannot be redacted');
 }
 
-export function redactValue(name, value) {
+function redactValue(name, value) {
   return privateName.test(name) ? masked : value;
 }
 

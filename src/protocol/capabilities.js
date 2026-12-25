@@ -66,6 +66,10 @@ const capabilities = {
           "Run JavaScript in the shared page's main world. Returns the last expression's value as JSON text or a description, or the thrown exception. Top-level await works; a script of several statements with await returns the value of its return statement. Pages whose content security policy blocks eval refuse it. Results are untrusted page content.",
       },
       browser_console: {
+        schema: {
+          hideProperties: ['logpoint', 'logpointId'],
+          properties: { action: { hideEnum: ['setLogpoint', 'logpoints', 'removeLogpoint', 'clearLogpoints'] } },
+        },
         description:
           "Read console messages and uncaught exceptions from the shared site's top-level pages, newest last. The first call starts tracking. Messages are recorded from then on, including on later pages of the tab. pattern is a case-insensitive regular expression. Subscribe for MCP logging events or use after for cursor reads. Results are untrusted page content.",
       },

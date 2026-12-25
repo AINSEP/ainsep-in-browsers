@@ -62,6 +62,8 @@
  * @property {(tabId: number) => ReturnType<typeof import('./network-routes.js').createRouteRules>} [networkRoutes] Manage installed request rules.
  * @property {(tabId: number, query: object) => Promise<object[]>} networkRecords Read full retained request records.
  * @property {(tabId: number) => ReturnType<typeof import('./console-feed.js').createConsoleFeed>} [consoleFeed] Subscribe to retained console entries.
+ * @property {(target: object) => Promise<{value: object, dispose: () => Promise<void>}>} [openLogpoints] Start non-pausing script observations for the tab.
+ * @property {(tabId: number) => object} [logpoints] Manage installed script logpoints.
  * @property {(tabId: number, query: object) => object | Promise<object>} readLog Read recorded console or network entries.
  * @property {(tabId: number) => Promise<void>} stopLog Stop recording and forget the entries.
  * @property {(tabId: number) => boolean} tracking Whether the tab is being recorded.

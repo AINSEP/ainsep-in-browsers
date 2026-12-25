@@ -554,6 +554,7 @@ export const downloadResults = JSON.stringify([
 ]);
 
 const pages = new Map([
+  ['/logpoints', '<title>Logpoints</title><script src="/logpoint-fixture.js"></script>'],
   ['/popup-opener', popupOpener],
   ['/popup-target', home],
   ['/form-redirect', formRedirect],
@@ -839,12 +840,21 @@ self.addEventListener('fetch', (event) => {
 });
 `;
 
+const logpointScript = `window.fixtureLogpoint = (value) => {
+  return value + 1;
+};`;
+
+const developerScripts = new Map([
+  ['/worker-console.js', workerConsoleScript],
+  ['/logpoint-fixture.js', logpointScript],
+]);
+
 function serveNetworkFixture({ request, response }, routes) {
   const path = request.url?.split('?')[0];
   if (path === '/network-details') return (serveNetworkDetails(request, response), true);
   if (path === '/network-har') return (serveNetworkHar(request, response), true);
-  if (path === '/worker-console.js') {
-    response.writeHead(200, { 'Content-Type': 'text/javascript' }).end(workerConsoleScript);
+  if (developerScripts.has(path)) {
+    response.writeHead(200, { 'Content-Type': 'text/javascript' }).end(developerScripts.get(path));
     return true;
   }
   if (path === '/network-route-counter') return (response.end(String(routes.requests)), true);

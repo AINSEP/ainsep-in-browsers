@@ -108,6 +108,10 @@ const consoleActions = {
   read: { optional: ['pattern', 'onlyErrors', 'limit', 'clear', 'after'] },
   subscribe: { optional: ['pattern', 'onlyErrors', 'after'] },
   unsubscribe: { required: ['subscriptionId'] },
+  setLogpoint: { required: ['logpoint'] },
+  logpoints: {},
+  removeLogpoint: { required: ['logpointId'] },
+  clearLogpoints: {},
 };
 
 function checkTabAction(input, actions, fallback) {

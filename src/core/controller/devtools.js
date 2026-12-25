@@ -1,3 +1,4 @@
+import { manageLogpoints } from './logpoint-tools.js';
 import { ask } from './approvals.js';
 import { documentScope, grantScope } from './scopes.js';
 import { record } from './sessions.js';
@@ -110,8 +111,11 @@ async function unsubscribeConsole(context, owner, { tabId, subscriptionId }) {
   return { tabId, subscriptionId, removed: Boolean(dispose) };
 }
 
+const logpointActions = new Set(['setLogpoint', 'logpoints', 'removeLogpoint', 'clearLogpoints']);
+
 export function readConsole(context, owner, request) {
   const { action } = request.input;
+  if (logpointActions.has(action)) return manageLogpoints(context, owner, { ...request, startActivityLog });
   if (action === 'subscribe') return subscribeConsole(context, owner, request);
   if (action === 'unsubscribe') return unsubscribeConsole(context, owner, request.input);
   return readConsoleEntries(context, owner, request);
