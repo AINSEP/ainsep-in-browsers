@@ -167,7 +167,7 @@ export function createAgentChat({ browser }, { tasks, newId, ...timers }) {
       const message = { ...entry, id: newId(), untrustedPageContent: true };
       const { id, windowId, ...content } = message;
       if (!fitsInbox(id, [{ id, ...content }])) throw new Error('pageSendTooLarge');
-      inbox.enqueue({ ...message, owner });
+      inbox.enqueue({ ...content, id, windowId, owner });
       return { id };
     },
     clear(windowId) {

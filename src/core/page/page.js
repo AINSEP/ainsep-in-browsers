@@ -1064,19 +1064,23 @@ export function operateOnDocument(operation) {
     const parts = [];
     const lines = textLines((line) => parts.push(line.parts.join('').trim()));
     for (const node of readableNodes(range.commonAncestorContainer)) {
-      if (!range.intersectsNode(node)) continue;
-      if (node.nodeType === Node.ELEMENT_NODE) {
-        if (node.localName === 'br') lines.finish();
-        else lines.enter(node);
-      } else if (node.nodeType === Node.TEXT_NODE && readableText(node)) {
-        const start = range.startContainer === node ? range.startOffset : 0;
-        const end = range.endContainer === node ? range.endOffset : node.length;
-        // Collapse ordinary HTML whitespace while retaining line breaks from block elements and br.
-        lines.add(node, node.data.slice(start, end).replace(/\s+/g, ' '));
-      }
+      if (range.intersectsNode(node)) collectSelectedNode(node, { range, lines });
     }
     lines.finish();
     return parts.filter(Boolean).join('\n');
+  }
+
+  function collectSelectedNode(node, { range, lines }) {
+    if (node.nodeType === Node.ELEMENT_NODE) {
+      if (node.localName === 'br') lines.finish();
+      else lines.enter(node);
+      return;
+    }
+    if (node.nodeType !== Node.TEXT_NODE || !readableText(node)) return;
+    const start = range.startContainer === node ? range.startOffset : 0;
+    const end = range.endContainer === node ? range.endOffset : node.length;
+    // Collapse ordinary HTML whitespace while retaining line breaks from block elements and br.
+    lines.add(node, node.data.slice(start, end).replace(/\s+/g, ' '));
   }
 
   function selectedText() {
@@ -1097,11 +1101,15 @@ export function operateOnDocument(operation) {
     if (info.sensitive || info.credentialForm || !visible(element)) return {};
     const text = clean(info.label || readLabel(element, { read: true }), treeStubLimit);
     const role = treeRole(element);
+    return { text: text || role, element: { role, label: text }, refs: currentElementRefs(element, info) };
+  }
+
+  function currentElementRefs(element, info) {
     const refs = [];
     for (const [ref, entry] of globalThis.__ainsepDocumentNodes ?? []) {
       if (entry.el === element && (entry.stable || entry.signature === JSON.stringify(info))) refs.push(ref);
     }
-    return { text: text || role, element: { role, label: text }, refs };
+    return refs;
   }
 
   function contextElement() {

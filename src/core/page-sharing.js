@@ -135,6 +135,21 @@ function abortPictures(pictures, matches, key) {
   for (const [abort, picture] of pictures) if (matches(picture)) abort.abort(new Error(key));
 }
 
+async function readSharedPage({ browser, pickers, newId }, tab, request) {
+  const { mode, owner, signal } = request;
+  const { targets, documentId } = await targetsFor(browser, tab, request);
+  if (!targets.length) throw new Error('pageSendUnavailable');
+  const found =
+    mode === 'pick'
+      ? await selectElement({ browser, pickers }, { tabId: tab.id, targets, owner, signal, pickerId: newId() })
+      : await readPageContent(browser, tab.id, { targets, mode });
+  if (found === null || found?.result.cancelled) return null;
+  if (!found?.result.text) throw new Error(mode === 'selection' ? 'pageSendNoSelection' : 'pageSendUnavailable');
+  const { target, result } = found;
+  if (!(await sameDocument(browser, tab.id, { documentId, target }))) throw new Error('pageSendUnavailable');
+  return { kind: mode === 'selection' ? mode : 'element', tab, target, result };
+}
+
 export function createPageSharing(ports, { newId }) {
   const { browser, controller, agentChat, notify } = ports;
   const pickers = new Map();
@@ -147,20 +162,10 @@ export function createPageSharing(ports, { newId }) {
     const tab = request.tab ?? (await browser.activeTab(windowId));
     if (!tab) throw new Error('pageSendUnavailable');
     if (mode === 'picture') return sendPicture({ controller, agentChat, pictures }, tab, { owner, signal });
-    const { targets, documentId } = await targetsFor(browser, tab, request);
-    if (!targets.length) throw new Error('pageSendUnavailable');
-    const context = { browser, pickers };
-    const found =
-      mode === 'pick'
-        ? await selectElement(context, { tabId: tab.id, targets, owner, signal, pickerId: newId() })
-        : await readPageContent(browser, tab.id, { targets, mode });
-    if (found === null || found?.result.cancelled) return null;
-    if (!found?.result.text) throw new Error(mode === 'selection' ? 'pageSendNoSelection' : 'pageSendUnavailable');
-    const { target, result } = found;
-    if (!(await sameDocument(browser, tab.id, { documentId, target }))) throw new Error('pageSendUnavailable');
+    const found = await readSharedPage({ browser, pickers, newId }, tab, request);
+    if (!found) return null;
     assertRecipient(controller, owner);
-    const kind = mode === 'selection' ? mode : 'element';
-    return agentChat.sendPage(owner, pageEntry(controller, owner, { kind, tab, target, result }));
+    return agentChat.sendPage(owner, pageEntry(controller, owner, found));
   }
 
   return {
