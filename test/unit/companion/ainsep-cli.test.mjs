@@ -150,7 +150,7 @@ test('the Firefox native entry and default services start and close against fake
     onError: (error) => assert.fail(error.message),
   });
   output.end(result.stdout);
-  const hello = { type: 'hello', version: bridgeVersion, confirmsReady: true };
+  const hello = { type: 'hello', version: bridgeVersion, confirmsReady: true, keychain: process.platform === 'darwin' };
   assert.deepEqual(messages, [hello, hello], 'both the default and the Firefox hosts send a native hello frame');
 });
 

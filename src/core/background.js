@@ -4,6 +4,7 @@ import { createNativeCompanion } from './native-companion.js';
 import { createWorkflows } from './workflows.js';
 import { createTaskHistory } from './task-history.js';
 import { createSidebarTasks } from './sidebar-tasks.js';
+import { createModelKeys } from './model-keys.js';
 import { createAgentChat } from './agent-chat.js';
 import { bindPanelConnections } from './panel-router.js';
 import { createSettingsControl } from './settings.js';
@@ -129,7 +130,9 @@ export function startBackground(ports, options = {}) {
   const visual = recording?.create(controller, notify, options);
   const workflows = createWorkflows(ports, { ...options, controller, onChange: notify });
   const native = createNativeCompanion(ports, { ...options, controller, onChange: notify });
+  const modelKeys = createModelKeys(ports, { secrets: native.secrets, newId, onChange: notify });
   const tasks = createSidebarTasks(ports, {
+    modelKeys,
     controller,
     history: taskHistory,
     notify,
@@ -143,7 +146,17 @@ export function startBackground(ports, options = {}) {
   const pageSharing = createPageSharing({ ...services, agentChat, controller }, { newId });
   bindBackgroundEvents(
     events,
-    Object.assign(services, { controller, visual, workflows, native, tasks, agentChat, settings, pageSharing }),
+    Object.assign(services, {
+      controller,
+      visual,
+      workflows,
+      native,
+      tasks,
+      modelKeys,
+      agentChat,
+      settings,
+      pageSharing,
+    }),
   );
   // A service worker or event page can wake without an install or browser startup event.
   void settleAndReport(() => ports.browser.clearOrphanedTabGroups());

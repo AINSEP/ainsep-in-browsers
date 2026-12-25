@@ -946,3 +946,23 @@ test('disconnecting cancels a rollback and a rollback that cannot be saved stays
   assert.equal(bridge.native.status, 'Disconnected');
   assert.equal(bridge.native.profileFailure, undefined);
 });
+
+test('key storage follows the companion that announced it', async (t) => {
+  const { native, events } = setup();
+  t.after(() => native.setEnabled(false));
+  const opening = once(events, 'port');
+  await native.restore();
+  const [port] = await opening;
+  port.receive({ type: 'hello', version: bridgeVersion, confirmsReady: true, keychain: true });
+  assert.equal(native.secrets.available(), false, 'not before the handshake finishes');
+  port.receive({ type: 'ready-confirmed', version: bridgeVersion });
+  assert.equal(native.secrets.available(), true);
+  const read = native.secrets.request('get', 'entry-1');
+  const { id } = port.messages.at(-1);
+  port.receive({ type: 'secret-result', id, ok: true, value: 'sample-secret' });
+  assert.equal(await read, 'sample-secret');
+  const cut = native.secrets.request('get', 'entry-1');
+  port.disconnect();
+  await assert.rejects(cut, /cannot store keys/);
+  assert.equal(native.secrets.available(), false);
+});

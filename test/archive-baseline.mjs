@@ -185,6 +185,9 @@ const sharedAdditions = [
   'core/settings.js',
   'core/native-profile.js',
   'core/native-sessions.js',
+  // Saved model keys: entry storage and the requests to the companion's Keychain.
+  'core/model-keys.js',
+  'core/native-secrets.js',
   'core/reply-effect.js',
   'core/ports.js',
   'core/urls.js',
@@ -336,6 +339,7 @@ const portableAdditions = [
   'src/companion/upload.mjs',
   'src/companion/browser-discovery.mjs',
   'src/companion/developer-events.mjs',
+  'src/companion/keychain.mjs',
   'src/companion/registration/socket-path.mjs',
   'src/protocol/capabilities.js',
   'src/protocol/errors.js',

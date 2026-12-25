@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { fakeSecrets, keyStore, sampleEntry } from '../../fixtures/model-keys.mjs';
+
+const compatible = { name: 'Local', provider: 'openai', endpoint: 'http://localhost:1234/v1', model: 'local' };
+const connect = { message: 'Connect the companion to use this saved key.' };
+
+test('a key goes to the Keychain and no list or local record carries it', async () => {
+  let changes = 0;
+  const { keys, local, secrets } = keyStore({ onChange: () => changes++ });
+  assert.deepEqual(await keys.list(), { persistent: true, defaultId: undefined, entries: [] });
+  const id = await keys.save({ ...sampleEntry, effort: 'high' });
+  assert.equal(secrets.items.get(id), 'sample-secret');
+  const listed = await keys.list();
+  assert.deepEqual(listed.entries, [
+    {
+      id,
+      name: 'Work',
+      provider: 'anthropic',
+      endpoint: '',
+      model: 'sample-model',
+      effort: 'high',
+      storage: 'keychain',
+      ready: true,
+    },
+  ]);
+  assert.equal(listed.defaultId, id);
+  assert.doesNotMatch(JSON.stringify([listed, local.values]), /sample-secret/);
+  assert.equal(changes, 1);
+});
+
+test('a restart reads the key back from the Keychain through the companion', async () => {
+  const first = keyStore();
+  await first.keys.save(sampleEntry);
+  const later = keyStore({ local: first.local, secrets: first.secrets });
+  assert.equal((await later.keys.list()).entries[0].ready, true);
+  const config = { id: 'key-1', provider: 'anthropic', endpoint: '', model: 'sample-model', key: 'sample-secret' };
+  assert.deepEqual(await later.keys.resolve(), config);
+  later.secrets.state.online = false;
+  assert.deepEqual(await later.keys.resolve('key-1'), config);
+});
+
+test('a Keychain key waits for the companion and reports a removed item', async () => {
+  const first = keyStore();
+  await first.keys.save(sampleEntry);
+  const later = keyStore({ local: first.local, secrets: first.secrets });
+  later.secrets.state.online = false;
+  assert.equal((await later.keys.list()).entries[0].ready, false);
+  await assert.rejects(later.keys.resolve(), connect);
+  later.secrets.state.online = true;
+  later.secrets.items.clear();
+  await assert.rejects(later.keys.resolve(), { message: 'That saved key was not found. Enter it again.' });
+});
+
+test('without the companion a key lasts for the browser session and can move to the Keychain later', async () => {
+  const secrets = fakeSecrets({ online: false });
+  const { keys, local, session } = keyStore({ secrets });
+  const id = await keys.save(sampleEntry);
+  assert.deepEqual([(await keys.list()).persistent, (await keys.list()).entries[0].storage], [false, 'session']);
+  assert.equal((await keys.resolve(id)).key, 'sample-secret');
+
+  const restarted = keyStore({ local, secrets });
+  assert.equal((await restarted.keys.list()).entries[0].ready, false);
+  await assert.rejects(restarted.keys.resolve(id), { message: /earlier browser session/ });
+  secrets.state.online = true;
+  await restarted.keys.save({ ...sampleEntry, keyId: id, key: '' });
+  assert.equal((await restarted.keys.list()).entries[0].storage, 'session');
+
+  const current = keyStore({ local, session, secrets });
+  await current.keys.save({ ...sampleEntry, keyId: id, key: '', name: 'Renamed' });
+  assert.equal(secrets.items.get(id), 'sample-secret');
+  assert.equal((await current.keys.list()).entries[0].storage, 'keychain');
+});
+
+test('an edit keeps its key only for the same server', async () => {
+  const { keys, secrets } = keyStore();
+  const keyId = await keys.save({ ...compatible, key: 'sample-secret' });
+  await keys.save({ ...compatible, keyId, model: 'other', endpoint: 'http://localhost:1234/v2', key: ' ' });
+  assert.equal(secrets.items.get(keyId), 'sample-secret');
+  const moved = { ...compatible, keyId, endpoint: 'https://elsewhere.test/v1' };
+  await assert.rejects(keys.save(moved), { message: /when you change the provider or endpoint/ });
+  await keys.save({ ...moved, key: 'next-secret' });
+  assert.equal(secrets.items.get(keyId), 'next-secret');
+  assert.equal((await keys.list()).entries[0].endpoint, 'https://elsewhere.test/v1');
+});
+
+test('a compatible endpoint may have no key and other providers need one', async () => {
+  const { keys } = keyStore();
+  const keyId = await keys.save(compatible);
+  assert.equal((await keys.resolve(keyId)).key, '');
+  assert.equal((await keys.list()).entries[0].ready, true);
+  await keys.save({ ...compatible, keyId, endpoint: 'https://elsewhere.test/v1' });
+  await assert.rejects(keys.save({ ...sampleEntry, key: '' }), { message: 'Enter an API key.' });
+  await assert.rejects(keys.save({ ...sampleEntry, keyId, key: '' }), { message: 'Enter an API key.' });
+});
+
+test('entry details are checked before anything is stored', async () => {
+  const { keys, secrets } = keyStore();
+  for (const [fields, message] of [
+    [{ name: ' ' }, 'Enter a name for this key.'],
+    [{ name: undefined }, 'Enter a name for this key.'],
+    [{ name: 'n'.repeat(61) }, 'Enter a name for this key.'],
+    [{ provider: 'other' }, 'Choose a model provider.'],
+    [{ model: undefined }, 'Enter a model ID.'],
+    [{ provider: 'openai', endpoint: undefined }, /Invalid URL/],
+    [{ keyId: 'gone' }, 'That saved key no longer exists.'],
+  ]) {
+    await assert.rejects(keys.save({ ...sampleEntry, ...fields }), { message });
+  }
+  assert.equal(secrets.items.size, 0);
+});
+
+test('the default follows a removal and the removed key leaves the Keychain', async () => {
+  const { keys, secrets } = keyStore();
+  const first = await keys.save(sampleEntry);
+  const second = await keys.save({ ...sampleEntry, name: 'Home' });
+  await keys.setDefault(second);
+  assert.equal((await keys.list()).defaultId, second);
+  await assert.rejects(keys.setDefault('gone'), { message: 'That saved key no longer exists.' });
+  await keys.remove('gone');
+  await keys.remove(second);
+  assert.equal((await keys.list()).defaultId, first);
+  await keys.remove(first);
+  assert.deepEqual(await keys.list(), { persistent: true, defaultId: undefined, entries: [] });
+  assert.equal(secrets.items.size, 0);
+  await assert.rejects(keys.resolve(), { message: 'Choose a saved API key.' });
+});
+
+test('a removal made while the companion is away reaches the Keychain later', async () => {
+  const { keys, secrets } = keyStore();
+  const first = await keys.save(sampleEntry);
+  await keys.save({ ...sampleEntry, name: 'Home' });
+  secrets.state.online = false;
+  await keys.remove(first);
+  secrets.state.online = true;
+  secrets.state.broken = true;
+  await keys.list();
+  assert.equal(secrets.items.size, 2);
+  secrets.state.broken = false;
+  await keys.list();
+  assert.equal(secrets.items.size, 1);
+});
+
+test('a key replaced while the Keychain fails leaves no old value behind', async () => {
+  const { keys, secrets } = keyStore();
+  const keyId = await keys.save(sampleEntry);
+  secrets.state.broken = true;
+  await keys.save({ ...sampleEntry, keyId, key: 'next-secret' });
+  assert.equal((await keys.resolve(keyId)).key, 'next-secret');
+  secrets.state.broken = false;
+  await keys.list();
+  assert.equal(secrets.items.size, 0);
+});
+
+test('a failed change does not block the next one', async () => {
+  const { keys } = keyStore();
+  const failed = keys.save({ ...sampleEntry, key: '' });
+  const saved = keys.save(sampleEntry);
+  await assert.rejects(failed);
+  assert.equal(await saved, 'key-2');
+});

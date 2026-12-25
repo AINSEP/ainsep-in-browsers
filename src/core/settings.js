@@ -106,6 +106,12 @@ function formatAgents(agents, owner) {
   }));
 }
 
+// Chat opens once a saved key can be used. Only that yes or no leaves this reader.
+async function readChatAvailable(modelKeys, deadline) {
+  const keys = await settle(() => modelKeys.list(), 'Saved keys did not respond.', deadline);
+  return keys === unavailable ? unavailable : keys.entries.some(({ ready }) => ready);
+}
+
 async function readWorkflows(workflows, deadline) {
   const state = await settle(() => workflows.state(), 'Workflow storage did not respond.', deadline);
   if (state === unavailable || !state) return unavailable;
@@ -138,13 +144,14 @@ function writeSidebarSetting(local, updates, deadline) {
 
 async function getSettings(services, { input, owner, deadline }) {
   const { local } = services.storage;
-  const [activeProbe, profile, mainTab, prefs, permission, workflows] = await Promise.all([
+  const [activeProbe, profile, mainTab, prefs, permission, workflows, chatAvailable] = await Promise.all([
     readActiveTab(services.browser, input.windowId, deadline),
     readCompanionProfile(services.native, deadline),
     readMainTab(local, deadline),
     readSidebarPreferences(local, deadline),
     readAlertPermission(services.notifications, deadline),
     readWorkflows(services.workflows, deadline),
+    readChatAvailable(services.modelKeys, deadline),
   ]);
   const state = services.controller.stateFor(owner, activeProbe.raw);
   return {
@@ -159,7 +166,7 @@ async function getSettings(services, { input, owner, deadline }) {
       // The default profile is the empty string, so only absence means that no change failed.
       ...(services.native.profileFailure !== undefined && { failedProfile: services.native.profileFailure }),
     },
-    sidebar: { mainTab, chatAvailable: false, language: prefs.language, appearance: prefs.appearance },
+    sidebar: { mainTab, chatAvailable, language: prefs.language, appearance: prefs.appearance },
     alerts: { enabled: prefs.desktopAlerts, permission, enableAt: alertEnablePath },
     session: { agentId: toAgentId(owner), taskPaused: Boolean(state.taskPaused) },
     activeTab: formatActiveTab(state.active, owner, activeProbe),

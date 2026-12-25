@@ -29,7 +29,14 @@ function area(t, initial = {}) {
 }
 
 function fixture(t, initial) {
-  const storage = { local: area(t), session: area(t, { ainsepModel: model, ...initial }) };
+  const storage = { local: area(t), session: area(t, initial) };
+  const saved = { config: { id: 'key-1', ...model } };
+  const modelKeys = {
+    resolve: t.mock.fn(async () => {
+      if (!saved.config) throw new Error('Choose a saved API key.');
+      return saved.config;
+    }),
+  };
   const alarms = { create: t.mock.fn(async () => {}), clear: t.mock.fn(async () => {}) };
   const controller = {
     connect: t.mock.fn(),
@@ -43,14 +50,15 @@ function fixture(t, initial) {
   function open(fetcher) {
     const history = createTaskHistory(storage.local, { newId: () => 'task-' + ++id, onChange() {} });
     const ports = { storage, alarms, capabilities: capabilityProfile('chrome') };
-    const tasks = createSidebarTasks(ports, { controller, fetcher, history, notify() {}, onIdle });
+    const tasks = createSidebarTasks(ports, { controller, fetcher, history, modelKeys, notify() {}, onIdle });
     return { tasks, history };
   }
-  return { storage, alarms, controller, onIdle, open };
+  return { storage, saved, modelKeys, alarms, controller, onIdle, open };
 }
 
 test('background chat owns the task, records receipts and resumes a follow-up with prior messages', async (t) => {
-  const { open, controller, storage, alarms, onIdle } = fixture(t, { ainsepModel: { ...model, effort: 'high' } });
+  const { open, controller, storage, saved, alarms, onIdle } = fixture(t);
+  saved.config = { ...saved.config, effort: 'high' };
   const modelReply = Promise.withResolvers();
   const fetch = t.mock.fn(async () => reply('Follow-up result'));
   fetch.mock.mockImplementationOnce(() => modelReply.promise);
@@ -187,12 +195,13 @@ test('Stop and Clear abort the background work and preserve its outcome', async 
 });
 
 test('missing model or a failed task checkpoint never dispatches model work', async (t) => {
-  const { open, storage } = fixture(t, { ainsepModel: undefined });
+  const { open, storage, saved } = fixture(t);
+  saved.config = undefined;
   const fetch = t.mock.fn(async () => reply('Unexpected'));
   const { tasks, history } = open(fetch);
   await tasks.restore();
-  await assert.rejects(tasks.start(input), /Choose a model/);
-  storage.session.values.ainsepModel = model;
+  await assert.rejects(tasks.start(input), /Choose a saved API key/);
+  saved.config = { id: 'key-1', ...model };
   storage.session.set.mock.mockImplementationOnce(async () => {
     throw new Error('Storage full');
   });
@@ -203,17 +212,42 @@ test('missing model or a failed task checkpoint never dispatches model work', as
 });
 
 test('a model change during suspension fails the old task without sending its history to the new endpoint', async (t) => {
-  const { open, storage } = fixture(t);
+  const { open, saved } = fixture(t);
   const original = open(() => new Promise(() => {}));
   await original.tasks.restore();
   await original.tasks.start(input);
-  storage.session.values.ainsepModel = { ...model, endpoint: 'https://another.test/model' };
+  saved.config = { ...saved.config, endpoint: 'https://another.test/model' };
   const fetch = t.mock.fn(async () => reply('Unexpected'));
   const resumed = open(fetch);
   await resumed.tasks.restore();
   await setImmediate();
   assert.equal(fetch.mock.callCount(), 0);
   assert.equal((await resumed.history.list())[0].result, 'The model settings changed. Start a new task.');
+});
+
+test('a task uses the picked key, and another model starts without the earlier provider history', async (t) => {
+  const { open, saved, modelKeys } = fixture(t);
+  const sent = [];
+  const { tasks } = open(async (_url, { body }) => {
+    sent.push(JSON.parse(body).messages.map(({ content }) => content));
+    return reply('Answer');
+  });
+  await tasks.restore();
+  const ask = async (prompt, keyId) => {
+    await tasks.start({ ...input, prompt, keyId });
+    await setImmediate();
+  };
+  await ask('First', 'key-1');
+  await ask('Second');
+  saved.config = { ...saved.config, id: 'key-2', model: 'other' };
+  await ask('Third', 'key-2');
+  assert.deepEqual(
+    modelKeys.resolve.mock.calls.map(({ arguments: [id] }) => id),
+    ['key-1', 'key-1', undefined, 'key-1', 'key-2', 'key-2'],
+  );
+  assert.ok(sent[1].includes('First'));
+  assert.deepEqual(sent[2].slice(1), ['Third']);
+  assert.equal(tasks.state(7).messages.length, 6, 'the visible transcript keeps every message');
 });
 
 test('restoration reconciles a terminal history write and retries unfinished finalization', async (t) => {
@@ -259,20 +293,19 @@ test('restoration shows a finished transcript without starting a new run', async
 });
 
 test('Stop during startup cancels the reserved task before dispatch and alarms do not pick it up early', async (t) => {
-  const { open, storage } = fixture(t);
-  const original = storage.session.get;
+  const { open, saved, modelKeys } = fixture(t);
   const config = Promise.withResolvers();
   const fetch = t.mock.fn(async () => reply('Not expected'));
   const { tasks, history } = open(fetch);
   await tasks.restore();
-  storage.session.get = (key) => (key === 'ainsepModel' ? config.promise : original(key));
+  modelKeys.resolve.mock.mockImplementationOnce(() => config.promise);
   const begun = tasks.start(input);
   await assert.rejects(tasks.start(input), /already has a running task/);
   assert.equal(tasks.owner(7), input.owner);
   assert.equal(tasks.hasOwner(input.owner), true);
   await tasks.onAlarm(alarm);
   tasks.stop();
-  config.resolve({ ainsepModel: model });
+  config.resolve(saved.config);
   await begun;
   await setImmediate();
   assert.equal((await history.list())[0].outcome, 'stopped');

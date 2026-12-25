@@ -52,12 +52,11 @@ function saveCursor({ persist, history }, run) {
 }
 
 async function execute(context, chat, signal) {
-  const { session, capabilities, controller, fetcher } = context;
+  const { modelKeys, capabilities, controller, fetcher } = context;
   const { run } = chat;
   try {
-    const { ainsepModel: config } = await session.get('ainsepModel');
-    if (!config || modelIdentity(config) !== run.model)
-      throw new Error('The model settings changed. Start a new task.');
+    const config = await modelKeys.resolve(run.keyId);
+    if (modelIdentity(config) !== run.model) throw new Error('The model settings changed. Start a new task.');
     chat.history = await runAssistant(
       { capabilities },
       {
@@ -197,12 +196,20 @@ function taskAlarm(alarms, windows) {
     : alarms.clear(alarmName);
 }
 
-async function startTask({ windows, history, session, alarms, persist, launch }, { windowId, owner, prompt }) {
-  const { ainsepModel: config } = await session.get('ainsepModel');
-  if (!config) throw new Error('Choose a model before sending a message.');
+// Each provider writes history in its own shape, so another model starts from the prompt alone.
+function adoptModel(chat, config) {
+  const model = modelIdentity(config);
+  if (chat.model !== model) chat.history = [];
+  chat.model = model;
+  return model;
+}
+
+async function startTask({ windows, history, modelKeys, alarms, persist, launch }, { windowId, owner, prompt, keyId }) {
+  const config = await modelKeys.resolve(keyId);
   const chat = windows.get(windowId) ?? blankChat();
   const original = { ...chat, messages: [...chat.messages] };
-  const run = { owner, prompt, firstReply: chat.messages.length + 1, model: modelIdentity(config), steps: [] };
+  const firstReply = chat.messages.length + 1;
+  const run = { owner, prompt, firstReply, keyId: config.id, model: adoptModel(chat, config), steps: [] };
   chat.run = run;
   windows.set(windowId, chat);
   try {
@@ -224,13 +231,16 @@ function currentChat(windows, windowId) {
   return { messages: chat.messages, running: isRunning(chat), tool: chat.run?.tool };
 }
 
-function startTaskOnce({ windows, starting, launch, onIdle, history, session, alarms, persist }, input) {
+function startTaskOnce({ windows, starting, launch, onIdle, history, modelKeys, alarms, persist }, input) {
   const { windowId, owner } = input;
   if (starting.has(windowId) || windows.get(windowId)?.run)
     return Promise.reject(new Error('This sidebar already has a running task.'));
   const abort = new AbortController();
   // Reserve the owner before the first storage read so closing the panel cannot disconnect a starting run.
-  const work = startTask({ windows, history, session, alarms, persist, launch: (chat) => launch(chat, abort) }, input);
+  const work = startTask(
+    { windows, history, modelKeys, alarms, persist, launch: (chat) => launch(chat, abort) },
+    input,
+  );
   starting.set(windowId, { abort, owner, work });
   return work.finally(() => {
     starting.delete(windowId);
@@ -282,12 +292,12 @@ function hydration(load, services) {
 }
 
 export function createSidebarTasks({ storage: { session }, alarms, capabilities }, options) {
-  const { controller, history, notify, onIdle, fetcher } = options;
+  const { controller, history, notify, onIdle, fetcher, modelKeys } = options;
   const { windows, persist, load, append, finish, remove } = makeStore(session, controller, notify);
   const active = new Map();
   const starting = new Map();
   const services = { history, controller };
-  const context = { session, capabilities, controller, persist, fetcher, history, finish, notify };
+  const context = { modelKeys, capabilities, controller, persist, fetcher, history, finish, notify };
   const launch = (chat, abort) => runInBackground({ context, active, history, onIdle }, chat, abort);
   const resume = () => {
     for (const [windowId, chat] of windows) if (!starting.has(windowId) && chat.run) launch(chat);
@@ -306,7 +316,7 @@ export function createSidebarTasks({ storage: { session }, alarms, capabilities 
       await ready();
       return append(windowId, entry);
     },
-    start: (input) => startTaskOnce({ ...state, history, session, alarms, persist, launch, onIdle }, input),
+    start: (input) => startTaskOnce({ ...state, history, modelKeys, alarms, persist, launch, onIdle }, input),
     clear: (windowId) => clearTask({ ...state, active, remove }, windowId),
     stop: () => {
       for (const { abort } of [...starting.values(), ...active.values()]) abort.abort();

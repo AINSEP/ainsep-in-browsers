@@ -27,7 +27,7 @@ async function temporaryDirectory(t) {
   return directory;
 }
 
-async function fixture(t, { open, output = new PassThrough() } = {}) {
+async function fixture(t, { open, output = new PassThrough(), keychain } = {}) {
   const socket = join(await temporaryDirectory(t), 'bridge.sock');
   await writeFile(socket, '');
   const input = new PassThrough();
@@ -55,6 +55,7 @@ async function fixture(t, { open, output = new PassThrough() } = {}) {
     },
     clearTimeout: (run) => timers.delete(run),
     open,
+    keychain,
   });
   const server = created.mock.calls[0].result;
   const closed = new Promise((resolve) => server.once('close', resolve));
@@ -573,4 +574,16 @@ test('a failed socket write has no forwarding acknowledgement', async (t) => {
     messages.some(({ type }) => type === 'result-forwarded'),
     false,
   );
+});
+
+test('key storage requests from the extension get the keychain reply', async (t) => {
+  const reply = { type: 'secret-result', id: '1', ok: true };
+  const keychain = { available: true, handle: t.mock.fn(async () => reply) };
+  const { native, messages } = await fixture(t, { keychain });
+  const request = { type: 'secret', id: '1', op: 'delete', key: 'entry-1' };
+  native(request);
+  await setImmediate();
+  assert.deepEqual(keychain.handle.mock.calls[0].arguments, [request]);
+  assert.equal(messages[0].keychain, true);
+  assert.deepEqual(messages.at(-1), reply);
 });

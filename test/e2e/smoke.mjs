@@ -411,13 +411,10 @@ try {
   const tabId = state.active.id;
   assert.equal((await request('call', { name: 'browser_snapshot', args: { tabId } })).error, 'This tab is not shared with your session.');
   assert.equal((await request('share', { tabId, origin: web, transfer: true })).error, undefined);
-  // Keep the mock provider and background task under test without re-enabling Chat.
-  const sidebarWindowId = await panel(`(async () => {
-    await chrome.storage.session.set({
-      ainsepModel: { provider: 'openai', endpoint: ${JSON.stringify(web + '/mock/chat/completions')}, model: 'fixture', key: '' },
-    });
-    return (await chrome.windows.getCurrent()).id;
-  })()`);
+  assert.equal((await request('key-save', {
+    name: 'Fixture', provider: 'openai', endpoint: web + '/mock/chat/completions', model: 'fixture', key: '',
+  })).error, undefined);
+  const sidebarWindowId = await panel('chrome.windows.getCurrent().then(({ id }) => id)');
   assert.equal((await request('start-chat', {
     windowId: sidebarWindowId, prompt: 'Which tab is shared?',
   })).error, undefined);
