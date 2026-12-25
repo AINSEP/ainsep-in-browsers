@@ -14,7 +14,7 @@ export const dismissOverlays = {
       assert.equal(receipt.choice, 'decline');
       assert.deepEqual(
         receipt.steps.map(({ label }) => label),
-        ['Manage preferences', 'Analytics', 'Save preferences'],
+        ['Manage preferences', 'Analytics', 'Social media', 'Save preferences'],
       );
       assert.equal(await page.evaluate('consent'), 'essential');
     });
@@ -24,7 +24,7 @@ export const dismissOverlays = {
     const snapshot = await mcp.call('browser_snapshot', { tabId });
     const frame = snapshot.frames.find(({ frameId }) => frameId !== 0);
     assert.ok(frame);
-    const child = await mcp.call(name, { tabId, frameId: frame.frameId, kind: 'cookies' });
+    const child = await mcp.call(name, { tabId });
     assert.equal(child.verified, true, JSON.stringify(child));
     assert.equal(child.steps[0].label, 'Tout refuser');
   },

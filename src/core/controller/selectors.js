@@ -13,28 +13,36 @@ function uniqueMatch(matches, unread) {
   return matches[0];
 }
 
-async function selectInFrame(browser, tabId, { target, selector, matchRef }) {
+async function selectInFrame(browser, tabId, { target, selector, matchRef, documentFirst }) {
   const { documentId, origin, site, frameId } = target;
   if (!(await browser.hasAccess(new URL(site)))) throw new Error('Access to the selector document changed. Try again.');
-  const result = await browser.runInPage(tabId, documentId, { kind: 'select-elements', selector, matchRef, origin });
+  const result = await browser.runInPage(tabId, documentId, {
+    kind: 'select-elements',
+    selector,
+    matchRef,
+    origin,
+    ...(documentFirst && { documentFirst }),
+  });
   if (result.invalid) throw new Error('Invalid CSS selector.');
   return result.matches.map((match) => ({ ...match, frameId, target }));
 }
 
-async function searchTargets({ browser, newId }, main, { selector, targets }) {
+async function searchTargets({ browser, newId }, main, { selector, targets, documentFirst }) {
   // Each document keeps its own node registry. A fresh prefix avoids replacing existing refs.
   const matches = await Promise.all(
-    targets.map((target) => selectInFrame(browser, main.tabId, { target, selector, matchRef: `${newId()}:1` })),
+    targets.map((target) =>
+      selectInFrame(browser, main.tabId, { target, selector, documentFirst, matchRef: `${newId()}:1` }),
+    ),
   );
   return matches.flat();
 }
 
 // Embedded frames load, stall and close on their own, so one of them must not fail the search of the others.
-async function searchEmbedded({ browser, newId, setTimer, clearTimer }, main, { selector, targets }) {
+async function searchEmbedded({ browser, newId, setTimer, clearTimer }, main, { selector, targets, documentFirst }) {
   const settled = await Promise.allSettled(
     targets.map((target) =>
       withBrowserDeadline(
-        selectInFrame(browser, main.tabId, { target, selector, matchRef: `${newId()}:1` }),
+        selectInFrame(browser, main.tabId, { target, selector, documentFirst, matchRef: `${newId()}:1` }),
         'The frame did not answer.',
         { setTimeout: setTimer, clearTimeout: clearTimer },
       ),
@@ -57,7 +65,11 @@ export async function resolveSelector(context, owner, { name, input: { tabId, se
   const first = ({ embedded }) => frameId !== undefined || !embedded;
   const compared = (targets) => JSON.stringify(targets.filter((target) => find || first(target)));
   const targets = await permitted();
-  const matches = await searchTargets(context, main, { selector, targets: targets.filter(first) });
+  const matches = await searchTargets(context, main, {
+    selector,
+    targets: targets.filter(first),
+    documentFirst: !find,
+  });
   const current = await permitted();
   await main.check();
   signal?.throwIfAborted();
@@ -68,6 +80,7 @@ export async function resolveSelector(context, owner, { name, input: { tabId, se
   if (find || !matches.length) {
     const embedded = await searchEmbedded(context, main, {
       selector,
+      documentFirst: !find,
       targets: current.filter((target) => !first(target)),
     });
     matches.push(...embedded.matches);

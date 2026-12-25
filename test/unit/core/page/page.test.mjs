@@ -1722,3 +1722,133 @@ test('text extraction stops scanning when its field has filled', (t) => {
   assert.ok(result.omitted.includes('report'), JSON.stringify(result));
   assert.doesNotMatch(result.fields.report, /Report 15/u);
 });
+
+test('closed labels classify sensitive fields for refs, style reads and typed actions', (t) => {
+  const { get, run, closedRoots } = domPage(
+    t,
+    '<label for="field"><span id="label-host"></span></label><input id="field" value="private-code">',
+  );
+  const host = get('label-host');
+  const root = host.attachShadow({ mode: 'closed' });
+  root.textContent = 'Security code';
+  closedRoots.set(host, root);
+  const [{ ref }] = run('select-elements', { selector: '#field', matchRef: 'field:1' }).matches;
+  const read = run('read-ref', { ref, styles: ['color'] });
+  assert.equal(read.element.manual, true);
+  assert.equal(read.styles, undefined);
+  assert.equal(run('read-ref', { ref }).value, undefined);
+  assert.match(run('inspect', { ref, action: 'type' }).error, /manually|sensitive/iu);
+});
+
+test('actions prefer a document selector and rediscover it in a closed root when absent', (t) => {
+  const { get, run, document, closedRoots } = domPage(
+    t,
+    '<button id="submit">Light button</button><div id="host"></div><span id="cover">Cover</span>',
+  );
+  const host = get('host');
+  const root = host.attachShadow({ mode: 'closed' });
+  root.innerHTML = '<button id="submit">Closed button</button>';
+  closedRoots.set(host, root);
+  const shared = { selector: '#submit', matchRef: 'submit:1' };
+  assert.deepEqual(
+    run('select-elements', shared).matches.map(({ label }) => label),
+    ['Light button', 'Closed button'],
+  );
+  const select = () => run('select-elements', { ...shared, documentFirst: true }).matches[0];
+  assert.equal(select().label, 'Light button');
+  get('submit').remove();
+  const button = root.querySelector('button');
+  const { ref } = select();
+  assert.equal(select().label, 'Closed button');
+  let covered = false;
+  document.elementFromPoint = () => (covered ? get('cover') : host);
+  root.elementFromPoint = () => button;
+  const act = actionsFor(run, ref);
+  let clicks = 0;
+  button.onclick = () => clicks++;
+  assert.equal(act('click').dispatched, true);
+  covered = true;
+  assert.match(act('click').error, /covered|view/u);
+  assert.equal(clicks, 1);
+});
+
+test('composed Markdown and embedded content mask text joined across inline formats', (t) => {
+  const { run } = domPage(
+    t,
+    '<main><p>Code <span>41111111</span><em>11111111</em>, another <b>42424242</b><code>42424242</code></p></main>',
+  );
+  for (const embedded of [false, true]) {
+    const reply = run('read-content', { embedded });
+    const text = reply.tokens.filter((token) => typeof token === 'string').join('');
+    assert.equal(text, 'Code [masked], another [masked]');
+    assert.doesNotMatch(JSON.stringify(reply.tokens), /41111111|42424242|11111111/u);
+  }
+});
+
+test('composed plain text keeps explicit line breaks, collapsed whitespace and code indentation', (t) => {
+  const { run } = domPage(
+    t,
+    '<main><div>One     <span> two</span><br><br>  Three</div><pre>  boxed\n    code  </pre></main>',
+  );
+  assert.equal(run('read-text').text, 'One two\n\nThree\n  boxed\n    code  ');
+  const content = run('read-content').tokens.find((token) => token.tag === 'pre');
+  assert.equal(content.text, '  boxed\n    code  ');
+});
+
+test('declining preferences cannot save while an unknown or disabled optional switch is on', (t) => {
+  const { get, run } = domPage(
+    t,
+    `<section role="dialog" data-consent>
+    <label>Analytics <input type="checkbox"></label>
+    <label>Social media <input type="checkbox" checked id="social"></label>
+    <label>Strictly necessary cookies <input type="checkbox" checked></label>
+    <button>Save preferences</button></section>`,
+  );
+  const scan = () =>
+    run('dismiss-scan', {
+      dismissKind: 'cookies',
+      choice: 'decline',
+      preferences: true,
+      phrases: dismissPhrases,
+      matchRef: 'pref:1',
+      overlayRef: 'pref:2',
+    });
+  assert.equal(scan().control.label, 'Social media');
+  assert.deepEqual(scan().leftOn, ['Social media']);
+  get('social').disabled = true;
+  assert.equal(scan().control, undefined);
+  assert.deepEqual(scan().leftOn, ['Social media']);
+  get('social').checked = false;
+  assert.equal(scan().control.type, 'save');
+});
+
+test('Enter rejects mutations after verified append and rich-editor input', async (t) => {
+  const { document, get, snapshot, run } = domPage(
+    t,
+    '<input id="append" value="Before " aria-label="Append"><div id="editor" contenteditable="true" tabindex="0" role="textbox" aria-label="Editor"></div>',
+  );
+  globals(t, { StaticRange: window.StaticRange });
+  const editor = get('editor');
+  const append = get('append');
+  Object.defineProperty(editor, 'isContentEditable', { value: true });
+  document.execCommand = (_command, _ui, value) => {
+    editor.textContent = value;
+    return true;
+  };
+  const refs = Object.fromEntries(snapshot().elements.map(({ ref, label }) => [label, ref]));
+  for (const [name, element, options] of [
+    ['Append', append, { append: true }],
+    ['Editor', editor, {}],
+  ]) {
+    document.elementFromPoint = () => element;
+    const ref = refs[name];
+    const enterToken = 'proof-' + name;
+    const type = actionsFor(run, ref);
+    assert.equal((await type('type', { text: 'typed', enterToken, ...options })).verified, true);
+    assert.equal(run('typed-enter-check', { ref, enterToken }).native, true);
+    if (element === editor) element.innerHTML = '<b>typed</b>';
+    else element.value += 'changed';
+    assert.match(run('typed-enter-page', { ref, enterToken }).error, /typed value changed/u);
+    assert.deepEqual(run('typed-enter-clear', { enterToken }), { cleared: true });
+  }
+});

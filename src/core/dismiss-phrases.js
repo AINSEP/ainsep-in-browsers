@@ -147,9 +147,29 @@ const localized = {
 
 const kinds = ['cookie', 'reject', 'decline', 'necessary', 'manage', 'save', 'accept', 'close', 'optional'];
 
-export const dismissPhrases = Object.fromEntries(
-  kinds.map((kind, index) => [
-    kind,
-    [...new Set(Object.values(localized).flatMap((phrases) => phrases[index].split('|')))],
-  ]),
-);
+// Category captions that indicate an always-on consent preference.
+const necessaryCategories = {
+  en: 'necessary|essential|strictly necessary|necessary cookies|strictly necessary cookies|essential cookies|always active',
+  es: 'necesarias|esenciales|estrictamente necesarias|cookies necesarias|siempre activas',
+  'pt-BR': 'necessários|essenciais|estritamente necessários|cookies necessários|sempre ativos',
+  fr: 'nécessaires|essentiels|strictement nécessaires|cookies nécessaires|toujours actifs',
+  de: 'notwendig|essenziell|unbedingt erforderlich|notwendige cookies|immer aktiv',
+  ja: '必須|必須クッキー|必要なクッキー|常に有効',
+  ko: '필수|필수 쿠키|항상 활성',
+  'zh-Hans': '必要|必要的 cookie|必要 cookie|始终启用',
+  'zh-Hant': '必要|必要的 cookie|必要 cookie|一律啟用',
+  vi: 'cần thiết|cookie cần thiết|luôn hoạt động',
+  th: 'จำเป็น|คุกกี้ที่จำเป็น|เปิดใช้งานเสมอ',
+  hi: 'आवश्यक|ज़रूरी|आवश्यक कुकी|हमेशा सक्रिय',
+  sw: 'muhimu|lazima|vidakuzi muhimu|huwa hai',
+};
+
+export const dismissPhrases = {
+  ...Object.fromEntries(
+    kinds.map((kind, index) => [
+      kind,
+      [...new Set(Object.values(localized).flatMap((phrases) => phrases[index].split('|')))],
+    ]),
+  ),
+  requiredCategory: [...new Set(Object.values(necessaryCategories).flatMap((phrases) => phrases.split('|')))],
+};

@@ -53,6 +53,16 @@ async function run(session) {
     'open clicked',
     'The open shadow button did not receive the click.',
   );
+  await verifyClosedClicks(session, { tabId, page, ref: closed });
+}
+
+async function verifyClosedClicks({ mcp }, { tabId, page, ref }) {
+  for (const modifiers of [undefined, ['shift']]) {
+    await page.evaluate("void (document.querySelector('#shadow-result').textContent = 'Waiting')");
+    const clicked = await mcp.call('browser_click', { tabId, ref, ...(modifiers && { modifiers }) });
+    assert.equal(clicked.dispatched, true, JSON.stringify(clicked));
+    assert.equal(await page.evaluate("document.querySelector('#shadow-result').textContent"), 'closed clicked');
+  }
 }
 
 async function closedReads(mcp, { tabId, closed, frame }) {

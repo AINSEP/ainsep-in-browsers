@@ -24,6 +24,7 @@ async function typing(t, options = {}) {
       if (error) throw error;
       return { native: canUseNative, role: 'textbox' };
     }
+    if (operation.kind === 'typed-enter-clear') return { cleared: true };
     if (operation.kind === 'typed-enter-page') {
       if (options.pageEnter) return options.pageEnter();
       return { dispatched: true, trusted: false, canceled: true };
@@ -101,7 +102,8 @@ test('a cancelled call after typing and an unverified type do not press Enter', 
   const { call, keyboard } = await typing(t, { verified: false });
   const unverified = await call('browser_type', { ref, text: 'note', enter: true });
   assert.equal(unverified.verified, false);
-  assert.equal(unverified.enter, undefined);
+  assert.equal(unverified.enter.dispatched, false);
+  assert.equal(unverified.status, 'inspect_before_continuing');
   assert.equal(keyboard.mock.callCount(), 0);
 });
 
@@ -158,4 +160,17 @@ test('fallback Enter distinguishes transport loss, checked refusal and a dialog'
   assert.equal(result.enter.requiresDialog, true);
   assert.equal(result.enter.dispatched, 'queued');
   assert.equal(close.mock.callCount(), 2);
+});
+
+test('a batch stops at an unverified type-and-Enter before any later step runs', async (t) => {
+  const { controller, probes } = await typing(t, { verified: false });
+  const steps = [
+    { name: 'browser_type', arguments: { tabId, ref, text: 'first', enter: true } },
+    { name: 'browser_type', arguments: { tabId, ref, text: 'must not run' } },
+  ];
+  const result = await controller.call('owner', 'browser_batch', { args: { steps } });
+  assert.equal(result.complete, false);
+  assert.equal(result.entries.length, 1);
+  assert.equal(result.entries[0].result.enter.dispatched, false);
+  assert.equal(probes.filter(({ kind }) => kind === 'act').length, 1);
 });

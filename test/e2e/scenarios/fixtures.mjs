@@ -63,6 +63,7 @@ const dismissFixture = `<title>Dismiss fixture</title>
     <p>Choose cookies</p><button id="accept">Accept all</button>
     <button id="manage">Manage preferences</button>
   </section>
+  <header role="dialog" id="no-controls"><p>Notice without a button</p></header>
   <section role="dialog" id="newsletter"><p>Newsletter cover</p><button id="close">No thanks</button></section>
   <iframe title="Consent frame" src="/dismiss-child"></iframe>
   <script>
@@ -75,10 +76,12 @@ const dismissFixture = `<title>Dismiss fixture</title>
       preferences.setAttribute('role', 'dialog');
       preferences.setAttribute('data-consent', '');
       preferences.innerHTML = '<p>Cookie settings</p><label>Analytics <input type="checkbox" checked></label>' +
+        '<label>Social media <input type="checkbox" checked></label><label>Strictly necessary cookies <input type="checkbox" checked></label>' +
         '<button>Save preferences</button>';
       banner.replaceWith(preferences);
       preferences.querySelector('button').onclick = () => {
-        consent = preferences.querySelector('input').checked ? 'tracking' : 'essential';
+        const [analytics, social, necessary] = preferences.querySelectorAll('input');
+        consent = analytics.checked || social.checked || !necessary.checked ? 'wrong-preferences' : 'essential';
         preferences.remove();
       };
     };
@@ -750,6 +753,10 @@ const pages = new Map([
   ['/hold', hold],
   ['/mouse-buttons', mouseButtons],
   ['/dismiss', dismissFixture],
+  [
+    '/rendered-page-text',
+    '<title>Rendered text</title><main><div>One      <span>two</span><br><br>Three</div><p>Paragraph</p><pre>  first\n    second  </pre></main>',
+  ],
   [
     '/visual-diff',
     `<title>Screenshot differences</title>

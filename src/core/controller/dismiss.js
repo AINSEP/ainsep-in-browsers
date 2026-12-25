@@ -62,19 +62,32 @@ async function performDismissal(context, owner, state) {
   let preferences = false;
   while (outcome.control) {
     const { control, overlay } = outcome;
-    const { label, type } = control;
-    const selection = `${type}:${label}`;
+    const { ref, label, type } = control;
+    const selection = type === 'optional' ? ref : `${type}:${label}`;
     if (seen.has(selection)) break;
     seen.add(selection);
     if (!(await dismissControl(context, owner, { state, control }))) break;
     if (!['manage', 'optional'].includes(type)) {
       const dismissed = await verifyDismissal(context, state, overlay);
-      return dismissalReceipt(state, { ...base, dismissed, verified: dismissed });
+      const unresolved =
+        !dismissed && type === 'save'
+          ? await scanDismissal(context, { ...state, kind, choice }, { preferences })
+          : outcome;
+      return dismissalReceipt(state, {
+        ...base,
+        dismissed,
+        verified: dismissed,
+        ...(!dismissed && remainingChoices(unresolved)),
+      });
     }
     preferences ||= type === 'manage';
     outcome = await scanDismissal(context, { ...state, kind, choice }, { preferences });
   }
-  return dismissalReceipt(state, { ...base, dismissed: false, verified: false });
+  return dismissalReceipt(state, { ...base, dismissed: false, verified: false, ...remainingChoices(outcome) });
+}
+
+function remainingChoices({ leftOn }) {
+  return leftOn?.length ? { leftOn } : {};
 }
 
 async function verifyDismissal({ browser }, { main, target, signal }, ref) {
@@ -89,11 +102,14 @@ export async function dismiss(context, owner, { input, signal }) {
   const { main, targets } = await dismissalTargets(context, owner, input);
   const { kind = 'auto', choice, ref } = input;
   const steps = [];
+  let unresolved;
   for (const target of targets) {
     target.scope ??= await frameScope(context, owner, { tabId: main.tabId, target: target.entry, preparedScope: main });
     const state = { main, target, kind, choice, signal, steps };
     const initial = await scanDismissal(context, state, { ref });
-    if (initial.found) return performDismissal(context, owner, { ...state, initial });
+    if (initial.control) return performDismissal(context, owner, { ...state, initial });
+    if (initial.found) unresolved ??= { ...state, initial };
   }
+  if (unresolved) return performDismissal(context, owner, unresolved);
   return dismissalReceipt({ main, steps }, { found: false, dismissed: false, verified: false });
 }

@@ -32,6 +32,12 @@ async function run(session) {
     assert.equal(result.untrustedPageContent, true);
   });
 
+  await open('/rendered-page-text');
+  const expectedText = await page.evaluate("document.querySelector('main').innerText");
+  const plain = await mcp.call('browser_page_text', { tabId });
+  assert.equal(plain.text, expectedText);
+  assert.match(plain.text, /\n  first\n    second/u);
+
   // A page with little more than a heading and a link has no main part and no frames.
   await open('/sparse');
   const { text, source } = await mcp.call('browser_page_text', reading.args);

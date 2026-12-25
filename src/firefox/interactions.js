@@ -172,6 +172,7 @@ async function pointer(
     checkMotion,
     dialogOpening,
     modifiers,
+    targetRef,
   },
 ) {
   if (gesture !== undefined && (end || !gestures.has(gesture))) {
@@ -188,6 +189,7 @@ async function pointer(
     point,
     end: destination,
     ...(modifiers && { modifiers }),
+    ...(targetRef && { targetRef }),
     beforeFrame: await pinFrames(api, tabId, guard),
   };
   const opening = dialogOpening?.();
@@ -298,10 +300,10 @@ async function sendKeys(api, { tabId, presses, opening, beforeFrame }) {
   return dispatch(opening, async () => receipt(await runSynthetic(api, tabId, operation), 'keyboard'));
 }
 
-async function enterTarget(api, { tabId, documentId, ref, signal, verify }) {
+async function enterTarget(api, { tabId, documentId, ref, enterToken, signal, verify }) {
   const target = { tabId, documentIds: [documentId] };
   const presses = parseKeys('Enter').map(syntheticPress);
-  const operation = { kind: 'keys', ref, presses };
+  const operation = { kind: 'keys', ref, presses, ...(enterToken && { enterToken }) };
   await verify();
   signal.throwIfAborted();
   try {

@@ -186,13 +186,13 @@ export function operateOnDocument(operation) {
     return labelDetails(el, { allowHidden, maxChars }).text;
   }
 
-  function labelDetails(el, { allowHidden = false, omitAriaHidden = false, read = false, maxChars = labelScanChars }) {
+  function labelDetails(el, { allowHidden = false, omitAriaHidden = false, read = false, closed = read, maxChars = labelScanChars }) {
     let value = '';
     let visited = 0;
     let cut = false;
     // Leave room for whitespace and masking before normalizing the requested label.
     const textSample = maxChars + 80;
-    const nodes = readableNodes(el, read);
+    const nodes = readableNodes(el, closed);
     for (const node of nodes) {
       // This work bound also applies to repeated form and sensitivity checks.
       if (++visited > 500 || value.length >= maxChars) {
@@ -223,7 +223,8 @@ export function operateOnDocument(operation) {
   // Detect secret-bearing controls so agent reads and actions route them to manual handling.
   function sensitive(el) {
     return basicSensitive(el) || [...labelReferences(el), ...Array.from(el.labels ?? [])]
-      .some((reference) => sensitiveName(el, labelText(reference, true)));
+      // Follow the composed label without calling the sensitive-content filter from inside itself.
+      .some((reference) => sensitiveName(el, labelDetails(reference, { allowHidden: true, closed: true }).text));
   }
 
   function role(el) {
@@ -251,6 +252,13 @@ export function operateOnDocument(operation) {
 
   function fallbackLabel(el) {
     return el.getAttribute('alt') || el.getAttribute('title') || el.getAttribute('placeholder');
+  }
+
+  function syntheticTargetDescription(el) {
+    const submits = el.matches('button, input') && ['submit', 'image'].includes(el.type);
+    const manual = sensitive(el) || (submits && credentialForm(el.form ?? el.closest('form')));
+    // Keep a bounded, already-masked tool receipt and never copy editable control contents.
+    return { tag: el.localName, label: manual ? 'Sensitive field' : label(el, 80, true) };
   }
 
   function labelContent(el, read) {
@@ -612,11 +620,18 @@ export function operateOnDocument(operation) {
     return shadowHit(doc, { x, y });
   }
 
-  function shadowHit(doc, { x, y }, closed = false) {
+  function targetRoot(host, target) {
+    // Only the target’s own closed roots can participate in hit testing. A different closed host still covers it.
+    for (let root = target?.getRootNode?.(); root?.host; root = root.host.getRootNode()) {
+      if (root.host === host) return root;
+    }
+  }
+
+  function shadowHit(doc, { x, y }, target) {
     let hit = doc.elementFromPoint(x, y);
     // Cap descent for pathological nesting, as with ordinary open-root hit checks.
     for (let depth = 0; hit && depth < 80; depth++) {
-      const root = closed ? elementShadow(hit) : hit.shadowRoot;
+      const root = targetRoot(hit, target) ?? hit.shadowRoot;
       const nested = root?.elementFromPoint?.(x, y);
       if (!nested || hit === nested || !containsComposed(hit, nested)) break;
       hit = nested;
@@ -725,7 +740,7 @@ export function operateOnDocument(operation) {
 
   function hitAtPoint(target, owner, { x, y, native, labels }) {
     if (nativeViewportUnsupported(owner, native)) return null;
-    const hit = shadowHit(owner.document, { x, y }, operation.dismissal === true);
+    const hit = shadowHit(owner.document, { x, y }, target);
     if (!hit) return null;
     // Another control inside the label is the closest control there, so only the label's own area counts.
     return containsComposed(target, hit) || labels.includes(closestComposed(hit, pointerControls)) ? hit : null;
@@ -999,7 +1014,8 @@ export function operateOnDocument(operation) {
   function selectElements() {
     let elements;
     try {
-      elements = composedMatches(document, operation.selector);
+      const local = operation.documentFirst ? [...document.querySelectorAll(operation.selector)] : [];
+      elements = local.length ? local : composedMatches(document, operation.selector);
     } catch {
       // Return a stable error without echoing selectors that can contain form values.
       return { invalid: true };
@@ -1702,7 +1718,7 @@ export function operateOnDocument(operation) {
 
   const consentMarker = '[data-consent], [data-cookie-banner], [id*=cookie-banner i], [id*=consent i], [class*=cookie-banner i]';
   const dismissModal = 'dialog[open], [role=dialog], [role=alertdialog], [aria-modal=true]';
-  const dismissControl = 'button, a[href], [role=button], input[type=button], input[type=submit], [role=switch], input[type=checkbox]';
+  const dismissControl = 'button, a[href], [role=button], input[type=button], input[type=submit], [role=switch], [role=checkbox], input[type=checkbox]';
 
   function isOverlay(el) {
     if (!visible(el) || el === documentRoot) return false;
@@ -1734,7 +1750,7 @@ export function operateOnDocument(operation) {
     const kind = overlayKind(node);
     if (operation.dismissKind !== 'auto' && operation.dismissKind !== kind) return;
     const choice = operation.choice ?? (kind === 'cookies' ? 'decline' : 'close');
-    return { node, kind, choice, control: dismissTarget(node, { kind, choice, target }) };
+    return { node, kind, choice, ...dismissTarget(node, { kind, choice, target }) };
   }
 
   function preferredDismissal(found, candidate) {
@@ -1756,8 +1772,8 @@ export function operateOnDocument(operation) {
 
   function dismissalScanReceipt(found) {
     if (!found) return { found: false };
-    const { node, control, kind, choice } = found;
-    return { found: true, kind, choice, overlay: stableRef(node, operation.overlayRef), control: control && dismissRef(control) };
+    const { node, control, kind, choice, leftOn } = found;
+    return { found: true, kind, choice, overlay: stableRef(node, operation.overlayRef), control: control && dismissRef(control), ...(leftOn?.length && { leftOn }) };
   }
 
   function dismissalGone() {
@@ -1765,27 +1781,27 @@ export function operateOnDocument(operation) {
     return { gone: !overlay || !isOverlay(overlay) };
   }
 
-  function dismissalOptions({ kind, choice, preferences }) {
+  function dismissalOptions({ kind, choice }) {
     if (choice === 'accept') return ['accept'];
     if (choice === 'close' || kind === 'overlay') return ['close'];
-    if (preferences) return ['reject', 'decline', 'necessary', 'optional', 'save'];
     return ['reject', 'decline', 'necessary', 'manage'];
   }
 
   function dismissTarget(overlay, { kind, choice, target }) {
-    const preferences = operation.preferences;
-    const options = dismissalOptions({ kind, choice, preferences });
-    const controls = Array.from(readableNodes(overlay)).filter((node) => node.nodeType === 1
-      && node.matches(dismissControl) && visible(node) && !actionError(actionTarget(node)));
-    const preferred = target?.matches(dismissControl) ? controls.filter((node) => node === target) : controls;
-    const actions = preferred.map(dismissControlState);
-    const matched = chooseDismissal(actions, options);
-    if (matched) return matched;
-    if (kind === 'overlay' && choice === 'close') {
-      const focused = deepActiveElement();
-      if (focused && containsComposed(overlay, focused) && !actionError(actionTarget(focused))) {
-        return { node: focused, type: 'escape', caption: 'Escape' };
-      }
+    const controls = Array.from(readableNodes(overlay)).filter((node) =>
+      node.nodeType === 1 && node.matches(dismissControl) && visible(node));
+    const actions = controls.map(dismissControlState);
+    const preferred = target?.matches(dismissControl) ? actions.filter(({ node }) => node === target) : actions;
+    if (kind === 'cookies' && choice === 'decline') return declineChoice(actions, preferred);
+    const control = chooseDismissal(preferred, dismissalOptions({ kind, choice }));
+    return { control: control ?? overlayEscape(overlay, { kind, choice }) };
+  }
+
+  function overlayEscape(overlay, { kind, choice }) {
+    if (kind !== 'overlay' || choice !== 'close') return;
+    const focused = deepActiveElement();
+    if (focused && containsComposed(overlay, focused) && !actionError(actionTarget(focused))) {
+      return { node: focused, type: 'escape', caption: 'Escape' };
     }
   }
 
@@ -1793,14 +1809,28 @@ export function operateOnDocument(operation) {
     const caption = label(node, labelPreviewChars, true);
     const normalized = normalizedPhrase(caption);
     const type = Object.keys(operation.phrases).find((kind) =>
-      kind !== 'cookie' && operation.phrases[kind].includes(normalized));
-    return { node, type, caption, checked: controlChecked(node) };
+      !['cookie', 'requiredCategory'].includes(kind) && operation.phrases[kind].includes(normalized));
+    return {
+      node, type, caption, checked: controlChecked(node), usable: !actionError(actionTarget(node)),
+      necessary: operation.phrases.requiredCategory.includes(normalized),
+    };
+  }
+
+  function declineChoice(actions, preferred) {
+    const direct = chooseDismissal(preferred, ['reject', 'decline', 'necessary']);
+    if (direct) return { control: direct };
+    const preferences = operation.preferences || actions.some(({ type }) => type === 'save');
+    if (!preferences) return { control: chooseDismissal(preferred, ['manage']) };
+    const checked = actions.filter(({ checked, necessary }) => checked === true && !necessary);
+    const inspected = actions.some(({ checked, necessary }) => checked === false && !necessary);
+    if (!checked.length) return { control: inspected ? chooseDismissal(preferred, ['save']) : undefined };
+    const toggle = checked.find((item) => item.usable && preferred.includes(item));
+    return { control: toggle && { ...toggle, type: 'optional' }, leftOn: checked.map(({ caption }) => caption) };
   }
 
   function chooseDismissal(actions, options) {
     for (const type of options) {
-      if (type === 'save' && !actions.some(({ type, checked }) => type === 'optional' && checked === false)) continue;
-      const match = actions.find((item) => item.type === type && (type !== 'optional' || item.checked === true));
+      const match = actions.find((item) => item.type === type && item.usable);
       if (match) return match;
     }
   }
@@ -2764,10 +2794,30 @@ export function operateOnDocument(operation) {
     if (key === 'Enter' && textInput) return formSubmitError(el);
   }
 
+  function rememberTypedValue(el, expected) {
+    if (!operation.enterToken) return;
+    globalThis.__ainsepTypedValue = {
+      token: operation.enterToken,
+      matches: (target) => target === el && (target.isContentEditable ? target.innerHTML : target.value) === expected,
+    };
+  }
+
+  function typedValueMatches(el) {
+    if (!operation.enterToken) return true;
+    const entry = globalThis.__ainsepTypedValue;
+    return entry?.token === operation.enterToken && entry.matches(el);
+  }
+
+  function clearTypedValue() {
+    if (globalThis.__ainsepTypedValue?.token === operation.enterToken) delete globalThis.__ainsepTypedValue;
+    return { cleared: true };
+  }
+
   function typedEnterTarget() {
     const el = globalThis.__ainsepDocumentNodes?.get(operation.ref)?.el;
     if (!el || !visible(el)) return { error: 'The typed field was replaced or is no longer visible. Take a fresh snapshot.' };
     if (!writable(el) || !hasFocus(el)) return { error: 'The original field changed or lost focus after typing.' };
+    if (!typedValueMatches(el)) return { error: 'The typed value changed before Enter. Inspect the field before continuing.' };
     const info = actionTarget(el);
     const error = actionError(info) || formSubmitError(el);
     if (error) return { error };
@@ -2790,7 +2840,7 @@ export function operateOnDocument(operation) {
     });
     const down = el.dispatchEvent(key('keydown'));
     const allowed = down && el.isConnected && hasFocus(el) && el.dispatchEvent(key('keypress'));
-    if (allowed && el.isConnected && hasFocus(el) && !formSubmitError(el)) typedEnterDefault(el);
+    if (allowed && el.isConnected && hasFocus(el) && typedValueMatches(el) && !formSubmitError(el)) typedEnterDefault(el);
     if (el.isConnected && hasFocus(el)) el.dispatchEvent(key('keyup'));
     return { dispatched: true, trusted: false, canceled: !allowed };
   }
@@ -2913,6 +2963,7 @@ export function operateOnDocument(operation) {
     setNativeValue(el, text);
     el.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: operation.text }));
     const verified = el.value === text;
+    if (verified) rememberTypedValue(el, text);
     return { dispatched: true, verified, observed: verified
       ? 'The field reflects the requested value.' : 'No matching field value was observed.' };
   }
@@ -2928,7 +2979,10 @@ export function operateOnDocument(operation) {
     if (!content) return { error: 'This markup reads differently each time it is parsed. Send simpler HTML or plain text.' };
     const { dispatched, verified, changed } = await writeEditor(el, { content, append }, ready);
     if (!dispatched) return { error: 'Focus moved or the field changed before input.' };
-    if (verified) return { dispatched, verified, observed: 'The editor shows the requested text.' };
+    if (verified) {
+      rememberTypedValue(el, el.innerHTML);
+      return { dispatched, verified, observed: 'The editor shows the requested text.' };
+    }
     return { dispatched, verified, observed: changed
       ? 'The editor changed, but its text does not match the request. Read it before retrying.'
       : 'The editor text did not change. Read it before retrying, or click in it and use browser_keyboard.' };
@@ -3084,6 +3138,7 @@ export function operateOnDocument(operation) {
       if (token && token.tag !== 'br') tokens.push({ end: token.tag });
     }
     visit(root);
+    maskContentRuns(tokens);
     return { tokens };
   }
 
@@ -3961,28 +4016,73 @@ export function operateOnDocument(operation) {
     const { source, root } = operation.embedded ? { source: 'body', root: documentRoot } : contentRoot();
     const tokens = [];
     if (!operation.embedded || !undisplayedFrame()) contentNode(root, { style: getComputedStyle(root), tokens });
+    maskContentRuns(tokens);
     return { title: pageTextTitle(), source, tokens };
   }
 
-  function composedText(root) {
-    const lines = [];
-    const readable = textReader(true);
-    const line = textLines(({ parts }) => lines.push(parts.join('')));
+  function canReadRenderedText(root) {
     for (const node of readableNodes(root)) {
-      if (node.nodeType === textNode && readable(node)) line.add(node, node.nodeValue);
-      else if (node.nodeType === 1 && displayAllowed(node)) scanElement(node, line);
+      if (node.nodeType !== 1) continue;
+      if (elementShadow(node) || node.matches('[inert], [aria-hidden="true"], textarea, select') || sensitive(node)) return false;
     }
-    line.finish();
-    return normalizePageText(lines.join('\n'));
+    return true;
+  }
+
+  function composedText(root) {
+    const html = /** @type {HTMLElement} */ (root);
+    if (typeof html.innerText === 'string' && visible(root) && canReadRenderedText(root)) {
+      return normalizePageText(html.innerText);
+    }
+    const readable = textReader(true);
+    const { lines, text, breakLine } = renderedLines();
+    for (const node of readableNodes(root)) {
+      if (node.nodeType === textNode && readable(node)) lines.add(node, node.nodeValue);
+      else if (node.nodeType === 1 && displayAllowed(node)) {
+        if (node.localName === 'br' && !insideSensitive(node)) breakLine();
+        else lines.enter(node);
+      }
+    }
+    return normalizePageText(text());
+  }
+
+  function renderedLines() {
+    let text = '';
+    let previous;
+    let breaks = 0;
+    const lines = textLines(({ flow, parts }) => {
+      const part = renderedRun(flow, parts.join(''));
+      if (!part) return;
+      const separator = breaks || (flow?.localName === 'p' || previous?.localName === 'p' ? 2 : 1);
+      if (text) text += '\n'.repeat(separator);
+      text += part;
+      breaks = 0;
+      previous = flow;
+    });
+    return {
+      lines,
+      breakLine() {
+        lines.finish();
+        breaks++;
+      },
+      text() {
+        lines.finish();
+        return text;
+      },
+    };
+  }
+
+  function renderedRun(flow, raw) {
+    // These whitespace modes retain indentation and explicit newlines.
+    const preservesWhitespace = flow && (closestComposed(flow, 'pre') || /^(?:pre|break-spaces)/.test(getComputedStyle(flow).whiteSpace));
+    // CSS collapses ASCII whitespace in ordinary text. Nonbreaking spaces retain their visible spacing.
+    return preservesWhitespace ? raw : raw.replace(/[ \t\n\r\f]+/gu, ' ').trim();
   }
 
   function normalizePageText(text) {
     return text.toWellFormed()
       // Drop controls that would occupy six bytes in the JSON reply. Keep line breaks and tabs.
       .replace(/[^\P{Cc}\t\n]/gu, '')
-      // Trim spaces at the ends of lines and keep at most one blank line between paragraphs.
-      .replace(/[ \t]+\n/gu, '\n').replace(/\n{3,}/gu, '\n\n')
-      .replace(textPattern, '[masked]').trim();
+      .replace(textPattern, '[masked]');
   }
 
   function contentRoot() {
@@ -4032,7 +4132,7 @@ export function operateOnDocument(operation) {
     }
     if (token) tokens.push(token);
     for (const child of contentChildren(el)) contentNode(child, { style, tokens });
-    if (token) tokens.push({ end: token.tag });
+    if (token) tokens.push({ end: token.tag, ...(token.block && { block: true }) });
   }
 
   function contentChildren(node) {
@@ -4041,12 +4141,54 @@ export function operateOnDocument(operation) {
     return composedChildren(node, elementShadow(node));
   }
 
+  const markdownInline = new Set(['a', 'img', ...Object.values(contentMarks)]);
+
+  function maskContentRuns(tokens) {
+    let run = [];
+    const flush = () => {
+      maskMarkdownRun(tokens, run);
+      run = [];
+    };
+    for (const [index, token] of tokens.entries()) {
+      if (typeof token === 'string') run.push(index);
+      else if (token.block || !markdownInline.has(token.tag ?? token.end)) flush();
+    }
+    flush();
+  }
+
+  function maskMarkdownRun(tokens, run) {
+    const joined = run.map((index) => tokens[index]).join('');
+    const spans = Array.from(joined.matchAll(textPattern), (match) => ({
+      start: match.index, end: match.index + match[0].length,
+    }));
+    if (!spans.length) return;
+    const cursor = { offset: 0, next: 0 };
+    for (const index of run) tokens[index] = maskMarkdownPart(tokens[index], spans, cursor);
+  }
+
+  function maskMarkdownPart(text, spans, cursor) {
+    const start = cursor.offset;
+    const end = start + text.length;
+    let written = '';
+    let remaining = 0;
+    for (let span = spans[cursor.next]; span && span.start < end; span = spans[cursor.next]) {
+      const first = Math.max(remaining, span.start - start);
+      written += text.slice(remaining, first);
+      if (span.start >= start) written += '[masked]';
+      remaining = span.end - start;
+      if (span.end > end) break;
+      cursor.next++;
+    }
+    cursor.offset = end;
+    return written + text.slice(remaining);
+  }
+
   function contentText({ nodeValue }, { style, tokens }) {
     if (style.visibility !== 'visible') return;
     // Styles such as pre-wrap keep the line breaks of the text, as in many chats.
     const keepsLines = /^(?:pre|break)/.test(style.whiteSpace);
     // Drop control characters other than tab and newline. JSON would expand each one to a six-byte escape.
-    const text = nodeValue.toWellFormed().replace(/[^\P{Cc}\t\n]/gu, '').replace(textPattern, '[masked]');
+    const text = nodeValue.toWellFormed().replace(/[^\P{Cc}\t\n]/gu, '');
     tokens.push(keepsLines ? text : text.replace(/\s+/g, ' '));
   }
 
@@ -4096,6 +4238,10 @@ export function operateOnDocument(operation) {
     return { challenge, signedIn };
   }
 
+  const syntheticInputChecks = new Set([
+    'focus-sensitive', 'key-focus', 'key-verify', 'typed-enter-check', 'coordinate-point',
+    'pointer-inspect', 'pointer-point', 'picture-point',
+  ]);
   const handlers = new Map([
     ['form-field', fillField],
     ['auth-state', authState],
@@ -4124,6 +4270,7 @@ export function operateOnDocument(operation) {
     ['focus-sensitive', focusSensitive],
     ['typed-enter-check', typedEnterTarget],
     ['typed-enter-page', typedEnterTarget],
+    ['typed-enter-clear', clearTypedValue],
     ['coordinate-point', coordinatePoint],
     ['pointer-inspect', pointer],
     ['pointer-point', pointer],
@@ -4141,5 +4288,7 @@ export function operateOnDocument(operation) {
     ['upload-chooser', chooserUpload],
     ['pick', pick],
   ]);
+  // The checked Firefox inputs run a separate fixed function in this same isolated document world.
+  if (syntheticInputChecks.has(operation.kind)) globalThis.__ainsepDescribeSyntheticTarget = syntheticTargetDescription;
   return (handlers.get(operation.kind) ?? act)();
 }

@@ -367,3 +367,21 @@ test('held Firefox events track the last position and consume the original press
   ]);
   assert.deepEqual(take().slice(-2), ['pointerup:go', 'mouseup:go']);
 });
+
+test('synthetic receipts use the checked label reader without returning field contents', (t) => {
+  const { get, run, state } = page(
+    t,
+    '<textarea id="editor">4111111111111111</textarea><button id="card" aria-label="Report 4111111111111111">Run</button><label for="cvv">Security code</label><textarea id="cvv">private value</textarea>',
+  );
+  for (const [id, expected] of [
+    ['editor', 'textbox'],
+    ['cvv', 'Sensitive field'],
+  ]) {
+    get(id).focus();
+    const result = run({ kind: 'keys', presses: [] });
+    assert.equal(result.target.label, expected);
+  }
+  state.hit = () => get('card');
+  const button = run({ kind: 'pointer', action: 'hover', point });
+  assert.equal(button.target.label, 'Report [masked]');
+});

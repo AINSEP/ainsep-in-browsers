@@ -6,6 +6,7 @@ async function dismissal(t, { choices, receipt, gone = true } = {}) {
   const fixture = await controllerFixture(t, {}, { reviewActions: false });
   const { browser } = fixture;
   const original = browser.runInPage;
+  browser.frameGeometry = async (_tabId, _documentId, options) => options.point ?? { index: 0 };
   const calls = [];
   browser.runInPage = async (id, documentId, operation) => {
     calls.push({ documentId, ...operation });
@@ -22,6 +23,7 @@ async function dismissal(t, { choices, receipt, gone = true } = {}) {
       };
     }
     if (operation.kind === 'inspect') return { role: 'button', label: 'Fixture control', signature: 'same' };
+    if (operation.kind === 'pointer-point') return { x: 2, y: 2 };
     if (operation.kind === 'act') return receipt ?? { dispatched: true };
     if (operation.kind === 'dismiss-gone') return { gone };
     return original(id, documentId, operation);
@@ -87,4 +89,20 @@ test('repeated preference controls stop instead of clicking a loop', async (t) =
   const result = await pending;
   assert.equal(result.dismissed, false);
   assert.equal(result.steps.length, 1);
+});
+
+test('an unresolved overlay does not block a frame with usable consent controls', async (t) => {
+  const { call, calls, child, finishReceipt } = await dismissal(t, {
+    choices: [{ kind: 'overlay' }, { type: 'reject', label: 'Reject all' }],
+    receipt: { dispatched: false },
+  });
+  await call('browser_dismiss');
+  await finishReceipt();
+  assert.deepEqual(
+    calls.filter(({ kind }) => kind === 'dismiss-scan').map(({ documentId }) => documentId),
+    ['root', child.documentId],
+  );
+  const other = await dismissal(t, { choices: [{ kind: 'overlay' }] });
+  assert.equal((await other.call('browser_dismiss')).found, true);
+  assert.equal(other.calls.filter(({ kind }) => kind === 'dismiss-scan').length, 2);
 });

@@ -134,6 +134,7 @@ function actionRequest({ entry, action, files }, ref, args) {
     ...(args.drop && { drop: true }),
     ...(args.dismissal && { dismissal: true }),
     ...(args.append && { append: true }),
+    ...(args.enterToken && { enterToken: args.enterToken }),
     ...(args.format && { format: args.format }),
     ...(files && { files: files.map(({ name, mimeType }) => ({ name, mimeType })) }),
   };

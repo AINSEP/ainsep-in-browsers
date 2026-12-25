@@ -12,10 +12,18 @@ export function syntheticInput(operation) {
   const shortcuts = { KeyA: 'selectAll', KeyC: 'copy', KeyX: 'cut', KeyV: 'paste', KeyZ: 'undo', KeyY: 'redo' };
   const emulated = new Set();
 
+  function inputRoot(host) {
+    const el = globalThis.__ainsepDocumentNodes?.get(operation.ref ?? operation.targetRef)?.el;
+    for (let root = el?.getRootNode(); root?.host; root = root.host.getRootNode()) {
+      if (root.host === host) return root;
+    }
+    return host?.shadowRoot;
+  }
+
   function deepElementAt({ x, y }) {
     let element = document.elementFromPoint(x, y);
-    while (element?.shadowRoot) {
-      const inner = element.shadowRoot.elementFromPoint(x, y);
+    for (let root = inputRoot(element); root; root = inputRoot(element)) {
+      const inner = root.elementFromPoint(x, y);
       if (!inner || inner === element) break;
       element = inner;
     }
@@ -24,7 +32,8 @@ export function syntheticInput(operation) {
 
   function deepActiveElement() {
     let element = document.activeElement ?? document.documentElement;
-    while (element.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+    for (let inner = inputRoot(element)?.activeElement; inner; inner = inputRoot(element)?.activeElement)
+      element = inner;
     return element;
   }
 
@@ -45,9 +54,8 @@ export function syntheticInput(operation) {
   }
 
   function describe(element) {
-    // Collapse whitespace runs. A short label is enough to recognise the target.
-    const label = (element.getAttribute('aria-label') ?? element.textContent).trim().replace(/\s+/gu, ' ');
-    return { tag: element.localName, label: label.slice(0, 80) };
+    // Guarded input probes install the composed label reader. An unchecked frame can only name the tag.
+    return globalThis.__ainsepDescribeSyntheticTarget?.(element) ?? { tag: element.localName, label: '' };
   }
 
   function mouseInit(point, extra = {}) {
@@ -520,11 +528,19 @@ export function syntheticInput(operation) {
     return allowed;
   }
 
+  function enterValueMatches(element) {
+    if (!operation.enterToken) return true;
+    const proof = globalThis.__ainsepTypedValue;
+    return proof?.token === operation.enterToken && proof.matches(element);
+  }
+
   function keys() {
     const focused = deepActiveElement();
     if (operation.ref && globalThis.__ainsepDocumentNodes?.get(operation.ref)?.el !== focused) {
       return { error: 'The original field lost focus before Enter.' };
     }
+    if (!enterValueMatches(focused))
+      return { error: 'The typed value changed before Enter. Inspect the field before continuing.' };
     if (isFrame(focused)) return frameHop(focused, {});
     let canceled = 0;
     for (const press of operation.presses) canceled += pressKey(press) ? 0 : 1;

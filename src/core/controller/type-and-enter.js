@@ -5,12 +5,26 @@ import { dispatchNativeKeys, documentLifetime } from './native-tools.js';
 import { assertNoObservedDialog, referenceScope } from './scopes.js';
 
 export async function typeAndEnter(context, owner, request) {
-  const { signal } = request;
-  const typed = await act(context, owner, request);
-  if (typed.dispatched !== true || !typed.verified) return typed;
+  const { signal, input } = request;
+  const target = await referenceScope(context, owner, input);
+  const enterToken = context.newId();
+  const calls = { ...request, input: { ...input, enterToken } };
+  try {
+    const typed = await act(context, owner, calls);
+    if (typed.dispatched !== true || !typed.verified) {
+      const error = 'The text was not verified. Enter was not sent.';
+      return { ...typed, typed: false, enter: { dispatched: false, error }, status: 'inspect_before_continuing' };
+    }
+    return await finishEnter(context, target, { typed, signal, input: calls.input });
+  } finally {
+    clearTypedValue(context, target, enterToken);
+  }
+}
+
+async function finishEnter(context, target, { typed, signal, input }) {
   try {
     signal?.throwIfAborted();
-    const result = await enterOriginalTarget(context, owner, request);
+    const result = await enterOriginalTarget(context, target, { input, signal });
     const { navigated, url, childTabId, download, ...enter } = result;
     return {
       ...typed,
@@ -31,9 +45,16 @@ export async function typeAndEnter(context, owner, request) {
   }
 }
 
-async function enterOriginalTarget(context, owner, { input: { tabId, ref }, signal }) {
-  const { main, entry, scope } = await referenceScope(context, owner, { tabId, ref });
-  const options = { tabId, ref, origin: entry.origin, documentId: entry.documentId };
+function clearTypedValue({ browser }, { scope, entry }, enterToken) {
+  const { tabId, origin } = scope;
+  // The renderer may still be blocked by a dialog. A queued cleanup can only remove this call’s proof.
+  void browser
+    .runInPage(tabId, entry.documentId, { kind: 'typed-enter-clear', origin, enterToken })
+    .catch(() => undefined);
+}
+
+async function enterOriginalTarget(context, { main, entry, scope }, { input: { tabId, ref, enterToken }, signal }) {
+  const options = { tabId, ref, origin: entry.origin, documentId: entry.documentId, enterToken };
   const verify = async () => {
     signal?.throwIfAborted();
     await scope.check();
@@ -66,10 +87,10 @@ function nativeEnter(context, options) {
   }));
 }
 
-async function syntheticEnter(context, { tabId, documentId, origin, ref, verify }) {
+async function syntheticEnter(context, { tabId, documentId, origin, ref, enterToken, verify }) {
   await verify();
   try {
-    return await context.browser.runInPage(tabId, documentId, { kind: 'typed-enter-page', origin, ref });
+    return await context.browser.runInPage(tabId, documentId, { kind: 'typed-enter-page', origin, ref, enterToken });
   } catch (error) {
     if (error.name === 'PageOperationError') throw error;
     return { dispatched: 'unknown', trusted: false, ...toolErrorFields(error) };
