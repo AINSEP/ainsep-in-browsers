@@ -7,6 +7,7 @@ import { agentFeed } from './agent-steps.js';
 import { authState, shouldResumeHandoff, waitForHandoff } from './handoff.js';
 import { noticeClickNavigation } from './click-navigation.js';
 import { cancelTabApprovals } from './approvals.js';
+import { createTabFeatures } from './tab-features.js';
 import { endSession } from './session-keys.js';
 
 const maxSessions = 24;
@@ -28,6 +29,7 @@ export function release(context, tabId) {
   const { tabs, onInvalidated, onChange, artifacts } = context;
   const state = tabs.get(tabId);
   if (!tabs.delete(tabId)) return;
+  endGrant(context, tabId, state.developer);
   artifacts.dropWhere(state.owner, (entry) => entry.source === 'attachment' && entry.tabId === tabId);
   clearAgentActivity(context, tabId, state);
   state.documentAbort.abort(new TabReleasedError());
@@ -38,6 +40,16 @@ export function release(context, tabId) {
   onInvalidated(tabId, 'released');
   cancelTabApprovals(context, tabId);
   onChange();
+}
+
+function endGrant({ retiringGrants }, tabId, { lifetime, features }) {
+  const { promise, resolve } = Promise.withResolvers();
+  retiringGrants.set(tabId, promise);
+  lifetime.abort(new TabReleasedError());
+  void features.drain().then(() => {
+    if (retiringGrants.get(tabId) === promise) retiringGrants.delete(tabId);
+    resolve();
+  });
 }
 
 function observeTabNetwork(browser, tabId) {
@@ -233,6 +245,12 @@ function markOpenActivity(context, scope) {
 function saveShare(context, current, { tabId, owner, origin }) {
   // Native MCP sessions use the agent namespace. Sidebar shares stay available for manual use.
   const agent = owner.startsWith('agent:');
+  const lifetime = new AbortController();
+  const developer = {
+    generation: context.newId(),
+    lifetime,
+    features: createTabFeatures(lifetime.signal, context.retiringGrants.get(tabId)),
+  };
   context.tabs.set(tabId, {
     owner,
     agent,
@@ -249,6 +267,7 @@ function saveShare(context, current, { tabId, owner, origin }) {
     downloadIds: new Set(),
     closed: false,
     documentRevision: 0,
+    developer,
     documentAbort: new AbortController(),
     // Lasts until the document is replaced. documentAbort also ends when a load starts, which a leave prompt can still stop.
     pageAbort: new AbortController(),

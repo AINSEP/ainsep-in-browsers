@@ -29,6 +29,7 @@ export function createController(ports, options = {}) {
     ...settings,
     artifacts: createArtifacts(settings),
     tabs: new Map(),
+    retiringGrants: new Map(),
     clients: new Map(),
     requests: new Map(),
     approvals: new Map(),
