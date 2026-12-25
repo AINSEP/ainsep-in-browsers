@@ -181,7 +181,8 @@ textarea {
   font: inherit;
   color: inherit;
 }
-button {
+button,
+.clip-download {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -205,10 +206,12 @@ button {
     border-color var(--ainsep-duration-fast) var(--ainsep-ease-out),
     color var(--ainsep-duration-fast) var(--ainsep-ease-out);
 }
-button:where(:hover:enabled) {
+button:where(:hover:enabled),
+.clip-download:where(:hover) {
   background: var(--ainsep-control-hover-bg);
 }
-button:where(:active:enabled) {
+button:where(:active:enabled),
+.clip-download:where(:active) {
   background: var(--ainsep-control-pressed-bg);
 }
 button.primary {
@@ -1114,10 +1117,8 @@ button.back-link {
   display: grid;
   gap: var(--ainsep-space-2);
 }
-#visual-download,
-#visual-download-gif {
-  display: inline-block;
-  margin-inline-end: var(--ainsep-space-3);
+.clip-download {
+  text-decoration: none;
 }
 .clip-toggle {
   display: flex;

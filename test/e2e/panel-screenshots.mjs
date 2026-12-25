@@ -355,7 +355,7 @@ function setVisual($, name, copy) {
   $('visual-start').disabled = recording;
   if (ready) copy.setPanelText($('visual-start'), 'recordAnotherClip');
   $('visual-result').hidden = !ready;
-  $('visual-options').hidden = ready || recording;
+  $('visual-options').hidden = recording;
   for (const field of $('visual-options').querySelectorAll('input')) field.disabled = false;
   $('visual-stop').hidden = !recording;
   for (const id of ['visual-preview', 'visual-download', 'visual-download-gif', 'visual-discard'])
@@ -582,6 +582,7 @@ const translatedScenes = [
   'api-keys',
   'appearance',
   'visual-idle',
+  'visual-ready',
   'handoff',
   'workflow-check',
   'workflow-recipe',

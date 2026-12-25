@@ -69,7 +69,7 @@ function showRecordingControls({ startButton, followNavigation, pointerOverlay, 
   { current, clip, shared, busy }) {
   startButton.hidden = Boolean(current);
   startButton.disabled = !shared || startButton.hidden || busy;
-  options.hidden = startButton.disabled || Boolean(clip.url);
+  options.hidden = startButton.disabled;
   result.hidden = startButton.hidden || !clip.url;
   followNavigation.disabled = options.hidden;
   pointerOverlay.disabled = options.hidden;
@@ -80,10 +80,12 @@ function showRecordingControls({ startButton, followNavigation, pointerOverlay, 
 function renderRecording(view, controls,
   { current, clip, setStatus }) {
   const shared = Boolean(view?.active?.owner);
-  const { stopButton, status } = controls;
+  const { startButton, stopButton, status } = controls;
+  const moveFocus = current && startButton.ownerDocument.activeElement === startButton;
   showRecordingControls(controls, { current, clip, shared, busy: Boolean(view?.visualActive) });
   stopButton.hidden = !current;
   stopButton.disabled = Boolean(current?.abort.signal.aborted);
+  if (moveFocus) stopButton.focus();
   if (!current && !clip.url && !hasRecordingStatus(status)) {
     setStatus(shared ? 'visualReady' : 'visualShareFirst');
   }

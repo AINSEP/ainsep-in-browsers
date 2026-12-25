@@ -97,6 +97,8 @@ function fixture(t, reply = () => assert.fail('Unexpected request')) {
       return canvas;
     },
   };
+  nodes.start.ownerDocument = document;
+  nodes.stop.focus = () => { document.activeElement = nodes.stop; };
   setGlobal(t, 'MediaRecorder', Recorder);
   setGlobal(t, 'OffscreenCanvas', GifCanvas);
   setGlobal(t, 'createImageBitmap', async (blob) => {
@@ -200,7 +202,9 @@ test('recording uses the shared tab, samples the returned frames, and exports th
   nodes.caption.value = '  Fixture    caption  ';
   panel.render(state.view);
 
+  nodes.start.ownerDocument.activeElement = nodes.start;
   const recording = nodes.start.onclick();
+  assert.equal(nodes.start.ownerDocument.activeElement, nodes.stop);
   assert.equal(nodes.status.textContent, 'Starting recording…');
   assert.equal(nodes.status.dataset.recording, 'true');
   assert.equal(nodes.start.disabled, true);
@@ -241,6 +245,8 @@ test('recording uses the shared tab, samples the returned frames, and exports th
   assert.equal(nodes.status.dataset.recording, 'false');
   assert.equal(nodes.stop.hidden, true);
   assert.equal(nodes.preview.hidden, false);
+  assert.equal(nodes.options.hidden, false);
+  assert.equal(nodes.caption.disabled, false);
   assert.equal(nodes.download.hidden, false);
   assert.equal(nodes['download-gif'].hidden, false);
   assert.equal(nodes.discard.hidden, false);
