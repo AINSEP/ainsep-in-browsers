@@ -246,16 +246,19 @@ test('polls preserve the schedule control and failed replays keep their values',
   ui.state.sendError = new Error('Retry');
   submit(form);
   submit(form);
-  await Promise.resolve();
+  await settle();
   assert.equal(ui.requests.length, 1);
   assert.equal(ui.requests[0][1].tabId, 88);
   assert.equal(form.hidden, false);
   assert.equal(form.children[0].children[1].value, 'Mira');
   ui.state.sendError = undefined;
+  ui.state.pending = deferred();
   submit(form);
+  assert.equal(ui.requests.length, 2);
   action(ui.card(0), 'Run workflow').onclick();
   assert.equal(form.hidden, true, 'a second press collapses the draft');
   action(ui.card(0), 'Run workflow').onclick();
+  ui.state.pending.resolve();
   await settle();
   assert.equal(form.hidden, false, 'a response for a closed draft cannot close a newer one');
 });
@@ -369,10 +372,10 @@ test('workflow rebuilds restore focused controls and use a neighboring card if a
   assert.equal(ui.document.activeElement, ui.node('new-shortcut'));
 });
 
-test('rejected schedules show the previous value and pending saves send only once', async (t) => {
+test('a rejected schedule restores the last saved value without overwriting a newer selection', async (t) => {
   const ui = await fixture(t);
-  ui.render({ workflows: { items: [check], running: [], recording: { count: 2 } } });
-  const select = ui.card(0).querySelector('select');
+  ui.render();
+  const select = ui.card(1).querySelector('select');
   select.value = '1440';
   ui.state.sendError = new Error('Schedule denied.');
   await select.onchange();
@@ -380,6 +383,24 @@ test('rejected schedules show the previous value and pending saves send only onc
   assert.equal(ui.notices.at(-1), ui.state.sendError);
   ui.state.sendError = undefined;
 
+  const daily = deferred();
+  ui.state.pending = daily;
+  select.value = '1440';
+  const first = select.onchange();
+  const weekly = deferred();
+  ui.state.pending = weekly;
+  select.value = '10080';
+  const second = select.onchange();
+  daily.reject(new Error('Daily schedule denied.'));
+  await first;
+  assert.equal(select.value, '10080');
+  weekly.resolve();
+  await second;
+});
+
+test('pending saves send only once and a successful check save clears the form', async (t) => {
+  const ui = await fixture(t);
+  ui.render({ workflows: { items: [check], running: [], recording: { count: 2 } } });
   ui.node('new-check').open = true;
   for (const [id, name, command] of [
     ['check-form', 'check-name', 'workflow-check-create'],
