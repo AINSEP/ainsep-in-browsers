@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { withPageOverlaysHidden } from '../../../../src/core/controller/agent-glow.js';
 import { controllerFixture, origin, owner, ref, tabId } from './fixture.mjs';
 
 const agent = 'agent:fixture';
@@ -232,4 +233,10 @@ test('Stop clears the live feed while the agent stays connected', async (t) => {
   assert.deepEqual(steps(), [{ key: 'stepInspect' }]);
   env.controller.stop();
   assert.deepEqual(steps(), []);
+});
+
+test('an operation without a current tab share has no overlays to suspend', async () => {
+  const capture = test.mock.fn(async () => 'masked picture');
+  assert.equal(await withPageOverlaysHidden({ tabs: new Map() }, tabId, capture), 'masked picture');
+  assert.equal(capture.mock.callCount(), 1);
 });

@@ -177,3 +177,11 @@ The build covers HTTP(S) tabs, the documents embedded in them, and open and clos
 Run `npm test` from the project root. The real-browser smoke command `npm run smoke` uses Playwright's bundled Chromium. Set `AINSEP_CHROME` to use a separate Chrome for Testing executable. The smoke test uses a disposable profile and loopback fixtures with the packaged manifest.
 
 Ref evaluation uses the selected document and a temporary element event. It refuses a closed-root ref when the event cannot identify the inner element. Page content security policy can block ref evaluation. Arbitrary scripts can read data available to page JavaScript. Generated files redact known sensitive field names and recognizable secrets.
+
+A held mouse button stays active across standalone calls. Use `browser_mouse` with `action: "release"` before another pointer gesture. Handoff, Stop, navigation, and a stopped batch that started the hold cancel it without clicking or dropping.
+
+A `download_started` wait keeps looking for a destination or origin match when it only has timing evidence. If the wait expires with timing matches, it returns them as uncertain candidates that may have come from another tab.
+
+When cookie preferences contain enabled optional switches, `browser_dismiss` turns them off before saving a decline. If an optional switch remains on, the receipt reports it in `leftOn` and leaves the preference panel open.
+
+When a screenshot has many changed regions, `changes.regions` shows a sample and `changes.regionFileId` names the artifact with the complete region list. Read it with `browser_artifact`.

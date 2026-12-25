@@ -332,3 +332,30 @@ test('masked screenshot files are comparable with their original masks and can s
   await assert.rejects(compare({ actualId: stored.diffFileId }), /two masked screenshots/u);
   await assert.rejects(compare({ actualId: '00000000-0000-4000-8000-000000000000' }), /not available/u);
 });
+
+test('ending the artifact session during a difference export cancels saving', async (t) => {
+  const image = { mimeType: 'image/png', data: 'Bw==', width: 8, height: 8 };
+  const retained = { width: image.width, height: image.height, bytes: Uint8Array.of(7) };
+  const capture = {
+    screenshot: async () => ({ ...image, retained }),
+    compareFiles: async () => ({ comparable: true, diff: { bytes: retained.bytes, preview: image } }),
+  };
+  const { controller, call } = await controllerFixture(
+    t,
+    {
+      capture,
+      files: {
+        saveGenerated: async (scope) => {
+          controller.disconnect(owner);
+          await scope.check();
+        },
+      },
+    },
+    { reviewActions: false },
+  );
+  const options = { format: 'png', output: 'artifact' };
+  const baseline = await call('browser_screenshot', options);
+  const actual = await call('browser_screenshot', options);
+  const args = { action: 'compare', baselineId: baseline.fileId, actualId: actual.fileId, saveAs: 'difference.png' };
+  await assert.rejects(controller.call(owner, 'browser_artifact', { args }), /artifact session ended/u);
+});
