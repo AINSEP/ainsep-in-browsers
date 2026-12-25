@@ -38,6 +38,33 @@ const form = `<title>AINSEP scenario form</title>
     });
   </script>`;
 
+const hold = `<title>AINSEP press and hold fixture</title>
+  <h1>Press and hold</h1>
+  <button id="confirm" type="button">Hold to confirm</button>
+  <button id="open" type="button">Hold to open</button>
+  <button id="steady" type="button">Hold steady</button>
+  <output id="state">Waiting</output>
+  <script>
+    globalThis.presses = [];
+    let timer;
+    let pressed;
+    // Each control acts after it was held for half a second.
+    const completed = {
+      confirm() { document.querySelector('#state').textContent = 'Confirmed'; },
+      open() { location.href = '/next'; },
+      steady() {},
+    };
+    document.addEventListener('pointerdown', (event) => {
+      const { id } = event.target;
+      pressed = performance.now();
+      timer = setTimeout(() => completed[id]?.(), 500);
+    });
+    document.addEventListener('pointerup', (event) => {
+      clearTimeout(timer);
+      presses.push({ heldFor: Math.round(performance.now() - pressed), trusted: event.isTrusted });
+    });
+  </script>`;
+
 const parity = `<title>AINSEP observation and form fixture</title>
   <section><h2>Billing</h2><button>Log in</button></section>
   <section><h2>Shipping</h2><button>Log in</button></section>
@@ -627,6 +654,7 @@ const pages = new Map([
   ['/delayed-link', delayedLink],
   ['/', home],
   ['/form', form],
+  ['/hold', hold],
   ['/form-dialog', formDialog],
   ['/records', records],
   ['/scrolling-lists', scrollingLists],

@@ -90,6 +90,7 @@ export function page(t, markup, { api = 'browser' } = {}) {
   });
   t.after(() => {
     delete globalThis.__ainsepSyntheticHover;
+    delete globalThis.__ainsepSyntheticPress;
     window.close();
   });
   const get = (id) => document.getElementById(id);

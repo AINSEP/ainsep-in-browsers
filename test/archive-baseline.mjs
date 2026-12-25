@@ -134,6 +134,7 @@ const sharedAdditions = [
   // Added for Firefox screenshots and synthetic input: the page input function and the code both browsers share.
   'core/page/synthetic-input.js',
   'webext/capture.js',
+  'webext/held-press.js',
   'webext/key-presses.js',
 ];
 

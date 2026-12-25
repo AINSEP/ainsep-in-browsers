@@ -241,10 +241,16 @@ function claimTab({ dialogs, busy }, input) {
   busy.add(input.tabId);
 }
 
+// A plain click runs in the page. A gesture or a hold needs the pointer.
+function usesPointer({ name, input }) {
+  if (name === 'browser_click') return Boolean(input.gesture || input.holdMs);
+  return name === 'browser_hover' || name === 'browser_drag';
+}
+
 function dispatchTabTool(context, owner, request) {
   const { name, input } = request;
   if (name === 'browser_press' && input.native) return pressNative(context, owner, request);
-  if (name === 'browser_hover' || name === 'browser_drag' || (name === 'browser_click' && input.gesture)) {
+  if (usesPointer(request)) {
     return movePointer(context, owner, request);
   }
   if (['browser_diagnostics', 'browser_download', 'browser_pdf'].includes(name)) {

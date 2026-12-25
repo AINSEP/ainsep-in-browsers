@@ -173,6 +173,66 @@ test('the caller cancelling after the press rethrows its own reason', async () =
   }), /^Error: Stopped$/);
 });
 
+const mouseTypes = (events) => events.filter(({ method }) => method === 'Input.dispatchMouseEvent').map(({ params }) => params.type);
+
+test('a held click keeps the button down for its time and releases it at the pressed point', async () => {
+  let pressedAt;
+  let heldFor;
+  const { events, driver } = fixture((params) => {
+    if (params?.type === 'mousePressed') pressedAt = performance.now();
+    if (params?.type === 'mouseReleased') heldFor = performance.now() - pressedAt;
+  });
+  const receipt = await driver.pointer({
+    tabId: 7, gesture: 'click', holdMs: 40, check: async () => {}, start: async () => pressedAt ? b : a,
+  });
+  assert.deepEqual(receipt, {
+    dispatched: true, observed: 'Chrome held the button down for 40 ms and released it. Check the page for its resulting state.',
+  });
+  assert.ok(heldFor >= 39, `The button was down for ${heldFor} ms.`);
+  assert.deepEqual(events.slice(-3), [
+    { tabId: 7, method: 'Input.dispatchMouseEvent', params: { type: 'mousePressed', ...a, button: 'left', buttons: 1, clickCount: 1 } },
+    { tabId: 7, method: 'Input.dispatchMouseEvent', params: { type: 'mouseReleased', ...a, button: 'left', buttons: 0, clickCount: 1 } },
+    { detach: 7 },
+  ]);
+});
+
+test('cancelling a held click releases the button before detaching', async () => {
+  const cancel = new AbortController();
+  const { events, driver } = fixture((params) => {
+    if (params?.type === 'mousePressed') setTimeout(() => cancel.abort(new Error('Stopped')), 10);
+  });
+  await assert.rejects(driver.pointer({
+    tabId: 7, gesture: 'click', holdMs: 60_000, signal: cancel.signal, check: async () => {}, start: async () => a,
+  }), /^Error: Stopped$/);
+  assert.deepEqual(mouseTypes(events), ['mouseMoved', 'mousePressed', 'mouseReleased']);
+  assert.deepEqual(events.at(-1), { detach: 7 });
+});
+
+test('a page that leaves during a hold ends it with a receipt and releases the button', async () => {
+  const page = new AbortController();
+  const cancel = new AbortController();
+  const { events, driver } = fixture((params) => {
+    if (params?.type === 'mousePressed') setTimeout(() => page.abort(new Error('The page changed.')), 10);
+  });
+  const signal = AbortSignal.any([page.signal, cancel.signal]);
+  const receipt = await driver.pointer({
+    tabId: 7, gesture: 'click', holdMs: 60_000, signal, cancelSignal: cancel.signal, check: async () => {}, start: async () => a,
+  });
+  assert.equal(receipt.dispatched, true);
+  assert.match(receipt.observed, /^The page changed while the button was held down/);
+  assert.deepEqual(mouseTypes(events), ['mouseMoved', 'mousePressed', 'mouseReleased']);
+});
+
+test('a refused press during a hold reports that Chrome may have received it', async () => {
+  const { events, driver } = fixture((params) => {
+    if (params?.type === 'mousePressed') throw new Error('Chrome refused the input.');
+  });
+  await assert.rejects(driver.pointer({
+    tabId: 7, gesture: 'click', holdMs: 5, check: async () => {}, start: async () => a,
+  }), /Chrome refused the input/);
+  assert.deepEqual(mouseTypes(events), ['mouseMoved', 'mousePressed', 'mouseReleased']);
+});
+
 test('native click checks the effective control and known navigation before dispatch', () => {
   const origin = 'https://fixture.test';
   const rect = { left: 10, top: 10, right: 70, bottom: 40, width: 60, height: 30 };
