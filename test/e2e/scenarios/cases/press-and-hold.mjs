@@ -5,11 +5,13 @@ const log = (page) => page.evaluate('JSON.stringify(globalThis.presses)').then(J
 
 async function holdControl({ browser, mcp }, { tabId, page }) {
   const ref = await fixtureRef(mcp, tabId, 'Hold to confirm');
-  await assertOutcome(mcp, { name: 'browser_click', args: { tabId, ref, holdMs: 900 } }, async (receipt) => {
+  // Firefox can run background-page timers only once a second. Leave time for the confirmation timer to fire.
+  const holdMs = 2500;
+  await assertOutcome(mcp, { name: 'browser_click', args: { tabId, ref, holdMs } }, async (receipt) => {
     assert.equal(receipt.dispatched, true);
     const [press] = await log(page);
     // The page and the extension keep separate clocks, so allow a small difference.
-    assert.ok(press.heldFor >= 850, `The button was down for ${press.heldFor} ms.`);
+    assert.ok(press.heldFor >= holdMs - 50, `The button was down for ${press.heldFor} ms.`);
     assert.equal(press.trusted, browser === 'chrome', 'Chrome sends real input and Firefox sends synthetic events.');
     assert.equal(await page.evaluate("document.querySelector('#state').textContent"), 'Confirmed');
   });
