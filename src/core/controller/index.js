@@ -83,8 +83,8 @@ function bindController(context) {
     share: share.bind(null, context),
     stop: stop.bind(null, context),
     release: release.bind(null, context),
-    call(owner, name, /** @type {import('./dispatch.js').CallOptions} */ { args, signal, checkpoint, upload } = {}) {
-      return callFromSession(context, owner, { name, args, signal, checkpoint, upload });
+    call(owner, name, /** @type {import('./dispatch.js').CallOptions} */ options = {}) {
+      return callFromSession(context, owner, { ...options, name });
     },
     tabChanged: tabChanged.bind(null, context),
     popupOpened: popupOpened.bind(null, context),

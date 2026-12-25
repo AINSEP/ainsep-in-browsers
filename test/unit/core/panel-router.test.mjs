@@ -164,7 +164,7 @@ test('panel commands forward ownership, active tab, and boolean choices', async 
     assert.deepEqual(await port.request(command, fields), { id, result: undefined }, `acknowledge ${command}`);
     const expected = command === 'share' ? [{ ...args[0], id }] : args;
     assert.deepEqual(
-      handler.mock.calls.slice(count).map(({ arguments: forwarded }) => forwarded),
+      handler.mock.calls.slice(count).map(({ arguments: forwarded }) => forwarded.slice(0, args.length)),
       [expected],
     );
   }
@@ -366,10 +366,11 @@ test('closing a sidebar preserves its running task grant until the task owner di
   await assert.rejects(controller.call(panel, 'browser_list_tabs'), /disconnected/i);
 });
 
-test('Stop all reports actual work and a client stop targets only that session', async (t) => {
+test('Stop all includes connected idle and waiting sessions, and single Stop targets its session', async (t) => {
   const agents = [
     { id: 'agent:active', acting: true },
     { id: 'agent:idle', acting: false },
+    { id: 'agent:waiting', acting: false },
   ];
   const { port, native, controller, visual } = fixture(t, {
     setup({ workflows, controller }) {
@@ -377,13 +378,16 @@ test('Stop all reports actual work and a client stop targets only that session',
       controller.stateFor.mock.mockImplementation(() => ({ agents }));
     },
   });
-  const counts = { tasks: 0, agents: 1, workflows: 2, recordings: 2 };
+  const counts = { tasks: 0, agents: 3, workflows: 2, recordings: 2 };
   assert.deepEqual((await port.request('state')).result.running, counts);
   await port.request('stop-agent', { owner: 'agent:idle' });
-  assert.deepEqual(native.stopClient.mock.calls[0].arguments, ['agent:idle']);
+  assert.equal(native.stopClient.mock.calls[0].arguments[0], 'agent:idle');
   assert.equal(controller.stop.mock.callCount(), 0);
   assert.deepEqual((await port.request('stop')).result, counts);
-  assert.deepEqual(native.stopClient.mock.calls[1].arguments, ['agent:active']);
+  assert.deepEqual(
+    native.stopClient.mock.calls.slice(1).map(({ arguments: [owner] }) => owner),
+    agents.map(({ id }) => id),
+  );
   assert.equal(controller.stop.mock.callCount(), 1);
   assert.equal(visual.stopAll.mock.callCount(), 1);
 });
@@ -415,4 +419,53 @@ test('a detached panel cannot cause a second rejection on a failed request', asy
   });
   assert.equal((await port.request('unknown')).error, 'Unknown panel request.');
   assert.equal(port.post.mock.callCount(), 1);
+});
+
+test('the sidebar posts a profile receipt before running its reconnect effect', async (t) => {
+  const { port, native } = fixture(t);
+  const receipt = { profile: 'fixture', saved: true, reconnecting: true };
+  const reconnect = t.mock.fn(() => {
+    assert.deepEqual(port.post.mock.calls.at(-1).arguments[0].result, receipt);
+  });
+  native.setProfile.mock.mockImplementation((_profile, afterReply) => {
+    afterReply(reconnect);
+    return receipt;
+  });
+  assert.deepEqual((await port.request('companion-profile', { profile: 'fixture' })).result, receipt);
+  assert.equal(reconnect.mock.callCount(), 1);
+});
+
+test('accepted sidebar stops still close their sessions if the workflow pause stalls', async (t) => {
+  const timers = new Map();
+  let nextTimer = 0;
+  const { port, native, workflows, controller } = fixture(t, {
+    setup(services) {
+      services.timers = {
+        setTimeout(run, delay) {
+          assert.equal(delay, 1000);
+          timers.set(++nextTimer, run);
+          return nextTimer;
+        },
+        clearTimeout(timer) {
+          timers.delete(timer);
+        },
+      };
+    },
+  });
+  const pending = Promise.withResolvers();
+  workflows.pause.mock.mockImplementation(() => pending.promise);
+  controller.stateFor.mock.mockImplementation(() => ({ agents: [{ id: 'agent:idle' }] }));
+  const close = t.mock.fn();
+  native.stopClient.mock.mockImplementation((_owner, afterReply) => {
+    afterReply(close);
+    return true;
+  });
+  const request = port.request('stop');
+  assert.equal(close.mock.callCount(), 0);
+  port.close();
+  for (const run of timers.values()) run();
+  assert.equal(close.mock.callCount(), 1);
+  pending.resolve();
+  assert.equal(await request, undefined);
+  assert.equal(close.mock.callCount(), 1);
 });

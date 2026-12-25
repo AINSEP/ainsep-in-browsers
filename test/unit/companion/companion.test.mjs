@@ -451,7 +451,7 @@ test('a sidebar stop ends only the named MCP connection', async (t) => {
   const request = messages.at(-1);
   const closed = once(stopped, 'close');
   native({ type: 'session-stop', owner: first.owner });
-  assert.deepEqual(stopped.sent, [{ type: 'unavailable', error: 'The user stopped this browser session.' }]);
+  assert.deepEqual(stopped.sent, [{ type: 'unavailable', error: 'This browser session was stopped.' }]);
   assert.equal(stopped.ended, true);
   call(stopped, 'after-stop');
   assert.equal(messages.at(-1), request);
@@ -526,5 +526,51 @@ test('the companion budgets scrolling extraction and Unicode typing in standalon
   assert.deepEqual(
     delays,
     steps.map(([{ name, arguments: args }, duration]) => callWorkUnits(name, args) * callWorkUnitMs + duration),
+  );
+});
+
+test('transition results acknowledge only the owning socket and only after its write completes', async (t) => {
+  const { server, native, messages, ready, timers } = await fixture(t);
+  ready();
+  const stopped = server.connect();
+  call(stopped, 'stop');
+  const { id, owner } = messages.at(-1);
+  call(stopped, 'pending');
+  const write = stopped.write.bind(stopped);
+  let written;
+  t.mock.method(stopped, 'write', (frame, callback) => {
+    written = callback;
+    return write(frame);
+  });
+  const result = { type: 'result', id, owner, transition: true, result: { accepted: true } };
+  native({ ...result, transition: 'true' });
+  native({ ...result, owner: 'wrong session' });
+  assert.deepEqual(stopped.sent, []);
+  native(result);
+  native(result);
+  assert.deepEqual(stopped.sent, [{ id: 'stop', result: { accepted: true } }]);
+  assert.equal(
+    messages.some(({ type }) => type === 'result-forwarded'),
+    false,
+  );
+  assert.equal(stopped.ended, false);
+  written();
+  assert.deepEqual(messages.at(-1), { type: 'result-forwarded', id, owner });
+  native({ type: 'session-stop', owner });
+  assert.deepEqual(stopped.sent.slice(1), [{ type: 'unavailable', error: 'This browser session was stopped.' }]);
+  assert.equal(timers.size, 0);
+});
+
+test('a failed socket write has no forwarding acknowledgement', async (t) => {
+  const { server, native, messages, ready } = await fixture(t);
+  ready();
+  const client = server.connect();
+  call(client, 'profile');
+  const { id, owner } = messages.at(-1);
+  t.mock.method(client, 'write', (_frame, callback) => callback(new Error('Socket closed')));
+  native({ type: 'result', id, owner, transition: true, result: { saved: true } });
+  assert.equal(
+    messages.some(({ type }) => type === 'result-forwarded'),
+    false,
   );
 });
