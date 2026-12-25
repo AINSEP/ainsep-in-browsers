@@ -346,7 +346,7 @@ async function upload(api, { tabId, signal, check, start, setFiles, dialogOpenin
     const resolvePoint = bindPointResolver(guarded);
     const chooser = watchFileChooser(api.debugger.onEvent, { tabId, signal });
     try {
-      await session.send('Page.enable');
+      await session.acquireDomain('Page').ready;
       const frames = await chooserFrames(session, { childFrame, origin });
       intercepting = true;
       await session.send('Page.setInterceptFileChooserDialog', { enabled: true });

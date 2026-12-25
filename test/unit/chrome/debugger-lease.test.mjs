@@ -200,7 +200,11 @@ test('an aborted operation cleans up once while the watch stays attached', async
   const abort = new AbortController();
   const operation = await acquire('operation', {
     signal: abort.signal,
-    cleanup: ({ send }) => send('Input.cancelDragging'),
+    cleanup: ({ send, hasActiveLease }) => {
+      assert.equal(hasActiveLease('watch'), true);
+      assert.equal(hasActiveLease('operation'), false);
+      return send('Input.cancelDragging');
+    },
   });
   abort.abort(new Error('Cancelled'));
   assert.throws(() => operation.send('Input.dispatchMouseEvent'), /Cancelled/);

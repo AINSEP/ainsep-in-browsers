@@ -27,7 +27,7 @@ function fixture(readHidden, runScript = async () => {}) {
         events.push('detach');
       },
       async sendCommand(_target, method, params) {
-        events.push(method === focus ? `focus ${params.enabled}` : (params.type ?? method));
+        events.push(method === focus ? `focus ${params.enabled}` : (params?.type ?? method));
       },
     },
   };
@@ -171,3 +171,20 @@ for (const [label, readHidden] of [
     assert.deepEqual(events, ['mouseMoved', 'detach']);
   });
 }
+
+test('releasing Page from a watch leaves focus emulation owned by the input operation', async () => {
+  const { api, driver, events, scope } = fixture(async () => [{ result: true }]);
+  const log = await acquireDebugger(api, { tabId, kind: 'log' });
+  const watch = await acquireDebugger(api, { tabId, kind: 'watch' });
+  await watch.acquireDomain('Page').ready;
+  await driver.insertText({
+    ...scope,
+    text: 'text',
+    verify: async () => {
+      await watch.close();
+      assert.deepEqual(events, ['Page.enable', 'focus true', 'Page.disable']);
+    },
+  });
+  assert.deepEqual(events, ['Page.enable', 'focus true', 'Page.disable', 'Input.insertText', 'focus false']);
+  await log.close();
+});

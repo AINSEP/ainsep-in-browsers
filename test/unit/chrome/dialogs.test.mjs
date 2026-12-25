@@ -597,3 +597,38 @@ for (const [input, eventType] of [['keyboard', 'keyDown'], ['pointer', 'mousePre
     await assertOnlyWatchRemains(env);
   });
 }
+
+test('a running watch outlives its RPC and stops with the page grant even if Page.disable fails', async () => {
+  const { tracker, calls, state } = fixture();
+  const call = new AbortController();
+  const page = new AbortController();
+  await tracker.watch({ ...scope, signal: call.signal, pageSignal: page.signal });
+  call.abort();
+  assert.equal(tracker.status(tabId).watching, true);
+  state.onCommand = (method) => {
+    if (method === 'Page.disable') throw new Error('Page closed');
+  };
+  page.abort();
+  await nextTurn();
+  assert.equal(tracker.status(tabId).watching, false);
+  assert.deepEqual(calls.at(-1), ['detach', { tabId }]);
+});
+
+test('aborting the RPC during watch startup closes the Page reservation', async () => {
+  const { tracker, state } = fixture();
+  const enabling = Promise.withResolvers();
+  const reply = Promise.withResolvers();
+  const call = new AbortController();
+  state.onCommand = (method) => {
+    if (method === 'Page.enable') {
+      enabling.resolve();
+      return reply.promise;
+    }
+  };
+  const start = tracker.watch({ ...scope, signal: call.signal });
+  await enabling.promise;
+  call.abort(new Error('Startup cancelled'));
+  reply.resolve();
+  await assert.rejects(start, /Startup cancelled/);
+  assert.equal(tracker.status(tabId).watching, false);
+});
