@@ -415,7 +415,7 @@ export function createFileExports(
 
   async function saveFile(scope, { chunks, bytes }, { filename, mimeType, contentType = mimeType }) {
     if (!bytes) throw new Error('There were no bytes to save.');
-    await verify(scope);
+    await verifyDownloadScope(scope, verify);
     const file = await prepareUrl(chunks, bytes, mimeType);
     let downloadId;
     try {
