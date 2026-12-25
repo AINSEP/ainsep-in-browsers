@@ -2584,8 +2584,39 @@ export function operateOnDocument(operation) {
       while (parts[first].end <= match.index) first++;
       const end = match.index + match[0].length;
       if (parts[first].end >= end || insideWord(joined, match, parts[first])) continue;
-      for (let i = first; i < parts.length && parts[i].start < end; i++) maskText(parts[i].node, context);
+      const held = partsBefore(parts, first, end);
+      if (unrelatedFigures(match, held)) continue;
+      for (const { node } of held) maskText(node, context);
     }
+  }
+
+  function partsBefore(parts, first, end) {
+    let last = first;
+    while (last < parts.length && parts[last].start < end) last++;
+    return parts.slice(first, last);
+  }
+
+  // Boxes side by side can run unrelated figures together, such as a calendar week or page numbers. Digits from
+  // several nodes are masked only if all of them make a card number, or four groups of four as printed on a card do.
+  function unrelatedFigures({ 0: value, index }, held) {
+    if (!/^\d/.test(value)) return false; // Tokens carry a prefix of their own.
+    const groups = held.map(({ text, start }) => text.slice(Math.max(0, index - start), index + value.length - start))
+      .join(' ').split(/\D+/).filter(Boolean); // A node edge ends a group, as a space or a hyphen does.
+    return !cardNumber(groups.join('')) && !groups.some((_, at) => {
+      const four = groups.slice(at, at + 4);
+      return four.every((group) => group.length === 4) && cardNumber(four.join(''));
+    });
+  }
+
+  // Card numbers are 13 to 19 digits long and end in a Luhn check digit.
+  function cardNumber(digits) {
+    if (digits.length < 13 || digits.length > 19) return false;
+    let sum = 0;
+    for (let i = 0; i < digits.length; i++) {
+      const value = Number(digits[digits.length - 1 - i]) * (i % 2 + 1); // Every second digit from the right counts twice.
+      sum += value > 9 ? value - 9 : value; // A two-digit product adds its digits, which is the product less nine.
+    }
+    return sum % 10 === 0; // Luhn totals are multiples of ten.
   }
 
   // A token prefix that continues a word within one node, as in "task-", is not the start of a token.

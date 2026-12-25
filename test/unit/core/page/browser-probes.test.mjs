@@ -1000,6 +1000,29 @@ test('passing the box budget refuses at once, before a later box can swallow the
   assert.equal(operate('mask').error, 'Too many visible regions to mask reliably.');
 });
 
+function flexRow(values) {
+  return inline('div', values.map((value) => new PageElement('div', { children: [value] })), 'flex');
+}
+
+test('figures in neighbouring boxes stay readable unless they make a card number', (t) => {
+  const elements = [
+    flexRow(['15', '16', '17', '18', '19', '20', '21']),
+    flexRow(['1024', '2048', '4096', '8192', '16384']),
+    flexRow(['4111', '1111', '1111', '1112']),
+  ];
+  assert.deepEqual(maskedPieces(t, elements), []);
+});
+
+test('a card number in neighbouring boxes is masked alone, beside other figures, or in another grouping', (t) => {
+  const elements = [
+    flexRow(['3782', '822463', '10005']),
+    // The expiry month and the row number join the digits, so only the groups of four still make a card number.
+    flexRow(['4111', '1111', '1111', '1111', '12/27']),
+    flexRow(['7', '4111 1111 ', '1111 1111']),
+  ];
+  assert.deepEqual(maskedPieces(t, elements), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+});
+
 test('full-page masking accepts exactly 50,000 layout boxes', (t) => {
   const element = new PageElement('span');
   const rect = box(10, 10, 11, 11);
