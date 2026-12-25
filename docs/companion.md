@@ -102,6 +102,8 @@ To remove a registration, use `node src/companion/ainsep.mjs uninstall` with the
 
 On macOS, a companion with bridge version 22 or later keeps the API keys saved in the sidebar in the login Keychain, under the service `ainsep-model-keys`. It passes each key to `/usr/bin/security` on standard input, never as a process argument. Older companions and other systems leave keys in browser session storage. Upgrade the companion to keep keys across browser restarts.
 
+The Keychain does not hide these items from other programs that run under your account. Any of them can read an item made by `/usr/bin/security`, without a prompt.
+
 ## Configure MCP
 
 The [AINSEP agent plugin](../agent-plugin/README.md) discovers the installed companion at startup. For a host app with its own MCP configuration, use the record's `node` as the stdio server command and `[entry, "mcp"]` as the argument array. Pass each argument separately so paths containing spaces work. Append `["--browser", "firefox"]` to pick Firefox, or `["--profile", "work"]` to start on a named profile.

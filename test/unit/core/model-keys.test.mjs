@@ -4,13 +4,16 @@ import { fakeSecrets, keyStore, sampleEntry } from '../../fixtures/model-keys.mj
 
 const compatible = { name: 'Local', provider: 'openai', endpoint: 'http://localhost:1234/v1', model: 'local' };
 const connect = { message: 'Connect the companion to use this saved key.' };
+const anthropicSecret = 'anthropic|https://api.anthropic.com|sample-secret';
+const localSecret = 'openai|http://localhost:1234|sample-secret';
+const elsewhere = { message: 'That key was saved for another server. Enter it again.' };
 
 test('a key goes to the Keychain and no list or local record carries it', async () => {
   let changes = 0;
   const { keys, local, secrets } = keyStore({ onChange: () => changes++ });
   assert.deepEqual(await keys.list(), { persistent: true, defaultId: undefined, entries: [] });
   const id = await keys.save({ ...sampleEntry, effort: 'high' });
-  assert.equal(secrets.items.get(id), 'sample-secret');
+  assert.equal(secrets.items.get(id), anthropicSecret);
   const listed = await keys.list();
   assert.deepEqual(listed.entries, [
     {
@@ -69,7 +72,7 @@ test('without the companion a key lasts for the browser session and can move to 
 
   const current = keyStore({ local, session, secrets });
   await current.keys.save({ ...sampleEntry, keyId: id, key: '', name: 'Renamed' });
-  assert.equal(secrets.items.get(id), 'sample-secret');
+  assert.equal(secrets.items.get(id), anthropicSecret);
   assert.equal((await current.keys.list()).entries[0].storage, 'keychain');
 });
 
@@ -77,11 +80,11 @@ test('an edit keeps its key only for the same server', async () => {
   const { keys, secrets } = keyStore();
   const keyId = await keys.save({ ...compatible, key: 'sample-secret' });
   await keys.save({ ...compatible, keyId, model: 'other', endpoint: 'http://localhost:1234/v2', key: ' ' });
-  assert.equal(secrets.items.get(keyId), 'sample-secret');
+  assert.equal(secrets.items.get(keyId), localSecret);
   const moved = { ...compatible, keyId, endpoint: 'https://elsewhere.test/v1' };
   await assert.rejects(keys.save(moved), { message: /when you change the provider or endpoint/ });
   await keys.save({ ...moved, key: 'next-secret' });
-  assert.equal(secrets.items.get(keyId), 'next-secret');
+  assert.equal(secrets.items.get(keyId), 'openai|https://elsewhere.test|next-secret');
   assert.equal((await keys.list()).entries[0].endpoint, 'https://elsewhere.test/v1');
 });
 
@@ -161,4 +164,42 @@ test('a failed change does not block the next one', async () => {
   const saved = keys.save(sampleEntry);
   await assert.rejects(failed);
   assert.equal(await saved, 'key-2');
+});
+
+test('a write that lands but reports failure is still deleted', async () => {
+  const { keys, secrets } = keyStore();
+  secrets.state.unconfirmed = true;
+  const keyId = await keys.save(sampleEntry);
+  assert.equal(secrets.items.size, 1);
+  assert.equal((await keys.resolve(keyId)).key, 'sample-secret');
+  await keys.remove(keyId);
+  await keys.list();
+  assert.equal(secrets.items.size, 0);
+});
+
+test('a write that lands after its cleanup is deleted with the entry', async () => {
+  const { keys, local, secrets } = keyStore();
+  secrets.state.broken = true;
+  const keyId = await keys.save(sampleEntry);
+  await keys.save({ ...sampleEntry, keyId, key: 'next-secret' });
+  assert.deepEqual(local.values.ainsepKeys.orphans, [keyId]);
+  secrets.state.broken = false;
+  await keys.list();
+  secrets.items.set(keyId, anthropicSecret);
+  await keys.remove(keyId);
+  await keys.list();
+  assert.equal(secrets.items.size, 0);
+});
+
+test('an entry changed outside the sidebar cannot send its key to another server', async () => {
+  const first = keyStore();
+  const keyId = await first.keys.save({ ...compatible, key: 'sample-secret' });
+  const entry = first.local.values.ainsepKeys.entries[0];
+  entry.endpoint = 'https://elsewhere.test/v1';
+  await assert.rejects(first.keys.resolve(keyId), elsewhere);
+  // Saving the changed entry without retyping the key keeps the key tied to its first server.
+  await first.keys.save({ ...compatible, endpoint: entry.endpoint, keyId });
+  await assert.rejects(first.keys.resolve(keyId), elsewhere);
+  const later = keyStore({ local: first.local, secrets: first.secrets });
+  await assert.rejects(later.keys.resolve(keyId), elsewhere);
 });

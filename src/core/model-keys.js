@@ -24,7 +24,16 @@ async function cacheSecret({ session }, id, value) {
   await session.set({ [secretsKey]: cache });
 }
 
-const destination = ({ provider, endpoint, model }) => `${provider} ${providerUrl(provider, endpoint, model).origin}`;
+const destination = ({ provider, endpoint, model }) => `${provider}|${providerUrl(provider, endpoint, model).origin}`;
+
+// Content scripts can write storage.local, so the server a key belongs to is stored with the secret instead.
+const bind = (entry, key) => `${destination(entry)}|${key}`;
+
+function unbind(entry, secret) {
+  const prefix = bind(entry, '');
+  if (!secret.startsWith(prefix)) throw new Error('That key was saved for another server. Enter it again.');
+  return secret.slice(prefix.length);
+}
 
 function describe(input) {
   const { provider, endpoint, model, effort } = input;
@@ -41,10 +50,12 @@ function describe(input) {
   return entry;
 }
 
-// Only a Keychain entry is orphaned, and storing it again takes it off the list, so ids cannot repeat.
-const orphan = (data, id) => void data.orphans.push(id);
 const adopt = (data, id) => {
   data.orphans = data.orphans.filter((other) => other !== id);
+};
+const orphan = (data, id) => {
+  adopt(data, id);
+  data.orphans.push(id);
 };
 
 // Where the Keychain is out of reach the key stays in session storage, which a restart clears.
@@ -54,7 +65,9 @@ async function place(context, { id, data }, value) {
     () => true,
     () => false,
   );
+  // A write that reports failure can still land, for example after a slow unlock, so it must be deletable.
   if (stored) adopt(data, id);
+  else orphan(data, id);
   return stored ? 'keychain' : 'session';
 }
 
@@ -65,17 +78,15 @@ async function keepSecret(context, slot, previous) {
 }
 
 async function forgetSecret(context, data, previous) {
-  if (previous.storage === 'keychain') orphan(data, previous.id);
+  // A session key may also have reached the Keychain late, after its failed write was cleaned up.
+  if (previous.storage !== 'none') orphan(data, previous.id);
   await cacheSecret(context, previous.id);
 }
 
 // A key stays bound to the server it was entered for, so an edit cannot send it elsewhere.
 async function secretStorage(context, slot, { entry, previous, value }) {
   const moved = previous && destination(previous) !== destination(entry);
-  if (value) {
-    if (previous?.storage === 'keychain') orphan(slot.data, slot.id);
-    return place(context, slot, value);
-  }
+  if (value) return place(context, slot, bind(entry, value));
   if (moved && previous.storage !== 'none')
     throw new Error('Enter the API key again when you change the provider or endpoint.');
   if (previous && previous.storage !== 'none') return keepSecret(context, slot, previous);
@@ -143,8 +154,7 @@ async function listKeys(context) {
   };
 }
 
-async function secretFor(context, { id, storage }) {
-  if (storage === 'none') return '';
+async function storedSecret(context, { id, storage }) {
   const cached = (await readCache(context.session))[id];
   if (cached !== undefined) return cached;
   if (storage !== 'keychain') throw new Error('That key was kept for an earlier browser session only. Enter it again.');
@@ -154,6 +164,10 @@ async function secretFor(context, { id, storage }) {
   if (value === undefined) throw new Error('That saved key was not found. Enter it again.');
   await cacheSecret(context, id, value);
   return value;
+}
+
+async function secretFor(context, entry) {
+  return entry.storage === 'none' ? '' : unbind(entry, await storedSecret(context, entry));
 }
 
 // The only reader of key values. Its result goes to the model request and never to a panel or agent.

@@ -11,9 +11,13 @@ function memoryArea(values = {}) {
 
 export function fakeSecrets({ online = true } = {}) {
   const items = new Map();
-  const state = { online, broken: false };
+  // `unconfirmed` stores the item and still reports a failure.
+  const state = { online, broken: false, unconfirmed: false };
   const operations = {
-    set: (key, value) => void items.set(key, value),
+    set: (key, value) => {
+      items.set(key, value);
+      if (state.unconfirmed) throw new Error('The companion cannot store keys.');
+    },
     get: (key) => items.get(key),
     delete: (key) => void items.delete(key),
   };

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { createKeychain } from '../../../src/companion/keychain.mjs';
 
 const exit = (code) => Object.assign(new Error('security failed'), { code });
@@ -90,6 +91,29 @@ test('unsafe names, values and operations never reach security', async () => {
     assert.deepEqual(await send(op, key, value), reply({ ok: false }));
   }
   assert.deepEqual(calls, []);
+});
+
+test('a delete waits for a write that is still in progress', async () => {
+  const started = [];
+  let finishWrite;
+  const execute = (_path, args, ...[, done]) => ({
+    stdin: {
+      on() {},
+      end() {
+        started.push(args[0]);
+        if (args[0] === '-i') finishWrite = () => done(null, '');
+        else done(exit(44));
+      },
+    },
+  });
+  const keychain = createKeychain({ platform: 'darwin', execute });
+  const written = keychain.handle({ id: '1', op: 'set', key: 'entry-1', value: 'sample-secret' });
+  const deleted = keychain.handle({ id: '2', op: 'delete', key: 'entry-1' });
+  await setImmediate();
+  assert.deepEqual(started, ['-i']);
+  finishWrite();
+  await Promise.all([written, deleted]);
+  assert.deepEqual(started, ['-i', 'find-generic-password', 'delete-generic-password']);
 });
 
 test('only macOS offers key storage', async () => {

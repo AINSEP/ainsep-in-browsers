@@ -75,5 +75,7 @@ export function createKeychain(
     }
   }
 
-  return { available, handle };
+  // One at a time, so a later delete cannot overtake a write that still waits for the Keychain to unlock.
+  let tail = Promise.resolve();
+  return { available, handle: (message) => (tail = tail.then(() => handle(message))) };
 }
