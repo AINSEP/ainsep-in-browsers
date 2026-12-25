@@ -1198,10 +1198,7 @@
           },
           "mainTab": {
             "type": "string",
-            "enum": [
-              "agents",
-              "chat"
-            ]
+            "enum": ["agents", "chat"]
           },
           "language": {
             "type": "string",
@@ -1209,11 +1206,7 @@
           },
           "appearance": {
             "type": "string",
-            "enum": [
-              "system",
-              "light",
-              "dark"
-            ]
+            "enum": ["system", "light", "dark"]
           },
           "enabled": {
             "type": "boolean"
@@ -1223,9 +1216,7 @@
             "minLength": 1
           }
         },
-        "required": [
-          "action"
-        ],
+        "required": ["action"],
         "additionalProperties": false
       },
       "annotations": {
@@ -3977,10 +3968,7 @@
           },
           "mainTab": {
             "type": "string",
-            "enum": [
-              "agents",
-              "chat"
-            ]
+            "enum": ["agents", "chat"]
           },
           "language": {
             "type": "string",
@@ -3988,11 +3976,7 @@
           },
           "appearance": {
             "type": "string",
-            "enum": [
-              "system",
-              "light",
-              "dark"
-            ]
+            "enum": ["system", "light", "dark"]
           },
           "enabled": {
             "type": "boolean"
@@ -4002,9 +3986,7 @@
             "minLength": 1
           }
         },
-        "required": [
-          "action"
-        ],
+        "required": ["action"],
         "additionalProperties": false
       },
       "annotations": {
