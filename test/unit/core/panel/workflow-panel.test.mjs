@@ -293,15 +293,24 @@ test('a replay draft survives running work, another tab, recording, and unavaila
   const input = form.querySelector('input');
   const run = form.querySelector('[type=submit]');
   input.value = 'Keep this text';
-  ui.state.pending = deferred();
-  submit(form);
-  for (const view of [
+  const blocked = [
     { workflows: { ...workflows, running: [typed.id] } },
     { workflows, active: { id: 29, owner: 'another' } },
     { workflows: { ...workflows, recording: { count: 2 } } },
     { workflows: undefined },
-    { workflows },
-  ]) {
+  ];
+  for (const view of blocked) {
+    ui.render(view);
+    assert.equal(run.disabled, true);
+    submit(form);
+    ui.render({ workflows });
+    assert.equal(run.disabled, false);
+  }
+  assert.equal(ui.requests.length, 0);
+
+  ui.state.pending = deferred();
+  submit(form);
+  for (const view of [...blocked, { workflows }]) {
     ui.render(view);
     assert.equal(form.hidden, false);
     assert.equal(form.querySelector('input'), input);
@@ -370,6 +379,32 @@ test('workflow rebuilds restore focused controls and use a neighboring card if a
   assert.equal(ui.document.activeElement, action(ui.card(0), 'Run workflow'));
   ui.render({ workflows: { items: [], running: [] } });
   assert.equal(ui.document.activeElement, ui.node('new-shortcut'));
+});
+
+test('saving an edit focuses its rebuilt Edit button in either response order', async (t) => {
+  const ui = await fixture(t);
+  for (const refreshFirst of [true, false]) {
+    ui.render();
+    action(ui.card(0), 'Edit').onclick();
+    const editor = ui.node('shortcut-editor');
+    const name = ui.node('shortcut-name');
+    name.value = 'Updated workflow';
+    editor.querySelector('button[type=submit]').focus();
+    ui.state.pending = deferred();
+    submit(editor);
+    const refresh = () => ui.render({
+      workflows: { items: [{ ...recipe, name: name.value }, check], running: [] },
+    });
+    if (refreshFirst) {
+      refresh();
+      assert.equal(ui.document.activeElement, name);
+    }
+    ui.state.pending.resolve();
+    await settle();
+    if (!refreshFirst) refresh();
+    assert.equal(editor.hidden, true);
+    assert.equal(ui.document.activeElement, action(ui.card(0), 'Edit'));
+  }
 });
 
 test('a rejected schedule restores the last saved value without overwriting a newer selection', async (t) => {
