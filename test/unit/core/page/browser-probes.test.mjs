@@ -900,7 +900,8 @@ test('a large page with a private field on screen is masked, not refused', (t) =
   const field = new PageInput('password', {});
   field.getClientRects = () => [box(10, 10, 60, 30)];
   const paragraphs = Array.from({ length: 30_000 }, () => new PageElement('p', { children: ['ordinary text'] }));
-  const { operate } = capturePage(t, [field, ...paragraphs]);
+  // Text that sits directly in the root has no line box above it.
+  const { operate } = capturePage(t, [field, 'loose text', ...paragraphs]);
   assert.deepEqual(operate('mask').rects, [[10, 10, 50, 20]]);
 });
 
@@ -962,6 +963,8 @@ test('joining lines keeps whole values masked and leaves ordinary split words re
     new PageElement('p', { children: ['4111 1111\n1111 1111'] }),
     new PageElement('p', { children: ['task-', inline('mark', ['runner-configuration'])] }),
     new PageElement('p', { children: ['Order 123456 ', inline('span', ['']), inline('b', ['of 7'])] }),
+    // Two text nodes in one inline element share its line.
+    new PageElement('p', { children: [inline('b', ['one ', inline('i', ['two']), ' three'])] }),
   ];
   assert.deepEqual(maskedPieces(t, elements), [0, 2]);
 });
