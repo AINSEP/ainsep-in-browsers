@@ -1,5 +1,5 @@
 import { BrowserToolError, toolFailures } from '../protocol/errors.js';
-import { watchStartedDownload } from './started-download.js';
+import { createStartedDownloadWatch } from './started-download.js';
 
 const maxFileBytes = 8 * 1024 * 1024;
 // A long session can save many large files. Keep the newest ones within both a byte and an entry budget.
@@ -270,28 +270,33 @@ async function readResponse(response, signal) {
 function trackDownloads(downloads, { setTimer, clearTimer }) {
   const pending = new Map();
 
-  function release(downloadId) {
-    const entry = pending.get(downloadId);
-    if (!entry) return undefined;
-    pending.delete(downloadId);
-    clearTimer(entry.timer);
-    void entry.revoke();
-    return entry;
-  }
-
   function releaseFinished(id, state) {
-    if (['complete', 'interrupted'].includes(state)) release(id)?.finish(state);
+    if (!['complete', 'interrupted'].includes(state)) return;
+    const entry = pending.get(id);
+    if (!entry) return;
+    pending.delete(id);
+    entry.completion.resolve(state);
+    for (const release of entry.releases) release();
   }
 
   downloads.onStateChanged(releaseFinished);
 
   return (downloadId, revoke) => {
-    const completion = Promise.withResolvers();
+    const entry = pending.get(downloadId) ?? { completion: Promise.withResolvers(), releases: new Set() };
+    function release() {
+      entry.releases.delete(release);
+      clearTimer(timer);
+      void revoke();
+    }
     // Firefox blob revocation stays on an in-memory timer because it is self-healing and alarms have a 30 s minimum.
-    const timer = setTimer(() => release(downloadId), lifetimeMs);
-    pending.set(downloadId, { revoke, timer, finish: completion.resolve });
+    const timer = setTimer(() => {
+      release();
+      if (!entry.releases.size) pending.delete(downloadId);
+    }, lifetimeMs);
+    entry.releases.add(release);
+    pending.set(downloadId, entry);
     downloads.readState(downloadId, (state) => releaseFinished(downloadId, state));
-    return completion.promise;
+    return entry.completion.promise;
   };
 }
 
@@ -415,6 +420,6 @@ export function createFileExports(
     save,
     download: (scope) => downloadFile(scope, { fetcher, verify, save }),
     readDownload: downloads.readDownload,
-    watchStartedDownload: (scope) => watchStartedDownload(downloads, scope, { waitForFile, setTimer, clearTimer }),
+    watchStartedDownload: createStartedDownloadWatch(downloads, { waitForFile, setTimer, clearTimer }),
   };
 }

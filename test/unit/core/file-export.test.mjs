@@ -720,3 +720,21 @@ test('a downloaded artifact keeps the type the site declared without changing ho
     assert.equal(env.prepareUrl.mock.calls[0].arguments[2], 'application/octet-stream');
   }
 });
+
+test('two waits for the same download finish together and both prepared URLs are revoked', async (t) => {
+  const env = fixture(t, { state: 'in_progress' });
+  const save = () =>
+    env.exports.save({ origin }, { chunks: [bytes], bytes: 2 }, { filename: 'fixture', mimeType: 'text/plain' });
+  const first = save();
+  const second = save();
+  const completed = Promise.all([first, second]);
+  await setImmediate();
+  env.changeState(42, 'complete');
+  assert.equal(env.revoke.mock.callCount(), 2);
+  const receipts = await Promise.race([completed, setImmediate('still waiting')]);
+  assert.deepEqual(
+    receipts.map(({ downloadId }) => downloadId),
+    [42, 42],
+  );
+  assert.equal(env.timers.size, 0);
+});
