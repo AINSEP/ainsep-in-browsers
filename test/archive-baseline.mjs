@@ -177,6 +177,8 @@ const sharedAdditions = [
   'core/native-uploads.js',
   // Shared by the native bridge and sidebar connection controls.
   'core/agent-stop.js',
+  // Added for reading and changing settings from an agent.
+  'core/settings.js',
   'core/native-profile.js',
   'core/native-sessions.js',
   'core/reply-effect.js',

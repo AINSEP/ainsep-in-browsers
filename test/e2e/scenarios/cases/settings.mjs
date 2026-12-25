@@ -99,12 +99,13 @@ async function stopPeerAgent({ mcp }, { firstTab, peerTab }) {
   );
 }
 
-function checkStopAllReceipt(reply, expectedCount) {
+function checkStopAllReceipt(reply) {
   assert.equal(reply.action, 'stop_all');
   assert.equal(reply.accepted, true);
   assert.equal(reply.selfStopped, true);
-  assert.equal(reply.agents, expectedCount);
-  assert.equal(reply.releasedTabs, expectedCount);
+  // The caller, the stopped peer (its later call started a fresh session) and the second peer.
+  assert.equal(reply.agents, 3);
+  assert.equal(reply.releasedTabs, 2);
   assert.equal(reply.schedulesPaused, true);
 }
 
@@ -167,7 +168,7 @@ const settingsAgentStop = {
     const peerTwo = await openClient(context);
     const { tabId: peerTwoTab } = await peerTwo.call('browser_open', { url: fixture.url('/next') });
     const sharedTabs = [firstTab, peerTwoTab];
-    await callSettings(mcp, { action: 'stop_all' }, (reply) => checkStopAllReceipt(reply, sharedTabs.length));
+    await callSettings(mcp, { action: 'stop_all' }, checkStopAllReceipt);
     await verifyStopAllEffects(context, sharedTabs);
   },
 };

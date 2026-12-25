@@ -274,6 +274,7 @@ const toolNames = [
   'browser_pointer',
   'browser_record',
   'browser_shortcuts',
+  'browser_settings',
   'list_connected_browsers',
   'select_browser',
   'switch_browser',

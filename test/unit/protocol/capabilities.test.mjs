@@ -6,6 +6,7 @@ import {
   mcpOnlyTools,
   platformNames,
   platformTools,
+  validatePlatformCall,
 } from '../../../src/protocol/capabilities.js';
 import { browserTargets } from '../../../src/protocol/targets.js';
 import { tools } from '../../../src/protocol/tools.js';
