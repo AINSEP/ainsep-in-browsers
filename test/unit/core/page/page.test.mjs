@@ -1898,6 +1898,9 @@ test('Enter rejects mutations after verified append and rich-editor input', asyn
     if (element === editor) {
       element.innerHTML = '<b>typed</b>';
       assert.equal(run('typed-enter-check', { ref, enterToken }).native, true);
+      // An editor can add a trailing line break and a zero-width caret holder.
+      Object.defineProperty(element, 'innerText', { value: 'typed\n\u200B', configurable: true });
+      assert.equal(run('typed-enter-check', { ref, enterToken }).native, true);
       Object.defineProperty(element, 'innerText', { value: 'a different visible value' });
     } else element.value += 'changed';
     assert.match(run('typed-enter-page', { ref, enterToken }).error, /typed value changed/u);

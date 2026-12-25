@@ -1,10 +1,14 @@
+import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
 import { untilPageAbort, withBrowserDeadline } from '../browser-deadline.js';
 import { dismissPhrases } from '../dismiss-phrases.js';
 import { act } from './actions.js';
+import { documentLifetime } from './native-tools.js';
 import { documentScope, frameScope, observationTargets, referenceScope } from './scopes.js';
+import { TabReleasedError } from './sessions.js';
 
 // A preference panel can regenerate control refs on every click. Stop before those clicks become an unbounded loop.
-const maxDismissSteps = 12;
+// Long consent lists can hold dozens of switches, so the bound stays well above them.
+const maxDismissSteps = 50;
 
 async function dismissalTargets(context, owner, input) {
   const { tabId, ref, frameId } = input;
@@ -22,11 +26,23 @@ async function dismissalTargets(context, owner, input) {
   return { main, targets };
 }
 
+// A navigating ad frame replaces the tab's refs. Dismissal reads the current refs, so only the document must stay.
+function checkDocumentOnly(context, owner, main) {
+  const { tabId, documentId, documentSignal } = main;
+  main.check = async () => {
+    const current = await documentScope(context, owner, tabId);
+    documentSignal.throwIfAborted();
+    if (current.documentId !== documentId)
+      throw new BrowserToolError('The page or session changed.', toolFailures.navigation);
+  };
+}
+
 async function scanDismissal(context, state, options) {
-  const { main, target, signal, kind, choice } = state;
+  const { main, target, kind, choice } = state;
+  const signal = documentLifetime(main, state.signal);
   const { entry, scope } = target;
   const { tabId } = main;
-  signal?.throwIfAborted();
+  signal.throwIfAborted();
   await scope?.check();
   const result = await context.browser.runInPage(tabId, entry.documentId, {
     kind: 'dismiss-scan',
@@ -38,7 +54,7 @@ async function scanDismissal(context, state, options) {
     dismissKind: kind,
     choice,
   });
-  signal?.throwIfAborted();
+  signal.throwIfAborted();
   if (result.control) main.references().set(result.control.ref, { ...entry, stable: true });
   return result;
 }
@@ -67,10 +83,27 @@ async function dismissControl(context, owner, { state, control, overlay }) {
   };
 }
 
+// Rejecting can reload the page before the outcome is read. The clicks happened, so the caller still needs the steps.
+function reloadedAfterClick({ main, signal, steps }) {
+  const { aborted, reason } = main.documentSignal;
+  return aborted && steps.length > 0 && !signal?.aborted && !(reason instanceof TabReleasedError);
+}
+
 async function performDismissal(context, owner, state) {
-  const { initial } = state;
-  const { kind, choice } = initial;
+  const { kind, choice } = state.initial;
   const base = { kind, choice, found: true };
+  try {
+    return await dismissalSteps(context, owner, { state, base });
+  } catch (error) {
+    if (!reloadedAfterClick(state)) throw error;
+    const observed = 'The page changed after the dismissal click. Inspect it to confirm the banner is gone.';
+    return dismissalReceipt(state, { ...base, dismissed: false, verified: false, observed });
+  }
+}
+
+async function dismissalSteps(context, owner, { state, base }) {
+  const { initial } = state;
+  const { kind, choice } = base;
   const seen = new Set();
   let outcome = initial;
   let preferences = false;
@@ -145,7 +178,8 @@ async function scanTarget(context, state, { owner, ref, requested }) {
   const { main, target, signal } = state;
   if (target.entry.frameId === 0) return scanDismissal(context, state, { ref });
   const controller = new AbortController();
-  const active = AbortSignal.any([signal, controller.signal]);
+  const lifetime = documentLifetime(main, signal);
+  const active = AbortSignal.any([lifetime, controller.signal]);
   try {
     return await withBrowserDeadline(
       untilPageAbort(scanChild(context, { ...state, signal: active }, { owner, ref }), active),
@@ -153,7 +187,7 @@ async function scanTarget(context, state, { owner, ref, requested }) {
       { setTimeout: context.setTimer, clearTimeout: context.clearTimer },
     );
   } catch (error) {
-    signal.throwIfAborted();
+    lifetime.throwIfAborted();
     if (requested) throw error;
     await main.check();
     return { found: false };
@@ -170,20 +204,16 @@ async function scanChild(context, state, { owner, ref }) {
 
 export async function dismiss(context, owner, { input, signal }) {
   const { main, targets } = await dismissalTargets(context, owner, input);
+  checkDocumentOnly(context, owner, main);
   const { kind = 'auto', choice, ref } = input;
-  const active = signal ? AbortSignal.any([signal, main.documentSignal]) : main.documentSignal;
-  const steps = [];
-  let unresolved;
-  for (const target of targets) {
-    const state = { main, target, kind, choice, signal: active, steps };
-    const initial = await scanTarget(context, state, {
-      owner,
-      ref,
-      requested: Boolean(ref) || input.frameId !== undefined,
-    });
-    if (initial.control) return performDismissal(context, owner, { ...state, initial });
-    if (initial.found) unresolved ??= { ...state, initial };
-  }
-  if (unresolved) return performDismissal(context, owner, unresolved);
-  return dismissalReceipt({ main, steps }, { found: false, dismissed: false, verified: false });
+  const run = { main, kind, choice, signal, steps: [] };
+  const request = { owner, ref, requested: Boolean(ref) || input.frameId !== undefined };
+  const scan = async (target) => ({ target, initial: await scanTarget(context, { ...run, target }, request) });
+  const [first, ...rest] = targets;
+  const head = await scan(first);
+  // Frames are scanned together, so several stalled ones cost one deadline. Their order still decides the choice.
+  const scanned = head.initial.control ? [head] : [head, ...(await Promise.all(rest.map(scan)))];
+  const match = scanned.find(({ initial }) => initial.control) ?? scanned.find(({ initial }) => initial.found);
+  if (match) return performDismissal(context, owner, { ...run, ...match });
+  return dismissalReceipt(run, { found: false, dismissed: false, verified: false });
 }

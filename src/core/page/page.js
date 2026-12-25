@@ -2836,7 +2836,8 @@ export function operateOnDocument(operation) {
   }
 
   function typedEditorValue(el) {
-    return el.isContentEditable ? (el.innerText ?? el.textContent) : el.value;
+    // A trailing line break or caret holder can appear after typing without changing the text.
+    return el.isContentEditable ? solidText(el.innerText ?? el.textContent) : el.value;
   }
 
   function typedValueMatches(el) {

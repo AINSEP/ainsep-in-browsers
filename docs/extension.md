@@ -194,6 +194,6 @@ A held mouse button stays active across standalone calls. Use `browser_mouse` wi
 
 A `download_started` wait keeps looking for a destination or origin match when it only has timing evidence. If the wait expires with timing matches, it returns them as uncertain candidates that may have come from another tab.
 
-When cookie preferences contain enabled optional switches, `browser_dismiss` turns them off before saving a decline. If an optional switch remains on, the receipt reports it in `leftOn` and leaves the preference panel open.
+When cookie preferences contain enabled optional switches, `browser_dismiss` turns them off before saving a decline. If a switch that can be changed stays on, the preferences are not saved: the receipt lists it in `leftOn` and the panel stays open. A switch locked on does not block saving. The receipt still lists it in `leftOn` and reports `verified: false`.
 
 When a screenshot has many changed regions, `changes.regions` shows a sample and `changes.regionFileId` names the artifact with the complete region list. Read it with `browser_artifact`.

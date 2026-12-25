@@ -1,7 +1,7 @@
 import { artifactBytes, maxFileBytes } from '../file-export.js';
 import { textPage } from '../bounded-text.js';
 import { renderMarkdown } from '../markdown.js';
-import { parseRedactedJSON, redactField, redactFormFields } from '../network-details.js';
+import { parseRedactedJSON, redactField, redactFormFields, redactText } from '../network-details.js';
 import { safeUrl, webUrl } from '../urls.js';
 import { presentGenerated, storeGenerated } from './generated-files.js';
 import { documentLifetime } from './native-tools.js';
@@ -54,15 +54,27 @@ function redactJSONLine(line) {
   }
 }
 
-function maskMalformedJSON(text) {
-  // Recognize quoted JSON names, including escaped characters, and the common malformed bare or single-quoted names.
-  const property = /(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|(?<![\w-])([\w-]+))\s*:/gu;
-  for (const [, quoted, single, bare] of text.matchAll(property)) {
+// Recognize quoted JSON names, including escaped characters, and the common malformed bare or single-quoted names.
+const malformedProperty = /(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|(?<![\w-])([\w-]+))\s*:/gu;
+// A value with a clear end: a container, or a whole string or single token followed by a JSON delimiter.
+const boundedValue = /^\s*(?:[[{]|(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s"',;{}[\]]+)\s*(?:[,}\]]|$))/u;
+// The placeholder redactText leaves, quoted for a named field and bare after a credential header name.
+const redactedValue = /^\s*"?\[redacted\]/u;
+
+function privateValuesMatch(text, pattern) {
+  return [...text.matchAll(malformedProperty)].every((match) => {
+    const [found, quoted, single, bare] = match;
     const name = quoted === undefined ? (single ?? bare) : decodePropertyName(quoted);
-    // A malformed value may extend across commas or lines, so mask the whole record when its boundary is unknown.
-    if (redactField(name, '') !== '') return '[redacted]';
-  }
-  return maskText(text);
+    return redactField(name, '') === '' || pattern.test(text.slice(match.index + found.length));
+  });
+}
+
+// Mask only private values. Keep the whole record hidden when a value has no clear end or redactText missed it.
+function maskMalformedJSON(text) {
+  const cleaned = maskText(text);
+  if (!privateValuesMatch(cleaned, boundedValue)) return '[redacted]';
+  const redacted = redactText(cleaned);
+  return privateValuesMatch(redacted, redactedValue) ? redacted : '[redacted]';
 }
 
 function decodePropertyName(quoted) {

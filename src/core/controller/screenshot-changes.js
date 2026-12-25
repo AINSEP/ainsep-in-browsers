@@ -3,8 +3,8 @@ import { storeGenerated } from './generated-files.js';
 
 // Keep rectangles within the structured reply budget beside a full-size preview.
 const inlineRegions = 64;
-// RGBA consumes four bytes per pixel. Retain at most a 16 MiB uncompressed baseline per tab.
-const baselinePixels = 4 * 1024 * 1024;
+// A 1440x900 Retina capture is 5.2 million pixels. RGBA takes four bytes each, so a tab's baseline stays within 32 MiB.
+const baselinePixels = 8 * 1024 * 1024;
 
 function comparisonReason(previous, current) {
   if (!current.pixels) return 'baseline_too_large';

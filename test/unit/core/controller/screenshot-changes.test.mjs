@@ -82,3 +82,10 @@ test('large full-page screenshots leave a size marker instead of retaining their
   assert.equal(after.baseline.pixels, next.image.pixels);
   assert.equal(compareView.mock.callCount(), 0);
 });
+
+test('a Retina laptop capture keeps its baseline', async () => {
+  const pixels = { geometry: { width: 2880, height: 1800 } };
+  const request = { scope: { documentId: 'page' }, input: {}, image: { pixels } };
+  const { baseline } = await screenshotChanges({}, {}, request);
+  assert.equal(baseline.pixels, pixels);
+});

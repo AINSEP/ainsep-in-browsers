@@ -177,11 +177,11 @@ test('a stalled dismissal frame times out and a cancellation still ends the call
 
 test('a regenerated switch cannot keep a dismissal running indefinitely', async (t) => {
   const toggle = { type: 'optional', label: 'Repeating switch', leftOn: ['Repeating switch'] };
-  const { call, finishReceipt } = await dismissal(t, { choices: Array.from({ length: 15 }, () => toggle) });
+  const { call, finishReceipt } = await dismissal(t, { choices: Array.from({ length: 55 }, () => toggle) });
   const pending = call('browser_dismiss');
-  for (let step = 0; step < 12; step++) await finishReceipt();
+  for (let step = 0; step < 50; step++) await finishReceipt();
   const result = await pending;
-  assert.equal(result.steps.length, 12);
+  assert.equal(result.steps.length, 50);
   assert.equal(result.dismissed, false);
   assert.deepEqual(result.leftOn, toggle.leftOn);
   assert.match(result.observed, /step limit/u);
@@ -194,5 +194,77 @@ test('Stop cancels dismissal while an embedded frame is stalled', async (t) => {
   await setImmediate();
   controller.stop();
   await stopped;
+  stalled.resolve({ found: false });
+});
+
+function afterClick(browser, run) {
+  const original = browser.runInPage;
+  browser.runInPage = async (id, documentId, operation) => {
+    const reply = await original(id, documentId, operation);
+    if (operation.kind === 'act') run();
+    return reply;
+  };
+}
+
+const reject = { type: 'reject', label: 'Reject all' };
+
+test('a page reload after the click returns the steps already taken', async (t) => {
+  const { call, browser, controller, tab, finishReceipt } = await dismissal(t, { choices: [reject] });
+  afterClick(browser, () => controller.tabChanged(tab.id, { status: 'loading' }));
+  const pending = call('browser_dismiss');
+  await finishReceipt();
+  const result = await pending;
+  assert.deepEqual(result.steps, [{ action: 'click', label: 'Reject all', dispatched: true }]);
+  assert.deepEqual([result.found, result.dismissed, result.verified], [true, false, false]);
+  assert.match(result.observed, /page changed/u);
+});
+
+test('a replaced main document without a reload event still fails the dismissal', async (t) => {
+  const { call, browser, root, finishReceipt } = await dismissal(t, { choices: [reject] });
+  afterClick(browser, () => (root.documentId = 'replacement'));
+  const stopped = assert.rejects(call('browser_dismiss'), /page or session changed/u);
+  await finishReceipt();
+  await stopped;
+});
+
+function navigateAd({ controller, tab, child }, documentId, frameId = child.frameId) {
+  controller.frameChanged({ tabId: tab.id, frameId, documentId, url: child.url });
+}
+
+test('an ad frame which navigates during its scan does not fail the dismissal', async (t) => {
+  const fixture = await withBrokenChild(t, () => {
+    // Both children report the same fixture ref, so the snapshot holds it under one of the two frame numbers.
+    navigateAd(fixture, 'ad-during-scan');
+    navigateAd(fixture, 'ad-during-scan', 8);
+    throw new Error('Frame detached.');
+  });
+  await fixture.call('browser_snapshot');
+  const pending = fixture.call('browser_dismiss');
+  await fixture.finishReceipt();
+  assert.equal((await pending).verified, true);
+});
+
+test('an ad frame which navigates after the click does not fail the verification', async (t) => {
+  const fixture = await dismissal(t, { choices: [reject] });
+  await fixture.call('browser_snapshot');
+  afterClick(fixture.browser, () => navigateAd(fixture, 'ad-after-click'));
+  const pending = fixture.call('browser_dismiss');
+  await fixture.finishReceipt();
+  assert.equal((await pending).verified, true);
+});
+
+test('stalled frames are scanned together under one deadline', async (t) => {
+  const stalled = Promise.withResolvers();
+  const { call, browser, child, state, timers } = await dismissal(t);
+  state.frames.push({ ...child, frameId: 8, documentId: 'second-child' });
+  const run = browser.runInPage;
+  browser.runInPage = async (tab, documentId, operation) =>
+    operation.kind === 'dismiss-scan' && documentId !== 'root' ? stalled.promise : run(tab, documentId, operation);
+  const pending = call('browser_dismiss');
+  await setImmediate();
+  const deadlines = [...timers].filter(([timer]) => timer.delay === 3000);
+  assert.equal(deadlines.length, 2);
+  for (const [, expire] of deadlines) expire();
+  assert.equal((await pending).found, false);
   stalled.resolve({ found: false });
 });

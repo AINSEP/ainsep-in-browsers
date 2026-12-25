@@ -178,10 +178,52 @@ test('page fetch redacts names from newline-delimited and malformed JSON before 
   const pageOperation = async () => ({ format: 'json', ...responses.shift() });
   const { call } = await controllerFixture(t, { browser: { pageOperation } });
   const read = async () => (await call('browser_fetch', { url: '/report' })).text;
-  assert.equal(await read(), '{"password":"[redacted]","id":1}\n\n[redacted]\n[redacted]\n{"note":"last"}');
+  assert.equal(await read(), '{"password":"[redacted]","id":1}\n\n[redacted]\n{token:"[redacted]"\n{"note":"last"}');
   assert.equal(await read(), '{"id":1}\n\n{"password":"[redacted]"}');
+  assert.equal(await read(), '[redacted]');
+  assert.equal(await read(), `{'password':"[redacted]",`);
   for (const rest of responses.slice(0, -1)) {
     assert.equal(await read(), '[redacted]', rest.text);
   }
   assert.equal(await read(), '{"message": malformed card [masked]');
+});
+
+async function fetchedTexts(t, inputs) {
+  const responses = inputs.map((text) => ({ format: 'json', contentType: 'application/json', text }));
+  const pageOperation = async () => responses.shift();
+  const { call } = await controllerFixture(t, { browser: { pageOperation } });
+  const texts = [];
+  while (texts.length < inputs.length) texts.push((await call('browser_fetch', { url: '/report' })).text);
+  return texts;
+}
+
+test('malformed JSON keeps everything but the private values', async (t) => {
+  const cases = [
+    [`)]}'\n{"nextPageToken":"one","items":[1]}`, `)]}'\n{"nextPageToken":"[redacted]","items":[1]}`],
+    ['{"nextPageToken":"two","items":[1,', '{"nextPageToken":"[redacted]","items":[1,'],
+    ['{"token":"a"}{"token":"b","ok":true}', '{"token":"[redacted]"}{"token":"[redacted]","ok":true}'],
+    ['{"secrets":{"a":1},"ok":true', '{"secrets":"[redacted]","ok":true'],
+    ['{"authorization":"Bearer abc def","ok":true', '{"authorization":"[redacted]"'],
+  ];
+  const texts = await fetchedTexts(
+    t,
+    cases.map(([input]) => input),
+  );
+  assert.deepEqual(
+    texts,
+    cases.map(([, expected]) => expected),
+  );
+});
+
+test('malformed JSON is hidden whole when a private value has no clear end or is missed', async (t) => {
+  const inputs = [
+    '{"api key":"value","ok":true',
+    '{"token":"unterminated secret',
+    '{"token":bare secret,"ok":true}',
+    '{"token":"first" "second","ok":true}',
+  ];
+  assert.deepEqual(
+    await fetchedTexts(t, inputs),
+    inputs.map(() => '[redacted]'),
+  );
 });
