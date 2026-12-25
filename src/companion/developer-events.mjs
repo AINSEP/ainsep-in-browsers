@@ -8,8 +8,9 @@ export function developerEventWriter(stream, write) {
       return;
     }
     const { type, tabId, generation, sequence, subscriptionId, endpoint } = event;
-    const earlier = gaps.get(subscriptionId);
-    gaps.set(subscriptionId, {
+    const key = JSON.stringify([endpoint?.browser, endpoint?.profile, tabId, generation, subscriptionId]);
+    const earlier = gaps.get(key);
+    gaps.set(key, {
       type,
       tabId,
       generation,

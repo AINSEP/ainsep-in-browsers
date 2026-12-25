@@ -93,3 +93,66 @@ test('web storage and database operations run in the exact document main world',
   assert.equal(calls[0].func.name, 'webStorageOperation');
   assert.equal(calls[1].func.name, 'indexedDbWrite');
 });
+
+test('Firefox keeps a container’s selected partition and expires exact cookies', async () => {
+  const settings = [
+    {
+      name: 'ordinary',
+      value: 'a',
+      domain: '.fixture.test',
+      path: '/',
+      hostOnly: false,
+      secure: false,
+      firstPartyDomain: 'fixture.test',
+      storeId: 'firefox-container-1',
+    },
+    {
+      name: 'excluded',
+      value: 'x',
+      domain: 'fixture.test',
+      path: '/',
+      hostOnly: true,
+      firstPartyDomain: 'other.test',
+      storeId: 'firefox-container-1',
+    },
+  ];
+  const requests = [];
+  const api = {
+    tabs: { get: async () => ({ cookieStoreId: 'firefox-container-1' }) },
+    cookies: {
+      getAll: async ({ partitionKey, storeId }) => {
+        assert.equal(storeId, 'firefox-container-1');
+        return partitionKey
+          ? [
+              {
+                ...settings[0],
+                firstPartyDomain: '',
+                value: 'b',
+                partitionKey: { topLevelSite: 'https://fixture.test' },
+              },
+              {
+                ...settings[0],
+                firstPartyDomain: '',
+                value: 'c',
+                partitionKey: { topLevelSite: 'https://unrelated.test' },
+              },
+            ]
+          : settings;
+      },
+      set: async (params) => {
+        requests.push(params);
+        return null;
+      },
+    },
+  };
+  const storage = createSiteStorage(api, { firefoxContainers: true });
+  const base = { area: 'cookies', offset: 0, limit: 1, allocateCookieId: (identity) => identity };
+  const { entries, cursor } = await storage(scope, { ...base, action: 'list' });
+  assert.equal(entries.length, 1);
+  assert.equal(cursor, '1');
+  const next = await storage(scope, { ...base, action: 'list', offset: 1 });
+  assert.equal(next.entries.length, 1);
+  assert.equal((await storage(scope, { ...base, action: 'get', key: 'excluded' })).found, false);
+  assert.equal((await storage(scope, { ...base, action: 'clear' })).removed, 2);
+  assert.ok(requests.every(({ storeId, domain }) => storeId === 'firefox-container-1' && domain === '.fixture.test'));
+});

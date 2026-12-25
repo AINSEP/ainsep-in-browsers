@@ -116,11 +116,12 @@ function recordOutcome({ mutate, now }, id, { status, matched }) {
     }).then(() => outcome);
   }
 
-async function findDocument({ browser, wait }, tabId, { origin, signal, expectedPath }) {
+async function findDocument({ browser, wait }, tabId, { origin, signal, expectedPath, initialBlank = false }) {
   for (let attempt = 0; attempt < 40; attempt++) {
     signal?.throwIfAborted();
     const tab = await browser.tab(tabId);
-    if (tab?.status === 'complete') {
+    // Firefox can briefly report the new tab's initial blank document as complete before the requested URL commits.
+    if (tab?.status === 'complete' && !(initialBlank && tab.url === 'about:blank')) {
       const url = webUrl(tab.url);
       if (!url || url.origin !== origin) throw new Error('The tab is outside the saved site.');
       const frames = await browser.frames(tabId);
@@ -462,7 +463,7 @@ async function replayAction({ controller, documentAt }, /** @type {ReplayStepOpt
 }
 
 async function checkPage({ browser, documentAt }, { tab, url, item, signal }) {
-  const page = await documentAt(tab.id, { origin: url.origin, signal });
+  const page = await documentAt(tab.id, { origin: url.origin, signal, initialBlank: true });
   signal.throwIfAborted();
   assertCheckAddress(page.url, url);
   if (!await browser.hasAccess(page.url)) throw new Error('The site permission was revoked.');

@@ -775,3 +775,76 @@ test('Chrome request interception makes a decision while the activity tracker re
   assert.equal(devtools.tracking(tabId), true);
   await devtools.stopLog(tabId);
 });
+
+test('Chrome routes block and fulfill before the origin or replace a response with its original status', async () => {
+  const { api, emit, calls } = fakeChrome();
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  let counter = 0;
+  const dispose = await devtools.openNetworkRoutes({
+    tabId,
+    signal: new AbortController().signal,
+    newId: () => `rule-${++counter}`,
+  });
+  const rules = devtools.networkRoutes(tabId);
+  rules.add({ url: origin + '/blocked', action: 'block' });
+  rules.add({
+    url: origin + '/mocked',
+    action: 'fulfill',
+    response: {
+      status: 201,
+      bytes: new TextEncoder().encode('first'),
+      headers: [],
+      statusText: 'Created',
+    },
+  });
+  rules.add({
+    url: origin + '/changed',
+    action: 'replaceBody',
+    response: {
+      status: 200,
+      bytes: new TextEncoder().encode('second'),
+      headers: [{ name: 'X-Result', value: 'new' }],
+    },
+  });
+  for (const path of ['blocked', 'mocked', 'changed', 'unmatched']) {
+    const network = request(path);
+    emit('Network.requestWillBeSent', network);
+    const event = { requestId: 'paused-' + path, networkId: path, request: network.request, resourceType: 'Fetch' };
+    if (path === 'changed') {
+      emit('Fetch.requestPaused', event);
+      emit('Fetch.requestPaused', {
+        ...event,
+        responseStatusCode: 202,
+        responseStatusText: 'Accepted',
+        responseHeaders: [
+          { name: 'Content-Length', value: '30' },
+          { name: 'X-Original', value: 'yes' },
+        ],
+      });
+    } else emit('Fetch.requestPaused', event);
+  }
+  await new Promise(setImmediate);
+  assert.ok(calls.some(([method, params]) => method === 'Fetch.failRequest' && params.requestId === 'paused-blocked'));
+  assert.equal(
+    calls.find(([method, params]) => method === 'Fetch.fulfillRequest' && params.responseCode === 201)[1].body,
+    'Zmlyc3Q=',
+  );
+  const changed = calls.find(([method, params]) => method === 'Fetch.fulfillRequest' && params.responseCode === 202)[1];
+  assert.deepEqual(changed.responseHeaders, [
+    { name: 'X-Original', value: 'yes' },
+    { name: 'X-Result', value: 'new' },
+  ]);
+  assert.equal(changed.body, 'c2Vjb25k');
+  const result = await devtools.networkRecords(tabId, {});
+  assert.deepEqual(
+    result.map(({ route }) => route?.action),
+    ['block', 'fulfill', 'replaceBody', undefined],
+  );
+  assert.deepEqual(
+    rules.list().map(({ hits }) => hits),
+    [1, 1, 1],
+  );
+  await dispose();
+  await devtools.stopLog(tabId);
+});

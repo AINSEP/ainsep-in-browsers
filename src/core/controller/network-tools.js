@@ -109,6 +109,7 @@ function responseBytes(context, owner, { body, base64Body, fileId }) {
 
 function prepareRoute(context, owner, route) {
   if (!route.response) return route;
+  // An unspecified fixture response represents a successful HTTP request.
   const { headers = [], status = 200, statusText } = route.response;
   const bytes = responseBytes(context, owner, route.response);
   if (route.action === 'fulfill' && bytes.length && !canReplaceBody(route.method?.toUpperCase(), status))

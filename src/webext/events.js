@@ -20,11 +20,11 @@ export function createEvents(api, onPanelConnect) {
     onPermissionAdded: (listen) => api.permissions.onAdded.addListener(listen),
     onNotificationClicked: (listen) => api.notifications?.onClicked.addListener(listen),
     onPermissionRemoved: (listen) => api.permissions.onRemoved.addListener(listen),
-    onPerformance(listen) {
+    onPerformance(publish) {
       api.runtime.onMessage.addListener((message, sender) => {
         if (message?.type !== 'ainsep-performance' || sender.id !== api.runtime.id) return;
         const { traceId, data } = message;
-        listen({ traceId, data }, sender);
+        publish({ traceId, data }, sender);
       });
     },
     onRecordedStep(listen) {

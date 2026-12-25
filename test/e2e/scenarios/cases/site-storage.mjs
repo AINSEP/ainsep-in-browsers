@@ -65,9 +65,15 @@ async function run({ mcp, openFixture, waitFor }) {
   const local = (action, fields) => mcp.call('browser_storage', { tabId, action, area: 'local', ...fields });
   assert.equal((await local('get', { key: 'password' })).hidden, true);
   await local('set', { key: '', value: 'false' });
+  await page.evaluate('document.body.dataset.beforeStorageReload = "true"');
   await mcp.call('browser_history', { tabId, direction: 'reload' });
-  await waitFor(() => page.evaluate('document.readyState === "complete"'), 'storage fixture reload');
-  assert.equal((await local('get', { key: '' })).value, 'false');
+  const persisted = await waitFor(async () => {
+    const reloaded = await page.evaluate(
+      'document.readyState === "complete" && !document.body.dataset.beforeStorageReload',
+    );
+    return reloaded && local('get', { key: '' });
+  }, 'the new document to expose its persisted storage');
+  assert.equal(persisted.value, 'false');
   const second = await openFixture();
   const session = (id) => mcp.call('browser_storage', { tabId: id, area: 'session', action: 'get', key: 'page-mode' });
   assert.equal((await session(tabId)).value, 'preview');

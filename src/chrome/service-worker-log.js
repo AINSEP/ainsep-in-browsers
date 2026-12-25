@@ -1,7 +1,5 @@
-import { controlledWorker } from '../core/page/service-worker.js';
 import { activeFrame } from '../core/scoped-document.js';
 import { webUrl } from '../core/urls.js';
-import { injectDocument } from '../webext/browser.js';
 
 const identities = new WeakMap();
 
@@ -25,24 +23,20 @@ function targetId(api, info, newId) {
   };
 }
 
-async function readController(api, { tabId, getFrames }) {
+async function readController({ tabId, getFrames, readWorker }) {
   const frame = activeFrame(await getFrames(tabId), 0);
   const origin = webUrl(frame?.url)?.origin;
   if (!origin || !frame?.documentId) return {};
-  const { scriptUrl } = await injectDocument(api, tabId, {
-    documentId: frame.documentId,
-    func: controlledWorker,
-    operation: { origin },
-  });
+  const { scriptUrl } = await readWorker({ tabId, documentId: frame.documentId, origin });
   return { scriptUrl, origin, documentId: frame.documentId };
 }
 
-function controlledDocument(api, scope) {
+function controlledDocument(scope) {
   let pending;
   let generation = 0;
   function check() {
     if (pending) return pending;
-    const opening = readController(api, scope)
+    const opening = readController(scope)
       .catch(() => ({}))
       .finally(() => {
         if (pending === opening) pending = undefined;
@@ -98,7 +92,7 @@ function watchWorker(child, { api, state, document, report, current }) {
 }
 
 export async function openWorkerLog(api, state, { scope, report }) {
-  const document = controlledDocument(api, scope);
+  const document = controlledDocument(scope);
   const current = new Set();
   const watch = state.lease.watchTargets(['service_worker'], (child) =>
     watchWorker(child, { api, state, document, report, current }),

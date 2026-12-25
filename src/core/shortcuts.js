@@ -84,6 +84,7 @@ function saveShortcut({ get, replaceItems, state }, input, services) {
   return replaceItems((items) => {
     const previous = get(shortcutId);
     if (action === 'edit' && !previous) throw new Error('The shortcut was removed.');
+    // A renamed check must still fit the same name field as a newly created check.
     if (previous?.kind === 'check' && input.name?.trim().length > 80) throw new Error('Enter a check name.');
     const item = updateShortcut(previous, input, services);
     const updated = previous ? items.map((entry) => (entry === previous ? item : entry)) : [...items, item];

@@ -1,5 +1,5 @@
 import { createActivity, maxEntries, readActivity, trackingResult } from '../core/activity-log.js';
-import { createConsoleFeed, safeConsoleText } from '../core/console-feed.js';
+import { createConsoleFeed, safeConsoleText, safeConsoleUrl } from '../core/console-feed.js';
 import { unavailableBody } from '../core/network-details.js';
 import {
   networkPageTracking,
@@ -61,7 +61,7 @@ function createState(startedAt, { newId, url, now }) {
 
 function location(url, lineNumber) {
   return {
-    ...(url && { url: clip(url, maxUrlLength) }),
+    ...(url && { url: clip(safeConsoleUrl(url), maxUrlLength) }),
     // Chrome counts lines from zero. DevTools shows them from one.
     ...(Number.isInteger(lineNumber) && { line: lineNumber + 1 }),
   };
@@ -346,9 +346,13 @@ async function startLog(api, logs, { target, now }) {
   const existing = logs.get(tabId);
   if (existing) return trackingResult(existing);
   await verifyDocument(getFrames, target);
-  /** @type {ReturnType<typeof createState> & {lease?: Awaited<ReturnType<typeof acquireDebugger>>, runtime?: object, releasedConsole?: boolean}} */
   const newId = target.newId ?? (() => crypto.randomUUID());
-  const state = Object.assign(createState(now(), { newId, url: target.href, now }), { getFrames, tabId });
+  /** @type {ReturnType<typeof createState> & {lease?: Awaited<ReturnType<typeof acquireDebugger>>, runtime?: object, releasedConsole?: boolean, getFrames?: Function, tabId?: number, readWorker?: Function}} */
+  const state = Object.assign(createState(now(), { newId, url: target.href, now }), {
+    getFrames,
+    tabId,
+    readWorker: target.readWorker,
+  });
   // Forward aborts while opening the log. A running tracker belongs to the tab grant.
   const opening = new AbortController();
   const cancelled = /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
@@ -497,7 +501,7 @@ function workerReporter(state, notice) {
 
 async function startWorkerLog(api, state) {
   if (!state.workerLog) {
-    const scope = { tabId: state.tabId, getFrames: state.getFrames };
+    const scope = { tabId: state.tabId, getFrames: state.getFrames, readWorker: state.readWorker };
     state.workerLog = await openWorkerLog(api, state, { scope, report: (entry) => workerReporter(state, entry) });
   }
   return state.workerLog.coverage();

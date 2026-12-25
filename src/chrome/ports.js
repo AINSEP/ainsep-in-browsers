@@ -1,3 +1,4 @@
+import { controlledWorker } from '../core/page/service-worker.js';
 import { capabilityProfile } from '../protocol/capabilities.js';
 import { injectDocument } from '../webext/browser.js';
 import { createWebExtensionPorts } from '../webext/ports.js';
@@ -18,10 +19,12 @@ import { createRecordingFiles } from './visual/recording-files.js';
 import { createChromeExports } from './exports.js';
 
 function createDevtools(api, getFrames) {
+  const readWorker = ({ tabId, documentId, origin }) =>
+    injectDocument(api, tabId, { documentId, func: controlledWorker, operation: { origin } });
   const pageLog = createPageLog(api);
   return {
     evaluate: (target) => evaluateInPage(api, { ...target, getFrames }),
-    startLog: (target) => pageLog.start({ ...target, getFrames }),
+    startLog: (target) => pageLog.start({ ...target, getFrames, readWorker }),
     readLog: pageLog.read,
     consoleFeed: pageLog.consoleFeed,
     startWorkerLog: pageLog.startWorkerLog,

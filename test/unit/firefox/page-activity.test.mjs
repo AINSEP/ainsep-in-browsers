@@ -455,3 +455,44 @@ test('stopping a routed Firefox log waits for the pending hook before disabling 
     'released logs ignore later commits',
   );
 });
+
+test('Firefox observes the richest request records and scopes route controls and console cursors to its tracker', async () => {
+  const firefox = fakeFirefox();
+  const { devtools } = createFirefoxPorts(firefox.api);
+  let serial = 0;
+  await devtools.startLog({ ...scope, href: origin + '/', newId: () => 'public-' + ++serial });
+  const controller = new AbortController();
+  assert.equal(devtools.networkRoutes(tabId), undefined);
+  const stop = await devtools.openNetworkRoutes({ tabId, signal: controller.signal, newId: () => 'route' });
+  const entry = devtools.networkRoutes(tabId).add({ url: origin + '/blocked', action: 'block' });
+  assert.equal(entry.routeId, 'route');
+  firefox.api.webRequest.onBeforeRequest.emit({
+    requestId: 'blocking-request',
+    type: 'xmlhttprequest',
+    url: origin + '/blocked',
+    documentUrl: origin + '/',
+    method: 'GET',
+    timeStamp: 1200,
+  });
+  assert.equal((await devtools.networkRecords(tabId, {}))[0].route.action, 'block');
+  const events = [];
+  const feed = devtools.consoleFeed(tabId);
+  feed.subscribe({ emit: (event) => events.push(event) });
+  firefox.api.runtime.onMessage.emit(firefox.message({ text: 'first', level: 'log' }), firefox.sender());
+  firefox.api.runtime.onMessage.emit(firefox.message({ text: 'second', level: 'log' }), firefox.sender());
+  const console = read(devtools, 'console', { cursor: true, after: 0, limit: 1 });
+  assert.equal(console.nextSequence, 1);
+  assert.equal(console.highWaterMark, 2);
+  assert.equal(events[1].entry.text, 'second');
+  stop();
+  assert.equal(devtools.networkRoutes(tabId), undefined);
+  await assert.rejects(
+    devtools.openNetworkRoutes({
+      tabId,
+      signal: AbortSignal.abort(new Error('cancelled')),
+      newId: () => 'other',
+    }),
+    /cancelled/,
+  );
+  await devtools.stopLog(tabId);
+});

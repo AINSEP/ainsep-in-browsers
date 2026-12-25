@@ -5,6 +5,7 @@ const framingHeaders = new Set(['content-encoding', 'content-length', 'transfer-
 const bodyless = new Set([204, 205, 304]);
 
 export function canReplaceBody(method, status) {
+  // Provisional responses leave the request open for a final status and cannot carry a replacement body.
   return method !== 'HEAD' && status >= 200 && !bodyless.has(status);
 }
 

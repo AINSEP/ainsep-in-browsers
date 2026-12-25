@@ -54,3 +54,51 @@ test('device settings merge, rollback and reset through the shared Chrome debugg
   assert.equal(calls.at(-1)[0], 'detach');
   assert.equal(emulation.current(7), undefined);
 });
+
+test('modern Chrome emulation applies both network commands and reports section rollback failures', async () => {
+  const calls = [];
+  let failTimezone = false;
+  let failMediaReset = false;
+  const api = {
+    debugger: {
+      onDetach: { addListener() {}, removeListener() {} },
+      onEvent: { addListener() {}, removeListener() {} },
+      async attach() {},
+      async detach() {},
+      async sendCommand(_target, method, args) {
+        calls.push([method, args]);
+        if (method === 'Emulation.setTimezoneOverride' && failTimezone)
+          throw new Error('Unsupported timezone override');
+        if (method === 'Emulation.setEmulatedMedia' && failMediaReset && args.media === '')
+          throw new Error('Media rollback failed');
+      },
+    },
+  };
+  const emulation = createChromeEmulation(api);
+  const signal = new AbortController().signal;
+  const session = await emulation.open({ tabId: 7, signal });
+  await session.value.set(
+    {
+      touch: { enabled: true, maxTouchPoints: 4 },
+      geolocation: { latitude: 1.2, longitude: 3.4 },
+      cpuSlowdown: 3,
+      network: { offline: true, uploadBytesPerSecond: 50 },
+    },
+    signal,
+  );
+  const offline = calls.find(([method]) => method === 'Network.overrideNetworkState');
+  assert.equal(offline[1].offline, true);
+  assert.ok(calls.some(([method]) => method === 'Emulation.setGeolocationOverride'));
+  failTimezone = true;
+  failMediaReset = true;
+  const failed = await session.value.set({ media: { type: 'print' }, timezone: 'bad' }, signal);
+  assert.equal(failed.failures[0].section, 'timezone');
+  assert.deepEqual(failed.rollbackFailed, ['timezone', 'media']);
+  await session.dispose();
+  assert.ok(calls.some(([method]) => method === 'Emulation.clearGeolocationOverride'));
+  const closeTouch = calls.filter(([method]) => method === 'Emulation.setTouchEmulationEnabled').at(-1);
+  assert.deepEqual(closeTouch[1], { enabled: false });
+  assert.ok(calls.some(([method, args]) => method === 'Network.overrideNetworkState' && !args.offline));
+  const aborted = AbortSignal.abort(new Error('Grant ended'));
+  await assert.rejects(emulation.open({ tabId: 7, signal: aborted }), /Grant ended/);
+});

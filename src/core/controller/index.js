@@ -30,6 +30,7 @@ export function createController(ports, options = {}) {
   return bindController({
     ...ports,
     ...settings,
+    onUnsupportedWorkflowStep: options.onUnsupportedWorkflowStep,
     validateCall: options.validateCall ?? validateCommonCall,
     artifacts: createArtifacts(settings),
     tabs,
@@ -55,7 +56,6 @@ export function createController(ports, options = {}) {
 function controllerSettings({
   onChange = () => {},
   onOperation = () => {},
-  onUnsupportedWorkflowStep,
   onInvalidated = () => {},
   onDisconnect = () => {},
   reviewActions = false,
@@ -68,7 +68,6 @@ function controllerSettings({
   return {
     onChange,
     onOperation,
-    onUnsupportedWorkflowStep,
     onInvalidated,
     onDisconnect,
     reviewActions,

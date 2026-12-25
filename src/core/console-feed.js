@@ -1,12 +1,16 @@
 import { append, consoleFilter } from './activity-log.js';
 import { clip } from './bounded-text.js';
-import { redactText } from './network-details.js';
+import { redactText, redactUrl } from './network-details.js';
 
 // Keep the same readable message size for retained entries and live notifications.
 const maxTextLength = 2000;
 
 export function safeConsoleText(text) {
   return clip(redactText(text), maxTextLength);
+}
+
+export function safeConsoleUrl(url) {
+  return url.startsWith('https:') || url.startsWith('http:') ? redactUrl(url) : redactText(url);
 }
 
 function deliver(subscriber, entry, generation) {

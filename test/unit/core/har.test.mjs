@@ -99,7 +99,14 @@ test('HAR assigns page references and reports available declared sizes without r
     responseHeaders: [header('Content-Length', '20')],
   };
   const gzip = { ...base, responseHeaders: [header('Content-Length', '17'), header('Content-Encoding', 'gzip')] };
-  const { log } = serializeHar([base, gzip]);
+  const fallback = {
+    ...base,
+    url: 'opaque request URL',
+    requestBody: { format: 'json', body: { enabled: true } },
+    requestHeaders: [header('Content-Length', 'invalid')],
+    responseHeaders: [header('Content-Length', ' ')],
+  };
+  const { log } = serializeHar([base, gzip, fallback]);
   assert.deepEqual(log.pages, [page]);
   assert.equal(log.entries[0].pageref, page.id);
   assert.equal(log.entries[0].request.bodySize, 0);
@@ -107,4 +114,9 @@ test('HAR assigns page references and reports available declared sizes without r
   assert.equal(log.entries[0].response.content.text, 'note=ok');
   assert.equal(log.entries[1].response.content.size, -1);
   assert.equal(log.entries[1].response.bodySize, 17);
+  const { request, response } = log.entries[2];
+  assert.deepEqual(request.queryString, []);
+  assert.deepEqual(request.postData, { mimeType: 'application/json', text: '{"enabled":true}' });
+  assert.equal(request.bodySize, -1);
+  assert.equal(response.bodySize, -1);
 });

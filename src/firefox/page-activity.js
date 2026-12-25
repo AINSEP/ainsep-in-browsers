@@ -1,7 +1,7 @@
 import { createActivity, readActivity, trackingResult } from '../core/activity-log.js';
 import { createRouteRules } from '../core/network-routes.js';
 import { networkPageTracking, retainedRequests } from '../core/network-records.js';
-import { createConsoleFeed, safeConsoleText } from '../core/console-feed.js';
+import { createConsoleFeed, safeConsoleText, safeConsoleUrl } from '../core/console-feed.js';
 import { clip } from '../core/bounded-text.js';
 import { hookPageConsole, relayPageConsole } from '../core/page/console-hook.js';
 import { verifyDocument } from '../core/scoped-document.js';
@@ -38,7 +38,7 @@ function consoleEntry(entry, now) {
     level: levels.has(level) ? level : 'other',
     ...(exception === true && { exception: true }),
     text: safeConsoleText(text),
-    ...(typeof url === 'string' && url && { url: clip(url, maxUrlLength) }),
+    ...(typeof url === 'string' && url && { url: clip(safeConsoleUrl(url), maxUrlLength) }),
     ...(Number.isInteger(line) && { line }),
     timestamp: Number.isFinite(timestamp) ? timestamp : now(),
   };
@@ -116,7 +116,8 @@ function activityReads(logs) {
       const state = logs.get(tabId);
       if (state && (query.capture || query.detail)) state.detailed = true;
       const result = readActivity(state, query);
-      return query.cursor ? { ...result, ...state.feed.cursor() } : result;
+      if (query.cursor) return { ...result, ...state.feed.cursor(query.after === undefined ? undefined : result) };
+      return result;
     },
     async openNetworkRoutes({ tabId, signal, newId }) {
       signal.throwIfAborted();

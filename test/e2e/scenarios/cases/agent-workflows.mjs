@@ -18,10 +18,10 @@ async function verifyCheck({ mcp, fixture, openFixture, panel }) {
     panel.evaluate(`(globalThis.browser ?? globalThis.chrome).alarms.get(${JSON.stringify(alarm)})`);
   assert.equal((await alarmState()).periodInMinutes, 60);
   const absent = await shortcuts(mcp, 'run', { shortcutId });
-  assert.equal(absent.outcome.matched, false);
+  assert.equal(absent.outcome.matched, false, absent.outcome.status);
   fixture.setReportReady(true);
   const present = await shortcuts(mcp, 'run', { shortcutId });
-  assert.equal(present.outcome.matched, true);
+  assert.equal(present.outcome.matched, true, present.outcome.status);
   assert.equal((await shortcuts(mcp, 'list', { kind: 'check' })).shortcuts[0].id, shortcutId);
   await shortcuts(mcp, 'schedule', { shortcutId, minutes: 0 });
   assert.equal(await alarmState(), undefined);

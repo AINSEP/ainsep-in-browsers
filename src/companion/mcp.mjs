@@ -207,9 +207,11 @@ function setLoggingLevel(state, level) {
 function dispatchMethod({ id, method, params }, { routing, pending, state, send, error, toolError }) {
   if (method === 'tools/list') { send(id, { tools: platformTools(routing.current().platform) }); return; }
   if (method === 'logging/setLevel') {
+    // JSON-RPC uses -32602 for a supported method with invalid parameters.
     if (!setLoggingLevel(state, params?.level)) return error(id, -32602, 'Invalid logging level.');
     return send(id, {});
   }
+  // A method outside discovery, logging, and tool calls receives the JSON-RPC method-not-found code.
   if (method !== 'tools/call') { error(id, -32601, 'Method not found.'); return; }
   return invokeTool(id, params, { routing, pending, state, toolError });
 }
@@ -302,7 +304,12 @@ export function serveMcp({ input = process.stdin, output = process.stdout, profi
   });
 
   const respond = (id, metadata) => send(id, { content: [{ type: 'text', text: JSON.stringify(metadata) }], ...(state.structured && { structuredContent: metadata }) });
-  const emit = developerEventWriter(output, (event) => write(loggingNotification(event, event.endpoint)));
+  const emit = developerEventWriter(output, (event) => {
+    const notification = loggingNotification(event, event.endpoint);
+    if (event.gap && loggingLevels.get(notification.params.level) < loggingLevels.get(state.logLevel))
+      notification.params.level = state.logLevel;
+    return write(notification);
+  });
   const notify = (event, endpoint) => {
     if (!state.initialized || state.stopped) return;
     const { level } = loggingNotification(event, endpoint).params;

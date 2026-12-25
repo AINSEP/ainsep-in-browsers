@@ -11,16 +11,36 @@ const post = {
   body: JSON.stringify({ note: 'trace-request', password: 'mock-request-password' }),
 };
 
+function loadFrame(page, frame) {
+  return page.evaluate(`new Promise((resolve) => {
+    const iframe = document.createElement('iframe');
+    iframe.id = 'network-fixture-frame';
+    iframe.src = ${JSON.stringify(frame)};
+    iframe.addEventListener('load', () => resolve(), { once: true });
+    document.body.append(iframe);
+  })`);
+}
+
 function fetchInFrame(page, { url, frame }) {
   const request = JSON.stringify({ url, options: post });
   const origin = JSON.stringify(new URL(frame).origin);
   return page.evaluate(`new Promise((resolve) => {
-    const iframe = document.createElement('iframe');
-    iframe.src = ${JSON.stringify(frame)};
-    iframe.addEventListener('load', () => iframe.contentWindow.postMessage(${request}, ${origin}), { once: true });
+    const iframe = document.querySelector('#network-fixture-frame');
     addEventListener('message', ({ data }) => resolve(data), { once: true });
-    document.body.append(iframe);
+    iframe.contentWindow.postMessage(${request}, ${origin});
   })`);
+}
+
+async function waitForFrameCapture({ mcp, waitFor }, { page, tabId }, { url, frame }) {
+  await loadFrame(page, frame);
+  let attempt = 0;
+  await waitFor(async () => {
+    // The Chrome child debugger enables Network after the iframe can already run scripts.
+    const probe = url + '?frame-capture-probe=' + ++attempt;
+    await fetchInFrame(page, { url: probe, frame });
+    const { entries } = await mcp.call('browser_network', { tabId, urlPattern: probe, detail: true });
+    return entries.some(({ method, details }) => method === 'POST' && details?.requestBody?.format === 'json');
+  }, 'network capture from the cross-origin iframe');
 }
 
 async function verifyRequest({ mcp, waitFor }, { page, tabId }, { url, frame }) {
@@ -30,11 +50,14 @@ async function verifyRequest({ mcp, waitFor }, { page, tabId }, { url, frame }) 
     : page.evaluate(`fetch(${JSON.stringify(url)}, ${JSON.stringify(post)}).then(response => response.json())`));
   assert.equal(raw.result, 'trace-result', 'the response stream must reach the page unchanged');
 
-  await waitFor(async () => {
-    const { entries } = await mcp.call('browser_network', { ...input, detail: true });
-    const detail = entries.find(({ method }) => method === 'POST')?.details;
-    return detail?.responseBody?.unavailable !== 'pending' && Boolean(detail?.requestBody);
-  }, 'the redacted network details');
+  await waitFor(
+    async () => {
+      const { entries } = await mcp.call('browser_network', { ...input, detail: true });
+      const detail = entries.find(({ method }) => method === 'POST')?.details;
+      return detail?.responseBody?.unavailable !== 'pending' && Boolean(detail?.requestBody);
+    },
+    `the redacted network details for ${frame ? 'the embedded request' : new URL(url).host}`,
+  );
   await assertOutcome(mcp, { name: 'browser_network', args: { ...input, detail: true } }, ({ entries }) => {
     const entry = entries.find(({ method }) => method === 'POST').details;
     assert.equal(readHeader(entry.requestHeaders, 'x-fixture'), 'trace-request');
@@ -142,10 +165,12 @@ async function run(context) {
   assert.equal((await mcp.call('browser_network', input)).total, 0);
   await verifyRequest(context, tab, { url: fixture.url(path) });
   await verifyRequest(context, tab, { url: fixture.otherUrl(path) });
-  await verifyRequest(context, tab, {
+  const embedded = {
     url: fixture.url(path + '?embedded'),
     frame: fixture.otherUrl('/network-frame'),
-  });
+  };
+  await waitForFrameCapture(context, tab, { ...embedded, url: fixture.url(path) });
+  await verifyRequest(context, tab, embedded);
   await verifyHar(context, tab);
 }
 

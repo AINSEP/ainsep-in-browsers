@@ -319,3 +319,39 @@ test('Firefox reuses its observation stream when a route replaces a response', a
   assert.deepEqual(entry.details.responseBody, { format: 'json', body: { note: 'replaced' } });
   log.stop();
 });
+
+test('Firefox blocks before opening a stream and bodyless statuses keep their upstream response', () => {
+  const log = watch();
+  log.state.detailed = true;
+  let sequence = 0;
+  log.state.routes = createRouteRules(() => 'route-' + ++sequence);
+  log.state.routes.add({ url: origin + '/blocked', action: 'block' });
+  log.state.routes.add({
+    url: origin + '/empty',
+    action: 'replaceBody',
+    response: { bytes: new Uint8Array(), headers: [] },
+  });
+  let opened = 0;
+  const writes = [];
+  const filter = {
+    write: (bytes) => writes.push(bytes),
+    close: () => writes.push('closed'),
+    disconnect: () => writes.push('disconnected'),
+  };
+  log.api.webRequest.filterResponseData = () => {
+    opened++;
+    return filter;
+  };
+  log.onBeforeRequest.emit(started('blocked'));
+  assert.equal(opened, 0);
+  log.onErrorOccurred.emit({ requestId: 'blocked', error: 'NS_BINDING_ABORTED', timeStamp: 1010 });
+  log.onBeforeRequest.emit(started('empty'));
+  log.onHeadersReceived.emit({ requestId: 'empty', url: origin + '/empty', statusCode: 204, responseHeaders: [] });
+  filter.onstop();
+  log.onCompleted.emit({ requestId: 'empty', statusCode: 204, timeStamp: 1010 });
+  assert.equal(opened, 1);
+  assert.deepEqual(writes, ['closed']);
+  assert.equal(log.read()[0].route.action, 'block');
+  assert.equal(log.read()[1].route, undefined);
+  log.stop();
+});

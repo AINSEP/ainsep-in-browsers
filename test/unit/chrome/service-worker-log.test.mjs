@@ -12,13 +12,7 @@ test('worker logs match the controlling script and are released when its target 
   let domainReleased = false;
   let watchReleased = false;
   const calls = [];
-  const api = {
-    scripting: {
-      async executeScript() {
-        return [{ documentId: 'root', result: { scriptUrl: controller } }];
-      },
-    },
-  };
+  const api = {};
   const lease = {
     watchTargets(types, callback) {
       assert.deepEqual(types, ['service_worker']);
@@ -35,6 +29,7 @@ test('worker logs match the controlling script and are released when its target 
   const state = { lease, newId: () => 'worker-id' };
   const scope = {
     tabId: 7,
+    readWorker: async () => ({ scriptUrl: controller }),
     getFrames: async () => [{ frameId: 0, documentId: 'root', documentLifecycle: 'active', url: origin + '/' }],
   };
   const observer = await openWorkerLog(api, state, { scope, report: (result) => calls.push(result) });

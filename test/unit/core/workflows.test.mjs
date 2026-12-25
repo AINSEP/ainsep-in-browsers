@@ -170,6 +170,22 @@ test('scheduled checks restore alarms, close their private tabs, and report only
   assert.deepEqual((await workflows.state()).items, []);
 });
 
+test('a new background check waits through the complete initial blank document', async () => {
+  const item = { id: 'inventory', kind: 'check', name: 'Inventory', origin, path: '/start', phrase: 'in stock' };
+  const { workflows, browser, probes, closed } = fixture({ [storageKey]: { items: [item] } }, { setTimeout: (ready) => ready() });
+  const tab = browser.tab;
+  let provisional = true;
+  browser.tab = async (id) => {
+    if (id !== 8 || !provisional) return tab(id);
+    provisional = false;
+    return { id, url: 'about:blank', status: 'complete' };
+  };
+  const result = await workflows.check(item.id);
+  assert.equal(result.outcome.matched, true);
+  assert.equal(probes.length, 1);
+  assert.deepEqual(closed, [8]);
+});
+
 test('pausing aborts a running workflow check and persists the paused state', async () => {
   const item = { id: 'inventory', kind: 'check', name: 'Inventory', origin, path: '/start', phrase: 'in stock' };
   const { workflows, stored, browser, closed } = fixture({ [storageKey]: { items: [item] } });
