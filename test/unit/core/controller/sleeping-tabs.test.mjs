@@ -13,20 +13,26 @@ async function sleepingFixture(t, wakes) {
   await env.call('browser_snapshot');
   state.reads.length = 0;
   Object.assign(tab, { discarded: true });
-  reload.mock.mockImplementation(async () => wakes?.(env));
+  // What the browser does between the lookups, one step each time.
+  const steps = [];
+  reload.mock.mockImplementation(async () => wakes?.({ ...env, steps }));
   // Runs a call to its end while moving the clock with each timer.
   async function settle(name, args, signal) {
     const reply = env.call(name, args, signal).then(
       (value) => ({ value }),
       (error) => ({ error }),
     );
-    await runTimers(timers, ({ delay }) => (state.now += delay));
+    await runTimers(timers, ({ delay }) => {
+      state.now += delay;
+      steps.shift()?.();
+    });
     return reply;
   }
   return { ...env, reload, settle, root };
 }
 
-function finishLoading({ tab, root }) {
+function finishLoading({ controller, tab, root }) {
+  controller.tabChanged(tabId, { status: 'loading' });
   Object.assign(tab, { discarded: false, status: 'complete' });
   root.documentId = 'reloaded';
 }
@@ -57,11 +63,12 @@ test('a reference from before the page was unloaded is refused with the reason',
 
 test('waking waits until the same document has finished loading twice in a row', async (t) => {
   const lookups = [];
-  const { settle, browser, state } = await sleepingFixture(t, ({ tab, root }) => {
+  const { settle, browser, state } = await sleepingFixture(t, ({ controller, tab, root }) => {
+    controller.tabChanged(tabId, { status: 'loading' });
     Object.assign(tab, { discarded: false, status: 'loading' });
     const steps = [
       () => (tab.status = 'complete'),
-      () => (root.documentId = 'restored'),
+      () => (root.documentId = 'provisional'),
       () => (root.documentId = 'reloaded'),
       () => {},
     ];
@@ -77,11 +84,50 @@ test('waking waits until the same document has finished loading twice in a row',
   });
   const { value } = await settle('browser_snapshot');
   assert.equal(value.frames[0].title, 'reloaded');
-  assert.deepEqual(lookups.slice(0, 4), ['root', 'restored', 'reloaded', 'reloaded']);
+  assert.deepEqual(lookups.slice(0, 4), ['root', 'provisional', 'reloaded', 'reloaded']);
+});
+
+// Firefox fills the tab with an empty document under the page's address, says that it is complete, and then loads the page.
+function restoreThenLoad({ controller, tab, root, steps }) {
+  const commit = (documentId) => {
+    root.documentId = documentId;
+    controller.frameChanged({ tabId, frameId: 0, documentId, url: tab.url });
+  };
+  Object.assign(tab, { discarded: false, status: 'complete' });
+  commit('empty');
+  controller.tabChanged(tabId, { status: 'complete', url: tab.url });
+  steps.push(
+    () => {},
+    () => {},
+    () => {},
+    () => {
+      controller.tabChanged(tabId, { status: 'loading' });
+      tab.status = 'loading';
+    },
+    () => {
+      commit('reloaded');
+      tab.status = 'complete';
+    },
+  );
+}
+
+test('the empty document that a browser shows before it loads the page again is not taken for the page', async (t) => {
+  const read = await sleepingFixture(t, restoreThenLoad);
+  assert.equal((await read.settle('browser_snapshot')).value.frames[0].title, 'reloaded');
+  assert.equal(
+    read.state.reads.some(({ documentId }) => documentId === 'empty'),
+    false,
+  );
+
+  const click = await sleepingFixture(t, restoreThenLoad);
+  const { error } = await click.settle('browser_click', { ref });
+  assert.equal(error.failure.code, 'STALE_REF');
+  assert.equal(click.root.documentId, 'reloaded', 'the click waits for the page');
 });
 
 test('a page that never finishes loading is used as it is after the wait', async (t) => {
-  const { settle, state } = await sleepingFixture(t, ({ tab }) => {
+  const { settle, state } = await sleepingFixture(t, ({ controller, tab }) => {
+    controller.tabChanged(tabId, { status: 'loading' });
     Object.assign(tab, { discarded: false, status: 'loading' });
   });
   const { value } = await settle('browser_snapshot');
@@ -97,6 +143,16 @@ test('waking stops with the call or with the share', async (t) => {
   const released = await sleepingFixture(t, ({ controller }) => controller.release(tabId));
   assert.match((await released.settle('browser_snapshot')).error.message, /not shared with your session/);
   assert.equal(released.state.now, 0, 'a released tab is not waited for');
+});
+
+test('a tab whose share ends during the lookup is not loaded', async (t) => {
+  const { settle, reload, browser, controller, tab } = await sleepingFixture(t);
+  browser.tab = async () => {
+    controller.release(tabId);
+    return tab;
+  };
+  assert.match((await settle('browser_snapshot')).error.message, /The tab was released/);
+  assert.equal(reload.mock.callCount(), 0);
 });
 
 test('a tab that cannot be looked up is left to the tool to report', async (t) => {

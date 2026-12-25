@@ -1,6 +1,6 @@
 import { forgetLoadFailure } from './load-failures.js';
 import { untilLoaded } from './page-load.js';
-import { tabChanged } from './sessions.js';
+import { TabReleasedError, tabChanged } from './sessions.js';
 
 // These calls replace or close the page, or never look at it.
 const pagelessTools = new Set(['browser_navigate', 'browser_tab', 'browser_download']);
@@ -35,9 +35,14 @@ async function sleepingTab({ browser, tabs, paused }, owner, { name, input }) {
 export async function wakeTab(context, { id }, signal) {
   signal?.throwIfAborted();
   const state = context.tabs.get(id);
+  // The share can end while the tab is looked up.
+  if (!state) throw new TabReleasedError();
   tabChanged(context, id, { status: 'loading' });
   forgetLoadFailure(context, id);
+  // Firefox first puts an empty document in the tab and reports it as complete, under the address of the page. Only the
+  // start of a load shows that the page itself is on its way.
+  const loadsBefore = state.loadsStarted;
   await context.browser.reload(id);
-  await untilLoaded(context, id, { state, signal });
+  await untilLoaded(context, id, { state, signal, loadsBefore });
   return { pageReloaded };
 }

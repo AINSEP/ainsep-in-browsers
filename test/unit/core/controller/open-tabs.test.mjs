@@ -137,9 +137,10 @@ test('an agent is told why it cannot take a tab', async (t) => {
 
 test('a tab the browser unloaded is loaded again when an agent takes it', async (t) => {
   const sleeping = { id: 30, title: 'Asleep', url: 'https://sleep.test/', windowId: 1, discarded: true };
-  const { one, browser, reloads, timers } = await openTabsFixture(t, [sleeping]);
+  const { one, browser, controller, reloads, timers } = await openTabsFixture(t, [sleeping]);
   browser.reload = async (id) => {
     reloads.push(id);
+    controller.tabChanged(id, { status: 'loading' });
     Object.assign(sleeping, { discarded: false, status: 'complete' });
   };
   const taking = one('browser_request_tab', { tabId: 30 });
