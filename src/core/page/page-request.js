@@ -40,13 +40,9 @@ export async function fetchDocumentRequest({ id, url, format, byteLimit }) {
   function bodyKind(contentType) {
     if (contentType === 'text/html' || contentType === 'application/xhtml+xml') return 'html';
     // Structured and textual media types can be decoded as content. Other media types use the binary file path.
-    if (
-      !contentType ||
-      contentType === 'application/x-www-form-urlencoded' ||
-      /^(?:text\/|.*(?:json|xml))/u.test(contentType)
-    )
-      return 'text';
-    return 'binary';
+    const form = contentType === 'application/x-www-form-urlencoded';
+    const text = /^(?:text\/|.*(?:json|xml))/u.test(contentType);
+    return !contentType || form || text ? 'text' : 'binary';
   }
   function textFormat(contentType) {
     if (format !== 'auto') return format;

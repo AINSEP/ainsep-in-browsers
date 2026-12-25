@@ -96,6 +96,7 @@ test('generated Map entries mask named secrets but preserve long numeric identif
     ['password', 'fixture'],
     ['id', '4111111111111111'],
     ['count', 4111111111111111],
+    [2, 'preserved'],
   ];
   const evaluate = async () => ({ type: 'object', subtype: 'map', value: JSON.stringify(original) });
   const { call, controller } = await controllerFixture(t, { devtools: { evaluate } }, { reviewActions: false });
