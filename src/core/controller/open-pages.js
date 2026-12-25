@@ -1,5 +1,4 @@
-import { toolErrorFields } from '../../protocol/errors.js';
-import { withBrowserDeadline } from '../browser-deadline.js';
+import { BrowserToolError, toolErrorFields, toolFailures } from '../../protocol/errors.js';
 import { safeUrl } from '../urls.js';
 import { untilLoaded } from './page-load.js';
 
@@ -53,16 +52,13 @@ async function openPage(open, input) {
 
 /** Adds the text of a page that was just opened. The tab stays open, so a failed or partial read can be continued. */
 export async function readOpenedPage(context, opened, { signal, readText }) {
-  const { tabs, setTimer, clearTimer } = context;
+  const { tabs, now } = context;
   const { tabId } = opened;
   const state = tabs.get(tabId);
   try {
     await untilLoaded(context, tabId, { state, signal });
-    const read = await withBrowserDeadline(readText(), 'The page did not answer. A dialog may be open in it.', {
-      milliseconds: readWindowMs,
-      setTimeout: setTimer,
-      clearTimeout: clearTimer,
-    });
+    const timeout = new BrowserToolError('The page did not answer. A dialog may be open in it.', toolFailures.timeout);
+    const read = await readText({ deadline: now() + readWindowMs, timeout });
     // The page may have redirected while it was loading.
     return { ...opened, url: safeUrl(state.tab.url), ...read };
   } catch (error) {

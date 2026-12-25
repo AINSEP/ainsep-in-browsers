@@ -1,5 +1,5 @@
 import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/errors.js';
-import { withBrowserDeadline } from '../browser-deadline.js';
+import { withBrowserDeadline, withReadDeadline } from '../browser-deadline.js';
 import { matchesUrl, safeUrl, webUrl } from '../urls.js';
 import { collectRecords, replyPart } from './collect.js';
 import { assertPageLoaded } from './load-failures.js';
@@ -249,13 +249,15 @@ export async function verify(context, owner, { input: { tabId, ref, query, frame
 // Text without a reference or frame can be anywhere on the page. Other probes read one document.
 async function pageProbe(context, owner, { main, input, request }) {
   const { tabId, query, ref, frameId } = input;
-  if (!ref && frameId === undefined) return () => probePageText(context, main, query);
+  if (!ref && frameId === undefined) return (signal) => probePageText(context, main, { query, signal });
   const { entry, target } = resolveReadTarget(main.references(), input);
   const scope = target ? await frameScope(context, owner, { tabId, target, preparedScope: main }) : main;
   const documentId = entry?.documentId ?? scope.documentId;
-  return async () => {
+  return async (signal) => {
     await scope.check();
+    signal?.throwIfAborted();
     const result = await context.browser.runInPage(tabId, documentId, { ...request, origin: scope.origin });
+    signal?.throwIfAborted();
     await scope.check();
     return result;
   };
@@ -286,19 +288,23 @@ const defaultWaitMs = 4000;
 export async function waitForPage(context, owner, { input, signal }) {
   const { now } = context;
   const { tabId, until = 'present', timeoutMs = defaultWaitMs } = input;
-  const probe = await waitProbe(context, owner, { input, until });
   const deadline = now() + timeoutMs;
+  const timeout = new Error('The page wait timed out.');
+  const read = (run) => withReadDeadline(context, { deadline, signal, timeout }, run);
   let limited = false;
-  let result;
-  for (;;) {
-    signal?.throwIfAborted();
-    result = await probe();
-    signal?.throwIfAborted();
-    if (result.matched) return { tabId, conditionMet: true, until, ...result.receipt };
-    limited ||= Boolean(result.omitted);
-    const remaining = deadline - now();
-    if (remaining <= 0) break;
-    await waitPoll(context, signal, Math.min(waitPollMs, remaining));
+  let result = { matched: false };
+  try {
+    const probe = await read(() => waitProbe(context, owner, { input, until }));
+    for (;;) {
+      result = await read(probe);
+      if (result.matched) return { tabId, conditionMet: true, until, ...result.receipt };
+      limited ||= Boolean(result.omitted);
+      const remaining = deadline - now();
+      if (remaining <= 0) break;
+      await waitPoll(context, signal, Math.min(waitPollMs, remaining));
+    }
+  } catch (error) {
+    if (error !== timeout) throw error;
   }
   return { tabId, conditionMet: false, until, timedOut: true, scanLimited: limited, ...unreadReceipt(result) };
 }
@@ -313,6 +319,7 @@ async function waitProbe(context, owner, { input, until }) {
 }
 
 async function waitPoll({ setTimer, clearTimer }, signal, delay) {
+  signal?.throwIfAborted();
   const { promise, resolve } = Promise.withResolvers();
   const timer = setTimer(resolve, delay);
   const wake = () => resolve();
@@ -415,8 +422,8 @@ async function pageWaitProbe(context, owner, { input, until }) {
   const main = await documentScope(context, owner, input.tabId);
   const probe = await pageProbe(context, owner, { main, input, request: pageWaitRequest(input, until) });
   if (until !== 'absent') return probe;
-  return async () => {
-    const result = await probe();
+  return async (signal) => {
+    const result = await probe(signal);
     return { ...result, matched: textIsAbsent(result) };
   };
 }
@@ -425,13 +432,14 @@ async function pageWaitProbe(context, owner, { input, until }) {
 function selectorWaitProbe(context, owner, { input: { tabId, selector, frameId }, until }) {
   const matchRef = `${context.newId()}:1`;
   const operation = { kind: 'verify-selector', selector, condition: until, matchRef };
-  return async () => {
+  return async (signal) => {
     try {
       const main = await documentScope(context, owner, tabId);
       const target = await selectorWaitTarget(context, owner, { main, frameId });
       // A control in a missing frame is as hidden as a missing control.
       if (!target) return { matched: until === 'hidden' };
-      return await probeSelector(context, { main, target }, operation);
+      signal.throwIfAborted();
+      return await probeSelector(context, { main, target }, { operation, signal });
     } catch (error) {
       if (error.failure !== toolFailures.navigation) throw error;
       return { matched: false };
@@ -449,7 +457,7 @@ async function selectorWaitTarget(context, owner, { main, frameId }) {
   return { scope, frameId, site: scope.site, embedded: scope.embedded };
 }
 
-async function probeSelector({ browser }, { main, target }, operation) {
+async function probeSelector({ browser }, { main, target }, { operation, signal }) {
   const { scope, ...frame } = target;
   const { tabId, documentId, origin } = scope;
   let probe;
@@ -457,10 +465,13 @@ async function probeSelector({ browser }, { main, target }, operation) {
     probe = await browser.runInPage(tabId, documentId, { ...operation, origin });
   } catch (error) {
     // Browsers word a vanished document differently, so let the scope report whether it was replaced.
+    signal.throwIfAborted();
     await scope.check();
     throw error;
   }
+  signal.throwIfAborted();
   await scope.check();
+  signal.throwIfAborted();
   const { matched, ref, label } = probe;
   if (!ref) return { matched };
   main.references().set(ref, { ...frame, documentId, origin, label, stable: true });

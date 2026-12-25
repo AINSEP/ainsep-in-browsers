@@ -1,5 +1,6 @@
 import { browserSelectionError, chatTools, companionTools } from '../../protocol/capabilities.js';
 import { validateCall } from '../../protocol/tools.js';
+import { withReadDeadline } from '../browser-deadline.js';
 import { safeUrl } from '../urls.js';
 import { act, changeTab, history, navigate, scroll } from './actions.js';
 import { manageArtifact } from './artifacts.js';
@@ -186,8 +187,8 @@ async function openAgentSite(context, owner, { input, signal }) {
   noteAgentStep(context, owner, { name: 'browser_open', input: { tabId, url } });
   if (!input.read) return result;
   const { read: format, maxChars } = input;
-  const readText = () =>
-    callOnTab(context, owner, { name: 'browser_page_text', input: { tabId, format, maxChars }, signal });
+  const readText = (timing) =>
+    callOnTab(context, owner, { name: 'browser_page_text', input: { tabId, format, maxChars }, signal, timing });
   return readOpenedPage(context, result, { signal, readText });
 }
 
@@ -232,15 +233,26 @@ async function invokeOnTab(context, owner, request) {
     return withAgentGlowActivity(context, scope, () => manageDialog(context, owner, request));
   claimTab(context, input);
   try {
-    return await withAgentGlowActivity(context, scope, () => dispatchOnPage(context, owner, request));
+    return await withAgentGlowActivity(context, scope, () => dispatchClaimed(context, owner, request));
   } finally {
     context.busy.delete(input.tabId);
   }
 }
 
+function dispatchClaimed(context, owner, request) {
+  const { timing, signal } = request;
+  if (!timing) return dispatchOnPage(context, owner, request);
+  return withReadDeadline(context, { ...timing, signal }, (active) =>
+    dispatchOnPage(context, owner, { ...request, signal: active }),
+  );
+}
+
 async function dispatchOnPage(context, owner, request) {
   try {
-    const run = () => dispatchTargetedTool(context, owner, request);
+    const run = () => {
+      request.signal?.throwIfAborted();
+      return dispatchTargetedTool(context, owner, request);
+    };
     return await withAwakePage(context, owner, { request, run });
   } catch (error) {
     throw await explainPageError(context, request, error);

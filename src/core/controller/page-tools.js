@@ -7,11 +7,11 @@ import { record } from './sessions.js';
 // A pure read of the shared document, like extraction, so it needs no approval.
 export async function pageText(context, owner, { input: { tabId, format, ...range }, signal }) {
   const scope = await documentScope(context, owner, tabId);
-  const read = format === 'markdown' ? pageMarkdown : plainText;
-  const page = await readOrPdf(context, scope, {
-    read: () => read(context, scope, range),
-    range: { ...range, signal },
-  });
+  signal?.throwIfAborted();
+  const read = () =>
+    format === 'markdown' ? pageMarkdown(context, scope, { ...range, signal }) : plainText(context, scope, range);
+  const page = await readOrPdf(context, scope, { read, range: { ...range, signal } });
+  signal?.throwIfAborted();
   await scope.check();
   return { tabId, ...page, untrustedPageContent: true };
 }
@@ -29,7 +29,9 @@ async function readOrPdf(context, scope, { read, range }) {
     if (error.name === 'PageOperationError') throw error;
     failure = error;
   }
+  range.signal?.throwIfAborted();
   await scope.check();
+  range.signal?.throwIfAborted();
   const page = await pdfPage(context, scope, range);
   if (!page) throw failure;
   return page;
