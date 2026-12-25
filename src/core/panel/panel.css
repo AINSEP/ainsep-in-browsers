@@ -1313,6 +1313,7 @@ button.check-alerts-hint {
   display: none;
 }
 .companion-lead {
+  margin-block-start: var(--ainsep-space-3);
   font-size: 13px;
 }
 .companion-off {
@@ -1343,7 +1344,8 @@ button.check-alerts-hint {
   font-size: 12px;
   line-height: 16px;
   overflow-wrap: anywhere;
-  /* A wrapped label stays beside its icon; a short one is still centred with it. */
+  /* Start alignment lines the icons up down each column, however long or wrapped a label is. */
+  justify-content: flex-start;
   text-align: start;
 }
 .agent-actions .panel-icon {
