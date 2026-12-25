@@ -84,7 +84,7 @@ function bindConsoleEvents(contexts, { frames, rootId, origin, startedAt, detail
   function frameFor(contextId, timestamp) {
     if (!Number.isFinite(timestamp) || timestamp < startedAt) return;
     const context = contexts.byId(contextId);
-    if (!context || originOf(context.origin) !== origin) return;
+    if (!context?.auxData?.isDefault || originOf(context.origin) !== origin) return;
     const { frameId } = context.auxData;
     if (frames.has(frameId)) return frameId;
   }

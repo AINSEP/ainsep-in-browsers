@@ -72,6 +72,7 @@ test('tracking starts once and records replayed console messages from the shared
     emitEvent('Runtime.executionContextCreated', context(1));
     emitEvent('Runtime.executionContextCreated', context(2, foreign));
     emitEvent('Runtime.executionContextCreated', context(3, origin, false));
+    emitEvent('Runtime.executionContextCreated', context(3, origin, false));
     emitEvent('Runtime.executionContextCreated', context(4, ''));
     emitEvent('Runtime.executionContextCreated');
     emitEvent('Runtime.consoleAPICalled', log('replayed', { timestamp: 900 }));
@@ -521,9 +522,10 @@ test('network detail upgrades buffering and returns redacted headers and bodies 
   await logs.stop(tabId);
 });
 
-test('a diagnostic sample preserves Network response buffers in a running page log', async () => {
-  const { api, calls } = fakeChrome((method) => {
-    if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'root', url: origin + '/' } } };
+test('a diagnostic sample uses the live Runtime contexts and preserves the running log’s Network buffers', async () => {
+  const { api, calls, emit } = fakeChrome((method, emitEvent) => {
+    if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'frame-1', url: origin + '/' } } };
+    if (method === 'Runtime.enable') emitEvent('Runtime.executionContextCreated', context(1));
   });
   const { getAllFrames: getFrames } = api.webNavigation;
   api.webNavigation.onCommitted = eventSource();
@@ -532,7 +534,13 @@ test('a diagnostic sample preserves Network response buffers in a running page l
   await logs.start(target);
   await logs.read(tabId, { kind: 'network', origin, detail: true });
   const before = calls.filter(([method]) => method === 'Network.enable').length;
-  await collectDiagnostics(api, { ...target, durationMs: 250 });
+  const collecting = collectDiagnostics(api, { ...target, durationMs: 250 });
+  await new Promise((resolve) => setImmediate(resolve));
+  emit('Runtime.consoleAPICalled', log('shared console event', { timestamp: Date.now() }));
+  const sample = await collecting;
+  assert.deepEqual(sample.console.levels, { log: 1 });
+  assert.equal(logs.read(tabId, { kind: 'console', origin }).entries[0].text, 'shared console event');
+  assert.equal(calls.filter(([method]) => method === 'Runtime.enable').length, 1);
   assert.equal(calls.filter(([method]) => method === 'Network.enable').length, before);
   await logs.stop(tabId);
 });

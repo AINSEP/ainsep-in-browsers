@@ -191,6 +191,7 @@ test('child subscriptions merge their filter and route nested target events by s
   const log = await acquire('log');
   const watch = await acquire('watch');
   const seen = [];
+  let worker;
   const visited = new Map();
   const frames = log.watchTargets(['iframe'], (child) => {
     visited.set(child.sessionId, child);
@@ -199,9 +200,10 @@ test('child subscriptions merge their filter and route nested target events by s
   await frames.ready;
   announce(emit, 'parent', { type: 'iframe' });
   await settle();
-  const workers = watch.watchTargets(['iframe', 'worker'], (child) =>
-    child.listen((method) => seen.push(['watch', child.sessionId, method])),
-  );
+  const workers = watch.watchTargets(['iframe', 'worker'], (child) => {
+    if (child.info.type === 'worker') worker = child;
+    return child.listen((method) => seen.push(['watch', child.sessionId, method]));
+  });
   await workers.ready;
   announce(emit, 'worker', { type: 'worker', parent: 'parent' });
   announce(emit, 'unrequested', { type: 'service_worker' });
@@ -209,21 +211,24 @@ test('child subscriptions merge their filter and route nested target events by s
   await settle();
   seen.length = 0;
   emit('Runtime.executionContextCreated', context(1, 'child'), 'parent');
+  emit('Runtime.executionContextCreated', { context: { id: 1, uniqueId: 'worker-global' } }, 'worker');
   emit('Network.loadingFinished', {}, 'worker');
   emit('Network.loadingFinished', {}, 'unrequested');
   assert.deepEqual(seen, [
     ['parent', 'Runtime.executionContextCreated'],
     ['watch', 'parent', 'Runtime.executionContextCreated'],
+    ['watch', 'worker', 'Runtime.executionContextCreated'],
     ['watch', 'worker', 'Network.loadingFinished'],
   ]);
   assert.equal(visited.get('parent').domains.contextRegistry.byId(1).uniqueId, 'child');
+  assert.equal(worker.domains.contextRegistry.byId(1).uniqueId, 'worker-global');
   assert.equal(log.contexts.byId(1), undefined);
   await frames.release();
   emit('Target.detachedFromTarget', { sessionId: 'parent' });
   assert.equal(visited.get('parent').domains.contextRegistry.byId(1), undefined);
   assert.throws(() => visited.get('parent').send('Runtime.enable'), /target ended/);
   emit('Network.loadingFinished', {}, 'worker');
-  assert.equal(seen.length, 3);
+  assert.equal(seen.length, 4);
   await workers.release();
   const filters = commands
     .filter(({ method, sessionId }) => method === 'Target.setAutoAttach' && sessionId === undefined)

@@ -28,7 +28,7 @@ function runtimeContexts() {
         contexts.delete(event.executionContextId);
       }
     }
-    if (method !== 'Runtime.executionContextCreated' || !event.context?.auxData?.isDefault) return;
+    if (method !== 'Runtime.executionContextCreated' || !event.context) return;
     const context = event.context;
     const previous = contexts.get(context.id);
     contexts.delete(context.id);
@@ -37,7 +37,8 @@ function runtimeContexts() {
   }
   function mainWorld(frameId) {
     // The new renderer may announce its context before the old one announces destruction.
-    return [...contexts.values()].findLast((context) => context.auxData.frameId === frameId)?.uniqueId;
+    return [...contexts.values()].findLast(({ auxData }) => auxData?.isDefault && auxData.frameId === frameId)
+      ?.uniqueId;
   }
   return { receive, mainWorld, byId: (id) => contexts.get(id), clear: () => contexts.clear() };
 }
@@ -63,9 +64,10 @@ function domainState(name, { send, contextRegistry, active }) {
   }
   function hold(settings = {}) {
     const token = Symbol(name);
+    const requirements = { ...settings };
     const ready = serialize(async () => {
       active();
-      holders.set(token, settings);
+      holders.set(token, requirements);
       try {
         await reconcile();
         active();

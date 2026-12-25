@@ -99,7 +99,7 @@ function targetWatches({ root, targets, serialize }) {
         unsupported = partial = true;
       }
     }
-    syncChildren(targets, root, { types: requested, markPartial });
+    syncChildren(targets, { types: requested, markPartial });
   }
   function attached(target) {
     for (const watcher of watchers) subscribe(watcher, target);
@@ -181,8 +181,7 @@ function attachChildren({ targets, watches, remove }, send) {
 export function createDebuggerTargets(send) {
   const root = createTarget(send);
   const targets = new Map([[undefined, root]]);
-  const serialize = serializeCommands();
-  const watches = targetWatches({ root, targets, serialize });
+  const watches = targetWatches({ root, targets, serialize: root.serialize });
   const attach = attachChildren({ targets, watches, remove }, send);
   function remove(sessionId) {
     const target = targets.get(sessionId);
@@ -212,9 +211,9 @@ export function createDebuggerTargets(send) {
   return { root, watch: watches.watch, receive, end };
 }
 
-function syncChildren(targets, root, { types, markPartial }) {
+function syncChildren(targets, { types, markPartial }) {
   for (const target of targets.values()) {
-    if (target !== root && target.verified) void configureChild(target, types, markPartial);
+    if (target.verified) void configureChild(target, types, markPartial);
   }
 }
 

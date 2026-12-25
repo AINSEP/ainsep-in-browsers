@@ -66,7 +66,7 @@ function markReplay(state) {
 
 function recordConsole(state, contextId, entry) {
   const context = state.lease.contexts.byId(contextId);
-  const origin = originOf(context?.origin);
+  const origin = context?.auxData?.isDefault && originOf(context.origin);
   if (!origin || !Number.isFinite(entry.timestamp) || entry.timestamp <= state.replayCutoff) return;
   state.latestConsole = Math.max(state.latestConsole, entry.timestamp);
   const recorded = { origin, ...entry };
@@ -166,7 +166,7 @@ function requestFailed(state, event) {
 
 const handlers = {
   'Runtime.executionContextCreated': (state, event, previous) => {
-    if (previous && originOf(event.context.origin)) markReplay(state);
+    if (previous && event.context.auxData?.isDefault && originOf(event.context.origin)) markReplay(state);
   },
   'Runtime.executionContextsCleared': markReplay,
   'Runtime.consoleAPICalled': consoleCalled,
