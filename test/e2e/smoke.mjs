@@ -706,7 +706,7 @@ try {
   assert.ok(openedSite?.opened && openedSite.shared && openedSite.grouped);
   const agentGroup = await panel(`chrome.tabs.get(${openedSite.tabId}).then(({ groupId }) => chrome.tabGroups.get(groupId))`);
   assert.equal(agentGroup.color, 'yellow');
-  assert.equal(agentGroup.title, 'AINSEP');
+  assert.equal(agentGroup.title, 'AINSEP · example-mcp-client · 1');
   await retry(async () => {
     const result = await tool('browser_list_tabs');
     return result.structuredContent.tabs.some(({ tabId, url }) => tabId === openedSite.tabId && url === otherSite + '/');
