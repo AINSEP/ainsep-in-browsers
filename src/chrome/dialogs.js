@@ -23,10 +23,12 @@ function display(text) {
 
 export function createDialogTracker(api, /** @type {DialogTrackerOptions} */ { onChange, setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout, newId = () => crypto.randomUUID() } = {}) {
   const active = new Map();
+  const closing = new Map();
 
   function forget(tabId, watch) {
     if (active.get(tabId) !== watch) return;
     active.delete(tabId);
+    rememberClosing(closing, tabId, watch.lease);
     clearTimer(watch.timer);
     watch.listeners.clear();
     watch.end();
@@ -34,7 +36,8 @@ export function createDialogTracker(api, /** @type {DialogTrackerOptions} */ { o
   }
 
   function stop(tabId, watch = active.get(tabId)) {
-    if (!watch || active.get(tabId) !== watch) return;
+    if (!watch) return closing.get(tabId);
+    if (active.get(tabId) !== watch) return watch.lease?.close();
     forget(tabId, watch);
     watch.abort.abort(new Error('The dialog watch was cancelled.'));
     return watch.lease?.close();
@@ -67,6 +70,17 @@ export function createDialogTracker(api, /** @type {DialogTrackerOptions} */ { o
       respond({ active, onChange }, { tabId, id, accept, input }),
     status: (tabId) => ({ watching: active.has(tabId), dialog: observed(tabId) ?? null, untrustedPageContent: true }),
   };
+}
+
+// Abort removes the watch from the event router immediately. Keep its debugger teardown
+// reachable so the grant registry can wait before opening the replacement watch.
+function rememberClosing(closing, tabId, lease) {
+  if (!lease) return;
+  const pending = lease.close();
+  closing.set(tabId, pending);
+  void pending.then(() => {
+    if (closing.get(tabId) === pending) closing.delete(tabId);
+  });
 }
 
 function bindDialogEvents(api, { active, onChange, newId }) {

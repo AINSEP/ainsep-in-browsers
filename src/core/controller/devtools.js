@@ -36,6 +36,7 @@ export async function evaluate(context, owner, { input: { tabId, expression }, s
 }
 
 async function startReading(context, { owner, scope, devtools, signal }) {
+  scope.grantSignal.throwIfAborted();
   const state = context.tabs.get(scope.tabId);
   if (state.logReadingApproved && devtools.tracking(scope.tabId)) return;
   const description = `Let this session read console messages and network requests on ${scope.origin}?`;
@@ -43,14 +44,23 @@ async function startReading(context, { owner, scope, devtools, signal }) {
   await scope.features.start('activity-log', {
     signal,
     reuse: () => devtools.tracking(scope.tabId),
-    async create(active) {
-      await scope.check();
-      await devtools.startLog({ ...scope, signal: active });
-      return { value: undefined, dispose: () => devtools.stopLog(scope.tabId) };
-    },
+    create: (active) => openLog(devtools, scope, active),
   });
   state.logReadingApproved = true;
   record(context, `Started console and network tracking on ${scope.origin}.`);
+}
+
+async function openLog(devtools, scope, signal) {
+  await scope.check();
+  const dispose = () => devtools.stopLog(scope.tabId);
+  try {
+    await devtools.startLog({ ...scope, signal });
+  } catch (error) {
+    // A caller can cancel at the same time the adapter publishes its log and finishes startup.
+    if (signal.aborted) await dispose().catch(() => {});
+    throw error;
+  }
+  return { value: undefined, dispose };
 }
 
 async function readActivity(context, owner, { input, signal, kind }) {
@@ -60,6 +70,7 @@ async function readActivity(context, owner, { input, signal, kind }) {
   await startReading(context, { owner, scope, devtools, signal });
   const query = { origin: scope.origin, kind, pattern, urlPattern, onlyErrors, limit, clear };
   if (input.detail) Object.assign(query, { detail: true });
+  scope.grantSignal.throwIfAborted();
   const activity = await devtools.readLog(tabId, query);
   scope.grantSignal.throwIfAborted();
   if (input.detail) await scope.check();

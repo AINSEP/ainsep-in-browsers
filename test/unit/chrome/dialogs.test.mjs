@@ -302,7 +302,7 @@ async function sharedController() {
   const share = () => controller.share({ tabId, origin, owner, panel: owner });
   controller.connect(owner, 'Fixture');
   await share();
-  return { controller, tracker, calls, call, share, captureReady, revoke: () => { access = false; } };
+  return { api, controller, tracker, calls, call, share, captureReady, revoke: () => { access = false; } };
 }
 
 for (const invalidate of ['lost grant', 'release', 'Stop all', 'committed navigation']) {
@@ -327,6 +327,36 @@ for (const invalidate of ['lost grant', 'release', 'Stop all', 'committed naviga
     ]);
   });
 }
+
+test('a replacement dialog watch waits for the old grant to detach', async (t) => {
+  const { api, controller, tracker, calls, call, share } = await sharedController();
+  t.after(() => controller.stop());
+  const detaching = Promise.withResolvers();
+  const detached = Promise.withResolvers();
+  const detach = api.debugger.detach;
+  t.mock.method(api.debugger, 'detach', async (target) => {
+    detaching.resolve();
+    await detached.promise;
+    await detach(target);
+  });
+  const callSignal = new AbortController();
+  await controller.call('fixture', 'browser_dialog', {
+    args: { tabId, action: 'watch' },
+    signal: callSignal.signal,
+  });
+  assert.deepEqual(await call('browser_dialog', { action: 'watch' }), { tabId, watching: true });
+  callSignal.abort();
+  assert.equal(tracker.status(tabId).watching, true, 'successful startup detaches from the call');
+  controller.release(tabId);
+  await detaching.promise;
+  await share();
+  const next = call('browser_dialog', { action: 'watch' });
+  await nextTurn();
+  assert.equal(attached(calls), 1, 'do not open a new debugger session during old-grant teardown');
+  detached.resolve();
+  assert.equal((await next).watching, true);
+  assert.equal(attached(calls), 2);
+});
 
 test('a load that has only started keeps the dialog watch until the page is replaced', async () => {
   const { controller, tracker, call } = await sharedController();
@@ -597,3 +627,34 @@ for (const [input, eventType] of [['keyboard', 'keyDown'], ['pointer', 'mousePre
     await assertOnlyWatchRemains(env);
   });
 }
+
+test('finishing an older debugger watch keeps the current teardown reachable', async (t) => {
+  const { api, tracker, state, detach } = fixture();
+  const disabling = Promise.withResolvers();
+  const disabled = Promise.withResolvers();
+  const detaching = Promise.withResolvers();
+  const detached = Promise.withResolvers();
+  state.onCommand = (method) => {
+    if (method !== 'Page.disable') return;
+    disabling.resolve();
+    return disabled.promise;
+  };
+  t.mock.method(api.debugger, 'detach', () => {
+    detaching.resolve();
+    return detached.promise;
+  });
+  await tracker.watch(scope);
+  const operation = await acquireDebugger(api, { tabId, kind: 'operation' });
+  const older = tracker.stop(tabId);
+  await disabling.promise;
+  detach();
+  await tracker.watch(scope);
+  const current = tracker.stop(tabId);
+  await detaching.promise;
+  disabled.resolve();
+  await older;
+  assert.equal(tracker.stop(tabId), current);
+  detached.resolve();
+  await current;
+  await operation.close();
+});

@@ -129,3 +129,43 @@ test('network detail is scoped to the current document after waiting for the bro
   });
   await assert.rejects(call('browser_network', { detail: true }), /page or session changed/);
 });
+
+test('cancellation at the end of log startup stops an already published adapter log', async (t) => {
+  for (const cleanupFails of [false, true]) {
+    const devtools = fakeDevtools(t);
+    const { call, approve } = await controllerFixture(t, { devtools });
+    const abort = new AbortController();
+    const { startLog, stopLog } = devtools;
+    devtools.startLog = async (target) => {
+      await startLog(target);
+      abort.abort(new Error('Cancelled at startup completion'));
+      target.signal.throwIfAborted();
+    };
+    if (cleanupFails) {
+      stopLog.mock.mockImplementationOnce(async () => {
+        throw new Error('Adapter already stopped');
+      });
+    }
+    const result = assert.rejects(call('browser_console', {}, abort.signal), /Cancelled at startup completion/);
+    await approve();
+    await result;
+    assert.equal(stopLog.mock.callCount(), 1);
+    assert.equal(devtools.tracking(tabId), cleanupFails);
+    assert.equal(devtools.readLog.mock.callCount(), 0);
+  }
+});
+
+test('a log adapter that fails its own setup leaves the grant ready to retry', async (t) => {
+  const devtools = fakeDevtools(t);
+  const { call, approve } = await controllerFixture(t, { devtools });
+  devtools.startLog.mock.mockImplementationOnce(async () => {
+    throw new Error('Log unavailable');
+  });
+  const result = assert.rejects(call('browser_console'), /Log unavailable/);
+  await approve();
+  await result;
+  assert.equal(devtools.stopLog.mock.callCount(), 0);
+  const retry = call('browser_console');
+  await approve();
+  assert.equal((await retry).tracking, true);
+});
