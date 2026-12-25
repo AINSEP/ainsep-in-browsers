@@ -574,7 +574,7 @@ test('a completed save records an artifact from start to final receipt', async (
   ]);
 });
 
-test('startOnly records its artifact when the download finishes or is interrupted later', async (t) => {
+test('startOnly records its artifact even after the prepared URL expires', async (t) => {
   for (const state of ['complete', 'interrupted']) {
     const env = fixture(t, { state: 'in_progress' });
     const events = [];
@@ -591,9 +591,14 @@ test('startOnly records its artifact when the download finishes or is interrupte
       ),
       { downloadId: 42, started: true, fileId: 'artifact-1' },
     );
-    await setImmediate();
+    const [retention] = env.timers.values();
+    assert.equal(retention.delay, 120_000);
+    retention.callback();
+    assert.equal(env.revoke.mock.callCount(), 1, 'revoke the URL on time');
+    assert.equal(events.length, 0, 'the artifact is still pending');
     env.changeState(42, state);
     await setImmediate();
+    assert.equal(env.revoke.mock.callCount(), 1, 'completion does not revoke the URL twice');
     if (state === 'complete') {
       assert.deepEqual(events, [
         [

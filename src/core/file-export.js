@@ -5,6 +5,7 @@ const maxFileBytes = 8 * 1024 * 1024;
 // A long session can save many large files. Keep the newest ones within both a byte and an entry budget.
 const maxRetainedBytes = 64 * 1024 * 1024;
 const maxRetainedEntries = 200;
+// Release the prepared URL after two minutes even if the browser has more work to finish the file.
 const lifetimeMs = 120_000;
 // Leave time to deliver the receipt after the 30-second fetch and before the 45-second scenario RPC deadline.
 const completionWaitMs = 10_000;
@@ -289,10 +290,7 @@ function trackDownloads(downloads, { setTimer, clearTimer }) {
       void revoke();
     }
     // Firefox blob revocation stays on an in-memory timer because it is self-healing and alarms have a 30 s minimum.
-    const timer = setTimer(() => {
-      release();
-      if (!entry.releases.size) pending.delete(downloadId);
-    }, lifetimeMs);
+    const timer = setTimer(release, lifetimeMs);
     entry.releases.add(release);
     pending.set(downloadId, entry);
     downloads.readState(downloadId, (state) => releaseFinished(downloadId, state));
