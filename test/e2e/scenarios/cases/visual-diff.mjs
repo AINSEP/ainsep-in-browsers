@@ -29,13 +29,15 @@ export const visualDiff = {
     const tab = await openFixture('/visual-diff');
     await mcp.call('browser_tab', { tabId: tab.tabId, action: 'focus' });
     const { baselineId, actual } = await saveCaptures(mcp, tab);
-    const compare = { action: 'compare', baselineId, actualId: actual.fileId, threshold: 0 };
+    const compare = { action: 'compare', baselineId, actualId: actual.fileId, threshold: 0, saveAs: 'visual-diff.png' };
     await assertOutcome(mcp, { name: 'browser_artifact', args: compare, raw: true }, (raw) => {
       const result = toolContent('browser_artifact', raw);
       assert.equal(result.comparable, true);
       assert.equal(result.differentPixels, bounds.width * bounds.height);
       assert.deepEqual(result.bounds, bounds);
-      assert.ok(result.diffFileId);
+      assert.equal(result.file.filename, 'visual-diff.png');
+      assert.equal(result.file.complete, true);
+      assert.equal(result.diffFileId, result.file.fileId);
       assert.equal(raw.content.find(({ type }) => type === 'image').mimeType, 'image/png');
     });
     const point = { x: 80, y: 60 };
