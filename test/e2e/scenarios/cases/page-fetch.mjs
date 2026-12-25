@@ -65,6 +65,20 @@ export const webMcpAvailability = {
   },
 };
 
+async function verifyWebMcpFrame(mcp, { tabId, page }) {
+  await page.evaluate('document.querySelector("#tool-child").contentWindow.toolsReady');
+  const { frames } = await mcp.call('browser_snapshot', { tabId });
+  const { frameId } = frames.find(({ title }) => title === 'Invoice lookup frame');
+  const name = 'browser_webmcp';
+  const { tools } = await mcp.call(name, { tabId, frameId, action: 'list' });
+  assert.deepEqual(
+    tools.map(({ name }) => name),
+    ['findChildInvoice'],
+  );
+  const reply = await mcp.call(name, { tabId, action: 'call', toolId: tools[0].toolId });
+  assert.deepEqual(reply.result, { source: 'frame' });
+}
+
 export const webMcpNative = {
   id: 'webmcp-native',
   title: 'Discover and call the original native WebMCP registration in Chrome',
@@ -77,6 +91,8 @@ export const webMcpNative = {
     const name = 'browser_webmcp';
     const listed = await mcp.call(name, { tabId, action: 'list' });
     assert.equal(listed.available, true);
+    assert.ok(!listed.tools.some(({ name }) => name === 'findChildInvoice'));
+    await verifyWebMcpFrame(mcp, { tabId, page });
     const tool = listed.tools.find(({ name }) => name === 'findInvoice');
     assert.ok(tool?.toolId);
     const args = { tabId, action: 'call', toolId: tool.toolId, arguments: { number: 'A48' } };

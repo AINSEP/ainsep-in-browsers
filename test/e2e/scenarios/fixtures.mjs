@@ -770,6 +770,7 @@ const pages = new Map([
   [
     '/site-tools',
     `<title>Site tools</title>
+    <iframe id="tool-child" title="Invoice lookup" src="/site-tools-child"></iframe>
     <form toolname="survey" tooldescription="Send an example survey" action="/next">
       <input name="feedback" required><button type="submit">Send</button>
     </form>
@@ -787,6 +788,17 @@ const pages = new Map([
         globalThis.unregisterFixtureTool = () => registration.abort();
         return true;
       })();
+    </script>`,
+  ],
+  [
+    '/site-tools-child',
+    `<title>Invoice lookup frame</title><button type="button">Child invoice lookup</button>
+    <script>
+      const context = document.modelContext;
+      globalThis.toolsReady = typeof context?.registerTool === 'function' && context.registerTool({
+        name: 'findChildInvoice', description: 'Find an invoice from the frame',
+        inputSchema: { type: 'object' }, execute: () => ({ source: 'frame' }),
+      });
     </script>`,
   ],
   ['/dismiss-child', dismissChild],
