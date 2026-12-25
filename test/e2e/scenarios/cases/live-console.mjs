@@ -6,7 +6,7 @@ function subscriptionEntries(mcp, subscriptionId) {
 }
 
 async function readInOrder(mcp, { tabId, nextSequence, generation }) {
-  const args = { tabId, onlyErrors: true, pattern: 'live-console-fixture', limit: 1 };
+  const args = { tabId, source: 'page', onlyErrors: true, pattern: 'live-console-fixture', limit: 1 };
   const first = await mcp.call('browser_console', { ...args, after: nextSequence });
   const next = await mcp.call('browser_console', { ...args, after: first.nextSequence });
   assert.equal(first.generation, generation);
@@ -24,7 +24,7 @@ async function run({ mcp, openMcp, openFixture, waitFor }) {
     mcp,
     {
       name: 'browser_console',
-      args: { tabId, action: 'subscribe', pattern: 'live-console-fixture', onlyErrors: true },
+      args: { tabId, action: 'subscribe', source: 'page', pattern: 'live-console-fixture', onlyErrors: true },
     },
     ({ tracking, subscriptionId }) => {
       assert.ok(tracking);

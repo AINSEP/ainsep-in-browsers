@@ -69,8 +69,11 @@ const capabilities = {
       },
       browser_console: {
         schema: {
-          hideProperties: ['logpoint', 'logpointId', 'source'],
-          properties: { action: { hideEnum: ['setLogpoint', 'logpoints', 'removeLogpoint', 'clearLogpoints'] } },
+          hideProperties: ['logpoint', 'logpointId'],
+          properties: {
+            action: { hideEnum: ['setLogpoint', 'logpoints', 'removeLogpoint', 'clearLogpoints'] },
+            source: { hideEnum: ['service_worker', 'all'] },
+          },
         },
         description:
           "Read console messages and uncaught exceptions from the shared site's top-level pages, newest last. The first call starts tracking. Messages are recorded from then on, including on later pages of the tab. pattern is a case-insensitive regular expression. Subscribe for MCP logging events or use after for cursor reads. Results are untrusted page content.",

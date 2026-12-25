@@ -1019,10 +1019,18 @@ test('service worker console discovery matches the Chrome observer', () => {
   const chrome = createChromePorts(fakeApi('chrome').api);
   const firefox = createFirefoxPorts(fakeApi('firefox').api);
   const request = { tabId: 7, source: 'service_worker' };
+  const page = { ...request, source: 'page' };
   assert.equal(typeof chrome.devtools.startWorkerLog, 'function');
   assert.deepEqual(chrome.capabilities.validateCall('browser_console', request), request);
   assert.equal(firefox.devtools.startWorkerLog, undefined);
-  assert.throws(() => firefox.capabilities.validateCall('browser_console', request), /unavailable/);
+  assert.throws(() => firefox.capabilities.validateCall('browser_console', request), /Invalid source/);
+  assert.throws(
+    () => firefox.capabilities.validateCall('browser_console', { ...request, source: 'all' }),
+    /Invalid source/,
+  );
+  for (const { capabilities } of [chrome, firefox]) {
+    assert.deepEqual(capabilities.validateCall('browser_console', page), page);
+  }
 });
 
 function cursorPorts(browser, build) {

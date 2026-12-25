@@ -4185,6 +4185,10 @@
             "type": "string",
             "pattern": "^[a-f0-9-]{36}$",
             "maxLength": 36
+          },
+          "source": {
+            "type": "string",
+            "enum": ["page"]
           }
         },
         "required": ["tabId"],

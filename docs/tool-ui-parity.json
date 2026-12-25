@@ -175,7 +175,7 @@
   },
   {
     "tool": "browser_console",
-    "ui": "Use the Console panel to watch messages. Chrome’s Sources panel can add logpoints."
+    "ui": "Use the Console panel to watch page messages. Chrome’s Sources panel can add logpoints."
   },
   {
     "tool": "browser_network",
