@@ -1263,6 +1263,8 @@ button.back-link {
   font-size: 12px;
   line-height: 16px;
   overflow-wrap: anywhere;
+  /* A wrapped label stays beside its icon; a short one is still centred with it. */
+  text-align: start;
 }
 .agent-actions .panel-icon {
   width: 14px;
