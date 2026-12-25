@@ -13,6 +13,12 @@ export function createAgentGroups(api) {
     session: api.storage?.session,
   };
   let pending = Promise.resolve();
+  // A restart sweep knows member tabs only by address, so records follow each navigation.
+  api.tabs?.onUpdated?.addListener((id, change) => {
+    if (change.url && [...context.groups.values()].some(({ members }) => members.has(id))) {
+      enqueue(() => saveLiveRecords(context));
+    }
+  });
   // Older Firefox builds do not support the full set of tab group operations.
   const supported = () => api.tabs.group && api.tabs.ungroup && api.tabGroups?.get && api.tabGroups?.update;
 
@@ -151,28 +157,55 @@ async function renameGroup(api, group, title) {
   return true;
 }
 
-async function saveLiveRecords({ storage, groups }) {
+async function memberUrl(api, id) {
+  try {
+    const { url, incognito } = await api.tabs.get(id);
+    // Private addresses are never written to disk; private groups do not outlive the browser anyway.
+    return incognito ? null : url;
+  } catch {
+    return null;
+  }
+}
+
+async function saveLiveRecords({ api, storage, groups }) {
   if (!storage) return;
-  const records = [...groups.values()].map(({ id, members, title, windowId, color }) => ({
-    id,
-    members: [...members],
-    title,
-    windowId,
-    color,
-  }));
+  const records = await Promise.all(
+    [...groups.values()].map(async ({ id, members, title, windowId, color }) => ({
+      id,
+      members: [...members],
+      title,
+      windowId,
+      color,
+      urls: await Promise.all([...members].map((member) => memberUrl(api, member))),
+    })),
+  );
   // Grouping still works for the current background lifetime if local storage is unavailable.
   await storage.set({ [recordKey]: records }).catch(() => {});
 }
 
-// A browser restart gives restored groups new ids, leaving only their exact title and color to go by.
+// A browser restart gives restored groups and tabs new ids, leaving title, color and tab addresses to go by.
 function looksRecorded(group, records) {
   return records.some(({ title, color }) => group.title === title && group.color === color);
 }
 
+// Every tab must take its own recorded address, so a tab that someone else added keeps the group.
+function holdsOnly(tabs, { urls = [] }) {
+  const unclaimed = [...urls];
+  return tabs.every((tab) => {
+    const at = unclaimed.indexOf(tab.url || tab.pendingUrl);
+    if (at < 0) return false;
+    unclaimed.splice(at, 1);
+    return true;
+  });
+}
+
 async function ungroupRestored(api, { id }, records) {
   const tabs = await api.tabs.query({ groupId: id });
+  if (!tabs.length) return;
   // The user may have renamed the group since it was listed.
-  if (!tabs.length || !looksRecorded(await api.tabGroups.get(id), records)) return;
+  const group = await api.tabGroups.get(id);
+  const ours = records.filter((record) => looksRecorded(group, [record]));
+  if (!ours.some((record) => holdsOnly(tabs, record))) return;
   await api.tabs.ungroup(tabs.map((tab) => tab.id));
 }
 

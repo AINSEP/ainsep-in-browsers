@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createTabActions } from '../../../src/webext/tabs.js';
 
-function fixture({ withStorage = true, withSession = withStorage } = {}) {
+function fixture({ withStorage = true, withSession = withStorage, onUpdated } = {}) {
   const calls = [];
   const groups = new Map();
   const tabs = new Map();
@@ -22,6 +22,7 @@ function fixture({ withStorage = true, withSession = withStorage } = {}) {
     tabs: {
       async create(args) { calls.push(['createTab', args]); return { id: 7 }; },
       async update(tabId, change) { calls.push(['updateTab', tabId, change]); return { id: tabId, windowId: state.windowId }; },
+      ...(onUpdated && { onUpdated: { addListener: onUpdated } }),
       async get(id) { return tabs.get(id); },
       async query(query) {
         state.onTabQuery?.(query);
@@ -63,12 +64,12 @@ function fixture({ withStorage = true, withSession = withStorage } = {}) {
     },
   });
   const add = (id, index, change = {}) => {
-    const tab = { id, index, windowId: 2, groupId: -1, ...change };
+    const tab = { id, index, windowId: 2, groupId: -1, url: `https://example.com/${id}`, ...change };
     tabs.set(id, tab);
     return tab;
   };
-  const record = (tab, title, { members = [tab.id], color } = {}) => {
-    records.push({ id: tab.groupId, members, title, windowId: tab.windowId, color });
+  const record = (tab, title, { members = [tab.id], color, urls = members.map((id) => tabs.get(id)?.url) } = {}) => {
+    records.push({ id: tab.groupId, members, title, windowId: tab.windowId, color, urls });
   };
   return { actions, calls, groups, state, add, tabs, record, records: () => records };
 }
@@ -296,7 +297,7 @@ test('renaming touches only matching live groups and updates their records', asy
   assert.equal(groups.get(detached.groupId).title, 'User title');
   assert.equal(groups.get(peer.groupId).title, 'AINSEP · Research · 2');
   assert.deepEqual(records().find(({ id }) => id === first.groupId), {
-    id: first.groupId, title: named, windowId: first.windowId, members: [first.id], color: 'yellow',
+    id: first.groupId, title: named, windowId: first.windowId, members: [first.id], color: 'yellow', urls: [first.url],
   });
   state.onGroupUpdate = (id) => { if (id === first.groupId) throw new Error('Browser refused the update'); };
   assert.deepEqual(await actions.renameAgentGroups('one', title), { groupingAvailable: true, updatedGroups: 1 });
@@ -338,7 +339,9 @@ test('after a restart, groups with new ids go by their exact recorded title and 
     return add(index + 1, index, { groupId: id });
   });
   groups.set(905, { title, color: 'yellow' });
-  record({ groupId: 50, windowId: 9 }, title, { members: [60], color: 'yellow' });
+  for (const id of [1, 2, 3, 4, 5]) {
+    record({ groupId: 50, windowId: 9 }, title, { color: 'yellow', urls: [`https://example.com/${id}`] });
+  }
   state.onTabQuery = ({ groupId }) => {
     if (groupId === renamed.groupId) groups.set(groupId, { title: 'Notes', color: 'yellow' });
     if (groupId === closed.groupId) groups.delete(groupId);
@@ -351,9 +354,47 @@ test('after a restart, groups with new ids go by their exact recorded title and 
   // The same browser session never goes by looks again.
   groups.set(906, { title, color: 'yellow' });
   const users = add(20, 9, { groupId: 906 });
-  record({ groupId: 51, windowId: 9 }, title, { members: [61], color: 'yellow' });
+  record({ groupId: 51, windowId: 9 }, title, { color: 'yellow', urls: [users.url] });
   await actions.clearOrphanedTabGroups();
   assert.equal(users.groupId, 906);
+});
+
+test('after a restart, a group holding a tab the user added to it is left alone', async () => {
+  const { actions, calls, groups, add, record } = fixture();
+  const title = 'AINSEP · Research · 1';
+  groups.set(900, { title, color: 'yellow' });
+  const ours = add(1, 0, { groupId: 900 });
+  // The same address a second time is one tab more than the record holds.
+  add(2, 1, { groupId: 900, url: ours.url });
+  record({ groupId: 50, windowId: 9 }, title, { color: 'yellow', urls: [ours.url] });
+  await actions.clearOrphanedTabGroups();
+  assert.deepEqual(calls, []);
+});
+
+test('after a restart, the user’s own group with the same title and color is left alone', async () => {
+  const { actions, calls, groups, add, record } = fixture();
+  const title = 'AINSEP · Research · 1';
+  groups.set(900, { title, color: 'yellow' });
+  add(1, 0, { groupId: 900 });
+  record({ groupId: 50, windowId: 9 }, title, { color: 'yellow', urls: ['https://fixture.test/agent'] });
+  await actions.clearOrphanedTabGroups();
+  assert.deepEqual(calls, []);
+});
+
+test('records follow a member’s navigation and never keep a private address', async () => {
+  const listeners = [];
+  const { actions, add, records } = fixture({ onUpdated: (listener) => listeners.push(listener) });
+  const tab = add(1, 0);
+  const hidden = add(2, 0, { windowId: 3, incognito: true });
+  await actions.groupTab(tab, 'one');
+  await actions.groupTab(hidden, 'two');
+  tab.url = 'https://fixture.test/next';
+  listeners[0](99, { url: tab.url });
+  listeners[0](tab.id, {});
+  listeners[0](tab.id, { url: tab.url });
+  // A queued no-op returns only after the save ahead of it.
+  await actions.ungroupTab(99);
+  assert.deepEqual(records().map(({ urls }) => urls), [['https://fixture.test/next'], [null]]);
 });
 
 test('without session storage only recorded ids are cleared', async () => {
