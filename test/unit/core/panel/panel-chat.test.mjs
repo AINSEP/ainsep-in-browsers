@@ -231,7 +231,7 @@ test('restores a completed transcript and durable task history when the sidebar 
   });
   assert.deepEqual(chatRows(ui), [['assistant', 'Updated reply']]);
   const list = ui.node('task-history');
-  assert.match(list.textContent, /completed<strong>Prior task A<\/strong>Tab 7browser_click · completedSaved reply/);
+  assert.match(list.textContent, /Completed<strong>Prior task A<\/strong>Tab 7browser_click · completedSaved reply/);
   assert.match(list.textContent, /interruptedPrior task BNo tabs used/);
   assert.equal(list.querySelector('strong'), null);
   ui.env.respond = ({ type }) => (type === 'start-chat' ? { error: 'Storage' } : ui.defaultReply({ type }));

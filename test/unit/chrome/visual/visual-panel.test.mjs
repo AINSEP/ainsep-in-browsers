@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
+import { applyPanelLanguage, resetPanelLanguage } from '../../../../src/core/panel/panel-copy.js';
+import { createSidebarTranslator } from '../../../../src/core/sidebar-language.js';
 import { bindVisualPanel } from '../../../../src/chrome/visual/visual-panel.js';
 import { maxClipDuration } from '../../../../src/chrome/visual/visual-recording.js';
 
@@ -406,4 +408,18 @@ test('reaching the exact size limit finalizes without requesting another frame',
   assert.equal(nodes.status.textContent, 'Clip ready to download.');
   assert.equal(state.urls.get(nodes.download.href).size, maxClipBytes);
   assert.deepEqual(requestOperations(), ['visual-start', 'visual-frame', 'visual-stop']);
+});
+
+test('a displayed recording error updates with the sidebar language', async (t) => {
+  const { nodes } = fixture(t, async () => { throw new Error('activeTabChanged'); });
+  const mockDocument = {
+    documentElement: {},
+    querySelectorAll: (selector) => selector === 'template' ? [] : [nodes.status],
+  };
+  t.after(() => resetPanelLanguage(mockDocument));
+  await nodes.start.onclick();
+  assert.equal(nodes.status.textContent, 'The active tab changed.');
+  const translated = 'Translated recording error';
+  applyPanelLanguage(mockDocument, { tag: 'en-XA', dir: 'ltr' }, createSidebarTranslator('en-XA', { activeTabChanged: translated }));
+  assert.equal(nodes.status.textContent, translated);
 });

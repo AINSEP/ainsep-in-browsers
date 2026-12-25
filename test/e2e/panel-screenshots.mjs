@@ -272,7 +272,7 @@ function renderDemo({ $, modules, name, state, sample }) {
 
 function addAgents($, agents, { name, stopLabel }) {
   const stop = () => {};
-  const update = agents.bindAgentFeed($, document, stop);
+  const update = agents.bindAgentFeed($, document, { stop, focusTab: stop });
   const cinema = {
     id: 'cinema',
     label: 'Cinema agent',

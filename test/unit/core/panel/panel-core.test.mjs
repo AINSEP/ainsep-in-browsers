@@ -485,7 +485,9 @@ test('the sidebar can save, edit, run and delete shortcuts, and take over a tab'
   shortcutButton(0, 'Edit').click();
   assert.equal(ui.node('shortcut-prompt').value, prompt.prompt);
   ui.node('shortcut-prompt').value = 'Read the whole page.';
+  ui.node('shortcut-editor').querySelector('button[type=submit]').focus();
   ui.event('shortcut-editor', 'submit');
+  assert.equal(ui.document.activeElement, ui.node('shortcut-name'));
   await settle();
   assert.equal(ui.commands().at(-1).args.shortcutId, prompt.id);
 

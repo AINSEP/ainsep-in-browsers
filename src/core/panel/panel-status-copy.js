@@ -1,5 +1,5 @@
 import english from '../locales/en.json' with { type: 'json' };
-import { t } from './panel-copy.js';
+import { setPanelRaw, setPanelText, t } from './panel-copy.js';
 
 const statusKeys = [
   'connected',
@@ -25,6 +25,7 @@ const errorKeys = [
   'modelSettingsUnavailable',
   'connectToChat',
   'settingsWriteFailed',
+  'agentTabOpenFailed',
   'reinstallCompanion',
   'activeTabChanged',
   'noPendingHandoff',
@@ -74,8 +75,26 @@ export function localizedStatus(message) {
   return key ? t(key) : message;
 }
 
+function noticeKey(text) {
+  return errorKeys.includes(text) ? text : byEnglish.get(text);
+}
+
+/** @param {string | Error} message */
+function noticeText(message) {
+  return typeof message === 'string' ? message : message.message;
+}
+
 /** @param {string | Error} message */
 export function localizedNotice(message) {
-  const text = typeof message === 'string' ? message : message.message;
-  return errorKeys.includes(text) ? t(text) : localizedStatus(text);
+  const text = noticeText(message);
+  const key = noticeKey(text);
+  return key ? t(key) : text;
+}
+
+/** @param {string | Error} message */
+export function setPanelNotice(node, message) {
+  const text = noticeText(message);
+  const key = noticeKey(text);
+  if (key) setPanelText(node, key);
+  else setPanelRaw(node, text);
 }

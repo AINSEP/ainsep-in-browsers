@@ -2,6 +2,28 @@ import assert from 'node:assert/strict';
 import { assertOutcome } from './helpers.mjs';
 import { fixtureButton } from '../fixtures.mjs';
 
+async function verifyWorkflowFocus({ panel, waitFor }, call, shortcutId) {
+  await waitFor(
+    () => panel.evaluate("Boolean(document.querySelector('#saved-shortcut-list .edit-workflow'))"),
+    'the saved prompt card',
+  );
+  await panel.evaluate(`(() => {
+    const control = document.querySelector('#saved-shortcut-list .edit-workflow');
+    control.focus();
+    control.dataset.focusProbe = '';
+  })()`);
+  await call('edit', { shortcutId, name: 'Updated fixture prompt', prompt: 'Read the result.' });
+  await waitFor(
+    () => panel.evaluate("document.querySelector('#saved-shortcut-list h3')?.textContent === 'Updated fixture prompt'"),
+    'the updated prompt card',
+  );
+  assert.equal(
+    await panel.evaluate(`document.activeElement.matches('#saved-shortcut-list .edit-workflow')
+    && !document.activeElement.hasAttribute('data-focus-probe')`),
+    true,
+  );
+}
+
 export const shortcuts = {
   id: 'saved-shortcuts',
   title: 'Discover a prompt saved in the sidebar and run a saved workflow',
@@ -22,7 +44,7 @@ export const shortcuts = {
       async () => (await call('list')).shortcuts.find(({ name }) => name === 'Fixture prompt'),
       'the saved sidebar prompt',
     );
-    await call('edit', { shortcutId: prompt.id, prompt: 'Read the result.' });
+    await verifyWorkflowFocus({ panel, waitFor }, call, prompt.id);
     await assertOutcome(
       mcp,
       { name: 'browser_shortcuts', args: { action: 'run', shortcutId: prompt.id } },

@@ -54,7 +54,7 @@ test('the icon-only tabs switch views, report activity, and target Stop by clien
   const [firstCard, secondCard] = ui.node('agent-feed').children;
   assert.equal(ui.node('agents-active').hidden, false);
   assert.equal(ui.node('agents-empty').hidden, true);
-  const shared = firstCard.querySelector('.agent-tabs li');
+  const shared = firstCard.querySelector('.agent-tabs button');
   assert.equal(shared.getAttribute('aria-label'), 'https://fixture.test · Tab 1817650413');
   assert.equal(shared.lastElementChild.textContent, 'Tab 1817650413');
   assert.equal(firstCard.querySelector('.agent-no-tabs').hidden, true);
@@ -231,4 +231,31 @@ test('Agents remains usable if the saved tab cannot be read', async (t) => {
   await settle();
   assert.equal(ui.node('pane-agents').hidden, false);
   assert.equal(ui.node('notice').hidden, true);
+});
+
+test('the shared-tab button activates the exact tab that is waiting for a handoff', async (t) => {
+  const tabId = 1817650413;
+  const focusTab = t.mock.fn(async () => {});
+  const ui = await panel(t, { ports: { browser: { focusTab } } });
+  await ui.clock.run(30);
+  const agents = [
+    { id: 'agent:1', label: 'Notes', acting: false, tabs: [{ origin: 'https://fixture.test', tabId }], steps: [] },
+  ];
+  const handoffs = [{ id: 'handoff', tabId, reason: 'payment' }];
+  const next = { ...ui.env.state, agents, handoffs };
+  await ui.refresh(next);
+  assert.equal(ui.node('handoffs').hidden, true);
+  const control = ui.node('agent-feed').querySelector('.agent-tab');
+  control.click();
+  await settle();
+  assert.deepEqual(focusTab.mock.calls[0].arguments, [tabId]);
+  ui.env.state = { ...next, active: { id: tabId, attachments: [] } };
+  await ui.clock.run(30);
+  assert.equal(ui.node('handoffs').hidden, false);
+  focusTab.mock.mockImplementation(async () => {
+    throw new Error('Tab closed');
+  });
+  control.click();
+  await settle();
+  assert.equal(ui.text('notice-message'), 'Could not open that tab.');
 });

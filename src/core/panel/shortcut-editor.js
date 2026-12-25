@@ -9,6 +9,10 @@ export function bindShortcutEditor({ $, readForm, send, notice, inline }) {
   const form = $('shortcut-editor');
   let editor;
   function edit(next, trigger) {
+    if (inline.collapse(next?.id)) {
+      editor = undefined;
+      return;
+    }
     editor = { item: next };
     $('shortcut-name').value = next?.name ?? '';
     $('shortcut-prompt').value = next?.prompt ?? '';
@@ -34,6 +38,7 @@ export function bindShortcutEditor({ $, readForm, send, notice, inline }) {
     event.preventDefault();
     const submit = form.querySelector('button[type=submit]');
     if (submit.disabled) return;
+    if (form.ownerDocument.activeElement === submit) $('shortcut-name').focus();
     submit.disabled = true;
     const current = editor;
     try {
@@ -62,15 +67,15 @@ export function bindInlineEditor(form, fallback) {
     if (card) card.append(form);
     else trigger.after(form);
   }
-  function close(restore = true) {
+  function close(removed = false) {
     if (!current) return;
     const { trigger } = current;
+    const focused = form.contains(form.ownerDocument.activeElement);
     current = undefined;
     trigger.setAttribute('aria-expanded', 'false');
-    if (restore && trigger.isConnected && !trigger.disabled) trigger.focus();
-    else fallback.focus();
     form.hidden = true;
     home.append(form);
+    if (focused) (!removed && trigger.isConnected && !trigger.disabled ? trigger : fallback).focus();
   }
   return {
     open(id, trigger) {
@@ -79,11 +84,17 @@ export function bindInlineEditor(form, fallback) {
       mount(trigger);
       form.hidden = false;
     },
+    collapse(id) {
+      if (!current || current.id !== id) return false;
+      close();
+      return true;
+    },
     refresh(findTrigger) {
       if (!current?.id) return;
       const trigger = findTrigger(current.id);
-      if (trigger && !trigger.disabled) mount(trigger);
-      else close(false);
+      if (trigger) mount(trigger);
+      else close(true);
+      return trigger;
     },
     close,
   };

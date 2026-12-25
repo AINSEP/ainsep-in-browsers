@@ -1,5 +1,5 @@
-import { setPanelRaw, setPanelText } from '../../core/panel/panel-copy.js';
-import { localizedNotice } from '../../core/panel/panel-status-copy.js';
+import { setPanelText } from '../../core/panel/panel-copy.js';
+import { setPanelNotice } from '../../core/panel/panel-status-copy.js';
 import { maxClipDuration } from './visual-recording.js';
 import { createGifEncoder } from './gif.js';
 import { clipCaption, drawVisualOverlays } from './visual-overlays.js';
@@ -201,7 +201,7 @@ async function recordClip(tabId, { run, media }, { send, setStatus, stop, showCl
 function setRecordingStatus(status, key, options = {}) {
   const { recording = false, values, error } = options;
   if (error) {
-    setPanelRaw(status, localizedNotice(error));
+    setPanelNotice(status, error);
     status.dataset.error = '';
   }
   else {

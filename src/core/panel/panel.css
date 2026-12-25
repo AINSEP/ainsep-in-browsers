@@ -341,6 +341,7 @@ textarea {
 }
 #back-main {
   width: auto;
+  gap: 6px;
   font-weight: 650;
   padding-inline: var(--ainsep-space-1);
 }
@@ -424,7 +425,7 @@ textarea {
 .tab-card,
 .settings {
   border: 1px solid var(--ainsep-border);
-  border-radius: var(--ainsep-radius);
+  border-radius: var(--ainsep-chat-radius-lg);
   background: var(--ainsep-surface);
 }
 .companion {
@@ -496,6 +497,7 @@ textarea {
   padding: var(--ainsep-space-3);
 }
 .review {
+  border-radius: var(--ainsep-radius);
   border-color: var(--ainsep-gold-outline);
   background: var(--ainsep-accent-bg);
   overflow-wrap: anywhere;
@@ -641,8 +643,6 @@ main {
 }
 #prompt {
   outline: none;
-}
-#prompt {
   min-height: 2.75rem;
   max-height: 25dvh;
   resize: none;
@@ -707,6 +707,8 @@ main {
 .settings-view {
   height: 100%;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ainsep-control-border) var(--ainsep-bg);
   padding: var(--ainsep-space-5) var(--ainsep-space-4) var(--ainsep-space-6);
 }
 .agents-empty {
@@ -804,6 +806,11 @@ main {
   border-inline-start: 2px solid var(--ainsep-text);
   white-space: pre-wrap;
 }
+.history-outcome {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .history-outcome[data-outcome='completed'] {
   color: var(--ainsep-accent-green);
   background: var(--ainsep-connected-bg);
@@ -851,13 +858,16 @@ main {
 .page-head .page-heading {
   margin: 0;
 }
+.tab-card {
+  display: grid;
+  gap: var(--ainsep-space-3);
+}
 .tab-info {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--ainsep-space-2);
-  margin-bottom: var(--ainsep-space-2);
 }
 .tab-title {
   font-weight: var(--ainsep-font-weight-semibold);
@@ -1307,7 +1317,7 @@ button.back-link {
 .desktop-alerts {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--ainsep-space-2);
+  gap: var(--ainsep-space-3);
   align-items: center;
 }
 .alerts-heading,
@@ -1365,60 +1375,6 @@ button.back-link {
   display: none;
 }
 
-@media (max-width: 319px) {
-  .header-bar,
-  .header-actions {
-    gap: var(--ainsep-space-1);
-  }
-  .header-bar {
-    padding-inline: var(--ainsep-space-2);
-  }
-  #back-main {
-    gap: var(--ainsep-space-1);
-  }
-  #back-main svg {
-    width: 22px;
-    height: 22px;
-  }
-
-  .activity-view,
-  .settings-view,
-  .page-head {
-    padding-inline: var(--ainsep-space-3);
-    padding-block-start: var(--ainsep-space-4);
-  }
-  .tab-info {
-    align-items: start;
-    flex-direction: column;
-    gap: var(--ainsep-space-1);
-  }
-  .tab-tools {
-    display: flex;
-    flex-wrap: wrap;
-  }
-  .tab-tools button {
-    flex: 1 1 0;
-  }
-  .tab-tools :is(#inspect, #capture) {
-    min-inline-size: max-content;
-  }
-  #workflow-settings .schedule-field {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .tab-tools :is(#share, #attach) {
-    flex-basis: 100%;
-  }
-  .desktop-alerts,
-  .review .actions {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .review .actions {
-    display: grid;
-  }
-  .main-tabs {
-    padding-inline: var(--ainsep-space-1);
-  }
-}
 @media (min-width: 480px) {
   .tab-tools {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1496,29 +1452,13 @@ button.back-link {
   background: var(--ainsep-connected-bg);
 }
 
-.settings,
-.tab-card,
-.activity-feed:not(:empty) {
-  border-radius: var(--ainsep-chat-radius-lg);
-}
 .segments {
   border-radius: 9px;
 }
 #alert-toggle:not(.primary) {
   border-color: var(--ainsep-control-border);
 }
-.desktop-alerts {
-  gap: var(--ainsep-space-3);
-}
-.activity-view,
-.settings-view {
-  scrollbar-width: thin;
-  scrollbar-color: var(--ainsep-control-border) var(--ainsep-bg);
-}
 
-#back-main {
-  gap: 6px;
-}
 #visual-title {
   justify-content: flex-start;
 }
@@ -1586,28 +1526,6 @@ button.back-link {
   background: var(--ainsep-danger-bg);
 }
 
-@media (max-width: 319px) {
-  #back-main {
-    gap: var(--ainsep-space-1);
-  }
-  .companion {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .workflow-actions > button {
-    flex: 1 1 100%;
-  }
-  .panel-messages:has(.toast:not([hidden]), #task-prompts:not([hidden])) {
-    padding-inline: var(--ainsep-space-3);
-  }
-}
-
-.tab-card {
-  display: grid;
-  gap: var(--ainsep-space-3);
-}
-.tab-info {
-  margin: 0;
-}
 .tab-page {
   display: flex;
   align-items: center;
@@ -1629,10 +1547,13 @@ button.back-link {
   color: var(--ainsep-text);
   background: var(--ainsep-accent-bg);
 }
-.agent-tabs > li {
-  display: flex;
-  align-items: center;
-  gap: var(--ainsep-space-2);
+.agent-tabs .agent-tab {
+  width: 100%;
+  min-height: 24px;
+  padding: 0;
+  justify-content: flex-start;
+  text-align: start;
+  font: inherit;
 }
 .agent-tabs .panel-icon {
   width: 15px;
@@ -1689,6 +1610,73 @@ button.back-link {
 }
 .agent-status[data-working='true']::before {
   background: currentColor;
+}
+@media (max-width: 319px) {
+  .header-bar,
+  .header-actions {
+    gap: var(--ainsep-space-1);
+  }
+  .header-bar {
+    padding-inline: var(--ainsep-space-2);
+  }
+  #back-main {
+    gap: var(--ainsep-space-1);
+  }
+  #back-main svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .activity-view,
+  .settings-view,
+  .page-head {
+    padding-inline: var(--ainsep-space-3);
+    padding-block-start: var(--ainsep-space-4);
+  }
+  .tab-info {
+    align-items: start;
+    flex-direction: column;
+    gap: var(--ainsep-space-1);
+  }
+  .tab-tools {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .tab-tools button {
+    flex: 1 1 0;
+  }
+  .tab-tools :is(#inspect, #capture) {
+    min-inline-size: max-content;
+  }
+  #workflow-settings .schedule-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tab-tools :is(#share, #attach) {
+    flex-basis: 100%;
+  }
+  .desktop-alerts,
+  .review .actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .review .actions {
+    display: grid;
+  }
+  .main-tabs {
+    padding-inline: var(--ainsep-space-1);
+  }
+  .companion {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .workflow-actions > button {
+    flex: 1 1 100%;
+  }
+  .panel-messages:has(.toast:not([hidden]), #task-prompts:not([hidden])) {
+    padding-inline: var(--ainsep-space-3);
+  }
+  .agent-card .stop {
+    gap: var(--ainsep-space-1);
+    padding-inline: var(--ainsep-space-1);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .header-tooltip[data-visible='true'] {
