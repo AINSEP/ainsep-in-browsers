@@ -112,6 +112,9 @@ test('both browser profiles publish the same stable tool error codes and retry g
       timeout: { code: 'TIMEOUT', retryable: false },
       tabClosed: { code: 'TAB_CLOSED', retryable: false },
       invalidPattern: { code: 'INVALID_PATTERN', retryable: false },
+      unsupportedCapability: { code: 'UNSUPPORTED_CAPABILITY', retryable: false },
+      artifactNotFound: { code: 'ARTIFACT_NOT_FOUND', retryable: false },
+      invalidCombination: { code: 'INVALID_COMBINATION', retryable: false },
     });
   }
 });

@@ -1,5 +1,5 @@
 import { browserSelectionError, chatTools, companionTools } from '../../protocol/capabilities.js';
-import { validateCall } from '../../protocol/tools.js';
+import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
 import { withReadDeadline } from '../browser-deadline.js';
 import { safeUrl } from '../urls.js';
 import { act, changeTab, history, navigate, scroll } from './actions.js';
@@ -42,6 +42,17 @@ const sessionTools = new Map([
 const tabListingTools = new Set(['browser_open', 'browser_request_tab', 'browser_list_tabs']);
 
 const tabTools = Object.freeze({
+  browser_click: act,
+  browser_type: act,
+  browser_select: act,
+  browser_upload: act,
+  browser_press: act,
+  browser_check: act,
+  browser_hover: movePointer,
+  browser_drag: movePointer,
+  browser_diagnostics: exportPage,
+  browser_download: exportPage,
+  browser_pdf: exportPage,
   browser_screenshot: screenshot,
   browser_pointer: pointAtPicture,
   browser_snapshot: snapshot,
@@ -70,6 +81,48 @@ const tabTools = Object.freeze({
   browser_read_page: readPage,
 });
 
+const unclaimedTabTools = {
+  browser_list_attachments: async (context, owner, { input }) =>
+    listAttachments((await getShared(context, owner, input.tabId)).state),
+  browser_dialog: manageDialog,
+};
+
+const directTools = {
+  browser_batch: (context, owner, { input, signal, checkpoint }) =>
+    batch((name, args, signal) => call(context, owner, { name, args, signal }), input.steps, {
+      signal,
+      checkpoint,
+      continueOnError: input.continueOnError,
+    }),
+  browser_handoff: (context, owner, { input, signal }) => {
+    if (input.action === 'done')
+      return finishTask(context, owner, /** @type {Parameters<typeof finishTask>[2]} */ (input));
+    return handoff(context, owner, {
+      .../** @type {Parameters<typeof handoff>[2]} */ (input),
+      signal,
+      interrupt: false,
+    });
+  },
+  browser_request_tab: requestAgentTab,
+  browser_open: openAgentSites,
+  browser_list_tabs: (context, owner, { input }) =>
+    input.all || input.query ? listOpenTabs(context, owner, input) : listTabs(context, owner),
+  browser_release_tab: async (context, owner, { input }) => {
+    await getShared(context, owner, input.tabId);
+    release(context, input.tabId);
+    return { released: true };
+  },
+};
+
+export function hasControllerToolHandler(name) {
+  return (
+    chatTools.has(name) ||
+    serviceTools.has(name) ||
+    sessionTools.has(name) ||
+    [directTools, unclaimedTabTools, tabTools].some((handlers) => Object.hasOwn(handlers, name))
+  );
+}
+
 /**
  * @typedef {object} CallOptions
  * @property {object} [args]
@@ -92,7 +145,8 @@ async function call(
   signal?.throwIfAborted();
   if (!context.clients.has(owner)) throw new Error('The session is disconnected.');
   if (companionTools.has(name)) throw new Error(browserSelectionError);
-  const input = validateCall(name, args);
+  const input = context.validateCall(name, args);
+  if (!hasControllerToolHandler(name)) throw new Error(`No controller handler for "${name}".`);
   if (chatTools.has(name)) return callChat(context, owner, { name, input, signal });
   if (isTaskControl(name, input)) {
     return setTaskPaused(context, owner, input.action === 'pause_task');
@@ -134,38 +188,16 @@ function isTaskControl(name, input) {
 
 function callService(context, owner, { name, input, signal }) {
   const service = context[serviceTools.get(name)];
-  if (!service) throw new Error('This tool is unavailable in this browser.');
+  if (!service) {
+    throw new BrowserToolError('This tool is unavailable in this browser.', toolFailures.unsupportedCapability);
+  }
   return service.call({ input, owner, signal });
 }
 
-async function dispatchCall(context, owner, { name, input, signal, checkpoint, upload }) {
-  switch (name) {
-    case 'browser_batch':
-      return batch((name, args, signal) => call(context, owner, { name, args, signal }), input.steps, {
-        signal,
-        checkpoint,
-        continueOnError: input.continueOnError,
-      });
-    case 'browser_handoff':
-      if (input.action === 'done')
-        return finishTask(context, owner, /** @type {Parameters<typeof finishTask>[2]} */ (input));
-      return handoff(context, owner, {
-        .../** @type {Parameters<typeof handoff>[2]} */ (input),
-        signal,
-        interrupt: false,
-      });
-    case 'browser_request_tab':
-      return requestAgentTab(context, owner, { input, signal });
-    case 'browser_open':
-      return openAgentSites(context, owner, { input, signal });
-    case 'browser_list_tabs':
-      return input.all || input.query ? listOpenTabs(context, owner, input) : listTabs(context, owner);
-    case 'browser_release_tab':
-      await getShared(context, owner, input.tabId);
-      release(context, input.tabId);
-      return { released: true };
-  }
-  return callOnTab(context, owner, { name, input, signal, checkpoint, upload });
+function dispatchCall(context, owner, request) {
+  const { name } = request;
+  if (Object.hasOwn(directTools, name)) return directTools[name](context, owner, request);
+  return callOnTab(context, owner, request);
 }
 
 function requestAgentTab(context, owner, { input, signal }) {
@@ -224,13 +256,10 @@ async function callOnTab(context, owner, request) {
 async function invokeOnTab(context, owner, request) {
   const { name, input } = request;
   const scope = { tabId: input.tabId, owner };
-  // These calls may inspect or answer a tool's state without taking the tab's exclusive claim.
-  if (name === 'browser_list_attachments')
-    return withAgentGlowActivity(context, scope, async () =>
-      listAttachments((await getShared(context, owner, input.tabId)).state),
-    );
-  if (name === 'browser_dialog')
-    return withAgentGlowActivity(context, scope, () => manageDialog(context, owner, request));
+  // These tools work without taking the tab's exclusive claim.
+  if (Object.hasOwn(unclaimedTabTools, name)) {
+    return withAgentGlowActivity(context, scope, () => unclaimedTabTools[name](context, owner, request));
+  }
   claimTab(context, input);
   try {
     return await withAgentGlowActivity(context, scope, () => dispatchClaimed(context, owner, request));
@@ -283,21 +312,10 @@ function claimTab({ dialogs, busy }, input) {
   busy.add(input.tabId);
 }
 
-// A plain click runs in the page. A gesture or a hold needs the pointer.
-function usesPointer({ name, input }) {
-  if (name === 'browser_click') return Boolean(input.gesture || input.holdMs);
-  return name === 'browser_hover' || name === 'browser_drag';
-}
-
 function dispatchTabTool(context, owner, request) {
   const { name, input } = request;
   if (name === 'browser_press' && input.native) return pressNative(context, owner, request);
-  if (usesPointer(request)) {
-    return movePointer(context, owner, request);
-  }
-  if (['browser_diagnostics', 'browser_download', 'browser_pdf'].includes(name)) {
-    return exportPage(context, owner, request);
-  }
-  const tool = Object.hasOwn(tabTools, name) ? tabTools[name] : undefined;
-  return tool ? tool(context, owner, request) : act(context, owner, request);
+  // A plain click runs in the page. A gesture or a hold needs the pointer.
+  if (name === 'browser_click' && (input.gesture || input.holdMs)) return movePointer(context, owner, request);
+  return tabTools[name](context, owner, request);
 }

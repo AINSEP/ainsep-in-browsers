@@ -1,3 +1,4 @@
+import { validateCall as validateCommonCall } from '../../protocol/tools.js';
 import { createArtifacts } from '../file-export.js';
 import { finishApproval } from './approvals.js';
 import { callFromSession } from './dispatch.js';
@@ -27,6 +28,7 @@ export function createController(ports, options = {}) {
   return bindController({
     ...ports,
     ...settings,
+    validateCall: options.validateCall ?? validateCommonCall,
     artifacts: createArtifacts(settings),
     tabs: new Map(),
     clients: new Map(),

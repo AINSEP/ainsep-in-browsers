@@ -25,9 +25,7 @@ src/chrome/visual/visual-pointer.js
 src/chrome/visual/visual-recording.js
 src/core/panel/workflow-panel.js
 src/core/workflows.js
-src/protocol/capabilities.js
 src/protocol/profile.js
-src/protocol/tools.js
 test/e2e/smoke.mjs
 test/unit/core/background.test.mjs
 test/unit/chrome/browser-adapters.test.mjs
