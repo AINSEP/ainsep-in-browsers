@@ -137,6 +137,8 @@ async function writePreferences({ profile, scratch, scenario }) {
   const preferences = {
     // A CDP download override bypasses extensions' filename suggestions. Use the disposable profile's directory.
     download: { default_directory: scratch, prompt_for_download: false },
+    // Local fixtures exercise consecutive synthetic downloads without an interactive Chrome permission bubble.
+    profile: { default_content_setting_values: { automatic_downloads: 1 } },
     // A command-line extension is treated as an unpacked install on reload, which requires Developer mode.
     ...(scenario.reloadExtension && { extensions: { ui: { developer_mode: true } } }),
   };
