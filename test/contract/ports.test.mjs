@@ -115,6 +115,7 @@ test('both browser profiles publish the same stable tool error codes and retry g
       unsupportedCapability: { code: 'UNSUPPORTED_CAPABILITY', retryable: false },
       artifactNotFound: { code: 'ARTIFACT_NOT_FOUND', retryable: false },
       invalidCombination: { code: 'INVALID_COMBINATION', retryable: false },
+      requestNotFound: { code: 'REQUEST_NOT_FOUND', retryable: false },
     });
   }
 });
@@ -216,7 +217,7 @@ function verifyAgentTools(ports, tools) {
 }
 
 function verifyDevtools(devtools, tools) {
-  const members = ['evaluate', 'startLog', 'readLog', 'stopLog', 'tracking'];
+  const members = ['evaluate', 'startLog', 'readLog', 'networkRecords', 'stopLog', 'tracking'];
   const complete = members.every((member) => typeof devtools?.[member] === 'function');
   assert.equal(Boolean(devtools), complete, 'the developer tools port is complete or absent');
   for (const name of ['browser_evaluate', 'browser_console', 'browser_network']) {
@@ -757,5 +758,23 @@ test('compound schemas reject element references beyond the three-digit slot lim
     for (const [tool, args, invalidProperty] of invalid) {
       assert.throws(() => capabilities.validateCall(tool, args), { message: `Invalid ${invalidProperty}.` });
     }
+  }
+});
+
+test('both network profiles accept request lookup and HAR actions with action-specific fields', () => {
+  for (const [browser, createPorts] of [
+    ['chrome', createChromePorts],
+    ['firefox', createFirefoxPorts],
+  ]) {
+    const { api } = fakeApi(browser);
+    const { validateCall } = createPorts(api).capabilities;
+    const get = { tabId: 7, action: 'get', requestId: '12345678-1234-4234-9234-123456789012' };
+    assert.deepEqual(validateCall('browser_network', get), get);
+    assert.throws(() => validateCall('browser_network', { ...get, detail: true }), /does not apply/);
+    assert.throws(() => validateCall('browser_network', { tabId: 7, action: 'get' }), /requires "requestId"/);
+    assert.throws(
+      () => validateCall('browser_network', { tabId: 7, action: 'har', output: 'inline' }),
+      /requires artifact/,
+    );
   }
 });

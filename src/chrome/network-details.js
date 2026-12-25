@@ -4,13 +4,13 @@ export function describeRequest(state, request, event) {
   if (!state.detailed || !event.request.headers) return;
   const { headers, postData, hasPostData } = event.request;
   request.entry.details = {
-    requestHeaders: redactHeaders(headers),
+    requestHeaders: redactHeaders(headers, request.entry.url),
     requestBody: redactBody(postData, headerValue(headers, 'content-type')),
   };
   if (hasPostData && postData === undefined) {
     const { requestId } = event;
     request.entry.details.requestBody = unavailableBody('pending');
-    void state.lease.send('Network.getRequestPostData', { requestId }).then(
+    return state.lease.send('Network.getRequestPostData', { requestId }).then(
       ({ postData: body }) => {
         request.entry.details.requestBody = redactBody(body, headerValue(headers, 'content-type'));
       },
@@ -24,7 +24,7 @@ export function describeRequest(state, request, event) {
 export function describeResponse({ entry }, response) {
   const { details } = entry;
   if (!details || !response.headers) return;
-  details.responseHeaders = redactHeaders(response.headers);
+  details.responseHeaders = redactHeaders(response.headers, entry.url);
   details.responseBody = unavailableBody('pending');
 }
 

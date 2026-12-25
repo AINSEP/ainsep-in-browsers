@@ -1,4 +1,6 @@
-import { append, maxEntries } from '../core/activity-log.js';
+import { maxEntries } from '../core/activity-log.js';
+import { redactUrl, unavailableBody } from '../core/network-details.js';
+import { requestMetadata, trackRequest } from '../core/network-records.js';
 import { clip } from '../core/bounded-text.js';
 import { requestHeaders, responseHeaders, watchRequestDetails } from './network-details.js';
 
@@ -50,16 +52,22 @@ function contentType(headers = []) {
 function started(state, details) {
   const origin = documentOrigin(details);
   if (!origin) return;
-  const entry = {
-    origin,
-    url: clip(details.url, maxUrlLength),
-    method: details.method ?? 'GET',
-    type: resourceTypes.get(details.type) ?? 'Other',
-  };
-  state.requests.set(details.requestId, { entry, startedAt: details.timeStamp });
+  const { requestId, timeStamp } = details;
+  const previous = state.redirects.get(requestId);
+  state.redirects.delete(requestId);
+  const entry = trackRequest(
+    state,
+    {
+      origin,
+      url: details.url,
+      method: details.method ?? 'GET',
+      type: resourceTypes.get(details.type) ?? 'Other',
+    },
+    { startedAt: timeStamp ?? state.startedAt, previous },
+  );
+  state.requests.set(requestId, { entry, startedAt: timeStamp });
   // Requests that never finish, such as long polls, must not keep the map growing.
   if (state.requests.size > maxEntries) state.requests.delete(state.requests.keys().next().value);
-  append(state.network, entry);
   return entry;
 }
 
@@ -67,6 +75,7 @@ function respond({ entry }, details) {
   if (Number.isInteger(details.statusCode)) entry.status = details.statusCode;
   const text = statusText(details.statusLine);
   if (text) entry.statusText = clip(text, maxUrlLength);
+  if (details.statusLine) requestMetadata(entry).httpVersion = details.statusLine.split(' ', 1)[0];
   const mimeType = contentType(details.responseHeaders);
   if (mimeType) entry.mimeType = clip(mimeType, maxUrlLength);
 }
@@ -81,7 +90,13 @@ function finish(state, details) {
     responseHeaders(request, details.responseHeaders);
   }
   const elapsed = details.timeStamp - request.startedAt;
-  if (elapsed >= 0) request.entry.durationMs = Math.round(elapsed);
+  const meta = requestMetadata(request.entry);
+  meta.complete = true;
+  if (elapsed >= 0) {
+    request.entry.durationMs = Math.round(elapsed);
+    meta.timing.totalMs = elapsed;
+  }
+  noteInterval(meta, 'receiveMs', request.receivedAt, details.timeStamp);
   return request;
 }
 
@@ -90,6 +105,39 @@ function failed(state, details) {
   if (!request) return;
   const error = String(details.error ?? 'failed');
   request.entry.failed = error === abortedError ? 'canceled' : clip(error, maxUrlLength);
+  const requestDetails = request.entry.details;
+  if (requestDetails?.responseBody?.unavailable === 'pending')
+    requestDetails.responseBody = unavailableBody('request failed');
+}
+
+function noteInterval(meta, phase, first, last) {
+  if (last >= first) meta.timing[phase] = last - first;
+}
+
+function sent(state, { requestId, timeStamp, requestHeaders: headers }) {
+  const request = state.requests.get(requestId);
+  if (!request) return;
+  request.sentAt = timeStamp;
+  requestHeaders(request, headers);
+}
+
+function received(state, { requestId, timeStamp, responseHeaders: headers }) {
+  const request = state.requests.get(requestId);
+  if (!request) return;
+  request.receivedAt = timeStamp;
+  noteInterval(requestMetadata(request.entry), 'waitMs', request.sentAt, timeStamp);
+  responseHeaders(request, headers);
+}
+
+function redirected(state, details) {
+  const request = finish(state, details);
+  if (!request) return;
+  if (details.redirectUrl) requestMetadata(request.entry).redirectUrl = redactUrl(details.redirectUrl);
+  if (request.entry.details?.responseBody?.unavailable === 'pending')
+    request.entry.details.responseBody = unavailableBody('browser did not expose redirect response body');
+  state.redirects.set(details.requestId, request);
+  // A redirect may lead to a destination the extension is unable to observe.
+  if (state.redirects.size > maxEntries) state.redirects.delete(state.redirects.keys().next().value);
 }
 
 // Record the tab's requests that this extension may observe. Firefox reports a request only when the
@@ -106,25 +154,14 @@ export function watchRequests(api, { tabId, state }) {
       },
       ['blocking', 'requestBody'],
     ],
-    [
-      webRequest.onBeforeSendHeaders,
-      ({ requestId, requestHeaders: headers }) => {
-        requestHeaders(state.requests.get(requestId), headers);
-      },
-      ['requestHeaders'],
-    ],
-    [
-      webRequest.onHeadersReceived,
-      ({ requestId, responseHeaders: headers }) => {
-        responseHeaders(state.requests.get(requestId), headers);
-      },
-      ['responseHeaders'],
-    ],
+    [webRequest.onBeforeSendHeaders, (details) => sent(state, details), ['requestHeaders']],
+    [webRequest.onHeadersReceived, (details) => received(state, details), ['responseHeaders']],
     // A redirect ends this entry. Firefox then reports the next request with the same ID.
-    [webRequest.onBeforeRedirect, (details) => finish(state, details), ['responseHeaders']],
+    [webRequest.onBeforeRedirect, (details) => redirected(state, details), ['responseHeaders']],
     [webRequest.onCompleted, (details) => finish(state, details), ['responseHeaders']],
     [webRequest.onErrorOccurred, (details) => failed(state, details)],
   ];
+  state.redirects = new Map();
   state.filters = new Set();
   const registered = [];
   const stop = () => {

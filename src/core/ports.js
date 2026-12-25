@@ -58,6 +58,7 @@
  * @typedef {object} DevTools
  * @property {(target: object) => Promise<object>} evaluate Run a requested script in the page's main world.
  * @property {(target: object) => Promise<object>} startLog Start recording console messages and network requests.
+ * @property {(tabId: number, query: object) => Promise<object[]>} networkRecords Read full retained request records.
  * @property {(tabId: number, query: object) => object | Promise<object>} readLog Read recorded console or network entries.
  * @property {(tabId: number) => Promise<void>} stopLog Stop recording and forget the entries.
  * @property {(tabId: number) => boolean} tracking Whether the tab is being recorded.

@@ -20,6 +20,7 @@ function createDevtools(api, getFrames) {
     evaluate: (target) => runRequestedScript(api, { ...target, getFrames }),
     startLog: (target) => activity.start({ ...target, getFrames }),
     readLog: activity.read,
+    networkRecords: activity.networkRecords,
     stopLog: activity.stop,
     tracking: activity.tracking,
     navigationCommitted: activity.navigationCommitted,

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { maxLogReplyBytes } from '../../../src/core/activity-log.js';
-import { headerValue, redactBody, redactHeaders } from '../../../src/core/network-details.js';
+import { headerValue, redactBody, redactHeaders, redactUrl } from '../../../src/core/network-details.js';
 
 test('network headers redact credentials independently of header case', () => {
   const headers = {
@@ -46,4 +46,20 @@ test('structured request and response data redact sensitive names and expose pla
   assert.deepEqual(redactBody('x'.repeat(maxLogReplyBytes + 1), 'application/json'), {
     unavailable: 'exceeds diagnostic reply size',
   });
+});
+
+test('URL and redirect header redaction retains query order, repeated keys and safe header values', () => {
+  const original = 'https://user:password@fixture.test/path?item=a&token=secret&item=b#secret';
+  assert.equal(redactUrl(original), 'https://fixture.test/path?item=a&token=%5Bredacted%5D&item=b');
+  assert.equal(redactUrl('file:///private/local'), 'file:');
+  assert.equal(redactUrl('bad url'), '');
+  assert.equal(redactUrl('https://fixture.test/?item=a%20b'), 'https://fixture.test/?item=a%20b');
+  assert.deepEqual(redactHeaders({ Location: '/next?password=secret', 'X-Trace': 'ok' }, original), {
+    Location: 'https://fixture.test/next?password=%5Bredacted%5D',
+    'X-Trace': 'ok',
+  });
+  assert.deepEqual(redactHeaders({ Location: 'next?password=secret' }), { Location: 'next?password=%5Bredacted%5D' });
+  assert.deepEqual(redactHeaders({ Location: '/next' }), { Location: '/next' });
+  assert.deepEqual(redactHeaders({ Location: '//fixture.test/next' }), { Location: 'https://fixture.test/next' });
+  assert.deepEqual(redactHeaders({ Binary: undefined }), { Binary: '' });
 });

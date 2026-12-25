@@ -71,7 +71,7 @@ const capabilities = {
       },
       browser_network: {
         description:
-          'List requests made by pages of the shared site, newest last, with method, status, type and timing. Set detail to true before reproducing a request to collect redacted headers across origins and available JSON or URL-encoded bodies. Firefox can omit uploads, cached or failed responses, and browser-managed headers. urlPattern matches a literal part of the URL.',
+          'List recorded requests, look up one request by ID, or export a redacted HAR 1.2 file. Tracking starts on the first call. List detail includes available headers and structured bodies across origins. urlPattern matches a literal part of the displayed URL.',
       },
     },
   },

@@ -15,6 +15,7 @@ import {
   script,
   logFilter,
   logLimit,
+  id,
   searchPattern,
   treeCursor,
 } from './tool-schemas.js';
@@ -148,9 +149,19 @@ export const pageTools = {
   browser_network: {
     name: 'browser_network',
     description:
-      'List requests made by pages of the shared site, newest last, with method, status, type and timing. Set detail to true before reproducing a request to collect redacted headers across origins and JSON or URL-encoded bodies. Later detail reads include available payloads. urlPattern matches a literal part of the URL.',
+      'List recorded requests, look up one request by ID, or export a redacted HAR 1.2 file. Tracking starts on the first call. List detail includes available headers and structured bodies across origins. urlPattern matches a literal part of the displayed URL.',
     inputSchema: body(
-      { tabId, urlPattern: logFilter, limit: logLimit, clear: { type: 'boolean' }, detail: { type: 'boolean' } },
+      {
+        tabId,
+        action: choice('list', 'get', 'har'),
+        urlPattern: logFilter,
+        limit: logLimit,
+        clear: { type: 'boolean' },
+        detail: { type: 'boolean' },
+        requestId: id,
+        output: choice('inline', 'artifact', 'file'),
+        saveAs: query,
+      },
       ['tabId'],
     ),
     annotations: annotations(false),

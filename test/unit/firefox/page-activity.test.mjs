@@ -87,7 +87,9 @@ test('Firefox starts tracking by watching requests and hooking the page console'
     documentUrl: `${origin}/page`,
     timeStamp: 5,
   });
-  assert.deepEqual(read(devtools, 'network').entries, [{ url: `${origin}/api`, method: 'GET', type: 'XHR' }]);
+  const [{ requestId, ...request }] = read(devtools, 'network').entries;
+  assert.equal(typeof requestId, 'string');
+  assert.deepEqual(request, { url: `${origin}/api`, method: 'GET', type: 'XHR' });
 
   await devtools.stopLog(tabId);
   await devtools.stopLog(tabId);

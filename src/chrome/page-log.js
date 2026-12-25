@@ -1,5 +1,7 @@
 import { append, createActivity, maxEntries, readActivity, trackingResult } from '../core/activity-log.js';
 import { unavailableBody } from '../core/network-details.js';
+import { recordHeaders, requestMetadata, retainedRequests, trackBody, trackRequest } from '../core/network-records.js';
+import { addExtra, allowExtra, finishTiming, headerEntries, noteRedirect, responseTiming } from './network-events.js';
 import { clip } from '../core/bounded-text.js';
 import { consoleText, copyLoggedObjects, settleCopies } from './console-values.js';
 import { metadataNetworkSettings } from './debugger-domains.js';
@@ -30,10 +32,12 @@ function originOf(value) {
   }
 }
 
-function createState(startedAt) {
+function createState(startedAt, newId) {
   return {
     ...createActivity(startedAt),
     requests: new Map(),
+    extraHeaders: new Map(),
+    newId,
     latestConsole: -Infinity,
     replayCutoff: -Infinity,
     detailed: false,
@@ -125,6 +129,8 @@ function respond(request, response = {}) {
   if (response.statusText) entry.statusText = clip(String(response.statusText), maxUrlLength);
   if (response.mimeType) entry.mimeType = clip(String(response.mimeType), maxUrlLength);
   describeResponse(request, response);
+  if (response.headers) recordHeaders(entry, 'responseHeaders', headerEntries(response.headers));
+  responseTiming(request, response);
 }
 
 function finish(state, requestId, timestamp) {
@@ -132,29 +138,36 @@ function finish(state, requestId, timestamp) {
   state.requests.delete(requestId);
   const elapsed = (timestamp - request?.startedAt) * millisecondsPerSecond;
   if (elapsed >= 0) request.entry.durationMs = Math.round(elapsed);
+  if (request) finishTiming(request, timestamp);
   return request;
 }
 
+function redirectRequest(state, event) {
+  const previous = state.requests.get(event.requestId);
+  if (!previous || !event.redirectResponse) return undefined;
+  respond(previous, event.redirectResponse);
+  noteRedirect(previous, event.redirectResponse);
+  if (event.redirectHasExtraInfo) allowExtra(state, { requestId: event.requestId, entry: previous.entry });
+  return finish(state, event.requestId, event.timestamp);
+}
+
 function requestStarted(state, event) {
-  if (event.redirectResponse && state.requests.has(event.requestId)) {
-    respond(state.requests.get(event.requestId), event.redirectResponse);
-    finish(state, event.requestId, event.timestamp);
-  }
+  const previous = redirectRequest(state, event);
   const origin = originOf(event.documentURL || state.targetUrl);
   const url = event.request?.url;
   if (!origin || !url) return;
-  const entry = {
-    origin,
-    url: clip(url, maxUrlLength),
-    method: event.request.method ?? 'GET',
-    type: event.type ?? 'Other',
-  };
+  const entry = trackRequest(
+    state,
+    { origin, url, method: event.request.method ?? 'GET', type: event.type ?? 'Other' },
+    { startedAt: event.wallTime === undefined ? state.startedAt : event.wallTime * millisecondsPerSecond, previous },
+  );
   const request = { entry, startedAt: event.timestamp };
-  describeRequest(state, request, event);
+  if (event.request.headers) recordHeaders(entry, 'requestHeaders', headerEntries(event.request.headers));
+  const pending = describeRequest(state, request, event);
+  if (pending) trackBody(entry, pending);
   state.requests.set(event.requestId, request);
   // Requests that never finish, such as long polls, must not keep the map growing.
   if (state.requests.size > maxEntries) state.requests.delete(state.requests.keys().next().value);
-  append(state.network, entry);
 }
 
 function requestFailed(state, event) {
@@ -178,11 +191,18 @@ const networkHandlers = {
   'Network.requestWillBeSent': requestStarted,
   'Network.responseReceived': (state, event) => {
     const request = state.requests.get(event.requestId);
-    if (request) respond(request, event.response);
+    if (!request) return;
+    respond(request, event.response);
+    if (event.hasExtraInfo) allowExtra(state, { requestId: event.requestId, entry: request.entry });
   },
+  'Network.requestWillBeSentExtraInfo': (state, event) => addExtra(state, 'request', event),
+  'Network.responseReceivedExtraInfo': (state, event) => addExtra(state, 'response', event),
   'Network.loadingFinished': (state, event) => {
     const request = finish(state, event.requestId, event.timestamp);
-    if (request?.entry.details) void readResponseBody(state.lease.send, request, event.requestId);
+    if (!request) return;
+    const { entry } = request;
+    requestMetadata(entry).transferBytes = event.encodedDataLength;
+    if (entry.details) trackBody(entry, readResponseBody(state.lease.send, request, event.requestId));
   },
   'Network.loadingFailed': requestFailed,
 };
@@ -201,6 +221,9 @@ function observeNetworkChild(state, child) {
   const { send, info, listen, domains } = child;
   const activity = {
     targetUrl: info.url,
+    newId: state.newId,
+    startedAt: state.startedAt,
+    extraHeaders: new Map(),
     network: state.network,
     requests: new Map(),
     detailed: true,
@@ -285,7 +308,7 @@ async function startLog(api, logs, { target, now }) {
   if (existing) return trackingResult(existing);
   await verifyDocument(getFrames, target);
   /** @type {ReturnType<typeof createState> & {lease?: Awaited<ReturnType<typeof acquireDebugger>>, runtime?: object, releasedConsole?: boolean}} */
-  const state = createState(now());
+  const state = createState(now(), target.newId ?? (() => crypto.randomUUID()));
   // Forward aborts while opening the log. A running tracker belongs to the tab grant.
   const opening = new AbortController();
   const cancelled = /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
@@ -332,7 +355,7 @@ function readLog(state, query) {
 function readNow(state, query) {
   // The tracker copies text as events arrive, so a read can release the console objects that no copy still needs.
   if (state?.copies.size === 0) void releaseConsoleObjects(state.lease);
-  if (query.detail && state && !state.detailsReady) {
+  if ((query.capture || query.detail) && state && !state.detailsReady) {
     return enableNetworkDetails(state).then(() => logResult(state, query));
   }
   return logResult(state, query);
@@ -385,6 +408,11 @@ export function createPageLog(api, options = {}) {
       return joinStartup(starting.get(tabId), signal);
     },
     read: (tabId, query) => readLog(logs.get(tabId), query),
+    async networkRecords(tabId, query) {
+      const state = logs.get(tabId);
+      await enableNetworkDetails(state);
+      return retainedRequests(state, query);
+    },
     async stop(tabId) {
       const state = logs.get(tabId);
       if (!state) {

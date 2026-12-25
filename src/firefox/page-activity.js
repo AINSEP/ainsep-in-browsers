@@ -1,4 +1,5 @@
 import { append, createActivity, readActivity, trackingResult } from '../core/activity-log.js';
+import { retainedRequests } from '../core/network-records.js';
 import { clip } from '../core/bounded-text.js';
 import { hookPageConsole, relayPageConsole } from '../core/page/console-hook.js';
 import { verifyDocument } from '../core/scoped-document.js';
@@ -84,7 +85,13 @@ async function startLog(api, logs, { target, now, listen, stop }) {
   signal?.throwIfAborted();
   if (logs.has(tabId)) return trackingResult(logs.get(tabId));
   /** @type {ReturnType<typeof createActivity> & {requests: Map<number, object>, detailed: boolean, unwatch?: () => void, hooks: Set<Promise<void>>}} */
-  const state = { ...createActivity(now()), requests: new Map(), detailed: false, hooks: new Set() };
+  const state = {
+    ...createActivity(now()),
+    requests: new Map(),
+    newId: target.newId ?? (() => crypto.randomUUID()),
+    detailed: false,
+    hooks: new Set(),
+  };
   listen();
   logs.set(tabId, state);
   try {
@@ -135,8 +142,13 @@ export function createPageActivity(api, options = {}) {
     start: (target) => startLog(api, logs, { target, now, listen, stop }),
     read(tabId, query) {
       const state = logs.get(tabId);
-      if (state && query.detail) state.detailed = true;
+      if (state && (query.capture || query.detail)) state.detailed = true;
       return readActivity(state, query);
+    },
+    networkRecords(tabId, query) {
+      const state = logs.get(tabId);
+      state.detailed = true;
+      return retainedRequests(state, query);
     },
     stop(tabId) {
       return stop(tabId, logs.get(tabId));

@@ -731,6 +731,23 @@ function serveNetworkDetails(request, response) {
     .end(JSON.stringify({ result: 'trace-result', token: 'mock-response-token' }));
 }
 
+function serveNetworkHar(request, response) {
+  const url = new URL(request.url, 'http://fixture.test');
+  const mode = url.searchParams.get('mode');
+  if (mode === 'redirect') {
+    response.writeHead(307, { Location: '/network-har?mode=form&token=mock-redirect-token' }).end();
+    return;
+  }
+  if (mode === 'abort') {
+    response.writeHead(200, { 'Content-Type': 'application/json' }).write('{"open":');
+    return;
+  }
+  const body = mode === 'large' ? { text: 'x'.repeat(100_000) } : { result: 'har-fixture' };
+  request.resume();
+  response.writeHead(mode === 'missing' ? 404 : 200, { 'Content-Type': 'application/json' });
+  response.end(JSON.stringify(body));
+}
+
 const redirects = new Map([
   ['/redirect', '/next'],
   ['/redirect-middle', '/wait-destination'],
@@ -819,6 +836,7 @@ export async function startFixture(runtime) {
   const download = Promise.withResolvers();
   const server = createServer((request, response) => {
     if (request.url?.split('?')[0] === '/network-details') return serveNetworkDetails(request, response);
+    if (request.url?.split('?')[0] === '/network-har') return serveNetworkHar(request, response);
     if (serveDownload(request, response, download)) return;
     if (request.url === '/mock-model' && model.handle) return model.handle(request, response);
     if (serveTimedRoute(request, response)) return;

@@ -20,6 +20,7 @@ function createDevtools(api, getFrames) {
     evaluate: (target) => evaluateInPage(api, { ...target, getFrames }),
     startLog: (target) => pageLog.start({ ...target, getFrames }),
     readLog: pageLog.read,
+    networkRecords: pageLog.networkRecords,
     stopLog: pageLog.stop,
     tracking: pageLog.tracking,
   };

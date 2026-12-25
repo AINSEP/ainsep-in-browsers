@@ -297,23 +297,29 @@ test('network tracking records request metadata, redirects and failures for page
   emit('Network.requestWillBeSent', request('no-url', { request: {} }));
 
   const read = (query) => devtools.readLog(tabId, { origin, kind: 'network', ...query }).entries;
-  assert.deepEqual(read(), [
-    {
-      url: `${origin}/fetch`,
-      method: 'POST',
-      type: 'Fetch',
-      status: 201,
-      statusText: 'Created',
-      mimeType: 'application/json',
-      durationMs: 250,
-    },
-    { url: `${origin}/old`, method: 'GET', type: 'Other', status: 301, statusText: 'Moved', durationMs: 500 },
-    { url: `${origin}/moved`, method: 'POST', type: 'Fetch' },
-    { url: `${foreign}/pixel`, method: 'GET', type: 'Fetch', failed: 'canceled' },
-    { url: `${origin}/offline`, method: 'POST', type: 'Fetch', failed: 'net::ERR_INTERNET_DISCONNECTED' },
-    { url: `${origin}/unknown`, method: 'POST', type: 'Fetch', failed: 'failed' },
-    { url: `${origin}/redirect-unknown`, method: 'POST', type: 'Fetch' },
-  ]);
+  const entries = read();
+  assert.equal(new Set(entries.map(({ requestId }) => requestId)).size, entries.length);
+  assert.equal(entries[2].redirectFrom, entries[1].requestId);
+  assert.deepEqual(
+    entries.map(({ requestId, redirectFrom, ...entry }) => entry),
+    [
+      {
+        url: `${origin}/fetch`,
+        method: 'POST',
+        type: 'Fetch',
+        status: 201,
+        statusText: 'Created',
+        mimeType: 'application/json',
+        durationMs: 250,
+      },
+      { url: `${origin}/old`, method: 'GET', type: 'Other', status: 301, statusText: 'Moved', durationMs: 500 },
+      { url: `${origin}/moved`, method: 'POST', type: 'Fetch' },
+      { url: `${foreign}/pixel`, method: 'GET', type: 'Fetch', failed: 'canceled' },
+      { url: `${origin}/offline`, method: 'POST', type: 'Fetch', failed: 'net::ERR_INTERNET_DISCONNECTED' },
+      { url: `${origin}/unknown`, method: 'POST', type: 'Fetch', failed: 'failed' },
+      { url: `${origin}/redirect-unknown`, method: 'POST', type: 'Fetch' },
+    ],
+  );
   assert.deepEqual(
     read({ urlPattern: 'third-party' }).map(({ url }) => url),
     [`${foreign}/pixel`],

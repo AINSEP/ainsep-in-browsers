@@ -30,7 +30,8 @@ function fakeWebRequest() {
 
 function watch() {
   const api = fakeWebRequest();
-  const state = { ...createActivity(0), requests: new Map() };
+  let serial = 0;
+  const state = { ...createActivity(0), requests: new Map(), newId: () => String(++serial) };
   const stop = watchRequests(api, { tabId, state });
   const read = (query = {}) => readActivity(state, { origin, kind: 'network', ...query }).entries;
   return { api, state, stop, read, ...api.webRequest };
@@ -86,6 +87,7 @@ test('completed requests report status, type, MIME type and duration', () => {
   log.onBeforeRequest.emit(started('other', { type: 'object' }));
   assert.deepEqual(log.read(), [
     {
+      requestId: '1',
       url: `${origin}/api`,
       method: 'POST',
       type: 'XHR',
@@ -94,9 +96,9 @@ test('completed requests report status, type, MIME type and duration', () => {
       mimeType: 'application/json',
       durationMs: 12,
     },
-    { url: `${origin}/page`, method: 'GET', type: 'Document', status: 200 },
-    { url: `${origin}/font`, method: 'POST', type: 'Font', durationMs: 1 },
-    { url: `${origin}/other`, method: 'POST', type: 'Other' },
+    { requestId: '2', url: `${origin}/page`, method: 'GET', type: 'Document', status: 200 },
+    { requestId: '3', url: `${origin}/font`, method: 'POST', type: 'Font', durationMs: 1 },
+    { requestId: '4', url: `${origin}/other`, method: 'POST', type: 'Other' },
   ]);
 });
 
@@ -106,6 +108,9 @@ test('redirects end an entry and the next hop starts another', () => {
   log.onBeforeRedirect.emit({ requestId: 'moved', statusCode: 302, statusLine: 'HTTP/1.1 302 Found', timeStamp: 1005 });
   log.onBeforeRequest.emit(started('moved', { url: `${origin}/target`, timeStamp: 1006 }));
   log.onCompleted.emit({ requestId: 'moved', statusCode: 200, timeStamp: 1010 });
+  const [first, second] = log.read();
+  assert.notEqual(second.requestId, first.requestId);
+  assert.equal(second.redirectFrom, first.requestId);
   assert.deepEqual(
     log.read().map(({ url, status, statusText, durationMs }) => ({ url, status, statusText, durationMs })),
     [

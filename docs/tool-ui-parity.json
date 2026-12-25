@@ -177,7 +177,7 @@
   },
   {
     "tool": "browser_network",
-    "ui": "Open the browser's developer tools on the page and read the Network panel."
+    "ui": "Open the browser’s Network panel to inspect requests and export a HAR."
   },
   {
     "tool": "browser_page_text",

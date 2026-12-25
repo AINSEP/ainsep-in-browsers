@@ -104,6 +104,12 @@ function checkCollection({ fields, scroll, timeoutMs }) {
   if (start !== undefined) throw new Error('A scrolled read starts at the top. Its file holds every record.');
 }
 
+const networkActions = {
+  list: { optional: ['urlPattern', 'limit', 'clear', 'detail'] },
+  get: { required: ['requestId'], optional: ['output', 'saveAs'] },
+  har: { optional: ['urlPattern', 'output', 'saveAs'] },
+};
+
 const shortcutActions = {
   list: {},
   save: { required: ['name'], optional: ['prompt', 'recipe'] },
@@ -235,6 +241,12 @@ export const toolChecks = {
       if (!input.tabId || input.recordingId) throw new Error('Start a recording with a tab ID.');
     } else if (!input.recordingId || Object.keys(input).length !== 2) {
       throw new Error('Stop or export with only the recording ID.');
+    }
+  },
+  browser_network({ tabId: _tabId, action = 'list', ...fields }) {
+    checkActionFields({ action, ...fields }, networkActions);
+    if (action === 'har' && fields.output === 'inline') {
+      throw new BrowserToolError('HAR requires artifact or file output.', toolFailures.invalidCombination);
     }
   },
   browser_shortcuts(input) {

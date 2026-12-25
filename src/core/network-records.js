@@ -1,0 +1,99 @@
+import { append } from './activity-log.js';
+import { clip } from './bounded-text.js';
+import { headerValue, redactHeaderEntries, redactUrl, unavailableBody } from './network-details.js';
+
+// Metadata follows the buffered entry. Clearing or evicting it removes public lookup access.
+const records = new WeakMap();
+// The legacy list keeps the beginning of long data and tracking URLs.
+const maxListUrlLength = 1000;
+
+export function trackRequest(state, entry, { startedAt, previous }) {
+  const requestId = state.newId();
+  const url = redactUrl(entry.url);
+  const record = {
+    ...entry,
+    url: clip(url, maxListUrlLength),
+    requestId,
+    ...(previous && { redirectFrom: previous.entry.requestId }),
+  };
+  records.set(record, {
+    url,
+    timing: { startedAt: new Date(startedAt).toISOString() },
+    pending: new Set(),
+  });
+  append(state.network, record);
+  return record;
+}
+
+export function requestMetadata(entry) {
+  return records.get(entry);
+}
+
+export function trackBody(entry, pending) {
+  const record = requestMetadata(entry);
+  record.pending.add(pending);
+  void pending.then(() => record.pending.delete(pending));
+}
+
+export function recordHeaders(entry, side, headers) {
+  const record = requestMetadata(entry);
+  record[side] = redactHeaderEntries(headers, record.url);
+}
+
+function recordTiming(timing) {
+  const { startedAt, dnsMs, connectMs, sslMs, sendMs, waitMs, receiveMs, totalMs } = timing;
+  return {
+    startedAt,
+    dnsMs: dnsMs ?? null,
+    connectMs: connectMs ?? null,
+    sslMs: sslMs ?? null,
+    sendMs: sendMs ?? null,
+    waitMs: waitMs ?? null,
+    receiveMs: receiveMs ?? null,
+    totalMs: totalMs ?? null,
+  };
+}
+
+function omissions({ timing, requestHeaders, responseHeaders, requestBody, responseBody, status }) {
+  const missing = Object.fromEntries(
+    Object.entries(timing)
+      .filter(([, value]) => value === null)
+      .map(([name]) => [name, 'browser timing unavailable']),
+  );
+  if (requestHeaders === null) missing.requestHeaders = 'browser did not expose request headers';
+  if (responseHeaders === null) missing.responseHeaders = 'browser did not expose response headers';
+  if (status === undefined) missing.status = 'browser did not report a response status';
+  if (requestBody.unavailable) missing.requestBody = requestBody.unavailable;
+  if (responseBody.unavailable) missing.responseBody = responseBody.unavailable;
+  return missing;
+}
+
+function publicRecord(entry) {
+  const { origin: _origin, details, ...publicEntry } = entry;
+  const meta = requestMetadata(entry);
+  const complete = Boolean(meta.complete);
+  const record = {
+    ...publicEntry,
+    url: meta.url,
+    requestHeaders: meta.requestHeaders ?? null,
+    responseHeaders: meta.responseHeaders ?? null,
+    requestBody: details?.requestBody ?? unavailableBody('not captured'),
+    responseBody: details?.responseBody ?? unavailableBody(complete ? 'not captured' : 'pending'),
+    timing: recordTiming(meta.timing),
+    redirectUrl: meta.redirectUrl ?? headerValue(meta.responseHeaders, 'location') ?? '',
+    ...(meta.httpVersion && { httpVersion: meta.httpVersion }),
+    ...(meta.transferBytes !== undefined && { transferBytes: meta.transferBytes }),
+    complete,
+    redacted: true,
+  };
+  return { ...record, omissions: omissions(record) };
+}
+
+export async function retainedRequests(state, { requestId, urlPattern }) {
+  const matching = state.network.entries.filter((entry) => {
+    if (requestId) return entry.requestId === requestId;
+    return !urlPattern || requestMetadata(entry).url.includes(urlPattern);
+  });
+  await Promise.all(matching.flatMap((entry) => [...requestMetadata(entry).pending]));
+  return matching.map(publicRecord);
+}

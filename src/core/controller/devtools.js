@@ -44,7 +44,7 @@ async function startReading(context, { owner, scope, devtools, signal }) {
   await scope.features.start('activity-log', {
     signal,
     reuse: () => devtools.tracking(scope.tabId),
-    create: (active) => openLog(devtools, scope, active),
+    create: (active) => openLog(devtools, { ...scope, newId: context.newId }, active),
   });
   state.logReadingApproved = true;
   record(context, `Started console and network tracking on ${scope.origin}.`);
@@ -63,11 +63,17 @@ async function openLog(devtools, scope, signal) {
   return { value: undefined, dispose };
 }
 
-async function readActivity(context, owner, { input, signal, kind }) {
+export async function activityScope(context, owner, { tabId, signal }) {
   const devtools = devtoolsPort(context);
-  const { tabId, pattern, urlPattern, onlyErrors, limit, clear } = input;
   const scope = await documentScope(context, owner, tabId);
   await startReading(context, { owner, scope, devtools, signal });
+  scope.grantSignal.throwIfAborted();
+  return { devtools, scope };
+}
+
+async function readActivity(context, owner, { input, signal, kind }) {
+  const { tabId, pattern, urlPattern, onlyErrors, limit, clear } = input;
+  const { devtools, scope } = await activityScope(context, owner, { tabId, signal });
   const query = { origin: scope.origin, kind, pattern, urlPattern, onlyErrors, limit, clear };
   if (input.detail) Object.assign(query, { detail: true });
   scope.grantSignal.throwIfAborted();
@@ -79,8 +85,4 @@ async function readActivity(context, owner, { input, signal, kind }) {
 
 export function readConsole(context, owner, request) {
   return readActivity(context, owner, { ...request, kind: 'console' });
-}
-
-export function readNetwork(context, owner, request) {
-  return readActivity(context, owner, { ...request, kind: 'network' });
 }

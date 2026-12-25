@@ -67,6 +67,70 @@ async function verifyRequest({ mcp, waitFor }, { page, tabId }, { url, frame }) 
   assert.ok(entries.every(({ details }) => details === undefined));
 }
 
+async function recordHarTraffic(tab, fixture) {
+  const endpoint = JSON.stringify(fixture.url('/network-har'));
+  await tab.page.evaluate(`(async () => {
+    const endpoint = ${endpoint};
+    await fetch(endpoint + '?mode=redirect', {
+      method: 'POST', body: new URLSearchParams('item=one&item=two&password=mock-form-password')
+    }).then(response => response.text());
+    await fetch(endpoint + '?mode=missing').then(response => response.text());
+    await fetch(endpoint + '?mode=large').then(response => response.text());
+    const controller = new AbortController();
+    const response = await fetch(endpoint + '?mode=abort', { signal: controller.signal });
+    const body = response.text().catch(() => {});
+    controller.abort();
+    await body;
+  })()`);
+}
+
+function checkHarEntries({ log }) {
+  assert.equal(log.version, '1.2');
+  const redirect = log.entries.find(({ response }) => response.status === 307);
+  const next = log.entries.find(({ _redirectFrom }) => _redirectFrom === redirect._requestId);
+  assert.equal(next.response.status, 200);
+  assert.deepEqual(
+    next.request.postData.params.filter(({ name }) => name === 'item'),
+    [
+      { name: 'item', value: 'one' },
+      { name: 'item', value: 'two' },
+    ],
+  );
+  assert.ok(log.entries.some(({ response }) => response.status === 404));
+  assert.ok(
+    log.entries.some(({ _omissions, request }) => request.url.includes('mode=large') && _omissions.responseBody),
+  );
+  assert.ok(
+    log.entries.some(({ _omissions, request }) => request.url.includes('mode=abort') && _omissions.responseBody),
+  );
+}
+
+async function verifyHar({ fixture, mcp, waitFor }, tab) {
+  const { tabId } = tab;
+  const filter = { tabId, urlPattern: '/network-har' };
+  await recordHarTraffic(tab, fixture);
+  const recent = await waitFor(async () => {
+    const { entries } = await mcp.call('browser_network', filter);
+    return entries.length >= 5 && entries.find(({ status }) => status === 404);
+  }, 'the complete network fixture traffic');
+  await assertOutcome(
+    mcp,
+    { name: 'browser_network', args: { tabId, action: 'get', requestId: recent.requestId } },
+    ({ request }) => {
+      assert.equal(request.status, 404);
+      assert.ok(Array.isArray(request.responseHeaders));
+      assert.ok(request.timing.startedAt);
+    },
+  );
+  await assertOutcome(mcp, { name: 'browser_network', args: { ...filter, action: 'har' } }, async ({ file }) => {
+    const { text } = await mcp.call('browser_artifact', { action: 'read', fileId: file.fileId });
+    const har = JSON.parse(text);
+    checkHarEntries(har);
+    assert.ok(!text.includes('mock-form-password'));
+    assert.ok(!text.includes('mock-redirect-token'));
+  });
+}
+
 async function run(context) {
   const { mcp, openFixture, fixture } = context;
   const tab = await openFixture();
@@ -79,6 +143,7 @@ async function run(context) {
     url: fixture.url(path + '?embedded'),
     frame: fixture.otherUrl('/network-frame'),
   });
+  await verifyHar(context, tab);
 }
 
 export const networkDetails = {

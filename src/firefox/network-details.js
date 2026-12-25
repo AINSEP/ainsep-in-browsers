@@ -1,4 +1,5 @@
 import { maxLogReplyBytes } from '../core/activity-log.js';
+import { recordHeaders } from '../core/network-records.js';
 import { headerValue, redactBody, redactHeaders, unavailableBody } from '../core/network-details.js';
 
 function headerObject(headers = []) {
@@ -64,14 +65,16 @@ export function watchRequestDetails(webRequest, state, { entry, requestId, reque
 }
 
 export function requestHeaders(request, headers) {
-  if (!request?.entry.details) return;
+  if (!request) return;
+  if (headers) recordHeaders(request.entry, 'requestHeaders', headers);
+  if (!request.entry.details) return;
   const {
     entry: { details },
     requestBody,
   } = request;
   delete request.requestBody;
   const raw = headerObject(headers);
-  details.requestHeaders = redactHeaders(raw);
+  details.requestHeaders = redactHeaders(raw, request.entry.url);
   // Enforce the existing diagnostic reply budget before allocating decoded request text.
   if (requestBodyBytes(requestBody) > maxLogReplyBytes) {
     details.requestBody = unavailableBody('exceeds diagnostic reply size');
@@ -96,9 +99,12 @@ function readRequestBytes(parts) {
 }
 
 export function responseHeaders(request, headers) {
-  const details = request?.entry.details;
+  if (!request) return;
+  if (headers) recordHeaders(request.entry, 'responseHeaders', headers);
+  const { entry } = request;
+  const { details } = entry;
   if (!details) return;
-  details.responseHeaders = redactHeaders(headerObject(headers));
+  details.responseHeaders = redactHeaders(headerObject(headers), entry.url);
   if (request.responseBody !== undefined) {
     writeResponseBody(request, request.responseBody);
     delete request.responseBody;
