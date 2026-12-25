@@ -225,3 +225,91 @@ test('the common loader reads the packaged English catalogue through fetch', asy
   const [url] = request.mock.calls[0].arguments;
   assert.match(url.pathname, /\/core\/locales\/en\.json$/);
 });
+
+test('a failed catalogue switch leaves document language alone and can be retried', async (t) => {
+  const prefs = {};
+  const requestCatalogue = t.mock.fn(async () => new Response(null, { status: 404 }));
+  const ui = await panel(t, {
+    requestCatalogue,
+    languages: [...sidebarLanguages, fake],
+    ports: {
+      storage: {
+        local: {
+          get: async () => prefs,
+          set: async (changes) => Object.assign(prefs, changes),
+        },
+      },
+    },
+  });
+  await settle();
+  const select = ui.node('sidebar-language');
+  const choose = (tag) => {
+    select.value = tag;
+    ui.event('sidebar-language', 'change');
+  };
+  choose(fake.tag);
+  await settle();
+  assert.equal(ui.document.documentElement.lang, 'en');
+  assert.equal(ui.document.documentElement.dir, 'ltr');
+  assert.equal(select.value, 'browser');
+  assert.equal(ui.text('sidebar-language-error'), english.sidebarLanguageUnavailable);
+  assert.equal(ui.node('sidebar-language-error').hidden, false);
+  requestCatalogue.mock.mockImplementation(async () => Response.json(translated));
+  choose(fake.tag);
+  await settle();
+  assert.equal(requestCatalogue.mock.callCount(), 2);
+  assert.equal(ui.node('sidebar-language-error').hidden, true);
+  assert.equal(ui.document.documentElement.lang, fake.tag);
+  assert.equal(ui.document.documentElement.dir, 'rtl');
+  choose('en');
+  await settle();
+  assert.equal(ui.text('settings-heading'), english.settings);
+});
+
+test('an existing browser error refreshes when the sidebar language changes', async (t) => {
+  const prefs = {};
+  const ui = await panel(t, {
+    requestCatalogue: async () => Response.json(translated),
+    languages: [...sidebarLanguages, fake],
+    ports: {
+      ui: { currentWindow: async () => ({}) },
+      storage: {
+        local: {
+          get: async () => prefs,
+          set: async (changes) => Object.assign(prefs, changes),
+        },
+      },
+    },
+  });
+  await ui.clock.run(30);
+  assert.equal(ui.text('browser-status-message'), english.browserWindowUnknown);
+  ui.node('sidebar-language').value = fake.tag;
+  ui.event('sidebar-language', 'change');
+  await settle();
+  assert.equal(ui.text('browser-status-message'), translated.browserWindowUnknown);
+});
+
+test('Match browser can be selected again after its catalogue fails to load', async (t) => {
+  const { window, document, node } = await panelDom(t, 'chrome');
+  Object.defineProperty(window.navigator, 'language', { value: fake.tag });
+  const saved = { ainsepLanguage: 'browser' };
+  const requestCatalogue = t.mock.fn(async () => new Response(null, { status: 404 }));
+  bindPanelPreferences(
+    window,
+    { get: async () => saved, set: async (update) => Object.assign(saved, update), watch: () => {} },
+    { languages: [...sidebarLanguages, fake], requestCatalogue, changed: () => {}, failed: assert.fail },
+  );
+  await settle();
+  const picker = node('sidebar-language');
+  assert.equal(document.documentElement.lang, 'en');
+  assert.equal(picker.selectedIndex, -1);
+  assert.equal(node('sidebar-language-error').hidden, false);
+  requestCatalogue.mock.mockImplementation(async () => Response.json(translated));
+  picker.value = 'browser';
+  picker.dispatchEvent(new window.Event('change'));
+  await settle();
+  assert.equal(requestCatalogue.mock.callCount(), 2);
+  assert.equal(document.documentElement.lang, fake.tag);
+  assert.equal(picker.value, 'browser');
+  assert.equal(node('sidebar-language-error').hidden, true);
+});

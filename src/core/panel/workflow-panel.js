@@ -1,6 +1,7 @@
 import { checkMessage } from '../sidebar-check-copy.js';
 import { panelLanguage, setPanelText, t } from './panel-copy.js';
 import { localizedStatus } from './panel-status-copy.js';
+import { rememberCardFocus } from './panel-focus.js';
 import { prependIcon } from './panel-icons.js';
 import { bindInlineEditor, bindShortcutEditor } from './shortcut-editor.js';
 
@@ -20,10 +21,11 @@ const frequencies = [[0, 'scheduleUnscheduled'], [60, 'scheduleHourly'], [1440, 
  * @property {() => {active?: {id: number, owner?: string}}} [readView]
  */
 
-function renderRecordingControls($, { workflows, active, running, recording }) {
+function renderRecordingControls($, { workflows, active, running, recording }, forms) {
   const canRecord = Boolean(workflows && active?.owner);
   /** @type {HTMLButtonElement} */ ($('record-action')).disabled = !canRecord || Boolean(recording) || running.length > 0;
-  /** @type {HTMLButtonElement} */ ($('save-check')).disabled = !canRecord;
+  forms.check(canRecord);
+  forms.recording(Boolean(recording));
   $('save-workflow').hidden = !recording;
   setPanelText($('record-action'), recording ? 'recordingActions' : 'recordWorkflow', { count: recording?.count });
 }
@@ -34,42 +36,49 @@ export function bindWorkflowPanel(/** @type {WorkflowPanelOptions} */ { document
   const toggle = $('new-shortcut');
   const editor = bindInlineEditor($('shortcut-editor'), toggle);
   const replay = bindInlineEditor($('replay-form'), toggle);
-  const resetForm = () => {
-    replay.close();
-    $('replay-form').replaceChildren();
-  };
   const edit = bindShortcutEditor({ $, readForm, send, notice, inline: editor });
-  const run = bindReplayForm({ document, $, readForm, readView, button, replay, resetForm, dispatch, send, notice });
-
-  const identity = (active) => [active?.id, active?.owner];
+  const playback = bindReplayForm({ document, $, readForm, readView, button, replay, dispatch, send, notice });
+  const forms = bindWorkflowControls({ $, dispatch, send, notice, readView });
+  const list = $('workflow-list');
+  const ui = { document, makeOption, button, dispatch, run: playback.run, confirm, edit, send, notice, runPrompt };
   let previous;
+
   function render({ active, panel, workflows }) {
     const { paused, items, running, recording } = workflows ?? { items: [], running: [] };
     $('workflow-unavailable').hidden = Boolean(workflows);
     $('schedule-paused').hidden = !paused;
-    renderRecordingControls($, { workflows, active, running, recording });
-    if (!workflows) resetForm();
-    const key = JSON.stringify([panelLanguage(), identity(active), panel, workflows]);
+    renderRecordingControls($, { workflows, active, running, recording }, forms);
+    if (!workflows) {
+      previous = undefined;
+      playback.available(false);
+      const restoreFocus = rememberCardFocus(list, toggle);
+      for (const control of list.querySelectorAll('[data-focus-control]')) {
+        /** @type {HTMLButtonElement | HTMLSelectElement} */ (control).disabled = true;
+      }
+      restoreFocus();
+      return;
+    }
+    const key = JSON.stringify([panelLanguage(), active?.id, active?.owner, panel, workflows]);
     if (previous === key) return;
     previous = key;
-    const ui = { document, makeOption, button, dispatch, run, confirm, edit };
-    const card = (item) => item.kind === 'prompt'
-      ? promptCard({ ...ui, send, notice, runPrompt }, item)
-      : workflowCard(ui, { active, panel, running, recording }, item);
-    const cards = new Map(items.map((item) => [item.id, card(item)]));
-    const list = $('workflow-list');
-    const focused = document.activeElement;
-    const keepFocus = list.contains(focused);
+    const restoreFocus = rememberCardFocus(list, toggle);
+    const cards = buildCards(ui, { active, panel, running, recording }, items);
     editor.refresh((id) => cards.get(id)?.querySelector('.edit-workflow'));
-    replay.refresh((id) => cards.get(id)?.querySelector('.run-workflow'));
+    const trigger = replay.refresh((id) => cards.get(id)?.querySelector('.run-workflow'));
+    playback.available(Boolean(trigger && !trigger.disabled));
     renderWorkflowGroups($, items, cards);
-    if (keepFocus && focused instanceof document.defaultView.HTMLElement && focused.isConnected && !focused.closest('[hidden]')) {
-      focused.focus();
-    }
+    restoreFocus();
   }
 
-  bindWorkflowControls({ $, dispatch, readView });
   return { render };
+}
+
+function buildCards(ui, view, items) {
+  return new Map(items.map((item) => {
+    const card = item.kind === 'prompt' ? promptCard(ui, item) : workflowCard(ui, view, item);
+    card.dataset.focusItem = item.id;
+    return [item.id, card];
+  }));
 }
 
 function renderWorkflowGroups($, items, cards) {
@@ -82,7 +91,7 @@ function renderWorkflowGroups($, items, cards) {
   setPanelText($('page-check-count'), 'savedChecks', { count: checks.length });
 }
 
-function scheduleField({ document, makeOption, dispatch }, item) {
+function scheduleField({ document, makeOption, send, notice }, item) {
   const label = document.createElement('label');
   label.className = 'schedule-field';
   const title = document.createElement('span');
@@ -90,8 +99,22 @@ function scheduleField({ document, makeOption, dispatch }, item) {
   const frequency = document.createElement('select');
   frequency.setAttribute('aria-label', t('scheduleFor', { name: item.name }));
   for (const [minutes, name] of frequencies) frequency.add(makeOption(t(name), minutes));
-  frequency.value = String(item.minutes ?? 0);
-  frequency.onchange = () => dispatch('workflow-schedule', { workflowId: item.id, minutes: Number(frequency.value) });
+  let saved = String(item.minutes ?? 0);
+  let latest = 0;
+  frequency.value = saved;
+  frequency.dataset.focusControl = 'schedule';
+  frequency.onchange = async () => {
+    const request = ++latest;
+    const selected = frequency.value;
+    try {
+      await send('workflow-schedule', { workflowId: item.id, minutes: Number(selected) });
+      saved = selected;
+      notice();
+    } catch (error) {
+      if (request === latest) frequency.value = saved;
+      notice(error);
+    }
+  };
   label.append(title, frequency);
   return label;
 }
@@ -133,6 +156,7 @@ function editorTrigger(trigger, id, opens) {
 
 function editTrigger({ button, edit }, item) {
   const trigger = button(t('edit'), undefined, { className: 'edit-workflow', icon: 'edit' });
+  trigger.dataset.focusControl = 'edit';
   return editorTrigger(trigger, 'shortcut-editor', (target) => edit(item, target));
 }
 
@@ -160,12 +184,15 @@ function workflowCard(ui, { active, panel, running, recording }, item) {
     className: 'primary run-workflow',
     icon: recipe ? 'play' : 'refresh',
   });
+  activate.dataset.focusControl = 'run';
   if (recipe && typedSteps(item).length) editorTrigger(activate, 'replay-form', (target) => run(item, target));
   else activate.onclick = () => run(item, activate);
   activate.disabled = running.includes(item.id) || (recipe && (active?.owner !== panel || !!recording));
-  actions.append(activate, editTrigger(ui, item), button(t('delete'), () => {
+  const remove = button(t('delete'), () => {
     if (confirm(t('deleteWorkflowConfirm', { name: item.name }))) dispatch('workflow-remove', { workflowId: item.id });
-  }, { className: 'quiet danger', icon: 'trash' }));
+  }, { className: 'quiet danger', icon: 'trash' });
+  remove.dataset.focusControl = 'delete';
+  actions.append(activate, editTrigger(ui, item), remove);
   card.append(...itemDetails(document, item), scheduleField(ui, item), status, actions);
   return card;
 }
@@ -181,11 +208,16 @@ function promptCard(ui, item) {
   const invoke = () => send('call', {
     name: 'browser_shortcuts', args: { action: 'run', shortcutId: item.id },
   }).then(({ prompt }) => runPrompt(prompt)).catch(notice);
-  if (runPrompt) actions.append(button(t('runPrompt'), invoke, { className: 'primary', icon: 'play' }));
-  actions.append(
-    editTrigger(ui, item),
-    button(t('delete'), () => dispatch('call', { name: 'browser_shortcuts', args: { action: 'delete', shortcutId: item.id } }), { className: 'quiet danger', icon: 'trash' }),
-  );
+  if (runPrompt) {
+    const activate = button(t('runPrompt'), invoke, { className: 'primary', icon: 'play' });
+    activate.dataset.focusControl = 'run';
+    actions.append(activate);
+  }
+  const remove = button(t('delete'), () => dispatch('call', {
+    name: 'browser_shortcuts', args: { action: 'delete', shortcutId: item.id },
+  }), { className: 'quiet danger', icon: 'trash' });
+  remove.dataset.focusControl = 'delete';
+  actions.append(editTrigger(ui, item), remove);
   card.append(title, actions);
   return card;
 }
@@ -203,17 +235,48 @@ function workflowStatus(item, running) {
   return localizedStatus(status);
 }
 
-function bindWorkflowControls({ $, dispatch, readView }) {
+function bindPendingSubmit(form, save, { notice, clear }) {
+  const submit = form.querySelector('button[type=submit]');
+  let pending = false;
+  let available = true;
+  const sync = () => {
+    const disabled = pending || !available;
+    if (disabled && form.ownerDocument.activeElement === submit) form.querySelector('input').focus();
+    submit.disabled = disabled;
+  };
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    pending = true;
+    sync();
+    try {
+      await save();
+      if (clear) form.reset();
+      notice();
+    } catch (error) {
+      notice(error);
+    } finally {
+      pending = false;
+      sync();
+    }
+  };
+  return (next) => {
+    available = next;
+    sync();
+  };
+}
+
+function bindWorkflowControls({ $, dispatch, send, notice, readView }) {
   $('record-action').onclick = () => dispatch('workflow-record', { tabId: readView().active?.id });
   $('cancel-record').onclick = () => dispatch('workflow-cancel');
   $('resume-schedule').onclick = () => dispatch('workflow-resume');
-  $('save-workflow').onsubmit = (event) => {
-    event.preventDefault();
-    dispatch('workflow-save', { name: $('workflow-name').value });
-  };
-  $('check-form').onsubmit = (event) => {
-    event.preventDefault();
-    dispatch('workflow-check-create', { tabId: readView().active?.id, name: $('check-name').value, phrase: $('check-phrase').value });
+  return {
+    recording: bindPendingSubmit($('save-workflow'), () => send('workflow-save', {
+      name: $('workflow-name').value,
+    }), { notice, clear: false }),
+    check: bindPendingSubmit($('check-form'), () => send('workflow-check-create', {
+      tabId: readView().active?.id, name: $('check-name').value, phrase: $('check-phrase').value,
+    }), { notice, clear: true }),
   };
 }
 
@@ -234,40 +297,51 @@ function replayField(document, { step, index }) {
   return label;
 }
 
-function bindReplayForm({ document, $, readForm, readView, button, replay, resetForm, dispatch, send, notice }) {
-  return function run(item, trigger) {
-    if (item.kind === 'check') return dispatch('workflow-check', { workflowId: item.id });
-    const tabId = readView().active?.id;
-    const inputs = typedSteps(item);
-    if (!inputs.length) return dispatch('workflow-run', { workflowId: item.id, tabId });
-    const form = $('replay-form');
+function replayActions(document, button, reset) {
+  const submit = button(t('runWorkflow'), undefined, { className: 'primary', icon: 'play' });
+  submit.type = 'submit';
+  const cancel = button(t('cancel'), reset);
+  setPanelText(submit, 'runWorkflow');
+  setPanelText(cancel, 'cancel');
+  const actions = document.createElement('div');
+  actions.className = 'actions';
+  actions.append(submit, cancel);
+  return actions;
+}
+
+function bindReplayForm({ document, $, readForm, readView, button, replay, dispatch, send, notice }) {
+  const form = $('replay-form');
+  let setAvailable;
+  function reset() {
+    replay.close();
     form.replaceChildren();
-    form.append(...inputs.map((entry) => replayField(document, entry)));
-    const submit = button(t('runWorkflow'), undefined, { className: 'primary', icon: 'play' });
-    submit.type = 'submit';
-    const cancel = button(t('cancel'), resetForm);
-    setPanelText(submit, 'runWorkflow');
-    setPanelText(cancel, 'cancel');
-    const actions = document.createElement('div');
-    actions.className = 'actions';
-    actions.append(submit, cancel);
-    form.append(actions);
-    form.onsubmit = async (event) => {
-      event.preventDefault();
-      if (submit.disabled) return;
-      submit.disabled = true;
-      try {
-        await send('workflow-run', { workflowId: item.id, tabId: readView().active?.id, values: readForm(form) });
-        if (form.querySelector('input') === first) resetForm();
-        notice();
-      } catch (error) {
-        notice(error);
-      } finally {
-        submit.disabled = false;
-      }
-    };
+    setAvailable = undefined;
+  }
+
+  function run(item, trigger) {
+    if (item.kind === 'check') return dispatch('workflow-check', { workflowId: item.id });
+    const inputs = typedSteps(item);
+    if (!inputs.length) return dispatch('workflow-run', { workflowId: item.id, tabId: readView().active?.id });
+    if (replay.collapse(item.id)) {
+      reset();
+      return;
+    }
+    form.replaceChildren(...inputs.map((entry) => replayField(document, entry)), replayActions(document, button, reset));
     const first = form.querySelector('input');
+    async function save() {
+      await send('workflow-run', { workflowId: item.id, tabId: readView().active?.id, values: readForm(form) });
+      // A response can arrive after this draft was closed or replaced.
+      if (form.querySelector('input') === first) reset();
+    }
+    setAvailable = bindPendingSubmit(form, save, { notice, clear: false });
     replay.open(item.id, trigger);
-    first?.focus();
+    first.focus();
+  }
+
+  return {
+    run,
+    available(next) {
+      setAvailable?.(next);
+    },
   };
 }

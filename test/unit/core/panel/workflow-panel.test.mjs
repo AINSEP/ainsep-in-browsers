@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { panelDom } from '../../../fixtures/panel-dom.mjs';
+import { deferred, panelDom, settle } from '../../../fixtures/panel-dom.mjs';
 import { bindWorkflowPanel } from '../../../../src/core/panel/workflow-panel.js';
 
 test('workflow binding requires a document in its options', () => {
@@ -40,6 +40,7 @@ async function fixture(t) {
     async send(request, values) {
       requests.push([request, values]);
       if (state.sendError) throw state.sendError;
+      return state.pending?.promise;
     },
     notice(error) { notices.push(error); },
     button(label, handler, { className = '' } = {}) {
@@ -195,13 +196,15 @@ test('typed workflow replay collects fresh values using the original step indexe
 
   run.onclick();
   ui.render({ workflows: undefined });
+  assert.equal(form.hidden, false);
+  assert.equal(form.querySelector('[type=submit]').disabled, true);
+  ui.render({ workflows: { items: [], running: [] } });
   assert.equal(form.hidden, true);
-  assert.deepEqual(form.childElementCount, 0);
 });
 
 test('recording forms and schedule resumption send their requests', async (t) => {
   const ui = await fixture(t);
-  ui.render({ active: { id: 29, owner: panel } });
+  ui.render({ active: { id: 29, owner: panel }, workflows: { items: [], running: [], recording: { count: 2 } } });
   await ui.node('record-action').onclick();
   await ui.node('cancel-record').onclick();
   await ui.node('resume-schedule').onclick();
@@ -243,16 +246,21 @@ test('polls preserve the schedule control and failed replays keep their values',
   ui.state.sendError = new Error('Retry');
   submit(form);
   submit(form);
-  await Promise.resolve();
+  await settle();
   assert.equal(ui.requests.length, 1);
   assert.equal(ui.requests[0][1].tabId, 88);
   assert.equal(form.hidden, false);
   assert.equal(form.children[0].children[1].value, 'Mira');
   ui.state.sendError = undefined;
+  ui.state.pending = deferred();
   submit(form);
+  assert.equal(ui.requests.length, 2);
   action(ui.card(0), 'Run workflow').onclick();
-  await Promise.resolve();
-  assert.equal(form.hidden, false);
+  assert.equal(form.hidden, true, 'a second press collapses the draft');
+  action(ui.card(0), 'Run workflow').onclick();
+  ui.state.pending.resolve();
+  await settle();
+  assert.equal(form.hidden, false, 'a response for a closed draft cannot close a newer one');
 });
 
 test('check outcomes use catalogue copy for an absent phrase and a stopped check', async (t) => {
@@ -273,4 +281,251 @@ test('an inline editor returns focus when its item disappears during a refresh',
   ui.render({ workflows: { items: [check], running: [] } });
   assert.equal(ui.node('shortcut-editor').hidden, true);
   assert.equal(ui.document.activeElement, ui.node('new-shortcut'));
+});
+
+test('a replay draft survives running work, another tab, recording, and unavailable workflow state', async (t) => {
+  const ui = await fixture(t);
+  const typed = { ...recipe, steps: [{ action: 'type', label: 'Name' }] };
+  const workflows = { items: [typed], running: [] };
+  ui.render({ workflows });
+  action(ui.card(0), 'Run workflow').onclick();
+  const form = ui.node('replay-form');
+  const input = form.querySelector('input');
+  const run = form.querySelector('[type=submit]');
+  input.value = 'Keep this text';
+  const blocked = [
+    { workflows: { ...workflows, running: [typed.id] } },
+    { workflows, active: { id: 29, owner: 'another' } },
+    { workflows: { ...workflows, recording: { count: 2 } } },
+    { workflows: undefined },
+  ];
+  for (const view of blocked) {
+    ui.render(view);
+    assert.equal(run.disabled, true);
+    submit(form);
+    ui.render({ workflows });
+    assert.equal(run.disabled, false);
+  }
+  assert.equal(ui.requests.length, 0);
+
+  ui.state.pending = deferred();
+  submit(form);
+  for (const view of [...blocked, { workflows }]) {
+    ui.render(view);
+    assert.equal(form.hidden, false);
+    assert.equal(form.querySelector('input'), input);
+    assert.equal(input.value, 'Keep this text');
+    assert.equal(run.disabled, true);
+    submit(form);
+  }
+  assert.equal(ui.requests.length, 1);
+  const error = new Error('The run failed.');
+  ui.state.pending.reject(error);
+  await settle();
+  assert.equal(ui.notices.at(-1), error);
+  assert.equal(run.disabled, false);
+  assert.equal(input.value, 'Keep this text');
+  assert.equal(form.parentElement, ui.card(0));
+  ui.state.pending = undefined;
+  submit(form);
+  await settle();
+  assert.equal(form.hidden, true);
+});
+
+test('an edit survives an unavailable snapshot and toggles closed without stealing focus', async (t) => {
+  const ui = await fixture(t);
+  ui.render();
+  action(ui.card(0), 'Edit').onclick();
+  const editor = ui.node('shortcut-editor');
+  const name = ui.node('shortcut-name');
+  name.value = 'Draft name';
+  ui.render({ workflows: undefined });
+  assert.equal(editor.hidden, false);
+  assert.equal(name.value, 'Draft name');
+  ui.render();
+  assert.equal(editor.parentElement, ui.card(0));
+  assert.equal(name.value, 'Draft name');
+  assert.equal(ui.document.activeElement, name);
+  const trigger = action(ui.card(0), 'Edit');
+  trigger.focus();
+  trigger.onclick();
+  assert.equal(editor.hidden, true);
+  assert.equal(ui.document.activeElement, trigger);
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  trigger.onclick();
+  const elsewhere = ui.node('workflows-back');
+  elsewhere.focus();
+  ui.render({ workflows: { items: [], running: [] } });
+  assert.equal(editor.hidden, true);
+  assert.equal(ui.document.activeElement, elsewhere);
+});
+
+test('workflow rebuilds restore matching controls and use Save a prompt if an item disappears', async (t) => {
+  const ui = await fixture(t);
+  ui.render();
+  const select = ui.card(1).querySelector('select');
+  select.focus();
+  select.value = '1440';
+  await select.onchange();
+  const daily = { ...check, minutes: 1440 };
+  ui.render({ workflows: { items: [recipe, daily], running: [] } });
+  assert.equal(ui.document.activeElement, ui.card(1).querySelector('select'));
+  action(ui.card(1), 'Check now').focus();
+  await action(ui.card(1), 'Check now').onclick();
+  const result = { ...daily, outcome: { status: 'Phrase found.' } };
+  ui.render({ workflows: { items: [recipe, result], running: [] } });
+  assert.equal(ui.document.activeElement, action(ui.card(1), 'Check now'));
+  ui.render({ workflows: { items: [recipe], running: [] } });
+  assert.equal(ui.document.activeElement, ui.node('new-shortcut'));
+  ui.render({ workflows: { items: [], running: [] } });
+  assert.equal(ui.document.activeElement, ui.node('new-shortcut'));
+});
+
+test('deleting a saved prompt never focuses Delete on the next prompt', async (t) => {
+  const ui = await fixture(t);
+  const prompt = { id: 'first', kind: 'prompt', name: 'First', prompt: 'Read first.' };
+  const next = { ...prompt, id: 'next', name: 'Next' };
+  ui.render({ workflows: { items: [prompt, next], running: [] } });
+  const remove = action(ui.card(0), 'Delete');
+  remove.focus();
+  await remove.onclick();
+  assert.deepEqual(ui.requests, [['call', {
+    name: 'browser_shortcuts', args: { action: 'delete', shortcutId: prompt.id },
+  }]]);
+  ui.render({ workflows: { items: [next], running: [] } });
+  assert.equal(ui.document.activeElement, ui.node('new-shortcut'));
+  assert.notEqual(ui.document.activeElement, action(ui.card(0), 'Delete'));
+});
+
+test('Check now and Run regain focus after work ends unless the user moves it', async (t) => {
+  const ui = await fixture(t);
+  for (const [item, label] of [[check, 'Check now'], [recipe, 'Run workflow']]) {
+    const render = (running) => ui.render({ workflows: { items: [item], running } });
+    render([]);
+    action(ui.card(0), label).focus();
+    render([item.id]);
+    assert.equal(ui.document.activeElement, action(ui.card(0), 'Edit'));
+    render([]);
+    assert.equal(ui.document.activeElement, action(ui.card(0), label));
+
+    render([item.id]);
+    ui.node('workflows-back').focus();
+    if (item === recipe) action(ui.card(0), 'Edit').focus();
+    render([]);
+    assert.equal(ui.document.activeElement, item === recipe ? action(ui.card(0), 'Edit') : ui.node('workflows-back'));
+  }
+});
+
+test('workflow focus returns when a failed refresh recovers', async (t) => {
+  const ui = await fixture(t);
+  ui.render();
+  const run = action(ui.card(0), 'Run workflow');
+  run.focus();
+  ui.render({ workflows: undefined });
+  assert.equal(ui.document.activeElement, ui.node('new-shortcut'));
+  ui.render();
+  assert.equal(ui.document.activeElement, action(ui.card(0), 'Run workflow'));
+});
+
+test('a disabled replay submission and a successful replay keep focus on their own card', async (t) => {
+  const ui = await fixture(t);
+  const item = { ...recipe, steps: [{ action: 'type', label: 'Name' }] };
+  const render = (running) => ui.render({ workflows: { items: [item], running } });
+  render([]);
+  action(ui.card(0), 'Run workflow').onclick();
+  const form = ui.node('replay-form');
+  const run = form.querySelector('button[type=submit]');
+  run.focus();
+  render([item.id]);
+  assert.equal(run.disabled, true);
+  assert.equal(ui.document.activeElement, action(ui.card(0), 'Edit'));
+  render([]);
+  run.focus();
+  submit(form);
+  render([item.id]);
+  await settle();
+  assert.equal(form.hidden, true);
+  assert.equal(ui.document.activeElement, action(ui.card(0), 'Edit'));
+});
+
+test('saving an edit focuses its rebuilt Edit button in either response order', async (t) => {
+  const ui = await fixture(t);
+  for (const refreshFirst of [true, false]) {
+    ui.render();
+    action(ui.card(0), 'Edit').onclick();
+    const editor = ui.node('shortcut-editor');
+    const name = ui.node('shortcut-name');
+    name.value = 'Updated workflow';
+    editor.querySelector('button[type=submit]').focus();
+    ui.state.pending = deferred();
+    submit(editor);
+    const refresh = () => ui.render({
+      workflows: { items: [{ ...recipe, name: name.value }, check], running: [] },
+    });
+    if (refreshFirst) {
+      refresh();
+      assert.equal(ui.document.activeElement, name);
+    }
+    ui.state.pending.resolve();
+    await settle();
+    if (!refreshFirst) refresh();
+    assert.equal(editor.hidden, true);
+    assert.equal(ui.document.activeElement, action(ui.card(0), 'Edit'));
+  }
+});
+
+test('a rejected schedule restores the last saved value without overwriting a newer selection', async (t) => {
+  const ui = await fixture(t);
+  ui.render();
+  const select = ui.card(1).querySelector('select');
+  select.value = '1440';
+  ui.state.sendError = new Error('Schedule denied.');
+  await select.onchange();
+  assert.equal(select.value, '60');
+  assert.equal(ui.notices.at(-1), ui.state.sendError);
+  ui.state.sendError = undefined;
+
+  const daily = deferred();
+  ui.state.pending = daily;
+  select.value = '1440';
+  const first = select.onchange();
+  const weekly = deferred();
+  ui.state.pending = weekly;
+  select.value = '10080';
+  const second = select.onchange();
+  daily.reject(new Error('Daily schedule denied.'));
+  await first;
+  assert.equal(select.value, '10080');
+  weekly.resolve();
+  await second;
+});
+
+test('pending saves send only once and a successful check save clears the form', async (t) => {
+  const ui = await fixture(t);
+  ui.render({ workflows: { items: [check], running: [], recording: { count: 2 } } });
+  ui.node('new-check').open = true;
+  for (const [id, name, command] of [
+    ['check-form', 'check-name', 'workflow-check-create'],
+    ['save-workflow', 'workflow-name', 'workflow-save'],
+  ]) {
+    const form = ui.node(id);
+    const input = ui.node(name);
+    input.value = 'Keep editing';
+    ui.node('check-phrase').value = 'Find this';
+    const submitButton = form.querySelector('[type=submit]');
+    ui.state.pending = deferred();
+    submitButton.focus();
+    submit(form);
+    assert.equal(ui.document.activeElement, input);
+    submit(form);
+    assert.equal(submitButton.disabled, true);
+    assert.equal(ui.requests.filter(([type]) => type === command).length, 1);
+    ui.state.pending.resolve();
+    await settle();
+    assert.equal(submitButton.disabled, false);
+    if (id === 'check-form') {
+      assert.equal(input.value, '');
+      assert.equal(ui.node('check-phrase').value, '');
+    }
+  }
 });
