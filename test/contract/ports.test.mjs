@@ -39,7 +39,14 @@ const required = {
     'inflate',
     'resizeWindow',
   ],
-  files: ['download', 'readDownload', 'saveGenerated', 'watchStartedDownload'],
+  files: [
+    'download',
+    'readDownload',
+    'saveGenerated',
+    'watchStartedDownload',
+    'onStartedDownload',
+    'findStartedDownloads',
+  ],
   clipboard: ['read', 'write'],
   nativeChannel: ['connect'],
   panelChannel: ['connect'],
@@ -135,6 +142,7 @@ test('both browser profiles support element, navigation and tracked download wai
       { tabId: 7, selector: '#ready', until: 'visible', frameId: 0 },
       { tabId: 7, until: 'navigation_committed', url: 'https://fixture.test/ready' },
       { tabId: 7, until: 'download_complete', downloadId: 0 },
+      { tabId: 7, until: 'download_started', watchId: '00000000-0000-4000-8000-000000000000' },
       { tabId: 7, until: 'network_idle', timeoutMs: 100 },
     ]) {
       assert.ok(wait.until.enum.includes(input.until));

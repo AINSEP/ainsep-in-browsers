@@ -31,6 +31,12 @@ function validateDownloadWait({ downloadId, query, ref, frameId, url, value }) {
   }
 }
 
+function validateDownloadStart({ watchId, downloadId, query, ref, selector, frameId, url, value }) {
+  if (!watchId || [downloadId, query, ref, selector, frameId, url, value].some((part) => part !== undefined)) {
+    throw new Error('Use only a watchId from a click receipt for download_started.');
+  }
+}
+
 function validateSelectorWait({ until, query, ref, url, value }) {
   if (!['visible', 'hidden', 'enabled'].includes(until) || query || ref || url || value !== undefined) {
     throw new Error('Use a CSS selector for visible, hidden or enabled without another target.');
@@ -148,6 +154,8 @@ export const toolChecks = {
     }
   },
   browser_wait(input) {
+    if (input.until === 'download_started') return validateDownloadStart(input);
+    if (Object.hasOwn(input, 'watchId')) throw new Error('Provide watchId only for download_started.');
     if (Object.hasOwn(input, 'downloadId') && input.until !== 'download_complete') {
       throw new Error('Provide downloadId only for download_complete.');
     }

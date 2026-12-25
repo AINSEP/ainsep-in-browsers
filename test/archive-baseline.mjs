@@ -72,6 +72,7 @@ const sharedAdditions = [
   'core/controller/input-tools.js',
   'core/controller/pointer-session.js',
   'core/controller/type-and-enter.js',
+  'core/controller/download-watches.js',
   'core/controller/load-failures.js',
   'core/controller/leaving.js',
   'core/controller/native-tools.js',

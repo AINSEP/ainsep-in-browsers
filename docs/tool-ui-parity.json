@@ -29,7 +29,7 @@
   },
   {
     "tool": "browser_click",
-    "ui": "Click, double-click, right-click or middle-click the target control on the page. Hold Shift, Control, Command or Alt to modify the click. A download started by the page appears in the browser's downloads; the MCP receipt reports its path and size."
+    "ui": "Click, double-click, right-click or middle-click the target control on the page. Hold Shift, Control, Command or Alt to modify the click. A download started by the page appears in the browser's downloads; the MCP receipt reports its path and size when available and gives a watch ID for delayed starts."
   },
   {
     "tool": "browser_type",

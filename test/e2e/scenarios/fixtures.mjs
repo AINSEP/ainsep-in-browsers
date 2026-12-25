@@ -699,6 +699,21 @@ const pages = new Map([
   ['/hold', hold],
   ['/mouse-buttons', mouseButtons],
   ['/type-enter', typeEnter],
+  ['/late-download', '<title>Late download</title><a href="/late-download-landing">Prepare late report</a>'],
+  [
+    '/late-download-landing',
+    `<title>Late download landing</title>
+    <p>Preparing the report</p>
+    <script>
+      // Let the original click receipt finish before starting a browser download from this document.
+      setTimeout(() => {
+        const link = document.createElement('a');
+        link.href = '/late-download-report';
+        document.body.append(link);
+        link.click();
+      }, 2200);
+    </script>`,
+  ],
   ['/form-dialog', formDialog],
   ['/records', records],
   ['/scrolling-lists', scrollingLists],
@@ -829,6 +844,7 @@ const attachmentDownloads = new Map([
   ['/attachment-download.txt', ['page-download.txt', pageDownloadContent]],
   ['/attachment-script.txt', ['script-download.txt', scriptDownloadContent]],
   ['/attachment-second.txt', ['second-download.txt', concurrentDownloadContent]],
+  ['/late-download-report', ['late-report.txt', reportDownloadContent]],
 ]);
 
 function serveDownload(request, response, download) {

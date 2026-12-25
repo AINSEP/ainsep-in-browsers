@@ -2,6 +2,7 @@ import {
   tabId,
   frameId,
   ref,
+  id,
   selector,
   body,
   annotations,
@@ -61,7 +62,7 @@ export const pageTools = {
   browser_wait: {
     name: 'browser_wait',
     description:
-      'Wait up to timeoutMs for text, an element state, a URL change or match, a committed top-level document, a download, or network idle. A query looks in the main document and every readable frame; frameId narrows it to one, with 0 for the main document. absent succeeds only when all of them were read, and a timeout can list unreadFrames from the last completed scan. Use selector for a visible, hidden, or enabled element in the main document or frameId; the element or frame may appear later, and a match returns a fresh ref when available. For url_changed, supply an optional starting URL. For url_matches, supply the destination URL, with * for any part that varies. For navigation_committed, supply an optional destination URL or wait for a new document. For download_complete, supply a downloadId from browser_download or a click receipt in this tab.',
+      'Wait up to timeoutMs for text, an element state, a URL change or match, a committed top-level document, a download, or network idle. A query looks in the main document and every readable frame; frameId narrows it to one, with 0 for the main document. absent succeeds only when all of them were read, and a timeout can list unreadFrames from the last completed scan. Use selector for a visible, hidden, or enabled element in the main document or frameId; the element or frame may appear later, and a match returns a fresh ref when available. For url_changed, supply an optional starting URL. For url_matches, supply the destination URL, with * for any part that varies. For navigation_committed, supply an optional destination URL or wait for a new document. For download_started, supply the downloadWatchId from an earlier click as watchId. For download_complete, use a downloadId from this tab.',
     inputSchema: body(
       {
         tabId,
@@ -71,6 +72,7 @@ export const pageTools = {
         frameId,
         url,
         downloadId: { type: 'integer', minimum: 0 },
+        watchId: id,
         value: { type: 'string' },
         until: choice(
           'present',
@@ -87,6 +89,7 @@ export const pageTools = {
           'network_idle',
           'navigation_committed',
           'download_complete',
+          'download_started',
         ),
         timeoutMs: waitTime,
       },

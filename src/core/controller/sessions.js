@@ -265,6 +265,7 @@ function saveShare(context, current, { tabId, owner, origin }) {
     files: new Map(),
     popups: new Set(),
     downloadIds: new Set(),
+    downloadWatches: new Map(),
     closed: false,
     documentRevision: 0,
     developer,

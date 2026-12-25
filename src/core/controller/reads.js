@@ -2,6 +2,7 @@ import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/er
 import { withBrowserDeadline, withReadDeadline } from '../browser-deadline.js';
 import { matchesUrl, safeUrl, webUrl } from '../urls.js';
 import { collectRecords, replyPart } from './collect.js';
+import { waitForStartedDownload } from './download-watches.js';
 import { assertPageLoaded } from './load-failures.js';
 import { childTarget, documentScope, frameScope, observationTargets } from './scopes.js';
 import { getShared, requireSharedTab } from './sessions.js';
@@ -289,6 +290,7 @@ export async function waitForPage(context, owner, { input, signal }) {
   const { now } = context;
   const { tabId, until = 'present', timeoutMs = defaultWaitMs } = input;
   const deadline = now() + timeoutMs;
+  if (until === 'download_started') return waitForStartedDownload(context, owner, { input, signal, deadline });
   const timeout = new Error('The page wait timed out.');
   const read = (run) => withReadDeadline(context, { deadline, signal, timeout }, run);
   let limited = false;

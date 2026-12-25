@@ -438,6 +438,7 @@ export function createFileExports(
     save: (scope, file, format) => saveGeneratedFile(saveFile, scope, { file, format }),
     download: (scope) => downloadFile(scope, { fetcher, verify, save: saveFile }),
     readDownload: downloads.readDownload,
-    watchStartedDownload: createStartedDownloadWatch(downloads, { waitForFile, setTimer, clearTimer }),
+    findStartedDownloads: downloads.findStartedDownloads,
+    ...createStartedDownloadWatch(downloads, { waitForFile, setTimer, clearTimer }),
   };
 }

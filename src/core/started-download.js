@@ -14,25 +14,44 @@ function downloadSource({ referrer, url }) {
   return URL.canParse(source) ? new URL(source) : undefined;
 }
 
-// Browsers do not say which tab started a download. A destination match beats a referring site or timing match.
-function matchingWatches(active, item) {
-  if (!item || item.byExtensionId) return [];
-  const watches = [...active];
-  const links = watches.filter(
-    ({ scope: { destination } }) => destination && [item.url, item.finalUrl].includes(destination),
-  );
-  if (links.length) return links;
+export function downloadAttribution(observation, item, allowUnattributed = true) {
+  if (!item || item.byExtensionId || item.startedAt < observation.startedAt) return undefined;
+  if (observation.destination && [item.url, item.finalUrl].includes(observation.destination)) return 'destination';
   const source = downloadSource(item);
-  // A data URL names no site, so only its timing speaks for it.
-  return watches.filter(({ scope: { origin } }) => source?.protocol === 'data:' || source?.origin === origin);
+  if (source?.origin === observation.origin) return 'origin';
+  if (source?.protocol === 'data:') return 'timing';
+  if (allowUnattributed && (!source || source.origin === 'null')) return 'timing';
+}
+
+// Browser events omit the source tab. A destination match takes precedence over a site or a data URL.
+function matchingWatches(active, item) {
+  const watches = [...active].map((watch) => ({ watch, match: downloadAttribution(watch.scope, item, false) }));
+  const rank = watches.reduce((best, { match }) => Math.max(best, attributionRank[match] ?? 0), 0);
+  return watches.filter(({ match }) => attributionRank[match] === rank).map(({ watch }) => watch);
+}
+
+const attributionRank = { timing: 1, origin: 2, destination: 3 };
+
+export function attributeStartedDownload(observations, observation, item) {
+  const match = downloadAttribution(observation, item);
+  if (!match) return undefined;
+  const rank = attributionRank[match];
+  const candidates = observations.map((other) => attributionRank[downloadAttribution(other, item)] ?? 0);
+  if (candidates.some((other) => other > rank)) return undefined;
+  return {
+    attribution: match,
+    uncertain: match === 'timing' || candidates.filter((other) => other === rank).length > 1,
+  };
 }
 
 export function createStartedDownloadWatch(downloads, tools) {
   const active = new Set();
+  const observers = new Set();
 
   function onCreated(item) {
     const matches = matchingWatches(active, item);
     for (const { collect } of matches) collect(item.id, matches.length > 1);
+    for (const collect of observers) collect(item);
   }
 
   // The background binds this router at startup. Only live actions receive newly created downloads.
@@ -44,7 +63,13 @@ export function createStartedDownloadWatch(downloads, tools) {
     return () => active.delete(watch);
   }
 
-  return (scope) => watchStartedDownload(subscribe, scope, tools);
+  return {
+    watchStartedDownload: (scope) => watchStartedDownload(subscribe, scope, tools),
+    onStartedDownload(collect) {
+      observers.add(collect);
+      return () => observers.delete(collect);
+    },
+  };
 }
 
 /**
