@@ -50,7 +50,7 @@ function createServices(overrides = {}) {
     handoffs: [{ id: 'h1' }, { id: 'h2' }],
     active: { id: 7, origin: 'https://example.com', owner: 'agent:alpha' },
     agents: [
-      { id: 'agent:alpha', label: 'Alpha', acting: true, tabs: [{ tabId: 7 }, { tabId: 9 }] },
+      { id: 'agent:alpha', label: 'Alpha', acting: true, following: true, tabs: [{ tabId: 7 }, { tabId: 9 }] },
       { id: 'agent:beta', label: 'Beta', acting: false, tabs: [] },
     ],
   };
@@ -164,8 +164,8 @@ test('get returns complete settings snapshot on Chrome-like ports', async () => 
     session: { agentId: 'alpha', taskPaused: true },
     activeTab: { tabId: 7, origin: 'https://example.com', shared: true, hasSiteAccess: true },
     agents: [
-      { agentId: 'alpha', label: 'Alpha', acting: true, self: true, tabIds: [7, 9] },
-      { agentId: 'beta', label: 'Beta', acting: false, self: false, tabIds: [] },
+      { agentId: 'alpha', label: 'Alpha', acting: true, following: true, self: true, tabIds: [7, 9] },
+      { agentId: 'beta', label: 'Beta', acting: false, following: false, self: false, tabIds: [] },
     ],
     workflows: { schedulesPaused: true, checks: 2, running: 1, recording: { id: 'rec-1' } },
     visualRecording: { available: true, active: true, followNavigation: true, pointerOverlay: false },
@@ -231,7 +231,9 @@ test('get handles Firefox-like ports without visual or notification permission a
     shared: false,
     hasSiteAccess: false,
   });
-  assert.deepEqual(result.agents, [{ agentId: 'sidebar', label: 'Sidebar', acting: false, self: false, tabIds: [] }]);
+  assert.deepEqual(result.agents, [
+    { agentId: 'sidebar', label: 'Sidebar', acting: false, following: false, self: false, tabIds: [] },
+  ]);
   assert.deepEqual(result.workflows, { schedulesPaused: false, checks: 0, running: 0, recording: null });
   assert.deepEqual(result.visualRecording, { available: false, active: false });
   assert.equal(result.paused, true);
@@ -565,6 +567,31 @@ test('stop_agent handles other agents, self-stop receipts, rejected stops, and u
       owner: 'agent:alpha',
     }),
     /Unknown agentId "alpha"/,
+  );
+});
+
+test('Follow defaults to the calling agent and can name a peer', async (t) => {
+  const setFollow = t.mock.fn((_owner, enabled) => ({ enabled }));
+  const { services } = createServices();
+  services.controller.setFollow = setFollow;
+  const control = createSettingsControl(services);
+  const owner = 'agent:alpha';
+  assert.deepEqual(await control.call({ owner, input: { action: 'follow', enabled: true } }), {
+    action: 'follow',
+    agentId: 'alpha',
+    enabled: true,
+  });
+  assert.deepEqual(await control.call({ owner, input: { action: 'follow', agentId: 'beta', enabled: false } }), {
+    action: 'follow',
+    agentId: 'beta',
+    enabled: false,
+  });
+  assert.deepEqual(
+    setFollow.mock.calls.map(({ arguments: args }) => args),
+    [
+      [owner, true],
+      ['agent:beta', false],
+    ],
   );
 });
 

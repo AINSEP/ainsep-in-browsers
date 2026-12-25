@@ -172,6 +172,9 @@
   "agentTabOpenFailed": "そのタブを開けませんでした。",
   "agentTab": "{origin}・タブ {tab}",
   "stopAgent": "{agent} を停止",
+  "follow": "Follow",
+  "following": "Following",
+  "followAgent": "Follow {agent}",
   "agentWorking": "稼働中",
   "agentWaiting": "操作待ち",
   "waitingAgents": {

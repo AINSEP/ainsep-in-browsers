@@ -113,6 +113,7 @@ const commands = {
   },
   stop: (_request, context, afterReply) => stopAgents(context, { panel: context.panel, afterReply }),
   'stop-agent': ({ owner }, context, afterReply) => stopAgent(context, owner, { afterReply }),
+  'follow-agent': ({ owner, enabled }, { controller }) => controller.setFollow(owner, enabled === true),
   release: async (request, { browser, controller }) => {
     checkActiveTab(await browser.activeTab(request.windowId), request);
     controller.release(request.tabId);

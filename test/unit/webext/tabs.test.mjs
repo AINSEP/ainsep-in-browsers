@@ -71,6 +71,12 @@ test('tab creation retains the opener and window and focus tolerates a closed wi
   ]);
 });
 
+test('activating a tab selects it without focusing its window', async () => {
+  const { actions, calls } = fixture();
+  assert.deepEqual(await actions.activateTab(7), { id: 7, windowId: 2 });
+  assert.deepEqual(calls, [['updateTab', 7, { active: true }]]);
+});
+
 test('adjacent active tabs share one short yellow group until the last tab idles', async () => {
   const { actions, calls, groups, add } = fixture();
   const first = add(1, 0);

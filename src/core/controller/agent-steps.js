@@ -30,12 +30,13 @@ export function noteAgentStep({ tabs, agentSteps, onChange }, owner, request) {
   onChange();
 }
 
-function clientState({ tabs, agentSteps }, id, label) {
+function clientState({ tabs, agentSteps, follow }, id, label) {
   const shared = [...tabs].filter(([, state]) => state.owner === id);
   return {
     id,
     label,
     acting: shared.some(([, state]) => Boolean(state.acting)),
+    following: follow.owner === id,
     tabs: shared.map(([tabId, { origin }]) => ({ tabId, origin })),
     steps: agentSteps.get(id) ?? [],
   };

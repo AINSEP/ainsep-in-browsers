@@ -1,5 +1,6 @@
 import { validateCall as validateCommonCall } from '../../protocol/tools.js';
 import { createArtifacts } from '../file-export.js';
+import { setFollow } from './agent-glow.js';
 import { finishApproval } from './approvals.js';
 import { callFromSession } from './dispatch.js';
 import { pageLoadFailed } from './load-failures.js';
@@ -45,6 +46,7 @@ export function createController(ports, options = {}) {
     loadFailures: new Map(),
     taskPauses: new Map(),
     agentSteps: new Map(),
+    follow: { owner: undefined, tabs: new Map() },
     sessionKeys: new Map(),
     endedSessions: new Map(),
     activity: [],
@@ -90,6 +92,7 @@ function bindController(context) {
     stop: stop.bind(null, context),
     release: release.bind(null, context),
     sharedTabs: () => context.tabs.size,
+    setFollow: setFollow.bind(null, context),
     call(owner, name, /** @type {import('./dispatch.js').CallOptions} */ options = {}) {
       return callFromSession(context, owner, { ...options, name });
     },

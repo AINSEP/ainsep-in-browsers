@@ -172,6 +172,9 @@
   "agentTabOpenFailed": "Không thể mở thẻ đó.",
   "agentTab": "{origin} · Thẻ {tab}",
   "stopAgent": "Dừng {agent}",
+  "follow": "Follow",
+  "following": "Following",
+  "followAgent": "Follow {agent}",
   "agentWorking": "Đang làm việc",
   "agentWaiting": "Đang chờ bạn",
   "waitingAgents": {

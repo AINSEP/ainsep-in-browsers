@@ -25,6 +25,7 @@ test('the live feed keeps same-name clients separate and records only their own 
       ['sidebar', 'Sidebar'],
     ]),
     agentSteps: new Map(),
+    follow: { owner },
     onChange,
   };
   const note = (name, input) => noteAgentStep(context, owner, { name, input: { tabId: 7, ...input } });
@@ -41,6 +42,7 @@ test('the live feed keeps same-name clients separate and records only their own 
   const [first, second] = agentFeed(context);
   assert.equal(first.id, owner);
   assert.equal(first.acting, true);
+  assert.equal(first.following, true);
   assert.deepEqual(first.tabs, [{ tabId: 7, origin: state.origin }]);
   assert.deepEqual(first.steps, [
     { key: 'stepClickNamed', values: { label: 'Open notes' } },
@@ -52,7 +54,7 @@ test('the live feed keeps same-name clients separate and records only their own 
     { key: 'stepTool', values: { tool: 'list attachments' } },
   ]);
   assert.equal(onChange.mock.callCount(), first.steps.length);
-  assert.deepEqual(second, { id: other, label: 'Fixture agent', tabs: [], steps: [], acting: false });
+  assert.deepEqual(second, { id: other, label: 'Fixture agent', tabs: [], steps: [], acting: false, following: false });
   assert.equal(agentFeed(context).length, 2);
 });
 

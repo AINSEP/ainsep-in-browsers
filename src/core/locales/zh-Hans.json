@@ -172,6 +172,9 @@
   "agentTabOpenFailed": "无法打开该标签页。",
   "agentTab": "{origin} · 标签页 {tab}",
   "stopAgent": "停止 {agent}",
+  "follow": "Follow",
+  "following": "Following",
+  "followAgent": "Follow {agent}",
   "agentWorking": "工作中",
   "agentWaiting": "等待你的操作",
   "waitingAgents": {

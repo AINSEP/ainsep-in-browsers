@@ -392,6 +392,21 @@ test('Stop all includes connected idle and waiting sessions, and single Stop tar
   assert.equal(visual.stopAll.mock.callCount(), 1);
 });
 
+test('Follow routes the selected owner and pressed state', async (t) => {
+  const setFollow = t.mock.fn((_owner, enabled) => ({ enabled }));
+  const { port } = fixture(t, { setup: ({ controller }) => Object.assign(controller, { setFollow }) });
+  const owner = 'agent:fixture';
+  assert.deepEqual((await port.request('follow-agent', { owner, enabled: true })).result, { enabled: true });
+  assert.deepEqual((await port.request('follow-agent', { owner })).result, { enabled: false });
+  assert.deepEqual(
+    setFollow.mock.calls.map(({ arguments: args }) => args),
+    [
+      [owner, true],
+      [owner, false],
+    ],
+  );
+});
+
 test('a sidebar follows successive task owners and unregisters each previous owner', async (t) => {
   let owner = 'panel:second';
   const tasks = {

@@ -172,6 +172,9 @@
   "agentTabOpenFailed": "無法開啟該分頁。",
   "agentTab": "{origin} · 分頁 {tab}",
   "stopAgent": "停止 {agent}",
+  "follow": "Follow",
+  "following": "Following",
+  "followAgent": "Follow {agent}",
   "agentWorking": "執行中",
   "agentWaiting": "等待您的操作",
   "waitingAgents": {

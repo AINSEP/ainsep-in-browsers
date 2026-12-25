@@ -68,6 +68,8 @@ export function disconnect(context, owner, { stopped = false } = {}) {
   resumeTask(context, owner);
   context.onDisconnect(owner);
   context.agentSteps.delete(owner);
+  context.follow.tabs.delete(owner);
+  if (context.follow.owner === owner) context.follow.owner = undefined;
   requests.delete(owner);
   for (const [tabId, tab] of tabs) if (tab.owner === owner) release(context, tabId);
   artifacts.dropOwner(owner);
@@ -86,6 +88,8 @@ export function stop(context) {
   context.paused = true;
   context.stopEpoch++;
   context.agentSteps.clear();
+  context.follow.tabs.clear();
+  context.follow.owner = undefined;
   context.endedSessions.clear();
   requests.clear();
   for (const owner of context.taskPauses.keys()) resumeTask(context, owner);

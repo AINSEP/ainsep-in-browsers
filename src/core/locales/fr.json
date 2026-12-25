@@ -176,6 +176,9 @@
   "agentTabOpenFailed": "Impossible d’ouvrir cet onglet.",
   "agentTab": "{origin} · Onglet {tab}",
   "stopAgent": "Arrêter {agent}",
+  "follow": "Follow",
+  "following": "Following",
+  "followAgent": "Follow {agent}",
   "agentWorking": "Actif",
   "agentWaiting": "Vous attend",
   "waitingAgents": {

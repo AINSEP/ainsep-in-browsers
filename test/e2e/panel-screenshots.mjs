@@ -273,11 +273,12 @@ function renderDemo({ $, modules, name, state, sample }) {
 
 function addAgents($, agents, { name, stopLabel }) {
   const stop = () => {};
-  const update = agents.bindAgentFeed($, document, { stop, focusTab: stop });
+  const update = agents.bindAgentFeed($, document, { stop, follow: stop, focusTab: stop });
   const cinema = {
     id: 'cinema',
     label: 'Cinema agent',
     acting: true,
+    following: name === 'agents-expanded',
     tabs: [{ origin: 'cinema.example', tabId: 7 }],
     steps: ['Opened cinema.example', 'Clicked “This weekend”', 'Read the page'],
   };

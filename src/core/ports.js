@@ -37,6 +37,7 @@
  * @property {(url: string, opener: object) => Promise<object>} openTab
  * @property {(url: string, windowId?: number) => Promise<object>} openBackgroundTab
  * @property {(tabId: number) => Promise<object>} focusTab
+ * @property {(tabId: number) => Promise<object>} activateTab Select a tab within its window without focusing the window.
  * @property {(tabId: number) => Promise<void>} closeTab Close a tab. The last one in a browser window leaves an empty tab.
  * @property {() => Promise<void>} clearOrphanedTabGroups
  * @property {(tab: object, owner: string) => Promise<boolean>} groupTab

@@ -176,6 +176,9 @@
   "agentTabOpenFailed": "Não foi possível abrir essa aba.",
   "agentTab": "{origin} · Aba {tab}",
   "stopAgent": "Parar {agent}",
+  "follow": "Follow",
+  "following": "Following",
+  "followAgent": "Follow {agent}",
   "agentWorking": "Trabalhando",
   "agentWaiting": "Aguardando você",
   "waitingAgents": {

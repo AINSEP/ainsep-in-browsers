@@ -537,6 +537,7 @@ function bindPanelViews(window, timers) {
   toasts = bindNotices($, timers);
   renderAgents = bindAgentFeed($, document, {
     stop: (owner) => send('stop-agent', { owner }).catch(notice),
+    follow: (owner, enabled) => send('follow-agent', { owner, enabled }).catch(notice),
     focusTab: (tabId) =>
       ports.browser
         .focusTab(tabId)

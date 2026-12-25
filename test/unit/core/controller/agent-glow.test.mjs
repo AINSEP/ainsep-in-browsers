@@ -1,9 +1,68 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { withPageOverlaysHidden } from '../../../../src/core/controller/agent-glow.js';
+import { followAgentTab, setFollow, withPageOverlaysHidden } from '../../../../src/core/controller/agent-glow.js';
 import { controllerFixture, origin, owner, ref, tabId } from './fixture.mjs';
 
 const agent = 'agent:fixture';
+
+test('Follow switches only when the followed agent changes tabs and tolerates a closed tab', async () => {
+  const other = 'agent:peer';
+  const selected = [];
+  const context = {
+    browser: {
+      async activateTab(id) {
+        selected.push(id);
+        throw new Error('Tab closed');
+      },
+    },
+    onChange() {},
+    follow: { owner: undefined, tabs: new Map() },
+    clients: new Map([
+      [agent, 'Agent'],
+      [other, 'Agent'],
+      ['panel:local', 'Panel'],
+    ]),
+    tabs: new Map([
+      [7, { owner: agent }],
+      [8, { owner: agent }],
+      [9, { owner: other }],
+    ]),
+  };
+  assert.throws(() => setFollow(context, 'panel:local', true), /no longer connected/);
+  assert.throws(() => setFollow(context, 'agent:gone', true), /no longer connected/);
+  followAgentTab(context, agent, 7);
+  assert.deepEqual(selected, []);
+  assert.deepEqual(setFollow(context, agent, true), { enabled: true });
+  setFollow(context, agent, true);
+  followAgentTab(context, agent, 7);
+  followAgentTab(context, other, 9);
+  followAgentTab(context, agent, 8);
+  setFollow(context, other, true);
+  setFollow(context, agent, false);
+  assert.equal(context.follow.owner, other);
+  followAgentTab(context, agent, 7);
+  setFollow(context, other, false);
+  followAgentTab(context, other, 10);
+  setFollow(context, other, true);
+  assert.deepEqual(selected, [7, 8, 9]);
+});
+
+test('ending a session or stopping removes Follow and its last tab', async (t) => {
+  const activateTab = t.mock.fn(async () => ({}));
+  const env = await controllerFixture(t, { browser: { activateTab } });
+  const { controller } = env;
+  await grantToAgent(env);
+  controller.setFollow(agent, true);
+  await callAgent(controller, 'browser_snapshot');
+  assert.equal(activateTab.mock.callCount(), 1);
+  controller.disconnect(agent);
+  await grantToAgent(env);
+  assert.equal(controller.stateFor(agent).agents[0].following, false);
+  controller.setFollow(agent, true);
+  assert.equal(activateTab.mock.callCount(), 1);
+  controller.stop();
+  assert.equal(controller.stateFor(agent).agents[0].following, false);
+});
 
 async function grantToAgent({ controller, share }) {
   controller.connect(agent, 'MCP session 1');

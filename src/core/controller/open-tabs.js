@@ -1,5 +1,6 @@
 import { BrowserToolError, toolErrorFields, toolFailures } from '../../protocol/errors.js';
 import { safeUrl, webUrl } from '../urls.js';
+import { followAgentTab } from './agent-glow.js';
 import { noteAgentStep } from './agent-steps.js';
 import { continueSession } from './session-keys.js';
 import { record, share, TabReleasedError } from './sessions.js';
@@ -53,6 +54,7 @@ export async function takeOpenTab(context, owner, { input: { tabId }, signal }) 
   const claim = await claimOpenTab(context, owner, { tabId, signal });
   const { tab } = claim;
   context.requests.delete(owner);
+  if (claim.state.agent) followAgentTab(context, owner, tabId);
   return { ...takenTab(tab), ...(tab.discarded && (await wakeTab(context, claim, signal))) };
 }
 

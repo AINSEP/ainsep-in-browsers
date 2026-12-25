@@ -176,6 +176,9 @@
   "agentTabOpenFailed": "No se pudo abrir esa pestaña.",
   "agentTab": "{origin} · Pestaña {tab}",
   "stopAgent": "Detener a {agent}",
+  "follow": "Follow",
+  "following": "Following",
+  "followAgent": "Follow {agent}",
   "agentWorking": "Trabajando",
   "agentWaiting": "Esperándote",
   "waitingAgents": {

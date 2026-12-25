@@ -96,10 +96,11 @@ function formatActiveTab(active, owner, probe) {
 }
 
 function formatAgents(agents, owner) {
-  return agents.map(({ id, label, acting, tabs }) => ({
+  return agents.map(({ id, label, acting, following, tabs }) => ({
     agentId: toAgentId(id),
     label,
     acting: Boolean(acting),
+    following: Boolean(following),
     self: id === owner,
     tabIds: tabs.map(({ tabId }) => tabId),
   }));
@@ -223,6 +224,11 @@ function stopOneAgent(services, { input, owner, afterReply }) {
   };
 }
 
+function follow(services, { input, owner }) {
+  const target = input.agentId === undefined ? owner : toOwner(input.agentId);
+  return { action: 'follow', agentId: toAgentId(target), ...services.controller.setFollow(target, input.enabled) };
+}
+
 async function stopAll(services, { owner, afterReply }) {
   const releasedTabs = services.controller.sharedTabs();
   const agentsBefore = services.controller.stateFor(owner).agents ?? [];
@@ -246,6 +252,7 @@ const actionHandlers = {
   set_language: setLanguage,
   set_appearance: setAppearance,
   set_alerts: setAlerts,
+  follow,
   stop_agent: stopOneAgent,
   stop_all: stopAll,
 };

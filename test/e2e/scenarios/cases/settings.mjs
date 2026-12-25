@@ -173,4 +173,74 @@ const settingsAgentStop = {
   },
 };
 
-export const settingsCases = [settingsPreferences, settingsAgentStop];
+const browserApi = '(globalThis.browser ?? globalThis.chrome)';
+
+function tabSelection({ panel, waitFor }) {
+  const selected = (tabId) => panel.evaluate(`${browserApi}.tabs.get(${tabId}).then((tab) => tab.active)`);
+  return {
+    select: (tabId) => panel.evaluate(`${browserApi}.tabs.update(${tabId}, { active: true })`),
+    selected,
+    wait: (tabId) => waitFor(() => selected(tabId), `tab ${tabId} to be selected`),
+  };
+}
+
+async function setupFollow({ mcp, openFixture, fixture }, tabs) {
+  const { tabId: first } = await openFixture('/form');
+  const { tabId: second } = await mcp.call('browser_open', { url: fixture.url('/next') });
+  await tabs.select(first);
+  await mcp.call('browser_page_text', { tabId: second });
+  assert.equal(await tabs.selected(first), true, 'agents start with Follow off');
+  await callSettings(mcp, { action: 'get' }, ({ agents }) => {
+    assert.equal(agents.find(({ self }) => self)?.following, false);
+  });
+  return { first, second };
+}
+
+async function checkFollowedTabs({ mcp, panel, waitFor }, tabs) {
+  const { first, second } = tabs;
+  const selector = '.agent-card .agent-follow';
+  await waitFor(() => panel.evaluate(`!!document.querySelector('${selector}')`), 'Follow button');
+  await panel.evaluate(`document.querySelector('${selector}').click()`);
+  await tabs.wait(second);
+  await waitFor(
+    () => panel.evaluate(`document.querySelector('${selector}').getAttribute('aria-pressed') === 'true'`),
+    'the card to show Following',
+  );
+  await tabs.select(first);
+  await mcp.call('browser_page_text', { tabId: second });
+  assert.equal(await tabs.selected(first), true, 'a same-tab call leaves the user’s selection in place');
+  await tabs.select(second);
+  await mcp.call('browser_page_text', { tabId: first });
+  await tabs.wait(first);
+}
+
+const settingsFollow = {
+  id: 'settings-follow',
+  title: 'Follow selects a changing work tab and respects a manual selection',
+  browsers: ['chrome', 'firefox'],
+  dpr: [1],
+  async run(context) {
+    const { mcp, panel, note } = context;
+    const tabs = tabSelection(context);
+    await checkFollowedTabs(context, { ...tabs, ...(await setupFollow(context, tabs)) });
+    const peer = await openClient(context);
+    const {
+      session: { agentId },
+    } = await peer.call('browser_settings', { action: 'get' });
+    await callSettings(mcp, { action: 'follow', agentId, enabled: true }, (reply) => {
+      assert.deepEqual(reply, { action: 'follow', agentId, enabled: true });
+    });
+    await callSettings(mcp, { action: 'get' }, ({ agents }) => {
+      assert.deepEqual(
+        agents.filter(({ following }) => following).map((agent) => agent.agentId),
+        [agentId],
+      );
+    });
+    await mcp.call('browser_settings', { action: 'stop_agent', agentId });
+    const { agents } = await panelRequest(panel.evaluate, 'state');
+    assert.ok(agents.every(({ following }) => !following));
+    note('Follow activated the work tab, honored manual selection, transferred to a peer, and cleared on Stop.');
+  },
+};
+
+export const settingsCases = [settingsPreferences, settingsAgentStop, settingsFollow];

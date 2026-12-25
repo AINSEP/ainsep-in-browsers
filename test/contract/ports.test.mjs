@@ -29,6 +29,7 @@ const required = {
     'openTab',
     'openBackgroundTab',
     'focusTab',
+    'activateTab',
     'closeTab',
     'clearOrphanedTabGroups',
     'groupTab',

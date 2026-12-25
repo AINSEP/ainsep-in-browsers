@@ -172,6 +172,9 @@
   "agentTabOpenFailed": "ไม่สามารถเปิดแท็บนั้นได้",
   "agentTab": "{origin} · แท็บ {tab}",
   "stopAgent": "หยุด {agent}",
+  "follow": "Follow",
+  "following": "Following",
+  "followAgent": "Follow {agent}",
   "agentWorking": "กำลังทำงาน",
   "agentWaiting": "กำลังรอคุณ",
   "waitingAgents": {

@@ -1226,6 +1226,16 @@ button.back-link {
 .agent-card h3 {
   margin: 0;
 }
+.agent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ainsep-space-2);
+  margin-block-start: var(--ainsep-space-2);
+}
+.agent-actions button {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
 .agent-tabs,
 .agent-steps {
   margin: var(--ainsep-space-2) 0 0;

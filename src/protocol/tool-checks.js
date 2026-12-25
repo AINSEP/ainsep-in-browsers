@@ -207,6 +207,7 @@ const settingsActions = {
   set_language: { required: ['language'] },
   set_appearance: { required: ['appearance'] },
   set_alerts: { required: ['enabled'] },
+  follow: { required: ['enabled'], optional: ['agentId'] },
   stop_agent: { required: ['agentId'] },
   stop_all: {},
 };

@@ -172,6 +172,9 @@
   "agentTabOpenFailed": "해당 탭을 열 수 없어요.",
   "agentTab": "{origin} · 탭 {tab}",
   "stopAgent": "{agent} 중지",
+  "follow": "Follow",
+  "following": "Following",
+  "followAgent": "Follow {agent}",
   "agentWorking": "작업 중",
   "agentWaiting": "사용자 확인 대기 중",
   "waitingAgents": {

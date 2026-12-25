@@ -303,6 +303,7 @@ test('reacts to storage.watch updates for ainsepSidebarTab without interrupting 
   assert.equal(ui.node('pane-agents').hidden, false);
 
   preference = 'chat';
+  ui.node('agents-heading').focus();
   notify({ otherSetting: { newValue: true } });
   await settle();
   assert.equal(ui.node('pane-agents').hidden, false, 'Unrelated storage keys do not switch tabs');
@@ -311,6 +312,7 @@ test('reacts to storage.watch updates for ainsepSidebarTab without interrupting 
   await settle();
   assert.equal(ui.node('pane-chat').hidden, false);
   assert.equal(ui.node('chat-tab').getAttribute('aria-selected'), 'true');
+  assert.equal(ui.document.activeElement, ui.node('chat-tab'));
 
   notify({ ainsepSidebarTab: { newValue: 'chat' } });
   await settle();
@@ -325,4 +327,26 @@ test('reacts to storage.watch updates for ainsepSidebarTab without interrupting 
   ui.click('back-main');
   assert.equal(ui.node('pane-agents').hidden, false);
   assert.equal(ui.node('agents-tab').getAttribute('aria-selected'), 'true');
+});
+
+test('Follow stays focused on the same card and sends the next pressed state', async (t) => {
+  const ui = await panel(t);
+  await ui.clock.run(30);
+  const agent = { id: 'agent:one', label: 'Agent One', tabs: [], steps: [] };
+  await ui.refresh({ ...ui.env.state, agents: [agent] });
+  const button = ui.document.querySelector('.agent-follow');
+  assert.equal(button.textContent, 'Follow');
+  assert.equal(button.getAttribute('aria-pressed'), 'false');
+  assert.equal(button.getAttribute('aria-label'), 'Follow Agent One');
+  button.focus();
+  button.click();
+  await settle();
+  assert.deepEqual(ui.commands().at(-1), { type: 'follow-agent', owner: agent.id, enabled: true });
+  await ui.refresh({ ...ui.env.state, agents: [{ ...agent, following: true }] });
+  assert.equal(ui.document.activeElement, button);
+  assert.equal(button.textContent, 'Following');
+  assert.equal(button.getAttribute('aria-pressed'), 'true');
+  button.click();
+  await settle();
+  assert.deepEqual(ui.commands().at(-1), { type: 'follow-agent', owner: agent.id, enabled: false });
 });

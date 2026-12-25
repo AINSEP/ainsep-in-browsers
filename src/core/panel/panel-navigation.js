@@ -143,20 +143,26 @@ function syncStoredTab(storage, state, show) {
   watchTab(storage, (view) => {
     if (view === state.selected) return;
     state.selected = view;
-    if (mainTabs.includes(state.current)) show(view, false);
+    if (mainTabs.includes(state.current)) show(view, 'restore');
   });
+}
+
+function focusAfterChange($, document, previous) {
+  return $(paneElementId(previous)).contains(document.activeElement) || $(`${previous}-tab`) === document.activeElement;
 }
 
 export function bindPanelNavigation($, document, { storage, chatEnabled, clearChat }) {
   const state = { selected: defaultTab, current: defaultTab, navigated: false };
   const close = [bindPopup($, document, 'more')];
+  /** @param {string} view @param {boolean | 'restore'} [focus] */
   function show(view, focus = true) {
+    const moveFocus = focus === 'restore' ? focusAfterChange($, document, state.current) : focus;
     state.navigated = true;
     state.current = view;
     dismissAll(close);
     updatePanes($, view);
     syncMainTabs(tabViews.includes(view) ? view : 'settings');
-    if (focus) $(paneFocus(view, chatEnabled)).focus();
+    if (moveFocus) $(paneFocus(view, chatEnabled)).focus();
   }
   const syncMainTabs = bindMainTabs($, (view, focus = false) => {
     if (mainTabs.includes(view)) {

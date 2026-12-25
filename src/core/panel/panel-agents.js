@@ -8,16 +8,20 @@ function listItem(document, text) {
   return item;
 }
 
-function createCard(template, id, { stop, focusTab }) {
+function createCard(template, id, { stop, follow, focusTab }) {
   const card = template.content.firstElementChild.cloneNode(true);
-  card.querySelector('button').addEventListener('click', () => stop(id));
+  const stopButton = card.querySelector('.stop');
+  stopButton.addEventListener('click', () => stop(id));
+  const followButton = card.querySelector('.agent-follow');
+  followButton.addEventListener('click', () => follow(id, followButton.getAttribute('aria-pressed') !== 'true'));
   const name = card.querySelector('h3');
   name.tabIndex = -1;
   return {
     card,
     focusTab,
     name,
-    stop: card.querySelector('button'),
+    stop: stopButton,
+    follow: followButton,
     tabs: card.querySelector('.agent-tabs'),
     empty: card.querySelector('.agent-no-tabs'),
     steps: card.querySelector('.agent-steps'),
@@ -49,6 +53,9 @@ function sharedTab(document, { origin, tabId }, focusTab) {
 function updateCard(document, card, { agent, waiting }) {
   card.name.textContent = agent.label;
   card.stop.setAttribute('aria-label', t('stopAgent', { agent: agent.label }));
+  card.follow.setAttribute('aria-pressed', String(Boolean(agent.following)));
+  card.follow.setAttribute('aria-label', t('followAgent', { agent: agent.label }));
+  setPanelText(card.follow, agent.following ? 'following' : 'follow');
   const state = waiting ? 'waiting' : agent.acting ? 'working' : 'idle';
   const captions = { waiting: 'agentWaiting', working: 'agentWorking', idle: 'agentIdle' };
   setPanelText(card.status, captions[state]);

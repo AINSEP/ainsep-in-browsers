@@ -9,7 +9,7 @@ import { act, changeTab, history, navigate, scroll } from './actions.js';
 import { manageArtifact } from './artifacts.js';
 import { withActionChanges } from './action-changes.js';
 import { noteAgentStep } from './agent-steps.js';
-import { withAgentGlowActivity } from './agent-glow.js';
+import { followAgentTab, withAgentGlowActivity } from './agent-glow.js';
 import { annotateTabFailure, batch, fillFields, fillForm } from './composite.js';
 import { useClipboard } from './clipboard.js';
 import { withDeveloperInterruption } from './developer-interruptions.js';
@@ -259,6 +259,7 @@ async function openAgentSite(context, owner, { input, signal }) {
   const result = await openSite(context, owner, { input, signal });
   if (!result.shared) return result;
   const { tabId, url } = result;
+  if (owner.startsWith('agent:')) followAgentTab(context, owner, tabId);
   noteAgentStep(context, owner, { name: 'browser_open', input: { tabId, url } });
   if (!input.read) return result;
   const { read: format, maxChars } = input;
