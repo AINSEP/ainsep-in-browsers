@@ -42,7 +42,8 @@ function assertOrders(raw, link) {
     closed: [],
   });
   assert.equal(result.untrustedPageContent, true);
-  assert.doesNotMatch(JSON.stringify(raw), /Fixture secret|1111/, 'A private value reached the reply.');
+  // Generated tab and file IDs can contain 1111, so match the run of ones found only in the card number.
+  assert.doesNotMatch(JSON.stringify(raw), /Fixture secret|111\s*1111/, 'A private value reached the reply.');
 }
 
 async function run({ mcp, fixture, openFixture }) {
