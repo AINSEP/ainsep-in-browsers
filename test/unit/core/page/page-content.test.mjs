@@ -95,12 +95,15 @@ test('page content leaves out what the page does not show', (t) => {
   );
 });
 
-test('page content reads closed components from the outside only', (t) => {
+test('page content reads eligible text inside a closed component', (t) => {
   const closed = { mode: 'closed', childNodes: [], host: undefined };
   const { document, markdown } = contentPage(t, '<p>Page</p><p id="host">Slotted</p>', { closed });
   closed.host = document.getElementById('host');
-  closed.childNodes = [document.createTextNode('Internal')];
-  assert.equal(markdown(), 'Page\n\nSlotted');
+  const root = closed.host.attachShadow({ mode: 'closed' });
+  root.innerHTML = '<strong>Internal</strong><slot></slot>';
+  closed.childNodes = root.childNodes;
+  closed.querySelectorAll = root.querySelectorAll.bind(root);
+  assert.equal(markdown(), 'Page\n\n**Internal**Slotted');
 });
 
 test('page content comes from the longest article or the body when there is no main part', (t) => {

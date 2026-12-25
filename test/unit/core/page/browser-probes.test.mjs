@@ -1486,9 +1486,9 @@ test('workflow checks match a masked title, rendered body, or a visible referenc
     { title: 'Fixture [masked]', matched: true },
     'matches the normalized title with sensitive parts redacted',
   );
-  document.body.innerText = 'Shipment ready';
+  document.body.childNodes.push({ nodeType: 3, nodeValue: 'Shipment ready', parentElement: document.body });
   assert.equal(check('SHIPMENT READY').matched, true, 'matches the rendered body regardless of case');
-  delete document.body.innerText;
+  document.body.childNodes.pop();
   assert.equal(
     check('INVENTORY READY').matched,
     true,

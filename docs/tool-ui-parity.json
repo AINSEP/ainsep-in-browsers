@@ -197,7 +197,7 @@
   },
   {
     "tool": "browser_read_page",
-    "ui": "Open the browser's developer tools on the page and read its accessibility tree in the Accessibility pane or panel."
+    "ui": "Open the browser's developer tools on the page and read its accessibility tree in the Accessibility pane or panel. MCP reads eligible content across open and closed shadow roots."
   },
   {
     "tool": "browser_clipboard",

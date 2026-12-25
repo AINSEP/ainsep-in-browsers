@@ -1,10 +1,10 @@
+import { pageEntry } from '../../src/core/page/operations.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fakeApi } from '../fixtures/extension-api.mjs';
 import { createChromePorts } from '../../src/chrome/ports.js';
 import { observeVisualPointer } from '../../src/chrome/visual/visual-pointer.js';
 import { frameGeometry } from '../../src/core/page/frame-geometry.js';
-import { readPageText } from '../../src/core/page/page-text.js';
 import { operateOnDocument } from '../../src/core/page/page.js';
 import { pageMetricsEntry } from '../../src/core/page/page-metrics.js';
 import { createFirefoxPorts } from '../../src/firefox/ports.js';
@@ -318,7 +318,7 @@ for (const [name, label, buildPorts, toolCount] of [
       [browser.runInPage, operateOnDocument, { kind: 'snapshot' }],
       [browser.runInPage, pageMetricsEntry, { kind: 'page-metrics' }],
       [browser.frameGeometry, frameGeometry, { kind: 'measure' }],
-      [browser.pageText, readPageText, { origin: 'https://fixture.test', maxChars: 1000 }],
+      [browser.pageText, pageEntry('read-text'), { kind: 'read-text', origin: 'https://fixture.test', maxChars: 1000 }],
     ];
     if (recording) probes.push([recording.observePointer, observeVisualPointer, { kind: 'pointer' }]);
     for (const [run, func, operation] of probes) {

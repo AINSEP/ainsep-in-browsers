@@ -625,10 +625,9 @@ test('records join inline text, name icons, withhold secrets and keep nested rec
     { all: 'North East West End', icon: null, size: null },
     { all: null, icon: '4 stars', size: null },
     { all: null, icon: null, size: null },
-    { all: 'Shadow value', icon: 'Shadow value', size: null },
+    { all: 'Shadow value Sealed value', icon: 'Shadow value', size: null },
   ]);
   assert.deepEqual(omissions, [
-    { reason: 'closed-shadow-root', count: 1 },
     // The first record's own text also leaves out the private value of the record inside it.
     { column: 'all', reason: 'sensitive', records: [0, 1, 3] },
     { column: 'icon', reason: 'missing', records: [0, 2] },
@@ -776,9 +775,9 @@ test('pointer inspection refuses closed roots, private controls, and labels that
   root.append(privateButton);
   closedRoots.set(host, root);
   const { elements, text } = snapshot();
-  assert.equal(elements.length, 7, 'does not expose controls inside the closed shadow root');
-  assert.ok(!text.includes('Private caption'), 'does not read prose inside the closed shadow root');
-  const [closed, disabled, firstPassword, , submit, label] = elements;
+  assert.equal(elements.length, 8, 'includes the control inside the closed shadow root');
+  assert.ok(text.includes('Private caption'), 'reads prose inside the closed shadow root');
+  const [closed, , disabled, firstPassword, , submit, label] = elements;
   assert.deepEqual(
     run('pointer-inspect', { ref: closed.ref, action: 'hover' }),
     { error: 'Select a specific control instead of its frame or container.' },
@@ -1212,13 +1211,13 @@ test('opening a combobox during focus preserves typing approval', (t) => {
   assert.equal(input.value, 'books');
 });
 
-test('a selector result detached during enumeration no longer has a label lookup root', (t) => {
+test('a selector result detached during enumeration is excluded from the composed read', (t) => {
   const { document, get, run } = domPage(t, '<button id="go" aria-labelledby="label" aria-label="Go">Go</button>');
   const detached = get('go');
   detached.remove();
   const find = document.querySelectorAll.bind(document);
   t.mock.method(document, 'querySelectorAll', (selector) => (selector === '#go' ? [detached] : find(selector)));
-  assert.equal(run('select-elements', { selector: '#go', matchRef: 'detached:1' }).matches[0].label, 'Go');
+  assert.deepEqual(run('select-elements', { selector: '#go', matchRef: 'detached:1' }).matches, []);
 });
 
 test('account and pin controls remain visible while credential fields stay manual', (t) => {
@@ -1422,4 +1421,40 @@ test('checked Enter refuses a replacement, preserves focus and honors canceled k
   query.replaceWith(query.cloneNode());
   get('query').focus();
   assert.match(run('typed-enter-check', { ref }).error, /replaced/);
+});
+
+test('closed-root CSS and text reads follow slots, deduplicate matches and withhold sensitive values', (t) => {
+  const { get, document, closedRoots, run, snapshot } = domPage(
+    t,
+    '<main id="host"><button slot="top" class="pick" id="slotted">Slotted choice</button><i>Unassigned text</i></main>',
+  );
+  const host = get('host');
+  const outer = host.attachShadow({ mode: 'closed' });
+  outer.innerHTML =
+    '<div><slot name="top"></slot><div id="nested"></div><p>Secret <span>41111111</span><b>11111111</b></p></div>';
+  closedRoots.set(host, outer);
+  const nested = outer.getElementById('nested');
+  const inner = nested.attachShadow({ mode: 'closed' });
+  inner.innerHTML =
+    '<button class="pick" id="nested-choice">Nested choice</button>' +
+    '<label>Card number <input name="cc-number"></label><slot><p>Fallback phrase</p></slot>';
+  inner.querySelector('input').value = 'never-expose';
+  closedRoots.set(nested, inner);
+  const picks = run('select-elements', { selector: '.pick', matchRef: 'pick:1' });
+  assert.deepEqual(
+    picks.matches.map(({ label }) => label),
+    ['Slotted choice', 'Nested choice'],
+  );
+  assert.match(run('verify-selector', { selector: '.pick', condition: 'visible' }).error, /multiple/);
+  const { elements, text } = snapshot();
+  assert.equal(elements.filter(({ label }) => label === 'Slotted choice').length, 1);
+  const ref = elements.find(({ label }) => label === 'Nested choice').ref;
+  assert.equal(run('read-ref', { ref }).label, 'Nested choice');
+  assert.deepEqual(run('verify-ref', { ref, condition: 'visible' }), { matched: true });
+  assert.match(text, /Fallback phrase/);
+  assert.doesNotMatch(text, /Unassigned text|never-expose|4111111111111111/);
+  const plain = run('read-text').text;
+  assert.match(plain, /Secret \[masked\]/);
+  assert.equal(plain.split('Slotted choice').length, 2);
+  assert.equal(document.querySelector('#nested-choice'), null);
 });

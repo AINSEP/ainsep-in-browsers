@@ -329,10 +329,11 @@ const recording = `<title>AINSEP workflow fixture</title>
   </script>`;
 
 const shadow = `<title>AINSEP shadow fixture</title>
-  <div id="closed" style="height:48px"></div>
+  <div id="closed" style="min-height:48px"><span slot="receipt">Slotted receipt text</span></div>
   <light-host id="light" style="display:block;margin:24px 0;height:48px">Visible</light-host>
   <div id="open"></div>
   <output id="shadow-result">Waiting</output>
+  <iframe title="Shadow child frame" src="/shadow-child"></iframe>
   <script>
     for (const mode of ['open', 'closed']) {
       const host = document.getElementById(mode);
@@ -343,7 +344,23 @@ const shadow = `<title>AINSEP shadow fixture</title>
         document.querySelector('#shadow-result').textContent = mode + ' clicked';
       };
       root.append(button);
+      if (mode === 'closed') {
+        const details = document.createElement('section');
+        details.innerHTML = '<h2>Closed heading</h2><slot name="receipt"></slot><a href="/next">Closed link</a>' +
+          '<table aria-label="Closed table"><tr><th>Report</th><td>Quarterly figures</td></tr></table>' +
+          '<label>Password <input id="password" type="password" value="not-readable"></label>' +
+          '<label>Card number <input id="card-number" value="4111111111111111"></label><div id="nested"></div>';
+        root.append(details);
+        const inner = root.getElementById('nested').attachShadow({ mode: 'closed' });
+        inner.innerHTML = '<button id="nested-go">Read nested report</button>';
+      }
     }
+  </script>`;
+
+const shadowChild = `<title>Shadow child</title><div id="host"></div>
+  <script>
+    document.getElementById('host').attachShadow({ mode: 'closed' }).innerHTML =
+      '<p>Closed child frame receipt</p><a href="/next">Child report link</a>';
   </script>`;
 
 const partlyCovered = `<title>AINSEP partly covered fixture</title>
@@ -757,6 +774,7 @@ const pages = new Map([
   ['/recording', recording],
   ['/zoomed', zoomed],
   ['/shadow', shadow],
+  ['/shadow-child', shadowChild],
   ['/partly-covered', partlyCovered],
   ['/pickers', pickers],
   [

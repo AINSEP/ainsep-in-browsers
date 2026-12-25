@@ -116,6 +116,21 @@ export function operateOnDocument(operation) {
     }
   }
 
+  function* readableNodes(root, closed = true) {
+    for (const { node } of walkTree(root, closed)) yield node;
+  }
+
+  function composedMatches(root, selector) {
+    const nodes = [...readableNodes(root)];
+    const matches = new Set(root.querySelectorAll(selector));
+    for (const node of nodes) {
+      const shadow = elementShadow(node);
+      if (!shadow) continue;
+      for (const match of shadow.querySelectorAll(selector)) matches.add(match);
+    }
+    return nodes.filter((node) => matches.has(node));
+  }
+
   function pageNode(node) {
     // The agent indicator must not count toward page reads, masks, or layout stability checks.
     return node && node !== globalThis.__ainsepAgentGlow?.host;
@@ -171,13 +186,14 @@ export function operateOnDocument(operation) {
     return labelDetails(el, { allowHidden, maxChars }).text;
   }
 
-  function labelDetails(el, { allowHidden = false, omitAriaHidden = false, maxChars = labelScanChars }) {
+  function labelDetails(el, { allowHidden = false, omitAriaHidden = false, read = false, maxChars = labelScanChars }) {
     let value = '';
     let visited = 0;
     let cut = false;
     // Leave room for whitespace and masking before normalizing the requested label.
     const textSample = maxChars + 80;
-    for (const { node } of walkTree(el)) {
+    const nodes = readableNodes(el, read);
+    for (const node of nodes) {
       // This work bound also applies to repeated form and sensitivity checks.
       if (++visited > 500 || value.length >= maxChars) {
         cut = true;
@@ -185,7 +201,7 @@ export function operateOnDocument(operation) {
       }
       if (node.nodeType !== 3) continue;
       const parent = composedParent(node);
-      if (!labelParent(parent, { allowHidden, omitAriaHidden })) continue;
+      if (!labelParent(parent, { allowHidden, omitAriaHidden, read })) continue;
       // Keep enough of a text node to identify the label without copying a long description.
       value += ' ' + node.nodeValue.slice(0, textSample);
       cut ||= node.nodeValue.length > textSample;
@@ -193,9 +209,14 @@ export function operateOnDocument(operation) {
     return { text: value.trim(), cut };
   }
 
-  function labelParent(parent, { allowHidden, omitAriaHidden }) {
+  function readLabel(el, options = {}) {
+    return labelDetails(el, { ...options, read: true }).text;
+  }
+
+  function labelParent(parent, { allowHidden, omitAriaHidden, read }) {
     if (!parent || closestComposed(parent, privateText)) return false;
     if (omitAriaHidden && closestComposed(parent, '[aria-hidden="true"]')) return false;
+    if (read && insideSensitive(parent)) return false;
     return allowHidden || displayAllowed(parent, { transparent: omitAriaHidden });
   }
 
@@ -215,19 +236,21 @@ export function operateOnDocument(operation) {
   // Keep labels short in repeated snapshot and action receipts.
   const labelPreviewChars = 160;
 
-  function label(el, limit = labelPreviewChars) {
+  function label(el, limit = labelPreviewChars, read = false) {
     // Keep the existing scan size for short labels and read more when comparing a longer name.
     const maxChars = Math.max(labelScanChars, limit);
-    return clean(labelReferences(el).map((reference) => labelText(reference, true, maxChars)).filter(Boolean).join(' ')
+    const names = (refs, allowHidden) => Array.from(refs, (reference) =>
+      labelDetails(reference, { allowHidden, maxChars, read }).text).filter(Boolean).join(' ');
+    return clean(names(labelReferences(el), true)
       || el.getAttribute('aria-label')
-      || Array.from(el.labels ?? [], (reference) => labelText(reference, false, maxChars)).filter(Boolean).join(' ')
+      || names(el.labels ?? [], false)
       || el.getAttribute('alt') || el.getAttribute('title') || el.getAttribute('placeholder')
-      || labelContent(el)
+      || labelContent(el, false, read)
       || el.getAttribute('name') || role(el), limit);
   }
 
-  function labelContent(el, allowHidden = false) {
-    return (el.isContentEditable || el instanceof HTMLSelectElement ? '' : labelText(el, allowHidden))
+  function labelContent(el, allowHidden = false, read = false) {
+    return (el.isContentEditable || el instanceof HTMLSelectElement ? '' : labelDetails(el, { read, allowHidden }).text)
       || (el instanceof HTMLInputElement && ['submit', 'button', 'reset'].includes(el.type) ? el.value : '');
   }
 
@@ -437,7 +460,7 @@ export function operateOnDocument(operation) {
     let result = '';
     let visited = 0;
     let textNodes = 0;
-    for (const { node } of walkTree(documentRoot)) {
+    for (const node of readableNodes(documentRoot)) {
       // Bound the work on pages with sparse text as well as the bytes returned in a snapshot.
       if (++visited > 8000 || result.length >= 2400) break;
       if (node.nodeType !== 3) continue;
@@ -478,7 +501,7 @@ export function operateOnDocument(operation) {
     for (const [ref, { el, signature }] of globalThis.__ainsepDocumentNodes ?? []) {
       if (!visible(el) || sensitive(el) || signature !== JSON.stringify(description(el))) continue;
       if (root !== documentRoot && !containsComposed(root, el)) continue;
-      append(label(el), ref);
+      append(label(el, labelPreviewChars, true), ref);
       if (full()) return true;
     }
     return false;
@@ -528,14 +551,19 @@ export function operateOnDocument(operation) {
     const scanLength = Math.max(1800, queryLength);
     const lines = textLines(({ parts }) => {
       // Joined numbers, such as a row of page links, can read as one private number, so try each piece first.
-      const found = parts.filter((part) => append(treeCompact(part)));
       // Join without a space because "#<b>1</b>" reads as "#1".
-      if (!found.length && parts.length > 1) append(treeCompact(parts.join('')));
+      const combined = treeCompact(parts.join(''));
+      if (combined.includes('[masked]')) {
+        append(combined);
+        return;
+      }
+      const found = parts.filter((part) => append(treeCompact(part)));
+      if (!found.length && parts.length > 1) append(combined);
     });
     let omitted = false;
     let visited = 0;
     let textNodes = 0;
-    for (const { node } of walkTree(root)) {
+    for (const node of readableNodes(root)) {
       const text = node.nodeType === 3; // Text nodes have node type 3.
       // Repeated wait probes must yield quickly even when the requested text is absent.
       if (++visited > 12_000 || (text && ++textNodes > 1800)) {
@@ -846,7 +874,7 @@ export function operateOnDocument(operation) {
     const phrase = searchPhrase(query);
     const terms = [...new Set(phrase.split(' ').filter((word) => word && !searchFiller.has(word)))];
     const matches = [];
-    for (const { node } of walkTree(root)) {
+    for (const node of readableNodes(root)) {
       if (!terms.length) break;
       const match = rankedCandidate(node, { phrase, terms });
       if (match) matches.push(match);
@@ -896,7 +924,7 @@ export function operateOnDocument(operation) {
     // Match literal search's scan budget so a broad pattern stays responsive on a large page.
     const nodeLimit = 12_000;
     const textLimit = 1800;
-    for (const { node } of walkTree(root)) {
+    for (const node of readableNodes(root)) {
       const text = node.nodeType === 3; // Text nodes have node type 3.
       omitted = ++visited > nodeLimit || (text && ++textNodes > textLimit) || scan.found.length > searchResults;
       if (omitted) break;
@@ -961,7 +989,7 @@ export function operateOnDocument(operation) {
   function selectElements() {
     let elements;
     try {
-      elements = document.querySelectorAll(operation.selector);
+      elements = composedMatches(document, operation.selector);
     } catch {
       // Return a stable error without echoing selectors that can contain form values.
       return { invalid: true };
@@ -974,7 +1002,7 @@ export function operateOnDocument(operation) {
   function verifySelector() {
     let elements;
     try {
-      elements = document.querySelectorAll(operation.selector);
+      elements = composedMatches(document, operation.selector);
     } catch {
       return { error: 'Invalid CSS selector.' };
     }
@@ -991,7 +1019,7 @@ export function operateOnDocument(operation) {
   function selectorDescription(element) {
     const tag = element.localName;
     if (sensitive(element) || closestComposed(element, privateText)) return { tag, label: 'Sensitive field' };
-    return { tag, label: clean(label(element)) };
+    return { tag, label: label(element, labelPreviewChars, true) };
   }
 
   function searchReferenceId() {
@@ -1248,22 +1276,21 @@ export function operateOnDocument(operation) {
 
   // Walk the composed tree because lists built from web components keep their items in shadow roots.
   function scanRecords(root, selector) {
-    const scan = { shown: [], hidden: 0, frames: 0, closed: 0, cut: false };
+    const scan = { shown: [], hidden: 0, frames: 0, cut: false };
     let visited = 0;
-    for (const { node, closed } of walkTree(root)) {
+    for (const node of readableNodes(root)) {
       // A continued read walks the list again, so allow a longer scan than the other fields.
       if (++visited > 50_000) {
         scan.cut = true;
         break;
       }
-      if (node.nodeType === 1) scanRecordElement(node, { closed, item: node.matches(selector), scan });
+      if (node.nodeType === 1) scanRecordElement(node, { item: node.matches(selector), scan });
     }
     return scan;
   }
 
-  function scanRecordElement(el, { closed, item, scan }) {
-    // An embedded frame cannot host a shadow root, so an element counts as one or the other.
-    if ((closed || el.matches(embeddedFrame)) && recordShown(el)) scan[closed ? 'closed' : 'frames'] += 1;
+  function scanRecordElement(el, { item, scan }) {
+    if (el.matches(embeddedFrame) && recordShown(el)) scan.frames += 1;
     if (!item) return;
     if (recordShown(el)) scan.shown.push(el);
     else scan.hidden += 1;
@@ -1274,9 +1301,9 @@ export function operateOnDocument(operation) {
     return visible(el) || (getComputedStyle(el).display === 'contents' && displayAllowed(el));
   }
 
-  function regionOmissions({ hidden, frames, closed, cut }) {
+  function regionOmissions({ hidden, frames, cut }) {
     return [
-      ...Object.entries({ hidden, 'embedded-frame': frames, 'closed-shadow-root': closed })
+      ...Object.entries({ hidden, 'embedded-frame': frames })
         .filter(([, count]) => count)
         .map(([reason, count]) => ({ reason, count })),
       ...(cut ? [{ reason: 'scan-limit' }] : []),
@@ -1298,16 +1325,14 @@ export function operateOnDocument(operation) {
   }
 
   function readRecord(el, item, columns) {
-    const elements = [...walkTree(el)].map(({ node }) => node).filter((node) => node.nodeType === 1);
-    const roots = [el, ...elements.map(elementShadow).filter((shadow) => shadow?.mode === 'open')];
     const values = {};
     const problems = [];
     for (const column of columns) {
       const { name, selector } = column;
-      const found = new Set(selector ? roots.flatMap((root) => [...root.querySelectorAll(selector)]) : [el]);
+      const found = selector ? composedMatches(el, selector) : [el];
       // Keep the order in which the page shows the elements, also across shadow roots.
       // A record inside this one is returned on its own, so its values do not belong here.
-      const own = elements.filter((node) => found.has(node) && closestComposed(node, item) === el);
+      const own = found.filter((node) => closestComposed(node, item) === el);
       const { value = null, ...problem } = readColumn(own, column);
       values[name] = value;
       if (problem.reason) problems.push({ column: name, ...problem });
@@ -1388,7 +1413,7 @@ export function operateOnDocument(operation) {
     const texts = [];
     const lines = textLines(({ parts }) => texts.push(parts.join('')));
     let hidden = false;
-    for (const { node } of walkTree(root)) {
+    for (const node of readableNodes(root)) {
       if (node.nodeType === 1) {
         scanElement(node, lines);
         hidden ||= sensitive(node) && displayAllowed(node);
@@ -1421,23 +1446,36 @@ export function operateOnDocument(operation) {
 
   function extractText(root, field, matches) {
     let visited = 0;
-    for (const { node } of walkTree(root)) {
+    let stopped = false;
+    const lines = textLines(({ parts }) => { stopped ||= !extractTextParts(parts, field, matches); });
+    for (const node of readableNodes(root)) {
       // A filter with no matches can otherwise walk the entire document once per field.
       if (++visited > 7200) {
         field.limited = true;
         break;
       }
-      if (node.nodeType !== 3 || !readableText(node)) continue;
-      const text = clean(node.nodeValue, 400);
-      if (text && matches(text) && !field.add(text)) break;
-      if (node.nodeValue.length > 400) field.limited = true;
+      if (node.nodeType === 1) scanElement(node, lines);
+      else if (node.nodeType === 3 && readableText(node)) lines.add(node, node.nodeValue);
+      if (stopped) break;
     }
+    lines.finish();
+  }
+
+  function extractTextParts(parts, field, matches) {
+    const combined = treeCompact(parts.join(''));
+    const eligible = combined.includes('[masked]') ? [combined] : parts;
+    for (const part of eligible) {
+      const text = clean(part, 400);
+      if (text && matches(text) && !field.add(text)) return false;
+      if (part.length > 400) field.limited = true;
+    }
+    return true;
   }
 
   function extractElements(root, kind, context) {
     const { field } = context;
     let visited = 0;
-    for (const { node } of walkTree(root)) {
+    for (const node of readableNodes(root)) {
       // Bound each structured scan even when the page has no matching elements.
       if (++visited > 7200) {
         field.limited = true;
@@ -1462,7 +1500,7 @@ export function operateOnDocument(operation) {
 
   function extractHeading(node, { field, matches }) {
     if (!visible(node) || sensitive(node)) return 'skip';
-    const text = clean(node.getAttribute('aria-label') || labelReferences(node).map((el) => labelText(el)).join(' ') || labelText(node), 160);
+    const text = clean(node.getAttribute('aria-label') || labelReferences(node).map((el) => readLabel(el)).join(' ') || readLabel(node), 160);
     const level = headingLevel(node);
     if (text && matches(text) && !field.add({ text, ...(level && { level }) })) return 'stop';
   }
@@ -1480,15 +1518,15 @@ export function operateOnDocument(operation) {
   function extractLink(node, { field, matches }) {
     if (!visible(node) || sensitive(node) || !URL.canParse(linkHref(node), location.href)) return 'skip';
     const url = new URL(linkHref(node), location.href);
-    const text = label(node);
+    const text = label(node, labelPreviewChars, true);
     if (!safeExtractedPath(url) || !matches(text)) return 'skip';
     if (!field.add({ text, path: url.pathname })) return 'stop';
   }
 
   function extractTable(node, { field, matches }) {
     if (!visible(node) || sensitive(node)) return 'skip';
-    const label = clean(node.getAttribute('aria-label') || labelReferences(node).map((el) => labelText(el)).join(' ')
-      || (node.caption && labelText(node.caption)), 160);
+    const label = clean(node.getAttribute('aria-label') || labelReferences(node).map((el) => readLabel(el)).join(' ')
+      || (node.caption && readLabel(node.caption)), 160);
     if (!matches(label)) return 'skip';
     extractRows(node, field);
     return 'stop';
@@ -1500,7 +1538,7 @@ export function operateOnDocument(operation) {
     for (const row of rows.slice(0, 8)) {
       const cells = Array.prototype.slice.call(row.cells, 0, 80).filter((cell) => visible(cell));
       if (cells.length > 8 || row.cells.length > 80) field.limited = true;
-      if (!field.add(cells.slice(0, 8).map((cell) => sensitive(cell) ? '' : clean(labelText(cell), 120)))) break;
+      if (!field.add(cells.slice(0, 8).map((cell) => sensitive(cell) ? '' : clean(readLabel(cell), 120)))) break;
     }
   }
 
@@ -1563,7 +1601,7 @@ export function operateOnDocument(operation) {
     if (!entry.stable && entry.signature !== JSON.stringify(info)) return { error: 'The element changed. Take a fresh snapshot.' };
     const manual = info.sensitive || info.credentialForm;
     const data = { tag: el.tagName.toLowerCase(), role: info.role,
-      label: manual ? 'Sensitive field' : info.label, disabled: info.disabled, manual };
+      label: manual ? 'Sensitive field' : label(el, labelPreviewChars, true), disabled: info.disabled, manual };
     if (manual) return data;
     return { ...data, ...publicRefState(el, info) };
   }
@@ -1721,7 +1759,7 @@ export function operateOnDocument(operation) {
   function checkPage() {
     const phrase = operation.phrase.toLocaleLowerCase();
     const title = clean(document.title);
-    const body = (document.body?.innerText ?? '').slice(0, 80_000).toLocaleLowerCase();
+    const body = composedText(documentRoot).slice(0, 80_000).toLocaleLowerCase();
     return { title, matched: title.toLocaleLowerCase().includes(phrase) || body.includes(phrase) || textMatches(phrase, 1).matches.length > 0 };
   }
 
@@ -2132,7 +2170,7 @@ export function operateOnDocument(operation) {
     const elements = [];
     let visited = 0;
     let omitted = false;
-    for (const { node: el } of walkTree(documentRoot)) {
+    for (const el of readableNodes(documentRoot)) {
       // A sparse page may never reach the element budget, so bound the traversal itself.
       if (++visited > 20_000) { omitted = true; break; }
       if (!matchesControl(el, controlSelector) || !visible(el)) continue;
@@ -2160,7 +2198,7 @@ export function operateOnDocument(operation) {
   // A page can start to require a field after another answer. Keep that out of the description, which identifies a reference.
   function snapshotElement(el, ref, info) {
     return {
-      ref, role: info.role, label: info.sensitive && el.type !== 'file' ? 'Sensitive field' : info.label,
+      ref, role: info.role, label: info.sensitive && el.type !== 'file' ? 'Sensitive field' : label(el, labelPreviewChars, true),
       disabled: info.disabled, manual: info.sensitive && el.type !== 'file',
       ...(requiredField(el) && { required: true }),
       ...(!info.sensitive && info.choices ? { options: info.choices.slice(0, 12).map(([label]) => label) } : {}),
@@ -2222,7 +2260,7 @@ export function operateOnDocument(operation) {
     const readable = textReader();
     const lines = textLines(({ parts }) => countKey(state.lines, treeCompact(parts.join(''))));
     let visited = 0;
-    for (const { node } of walkTree(documentRoot)) {
+    for (const node of readableNodes(documentRoot)) {
       // Menus are often added at the end of the body, so read further than the searches that repeat while waiting.
       if (++visited > 50_000) {
         state.cut = true;
@@ -2253,11 +2291,11 @@ export function operateOnDocument(operation) {
   }
 
   // Remembers the answer for each ancestor, because reading a whole page would otherwise repeat them for every line.
-  function textReader() {
+  function textReader(allowEditor = false) {
     const known = new Map();
     const open = (el) => {
       if (!el) return true;
-      if (!known.has(el)) known.set(el, readableLevel(el) && open(composedParent(el)));
+      if (!known.has(el)) known.set(el, readableLevel(el, allowEditor) && open(composedParent(el)));
       return known.get(el);
     };
     return (node) => {
@@ -2266,10 +2304,11 @@ export function operateOnDocument(operation) {
     };
   }
 
-  function readableLevel(el) {
+  function readableLevel(el, allowEditor = false) {
     const { opacity, display } = getComputedStyle(el);
     if (opacity === '0' || display === 'none') return false;
-    return !el.matches('[hidden], [inert], [aria-hidden="true"]') && !el.matches(privateText) && !sensitive(el);
+    const excluded = el.matches(privateText) && !(allowEditor && el.isContentEditable);
+    return !el.matches('[hidden], [inert], [aria-hidden="true"]') && !excluded && !sensitive(el);
   }
 
   function countKey(counts, key) {
@@ -3384,7 +3423,7 @@ export function operateOnDocument(operation) {
   function treeLabels(labels, allowHidden) {
     const names = Array.from(labels, (el) => labelDetails(el, {
       allowHidden: allowHidden && !displayAllowed(el, { transparent: true }),
-      omitAriaHidden: true,
+      omitAriaHidden: true, read: true,
     }));
     return { text: names.map(({ text }) => text).filter(Boolean).join(' '), cut: names.some(({ cut }) => cut) };
   }
@@ -3406,7 +3445,7 @@ export function operateOnDocument(operation) {
     // Options and button-like inputs have native names outside their text descendants.
     if (el instanceof HTMLOptionElement) return { text: el.label };
     if (el instanceof HTMLInputElement && ['submit', 'button', 'reset'].includes(el.type)) return { text: el.value };
-    return labelDetails(el, { omitAriaHidden: true });
+    return labelDetails(el, { omitAriaHidden: true, read: true });
   }
 
   function treeValue(el) {
@@ -3488,7 +3527,7 @@ export function operateOnDocument(operation) {
   }
 
   function treeDescend(node, scope, read) {
-    if (node.matches(treeLeaf) || node.isContentEditable) return undefined;
+    if (node.matches(treeLeaf) || node.isContentEditable || sensitive(node)) return undefined;
     for (const child of composedChildren(node, elementShadow(node))) treeVisit(child, scope, read);
     return undefined;
   }
@@ -3499,7 +3538,7 @@ export function operateOnDocument(operation) {
     const last = read.entries.at(-1);
     // Adjacent text in one line, split only by unnamed inline wrappers, reads as one text node.
     if (last?.text && last.depth === scope.depth && last.flow === scope.flow) {
-      last.node.name += ' ' + text;
+      last.node.name = treeCompact(last.node.name + ' ' + text);
       return undefined;
     }
     read.entries.push({ depth: scope.depth, text: true, flow: scope.flow, node: { role: 'text', name: text } });
@@ -3644,7 +3683,7 @@ export function operateOnDocument(operation) {
   /** @type {Record<string, (element: any) => {tag: string} | undefined>} */
   const contentElements = {
     a: contentLink, img: contentImage,
-    pre: (el) => ({ tag: 'pre', text: el.innerText, language: contentLanguage(el) }),
+    pre: (el) => ({ tag: 'pre', text: composedText(el), language: contentLanguage(el) }),
     br: () => ({ tag: 'br' }), hr: () => ({ tag: 'hr' }), li: () => ({ tag: 'li' }), blockquote: () => ({ tag: 'blockquote' }),
     ul: () => ({ tag: 'ul' }), menu: () => ({ tag: 'ul' }), ol: ({ start }) => ({ tag: 'ol', start }),
     table: (el) => ({ tag: 'table', layout: el.matches('[role=presentation], [role=none]') }),
@@ -3659,19 +3698,60 @@ export function operateOnDocument(operation) {
     const { source, root } = operation.embedded ? { source: 'body', root: documentRoot } : contentRoot();
     const tokens = [];
     if (!operation.embedded || !undisplayedFrame()) contentNode(root, { style: getComputedStyle(root), tokens });
-    // Long titles are rare; 300 characters keep the receipt small.
-    return { title: document.title.slice(0, 300).toWellFormed(), source, tokens };
+    return { title: pageTextTitle(), source, tokens };
   }
 
-  // Chooses the same part of the page as the plain text reader.
+  function composedText(root) {
+    const lines = [];
+    const readable = textReader(true);
+    const line = textLines(({ parts }) => lines.push(parts.join('')));
+    for (const node of readableNodes(root)) {
+      if (node.nodeType === 3 && readable(node)) line.add(node, node.nodeValue);
+      else if (node.nodeType === 1 && displayAllowed(node)) scanElement(node, line);
+    }
+    line.finish();
+    return normalizePageText(lines.join('\n'));
+  }
+
+  function normalizePageText(text) {
+    return text.toWellFormed()
+      // Drop controls that would occupy six bytes in the JSON reply. Keep line breaks and tabs.
+      .replace(/[^\P{Cc}\t\n]/gu, '')
+      // Trim spaces at the ends of lines and keep at most one blank line between paragraphs.
+      .replace(/[ \t]+\n/gu, '\n').replace(/\n{3,}/gu, '\n\n')
+      .replace(textPattern, '[masked]').trim();
+  }
+
   function contentRoot() {
-    const shown = (selector) => [...document.querySelectorAll(selector)].filter((el) => visible(el) && el.innerText?.trim());
-    const [main] = shown('main, [role="main"]');
-    if (main) return { source: 'main', root: main };
-    const articles = shown('article');
-    if (!articles.length) return { source: 'body', root: documentRoot };
-    const root = articles.reduce((longest, el) => (el.innerText.length > longest.innerText.length ? el : longest));
-    return { source: 'article', root };
+    const roots = composedMatches(document, 'main, [role="main"], article');
+    let article;
+    for (const root of roots) {
+      if (!visible(root)) continue;
+      const text = composedText(root);
+      if (!text) continue;
+      if (!root.matches('article') || root.matches('[role="main"]')) return { source: 'main', root, text };
+      if (!article || text.length > article.text.length) article = { source: 'article', root, text };
+    }
+    return article ?? { source: 'body', root: documentRoot };
+  }
+
+  function plainPageText() {
+    if (document.contentType === 'application/pdf') return { pdf: true };
+    const { offset = 0, maxChars = 20_000 } = operation; // Match the existing paged plain-text reply.
+    const { source, root, text = composedText(root) } = contentRoot();
+    let end = Math.min(text.length, offset + maxChars);
+    // Never divide the two UTF-16 code units of a supplementary character across replies.
+    if (end < text.length && /[\uD800-\uDBFF]/u.test(text[end - 1])) end--;
+    const truncated = end < text.length;
+    return {
+      title: pageTextTitle(), source, text: text.slice(offset, end).toWellFormed(),
+      offset, totalChars: text.length, truncated, ...(truncated && { nextOffset: end }),
+    };
+  }
+
+  function pageTextTitle() {
+    // Long titles are rare. Keep the existing limit so the receipt leaves room for content.
+    return document.title.slice(0, 300).toWellFormed();
   }
 
   function contentNode(node, { style, tokens }) {
@@ -3681,7 +3761,7 @@ export function operateOnDocument(operation) {
 
   function contentElement(el, tokens) {
     const style = getComputedStyle(el);
-    if (style.display === 'none') return;
+    if (!readableLevel(el, true)) return;
     const token = contentToken(el, style);
     if (['img', 'pre', 'br', 'hr'].includes(token?.tag)) {
       if (style.visibility === 'visible') tokens.push(token);
@@ -3695,9 +3775,7 @@ export function operateOnDocument(operation) {
   function contentChildren(node) {
     // A closed section keeps only its summary on the page.
     if (node.localName === 'details' && !node.open) return node.querySelectorAll(':scope > summary');
-    const shadow = elementShadow(node);
-    // A component that is closed to the page gives only the content the page put into it, as innerText does.
-    return composedChildren(node, shadow?.mode === 'closed' ? null : shadow);
+    return composedChildren(node, elementShadow(node));
   }
 
   function contentText({ nodeValue }, { style, tokens }) {
@@ -3705,7 +3783,7 @@ export function operateOnDocument(operation) {
     // Styles such as pre-wrap keep the line breaks of the text, as in many chats.
     const keepsLines = /^(?:pre|break)/.test(style.whiteSpace);
     // Drop control characters other than tab and newline. JSON would expand each one to a six-byte escape.
-    const text = nodeValue.toWellFormed().replace(/[^\P{Cc}\t\n]/gu, '');
+    const text = nodeValue.toWellFormed().replace(/[^\P{Cc}\t\n]/gu, '').replace(textPattern, '[masked]');
     tokens.push(keepsLines ? text : text.replace(/\s+/g, ' '));
   }
 
@@ -3760,6 +3838,7 @@ export function operateOnDocument(operation) {
     ['auth-state', authState],
     ['read-tree', readTree],
     ['read-content', readContent],
+    ['read-text', plainPageText],
     ['read-find', findText],
     ['rank-find', rankFind],
     ['pattern-find', patternFind],
