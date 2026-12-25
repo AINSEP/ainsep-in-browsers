@@ -25,21 +25,66 @@ function scanObjects(source, work) {
   const objects = new Map();
   // An object starts with its number and generation. The bounds keep a file full of digits from slowing the search.
   const starts = /(?<!\d)(\d{1,10})[\0\t\n\f\r ]{1,9}\d{1,5}[\0\t\n\f\r ]{1,9}obj(?![a-z])/g;
+  const lengthOf = streamLengths(source, work);
   // A later copy replaces an earlier one, because edits are appended.
-  for (const match of source.matchAll(starts)) {
+  for (let match = starts.exec(source); match; match = starts.exec(source)) {
     work.check();
-    const at = match.index;
-    objects.set(Number(match[1]), { at, read: () => readObject(source, at + match[0].length) });
+    const reader = createReader(source, starts.lastIndex);
+    const value = readObject(reader);
+    objects.set(Number(match[1]), { at: match.index, read: () => value });
+    // Skip opaque stream data, or a value followed by its end mark. A damaged value can consume later objects.
+    if (value?.dictionary) starts.lastIndex = afterStream(value, lengthOf);
+    else if (readValue(reader)?.op === 'endobj') starts.lastIndex = reader.at;
   }
   return objects;
 }
 
-function readObject(source, start) {
-  const reader = createReader(source, start);
+function readObject(reader) {
   const value = readValue(reader);
-  if (!(value instanceof Map) || readValue(reader)?.op !== 'stream') return value;
+  if (!(value instanceof Map)) return value;
+  const afterValue = reader.at;
+  if (readValue(reader)?.op !== 'stream') {
+    reader.at = afterValue;
+    return value;
+  }
   if (!takeText(reader, '\r\n')) takeText(reader, '\n');
-  return { dictionary: value, source, start: reader.at };
+  return { dictionary: value, source: reader.source, start: reader.at };
+}
+
+function streamLengths(source, work) {
+  let lengths;
+  return (value, stream) => {
+    if (value?.ref === undefined) return value;
+    // The length may be an object after the stream. Index integer objects only, once and only when needed.
+    lengths ??= integerObjects(source, work);
+    // The same number can occur inside attached content. Only use a length that reaches an end mark.
+    return lengths.get(value.ref)?.findLast((length) => statedStreamEnd(stream, length) !== undefined);
+  };
+}
+
+function integerObjects(source, work) {
+  // A length object is an integer between obj and endobj. Whitespace and PDF comments may separate it.
+  const integers =
+    /(?<!\d)(\d{1,10})[\0\t\n\f\r ]{1,9}\d{1,5}[\0\t\n\f\r ]{1,9}obj(?:[\0\t\n\f\r ]|%[^\r\n]*(?=[\r\n]|$))+(\d{1,10})(?:[\0\t\n\f\r ]|%[^\r\n]*(?=[\r\n]|$))+endobj\b/g;
+  const lengths = new Map();
+  for (const match of source.matchAll(integers)) {
+    work.check();
+    const ref = Number(match[1]);
+    const candidates = lengths.get(ref) ?? [];
+    candidates.push(Number(match[2]));
+    lengths.set(ref, candidates);
+  }
+  return lengths;
+}
+
+function afterStream(stream, lengthOf) {
+  const { source, start, dictionary } = stream;
+  const stated = statedStreamEnd(stream, lengthOf(dictionary.get('/Length'), stream));
+  if (stated !== undefined) return stated;
+  // If the stream is truncated, its endobj or the next object's endobj can arrive before any endstream.
+  const ending = /endstream|[\r\n][\t ]*endobj\b/g;
+  ending.lastIndex = start;
+  return ending.exec(source)?.[0] === 'endstream' ? ending.lastIndex : start;
 }
 
 function createFile(objects, work) {
@@ -78,10 +123,18 @@ function createFile(objects, work) {
   return { work, resolve, get, list, content, all };
 }
 
-function streamData({ source, start }, length) {
+function statedStreamEnd({ source, start }, length) {
+  if (!Number.isSafeInteger(length) || length < 0) return undefined;
   const stated = start + length;
   // The data itself can hold the end mark, so trust the length if the mark follows it. A line break can come between.
-  if (/^[\r\n]*endstream/.test(source.slice(stated, stated + 11))) return source.slice(start, stated); // The mark has 9 characters.
+  if (/^[\r\n]*endstream/.test(source.slice(stated, stated + 11))) return stated; // The mark has 9 characters.
+  return undefined;
+}
+
+function streamData(stream, length) {
+  const { source, start } = stream;
+  const stated = statedStreamEnd(stream, length);
+  if (stated !== undefined) return source.slice(start, stated);
   const marked = source.indexOf('endstream', start);
   // The line break before the mark is not data, and compressed data with extra bytes at its end cannot be unpacked.
   return source.slice(start, marked < 0 ? source.length : marked).replace(/\r?\n$/, '');

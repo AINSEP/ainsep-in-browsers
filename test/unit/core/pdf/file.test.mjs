@@ -18,6 +18,8 @@ test('page content can be compressed, and its stated length can be wrong or miss
     'Wrong length',
   );
   assert.equal(await contentOf(`<< >> stream\n${draw('(No length)')}\nendstream`), 'No length');
+  assert.equal(await contentOf(`<< /Length 9 0 R >> stream\n${draw('(Missing length)')}\nendstream`), 'Missing length');
+  assert.equal(await contentOf(`<< /Length -1 >> stream\n${draw('(Negative length)')}\nendstream`), 'Negative length');
   const content = draw('(endstream)');
   assert.equal(
     await contentOf(`<< /Length 6 0 R >> stream\n${content}\nendstream`, { 6: content.length }),
@@ -114,4 +116,86 @@ test('a damaged page does not stop the pages after it', async () => {
     { text: '', problems: ['damaged'] },
     { text: 'Text', problems: [] },
   ]);
+});
+
+test('object headers inside an uncompressed page stream cannot replace a real object', async () => {
+  const text = 'See 5 0 obj in the appendix';
+  const source = pdfWithPage('', {
+    objects: {
+      4: '6 0 R',
+      5: '<< /Encoding << /Differences [83 /A] >> >>',
+      6: pdfStream(draw(`(${text})`)),
+    },
+  });
+  // Point the page to the later stream, after the real font object.
+  assert.deepEqual(await pagesOf(source.replace('/Contents 4 0 R', '/Contents 6 0 R')), [
+    'Aee 5 0 obj in the appendix',
+  ]);
+});
+
+function withExtraObject(body) {
+  const original = pdfWithPage(draw('(Main page)')).split('trailer')[0];
+  return `${original}6 0 obj
+${body}
+endobj
+trailer
+<< /Root 1 0 R >>`;
+}
+
+test('an embedded PDF cannot replace real objects but a later edit can', async () => {
+  const attachment = pdfStream(pdfWithPage(draw('(Attached page)')), '/Type /EmbeddedFile');
+  const source = withExtraObject(attachment);
+  assert.deepEqual(await pagesOf(source), ['Main page']);
+  assert.deepEqual(
+    await pagesOf(`${source}
+4 0 obj
+${pdfStream(draw('(Edited page)'))}
+endobj`),
+    ['Edited page'],
+  );
+});
+
+test('an embedded stream with an indirect length skips past the attached PDF', async () => {
+  const attached = pdfWithPage(draw('(Attached page)'));
+  const body = `<< /Type /EmbeddedFile /Length 7 0 R >>
+stream
+${attached}
+endstream`;
+  const source = withExtraObject(body);
+  const withLength = `${source}
+7 0 obj
+${attached.length}
+endobj`;
+  assert.deepEqual(await pagesOf(withLength), ['Main page']);
+});
+
+test('object headers inside nested literal strings are skipped', async () => {
+  const source = withExtraObject(String.raw`<< /Title (A nested \(literal\) (with 4 0 obj inside)) >>`);
+  assert.deepEqual(await pagesOf(source), ['Main page']);
+});
+
+test('a damaged stream without a length or end mark leaves later objects readable', async () => {
+  const source = pdfWithPage(draw('(Still here)'), { objects: { 0: '<< >> stream\ntruncated' } }).replace(
+    'truncated\nendobj',
+    'truncated',
+  );
+  assert.deepEqual(await pagesOf(source), ['Still here']);
+});
+
+test('an integer inside an attachment does not shadow its indirect length', async () => {
+  const attached = pdfWithPage(draw('(Attached page)'), { objects: { 6: '5' } });
+  const source = pdfWithPage(draw('(Main page)'), {
+    objects: {
+      6: attached.length,
+      7: `<< /Length 6 0 R /Type /EmbeddedFile >>\nstream\n${attached}\nendstream`,
+    },
+  });
+  assert.deepEqual(await pagesOf(source), ['Main page']);
+});
+
+test('an unclosed string, array or dictionary leaves later objects readable', async () => {
+  for (const damaged of ['(unclosed string', '[ /Array', '<< /Key /Value']) {
+    const source = pdfWithPage(draw('(Still here)'), { objects: { 0: damaged } });
+    assert.deepEqual(await pagesOf(source), ['Still here'], damaged);
+  }
 });
