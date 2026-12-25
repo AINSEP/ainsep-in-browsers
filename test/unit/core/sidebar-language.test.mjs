@@ -143,7 +143,7 @@ test('saved language switches the visible sidebar live while preserving input an
         id: 'sample',
         label: 'Unchanged agent',
         acting: false,
-        steps: [{ key: 'stepTool', values: { tool: 'Unchanged step' } }],
+        steps: [{ key: 'stepOpenSite', values: { site: 'Unchanged step' } }],
         tabs: [],
       },
     ],

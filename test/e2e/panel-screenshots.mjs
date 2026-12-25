@@ -196,8 +196,8 @@ function fillActivity(state) {
       outcome: 'completed',
       tabs: [7],
       steps: [
-        { name: 'Open cinema page', outcome: 'completed' },
-        { name: 'Read showtimes', outcome: 'completed' },
+        { name: 'browser_open', outcome: 'completed' },
+        { name: 'browser_read_page', outcome: 'completed' },
       ],
       result: 'Found two afternoon screenings at the Lantern.',
     },
@@ -291,7 +291,7 @@ function addAgents($, agents, { name, stopLabel }) {
         icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGUlEQVR4nGMwTdr2nxLMMGrAqAGjBgwXAwBQ90wfh/hBvwAAAABJRU5ErkJggg==',
       },
     ],
-    steps: ['Opened cinema.example', 'Clicked “This weekend”', 'Read the page'],
+    steps: ['Opened cinema.example', 'Clicked “This weekend”', { key: 'stepDismiss' }, { key: 'stepStorage' }],
   };
   const notes = {
     id: 'notes',

@@ -35,6 +35,8 @@ test('the live feed keeps same-name clients separate and records only their own 
   noteAgentStep(context, other, { name: 'browser_click', input: { tabId: 7 } });
   note('browser_click', { ref: 'ref' });
   note('browser_click', { selector: '#link' });
+  state.refs.set('secret', { label: 'Sensitive field' });
+  note('browser_click', { ref: 'secret' });
   note('browser_click');
   note('browser_open', { url: 'https://fixture.test/next' });
   note('browser_navigate', { url: 'not a URL' });
@@ -48,11 +50,12 @@ test('the live feed keeps same-name clients separate and records only their own 
   assert.deepEqual(first.steps, [
     { key: 'stepClickNamed', values: { label: 'Open notes' } },
     { key: 'stepClickNamed', values: { label: '#link' } },
+    { key: 'stepClickSensitive' },
     { key: 'stepClick' },
     { key: 'stepOpenSite', values: { site: 'fixture.test' } },
     { key: 'stepOpenPage' },
     { key: 'stepInspect' },
-    { key: 'stepTool', values: { tool: 'list attachments' } },
+    { key: 'stepListFiles' },
   ]);
   assert.equal(onChange.mock.callCount(), first.steps.length);
   assert.deepEqual(second, { id: other, label: 'Fixture agent', tabs: [], steps: [], acting: false, following: false });
