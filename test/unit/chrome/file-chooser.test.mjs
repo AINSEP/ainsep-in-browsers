@@ -89,6 +89,7 @@ test('a chooser upload clicks the control and fills the input its chooser belong
       ['DOM.setAttributeValue', undefined],
       ['DOM.disable', undefined],
       ['Page.setInterceptFileChooserDialog', false],
+      ['Page.disable', undefined],
     ],
   );
   assert.deepEqual(sent('DOM.setAttributeValue'), [
@@ -232,7 +233,7 @@ test('cancelling a chooser wait restores the picker and DOM while console tracki
   assert.equal(sent('DOM.disable').length, 1);
   assert.deepEqual(sent('Page.setInterceptFileChooserDialog'), [{ enabled: true }, { enabled: false }]);
   log.check();
-  assert.equal(listeners.size, 0, 'the chooser listener is removed');
+  assert.equal(listeners.size, 1, 'only the shared session router remains');
   assert.deepEqual(sent('Emulation.setFocusEmulationEnabled'), [{ enabled: true }, { enabled: false }]);
 });
 

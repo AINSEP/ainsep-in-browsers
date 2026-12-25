@@ -378,3 +378,48 @@ test('an oversized batch result with no tab keeps its omission marker and has a 
   assert.equal(Object.hasOwn(entry, 'tabId'), false);
   assert.deepEqual(checkpoint.mock.calls[0].arguments, [1, { name, result: entry.result }]);
 });
+
+test('a form inside a batch keeps its field receipts and stops later calls if incomplete', async (t) => {
+  const { browser, controller } = await controllerFixture(t);
+  const written = [];
+  browser.fillField = async (_tabId, _document, { value }) => {
+    written.push(value);
+    return { dispatched: true, verified: value !== 'Rejected' };
+  };
+  const name = 'browser_form_fill';
+  const followUp = { name, arguments: { tabId, fields: [{ label: 'Next', value: 'Later' }] } };
+  const steps = (value) => [
+    {
+      name,
+      arguments: {
+        tabId,
+        fields: [
+          { label: 'First', value },
+          { label: 'Second', value: 'Second' },
+        ],
+      },
+    },
+    followUp,
+  ];
+  const run = (value) => controller.call(owner, 'browser_batch', { args: { steps: steps(value) } });
+  assert.equal((await run('Accepted')).complete, true);
+  assert.deepEqual(written.splice(0), ['Accepted', 'Second', 'Later']);
+  assert.deepEqual(await run('Rejected'), {
+    complete: false,
+    status: 'inspect_before_continuing',
+    entries: [
+      {
+        name,
+        result: {
+          tabId,
+          complete: false,
+          entries: [
+            { field: 1, dispatched: true, verified: false },
+            { field: 2, dispatched: true, verified: true },
+          ],
+        },
+      },
+    ],
+  });
+  assert.deepEqual(written, ['Rejected', 'Second']);
+});

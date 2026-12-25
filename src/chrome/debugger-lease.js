@@ -1,3 +1,5 @@
+import { createDebuggerTargets } from './debugger-targets.js';
+
 const sessionsByApi = new WeakMap();
 const detachBound = new WeakSet();
 const busyMessage = 'Finish the current Chrome debugger activity on this tab first.';
@@ -17,6 +19,9 @@ export function bindDebuggerDetach(api) {
   if (detachBound.has(api)) return;
   api.debugger.onDetach.addListener(({ tabId, sessionId }) => {
     if (!sessionId) sessionsByApi.get(api)?.get(tabId)?.end();
+  });
+  api.debugger.onEvent?.addListener(({ tabId, sessionId }, method, params) => {
+    sessionsByApi.get(api)?.get(tabId)?.targets.receive(sessionId, method, params);
   });
   detachBound.add(api);
 }
@@ -40,22 +45,39 @@ async function attach(api, target) {
   }
 }
 
+function bindSessionEvents(api, tabId, { end, targets }) {
+  if (detachBound.has(api)) return;
+  function onDetach(source) {
+    if (source.tabId === tabId && !source.sessionId) end();
+  }
+  function onEvent(source, method, params) {
+    if (source.tabId === tabId) targets.receive(source.sessionId, method, params);
+  }
+  api.debugger.onDetach?.addListener(onDetach);
+  api.debugger.onEvent?.addListener(onEvent);
+  return () => {
+    api.debugger.onDetach?.removeListener(onDetach);
+    api.debugger.onEvent?.removeListener?.(onEvent);
+  };
+}
+
 function createSession(api, sessions, tabId) {
   const target = { tabId };
   const leases = new Map();
-  const standalone = !detachBound.has(api);
-  const session = { target, leases, ended: false, detaching: false, end };
+  const targets = createDebuggerTargets((method, params, sessionId) =>
+    explained(api.debugger.sendCommand(sessionId ? { ...target, sessionId } : target, method, params)),
+  );
+  const session = { target, targets, leases, ended: false, detaching: false, end };
+  const unbind = bindSessionEvents(api, tabId, session);
   function forget() {
-    if (standalone) api.debugger.onDetach?.removeListener(onDetach);
+    unbind?.();
     if (sessions.get(tabId) === session) sessions.delete(tabId);
   }
   function end() {
     session.ended = true;
+    targets.end();
     if (!session.detaching) forget();
     for (const lease of leases.values()) lease.end();
-  }
-  function onDetach(source) {
-    if (source.tabId === tabId && !source.sessionId) end();
   }
   async function detach() {
     if (session.ended || session.detaching) return;
@@ -71,7 +93,6 @@ function createSession(api, sessions, tabId) {
     }
   }
   sessions.set(tabId, session);
-  if (standalone) api.debugger.onDetach?.addListener(onDetach);
   session.ready = Promise.resolve()
     .then(() => explained(attach(api, target)))
     .catch((error) => {
@@ -83,12 +104,13 @@ function createSession(api, sessions, tabId) {
 }
 
 // Non-exclusive kinds share one attached session, one lease of each kind at a time, while another lease is live.
+// Persistent developer features can add a shared developer lease here when a feature needs one.
 function canJoin({ leases, ended, detaching }, kind) {
   if (ended || detaching || kind === 'exclusive' || leases.has(kind) || leases.has('exclusive')) return false;
   return [...leases.values()].some((lease) => lease.isActive());
 }
 
-async function runCleanup(api, session, cleanup) {
+async function runCleanup(api, session, { cleanup, releaseResources }) {
   let timeout;
   let cleaning = true;
   const send = (method, params) => {
@@ -98,13 +120,14 @@ async function runCleanup(api, session, cleanup) {
   try {
     await Promise.race([
       Promise.resolve().then(() =>
-        cleanup({
+        cleanup?.({
           send,
           shared: [...session.leases.values()].some((lease) => lease.isActive()),
           hasActiveLease: (kind) => session.leases.get(kind)?.isActive(),
         }),
-      ),
+      ).finally(releaseResources),
       new Promise((resolve) => {
+        // A renderer blocked by script or a modal can leave cleanup commands unanswered.
         timeout = setTimeout(resolve, 500);
       }),
     ]);
@@ -113,18 +136,67 @@ async function runCleanup(api, session, cleanup) {
   } finally {
     cleaning = false;
     clearTimeout(timeout);
+    void releaseResources();
   }
+}
+
+function leaseResources({ root, watch }, check) {
+  const releases = new Set();
+  const listeners = new Set();
+  function hold(resource) {
+    async function release() {
+      try {
+        await resource.release();
+      } finally {
+        releases.delete(release);
+      }
+    }
+    releases.add(release);
+    return { ...resource, release };
+  }
+  function listen(listener) {
+    check();
+    const unbind = root.listen(listener);
+    listeners.add(unbind);
+    return () => {
+      listeners.delete(unbind);
+      unbind();
+    };
+  }
+  const { mainWorld, byId } = root.domains.contextRegistry;
+  return {
+    stopListening() {
+      for (const unbind of listeners) unbind();
+      listeners.clear();
+    },
+    hasResources: () => releases.size > 0,
+    releaseResources: () => Promise.allSettled([...releases].map((release) => release())),
+    methods: {
+      contexts: { mainWorld, byId },
+      acquireDomain(name, settings) {
+        check();
+        return hold(root.domains.hold(name, settings));
+      },
+      listen,
+      watchTargets(types, visit) {
+        check();
+        return hold(watch(types, visit));
+      },
+    },
+  };
 }
 
 function createLease(api, session, { kind, signal, cleanup, onClose }) {
   const { target, leases } = session;
+  const resources = leaseResources(session.targets, check);
   let closed = false;
   let closing;
   let acquired = false;
   function end() {
     if (closed) return;
     closed = true;
-    signal?.removeEventListener('abort', abort);
+    signal?.removeEventListener('abort', close);
+    resources.stopListening();
     onClose?.();
   }
   function close() {
@@ -132,11 +204,10 @@ function createLease(api, session, { kind, signal, cleanup, onClose }) {
     end();
     return closing;
   }
-  function abort() {
-    void close();
-  }
   async function release() {
-    if (cleanup && acquired && !session.ended) await runCleanup(api, session, cleanup);
+    if (acquired && !session.ended && (cleanup || resources.hasResources())) {
+      await runCleanup(api, session, { cleanup, releaseResources: resources.releaseResources });
+    }
     leases.delete(kind);
     if (leases.size === 0) await session.detach();
   }
@@ -148,22 +219,25 @@ function createLease(api, session, { kind, signal, cleanup, onClose }) {
     check();
     return explained(api.debugger.sendCommand(sessionId ? { ...target, sessionId } : target, method, params));
   }
-  async function open() {
-    try {
-      await session.ready;
-      check();
-      acquired = true;
-      const hasActiveLease = (kind) => leases.get(kind)?.isActive();
-      return { send, check, close, hasActiveLease };
-    } catch (error) {
-      await close();
-      throw error;
-    }
-  }
+  const open = () => openLease(session, { check, close, acquired: () => { acquired = true; } }, {
+    ...resources.methods, send, check, close, hasActiveLease: (kind) => leases.get(kind)?.isActive(),
+  });
   const lease = { end, open, isActive: () => !closed };
   leases.set(kind, lease);
-  signal?.addEventListener('abort', abort, { once: true });
+  signal?.addEventListener('abort', close, { once: true });
   return lease;
+}
+
+async function openLease(session, { check, close, acquired }, methods) {
+  try {
+    await session.ready;
+    check();
+    acquired();
+    return methods;
+  } catch (error) {
+    await close();
+    throw error;
+  }
 }
 
 /**

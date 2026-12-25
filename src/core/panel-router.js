@@ -1,4 +1,7 @@
+import { runningCounts, stopAgent, stopAgents } from './agent-stop.js';
+import { saveCompanionProfile } from './native-profile.js';
 import { withBrowserDeadline } from './browser-deadline.js';
+import { deferReplyEffect } from './reply-effect.js';
 import { webUrl } from './urls.js';
 
 async function state(
@@ -28,28 +31,6 @@ async function state(
     visualActive: visual?.active() ?? false,
     workflows: workflowState,
   };
-}
-
-function runningCounts({ tasks, workflows, visual }, agents = []) {
-  const counts = workflows.runningCounts?.() ?? { workflows: 0, recordings: 0 };
-  return {
-    tasks: tasks?.runningCount() ?? 0,
-    agents: agents.filter(({ acting }) => acting).length,
-    workflows: counts.workflows,
-    recordings: counts.recordings + Number(Boolean(visual?.active())),
-  };
-}
-
-async function stopAll(_request, context) {
-  const { controller, panel, workflows, visual, tasks, agentChat, native } = context;
-  const agents = controller.stateFor(panel).agents ?? [];
-  const counts = runningCounts(context, agents);
-  for (const { id, acting } of agents) if (acting) native.stopClient(id);
-  agentChat?.stop();
-  tasks?.stop();
-  controller.stop();
-  await Promise.all([workflows.pause(), visual?.stopAll()]);
-  return counts;
 }
 
 async function runPanelCall(id, { calls, signal }, run) {
@@ -130,8 +111,8 @@ const commands = {
   'visual-stop': async ({ recordingId }, { visual, panel }) => {
     await visual?.stopOwned(panel, recordingId);
   },
-  stop: stopAll,
-  'stop-agent': ({ owner }, { native }) => native.stopClient(owner),
+  stop: (_request, context, afterReply) => stopAgents(context, { panel: context.panel, afterReply }),
+  'stop-agent': ({ owner }, context, afterReply) => stopAgent(context, owner, { afterReply }),
   release: async (request, { browser, controller }) => {
     checkActiveTab(await browser.activeTab(request.windowId), request);
     controller.release(request.tabId);
@@ -154,16 +135,18 @@ const commands = {
   disconnect: async (_request, { native }) => {
     await native.setEnabled(false);
   },
-  'companion-profile': async ({ profile }, { native }) => {
-    await native.setProfile(profile);
-  },
+  'companion-profile': ({ profile }, context, afterReply) => saveCompanionProfile(context, profile, { afterReply }),
 };
 
 async function handleRequest(port, request, context) {
+  const effects = [];
+  const afterReply = (effect) => {
+    effects.push(deferReplyEffect(effect, context.timers));
+  };
   try {
     const type = request.type;
     if (typeof type !== 'string' || !Object.hasOwn(commands, type)) throw new Error('Unknown panel request.');
-    const response = commands[type](request, context);
+    const response = commands[type](request, context, afterReply);
     const result = response instanceof Promise ? await response : response;
     if (!context.signal.aborted) port.post({ id: request.id, result });
   } catch (error) {
@@ -173,6 +156,8 @@ async function handleRequest(port, request, context) {
     } catch {
       // A detached panel cannot receive an error reply either.
     }
+  } finally {
+    for (const effect of effects) effect();
   }
 }
 

@@ -267,3 +267,28 @@ test('extension dispatch keeps all browser routing in the MCP session', async ()
   assert.deepEqual((await control.call(owner, 'browser_list_tabs')).tabs, [{ tabId, url: tab.url }]);
   control.stop();
 });
+
+test('controller uses the injected browser schema before any tool runs', async () => {
+  const { capabilityProfile } = await import('../../../../src/protocol/capabilities.js');
+  const control = createController({ browser: {} }, { validateCall: capabilityProfile('firefox').validateCall });
+  control.connect(owner, 'Fixture sidebar');
+  await assert.rejects(
+    control.call(owner, 'browser_upload', {
+      args: { tabId, ref: '00000000-0000-4000-8000-000000000000:1', chooser: false, screenshot: true },
+    }),
+    /"chooser" is unavailable/,
+  );
+  await assert.rejects(
+    control.call(owner, 'browser_dialog', { args: { tabId, action: 'watch' } }),
+    /unavailable in Firefox/,
+  );
+});
+
+test('controller rejects a name without a handler before reaching a page', async () => {
+  const control = createController({ browser: {} }, { validateCall: (_name, args) => args });
+  control.connect(owner, 'Fixture sidebar');
+  await assert.rejects(
+    control.call(owner, 'browser_unregistered', { args: { tabId } }),
+    /No controller handler for "browser_unregistered"/,
+  );
+});

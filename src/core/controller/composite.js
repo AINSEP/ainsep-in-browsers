@@ -71,6 +71,7 @@ function stopsBatch(name, args, result) {
     result.dispatched === 'queued' ||
     result.dispatched === 'unknown' ||
     result.conditionMet === false ||
+    result.complete === false ||
     result.requiresDialog
   );
 }

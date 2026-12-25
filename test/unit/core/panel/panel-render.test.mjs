@@ -116,7 +116,7 @@ test('refresh preserves a focused profile edit', async (t) => {
   assert.equal(controls.document.activeElement, profile);
   renderStatus({ activity: [], nativeStatus: 'Connected', nativeEnabled: true, companionProfile: 'saved' }, controls);
   assert.equal(profile.value, 'typing', 'preserve the focused input');
-  assert.equal($('save-companion-profile').disabled, true, 'disable profile edits while connected');
+  assert.equal($('save-companion-profile').disabled, false, 'allow profile edits while connected');
   assert.equal($('connection-light').dataset.state, 'connected', 'render the connected status');
   assert.equal($('companion-status').getAttribute('aria-label'), 'Companion connected');
   renderStatus({ activity: [], nativeStatus: 'Connecting…', nativeEnabled: true }, controls);

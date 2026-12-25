@@ -170,7 +170,10 @@ test('concurrent sessions with identical filenames receive their own artifact by
   assert.equal((await artifact(owner, { action: 'read', fileId: a.id })).text, 'first bytes');
   assert.equal((await artifact('other', { action: 'read', fileId: b.id })).text, 'second bytes');
   await assert.rejects(artifact(owner, { action: 'read', fileId: b.id }), /is not available in this session/);
-  await assert.rejects(artifact('other', { action: 'read', fileId: a.id }), /is not available in this session/);
+  await assert.rejects(artifact('other', { action: 'read', fileId: a.id }), {
+    message: `Artifact ${a.id} is not available in this session.`,
+    failure: { code: 'ARTIFACT_NOT_FOUND', retryable: false },
+  });
 });
 
 test('artifact reads report unfinished, cancelled, uncertain and failed exports precisely', async (t) => {

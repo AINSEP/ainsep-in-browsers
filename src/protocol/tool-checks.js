@@ -1,0 +1,298 @@
+import { checkActionFields } from './action-fields.js';
+import { parseKeyboardKeys } from './keyboard.js';
+import { BrowserToolError, toolFailures } from './errors.js';
+import { validateProfileAlias } from './targets.js';
+import { minNativeDragDistance } from './limits.js';
+import { keys } from './tool-schemas.js';
+
+const checkSelection = ({ profile }) => validateProfileAlias(profile);
+
+function validateTabWait({ until, query, ref, frameId, url, value }) {
+  if (query || ref || frameId !== undefined || value !== undefined || (url && until !== 'url_changed')) {
+    throw new Error('Tab waits accept only a starting URL for url_changed.');
+  }
+}
+
+function validateMatchWait({ query, ref, frameId, url, value }) {
+  if (!url || query || ref || frameId !== undefined || value !== undefined) {
+    throw new Error('URL match waits require only a destination URL.');
+  }
+}
+
+function validateCommitWait({ query, ref, frameId, value }) {
+  if (query || ref || frameId !== undefined || value !== undefined) {
+    throw new Error('Navigation commit waits accept only a destination URL.');
+  }
+}
+
+function validateDownloadWait({ downloadId, query, ref, frameId, url, value }) {
+  if (downloadId === undefined || query || ref || frameId !== undefined || url || value !== undefined) {
+    throw new Error('Download waits require only the downloadId from browser_download or a click receipt.');
+  }
+}
+
+function validateSelectorWait({ until, query, ref, url, value }) {
+  if (!['visible', 'hidden', 'enabled'].includes(until) || query || ref || url || value !== undefined) {
+    throw new Error('Use a CSS selector for visible, hidden or enabled without another target.');
+  }
+}
+
+function validatePageWait({ until = 'present', query, ref, frameId, url, value }) {
+  if (Boolean(query) === Boolean(ref)) throw new Error('Choose one query or reference.');
+  if (ref && frameId !== undefined) throw new Error('Use frameId only with a text query.');
+  if (query && !['present', 'absent'].includes(until)) throw new Error('Use a reference for element state waits.');
+  if (url || (until === 'value') !== (value !== undefined))
+    throw new Error('Provide a value only for the value state.');
+}
+
+function validateShortcutEdit({ action, name, prompt, recipe }) {
+  if (prompt && recipe) throw new Error('Choose either a prompt or a workflow.');
+  const hasContent = Boolean(prompt || recipe);
+  if (action === 'save' && !hasContent) throw new Error('Provide a name and either a prompt or a workflow.');
+  if (action === 'edit' && !(name || hasContent)) throw new Error('Provide a name or content to edit.');
+  if (recipe) validateRecipeSteps(recipe.steps);
+}
+
+function validateRecipeSteps(steps) {
+  for (const { action: step, role, label, option } of steps) {
+    if (step !== 'navigate' && !(role && label)) throw new Error('Provide a role and label for each workflow action.');
+    if (step === 'select' && !option) throw new Error('Provide the option label for each workflow selection.');
+  }
+}
+
+function requireElementTarget({ ref, selector }) {
+  if (Boolean(ref) === Boolean(selector)) throw new Error('Choose one element ref or CSS selector.');
+}
+
+function requireClickToHold({ holdMs }, gesture = 'click') {
+  if (holdMs && gesture !== 'click') throw new Error('Use holdMs only with a click.');
+}
+
+function validateSearchPattern(pattern) {
+  try {
+    // Compile with the flags the page search uses so an invalid expression fails before any read.
+    new RegExp(pattern, 'iu');
+  } catch {
+    throw new BrowserToolError('Invalid search pattern.', toolFailures.invalidPattern);
+  }
+}
+
+function isCalendarDate(date) {
+  const time = Date.parse(date);
+  // Some engines move a day such as February 30 into the next month.
+  return !Number.isNaN(time) && new Date(time).toISOString().startsWith(date);
+}
+
+function checkRecords({ kind, item, within, columns, start }) {
+  if (kind !== 'records') {
+    if ([item, within, columns, start].some((value) => value !== undefined))
+      throw new Error('Use item, within, columns and start only with records.');
+    return;
+  }
+  if (!item || !columns) throw new Error('Records need an item selector and columns.');
+  if (new Set(columns.map(({ name }) => name)).size !== columns.length)
+    throw new Error('Record column names must be unique.');
+}
+
+function checkCollection({ fields, scroll, timeoutMs }) {
+  if (!scroll) {
+    if (timeoutMs) throw new Error('Use timeoutMs only with scroll.');
+    return;
+  }
+  const [{ kind, start }] = fields;
+  if (fields.length !== 1 || kind !== 'records') throw new Error('Use scroll with one records field.');
+  if (start !== undefined) throw new Error('A scrolled read starts at the top. Its file holds every record.');
+}
+
+const shortcutActions = {
+  list: {},
+  save: { required: ['name'], optional: ['prompt', 'recipe'] },
+  edit: { required: ['shortcutId'], optional: ['name', 'prompt', 'recipe'] },
+  delete: { required: ['shortcutId'] },
+  run: { required: ['shortcutId'], optional: ['tabId', 'values'] },
+};
+
+export const toolChecks = {
+  browser_request_tab(input) {
+    if (input.tabId && input.sessionKey) throw new Error('Provide either tabId or sessionKey.');
+  },
+  select_browser: checkSelection,
+  switch_browser: checkSelection,
+  browser_open(input) {
+    if (Boolean(input.url) === Boolean(input.urls)) throw new Error('Provide either url or urls.');
+    if (input.maxChars && !input.read) throw new Error('Provide maxChars only with read.');
+  },
+  browser_click(input) {
+    requireElementTarget(input);
+    requireClickToHold(input, input.gesture);
+  },
+  browser_type: requireElementTarget,
+  browser_hover: requireElementTarget,
+  browser_find(input) {
+    const modes = [input.query, input.pattern, input.selector].filter((value) => value !== undefined);
+    if (modes.length !== 1) throw new Error('Choose one query, pattern or CSS selector.');
+    if (input.ref && input.selector) throw new Error('Use ref only to scope a query or pattern.');
+    if (input.ref && Object.hasOwn(input, 'frameId')) throw new Error('Choose an element or a frame to search.');
+    if (input.pattern) validateSearchPattern(input.pattern);
+  },
+  browser_read_page(input) {
+    if (input.ref && Object.hasOwn(input, 'frameId')) throw new Error('Choose an element or a frame to read.');
+    if (input.cursor && Object.keys(input).some((key) => key !== 'tabId' && key !== 'cursor')) {
+      throw new Error('Continue a page read with only its cursor.');
+    }
+  },
+  browser_wait(input) {
+    if (Object.hasOwn(input, 'downloadId') && input.until !== 'download_complete') {
+      throw new Error('Provide downloadId only for download_complete.');
+    }
+    if (input.selector) return validateSelectorWait(input);
+    if (input.until === 'navigation_committed') return validateCommitWait(input);
+    if (input.until === 'download_complete') return validateDownloadWait(input);
+    if (input.until === 'url_matches') return validateMatchWait(input);
+    if (input.until === 'url_changed' || input.until === 'network_idle') return validateTabWait(input);
+    return validatePageWait(input);
+  },
+  browser_tab(input) {
+    if ((input.action === 'open') !== Boolean(input.url)) throw new Error('Provide a URL only for the open action.');
+    if ((input.action === 'adopt_popup') !== Object.hasOwn(input, 'popupTabId')) {
+      throw new Error('Provide popupTabId only for the adopt_popup action.');
+    }
+  },
+  browser_dialog(input) {
+    if (Object.hasOwn(input, 'text') && input.action !== 'accept')
+      throw new Error('Prompt text requires the accept action.');
+  },
+  browser_screenshot(input) {
+    const targets = [input.ref, input.selector, input.region].filter(Boolean);
+    if (input.fullPage && targets.length) throw new Error('Full-page capture cannot use a ref or region.');
+    if (targets.length > 1)
+      throw new Error('Choose an element or a viewport region. Provide only one ref, selector or region.');
+  },
+  browser_extract(input) {
+    if (input.ref && Object.hasOwn(input, 'frameId')) throw new Error('Choose an element or a frame for extraction.');
+    if (new Set(input.fields.map(({ name }) => name)).size !== input.fields.length)
+      throw new Error('Extraction field names must be unique.');
+    if (input.fields.some(({ kind, match }) => match && (!match.trim() || kind === 'title'))) {
+      throw new Error('Use a nonempty text match with text, headings, links, a table or records.');
+    }
+    input.fields.forEach(checkRecords);
+    checkCollection(input);
+  },
+  browser_scroll({ ref, direction, pixels }) {
+    if (!direction && (!ref || pixels)) throw new Error('Provide a direction, or only a ref to bring into view.');
+  },
+  browser_press(input) {
+    if (!input.native && (!keys.includes(input.key) || Object.hasOwn(input, 'shift')))
+      throw new Error('This key or modifier requires native input.');
+    if (input.shift && !['Tab', 'Home', 'End', ...keys.filter((key) => key.startsWith('Arrow'))].includes(input.key)) {
+      throw new Error('Shift is available with Tab, arrows, Home and End.');
+    }
+  },
+  browser_upload(input) {
+    if (input.chooser && input.drop) throw new Error('Choose chooser or drop.');
+    if ([input.fileIds, input.paths, input.screenshot].filter(Boolean).length !== 1) {
+      throw new Error('Choose exactly one of fileIds, paths or screenshot.');
+    }
+  },
+  browser_artifact(input) {
+    if (input.action === 'list') {
+      if (Object.keys(input).length !== 1) throw new Error('List artifacts without an ID, format, offset or maxChars.');
+    } else if (!input.fileId) {
+      throw new Error('Read an artifact by its file ID.');
+    }
+  },
+  browser_clipboard(input) {
+    if (input.action === 'read') {
+      if (Object.hasOwn(input, 'text')) throw new Error('Read the clipboard without text.');
+    } else if (!input.text || Object.keys(input).length !== 2) {
+      throw new Error('Write the clipboard with only text.');
+    }
+  },
+  browser_pointer(input) {
+    if ((input.gesture === 'drag') !== Boolean(input.end)) throw new Error('Provide a destination only for a drag.');
+  },
+  browser_keyboard(input) {
+    if (Object.hasOwn(input, 'keys') === Object.hasOwn(input, 'text') || input.keys?.trim() === '') {
+      throw new Error('Provide either keys or text.');
+    }
+    if (Object.hasOwn(input, 'repeat') && !input.keys) throw new Error('Use repeat only with keys.');
+    if (Object.hasOwn(input, 'pacing') && !Object.hasOwn(input, 'text')) throw new Error('Use pacing only with text.');
+    if (input.keys) parseKeyboardKeys(input.keys);
+  },
+  browser_mouse(input) {
+    requireClickToHold(input, input.action);
+    if ((input.action === 'drag') !== Boolean(input.end)) throw new Error('Provide an end point only for a drag.');
+    const scroll = input.action === 'scroll';
+    if (scroll !== Boolean(input.direction) || (!scroll && Object.hasOwn(input, 'pixels'))) {
+      throw new Error('Provide a direction and optional pixels only for a scroll.');
+    }
+    if (input.end && Math.hypot(input.end.x - input.point.x, input.end.y - input.point.y) < minNativeDragDistance) {
+      throw new Error('Choose a drag source and destination at different positions.');
+    }
+  },
+  browser_record(input) {
+    if (input.action === 'start') {
+      if (!input.tabId || input.recordingId) throw new Error('Start a recording with a tab ID.');
+    } else if (!input.recordingId || Object.keys(input).length !== 2) {
+      throw new Error('Stop or export with only the recording ID.');
+    }
+  },
+  browser_shortcuts(input) {
+    checkActionFields(input, shortcutActions);
+    if (['save', 'edit'].includes(input.action)) validateShortcutEdit(input);
+  },
+  browser_history({ action, tabId, direction }) {
+    if (action ? tabId !== undefined || direction !== undefined : tabId === undefined || direction === undefined) {
+      throw new Error('Provide tabId and direction, or use list_tasks by itself.');
+    }
+  },
+  browser_handoff(input) {
+    const task = input.action === 'pause_task' || input.action === 'resume_task';
+    if (task && input.tabId !== undefined) throw new Error('Task actions apply to the whole session. Omit tabId.');
+    const done = input.action === 'done';
+    if (done !== (input.message !== undefined))
+      throw new Error('Provide a message when the task is done, and only then.');
+    if (!task && !done && input.tabId === undefined) throw new Error('Invalid tool arguments.');
+    if (input.action === 'request' ? !input.reason : input.reason || input.instructions) {
+      throw new Error('Provide a reason and optional instructions only when requesting handoff.');
+    }
+  },
+  browser_verify(input) {
+    const text = input.condition.startsWith('text_');
+    if (text ? !input.query || input.ref : !input.ref || input.query || Object.hasOwn(input, 'frameId')) {
+      throw new Error('Use query and optional frameId for text, or an element reference for a control.');
+    }
+    if ((input.condition === 'value') !== Object.hasOwn(input, 'value'))
+      throw new Error('Provide a value only for a value check.');
+  },
+  browser_select(input) {
+    if (['label', 'labels', 'date'].filter((name) => Object.hasOwn(input, name)).length !== 1) {
+      throw new Error('Provide one of label, labels or date.');
+    }
+    if (input.date && !isCalendarDate(input.date)) throw new Error('Provide a date that exists, as YYYY-MM-DD.');
+  },
+  browser_form_fill(input) {
+    if (input.fields.some(({ ref, label }) => Boolean(ref) === Boolean(label))) {
+      throw new Error('Provide either a ref or a label for each field.');
+    }
+  },
+  browser_fill_form(input) {
+    const valueKeys = { text: ['text'], select: ['label', 'labels'], check: ['checked'] };
+    if (
+      new Set(input.fields.map((field) => field.ref)).size !== input.fields.length ||
+      input.fields.some(({ kind, ...field }) => {
+        return Object.keys(field).length !== 2 || !valueKeys[kind].some((key) => Object.hasOwn(field, key));
+      })
+    )
+      throw new Error('Use a different ref for every field and provide the value matching its kind.');
+  },
+  browser_console(input) {
+    if (!Object.hasOwn(input, 'pattern')) return;
+    try {
+      // Compile the pattern with the flag the console filter uses, so invalid patterns fail before any read.
+      new RegExp(input.pattern, 'i');
+    } catch {
+      throw new Error('Invalid pattern.');
+    }
+  },
+};

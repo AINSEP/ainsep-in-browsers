@@ -24,6 +24,7 @@ import { extendedWaits } from './extended-waits.mjs';
 import { pageWideText } from './page-wide-text.mjs';
 
 import { backgroundSidebar } from './background-sidebar.mjs';
+import { nativeTransition } from './native-transition.mjs';
 import { browserSwitch } from './browser-switch.mjs';
 import { blankFrames } from './blank-frames.mjs';
 import { pageMarkdown } from './page-markdown.mjs';
@@ -71,6 +72,7 @@ export const scenarios = [
   recordClip,
   loginHandoff,
   browserSwitch,
+  nativeTransition,
   shortcuts,
   selectors,
   repeatedRecords,

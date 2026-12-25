@@ -309,10 +309,10 @@ test('form fill, ranked find and condition waits validate their typed argument c
   ]) {
     assert.deepEqual(fill(field).fields, [field]);
   }
-  for (const field of [{ value: 'x' }, { ref, label: 'Both', value: 'x' }, { ref, value: Infinity }]) {
+  for (const field of [{ value: 'x' }, { ref, label: 'Both', value: 'x' }]) {
     assert.throws(() => fill(field), /either a ref or a label/);
   }
-  for (const value of [[1], [''], null, { name: 'North' }]) {
+  for (const value of [[1], [''], null, Infinity, { name: 'North' }]) {
     assert.throws(() => fill({ ref, value }), /Invalid fields/);
   }
   const wait = (fields) => validateCall('browser_wait', { tabId, ...fields });

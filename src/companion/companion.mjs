@@ -268,11 +268,23 @@ function receiveNativeReply(message, bridge) {
   }
   if (bridge.now() >= call.deadline) return expireCall(id, bridge);
   if (type === 'checkpoint') return;
+  if (!matchesTransition(call, message)) return;
   retireCall(id, bridge);
+  forwardResult(call, message, bridge);
+}
+
+function matchesTransition(call, { transition, owner }) {
+  return transition === undefined || (transition === true && owner === call.client.owner);
+}
+
+function forwardResult(call, message, bridge) {
+  const { connection, owner } = call.client;
   const errorDetails = readToolFailure(message.errorDetails);
-  response(call.client.connection, fitToolReply({
-    id: call.requestId, result: message.result, error: message.error, errorDetails,
-  }));
+  const reply = fitToolReply({ id: call.requestId, result: message.result, error: message.error, errorDetails });
+  if (message.transition !== true) return response(connection, reply);
+  connection.write(encodeMessage(reply), (error) => {
+    if (!error) bridge.post({ type: 'result-forwarded', id: message.id, owner });
+  });
 }
 
 function receiveNativeMessage(message, { state, clients, bridge, close }) {
@@ -289,7 +301,7 @@ function receiveNativeMessage(message, { state, clients, bridge, close }) {
 
 const sessionClosures = new Map([
   ['session-rejected', 'The browser has too many sessions.'],
-  ['session-stop', 'The user stopped this browser session.'],
+  ['session-stop', 'This browser session was stopped.'],
 ]);
 
 function closeClient(clients, { type, owner }, bridge) {
