@@ -24,12 +24,13 @@ test('integer enums are enforced alongside normal integer validation', () => {
 
 test('property overrides remove required keys and reject hidden keys even in an open object', () => {
   const inner = { type: 'object', properties: { hidden: { type: 'boolean' } }, additionalProperties: true };
-  const schema = body({ inner, hidden: { type: 'boolean' } }, ['hidden']);
+  const schema = body({ inner, hidden: { type: 'boolean' }, kept: { type: 'string' } }, ['hidden']);
   const effective = applySchemaOverrides(schema, {
     hideProperties: ['hidden'],
-    properties: { inner: { hideProperties: ['hidden'] } },
+    properties: { inner: { hideProperties: ['hidden'] }, absent: {} },
   });
   assert.deepEqual(effective.required, []);
+  assert.deepEqual(Object.keys(effective.properties), ['inner', 'kept']);
   assert.deepEqual(schema.required, ['hidden']);
   validateToolArguments({ inner: { other: true } }, effective);
   assert.throws(() => validateToolArguments({ inner: { hidden: false } }, effective), {

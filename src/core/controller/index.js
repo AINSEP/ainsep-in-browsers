@@ -28,6 +28,7 @@ export function createController(ports, options = {}) {
   return bindController({
     ...ports,
     ...settings,
+    validateCall: options.validateCall ?? validateCommonCall,
     artifacts: createArtifacts(settings),
     tabs: new Map(),
     clients: new Map(),
@@ -51,7 +52,6 @@ function controllerSettings({
   onOperation = () => {},
   onInvalidated = () => {},
   onDisconnect = () => {},
-  validateCall = validateCommonCall,
   reviewActions = false,
   reportChanges = true,
   now = Date.now,
@@ -64,7 +64,6 @@ function controllerSettings({
     onOperation,
     onInvalidated,
     onDisconnect,
-    validateCall,
     reviewActions,
     reportChanges,
     now,

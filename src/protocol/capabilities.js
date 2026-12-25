@@ -2,6 +2,7 @@ import { nativeHostName } from './tools.js';
 import { compileToolProfile } from './tool-profiles.js';
 import { toolFailures } from './errors.js';
 
+/** @type {Record<string, import('./tool-profiles.js').ToolProfile & { nativeHostName: string }>} */
 const capabilities = {
   chrome: { nativeHostName },
   firefox: {

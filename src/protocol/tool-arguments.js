@@ -53,9 +53,14 @@ function matchesNumber(value, { minimum = -Infinity, maximum = Infinity, exclusi
   return Number.isFinite(value) && value >= minimum && value <= maximum && value > exclusiveMinimum;
 }
 
-function matches(value, schema, type = schema.type) {
-  if (Array.isArray(type)) return type.some((entry) => matches(value, schema, entry));
+function matches(value, schema) {
   if (schema.enum && !schema.enum.includes(value)) return false;
+  const { type } = schema;
+  if (Array.isArray(type)) return type.some((entry) => matchesType(value, schema, entry));
+  return matchesType(value, schema, type);
+}
+
+function matchesType(value, schema, type) {
   if (type === 'object') return matchesObject(value, schema);
   if (type === 'array') return matchesArray(value, schema);
   if (type === 'integer') return Number.isSafeInteger(value) && matchesNumber(value, schema);

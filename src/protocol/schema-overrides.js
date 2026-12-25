@@ -1,8 +1,16 @@
 import { BrowserToolError, toolFailures } from './errors.js';
 
+/**
+ * @typedef {object} SchemaOverrides
+ * @property {string[]} [hideProperties]
+ * @property {(string | number | boolean)[]} [hideEnum]
+ * @property {Record<string, SchemaOverrides>} [properties]
+ * @property {SchemaOverrides} [items]
+ */
+
 const hiddenProperties = new WeakMap();
 
-export function applySchemaOverrides(schema, overrides) {
+export function applySchemaOverrides(schema, /** @type {SchemaOverrides} */ overrides) {
   const { hideProperties, hideEnum, properties, items } = overrides;
   const effective = { ...schema };
   if (hideEnum) effective.enum = schema.enum.filter((value) => !hideEnum.includes(value));
@@ -13,10 +21,12 @@ export function applySchemaOverrides(schema, overrides) {
 }
 
 function applyPropertyOverrides(schema, overrides) {
-  schema.properties = { ...schema.properties };
-  for (const [key, changes] of Object.entries(overrides)) {
-    schema.properties[key] = applySchemaOverrides(schema.properties[key], changes);
-  }
+  schema.properties = Object.fromEntries(
+    Object.entries(schema.properties).map(([key, property]) => [
+      key,
+      Object.hasOwn(overrides, key) ? applySchemaOverrides(property, overrides[key]) : property,
+    ]),
+  );
 }
 
 function hideSchemaProperties(schema, names) {
