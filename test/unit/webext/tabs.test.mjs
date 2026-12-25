@@ -381,7 +381,7 @@ test('after a restart, the user’s own group with the same title and color is l
 });
 
 test('records follow a member’s navigation and never keep a private address', async () => {
-  const { actions, add, records } = fixture();
+  const { actions, add, records, tabs } = fixture();
   const tab = add(1, 0);
   const hidden = add(2, 0, { windowId: 3, incognito: true });
   await actions.groupTab(tab, 'one');
@@ -390,6 +390,24 @@ test('records follow a member’s navigation and never keep a private address', 
   await actions.followTabAddress(99);
   await actions.followTabAddress(tab.id);
   assert.deepEqual(records().map(({ urls }) => urls), [['https://fixture.test/next'], [null]]);
+  // A member that closed has no address left to record.
+  tabs.delete(hidden.id);
+  await actions.followTabAddress(hidden.id);
+  assert.deepEqual(records().map(({ urls }) => urls)[1], [null]);
+});
+
+test('after a restart, a still loading tab counts by its pending address, and a record without one by nothing', async () => {
+  const { actions, groups, add, record, records } = fixture();
+  groups.set(900, { title: 'Loading', color: 'yellow' });
+  groups.set(901, { title: 'Older', color: 'yellow' });
+  const loading = add(1, 0, { groupId: 900, url: '', pendingUrl: 'https://fixture.test/slow' });
+  const older = add(2, 1, { groupId: 901 });
+  record({ groupId: 50, windowId: 9 }, 'Loading', { color: 'yellow', urls: [loading.pendingUrl] });
+  record({ groupId: 51, windowId: 9 }, 'Older', { color: 'yellow' });
+  delete records()[1].urls;
+  await actions.clearOrphanedTabGroups();
+  assert.equal(loading.groupId, -1);
+  assert.equal(older.groupId, 901);
 });
 
 test('without session storage only recorded ids are cleared', async () => {
