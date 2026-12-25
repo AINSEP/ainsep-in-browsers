@@ -2,6 +2,8 @@
 
 The English catalogue lives in `src/core/locales/en.json`. Keep named placeholders in braces. You can reorder placeholders, and each plural form uses the same placeholders. The runtime formats numeric values and selects the plural form from `count`. Names, URLs, page labels, and messages arrive as values from the agent, browser, or user.
 
+To add a language, add `src/core/locales/<tag>.json` with every English key and one entry in `sidebarLanguages` in `src/core/sidebar-language.js`. When you add, change or remove an English key, make the same change in every catalogue. The unit tests fail when keys or placeholders differ. Button names quoted inside sentences must match the translated button labels. Use the English text temporarily for new or changed meanings until translations are supplied. Keep each translation when only its key changes.
+
 | Keys                                                                                               | Context                                                                                                                                   |
 | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `ainsep`, `ainsepHome`, `ainsepInBrowsers`                                                         | AINSEP is the product name. Home returns to the last Agents or Chat tab.                                                                  |
@@ -24,4 +26,4 @@ The English catalogue lives in `src/core/locales/en.json`. Keep named placeholde
 | `recordingActions`, `workflowActions`, `workflowReplayField`                                       | Action counts and text labels for steps recorded and replayed by workflows.                                                               |
 | `pageChecks`, `savedChecks`, `textToLookFor`, `phraseNotFound`, `scheduledWorkflowReady`           | Page checks search for phrases. Saved checks are counted beside their section title. A scheduled workflow is ready for the user to start. |
 | `stopSummary`, `stopTasks`, `stopAgents`, `stopWorkflows`, `stopRecordings`                        | `items` is a localized list of these work counts, such as “2 agents and 1 workflow.”                                                      |
-| `visualRecordingLocal`, `visualReadyToDownload`, `visualNoFrames`                                  | Status messages in the Chrome clip recorder. `count` is a duration in minutes.                                                            |
+| `recordAnotherClip`, `visualRecordingLocal`, `visualReadyToDownload`, `visualNoFrames`             | Status messages in the Chrome clip recorder. `count` is a duration in minutes.                                                            |
