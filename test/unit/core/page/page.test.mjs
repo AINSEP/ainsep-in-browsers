@@ -66,6 +66,18 @@ function domPage(t, markup) {
   return { document, run, snapshot, get, closedRoots };
 }
 
+test('selector verification prefers document matches and falls back to a closed root', (t) => {
+  const { get, run, closedRoots } = domPage(t, '<div id="host"></div><button class="save">Document save</button>');
+  const host = get('host');
+  const root = host.attachShadow({ mode: 'closed' });
+  root.innerHTML = '<button class="save">Shadow save</button>';
+  closedRoots.set(host, root);
+  const options = { selector: '.save', condition: 'visible', matchRef: 'verify:1' };
+  assert.equal(run('verify-selector', options).label, 'Document save');
+  host.nextElementSibling.remove();
+  assert.equal(run('verify-selector', options).label, 'Shadow save');
+});
+
 test('selector waits observe visibility and enabled state and reference a matched control', (t) => {
   const { run, get } = domPage(
     t,
@@ -1453,7 +1465,10 @@ test('closed-root CSS and text reads follow slots, deduplicate matches and withh
     picks.matches.map(({ label }) => label),
     ['Slotted choice', 'Nested choice'],
   );
-  assert.match(run('verify-selector', { selector: '.pick', condition: 'visible' }).error, /multiple/);
+  assert.equal(
+    run('verify-selector', { selector: '.pick', condition: 'visible', matchRef: 'pick:2' }).label,
+    'Slotted choice',
+  );
   const { elements, text } = snapshot();
   assert.equal(elements.filter(({ label }) => label === 'Slotted choice').length, 1);
   const ref = elements.find(({ label }) => label === 'Nested choice').ref;
@@ -1808,14 +1823,23 @@ test('plain reads use rendered browser text until composed or sensitive content 
   assert.equal(run('read-text').text, 'Current\nShadow');
 });
 
-test('declining preferences cannot save while an unknown or disabled optional switch is on', (t) => {
-  const { get, run } = domPage(
+test('composed page text separates table cells with tabs and table rows with newlines', (t) => {
+  const { get, run, closedRoots } = domPage(t, '<main><div id="host"></div></main>');
+  const host = get('host');
+  const root = host.attachShadow({ mode: 'closed' });
+  root.innerHTML = '<table><tr><th>City</th><th>Score</th></tr><tr><td>Oslo</td><td>12</td></tr></table>';
+  closedRoots.set(host, root);
+  assert.equal(run('read-text').text, 'City\tScore\nOslo\t12');
+});
+
+test('declining preferences uses a styled checkbox label and allows Save with locked options listed', (t) => {
+  const { document, get, run } = domPage(
     t,
     `<section role="dialog" data-consent>
     <label>Analytics <input type="checkbox"></label>
-    <label>Social media <input type="checkbox" checked id="social"></label>
+    <label id="switch">Social media <input type="checkbox" checked id="social"></label>
     <label>Strictly necessary cookies <input type="checkbox" checked></label>
-    <button>Save preferences</button></section>`,
+    <button id="save">Save preferences</button></section>`,
   );
   const scan = () =>
     run('dismiss-scan', {
@@ -1826,13 +1850,25 @@ test('declining preferences cannot save while an unknown or disabled optional sw
       matchRef: 'pref:1',
       overlayRef: 'pref:2',
     });
-  assert.equal(scan().control.label, 'Social media');
+  const checkbox = get('social');
+  checkbox.getClientRects = () => [];
+  const { control } = scan();
+  assert.equal(control.label, 'Social media');
   assert.deepEqual(scan().leftOn, ['Social media']);
-  get('social').disabled = true;
-  assert.equal(scan().control, undefined);
-  assert.deepEqual(scan().leftOn, ['Social media']);
-  get('social').checked = false;
-  assert.equal(scan().control.type, 'save');
+  document.elementFromPoint = () => get('switch');
+  assert.equal(actionsFor(run, control.ref)('click').dispatched, true);
+  assert.equal(checkbox.checked, false);
+  checkbox.checked = true;
+  checkbox.disabled = true;
+  const locked = scan();
+  assert.equal(locked.control.type, 'save');
+  assert.deepEqual(locked.leftOn, ['Social media']);
+  document.elementFromPoint = () => get('save');
+  const receipt = actionsFor(run, locked.control.ref)('click', {
+    consentSave: { overlay: locked.overlay, phrases: dismissPhrases },
+  });
+  assert.equal(receipt.dispatched, true);
+  assert.deepEqual(receipt.leftOn, ['Social media']);
 });
 
 test('Enter rejects mutations after verified append and rich-editor input', async (t) => {
@@ -1859,8 +1895,14 @@ test('Enter rejects mutations after verified append and rich-editor input', asyn
     const type = actionsFor(run, ref);
     assert.equal((await type('type', { text: 'typed', enterToken, ...options })).verified, true);
     assert.equal(run('typed-enter-check', { ref, enterToken }).native, true);
-    if (element === editor) element.innerHTML = '<b>typed</b>';
-    else element.value += 'changed';
+    if (element === editor) {
+      element.innerHTML = '<b>typed</b>';
+      assert.equal(run('typed-enter-check', { ref, enterToken }).native, true);
+      // An editor can add a trailing line break and a zero-width caret holder.
+      Object.defineProperty(element, 'innerText', { value: 'typed\n\u200B', configurable: true });
+      assert.equal(run('typed-enter-check', { ref, enterToken }).native, true);
+      Object.defineProperty(element, 'innerText', { value: 'a different visible value' });
+    } else element.value += 'changed';
     assert.match(run('typed-enter-page', { ref, enterToken }).error, /typed value changed/u);
     assert.deepEqual(run('typed-enter-clear', { enterToken: 'another-call' }), { cleared: true });
     assert.equal(globalThis.__ainsepTypedValue.token, enterToken);

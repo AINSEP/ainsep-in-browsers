@@ -78,24 +78,91 @@ export const mouseButtons = {
 
 export const stopHeldPointer = {
   id: 'stop-held-pointer',
-  title: 'Stop a Chrome press with pointer capture without clicking the button',
+  title: 'Stop Chrome pointer capture, an active drag, and a cross-origin press',
   browsers: ['chrome'],
   dpr: [1],
-  async run({ mcp, openFixture, panel, waitFor }) {
-    const { tabId, page } = await openFixture('/mouse-buttons');
-    await mcp.call('browser_tab', { tabId, action: 'focus' });
-    await page.evaluate(`(() => {
+  async run(session) {
+    await stopCapturedPress(session);
+    await stopActiveDrag(session);
+    await stopFramePress(session);
+  },
+};
+
+async function stopCapturedPress({ mcp, openFixture, panel, waitFor }) {
+  const { tabId, page } = await openFixture('/mouse-buttons');
+  await mcp.call('browser_tab', { tabId, action: 'focus' });
+  await page.evaluate(`(() => {
       const target = document.getElementById('pick');
       target.onpointerdown = event => target.setPointerCapture(event.pointerId);
     })()`);
-    const point = await pointAt(page, 'pick');
-    const pressed = await mcp.call('browser_mouse', { tabId, action: 'press', point });
-    assert.equal(pressed.held, true);
-    await panelRequest(panel.evaluate, 'stop');
-    await waitFor(
-      async () => (await events(page)).some(({ name }) => name === 'pointerup'),
-      'the cancelled press to clear',
+  const point = await pointAt(page, 'pick');
+  const pressed = await mcp.call('browser_mouse', { tabId, action: 'press', point });
+  assert.equal(pressed.held, true);
+  await panelRequest(panel.evaluate, 'stop');
+  await waitFor(
+    async () => (await events(page)).some(({ name }) => name === 'pointerup'),
+    'the cancelled press to clear',
+  );
+  assert.equal((await events(page)).filter(({ name }) => name === 'click').length, 0);
+}
+
+async function stopActiveDrag({ mcp, openFixture, panel, waitFor }) {
+  const { tabId, page } = await openFixture('/mouse-buttons');
+  await mcp.call('browser_tab', { tabId, action: 'focus' });
+  await page.evaluate(`(() => {
+    globalThis.dragEvents = [];
+    const source = document.getElementById('drag');
+    source.draggable = true;
+    source.ondragstart = event => {
+      dragEvents.push('start');
+      event.dataTransfer.setData('text/plain', 'fixture drag');
+    };
+    source.ondragend = () => dragEvents.push('end');
+    const target = document.createElement('div');
+    target.id = 'drop-zone';
+    target.textContent = 'Drop zone';
+    target.style.cssText = 'position:fixed; left:380px; top:80px; width:100px; height:100px';
+    target.ondragover = event => event.preventDefault();
+    target.ondrop = () => dragEvents.push('drop');
+    document.body.append(target);
+  })()`);
+  const pressed = await mcp.call('browser_mouse', { tabId, action: 'press', point: await pointAt(page, 'drag') });
+  assert.equal(pressed.held, true);
+  await mcp.call('browser_mouse', { tabId, action: 'move', point: await pointAt(page, 'drop-zone') });
+  await waitFor(() => page.evaluate("dragEvents.includes('start')"), 'the native drag to start');
+  await panelRequest(panel.evaluate, 'stop');
+  await waitFor(() => page.evaluate("dragEvents.includes('end')"), 'the native drag to end');
+  assert.deepEqual(await page.evaluate('dragEvents'), ['start', 'end']);
+}
+
+async function stopFramePress({ mcp, openFixture, panel, waitFor, fixture }) {
+  const { tabId, page } = await openFixture('/mouse-buttons');
+  await mcp.call('browser_tab', { tabId, action: 'focus' });
+  await page.evaluate(`(() => new Promise(resolve => {
+    const frame = document.createElement('iframe');
+    frame.id = 'pointer-frame';
+    frame.style.cssText = 'display:block; border:0';
+    globalThis.pointerReports = [];
+    addEventListener('message', event => {
+      if (event.source === frame.contentWindow && event.data.pointerReport) pointerReports.push(event.data);
+    });
+    frame.onload = () => resolve(true);
+    frame.src = ${JSON.stringify(fixture.otherUrl('/stop-pointer-frame'))};
+    document.body.append(frame);
+  }))()`);
+  const point = await pointAt(page, 'pointer-frame');
+  const pressed = await mcp.call('browser_mouse', { tabId, action: 'press', point });
+  assert.equal(pressed.held, true);
+  const next = { x: point.x + 5, y: point.y + 5 };
+  await mcp.call('browser_mouse', { tabId, action: 'move', point: next });
+  await waitFor(() => page.evaluate("pointerReports.some(event => event.pointerReport === 'down')"), 'the frame press');
+  await panelRequest(panel.evaluate, 'stop');
+  // The outside release can bypass the frame. Its next idle movement should report lost capture and no held buttons.
+  await waitFor(async () => {
+    await page.command('Input.dispatchMouseEvent', { type: 'mouseMoved', ...next, button: 'none', buttons: 0 });
+    return page.evaluate(
+      "['lost', 'move'].every(type => pointerReports.some(event => event.pointerReport === type && event.buttons === 0))",
     );
-    assert.equal((await events(page)).filter(({ name }) => name === 'click').length, 0);
-  },
-};
+  }, 'the frame to lose pointer capture with the button cleared');
+  assert.equal(await page.evaluate("pointerReports.some(event => event.pointerReport === 'click')"), false);
+}

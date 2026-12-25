@@ -2,12 +2,16 @@ import { withReadDeadline } from '../browser-deadline.js';
 import { attributeStartedDownload } from '../started-download.js';
 import { requireSharedTab } from './sessions.js';
 
+// Keep enough recent receipts for delayed batches without retaining every click in a long-lived share.
+const retainedWatches = 64;
+
 export function createDownloadObservation({ files, tabs, now, newId }, { tabId, origin, destination }) {
   if (!files.findStartedDownloads || !files.onStartedDownload) return undefined;
   const { downloadWatches } = tabs.get(tabId);
   const id = newId();
   const observation = {
     id,
+    tabId,
     startedAt: now(),
     origin,
     destination,
@@ -15,6 +19,7 @@ export function createDownloadObservation({ files, tabs, now, newId }, { tabId, 
     discard: () => downloadWatches.delete(id),
   };
   downloadWatches.set(observation.id, observation);
+  if (downloadWatches.size > retainedWatches) downloadWatches.delete(downloadWatches.keys().next().value);
   return observation;
 }
 
