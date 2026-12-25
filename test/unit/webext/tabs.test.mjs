@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createTabActions } from '../../../src/webext/tabs.js';
 
-function fixture() {
+function fixture({ withStorage = true } = {}) {
   const calls = [];
   const groups = new Map();
   const tabs = new Map();
@@ -10,10 +10,10 @@ function fixture() {
   const recordKey = 'ainsep-agent-tab-groups';
   let records = [];
   const actions = createTabActions({
-    storage: { session: {
+    ...(withStorage && { storage: { session: {
       async get(key) { await state.onGroupQuery?.(); return key === recordKey ? { [recordKey]: records } : {}; },
       async set(entries) { if (state.failStorage) throw new Error('Storage unavailable'); records = structuredClone(entries[recordKey]); },
-    } },
+    } } }),
     tabs: {
       async create(args) { calls.push(['createTab', args]); return { id: 7 }; },
       async update(tabId, change) { calls.push(['updateTab', tabId, change]); return { id: tabId, windowId: state.windowId }; },
@@ -32,6 +32,7 @@ function fixture() {
       },
       async ungroup(ids) {
         calls.push(['ungroup', ids]);
+        if (state.failUngroup) throw new Error('Unable to ungroup fixture tab');
         const groupIds = ids.map((id) => tabs.get(id).groupId);
         for (const id of ids) tabs.get(id).groupId = -1;
         for (const groupId of groupIds) {
@@ -309,6 +310,19 @@ test('a failed group style is rolled back and storage rejection leaves live grou
   assert.equal(await actions.groupTab(tab, 'one'), true);
   await actions.ungroupTab(tab.id);
   assert.equal(tab.groupId, -1);
+});
+
+test('grouping remains usable without session storage and tolerates a refused rollback', async () => {
+  const { actions, add, state } = fixture({ withStorage: false });
+  const first = add(1, 0);
+  const second = add(2, 1);
+  await actions.clearOrphanedTabGroups();
+  assert.equal(await actions.groupTab(first, 'one'), true);
+  assert.equal(await actions.renameAgentGroups('one', 'Report').then(({ updatedGroups }) => updatedGroups), 1);
+  await actions.ungroupTab(first.id);
+  state.onGroupUpdate = () => { throw new Error('Style refused'); };
+  state.failUngroup = true;
+  assert.equal(await actions.groupTab(second, 'two'), false);
 });
 
 function windowFixture(windows, tabs = []) {

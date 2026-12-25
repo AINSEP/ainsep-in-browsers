@@ -1099,7 +1099,7 @@ export function operateOnDocument(operation) {
     const element = closestComposed(target, treeActionable) ?? target;
     const info = description(element);
     if (info.sensitive || info.credentialForm || !visible(element)) return {};
-    const text = clean(info.label || readLabel(element, { read: true }), treeStubLimit);
+    const text = clean(labelTextParts(element, { limit: treeStubLimit, read: true }), treeStubLimit);
     const role = treeRole(element);
     return { text: text || role, element: { role, label: text }, refs: currentElementRefs(element, info) };
   }

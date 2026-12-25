@@ -52,6 +52,7 @@ export function createFirefoxPorts(api, options = {}) {
     capabilities: capabilityProfile('firefox'),
     ui: {
       ...shared.ui,
+      openSidebar: () => api.sidebarAction.open().catch(() => {}),
       installActionBehavior() {
         api.action.onClicked.addListener(() => {
           void api.sidebarAction.open().catch(() => {});

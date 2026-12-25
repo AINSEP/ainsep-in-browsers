@@ -318,6 +318,16 @@ test('reacts to storage.watch updates for ainsepSidebarTab without interrupting 
   await settle();
   assert.equal(ui.node('pane-chat').hidden, false, 'A duplicate tab change is ignored');
 
+  preference = 'agents';
+  notify({ ainsepSidebarTab: { newValue: 'agents' } });
+  await settle();
+  assert.equal(ui.document.activeElement, ui.node('agents-heading'), 'Focus moves from the previously selected tab');
+  ui.node('companion-status').focus();
+  preference = 'chat';
+  notify({ ainsepSidebarTab: { newValue: 'chat' } });
+  await settle();
+  assert.equal(ui.document.activeElement, ui.node('companion-status'), 'Focus outside the previous view stays put');
+
   ui.click('settings-tab');
   assert.equal(ui.node('pane-settings').hidden, false);
   preference = 'agents';
@@ -374,6 +384,18 @@ test('the Agents card sends selection and opens the picker without changing view
   assert.deepEqual(ui.commands().at(-1), { type: 'pick-element', owner: agent.id });
   assert.equal(ui.node('notice-message').textContent, 'Click an element on the page. Press Escape to cancel.');
   assert.equal(ui.node('pane-chat').hidden, true);
+  ui.env.respond = (request) =>
+    request.type === 'pick-element'
+      ? { result: null }
+      : request.type === 'send-selection'
+        ? { error: 'pageSendNoSelection' }
+        : ui.defaultReply(request);
+  ui.document.querySelector('[data-agent-send="pick-element"]').click();
+  await settle();
+  assert.equal(ui.node('notice').hidden, true);
+  selection.click();
+  await settle();
+  assert.equal(ui.node('notice-message').textContent, 'Select readable text on the page first.');
   await ui.refresh({ ...ui.env.state, pageSendNotice: 'pageSendNoAgent' });
   assert.equal(ui.node('notice-message').textContent, 'Connect an agent before sending page content.');
 });

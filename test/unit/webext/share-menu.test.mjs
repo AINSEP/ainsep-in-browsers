@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createShareMenu } from '../../../src/webext/share-menu.js';
+import english from '../../../src/core/locales/en.json' with { type: 'json' };
 
 const tab = { id: 3 };
 const shareId = 'ainsep-send-to-agent';
@@ -24,6 +25,7 @@ test('browser menus escape native formatting and send only the selected recipien
   await menu.update([]);
   const [click] = addListener.mock.calls[0].arguments;
   click({ menuItemId: 'unrelated' }, tab);
+  click({ menuItemId: 8 }, tab);
   click({ menuItemId: shareId });
   assert.equal(received.mock.callCount(), 0);
   click({ menuItemId: shareId, pageUrl: 'https://fixture.test/' }, tab);
@@ -94,4 +96,21 @@ test('menus tolerate missing vendor APIs and retry a refused rebuild', async (t)
   await menu.update([first]);
   await menu.update([first]);
   assert.equal(removeAll.mock.callCount(), 2);
+});
+
+test('a menu language change reads localized titles from the package', async (t) => {
+  const request = t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(english)));
+  const create = t.mock.fn();
+  const menu = createShareMenu(
+    { runtime: {}, contextMenus: { create, removeAll: async () => {} } },
+    {
+      get: async () => ({ ainsepLanguage: 'en' }),
+    },
+  );
+  await menu.update([first]);
+  assert.equal(request.mock.callCount(), 1);
+  assert.deepEqual(
+    create.mock.calls.map(({ arguments: [entry] }) => entry.title),
+    ['Send to agent', 'Send page picture to agent'],
+  );
 });

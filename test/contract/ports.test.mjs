@@ -62,7 +62,7 @@ const required = {
   permissions: ['request'],
   notifications: ['allowed', 'show', 'clear'],
   shareMenu: ['update', 'attach'],
-  ui: ['currentWindow', 'installActionBehavior', 'setBadge'],
+  ui: ['currentWindow', 'installActionBehavior', 'openSidebar', 'setBadge'],
   events: [
     'onPanelConnect',
     'onStartup',
@@ -133,6 +133,35 @@ test('Chrome uses its favicon service and Firefox uses its tab image without iss
   assert.equal(firefox.tabIcon(), undefined);
   assert.equal(firefox.tabIcon({}), undefined);
   assert.equal(firefox.tabIcon({ favIconUrl: 'https://fixture.test/favicon.ico' }), undefined);
+});
+
+test('a context-menu gesture can show the sidebar and tolerate a browser refusal', async (t) => {
+  const { api: chromeApi } = fakeApi('chrome');
+  const { api: firefoxApi } = fakeApi('firefox');
+  const open = t.mock.fn(async () => {
+    throw new Error('Window closed');
+  });
+  chromeApi.sidePanel.open = open;
+  firefoxApi.sidebarAction.open = open;
+  await createChromePorts(chromeApi).ui.openSidebar(17);
+  await createFirefoxPorts(firefoxApi).ui.openSidebar(17);
+  assert.deepEqual(
+    open.mock.calls.map(({ arguments: args }) => args),
+    [[{ windowId: 17 }], []],
+  );
+});
+
+test('both picture ports return PNG data from the active tab in the requested window', async (t) => {
+  for (const [name, ports] of [
+    ['chrome', createChromePorts],
+    ['firefox', createFirefoxPorts],
+  ]) {
+    const { api } = fakeApi(name);
+    const capture = t.mock.fn(async () => 'data:image/png;base64,AQID');
+    api.tabs.captureVisibleTab = capture;
+    assert.deepEqual(await ports(api).browser.captureVisiblePicture(17), { mimeType: 'image/png', data: 'AQID' });
+    assert.deepEqual(capture.mock.calls[0].arguments, [17, { format: 'png' }]);
+  }
 });
 
 test('both browser profiles publish the same stable tool error codes and retry guidance', () => {

@@ -498,3 +498,37 @@ test('background reports rejected recording cleanup and continues releasing disc
     'Tab cleanup failed',
   ]);
 });
+
+test('browser-menu delivery reports success, missing agents and a refused protected capture in its window', async (t) => {
+  const { ports, emitters, port, request, tab } = backgroundPorts(t);
+  const intake = eventSource();
+  const outgoing = t.mock.fn();
+  const attach = t.mock.fn();
+  ports.ui.openSidebar = t.mock.fn(async () => {});
+  ports.shareMenu = { attach, update: async () => {} };
+  ports.nativeChannel = {
+    connect: () => ({ post: outgoing, disconnect() {}, onMessage: intake.addListener, onClose() {} }),
+  };
+  ports.browser.runInFrames = async (_id, [target]) => [{ documentId: target.documentId, result: { text: 'Selection' } }];
+  ports.browser.captureVisiblePicture = async () => { throw new Error('Browser denied capture'); };
+  tab.windowId = 3;
+  startBackground(ports);
+  await emitters.PanelConnect.emit(port);
+  const [menu] = attach.mock.calls[0].arguments;
+  await menu({ tab, mode: 'selection' });
+  assert.deepEqual(ports.ui.openSidebar.mock.calls[0].arguments, [3]);
+  const notice = async () => (await request('state', { windowId: 3 })).result.pageSendNotice;
+  assert.equal(await notice(), 'pageSendNoAgent');
+  await request('connect');
+  await intake.emit({ type: 'hello', version: bridgeVersion });
+  await intake.emit({ type: 'session-start', owner: 'fixture', label: 'Agent' });
+  await menu({ tab, owner: 'agent:fixture', mode: 'selection' });
+  assert.equal(await notice(), 'pageSendComplete');
+  await intake.emit({ type: 'call', owner: 'fixture', id: 'shared', name: 'browser_chat_inbox', args: { waitMs: 0 } });
+  await setImmediate();
+  const reply = outgoing.mock.calls.map(({ arguments: [message] }) => message).find(({ id }) => id === 'shared');
+  assert.equal(reply.result.messages[0].text, 'Selection');
+  tab.url = 'chrome://settings/';
+  await menu({ tab, owner: 'agent:fixture', mode: 'picture' });
+  assert.equal(await notice(), 'pagePictureUnavailable');
+});

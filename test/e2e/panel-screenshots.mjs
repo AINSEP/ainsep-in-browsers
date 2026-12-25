@@ -318,7 +318,7 @@ function demoWorkflows(origin, name) {
     path: '/weekend',
     phrase: 'Tickets available',
     minutes: 1440,
-    outcome: { status: 'Phrase found.' },
+    outcome: { matched: true, copy: { key: 'phraseFound' } },
   };
   const recipe = {
     id: 'recipe',
@@ -327,6 +327,7 @@ function demoWorkflows(origin, name) {
     origin,
     path: '/weekend',
     steps: [{ action: 'type', label: 'Cinema location' }],
+    outcome: { copy: { key: 'workflowCompletedSteps', values: { count: 1 } } },
   };
   return {
     items: name === 'workflow-replay' || name === 'workflow-recipe' ? [recipe] : [pageCheck],

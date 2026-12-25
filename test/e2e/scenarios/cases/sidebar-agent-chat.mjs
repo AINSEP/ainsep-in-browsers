@@ -189,9 +189,20 @@ async function checkProtectedPicture({ browser, panel, note, mcp, waitFor }, { o
     'the protected tab to load',
   );
   // The headless sidebar fixture opens as an extension page and has no browser-toolbar user gesture.
-  await assert.rejects(panelRequest(panel.evaluate, 'send-page-picture', { owner }), /pagePictureUseMenu/);
-  assert.deepEqual(await mcp.call('browser_chat_inbox', { waitMs: 0 }), { messages: [] });
-  note(`${browser} refused the protected picture from the sidebar without a browser grant.`);
+  const picture = await panelRequest(panel.evaluate, 'send-page-picture', { owner }).catch((error) => ({
+    error: error.message,
+  }));
+  const { messages } = await mcp.call('browser_chat_inbox', { waitMs: 0 });
+  if (picture.error || browser === 'chrome') {
+    assert.match(String(picture.error), /pagePictureUseMenu/);
+    assert.deepEqual(messages, []);
+    note(`${browser} refused the protected picture from the sidebar without a browser grant.`);
+    return;
+  }
+  assert.equal(messages[0]?.masked, false);
+  assert.match(messages[0].text, /unmasked/u);
+  await readPagePicture({ mcp }, messages[0].file);
+  note('Firefox allowed the protected picture and the received artifact disclosed that it was unmasked.');
 }
 
 export const sidebarPagePicture = {

@@ -80,6 +80,7 @@ export function createChromePorts(api, options = {}) {
     capabilities: capabilityProfile('chrome'),
     ui: {
       ...ui,
+      openSidebar: (windowId) => api.sidePanel.open({ windowId }).catch(() => {}),
       installActionBehavior: () => api.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {}),
     },
     events: {

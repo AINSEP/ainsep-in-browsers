@@ -152,11 +152,14 @@ export function startBackground(ports, options = {}) {
   void native.restore();
 }
 
-function bindPageSharing({ pageSharing, shareMenu }) {
+function bindPageSharing({ pageSharing, shareMenu, ui }) {
   shareMenu?.attach(async (request) => {
     const { windowId } = request.tab;
+    // Open the sidebar during the menu's user gesture so a disconnected user can see the notice.
+    if (!request.owner) void ui.openSidebar?.(windowId);
     try {
-      if (await pageSharing.send(request)) pageSharing.notice(windowId, 'pageSendComplete');
+      await pageSharing.send(request);
+      pageSharing.notice(windowId, 'pageSendComplete');
     } catch (error) {
       const key = error.message === 'pagePictureUseMenu' ? 'pagePictureUnavailable' : error.message;
       pageSharing.notice(windowId, key);

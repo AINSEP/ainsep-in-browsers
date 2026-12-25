@@ -64,6 +64,19 @@ test('ending a session or stopping removes Follow and its last tab', async (t) =
   assert.equal(controller.stateFor(agent).agents[0].following, false);
 });
 
+test('page messages use refs only for the intended session and exact current document', async (t) => {
+  const env = await controllerFixture(t);
+  const { controller, root } = env;
+  await grantToAgent(env);
+  await callAgent(controller, 'browser_snapshot');
+  const input = { tabId, documentId: root.documentId, refs: ['unknown', ref] };
+  assert.equal(controller.shareReference(agent, input), ref);
+  assert.equal(controller.shareReference('agent:other', input), undefined);
+  assert.equal(controller.shareReference(agent, { ...input, documentId: 'former' }), undefined);
+  controller.release(tabId);
+  assert.equal(controller.shareReference(agent, input), undefined);
+});
+
 test('equal labels get independent session names and a recovered session retains its custom name', async (t) => {
   const groupTab = t.mock.fn(async () => true);
   const renameAgentGroups = t.mock.fn(async () => ({ groupingAvailable: true, updatedGroups: 0 }));

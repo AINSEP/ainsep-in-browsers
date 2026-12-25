@@ -85,6 +85,26 @@ test('sidebar reads the focused selection, and the menu identifies its exact fra
   assert.equal(service.takeNotice(2), undefined);
 });
 
+test('an accessible blank frame keeps its ID and text without reporting a web URL', async (t) => {
+  const { state, service, sendPage } = fixture(t);
+  const blank = { ...child, frameId: 2, documentId: 'blank', url: 'about:blank' };
+  const inaccessible = { ...child, frameId: 3, documentId: 'opaque', url: 'data:text/html,private' };
+  state.frames = [main, child, blank, inaccessible];
+  state.results = [
+    { documentId: 'main', result: { text: 'Older selection', childFocused: true } },
+    { documentId: 'blank', result: { text: 'User selection' } },
+  ];
+  await service.send({ owner, mode: 'selection', windowId: 2 });
+  assert.deepEqual(sendPage.mock.calls[0].arguments[1], {
+    kind: 'selection',
+    frameId: 2,
+    url: null,
+    text: 'User selection',
+    tabId: 7,
+    windowId: 2,
+  });
+});
+
 test('pick stops other documents, sends current refs, and discards changes and cancellation', async (t) => {
   const { state, service, sendPage, runInPage } = fixture(t);
   const send = (signal) => service.send({ owner, mode: 'pick', tab, signal });
@@ -146,11 +166,18 @@ test('unavailable pages, no eligible selection, and disconnected agents produce 
   state.tab = tab;
   state.frames = [child];
   await assert.rejects(send(), /pageSendUnavailable/);
+  state.frames = undefined;
+  await assert.rejects(send(), /pageSendUnavailable/);
   state.frames = [main];
   const gone = send({ mode: 'pick' });
   await setImmediate();
   state.pending.get('main').resolve({ closed: true });
   await assert.rejects(gone, /pageSendUnavailable/);
+  const disappeared = send({ mode: 'pick' });
+  await setImmediate();
+  state.frames = undefined;
+  state.pending.get('main').resolve({ text: 'Late result' });
+  await assert.rejects(disappeared, /pageSendUnavailable/);
   state.connected = false;
   await assert.rejects(send(), /pageSendNoAgent/);
   assert.equal(sendPage.mock.callCount(), 0);
@@ -182,9 +209,11 @@ test('pictures are addressed to the chosen agent and discard captures interrupte
   assert.equal(message.masked, false);
   assert.equal(message.file, file);
   assert.match(message.text, /image is unmasked/);
+  await service.send({ owner, mode: 'picture', tab: { ...tab, url: 'chrome://settings/' } });
+  assert.equal(sendPage.mock.calls[1].arguments[1].url, null);
   capture.mock.mockImplementationOnce(async () => ({ image: {}, masked: true }));
   await send(new AbortController().signal);
-  assert.equal(sendPage.mock.calls[1].arguments[1].masked, true);
+  assert.equal(sendPage.mock.calls[2].arguments[1].masked, true);
   const gate = Promise.withResolvers();
   capture.mock.mockImplementationOnce(() => gate.promise);
   const pending = send();
@@ -194,5 +223,18 @@ test('pictures are addressed to the chosen agent and discard captures interrupte
   service.switchTab({ tabId: 19, windowId: tab.windowId });
   gate.resolve({ image: {}, masked: true });
   await assert.rejects(pending, /activeTabChanged/);
-  assert.equal(retain.mock.callCount(), 2);
+  for (const [stop, error] of [
+    [() => service.cancelTab(tab.id), /activeTabChanged/],
+    [() => service.disconnect(owner), /pageSendNoAgent/],
+    [() => service.stop(), /pagePictureUnavailable/],
+  ]) {
+    const delayed = Promise.withResolvers();
+    capture.mock.mockImplementationOnce(() => delayed.promise);
+    const pending = send();
+    await setImmediate();
+    stop();
+    delayed.resolve({ image: {}, masked: true });
+    await assert.rejects(pending, error);
+  }
+  assert.equal(retain.mock.callCount(), 3);
 });

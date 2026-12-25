@@ -2034,3 +2034,20 @@ test('the context listener keeps only real pointer targets from this document', 
   receive({ isTrusted: true, composedPath: () => [get('target'), document] });
   assert.equal(globalThis.__ainsepContextElement.deref(), get('target'));
 });
+
+test('page messages handle absent selections, unnamed elements and invisible targets', (t) => {
+  const { document, run, get } = domPage(
+    t,
+    '<div id="empty"><span role="textbox" id="card-number">Do not send</span></div><span id="invisible" style="visibility:hidden">Hidden</span>',
+  );
+  t.mock.method(document, 'getSelection', () => null);
+  assert.equal(run('share-selection').text, '');
+  globals(t, { __ainsepContextElement: new WeakRef(get('empty')) });
+  assert.deepEqual(run('share-context-element'), {
+    text: 'generic',
+    element: { role: 'generic', label: '' },
+    refs: [],
+  });
+  globalThis.__ainsepContextElement = new WeakRef(get('invisible'));
+  assert.deepEqual(run('share-context-element'), {});
+});

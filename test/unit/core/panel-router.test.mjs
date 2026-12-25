@@ -407,6 +407,26 @@ test('Follow routes the selected owner and pressed state', async (t) => {
   );
 });
 
+test('Agents page controls route delivery to the selected recipient in the sidebar’s window', async (t) => {
+  const send = t.mock.fn(async () => ({ id: 'page' }));
+  const takeNotice = t.mock.fn(() => 'pageSendComplete');
+  const { port } = fixture(t, { setup: (services) => Object.assign(services, { pageSharing: { send, takeNotice } }) });
+  const fields = { windowId: 7, owner: 'agent:chosen' };
+  for (const [type, mode] of [
+    ['send-selection', 'selection'],
+    ['pick-element', 'pick'],
+    ['send-page-picture', 'picture'],
+  ]) {
+    assert.deepEqual((await port.request(type, fields)).result, { id: 'page' });
+    const [{ signal, ...request }] = send.mock.calls.at(-1).arguments;
+    assert.deepEqual(request, { ...fields, mode });
+    assert.equal(signal instanceof AbortSignal, mode !== 'selection');
+  }
+  const { result } = await port.request('state', fields);
+  assert.equal(result.pageSendNotice, 'pageSendComplete');
+  assert.deepEqual(takeNotice.mock.calls[0].arguments, [7]);
+});
+
 test('a sidebar follows successive task owners and unregisters each previous owner', async (t) => {
   let owner = 'panel:second';
   const tasks = {
