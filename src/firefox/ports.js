@@ -34,6 +34,7 @@ export function createFirefoxPorts(api, options = {}) {
   const shared = createWebExtensionPorts(api, {
     panelPath: 'platform/panel.html',
     mapFrames: firefoxFrames,
+    firefoxContainers: true,
     nativeError: (port) => port.error?.message,
   });
   let files;

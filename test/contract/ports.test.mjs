@@ -288,12 +288,13 @@ const toolNames = [
   'browser_read_page',
   'browser_clipboard',
   'browser_emulate',
+  'browser_storage',
 ];
 const exclusions = { chrome: [], firefox: ['browser_dialog', 'browser_emulate', 'browser_record'] };
 
 for (const [name, label, buildPorts, toolCount] of [
-  ['chrome', 'AINSEP in Chrome', createChromePorts, 52],
-  ['firefox', 'AINSEP in Firefox', createFirefoxPorts, 49],
+  ['chrome', 'AINSEP in Chrome', createChromePorts, 53],
+  ['firefox', 'AINSEP in Firefox', createFirefoxPorts, 50],
 ]) {
   test(`${label} exposes the required ports and exactly its advertised browser capabilities`, () => {
     const { api } = fakeApi(name);
@@ -840,4 +841,25 @@ test('Chrome emulation accepts fractional settings only where the schema allows 
   );
   assert.throws(() => firefox.capabilities.validateCall('browser_emulate', call), /unavailable/);
   assert.equal(firefox.emulation, undefined);
+});
+
+test('both storage profiles validate action fields and provide exact-document storage', () => {
+  for (const [browser, build] of [
+    ['chrome', createChromePorts],
+    ['firefox', createFirefoxPorts],
+  ]) {
+    const { capabilities, siteStorage } = build(fakeApi(browser).api);
+    assert.equal(typeof siteStorage, 'function');
+    const entry = { tabId: 7, area: 'local', action: 'set', key: '', value: '' };
+    assert.deepEqual(capabilities.validateCall('browser_storage', entry), entry);
+    assert.throws(() => capabilities.validateCall('browser_storage', { ...entry, action: 'clear' }), /does not apply/);
+    assert.throws(
+      () => capabilities.validateCall('browser_storage', { tabId: 7, area: 'cookies', action: 'get' }),
+      /cookie name or cookie ID/,
+    );
+    assert.throws(
+      () => capabilities.validateCall('browser_storage', { tabId: 7, area: 'indexedDB', action: 'list', store: 'x' }),
+      /Choose a database/,
+    );
+  }
 });

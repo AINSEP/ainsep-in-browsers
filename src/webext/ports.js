@@ -1,6 +1,7 @@
 import { createWebExtensionBrowser } from './browser.js';
 import { createChannels } from './channels.js';
 import { createEvents } from './events.js';
+import { createSiteStorage } from './site-storage.js';
 import { createNotifications } from './notifications.js';
 
 function storageArea(getArea) {
@@ -10,11 +11,12 @@ function storageArea(getArea) {
   };
 }
 
-/** @param {import('./channels.js').ChannelOptions & Parameters<typeof createWebExtensionBrowser>[1]} [options] */
+/** @param {import('./channels.js').ChannelOptions & Parameters<typeof createWebExtensionBrowser>[1] & {firefoxContainers?: boolean}} [options] */
 export function createWebExtensionPorts(api, options = {}) {
   const { nativeChannel, panelChannel, onPanelConnect } = createChannels(api.runtime, options);
   return {
     browser: createWebExtensionBrowser(api, options),
+    siteStorage: createSiteStorage(api, options),
     nativeChannel,
     panelChannel,
     events: createEvents(api, onPanelConnect),

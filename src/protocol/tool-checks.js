@@ -131,6 +131,56 @@ const networkActions = {
   clearRoutes: {},
 };
 
+const storageLists = { optional: ['frameId', 'cursor', 'limit'] };
+const cookieEntry = { optional: ['frameId', 'key', 'cookieId'] };
+const webStorageEntry = { optional: ['frameId'], required: ['key'] };
+const storageActions = {
+  cookies: {
+    list: storageLists,
+    get: cookieEntry,
+    delete: cookieEntry,
+    set: { optional: ['frameId'], required: ['cookie'] },
+    clear: { optional: ['frameId'] },
+  },
+  web: {
+    list: storageLists,
+    get: webStorageEntry,
+    delete: webStorageEntry,
+    set: { optional: ['frameId'], required: ['key', 'value'] },
+    clear: { optional: ['frameId'] },
+  },
+  indexedDB: {
+    list: { optional: [...storageLists.optional, 'database', 'store', 'index'] },
+    get: { optional: ['frameId'], required: ['database', 'store', 'idbKey'] },
+    set: { optional: ['frameId', 'idbKey'], required: ['database', 'store', 'json'] },
+    delete: { optional: ['frameId'], required: ['database', 'store', 'idbKey'] },
+    clear: { optional: ['frameId'], required: ['database', 'store'] },
+  },
+};
+
+function checkStorage(input) {
+  const { area } = input;
+  const fields = { ...input };
+  delete fields.area;
+  checkTabAction(fields, storageActions[area] ?? storageActions.web, 'list');
+  if (area === 'cookies') checkCookieKey(input);
+  if (area === 'indexedDB') checkDatabase(input);
+}
+
+function checkCookieKey(input) {
+  if (input.action !== 'get' && input.action !== 'delete') return;
+  if (Object.hasOwn(input, 'key') === Object.hasOwn(input, 'cookieId'))
+    throw new BrowserToolError('Provide one cookie name or cookie ID.', toolFailures.invalidCombination);
+}
+
+function checkDatabase({ database, store, index, idbKey, json }) {
+  if ((store && !database) || (index && !store))
+    throw new Error('Choose a database for a store and a store for an index.');
+  for (const value of [idbKey, json]) {
+    if (value !== undefined) JSON.parse(value);
+  }
+}
+
 const shortcutActions = {
   list: {},
   save: { required: ['name'], optional: ['prompt', 'recipe'] },
@@ -285,6 +335,7 @@ export const toolChecks = {
       throw new Error('Choose a drag source and destination at different positions.');
     }
   },
+  browser_storage: checkStorage,
   browser_emulate(input) {
     const fields = Object.keys(emulationSettings);
     checkTabAction(input, { status: {}, set: { optional: fields }, reset: { optional: ['reset'] } }, 'status');

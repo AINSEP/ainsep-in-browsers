@@ -25,6 +25,7 @@ import { assertNoObservedDialog } from './scopes.js';
 import { resolveSelector } from './selectors.js';
 import { getShared, handoff, listAttachments, release, requestTab, setTaskPaused, waitForTask } from './sessions.js';
 import { withSessionKey } from './session-keys.js';
+import { manageStorage } from './storage-tools.js';
 import { openSite } from './sites.js';
 import { withAwakePage } from './sleeping-tabs.js';
 import { readPage } from './tree.js';
@@ -75,6 +76,7 @@ const tabTools = Object.freeze({
       : changeTab(context, owner, request),
   browser_evaluate: evaluate,
   browser_emulate: emulate,
+  browser_storage: manageStorage,
   browser_console: readConsole,
   browser_network: readNetwork,
   browser_page_text: pageText,

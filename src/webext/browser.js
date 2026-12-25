@@ -9,11 +9,12 @@ import { agentGlowCss, renderAgentGlow } from '../core/page/agent-glow.js';
 import { BrowserToolError, toolFailures } from '../protocol/errors.js';
 import { permissionOrigin } from '../core/urls.js';
 
-export async function injectDocument(api, tabId, { documentId, func, operation }) {
+export async function injectDocument(api, tabId, { documentId, func, operation, world = undefined }) {
   const [entry] = await api.scripting.executeScript({
     target: { tabId, documentIds: [documentId] },
     func,
     args: [operation],
+    ...(world && { world }),
   });
   if (!entry?.result || entry.documentId !== documentId)
     throw new BrowserToolError('The page changed. Take a fresh snapshot.', toolFailures.navigation);

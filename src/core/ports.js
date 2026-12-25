@@ -82,6 +82,7 @@
  * @property {{ connect: (host: string) => Channel }} nativeChannel
  * @property {{ connect: () => Channel }} panelChannel
  * @property {{ local: StorageArea, session: StorageArea }} storage
+ * @property {(scope: object, operation: object) => Promise<object>} [siteStorage] Read or change the selected document's web application data.
  * @property {{ create: Function, get: Function, clear: Function }} alarms
  * @property {{ request: (request: object) => Promise<boolean> }} permissions
  * @property {{ allowed: () => Promise<boolean>, show: (title: string, message: string, id?: string) => Promise<boolean>, clear: (id: string) => Promise<void> }} notifications

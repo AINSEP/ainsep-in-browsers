@@ -2275,6 +2275,108 @@
         "idempotentHint": false,
         "openWorldHint": true
       }
+    },
+    {
+      "name": "browser_storage",
+      "description": "List, read, set, delete or clear application cookies, local or session storage, and IndexedDB records in the selected document. Sensitive values are marked hidden.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "area": {
+            "type": "string",
+            "enum": ["cookies", "local", "session", "indexedDB"]
+          },
+          "action": {
+            "type": "string",
+            "enum": ["list", "get", "set", "delete", "clear"]
+          },
+          "frameId": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "cookie": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "value": {
+                "type": "string"
+              },
+              "domain": {
+                "type": "string",
+                "minLength": 1
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "secure": {
+                "type": "boolean"
+              },
+              "sameSite": {
+                "type": "string",
+                "enum": ["strict", "lax", "no_restriction", "unspecified"]
+              },
+              "expirationDate": {
+                "type": "number"
+              }
+            },
+            "required": ["name", "value"],
+            "additionalProperties": false
+          },
+          "cookieId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "database": {
+            "type": "string",
+            "minLength": 1
+          },
+          "store": {
+            "type": "string",
+            "minLength": 1
+          },
+          "index": {
+            "type": "string",
+            "minLength": 1
+          },
+          "idbKey": {
+            "type": "string"
+          },
+          "json": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": ["tabId", "area", "action"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
     }
   ],
   "firefox": [
@@ -4245,6 +4347,108 @@
           }
         },
         "required": ["action"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "browser_storage",
+      "description": "List, read, set, delete or clear application cookies, local or session storage, and IndexedDB records in the selected document. Sensitive values are marked hidden.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "area": {
+            "type": "string",
+            "enum": ["cookies", "local", "session", "indexedDB"]
+          },
+          "action": {
+            "type": "string",
+            "enum": ["list", "get", "set", "delete", "clear"]
+          },
+          "frameId": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "cookie": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "value": {
+                "type": "string"
+              },
+              "domain": {
+                "type": "string",
+                "minLength": 1
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "secure": {
+                "type": "boolean"
+              },
+              "sameSite": {
+                "type": "string",
+                "enum": ["strict", "lax", "no_restriction", "unspecified"]
+              },
+              "expirationDate": {
+                "type": "number"
+              }
+            },
+            "required": ["name", "value"],
+            "additionalProperties": false
+          },
+          "cookieId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "database": {
+            "type": "string",
+            "minLength": 1
+          },
+          "store": {
+            "type": "string",
+            "minLength": 1
+          },
+          "index": {
+            "type": "string",
+            "minLength": 1
+          },
+          "idbKey": {
+            "type": "string"
+          },
+          "json": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": ["tabId", "area", "action"],
         "additionalProperties": false
       },
       "annotations": {

@@ -1,5 +1,6 @@
 import {
   tabId,
+  frameId,
   ref,
   selector,
   body,
@@ -52,7 +53,46 @@ export const emulationSettings = {
   }),
 };
 
+const cookieInput = body(
+  {
+    name: url,
+    value: { type: 'string' },
+    domain: url,
+    path: url,
+    secure: boolean,
+    sameSite: choice('strict', 'lax', 'no_restriction', 'unspecified'),
+    expirationDate: { type: 'number' },
+  },
+  ['name', 'value'],
+);
+
 export const browserTools = {
+  browser_storage: {
+    name: 'browser_storage',
+    description:
+      'List, read, set, delete or clear application cookies, local or session storage, and IndexedDB records in the selected document. Sensitive values are marked hidden.',
+    inputSchema: body(
+      {
+        tabId,
+        area: choice('cookies', 'local', 'session', 'indexedDB'),
+        action: choice('list', 'get', 'set', 'delete', 'clear'),
+        frameId,
+        key: { type: 'string' },
+        value: { type: 'string' },
+        cookie: cookieInput,
+        cookieId: id,
+        database: url,
+        store: url,
+        index: url,
+        idbKey: { type: 'string' },
+        json: { type: 'string' },
+        cursor: url,
+        limit: positiveInteger,
+      },
+      ['tabId', 'area', 'action'],
+    ),
+    annotations: annotations(false),
+  },
   browser_emulate: {
     name: 'browser_emulate',
     description:

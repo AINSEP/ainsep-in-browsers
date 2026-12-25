@@ -47,7 +47,7 @@ export function redactBody(body, contentType) {
   return unavailableBody('content type cannot be redacted');
 }
 
-function redactValue(name, value) {
+export function redactValue(name, value) {
   return privateName.test(name) ? masked : value;
 }
 
@@ -104,4 +104,13 @@ export function redactText(text) {
       if (!privateName.test(key)) return match;
       return label + JSON.stringify(masked);
     });
+}
+
+export function redactProjection(value) {
+  if (typeof value === 'string') return redactText(value);
+  if (Array.isArray(value)) return value.map(redactProjection);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([name, item]) => [name, redactProjection(redactValue(name, item))]),
+  );
 }
