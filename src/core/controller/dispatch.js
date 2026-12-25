@@ -82,7 +82,7 @@ export async function callFromSession(context, owner, /** @type {CallOptions & {
   return tabListingTools.has(request.name) ? withSessionKey(context, owner, reply) : reply;
 }
 
-export async function call(
+async function call(
   context,
   owner,
   /** @type {CallOptions & {name: string}} */ { name, args, signal, checkpoint, upload },
