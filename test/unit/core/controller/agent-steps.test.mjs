@@ -25,6 +25,7 @@ test('the live feed keeps same-name clients separate and records only their own 
       ['sidebar', 'Sidebar'],
     ]),
     agentSteps: new Map(),
+    browser: {},
     follow: { owner },
     onChange,
   };
@@ -85,4 +86,32 @@ test('only connected MCP sessions can call chat tools on a controller with the c
   assert.ok(implicit.signal instanceof AbortSignal);
   assert.equal(implicit.signal.aborted, false);
   assert.notEqual(implicit.signal, cancellation.signal);
+});
+
+test('agent tab icons update without invalidating a shared document', async (t) => {
+  const agent = 'agent:icons';
+  const url = 'https://fixture.test/page';
+  const tab = { id: 7, url };
+  const invalidated = t.mock.fn();
+  const controller = createController(
+    {
+      browser: {
+        tab: async () => tab,
+        hasAccess: async () => true,
+        tabIcon: (current) => current.favIconUrl,
+      },
+    },
+    { onInvalidated: invalidated },
+  );
+  controller.connect(agent, 'Icons agent');
+  await controller.share({ owner: agent, panel: agent, tabId: tab.id, origin: new URL(url).origin });
+  const listed = () => controller.stateFor(agent).agents[0].tabs[0];
+  assert.equal(listed().icon, undefined);
+  controller.tabChanged(7, { favIconUrl: 'data:image/png;base64,AQID' });
+  assert.equal(listed().icon, 'data:image/png;base64,AQID');
+  assert.equal(invalidated.mock.callCount(), 0);
+  controller.tabChanged(7, { url: 'https://new.fixture.test/' });
+  assert.equal(listed().origin, 'https://new.fixture.test');
+  assert.equal(listed().icon, undefined);
+  assert.equal(invalidated.mock.callCount(), 1);
 });

@@ -55,6 +55,36 @@ function sharedTab(document, { origin, tabId }, focusTab) {
   return item;
 }
 
+function setSiteIcon(button, icon) {
+  const previous = button.querySelector('.agent-site-icon');
+  if (previous?.getAttribute('src') === icon) return;
+  previous?.remove();
+  const fallback = button.querySelector('svg');
+  fallback.removeAttribute('hidden');
+  if (!icon) return;
+  const image = button.ownerDocument.createElement('img');
+  image.className = 'agent-site-icon panel-icon';
+  image.alt = '';
+  image.setAttribute('aria-hidden', 'true');
+  image.hidden = true;
+  image.onload = () => {
+    if (!button.contains(image)) return;
+    image.hidden = false;
+    fallback.setAttribute('hidden', '');
+  };
+  image.onerror = () => {
+    if (!button.contains(image)) return;
+    image.hidden = true;
+    fallback.removeAttribute('hidden');
+  };
+  button.prepend(image);
+  image.src = icon;
+}
+
+function updateTabIcons(list, tabs) {
+  for (const [index, { icon }] of tabs.entries()) setSiteIcon(list.children[index].firstElementChild, icon);
+}
+
 function updateCard(document, card, { agent, waiting }) {
   card.name.textContent = agent.label;
   card.stop.setAttribute('aria-label', t('stopAgent', { agent: agent.label }));
@@ -76,6 +106,7 @@ function updateCard(document, card, { agent, waiting }) {
     restore();
     card.shared = shared.join('\n');
   }
+  updateTabIcons(card.tabs, agent.tabs);
   const steps = agent.steps.map((step) => (typeof step === 'string' ? step : t(step.key, step.values)));
   // Stop can clear a still-connected client's feed between polls.
   if ([...card.steps.children].some((item, index) => item.textContent !== steps[index])) card.steps.replaceChildren();

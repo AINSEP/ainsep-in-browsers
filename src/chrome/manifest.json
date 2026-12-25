@@ -4,6 +4,7 @@
   "permissions": [
     "sidePanel",
     "activeTab",
+    "favicon",
     "tabs",
     "scripting",
     "webNavigation",

@@ -9,7 +9,7 @@
   },
   {
     "tool": "browser_list_tabs",
-    "reason": "The sidebar shows ownership for the current tab under Settings > Current tab. It has no combined list of tabs shared with a session. The browser's own tab strip and tab search show every open tab."
+    "reason": "The Agents view shows tabs shared with each agent and their site icons. Settings > Current tab shows the active tab’s ownership. The browser's own tab strip and tab search show every open tab."
   },
   {
     "tool": "browser_chat_inbox",

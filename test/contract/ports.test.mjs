@@ -31,6 +31,7 @@ const required = {
     'focusTab',
     'activateTab',
     'captureVisiblePicture',
+    'tabIcon',
     'closeTab',
     'clearOrphanedTabGroups',
     'groupTab',
@@ -112,6 +113,26 @@ test('both browser profiles expose popup discovery and adoption with browser-rep
     handlers.get('webNavigation.onCreatedNavigationTarget')({ sourceTabId: 7, tabId: 8, url: 'https://fixture.test' });
     assert.deepEqual(observed, [{ openerTabId: 7, tabId: 8 }]);
   }
+});
+
+test('Chrome uses its favicon service and Firefox uses its tab image without issuing requests', () => {
+  const page = 'https://fixture.test/docs?q=1&demo=2';
+  const data = 'data:image/png;base64,AQID';
+  const { api: chromeApi } = fakeApi('chrome');
+  const { api: firefoxApi } = fakeApi('firefox');
+  const chrome = createChromePorts(chromeApi).browser;
+  const firefox = createFirefoxPorts(firefoxApi).browser;
+  const url = new URL(chrome.tabIcon({ url: page, favIconUrl: data }));
+  assert.equal(url.pathname, '/_favicon/');
+  assert.equal(url.searchParams.get('pageUrl'), page);
+  assert.equal(url.searchParams.get('size'), '16');
+  assert.equal(chrome.tabIcon(), undefined);
+  assert.equal(chrome.tabIcon({ url: page }), undefined);
+  assert.equal(chrome.tabIcon({ favIconUrl: data }), undefined);
+  assert.equal(firefox.tabIcon({ favIconUrl: data }), data);
+  assert.equal(firefox.tabIcon(), undefined);
+  assert.equal(firefox.tabIcon({}), undefined);
+  assert.equal(firefox.tabIcon({ favIconUrl: 'https://fixture.test/favicon.ico' }), undefined);
 });
 
 test('both browser profiles publish the same stable tool error codes and retry guidance', () => {

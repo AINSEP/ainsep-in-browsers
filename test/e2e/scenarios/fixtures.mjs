@@ -892,6 +892,10 @@ const pages = new Map([
   ['/rich-text', richText],
   ['/parity', parity],
   ['/selector-frames', '<title>Selectors</title><iframe src="/local-frame"></iframe><input type="password">'],
+  [
+    '/site-icon',
+    '<title>Site icon fixture</title><link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGUlEQVR4nGMwTdr2nxLMMGrAqAGjBgwXAwBQ90wfh/hBvwAAAABJRU5ErkJggg=="><h1>Site icon</h1>',
+  ],
   ['/local-frame', '<button>Local frame action</button>'],
   ['/send-to-agent', '<title>Send to agent</title><iframe id="share-frame" src="/send-to-agent-frame"></iframe>'],
   [

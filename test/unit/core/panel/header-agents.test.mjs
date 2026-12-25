@@ -335,7 +335,7 @@ test('Follow stays focused on the same card and sends the next pressed state', a
   const agent = { id: 'agent:one', label: 'Agent One', tabs: [], steps: [] };
   await ui.refresh({ ...ui.env.state, agents: [agent] });
   const button = ui.document.querySelector('.agent-follow');
-  assert.equal(button.textContent, 'Follow');
+  assert.equal(button.textContent.trim(), 'Follow');
   assert.equal(button.getAttribute('aria-pressed'), 'false');
   assert.equal(button.getAttribute('aria-label'), 'Follow Agent One');
   button.focus();
@@ -344,7 +344,7 @@ test('Follow stays focused on the same card and sends the next pressed state', a
   assert.deepEqual(ui.commands().at(-1), { type: 'follow-agent', owner: agent.id, enabled: true });
   await ui.refresh({ ...ui.env.state, agents: [{ ...agent, following: true }] });
   assert.equal(ui.document.activeElement, button);
-  assert.equal(button.textContent, 'Following');
+  assert.equal(button.textContent.trim(), 'Following');
   assert.equal(button.getAttribute('aria-pressed'), 'true');
   button.click();
   await settle();
@@ -376,4 +376,38 @@ test('the Agents card sends selection and opens the picker without changing view
   assert.equal(ui.node('pane-chat').hidden, true);
   await ui.refresh({ ...ui.env.state, pageSendNotice: 'pageSendNoAgent' });
   assert.equal(ui.node('notice-message').textContent, 'Connect an agent before sending page content.');
+});
+
+test('decorative site icons use the neutral fallback on error and keep tab-button focus', async (t) => {
+  const ui = await panel(t);
+  await ui.clock.run(30);
+  const tab = { tabId: 7, origin: 'https://fixture.test' };
+  const refresh = (updates) =>
+    ui.refresh({
+      ...ui.env.state,
+      agents: [{ id: 'agent:one', label: 'Agent One', tabs: [{ ...tab, ...updates }], steps: [] }],
+    });
+  await refresh({});
+  const button = ui.document.querySelector('.agent-tab');
+  const fallback = button.querySelector('svg');
+  assert.equal(fallback.getAttribute('aria-hidden'), 'true');
+  button.focus();
+  await refresh({ icon: 'data:image/png;base64,AQID' });
+  const icon = button.querySelector('img');
+  assert.equal(icon.alt, '');
+  assert.equal(icon.getAttribute('aria-hidden'), 'true');
+  assert.equal(icon.hidden, true);
+  icon.onload();
+  assert.equal(fallback.hasAttribute('hidden'), true);
+  assert.equal(icon.hidden, false);
+  icon.onerror();
+  assert.equal(fallback.hasAttribute('hidden'), false);
+  assert.equal(icon.hidden, true);
+  await refresh({ icon: 'data:image/png;base64,BAUG' });
+  icon.onload();
+  icon.onerror();
+  assert.equal(fallback.hasAttribute('hidden'), false);
+  await refresh({});
+  assert.equal(button.querySelector('img'), null);
+  assert.equal(ui.document.activeElement, button);
 });

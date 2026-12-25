@@ -27,6 +27,7 @@
  * @property {() => Promise<object[]>} openTabs Every tab in every window of this profile, not only the shared ones.
  * @property {(windowId?: number) => Promise<object | undefined>} activeTab
  * @property {(windowId: number) => Promise<{ mimeType: string, data: string }>} captureVisiblePicture Capture a visible tab after the browser grants access from a user gesture.
+ * @property {(tab: object) => string | undefined} [tabIcon] Return a browser-supplied icon that requires no network request.
  * @property {(tabId: number) => Promise<object[] | null>} frames
  * @property {(tabId: number) => {read: () => {pending: number, streams: number, changedAt: number}, stop: () => void}} observeNetwork
  *   Count requests the page may still be waiting for as pending, and sockets, event streams and long polls as streams.

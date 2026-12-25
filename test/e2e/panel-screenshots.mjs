@@ -284,7 +284,13 @@ function addAgents($, agents, { name, stopLabel }) {
     label: 'Cinema agent',
     acting: true,
     following: name === 'agents-expanded',
-    tabs: [{ origin: 'cinema.example', tabId: 7 }],
+    tabs: [
+      {
+        origin: 'cinema.example',
+        tabId: 7,
+        icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGUlEQVR4nGMwTdr2nxLMMGrAqAGjBgwXAwBQ90wfh/hBvwAAAABJRU5ErkJggg==',
+      },
+    ],
     steps: ['Opened cinema.example', 'Clicked “This weekend”', 'Read the page'],
   };
   const notes = {

@@ -223,3 +223,41 @@ export const sidebarPagePicture = {
     await checkProtectedPicture(context, { owner: agents[0].id });
   },
 };
+
+export const sidebarSiteIcons = {
+  id: 'sidebar-site-icons',
+  title: 'Show the site’s browser-provided icon and preserve a decorative fallback',
+  browsers: ['chrome', 'firefox'],
+  dpr: [1],
+  async run({ openFixture, panel, browser, waitFor, note }) {
+    const { tabId } = await openFixture('/site-icon');
+    const image = `document.querySelector('[data-focus-item="${tabId}"] img')`;
+    const icon = await waitFor(
+      () =>
+        panel.evaluate(`(() => {
+      const icon = ${image};
+      return icon && !icon.hidden && icon.naturalWidth > 0 && {
+        source: icon.getAttribute('src'), alt: icon.alt, hidden: icon.getAttribute('aria-hidden'),
+      };
+    })()`),
+      'the site icon to load',
+    );
+    assert.equal(icon.alt, '');
+    assert.equal(icon.hidden, 'true');
+    if (browser === 'chrome') assert.equal(new URL(icon.source).pathname, '/_favicon/');
+    else assert.match(icon.source, /^data:image\//u);
+    const { tabId: noIcon } = await openFixture('/next');
+    await waitFor(
+      () =>
+        panel.evaluate(`(() => {
+      const button = document.querySelector('[data-focus-item="${noIcon}"] .agent-tab');
+      const fallback = button?.querySelector('svg[aria-hidden="true"]');
+      return Boolean(fallback && !fallback.hasAttribute('hidden'));
+    })()`),
+      'a neutral decorative icon for a tab with no favicon',
+    );
+    note(
+      'The sidebar used the browser icon for the fixture and a decorative neutral icon where no favicon was available.',
+    );
+  },
+};

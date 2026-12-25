@@ -317,10 +317,21 @@ function assertShareConnection({ clients, requests }, { owner, panel }, message)
   if (!clients.has(owner) || (owner !== panel && !requests.has(owner))) throw new Error(message);
 }
 
+function updateTabIcon(state, change) {
+  const previous = state.tab;
+  const url = change.url ?? previous.url;
+  const moved = url !== previous.url;
+  if (moved || change.favIconUrl !== undefined) {
+    state.tab = { ...previous, url, favIconUrl: change.favIconUrl };
+  }
+}
+
 export function tabChanged(context, tabId, change) {
   const { tabs, onInvalidated, onChange } = context;
   const state = tabs.get(tabId);
-  if (!state || !(change.url || change.status === 'loading')) return;
+  if (!state) return;
+  updateTabIcon(state, change);
+  if (!change.url && change.status !== 'loading') return;
   if (change.status === 'loading') state.loadsStarted++;
   // A provisional blank during a process swap invalidates references. A subsequent read checks the final URL.
   if (change.url && change.url !== 'about:blank') {

@@ -41,7 +41,7 @@ function bindTabEvents(events, { controller, notify, visual, devtools, performan
   events.onPopupOpened(controller.popupOpened);
   events.onTabUpdated((id, changes) => {
     controller.tabChanged(id, changes);
-    if (changes.url || changes.title || changes.status) notify();
+    if (changes.url || changes.title || changes.status || changes.favIconUrl !== undefined) notify();
   });
   events.onTabActivated((event) => {
     pageSharing.switchTab(event);

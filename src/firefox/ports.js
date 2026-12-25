@@ -13,6 +13,12 @@ function firefoxFrames(frames) {
     .map((entry) => ({ ...entry, documentLifecycle: entry.documentLifecycle ?? 'active' }));
 }
 
+function firefoxTabIcon(tab) {
+  // Firefox's favicon loader supplies the tab's image data. Skip remote URLs that could cause another request.
+  const icon = tab?.favIconUrl;
+  return icon?.startsWith('data:image/') ? icon : undefined;
+}
+
 // Firefox has no debugger API. Scripts run in the page's main world, and the log uses webRequest and a console hook.
 function createDevtools(api, { frames: getFrames, evaluateElement }) {
   const activity = createPageActivity(api, { routeNavigation: true });
@@ -41,6 +47,7 @@ export function createFirefoxPorts(api, options = {}) {
   let files;
   return {
     ...shared,
+    browser: { ...shared.browser, tabIcon: firefoxTabIcon },
     label: 'AINSEP in Firefox',
     capabilities: capabilityProfile('firefox'),
     ui: {
