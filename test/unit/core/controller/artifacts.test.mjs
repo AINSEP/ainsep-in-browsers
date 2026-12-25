@@ -271,3 +271,64 @@ test('replacing a selection or releasing its tab drops attachment artifacts', as
   controller.connect(owner, 'Fixture sidebar');
   assert.deepEqual(await ids(), [], 'disconnecting drops the remaining artifacts');
 });
+
+test('masked screenshot files are comparable with their original masks and can save a full difference', async (t) => {
+  const mimeType = 'image/png';
+  const mask = { x: 4, y: 5, width: 2, height: 3 };
+  const ignore = [{ x: 0, y: 0, width: 1, height: 1 }];
+  const image = { mimeType, data: 'Bw==', width: 10, height: 8 };
+  const retained = { width: 20, height: 16, bytes: new Uint8Array([7]), masks: [mask] };
+  const compareFiles = t.mock.fn(async () => ({ comparable: true, equal: true }));
+  const capture = {
+    compareFiles,
+    screenshot: async ({ settings }) => {
+      assert.equal(settings.retain, true);
+      assert.equal(settings.format, 'png');
+      return { ...image, scale: 'device', pixelRatio: 2, retained };
+    },
+  };
+  const saveGenerated = t.mock.fn(async (scope, file, format) => {
+    await scope.check();
+    const { filename } = format;
+    const fileId = scope.artifact.started({ filename, mimeType, downloadId: 1 });
+    scope.artifact.completed(fileId, { ...file, filename, mimeType });
+    return { fileId, filename, complete: true };
+  });
+  const { controller, call } = await controllerFixture(
+    t,
+    { capture, files: { saveGenerated } },
+    { reviewActions: false },
+  );
+  const args = { format: 'png', scale: 'device' };
+  const first = await call('browser_screenshot', { ...args, output: 'artifact' });
+  const second = await call('browser_screenshot', { ...args, output: 'file', saveAs: 'after.png' });
+  assert.deepEqual(first.preview, { width: 10, height: 8, scaled: true });
+  assert.equal(second.file.filename, 'after.png');
+  const compare = (options) =>
+    controller.call(owner, 'browser_artifact', {
+      args: { action: 'compare', baselineId: first.fileId, actualId: second.fileId, ...options },
+    });
+  assert.equal((await compare({ diffImage: false })).equal, true);
+  assert.deepEqual(compareFiles.mock.calls[0].arguments, [
+    {
+      baseline: { bytes: retained.bytes, mimeType, masks: [mask] },
+      actual: { bytes: retained.bytes, mimeType, masks: [mask] },
+      diffImage: false,
+      threshold: 0,
+      ignore: [],
+    },
+  ]);
+  const diff = { bytes: new Uint8Array([8]), preview: image };
+  compareFiles.mock.mockImplementation(async () => ({ comparable: true, equal: false, diff }));
+  const result = await compare({ saveAs: 'difference.png', ignore, diffImage: false, threshold: 2 });
+  assert.equal(result.image, undefined);
+  assert.equal(result.file.filename, 'difference.png');
+  assert.equal(result.diffFileId, result.file.fileId);
+  assert.equal(compareFiles.mock.calls[1].arguments[0].diffImage, true);
+  assert.deepEqual(compareFiles.mock.calls[1].arguments[0].ignore, ignore);
+  const stored = await compare({});
+  assert.deepEqual(stored.image, { mimeType, data: image.data });
+  assert.ok(stored.diffFileId);
+  await assert.rejects(compare({ actualId: stored.diffFileId }), /two masked screenshots/u);
+  await assert.rejects(compare({ actualId: '00000000-0000-4000-8000-000000000000' }), /not available/u);
+});
