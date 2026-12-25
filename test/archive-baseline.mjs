@@ -189,6 +189,7 @@ const sharedAdditions = [
   'core/native-sessions.js',
   // Saved model keys: entry storage and the requests to the companion's Keychain.
   'core/model-keys.js',
+  'core/history-trim.js',
   'core/native-secrets.js',
   'core/reply-effect.js',
   'core/ports.js',
