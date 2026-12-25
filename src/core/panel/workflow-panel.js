@@ -50,10 +50,12 @@ export function bindWorkflowPanel(/** @type {WorkflowPanelOptions} */ { document
     renderRecordingControls($, { workflows, active, running, recording }, forms);
     if (!workflows) {
       previous = undefined;
+      playback.available(false);
+      const restoreFocus = rememberCardFocus(list, toggle);
       for (const control of list.querySelectorAll('[data-focus-control]')) {
         /** @type {HTMLButtonElement | HTMLSelectElement} */ (control).disabled = true;
       }
-      playback.available(false);
+      restoreFocus();
       return;
     }
     const key = JSON.stringify([panelLanguage(), active?.id, active?.owner, panel, workflows]);
@@ -237,11 +239,14 @@ function bindPendingSubmit(form, save, { notice, clear }) {
   const submit = form.querySelector('button[type=submit]');
   let pending = false;
   let available = true;
-  const sync = () => { submit.disabled = pending || !available; };
+  const sync = () => {
+    const disabled = pending || !available;
+    if (disabled && form.ownerDocument.activeElement === submit) form.querySelector('input').focus();
+    submit.disabled = disabled;
+  };
   form.onsubmit = async (event) => {
     event.preventDefault();
     if (submit.disabled) return;
-    if (form.ownerDocument.activeElement === submit) form.querySelector('input').focus();
     pending = true;
     sync();
     try {

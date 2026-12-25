@@ -76,7 +76,8 @@ export function bindPanelPreferences(
     if (languageError.hidden) visiblePreference = next.language;
     delete document.documentElement.dataset.preferencesLoading;
     for (const control of appearance) control.checked = control.value === next.appearance;
-    language.value = visiblePreference;
+    // A failed selection must be selectable again, including Match browser at startup.
+    language.value = !languageError.hidden && next.language === visiblePreference ? '' : visiblePreference;
     enabled = next.desktopAlerts;
     renderAlerts(alerts, status, enabled);
     changed(enabled);

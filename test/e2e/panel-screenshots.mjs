@@ -285,7 +285,7 @@ function addAgents($, agents, { name, stopLabel }) {
     id: 'notes',
     label: 'Notes agent with a long display name',
     acting: true,
-    tabs: [{ origin: 'notes.example', tabId: 12 }],
+    tabs: [{ origin: 'a-very-long-site-name-for-a-shared-tab-at-narrow-width.example', tabId: 1817650413 }],
     steps: ['Opened notes.example', 'Clicked “Weekend plans”', 'Inspected the page'],
   };
   update(name === 'handoff' ? [cinema] : [cinema, notes], name === 'handoff' ? [{ tabId: 7 }] : []);
@@ -438,7 +438,7 @@ function clippedButtons() {
   return [...document.querySelectorAll('button')].flatMap((button) => {
     if (!button.checkVisibility()) return [];
     const box = button.getBoundingClientRect();
-    const caption = button.querySelector('[data-copy-part]');
+    const caption = button.querySelector('[data-copy-part], .agent-tab-number');
     return buttonOverflow(box, { caption, width, label: button.id || button.textContent.trim() });
   });
 }

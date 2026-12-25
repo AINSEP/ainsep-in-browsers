@@ -360,7 +360,7 @@ test('an edit survives an unavailable snapshot and toggles closed without steali
   assert.equal(ui.document.activeElement, elsewhere);
 });
 
-test('workflow rebuilds restore focused controls and use a neighboring card if an item disappears', async (t) => {
+test('workflow rebuilds restore matching controls and use Save a prompt if an item disappears', async (t) => {
   const ui = await fixture(t);
   ui.render();
   const select = ui.card(1).querySelector('select');
@@ -376,9 +376,76 @@ test('workflow rebuilds restore focused controls and use a neighboring card if a
   ui.render({ workflows: { items: [recipe, result], running: [] } });
   assert.equal(ui.document.activeElement, action(ui.card(1), 'Check now'));
   ui.render({ workflows: { items: [recipe], running: [] } });
-  assert.equal(ui.document.activeElement, action(ui.card(0), 'Run workflow'));
+  assert.equal(ui.document.activeElement, ui.node('new-shortcut'));
   ui.render({ workflows: { items: [], running: [] } });
   assert.equal(ui.document.activeElement, ui.node('new-shortcut'));
+});
+
+test('deleting a saved prompt never focuses Delete on the next prompt', async (t) => {
+  const ui = await fixture(t);
+  const prompt = { id: 'first', kind: 'prompt', name: 'First', prompt: 'Read first.' };
+  const next = { ...prompt, id: 'next', name: 'Next' };
+  ui.render({ workflows: { items: [prompt, next], running: [] } });
+  const remove = action(ui.card(0), 'Delete');
+  remove.focus();
+  await remove.onclick();
+  assert.deepEqual(ui.requests, [['call', {
+    name: 'browser_shortcuts', args: { action: 'delete', shortcutId: prompt.id },
+  }]]);
+  ui.render({ workflows: { items: [next], running: [] } });
+  assert.equal(ui.document.activeElement, ui.node('new-shortcut'));
+  assert.notEqual(ui.document.activeElement, action(ui.card(0), 'Delete'));
+});
+
+test('Check now and Run regain focus after work ends unless the user moves it', async (t) => {
+  const ui = await fixture(t);
+  for (const [item, label] of [[check, 'Check now'], [recipe, 'Run workflow']]) {
+    const render = (running) => ui.render({ workflows: { items: [item], running } });
+    render([]);
+    action(ui.card(0), label).focus();
+    render([item.id]);
+    assert.equal(ui.document.activeElement, action(ui.card(0), 'Edit'));
+    render([]);
+    assert.equal(ui.document.activeElement, action(ui.card(0), label));
+
+    render([item.id]);
+    ui.node('workflows-back').focus();
+    if (item === recipe) action(ui.card(0), 'Edit').focus();
+    render([]);
+    assert.equal(ui.document.activeElement, item === recipe ? action(ui.card(0), 'Edit') : ui.node('workflows-back'));
+  }
+});
+
+test('workflow focus returns when a failed refresh recovers', async (t) => {
+  const ui = await fixture(t);
+  ui.render();
+  const run = action(ui.card(0), 'Run workflow');
+  run.focus();
+  ui.render({ workflows: undefined });
+  assert.equal(ui.document.activeElement, ui.node('new-shortcut'));
+  ui.render();
+  assert.equal(ui.document.activeElement, action(ui.card(0), 'Run workflow'));
+});
+
+test('a disabled replay submission and a successful replay keep focus on their own card', async (t) => {
+  const ui = await fixture(t);
+  const item = { ...recipe, steps: [{ action: 'type', label: 'Name' }] };
+  const render = (running) => ui.render({ workflows: { items: [item], running } });
+  render([]);
+  action(ui.card(0), 'Run workflow').onclick();
+  const form = ui.node('replay-form');
+  const run = form.querySelector('button[type=submit]');
+  run.focus();
+  render([item.id]);
+  assert.equal(run.disabled, true);
+  assert.equal(ui.document.activeElement, action(ui.card(0), 'Edit'));
+  render([]);
+  run.focus();
+  submit(form);
+  render([item.id]);
+  await settle();
+  assert.equal(form.hidden, true);
+  assert.equal(ui.document.activeElement, action(ui.card(0), 'Edit'));
 });
 
 test('saving an edit focuses its rebuilt Edit button in either response order', async (t) => {

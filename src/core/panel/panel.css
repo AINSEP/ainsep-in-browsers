@@ -245,7 +245,7 @@ button.quiet:where(:hover:enabled) {
   background: var(--ainsep-control-hover-bg);
   color: var(--ainsep-text);
 }
-button:disabled {
+button:is(:disabled, [aria-disabled='true']) {
   border-color: var(--ainsep-border);
   background: var(--ainsep-bg-subtle);
   color: var(--ainsep-text-disabled);
@@ -1554,6 +1554,11 @@ button.back-link {
   justify-content: flex-start;
   text-align: start;
   font: inherit;
+  overflow-wrap: anywhere;
+}
+.agent-tab-site {
+  min-width: 0;
+  overflow-wrap: inherit;
 }
 .agent-tabs .panel-icon {
   width: 15px;

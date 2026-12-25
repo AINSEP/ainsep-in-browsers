@@ -1,3 +1,5 @@
+import { cardFallback } from './panel-focus.js';
+
 function readArguments(item, { name, prompt, url, steps }) {
   const editing = item?.id ? { action: 'edit', shortcutId: item.id } : { action: 'save' };
   if (!item || item.kind === 'prompt') return { ...editing, name, prompt };
@@ -80,7 +82,10 @@ export function bindInlineEditor(form, fallback) {
     trigger.setAttribute('aria-expanded', 'false');
     form.hidden = true;
     home.append(form);
-    if (focused) (!removed && trigger.isConnected && !trigger.disabled ? trigger : fallback).focus();
+    if (!focused) return;
+    if (removed) fallback.focus();
+    else if (trigger.isConnected && !trigger.disabled) trigger.focus();
+    else cardFallback(trigger.closest('.workflow'), fallback).focus();
   }
   return {
     open(id, trigger) {

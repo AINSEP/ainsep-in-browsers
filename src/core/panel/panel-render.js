@@ -160,9 +160,11 @@ function handoffHeading(document, { label, reason }) {
 
 function handoffContinue({ id, tabId }, { button, notice, send, pending }) {
   const control = button(t('handoffContinue'), undefined, { className: 'primary', icon: 'arrow' });
+  control.dataset.focusControl = 'continue';
   control.onclick = async () => {
     if (pending.has(id)) return;
-    control.disabled = true;
+    // Keep the button focusable while blocking duplicate requests.
+    control.setAttribute('aria-disabled', 'true');
     pending.set(id, control);
     try {
       await send('resume-handoff', { handoffId: id, tabId });
@@ -170,12 +172,12 @@ function handoffContinue({ id, tabId }, { button, notice, send, pending }) {
       notice(error);
     } finally {
       // A language change or poll can replace the button while the request is pending.
-      pending.get(id).disabled = false;
+      pending.get(id).removeAttribute('aria-disabled');
       pending.delete(id);
     }
   };
   if (pending.has(id)) {
-    control.disabled = true;
+    control.setAttribute('aria-disabled', 'true');
     pending.set(id, control);
   }
   return control;
@@ -185,6 +187,7 @@ function handoffCard({ id, tabId, origin, label, reason, instructions }, alerts,
   const { button, document, enableAlerts } = controls;
   const request = document.createElement('article');
   request.className = 'review handoff';
+  request.dataset.focusItem = id;
   const site = document.createElement('p');
   site.className = 'secondary request-site';
   if (origin) {
@@ -205,14 +208,16 @@ function handoffCard({ id, tabId, origin, label, reason, instructions }, alerts,
 }
 
 function renderHandoffs({ active, handoffs = [], alerts }, controls) {
-  const { $ } = controls;
+  const { $, document } = controls;
   const activeHandoffs = handoffs.filter(({ tabId }) => tabId === active?.id);
   const list = $('handoffs');
-  list.hidden = !activeHandoffs.length;
   if (!changed(list, [alerts, activeHandoffs])) return;
+  const restore = rememberCardFocus(list, document.querySelector('.main-tabs [aria-selected="true"]'));
+  list.hidden = !activeHandoffs.length;
   if (!pendingHandoffs.has(list)) pendingHandoffs.set(list, new Map());
   const context = { ...controls, pending: pendingHandoffs.get(list) };
   list.replaceChildren(...activeHandoffs.map((handoff) => handoffCard(handoff, alerts, context)));
+  restore();
 }
 
 function activityItem(document, { at, message, copy }) {

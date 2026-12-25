@@ -1,4 +1,5 @@
 import { setPanelText, t } from './panel-copy.js';
+import { rememberCardFocus } from './panel-focus.js';
 import { prependIcon } from './panel-icons.js';
 
 function listItem(document, text) {
@@ -10,10 +11,12 @@ function listItem(document, text) {
 function createCard(template, id, { stop, focusTab }) {
   const card = template.content.firstElementChild.cloneNode(true);
   card.querySelector('button').addEventListener('click', () => stop(id));
+  const name = card.querySelector('h3');
+  name.tabIndex = -1;
   return {
     card,
     focusTab,
-    name: card.querySelector('h3'),
+    name,
     stop: card.querySelector('button'),
     tabs: card.querySelector('.agent-tabs'),
     empty: card.querySelector('.agent-no-tabs'),
@@ -24,11 +27,14 @@ function createCard(template, id, { stop, focusTab }) {
 
 function sharedTab(document, { origin, tabId }, focusTab) {
   const item = document.createElement('li');
+  item.dataset.focusItem = String(tabId);
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'quiet agent-tab';
+  button.dataset.focusControl = 'tab';
   button.onclick = () => focusTab(tabId);
   const site = document.createElement('span');
+  site.className = 'agent-tab-site';
   site.textContent = origin;
   const number = document.createElement('span');
   number.className = 'agent-tab-number';
@@ -50,7 +56,9 @@ function updateCard(document, card, { agent, waiting }) {
   card.empty.hidden = Boolean(agent.tabs.length);
   const shared = agent.tabs.map(({ origin, tabId }) => t('agentTab', { origin, tab: String(tabId) }));
   if (shared.join('\n') !== card.shared) {
+    const restore = rememberCardFocus(card.tabs, card.name);
     card.tabs.replaceChildren(...agent.tabs.map((tab) => sharedTab(document, tab, card.focusTab)));
+    restore();
     card.shared = shared.join('\n');
   }
   const steps = agent.steps.map((step) => (typeof step === 'string' ? step : t(step.key, step.values)));
@@ -69,6 +77,7 @@ export function bindAgentFeed($, document, actions) {
     const live = new Set(agents.map(({ id }) => id));
     for (const [id, card] of cards) {
       if (live.has(id)) continue;
+      if (card.card.contains(document.activeElement)) $('agents-heading').focus();
       card.card.remove();
       cards.delete(id);
     }

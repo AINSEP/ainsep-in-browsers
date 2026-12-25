@@ -259,3 +259,23 @@ test('the shared-tab button activates the exact tab that is waiting for a handof
   await settle();
   assert.equal(ui.text('notice-message'), 'Could not open that tab.');
 });
+
+test('agent tab changes preserve focus on the same tab or its agent heading', async (t) => {
+  const ui = await panel(t);
+  await ui.clock.run(30);
+  const first = { origin: 'https://fixture.test', tabId: 17 };
+  const next = { origin: 'https://another-fixture.test', tabId: 28 };
+  const agent = { id: 'agent:1', label: 'Notes', steps: [], acting: false };
+  const refresh = (tabs) => ui.refresh({ ...ui.env.state, agents: [{ ...agent, tabs }] });
+  const card = () => ui.node('agent-feed').firstElementChild;
+  await refresh([first]);
+  const tab = card().querySelector('.agent-tab');
+  tab.focus();
+  await refresh([next, first]);
+  assert.notEqual(ui.document.activeElement, tab);
+  assert.equal(ui.document.activeElement, card().querySelector('.agent-tabs li:last-child button'));
+  await refresh([next]);
+  assert.equal(ui.document.activeElement, card().querySelector('h3'));
+  await ui.refresh({ ...ui.env.state, agents: [] });
+  assert.equal(ui.document.activeElement, ui.node('agents-heading'));
+});

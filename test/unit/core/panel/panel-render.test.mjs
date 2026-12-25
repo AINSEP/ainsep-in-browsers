@@ -254,6 +254,7 @@ test('every protocol handoff reason is displayed without raw codes', async (t) =
 
 test('pending Continue is guarded across handoff card rebuilds', async (t) => {
   const { $, controls } = await fixture(t);
+  $('task-prompts').hidden = false;
   const result = deferred();
   const send = t.mock.fn(() => result.promise);
   const notice = t.mock.fn();
@@ -266,18 +267,22 @@ test('pending Continue is guarded across handoff card rebuilds', async (t) => {
   const button = () => $('handoffs').querySelector('button');
   const render = (alerts) => renderTab({ ...view, alerts }, { ...controls, send, notice });
   render(true);
+  button().focus();
   button().click();
   button().onclick();
-  assert.equal(button().disabled, true);
+  assert.equal(button().getAttribute('aria-disabled'), 'true');
+  assert.equal(controls.document.activeElement, button());
   render(false);
   button().onclick();
-  assert.equal(button().disabled, true);
+  assert.equal(button().getAttribute('aria-disabled'), 'true');
+  assert.equal(controls.document.activeElement, button());
   assert.equal(send.mock.callCount(), 1);
   const error = new Error('Please retry');
   result.reject(error);
   await settle();
   assert.equal(notice.mock.calls[0].arguments[0], error);
-  assert.equal(button().disabled, false);
+  assert.equal(button().hasAttribute('aria-disabled'), false);
+  assert.equal(controls.document.activeElement, button());
 });
 
 test('approval rebuilds keep focus on the same action and request', async (t) => {
@@ -294,6 +299,8 @@ test('approval rebuilds keep focus on the same action and request', async (t) =>
   const rebuilt = $('reviews').lastElementChild.querySelector('button:last-child');
   assert.notEqual(rebuilt, decline);
   assert.equal(controls.document.activeElement, rebuilt);
+  renderTab({ ...view, approvals: [added] }, controls);
+  assert.equal(controls.document.activeElement, $('agents-tab'));
 });
 
 test('manual closure of companion setup persists through reconnect attempts', async (t) => {
