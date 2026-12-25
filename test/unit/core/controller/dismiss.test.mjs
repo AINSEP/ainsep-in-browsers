@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
+import { dismissPhrases } from '../../../../src/core/dismiss-phrases.js';
 import { controllerFixture, childRef, ref } from './fixture.mjs';
 
 async function dismissal(t, { choices, receipt, gone = true } = {}) {
@@ -59,7 +60,11 @@ test('dismiss resolves new controls on each preference change and verifies the f
   assert.equal(scans[0].dismissKind, 'auto');
   assert.ok(scans.slice(1).every(({ preferences }) => preferences));
   assert.equal(calls.at(-1).ref, scans.at(-1).overlayRef);
-  assert.ok(calls.filter(({ kind }) => kind === 'act').every((operation) => !Object.hasOwn(operation, 'dismissal')));
+  // Only the Save click asks the page to look at the optional choices again before it dispatches.
+  assert.deepEqual(
+    calls.filter(({ kind }) => kind === 'act').map(({ consentSave }) => consentSave),
+    [undefined, undefined, { overlay: scans[2].overlayRef, phrases: dismissPhrases }],
+  );
   await assert.rejects(call('browser_dismiss', { ref: childRef, frameId: 0 }), /belongs to another frame/u);
   await assert.rejects(call('browser_dismiss', { frameId: 65 }), /frame is unavailable/u);
 });
