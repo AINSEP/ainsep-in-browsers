@@ -76,7 +76,7 @@ const tabTools = Object.freeze({
  * @property {AbortSignal} [signal]
  * @property {(progress: number, entry: object) => void} [checkpoint]
  * @property {import('./actions.js').ActionFile[]} [upload]
- * @property {(effect: () => void) => void} [afterReply]
+ * @property {import('../reply-effect.js').AfterReply} [afterReply]
  */
 
 /** Runs a call that a session made itself. The calls that a tool makes in turn go through `call`. */

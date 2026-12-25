@@ -1,6 +1,8 @@
 import { validateProfileAlias } from '../protocol/profile.js';
 
-export function saveCompanionProfile(ports, value, { afterReply } = {}) {
+/** @param {{ afterReply?: import('./reply-effect.js').AfterReply }} [options] */
+export function saveCompanionProfile(ports, value, options = {}) {
+  const { afterReply } = options;
   return ports.native.setProfile(value, afterReply);
 }
 

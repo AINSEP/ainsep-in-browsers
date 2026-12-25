@@ -8,11 +8,21 @@ export function runningCounts({ tasks, workflows, visual }, agents = []) {
   };
 }
 
-export function stopAgent({ native }, owner, { caller, afterReply } = {}) {
+/**
+ * @typedef {object} StopOptions
+ * @property {string} [caller]
+ * @property {import('./reply-effect.js').AfterReply} [afterReply]
+ */
+
+/** @param {StopOptions} [options] */
+export function stopAgent({ native }, owner, options = {}) {
+  const { caller, afterReply } = options;
   return { accepted: native.stopClient(owner, caller === undefined || caller === owner ? afterReply : undefined) };
 }
 
-export async function stopAgents(ports, { panel, caller, afterReply } = {}) {
+/** @param {StopOptions & { panel?: string }} [options] */
+export async function stopAgents(ports, options = {}) {
+  const { panel, caller, afterReply } = options;
   const { controller, workflows, visual, tasks, agentChat } = ports;
   const agents = controller.stateFor(panel).agents ?? [];
   const counts = runningCounts(ports, agents);

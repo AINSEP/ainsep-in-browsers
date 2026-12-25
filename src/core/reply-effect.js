@@ -1,3 +1,5 @@
+/** @typedef {(effect: () => void) => void} AfterReply */
+
 // Give the local transport time to forward a receipt without keeping a retired connection around indefinitely.
 const forwardingTimeoutMs = 1_000;
 

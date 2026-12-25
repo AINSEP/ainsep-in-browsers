@@ -35,7 +35,9 @@ export function createNativeSessions({ capabilities }, options = {}) {
     transitions = new Map();
   }
 
-  function end(owner, { stopped = false, afterReply } = {}) {
+  /** @param {{ stopped?: boolean, afterReply?: import('./reply-effect.js').AfterReply }} [options] */
+  function end(owner, options = {}) {
+    const { stopped = false, afterReply } = options;
     if (!owners.delete(owner)) return false;
     controller.disconnect(owner, { stopped });
     uploads.dropOwner(owner.slice('agent:'.length));
