@@ -133,7 +133,7 @@ test('switches panes and sends share, transfer, companion profile, handoff, and 
   ui.click('activity-tab');
   assert.equal(ui.document.activeElement.id, 'activity-heading', 'History receives focus');
   ui.click('activity-tab');
-  assert.equal(ui.document.activeElement.id, 'agents-heading', 'The history icon returns to the selected main view');
+  assert.equal(ui.document.activeElement.id, 'activity-heading', 'Reopening the selected history tab keeps it open');
 
   const handoff = { id: 'manual', tabId: 17, origin: ownedTab.origin, label: 'Sidebar', reason: 'Review the page' };
   await ui.refresh(

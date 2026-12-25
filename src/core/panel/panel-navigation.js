@@ -41,7 +41,7 @@ function bindMainTabs($, select) {
   const tabs = tabViews.map((view) => ({ view, button: $(view === 'settings' ? 'settings-nav-tab' : `${view}-tab`) }));
   const tabKeys = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
   for (const [index, { button, view }] of tabs.entries()) {
-    button.addEventListener('click', () => select(view, false, true));
+    button.addEventListener('click', () => select(view, view === 'activity'));
     button.addEventListener('keydown', (event) => {
       if (!tabKeys.has(event.key)) return;
       event.preventDefault();
@@ -116,13 +116,12 @@ export function bindPanelNavigation($, document, { storage, chatEnabled, clearCh
     syncMainTabs(view === 'credentials' ? 'settings' : view);
     if (focus) $(paneFocus(view, chatEnabled)).focus();
   }
-  const syncMainTabs = bindMainTabs($, (view, focus = false, clicked = false) => {
+  const syncMainTabs = bindMainTabs($, (view, focus = false) => {
     if (mainTabs.includes(view)) {
       selected = view;
       void storeTab(storage, view);
     }
-    const destination = clicked && view === 'activity' && !$('pane-activity').hidden ? selected : view;
-    show(destination, focus || (clicked && view === 'activity'));
+    show(view, focus);
   });
   bindDestinations($, show, () => show(selected));
   if (chatEnabled) close.push(...bindChatDestinations($, document, { show, clearChat }));

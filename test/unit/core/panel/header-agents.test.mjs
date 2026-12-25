@@ -169,7 +169,7 @@ test('the inactive chat composer is not focusable and never promotes provider se
   assert.deepEqual(ui.commands(), []);
 });
 
-test('remembers tab picks across openings and returns from history without changing the preference', async (t) => {
+test('remembers the main view independently of Activity and Settings', async (t) => {
   let preference = 'settings';
   const storage = {
     local: {
@@ -185,7 +185,8 @@ test('remembers tab picks across openings and returns from history without chang
   ui.click('chat-tab');
   ui.click('activity-tab');
   ui.click('activity-tab');
-  assert.equal(ui.document.activeElement, ui.node('chat-tab'), 'Returning to disabled chat focuses its tab');
+  assert.equal(ui.document.activeElement, ui.node('activity-heading'));
+  assert.equal(ui.node('activity-tab').getAttribute('aria-selected'), 'true');
   ui.click('settings-tab');
   ui.click('back-main');
   assert.equal(ui.node('pane-chat').hidden, false);
