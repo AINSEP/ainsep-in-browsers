@@ -47,6 +47,7 @@ import { selectors } from './selectors.mjs';
 import { openStreams } from './open-streams.mjs';
 import { sessionWindow } from './session-window.mjs';
 import { shortcuts } from './shortcuts.mjs';
+import { sleepingTabs } from './sleeping-tabs.mjs';
 import { zoomedScreenshots } from './zoomed-screenshots.mjs';
 
 export const scenarios = [
@@ -96,6 +97,7 @@ export const scenarios = [
   extendedWaits,
   openStreams,
   sessionWindow,
+  sleepingTabs,
   hiddenTabInput,
   pageWideText,
   blankFrames,

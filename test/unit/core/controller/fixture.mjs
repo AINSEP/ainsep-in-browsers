@@ -85,3 +85,16 @@ export async function controllerFixture(t, ports = {}, options = {}) {
   await share();
   return { controller, browser, tab, root, child, state, timers, share, call, panel, approve, finishReceipt };
 }
+
+/** Expires pending timers until the work under test sets no more of them. */
+export async function runTimers(timers, onTimer = () => {}) {
+  for (let idle = 0; idle < 3; idle++) {
+    await setImmediate();
+    for (const [timer, expire] of [...timers]) {
+      timers.delete(timer);
+      onTimer(timer);
+      expire();
+      idle = 0;
+    }
+  }
+}
