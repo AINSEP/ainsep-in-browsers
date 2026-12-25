@@ -10,6 +10,7 @@ import { once } from 'node:events';
 import { installPlan } from '../../src/companion/install.mjs';
 import { encodeMessage, readMessages } from '../../src/companion/wire.mjs';
 import { platformTools } from '../../src/protocol/capabilities.js';
+import { verifyNarrowSidebar } from './sidebar-preferences.mjs';
 import { appendProbeSource, selectTestChromium } from '../../scripts/test-browser.mjs';
 
 const executable = await selectTestChromium();
@@ -352,7 +353,7 @@ try {
     throw new Error(JSON.stringify({ title, notice, active: active.map(tab => ({ title: tab.title, url: tab.url })) }));
   })()`), 'current tab in the sidebar');
   assert.equal(await panel(`!document.querySelector('#pane-agents').hidden
-    && document.querySelector('#agents-empty').textContent.includes('your normal signed-in Chrome')
+    && document.querySelector('#agents-empty').textContent.includes('signed-in browser')
     && document.querySelector('#pane-chat').hidden && document.querySelector('#pane-settings').hidden`), true);
   await panel.command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
   assert.equal(await panel(`(() => {
@@ -363,8 +364,9 @@ try {
     const { outlineStyle, borderTopWidth } = getComputedStyle(pane);
     pane.blur();
     pane.removeAttribute('tabindex');
-    return colorScheme.includes('dark') && outlineStyle === 'none' && borderTopWidth === '0px';
-  })()`), true, 'a light system preference neither changes the theme nor outlines the Agents pane');
+    return colorScheme.includes('light') && outlineStyle === 'solid' && borderTopWidth === '0px';
+  })()`), true, 'a light system preference applies and the Agents pane has visible keyboard focus');
+  await verifyNarrowSidebar(panel);
   await panel("document.querySelector('#chat-tab').click()");
   assert.equal(await panel(`!document.querySelector('#pane-chat').hidden
     && document.querySelector('#prompt').disabled

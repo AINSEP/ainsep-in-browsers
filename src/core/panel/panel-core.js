@@ -1,5 +1,5 @@
 import { createSidebarTranslator } from '../sidebar-language.js';
-import { applyPanelLanguage, setPanelText, t } from './panel-copy.js';
+import { applyPanelLanguage, setPanelRaw, setPanelText, t } from './panel-copy.js';
 import { bindPanelPreferences } from './panel-preferences.js';
 import { localizedNotice } from './panel-status-copy.js';
 import { prependIcon, setIcon } from './panel-icons.js';
@@ -224,7 +224,7 @@ async function refreshState() {
     setPanelText(elements.title, 'browserStatusUnavailable');
     elements.connect.disabled = true;
     if (error.name === 'TimeoutError') setPanelText($('browser-status-message'), 'backgroundTimeout');
-    else $('browser-status-message').textContent = localizedNotice(error);
+    else setPanelRaw($('browser-status-message'), localizedNotice(error));
     $('browser-status-error').hidden = false;
     syncTaskPrompts();
   } finally {

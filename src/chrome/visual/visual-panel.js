@@ -68,8 +68,8 @@ function renderRecording(view, { startButton, stopButton, followNavigation, poin
   stopButton.hidden = !current;
   stopButton.disabled = Boolean(current?.abort.signal.aborted);
   discard.disabled = Boolean(current);
-  if (!current && !clip.url && !('error' in status.dataset) && (!status.dataset.copy || ['shareATabToRecordA', 'visualReady'].includes(status.dataset.copy))) {
-    setStatus(shared ? 'visualReady' : 'shareATabToRecordA');
+  if (!current && !clip.url && !('error' in status.dataset) && (!status.dataset.copy || ['visualShareFirst', 'visualReady'].includes(status.dataset.copy))) {
+    setStatus(shared ? 'visualReady' : 'visualShareFirst');
   }
 }
 

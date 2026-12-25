@@ -19,12 +19,14 @@ function renderAlerts(button, status, enabled) {
 export function bindPanelPreferences(window, local, { languages = sidebarLanguages, changed, failed }) {
   const { document, navigator } = window;
   const service = createSidebarSettings({ local }, { languages });
-  const appearance = [...document.querySelectorAll('input[name="appearance"]')];
-  const language = document.getElementById('sidebar-language');
+  const appearance = [...document.querySelectorAll('input[name="appearance"]')].map(
+    (input) => /** @type {HTMLInputElement} */ (input),
+  );
+  const language = /** @type {HTMLSelectElement} */ (document.getElementById('sidebar-language'));
   const alerts = document.getElementById('alert-toggle');
   const status = document.getElementById('desktop-alerts-status');
   let revision = 0;
-  let activeLanguage;
+  let activeLanguage = 'en';
   let enabled = true;
   for (const { tag, name } of languages) language.append(new window.Option(name, tag));
 
@@ -33,13 +35,13 @@ export function bindPanelPreferences(window, local, { languages = sidebarLanguag
     const next = await service.read();
     if (generation !== revision) return;
     document.documentElement.dataset.appearance = next.appearance;
-    delete document.documentElement.dataset.preferencesLoading;
     const locale = next.language === 'browser' ? navigator.language : next.language;
     const selected = matchSidebarLanguage(locale, languages);
-    const translator = selected !== activeLanguage && (await loadSidebarTranslator(selected));
+    const translator = selected.tag !== activeLanguage && (await loadSidebarTranslator(selected));
     if (generation !== revision) return;
     if (translator) applyPanelLanguage(document, selected, translator);
-    activeLanguage = selected;
+    activeLanguage = selected.tag;
+    delete document.documentElement.dataset.preferencesLoading;
     for (const control of appearance) control.checked = control.value === next.appearance;
     language.value = next.language;
     enabled = next.desktopAlerts;

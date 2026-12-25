@@ -1,3 +1,4 @@
+import { createSidebarTranslator } from '../sidebar-language.js';
 import { maxAttachmentBytes } from '../../protocol/limits.js';
 import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
 import { alertHandoff } from '../alerts.js';
@@ -11,9 +12,11 @@ import { endSession } from './session-keys.js';
 
 const maxSessions = 24;
 
-export function record(context, message) {
+const english = createSidebarTranslator('en');
+
+export function record(context, key, values) {
   const { now, activity, onChange } = context;
-  activity.unshift({ at: now(), message });
+  activity.unshift({ at: now(), message: english.text(key, values), copy: { key, values } });
   activity.splice(12);
   onChange();
 }
@@ -79,7 +82,7 @@ export function stop(context) {
   for (const owner of context.taskPauses.keys()) resumeTask(context, owner);
   for (const id of tabs.keys()) release(context, id);
   artifacts.clear();
-  record(context, 'Stopped. All shared tabs were released.');
+  record(context, 'activityStoppedReleased');
 }
 
 function resumeTask(context, owner) {
@@ -94,7 +97,7 @@ export function setTaskPaused(context, owner, paused) {
     if (paused) context.taskPauses.set(owner, new AbortController());
     else resumeTask(context, owner);
     const label = context.clients.get(owner);
-    record(context, paused ? `Paused the task for ${label}.` : `Resumed the task for ${label}.`);
+    record(context, paused ? 'activityTaskPaused' : 'activityTaskResumed', { agent: label });
   }
   return { paused };
 }
@@ -201,7 +204,7 @@ export async function share(
   // An adoption still awaiting its opener check cannot grant a different tab on replacement.
   grant.opening = opened;
   if (panel !== owner) requests.delete(owner);
-  record(context, `Shared ${url.origin} with ${clients.get(owner)}.`);
+  record(context, 'activityTabShared', { origin: url.origin, agent: clients.get(owner) });
   const grouped = opened ? await markOpenActivity(context, { tabId, owner }) : false;
   grant.opening = false;
   if (opened && (!canCommit() || tabs.get(tabId) !== grant)) {
@@ -412,7 +415,7 @@ export async function handoff(context, owner, { tabId, action, reason, instructi
   state.handoff = { id: newId(), tabId, origin: url.origin, label: clients.get(owner), reason, instructions };
   state.handoffWait = Promise.withResolvers();
   if (reason === 'login' || reason === 'verification') showSignIn(context, state, url);
-  record(context, `Asked the user to take over ${url.origin}.`);
+  record(context, 'activityTakeOver', { origin: url.origin });
   // A user who clicked Take over already knows.
   if (!interrupt) void alertHandoff(context, state);
   return {
@@ -445,7 +448,7 @@ export async function resumeHandoff(context, id, tabId) {
   state.handoffWait = undefined;
   state.handoffStart = undefined;
   state.refs = new Map();
-  record(context, `Resumed the browser session on ${url.origin}.`);
+  record(context, 'activitySessionResumed', { origin: url.origin });
   return { tabId, status: 'ready' };
 }
 

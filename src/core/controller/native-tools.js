@@ -53,7 +53,7 @@ export async function pressNative(context, owner, { input: { tabId, ref, key, sh
       prepare: () => probe('key-focus'),
       verify: () => probe('key-verify'),
     });
-    record(context, `Native key press requested on ${origin}.`);
+    record(context, 'activityNativeKey', { origin });
     return { tabId, action: 'press', ...(await clickOutcome(result, activation)) };
   } finally {
     activation.stop();
@@ -100,7 +100,7 @@ export async function screenshot(
       image,
       details: { id: screenshotId, documentId, expiresAt, preview, imageBytes, region, elementRef: ref },
     });
-  record(context, `Shared a screenshot of ${origin}.`);
+  record(context, 'activityScreenshot', { origin });
   return screenshotReceipt(tabId, image, { fullPage, screenshotId });
 }
 
@@ -242,7 +242,7 @@ export async function pointAtPicture(context, owner, { input: { tabId, screensho
         signal,
       }),
     });
-    record(context, `Screenshot pointer action dispatched on ${scope.origin}.`);
+    record(context, 'activityScreenshotPointer', { origin: scope.origin });
     return { tabId, ...receipt };
   } finally {
     if (state.picture === picture) clearPicture(context, state);
@@ -368,7 +368,7 @@ export async function movePointer(context, owner, { name, input, signal }) {
     holdMs,
     dialogOpening: pointerDialogOpening(dialogs, tabId),
   });
-  record(context, `Pointer action dispatched on ${scope.origin}.`);
+  record(context, 'activityPointer', { origin: scope.origin });
   return { tabId, ...receipt };
 }
 
@@ -433,7 +433,7 @@ export async function manageDialog(context, owner, { input: { tabId, action, tex
   await scope.check();
   signal?.throwIfAborted();
   const receipt = await dialogs.respond(tabId, dialog.id, { accept, input: text });
-  record(context, `Handled a Chrome dialog on ${url.origin}.`);
+  record(context, 'activityDialog', { origin: url.origin });
   return { tabId, ...receipt };
 }
 
@@ -475,7 +475,7 @@ export async function exportPage(
   const receipt = download
     ? await downloadForTab(context, scope, { signal, url: file.href, startOnly, artifact })
     : await withAgentGlowHidden(context, tabId, () => files.exportPdf({ ...scope, signal, artifact }));
-  record(context, `Requested a ${download ? 'file' : 'PDF'} save from ${scope.origin}.`);
+  record(context, download ? 'activityFileSave' : 'activityPdfSave', { origin: scope.origin });
   return { tabId, ...receipt };
 }
 

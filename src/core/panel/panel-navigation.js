@@ -84,7 +84,7 @@ function bindChatDestinations($, document, { show, clearChat }) {
 }
 
 function paneFocus(view, chatEnabled) {
-  if (view === 'chat' && chatEnabled) return 'prompt';
+  if (view === 'chat') return chatEnabled ? 'prompt' : 'chat-tab';
   return `${view}-heading`;
 }
 
@@ -122,7 +122,7 @@ export function bindPanelNavigation($, document, { storage, chatEnabled, clearCh
       void storeTab(storage, view);
     }
     const destination = clicked && view === 'activity' && !$('pane-activity').hidden ? selected : view;
-    show(destination, focus || destination !== view);
+    show(destination, focus || (clicked && view === 'activity'));
   });
   bindDestinations($, show, () => show(selected));
   if (chatEnabled) close.push(...bindChatDestinations($, document, { show, clearChat }));

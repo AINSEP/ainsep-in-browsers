@@ -210,25 +210,31 @@ test('switches panes and sends share, transfer, companion profile, handoff, and 
   assert.equal(ui.text('notice-message'), 'Profile rejected', 'Profile submission surfaces background errors');
 });
 
-test('Enable alerts asks the browser during the click and reports a failure', async (t) => {
-  const ui = await panel(t);
+test('desktop alerts start on, can be toggled without a browser prompt and report storage failures', async (t) => {
+  const prefs = {};
+  const local = {
+    get: async () => prefs,
+    set: t.mock.fn(async (updates) => Object.assign(prefs, updates)),
+  };
+  const ui = await panel(t, { ports: { storage: { local } } });
   await ui.clock.run(30);
-  const request = ui.ports.permissions.request;
-  request.mock.resetCalls();
-  request.mock.mockImplementation(async () => false);
-  ui.click('workflow-alerts');
-  assert.deepEqual(
-    request.mock.calls.map(({ arguments: args }) => args),
-    [[{ permissions: ['notifications'] }]],
-  );
+  assert.equal(ui.text('desktop-alerts-status'), 'On');
+  ui.click('alert-toggle');
   await settle();
-  assert.equal(ui.node('notice').hidden, true, 'declining is not an error');
-  request.mock.mockImplementation(async () => {
-    throw new Error('Alerts are unavailable');
+  assert.deepEqual(prefs, { ainsepDesktopAlerts: false });
+  assert.equal(ui.text('desktop-alerts-status'), 'Off');
+  ui.click('workflow-alerts');
+  await settle();
+  assert.deepEqual(prefs, { ainsepDesktopAlerts: true });
+  assert.equal(ui.text('desktop-alerts-status'), 'On');
+  assert.equal(ui.ports.permissions.request.mock.callCount(), 0);
+  local.set.mock.mockImplementation(async () => {
+    throw Error('Storage is unavailable');
   });
-  ui.click('workflow-alerts');
+  ui.click('alert-toggle');
   await settle();
-  assert.equal(ui.text('notice-message'), 'Alerts are unavailable');
+  assert.equal(ui.text('notice-message'), 'Could not save your settings.');
+  assert.equal(ui.text('desktop-alerts-status'), 'On');
 });
 
 function selectFiles(ui, ...files) {
@@ -273,7 +279,7 @@ test('validates, reads, sends, and clears files attached to the active tab', asy
   readError = new Error('Cannot read attachment');
   selectFiles(ui, file);
   await settle();
-  assert.equal(ui.text('notice-message'), 'Cannot read attachment', 'FileReader errors reach the notice');
+  assert.equal(ui.text('notice-message'), 'The file could not be read.', 'FileReader errors reach the notice');
   readError = undefined;
   selectFiles(ui, file);
   await settle();
@@ -324,7 +330,7 @@ test('renders snapshot rows, ignores stale replies, and shows empty and error st
   await settle();
   assert.equal(
     ui.node('elements').lastChild.textContent,
-    '2 frame(s) outside this snapshot.',
+    '2 frames outside this snapshot.',
     'Skipped frames are disclosed',
   );
   snapshot.frames = [];

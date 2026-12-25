@@ -181,7 +181,7 @@ try {
     await assertPane(name);
   }
   await assertPane('agents');
-  assert.equal(await ui(`document.querySelector('#agents-empty').textContent.includes('your normal signed-in Firefox')
+  assert.equal(await ui(`document.querySelector('#agents-empty').textContent.includes('signed-in browser')
     && document.querySelector('#agents-empty a').pathname.endsWith('/docs/companion.md')`), true);
   await openPane('chat');
   assert.equal(await ui(`document.querySelector('#prompt').disabled

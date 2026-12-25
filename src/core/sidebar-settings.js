@@ -20,9 +20,16 @@ const validators = {
  */
 export function createSidebarSettings({ local }, { languages = sidebarLanguages } = {}) {
   const valid = (name, value) => validators[name](value, languages);
+  async function readStorage() {
+    try {
+      return (await local.get(Object.values(keys))) ?? {};
+    } catch {
+      return {};
+    }
+  }
   /** @returns {Promise<SidebarSettings>} */
   async function read() {
-    const stored = await local.get(Object.values(keys)).catch(() => ({}));
+    const stored = await readStorage();
     return {
       appearance: valid('appearance', stored[keys.appearance]) ? stored[keys.appearance] : 'system',
       language: valid('language', stored[keys.language]) ? stored[keys.language] : 'browser',

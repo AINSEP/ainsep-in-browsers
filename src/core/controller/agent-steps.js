@@ -1,27 +1,28 @@
+import { createSidebarTranslator } from '../sidebar-language.js';
 import { webUrl } from '../urls.js';
 
+const english = createSidebarTranslator('en');
+
 const summaries = {
-  browser_snapshot: 'Inspected the page',
-  browser_read_page: 'Read the page',
-  browser_page_text: 'Read page text',
-  browser_screenshot: 'Captured a screenshot',
-  browser_scroll: 'Scrolled',
-  browser_request_tab: 'Started using an open tab',
-  browser_open: 'Opened',
-  browser_navigate: 'Opened',
-  browser_click: 'Clicked',
+  browser_snapshot: 'stepInspect',
+  browser_read_page: 'stepRead',
+  browser_page_text: 'stepReadText',
+  browser_screenshot: 'stepScreenshot',
+  browser_scroll: 'stepScroll',
+  browser_request_tab: 'stepUseOpenTab',
 };
 
 function summary(state, { name, input }) {
-  const verb = summaries[name];
   if (name === 'browser_click') {
     const label = state.refs.get(input.ref)?.label ?? input.selector;
-    return label ? `Clicked “${label}”` : 'Clicked an element';
+    return label ? { key: 'stepClickNamed', values: { label } } : { key: 'stepClick' };
   }
   if (name === 'browser_open' || name === 'browser_navigate') {
-    return `Opened ${webUrl(input.url)?.hostname ?? 'a page'}`;
+    const site = webUrl(input.url)?.hostname;
+    return site ? { key: 'stepOpenSite', values: { site } } : { key: 'stepOpenPage' };
   }
-  return verb ?? name.replace('browser_', '').replaceAll('_', ' ');
+  if (Object.hasOwn(summaries, name)) return { key: summaries[name] };
+  return { key: 'stepTool', values: { tool: name.replace('browser_', '').replaceAll('_', ' ') } };
 }
 
 export function noteAgentStep({ tabs, agentSteps, onChange }, owner, request) {
@@ -34,12 +35,14 @@ export function noteAgentStep({ tabs, agentSteps, onChange }, owner, request) {
 
 function clientState({ tabs, agentSteps }, id, label) {
   const shared = [...tabs].filter(([, state]) => state.owner === id);
+  const copy = agentSteps.get(id) ?? [];
   return {
     id,
     label,
     acting: shared.some(([, state]) => Boolean(state.acting)),
     tabs: shared.map(([tabId, { origin }]) => ({ tabId, origin })),
-    steps: agentSteps.get(id) ?? [],
+    steps: copy.map(({ key, values }) => english.text(key, values)),
+    ...(copy.length && { stepCopy: copy }),
   };
 }
 

@@ -111,8 +111,8 @@ test('the extension worker binds only its own sidebar and releases session grant
   const list = (client) => client.request('call', { name: 'browser_list_tabs', args: {} });
   assert.deepEqual((await list(first)).result.tabs.map(({ tabId }) => tabId), [tab.id]);
   assert.deepEqual((await list(second)).result.tabs, []);
-  assert.equal((await first.request('release', { tabId: tab.id, windowId: 9 })).error, 'The active tab changed.');
-  assert.equal((await first.request('unknown')).error, 'Unknown panel request.');
+  assert.equal((await first.request('release', { tabId: tab.id, windowId: 9 })).error, 'activeTabChanged');
+  assert.equal((await first.request('unknown')).error, 'unknownPanelRequest');
 
   first.messages.length = 0;
   await api.tabs.onUpdated.emit(tab.id, { title: 'Updated fixture' });
@@ -204,8 +204,8 @@ for (const namespace of ['browser', 'chrome']) test(`the Firefox event page bind
   const sidebar = panel(addon + 'platform/panel.html');
   await onConnect.emit(sidebar);
   assert.equal((await sidebar.request('state')).result.visualActive, false);
-  assert.equal((await sidebar.request('visual-start')).error, 'Clip recording is unavailable in this browser.');
-  assert.equal((await sidebar.request('visual-frame')).error, 'Clip recording is unavailable in this browser.');
+  assert.equal((await sidebar.request('visual-start')).error, 'visualUnavailable');
+  assert.equal((await sidebar.request('visual-frame')).error, 'visualUnavailable');
   assert.equal((await sidebar.request('visual-stop')).error, undefined);
   await sidebar.onDisconnect.emit();
 });
@@ -389,7 +389,7 @@ test('background routes the shortcut and recording services and a user takeover'
   assert.deepEqual(await call('browser_record', { action: 'start', tabId: tab.id }), { status: 'start' });
   assert.deepEqual(reply.mock.calls.map(({ arguments: [request] }) => request.input), [{ action: 'start', tabId: tab.id }]);
   await request('share', { tabId: tab.id, origin: new URL(tab.url).origin });
-  assert.equal((await request('take-over', { tabId: tab.id + 1 })).error, 'The active tab changed.');
+  assert.equal((await request('take-over', { tabId: tab.id + 1 })).error, 'activeTabChanged');
   assert.equal((await request('take-over', { tabId: tab.id })).result.status, 'waiting_for_user');
   const { handoffs: [card] } = (await request('state')).result;
   assert.equal((await request('resume-handoff', { tabId: tab.id, handoffId: card.id })).error, undefined);

@@ -5,6 +5,7 @@ import { matchesSnapshot } from './panel-tab-tools.js';
 
 // Keep the current controls and their focus when polling returns the same data.
 const rendered = new WeakMap();
+const displayedProfiles = new WeakMap();
 function changed(node, value) {
   const key = JSON.stringify([panelLanguage(), value]);
   if (rendered.get(node) === key) return false;
@@ -44,7 +45,7 @@ export function readElements($) {
 }
 
 function renderActiveHeading(elements, active, paused) {
-  if (active) setPanelRaw(elements.title, active.title);
+  if (active?.title !== undefined) setPanelRaw(elements.title, active.title);
   else setPanelText(elements.title, 'openPageToShare');
   elements.origin.textContent = active?.origin ?? '';
   if (active?.ownerLabel) setPanelRaw(elements.badge, active.ownerLabel);
@@ -131,10 +132,8 @@ function renderHandoffs({ active, handoffs = [], alerts }, { $, button, document
         site.className = 'secondary';
         site.textContent = `${label} · ${origin}`;
         const details = document.createElement('p');
-        details.textContent =
-          instructions ||
-          t(steps[reason] ? `handoffReason${reason === 'login' ? 'Login' : 'Verification'}` : 'handoffReasonLogin');
-        if (reason !== 'login' && reason !== 'verification' && !instructions) details.textContent = reason ?? '';
+        const reasonKeys = { login: 'handoffReasonLogin', verification: 'handoffReasonVerification' };
+        details.textContent = instructions || (reasonKeys[reason] ? t(reasonKeys[reason]) : (reason ?? ''));
         const actions = document.createElement('div');
         actions.className = 'actions';
         actions.append(
@@ -150,14 +149,14 @@ function renderHandoffs({ active, handoffs = [], alerts }, { $, button, document
     );
 }
 
-function activityItem(document, { at, message }) {
+function activityItem(document, { at, message, copy }) {
   const item = document.createElement('li');
   const time = document.createElement('time');
   time.className = 'activity-time';
   time.dateTime = new Date(at).toISOString();
   time.textContent = formatTime(new Date(at));
   const text = document.createElement('span');
-  text.textContent = localizedStatus(message);
+  text.textContent = copy ? t(copy.key, copy.values) : message;
   item.append(time, text);
   return item;
 }
@@ -213,7 +212,14 @@ export function renderStatus(next, { $, document, elements }) {
   elements.connect.disabled = false;
   renderCompanionIcon($('companion-status'), elements.light, nativeStatus);
   const profile = $('companion-profile');
-  if (document.activeElement !== profile && next.companionProfile !== undefined) profile.value = next.companionProfile;
+  if (
+    document.activeElement !== profile &&
+    next.companionProfile !== undefined &&
+    displayedProfiles.get(profile) !== next.companionProfile
+  ) {
+    profile.value = next.companionProfile;
+    displayedProfiles.set(profile, next.companionProfile);
+  }
   profile.disabled = nativeStatus === 'Connected' || next.companionProfile === undefined;
   $('save-companion-profile').disabled = profile.disabled;
 }

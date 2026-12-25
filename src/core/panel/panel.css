@@ -1299,3 +1299,23 @@ li {
 #agents-working {
   background: var(--ainsep-connected-bg);
 }
+
+.settings,
+.tab-card,
+.activity-feed:not(:empty) {
+  border-radius: var(--ainsep-chat-radius-lg);
+}
+.segments {
+  border-radius: 9px;
+}
+#alert-toggle:not(.primary) {
+  border-color: var(--ainsep-control-border);
+}
+.desktop-alerts {
+  gap: var(--ainsep-space-3);
+}
+.activity-view,
+.settings-view {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ainsep-control-border) var(--ainsep-bg);
+}

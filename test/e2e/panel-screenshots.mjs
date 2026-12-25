@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import english from '../../src/core/locales/en.json' with { type: 'json' };
 import { selectTestChromium } from '../../scripts/test-browser.mjs';
 
 const output = resolve(process.argv[2] ?? 'panel-screenshots');
@@ -62,13 +63,28 @@ async function devtools(profile) {
 }
 
 // Page functions below run inside the panel document and must stay self-contained.
+function fillCopy(catalogue) {
+  for (const root of [document, document.getElementById('agent-template').content]) {
+    for (const [selector, attribute] of [
+      ['copy', 'textContent'],
+      ['copy-label', 'aria-label'],
+      ['copy-placeholder', 'placeholder'],
+    ]) {
+      for (const node of root.querySelectorAll(`[data-${selector}]`)) {
+        const text = catalogue[node.getAttribute(`data-${selector}`)];
+        if (attribute === 'textContent') node.textContent = text;
+        else node.setAttribute(attribute, text);
+      }
+    }
+  }
+}
+
 function selectView(name) {
   for (const section of document.querySelectorAll('main > section')) section.hidden = section.id !== `pane-${name}`;
-  document.getElementById('activity-tab').setAttribute('aria-pressed', String(name === 'activity'));
-  for (const tab of ['chat', 'agents']) {
-    const button = document.getElementById(`${tab}-tab`);
+  for (const tab of ['chat', 'agents', 'activity', 'settings']) {
+    const button = document.getElementById(tab === 'settings' ? 'settings-nav-tab' : `${tab}-tab`);
     button.setAttribute('aria-selected', String(tab === name));
-    button.tabIndex = tab === name || (tab === 'agents' && name !== 'chat') ? 0 : -1;
+    button.tabIndex = tab === name ? 0 : -1;
   }
 }
 
@@ -77,15 +93,12 @@ function setCompanion({ state, status, action }) {
   icon.dataset.state = state;
   const labels = { connected: 'Companion connected', pending: 'Companion connecting', off: 'Companion not connected' };
   icon.setAttribute('aria-label', labels[state]);
+  icon.querySelector('use').setAttribute('href', '../core/panel/icons.svg#plug');
   document.getElementById('connection-light').dataset.state = state;
   document.getElementById('connection-status').textContent = status;
   const connect = document.getElementById('connect');
-  connect.textContent = action;
+  connect.querySelector('[data-copy-part]').textContent = action;
   connect.disabled = false;
-}
-
-function fillEmptyAgents() {
-  document.getElementById('agents-browser').textContent = 'Chrome';
 }
 
 function focusComposer() {
@@ -104,7 +117,8 @@ function checkGreenAccent() {
   const selected = document.querySelector('.main-tabs [aria-selected="true"]');
   const handshake = document.getElementById('companion-status');
   const accent = getComputedStyle(handshake).color;
-  if (getComputedStyle(selected).color !== accent) throw new Error('Selected tab and handshake colors differ');
+  if (getComputedStyle(selected).color !== getComputedStyle(document.body).color)
+    throw new Error('Selected tab uses the wrong ink');
   const dot = document.getElementById('agents-active');
   if (!dot.hidden && getComputedStyle(dot).backgroundColor !== accent) throw new Error('Activity dot color differs');
   const composer = document.getElementById('prompt-form');
@@ -177,21 +191,23 @@ function fillCurrentTab({ title, origin, badge }) {
   for (const id of ['attach', 'release']) document.getElementById(id).hidden = false;
   document.getElementById('agent-settings').open = true;
   document.getElementById('workflow-settings').open = true;
+  document.querySelector('input[name=appearance][value=system]').checked = true;
+  document.getElementById('desktop-alerts-status').closest('.desktop-alerts').dataset.enabled = 'true';
 }
 
 const connected = { state: 'connected', status: 'Connected', action: 'Disconnect companion' };
 const pending = { state: 'pending', status: 'Connecting…', action: 'Disconnect companion' };
 const currentTab = { title: 'Example notes', origin: 'https://example.com', badge: 'AINSEP sidebar' };
 const scenes = {
-  'agents-empty': [[setCompanion, connected], [fillEmptyAgents]],
+  'agents-empty': [[setCompanion, connected]],
   'agents-active': [[setCompanion, connected], [addAgents], [checkGreenAccent]],
   'chat-disabled': [
     [selectView, 'chat'],
     [setCompanion, connected],
   ],
   'chat-focused': [[selectView, 'chat'], [setCompanion, connected], [focusComposer], [checkGreenAccent]],
-  'header-tooltip': [[setCompanion, connected], [fillEmptyAgents], [showHeaderTooltip]],
-  'stop-summary': [[setCompanion, connected], [fillEmptyAgents], [showStopSummary]],
+  'header-tooltip': [[setCompanion, connected], [showHeaderTooltip]],
+  'stop-summary': [[setCompanion, connected], [showStopSummary]],
   history: [
     [selectView, 'activity'],
     [
@@ -224,7 +240,7 @@ async function capture(page, scene) {
     const { result } = await page.send('Runtime.evaluate', { expression: loaded, returnByValue: true });
     return result.value;
   }, 'the panel document');
-  for (const [step, argument] of scenes[scene]) {
+  for (const [step, argument] of [[fillCopy, english], ...scenes[scene]]) {
     const { exceptionDetails } = await page.send('Runtime.evaluate', {
       expression: `(${step})(${JSON.stringify(argument)})`,
     });

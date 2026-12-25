@@ -45,7 +45,13 @@ export async function panel(t, overrides = {}) {
   Object.defineProperty(dom.document, 'hidden', { get: () => !visible, configurable: true });
   const { startPanel } = await import(`../../src/core/panel/panel-core.js?fixture=${++instance}`);
   let id = 0;
-  startPanel(ports, { ...clock, window: dom.window, chatEnabled: env.chatEnabled, newId: () => `message-${++id}` });
+  startPanel(ports, {
+    ...clock,
+    window: dom.window,
+    chatEnabled: env.chatEnabled,
+    languages: env.languages,
+    newId: () => `message-${++id}`,
+  });
   return {
     ...dom,
     ...channel,

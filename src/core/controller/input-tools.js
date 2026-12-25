@@ -76,7 +76,7 @@ export async function keyboardInput(context, owner, { input: { tabId, keys, text
     const receipt = keys
       ? await nativeInput.keys({ ...options, keys, repeat })
       : await typeOrInsert(nativeInput, options, { text, pacing });
-    record(context, `Keyboard input dispatched on ${origin}.`);
+    record(context, 'activityKeyboard', { origin });
     return { tabId, action: keys ? 'keys' : 'text', ...receipt };
   } finally {
     opening?.close();
@@ -133,6 +133,6 @@ export async function mouseInput(context, owner, { input, signal }) {
     { ...input, pixels },
     { tabId, signal, cancelSignal, check, resolve, dialogOpening: pointerDialogOpening(dialogs, tabId) },
   );
-  record(context, `Coordinate pointer input dispatched on ${origin}.`);
+  record(context, 'activityCoordinatePointer', { origin });
   return { tabId, action, ...receipt };
 }

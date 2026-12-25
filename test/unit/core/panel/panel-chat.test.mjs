@@ -231,10 +231,7 @@ test('restores a completed transcript and durable task history when the sidebar 
   });
   assert.deepEqual(chatRows(ui), [['assistant', 'Updated reply']]);
   const list = ui.node('task-history');
-  assert.match(
-    list.textContent,
-    /<strong>Prior task A<\/strong> · completedTabs 7browser_click · completedSaved reply/,
-  );
+  assert.match(list.textContent, /<strong>Prior task A<\/strong> · completedTab 7browser_click · completedSaved reply/);
   assert.match(list.textContent, /Prior task B · interruptedNo tabs used/);
   assert.equal(list.querySelector('strong'), null);
   ui.env.respond = ({ type }) => (type === 'start-chat' ? { error: 'Storage' } : ui.defaultReply({ type }));
@@ -273,7 +270,7 @@ test('the minimal header and composer expose the agent, secondary views, and dis
   const ui = await panel(t);
   ui.env.state = { ...ui.env.state, nativeStatus: 'Connecting…' };
   await ui.clock.run(30);
-  assert.equal(ui.node('stop').getAttribute('aria-label'), 'Stop all');
+  assert.equal(ui.node('stop').getAttribute('aria-label'), 'Stop all agents');
   assert.equal(ui.node('prompt').placeholder, 'How can I help you today?');
   assert.equal(ui.node('panel-menu').hidden, true);
   ui.click('more');
@@ -318,7 +315,7 @@ test('the minimal header and composer expose the agent, secondary views, and dis
   assert.equal(ui.node('pane-settings').hidden, false);
   assert.equal(ui.document.activeElement, ui.node('companion-heading'));
   assert.match(ui.text('companion-install-command'), /ainsep.mjs install/u);
-  assert.equal(ui.text('companion-install-profile'), ' --profile fixture');
+  assert.equal(ui.node('companion-install-profile').textContent, ' --profile fixture');
   ui.click('chat-tab');
   assert.equal(ui.text('model-label'), 'Connected agent (MCP)');
   ui.node('prompt').value = 'Look at the fixture';

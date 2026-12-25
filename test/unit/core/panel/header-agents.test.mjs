@@ -6,40 +6,36 @@ import { deferred, settle } from '../../../fixtures/panel-dom.mjs';
 test('the icon-only tabs switch views, report activity, and target Stop by client ID', async (t) => {
   const ui = await panel(t);
   await ui.clock.run(30);
-  assert.deepEqual([...ui.document.querySelectorAll('.app-header button')].map(({ id }) => id).slice(0, 8), [
-    'back-main',
-    'agents-tab',
-    'chat-tab',
-    'companion-status',
-    'activity-tab',
-    'clear',
-    'stop',
-    'more',
-  ]);
+  assert.deepEqual(
+    [...ui.document.querySelectorAll('.header-bar .icon-button')].map(({ id }) => id),
+    ['back-main', 'companion-status', 'stop', 'more'],
+  );
   for (const [id, label] of [
-    ['chat-tab', 'Chat'],
     ['agents-tab', 'Agents'],
+    ['chat-tab', 'Chat'],
+    ['activity-tab', 'Activity'],
+    ['settings-nav-tab', 'Settings'],
   ]) {
     assert.equal(ui.node(id).getAttribute('aria-label'), label);
     assert.ok(ui.node(id).querySelector('svg'));
   }
   assert.equal(ui.node('pane-agents').hidden, false, 'Agents opens by default');
   assert.equal(ui.node('agents-empty').hidden, false);
-  assert.equal(ui.node('agents-empty').querySelector('h3').textContent, 'No agents are working right now.');
-  assert.match(ui.text('agents-empty'), /your normal signed-in Firefox/u);
+  assert.equal(ui.node('agents-empty').querySelector('h3').textContent, 'Ready when you are');
+  assert.match(ui.text('agents-empty'), /signed-in browser/u);
   const docs = ui.node('agents-empty').querySelector('a');
-  assert.equal(docs.textContent, 'How to connect an agent');
+  assert.equal(docs.textContent.trim(), 'How to connect an agent');
   assert.match(docs.href, /\/docs\/companion\.md$/u);
   assert.equal(ui.node('agents-active').hidden, true);
   assert.equal(ui.key('chat-tab', 'Tab'), true);
-  assert.equal(ui.key('chat-tab', 'ArrowRight'), false);
+  assert.equal(ui.key('chat-tab', 'ArrowLeft'), false);
   assert.equal(ui.document.activeElement, ui.node('agents-tab'));
   assert.equal(ui.node('agents-tab').getAttribute('aria-selected'), 'true');
   assert.equal(ui.node('pane-agents').hidden, false);
   assert.equal(ui.node('pane-chat').hidden, true);
   ui.key('agents-tab', 'End');
-  assert.equal(ui.node('chat-tab').tabIndex, 0);
-  ui.key('chat-tab', 'Home');
+  assert.equal(ui.node('settings-nav-tab').tabIndex, 0);
+  ui.key('settings-nav-tab', 'Home');
   assert.equal(ui.node('agents-tab').tabIndex, 0);
 
   const first = {

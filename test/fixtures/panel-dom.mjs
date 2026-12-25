@@ -37,7 +37,7 @@ export async function panelDom(t, browser) {
     event: (id, type) => node(id).dispatchEvent(new window.Event(type, { bubbles: true, cancelable: true })),
     key: (id, key, options) =>
       node(id).dispatchEvent(new window.KeyboardEvent('keydown', { key, cancelable: true, ...options })),
-    text: (id) => node(id).textContent,
+    text: (id) => node(id).textContent.trim(),
   };
 }
 

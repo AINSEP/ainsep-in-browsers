@@ -537,20 +537,15 @@ test('native channels read the browser-specific disconnect error inside the even
   }
 });
 
-test('workflow notifications require permission and use the packaged icon', async () => {
+test('workflow notifications start on, respect stored settings and tolerate OS rejection', async () => {
   const { api } = fakeApi('firefox');
-  let allowed = false;
-  api.permissions.contains = test.mock.fn(async () => allowed);
+  api.i18n = { getUILanguage: () => 'en-US' };
+  let stored = {};
+  api.storage.local.get = async () => stored;
   api.notifications = { create: test.mock.fn(async () => {}) };
   const { notifications } = createFirefoxPorts(api);
-  assert.equal(await notifications.show('Saved check', 'Phrase found.'), false);
-  assert.equal(api.notifications.create.mock.callCount(), 0);
-  allowed = true;
-  assert.equal(await notifications.show('Saved check', 'Phrase found.'), true);
-  assert.deepEqual(
-    api.permissions.contains.mock.calls.map(({ arguments: args }) => args),
-    [[{ permissions: ['notifications'] }], [{ permissions: ['notifications'] }]],
-  );
+  const message = { key: 'phraseFound' };
+  assert.equal(await notifications.show('Saved check', message), true);
   assert.deepEqual(api.notifications.create.mock.calls[0].arguments, [
     {
       title: 'Saved check',
@@ -559,6 +554,25 @@ test('workflow notifications require permission and use the packaged icon', asyn
       iconUrl: api.runtime.getURL('core/icons/128.png'),
     },
   ]);
+  stored = { ainsepDesktopAlerts: false };
+  assert.equal(await notifications.allowed(), false);
+  assert.equal(await notifications.show('Saved check', message), false);
+  assert.equal(api.notifications.create.mock.callCount(), 1);
+  stored = { ainsepLanguage: 'en' };
+  api.notifications.create.mock.mockImplementation(async () => {
+    throw Error('Desktop alerts blocked');
+  });
+  assert.equal(
+    await notifications.show(
+      { key: 'alertHandoffTitle', values: { agent: 'Agent' } },
+      { key: 'alertOtherStep', suffix: '\nhttps://fixture.test' },
+      'waiting',
+    ),
+    false,
+  );
+  const [, alert] = api.notifications.create.mock.calls[1].arguments;
+  assert.equal(alert.title, 'Agent needs you');
+  assert.equal(alert.message, 'Complete the step, then click Continue in the sidebar.\nhttps://fixture.test');
 });
 
 for (const [name, buildPorts] of browsers) {
@@ -576,26 +590,15 @@ for (const [name, buildPorts] of browsers) {
     assert.deepEqual(api.notifications.clear.mock.calls[0].arguments, ['waiting']);
   });
 
-  test(`${name}: alert clicks are heard at once or as soon as the user allows alerts`, () => {
-    for (const allowedAtStart of [true, false]) {
-      const added = [];
-      const clicks = [];
-      const { api } = fakeApi(name, (event, listener) => {
-        if (event === 'permissions.onAdded') added.push(listener);
-      });
-      const vendor = { onClicked: { addListener: (listener) => clicks.push(listener) } };
-      if (allowedAtStart) api.notifications = vendor;
-      const listen = test.mock.fn();
-      buildPorts(api).events.onNotificationClicked(listen);
-      assert.equal(clicks.length, allowedAtStart ? 1 : 0);
-      for (const add of added) add();
-      assert.equal(clicks.length, allowedAtStart ? 1 : 0, 'another permission does not add the API');
-      api.notifications = vendor;
-      for (const add of [...added, ...added]) add();
-      assert.equal(clicks.length, 1, 'bind the click only once');
-      clicks[0]('ainsep.done.7');
-      assert.deepEqual(listen.mock.calls[0].arguments, ['ainsep.done.7']);
-    }
+  test(`${name}: alert clicks bind synchronously with the declared permission`, () => {
+    const { api } = fakeApi(name);
+    const clicks = [];
+    api.notifications = { onClicked: { addListener: (listener) => clicks.push(listener) } };
+    const listen = test.mock.fn();
+    buildPorts(api).events.onNotificationClicked(listen);
+    assert.equal(clicks.length, 1);
+    clicks[0]('ainsep.done.7');
+    assert.deepEqual(listen.mock.calls[0].arguments, ['ainsep.done.7']);
   });
 }
 

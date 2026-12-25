@@ -60,7 +60,7 @@ export async function takeOpenTab(context, owner, { input: { tabId }, signal }) 
 export async function takeSessionTabs(context, owner, sessionKey) {
   const { label, tabIds } = continueSession(context, owner, sessionKey);
   context.requests.delete(owner);
-  record(context, `${label} reconnected and continues its session.`);
+  record(context, 'activityReconnected', { agent: label });
   const tabs = await Promise.all(tabIds.map((tabId) => takeBack(context, owner, tabId)));
   return { tabs, untrustedPageContent: true };
 }
