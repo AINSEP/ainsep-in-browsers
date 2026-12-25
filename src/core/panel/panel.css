@@ -1266,7 +1266,8 @@ button.back-link {
   border-block-start: 1px solid var(--ainsep-chat-border);
 }
 .view-activity {
-  justify-self: center;
+  display: flex;
+  margin: var(--ainsep-space-3) auto 0;
   font-size: 13px;
 }
 /* The link belongs to the cards; the empty state has its own guide. */
@@ -1277,6 +1278,7 @@ button.back-link {
   scale: -1 1;
 }
 .resume-note {
+  margin-block-start: var(--ainsep-space-3);
   text-align: center;
   font-size: 13px;
 }
@@ -1289,6 +1291,10 @@ button.check-alerts-hint {
   font-size: 13px;
   line-height: 19px;
   text-align: start;
+}
+button.check-alerts-hint {
+  width: 100%;
+  margin-block-start: var(--ainsep-space-3);
 }
 .agents-empty .agents-hint {
   justify-self: stretch;
