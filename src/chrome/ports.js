@@ -1,8 +1,12 @@
+import { controlledWorker } from '../core/page/service-worker.js';
 import { capabilityProfile } from '../protocol/capabilities.js';
 import { injectDocument } from '../webext/browser.js';
 import { createWebExtensionPorts } from '../webext/ports.js';
 import { createChromeClipboard } from './clipboard.js';
 import { captureTab, openTabCapture } from './capture.js';
+import { openChromeTrace } from './performance-trace.js';
+import { createChromeAuthenticators } from './virtual-authenticators.js';
+import { createChromeEmulation } from './emulation.js';
 import { collectDiagnostics } from './diagnostics.js';
 import { createDialogTracker } from './dialogs.js';
 import { evaluateInPage } from './evaluate.js';
@@ -15,15 +19,35 @@ import { createRecordingFiles } from './visual/recording-files.js';
 import { createChromeExports } from './exports.js';
 
 function createDevtools(api, { frames: getFrames, pageOperation, evaluateElement }) {
+  const readWorker = ({ tabId, documentId, origin }) =>
+    injectDocument(api, tabId, { documentId, func: controlledWorker, operation: { origin } });
   const pageLog = createPageLog(api);
   return {
     siteTools: pageOperation,
     evaluateElement,
     evaluate: (target) => evaluateInPage(api, { ...target, getFrames }),
-    startLog: (target) => pageLog.start({ ...target, getFrames }),
+    startLog: (target) => pageLog.start({ ...target, getFrames, readWorker }),
     readLog: pageLog.read,
+    consoleFeed: pageLog.consoleFeed,
+    startWorkerLog: pageLog.startWorkerLog,
+    openLogpoints: pageLog.openLogpoints,
+    logpoints: pageLog.logpoints,
+    networkRecords: pageLog.networkRecords,
+    openNetworkRoutes: pageLog.openNetworkRoutes,
+    networkRoutes: pageLog.networkRoutes,
     stopLog: pageLog.stop,
     tracking: pageLog.tracking,
+    navigationCommitted: pageLog.navigationCommitted,
+  };
+}
+
+function createChromeDeveloperPorts(api, browser) {
+  return {
+    emulation: createChromeEmulation(api),
+    authenticators: createChromeAuthenticators(api),
+    engineTrace: (scope) => openChromeTrace(api, scope),
+    diagnostics: (scope) => collectDiagnostics(api, scope),
+    devtools: createDevtools(api, browser),
   };
 }
 
@@ -58,8 +82,7 @@ export function createChromePorts(api, options = {}) {
     clipboard: createChromeClipboard(api, ensureOffscreen),
     nativeInput: createInteractionDriver(api),
     capture,
-    diagnostics: (scope) => collectDiagnostics(api, scope),
-    devtools: createDevtools(api, browser),
+    ...createChromeDeveloperPorts(api, browser),
     dialogs: (onChange, timers) => createDialogTracker(api, { ...timers, onChange }),
     recording: chromeRecording(api, { browser, ui, capture, ensureOffscreen }),
   };

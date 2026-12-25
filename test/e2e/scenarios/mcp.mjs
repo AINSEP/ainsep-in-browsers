@@ -15,11 +15,15 @@ function bindMcp(child, wire, runtime) {
   });
   child.stdin.on('error', (error) => rpc.close(error.message));
   child.on('exit', (code, signal) => rpc.close(`The MCP server exited (${signal ?? code}).`));
+  const notifications = [];
   wire.readMessages(child.stdout, {
     onError: (error) => rpc.close(error.message),
-    onMessage: ({ id, result, error }) => rpc.receive(id, { result, error: error?.message }),
+    onMessage: ({ id, result, error, method, params }) => {
+      if (method === 'notifications/message') notifications.push(params);
+      else rpc.receive(id, { result, error: error?.message });
+    },
   });
-  return rpc.send;
+  return { send: rpc.send, notifications };
 }
 
 export async function startMcp(session, { entry, target, profile, version }) {
@@ -30,7 +34,7 @@ export async function startMcp(session, { entry, target, profile, version }) {
     env: { ...process.env, AINSEP_SOCKET_DIR: socketDir },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
-  const send = bindMcp(child, packageFiles.wire, runtime);
+  const { send, notifications } = bindMcp(child, packageFiles.wire, runtime);
   await waitForSpawn(child, runtime.signal);
   const protocolVersion = '2025-11-25';
   const initialized = await send('initialize', {
@@ -45,6 +49,9 @@ export async function startMcp(session, { entry, target, profile, version }) {
   const callRaw = (name, args = {}) => send('tools/call', { name, arguments: args });
   return {
     tools,
+    notifications,
+    logging: initialized.capabilities.logging,
+    setLogLevel: (level) => send('logging/setLevel', { level }),
     callRaw,
     close: () => child.stdin.end(),
     call: async (name, args) => toolContent(name, await callRaw(name, args)),

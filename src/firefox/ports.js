@@ -21,6 +21,10 @@ function createDevtools(api, { frames: getFrames, evaluateElement }) {
     evaluate: (target) => runRequestedScript(api, { ...target, getFrames }),
     startLog: (target) => activity.start({ ...target, getFrames }),
     readLog: activity.read,
+    consoleFeed: activity.consoleFeed,
+    networkRecords: activity.networkRecords,
+    openNetworkRoutes: activity.openNetworkRoutes,
+    networkRoutes: activity.networkRoutes,
     stopLog: activity.stop,
     tracking: activity.tracking,
     navigationCommitted: activity.navigationCommitted,
@@ -31,6 +35,7 @@ export function createFirefoxPorts(api, options = {}) {
   const { captureDiff, ...shared } = createWebExtensionPorts(api, {
     panelPath: 'platform/panel.html',
     mapFrames: firefoxFrames,
+    firefoxContainers: true,
     nativeError: (port) => port.error?.message,
   });
   let files;

@@ -49,7 +49,7 @@
   },
   {
     "tool": "browser_history",
-    "ui": "Use the browser's Back, Forward, or Reload button in the shared tab. Open sidebar Activity for saved task history."
+    "ui": "Use tab navigation controls, sidebar Activity, browser History or the browser’s bookmark manager."
   },
   {
     "tool": "browser_select",
@@ -89,7 +89,7 @@
   },
   {
     "tool": "browser_shortcuts",
-    "ui": "Open Settings > Shortcuts and workflows to save prompts, edit or delete shortcuts, and replay workflows. Run saved prompts from a connected MCP client while sidebar Chat is disabled."
+    "ui": "Use the sidebar to create and schedule page checks, record workflows, and run saved shortcuts."
   },
   {
     "tool": "list_connected_browsers",
@@ -141,7 +141,8 @@
   },
   {
     "tool": "browser_page_metrics",
-    "reason": "The sidebar has no aggregate page metrics view. Browser developer tools expose timing, viewport, and resource information in separate views."
+    "reason": "The sidebar has no aggregate page metrics view. Browser developer tools expose timing, viewport, and resource information in separate views.",
+    "ui": "Use browser Developer Tools to inspect viewport, timing and available Core Web Vitals."
   },
   {
     "tool": "browser_tab",
@@ -153,7 +154,8 @@
   },
   {
     "tool": "browser_diagnostics",
-    "reason": "The sidebar has no control to take a bounded sample of console and network activity. Users can observe these events directly in Chrome's Console and Network developer tools."
+    "reason": "The sidebar has no control to take a bounded sample of console and network activity. Users can observe these events directly in Chrome's Console and Network developer tools.",
+    "ui": "Use the Network, Console and Performance panels in browser Developer Tools."
   },
   {
     "tool": "browser_pdf",
@@ -185,11 +187,11 @@
   },
   {
     "tool": "browser_console",
-    "ui": "Open the browser's developer tools on the page and read the Console panel."
+    "ui": "Use the Console panel to watch page messages. Chrome’s Sources panel can add logpoints."
   },
   {
     "tool": "browser_network",
-    "ui": "Open the browser's developer tools on the page and read the Network panel."
+    "ui": "Use the browser’s Network panel to inspect requests and export a HAR. Developer Tools can block requests and override responses where supported."
   },
   {
     "tool": "browser_page_text",
@@ -214,5 +216,17 @@
   {
     "tool": "browser_clipboard",
     "ui": "Copy text in any app to replace the clipboard, or paste it into a text field to read it."
+  },
+  {
+    "tool": "browser_emulate",
+    "ui": "Use Chrome DevTools Device Toolbar, Sensors, Rendering, Performance and Network controls for emulation."
+  },
+  {
+    "tool": "browser_storage",
+    "ui": "Use Application in Chrome Developer Tools or Storage in Firefox Developer Tools to inspect and edit site storage."
+  },
+  {
+    "tool": "browser_webauthn",
+    "ui": "Use Chrome DevTools WebAuthn to add and manage a virtual test authenticator."
   }
 ]

@@ -11,16 +11,36 @@ const post = {
   body: JSON.stringify({ note: 'trace-request', password: 'mock-request-password' }),
 };
 
+function loadFrame(page, frame) {
+  return page.evaluate(`new Promise((resolve) => {
+    const iframe = document.createElement('iframe');
+    iframe.id = 'network-fixture-frame';
+    iframe.src = ${JSON.stringify(frame)};
+    iframe.addEventListener('load', () => resolve(), { once: true });
+    document.body.append(iframe);
+  })`);
+}
+
 function fetchInFrame(page, { url, frame }) {
   const request = JSON.stringify({ url, options: post });
   const origin = JSON.stringify(new URL(frame).origin);
   return page.evaluate(`new Promise((resolve) => {
-    const iframe = document.createElement('iframe');
-    iframe.src = ${JSON.stringify(frame)};
-    iframe.addEventListener('load', () => iframe.contentWindow.postMessage(${request}, ${origin}), { once: true });
+    const iframe = document.querySelector('#network-fixture-frame');
     addEventListener('message', ({ data }) => resolve(data), { once: true });
-    document.body.append(iframe);
+    iframe.contentWindow.postMessage(${request}, ${origin});
   })`);
+}
+
+async function waitForFrameCapture({ mcp, waitFor }, { page, tabId }, { url, frame }) {
+  await loadFrame(page, frame);
+  let attempt = 0;
+  await waitFor(async () => {
+    // The Chrome child debugger enables Network after the iframe can already run scripts.
+    const probe = url + '?frame-capture-probe=' + ++attempt;
+    await fetchInFrame(page, { url: probe, frame });
+    const { entries } = await mcp.call('browser_network', { tabId, urlPattern: probe, detail: true });
+    return entries.some(({ method, details }) => method === 'POST' && details?.requestBody?.format === 'json');
+  }, 'network capture from the cross-origin iframe');
 }
 
 async function verifyRequest({ mcp, waitFor }, { page, tabId }, { url, frame }) {
@@ -30,11 +50,14 @@ async function verifyRequest({ mcp, waitFor }, { page, tabId }, { url, frame }) 
     : page.evaluate(`fetch(${JSON.stringify(url)}, ${JSON.stringify(post)}).then(response => response.json())`));
   assert.equal(raw.result, 'trace-result', 'the response stream must reach the page unchanged');
 
-  await waitFor(async () => {
-    const { entries } = await mcp.call('browser_network', { ...input, detail: true });
-    const detail = entries.find(({ method }) => method === 'POST')?.details;
-    return detail?.responseBody?.unavailable !== 'pending' && Boolean(detail?.requestBody);
-  }, 'the redacted network details');
+  await waitFor(
+    async () => {
+      const { entries } = await mcp.call('browser_network', { ...input, detail: true });
+      const detail = entries.find(({ method }) => method === 'POST')?.details;
+      return detail?.responseBody?.unavailable !== 'pending' && Boolean(detail?.requestBody);
+    },
+    `the redacted network details for ${frame ? 'the embedded request' : new URL(url).host}`,
+  );
   await assertOutcome(mcp, { name: 'browser_network', args: { ...input, detail: true } }, ({ entries }) => {
     const entry = entries.find(({ method }) => method === 'POST').details;
     assert.equal(readHeader(entry.requestHeaders, 'x-fixture'), 'trace-request');
@@ -67,6 +90,94 @@ async function verifyRequest({ mcp, waitFor }, { page, tabId }, { url, frame }) 
   assert.ok(entries.every(({ details }) => details === undefined));
 }
 
+async function recordHarTraffic(tab, fixture) {
+  const endpoint = JSON.stringify(fixture.url('/network-har'));
+  await tab.page.evaluate(`(async () => {
+    const endpoint = ${endpoint};
+    await fetch(endpoint + '?mode=redirect', {
+      method: 'POST', body: new URLSearchParams('item=one&item=two&password=mock-form-password')
+    }).then(response => response.text());
+    await fetch(endpoint + '?mode=missing').then(response => response.text());
+    await fetch(endpoint + '?mode=large').then(response => response.text());
+    const controller = new AbortController();
+    const response = await fetch(endpoint + '?mode=abort', { signal: controller.signal });
+    const body = response.text().catch(() => {});
+    controller.abort();
+    await body;
+  })()`);
+}
+
+function checkHarEntries({ log }) {
+  assert.equal(log.version, '1.2');
+  const redirect = log.entries.find(({ response }) => response.status === 307);
+  const next = log.entries.find(({ _redirectFrom }) => _redirectFrom === redirect._requestId);
+  assert.equal(next.response.status, 200);
+  // Chrome can omit the repeated upload on the redirected hop. Inspect the hop where it exposed the form.
+  const form = [redirect, next].find(({ request }) => request.postData?.params)?.request.postData;
+  assert.ok(form, 'Chrome or Firefox exposed the submitted form');
+  assert.deepEqual(
+    form.params.filter(({ name }) => name === 'item'),
+    [
+      { name: 'item', value: 'one' },
+      { name: 'item', value: 'two' },
+    ],
+  );
+  assert.ok(log.entries.some(({ response }) => response.status === 404));
+  assert.ok(
+    log.entries.some(({ _omissions, request }) => request.url.includes('mode=large') && _omissions.responseBody),
+  );
+  assert.ok(
+    log.entries.some(({ _omissions, request }) => request.url.includes('mode=abort') && _omissions.responseBody),
+  );
+}
+
+async function verifyHar({ fixture, mcp, waitFor }, tab) {
+  const { tabId } = tab;
+  const filter = { tabId, urlPattern: '/network-har' };
+  await recordHarTraffic(tab, fixture);
+  const recent = await waitFor(async () => {
+    const { entries } = await mcp.call('browser_network', filter);
+    return entries.length >= 5 && entries.find(({ status }) => status === 404);
+  }, 'the complete network fixture traffic');
+  await assertOutcome(
+    mcp,
+    { name: 'browser_network', args: { tabId, action: 'get', requestId: recent.requestId } },
+    ({ request }) => {
+      assert.equal(request.status, 404);
+      assert.ok(Array.isArray(request.responseHeaders));
+      assert.ok(request.timing.startedAt);
+    },
+  );
+  await assertOutcome(mcp, { name: 'browser_network', args: { ...filter, action: 'har' } }, async ({ file }) => {
+    const { text } = await mcp.call('browser_artifact', { action: 'read', fileId: file.fileId });
+    const har = JSON.parse(text);
+    checkHarEntries(har);
+    assert.ok(!text.includes('mock-form-password'));
+    assert.ok(!text.includes('mock-redirect-token'));
+  });
+}
+
+async function verifyNavigationPage({ fixture, mcp, waitFor }, { page, tabId }) {
+  await mcp.call('browser_network', { tabId, clear: true });
+  const destination = fixture.url('/next');
+  await mcp.call('browser_navigate', { tabId, url: fixture.url('/redirect') });
+  await waitFor(
+    () => page.evaluate(`location.href === ${JSON.stringify(destination)} && document.readyState === 'complete'`),
+    'the final HAR document to commit',
+  );
+  const { file } = await mcp.call('browser_network', { tabId, action: 'har' });
+  const { text } = await mcp.call('browser_artifact', { action: 'read', fileId: file.fileId });
+  const { log } = JSON.parse(text);
+  const redirect = log.entries.find(
+    ({ request, response }) => request.url === fixture.url('/redirect') && response.status >= 300,
+  );
+  const final = log.entries.find(({ _redirectFrom }) => _redirectFrom === redirect?._requestId);
+  const document = log.pages.find(({ title }) => title === destination);
+  assert.ok(document && redirect && final, 'the HAR includes the committed page and both navigation hops');
+  assert.equal(redirect.pageref, document.id);
+  assert.equal(final.pageref, document.id);
+}
+
 async function run(context) {
   const { mcp, openFixture, fixture } = context;
   const tab = await openFixture();
@@ -75,10 +186,14 @@ async function run(context) {
   assert.equal((await mcp.call('browser_network', input)).total, 0);
   await verifyRequest(context, tab, { url: fixture.url(path) });
   await verifyRequest(context, tab, { url: fixture.otherUrl(path) });
-  await verifyRequest(context, tab, {
+  const embedded = {
     url: fixture.url(path + '?embedded'),
     frame: fixture.otherUrl('/network-frame'),
-  });
+  };
+  await waitForFrameCapture(context, tab, { ...embedded, url: fixture.url(path) });
+  await verifyRequest(context, tab, embedded);
+  await verifyHar(context, tab);
+  await verifyNavigationPage(context, tab);
 }
 
 export const networkDetails = {

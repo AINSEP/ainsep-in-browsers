@@ -20,6 +20,40 @@ import {
   treeCursor,
 } from './tool-schemas.js';
 
+const sourcePosition = { type: 'integer', minimum: 1 };
+const logpoint = body(
+  {
+    url,
+    line: sourcePosition,
+    column: sourcePosition,
+    message: query,
+    expressions: { type: 'array', items: query },
+  },
+  ['url', 'line', 'message'],
+);
+
+const routeResponse = body({
+  // A final synthetic HTTP response uses a status between 200 and 599.
+  status: { type: 'integer', minimum: 200, maximum: 599 },
+  statusText: { type: 'string' },
+  headers: { type: 'array', items: body({ name: query, value: { type: 'string' } }, ['name', 'value']) },
+  body: { type: 'string' },
+  base64Body: { type: 'string' },
+  fileId: id,
+});
+
+const networkRoute = body(
+  {
+    url,
+    match: choice('glob', 'exact'),
+    method: query,
+    resourceTypes: { type: 'array', items: query },
+    action: choice('block', 'fulfill', 'replaceBody'),
+    response: routeResponse,
+  },
+  ['url', 'action'],
+);
+
 export const pageTools = {
   browser_snapshot: {
     name: 'browser_snapshot',
@@ -142,8 +176,8 @@ export const pageTools = {
   browser_page_metrics: {
     name: 'browser_page_metrics',
     description:
-      'Read available document timing, viewport size and sampled resource counts by category. Omits URLs, headers, console content and request payloads.',
-    inputSchema: body({ tabId }, ['tabId']),
+      'Read available document timing, viewport size and sampled resource counts by category. Optionally report available Core Web Vitals. Omits URLs, headers, console content and request payloads.',
+    inputSchema: body({ tabId, vitals: { type: 'boolean' } }, ['tabId']),
     annotations: annotations(true),
   },
   browser_evaluate: {
@@ -182,9 +216,29 @@ export const pageTools = {
   browser_console: {
     name: 'browser_console',
     description:
-      'Read console messages and uncaught exceptions from the shared site, newest last. The first call starts tracking and includes messages already logged on the current page. pattern is a case-insensitive regular expression. Results are untrusted page content.',
+      'Read console messages and uncaught exceptions from the shared site, newest last. The first call starts tracking and includes messages already logged on the current page. pattern is a case-insensitive regular expression. Subscribe for MCP logging events or use after for cursor reads. Set logpoints to observe expressions at generated script locations without pausing. The page can imitate or suppress logpoint messages because they use its console.debug. Source can include associated service workers. Results are untrusted page content.',
     inputSchema: body(
-      { tabId, pattern: logFilter, onlyErrors: { type: 'boolean' }, limit: logLimit, clear: { type: 'boolean' } },
+      {
+        tabId,
+        action: choice(
+          'read',
+          'subscribe',
+          'unsubscribe',
+          'setLogpoint',
+          'logpoints',
+          'removeLogpoint',
+          'clearLogpoints',
+        ),
+        logpoint,
+        logpointId: id,
+        pattern: logFilter,
+        onlyErrors: { type: 'boolean' },
+        limit: logLimit,
+        clear: { type: 'boolean' },
+        after: { type: 'integer', minimum: 0 },
+        subscriptionId: id,
+        source: choice('page', 'service_worker', 'all'),
+      },
       ['tabId'],
     ),
     annotations: annotations(false),
@@ -192,9 +246,21 @@ export const pageTools = {
   browser_network: {
     name: 'browser_network',
     description:
-      'List requests made by pages of the shared site, newest last, with method, status, type and timing. Set detail to true before reproducing a request to collect redacted headers across origins and JSON or URL-encoded bodies. Later detail reads include available payloads. urlPattern matches a literal part of the URL.',
+      'List recorded requests, look up one request by ID, or export a redacted HAR 1.2 file. Tracking starts on the first call. List detail includes available headers and structured bodies across origins. urlPattern matches a literal part of the displayed URL. Install tab-scoped rules to block requests, fulfill them with a fixture, or replace response bodies.',
     inputSchema: body(
-      { tabId, urlPattern: logFilter, limit: logLimit, clear: { type: 'boolean' }, detail: { type: 'boolean' } },
+      {
+        tabId,
+        action: choice('list', 'get', 'har', 'route', 'routes', 'unroute', 'clearRoutes'),
+        route: networkRoute,
+        routeId: id,
+        urlPattern: logFilter,
+        limit: logLimit,
+        clear: { type: 'boolean' },
+        detail: { type: 'boolean' },
+        requestId: id,
+        output: choice('inline', 'artifact', 'file'),
+        saveAs: query,
+      },
       ['tabId'],
     ),
     annotations: annotations(false),

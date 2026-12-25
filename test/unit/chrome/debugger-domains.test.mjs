@@ -236,7 +236,7 @@ test('child subscriptions merge their filter and route nested target events by s
   assert.deepEqual(filters, [
     [{ type: 'iframe' }, { exclude: true }],
     [{ type: 'iframe' }, { type: 'worker' }, { exclude: true }],
-    [{ exclude: true }],
+    undefined,
   ]);
   await Promise.all([log.close(), watch.close()]);
 });

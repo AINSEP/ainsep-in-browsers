@@ -36,6 +36,16 @@ import { failedNavigation } from './failed-navigation.mjs';
 import { leavePrompt } from './leave-prompt.mjs';
 import { loginHandoff } from './login-handoff.mjs';
 import { networkDetails } from './network-details.mjs';
+import { networkRoutes } from './network-routes.mjs';
+import { liveConsole } from './live-console.mjs';
+import { workerConsole } from './worker-console.mjs';
+import { logpoints } from './logpoints.mjs';
+import { emulation } from './emulation.mjs';
+import { siteStorage } from './site-storage.mjs';
+import { performanceTrace } from './performance-trace.mjs';
+import { virtualAuthenticator } from './virtual-authenticator.mjs';
+import { agentWorkflows } from './agent-workflows.mjs';
+import { browserLibrary } from './browser-library.mjs';
 import { openSeveralPages } from './open-several-pages.mjs';
 import { openAndClick } from './open-and-click.mjs';
 import { pageActions } from './page-actions.mjs';
@@ -93,6 +103,16 @@ export const scenarios = [
   clipboard,
   pauseTask,
   networkDetails,
+  networkRoutes,
+  liveConsole,
+  workerConsole,
+  logpoints,
+  emulation,
+  siteStorage,
+  performanceTrace,
+  virtualAuthenticator,
+  agentWorkflows,
+  browserLibrary,
   backgroundSidebar,
   ...parity,
   dialogsAndLeases,

@@ -1,4 +1,7 @@
-import { append, createActivity, readActivity, trackingResult } from '../core/activity-log.js';
+import { createActivity, readActivity, trackingResult } from '../core/activity-log.js';
+import { createRouteRules } from '../core/network-routes.js';
+import { networkPageTracking, retainedRequests } from '../core/network-records.js';
+import { createConsoleFeed, safeConsoleText, safeConsoleUrl } from '../core/console-feed.js';
 import { clip } from '../core/bounded-text.js';
 import { hookPageConsole, relayPageConsole } from '../core/page/console-hook.js';
 import { verifyDocument } from '../core/scoped-document.js';
@@ -7,8 +10,6 @@ import { watchRequests } from './request-log.js';
 // The page dispatches each console entry under this event name, and the relay forwards it with this type.
 const eventName = 'ainsep-console-entry';
 const messageType = 'ainsep-console-entry';
-// Long enough for a typical message with its stack trace.
-const maxTextLength = 2000;
 // Script URLs can be very long. Their start identifies them.
 const maxUrlLength = 1000;
 const levels = new Set(['error', 'warning', 'log', 'info', 'debug', 'other']);
@@ -36,8 +37,8 @@ function consoleEntry(entry, now) {
   return {
     level: levels.has(level) ? level : 'other',
     ...(exception === true && { exception: true }),
-    text: clip(String(text), maxTextLength),
-    ...(typeof url === 'string' && url && { url: clip(url, maxUrlLength) }),
+    text: safeConsoleText(text),
+    ...(typeof url === 'string' && url && { url: clip(safeConsoleUrl(url), maxUrlLength) }),
     ...(Number.isInteger(line) && { line }),
     timestamp: Number.isFinite(timestamp) ? timestamp : now(),
   };
@@ -47,7 +48,7 @@ function receive(api, logs, { message, sender, now }) {
   if (message?.type !== messageType || sender.id !== api.runtime.id || sender.frameId !== 0) return;
   const state = logs.get(sender.tab?.id);
   const origin = originOf(sender.url);
-  if (state && origin) append(state.console, { origin, ...consoleEntry(message.entry, now) });
+  if (state && origin) state.feed.append({ origin, ...consoleEntry(message.entry, now) });
 }
 
 const observers = new WeakMap();
@@ -83,8 +84,18 @@ async function startLog(api, logs, { target, now, listen, stop }) {
   await verifyDocument(getFrames, target);
   signal?.throwIfAborted();
   if (logs.has(tabId)) return trackingResult(logs.get(tabId));
-  /** @type {ReturnType<typeof createActivity> & {requests: Map<number, object>, detailed: boolean, unwatch?: () => void, hooks: Set<Promise<void>>}} */
-  const state = { ...createActivity(now()), requests: new Map(), detailed: false, hooks: new Set() };
+  const activity = createActivity(now());
+  const newId = target.newId ?? (() => crypto.randomUUID());
+  /** @type {ReturnType<typeof createActivity> & {requests: Map<string, object>, newId: () => string, page: () => object, navigation: (event: object) => void, feed: ReturnType<typeof createConsoleFeed>, routes?: ReturnType<typeof createRouteRules>, detailed: boolean, unwatch?: () => void, hooks: Set<Promise<void>>}} */
+  const state = {
+    ...activity,
+    requests: new Map(),
+    feed: createConsoleFeed(activity.console, newId),
+    newId,
+    ...networkPageTracking(newId, { url: target.href, startedAt: activity.startedAt, now, buffer: activity.network }),
+    detailed: false,
+    hooks: new Set(),
+  };
   listen();
   logs.set(tabId, state);
   try {
@@ -99,16 +110,48 @@ async function startLog(api, logs, { target, now, listen, stop }) {
   return trackingResult(state);
 }
 
+function activityReads(logs) {
+  return {
+    read(tabId, query) {
+      const state = logs.get(tabId);
+      if (state && (query.capture || query.detail)) state.detailed = true;
+      const result = readActivity(state, query);
+      if (query.cursor) return { ...result, ...state.feed.cursor(query.after === undefined ? undefined : result) };
+      return result;
+    },
+    async openNetworkRoutes({ tabId, signal, newId }) {
+      signal.throwIfAborted();
+      const state = logs.get(tabId);
+      state.detailed = true;
+      const rules = createRouteRules(newId);
+      state.routes = rules;
+      return () => {
+        rules.clear();
+        if (state.routes === rules) state.routes = undefined;
+      };
+    },
+    networkRoutes: (tabId) => logs.get(tabId)?.routes,
+    consoleFeed: (tabId) => logs.get(tabId)?.feed,
+    networkRecords(tabId, query) {
+      const state = logs.get(tabId);
+      state.detailed = true;
+      return retainedRequests(state, query);
+    },
+  };
+}
+
 /** @param {{now?: () => number, routeNavigation?: boolean}} options */
 export function createPageActivity(api, options = {}) {
   const { now = Date.now, routeNavigation = false } = options;
   const logs = new Map();
   const onMessage = (message, sender) => receive(api, logs, { message, sender, now });
   // Hook each later page of a tracked tab as early as Firefox allows. Pages without host access fail quietly.
-  const onCommitted = ({ tabId, frameId }) => {
+  const onCommitted = (event) => {
+    const { tabId, frameId } = event;
     if (frameId !== 0) return;
     const state = logs.get(tabId);
     if (!state) return;
+    state.navigation(event);
     const hook = hookConsole(api, { tabId, frameIds: [0] }, state).catch(() => {});
     state.hooks.add(hook);
     void hook.then(() => state.hooks.delete(hook));
@@ -133,11 +176,7 @@ export function createPageActivity(api, options = {}) {
   return {
     navigationCommitted: onCommitted,
     start: (target) => startLog(api, logs, { target, now, listen, stop }),
-    read(tabId, query) {
-      const state = logs.get(tabId);
-      if (state && query.detail) state.detailed = true;
-      return readActivity(state, query);
-    },
+    ...activityReads(logs),
     stop(tabId) {
       return stop(tabId, logs.get(tabId));
     },

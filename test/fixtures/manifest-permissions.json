@@ -2,10 +2,13 @@
   "chrome": {
     "permissions": [
       "alarms",
+      "bookmarks",
       "clipboardRead",
       "clipboardWrite",
+      "cookies",
       "debugger",
       "downloads",
+      "history",
       "nativeMessaging",
       "notifications",
       "offscreen",
@@ -27,9 +30,12 @@
   "firefox": {
     "permissions": [
       "alarms",
+      "bookmarks",
       "clipboardRead",
       "clipboardWrite",
+      "cookies",
       "downloads",
+      "history",
       "nativeMessaging",
       "notifications",
       "scripting",

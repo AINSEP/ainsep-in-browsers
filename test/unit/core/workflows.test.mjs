@@ -9,6 +9,46 @@ const panel = 'panel:test';
 const active = { id: 7, url: first, status: 'complete' };
 const scheduleName = (id) => `ainsep.workflow.${id}`;
 
+test('shortcut filters page through saved prompts and preserve prompt content for get and run', async () => {
+  const prompts = Array.from({ length: 27 }, (_, index) => ({ id: `prompt-${index}`, kind: 'prompt', name: `Prompt ${index}`, prompt: `Content for ${index}` }));
+  const check = { id: 'check', kind: 'check', name: 'Inventory', origin, path: '/start', phrase: 'ready' };
+  const { workflows } = fixture({ [storageKey]: { items: [check, ...prompts] } });
+  const invoke = (action, fields) => workflows.shortcut({ input: { action, ...fields }, owner: panel });
+  const firstPage = await invoke('list', { kind: 'prompt' });
+  assert.equal(firstPage.shortcuts.length, 25);
+  const nextPage = await invoke('list', { kind: 'prompt', offset: firstPage.nextOffset });
+  assert.deepEqual(nextPage.shortcuts.map(({ id }) => id), ['prompt-25', 'prompt-26']);
+  assert.equal((await invoke('list', { offset: 0 })).shortcuts[0].id, 'check');
+  assert.equal((await invoke('get', { shortcutId: 'prompt-25' })).prompt, 'Content for 25');
+  assert.equal((await invoke('run', { shortcutId: 'prompt-25' })).prompt, 'Content for 25');
+  await assert.rejects(invoke('edit', { shortcutId: 'check', name: 'x'.repeat(81) }), /check name/);
+});
+
+test('agent recording receipts report unsupported navigation and identify an interrupted recording to its owner', async () => {
+  const { workflows, tabs } = fixture();
+  const invoke = (action, fields) => workflows.shortcut({ input: { action, ...fields }, owner: panel });
+  const handle = await invoke('record_start', { tabId: 7 });
+  workflows.record({ tabId: 7, origin, action: 'click', path: '/start', role: 'button', label: 'Run' });
+  const move = async (url) => {
+    tabs.get(7).url = url;
+    await workflows.pageLoaded({ tabId: 7, frameId: 0, url, documentId: 'replacement' });
+  };
+  await move(first + '?filter=example');
+  const saved = await invoke('record_save', { recordingId: handle.recordingId, name: 'Fixture workflow' });
+  assert.equal(saved.unsupported.count, 1);
+  assert.match(saved.unsupported.reason, /query or fragment/);
+  await move(first);
+  const next = await invoke('record_start', { tabId: 7 });
+  await move('https://other.test/');
+  assert.equal((await invoke('record_status', { recordingId: next.recordingId })).state, 'interrupted');
+  await assert.rejects(invoke('record_save', { recordingId: next.recordingId, name: 'Fixture workflow' }), /ended/);
+  const peer = await workflows.shortcut({ input: { action: 'record_status' }, owner: 'different-owner' });
+  assert.deepEqual(peer, { state: 'idle' });
+  await move(first);
+  const opened = await invoke('record_start', { tabId: 7 });
+  assert.equal((await invoke('record_discard', { recordingId: opened.recordingId })).state, 'discarded');
+});
+
 function fixture(data = {}, { setTimeout, withNotifications = true } = {}) {
   const stored = structuredClone(data);
   const tabs = new Map([[active.id, { ...active }]]);
@@ -127,9 +167,14 @@ test('workflows bind recording to the current top document and persist only boun
     ['record-start', 'document-7'], ['record-start', 'second'], ['record-stop', 'second'],
   ]);
   assert.equal((await workflows.state()).recording, undefined);
+  workflows.receive(step, { ...sender, frameId: 1 });
+  state.owner = undefined;
+  workflows.receive(step, sender);
+  assert.equal(probes.length, 3, 'ignore messages from a document whose tab share has ended');
+  state.owner = panel;
   workflows.receive(step, sender);
   await workflows.pageLoaded(navigation);
-  assert.equal(probes.length, 3, 'ignore document messages after the draft ends');
+  assert.equal(probes.at(-1).kind, 'record-stop', 'remove a stale recorder on the next eligible page message');
 });
 
 test('scheduled checks restore alarms, close their private tabs, and report only bounded outcomes', async () => {
@@ -168,6 +213,22 @@ test('scheduled checks restore alarms, close their private tabs, and report only
   assert.equal(alarmsByName.has(scheduleName(id)), false);
   await workflows.remove(id);
   assert.deepEqual((await workflows.state()).items, []);
+});
+
+test('a new background check waits through the complete initial blank document', async () => {
+  const item = { id: 'inventory', kind: 'check', name: 'Inventory', origin, path: '/start', phrase: 'in stock' };
+  const { workflows, browser, probes, closed } = fixture({ [storageKey]: { items: [item] } }, { setTimeout: (ready) => ready() });
+  const tab = browser.tab;
+  let provisional = true;
+  browser.tab = async (id) => {
+    if (id !== 8 || !provisional) return tab(id);
+    provisional = false;
+    return { id, url: 'about:blank', status: 'complete' };
+  };
+  const result = await workflows.check(item.id);
+  assert.equal(result.outcome.matched, true);
+  assert.equal(probes.length, 1);
+  assert.deepEqual(closed, [8]);
 });
 
 test('pausing aborts a running workflow check and persists the paused state', async () => {
@@ -255,7 +316,9 @@ test('replay waits for the saved navigation and then resolves a fresh snapshot r
     { action: 'navigate', path: '/next' },
     { action: 'click', path: '/next', role: 'button', label: 'Continue' },
   ] };
-  const { workflows, tabs, state, calls } = fixture({ [storageKey]: { items: [item] } });
+  const { workflows, browser, tabs, state, calls } = fixture(
+    { [storageKey]: { items: [item] } }, { setTimeout: (ready) => ready() },
+  );
   for (const url of [origin + '/different', first + '#private', 'https://other.test/start']) {
     tabs.get(7).url = url;
     await assert.rejects(workflows.replay({ id: item.id, tabId: 7, panel }),
@@ -264,12 +327,36 @@ test('replay waits for the saved navigation and then resolves a fresh snapshot r
   assert.deepEqual(calls, [], 'reject a different address before dispatching a tool');
   tabs.get(7).url = first;
   state.elements = [{ role: 'button', label: 'Continue', ref: 'next-document-ref' }];
+  const tab = browser.tab;
+  let sawProvisionalPath = false;
+  browser.tab = async (id) => {
+    const current = await tab(id);
+    if (current.url === origin + '/next' && !sawProvisionalPath) {
+      sawProvisionalPath = true;
+      return { ...current, url: origin + '/intermediate' };
+    }
+    return current;
+  };
   assert.deepEqual(await workflows.replay({ id: item.id, tabId: 7, panel }), { steps: 2 }, 'complete both steps');
+  assert.equal(sawProvisionalPath, true, 'wait through the intermediate same-site document');
   assert.deepEqual(calls, [
     { name: 'browser_navigate', args: { tabId: 7, url: origin + '/next' } },
     { name: 'browser_snapshot', args: { tabId: 7 } },
     { name: 'browser_click', args: { tabId: 7, ref: 'next-document-ref' } },
   ], 'navigate before obtaining and using a fresh element reference');
+});
+
+test('a stale recorder after restart ignores a failed attempt to stop a disappearing document', async () => {
+  const { workflows, browser } = fixture();
+  const stopped = Promise.withResolvers();
+  browser.runInPage = async (_tabId, _documentId, operation) => {
+    stopped.resolve(operation);
+    throw new Error('The recording document disappeared');
+  };
+  const event = { id: 'old-generation', action: 'click' };
+  workflows.receive(event, { tab: active, url: first, documentId: 'document-7', frameId: 0 });
+  assert.equal((await stopped.promise).recordingId, event.id);
+  assert.equal((await workflows.state()).recording, undefined);
 });
 
 test('checks skip missing, paused, and active workflows and always close redirected pages', { timeout: 3000 }, async () => {
@@ -598,7 +685,7 @@ test('saved prompts and recipes share durable workflow storage and enforce repla
   const call = (action, fields, signal) => workflows.shortcut({ input: { action, ...fields }, owner: panel, signal });
   const { id } = await call('save', { name: ' Read fixture ', prompt: 'Read and report.' });
   assert.deepEqual((await call('list')).shortcuts, [
-    { id: 'check', kind: 'check', name: 'Check', url: first },
+    { id: 'check', kind: 'check', name: 'Check', url: first, phrase: 'Found', minutes: 0, due: false, paused: false, running: false },
     { id, kind: 'prompt', name: 'Read fixture' },
   ]);
   await call('edit', { shortcutId: id, prompt: 'Read twice.' });
@@ -763,4 +850,83 @@ test('a queued alarm cannot revive a recipe that was just unscheduled', async ()
   await Promise.all([workflows.schedule('w', 0), workflows.onAlarm({ name: scheduleName('w') })]);
   assert.equal((await workflows.state()).items[0].due, false);
   assert.deepEqual(notices, []);
+});
+
+test('agent check creation persists its initial schedule in one write and duplicate runs return running', async () => {
+  const { workflows, state, browser, alarmsByName, stored } = fixture();
+  const call = (action, input) => workflows.shortcut({ input: { action, ...input }, owner: panel });
+  let writes = 0;
+  state.beforeStore = () => { writes++; };
+  const check = await call('create_check', { tabId: 7, name: 'Ready', phrase: 'Complete', minutes: 60 });
+  assert.equal(check.phrase, 'Complete');
+  assert.equal(check.minutes, 60);
+  assert.equal(writes, 1);
+  assert.equal(stored[storageKey].items[0].minutes, 60);
+  assert.equal(alarmsByName.get(scheduleName(check.id)).periodInMinutes, 60);
+  const pending = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  browser.runInPage = () => { started.resolve(); return pending.promise; };
+  const run = call('run', { shortcutId: check.id });
+  await started.promise;
+  const duplicate = await call('run', { shortcutId: check.id });
+  assert.equal(duplicate.running, true);
+  assert.equal(duplicate.outcome, undefined);
+  pending.resolve({ matched: false });
+  const result = await run;
+  assert.equal(result.outcome.matched, false);
+  assert.equal((await call('get', { shortcutId: check.id })).running, false);
+  assert.equal((await call('list', { kind: 'recipe' })).shortcuts.length, 0);
+  assert.equal((await call('schedule', { shortcutId: check.id, minutes: 0 })).minutes, 0);
+  assert.equal(alarmsByName.has(scheduleName(check.id)), false);
+  await workflows.pause();
+  assert.equal((await call('resume_schedules')).paused, false);
+});
+
+test('an agent records one shared draft, deduplicates trusted actions and cannot save a newer draft by stale ID', async () => {
+  const { workflows, probes, tabs, stored } = fixture();
+  const call = (action, input, owner = panel) => workflows.shortcut({ input: { action, ...input }, owner });
+  const start = await call('record_start', { tabId: 7 });
+  const draft = await call('record_status', {});
+  assert.equal(draft.recordingId, start.recordingId);
+  assert.equal((await call('record_status', {}, 'other')).state, 'idle');
+  const event = { id: start.recordingId, action: 'type', role: 'textbox', label: 'Note', text: 'discard this value' };
+  const sender = { tab: active, url: first, documentId: 'document-7', frameId: 0 };
+  workflows.receive(event, sender);
+  workflows.record({ tabId: 7, origin, path: '/start', action: 'type', role: 'textbox', label: 'Note' });
+  workflows.record({ tabId: 7, origin, unsupported: 'A frame action cannot be replayed.' });
+  const status = await call('record_status', { recordingId: start.recordingId });
+  assert.equal(status.steps, 1);
+  assert.equal(status.unsupported.count, 1);
+  const saved = await call('record_save', { recordingId: start.recordingId, name: 'Type a note' });
+  assert.equal(saved.state, 'saved');
+  assert.deepEqual(saved.valueSteps, [0]);
+  assert.equal(saved.unsupported.count, 1);
+  const recipe = await call('get', { shortcutId: saved.id });
+  assert.equal(recipe.steps[0].label, 'Note');
+  assert.ok(!JSON.stringify(stored).includes('discard this value'));
+  const next = await call('record_start', { tabId: 7 });
+  await assert.rejects(call('record_save', { recordingId: start.recordingId, name: 'Stale' }), /ended/);
+  tabs.get(7).url = 'https://other.test/';
+  await workflows.pageLoaded({ tabId: 7, frameId: 0, documentId: 'other-document', url: tabs.get(7).url });
+  assert.equal((await call('record_status', { recordingId: next.recordingId })).state, 'interrupted');
+  assert.equal(probes.at(-1).kind, 'record-stop');
+});
+
+test('a check deleted during an agent run still returns the identity of that run', async () => {
+  const { workflows, browser } = fixture();
+  const call = (action, input) => workflows.shortcut({ input: { action, ...input }, owner: panel });
+  const check = await call('create_check', { tabId: 7, name: 'Ready', phrase: 'Complete' });
+  const pending = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  browser.runInPage = () => {
+    started.resolve();
+    return pending.promise;
+  };
+  const run = call('run', { shortcutId: check.id });
+  await started.promise;
+  await call('delete', { shortcutId: check.id });
+  pending.resolve({ matched: true });
+  const result = await run;
+  assert.equal(result.id, check.id);
+  assert.equal((await call('list', {})).shortcuts.length, 0);
 });

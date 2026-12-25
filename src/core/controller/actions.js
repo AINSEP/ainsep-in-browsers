@@ -232,17 +232,24 @@ function replayable(action, { drop, labels, date, append, format }) {
 function recordAction(context, { tabId, action, entry, target, url, args, result }) {
   const { onOperation } = context;
   record(context, 'activityControlAction', { action: action[0].toUpperCase() + action.slice(1), origin: entry.site });
-  if (!entry.embedded && result.dispatched === true && replayable(action, args) && !url.search && !url.hash) {
-    onOperation({
+  if (result.dispatched !== true) return;
+  if (entry.embedded || !replayable(action, args) || url.search || url.hash) {
+    context.onUnsupportedWorkflowStep?.({
       tabId,
       origin: url.origin,
-      action,
-      path: url.pathname,
-      role: target.role,
-      label: target.label,
-      option: args.label,
+      unsupported: 'An action targeted a frame or used inputs that cannot be replayed.',
     });
+    return;
   }
+  onOperation({
+    tabId,
+    origin: url.origin,
+    action,
+    path: url.pathname,
+    role: target.role,
+    label: target.label,
+    option: args.label,
+  });
 }
 
 export async function navigate(context, owner, { input: { tabId, url: destination }, signal }) {

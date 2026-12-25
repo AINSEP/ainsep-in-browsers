@@ -43,6 +43,15 @@ export function createTabFeatures(grant, previous) {
   return {
     register,
     start: startFeature.bind(null, { grant, previous, named, track }),
+    async get(key) {
+      await previous;
+      grant.throwIfAborted();
+      const entry = named.get(key);
+      if (!entry || entry.signal.aborted) return undefined;
+      const value = await entry.ready;
+      grant.throwIfAborted();
+      return entry.signal.aborted ? undefined : value;
+    },
     disposer: (key) => named.get(key)?.stop,
     async drain() {
       await Promise.all([previous, ...[...entries].map(({ stop }) => stop())]);

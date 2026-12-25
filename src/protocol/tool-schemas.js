@@ -117,6 +117,8 @@ const recipeStep = body(
   },
   ['action', 'path'],
 );
+// The shared scheduler supports unscheduled, hourly, daily and weekly checks.
+export const workflowPeriods = [0, 60, 1440, 10080];
 export const shortcutRecipe = body({ url, steps: { type: 'array', minItems: 1, items: recipeStep } }, ['url', 'steps']);
 export const batchNames = [
   'browser_list_tabs',

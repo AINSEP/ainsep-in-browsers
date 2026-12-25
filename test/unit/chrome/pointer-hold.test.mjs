@@ -94,6 +94,31 @@ test('document loss and close cancel dragging and clear the button without a cli
   assert.equal(calls.filter(({ type }) => type === 'mouseReleased').length, 1);
 });
 
+test('forced debugger recovery releases a hidden page press and restores focus before detaching', async () => {
+  const { api, calls, start } = fixture();
+  api.scripting = { executeScript: async () => [{ result: true }] };
+  api.debugger.detach = async () => calls.push({ method: 'detached' });
+  const held = await beginPointer(api, start);
+  const recovery = await acquireDebugger(api, { tabId, kind: 'routes' });
+  assert.deepEqual(await recovery.recover(), ['pointerHold', 'routes']);
+  await held.close();
+  await recovery.close();
+  assert.deepEqual(calls.slice(-3), [
+    {
+      method: 'Input.dispatchMouseEvent',
+      type: 'mouseReleased',
+      x: -40,
+      y: -40,
+      button: 'middle',
+      buttons: 0,
+      modifiers: 9,
+      clickCount: 0,
+    },
+    { method: 'Emulation.setFocusEmulationEnabled', enabled: false },
+    { method: 'detached' },
+  ]);
+});
+
 test('a failed final release closes the lease and attempts the event once', async () => {
   const { api, calls, start } = fixture(({ type }) => {
     if (type === 'mouseReleased') throw new Error('Release failed.');

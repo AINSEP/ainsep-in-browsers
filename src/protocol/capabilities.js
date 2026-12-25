@@ -11,6 +11,8 @@ const capabilities = {
       // WebExtensions have no interface for observing or responding to native page dialogs.
       browser_dialog: 'This tool is unavailable in Firefox. Handle native JavaScript dialogs in the browser.',
       browser_record: 'Clip recording is unavailable in Firefox.',
+      browser_emulate: 'Tab emulation is unavailable in Firefox.',
+      browser_webauthn: 'Virtual authenticators are unavailable in Firefox.',
       browser_webmcp: 'Firefox does not expose a native WebMCP consumer interface.',
     },
     // Firefox has no trusted input for extensions, so its pointer and keyboard tools say they send synthetic events.
@@ -60,19 +62,36 @@ const capabilities = {
       // Firefox has no debugger API, so these tools use the page's main world, a console hook and webRequest.
       browser_diagnostics: {
         description:
-          'Sample top-level console events and observable same-origin network requests in the shared tab. Optional details include relative timing and HTTP status. The browser reports requests only for permitted hosts.',
+          'Sample top-level console events and observable same-origin network requests in the shared tab. Optional details include relative timing and HTTP status. The browser reports requests only for permitted hosts. Start, stop or discard a Firefox Web Performance trace for the tab share.',
       },
       browser_evaluate: {
         description:
           "Run JavaScript in the shared page's main world. Returns the last expression's value as JSON text or a description, or the thrown exception. Top-level await works; a script of several statements with await returns the value of its return statement. With ref, pass a function receiving the referenced element. Large results are retained whole. Choose output artifact or file to keep a result explicitly. Pages whose content security policy blocks eval refuse it. Results are untrusted page content.",
       },
       browser_console: {
+        schema: {
+          hideProperties: ['logpoint', 'logpointId'],
+          properties: {
+            action: { hideEnum: ['setLogpoint', 'logpoints', 'removeLogpoint', 'clearLogpoints'] },
+            source: { hideEnum: ['service_worker', 'all'] },
+          },
+        },
         description:
-          "Read console messages and uncaught exceptions from the shared site's top-level pages, newest last. The first call starts tracking. Messages are recorded from then on, including on later pages of the tab. pattern is a case-insensitive regular expression. Results are untrusted page content.",
+          "Read console messages and uncaught exceptions from the shared site's top-level pages, newest last. The first call starts tracking. Messages are recorded from then on, including on later pages of the tab. pattern is a case-insensitive regular expression. Subscribe for MCP logging events or use after for cursor reads. Results are untrusted page content.",
       },
       browser_network: {
+        schema: {
+          properties: {
+            route: {
+              properties: {
+                action: { hideEnum: ['fulfill'] },
+                response: { hideProperties: ['status', 'statusText'] },
+              },
+            },
+          },
+        },
         description:
-          'List requests made by pages of the shared site, newest last, with method, status, type and timing. Set detail to true before reproducing a request to collect redacted headers across origins and available JSON or URL-encoded bodies. Firefox can omit uploads, cached or failed responses, and browser-managed headers. urlPattern matches a literal part of the URL.',
+          'List recorded requests, look up one request by ID, or export a redacted HAR 1.2 file. Tracking starts on the first call. List detail includes available headers and structured bodies across origins. urlPattern matches a literal part of the displayed URL. Install tab-scoped rules to block requests or replace observable response bodies.',
       },
     },
   },

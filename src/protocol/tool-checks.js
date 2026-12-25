@@ -1,3 +1,4 @@
+import { emulationSettings } from './browser-tool-definitions.js';
 import { checkActionFields } from './action-fields.js';
 import { parseKeyboardKeys } from './keyboard.js';
 import { BrowserToolError, toolFailures } from './errors.js';
@@ -114,6 +115,85 @@ function checkCollection({ fields, scroll, timeoutMs }) {
   if (start !== undefined) throw new Error('A scrolled read starts at the top. Its file holds every record.');
 }
 
+const consoleActions = {
+  read: { optional: ['pattern', 'onlyErrors', 'limit', 'clear', 'after', 'source'] },
+  subscribe: { optional: ['pattern', 'onlyErrors', 'after', 'source'] },
+  unsubscribe: { required: ['subscriptionId'] },
+  setLogpoint: { required: ['logpoint'] },
+  logpoints: {},
+  removeLogpoint: { required: ['logpointId'] },
+  clearLogpoints: {},
+};
+
+function checkTabAction(input, actions, fallback) {
+  const fields = { ...input, action: input.action ?? fallback };
+  delete fields.tabId;
+  checkActionFields(fields, actions);
+}
+
+const networkActions = {
+  list: { optional: ['urlPattern', 'limit', 'clear', 'detail'] },
+  get: { required: ['requestId'], optional: ['output', 'saveAs'] },
+  har: { optional: ['urlPattern', 'output', 'saveAs'] },
+  route: { required: ['route'] },
+  routes: {},
+  unroute: { required: ['routeId'] },
+  clearRoutes: {},
+};
+
+const storageLists = { optional: ['frameId', 'cursor', 'limit'] };
+const cookieEntry = { optional: ['frameId', 'key', 'cookieId'] };
+const webStorageEntry = { optional: ['frameId'], required: ['key'] };
+const storageActions = {
+  cookies: {
+    list: storageLists,
+    get: cookieEntry,
+    delete: cookieEntry,
+    set: { optional: ['frameId'], required: ['cookie'] },
+    clear: { optional: ['frameId'] },
+  },
+  web: {
+    list: storageLists,
+    get: webStorageEntry,
+    delete: webStorageEntry,
+    set: { optional: ['frameId'], required: ['key', 'value'] },
+    clear: { optional: ['frameId'] },
+  },
+  indexedDB: {
+    list: { optional: [...storageLists.optional, 'database', 'store', 'index'] },
+    get: { optional: ['frameId'], required: ['database', 'store', 'idbKey'] },
+    set: { optional: ['frameId', 'idbKey'], required: ['database', 'store', 'json'] },
+    delete: { optional: ['frameId'], required: ['database', 'store', 'idbKey'] },
+    clear: { optional: ['frameId'], required: ['database', 'store'] },
+  },
+};
+
+function checkStorage(input) {
+  const { area } = input;
+  const fields = { ...input };
+  delete fields.area;
+  checkTabAction(fields, storageActions[area] ?? storageActions.web, 'list');
+  if (area === 'cookies') checkCookieKey(input);
+  if (area === 'indexedDB') checkDatabase(input);
+}
+
+function checkCookieKey(input) {
+  if (input.action !== 'get' && input.action !== 'delete') return;
+  if (Object.hasOwn(input, 'key') === Object.hasOwn(input, 'cookieId'))
+    throw new BrowserToolError('Provide one cookie name or cookie ID.', toolFailures.invalidCombination);
+}
+
+function checkDatabase({ database, store, index, idbKey, json }) {
+  if ((store && !database) || (index && !store))
+    throw new Error('Choose a database for a store and a store for an index.');
+  if (idbKey !== undefined) {
+    const key = JSON.parse(idbKey);
+    if (!['string', 'number'].includes(typeof key) && !Array.isArray(key))
+      throw new Error('IndexedDB keys use JSON strings, numbers or arrays.');
+  }
+  if (json !== undefined) JSON.parse(json);
+}
+
 function checkMousePoint({ action, point, button, modifiers }) {
   if (action !== 'release' && !point) throw new Error('Provide a viewport point.');
   if (action !== 'press' && button !== undefined) throw new Error('Choose a button only for press.');
@@ -121,12 +201,48 @@ function checkMousePoint({ action, point, button, modifiers }) {
 }
 
 const shortcutActions = {
-  list: {},
+  list: { optional: ['kind', 'offset'] },
+  create_check: { required: ['tabId', 'name', 'phrase'], optional: ['minutes'] },
+  schedule: { required: ['shortcutId', 'minutes'] },
+  resume_schedules: {},
+  get: { required: ['shortcutId'] },
+  record_start: { required: ['tabId'] },
+  record_save: { required: ['recordingId', 'name'] },
+  record_discard: { required: ['recordingId'] },
+  record_status: { optional: ['recordingId'] },
   save: { required: ['name'], optional: ['prompt', 'recipe'] },
   edit: { required: ['shortcutId'], optional: ['name', 'prompt', 'recipe'] },
   delete: { required: ['shortcutId'] },
   run: { required: ['shortcutId'], optional: ['tabId', 'values'] },
 };
+
+function checkRoute({ action, response }) {
+  if (action === 'block' && !response) return;
+  if (action === 'block' || !response) throw new Error('Block takes no response. Other rules require a response.');
+  checkResponse(action, response);
+}
+
+function checkResponse(action, { body, base64Body, fileId, status, statusText, headers = [] }) {
+  const sources = [body, base64Body, fileId].filter((source) => source !== undefined).length;
+  if (sources > 1 || (action === 'replaceBody' && sources !== 1)) throw new Error('Provide one response body source.');
+  if (action === 'replaceBody' && (status !== undefined || statusText !== undefined))
+    throw new Error('Response replacement preserves the HTTP status.');
+  if (containsControl(statusText ?? '') || headers.some(invalidHeader))
+    throw new Error('Invalid HTTP status text or header.');
+}
+
+function containsControl(value) {
+  // Header values permit horizontal tabs, while other ASCII control bytes split or invalidate fields.
+  return Array.from(value).some((character) => {
+    const code = character.charCodeAt(0);
+    return (code < 32 && code !== 9) || code === 127;
+  });
+}
+
+function invalidHeader({ name, value }) {
+  // HTTP field names allow the ASCII token alphabet and cannot contain whitespace or separators.
+  return !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) || containsControl(value);
+}
 
 export const toolChecks = {
   browser_request_tab(input) {
@@ -269,6 +385,47 @@ export const toolChecks = {
       throw new Error('Choose a drag source and destination at different positions.');
     }
   },
+  browser_diagnostics(input) {
+    checkTabAction(
+      input,
+      {
+        sample: { optional: ['detail', 'durationMs'] },
+        startTrace: {},
+        traceStatus: { required: ['traceId'] },
+        stopTrace: { required: ['traceId'], optional: ['output', 'saveAs'] },
+        discardTrace: { required: ['traceId'] },
+      },
+      'sample',
+    );
+  },
+  browser_webauthn(input) {
+    checkTabAction(
+      input,
+      {
+        create: { optional: ['options'] },
+        list: {},
+        configure: { required: ['authenticatorId', 'options'] },
+        remove: { required: ['authenticatorId'] },
+        clear: {},
+      },
+      'list',
+    );
+    if (input.action === 'configure') {
+      const mutable = Object.keys(input.options);
+      if (!mutable.length || mutable.some((key) => !['automaticPresence', 'verified'].includes(key)))
+        throw new BrowserToolError(
+          'Configure automatic presence or verification. Set device capabilities when creating it.',
+          toolFailures.invalidCombination,
+        );
+    }
+  },
+  browser_storage: checkStorage,
+  browser_emulate(input) {
+    const fields = Object.keys(emulationSettings);
+    checkTabAction(input, { status: {}, set: { optional: fields }, reset: { optional: ['reset'] } }, 'status');
+    if (input.action === 'set' && !fields.some((section) => Object.hasOwn(input, section)))
+      throw new BrowserToolError('Supply at least one emulation setting.', toolFailures.invalidCombination);
+  },
   browser_record(input) {
     if (input.action === 'start') {
       if (!input.tabId || input.recordingId) throw new Error('Start a recording with a tab ID.');
@@ -276,12 +433,31 @@ export const toolChecks = {
       throw new Error('Stop or export with only the recording ID.');
     }
   },
+  browser_network(input) {
+    const { action = 'list' } = input;
+    checkTabAction(input, networkActions, 'list');
+    if (action === 'har' && input.output === 'inline') {
+      throw new BrowserToolError('HAR requires artifact or file output.', toolFailures.invalidCombination);
+    }
+    if (action === 'route') checkRoute(input.route);
+  },
   browser_shortcuts(input) {
     checkActionFields(input, shortcutActions);
     if (['save', 'edit'].includes(input.action)) validateShortcutEdit(input);
   },
-  browser_history({ action, tabId, direction }) {
-    if (action ? tabId !== undefined || direction !== undefined : tabId === undefined || direction === undefined) {
+  browser_history(input) {
+    const { action, startTime, endTime } = input;
+    if (action?.startsWith('search_')) {
+      checkActionFields(input, {
+        search_history: { required: ['query'], optional: ['startTime', 'endTime', 'offset', 'count'] },
+        search_bookmarks: { required: ['query'], optional: ['offset', 'count'] },
+      });
+      if (startTime > endTime)
+        throw new BrowserToolError('Start time cannot be after end time.', toolFailures.invalidCombination);
+      return;
+    }
+    const allowed = action ? ['action'] : ['tabId', 'direction'];
+    if (Object.keys(input).length !== allowed.length || allowed.some((key) => !Object.hasOwn(input, key))) {
       throw new Error('Provide tabId and direction, or use list_tasks by itself.');
     }
   },
@@ -326,6 +502,7 @@ export const toolChecks = {
       throw new Error('Use a different ref for every field and provide the value matching its kind.');
   },
   browser_console(input) {
+    checkTabAction(input, consoleActions, 'read');
     if (!Object.hasOwn(input, 'pattern')) return;
     try {
       // Compile the pattern with the flag the console filter uses, so invalid patterns fail before any read.

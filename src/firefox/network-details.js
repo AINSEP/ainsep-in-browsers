@@ -1,4 +1,5 @@
 import { maxLogReplyBytes } from '../core/activity-log.js';
+import { recordHeaders } from '../core/network-records.js';
 import { headerValue, redactBody, redactHeaders, unavailableBody } from '../core/network-details.js';
 
 function headerObject(headers = []) {
@@ -23,13 +24,37 @@ function writeResponseBody(request, body) {
   details.responseBody = redactBody(body, headerValue(details.responseHeaders, 'content-type'));
 }
 
+function replaceStream(filter, request, filters) {
+  const bytes = request.replacement;
+  try {
+    if (bytes.length) filter.write(bytes);
+    filter.close();
+  } catch {
+    request.entry.details.responseBody = unavailableBody('browser rejected the response replacement');
+    try {
+      filter.disconnect();
+    } catch {
+      // Firefox can invalidate the response filter before reporting its terminal error.
+    }
+    return;
+  } finally {
+    filters.delete(filter);
+  }
+  writeResponseBody(request, new TextDecoder().decode(bytes));
+}
+
 function watchBody(filter, request, filters) {
   filters.add(filter);
+  request.filtered = true;
   const { entry } = request;
   const decoder = new TextDecoder();
   let body = '';
   let bytes = 0;
   filter.ondata = ({ data }) => {
+    if (request.replacement) {
+      replaceStream(filter, request, filters);
+      return;
+    }
     filter.write(data);
     bytes += data.byteLength;
     if (bytes > maxLogReplyBytes) {
@@ -41,6 +66,10 @@ function watchBody(filter, request, filters) {
     body += decoder.decode(data, { stream: true });
   };
   filter.onstop = () => {
+    if (request.replacement) {
+      replaceStream(filter, request, filters);
+      return;
+    }
     filters.delete(filter);
     filter.close();
     writeResponseBody(request, body + decoder.decode());
@@ -64,14 +93,16 @@ export function watchRequestDetails(webRequest, state, { entry, requestId, reque
 }
 
 export function requestHeaders(request, headers) {
-  if (!request?.entry.details) return;
+  if (!request) return;
+  if (headers) recordHeaders(request.entry, 'requestHeaders', headers);
+  if (!request.entry.details) return;
   const {
     entry: { details },
     requestBody,
   } = request;
   delete request.requestBody;
   const raw = headerObject(headers);
-  details.requestHeaders = redactHeaders(raw);
+  details.requestHeaders = redactHeaders(raw, request.entry.url);
   // Enforce the existing diagnostic reply budget before allocating decoded request text.
   if (requestBodyBytes(requestBody) > maxLogReplyBytes) {
     details.requestBody = unavailableBody('exceeds diagnostic reply size');
@@ -96,9 +127,12 @@ function readRequestBytes(parts) {
 }
 
 export function responseHeaders(request, headers) {
-  const details = request?.entry.details;
+  if (!request) return;
+  if (headers) recordHeaders(request.entry, 'responseHeaders', headers);
+  const { entry } = request;
+  const { details } = entry;
   if (!details) return;
-  details.responseHeaders = redactHeaders(headerObject(headers));
+  details.responseHeaders = redactHeaders(headerObject(headers), entry.url);
   if (request.responseBody !== undefined) {
     writeResponseBody(request, request.responseBody);
     delete request.responseBody;

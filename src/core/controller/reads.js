@@ -1,5 +1,6 @@
 import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/errors.js';
 import { withBrowserDeadline, withReadDeadline } from '../browser-deadline.js';
+import { summarizeVitals } from '../performance-summary.js';
 import { matchesUrl, safeUrl, webUrl } from '../urls.js';
 import { presentGenerated } from './generated-files.js';
 import { changeHighlight } from './highlight.js';
@@ -285,12 +286,17 @@ function resolveReadTarget(refs, { ref, frameId }) {
   return { entry, target };
 }
 
-export async function pageMetrics(context, owner, { input: { tabId } }) {
+export async function pageMetrics(context, owner, { input: { tabId, vitals } }) {
   const { browser } = context;
   const scope = await documentScope(context, owner, tabId);
   const metrics = await browser.runInPage(tabId, scope.documentId, { kind: 'page-metrics', origin: scope.origin });
+  const observation = vitals && (await context.performance.metrics(scope));
   await scope.check();
-  return { tabId, ...metrics };
+  return {
+    tabId,
+    ...metrics,
+    ...(observation && { vitals: summarizeVitals(observation), untrustedPageContent: true }),
+  };
 }
 
 // Poll often enough to catch short UI transitions without flooding the browser with probes.

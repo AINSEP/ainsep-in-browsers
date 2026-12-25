@@ -4,6 +4,7 @@ import { acquireDebugger } from '../../../src/chrome/debugger-lease.js';
 import { createPageLog } from '../../../src/chrome/page-log.js';
 import { createChromePorts } from '../../../src/chrome/ports.js';
 import { collectDiagnostics } from '../../../src/chrome/diagnostics.js';
+import { maxEntries } from '../../../src/core/activity-log.js';
 
 const tabId = 7;
 const origin = 'https://fixture.test';
@@ -34,7 +35,7 @@ function fakeChrome(reply = () => {}) {
       detach: async () => calls.push(['detach']),
       async sendCommand(target, method, params) {
         calls.push([method, params]);
-        const result = await reply(method, emit, { state, target });
+        const result = await reply(method, emit, { state, target, params });
         if (method === 'Target.getTargetInfo') return result ?? { targetInfo: { targetId: target.sessionId } };
         return result ?? {};
       },
@@ -83,10 +84,10 @@ test('tracking starts once and records replayed console messages from the shared
   assert.deepEqual(started, { tracking: true, startedAt: started.startedAt });
   assert.equal(typeof started.startedAt, 'number');
   assert.equal(devtools.tracking(tabId), true);
-  assert.deepEqual(methods(), ['attach', 'Runtime.enable', 'Network.enable']);
+  assert.deepEqual(methods(), ['attach', 'Runtime.enable', 'Page.getFrameTree', 'Network.enable']);
   assert.deepEqual(calls.at(-1)[1], { maxTotalBufferSize: 0, maxResourceBufferSize: 0, maxPostDataSize: 0 });
   await devtools.startLog(scope);
-  assert.equal(calls.length, 3, 'a second start keeps the running tracker');
+  assert.equal(calls.length, 4, 'a second start keeps the running tracker');
 
   const frame = { url: `${origin}/app.js`, lineNumber: 4 };
   emit('Runtime.consoleAPICalled', {
@@ -297,23 +298,34 @@ test('network tracking records request metadata, redirects and failures for page
   emit('Network.requestWillBeSent', request('no-url', { request: {} }));
 
   const read = (query) => devtools.readLog(tabId, { origin, kind: 'network', ...query }).entries;
-  assert.deepEqual(read(), [
-    {
-      url: `${origin}/fetch`,
-      method: 'POST',
-      type: 'Fetch',
-      status: 201,
-      statusText: 'Created',
-      mimeType: 'application/json',
-      durationMs: 250,
-    },
-    { url: `${origin}/old`, method: 'GET', type: 'Other', status: 301, statusText: 'Moved', durationMs: 500 },
-    { url: `${origin}/moved`, method: 'POST', type: 'Fetch' },
-    { url: `${foreign}/pixel`, method: 'GET', type: 'Fetch', failed: 'canceled' },
-    { url: `${origin}/offline`, method: 'POST', type: 'Fetch', failed: 'net::ERR_INTERNET_DISCONNECTED' },
-    { url: `${origin}/unknown`, method: 'POST', type: 'Fetch', failed: 'failed' },
-    { url: `${origin}/redirect-unknown`, method: 'POST', type: 'Fetch' },
-  ]);
+  const entries = read();
+  assert.equal(new Set(entries.map(({ requestId }) => requestId)).size, entries.length);
+  assert.equal(entries[2].redirectFrom, entries[1].requestId);
+  assert.deepEqual(
+    entries.map((entry) => {
+      const metadata = { ...entry };
+      delete metadata.requestId;
+      delete metadata.redirectFrom;
+      return metadata;
+    }),
+    [
+      {
+        url: `${origin}/fetch`,
+        method: 'POST',
+        type: 'Fetch',
+        status: 201,
+        statusText: 'Created',
+        mimeType: 'application/json',
+        durationMs: 250,
+      },
+      { url: `${origin}/old`, method: 'GET', type: 'Other', status: 301, statusText: 'Moved', durationMs: 500 },
+      { url: `${origin}/moved`, method: 'POST', type: 'Fetch' },
+      { url: `${foreign}/pixel`, method: 'GET', type: 'Fetch', failed: 'canceled' },
+      { url: `${origin}/offline`, method: 'POST', type: 'Fetch', failed: 'net::ERR_INTERNET_DISCONNECTED' },
+      { url: `${origin}/unknown`, method: 'POST', type: 'Fetch', failed: 'failed' },
+      { url: `${origin}/redirect-unknown`, method: 'POST', type: 'Fetch' },
+    ],
+  );
   assert.deepEqual(
     read({ urlPattern: 'third-party' }).map(({ url }) => url),
     [`${foreign}/pixel`],
@@ -635,6 +647,7 @@ test('stopping a shared log startup cancels both reads while an operation stays 
   assert.deepEqual(methods(), [
     'attach',
     'Runtime.enable',
+    'Page.getFrameTree',
     'Network.enable',
     'Runtime.releaseObjectGroup',
     'Runtime.disable',
@@ -741,4 +754,741 @@ test('stopping a log during buffer upgrade cannot start a later child subscripti
   pending.resolve();
   await Promise.all([rejected, stopping]);
   assert.equal(methods().includes('Target.setAutoAttach'), false);
+});
+
+test('Chrome request interception makes a decision while the activity tracker remains live', async () => {
+  const { api, emit, methods } = fakeChrome((method) => {
+    if (method === 'Fetch.fulfillRequest') throw new Error('fixture failed');
+  });
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  const controller = new AbortController();
+  const dispose = await devtools.openNetworkRoutes({ tabId, signal: controller.signal, newId: () => 'rule' });
+  const rules = devtools.networkRoutes(tabId);
+  rules.add({ url: origin + '/*', action: 'fulfill', response: { status: 200, bytes: new Uint8Array(), headers: [] } });
+  emit('Fetch.requestPaused', { requestId: 'interception', request: { method: 'GET', url: origin + '/fixture' } });
+  await new Promise(setImmediate);
+  assert.ok(methods().includes('Fetch.fulfillRequest'));
+  assert.equal(methods().filter((method) => method === 'Fetch.continueRequest').length, 1);
+  assert.equal(rules.list()[0].hits, 0);
+  await dispose();
+  assert.ok(methods().includes('Fetch.disable'));
+  assert.equal(devtools.networkRoutes(tabId), undefined);
+  assert.equal(devtools.tracking(tabId), true);
+  await devtools.stopLog(tabId);
+});
+
+test('Chrome recovers the shared debugger if a routed command and its fallback both fail', async () => {
+  const retired = Promise.withResolvers();
+  const reports = [];
+  const { api, emit, methods } = fakeChrome((method) => {
+    if (method === 'Fetch.fulfillRequest' || method === 'Fetch.continueRequest') throw new Error('decision rejected');
+  });
+  api.debugger.detach = async () => retired.resolve();
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  const dispose = await devtools.openNetworkRoutes({
+    tabId,
+    signal: new AbortController().signal,
+    newId: () => 'rule',
+    report: (kinds) => reports.push(kinds),
+  });
+  devtools
+    .networkRoutes(tabId)
+    .add({ url: origin + '/*', action: 'fulfill', response: { status: 200, bytes: new Uint8Array(), headers: [] } });
+  const paused = { requestId: 'paused', request: { method: 'GET', url: origin + '/fixture' } };
+  emit('Fetch.requestPaused', paused);
+  emit('Fetch.requestPaused', paused);
+  await retired.promise;
+  await new Promise(setImmediate);
+  assert.equal(methods().filter((method) => method === 'Fetch.fulfillRequest').length, 1);
+  assert.equal(methods().filter((method) => method === 'Fetch.continueRequest').length, 1);
+  assert.equal(devtools.tracking(tabId), false);
+  assert.deepEqual(reports, [['routes'], ['log', 'routes']]);
+  await dispose();
+});
+
+test('Chrome keeps routes, activity and emulation after cancelled requests and a missing child session', async () => {
+  const failed = Promise.withResolvers();
+  const { api, emit, methods } = fakeChrome((method, _emit, { params, target }) => {
+    if (method === 'Fetch.disable' && target.sessionId === 'child') throw new Error('Target closed.');
+    if (method === 'Fetch.failRequest' && params.requestId === 'fallback')
+      throw new Error('Blocking became unavailable');
+    if (method !== 'Fetch.continueRequest') return;
+    if (params.requestId === 'cancelled') throw new Error('Invalid InterceptionId.');
+    if (params.requestId === 'fallback') throw 'Invalid InterceptionId.';
+    if (params.requestId === 'failed') return failed.promise;
+    if (target.sessionId === 'child') throw new Error('Session with given id not found.');
+  });
+  const { devtools, emulation } = createChromePorts(api);
+  const signal = new AbortController().signal;
+  await devtools.startLog(scope);
+  const settings = await emulation.open({ tabId, signal });
+  await settings.value.set({ timezone: 'Europe/Paris' });
+  const dispose = await devtools.openNetworkRoutes({ tabId, signal, newId: () => 'rule', report: assert.fail });
+  const routes = devtools.networkRoutes(tabId);
+  routes.add({ url: origin + '/fixture', action: 'block' });
+  emit('Target.attachedToTarget', { sessionId: 'child', targetInfo: { type: 'iframe', targetId: 'child' } });
+  await new Promise(setImmediate);
+  emit('Fetch.requestPaused', { requestId: 'cancelled' });
+  emit('Fetch.requestPaused', { requestId: 'failed', networkId: 'failed-network' });
+  emit('Network.loadingFailed', { requestId: 'failed-network' });
+  failed.reject(new Error('Chrome already failed this request'));
+  emit('Fetch.requestPaused', { requestId: 'child-request' }, 'child');
+  emit('Fetch.requestPaused', { requestId: 'fallback', request: { method: 'GET', url: origin + '/fixture' } });
+  emit('Fetch.requestPaused', { requestId: 'next', request: { method: 'GET', url: origin + '/fixture' } });
+  await new Promise(setImmediate);
+  assert.equal(devtools.tracking(tabId), true);
+  assert.equal(devtools.networkRoutes(tabId), routes);
+  assert.equal(emulation.current(tabId).status().timezone, 'Europe/Paris');
+  assert.equal(routes.list()[0].hits, 1);
+  assert.ok(!methods().includes('detach'));
+  await dispose();
+  assert.ok(!methods().includes('detach'), 'a closed child session does not reset the root');
+  await settings.dispose();
+  await devtools.stopLog(tabId);
+});
+
+test('a self-stopped route retires its rules when Fetch disables after a refused recovery', async () => {
+  const disabled = Promise.withResolvers();
+  const { api, emit } = fakeChrome((method) => {
+    if (method === 'Fetch.continueRequest') throw new Error('Continue rejected');
+    if (method === 'Fetch.disable') disabled.resolve();
+  });
+  api.debugger.detach = async () => {
+    throw new Error('Recovery refused');
+  };
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  const reports = [];
+  const target = {
+    tabId,
+    signal: new AbortController().signal,
+    newId: () => 'rule',
+    report: (kinds) => reports.push(kinds),
+  };
+  await devtools.openNetworkRoutes(target);
+  const routes = devtools.networkRoutes(tabId);
+  routes.add({ url: origin + '/fixture', action: 'block' });
+  emit('Fetch.requestPaused', { requestId: 'unmatched' });
+  await disabled.promise;
+  await new Promise(setImmediate);
+  assert.equal(devtools.networkRoutes(tabId), undefined);
+  assert.deepEqual(routes.list(), []);
+  assert.deepEqual(reports, [['routes']]);
+  assert.equal(devtools.tracking(tabId), true);
+  const dispose = await devtools.openNetworkRoutes(target);
+  await dispose();
+  await devtools.stopLog(tabId);
+});
+
+test('a rejected pass-through decision triggers Chrome recovery even when no rule matched', async () => {
+  const retired = Promise.withResolvers();
+  let disables = 0;
+  let recoveries = 0;
+  const { api, emit } = fakeChrome((method) => {
+    if (method === 'Fetch.continueRequest') throw new Error('Continue rejected');
+    if (method === 'Fetch.disable' && ++disables === 1) throw new Error('Fetch is transitioning');
+  });
+  api.debugger.detach = async () => {
+    if (++recoveries === 1) throw new Error('Debugger is transitioning');
+    retired.resolve();
+  };
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  const stop = await devtools.openNetworkRoutes({ tabId, signal: new AbortController().signal, newId: () => 'rule' });
+  emit('Fetch.requestPaused', { requestId: 'unmatched' });
+  await retired.promise;
+  await stop();
+  assert.equal(devtools.tracking(tabId), false);
+  assert.equal(recoveries, 2);
+});
+
+test('Chrome keeps continuing newly paused requests during a refused Fetch disable and detach', async () => {
+  const attempted = Promise.withResolvers();
+  const allow = Promise.withResolvers();
+  const { api, emit, calls } = fakeChrome((method) => {
+    if (method === 'Fetch.disable') throw new Error('disable refused');
+  });
+  api.debugger.detach = async () => {
+    attempted.resolve();
+    await allow.promise;
+  };
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  const dispose = await devtools.openNetworkRoutes({
+    tabId,
+    signal: new AbortController().signal,
+    newId: () => 'rule',
+  });
+  const closing = dispose();
+  await attempted.promise;
+  emit('Fetch.requestPaused', { requestId: 'pass-through' });
+  assert.ok(
+    calls.some(([method, params]) => method === 'Fetch.continueRequest' && params.requestId === 'pass-through'),
+  );
+  allow.resolve();
+  await closing;
+  assert.equal(devtools.tracking(tabId), false);
+});
+
+test('a failed debugger recovery retries Fetch cleanup without dropping the activity tracker', async () => {
+  let disables = 0;
+  let detachAttempts = 0;
+  const { api } = fakeChrome((method) => {
+    if (method === 'Fetch.disable' && ++disables === 1) throw new Error('renderer is transitioning');
+  });
+  api.debugger.detach = async () => {
+    if (++detachAttempts === 1) throw new Error('renderer is transitioning');
+  };
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  const dispose = await devtools.openNetworkRoutes({
+    tabId,
+    signal: new AbortController().signal,
+    newId: () => 'rule',
+  });
+  await dispose();
+  assert.equal(disables, 2);
+  assert.equal(devtools.networkRoutes(tabId), undefined);
+  assert.equal(devtools.tracking(tabId), true);
+  await devtools.stopLog(tabId);
+});
+
+test('a foreign frame does not hold up route disposal and the old listener keeps continuing traffic', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const attempted = Promise.withResolvers();
+  const restriction = 'Cannot access a chrome-extension:// URL of different extension';
+  let restricted = true;
+  const { api, calls, emit, onDetach } = fakeChrome((method) => {
+    if (method === 'Fetch.disable' && restricted) throw new Error(restriction);
+  });
+  t.after(() => onDetach.emit({ tabId }));
+  api.debugger.detach = async () => {
+    if (!restricted) return;
+    attempted.resolve();
+    throw new Error(restriction);
+  };
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  const dispose = await devtools.openNetworkRoutes({
+    tabId,
+    signal: new AbortController().signal,
+    newId: () => 'rule',
+  });
+  const closing = dispose();
+  await attempted.promise;
+  await new Promise(setImmediate);
+  // Advance the graceful teardown window without making the unit test wait for the browser's transition.
+  t.mock.timers.tick(3000);
+  await closing;
+  emit('Fetch.requestPaused', { requestId: 'late-pass-through' });
+  assert.ok(
+    calls.some(([method, params]) => method === 'Fetch.continueRequest' && params.requestId === 'late-pass-through'),
+  );
+  await assert.rejects(acquireDebugger(api, { tabId, kind: 'emulation' }), /Another extension has a frame/);
+  restricted = false;
+  onDetach.emit({ tabId });
+  t.mock.timers.tick(100);
+  await new Promise(setImmediate);
+  const lease = await acquireDebugger(api, { tabId, kind: 'emulation' });
+  await lease.close();
+  await devtools.stopLog(tabId);
+});
+
+test('an unanswered Fetch disable finishes the grant cleanup before the browser replies', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const entered = Promise.withResolvers();
+  const disabling = Promise.withResolvers();
+  const { api } = fakeChrome((method) => {
+    if (method === 'Fetch.disable') {
+      entered.resolve();
+      return disabling.promise;
+    }
+  });
+  t.after(() => disabling.resolve());
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  const stop = await devtools.openNetworkRoutes({ tabId, signal: new AbortController().signal, newId: () => 'rule' });
+  const closing = stop();
+  await entered.promise;
+  // Allow the new grant to continue even when this command has produced no error to explain.
+  t.mock.timers.tick(3000);
+  await closing;
+  await assert.rejects(acquireDebugger(api, { tabId, kind: 'emulation' }), /still restoring intercepted requests/);
+  disabling.resolve();
+  await new Promise(setImmediate);
+  const lease = await acquireDebugger(api, { tabId, kind: 'emulation' });
+  await lease.close();
+  await devtools.stopLog(tabId);
+});
+
+test('a child-frame route records its action and releases the interceptor when the child detaches', async () => {
+  const commands = [];
+  const { api, emit } = fakeChrome((method, _emit, { target }) => {
+    commands.push({ method, target });
+    if (method === 'Fetch.enable' && target.sessionId === 'refused') throw new Error('Interception unavailable');
+  });
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  const dispose = await devtools.openNetworkRoutes({
+    tabId,
+    signal: new AbortController().signal,
+    newId: () => 'frame-rule',
+  });
+  devtools.networkRoutes(tabId).add({ url: foreign + '/*', action: 'block' });
+  emit('Target.attachedToTarget', { sessionId: 'refused', targetInfo: { type: 'iframe', targetId: 'refused' } });
+  const sessionId = 'child';
+  emit('Target.attachedToTarget', { sessionId, targetInfo: { type: 'iframe', targetId: sessionId, url: foreign } });
+  await new Promise(setImmediate);
+  const traffic = request('inner-request', { documentURL: foreign, request: { method: 'GET', url: foreign + '/api' } });
+  emit('Network.requestWillBeSent', traffic, sessionId);
+  emit(
+    'Fetch.requestPaused',
+    { requestId: 'paused-child', networkId: traffic.requestId, request: traffic.request },
+    sessionId,
+  );
+  await new Promise(setImmediate);
+  assert.ok(commands.some(({ method, target }) => method === 'Fetch.failRequest' && target.sessionId === sessionId));
+  assert.ok(commands.some(({ method, target }) => method === 'Fetch.disable' && target.sessionId === 'refused'));
+  const [entry] = await devtools.networkRecords(tabId, {});
+  assert.equal(entry.route.routeId, 'frame-rule');
+  emit('Target.detachedFromTarget', { sessionId });
+  await dispose();
+  await devtools.stopLog(tabId);
+});
+
+test('a worker without the Fetch domain does not detach the shared debugger', async () => {
+  const { api, emit, methods } = fakeChrome((method, _emit, { target }) => {
+    if (target.sessionId !== 'worker') return;
+    if (method === 'Fetch.enable' || method === 'Fetch.disable') throw new Error(`'${method}' wasn't found`);
+  });
+  const { devtools, emulation } = createChromePorts(api);
+  const signal = new AbortController().signal;
+  await devtools.startLog(scope);
+  const settings = await emulation.open({ tabId, signal });
+  await settings.value.set({ timezone: 'Europe/Paris' });
+  const dispose = await devtools.openNetworkRoutes({ tabId, signal, newId: () => 'rule', report: assert.fail });
+  const routes = devtools.networkRoutes(tabId);
+  routes.add({ url: origin + '/fixture', action: 'block' });
+  emit('Target.attachedToTarget', { sessionId: 'worker', targetInfo: { type: 'worker', targetId: 'worker' } });
+  await new Promise(setImmediate);
+  emit('Fetch.requestPaused', { requestId: 'page', request: { method: 'GET', url: origin + '/fixture' } });
+  await new Promise(setImmediate);
+  assert.ok(!methods().includes('detach'));
+  assert.equal(devtools.tracking(tabId), true);
+  assert.equal(emulation.current(tabId).status().timezone, 'Europe/Paris');
+  assert.equal(devtools.networkRoutes(tabId), routes);
+  assert.equal(routes.list()[0].hits, 1);
+  await dispose();
+  assert.ok(!methods().includes('detach'));
+  await settings.dispose();
+  await devtools.stopLog(tabId);
+});
+
+test('a Fetch not enabled decision error is ignored during close and recovers while open', async () => {
+  const disabling = Promise.withResolvers();
+  const entered = Promise.withResolvers();
+  const { api, emit, methods } = fakeChrome((method) => {
+    if (method === 'Fetch.disable') {
+      entered.resolve();
+      return disabling.promise;
+    }
+    if (method === 'Fetch.continueRequest') throw new Error('Fetch domain is not enabled');
+  });
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  const reports = [];
+  const target = {
+    tabId,
+    signal: new AbortController().signal,
+    newId: () => 'rule',
+    report: (kinds) => reports.push(kinds),
+  };
+  const dispose = await devtools.openNetworkRoutes(target);
+  const closing = dispose();
+  await entered.promise;
+  emit('Fetch.requestPaused', { requestId: 'late' });
+  await new Promise(setImmediate);
+  disabling.resolve();
+  await closing;
+  assert.ok(methods().includes('Fetch.continueRequest'));
+  assert.deepEqual(reports, []);
+  assert.ok(!methods().includes('detach'));
+  assert.equal(devtools.tracking(tabId), true);
+  const stop = await devtools.openNetworkRoutes(target);
+  emit('Fetch.requestPaused', { requestId: 'open' });
+  await new Promise(setImmediate);
+  await stop();
+  assert.deepEqual(reports[0], ['routes']);
+  assert.ok(methods().includes('detach'));
+  assert.equal(devtools.tracking(tabId), false);
+});
+
+test('concurrent service-worker reads share the exact-document probe and one console observer', async () => {
+  const scriptUrl = origin + '/controlled.js';
+  const { api, emit } = fakeChrome((method) => {
+    if (method === 'Runtime.getProperties')
+      return { result: [{ name: 'password', enumerable: true, value: { type: 'string', value: 'worker-secret' } }] };
+  });
+  const probes = [];
+  api.scripting = {
+    async executeScript({ target, func, args }) {
+      probes.push({ target, func: func.name, args });
+      return [{ documentId: 'doc', result: { scriptUrl } }];
+    },
+  };
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  await Promise.all([devtools.startWorkerLog(tabId), devtools.startWorkerLog(tabId)]);
+  assert.deepEqual(probes, [{ target: { tabId, documentIds: ['doc'] }, func: 'controlledWorker', args: [{ origin }] }]);
+  const sessionId = 'worker';
+  emit('Target.attachedToTarget', {
+    sessionId,
+    targetInfo: { type: 'service_worker', targetId: sessionId, url: scriptUrl },
+  });
+  await new Promise(setImmediate);
+  emit('Runtime.consoleAPICalled', log('worker event'), sessionId);
+  emit('Runtime.exceptionThrown', { timestamp: 1001, exceptionDetails: { text: 'worker error' } }, sessionId);
+  emit('Runtime.exceptionThrown', { timestamp: 1002 }, sessionId);
+  emit('Runtime.consoleAPICalled', { type: 'info', timestamp: 1003 }, sessionId);
+  emit(
+    'Runtime.consoleAPICalled',
+    { type: 'debug', timestamp: 1004, args: [{ type: 'object', objectId: 'child-value' }] },
+    sessionId,
+  );
+  await new Promise(setImmediate);
+  const result = await devtools.readLog(tabId, { kind: 'console', source: 'service_worker', cursor: true, after: 0 });
+  assert.deepEqual(
+    result.entries.map(({ text, source }) => [text, source]),
+    [
+      ['worker event', 'service_worker'],
+      ['worker error', 'service_worker'],
+      ['Uncaught', 'service_worker'],
+      ['', 'service_worker'],
+      ['{"password":"[redacted]"}', 'service_worker'],
+    ],
+  );
+  devtools.navigationCommitted({ tabId, frameId: 0, url: origin + '/next' });
+  await devtools.stopLog(tabId);
+});
+
+test('a refused target watch leaves the console usable and permits retrying worker observation', async () => {
+  let refused = true;
+  const { api } = fakeChrome((method) => {
+    if (method === 'Target.setAutoAttach' && refused) throw new Error('Temporary worker failure');
+  });
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  await assert.rejects(devtools.startWorkerLog(tabId), /Temporary worker failure/);
+  assert.equal(devtools.tracking(tabId), true);
+  refused = false;
+  assert.equal((await devtools.startWorkerLog(tabId)).coverage, 'unavailable');
+  await devtools.stopLog(tabId);
+});
+
+test('stopping the log during worker watch attachment prevents a late page probe', async () => {
+  const ready = Promise.withResolvers();
+  const attached = Promise.withResolvers();
+  const { api, methods } = fakeChrome((method) => {
+    if (method === 'Target.setAutoAttach' && !methods().includes('Runtime.releaseObjectGroup')) {
+      attached.resolve();
+      return ready.promise;
+    }
+  });
+  api.scripting = { executeScript: async () => assert.fail('worker observation was already stopped') };
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  const worker = assert.rejects(devtools.startWorkerLog(tabId), /tracking stopped/);
+  await attached.promise;
+  const stopped = devtools.stopLog(tabId);
+  ready.resolve();
+  await Promise.all([worker, stopped]);
+  assert.equal(devtools.tracking(tabId), false);
+});
+
+test('Chrome logpoint observations go to the console feed with their public ID and share generation', async () => {
+  const { api, emit } = fakeChrome((method) => {
+    if (method === 'Debugger.setBreakpointByUrl') return { breakpointId: 'vendor', locations: [] };
+  });
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog({ ...scope, newId: () => 'generation' });
+  const { value, dispose } = await devtools.openLogpoints({
+    tabId,
+    signal: new AbortController().signal,
+    newId: () => 'point',
+  });
+  assert.equal(devtools.logpoints(tabId), value);
+  await value.set({ url: origin + '/fixture.js', line: 1, message: 'observe' });
+  const events = [];
+  devtools.consoleFeed(tabId).subscribe({ emit: (entry) => events.push(entry) });
+  emit('Runtime.executionContextCreated', context(1));
+  emit(
+    'Runtime.consoleAPICalled',
+    log('', { type: 'debug', args: ['generation', 'point', 'observe'].map((value) => ({ type: 'string', value })) }),
+  );
+  assert.equal(events[0].entry.logpointId, 'point');
+  assert.equal(events[0].entry.text, 'observe');
+  const [entry] = devtools.readLog(tabId, { kind: 'console', origin }).entries;
+  assert.equal(entry.source, 'logpoint');
+  await dispose();
+  assert.equal(devtools.logpoints(tabId), undefined);
+  await devtools.stopLog(tabId);
+});
+
+test('Chrome associates an early document redirect with the main document while retaining subframe attribution', async () => {
+  const { api, emit } = fakeChrome((method) => {
+    if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main-frame' } } };
+  });
+  let number = 0;
+  const first = origin + '/first';
+  const next = origin + '/next';
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog({ ...scope, href: first, newId: () => String(++number) });
+  const entry = (id, url, frameId) => request(id, { request: { url, method: 'GET' }, frameId, type: 'Document' });
+  emit('Network.requestWillBeSent', entry('sub', origin + '/iframe', 'subframe'));
+  emit('Network.requestWillBeSent', entry('navigation', origin + '/redirect', 'main-frame'));
+  emit('Network.requestWillBeSent', {
+    ...entry('navigation', next, 'main-frame'),
+    redirectResponse: { status: 302, headers: { Location: next } },
+  });
+  devtools.navigationCommitted({ tabId: tabId + 1, frameId: 0, url: origin + '/elsewhere' });
+  devtools.navigationCommitted({ tabId, frameId: 3, url: origin + '/iframe' });
+  devtools.navigationCommitted({ tabId, frameId: 0, url: next, timeStamp: 1500 });
+  const [subframe, hop, final] = await devtools.networkRecords(tabId, {});
+  assert.equal(subframe.page.title, first);
+  assert.equal(hop.page.title, next);
+  assert.equal(final.page.id, hop.page.id);
+  assert.equal(final.redirectFrom, hop.requestId);
+  await devtools.stopLog(tabId);
+});
+
+test('a redirect preserves an outstanding upload read and separately applies reordered header envelopes', async () => {
+  const upload = Promise.withResolvers();
+  const { api, emit } = fakeChrome((method) => {
+    if (method === 'Network.getRequestPostData') return upload.promise;
+  });
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  await devtools.readLog(tabId, { kind: 'network', origin, detail: true });
+  const requestId = 'redirect';
+  const defaultRequest = request(requestId).request;
+  const headers = { 'Content-Type': 'application/json' };
+  emit(
+    'Network.requestWillBeSent',
+    request(requestId, { wallTime: 2, request: { ...defaultRequest, headers, hasPostData: true } }),
+  );
+  emit('Network.requestWillBeSentExtraInfo', { requestId, headers: { 'X-Hop': 'first' } });
+  emit('Network.responseReceivedExtraInfo', { requestId, headers: { Location: '/next?token=hidden' } });
+  emit(
+    'Network.requestWillBeSent',
+    request(requestId, {
+      request: { ...defaultRequest, url: origin + '/next' },
+      redirectHasExtraInfo: true,
+      redirectResponse: { status: 303, headers: { Location: '/next?token=hidden' } },
+    }),
+  );
+  emit('Network.responseReceived', { requestId, hasExtraInfo: true, response: { status: 200 } });
+  emit('Network.responseReceivedExtraInfo', { requestId, headers: { 'X-Hop': 'second' } });
+  const reading = devtools.networkRecords(tabId, {});
+  upload.resolve({ postData: '{"password":"dummy","value":3}' });
+  const [first, second] = await reading;
+  assert.equal(first.timing.startedAt, '1970-01-01T00:00:02.000Z');
+  assert.deepEqual(first.requestBody.body, { password: '[redacted]', value: 3 });
+  assert.equal(first.requestHeaders[0].value, 'first');
+  assert.equal(second.responseHeaders[0].value, 'second');
+  await devtools.stopLog(tabId);
+});
+
+test('a route is recorded when interception arrives before the corresponding Network event', async () => {
+  const decision = Promise.withResolvers();
+  const { api, emit } = fakeChrome((method) => {
+    if (method === 'Fetch.failRequest') return decision.promise;
+  });
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  const stop = await devtools.openNetworkRoutes({ tabId, signal: new AbortController().signal, newId: () => 'block' });
+  devtools.networkRoutes(tabId).add({ url: origin + '/*', action: 'block' });
+  const intercept = (networkId) =>
+    emit('Fetch.requestPaused', {
+      requestId: 'paused-' + networkId,
+      networkId,
+      request: request(networkId).request,
+    });
+  intercept('during');
+  emit('Network.requestWillBeSent', request('during'));
+  decision.resolve();
+  intercept('after');
+  await new Promise(setImmediate);
+  emit('Network.requestWillBeSent', request('after'));
+  const entries = await devtools.networkRecords(tabId, {});
+  assert.deepEqual(
+    entries.map(({ route }) => route.routeId),
+    ['block', 'block'],
+  );
+  await stop();
+  await devtools.stopLog(tabId);
+});
+
+test('Chrome bounds applied-rule metadata when corresponding Network events never arrive', async () => {
+  const { api, emit } = fakeChrome();
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  const stop = await devtools.openNetworkRoutes({ tabId, signal: new AbortController().signal, newId: () => 'rule' });
+  devtools.networkRoutes(tabId).add({ url: origin + '/*', action: 'block' });
+  for (let index = 0; index <= maxEntries; index++) {
+    const networkId = String(index);
+    emit('Fetch.requestPaused', { requestId: 'paused-' + networkId, networkId, request: request(networkId).request });
+  }
+  await new Promise(setImmediate);
+  emit('Network.requestWillBeSent', request('0'));
+  emit('Network.requestWillBeSent', request(String(maxEntries)));
+  const entries = await devtools.networkRecords(tabId, {});
+  assert.deepEqual(
+    entries.map(({ route }) => route?.routeId),
+    [undefined, 'rule'],
+  );
+  await stop();
+  await devtools.stopLog(tabId);
+});
+
+test('stopping console tracking closes its lease even if the logpoint domain fails to disable', async () => {
+  const { api, methods } = fakeChrome((method) => {
+    if (method === 'Debugger.disable') throw new Error('cannot disable debugger');
+  });
+  let attempts = 0;
+  api.debugger.detach = async () => {
+    if (++attempts === 1) throw new Error('temporary detach failure');
+  };
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  await devtools.openLogpoints({ tabId, signal: new AbortController().signal, newId: () => 'point' });
+  await devtools.stopLog(tabId);
+  assert.equal(devtools.tracking(tabId), false);
+  assert.ok(methods().includes('Runtime.disable'));
+  assert.equal(attempts, 2);
+});
+
+test('Chrome routes block and fulfill before the origin or replace a response with its original status', async () => {
+  const { api, emit, calls } = fakeChrome();
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  let counter = 0;
+  const dispose = await devtools.openNetworkRoutes({
+    tabId,
+    signal: new AbortController().signal,
+    newId: () => `rule-${++counter}`,
+  });
+  const rules = devtools.networkRoutes(tabId);
+  rules.add({ url: origin + '/blocked', action: 'block' });
+  rules.add({
+    url: origin + '/mocked',
+    action: 'fulfill',
+    response: {
+      status: 201,
+      bytes: new TextEncoder().encode('first'),
+      headers: [],
+      statusText: 'Created',
+    },
+  });
+  rules.add({
+    url: origin + '/changed',
+    action: 'replaceBody',
+    response: {
+      status: 200,
+      bytes: new TextEncoder().encode('second'),
+      headers: [{ name: 'X-Result', value: 'new' }],
+    },
+  });
+  for (const path of ['blocked', 'mocked', 'changed', 'unmatched']) {
+    const network = request(path);
+    emit('Network.requestWillBeSent', network);
+    const event = { requestId: 'paused-' + path, networkId: path, request: network.request, resourceType: 'Fetch' };
+    if (path === 'changed') {
+      emit('Fetch.requestPaused', event);
+      emit('Fetch.requestPaused', {
+        ...event,
+        responseStatusCode: 202,
+        responseStatusText: 'Accepted',
+        responseHeaders: [
+          { name: 'Content-Length', value: '30' },
+          { name: 'X-Original', value: 'yes' },
+        ],
+      });
+    } else emit('Fetch.requestPaused', event);
+  }
+  await new Promise(setImmediate);
+  assert.ok(calls.some(([method, params]) => method === 'Fetch.failRequest' && params.requestId === 'paused-blocked'));
+  assert.equal(
+    calls.find(([method, params]) => method === 'Fetch.fulfillRequest' && params.responseCode === 201)[1].body,
+    'Zmlyc3Q=',
+  );
+  const changed = calls.find(([method, params]) => method === 'Fetch.fulfillRequest' && params.responseCode === 202)[1];
+  assert.deepEqual(changed.responseHeaders, [
+    { name: 'X-Original', value: 'yes' },
+    { name: 'X-Result', value: 'new' },
+  ]);
+  assert.equal(changed.body, 'c2Vjb25k');
+  const result = await devtools.networkRecords(tabId, {});
+  assert.deepEqual(
+    result.map(({ route }) => route?.action),
+    ['block', 'fulfill', 'replaceBody', undefined],
+  );
+  assert.deepEqual(
+    rules.list().map(({ hits }) => hits),
+    [1, 1, 1],
+  );
+  await dispose();
+  await devtools.stopLog(tabId);
+});
+
+test('Chrome accepts bodyless fixture responses and passes through failed and inapplicable response stages', async () => {
+  const { api, emit, calls } = fakeChrome();
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  let count = 0;
+  const stop = await devtools.openNetworkRoutes({
+    tabId,
+    signal: new AbortController().signal,
+    newId: () => String(++count),
+  });
+  const rules = devtools.networkRoutes(tabId);
+  const url = origin + '/head';
+  const response = { bytes: new Uint8Array(), status: 200, headers: [] };
+  rules.add({ url, action: 'fulfill', method: 'HEAD', response });
+  rules.add({ url: origin + '/body', action: 'replaceBody', response });
+  emit('Fetch.requestPaused', { requestId: 'no-request-fields' });
+  emit('Fetch.requestPaused', { requestId: 'head', request: { url, method: 'HEAD' } });
+  emit('Fetch.requestPaused', {
+    requestId: 'failed',
+    request: { url: origin + '/body', method: 'GET' },
+    responseErrorReason: 'ConnectionClosed',
+  });
+  emit('Fetch.requestPaused', {
+    requestId: 'bodyless',
+    request: { url: origin + '/body', method: 'GET' },
+    responseStatusCode: 204,
+  });
+  await new Promise(setImmediate);
+  const heads = calls.find(([method]) => method === 'Fetch.fulfillRequest');
+  assert.equal(heads[1].body, '');
+  const passed = calls.filter(([name]) => name === 'Fetch.continueRequest').map(([, args]) => args.requestId);
+  assert.deepEqual(passed, ['no-request-fields', 'failed', 'bodyless']);
+  await stop();
+  await devtools.stopLog(tabId);
+});
+
+test('a refused Chrome interception startup leaves its shared activity log available', async () => {
+  const { api, methods } = fakeChrome((method) => {
+    if (method === 'Fetch.enable') throw new Error('Chrome refused interception');
+    if (method === 'Page.getFrameTree') throw new Error('The renderer is changing');
+  });
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  const target = { tabId, signal: new AbortController().signal, newId: () => 'rule' };
+  await assert.rejects(devtools.openNetworkRoutes(target), /refused interception/);
+  assert.equal(devtools.networkRoutes(tabId), undefined);
+  assert.ok(methods().includes('Fetch.disable'));
+  assert.equal(devtools.tracking(tabId), true);
+  await devtools.stopLog(tabId);
 });
