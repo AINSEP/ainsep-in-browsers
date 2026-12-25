@@ -16,7 +16,7 @@ const capabilities = {
     toolOverrides: {
       browser_click: {
         description:
-          'Click one element by current ref or CSS selector. Set gesture to click, double, or right to dispatch synthetic pointer events at the element. Set holdMs to press the control and keep the button down for that many milliseconds, also with synthetic events. Pages that ignore untrusted events may not react to them. A download that starts promptly after the click is reported with its completed path and size, or with one or more download IDs for browser_wait when the outcome is uncertain. The receipt lists what changed on the page, with refs for new or changed controls, and says None when nothing did.',
+          'Click one element by current ref or CSS selector. Set gesture to click, double, right or middle, or supply modifiers to dispatch synthetic pointer events at the element. Set holdMs to press the control and keep the button down for that many milliseconds, also with synthetic events. Pages that ignore untrusted events may not react to them. A download that starts promptly after the click is reported with its completed path and size, or with one or more download IDs for browser_wait when the outcome is uncertain. The receipt lists what changed on the page, with refs for new or changed controls, and says None when nothing did.',
       },
       browser_press: {
         description:
@@ -28,7 +28,7 @@ const capabilities = {
       },
       browser_pointer: {
         description:
-          'Click, double-click, right-click, hover or drag using the latest masked screenshot, sent as synthetic events that pages checking isTrusted may ignore. Use viewport CSS coordinates inside its returned region. Use a new screenshot for every gesture.',
+          'Click, double-click, right-click, middle-click, hover or drag with optional modifiers using the latest masked screenshot, sent as synthetic events that pages checking isTrusted may ignore. Use viewport CSS coordinates inside its returned region. Use a new screenshot for every gesture.',
       },
       browser_hover: {
         description:
@@ -48,7 +48,7 @@ const capabilities = {
       },
       browser_mouse: {
         description:
-          'Click, double-click, right-click, hover, drag or wheel-scroll at viewport CSS coordinates in the shared tab, using synthetic events that pages checking isTrusted may ignore. A drag needs end. A scroll needs direction and optional pixels. Set holdMs with a click to keep the button down for that many milliseconds.',
+          'Send synthetic pointer events at viewport CSS coordinates. Use click, double, right, middle, hover, drag or scroll. Use press, move and release to keep a button held across calls. Release defaults to the last point. Modifiers are shift, ctrl, meta and alt. Pages checking isTrusted may ignore these events. A drag needs end. A scroll needs direction and optional pixels. Set holdMs with a click to keep the button down for that many milliseconds.',
       },
       // Firefox has no debugger API, so it cannot observe the file chooser a page control opens.
       browser_upload: {

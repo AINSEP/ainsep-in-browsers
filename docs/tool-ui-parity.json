@@ -29,7 +29,7 @@
   },
   {
     "tool": "browser_click",
-    "ui": "Click, double-click, or right-click the target control directly on the page. A download started by the page appears in the browser's downloads; the MCP receipt reports its path and size."
+    "ui": "Click, double-click, right-click or middle-click the target control on the page. Hold Shift, Control, Command or Alt to modify the click. A download started by the page appears in the browser's downloads; the MCP receipt reports its path and size."
   },
   {
     "tool": "browser_type",
@@ -77,7 +77,7 @@
   },
   {
     "tool": "browser_pointer",
-    "ui": "On the live page, move the pointer to the location shown in the screenshot and click, double-click, right-click, hover, or drag directly."
+    "ui": "On the live page, move the pointer to the location shown in the screenshot and click, double-click, right-click, middle-click, hover or drag directly, with modifier keys when needed."
   },
   {
     "tool": "browser_record",
@@ -193,7 +193,7 @@
   },
   {
     "tool": "browser_mouse",
-    "ui": "Use the mouse or trackpad on the page to click, double-click, right-click, hover, drag or scroll at that position."
+    "ui": "Use the mouse or trackpad on the page to click, double-click, right-click, middle-click, hover, drag or scroll. Press a button and keep it held while moving, then release it."
   },
   {
     "tool": "browser_read_page",

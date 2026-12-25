@@ -38,6 +38,28 @@ const form = `<title>AINSEP scenario form</title>
     });
   </script>`;
 
+const mouseButtons = `<title>Pointer events</title>
+  <button id="pick" type="button">Select items</button>
+  <button id="drag" type="button" style="display:block;width:320px;height:140px;margin-top:24px">Drag area</button>
+  <a id="popup" href="/next">Open next</a>
+  <script>
+    globalThis.mouseEvents = [];
+    globalThis.selectedItems = [];
+    pick.addEventListener('click', (event) => {
+      if (event.shiftKey) selectedItems.push(1, 2, 3);
+      if (event.ctrlKey || event.metaKey) selectedItems.push(5);
+    });
+    for (const name of ['pointerdown', 'pointermove', 'pointerup', 'click', 'auxclick']) {
+      document.addEventListener(name, (event) => {
+        if (!event.target.id) return;
+        mouseEvents.push({
+          name, id: event.target.id, button: event.button, buttons: event.buttons,
+          shift: event.shiftKey, ctrl: event.ctrlKey, alt: event.altKey, meta: event.metaKey, trusted: event.isTrusted,
+        });
+      });
+    }
+  </script>`;
+
 const hold = `<title>AINSEP press and hold fixture</title>
   <h1>Press and hold</h1>
   <button id="confirm" type="button">Hold to confirm</button>
@@ -655,6 +677,7 @@ const pages = new Map([
   ['/', home],
   ['/form', form],
   ['/hold', hold],
+  ['/mouse-buttons', mouseButtons],
   ['/form-dialog', formDialog],
   ['/records', records],
   ['/scrolling-lists', scrollingLists],

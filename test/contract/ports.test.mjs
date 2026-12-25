@@ -743,6 +743,36 @@ test('both browser profiles hold a click through the pointer port', () => {
   }
 });
 
+test('both browser profiles expose the same modified and separate pointer contracts', () => {
+  const tabId = 7;
+  const ref = '00000000-0000-4000-8000-000000000000:1';
+  const screenshotId = '00000000-0000-4000-8000-000000000000';
+  const point = { x: 40, y: 20 };
+  const modifiers = ['shift', 'ctrl', 'meta', 'alt'];
+  for (const [browser, createPorts] of browsers) {
+    const { capabilities, nativeInput } = createPorts(fakeApi(browser).api);
+    assert.equal(typeof nativeInput.beginPointer, 'function');
+    const valid = [
+      ['browser_click', { tabId, ref, modifiers }],
+      ['browser_click', { tabId, ref, gesture: 'middle' }],
+      ['browser_pointer', { tabId, screenshotId, gesture: 'middle', point, modifiers }],
+      ['browser_mouse', { tabId, action: 'press', button: 'middle', point, modifiers }],
+      ['browser_mouse', { tabId, action: 'move', point }],
+      ['browser_mouse', { tabId, action: 'release', modifiers: [] }],
+    ];
+    for (const [name, args] of valid) assert.deepEqual(capabilities.validateCall(name, args), args);
+    const invalid = [
+      [{ action: 'press' }, /viewport point/],
+      [{ action: 'move', point, button: 'right' }, /only for press/],
+      [{ action: 'release', modifiers: ['alt', 'alt'] }, /Invalid modifiers/],
+      [{ action: 'scroll', point, direction: 'up', modifiers }, /does not accept modifiers/],
+    ];
+    for (const [args, error] of invalid) {
+      assert.throws(() => capabilities.validateCall('browser_mouse', { tabId, ...args }), error);
+    }
+  }
+});
+
 test('compound schemas reject element references beyond the three-digit slot limit', () => {
   const tabId = 7;
   const ref = '00000000-0000-4000-8000-000000000000:1000';

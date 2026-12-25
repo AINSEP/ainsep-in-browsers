@@ -534,3 +534,51 @@ test('a dialog opened while typing returns a queued receipt', async () => {
     observed: 'A JavaScript dialog opened during synthetic input. Handle it before continuing.',
   });
 });
+
+test('a separate Firefox press routes movement and release to the pinned frame', async () => {
+  const child = { frame: { frameId: 7, point: { x: 3, y: 4 } } };
+  const { input, calls } = fixture([child, {}, child, {}, child, { canceled: false }]);
+  const call = new AbortController();
+  const lifetime = new AbortController().signal;
+  const pressId = 'press';
+  const start = { tabId, point: { x: 10, y: 20 }, check, button: 'right', modifiers: ['meta'], pressId, lifetime };
+  const held = await input.beginPointer({ ...start, signal: call.signal });
+  call.abort();
+  assert.equal(held.receipt.trusted, false);
+  const position = { point: { x: 15, y: 25 }, modifiers: [] };
+  const options = { check, signal: lifetime, position };
+  assert.equal((await held.move(options)).dispatched, true);
+  assert.equal((await held.release(options)).canceled, false);
+  await held.close();
+  assert.deepEqual(actions(calls), [
+    ['doc-0', 'press'],
+    ['doc-7', 'press'],
+    ['doc-0', 'move'],
+    ['doc-7', 'move'],
+    ['doc-0', 'release'],
+    ['doc-7', 'release'],
+  ]);
+  assert.deepEqual(calls[1].operation.modifiers, ['meta']);
+  assert.deepEqual(calls[5].operation.modifiers, []);
+  assert.ok(calls.every(({ operation }) => operation.pressId === pressId));
+});
+
+test('a Firefox press tries one release after racing close calls or a refused startup', async () => {
+  const signal = new AbortController().signal;
+  const start = { tabId, point: { x: 10, y: 20 }, check, pressId: 'press', signal, lifetime: signal };
+  const gone = { error: 'Document missing.' };
+  const opened = fixture([{}, gone]);
+  const held = await opened.input.beginPointer(start);
+  await Promise.all([held.close(), held.close()]);
+  assert.deepEqual(actions(opened.calls), [
+    ['doc-0', 'press'],
+    ['doc-0', 'release'],
+  ]);
+  assert.equal(opened.calls[1].operation.cleanup, true);
+  const failed = fixture([gone, gone]);
+  await assert.rejects(failed.input.beginPointer(start), { message: gone.error });
+  assert.deepEqual(actions(failed.calls), [
+    ['doc-0', 'press'],
+    ['doc-0', 'release'],
+  ]);
+});

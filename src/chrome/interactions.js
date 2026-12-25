@@ -5,6 +5,7 @@ import { hiddenPageInput } from './hidden-page.js';
 import { dialogBeforeInput, inputGuard, raceNativeInput, validPoint } from './input-common.js';
 import { insertText, pressKeys, typeText } from './keyboard-input.js';
 import { keepPressed, pageLeftWhileHeld } from '../webext/held-press.js';
+import { beginPointer, pointerModifierMask } from './pointer-hold.js';
 import { wheel } from './wheel-input.js';
 
 const motionSteps = 8;
@@ -140,6 +141,7 @@ async function clickPointer({ gesture, mouse, resolvePoint, start, cancelSignal 
     click: { button: 'left', buttons: 1, count: 1, name: 'click' },
     double: { button: 'left', buttons: 1, count: 2, name: 'double-click' },
     right: { button: 'right', buttons: 2, count: 1, name: 'right-click' },
+    middle: { button: 'middle', buttons: 4, count: 1, name: 'middle-click' }, // DOM auxiliary button mask.
   }[gesture];
   let firstPoint;
   let started = false;
@@ -214,7 +216,8 @@ async function dragPointer({ mouse, resolvePoint, start, end, guard, signal, che
  * @property {ReturnType<typeof bindPointResolver>} resolvePoint
  * @property {PointReader} start
  * @property {PointReader} [end]
- * @property {'click' | 'double' | 'right'} [gesture]
+ * @property {'click' | 'double' | 'right' | 'middle'} [gesture]
+ * @property {string[]} [modifiers]
  * @property {AbortSignal} [signal]
  * @property {AbortSignal} [cancelSignal]
  * @property {() => Promise<void>} guard
@@ -225,11 +228,12 @@ async function dragPointer({ mouse, resolvePoint, start, end, guard, signal, che
 
 async function dispatchPointer(
   send, sendApproved,
-  /** @type {PointerDispatchOptions} */ { resolvePoint, start, end, gesture, holdMs, signal, cancelSignal, guard, checkMotion, press },
+  /** @type {PointerDispatchOptions} */ { resolvePoint, start, end, gesture, holdMs, signal, cancelSignal, guard, checkMotion, press, modifiers },
 ) {
+  const mask = pointerModifierMask(modifiers);
   function mouse(type, point, { button = 'none', buttons = 0, clickCount = 0, approved = false }) {
     const dispatch = approved ? sendApproved : send;
-    return dispatch('Input.dispatchMouseEvent', { type, x: point.x, y: point.y, button, buttons, clickCount });
+    return dispatch('Input.dispatchMouseEvent', { type, x: point.x, y: point.y, button, buttons, clickCount, ...(modifiers && { modifiers: mask }) });
   }
 
   if (end) await resolvePoint(end, true);
@@ -293,13 +297,13 @@ async function movePointer(session, /** @type {PointerMoveOptions} */ { approve,
   }
 }
 
-function releaseHeld(/** @type {PointerDispatchOptions['press']} */ { heldAt }, { send }) {
+function releaseHeld(/** @type {PointerDispatchOptions['press']} */ { heldAt }, { send }, modifiers) {
   if (!heldAt) return;
-  return send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...heldAt, button: 'left', buttons: 0, clickCount: 1 });
+  return send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...heldAt, button: 'left', buttons: 0, clickCount: 1, ...(modifiers && { modifiers: pointerModifierMask(modifiers) }) });
 }
 
-async function pointer(api, { tabId, signal, cancelSignal = signal, check, start, end, gesture, holdMs, approve, checkMotion, dialogOpening }) {
-  if (gesture !== undefined && (end || !['click', 'double', 'right'].includes(gesture))) {
+async function pointer(api, { tabId, signal, cancelSignal = signal, check, start, end, gesture, holdMs, approve, checkMotion, dialogOpening, modifiers }) {
+  if (gesture !== undefined && (end || !['click', 'double', 'right', 'middle'].includes(gesture))) {
     throw new Error('Choose a supported click gesture without a drag destination.');
   }
 
@@ -310,7 +314,7 @@ async function pointer(api, { tabId, signal, cancelSignal = signal, check, start
   function cleanup(lease) {
     // A stale target or cancelled session must end an active drag without sending a drop.
     const ended = press.dragging && lease.send('Input.cancelDragging');
-    return Promise.all([ended, releaseHeld(press, lease), hiddenPage.restore(lease)]);
+    return Promise.all([ended, releaseHeld(press, lease, modifiers), hiddenPage.restore(lease)]);
   }
 
   await guard();
@@ -321,7 +325,7 @@ async function pointer(api, { tabId, signal, cancelSignal = signal, check, start
       session.check();
     };
     const resolvePoint = bindPointResolver(guarded);
-    return movePointer(session, { approve, resolvePoint, start, end, gesture, holdMs, signal, cancelSignal, guard: guarded, checkMotion, press, dialogOpening, hiddenPage });
+    return movePointer(session, { approve, resolvePoint, start, end, gesture, holdMs, signal, cancelSignal, guard: guarded, checkMotion, press, dialogOpening, hiddenPage, modifiers });
   });
 }
 
@@ -368,6 +372,7 @@ async function upload(api, { tabId, signal, check, start, setFiles, dialogOpenin
 export function createInteractionDriver(api) {
   return {
     keyboard(args) { return keyboard(api, args); },
+    beginPointer(args) { return beginPointer(api, args); },
     pointer(args) { return pointer(api, args); },
     upload(args) { return upload(api, args); },
     keys(args) { return pressKeys(api, args); },

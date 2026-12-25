@@ -370,3 +370,45 @@ test('pacing falls back to one insertion when the browser cannot send per-charac
   });
   assert.equal(insertText.mock.callCount(), 1);
 });
+
+test('a grant holds the press past the call and inherits the final mouse position and modifiers', async (t) => {
+  const close = t.mock.fn(async () => {});
+  const dispatched = { dispatched: true, trusted: true };
+  const move = t.mock.fn(async ({ check }) => {
+    await check();
+    return dispatched;
+  });
+  const release = t.mock.fn(move);
+  const beginPointer = t.mock.fn(async ({ check }) => {
+    await check();
+    return { receipt: dispatched, move, release, close };
+  });
+  const { call, finishReceipt, panel } = await controllerFixture(t, {
+    nativeInput: { beginPointer, pointer: t.mock.fn() },
+  });
+  const name = 'browser_mouse';
+  const pressCall = new AbortController();
+  const down = await call(name, { action: 'press', button: 'middle', point, modifiers: ['shift'] }, pressCall.signal);
+  assert.deepEqual(down, {
+    tabId,
+    action: 'press',
+    button: 'middle',
+    buttons: 4,
+    point,
+    modifiers: ['shift'],
+    held: true,
+    ...dispatched,
+  });
+  assert.equal(panel().approvals.length, 0);
+  pressCall.abort();
+  assert.equal(beginPointer.mock.calls[0].arguments[0].lifetime.aborted, false);
+  await assert.rejects(call(name, { action: 'press', point }), /Release the held mouse button/);
+  const moved = await call(name, { action: 'move', point: end });
+  assert.deepEqual([moved.held, moved.point, moved.modifiers], [true, end, ['shift']]);
+  const released = call(name, { action: 'release', modifiers: [] });
+  await finishReceipt();
+  const up = await released;
+  assert.deepEqual([up.held, up.buttons, up.point, up.modifiers], [false, 0, end, []]);
+  assert.equal(close.mock.callCount(), 1);
+  await assert.rejects(call(name, { action: 'release' }), /No mouse button is held/);
+});

@@ -43,7 +43,7 @@ test('hover dispatches a single native move after checking the target', async ()
 });
 
 for (const [gesture, button, buttons, clicks] of [
-  ['click', 'left', 1, [1]], ['double', 'left', 1, [1, 2]], ['right', 'right', 2, [1]],
+  ['click', 'left', 1, [1]], ['double', 'left', 1, [1, 2]], ['right', 'right', 2, [1]], ['middle', 'middle', 4, [1]],
 ]) {
   test(`${gesture} dispatches the matching Chrome button events`, async () => {
     const { events, driver } = fixture();

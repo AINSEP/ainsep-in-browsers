@@ -1,4 +1,5 @@
 import { staleRefError } from '../../protocol/errors.js';
+import { activatesControl } from './click-navigation.js';
 import { clickOutcome, watchActivation } from './click-downloads.js';
 import { safeUrl, webUrl } from '../urls.js';
 import { withAgentGlowHidden } from './agent-glow.js';
@@ -204,7 +205,11 @@ export function pointerDialogOpening(dialogs, tabId) {
   };
 }
 
-export async function pointAtPicture(context, owner, { input: { tabId, screenshotId, gesture, point, end }, signal }) {
+export async function pointAtPicture(
+  context,
+  owner,
+  { input: { tabId, screenshotId, gesture, point, end, modifiers }, signal },
+) {
   const { nativeInput, tabs, now, browser, dialogs } = context;
   if (!nativeInput?.pointer) throw new Error('Screenshot pointer actions are unavailable in this browser.');
   const scope = await documentScope(context, owner, tabId);
@@ -220,15 +225,18 @@ export async function pointAtPicture(context, owner, { input: { tabId, screensho
     if (state.picture !== picture || now() >= picture.expiresAt) throw new Error(stalePictureMessage);
   }
   const hit = pictureHit(browser, scope, screenshotId);
+  const control = { tabId, action: gesture, origin: scope.origin };
+  const activation = watchPointerActivation(context, control, { modifiers, signal: cancelSignal });
   try {
-    const receipt = await nativeInput.pointer({
+    const receipt = await pointerReceipt(nativeInput, activation, {
       tabId,
       signal,
       cancelSignal,
       check,
       start: () => hit(point, end, 'start'),
       end: end && (() => hit(end, point, 'end')),
-      gesture: ['click', 'double', 'right'].includes(gesture) ? gesture : undefined,
+      gesture: activatesControl(control) || gesture === 'right' ? gesture : undefined,
+      ...(modifiers && { modifiers }),
       checkMotion: end && (() => hit(point, end, 'start')),
       dialogOpening: pointerDialogOpening(dialogs, tabId),
       approve: approvePicturePointer.bind(null, context, {
@@ -280,6 +288,7 @@ async function approvePicturePointer(
     click: 'Click',
     double: 'Double-click',
     right: 'Right-click',
+    middle: 'Middle-click',
     hover: 'Hover over',
     drag: 'Drag',
   }[gesture];
@@ -337,12 +346,18 @@ function describePointer({ action, start, end, holdMs }) {
     return `Drag “${start.label}” onto “${end.label}”${destinationSite}`;
   }
   if (holdMs) return `Press and hold “${start.label}” for ${holdMs} ms`;
-  const verb = { click: 'Click', double: 'Double-click', right: 'Right-click', hover: 'Hover over' }[action];
+  const verb = {
+    click: 'Click',
+    double: 'Double-click',
+    right: 'Right-click',
+    middle: 'Middle-click',
+    hover: 'Hover over',
+  }[action];
   return `${verb} “${start.label}”`;
 }
 
 export async function movePointer(context, owner, { name, input, signal }) {
-  const { tabId, ref, targetRef, holdMs, gesture = holdMs && 'click' } = input;
+  const { tabId, ref, targetRef, holdMs, modifiers, gesture = (holdMs || modifiers) && 'click' } = input;
   const { nativeInput, dialogs } = context;
   const scope = await documentScope(context, owner, tabId);
   const cancelSignal = cancellation(signal);
@@ -365,6 +380,7 @@ export async function movePointer(context, owner, { name, input, signal }) {
     start: start.point,
     end: end?.point,
     gesture,
+    ...(modifiers && { modifiers }),
     holdMs,
     dialogOpening: pointerDialogOpening(dialogs, tabId),
   });
@@ -372,11 +388,17 @@ export async function movePointer(context, owner, { name, input, signal }) {
   return { tabId, ...receipt };
 }
 
-async function pointerReceipt(nativeInput, activation, request) {
+export function watchPointerActivation(context, control, { modifiers, signal }) {
+  // The modified gestures can open background tabs even if the page's own URL is unchanged.
+  if (control.action === 'middle' || modifiers?.length) return watchActivation(context, control, signal);
+}
+
+export async function pointerReceipt(nativeInput, activation, request) {
   try {
-    return await clickOutcome(await nativeInput.pointer(request), activation);
+    const result = await nativeInput.pointer(request);
+    return activation ? await clickOutcome(result, activation) : result;
   } finally {
-    activation.stop();
+    activation?.stop();
   }
 }
 

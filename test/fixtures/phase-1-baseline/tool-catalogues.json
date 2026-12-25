@@ -258,7 +258,7 @@
     },
     {
       "name": "browser_click",
-      "description": "Click one element by current ref or CSS selector. Set gesture to click, double, or right to use the native Chrome pointer. Set holdMs to press the control and keep the button down for that many milliseconds, for a control that asks for a long press. A download that starts promptly after the click is reported with its completed path and size, or with one or more download IDs for browser_wait when the outcome is uncertain. The receipt lists what changed on the page, with refs for new or changed controls, and says None when nothing did.",
+      "description": "Click one element by current ref or CSS selector. Set gesture to click, double, right or middle, or supply modifiers for a pointer click. Set holdMs to press the control and keep the button down for that many milliseconds, for a control that asks for a long press. A download that starts promptly after the click is reported with its completed path and size, or with one or more download IDs for browser_wait when the outcome is uncertain. The receipt lists what changed on the page, with refs for new or changed controls, and says None when nothing did.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -277,7 +277,15 @@
           },
           "gesture": {
             "type": "string",
-            "enum": ["click", "double", "right"]
+            "enum": ["click", "double", "right", "middle"]
+          },
+          "modifiers": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": ["shift", "ctrl", "meta", "alt"]
+            }
           },
           "holdMs": {
             "type": "integer",
@@ -779,7 +787,7 @@
     },
     {
       "name": "browser_pointer",
-      "description": "Click, double-click, right-click, hover or drag in Chrome using the latest masked screenshot. Use viewport CSS coordinates inside its returned region. Use a new screenshot for every gesture.",
+      "description": "Click, double-click, right-click, middle-click, hover or drag using the latest masked screenshot. Modifiers are shift, ctrl, meta and alt. Use viewport CSS coordinates inside its returned region. Use a new screenshot for every gesture.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -794,7 +802,15 @@
           },
           "gesture": {
             "type": "string",
-            "enum": ["click", "double", "right", "hover", "drag"]
+            "enum": ["click", "double", "right", "middle", "hover", "drag"]
+          },
+          "modifiers": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": ["shift", "ctrl", "meta", "alt"]
+            }
           },
           "point": {
             "type": "object",
@@ -1832,7 +1848,7 @@
     },
     {
       "name": "browser_mouse",
-      "description": "Click, double-click, right-click, hover, drag or wheel-scroll at viewport CSS coordinates in the shared Chrome tab. A drag needs end. A scroll needs direction and optional pixels. Set holdMs with a click to keep the button down for that many milliseconds.",
+      "description": "Send trusted input at viewport CSS coordinates. Use click, double, right, middle, hover, drag or scroll. Use press, move and release to keep a button held across calls. Release defaults to the last point. Modifiers are shift, ctrl, meta and alt. A drag needs end. A scroll needs direction and optional pixels. Set holdMs with a click to keep the button down for that many milliseconds.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1842,7 +1858,7 @@
           },
           "action": {
             "type": "string",
-            "enum": ["click", "double", "right", "hover", "drag", "scroll"]
+            "enum": ["click", "double", "right", "middle", "hover", "drag", "scroll", "press", "move", "release"]
           },
           "point": {
             "type": "object",
@@ -1858,6 +1874,18 @@
             },
             "required": ["x", "y"],
             "additionalProperties": false
+          },
+          "button": {
+            "type": "string",
+            "enum": ["left", "middle", "right"]
+          },
+          "modifiers": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": ["shift", "ctrl", "meta", "alt"]
+            }
           },
           "end": {
             "type": "object",
@@ -1888,7 +1916,7 @@
             "maximum": 90000
           }
         },
-        "required": ["tabId", "action", "point"],
+        "required": ["tabId", "action"],
         "additionalProperties": false
       },
       "annotations": {
@@ -2237,7 +2265,7 @@
     },
     {
       "name": "browser_click",
-      "description": "Click one element by current ref or CSS selector. Set gesture to click, double, or right to dispatch synthetic pointer events at the element. Set holdMs to press the control and keep the button down for that many milliseconds, also with synthetic events. Pages that ignore untrusted events may not react to them. A download that starts promptly after the click is reported with its completed path and size, or with one or more download IDs for browser_wait when the outcome is uncertain. The receipt lists what changed on the page, with refs for new or changed controls, and says None when nothing did.",
+      "description": "Click one element by current ref or CSS selector. Set gesture to click, double, right or middle, or supply modifiers to dispatch synthetic pointer events at the element. Set holdMs to press the control and keep the button down for that many milliseconds, also with synthetic events. Pages that ignore untrusted events may not react to them. A download that starts promptly after the click is reported with its completed path and size, or with one or more download IDs for browser_wait when the outcome is uncertain. The receipt lists what changed on the page, with refs for new or changed controls, and says None when nothing did.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2256,7 +2284,15 @@
           },
           "gesture": {
             "type": "string",
-            "enum": ["click", "double", "right"]
+            "enum": ["click", "double", "right", "middle"]
+          },
+          "modifiers": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": ["shift", "ctrl", "meta", "alt"]
+            }
           },
           "holdMs": {
             "type": "integer",
@@ -2754,7 +2790,7 @@
     },
     {
       "name": "browser_pointer",
-      "description": "Click, double-click, right-click, hover or drag using the latest masked screenshot, sent as synthetic events that pages checking isTrusted may ignore. Use viewport CSS coordinates inside its returned region. Use a new screenshot for every gesture.",
+      "description": "Click, double-click, right-click, middle-click, hover or drag with optional modifiers using the latest masked screenshot, sent as synthetic events that pages checking isTrusted may ignore. Use viewport CSS coordinates inside its returned region. Use a new screenshot for every gesture.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2769,7 +2805,15 @@
           },
           "gesture": {
             "type": "string",
-            "enum": ["click", "double", "right", "hover", "drag"]
+            "enum": ["click", "double", "right", "middle", "hover", "drag"]
+          },
+          "modifiers": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": ["shift", "ctrl", "meta", "alt"]
+            }
           },
           "point": {
             "type": "object",
@@ -3710,7 +3754,7 @@
     },
     {
       "name": "browser_mouse",
-      "description": "Click, double-click, right-click, hover, drag or wheel-scroll at viewport CSS coordinates in the shared tab, using synthetic events that pages checking isTrusted may ignore. A drag needs end. A scroll needs direction and optional pixels. Set holdMs with a click to keep the button down for that many milliseconds.",
+      "description": "Send synthetic pointer events at viewport CSS coordinates. Use click, double, right, middle, hover, drag or scroll. Use press, move and release to keep a button held across calls. Release defaults to the last point. Modifiers are shift, ctrl, meta and alt. Pages checking isTrusted may ignore these events. A drag needs end. A scroll needs direction and optional pixels. Set holdMs with a click to keep the button down for that many milliseconds.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3720,7 +3764,7 @@
           },
           "action": {
             "type": "string",
-            "enum": ["click", "double", "right", "hover", "drag", "scroll"]
+            "enum": ["click", "double", "right", "middle", "hover", "drag", "scroll", "press", "move", "release"]
           },
           "point": {
             "type": "object",
@@ -3736,6 +3780,18 @@
             },
             "required": ["x", "y"],
             "additionalProperties": false
+          },
+          "button": {
+            "type": "string",
+            "enum": ["left", "middle", "right"]
+          },
+          "modifiers": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": ["shift", "ctrl", "meta", "alt"]
+            }
           },
           "end": {
             "type": "object",
@@ -3766,7 +3822,7 @@
             "maximum": 90000
           }
         },
-        "required": ["tabId", "action", "point"],
+        "required": ["tabId", "action"],
         "additionalProperties": false
       },
       "annotations": {

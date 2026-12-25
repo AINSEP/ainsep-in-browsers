@@ -52,7 +52,9 @@ export function syntheticInput(operation) {
 
   function mouseInit(point, extra = {}) {
     const init = { bubbles: true, cancelable: true, composed: true, view: window, detail: 0 };
-    return { ...init, clientX: point.x, clientY: point.y, button: 0, buttons: 0, ...extra };
+    const event = { ...init, clientX: point.x, clientY: point.y, button: 0, buttons: 0, ...extra };
+    applyHeldModifiers(event, operation.modifiers);
+    return event;
   }
 
   function fire(target, type, init) {
@@ -86,8 +88,8 @@ export function syntheticInput(operation) {
     for (const node of path) fire(node, 'mouseleave', { ...init, bubbles: false });
   }
 
-  function moveTo(target, point) {
-    const init = mouseInit(point);
+  function moveTo(target, point, buttons = 0) {
+    const init = mouseInit(point, { buttons });
     const previous = globalThis.__ainsepSyntheticHover;
     if (previous !== target) {
       leave(previous, target, init);
@@ -109,54 +111,98 @@ export function syntheticInput(operation) {
     else if (document.activeElement !== document.body) /** @type {HTMLElement} */ (document.activeElement)?.blur();
   }
 
+  // DOM button indices and buttons masks differ for middle and right.
+  const buttonIndex = { left: 0, middle: 1, right: 2 };
+  const buttonMask = [1, 4, 2];
+  const buttonActivation = ['click', 'auxclick', 'contextmenu'];
+
   function pressDown(target, point, { button, detail }) {
-    const buttons = button === 2 ? 2 : 1;
-    const init = mouseInit(point, { button, detail });
-    if (firePointer(target, 'pointerdown', { ...init, buttons }) && fire(target, 'mousedown', { ...init, buttons })) {
-      focusFrom(target);
-    }
+    const init = mouseInit(point, { button, detail, buttons: buttonMask[button] });
+    if (firePointer(target, 'pointerdown', init) && fire(target, 'mousedown', init)) focusFrom(target);
+  }
+
+  function activateButton(target, init) {
+    if (init.button === buttonIndex.left && target.closest(':disabled')) return false;
+    return fire(target, buttonActivation[init.button], init);
+  }
+
+  function applyHeldModifiers(init, modifiers = []) {
+    init.shiftKey = modifiers.includes('shift');
+    init.ctrlKey = modifiers.includes('ctrl');
+    init.altKey = modifiers.includes('alt');
+    init.metaKey = modifiers.includes('meta');
+  }
+
+  function sendButtonUp(target, init) {
+    firePointer(target, 'pointerup', init);
+    fire(target, 'mouseup', init);
   }
 
   function pressButton(target, point, { button, detail }) {
     pressDown(target, point, { button, detail });
     const init = mouseInit(point, { button, detail });
-    firePointer(target, 'pointerup', init);
-    fire(target, 'mouseup', init);
-    if (button === 0 && target.closest(':disabled')) return false;
-    return fire(target, button === 2 ? 'contextmenu' : 'click', init);
+    sendButtonUp(target, init);
+    return activateButton(target, init);
   }
 
   function click(target, point, gesture) {
     moveTo(target, point);
     if (gesture === 'press') return hold(target, point);
-    if (gesture === 'right') return { canceled: !pressButton(target, point, { button: 2, detail: 1 }) };
-    let allowed = pressButton(target, point, { button: 0, detail: 1 });
+    const button = buttonIndex[gesture] ?? buttonIndex.left;
+    let allowed = pressButton(target, point, { button, detail: 1 });
     if (gesture === 'double') {
-      allowed = pressButton(target, point, { button: 0, detail: 2 }) && allowed;
+      allowed = pressButton(target, point, { button, detail: 2 }) && allowed;
       allowed = fire(target, 'dblclick', mouseInit(point, { detail: 2 })) && allowed;
     }
     return { canceled: !allowed };
   }
 
   function hold(target, point) {
-    pressDown(target, point, { button: 0, detail: 1 });
-    globalThis.__ainsepSyntheticPress = { target, point };
+    const button = buttonIndex[operation.button ?? 'left'];
+    const { pressId, modifiers } = operation;
+    const held = { target, point, button, modifiers };
+    if (pressId) globalThis.__ainsepHeldPointer = { ...held, pressId };
+    else globalThis.__ainsepSyntheticPress = held;
+    pressDown(target, point, { button, detail: 1 });
     return {};
   }
 
-  // The page can change during a hold. Like a browser, let go over what is there now and click only an element that
-  // holds both the pressed control and this one.
-  function release() {
-    const held = globalThis.__ainsepSyntheticPress;
-    if (!held) return { error: 'No button is held down in this page.' };
-    delete globalThis.__ainsepSyntheticPress;
-    const over = deepElementAt(held.point) ?? held.target;
-    const init = mouseInit(held.point, { detail: 1 });
-    firePointer(over, 'pointerup', init);
-    fire(over, 'mouseup', init);
-    let shared = held.target;
+  function moveHeld(target, point) {
+    const held = globalThis.__ainsepHeldPointer;
+    if (held?.pressId !== operation.pressId) return missingButton;
+    moveTo(target, point, buttonMask[held.button]);
+    held.point = point;
+    held.modifiers = operation.modifiers;
+    return { target: describe(target) };
+  }
+
+  function sharedTarget(pressed, over) {
+    let shared = pressed;
     while (shared && !shared.contains(over)) shared = shared.parentElement;
-    return { canceled: !shared || Boolean(shared.closest(':disabled')) || !fire(shared, 'click', init) };
+    return shared;
+  }
+
+  const missingButton = { error: 'No button is held down in this page.' };
+
+  function routedRelease(point) {
+    const target = point && deepElementAt(point);
+    return target && isFrame(target) ? frameHop(target, { point }) : missingButton;
+  }
+
+  // A hold can outlast its pressed target. Activate only a control shared by press and release.
+  function release() {
+    const { pressId } = operation;
+    const held = pressId ? globalThis.__ainsepHeldPointer : globalThis.__ainsepSyntheticPress;
+    if (!held || held.pressId !== pressId) return routedRelease(operation.point);
+    const point = operation.point ?? held.point;
+    const over = deepElementAt(point) ?? held.target;
+    const init = mouseInit(point, { detail: 1, button: held.button });
+    if (operation.modifiers === undefined) applyHeldModifiers(init, held.modifiers);
+    if (pressId) delete globalThis.__ainsepHeldPointer;
+    else delete globalThis.__ainsepSyntheticPress;
+    sendButtonUp(over, init);
+    const shared = sharedTarget(held.target, over);
+    return { canceled: operation.cleanup === true || !shared || !activateButton(shared, init) };
   }
 
   function path(from, to) {
@@ -270,6 +316,7 @@ export function syntheticInput(operation) {
     if (isFrame(target)) return frameHop(target, { point, end: operation.end });
     if (operation.action === 'wheel') return { target: describe(target), ...wheel(target, point, operation.delta) };
     if (operation.action === 'drag') return { source: describe(target), ...drag(target, point, operation.end) };
+    if (operation.action === 'move') return moveHeld(target, point);
     if (operation.action !== 'hover') return { target: describe(target), ...click(target, point, operation.action) };
     moveTo(target, point);
     return { target: describe(target) };

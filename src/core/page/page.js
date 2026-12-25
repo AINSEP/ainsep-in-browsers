@@ -1634,7 +1634,7 @@ export function operateOnDocument(operation) {
       return { error: 'The pointer target changed. Take a fresh snapshot.' };
     }
     const forAct = operation.forAct === true;
-    const clickGesture = !forAct && ['click', 'double', 'right'].includes(operation.action);
+    const clickGesture = !forAct && ['click', 'double', 'right', 'middle'].includes(operation.action);
     const error = pointerError(entry.el, info, { forAct, clickGesture });
     if (error) return { error };
     return resolvePointer(entry.el, { info, signature, forAct, clickGesture });

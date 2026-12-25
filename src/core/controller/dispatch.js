@@ -318,7 +318,8 @@ function claimTab({ dialogs, busy }, input) {
 function dispatchTabTool(context, owner, request) {
   const { name, input } = request;
   if (name === 'browser_press' && input.native) return pressNative(context, owner, request);
-  // A plain click runs in the page. A gesture or a hold needs the pointer.
-  if (name === 'browser_click' && (input.gesture || input.holdMs)) return movePointer(context, owner, request);
+  // A plain click runs in the page. Explicit pointer options select pointer events.
+  if (name === 'browser_click' && (input.gesture || input.holdMs || input.modifiers))
+    return movePointer(context, owner, request);
   return tabTools[name](context, owner, request);
 }

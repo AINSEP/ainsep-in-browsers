@@ -6,7 +6,7 @@ const clickCommitWindowMs = 500;
 const scriptedCommitWindowMs = 300;
 
 // Only these gestures activate a control. A right-click opens a menu and starts nothing by itself.
-const activatingGestures = new Set(['click', 'double']);
+const activatingGestures = new Set(['click', 'double', 'middle']);
 // Buttons and links react to these keys, and Enter submits a form. Other keys move or edit.
 const activatingKeys = new Set(['Enter', 'Space']);
 

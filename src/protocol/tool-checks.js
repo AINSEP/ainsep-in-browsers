@@ -104,6 +104,12 @@ function checkCollection({ fields, scroll, timeoutMs }) {
   if (start !== undefined) throw new Error('A scrolled read starts at the top. Its file holds every record.');
 }
 
+function checkMousePoint({ action, point, button, modifiers }) {
+  if (action !== 'release' && !point) throw new Error('Provide a viewport point.');
+  if (action !== 'press' && button !== undefined) throw new Error('Choose a button only for press.');
+  if (action === 'scroll' && modifiers !== undefined) throw new Error('Scroll does not accept modifiers.');
+}
+
 const shortcutActions = {
   list: {},
   save: { required: ['name'], optional: ['prompt', 'recipe'] },
@@ -220,6 +226,7 @@ export const toolChecks = {
     if (input.keys) parseKeyboardKeys(input.keys);
   },
   browser_mouse(input) {
+    checkMousePoint(input);
     requireClickToHold(input, input.action);
     if ((input.action === 'drag') !== Boolean(input.end)) throw new Error('Provide an end point only for a drag.');
     const scroll = input.action === 'scroll';

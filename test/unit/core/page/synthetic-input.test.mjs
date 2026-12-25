@@ -318,3 +318,52 @@ test('moving into a menu child keeps the menu open and avoids disabled clicks', 
   assert.ok(!events.includes('mouseleave:menu'));
   assert.ok(!events.includes('click:child'));
 });
+
+test('middle-click carries modifiers on auxiliary events without a left click', (t) => {
+  const { get, run, state } = page(t, '<button id="go">Go</button>');
+  const target = get('go');
+  state.hit = () => target;
+  const events = [];
+  for (const name of ['pointerdown', 'pointerup', 'click', 'auxclick']) {
+    target.addEventListener(name, (event) =>
+      events.push([
+        event.type,
+        event.button,
+        event.buttons,
+        event.altKey,
+        event.ctrlKey,
+        event.metaKey,
+        event.shiftKey,
+      ]),
+    );
+  }
+  run({ kind: 'pointer', action: 'middle', point, modifiers: ['alt', 'ctrl', 'meta', 'shift'] });
+  assert.deepEqual(events, [
+    ['pointerdown', 1, 4, true, true, true, true],
+    ['pointerup', 1, 0, true, true, true, true],
+    ['auxclick', 1, 0, true, true, true, true],
+  ]);
+});
+
+test('held Firefox events track the last position and consume the original press once', (t) => {
+  const { get, run, take, state } = page(t, '<button id="go">Go</button>');
+  const target = get('go');
+  state.hit = () => target;
+  const pressId = 'held';
+  const kind = 'pointer';
+  const end = { x: 45, y: 60 };
+  const events = [];
+  target.addEventListener('pointermove', (event) => events.push([event.buttons, event.clientX, event.metaKey]));
+  target.addEventListener('pointerup', (event) => events.push([event.buttons, event.clientX, event.metaKey]));
+  const missing = { error: 'No button is held down in this page.' };
+  assert.deepEqual(run({ kind, action: 'move', pressId, point }), missing);
+  run({ kind, action: 'press', pressId, point, button: 'right', modifiers: ['shift'] });
+  run({ kind, action: 'move', pressId, point: end, modifiers: ['meta'] });
+  assert.equal(run({ kind, action: 'release', pressId, cleanup: true }).canceled, true);
+  assert.deepEqual(run({ kind, action: 'release', pressId }), missing);
+  assert.deepEqual(events.slice(-2), [
+    [2, end.x, true],
+    [0, end.x, true],
+  ]);
+  assert.deepEqual(take().slice(-2), ['pointerup:go', 'mouseup:go']);
+});

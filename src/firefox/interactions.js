@@ -1,3 +1,4 @@
+import { withBrowserDeadline } from '../core/browser-deadline.js';
 import { syntheticInput } from '../core/page/synthetic-input.js';
 import { keepPressed, pageLeftWhileHeld } from '../webext/held-press.js';
 import {
@@ -10,7 +11,7 @@ import {
   typedSummary,
 } from '../webext/key-presses.js';
 
-const gestures = new Set(['click', 'double', 'right']);
+const gestures = new Set(['click', 'double', 'right', 'middle']);
 // A positive deltaY scrolls down and a positive deltaX scrolls right, in CSS pixels.
 const wheelDirections = new Map([
   ['up', { x: 0, y: -1 }],
@@ -154,7 +155,20 @@ async function holdPointer(api, { tabId, operation, holdMs, signal, cancelSignal
 
 async function pointer(
   api,
-  { tabId, signal, cancelSignal = signal, check, start, end, gesture, holdMs, approve, checkMotion, dialogOpening },
+  {
+    tabId,
+    signal,
+    cancelSignal = signal,
+    check,
+    start,
+    end,
+    gesture,
+    holdMs,
+    approve,
+    checkMotion,
+    dialogOpening,
+    modifiers,
+  },
 ) {
   if (gesture !== undefined && (end || !gestures.has(gesture))) {
     throw new Error('Choose a supported click gesture without a drag destination.');
@@ -169,6 +183,7 @@ async function pointer(
     action,
     point,
     end: destination,
+    ...(modifiers && { modifiers }),
     beforeFrame: await pinFrames(api, tabId, guard),
   };
   const opening = dialogOpening?.();
@@ -181,6 +196,76 @@ async function pointer(
   } finally {
     opening?.close();
   }
+}
+
+function waitForPointer(promise, signal) {
+  const { promise: aborted, reject } = Promise.withResolvers();
+  const abort = () => reject(signal.reason);
+  signal.addEventListener('abort', abort, { once: true });
+  if (signal.aborted) abort();
+  return Promise.race([promise, aborted]).finally(() => signal.removeEventListener('abort', abort));
+}
+
+function pointerStep(api, request, { action, point, modifiers, beforeFrame, pressId }) {
+  const opening = request.dialogOpening?.();
+  const run = async () => {
+    await request.check();
+    const operation = { kind: 'pointer', action, point, modifiers, beforeFrame, pressId, button: request.button };
+    return receipt(await runSynthetic(api, request.tabId, operation), 'pointer');
+  };
+  return waitForPointer(dispatch(opening, run), request.signal).finally(() => opening?.close());
+}
+
+function cleanupPress(api, operation, target) {
+  // A modal can prevent the old document from answering. The browser can still run the queued release afterward.
+  return withBrowserDeadline(injectFrame(api, { target, operation }), 'The held pointer did not answer.');
+}
+
+async function beginPointer(api, request) {
+  const { tabId, point, modifiers, lifetime, pressId } = request;
+  const pin = await pinFrames(api, tabId, guardWith(lifetime, request.check));
+  let documentId;
+  let closed;
+  function close() {
+    if (!documentId) return;
+    const target = { tabId, documentIds: [documentId] };
+    const operation = { kind: 'pointer', action: 'release', cleanup: true, pressId };
+    closed ??= cleanupPress(api, operation, target).catch(() => undefined);
+    return closed;
+  }
+  const beforeFrame = async (frameId) => {
+    documentId = await pin(frameId);
+    request.onDispatch?.();
+    return documentId;
+  };
+  try {
+    const start = { action: 'press', point, modifiers, beforeFrame, pressId };
+    const result = await pointerStep(api, { ...request, signal: lifetime }, start);
+    const released = () => {
+      closed ??= Promise.resolve();
+    };
+    return heldPointer(api, { tabId, pressId, close, result, released });
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
+function heldPointer(api, { tabId, pressId, close, result, released }) {
+  async function step(action, request) {
+    const beforeFrame = await pinFrames(api, tabId, guardWith(request.signal, request.check));
+    return pointerStep(api, { ...request, tabId }, { action, ...request.position, beforeFrame, pressId });
+  }
+  return {
+    receipt: result,
+    close,
+    move: (request) => step('move', request),
+    async release(request) {
+      const receipt = await step('release', request);
+      if (receipt.dispatched === true) released();
+      return receipt;
+    },
+  };
 }
 
 function syntheticPress(press) {
@@ -334,6 +419,7 @@ async function wheel(api, { tabId, signal, check, point, direction, pixels, dial
 
 export function createSyntheticInput(api) {
   return {
+    beginPointer: (args) => beginPointer(api, args),
     pointer: (args) => pointer(api, args),
     keyboard: (args) => keyboard(api, args),
     keys: (args) => keys(api, args),
