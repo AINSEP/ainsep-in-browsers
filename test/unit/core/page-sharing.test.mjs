@@ -49,7 +49,7 @@ test('sidebar reads the focused selection, and the menu identifies its exact fra
   const { state, service, sendPage, shareReference, runInFrames, notify } = fixture(t);
   state.results = [
     { documentId: 'wrong', result: { text: 'Wrong frame' } },
-    { documentId: 'main', result: { text: 'Older selection', childFocused: true } },
+    { documentId: 'main', result: { text: 'Older selection', focused: true, childFocused: true } },
     { documentId: 'child', result: { text: 'Selected text', focused: true } },
   ];
   assert.deepEqual(await service.send({ owner, mode: 'selection', windowId: 2 }), { id: 'message' });
@@ -91,7 +91,7 @@ test('an accessible blank frame keeps its ID and text without reporting a web UR
   const inaccessible = { ...child, frameId: 3, documentId: 'opaque', url: 'data:text/html,private' };
   state.frames = [main, child, blank, inaccessible];
   state.results = [
-    { documentId: 'main', result: { text: 'Older selection', childFocused: true } },
+    { documentId: 'main', result: { text: 'Older selection', focused: true, childFocused: true } },
     { documentId: 'blank', result: { text: 'User selection' } },
   ];
   await service.send({ owner, mode: 'selection', windowId: 2 });
@@ -214,6 +214,9 @@ test('pictures are addressed to the chosen agent and discard captures interrupte
   capture.mock.mockImplementationOnce(async () => ({ image: {}, masked: true }));
   await send(new AbortController().signal);
   assert.equal(sendPage.mock.calls[2].arguments[1].masked, true);
+  capture.mock.mockImplementationOnce(async () => ({ image: {}, masked: false, reason: 'fileAccess' }));
+  await send();
+  assert.match(sendPage.mock.calls[3].arguments[1].text, /not allowed to access file pages, so the image is unmasked/);
   const gate = Promise.withResolvers();
   capture.mock.mockImplementationOnce(() => gate.promise);
   const pending = send();

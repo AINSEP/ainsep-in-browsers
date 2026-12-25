@@ -24,8 +24,9 @@ async function sameDocument(browser, tabId, { documentId, target }) {
 }
 
 function selectionRank(result) {
-  if (result.focused) return 2;
-  return result.childFocused ? 0 : 1;
+  // A frame reports focus for its ancestors too, so one whose child has focus is never the selection the user meant.
+  if (result.childFocused) return 0;
+  return result.focused ? 2 : 1;
 }
 
 async function readPageContent(browser, tabId, { targets, mode }) {
@@ -106,12 +107,19 @@ function assertRecipient(controller, owner) {
   if (!controller.stateFor().agents.some(({ id }) => id === owner)) throw new Error('pageSendNoAgent');
 }
 
+function pictureText(masked, reason) {
+  if (masked) return 'The user sent a masked picture of the visible page.';
+  if (reason === 'fileAccess')
+    return 'The user sent a picture of a file page. The extension is not allowed to access file pages, so the image is unmasked.';
+  return 'The user sent a picture of a page the extension cannot run scripts on, so the image is unmasked.';
+}
+
 async function sendPicture({ controller, agentChat, pictures }, tab, { owner, signal }) {
   const abort = new AbortController();
   pictures.set(abort, { tab, owner });
   const active = signal ? AbortSignal.any([signal, abort.signal]) : abort.signal;
   try {
-    const { image, masked } = await controller.capturePagePicture(tab, active);
+    const { image, masked, reason } = await controller.capturePagePicture(tab, active);
     active.throwIfAborted();
     assertRecipient(controller, owner);
     const file = controller.retainPagePicture(owner, { tabId: tab.id, image });
@@ -122,9 +130,7 @@ async function sendPicture({ controller, agentChat, pictures }, tab, { owner, si
       url: safeUrl(tab.url) || null,
       file,
       masked,
-      text: masked
-        ? 'The user sent a masked picture of the visible page.'
-        : 'The user sent a picture of a protected page. The browser does not allow scripts on this page, so the image is unmasked.',
+      text: pictureText(masked, reason),
     });
   } finally {
     pictures.delete(abort);
