@@ -420,3 +420,52 @@ test('a detached panel cannot cause a second rejection on a failed request', asy
   assert.equal((await port.request('unknown')).error, 'Unknown panel request.');
   assert.equal(port.post.mock.callCount(), 1);
 });
+
+test('the sidebar posts a profile receipt before running its reconnect effect', async (t) => {
+  const { port, native } = fixture(t);
+  const receipt = { profile: 'fixture', saved: true, reconnecting: true };
+  const reconnect = t.mock.fn(() => {
+    assert.deepEqual(port.post.mock.calls.at(-1).arguments[0].result, receipt);
+  });
+  native.setProfile.mock.mockImplementation((_profile, afterReply) => {
+    afterReply(reconnect);
+    return receipt;
+  });
+  assert.deepEqual((await port.request('companion-profile', { profile: 'fixture' })).result, receipt);
+  assert.equal(reconnect.mock.callCount(), 1);
+});
+
+test('accepted sidebar stops still close their sessions if the workflow pause stalls', async (t) => {
+  const timers = new Map();
+  let nextTimer = 0;
+  const { port, native, workflows, controller } = fixture(t, {
+    setup(services) {
+      services.timers = {
+        setTimeout(run, delay) {
+          assert.equal(delay, 1000);
+          timers.set(++nextTimer, run);
+          return nextTimer;
+        },
+        clearTimeout(timer) {
+          timers.delete(timer);
+        },
+      };
+    },
+  });
+  const pending = Promise.withResolvers();
+  workflows.pause.mock.mockImplementation(() => pending.promise);
+  controller.stateFor.mock.mockImplementation(() => ({ agents: [{ id: 'agent:idle' }] }));
+  const close = t.mock.fn();
+  native.stopClient.mock.mockImplementation((_owner, afterReply) => {
+    afterReply(close);
+    return true;
+  });
+  const request = port.request('stop');
+  assert.equal(close.mock.callCount(), 0);
+  port.close();
+  for (const run of timers.values()) run();
+  assert.equal(close.mock.callCount(), 1);
+  pending.resolve();
+  assert.equal(await request, undefined);
+  assert.equal(close.mock.callCount(), 1);
+});

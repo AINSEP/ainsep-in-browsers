@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
 import test from 'node:test';
 import { createNativeCompanion } from '../../../src/core/native-companion.js';
+import { stopAgent, stopAgents } from '../../../src/core/agent-stop.js';
+import { saveCompanionProfile } from '../../../src/core/native-profile.js';
 import { setup } from '../../fixtures/native-companion.mjs';
 import { bridgeVersion } from '../../../src/protocol/tools.js';
 import { BrowserToolError, toolFailures } from '../../../src/protocol/errors.js';
@@ -610,7 +612,7 @@ test('self-stop retires the operation immediately and closes the session after t
         pendingSignal = signal;
         return pending.promise;
       }
-      assert.equal(bridge.native.stopClient(owner, afterReply), true);
+      assert.deepEqual(stopAgent(bridge, owner, { caller: owner, afterReply }), { accepted: true });
       return receipt.promise;
     },
   } });
@@ -712,7 +714,7 @@ test('profile saves are serialized until the connection transition and reuse aut
   assert.equal(bridge.settings[enabledKey], undefined);
   await new Promise(setImmediate);
   assert.equal(bridge.ports.at(-1).name, 'com.ainsep.browser');
-  assert.deepEqual(await bridge.native.setProfile(''), {
+  assert.deepEqual(await saveCompanionProfile(bridge, ''), {
     previousProfile: '', profile: '', saved: true, reconnecting: false, connectionWillClose: false,
   });
   assert.deepEqual(writes, [{ [profileKey]: 'research' }, { [profileKey]: '' }]);
@@ -780,12 +782,47 @@ test('a pending transition owns its call ID until it can be acknowledged', async
   t.after(() => bridge.native.setEnabled(false));
   const port = await openFixture(bridge);
   port.receive({ type: 'session-start', owner: list.owner });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  port.receive(list);
   port.receive(list);
   await new Promise(setImmediate);
   port.receive(list);
   assert.equal(count, 1);
   port.receive(forwarded);
-  t.mock.timers.enable({ apis: ['setTimeout'] });
   t.mock.timers.tick(1000);
   assert.equal(effects, 1);
+});
+
+test('global Stop defers only its calling MCP session', async (t) => {
+  const agents = new Set();
+  const controller = {
+    connect: (owner) => agents.add(owner),
+    disconnect: (owner) => agents.delete(owner),
+    stateFor: () => ({ agents: [...agents].map((id) => ({ id })) }),
+    stop() {},
+    call(caller, _name, { afterReply }) {
+      return stopAgents({ native: bridge.native, controller, workflows }, { caller, afterReply });
+    },
+  };
+  const workflows = { pause: t.mock.fn() };
+  const bridge = setup({}, { controller });
+  t.after(() => bridge.native.setEnabled(false));
+  const port = await openFixture(bridge);
+  for (const owner of [list.owner, 'idle']) port.receive({ type: 'session-start', owner });
+  port.receive(list);
+  await new Promise(setImmediate);
+  assert.deepEqual(port.messages.slice(1), [
+    { type: 'session-stop', owner: 'idle' },
+    {
+      type: 'result', id: list.id, owner: list.owner, transition: true,
+      result: { tasks: 0, agents: 2, workflows: 0, recordings: 0 },
+    },
+  ]);
+  port.receive(forwarded);
+  assert.deepEqual(port.messages.at(-1), { type: 'session-stop', owner: list.owner });
+  assert.equal(workflows.pause.mock.callCount(), 1);
+  assert.deepEqual(stopAgent(bridge, 'agent:idle'), { accepted: false });
+  assert.deepEqual(await stopAgents({ native: bridge.native, controller, workflows }), {
+    tasks: 0, agents: 0, workflows: 0, recordings: 0,
+  });
 });
