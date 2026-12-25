@@ -394,18 +394,26 @@ function showMessages($, name) {
   $('browser-status-message').textContent = 'The browser window did not respond.';
 }
 
+function showEditor($, name) {
+  const id = {
+    'workflow-check': 'check-form',
+    'workflow-edit': 'shortcut-editor',
+    'workflow-recipe': 'shortcut-editor',
+    'workflow-replay': 'replay-form',
+  }[name];
+  if (!id) return;
+  const form = $(id);
+  form.scrollIntoView({ block: 'nearest' });
+  const { bottom } = form.getBoundingClientRect();
+  if (bottom > window.innerHeight + 1) throw new Error(`The ${name} editor does not fit in the screenshot`);
+}
+
 function selectScene({ $, name, show, modules }) {
   const view = { history: 'activity', 'chat-disabled': 'chat', 'api-keys': 'credentials' };
   if (name.startsWith('settings') || name.startsWith('visual') || name === 'appearance') show('settings', false);
   else if (name.startsWith('workflow')) {
     show('workflows', false);
-    const editor = {
-      'workflow-check': 'check-form',
-      'workflow-edit': 'shortcut-editor',
-      'workflow-recipe': 'shortcut-editor',
-      'workflow-replay': 'replay-form',
-    }[name];
-    if (editor) $(editor).scrollIntoView({ block: 'nearest' });
+    showEditor($, name);
   } else if (view[name]) show(view[name], false);
 
   if (name.startsWith('visual')) setVisual($, name, modules.copy);
@@ -517,6 +525,7 @@ async function capture(page, panelUrl, { scene, theme, width, language, sample, 
     addWorkflows,
     setVisual,
     showMessages,
+    showEditor,
     selectScene,
   ].join('\n');
   const { exceptionDetails } = await page.send('Runtime.evaluate', {
