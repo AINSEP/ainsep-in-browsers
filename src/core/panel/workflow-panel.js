@@ -1,6 +1,7 @@
 import { checkMessage } from '../sidebar-check-copy.js';
 import { panelLanguage, setPanelText, t } from './panel-copy.js';
 import { localizedStatus } from './panel-status-copy.js';
+import { prependIcon } from './panel-icons.js';
 import { bindInlineEditor, bindShortcutEditor } from './shortcut-editor.js';
 
 // The same minute intervals back the persisted workflow schedules.
@@ -61,12 +62,22 @@ export function bindWorkflowPanel(/** @type {WorkflowPanelOptions} */ { document
     const keepFocus = list.contains(focused);
     editor.refresh((id) => cards.get(id)?.querySelector('.edit-workflow'));
     replay.refresh((id) => cards.get(id)?.querySelector('.run-workflow'));
-    list.replaceChildren(...cards.values());
+    renderWorkflowGroups($, items, cards);
     if (keepFocus && focused instanceof document.defaultView.HTMLElement && focused.isConnected) focused.focus();
   }
 
   bindWorkflowControls({ $, dispatch, readView });
   return { render };
+}
+
+function renderWorkflowGroups($, items, cards) {
+  const checks = [];
+  const shortcuts = [];
+  for (const item of items) (item.kind === 'check' ? checks : shortcuts).push(cards.get(item.id));
+  $('saved-shortcut-list').replaceChildren(...shortcuts);
+  $('saved-check-list').replaceChildren(...checks);
+  $('page-check-heading').hidden = !checks.length;
+  setPanelText($('page-check-count'), 'savedChecks', { count: checks.length });
 }
 
 function scheduleField({ document, makeOption, dispatch }, item) {
@@ -126,6 +137,10 @@ function workflowCard(ui, { active, panel, running, recording }, item) {
   status.className = 'secondary workflow-status';
   status.textContent = workflowStatus(item, running);
   status.hidden = !status.textContent;
+  if (item.outcome?.status === 'Phrase found.' && !running.includes(item.id) && !item.due) {
+    status.classList.add('check-found');
+    prependIcon(status, 'check');
+  }
   const actions = document.createElement('div');
   actions.className = 'actions workflow-actions';
   const recipe = item.kind === 'recipe';
@@ -194,6 +209,19 @@ function typedSteps(item) {
   return item.steps.flatMap((step, index) => step.action === 'type' ? [{ step, index }] : []);
 }
 
+function replayField(document, { step, index }) {
+  const label = document.createElement('label');
+  const title = document.createElement('span');
+  setPanelText(title, 'workflowReplayField', { label: step.label });
+  const input = document.createElement('input');
+  input.name = String(index);
+  input.required = true;
+  input.maxLength = 2048; // Replay text has the same length limit as a recorded type step.
+  input.autocomplete = 'off';
+  label.append(title, input);
+  return label;
+}
+
 function bindReplayForm({ document, $, readForm, readView, button, replay, resetForm, dispatch, send, notice }) {
   return function run(item, trigger) {
     if (item.kind === 'check') return dispatch('workflow-check', { workflowId: item.id });
@@ -202,19 +230,7 @@ function bindReplayForm({ document, $, readForm, readView, button, replay, reset
     if (!inputs.length) return dispatch('workflow-run', { workflowId: item.id, tabId });
     const form = $('replay-form');
     form.replaceChildren();
-    for (const { step, index } of inputs) {
-      const label = document.createElement('label');
-      const title = document.createElement('span');
-      setPanelText(title, 'workflowReplayField', { label: step.label });
-      label.append(title);
-      const input = document.createElement('input');
-      input.name = String(index);
-      input.required = true;
-      input.maxLength = 2048;
-      input.autocomplete = 'off';
-      label.append(input);
-      form.append(label);
-    }
+    form.append(...inputs.map((entry) => replayField(document, entry)));
     const submit = button(t('runWorkflow'), undefined, { className: 'primary', icon: 'play' });
     submit.type = 'submit';
     const cancel = button(t('cancel'), resetForm);

@@ -175,7 +175,7 @@ function render(next) {
     renderTaskButton();
   }
   renderStatus(next, { $, document, elements });
-  renderAgents(next.agents);
+  renderAgents(next.agents, next.handoffs);
   renderStopButton($('stop'), next.running);
   toasts.companionError(next.nativeStatus);
   refreshTooltip();

@@ -475,7 +475,7 @@ test('the sidebar can save, edit, run and delete shortcuts, and take over a tab'
   assert.equal(ui.node('shortcut-editor').hidden, true);
 
   const shortcutButton = (index, name) =>
-    [...ui.node('workflow-list').children[index].querySelectorAll('button')].find(
+    [...ui.node('workflow-list').querySelectorAll('.workflow')[index].querySelectorAll('button')].find(
       (button) => button.textContent === name,
     );
   shortcutButton(0, 'Edit').click();
@@ -505,10 +505,10 @@ test('the sidebar can save, edit, run and delete shortcuts, and take over a tab'
   assert.deepEqual(ui.commands().at(-1).args, { action: 'edit', shortcutId: check.id, name: check.name });
   shortcutButton(2, 'Edit').click();
   const editor = ui.node('shortcut-editor');
-  assert.equal(editor.parentElement, ui.node('workflow-list').children[2]);
+  assert.equal(editor.parentElement, ui.node('workflow-list').querySelectorAll('.workflow')[2]);
   ui.node('shortcut-name').value = 'Keep editing';
   await ui.refresh(panelState({ workflows: { items: [prompt, recipe, { ...check, minutes: 60 }], running: [] } }));
-  assert.equal(editor.parentElement, ui.node('workflow-list').children[2]);
+  assert.equal(editor.parentElement, ui.node('workflow-list').querySelectorAll('.workflow')[2]);
   assert.equal(ui.node('shortcut-name').value, 'Keep editing');
   assert.equal(ui.document.activeElement, ui.node('shortcut-name'));
   ui.click('cancel-shortcut');

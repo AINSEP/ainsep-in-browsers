@@ -54,7 +54,7 @@ async function fixture(t) {
       current = { active, panel, workflows: { items: [recipe, check], running: [] }, ...view };
       binding.render(current);
     },
-    card(index) { return node('workflow-list').children[index]; },
+    card(index) { return node('workflow-list').querySelectorAll('.workflow')[index]; },
   };
 }
 
@@ -77,7 +77,7 @@ test('workflow controls reflect storage availability, tab ownership, recording, 
   assert.equal(ui.node('record-action').disabled, true);
   assert.equal(ui.node('save-check').disabled, true);
   assert.equal(ui.node('replay-form').hidden, true);
-  assert.deepEqual(ui.node('workflow-list').childElementCount, 0);
+  assert.deepEqual(ui.node('workflow-list').querySelectorAll('.workflow').length, 0);
 
   ui.render({ active: undefined });
   assert.equal(ui.node('workflow-unavailable').hidden, true);

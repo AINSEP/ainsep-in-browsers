@@ -294,7 +294,10 @@
       <section id="pane-agents" role="tabpanel" aria-labelledby="agents-tab" class="activity-view">
         <div class="agents-page-head">
           <h2 id="agents-heading" class="page-heading" tabindex="-1" data-copy="agents"></h2>
-          <span id="agents-working" class="pill" hidden></span>
+          <div class="agent-counts">
+            <span id="agents-working" class="pill" hidden></span>
+            <span id="agents-waiting" class="pill" hidden></span>
+          </div>
         </div>
         <div id="agent-feed"></div>
         <div id="agents-empty" class="agents-empty">
@@ -604,7 +607,14 @@
             <button id="cancel-shortcut" type="button"><span data-copy-part data-copy="cancel"></span></button>
           </div>
         </form>
-        <div id="workflow-list"></div>
+        <div id="workflow-list">
+          <div id="saved-shortcut-list"></div>
+          <div id="page-check-heading" class="check-heading" hidden>
+            <h3 data-copy="pageChecks"></h3>
+            <span id="page-check-count" class="secondary"></span>
+          </div>
+          <div id="saved-check-list"></div>
+        </div>
         <details class="settings" id="new-check">
           <summary>
             <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#plus"></use></svg

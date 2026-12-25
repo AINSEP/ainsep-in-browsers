@@ -123,6 +123,11 @@
   "workflowStepsJson": "Workflow steps (JSON)",
   "saveShortcut": "Save shortcut",
   "cancel": "Cancel",
+  "pageChecks": "Page checks",
+  "savedChecks": {
+    "one": "{count} saved",
+    "other": "{count} saved"
+  },
   "newPageCheck": "New page check",
   "textToLookFor": "Text to look for",
   "saveCheckForThisTab": "Save check for this tab",
@@ -145,9 +150,9 @@
   "reviewAllow": "Allow once",
   "reviewDecline": "Decline",
   "handoffContinue": "Continue",
-  "handoffLogin": "Sign in, then click Continue",
-  "handoffVerification": "Complete the verification, then click Continue",
-  "handoffOther": "Complete the step, then click Continue",
+  "handoffLogin": "Sign in to continue",
+  "handoffVerification": "Verify to continue",
+  "handoffOther": "Complete this step to continue",
   "handoffReasonLogin": "Login",
   "handoffReasonVerification": "Verification",
   "historyTabs": {
@@ -162,6 +167,11 @@
   "agentTab": "{origin} · Tab {tab}",
   "stopAgent": "Stop {agent}",
   "agentWorking": "Working",
+  "agentWaiting": "Waiting for you",
+  "waitingAgents": {
+    "one": "{count} waiting",
+    "other": "{count} waiting"
+  },
   "agentIdle": "Connected",
   "workingAgents": {
     "one": "{count} working",

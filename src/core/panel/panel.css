@@ -1014,12 +1014,16 @@ li {
 
 /* Workflows and visual recording */
 #workflow-list,
+#saved-shortcut-list,
+#saved-check-list,
 .workflow,
 .clip-options {
   display: grid;
   gap: var(--ainsep-space-3);
 }
-#workflow-list:empty {
+#workflow-list:not(:has(.workflow)),
+#saved-shortcut-list:empty,
+#saved-check-list:empty {
   display: none;
 }
 .workflow {
@@ -1047,8 +1051,26 @@ li {
 .workflow-status {
   color: var(--ainsep-text);
 }
-.workflow-actions {
-  justify-content: start;
+.workflow-status.check-found {
+  display: flex;
+  align-items: center;
+  gap: var(--ainsep-space-2);
+  color: var(--ainsep-accent-green);
+}
+.check-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--ainsep-space-2);
+  margin-block-start: var(--ainsep-space-1);
+}
+.workflow-actions,
+.workflow-editor .actions,
+.tab-card > .actions {
+  margin-block-start: 0;
+}
+.workflow-actions > .primary {
+  flex: 1 0 auto;
 }
 button.danger {
   color: var(--ainsep-danger);
@@ -1348,8 +1370,16 @@ button.back-link {
     flex-direction: column;
     gap: var(--ainsep-space-1);
   }
+  .tab-tools {
+    display: flex;
+    flex-wrap: wrap;
+  }
   .tab-tools button {
-    justify-content: flex-start;
+    flex: 1 1 0;
+    min-inline-size: min-content;
+  }
+  .tab-tools :is(#share, #attach) {
+    flex-basis: 100%;
   }
   .desktop-alerts,
   .review .actions {
@@ -1415,6 +1445,16 @@ button.back-link {
   }
 }
 
+.agent-counts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--ainsep-space-1);
+}
+#agents-waiting {
+  color: var(--ainsep-primary-ink);
+  background: var(--ainsep-primary);
+}
 .agents-page-head {
   display: flex;
   align-items: baseline;
@@ -1512,6 +1552,7 @@ button.back-link {
 .agent-card .stop {
   flex: 0 0 auto;
   max-inline-size: 58%;
+  padding-inline: var(--ainsep-space-3);
   color: var(--ainsep-danger);
 }
 .agent-card .stop:enabled:hover {
