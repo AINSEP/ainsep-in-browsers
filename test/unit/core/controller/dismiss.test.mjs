@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { controllerFixture, childRef, ref } from './fixture.mjs';
+
+async function dismissal(t, { choices, receipt, gone = true } = {}) {
+  const fixture = await controllerFixture(t, {}, { reviewActions: false });
+  const { browser } = fixture;
+  const original = browser.runInPage;
+  const calls = [];
+  browser.runInPage = async (id, documentId, operation) => {
+    calls.push({ documentId, ...operation });
+    if (operation.kind === 'dismiss-scan') {
+      const next = choices?.shift();
+      if (!next) return { found: false };
+      const { type, label } = next;
+      return {
+        found: true,
+        kind: next.kind ?? 'cookies',
+        choice: operation.choice ?? 'decline',
+        control: type && { ref: operation.matchRef, label, type },
+        overlay: operation.overlayRef,
+      };
+    }
+    if (operation.kind === 'inspect') return { role: 'button', label: 'Fixture control', signature: 'same' };
+    if (operation.kind === 'act') return receipt ?? { dispatched: true };
+    if (operation.kind === 'dismiss-gone') return { gone };
+    return original(id, documentId, operation);
+  };
+  return { ...fixture, calls };
+}
+
+test('dismiss resolves new controls on each preference change and verifies the final overlay', async (t) => {
+  const choices = [
+    { type: 'manage', label: 'Manage preferences' },
+    { type: 'optional', label: 'Analytics' },
+    { type: 'save', label: 'Save preferences' },
+  ];
+  const { call, calls, finishReceipt } = await dismissal(t, { choices });
+  await call('browser_snapshot');
+  const result = call('browser_dismiss', { ref, frameId: 0 });
+  await finishReceipt();
+  await finishReceipt();
+  await finishReceipt();
+  const reply = await result;
+  assert.equal(reply.dismissed, true);
+  assert.equal(reply.verified, true);
+  assert.deepEqual(
+    reply.steps.map(({ label }) => label),
+    ['Manage preferences', 'Analytics', 'Save preferences'],
+  );
+  const scans = calls.filter(({ kind }) => kind === 'dismiss-scan');
+  assert.equal(scans[0].ref, ref);
+  assert.equal(scans[0].dismissKind, 'auto');
+  assert.ok(scans.slice(1).every(({ preferences }) => preferences));
+  assert.equal(calls.at(-1).ref, scans.at(-1).overlayRef);
+  await assert.rejects(call('browser_dismiss', { ref: childRef, frameId: 0 }), /belongs to another frame/u);
+  await assert.rejects(call('browser_dismiss', { frameId: 65 }), /frame is unavailable/u);
+});
+
+test('dismiss distinguishes no banner, an unverifiable close and an interrupted action', async (t) => {
+  const missing = await dismissal(t);
+  assert.deepEqual((await missing.call('browser_dismiss')).steps, []);
+  assert.equal(missing.calls.filter(({ kind }) => kind === 'dismiss-scan').length, 2);
+  const escape = { type: 'escape', label: 'Escape', kind: 'overlay' };
+  const stayed = await dismissal(t, { choices: [escape], gone: false });
+  const result = await stayed.call('browser_dismiss', { kind: 'overlay', choice: 'close' });
+  assert.deepEqual(result.steps, [{ action: 'press', label: 'Escape', dispatched: true }]);
+  assert.deepEqual([result.found, result.dismissed, result.verified], [true, false, false]);
+  const interrupted = await dismissal(t, {
+    choices: [{ type: 'reject', label: 'Reject all' }],
+    receipt: { requiresDialog: true, dispatched: 'queued' },
+  });
+  const reply = await interrupted.call('browser_dismiss');
+  assert.equal(reply.dismissed, false);
+  assert.equal(reply.steps[0].dispatched, 'queued');
+  assert.equal(
+    interrupted.calls.some(({ kind }) => kind === 'dismiss-gone'),
+    false,
+  );
+});
+
+test('repeated preference controls stop instead of clicking a loop', async (t) => {
+  const manage = { type: 'manage', label: 'Manage preferences' };
+  const { call, finishReceipt } = await dismissal(t, { choices: [manage, manage] });
+  const pending = call('browser_dismiss');
+  await finishReceipt();
+  const result = await pending;
+  assert.equal(result.dismissed, false);
+  assert.equal(result.steps.length, 1);
+});
