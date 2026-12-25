@@ -313,3 +313,31 @@ test('child command failures keep root capture available', async () => {
   ]);
   await log.close();
 });
+
+test('a failed child probe or nested filter leaves other child sessions usable', async () => {
+  const pending = Promise.withResolvers();
+  const { acquire, emit, commands } = fixture(({ sessionId, method }) => {
+    if (method === 'Target.getTargetInfo' && sessionId === 'gone') throw new Error('Target closed');
+    if (method === 'Target.getTargetInfo' && sessionId === 'closing') return pending.promise;
+    if (method === 'Target.setAutoAttach' && sessionId === 'worker') throw new Error('Target cannot have children');
+  });
+  const log = await acquire('log');
+  const seen = [];
+  const targets = log.watchTargets(['worker'], (child) =>
+    child.listen((method) => seen.push([child.sessionId, method])),
+  );
+  await targets.ready;
+  announce(emit, 'gone', 'worker');
+  announce(emit, 'closing', 'worker');
+  announce(emit, 'worker', 'worker');
+  emit('Target.detachedFromTarget', { sessionId: 'closing' });
+  pending.reject(new Error('Target closed'));
+  await settle();
+  emit('Network.loadingFinished', {}, 'gone');
+  emit('Network.loadingFinished', {}, 'worker');
+  assert.deepEqual(seen, [['worker', 'Network.loadingFinished']]);
+  assert.equal(targets.partial(), false);
+  await log.send('Target.getTargetInfo', undefined, 'worker');
+  assert.equal(commands.at(-1).sessionId, 'worker');
+  await log.close();
+});
