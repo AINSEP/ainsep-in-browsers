@@ -20,6 +20,7 @@ function startWatch(dialogs, scope, open) {
 export function bindDialogWatches(dialogs, tabs) {
   return {
     ...dialogs,
+    opening: (tabId) => dialogs.opening(tabId),
     async watch(scope) {
       const { value, opened } = await startWatch(dialogs, scope, (signal) => dialogs.watch({ ...scope, signal }));
       return opened ? value : { watching: true };
