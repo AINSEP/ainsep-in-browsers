@@ -67,9 +67,7 @@ export function createChromeExports(api, options = {}) {
   );
   return {
     exportPdf: (scope) => exportPdf(api, scope, { getFrames, save }),
-    // Keep Chrome from treating a generated blob as an inline response named after its object URL.
-    saveGenerated: (scope, file, format) =>
-      save(scope, file, { ...format, contentType: format.mimeType, mimeType: 'application/octet-stream' }),
+    saveGenerated: save,
     ...files,
   };
 }
