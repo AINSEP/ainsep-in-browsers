@@ -173,7 +173,7 @@ test('page fetch redacts names from newline-delimited and malformed JSON before 
     { contentType: 'application/json', text: "{'password':secret," },
     { contentType: 'application/json', text: String.raw`{"password\q": "private-value"` },
     { contentType: '', text: broken },
-    { contentType: 'application/json', text: 'malformed card 4111111111111111' },
+    { contentType: 'application/json', text: '{"message": malformed card 4111111111111111' },
   ];
   const pageOperation = async () => ({ format: 'json', ...responses.shift() });
   const { call } = await controllerFixture(t, { browser: { pageOperation } });
@@ -183,5 +183,5 @@ test('page fetch redacts names from newline-delimited and malformed JSON before 
   for (const rest of responses.slice(0, -1)) {
     assert.equal(await read(), '[redacted]', rest.text);
   }
-  assert.equal(await read(), 'malformed card [masked]');
+  assert.equal(await read(), '{"message": malformed card [masked]');
 });
