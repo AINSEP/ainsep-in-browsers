@@ -100,15 +100,21 @@ function resumeTask(context, owner) {
   pause?.abort();
 }
 
-export function setTaskPaused(context, owner, paused) {
+export async function setTaskPaused(context, owner, paused) {
   const isPaused = context.taskPauses.has(owner);
   if (paused !== isPaused) {
-    if (paused) context.taskPauses.set(owner, new AbortController());
-    else resumeTask(context, owner);
+    const cleanup = paused ? pauseTask(context, owner) : resumeTask(context, owner);
     const label = context.clients.get(owner);
     record(context, paused ? 'activityTaskPaused' : 'activityTaskResumed', { agent: label });
+    await cleanup;
   }
   return { paused };
+}
+
+async function pauseTask(context, owner) {
+  context.taskPauses.set(owner, new AbortController());
+  const owned = [...context.tabs.values()].filter((tab) => tab.owner === owner);
+  await Promise.all(owned.map((tab) => pointerHoldDisposer(tab)?.()));
 }
 
 function waitForResume(pause, signal) {

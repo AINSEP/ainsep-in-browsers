@@ -131,6 +131,30 @@ test('exact destination beats site attribution and ambiguous matches stay marked
   assert.equal(attributeStartedDownload([a], a, { ...file, startedAt: 4 }), undefined);
 });
 
+test('a later click on the same tab takes equal evidence only for downloads started after it', () => {
+  const first = { tabId, startedAt: 5, origin };
+  const second = { ...first, startedAt: 7 };
+  const download = { url: destination, referrer: origin, startedAt: 8 };
+  assert.equal(attributeStartedDownload([first, second], first, download), undefined);
+  assert.deepEqual(attributeStartedDownload([second, first], second, download), {
+    attribution: 'origin',
+    uncertain: false,
+  });
+  assert.deepEqual(attributeStartedDownload([first, second], first, { ...download, startedAt: 6 }), {
+    attribution: 'origin',
+    uncertain: false,
+  });
+  const sameTick = { ...second };
+  assert.equal(attributeStartedDownload([first, second, sameTick], second, download), undefined);
+});
+
+test('a long-lived share retains only the most recent click watches', async (t) => {
+  const { context, state, wait } = fixture(t);
+  for (let click = 0; click < 64; click++) createDownloadObservation(context, { tabId, origin, destination });
+  assert.equal(state.downloadWatches.size, 64);
+  await assert.rejects(wait(), /watchId from a click/i);
+});
+
 test('event subscribers share one browser listener and stop getting items after disposal', (t) => {
   const bound = t.mock.fn();
   const files = createStartedDownloadWatch({ onCreated: bound }, {});

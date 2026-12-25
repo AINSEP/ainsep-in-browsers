@@ -26,11 +26,14 @@ function release(state, send, position) {
 async function cancelHold(state, { send }) {
   if (!state.held) return;
   state.held = false;
-  await send('Input.cancelDragging');
-  // Chrome determines click eligibility on mouse down, even under pointer capture. Reset it outside the viewport.
-  const position = { ...state, point: { x: -40, y: -40 } };
-  await send('Input.dispatchMouseEvent', { ...event('mousePressed', position), clickCount: 0 });
-  await send('Input.dispatchMouseEvent', { ...event('mouseReleased', position), clickCount: 0 });
+  try {
+    await send('Input.cancelDragging');
+  } finally {
+    // Chrome determines click eligibility on mouse down, even under pointer capture. Reset it outside the viewport.
+    const position = { ...state, point: { x: -40, y: -40 } };
+    await send('Input.dispatchMouseEvent', { ...event('mousePressed', position), clickCount: 0 });
+    await send('Input.dispatchMouseEvent', { ...event('mouseReleased', position), clickCount: 0 });
+  }
 }
 
 function deliver(lease, request, perform) {

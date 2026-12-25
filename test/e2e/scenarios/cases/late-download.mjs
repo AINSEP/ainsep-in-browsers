@@ -9,6 +9,13 @@ export const lateDownload = {
   dpr: [1],
   async run({ mcp, fixture, openFixture, waitFor }) {
     const { tabId, page } = await openFixture('/late-download');
+    await page.evaluate(`(() => {
+      const button = document.createElement('button');
+      button.textContent = 'Refresh report options';
+      document.body.prepend(button);
+    })()`);
+    const earlier = await mcp.call('browser_click', { tabId, selector: 'button' });
+    assert.ok(earlier.downloadWatchId);
     const click = await mcp.call('browser_click', { tabId, selector: 'a' });
     assert.ok(click.downloadWatchId, JSON.stringify(click));
     assert.equal(click.download, undefined);
@@ -22,6 +29,7 @@ export const lateDownload = {
       },
       (receipt) => {
         assert.equal(receipt.conditionMet, true);
+        assert.equal(receipt.download.uncertain, undefined);
         assert.ok(Number.isInteger(receipt.download.downloadId));
       },
     );
@@ -33,5 +41,12 @@ export const lateDownload = {
     );
     const historical = await mcp.call(name, { tabId, until: 'download_started', watchId: click.downloadWatchId });
     assert.equal(historical.download.downloadId, downloadId);
+    const unrelated = await mcp.call(name, {
+      tabId,
+      until: 'download_started',
+      watchId: earlier.downloadWatchId,
+      timeoutMs: 150,
+    });
+    assert.equal(unrelated.conditionMet, false);
   },
 };

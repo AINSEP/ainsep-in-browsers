@@ -45,12 +45,24 @@ export function attributeStartedDownload(observations, observation, item) {
   const match = downloadAttribution(observation, item);
   if (!match) return undefined;
   const rank = attributionRank[match];
-  const candidates = observations.map((other) => attributionRank[downloadAttribution(other, item)] ?? 0);
-  if (candidates.some((other) => other > rank)) return undefined;
+  const candidates = new Map();
+  for (const other of observations) {
+    const otherRank = attributionRank[downloadAttribution(other, item)] ?? 0;
+    if (otherRank > rank) return undefined;
+    if (otherRank === rank) keepNewestWatch(candidates, other);
+  }
+  if (candidates.get(observation.tabId ?? observation) !== observation) return undefined;
   return {
     attribution: match,
-    uncertain: match === 'timing' || candidates.filter((other) => other === rank).length > 1,
+    uncertain: match === 'timing' || candidates.size > 1,
   };
+}
+
+function keepNewestWatch(candidates, watch) {
+  const key = watch.tabId ?? watch;
+  const previous = candidates.get(key);
+  // Observations arrive in click order, which also resolves clicks started in the same clock tick.
+  if (!previous || watch.startedAt >= previous.startedAt) candidates.set(key, watch);
 }
 
 export function createStartedDownloadWatch(downloads, tools) {

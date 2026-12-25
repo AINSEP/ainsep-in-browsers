@@ -1,7 +1,7 @@
 import { artifactBytes, maxFileBytes } from '../file-export.js';
 import { textPage } from '../bounded-text.js';
 import { renderMarkdown } from '../markdown.js';
-import { parseRedactedJSON, redactFormFields } from '../network-details.js';
+import { parseRedactedJSON, redactField, redactFormFields } from '../network-details.js';
 import { safeUrl, webUrl } from '../urls.js';
 import { presentGenerated, storeGenerated } from './generated-files.js';
 import { documentLifetime } from './native-tools.js';
@@ -20,17 +20,122 @@ function maskText(value) {
   return String(value).replace(privateText, '[masked]');
 }
 
-function jsonOrText(text) {
+function redactedJSON(text) {
+  return JSON.stringify(parseRedactedJSON(text), (_key, value) =>
+    typeof value === 'string' ? maskText(value) : value,
+  );
+}
+
+function jsonOrText(text, contentType = null) {
   try {
-    return {
-      format: 'json',
-      text: JSON.stringify(parseRedactedJSON(text), (_key, value) =>
-        typeof value === 'string' ? maskText(value) : value,
-      ),
-    };
+    return { format: 'json', text: redactedJSON(text) };
   } catch {
-    return { format: 'text', text: maskText(text) };
+    if (contentType === null) return { format: 'text', text: maskText(text) };
+    const lines = text.split('\n');
+    const delimited = contentType.includes('ndjson') || contentType.includes('jsonl');
+    return { format: 'text', text: delimited ? lines.map(redactJSONLine).join('\n') : inferredJSONLines(lines, text) };
   }
+}
+
+function inferredJSONLines(lines, text) {
+  try {
+    return lines.map((line) => (line.trim() ? redactedJSON(line) : line)).join('\n');
+  } catch {
+    return maskMalformedJSON(text);
+  }
+}
+
+function redactJSONLine(line) {
+  if (!line.trim()) return line;
+  try {
+    return redactedJSON(line);
+  } catch {
+    return maskMalformedJSON(line);
+  }
+}
+
+// A body which opens an object or array is read as JSON. Anything else is ordinary text.
+const jsonStart = /^\s*[[{]/u;
+// One JSON token per match: space, punctuation or a scalar. A cut-off string, escape, number or literal counts only
+// at the end of the text. The last branch catches any other character. No repetition is ambiguous, so it stays linear.
+const jsonToken =
+  /([ \t\r\n]+)|[{}[\]:,]|"[^"\\\p{Cc}]*(?:\\(?:["/\\bfnrt]|u[\da-fA-F]{4})[^"\\\p{Cc}]*)*(?:"|(?:\\(?:u[\da-fA-F]{0,3})?)?$)|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?(?:(?:\.|[eE][+-]?)$)?|true|false|null|(?:-|tr?u?|fa?l?s?|nu?l?)$|([\s\S])/gu;
+// An escaped private name must be recognized too.
+const unicodeEscape = /\\u([\da-fA-F]{4})/gu;
+// Quotes and punctuation around a name become spaces, so short names such as "pin" stand alone.
+const nonNameRun = /[^\p{L}\p{N}_-]+/gu;
+const jsonPunctuation = '{}[]:,';
+const closers = { '{': '}', '[': ']' };
+// The guard some servers put before JSON to stop it running as a script.
+const scriptGuard = ")]}'";
+
+// Plain data has no two adjacent values and no stray colon. A private value ends where its member does.
+function fitsPlainShape({ previous, privacy }, token) {
+  const punctuation = jsonPunctuation.includes(token);
+  if (privacy === 'value') return !',:}]'.includes(token);
+  if (privacy === 'end') return ',}]'.includes(token);
+  if (token === ':') return previous.startsWith('"');
+  return punctuation || jsonPunctuation.includes(previous);
+}
+
+// Follows the brackets of a private container so that all of it stays hidden.
+function skipHidden(state, token) {
+  if (closers[token]) state.hidden.push(closers[token]);
+  else if (token === '}' || token === ']') {
+    if (state.hidden.pop() !== token) return null;
+    if (!state.hidden.length) state.privacy = 'end';
+  }
+  state.previous = token;
+  return '';
+}
+
+// Returns what to show for one token, or null when the shape cannot be followed.
+function readToken(state, token) {
+  if (!fitsPlainShape(state, token)) return null;
+  if (state.hidden.length) return skipHidden(state, token);
+  const { previous, privacy } = state;
+  state.previous = token;
+  if (privacy === 'value') {
+    if (closers[token]) state.hidden.push(closers[token]);
+    state.privacy = closers[token] ? '' : 'end';
+    return '"[redacted]"';
+  }
+  state.privacy = token === ':' && redactField(JSON.parse(previous), '') !== '' ? 'value' : '';
+  return token;
+}
+
+function maskJSONTokens(body) {
+  const state = { previous: '', privacy: '', hidden: [] };
+  let output = '';
+  for (const [token, space, other] of body.matchAll(jsonToken)) {
+    if (space) {
+      output += state.hidden.length ? '' : token;
+      continue;
+    }
+    const shown = other ? null : readToken(state, token);
+    if (shown === null) return null;
+    output += shown;
+  }
+  return output;
+}
+
+function mayNamePrivate(text) {
+  // A \u escape holds its character code in hexadecimal, base 16.
+  const words = text
+    .replace(unicodeEscape, (_escape, hex) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(nonNameRun, ' ');
+  return redactField(words, '') !== '';
+}
+
+// Show JSON, cut off or in several documents, with its private values masked. Hide a body which cannot be followed
+// only when it names something private.
+function maskMalformedJSON(text) {
+  const guard = text.startsWith(scriptGuard) ? scriptGuard : '';
+  const body = text.slice(guard.length);
+  if (!jsonStart.test(body)) return maskText(text);
+  const masked = maskJSONTokens(body);
+  if (masked !== null) return maskText(guard + masked);
+  return mayNamePrivate(text) ? '[redacted]' : maskText(text);
 }
 
 function plainTokens(tokens) {
@@ -100,7 +205,7 @@ function presentFetch(context, owner, { input, result, destination }) {
 function fetchText({ tokens, format, text, contentType }) {
   if (contentType === 'application/x-www-form-urlencoded') return formText(text, format);
   if (!tokens && (format === 'json' || contentType.includes('json'))) {
-    const scrubbed = jsonOrText(text);
+    const scrubbed = jsonOrText(text, contentType);
     return format === 'json' ? scrubbed : { ...scrubbed, format };
   }
   const rendered = tokens ? (format === 'markdown' ? renderMarkdown(tokens) : plainTokens(tokens)) : text;
