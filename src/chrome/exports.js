@@ -5,43 +5,53 @@ import { verifyDocument } from '../core/scoped-document.js';
 
 import { createOffscreenDocument } from './offscreen/document.js';
 const channel = 'ainsep-local-file';
+// Keep debugger reads and runtime messages small enough to encode and decode one piece at a time.
 const readSize = 256 * 1024;
+// Limit arguments to String.fromCharCode even when the input is a full runtime chunk.
+const encodingBlock = 8192;
 
-function asBase64(chunks, size) {
-  const result = new Uint8Array(size);
-  let offset = 0;
-  for (const part of chunks) {
-    result.set(part, offset);
-    offset += part.length;
-  }
+function asBase64(bytes) {
   let binary = '';
-  for (let index = 0; index < size; index += 8192)
-    binary += String.fromCharCode(...result.subarray(index, index + 8192));
+  for (let index = 0; index < bytes.length; index += encodingBlock)
+    binary += String.fromCharCode(...bytes.subarray(index, index + encodingBlock));
   return btoa(binary);
 }
 
-function offscreenUrl(api, newId, ensureDocument) {
-  function revoke(id) {
-    return api.runtime.sendMessage({ type: channel, operation: 'revoke', id }).catch(() => {});
+async function sendChunks(send, chunks) {
+  for (const chunk of chunks) {
+    for (let offset = 0; offset < chunk.length; offset += readSize) {
+      await send({ operation: 'append', data: asBase64(chunk.subarray(offset, offset + readSize)) });
+    }
   }
+}
 
+function offscreenUrl(api, newId, ensureDocument) {
   return async function prepareUrl(chunks, bytes, mimeType) {
     if (!api.offscreen || !api.downloads?.download)
       throw new Error('Chrome needs offscreen and downloads access to save local files.');
     await ensureDocument();
-    const id = newId();
-    const response = await api.runtime.sendMessage({
-      type: channel,
-      operation: 'create',
-      id,
-      mimeType,
-      data: asBase64(chunks, bytes),
-    });
-    if (response?.error) throw new Error(response.error);
-    if (!response?.url?.startsWith(`blob:${api.runtime.getURL('')}`))
-      throw new Error('Chrome could not prepare a local download.');
-    return { url: response.url, revoke: () => revoke(id) };
+    return prepareOffscreenFile(api.runtime, newId(), { chunks, bytes, mimeType });
   };
+}
+
+async function prepareOffscreenFile(runtime, id, { chunks, bytes, mimeType }) {
+  async function send(message) {
+    const response = await runtime.sendMessage({ type: channel, id, ...message });
+    if (!response) throw new Error('Chrome could not prepare a local download.');
+    if (response.error) throw new Error(response.error);
+    return response;
+  }
+  const revoke = () => send({ operation: 'revoke' }).catch(() => {});
+  await send({ operation: 'start', bytes, mimeType });
+  try {
+    await sendChunks(send, chunks);
+    const { url } = await send({ operation: 'finish' });
+    if (!url?.startsWith(`blob:${runtime.getURL('')}`)) throw new Error('Chrome could not prepare a local download.');
+    return { url, revoke };
+  } catch (error) {
+    await revoke();
+    throw error;
+  }
 }
 
 export function createChromeExports(api, options = {}) {

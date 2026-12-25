@@ -210,7 +210,7 @@ export const tools = [
   },
   {
     name: 'browser_artifact',
-    description: 'List or read files saved by this session: completed downloads, extraction results and selected attachments. Each artifact has a portable ID that browser_upload accepts in fileIds. Read returns bounded text, with CSV or Markdown output for table-like JSON results. Continue long results from nextOffset.',
+    description: 'List or read files saved by this session, including generated results, completed downloads, extraction results and selected attachments. Pass an artifact ID to browser_upload in fileIds to reuse the file. Read returns bounded text or images. Table-like JSON supports CSV or Markdown. For long text or paged base64 images, continue from nextOffset.',
     inputSchema: body({ action: choice('list', 'read'), fileId: id, format: choice('text', 'csv', 'markdown'),
       offset: pageTextOffset, maxChars: pageTextChars }, ['action']),
     annotations: annotations(true),
@@ -364,7 +364,7 @@ export const tools = [
   },
   {
     name: 'browser_batch',
-    description: 'Run supported calls in order, with a receipt for each attempted step. Set continueOnError to continue after a failed step.',
+    description: 'Run supported calls in order, with a receipt for each attempted step. If a step result is too large to include, its summary contains a file receipt in result.file. Read it with browser_artifact using its fileId. Set continueOnError to continue after a failed step.',
     inputSchema: body({ continueOnError: { type: 'boolean' }, steps: { type: 'array', minItems: 1,
       items: body({ name: choice(...batchNames), arguments: { type: 'object', additionalProperties: true } }, ['name', 'arguments']) },
     }, ['steps']),

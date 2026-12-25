@@ -78,3 +78,37 @@ test('stopping a PDF call stops waiting for an open dialog', async (t) => {
   abort.abort(new Error('Closed'));
   await assert.rejects(saving, /Closed/);
 });
+
+test('Firefox saves a generated text file through the download port with the logical MIME type', async () => {
+  const text = 'one,two';
+  const bytes = new TextEncoder().encode(text);
+  const api = {
+    downloads: {
+      async download({ url, filename }) {
+        assert.equal(filename, 'report.csv');
+        const response = await fetch(url);
+        assert.equal(response.headers.get('content-type'), 'text/csv');
+        assert.equal(await response.text(), text);
+        return 42;
+      },
+      search: async () => [{ state: 'complete', filename: '/downloads/report.csv', fileSize: bytes.length }],
+    },
+  };
+  const { saveGenerated } = createFirefoxExports(api, { getFrames: async () => [frame] });
+  assert.deepEqual(
+    await saveGenerated(
+      scope,
+      { chunks: [bytes], bytes: bytes.length },
+      { filename: 'report.csv', mimeType: 'text/csv' },
+    ),
+    {
+      downloadId: 42,
+      filename: 'report.csv',
+      path: '/downloads/report.csv',
+      mimeType: 'text/csv',
+      bytes: bytes.length,
+      complete: true,
+      fileId: null,
+    },
+  );
+});

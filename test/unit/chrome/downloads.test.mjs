@@ -46,8 +46,8 @@ test('local download blobs require the extension sender, valid bytes, and one of
   });
   await import(downloads.href);
   function message(fields = {}, sender = { id: ownId }) {
-    const command = { type: 'ainsep-local-file', id: fixtureId, operation: 'create', mimeType: 'application/pdf',
-      data: btoa('%PDF-fixture'), ...fields };
+    const command = { type: 'ainsep-local-file', id: fixtureId, operation: 'start', mimeType: 'application/pdf',
+      bytes: '%PDF-fixture'.length, ...fields };
     let result;
     for (const listener of listeners) listener(command, sender, (response) => { result = response; });
     return result;
@@ -75,10 +75,19 @@ test('local download blobs require the extension sender, valid bytes, and one of
   assert.equal(clipListener(clip, { id: ownId, tab: { id: 7 } }, assert.fail), undefined);
   assert.equal(clipListener({ ...clip, id: 'bad' }, { id: ownId }, assert.fail), undefined);
   assert.equal(message({ operation: 'other' }), undefined);
-  assert.match(message({ mimeType: 'text/plain' }).error, /unsupported size or format/);
-  assert.match(message({ data: '' }).error, /unsupported size or format/);
-  assert.match(message({ data: {} }).error, /unsupported size or format/);
-  assert.match(message({ data: '*****' }).error, /could not decode/);
+  for (const fields of [{ mimeType: null }, { mimeType: '' }, { bytes: 1.5 }, { bytes: 0 }]) {
+    assert.match(message(fields).error, /unsupported size or format/);
+  }
+  const append = (data, id = fixtureId) => message({ id, operation: 'append', data });
+  const finish = (id = fixtureId) => message({ id, operation: 'finish' });
+  assert.match(append(btoa('no start')).error, /unsupported size or format/);
+  assert.deepEqual(message(), {});
+  assert.match(finish().error, /unsupported size or format/);
+  for (const data of ['', {}, ' '.repeat(32), '    ']) {
+    assert.match(append(data).error, /unsupported size or format/);
+  }
+  assert.match(append('*****').error, /could not decode/);
+  message({ operation: 'revoke' });
 
   const clipboard = { operation: 'paste' };
   assert.deepEqual(message(clipboard), { text: 'Copied text' });
@@ -92,26 +101,40 @@ test('local download blobs require the extension sender, valid bytes, and one of
   assert.equal(message({ ...clipboard, id: 'not-a-uuid' }), undefined);
 
   const limit = 8 * 1024 * 1024;
-  const boundary = (length) => Buffer.alloc(length).toString('base64');
-  const atLimit = message({ data: boundary(limit), mimeType: 'application/octet-stream' });
+  const startFile = (id, mimeType = 'application/pdf', text = '%PDF-fixture') => {
+    assert.deepEqual(message({ id, mimeType, bytes: text.length }), {});
+    assert.deepEqual(append(btoa(text.slice(0, 5)), id), {});
+    assert.deepEqual(append(btoa(text.slice(5)), id), {});
+    return finish(id).url;
+  };
+  assert.match(message({ bytes: limit + 1 }).error, /unsupported size or format/);
+  assert.deepEqual(message({ bytes: limit, mimeType: 'application/octet-stream' }), {});
+  const chunk = Buffer.alloc(256 * 1024).toString('base64');
+  for (let written = 0; written < limit; written += 256 * 1024) assert.deepEqual(append(chunk), {});
+  const atLimit = finish();
   assert.equal((await (await fetch(atLimit.url)).blob()).size, limit);
+  assert.match(append(btoa('x')).error, /unsupported size or format/, 'finished files are immutable');
   message({ operation: 'revoke' });
-  for (const length of [limit + 1, limit + 2]) {
-    assert.deepEqual(message({ data: boundary(length) }), { error: 'The local download has an unsupported size or format.' });
-  }
+  assert.deepEqual(message({ bytes: 1 }), {});
+  assert.match(append(btoa('ab')).error, /unsupported size or format/, 'the decoded byte count must fit');
+  message({ operation: 'revoke' });
 
-  const { url } = message({ id: ids[0] });
+  const url = startFile(ids[0]);
   const response = await fetch(url);
   assert.equal(response.headers.get('content-type'), 'application/pdf');
   assert.equal(await response.text(), '%PDF-fixture');
   assert.match(message({ id: ids[0] }).error, /Finish an existing local download/);
-  for (const id of ids.slice(1, 4)) assert.match(message({ id, mimeType: 'application/octet-stream' }).url, /^blob:/);
+  for (const id of ids.slice(1, 4)) assert.deepEqual(message({ id }), {}, 'pending files use the existing slots');
   assert.match(message({ id: ids[4] }).error, /Finish an existing local download/);
   assert.deepEqual(message({ id: ids[0], operation: 'revoke' }), {});
   await assert.rejects(fetch(url), TypeError);
-  const { url: expiring } = message({ id: ids[4] });
-  assert.match(expiring, /^blob:/, 'revocation frees the slot');
+  const json = '{"count":42}';
+  const expiring = startFile(ids[4], 'application/json', json);
+  const report = await fetch(expiring);
+  assert.equal(report.headers.get('content-type'), 'application/json');
+  assert.equal(await report.text(), json);
   t.mock.timers.tick(120_000);
   await assert.rejects(fetch(expiring), TypeError, 'expiry revokes a blob even without a download event');
   assert.deepEqual(message({ id: ids[4], operation: 'revoke' }), {}, 'revocation is idempotent after expiry');
+  assert.deepEqual(message({ id: ids[1] }), {}, 'a pending file releases its slot on expiry');
 });

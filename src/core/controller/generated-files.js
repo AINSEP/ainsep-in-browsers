@@ -1,5 +1,8 @@
 import { toolFailures } from '../../protocol/errors.js';
-import { DownloadInterruptedError } from '../file-export.js';
+import { encodedSize, fitEncoded } from '../bounded-text.js';
+import { artifactBytes, DownloadInterruptedError, generatedFileReceipt } from '../file-export.js';
+
+const encoder = new TextEncoder();
 
 /** Records a browser download as a session artifact from its start through completion or failure. */
 export function artifactSink({ artifacts }, owner, tabId) {
@@ -29,4 +32,64 @@ function artifactFailureState(error) {
   // Browsers report a user's cancellation and a failed write as the same interruption.
   if (error instanceof DownloadInterruptedError) return 'interrupted';
   return 'failed';
+}
+
+/** Store the complete, already-masked file in the session, independently of a browser download. */
+export function storeGenerated({ artifacts }, owner, { filename, mimeType, chunks, tabId }) {
+  const bytes = chunks.reduce((total, chunk) => total + chunk.byteLength, 0);
+  const entry = artifacts.add(owner, {
+    name: filename,
+    mimeType,
+    source: 'generated',
+    chunks,
+    bytes,
+    ...(tabId !== undefined && { tabId }),
+  });
+  return generatedFileReceipt({ fileId: entry.id, filename, mimeType, bytes, downloadId: null, complete: true });
+}
+
+/**
+ * Present an already-masked result. Use a filename stem and supply the inline reply's encoded byte budget.
+ * @param {object} context
+ * @param {string} owner
+ * @param {{result: any, filename: string, maxBytes: number, summary?: {tabId?: number, [field: string]: unknown}}} options
+ */
+export function presentGenerated(context, owner, { result, filename, maxBytes, summary = {} }) {
+  const image = typeof result === 'object' && result?.image;
+  if (!image && encodedSize(result) <= maxBytes) return result;
+
+  const content = image ? generatedImage(image) : generatedText(result);
+  const file = storeGenerated(context, owner, {
+    ...content,
+    filename: filename + content.extension,
+    tabId: summary.tabId,
+  });
+  const base = { omitted: true, file, ...(result?.untrustedPageContent && { untrustedPageContent: true }) };
+  const details = { ...summary, ...base };
+  const bounded = encodedSize(details) <= maxBytes ? details : base;
+  return image ? bounded : withPreview(bounded, content.text, maxBytes);
+}
+
+function generatedText(result) {
+  const plain = typeof result === 'string';
+  const text = plain ? result : JSON.stringify(result);
+  return {
+    text,
+    chunks: [encoder.encode(text)],
+    extension: plain ? '.txt' : '.json',
+    mimeType: plain ? 'text/plain' : 'application/json',
+  };
+}
+
+function generatedImage({ mimeType, data }) {
+  // Keep the extension aligned with the image's subtype (JPEG uses the usual .jpg suffix).
+  const subtype = mimeType.split('/')[1];
+  const extension = subtype === 'jpeg' ? 'jpg' : subtype;
+  return { mimeType, extension: '.' + extension, chunks: [artifactBytes({ data })] };
+}
+
+function withPreview(details, text, maxBytes) {
+  const available = maxBytes - encodedSize({ ...details, preview: '' }) + encodedSize('');
+  const { text: preview } = fitEncoded(text, available);
+  return preview ? { ...details, preview } : details;
 }

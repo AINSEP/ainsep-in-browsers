@@ -141,7 +141,9 @@ function callService(context, owner, { name, input, signal }) {
 async function dispatchCall(context, owner, { name, input, signal, checkpoint, upload }) {
   switch (name) {
     case 'browser_batch':
-      return batch((name, args, signal) => call(context, owner, { name, args, signal }), input.steps, {
+      return batch(context, owner, {
+        run: (name, args, signal) => call(context, owner, { name, args, signal }),
+        steps: input.steps,
         signal,
         checkpoint,
         continueOnError: input.continueOnError,
