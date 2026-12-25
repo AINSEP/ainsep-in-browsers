@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { bindPanelConnections } from '../../../src/core/panel-router.js';
+import { createPageSharing } from '../../../src/core/page-sharing.js';
 import { createController } from '../../../src/core/controller/index.js';
 import { capabilityProfile } from '../../../src/protocol/capabilities.js';
 
@@ -509,4 +510,36 @@ test('panel state names a profile change that failed, including one to the defau
   const { port, native } = fixture(t);
   native.profileFailure = '';
   assert.equal((await port.request('state')).result.companionProfileFailed, '');
+});
+
+test('cancelling a waiting element picker stops it on the page', async (t) => {
+  const owner = 'agent:recipient';
+  const page = { id: 7, windowId: 2, url: 'https://fixture.test/' };
+  const frame = { frameId: 0, documentId: 'main', documentLifecycle: 'active', url: page.url };
+  const runInPage = t.mock.fn(async (_id, _document, { kind }) =>
+    kind === 'share-pick-stop' ? { closed: true } : new Promise(() => {}),
+  );
+  const sendPage = t.mock.fn();
+  const pageSharing = createPageSharing(
+    {
+      browser: { activeTab: async () => page, frames: async () => [frame], runInPage },
+      controller: { stateFor: () => ({ agents: [{ id: owner }] }) },
+      agentChat: { sendPage },
+      notify() {},
+    },
+    { newId: () => 'picker' },
+  );
+  const { port } = fixture(t, {
+    setup: (services) => {
+      services.pageSharing = pageSharing;
+    },
+  });
+  const picking = port.request('pick-element', { windowId: 2, owner }, 41);
+  await new Promise((resolve) => setImmediate(resolve));
+  const kinds = () => runInPage.mock.calls.map(({ arguments: [, , { kind }] }) => kind);
+  assert.equal(kinds().includes('share-pick-stop'), false);
+  await port.request('cancel', { callId: 41 });
+  assert.equal((await picking).result, null);
+  assert.equal(kinds().includes('share-pick-stop'), true);
+  assert.equal(sendPage.mock.callCount(), 0);
 });

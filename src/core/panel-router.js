@@ -130,8 +130,9 @@ const commands = {
   'stop-agent': ({ owner }, context, afterReply) => stopAgent(context, owner, { afterReply }),
   'follow-agent': ({ owner, enabled }, { controller }) => controller.setFollow(owner, enabled === true),
   'send-selection': ({ windowId, owner }, { pageSharing }) => pageSharing.send({ windowId, owner, mode: 'selection' }),
-  'pick-element': ({ windowId, owner }, { pageSharing, signal }) =>
-    pageSharing.send({ windowId, owner, signal, mode: 'pick' }),
+  // Escape and a second press cancel by request id, so the picker must be registered as a call.
+  'pick-element': ({ id, windowId, owner }, context) =>
+    runPanelCall(id, context, (signal) => context.pageSharing.send({ windowId, owner, signal, mode: 'pick' })),
   'send-page-picture': ({ windowId, owner }, { pageSharing, signal }) =>
     pageSharing.send({ windowId, owner, signal, mode: 'picture' }),
   release: async (request, { browser, controller }) => {
