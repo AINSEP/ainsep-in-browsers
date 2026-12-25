@@ -88,7 +88,7 @@ In the earlier 0.6.0 live run with a regular Chrome 158 profile and the native c
 
 **Agents** shows each client’s shared tabs and steps and lets you stop individual clients. The tab glow, pill and yellow **AINSEP** group are temporary indicators of tool activity, not of whether a tab is shared. Activity and `browser_history` with `action: "list_tasks"` show saved task prompts, tabs, steps, outcomes and results. The companion keeps its 256 KiB message budget, chunks file transfers, and preserves oversized batch step results as session artifacts. Clients can set their own call timeouts.
 
-The sidebar follows the system appearance and browser language by default. Change either preference in **Settings**. Give instructions in your MCP client while sidebar Chat is disabled. The existing MCP chat tools remain available, but the sidebar does not send or display chat messages.
+The sidebar follows the system appearance and browser language by default. Change either preference in **Settings**. The sidebar is available in English, Spanish, Brazilian Portuguese, French, German, Japanese, Korean, Simplified and Traditional Chinese, Vietnamese, Thai, Hindi and Swahili. Give instructions in your MCP client while sidebar Chat is disabled. The existing MCP chat tools remain available, but the sidebar does not send or display chat messages.
 
 | Tool | Behavior |
 | --- | --- |

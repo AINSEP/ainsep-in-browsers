@@ -3,7 +3,21 @@
 /** @typedef {Record<string, string | number>} MessageValues */
 
 /** @type {SidebarLanguage[]} */
-export const sidebarLanguages = [{ tag: 'en', name: 'English', dir: 'ltr' }];
+export const sidebarLanguages = [
+  { tag: 'en', name: 'English', dir: 'ltr' },
+  { tag: 'es', name: 'Español', dir: 'ltr' },
+  { tag: 'pt-BR', name: 'Português (Brasil)', dir: 'ltr' },
+  { tag: 'fr', name: 'Français', dir: 'ltr' },
+  { tag: 'de', name: 'Deutsch', dir: 'ltr' },
+  { tag: 'ja', name: '日本語', dir: 'ltr' },
+  { tag: 'ko', name: '한국어', dir: 'ltr' },
+  { tag: 'zh-Hans', name: '简体中文', dir: 'ltr' },
+  { tag: 'zh-Hant', name: '繁體中文', dir: 'ltr' },
+  { tag: 'vi', name: 'Tiếng Việt', dir: 'ltr' },
+  { tag: 'th', name: 'ไทย', dir: 'ltr' },
+  { tag: 'hi', name: 'हिन्दी', dir: 'ltr' },
+  { tag: 'sw', name: 'Kiswahili', dir: 'ltr' },
+];
 
 function browserLocale(tag) {
   try {
