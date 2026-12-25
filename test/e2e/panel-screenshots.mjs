@@ -382,7 +382,8 @@ function setVisual($, name, copy) {
   copy.setPanelText($('visual-status'), statuses[name], { origin: 'https://cinema.example', count: 2 });
   $('visual-status').dataset.recording = String(recording);
   $('visual-status').toggleAttribute('data-error', name === 'visual-error');
-  visual.scrollIntoView({ block: 'center' });
+  // The ready card includes both the recording options and the result controls below the preview.
+  visual.scrollIntoView({ block: ready ? 'start' : 'center' });
 }
 
 function showMessages($, name) {
