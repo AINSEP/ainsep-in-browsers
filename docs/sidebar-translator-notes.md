@@ -2,6 +2,8 @@
 
 The English catalogue lives in `src/core/locales/en.json`. Keep named placeholders in braces. You can reorder placeholders, and each plural form uses the same placeholders. The runtime formats numeric values and selects the plural form from `count`. Names, URLs, page labels, and messages arrive as values from the agent, browser, or user.
 
+To add a language, add `src/core/locales/<tag>.json` with every English key and one entry in `sidebarLanguages` in `src/core/sidebar-language.js`. When you add, change or remove an English key, make the same change in every catalogue. The unit tests fail when keys or placeholders differ. Button names quoted inside sentences must match the translated button labels.
+
 | Keys                                                                                               | Context                                                                                                                   |
 | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `ainsep`, `ainsepHome`, `ainsepInBrowsers`                                                         | AINSEP is the product name. Home returns to the last Agents or Chat tab.                                                  |

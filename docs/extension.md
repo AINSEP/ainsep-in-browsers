@@ -15,7 +15,7 @@ For Firefox 153 or later, load the Firefox XPI temporarily from `about:debugging
 
 From the repository root, run `npm ci` and `npm run build:dev` to build unpacked packages. Load `dist/chrome` in Chromium or Chrome for Testing using a disposable profile. Its fixed dev extension ID is `aedngmhodklokonohfklenfffbmdgibl`. Use that ID if you register the companion for the dev build. In Firefox, temporarily load `dist/firefox/manifest.json` from `about:debugging`.
 
-The sidebar opens to **Agents** by default and remembers your last main tab selection. **Settings** lets you choose an appearance and language. The defaults match the system appearance and browser language. The **Chat** icon remains, but the composer reads “Chat coming soon” and does not send messages. Give instructions to your agent in its MCP client.
+The sidebar opens to **Agents** by default and remembers your last main tab selection. **Settings** lets you choose an appearance and language. The defaults match the system appearance and browser language. The available languages are English, Spanish, Brazilian Portuguese, French, German, Japanese, Korean, Simplified and Traditional Chinese, Vietnamese, Thai, Hindi and Swahili. The sidebar uses English when the browser language is not one of them. The **Chat** icon remains, but the composer reads “Chat coming soon” and does not send messages. Give instructions to your agent in its MCP client.
 
 ## Connect a local agent
 
