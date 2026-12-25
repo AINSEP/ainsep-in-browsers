@@ -1665,15 +1665,16 @@ const bareVerbDialogs = {
     <button>Accept</button><button>Decline</button></form>`,
 };
 
-test('dismissal leaves a bare refusing button alone where nothing names cookies', (t) => {
-  const { run } = domPage(t, '');
-  for (const [name, markup] of Object.entries(bareVerbDialogs)) {
-    document.body.innerHTML = markup;
-    const scan = cookieScan(run);
-    assert.deepEqual([scan.found, scan.control], [true, undefined], name);
-  }
-  document.body.innerHTML = '<div role="dialog"><p>クッキーを使用します</p><button>拒否</button></div>';
-  assert.equal(cookieScan(run).control.label, '拒否', 'the localized word for cookie counts');
+for (const [name, markup] of Object.entries(bareVerbDialogs)) {
+  test(`dismissal leaves the bare refusing button of ${name} alone`, (t) => {
+    const scan = cookieScan(domPage(t, markup).run);
+    assert.deepEqual([scan.found, scan.control], [true, undefined]);
+  });
+}
+
+test('dismissal counts the localized word for cookie beside a bare refusing button', (t) => {
+  const { run } = domPage(t, '<div role="dialog"><p>クッキーを使用します</p><button>拒否</button></div>');
+  assert.equal(cookieScan(run).control.label, '拒否');
 });
 
 test('element handoff delivers the exact open-root node and guards stale, private and closed-root refs', (t) => {
