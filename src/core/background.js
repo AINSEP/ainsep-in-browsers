@@ -1,3 +1,4 @@
+import { openAlert } from './alerts.js';
 import { createController } from './controller/index.js';
 import { createNativeCompanion } from './native-companion.js';
 import { createWorkflows } from './workflows.js';
@@ -43,6 +44,7 @@ function bindTabEvents(events, { controller, notify, visual, dialogs }) {
     }
   });
   events.onPageLoadFailed(controller.pageLoadFailed);
+  events.onPermissionAdded(notify);
   events.onPermissionRemoved(notify);
 }
 
@@ -149,4 +151,5 @@ function bindBackgroundEvents(events, services, dialogs) {
   });
   bindTabEvents(events, { controller, notify: () => notifyPanels(panels), visual, dialogs });
   bindWorkflowEvents(events, services);
+  events.onNotificationClicked((id) => settleAndReport(() => openAlert(services, id)));
 }

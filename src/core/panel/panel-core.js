@@ -128,6 +128,11 @@ function notice(error = '') {
   toasts.show(error);
 }
 
+// The browser opens its question only during a click, so nothing may come before this request.
+function enableAlerts() {
+  return ports.permissions.request({ permissions: ['notifications'] }).catch(notice);
+}
+
 function syncTaskPrompts() {
   $('task-prompts').hidden = [$('share-request'), elements.reviews, $('handoffs')].every((section) => section.hidden);
 }
@@ -154,6 +159,7 @@ function render(next) {
     review,
     send,
     notice,
+    enableAlerts,
   });
   syncTaskPrompts();
   if (chatEnabled) {
@@ -487,13 +493,14 @@ const readView = () => view;
 const rememberSnapshot = (active) => (snapshotTab = active);
 
 function bindWorkflowControls(window) {
-  workflowPanel = bindWorkflowPanel(ports, {
+  workflowPanel = bindWorkflowPanel({
     document,
     confirm: (message) => window.confirm(message),
     makeOption: (name, value) => new window.Option(name, value),
     readForm: (form) => Object.fromEntries(new window.FormData(form)),
     send,
     notice,
+    enableAlerts,
     button,
     readView,
     runPrompt: chatEnabled ? runShortcutPrompt : undefined,

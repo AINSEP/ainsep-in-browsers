@@ -3,7 +3,7 @@ const sharedEvents = {
   alarms: ['onAlarm'],
   tabs: ['onRemoved', 'onUpdated', 'onActivated'],
   webNavigation: ['onCommitted', 'onCompleted', 'onCreatedNavigationTarget', 'onDOMContentLoaded', 'onErrorOccurred'],
-  permissions: ['onRemoved'],
+  permissions: ['onRemoved', 'onAdded'],
 };
 
 export function fakeApi(browser, register = () => {}) {

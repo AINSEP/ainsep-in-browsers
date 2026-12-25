@@ -4,12 +4,10 @@ import { bindWorkflowPanel } from '../../../../src/core/panel/workflow-panel.js'
 
 test('workflow binding requires a document in its options', () => {
   assert.throws(
-    () => bindWorkflowPanel({}),
+    () => bindWorkflowPanel(),
     (error) => error instanceof TypeError && error.message === "Cannot read properties of undefined (reading 'getElementById')",
   );
 });
-
-const permissions = { async request() { return false; } };
 
 class Element {
   children = [];
@@ -63,9 +61,9 @@ function fixture() {
   const requests = [];
   const notices = [];
   const confirmations = [];
-  const state = { confirm: false };
+  const state = { confirm: false, alertRequests: 0 };
   let current;
-  const binding = bindWorkflowPanel({ permissions }, {
+  const binding = bindWorkflowPanel({
     document: { getElementById: node, createElement: (tag) => new Element(tag) },
     confirm: (message) => {
       confirmations.push(message);
@@ -80,6 +78,7 @@ function fixture() {
       if (state.sendError) throw state.sendError;
     },
     notice(error) { notices.push(error); },
+    enableAlerts: async () => { state.alertRequests++; },
     button(label, handler) {
       return Object.assign(new Element('button'), { textContent: label, onclick: handler });
     },
@@ -233,7 +232,7 @@ test('typed workflow replay collects fresh values using the original step indexe
   assert.deepEqual(form.children, []);
 });
 
-test('recording forms, schedule resumption, and notification permission report failures', async (t) => {
+test('recording forms, schedule resumption, and the alerts control send their requests', async () => {
   const ui = fixture();
   ui.render({ active: { id: 29, owner: panel } });
   await ui.node('record-action').onclick();
@@ -259,25 +258,13 @@ test('recording forms, schedule resumption, and notification permission report f
   assert.equal(ui.notices.at(-1), ui.state.sendError);
 
   const alert = ui.node('workflow-alerts');
-  alert.textContent = 'Enable alerts';
-  const permissionError = new Error('Notifications API unavailable');
-  let grant = false;
-  const permission = t.mock.method(permissions, 'request', async (input) => {
-    assert.deepEqual(input, { permissions: ['notifications'] });
-    if (grant === 'error') throw permissionError;
-    return grant;
-  });
-  const requesting = alert.onclick();
-  assert.equal(permission.mock.callCount(), 1, 'permission is requested in the click stack');
-  await requesting;
   assert.equal(alert.textContent, 'Enable alerts');
-  grant = 'error';
   await alert.onclick();
-  assert.equal(ui.notices.at(-1), permissionError);
-  grant = true;
-  await alert.onclick();
+  assert.equal(ui.state.alertRequests, 1);
+  ui.render({ alerts: true });
   assert.equal(alert.textContent, 'Alerts enabled');
-  assert.equal(permission.mock.callCount(), 3);
+  ui.render({ alerts: false });
+  assert.equal(alert.textContent, 'Enable alerts');
 });
 
 test('polls preserve the schedule control and failed replays keep their values', async () => {

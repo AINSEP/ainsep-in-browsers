@@ -10,12 +10,13 @@ const frequencies = [[0, 'Unscheduled'], [60, 'Hourly'], [1440, 'Daily'], [10080
  * @property {(message: string) => boolean} [confirm]
  * @property {(type: string, fields?: object) => Promise<unknown>} [send]
  * @property {(error?: string | Error) => void} [notice]
+ * @property {() => Promise<unknown>} [enableAlerts] Asks the browser to allow desktop alerts.
  * @property {(label: string, handler: (event: MouseEvent) => void, className?: string) => HTMLButtonElement} [button]
  * @property {(prompt: string) => void} [runPrompt]
  * @property {() => {active?: {id: number, owner?: string}}} [readView]
  */
 
-export function bindWorkflowPanel(ports, /** @type {WorkflowPanelOptions} */ { document, makeOption, readForm, confirm, send, notice, button, readView, runPrompt } = {}) {
+export function bindWorkflowPanel(/** @type {WorkflowPanelOptions} */ { document, makeOption, readForm, confirm, send, notice, enableAlerts, button, readView, runPrompt } = {}) {
   const $ = (id) => document.getElementById(id);
   const dispatch = (request, values = {}) => send(request, values).then(() => notice()).catch(notice);
   const resetForm = () => {
@@ -28,7 +29,8 @@ export function bindWorkflowPanel(ports, /** @type {WorkflowPanelOptions} */ { d
 
   const identity = (active) => [active?.id, active?.owner];
   let previous;
-  function render({ active, panel, workflows }) {
+  function render({ active, panel, workflows, alerts }) {
+    $('workflow-alerts').textContent = alertsLabel(alerts);
     const { paused, items, running, recording } = workflows ?? { items: [], running: [] };
     $('workflow-unavailable').hidden = Boolean(workflows);
     /** @type {HTMLButtonElement} */ ($('record-action')).disabled = !workflows || !active?.owner || !!recording || !!running.length;
@@ -47,9 +49,11 @@ export function bindWorkflowPanel(ports, /** @type {WorkflowPanelOptions} */ { d
     $('workflow-list').replaceChildren(...items.map(card));
   }
 
-  bindWorkflowControls(ports.permissions, { $, dispatch, notice, readView });
+  bindWorkflowControls({ $, dispatch, enableAlerts, readView });
   return { render };
 }
+
+const alertsLabel = (enabled) => (enabled ? 'Alerts enabled' : 'Enable alerts');
 
 function workflowCard({ document, makeOption, button, dispatch, run, confirm, edit }, { active, panel, running, recording }, item) {
   const card = document.createElement('article');
@@ -105,17 +109,11 @@ function workflowStatus(item, running) {
   return item.outcome?.status ?? '';
 }
 
-function bindWorkflowControls(permissions, { $, dispatch, notice, readView }) {
+function bindWorkflowControls({ $, dispatch, enableAlerts, readView }) {
   $('record-action').onclick = () => dispatch('workflow-record', { tabId: readView().active?.id });
   $('cancel-record').onclick = () => dispatch('workflow-cancel');
   $('resume-schedule').onclick = () => dispatch('workflow-resume');
-  $('workflow-alerts').onclick = async () => {
-    try {
-      if (await permissions.request({ permissions: ['notifications'] })) $('workflow-alerts').textContent = 'Alerts enabled';
-    } catch (error) {
-      notice(error);
-    }
-  };
+  $('workflow-alerts').onclick = enableAlerts;
   $('save-workflow').onsubmit = (event) => {
     event.preventDefault();
     dispatch('workflow-save', { name: $('workflow-name').value });

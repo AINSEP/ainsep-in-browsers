@@ -45,7 +45,7 @@ const required = {
   panelChannel: ['connect'],
   alarms: ['create', 'get', 'clear'],
   permissions: ['request'],
-  notifications: ['show'],
+  notifications: ['allowed', 'show', 'clear'],
   ui: ['currentWindow', 'installActionBehavior', 'setBadge'],
   events: [
     'onPanelConnect',
@@ -60,7 +60,9 @@ const required = {
     'onNavigationCommitted',
     'onNavigationCompleted',
     'onPageLoadFailed',
+    'onPermissionAdded',
     'onPermissionRemoved',
+    'onNotificationClicked',
     'onRecordedStep',
   ],
 };
@@ -538,10 +540,10 @@ test('workflow notifications require permission and use the packaged icon', asyn
   api.permissions.contains = test.mock.fn(async () => allowed);
   api.notifications = { create: test.mock.fn(async () => {}) };
   const { notifications } = createFirefoxPorts(api);
-  await notifications.show('Saved check', 'Phrase found.');
+  assert.equal(await notifications.show('Saved check', 'Phrase found.'), false);
   assert.equal(api.notifications.create.mock.callCount(), 0);
   allowed = true;
-  await notifications.show('Saved check', 'Phrase found.');
+  assert.equal(await notifications.show('Saved check', 'Phrase found.'), true);
   assert.deepEqual(
     api.permissions.contains.mock.calls.map(({ arguments: args }) => args),
     [[{ permissions: ['notifications'] }], [{ permissions: ['notifications'] }]],
@@ -555,6 +557,44 @@ test('workflow notifications require permission and use the packaged icon', asyn
     },
   ]);
 });
+
+for (const [name, buildPorts] of browsers) {
+  test(`${name}: an alert with an ID can be replaced and cleared`, async () => {
+    const { api } = fakeApi(name);
+    api.permissions.contains = async () => true;
+    const { notifications } = buildPorts(api);
+    await notifications.clear('waiting');
+    api.notifications = { create: test.mock.fn(async () => {}), clear: test.mock.fn(async () => true) };
+    assert.equal(await notifications.allowed(), true);
+    assert.equal(await notifications.show('Needs you', 'Sign in.', 'waiting'), true);
+    const [id, { title, message }] = api.notifications.create.mock.calls[0].arguments;
+    assert.deepEqual({ id, title, message }, { id: 'waiting', title: 'Needs you', message: 'Sign in.' });
+    await notifications.clear('waiting');
+    assert.deepEqual(api.notifications.clear.mock.calls[0].arguments, ['waiting']);
+  });
+
+  test(`${name}: alert clicks are heard at once or as soon as the user allows alerts`, () => {
+    for (const allowedAtStart of [true, false]) {
+      const added = [];
+      const clicks = [];
+      const { api } = fakeApi(name, (event, listener) => {
+        if (event === 'permissions.onAdded') added.push(listener);
+      });
+      const vendor = { onClicked: { addListener: (listener) => clicks.push(listener) } };
+      if (allowedAtStart) api.notifications = vendor;
+      const listen = test.mock.fn();
+      buildPorts(api).events.onNotificationClicked(listen);
+      assert.equal(clicks.length, allowedAtStart ? 1 : 0);
+      for (const add of added) add();
+      assert.equal(clicks.length, allowedAtStart ? 1 : 0, 'another permission does not add the API');
+      api.notifications = vendor;
+      for (const add of [...added, ...added]) add();
+      assert.equal(clicks.length, 1, 'bind the click only once');
+      clicks[0]('ainsep.done.7');
+      assert.deepEqual(listen.mock.calls[0].arguments, ['ainsep.done.7']);
+    }
+  });
+}
 
 test('Firefox file port reports the completed local path and byte count even if completion beat the download ID', async () => {
   const { api } = fakeApi('firefox');

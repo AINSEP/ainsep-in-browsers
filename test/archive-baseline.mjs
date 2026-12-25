@@ -141,6 +141,10 @@ const sharedAdditions = [
   'webext/capture.js',
   'webext/held-press.js',
   'webext/key-presses.js',
+  // Added for desktop alerts about a waiting or finished task.
+  'core/alerts.js',
+  'core/controller/finish-task.js',
+  'webext/notifications.js',
 ];
 
 const chromeChanges = {

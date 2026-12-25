@@ -1,3 +1,4 @@
+import { clearHandoffAlert } from '../alerts.js';
 import { setTaskPaused, share } from './sessions.js';
 
 export function sidebarCheckpoint({ tabs, taskPauses }, owner) {
@@ -43,6 +44,8 @@ export async function restoreSidebar(context, owner, { grants, paused }) {
       if (handoff) {
         state.handoff = handoff;
         state.handoffWait = Promise.withResolvers();
+        // The alert from before the background script stopped is still on the desktop.
+        void clearHandoffAlert(context, { tabId, handoffWait: state.handoffWait });
       }
     }),
   );

@@ -27,6 +27,10 @@ export const loginHandoff = {
         );
       },
     );
+    const cardButtons = await panel.evaluate(
+      "[...document.querySelectorAll('#handoffs button')].map((button) => button.textContent).join()",
+    );
+    assert.equal(cardButtons, 'Continue,Enable alerts', 'the card offers desktop alerts while they are off');
     const waiting = mcp.call('browser_handoff', { tabId, action: 'wait' });
     assertToolError(
       await mcp.callRaw('browser_snapshot', { tabId }),
@@ -42,19 +46,41 @@ export const loginHandoff = {
       'Stale or unknown element reference. Take a fresh snapshot.',
     );
     await waitFor(() => panel.evaluate("document.querySelector('#handoffs').hidden"), 'the cleared handoff card');
-    await mcp.call('browser_handoff', { tabId, action: 'request', reason: 'verification' });
-    await waitFor(
-      () =>
-        panel.evaluate(
-          `document.querySelector('#handoffs h2')?.textContent === 'Complete the verification, then click Continue'`,
-        ),
-      'the verification card',
-    );
-    const verification = mcp.call('browser_handoff', { tabId, action: 'wait' });
-    await panel.click('#handoffs button', { label: 'Continue' });
-    assert.deepEqual(await verification, { tabId, status: 'ready' });
+    await resumeFromContinue({ mcp, panel, waitFor }, tabId);
+    await reportDone({ mcp, panel, waitFor }, tabId);
     note(
-      'The browser displayed Continue, blocked tools during handoff, and resumed on a new document without a click in the sidebar. A second handoff resumed from Continue.',
+      'The browser displayed Continue, blocked tools during handoff, and resumed on a new document without a click in the sidebar. A second handoff resumed from Continue. With desktop alerts off, the finished task appeared in Activity and the agent was told to report it.',
     );
   },
 };
+
+async function resumeFromContinue({ mcp, panel, waitFor }, tabId) {
+  await mcp.call('browser_handoff', { tabId, action: 'request', reason: 'verification' });
+  await waitFor(
+    () =>
+      panel.evaluate(
+        `document.querySelector('#handoffs h2')?.textContent === 'Complete the verification, then click Continue'`,
+      ),
+    'the verification card',
+  );
+  const verification = mcp.call('browser_handoff', { tabId, action: 'wait' });
+  await panel.click('#handoffs button', { label: 'Continue' });
+  assert.deepEqual(await verification, { tabId, status: 'ready' });
+}
+
+async function reportDone({ mcp, panel, waitFor }, tabId) {
+  const message = 'The fixture account is ready.';
+  await assertOutcome(
+    mcp,
+    { name: 'browser_handoff', args: { tabId, action: 'done', message } },
+    async ({ status, alerted, next }) => {
+      assert.equal(status, 'done');
+      assert.equal(alerted, false, 'a fresh profile has not allowed desktop alerts');
+      assert.match(next, /Enable alerts/);
+      await waitFor(
+        () => panel.evaluate(`document.querySelector('#activity').textContent.includes('${message}')`),
+        'the finished task in Activity',
+      );
+    },
+  );
+}

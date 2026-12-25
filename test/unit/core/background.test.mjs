@@ -47,7 +47,7 @@ test('the extension worker binds only its own sidebar and releases session grant
     action: {},
     alarms: { onAlarm: eventSource(), clear: async () => {}, get: async () => undefined },
     debugger: { onEvent: eventSource(), onDetach: eventSource() },
-    permissions: { contains: async () => true, onRemoved: eventSource() },
+    permissions: { contains: async () => true, onAdded: eventSource(), onRemoved: eventSource() },
     runtime: {
       id: 'extension-fixture',
       connectNative: () => native,
@@ -172,7 +172,7 @@ for (const namespace of ['browser', 'chrome']) test(`the Firefox event page bind
     action: { onClicked },
     sidebarAction: { open },
     alarms: { onAlarm: eventSource(), clear: async () => {}, get: async () => undefined },
-    permissions: { onRemoved: eventSource() },
+    permissions: { contains: async () => false, onAdded: eventSource(), onRemoved: eventSource() },
     runtime: { getURL: (file) => addon + file, onConnect, onStartup: eventSource(), onInstalled: eventSource(), onMessage: eventSource() },
     storage: { session: { get: async () => ({}) }, local: { get: async () => ({ 'ainsep-companion-enabled': false }) } },
     tabs: {
@@ -213,7 +213,7 @@ for (const namespace of ['browser', 'chrome']) test(`the Firefox event page bind
 function backgroundPorts(t, visual, dialogs) {
   const names = ['Alarm', 'NavigationCompleted', 'RecordedStep', 'TabRemoved', 'TabReplaced', 'TabUpdated',
     'TabActivated', 'NavigationCommitted', 'PermissionRemoved', 'Startup', 'Installed', 'PanelConnect', 'TabDetached',
-    'PopupOpened', 'PageLoadFailed'];
+    'PopupOpened', 'PageLoadFailed', 'PermissionAdded', 'NotificationClicked'];
   const emitters = Object.fromEntries(names.map((name) => [name, eventSource()]));
   const events = Object.fromEntries(names.map((name) => ['on' + name, emitters[name].addListener]));
   const url = 'https://fixture.test/';
@@ -237,6 +237,7 @@ function backgroundPorts(t, visual, dialogs) {
     capabilities: capabilityProfile('chrome'),
     storage: { session: { get: async () => ({}) }, local: { get: async () => ({ 'ainsep-companion-enabled': false }), set: async () => {} } },
     alarms: { clear: async () => {}, get: async () => undefined },
+    notifications: { allowed: async () => false, show: async () => false, clear: t.mock.fn(async () => {}) },
     ui: { installActionBehavior: t.mock.fn() },
     recording: visual && { create: () => visual },
     dialogs: dialogs && (() => dialogs),
@@ -258,6 +259,15 @@ function backgroundPorts(t, visual, dialogs) {
   };
   return { ports, emitters, request, port, tab, messages };
 }
+
+test('a click on an alert opens its tab and removes the alert', async (t) => {
+  const { ports, emitters } = backgroundPorts(t);
+  ports.browser.focusTab = t.mock.fn(async () => {});
+  startBackground(ports);
+  await emitters.NotificationClicked.emit('ainsep.handoff.7');
+  assert.deepEqual(ports.browser.focusTab.mock.calls.map(({ arguments: args }) => args), [[7]]);
+  assert.deepEqual(ports.notifications.clear.mock.calls.map(({ arguments: args }) => args), [['ainsep.handoff.7']]);
+});
 
 test('background routes tab invalidations and tolerates failed dialog cleanup and stale panels', async (t) => {
   const visual = {
