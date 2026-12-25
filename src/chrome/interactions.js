@@ -320,7 +320,7 @@ async function pointer(api, { tabId, signal, cancelSignal = signal, check, start
   });
 }
 
-async function upload(api, { tabId, signal, check, start, setFiles, dialogOpening, origin, embedded }) {
+async function upload(api, { tabId, signal, check, start, setFiles, dialogOpening, origin, childFrame }) {
   const guard = inputGuard(signal, check);
   await guard();
   const hiddenPage = hiddenPageInput(api, tabId);
@@ -342,7 +342,7 @@ async function upload(api, { tabId, signal, check, start, setFiles, dialogOpenin
     const chooser = watchFileChooser(api.debugger.onEvent, { tabId, signal });
     try {
       await session.send('Page.enable');
-      const frames = await chooserFrames(session, { embedded, origin });
+      const frames = await chooserFrames(session, { childFrame, origin });
       intercepting = true;
       await session.send('Page.setInterceptFileChooserDialog', { enabled: true });
       const receipt = await movePointer(session, {
@@ -353,7 +353,7 @@ async function upload(api, { tabId, signal, check, start, setFiles, dialogOpenin
         domEnabled = true;
         return session.send('DOM.enable');
       };
-      return await fillClickedChooser(session, chooser, { frames, embedded, setFiles, enableDom });
+      return await fillClickedChooser(session, chooser, { frames, childFrame, setFiles, enableDom });
     } finally {
       chooser.close();
     }

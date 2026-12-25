@@ -10,6 +10,7 @@ const frameTree = {
   frame: { id: 'main', securityOrigin: origin },
   childFrames: [
     { frame: { id: 'child', securityOrigin: 'https://embed.test' } },
+    { frame: { id: 'local', securityOrigin: origin } },
     { frame: { id: 'ad', securityOrigin: 'https://ads.test' } },
   ],
 };
@@ -49,7 +50,7 @@ function chooserFixture({ onRelease = () => {}, replies = {} } = {}) {
     createInteractionDriver(api).upload({
       tabId,
       origin,
-      embedded: false,
+      childFrame: false,
       check: async () => {},
       start: async () => ({ x: 20, y: 30 }),
       setFiles: async () => filled,
@@ -175,7 +176,7 @@ test('an embedded chooser upload accepts only frames of the shared origin', asyn
   let attempts = 0;
   const receipt = await upload({
     origin: 'https://embed.test',
-    embedded: true,
+    childFrame: true,
     setFiles: async () => (++attempts === 1 ? { unclaimed: true } : filled),
   });
   assert.deepEqual(receipt, filled);
@@ -186,11 +187,22 @@ test('an embedded chooser upload accepts only frames of the shared origin', asyn
   assert.deepEqual(sent('DOM.moveTo'), [], 'an input is never moved between documents');
 });
 
+test('a same-origin child chooser ignores the main document chooser', async () => {
+  const { sent, upload } = chooserFixture({
+    onRelease: (emit) => {
+      emit(chooser(3));
+      emit(chooser(4, 'local'));
+    },
+  });
+  assert.deepEqual(await upload({ childFrame: true }), filled);
+  assert.deepEqual(sent('DOM.pushNodesByBackendIdsToFrontend'), [{ backendNodeIds: [4] }]);
+});
+
 test('a chooser in a frame of another process is reported before the click', async () => {
   const { sent, upload } = chooserFixture({
     replies: { 'Page.getFrameTree': () => ({ frameTree: { frame: frameTree.frame } }) },
   });
-  await assert.rejects(upload({ origin: 'https://embed.test', embedded: true }), {
+  await assert.rejects(upload({ origin: 'https://embed.test', childFrame: true }), {
     message:
       'Chrome runs this embedded frame in a separate process, where its file chooser cannot be intercepted. Upload to the file input directly.',
   });

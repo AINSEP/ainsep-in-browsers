@@ -197,16 +197,17 @@ test('a chooser upload clicks the approved control and files the input its choos
   assert.equal(setFiles.kind, 'upload-chooser');
   assert.equal(setFiles.chooserToken, 'chooser-token');
   assert.equal(setFiles.detached, false);
-  assert.equal(request.embedded, false);
+  assert.equal(request.childFrame, false);
   assert.deepEqual(setFiles.files, staged, 'the chooser input receives the approved bytes');
   assert.equal(typeof request.check, 'function');
 });
 
-test('a chooser upload in a shared frame maps its point through the parent document', async (t) => {
+async function checkFrameChooser(t, frameOrigin) {
   const geometry = [];
   const reads = [];
   const nativeInput = {
     async upload(request) {
+      assert.equal(request.childFrame, true);
       await request.check();
       const point = await request.start(true);
       return { ...(await request.setFiles({ token: 'frame-token', mode: 'selectSingle' })), point };
@@ -234,6 +235,7 @@ test('a chooser upload in a shared frame maps its point through the parent docum
       },
     },
   });
+  child.url = frameOrigin + '/child';
   await call('browser_snapshot');
   await controller.attachFiles(tabId, origin, [{ name: 'notes.txt', mimeType: 'text/plain', data: 'Zml4dHVyZQ==' }]);
   const { files } = await call('browser_list_attachments');
@@ -249,13 +251,19 @@ test('a chooser upload in a shared frame maps its point through the parent docum
   assert.deepEqual(
     geometry,
     [
-      { documentId: child.documentId, kind: 'parent-index', origin: otherOrigin },
+      { documentId: child.documentId, kind: 'parent-index', origin: frameOrigin },
       { documentId: 'root', kind: 'owner-point', origin, index: 0, point: { x: 4, y: 5 } },
     ],
     'map the frame point onto the shared parent document',
   );
   assert.equal(geometry.length, 2, 'frame sharing checks do not add geometry probes');
-});
+}
+
+test('a chooser upload in a shared cross-origin frame maps its point through the parent document', (t) =>
+  checkFrameChooser(t, otherOrigin));
+
+test('a same-origin child chooser clicks at the mapped point and fills the child input', (t) =>
+  checkFrameChooser(t, origin));
 
 test('a dialog during a chooser click is returned without claiming that files were attached', async (t) => {
   const staged = [{ name: 'notes.txt', mimeType: 'text/plain', data: 'Zml4dHVyZQ==' }];

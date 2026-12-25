@@ -53,13 +53,14 @@ function currentFile({ state, artifacts, owner }, id) {
 export async function chooserUpload(context, owner, { tabId, ref, entry, target, files, signal }) {
   const { browser, nativeInput, dialogs } = context;
   const scope = await documentScope(context, owner, tabId);
-  const frame = entry.embedded
-    ? await frameScope(context, owner, { tabId, target: entry, preparedScope: scope })
-    : undefined;
+  const frame =
+    entry.documentId !== scope.documentId
+      ? await frameScope(context, owner, { tabId, target: entry, preparedScope: scope })
+      : undefined;
   const result = await nativeInput.upload({
     tabId,
     origin: entry.site,
-    embedded: Boolean(frame),
+    childFrame: Boolean(frame),
     signal: documentLifetime(scope, signal),
     check: frame ? () => frame.check(true) : scope.check,
     start: (reveal) => chooserPoint(context, { tabId, ref, entry, target, frame, reveal }),
