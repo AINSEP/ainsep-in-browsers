@@ -136,7 +136,7 @@ export const tools = [
   },
   {
     name: 'browser_click',
-    description: 'Click one element by current ref or CSS selector. Set gesture to click, double, or right to use the native Chrome pointer. Set holdMs to press the control and keep the button down for that many milliseconds, for a control that asks for a long press. A download that starts promptly after the click is reported with its completed path and size, or with a downloadId for browser_wait when the outcome is uncertain. The receipt lists what changed on the page, with refs for new or changed controls, and says None when nothing did.',
+    description: 'Click one element by current ref or CSS selector. Set gesture to click, double, or right to use the native Chrome pointer. Set holdMs to press the control and keep the button down for that many milliseconds, for a control that asks for a long press. A download that starts promptly after the click is reported with its completed path and size, or with one or more download IDs for browser_wait when the outcome is uncertain. The receipt lists what changed on the page, with refs for new or changed controls, and says None when nothing did.',
     inputSchema: body({ tabId, ref, selector, gesture: choice('click', 'double', 'right'), holdMs }, ['tabId']),
     annotations: annotations(false),
   },

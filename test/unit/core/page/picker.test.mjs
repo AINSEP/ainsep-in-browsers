@@ -420,3 +420,42 @@ test('the parts of a date field step to their values with the arrow keys', async
     assert.deepEqual(await single.step('step', { index: 0, value: 3 }), { set: false }, 'the part ignores the keys');
   }
 });
+
+test('a named popup prevents falling back to an unrelated list or calendar', async (t) => {
+  for (const attribute of ['aria-controls', 'aria-owns']) {
+    const { get, open, read } = pickerPage(
+      t,
+      `<button id="control" ${attribute}="popup">Choose</button><div id="popup"></div>
+      <div role="option">Elsewhere</div><div>August 2026 ${month()}</div>`,
+    );
+    open(attribute === 'aria-controls' ? { label: 'Elsewhere' } : { date: '2026-08-12' });
+    const scoped = await read();
+    assert.deepEqual([scoped.options, scoped.calendars], [[], []]);
+    const fallback = await read(0, { anywhere: true });
+    assert.deepEqual([fallback.options, fallback.calendars], [[], []]);
+    get('popup').remove();
+    const unlinked = await read(0, { anywhere: true });
+    assert.deepEqual(labels(unlinked), ['Elsewhere']);
+    assert.equal(unlinked.calendars.length, 1);
+  }
+});
+
+test('the fallback keeps a related list or calendar that opens before the fallback read', async (t) => {
+  for (const [popup, choice] of [
+    ['<div role="option">North</div>', { label: 'North' }],
+    [month(), { date: '2026-08-12' }],
+  ]) {
+    const { get, open, read } = pickerPage(
+      t,
+      `<button id="control">Choose</button><div role="option">Elsewhere</div>
+      <div id="popup" hidden>${popup}</div>`,
+    );
+    open(choice);
+    const before = await read();
+    assert.deepEqual([before.options, before.calendars], [[], []]);
+    get('popup').hidden = false;
+    const view = await read(0, { anywhere: true });
+    assert.deepEqual(labels(view), choice.label ? ['North'] : []);
+    assert.equal(view.calendars.length, choice.date ? 1 : 0);
+  }
+});

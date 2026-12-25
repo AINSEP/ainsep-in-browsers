@@ -11,7 +11,7 @@ const file = { path: '/fixture/page-file', filename: 'page-file', bytes: 2 };
 
 function fixture(t, { state = 'in_progress', noOnCreated } = {}) {
   const timers = new Map();
-  let created;
+  const listeners = new Set();
   let changeState;
   const unsubscribe = t.mock.fn();
   const downloads = {
@@ -21,8 +21,11 @@ function fixture(t, { state = 'in_progress', noOnCreated } = {}) {
     onCreated: noOnCreated
       ? undefined
       : (listener) => {
-          created = listener;
-          return unsubscribe;
+          listeners.add(listener);
+          return () => {
+            listeners.delete(listener);
+            unsubscribe();
+          };
         },
     readState: (_id, listener) => listener(state),
     readCompletedFile: t.mock.fn(async () => file),
@@ -53,7 +56,7 @@ function fixture(t, { state = 'in_progress', noOnCreated } = {}) {
     timers,
     delays,
     expire,
-    create: (item) => created(item),
+    create: (item) => [...listeners].forEach((listen) => listen(item)),
     change: (id, next) => changeState(id, next),
   };
 }
@@ -180,5 +183,37 @@ test('stopping or cancelling the watch ends the wait and removes the listener on
     assert.deepEqual(await watch.finish(), {}, 'a stopped watch does not wait again');
     assert.equal(env.unsubscribe.mock.callCount(), 1, 'remove the created listener exactly once');
     assert.equal(env.timers.size, 0, 'clear the start window');
+  }
+});
+
+test('a clicked destination wins over concurrent origin and timing matches', async (t) => {
+  const env = fixture(t, { state: 'complete' });
+  const originWatch = env.watch({ origin });
+  const linkWatch = env.watch({ origin, destination: report });
+  const timingWatch = env.watch({ origin: 'https://other.test' });
+  for (const item of [
+    { id: 5, url: 'data:text/plain,report', finalUrl: report },
+    { id: 5, url: page, finalUrl: report, referrer: page },
+  ]) {
+    env.create(item);
+  }
+  const receipts = [originWatch, linkWatch, timingWatch].map((watch) => watch.finish());
+  for (const delay of env.delays()) await env.expire(delay);
+  assert.deepEqual(await Promise.all(receipts), [{}, { download: { downloadId: 5, ...file } }, {}]);
+  assert.equal(env.downloads.readCompletedFile.mock.callCount(), 1);
+});
+
+test('equally strong concurrent watches each report the same download as uncertain', async (t) => {
+  for (const scope of [{ origin }, { origin, destination: report }]) {
+    const env = fixture(t, { state: 'complete' });
+    const watches = [env.watch(scope), env.watch(scope)];
+    env.create({ id: 5, url: report, referrer: page });
+    const receipts = watches.map((watch) => watch.finish());
+    for (const delay of env.delays()) await env.expire(delay);
+    for (const { download } of await Promise.all(receipts)) {
+      assert.deepEqual([download.uncertain, download.downloadId], [true, 5]);
+      assert.match(download.observed, /browser_wait/);
+    }
+    assert.equal(env.downloads.readCompletedFile.mock.callCount(), 0);
   }
 });

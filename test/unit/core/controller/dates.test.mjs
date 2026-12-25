@@ -42,10 +42,10 @@ test('the attributes of a day name its month only for the same day', () => {
 
 test('a text shows a date in any common order', () => {
   for (const text of ['Aug 12, 2026', '12.08.2026', '08/12/26', '2026-08-12', 'Wed, 12 August']) {
-    assert.equal(showsDate(text, date, english), true, text);
+    assert.equal(showsDate(text, date, { names: english }), true, text);
   }
   for (const text of ['Aug 12, 2025', '12/9/2026', 'August 2026', '8/12', 'Choose a date', '']) {
-    assert.equal(showsDate(text, date, english), false, text);
+    assert.equal(showsDate(text, date, { names: english }), false, text);
   }
 });
 
@@ -61,5 +61,41 @@ test('a typed date follows the hint, the current value or the language of the pa
     ['12.08.2026', '', '', 'de'],
   ]) {
     assert.equal(fieldDate(date, { hint, text, lang }), expected, hint || text || lang);
+  }
+});
+
+test('numeric date verification respects year-first dates and the field pattern', () => {
+  for (const [text, hint, matches] of [
+    ['2026-12-08', '', false],
+    ['Selected: 2026/12/08', 'DD/MM/YYYY', false],
+    ['2026-08-12', 'DD/MM/YYYY', true],
+    ['12/08/2026', 'MM/DD/YYYY', false],
+    ['12/08/2026', 'DD/MM/YYYY', true],
+    ['08/12/26', 'dd/mm/yy', false],
+    ['26.08.12', 'yy.mm.dd', true],
+    ['2026.12.08', 'yyyy.dd.mm', true],
+    ['2026/12/08', '', false],
+    ['12 August, 2026 (07.30.00)', '', true],
+    ['12/08/2026', 'Choose a date', true],
+    ['08/12/2026', '', true],
+    ['12 August', 'MM/DD/YYYY', true],
+  ]) {
+    assert.equal(showsDate(text, date, { names: english, hint }), matches, `${text} (${hint})`);
+  }
+});
+
+test('date verification checks all dates in the text without transposing ISO dates', () => {
+  const cases = [
+    ['2026-08-01 to 2026-08-12', '', true],
+    ['1 2 3 12/08/2026', '', true],
+    ['1 2 12/08/2026', 'DD/MM/YYYY', true],
+    ['2026-08-01 to 12/08/2026', 'DD/MM/YYYY', true],
+    ['12/08/2026 to 2026-08-13', 'DD/MM/YYYY', true],
+    ['2026-08-01 to August 12', '', true],
+    ['2026-12-08', 'YYYY-DD-MM', false],
+    ['2026-08-01 to 2026-12-08', '', false],
+  ];
+  for (const [text, hint, matches] of cases) {
+    assert.equal(showsDate(text, date, { names: english, hint }), matches, text);
   }
 });

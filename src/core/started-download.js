@@ -14,27 +14,49 @@ function downloadSource({ referrer, url }) {
   return URL.canParse(source) ? new URL(source) : undefined;
 }
 
-// Browsers do not say which tab started a download. The clicked control's destination, the referring site and the
-// site that built a blob are the evidence they do give. A data URL names no site, so only its timing speaks for it.
-/**
- * @param {any} item
- * @param {{origin: string, destination?: string}} scope
- */
-function startedByAction(item, { origin, destination }) {
-  if (!item || item.byExtensionId) return false;
-  if (destination && [item.url, item.finalUrl].includes(destination)) return true;
+// Browsers do not say which tab started a download. A destination match beats a referring site or timing match.
+function matchingWatches(active, item) {
+  if (!item || item.byExtensionId) return [];
+  const watches = [...active];
+  const links = watches.filter(
+    ({ scope: { destination } }) => destination && [item.url, item.finalUrl].includes(destination),
+  );
+  if (links.length) return links;
   const source = downloadSource(item);
-  return source?.protocol === 'data:' || source?.origin === origin;
+  // A data URL names no site, so only its timing speaks for it.
+  return watches.filter(({ scope: { origin } }) => source?.protocol === 'data:' || source?.origin === origin);
+}
+
+export function createStartedDownloadWatch(downloads, tools) {
+  const active = new Set();
+  let unsubscribe;
+
+  function onCreated(item) {
+    const matches = matchingWatches(active, item);
+    for (const { collect } of matches) collect(item.id, matches.length > 1);
+  }
+
+  function subscribe(scope, collect) {
+    const watch = { scope, collect };
+    active.add(watch);
+    if (active.size === 1) unsubscribe = downloads.onCreated?.(onCreated);
+    return () => {
+      active.delete(watch);
+      if (!active.size) unsubscribe?.();
+    };
+  }
+
+  return (scope) => watchStartedDownload(subscribe, scope, tools);
 }
 
 /**
  * Collects the downloads that a page starts from one approved action.
  *
- * @param {{onCreated?: (listen: Function) => (() => void) | undefined}} downloads
+ * @param {(scope: {origin: string, destination?: string}, collect: (id: number, shared: boolean) => void) => () => void} subscribe
  * @param {{origin: string, destination?: string, signal?: AbortSignal}} scope
  * @param {{waitForFile: Function, setTimer: Function, clearTimer: Function}} tools
  */
-export function watchStartedDownload(downloads, scope, { waitForFile, setTimer, clearTimer }) {
+function watchStartedDownload(subscribe, scope, { waitForFile, setTimer, clearTimer }) {
   const { signal, destination } = scope;
   const firstWindowMs = destination ? destinationWindowMs : startWindowMs;
   const ids = new Set();
@@ -42,25 +64,26 @@ export function watchStartedDownload(downloads, scope, { waitForFile, setTimer, 
   let timer;
   let finishing = false;
   let stopped = false;
+  let shared = false;
 
   function waitFor(delay) {
     clearTimer(timer);
     timer = setTimer(stop, delay);
   }
-  function collect(item) {
-    if (!startedByAction(item, scope)) return;
-    ids.add(item.id);
+  function collect(id, competing) {
+    shared ||= competing;
+    ids.add(id);
     // Two downloads already make the receipt uncertain, so no further evidence can help.
     if (ids.size > 1) stop();
     else if (finishing) waitFor(competingWindowMs);
   }
-  const unsubscribe = downloads.onCreated?.(collect);
+  const unsubscribe = subscribe(scope, collect);
   function stop() {
     if (stopped) return;
     stopped = true;
     clearTimer(timer);
     signal?.removeEventListener('abort', stop);
-    unsubscribe?.();
+    unsubscribe();
     closed.resolve();
   }
   signal?.addEventListener('abort', stop, { once: true });
@@ -72,18 +95,23 @@ export function watchStartedDownload(downloads, scope, { waitForFile, setTimer, 
       // Start the window after dispatch so that page scripts do not use it up.
       if (!stopped) waitFor(ids.size ? competingWindowMs : firstWindowMs);
       await closed.promise;
-      return startedReceipt([...ids], (downloadId) => waitForFile(downloadId, signal));
+      return startedReceipt([...ids], shared, (downloadId) => waitForFile(downloadId, signal));
     },
   };
 }
 
-async function startedReceipt(downloadIds, waitForFile) {
+async function startedReceipt(downloadIds, shared, waitForFile) {
   if (!downloadIds.length) return {};
   if (downloadIds.length > 1) {
     const observed = 'Several downloads started. Use browser_wait download_complete with each downloadId.';
     return { download: { uncertain: true, downloadIds, observed } };
   }
   const [downloadId] = downloadIds;
+  if (shared) {
+    const observed =
+      'Several actions could have started this download. Use browser_wait download_complete with its downloadId.';
+    return { download: { downloadId, uncertain: true, observed } };
+  }
   try {
     return { download: await waitForFile(downloadId) };
   } catch (error) {

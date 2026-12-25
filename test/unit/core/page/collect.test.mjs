@@ -218,3 +218,16 @@ test('one step sends a moderate amount and continues without scrolling', async (
   assert.deepEqual([second.more, area.top], [false, 80]);
   assert.equal(first.records.length + second.records.length, titles.length);
 });
+
+test('a filtered collection scrolls the list when only later rows match', async (t) => {
+  const { document, run, get, item } = listPage(t, `<ul id="list" data-overflow="auto">${row('Desk')}</ul>`);
+  const list = get('list');
+  const viewport = scroller(document.documentElement, { height: () => 200 });
+  Object.defineProperty(document, 'scrollingElement', { value: document.documentElement });
+  scroller(list, { height: () => 200, onScroll: () => list.replaceChildren(item('Lamp')) });
+  const filtered = { field: { ...field, match: 'lamp' } };
+  assert.deepEqual(await run('start', filtered), { ready: true });
+  assert.deepEqual((await collect(run, filtered)).titles, ['Lamp']);
+  assert.equal(viewport.top, 0);
+  await run('stop');
+});

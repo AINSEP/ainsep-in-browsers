@@ -346,7 +346,7 @@ export function operateOnDocument(operation) {
       return () => el.options[el.selectedIndex] === choice;
     }
     for (const option of el.options) option.selected = chosen.has(option);
-    return () => Array.from(el.options).every((option) => option.selected === chosen.has(option));
+    return () => el.selectedOptions.length === chosen.size && Array.from(el.selectedOptions).every((option) => chosen.has(option));
   }
 
   function selectChoices(el) {
@@ -1134,9 +1134,9 @@ export function operateOnDocument(operation) {
     return { ready: true };
   }
 
-  /** @param {{ section?: Element, items?: Element[] }} list */
-  function listArea({ section, items }) {
-    const area = findScrollableArea(items[0] ?? section, false);
+  /** @param {{ section?: Element, scan?: { shown: Element[] } }} list */
+  function listArea({ section, scan }) {
+    const area = findScrollableArea(scan.shown[0] ?? section, false);
     // The viewport takes over the body's scrolling, unless the root element has its own.
     const viewport = !area || (area === document.body && getComputedStyle(document.documentElement).overflowY === 'visible');
     return viewport ? document.scrollingElement : area;
@@ -3082,16 +3082,23 @@ export function operateOnDocument(operation) {
 
   // Reads the open popup. With a patience it first waits for a view that differs from the last one.
   async function readPicker(state) {
-    // Plain list items stay out, because any page has many of them.
-    if (operation.anywhere) state.known = new Set([...state.known].filter((item) => item.matches(`li:not(${pickerOptions})`)));
     const end = performance.now() + operation.patience;
     let view = pickerView(state);
+    if (operation.anywhere && canReadOpenPicker(state, view)) {
+      // Plain list items stay out, because any page has many of them.
+      state.known = new Set([...state.known].filter((item) => item.matches(`li:not(${pickerOptions})`)));
+      view = pickerView(state);
+    }
     while (JSON.stringify(view) === state.last && performance.now() < end) {
       await pickerPause(pickerPollMs);
       view = pickerView(state);
     }
     state.last = JSON.stringify(view);
     return view;
+  }
+
+  function canReadOpenPicker({ el }, { options, calendars }) {
+    return !options.length && !calendars.length && pickerRoots(el).length === 1;
   }
 
   function pressPicked(state) {

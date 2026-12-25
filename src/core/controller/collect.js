@@ -1,7 +1,7 @@
 const defaultCollectMs = 20_000;
 // Each still round waits a second at the end of the list, and a slow feed can need a few of them.
 const stillRounds = 3;
-// The reply carries a result twice, so keep both copies of the records well inside the message limit.
+// The reply carries a result twice, so keep both copies of the result well inside the message limit.
 const replyBytes = 48_000;
 const encoder = new TextEncoder();
 
@@ -53,25 +53,35 @@ async function readToEnd(step, expired) {
 
 /** Fits a collected list into one reply. The saved file keeps all of it. */
 export function replyPart(extraction) {
+  if (fitsReply(extraction)) return extraction;
   const [[name, records]] = Object.entries(extraction.fields);
-  const shown = fittingCount(records);
-  const left = records.length - shown;
-  if (!left) return extraction;
-  return {
+  const part = (shown) => ({
     ...extraction,
     fields: { [name]: records.slice(0, shown) },
     omitted: [name],
-    omissions: { [name]: [...shownOmissions(extraction.omissions[name], shown), { reason: 'limit', count: left }] },
-  };
+    omissions: {
+      [name]: [
+        ...shownOmissions(extraction.omissions[name], shown),
+        { reason: 'limit', count: records.length - shown },
+      ],
+    },
+  });
+  return part(fittingCount(records.length, part));
 }
 
-function fittingCount(records) {
-  let bytes = 0;
-  const end = records.findIndex((record) => {
-    bytes += encoder.encode(JSON.stringify(record)).length + 1;
-    return bytes > replyBytes;
-  });
-  return end === -1 ? records.length : end;
+function fitsReply(result) {
+  return encoder.encode(JSON.stringify(result)).length <= replyBytes;
+}
+
+function fittingCount(length, part) {
+  let lower = 0;
+  let upper = length - 1; // The full result was already measured.
+  while (lower < upper) {
+    const middle = Math.ceil((lower + upper) / 2); // Try the upper half, even when only two counts remain.
+    if (fitsReply(part(middle))) lower = middle;
+    else upper = middle - 1;
+  }
+  return lower;
 }
 
 // Positions of records outside this reply would only confuse, and a long list can have thousands of them.
