@@ -81,6 +81,10 @@ test('console diagnostic text masks nested sensitive containers and preserves th
     token: '[redacted]',
     plain: 'kept',
   });
+  const ordinary = ' { "label": "kept with original spacing" } ';
+  assert.equal(safeConsoleText(ordinary), ordinary);
+  const compact = "prefix password:{value:'secret } still inside', nested:[1]} rest";
+  assert.equal(safeConsoleText(compact), 'prefix password:"[redacted]" rest');
 });
 
 test('a dropped worker batch creates a cursor gap in sequence order', () => {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Script } from 'node:vm';
 import { openLogpoints } from '../../../src/chrome/logpoints.js';
 
 test('Chrome logpoints translate coordinates, update resolved locations, and remove exact breakpoints', async () => {
@@ -59,8 +60,12 @@ test('expressions that escape a compile context are rejected before any breakpoi
     acquireDomain: () => ({ ready: Promise.resolve(), release: async () => {} }),
     async send(method, parameters) {
       calls.push({ method, parameters });
-      if (parameters.expression.startsWith('`')) return { exceptionDetails: {} };
-      return {};
+      try {
+        new Script(parameters.expression);
+        return {};
+      } catch {
+        return { exceptionDetails: {} };
+      }
     },
   };
   const options = { signal: new AbortController().signal, marker: 'marker', newId: () => 'point' };

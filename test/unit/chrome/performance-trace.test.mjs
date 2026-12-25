@@ -44,3 +44,56 @@ test('Chrome reads a trace in chunks and retains only attributable projected eve
   const next = await openChromeTrace(api, scope);
   await next.stop({ collect: false });
 });
+
+function streamFixture({ completion, data, failStart }) {
+  const calls = [];
+  const handlers = new Set();
+  const debuggerApi = {
+    onEvent: { addListener: (handler) => handlers.add(handler), removeListener: (handler) => handlers.delete(handler) },
+    onDetach: { addListener() {}, removeListener() {} },
+    async attach() {},
+    async detach() {},
+    async sendCommand(target, method) {
+      calls.push(method);
+      if (method === 'Page.getFrameTree') return {};
+      if (method === 'Tracing.start' && failStart) throw new Error(failStart);
+      if (method === 'Tracing.end')
+        for (const handler of handlers) {
+          handler(target, 'Page.frameNavigated', { frame: { id: 'ignored', parentId: 'root' } });
+          handler(target, 'Page.frameNavigated', { frame: { id: 'next' } });
+          handler(target, 'Tracing.tracingComplete', completion);
+        }
+      if (method === 'IO.read') return { data, base64Encoded: true, eof: true };
+    },
+  };
+  return { api: { debugger: debuggerApi }, calls };
+}
+
+test('Chrome decodes an engine stream, reports loss, and attributes events to the new top document', async () => {
+  const traceEvents = [{ name: 'Paint', ts: 10, args: { beginData: { frame: 'next' } } }];
+  const data = Buffer.from(JSON.stringify({ traceEvents })).toString('base64');
+  const { api, calls } = streamFixture({ completion: { stream: 'handle', dataLossOccurred: true }, data });
+  const trace = await openChromeTrace(api, { tabId: 7, signal: new AbortController().signal });
+  const result = await trace.stop({ collect: true, signal: new AbortController().signal });
+  assert.deepEqual(
+    result.traceEvents.map(({ ts }) => ts),
+    [10],
+  );
+  assert.equal(result.dataLossOccurred, true);
+  assert.ok(calls.includes('IO.close'));
+});
+
+test('an absent stream reports loss and a malformed stream still closes its browser handle', async () => {
+  const target = { tabId: 7, signal: new AbortController().signal };
+  const absent = streamFixture({ completion: {} });
+  const trace = await openChromeTrace(absent.api, target);
+  assert.equal((await trace.stop({ collect: true })).dataLossOccurred, true);
+  const invalid = streamFixture({ completion: { stream: 'handle' }, data: Buffer.from('{').toString('base64') });
+  const next = await openChromeTrace(invalid.api, target);
+  await assert.rejects(next.stop({ collect: true }), SyntaxError);
+  assert.ok(invalid.calls.includes('IO.close'));
+  const busy = streamFixture({ failStart: 'Tracing is already in progress' });
+  await assert.rejects(openChromeTrace(busy.api, target), ({ failure }) => failure.code === 'TRACE_BUSY');
+  const refused = streamFixture({ failStart: 'DevTools attachment changed' });
+  await assert.rejects(openChromeTrace(refused.api, target), /attachment changed/);
+});

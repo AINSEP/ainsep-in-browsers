@@ -88,6 +88,9 @@ test('network get and HAR use the retained grant and the generated-file receipt'
   const { call, controller } = await controllerFixture(t, ports, { reviewActions: false });
   const get = await call('browser_network', { action: 'get', requestId: id });
   assert.deepEqual(get.request, request);
+  assert.equal((await call('browser_network')).untrustedPageContent, true);
+  await call('browser_network', { action: 'list', detail: true });
+  assert.equal(ports.observed.at(-1).capture, true);
   const har = await call('browser_network', { action: 'har', saveAs: 'test/path.har' });
   assert.equal(har.entries, 1);
   assert.equal(har.file.filename, 'test-path.har');
@@ -144,6 +147,7 @@ test('grant-local request rules read fixture files and release their dispatcher 
   assert.equal((await network({ action: 'unroute', routeId: mock.routeId })).removed, true);
   assert.equal(ports.devtools.networkRoutes(tabId), undefined);
   await network({ action: 'route', route: { url, action: 'block' } });
+  await network({ action: 'route', route: { url, action: 'fulfill', response: {} } });
   await network({ action: 'clearRoutes' });
   assert.equal(ports.devtools.networkRoutes(tabId), undefined);
 });
@@ -244,6 +248,11 @@ test('controller routes manage emulation, storage, traces and virtual devices us
   const emulate = (action, fields) => call('browser_emulate', { ...fields, action });
   assert.equal((await emulate('status')).active, false);
   assert.equal((await emulate('set', { viewport: { width: 500, height: 500 } })).active, true);
+  assert.deepEqual((await emulate('status')).applied, ['viewport']);
+  await call('browser_emulate', { action: 'set', touch: { enabled: true } }, new AbortController().signal);
+  assert.equal((await emulate('reset', { reset: ['viewport'] })).active, false);
+  assert.equal((await emulate('reset')).active, false);
+  await emulate('set', { viewport: { width: 500, height: 500 } });
   assert.equal((await emulate('reset')).active, false);
 
   const storage = await call('browser_storage', { area: 'local', action: 'list', frameId: 3 });
@@ -320,6 +329,7 @@ test('logpoint tools reuse the current tracker and close their grant feature aft
   assert.equal((await log('clearLogpoints')).removed, 0);
   const logpoint = { url: origin + '/fixture.js', line: 1, message: 'Fixture' };
   assert.equal((await log('setLogpoint', { logpoint })).logpointId, id);
+  assert.equal((await log('setLogpoint', { logpoint })).logpointId, id);
   assert.deepEqual((await log('logpoints')).logpoints, [logpoint]);
   assert.equal((await log('removeLogpoint', { logpointId: id })).removed, true);
   assert.equal(closed, 1);
@@ -343,6 +353,26 @@ test('a controller without the matching grant-scoped ports returns stable capabi
   await assert.rejects(
     controller.call(owner, 'browser_history', { args: { action: 'search_history', query: '' } }),
     ({ failure }) => failure.code === 'UNSUPPORTED_CAPABILITY',
+  );
+});
+
+test('history and bookmark searches dispatch without using a tab grant', async (t) => {
+  const passed = [];
+  const library = {
+    search: (input) => {
+      passed.push(input);
+      return { entries: [] };
+    },
+  };
+  const { controller } = await controllerFixture(t, { library });
+  controller.release(tabId);
+  for (const action of ['search_history', 'search_bookmarks']) {
+    const args = { action, query: '' };
+    assert.deepEqual(await controller.call(owner, 'browser_history', { args }), { entries: [] });
+  }
+  assert.deepEqual(
+    passed.map(({ action }) => action),
+    ['search_history', 'search_bookmarks'],
   );
 });
 
@@ -415,6 +445,7 @@ test('IndexedDB primary, compound and index keys and JSON storage strings mask s
     siteStorage: async (_scope, { action, area }) => {
       if (area === 'local') return { value: '{"token":{"value":"string-secret"}}' };
       if (action === 'set') return { key: 'write-secret', keyPath: 'cardNumber', written: true };
+      if (action === 'get') return { found: false };
       return { entries: [read, { key: '4111111111111111', keyPath: null, value: 'visible' }] };
     },
   };
@@ -427,6 +458,7 @@ test('IndexedDB primary, compound and index keys and JSON storage strings mask s
   assert.equal(entries[1].key, '[redacted]');
   assert.ok(!JSON.stringify(entries).includes('-secret'));
   assert.equal((await call('browser_storage', { ...target, action: 'set', json: '{}' })).key, '[redacted]');
+  assert.equal((await call('browser_storage', { ...target, action: 'get', idbKey: '9' })).found, false);
   const local = await call('browser_storage', { area: 'local', action: 'get', key: 'settings' });
   assert.equal(local.value, '{"token":"[redacted]"}');
 });
@@ -502,6 +534,10 @@ test('ending a trace retires its recorder and a failed save can retry the collec
   refused = false;
   assert.equal((await invoke('stopTrace', { traceId, output: 'file' })).file.complete, true);
   assert.equal(stopped, 1);
+  refused = true;
+  const toDiscard = await invoke('startTrace');
+  await assert.rejects(invoke('stopTrace', { traceId: toDiscard.traceId, output: 'file' }), /Download refused/);
+  assert.equal((await invoke('discardTrace', { traceId: toDiscard.traceId })).discarded, true);
   const failed = await invoke('startTrace');
   captureFails = true;
   await assert.rejects(invoke('stopTrace', { traceId: failed.traceId }), /Capture lost/);

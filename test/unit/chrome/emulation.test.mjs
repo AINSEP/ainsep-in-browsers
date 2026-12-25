@@ -102,3 +102,34 @@ test('modern Chrome emulation applies both network commands and reports section 
   const aborted = AbortSignal.abort(new Error('Grant ended'));
   await assert.rejects(emulation.open({ tabId: 7, signal: aborted }), /Grant ended/);
 });
+
+test('older Chrome clears the partial network rule before falling back and tolerates a cancelled set', async () => {
+  const calls = [];
+  const api = {
+    debugger: {
+      onDetach: { addListener() {}, removeListener() {} },
+      onEvent: { addListener() {}, removeListener() {} },
+      async attach() {},
+      async detach() {},
+      async sendCommand(_target, method, input) {
+        calls.push([method, input]);
+        if (method === 'Network.overrideNetworkState') throw Object.assign(new Error('Unknown'), { code: -32601 });
+        if (method === 'Emulation.setEmulatedMedia' && input.media === 'screen') throw 'Unsupported media setting';
+      },
+    },
+  };
+  const { value, dispose } = await createChromeEmulation(api).open({ tabId: 7, signal: new AbortController().signal });
+  await value.set({ network: undefined });
+  assert.deepEqual(calls, []);
+  await value.set({ network: { latencyMs: 9 } });
+  assert.deepEqual(
+    calls.slice(-2).map(([method]) => method),
+    ['Network.emulateNetworkConditionsByRule', 'Network.emulateNetworkConditions'],
+  );
+  assert.deepEqual(calls.at(-2)[1].matchedNetworkConditions, []);
+  const failed = await value.set({ media: { type: 'screen' } });
+  assert.equal(failed.failures[0].message, 'Unsupported media setting');
+  const cancelled = AbortSignal.abort(new Error('Call ended'));
+  await assert.rejects(value.set({ viewport: { width: 100, height: 100 } }, cancelled), /Call ended/);
+  await dispose();
+});

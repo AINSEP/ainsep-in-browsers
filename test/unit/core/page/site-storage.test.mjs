@@ -47,6 +47,7 @@ function databaseFixture(t) {
   let blocked = false;
   let abortWrite = false;
   let created = false;
+  let cursorFailure;
   const database = {
     objectStoreNames: ['records'],
     version: 3,
@@ -94,7 +95,12 @@ function databaseFixture(t) {
               : null;
             request.onsuccess();
           };
-          queueMicrotask(next);
+          queueMicrotask(() => {
+            if (cursorFailure) {
+              request.error = cursorFailure;
+              request.onerror();
+            } else next();
+          });
           return request;
         },
       };
@@ -133,12 +139,16 @@ function databaseFixture(t) {
   globals(t, { location: { origin }, indexedDB, IDBKeyRange: { only: (key) => key } });
   return {
     records,
+    database,
     indexedDB,
     blocked: () => {
       blocked = true;
     },
     abortWrite: () => {
       abortWrite = true;
+    },
+    failCursor(error) {
+      cursorFailure = error;
     },
     isCreated: () => created,
     closed: () => closed,
@@ -155,10 +165,11 @@ test('IndexedDB reports inventory, page cursors and typed values without opening
   assert.equal(catalog.version, 3);
   assert.equal(catalog.stores[0].keyPath, 'id');
   const first = await indexedDbRead({ ...operation, action: 'list' });
-  assert.deepEqual(first.entries, [{ key: 1, keyPath: 'id', value: { value: 'F' } }]);
+  assert.deepEqual(first.entries, [{ key: 1, value: { value: 'F' } }]);
+  assert.equal(first.keyPath, 'id');
   assert.equal(first.cursor, '1');
   const next = await indexedDbRead({ ...operation, offset: 1, action: 'list', index: 'by-name' });
-  assert.equal(next.entries[0].indexKeyPath, 'id');
+  assert.equal(next.indexKeyPath, 'id');
   assert.equal(next.entries[0].value.value.type, 'Date');
   assert.equal(next.cursor, undefined);
   assert.equal((await indexedDbRead({ ...operation, action: 'get', idbKey: '3' })).entries.length, 0);
@@ -191,4 +202,43 @@ test('IndexedDB writes only report success after commit and handle aborted trans
     /transaction aborted/,
   );
   assert.equal(records.has(9), false);
+});
+
+test('IndexedDB describes structured clone values and closes cursors after failures', async (t) => {
+  const fixture = databaseFixture(t);
+  const sample = { date: new Date(0), regex: /fixture/u, nested: [2n, undefined], typed: new Uint8Array([1, 2]) };
+  sample.circle = sample;
+  sample.map = new Map([['id', new Set([4])]]);
+  fixture.records.set(3, sample);
+  const target = { origin, database: 'fixture', store: 'records', offset: 0, limit: 4, idbKey: '3' };
+  const { entries } = await indexedDbRead(target);
+  assert.deepEqual(entries[0].value.nested, [
+    { type: 'BigInt', value: '2' },
+    { type: 'Undefined', value: 'undefined' },
+  ]);
+  assert.equal(entries[0].value.circle.type, 'CircularReference');
+  assert.equal(entries[0].value.typed.bytes, 2);
+  assert.equal(entries[0].value.regex.type, 'RegExp');
+  assert.equal(entries[0].value.map.entries[0][1].type, 'Set');
+  fixture.database.onversionchange();
+  const closed = fixture.closed();
+  fixture.failCursor(new Error('Cursor interrupted'));
+  await assert.rejects(indexedDbRead(target), /Cursor interrupted/);
+  assert.equal(fixture.closed(), closed + 1);
+});
+
+test('IndexedDB errors preserve an absent database and refuse operations after the document changes', async (t) => {
+  const fixture = databaseFixture(t);
+  for (const operation of [indexedDbInventory, indexedDbRead, indexedDbWrite]) {
+    assert.match((await operation({ origin: 'https://other.test' })).error, /document changed/);
+  }
+  const target = { origin, database: 'missing', store: 'records' };
+  await assert.rejects(indexedDbRead(target), /Missing database/);
+  await assert.rejects(indexedDbWrite(target), /Missing database/);
+  assert.equal(fixture.isCreated(), false);
+  fixture.indexedDB.databases = undefined;
+  assert.match((await indexedDbInventory({ origin })).unavailable, /does not enumerate/);
+  fixture.blocked();
+  await assert.rejects(indexedDbInventory(target), /blocked/);
+  await assert.rejects(indexedDbWrite(target), /blocked/);
 });

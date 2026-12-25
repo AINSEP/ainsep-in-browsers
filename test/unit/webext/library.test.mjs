@@ -76,3 +76,38 @@ test('bookmarks browse folder children and sanitize library URLs and titles', as
   );
   assert.ok(next.untrustedPageContent);
 });
+
+test('library search handles unavailable folder metadata and normalizes incomplete records', async () => {
+  const api = {
+    history: {
+      search: async () => [
+        { title: 'missing address' },
+        { url: 'invalid address', title: 'Invalid address' },
+        { url: 'https://fixture.test/complete', title: 'Visit', lastVisitTime: 2, visitCount: 3 },
+      ],
+    },
+    bookmarks: {
+      search: async () => [
+        { id: 'first', parentId: 'folder', url: 'about:settings' },
+        { id: 'second', url: 'http://fixture.test/' },
+      ],
+      get: async () => {
+        throw new Error('Folder removed');
+      },
+    },
+  };
+  const library = createLibrary(api);
+  const history = await library.search({ action: 'search_history', query: '' });
+  assert.deepEqual(
+    history.entries.map(({ url }) => url),
+    ['https://fixture.test/complete', ''],
+  );
+  const bookmarks = await library.search({ action: 'search_bookmarks', query: 'find' });
+  assert.deepEqual(
+    bookmarks.entries.map(({ folder, title }) => ({ folder, title })),
+    [
+      { folder: undefined, title: '' },
+      { folder: undefined, title: '' },
+    ],
+  );
+});

@@ -861,10 +861,10 @@ const logpointScript = `window.fixtureLogpoint = (value, source = 'page-source',
   debugger;
   return value + 1;
 };
-window.fixtureEvalBlocked = () => {
+window.fixtureEvalBlocked = (() => {
   try { eval('true'); return false; }
   catch (error) { return error instanceof EvalError; }
-};`;
+})();`;
 
 const performanceScript = `
 window.performWork = () => {
@@ -896,6 +896,12 @@ function serveNetworkFixture({ request, response }, routes) {
   return true;
 }
 
+function serveFixturePage(request, response, body) {
+  const headers = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' };
+  if (request.url === '/logpoints') headers['Content-Security-Policy'] = "script-src 'self'";
+  response.writeHead(200, headers).end(`<!doctype html><html lang="en"><meta charset="utf-8">${body}</html>`);
+}
+
 export async function startFixture(runtime) {
   runtime.signal.throwIfAborted();
   const model = { handle: undefined };
@@ -922,12 +928,7 @@ export async function startFixture(runtime) {
       response.writeHead(404).end();
       return;
     }
-    response.writeHead(200, {
-      'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'no-store',
-      ...(request.url === '/logpoints' && { 'Content-Security-Policy': "script-src 'self'" }),
-    });
-    response.end(`<!doctype html><html lang="en"><meta charset="utf-8">${body}</html>`);
+    serveFixturePage(request, response, body);
   });
   server.on('upgrade', acceptSocket);
   runtime.defer(() => {

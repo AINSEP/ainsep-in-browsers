@@ -64,6 +64,10 @@ function controlledDocument(scope, active) {
 // A burst gets one document association check per batch. Bound the queued debugger events during a slow check.
 const maxWorkerBatch = 100;
 
+function deliverBatch(report, batch, { origin, child, workerId }) {
+  for (const { method, event } of batch) report({ method, event, origin, child, workerId });
+}
+
 function workerQueue({ active, document, report }, { child, workerId, skip }) {
   let queued = [];
   let dropped = 0;
@@ -78,8 +82,9 @@ function workerQueue({ active, document, report }, { child, workerId, skip }) {
         const lost = dropped;
         queued = [];
         dropped = 0;
-        if (origin) for (const { method, event } of batch) report({ method, event, origin, child, workerId });
-        if (origin && lost) skip(lost);
+        if (!origin) continue;
+        deliverBatch(report, batch, { origin, child, workerId });
+        if (lost) skip(lost);
       }
     } finally {
       running = false;

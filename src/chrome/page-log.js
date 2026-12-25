@@ -176,6 +176,10 @@ function redirectRequest(state, event) {
   return finish(state, event.requestId, event.timestamp);
 }
 
+function isMainNavigation(rootFrameId, event) {
+  return event.type === 'Document' && Boolean(rootFrameId) && event.frameId === rootFrameId;
+}
+
 function requestStarted(state, event) {
   const previous = redirectRequest(state, event);
   const origin = originOf(event.documentURL || state.targetUrl);
@@ -187,7 +191,7 @@ function requestStarted(state, event) {
     {
       startedAt: event.wallTime === undefined ? state.startedAt : event.wallTime * millisecondsPerSecond,
       previous,
-      navigation: event.type === 'Document' && Boolean(state.rootFrameId) && event.frameId === state.rootFrameId,
+      navigation: isMainNavigation(state.rootFrameId, event),
     },
   );
   const request = { entry, startedAt: event.timestamp };
@@ -286,8 +290,6 @@ async function startDetails(state) {
   state.bodies = bodies;
   try {
     await bodies.ready;
-    const tree = await lease.send('Page.getFrameTree').catch(() => undefined);
-    state.rootFrameId = tree?.frameTree?.frame?.id;
     if (state.stopping) throw new Error('Console and network tracking stopped for this tab.');
     state.detailed = true;
     const children = lease.watchTargets(networkChildTypes, (child) => observeNetworkChild(state, child));
@@ -322,6 +324,8 @@ async function enableLog(state, target) {
   });
   state.runtime = state.lease.acquireDomain('Runtime');
   await state.runtime.ready;
+  const tree = await state.lease.send('Page.getFrameTree').catch(() => undefined);
+  state.rootFrameId = tree?.frameTree?.frame?.id;
   // Tracking uses request metadata and does not need Chrome to keep bodies in memory.
   state.networkMetadata = state.lease.acquireDomain('Network', metadataNetworkSettings);
   await state.networkMetadata.ready;
@@ -330,10 +334,10 @@ async function enableLog(state, target) {
 async function stopLog(state) {
   state.stopping = true;
   try {
-    state.unlisten();
     await Promise.allSettled([
+      Promise.resolve().then(() => state.unlisten()),
       Promise.resolve().then(() => state.closeLogpoints?.()),
-      releaseConsoleObjects(state.lease),
+      Promise.resolve().then(() => releaseConsoleObjects(state.lease)),
       Promise.resolve().then(() => state.children?.release()),
       Promise.resolve().then(() => state.workerLog?.close()),
     ]);

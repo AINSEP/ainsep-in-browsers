@@ -51,7 +51,10 @@ function maskDatabaseRecord({ keyPath, indexKeyPath, ...record }) {
 
 function projectStorage(area, result) {
   if (area !== 'indexedDB') return project(result);
-  if (Array.isArray(result.entries)) return { ...result, entries: result.entries.map(maskDatabaseRecord) };
+  if (Array.isArray(result.entries)) {
+    const { keyPath, indexKeyPath, entries, ...page } = result;
+    return { ...page, entries: entries.map((entry) => maskDatabaseRecord({ keyPath, indexKeyPath, ...entry })) };
+  }
   return maskDatabaseRecord(result);
 }
 

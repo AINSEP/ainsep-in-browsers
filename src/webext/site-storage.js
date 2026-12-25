@@ -163,8 +163,11 @@ async function documentStorage(api, scope, operation) {
     world: 'MAIN',
   });
   if (!indexedRecord) return result;
-  const [entry] = result.entries;
-  return entry ? { found: true, ...entry } : { found: false };
+  const {
+    entries: [entry],
+    keyPath,
+  } = result;
+  return entry ? { found: true, keyPath, ...entry } : { found: false };
 }
 
 export function createSiteStorage(api, { firefoxContainers = false } = {}) {

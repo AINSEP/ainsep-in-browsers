@@ -95,17 +95,19 @@ function safeRelativeLocation(value) {
 // Use the page reader’s token and payment-number patterns for plain diagnostic text.
 const privateText = /\b(?:\d[ -]?){13,19}\b|\b(?:sk-[a-z0-9_-]{12,}|Bearer\s+[a-z0-9_.-]{12,})\b/gi;
 // Console objects and error messages often contain quoted or unquoted field names and nested JSON values.
-const namedText = /(["']?[\w-]+["']?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[\[{]|[^\s,;}{\]]+)/gu;
+const namedText = /(["']?[\w-]+["']?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[[{]|[^\s,;}{\]]+)/gu;
 
 function containerEnd(text, start) {
   let depth = 0;
-  let quoted = false;
+  let quote;
   for (let index = start; index < text.length; index++) {
     const char = text[index];
-    if (quoted && char === '\\') index++;
-    else if (char === '"') quoted = !quoted;
-    else if (!quoted && (char === '{' || char === '[')) depth++;
-    else if (!quoted && (char === '}' || char === ']') && --depth === 0) return index + 1;
+    if (quote) {
+      if (char === '\\') index++;
+      else if (char === quote) quote = undefined;
+    } else if (`"'`.includes(char)) quote = char;
+    else if ('{['.includes(char)) depth++;
+    else if ('}]'.includes(char) && --depth === 0) return index + 1;
   }
   return text.length;
 }
@@ -127,8 +129,9 @@ export function redactText(text) {
   const initial = value.trimStart()[0];
   if (initial === '{' || initial === '[') {
     try {
-      const maskedValue = redactProjection(JSON.parse(value));
-      return JSON.stringify(maskedValue);
+      const parsed = JSON.parse(value);
+      const projected = JSON.stringify(redactProjection(parsed));
+      return projected === JSON.stringify(parsed) ? value : projected;
     } catch {
       // A logged JSON object can be followed by another argument or an unstructured message.
     }

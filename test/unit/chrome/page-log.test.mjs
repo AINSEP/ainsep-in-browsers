@@ -83,10 +83,10 @@ test('tracking starts once and records replayed console messages from the shared
   assert.deepEqual(started, { tracking: true, startedAt: started.startedAt });
   assert.equal(typeof started.startedAt, 'number');
   assert.equal(devtools.tracking(tabId), true);
-  assert.deepEqual(methods(), ['attach', 'Runtime.enable', 'Network.enable']);
+  assert.deepEqual(methods(), ['attach', 'Runtime.enable', 'Page.getFrameTree', 'Network.enable']);
   assert.deepEqual(calls.at(-1)[1], { maxTotalBufferSize: 0, maxResourceBufferSize: 0, maxPostDataSize: 0 });
   await devtools.startLog(scope);
-  assert.equal(calls.length, 3, 'a second start keeps the running tracker');
+  assert.equal(calls.length, 4, 'a second start keeps the running tracker');
 
   const frame = { url: `${origin}/app.js`, lineNumber: 4 };
   emit('Runtime.consoleAPICalled', {
@@ -646,6 +646,7 @@ test('stopping a shared log startup cancels both reads while an operation stays 
   assert.deepEqual(methods(), [
     'attach',
     'Runtime.enable',
+    'Page.getFrameTree',
     'Network.enable',
     'Runtime.releaseObjectGroup',
     'Runtime.disable',

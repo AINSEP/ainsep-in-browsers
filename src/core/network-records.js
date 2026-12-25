@@ -37,7 +37,10 @@ function placeNavigation(buffer, page) {
     const record = records.get(entry);
     return record.navigation && !record.page && record.url === page.title;
   });
-  for (let record = records.get(latest); record && !record.page; record = record.previous) record.page = page;
+  for (let record = records.get(latest); record && !record.page; record = record.previous) {
+    record.page = page;
+    page.startedDateTime = record.timing.startedAt;
+  }
 }
 
 export function networkPageTracking(newId, { url, startedAt, now, buffer }) {

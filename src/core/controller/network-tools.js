@@ -127,6 +127,10 @@ function routeResult(rules, { action, routeId }, route) {
   return { removed: rules.clear() };
 }
 
+function routesEnded(action, rules) {
+  return action === 'clearRoutes' || (action === 'unroute' && !rules?.list().length);
+}
+
 async function manageRoutes(context, owner, { input, signal }) {
   const { tabId, action } = input;
   const scope = await grantScope(context, owner, tabId);
@@ -139,8 +143,7 @@ async function manageRoutes(context, owner, { input, signal }) {
   if (prepare && !rules) rules = await startNetworkRouting(context, owner, { scope, signal, devtools });
   await scope.check();
   const result = routeResult(rules, input, prepare);
-  if (action === 'clearRoutes' || (action === 'unroute' && !rules?.list().length))
-    await scope.features.disposer('network-routes')?.();
+  if (routesEnded(action, rules)) await scope.features.disposer('network-routes')?.();
   return { tabId, ...result };
 }
 

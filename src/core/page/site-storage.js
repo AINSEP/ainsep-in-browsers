@@ -77,14 +77,13 @@ export async function indexedDbRead({ origin, database, store, index, idbKey, of
   function describe(value, seen = new WeakSet()) {
     // The standard object brand is the word inside `[object Type]`, including primitives.
     const type = Object.prototype.toString.call(value).slice(8, -1);
-    if (['BigInt', 'Undefined'].includes(type)) return { type, value: String(value) };
+    if (['BigInt', 'Undefined', 'Date', 'RegExp'].includes(type)) return { type, value: String(value) };
     if (type === 'Null' || typeof value !== 'object') return value;
     if (seen.has(value)) return { type: 'CircularReference' };
     seen.add(value);
     const nested = (item) => describe(item, seen);
     if (type === 'Array') return value.map(nested);
     if (type === 'Object') return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, nested(item)]));
-    if (['Date', 'RegExp'].includes(type)) return { type, value: String(value) };
     if (['Map', 'Set'].includes(type)) return { type, entries: [...value].map(nested) };
     return { type, bytes: value.byteLength ?? value.size };
   }
@@ -99,36 +98,29 @@ export async function indexedDbRead({ origin, database, store, index, idbKey, of
     opening.onsuccess = () => resolve(opening.result);
   });
   db.onversionchange = () => db.close();
-  try {
+  return new Promise((resolve, reject) => {
     const source = db.transaction(store).objectStore(store);
     const lookup = index ? source.index(index) : source;
     const cursor = lookup.openCursor(idbKey ? JSON.parse(idbKey) : null);
-    return await new Promise((resolve, reject) => {
-      const entries = [];
-      let skip = offset;
-      cursor.onerror = () => reject(cursor.error);
-      cursor.onsuccess = () => {
-        const item = cursor.result;
-        if (!item || entries.length >= limit)
-          return resolve({ entries, ...(item && { cursor: String(offset + entries.length) }) });
-        if (skip) {
-          // IndexedDB's native advance count is an unsigned 32-bit integer.
-          const advance = Math.min(skip, 0xffffffff);
-          skip -= advance;
-          return item.advance(advance);
-        }
-        entries.push({
-          keyPath: source.keyPath,
-          key: describe(item.primaryKey),
-          ...(index && { indexKeyPath: lookup.keyPath, indexKey: describe(item.key) }),
-          value: describe(item.value),
-        });
-        item.continue();
-      };
-    });
-  } finally {
-    db.close();
-  }
+    const paths = { keyPath: source.keyPath, ...(index && { indexKeyPath: lookup.keyPath }) };
+    const entries = [];
+    let skip = offset;
+    cursor.onerror = () => reject(cursor.error);
+    cursor.onsuccess = () => {
+      const item = cursor.result;
+      if (!item || entries.length >= limit)
+        return resolve({ entries, ...paths, ...(item && { cursor: String(offset + entries.length) }) });
+      if (skip) {
+        // IndexedDB's native advance count is an unsigned 32-bit integer.
+        const advance = Math.min(skip, 0xffffffff);
+        skip -= advance;
+        return item.advance(advance);
+      }
+      const { primaryKey, key, value } = item;
+      entries.push({ key: describe(primaryKey), value: describe(value), ...(index && { indexKey: describe(key) }) });
+      item.continue();
+    };
+  }).finally(() => db.close());
 }
 
 export async function indexedDbWrite({ origin, database, store, action, idbKey, json }) {

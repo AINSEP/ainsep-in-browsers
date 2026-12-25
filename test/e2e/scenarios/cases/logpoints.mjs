@@ -15,7 +15,7 @@ async function expectLog({ mcp, waitFor }, { tabId, logpointId, after }, text) {
 async function run(context) {
   const { mcp, openFixture, fixture, waitFor } = context;
   const { page, tabId } = await openFixture('/logpoints');
-  assert.equal(await page.evaluate('window.fixtureEvalBlocked()'), true);
+  assert.equal(await page.evaluate('window.fixtureEvalBlocked'), true);
   const { nextSequence: after } = await mcp.call('browser_console', { tabId, action: 'read' });
   const logpoint = {
     url: fixture.url('/logpoint-fixture.js'),

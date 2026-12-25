@@ -130,7 +130,8 @@ rules:
             ...
           }
       # A compile-only call in the reviewed logpoint adapter checks two expression contexts without running either.
-      - pattern-not: $LEASE.send('Runtime.compileScript', { expression, sourceURL: '', persistScript: false })
+      - pattern-not: |
+          $LEASE.send('Runtime.compileScript', { expression, sourceURL: '', persistScript: false })
 
   - id: ainsep-logpoint-compile-scope
     languages: [javascript]
@@ -142,7 +143,8 @@ rules:
         - ainsep.test.js
       exclude:
         - src/chrome/logpoints.js
-    pattern: $LEASE.send('Runtime.compileScript', { expression, sourceURL: '', persistScript: false })
+    pattern: |
+      $LEASE.send('Runtime.compileScript', { expression, sourceURL: '', persistScript: false })
 
   - id: ainsep-cdp-requested-script-scope
     languages: [javascript]
