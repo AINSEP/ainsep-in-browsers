@@ -179,7 +179,7 @@ test('diagnostics and PDF share the debugger with a dialog watch', async (t) => 
   await assert.rejects(ports.files.exportPdf(scope), /printable PDF stream/, 'PDF export reaches Chrome beside the watch');
   const methods = calls.map(([method]) => method);
   assert.deepEqual(methods.slice(0, 3), ['attach', 'Page.enable', 'Page.getFrameTree']);
-  assert.deepEqual(methods.slice(3, 5), ['Runtime.disable', 'Runtime.enable'], 'restart Runtime to list contexts');
+  assert.deepEqual(methods.slice(3, 5), ['Runtime.enable', 'Network.enable'], 'enable the domains used by diagnostics');
   assert.equal(methods.includes('detach'), false, 'the watch keeps the session attached');
   assert.equal(dialogs.status(tabId).watching, true);
 });
@@ -190,12 +190,17 @@ test('diagnostics expose bounded same-origin metadata without reading or returni
   const { api, calls } = fakeDebugger({ sendCommand(method, { target, onEvent }) {
     if (method === 'Page.getFrameTree') return { frameTree: {
       frame: { id: 'main', loaderId: 'loader', url: origin },
-      childFrames: [{ frame: { id: 'other', loaderId: 'loader-other', url: foreign } }],
+      childFrames: [
+        { frame: { id: 'other', loaderId: 'loader-other', url: foreign } },
+        { frame: { id: 'same', loaderId: 'same-loader', url: origin } },
+      ],
     } };
     const emit = (name, payload) => onEvent.emit(target, name, payload);
     if (method === 'Runtime.enable') {
       emit('Runtime.executionContextCreated', { context: { id: 1, origin, auxData: { frameId: 'main', isDefault: true } } });
       emit('Runtime.executionContextCreated', { context: { id: 2, origin: foreign, auxData: { frameId: 'other', isDefault: true } } });
+      emit('Runtime.executionContextCreated', { context: { id: 3, origin, auxData: { frameId: 'unknown', isDefault: true } } });
+      emit('Runtime.consoleAPICalled', { type: 'error', timestamp: Date.now(), executionContextId: 3 });
       emit('Runtime.consoleAPICalled', { type: 'warning', timestamp: Date.now(), executionContextId: 1, args: [{ value: secret }] });
       emit('Runtime.consoleAPICalled', { type: 'error', timestamp: Date.now(), executionContextId: 2, args: [{ value: secret }] });
       emit('Runtime.consoleAPICalled', { type: 'info', timestamp: 1, executionContextId: 1 });
@@ -203,6 +208,8 @@ test('diagnostics expose bounded same-origin metadata without reading or returni
       emit('Runtime.exceptionThrown', { timestamp: Date.now(), exceptionDetails: { executionContextId: 2 } });
       emit('Runtime.exceptionThrown', { timestamp: Date.now() });
       emit('Runtime.exceptionThrown', { timestamp: Date.now(), exceptionDetails: { executionContextId: 1, text: secret } });
+      emit('Runtime.executionContextCreated', { context: { id: 4, origin, auxData: { frameId: 'same', isDefault: true } } });
+      emit('Runtime.exceptionThrown', { timestamp: Date.now(), exceptionDetails: { executionContextId: 4 } });
       emit('Runtime.executionContextDestroyed', { executionContextId: 1 });
       emit('Runtime.consoleAPICalled', { type: 'error', timestamp: Date.now(), executionContextId: 1 });
       emit('Runtime.executionContextCreated', { context: { id: 1, origin, auxData: { frameId: 'main', isDefault: true } } });
@@ -228,7 +235,7 @@ test('diagnostics expose bounded same-origin metadata without reading or returni
   } });
 
   const result = await createChromePorts(api).diagnostics({ ...scope, durationMs: 250 });
-  assert.deepEqual(result.console, { levels: { warning: 1 }, uncaughtExceptions: 1 },
+  assert.deepEqual(result.console, { levels: { warning: 1 }, uncaughtExceptions: 2 },
     'count only events from live same-origin contexts during the diagnostic sample');
   assert.deepEqual(result.network, {
     requests: 3, redirects: 1, httpErrors: 1, methods: { GET: 3 }, resourceTypes: { Fetch: 3 },
@@ -349,12 +356,13 @@ test('diagnostics discard a sample after the top document changes', async () => 
 });
 
 test('diagnostics detect a document replacement that clears before the next scope check', async () => {
-  const { api, calls } = fakeDebugger({ sendCommand(method, { onCommitted }) {
+  const { api, calls } = fakeDebugger({ sendCommand(method, { onCommitted, onEvent, target }) {
     if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', loaderId: 'loader', url: origin } } };
     if (method === 'Network.enable') {
       onCommitted.emit({ tabId: tabId + 1, frameId: 0, documentId: 'unshared-document' });
       onCommitted.emit({ tabId, frameId: 0, documentId: 'other-document' });
       onCommitted.emit({ tabId, frameId: 0, documentId: scope.documentId });
+      onEvent.emit(target, 'Runtime.executionContextsCleared');
     }
     return {};
   } });

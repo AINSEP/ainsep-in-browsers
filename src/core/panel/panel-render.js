@@ -198,7 +198,7 @@ export function renderStatus(next, { $, document, elements }) {
   renderCompanionIcon($('companion-status'), elements.light, nativeStatus);
   const profile = $('companion-profile');
   if (document.activeElement !== profile && next.companionProfile !== undefined) profile.value = next.companionProfile;
-  profile.disabled = nativeEnabled || next.companionProfile === undefined;
+  profile.disabled = next.companionProfile === undefined;
   $('save-companion-profile').disabled = profile.disabled;
 }
 

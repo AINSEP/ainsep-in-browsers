@@ -55,6 +55,16 @@ for (const platform of ['chrome', 'firefox']) {
     assert.equal(count('browser_fill_form', { tabId, fields }), 8);
     const typedFields = fields.map(({ ref }) => ({ ref, value: 'Updated' }));
     assert.equal(count('browser_form_fill', { tabId, fields: typedFields }), 8);
+    assert.equal(
+      count('browser_batch', {
+        steps: [
+          reads[0],
+          { name: 'browser_fill_form', arguments: { tabId, fields: fields.slice(0, 2) } },
+          { name: 'browser_form_fill', arguments: { tabId, fields: typedFields } },
+        ],
+      }),
+      11,
+    );
   });
 }
 

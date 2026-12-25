@@ -139,21 +139,28 @@ async function enableUnpackedReload(profile) {
   );
 }
 
-export async function startChrome(session, manifest) {
-  const executable = await selectTestChromium();
-  const { packageFiles, extension, profile, scratch } = session;
-  const extensionId = unpackedId(manifest, extension);
+async function registerHost(session, { extensionId, profileAlias }) {
+  const { packageFiles, profile, scratch } = session;
   const { installPlan, registerBrowser } = packageFiles.install;
   const plan = installPlan({
     extensionId,
     entry: packageFiles.entry,
     home: scratch,
     browser: target,
-    profile: session.profileAlias,
+    profile: profileAlias,
     userDataDir: profile,
   });
   const { entry } = await registerBrowser(plan);
   await configureNativeLauncher(plan.launcher, entry, session);
+  return entry;
+}
+
+export async function startChrome(session, manifest) {
+  const executable = await selectTestChromium();
+  const { extension, profile, scratch, profileAlias, scenario } = session;
+  const extensionId = unpackedId(manifest, extension);
+  const entry = await registerHost(session, { extensionId, profileAlias });
+  if (scenario.reconnectProfile) await registerHost(session, { extensionId, profileAlias: scenario.reconnectProfile });
   if (session.scenario.reloadExtension) await enableUnpackedReload(profile);
   const send = await startProtocol(executable, session);
   const views = await openTargets(send, { manifest, extensionId, session });

@@ -10,11 +10,10 @@ import { pageExpression } from './page-check.mjs';
 import { openBrowserRpc } from './rpc.mjs';
 import { waitForSpawn } from './runtime.mjs';
 
-async function registerHost(session, extensionId) {
+async function registerHost(session, extensionId, profile = session.profileAlias) {
   const { packageFiles, scratch } = session;
   const { installPlan, registerBrowser } = packageFiles.install;
   // Firefox looks up native hosts in its home directory. Use the disposable session directory.
-  const profile = session.profileAlias;
   const plan = installPlan({ extensionId, entry: packageFiles.entry, profile, browser: 'firefox', home: scratch });
   const { entry } = await registerBrowser(plan);
   await configureNativeLauncher(plan.launcher, entry, session);
@@ -170,6 +169,7 @@ export async function startFirefox(session, manifest) {
   const extensionUuid = randomUUID();
   await writePreferences(session, { extensionId, extensionUuid });
   const { profile, entry } = await registerHost(session, extensionId);
+  if (session.scenario.reconnectProfile) await registerHost(session, extensionId, session.scenario.reconnectProfile);
   const send = await startProtocol(session);
   const installed = await send('webExtension.install', { extensionData: { type: 'path', path: session.extension } });
   assert.equal(installed.extension, extensionId, 'Firefox installed an unexpected extension.');

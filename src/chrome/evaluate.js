@@ -12,38 +12,16 @@ const copiedSubtypes = new Set([undefined, 'array']);
 // JSON has no form for these, so list their items and keep the description that names the collection.
 const listedSubtypes = new Set(['map', 'set', 'typedarray']);
 
-function watchMainContext(events, { tabId, frameId }) {
-  let current;
-  const created = ({ context }) => {
-    if (context.auxData?.isDefault && context.auxData.frameId === frameId) current = context;
-  };
-  const listener = (source, method, params) => {
-    if (source.tabId !== tabId || source.sessionId) return;
-    if (method === 'Runtime.executionContextCreated') created(params);
-    if (method === 'Runtime.executionContextsCleared') current = undefined;
-    if (method === 'Runtime.executionContextDestroyed' && current?.id === params.executionContextId)
-      current = undefined;
-  };
-  events.addListener(listener);
-  return { id: () => current?.uniqueId, close: () => events.removeListener(listener) };
-}
-
-async function verifiedContext(events, { tabId, verify, state }, send) {
-  const { frameTree } = await send('Page.getFrameTree');
-  const context = watchMainContext(events, { tabId, frameId: frameTree.frame.id });
-  try {
-    // Runtime.enable only announces existing contexts when the domain was disabled.
-    await send('Runtime.disable');
-    state.enablingRuntime = true;
-    await send('Runtime.enable');
-    // Capture the context before verifying the document so a later navigation cannot replace the target.
-    const id = context.id();
-    await verify();
-    if (!id || id !== context.id()) throw new Error("Chrome could not identify the shared page's JavaScript context.");
-    return id;
-  } finally {
-    context.close();
-  }
+async function verifiedContext(lease, verify) {
+  const { frameTree } = await lease.send('Page.getFrameTree');
+  const { id: frameId } = frameTree.frame;
+  await lease.acquireDomain('Runtime').ready;
+  // Capture the context before verifying the document so a later navigation cannot replace the target.
+  const id = lease.contexts.mainWorld(frameId);
+  await verify();
+  if (!id || id !== lease.contexts.mainWorld(frameId))
+    throw new Error("Chrome could not identify the shared page's JavaScript context.");
+  return id;
 }
 
 // The only adapter function that may send requested page JavaScript to Chrome's debugger.
@@ -138,19 +116,19 @@ export async function evaluateInPage(api, target) {
   const { tabId, signal, expression, getFrames } = target;
   const verify = () => verifyDocument(getFrames, target);
   await verify();
-  const state = { enablingRuntime: false, running: false, evaluating: false };
-  const cleanup = async ({ send, shared, hasActiveLease }) => {
+  const state = { running: false, evaluating: false };
+  const cleanup = async ({ send, shared }) => {
     try {
       // Chrome terminates the renderer's current script, so only send this while our evaluation is pending.
       if (state.running) await send('Runtime.terminateExecution');
     } finally {
       if (shared && state.evaluating) await releaseObjects(send);
-      if (state.enablingRuntime && shared && !hasActiveLease('log')) await send('Runtime.disable');
     }
   };
   try {
-    return await withDebugger(api, { tabId, signal, kind: 'operation', cleanup }, async ({ send }) => {
-      const uniqueContextId = await verifiedContext(api.debugger.onEvent, { tabId, verify, state }, send);
+    return await withDebugger(api, { tabId, signal, kind: 'operation', cleanup }, async (lease) => {
+      const uniqueContextId = await verifiedContext(lease, verify);
+      const { send } = lease;
       state.evaluating = true;
       try {
         const outcome = describeOutcome(await evaluateRequestedScript(send, { expression, uniqueContextId }, state));

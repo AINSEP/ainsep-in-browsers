@@ -23,6 +23,20 @@ const sharedMoves = new Map([
   ['panel.js', 'core/panel/panel-core.js'],
 ]);
 
+// The protocol sources ship in both extensions and with the portable companion.
+const protocolAdditions = [
+  'protocol/action-fields.js',
+  'protocol/browser-tool-definitions.js',
+  'protocol/input-tool-definitions.js',
+  'protocol/page-tool-definitions.js',
+  'protocol/schema-overrides.js',
+  'protocol/session-tool-definitions.js',
+  'protocol/tool-arguments.js',
+  'protocol/tool-checks.js',
+  'protocol/tool-profiles.js',
+  'protocol/tool-schemas.js',
+];
+
 const sharedAdditions = [
   'platform/exports.js',
   'platform/panel.js',
@@ -125,6 +139,11 @@ const sharedAdditions = [
   'core/panel-router.js',
   'core/native-retry.js',
   'core/native-uploads.js',
+  // Shared by the native bridge and sidebar connection controls.
+  'core/agent-stop.js',
+  'core/native-profile.js',
+  'core/native-sessions.js',
+  'core/reply-effect.js',
   'core/ports.js',
   'core/urls.js',
   'protocol/keyboard.js',
@@ -132,6 +151,7 @@ const sharedAdditions = [
   'protocol/targets.js',
   'protocol/replies.js',
   'protocol/errors.js',
+  ...protocolAdditions,
   'webext/channels.js',
   'webext/downloads.js',
   'webext/events.js',
@@ -169,6 +189,8 @@ const chromeChanges = {
   additions: [
     'platform/clipboard.js',
     'platform/console-values.js',
+    'platform/debugger-domains.js',
+    'platform/debugger-targets.js',
     'platform/evaluate.js',
     'platform/file-chooser.js',
     'platform/page-log.js',
@@ -260,6 +282,7 @@ const portableAdditions = [
   'src/protocol/profile.js',
   'src/protocol/replies.js',
   'src/protocol/tools.js',
+  ...protocolAdditions.map((file) => `src/${file}`),
 ];
 
 export function expectedArchiveFiles(name, files) {

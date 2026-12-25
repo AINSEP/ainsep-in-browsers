@@ -70,14 +70,19 @@ test('shortcut save, edit and run require their own arguments and valid recipe s
   const shortcut = (input) => firefox.validateCall('browser_shortcuts', input);
   const recipe = (step) => ({ url: 'https://fixture.test/', steps: [{ path: '/', ...step }] });
   const save = { action: 'save', name: 'Test' };
-  for (const input of [{ action: 'list', shortcutId: id }, { action: 'edit' }, { ...save, shortcutId: id }])
-    assert.throws(() => shortcut(input), /Provide a shortcut ID/);
+  for (const input of [
+    { action: 'list', shortcutId: id },
+    { ...save, shortcutId: id },
+  ]) {
+    assert.throws(() => shortcut(input), /"shortcutId" does not apply/);
+  }
+  assert.throws(() => shortcut({ action: 'edit' }), /requires "shortcutId"/);
   for (const input of [{ ...save }, { ...save, name: undefined, prompt: 'text' }])
     assert.throws(() => shortcut(input), /Provide a name|Invalid name/);
   assert.throws(() => shortcut({ ...save, prompt: 'text', recipe: recipe({ action: 'navigate' }) }), /either a prompt/);
   assert.throws(() => shortcut({ action: 'edit', shortcutId: id }), /name or content/);
-  assert.throws(() => shortcut({ action: 'list', name: 'name' }), /only when saving/);
-  assert.throws(() => shortcut({ action: 'list', tabId: 7 }), /only when running/);
+  assert.throws(() => shortcut({ action: 'list', name: 'name' }), /"name" does not apply/);
+  assert.throws(() => shortcut({ action: 'list', tabId: 7 }), /"tabId" does not apply/);
   assert.throws(() => shortcut({ ...save, recipe: recipe({ action: 'click', role: 'button' }) }), /role and label/);
   assert.throws(() => shortcut({ ...save, recipe: recipe({ action: 'click' }) }), /role and label/);
   assert.throws(

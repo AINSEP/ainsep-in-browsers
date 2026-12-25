@@ -34,7 +34,9 @@ function fakeChrome(reply = () => {}) {
       detach: async () => calls.push(['detach']),
       async sendCommand(target, method, params) {
         calls.push([method, params]);
-        return (await reply(method, emit, { state, target })) ?? {};
+        const result = await reply(method, emit, { state, target });
+        if (method === 'Target.getTargetInfo') return result ?? { targetInfo: { targetId: target.sessionId } };
+        return result ?? {};
       },
     },
   };
@@ -64,11 +66,12 @@ const request = (requestId, extra = {}) => ({
   ...extra,
 });
 
-test('tracking starts once, restarts Runtime and records replayed console messages from the shared site', async () => {
+test('tracking starts once and records replayed console messages from the shared site', async () => {
   const { api, calls, methods, onEvent, emit } = fakeChrome((method, emitEvent) => {
     if (method !== 'Runtime.enable') return;
     emitEvent('Runtime.executionContextCreated', context(1));
     emitEvent('Runtime.executionContextCreated', context(2, foreign));
+    emitEvent('Runtime.executionContextCreated', context(3, origin, false));
     emitEvent('Runtime.executionContextCreated', context(3, origin, false));
     emitEvent('Runtime.executionContextCreated', context(4, ''));
     emitEvent('Runtime.executionContextCreated');
@@ -80,10 +83,10 @@ test('tracking starts once, restarts Runtime and records replayed console messag
   assert.deepEqual(started, { tracking: true, startedAt: started.startedAt });
   assert.equal(typeof started.startedAt, 'number');
   assert.equal(devtools.tracking(tabId), true);
-  assert.deepEqual(methods(), ['attach', 'Runtime.disable', 'Runtime.enable', 'Network.enable']);
+  assert.deepEqual(methods(), ['attach', 'Runtime.enable', 'Network.enable']);
   assert.deepEqual(calls.at(-1)[1], { maxTotalBufferSize: 0, maxResourceBufferSize: 0, maxPostDataSize: 0 });
   await devtools.startLog(scope);
-  assert.equal(calls.length, 4, 'a second start keeps the running tracker');
+  assert.equal(calls.length, 3, 'a second start keeps the running tracker');
 
   const frame = { url: `${origin}/app.js`, lineNumber: 4 };
   emit('Runtime.consoleAPICalled', {
@@ -441,10 +444,13 @@ test('cancelling startup tears down logging even while a command is pending and 
   abort.abort(new Error('Startup cancelled'));
   await assert.rejects(opening, /Startup cancelled/);
   assert.equal(devtools.tracking(tabId), false);
-  assert.equal(onEvent.size(), 0);
-  assert.deepEqual(methods().slice(-3), ['Runtime.disable', 'Network.disable', 'Runtime.releaseObjectGroup']);
+  assert.equal(onEvent.size(), 1, 'the surviving watch retains the session router');
+  assert.deepEqual(methods().slice(-2), ['Runtime.releaseObjectGroup', 'Runtime.disable']);
+  assert.ok(!methods().includes('Network.disable'), 'disable waits for the pending enable');
   assert.ok(!methods().includes('detach'), 'the dialog watch still owns the debugger');
   pending.resolve();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(methods().at(-1), 'Network.disable');
   await watch.close();
   assert.equal(methods().at(-1), 'detach');
 });
@@ -469,7 +475,7 @@ test('stopping a running log disables its domains while the dialog watch stays a
 
   await devtools.startLog(scope);
   await devtools.stopLog(tabId);
-  assert.deepEqual(methods().slice(-3), ['Runtime.disable', 'Network.disable', 'Runtime.releaseObjectGroup']);
+  assert.deepEqual(methods().slice(-3), ['Runtime.releaseObjectGroup', 'Network.disable', 'Runtime.disable']);
   await watch.send('Page.handleJavaScriptDialog', { accept: true });
   assert.ok(!methods().includes('detach'));
   await watch.close();
@@ -516,9 +522,10 @@ test('network detail upgrades buffering and returns redacted headers and bodies 
   await logs.stop(tabId);
 });
 
-test('a diagnostic sample preserves Network response buffers in a running page log', async () => {
-  const { api, calls } = fakeChrome((method) => {
-    if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'root', url: origin + '/' } } };
+test('a diagnostic sample uses the live Runtime contexts and preserves the running log’s Network buffers', async () => {
+  const { api, calls, emit } = fakeChrome((method, emitEvent) => {
+    if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'frame-1', url: origin + '/' } } };
+    if (method === 'Runtime.enable') emitEvent('Runtime.executionContextCreated', context(1));
   });
   const { getAllFrames: getFrames } = api.webNavigation;
   api.webNavigation.onCommitted = eventSource();
@@ -527,7 +534,13 @@ test('a diagnostic sample preserves Network response buffers in a running page l
   await logs.start(target);
   await logs.read(tabId, { kind: 'network', origin, detail: true });
   const before = calls.filter(([method]) => method === 'Network.enable').length;
-  await collectDiagnostics(api, { ...target, durationMs: 250 });
+  const collecting = collectDiagnostics(api, { ...target, durationMs: 250 });
+  await new Promise((resolve) => setImmediate(resolve));
+  emit('Runtime.consoleAPICalled', log('shared console event', { timestamp: Date.now() }));
+  const sample = await collecting;
+  assert.deepEqual(sample.console.levels, { log: 1 });
+  assert.equal(logs.read(tabId, { kind: 'console', origin }).entries[0].text, 'shared console event');
+  assert.equal(calls.filter(([method]) => method === 'Runtime.enable').length, 1);
   assert.equal(calls.filter(([method]) => method === 'Network.enable').length, before);
   await logs.stop(tabId);
 });
@@ -542,9 +555,10 @@ test('detailed logging uses each child target session and removes its observers 
   emit('Target.attachedToTarget', { sessionId: 'ignored' });
   const query = { origin, kind: 'network', detail: true };
   await logs.read(tabId, query);
-  emit('Target.attachedToTarget', { sessionId: 'frame' });
-  emit('Target.attachedToTarget', { sessionId: 'nested' }, 'frame');
-  emit('Target.attachedToTarget', { sessionId: 'vanished' });
+  emit('Target.attachedToTarget', { sessionId: 'frame', targetInfo: { targetId: 'frame', type: 'iframe' } });
+  await new Promise((resolve) => setImmediate(resolve));
+  emit('Target.attachedToTarget', { sessionId: 'nested', targetInfo: { targetId: 'nested', type: 'worker' } }, 'frame');
+  emit('Target.attachedToTarget', { sessionId: 'vanished', targetInfo: { targetId: 'vanished', type: 'worker' } });
   await new Promise((resolve) => setImmediate(resolve));
   const emitRequest = (sessionId) => {
     const started = request('same-id', {
@@ -594,7 +608,7 @@ test('detailed logging can retry a failed browser attachment', async () => {
   await logs.stop(tabId);
 });
 
-test('log startup is shared until buffering is ready and cleanup respects an operation', async () => {
+test('stopping a shared log startup cancels both reads while an operation stays attached', async () => {
   const enabled = Promise.withResolvers();
   const pending = Promise.withResolvers();
   const { api, methods } = fakeChrome((method) => {
@@ -610,16 +624,21 @@ test('log startup is shared until buffering is ready and cleanup respects an ope
   const second = logs.start(target);
   assert.equal(logs.tracking(tabId), false);
   const operation = await acquireDebugger(api, { tabId, kind: 'operation' });
+  const rejected = Promise.all([
+    assert.rejects(first, /tracking stopped during startup/),
+    assert.rejects(second, /tracking stopped during startup/),
+  ]);
   const stopped = logs.stop(tabId);
   pending.resolve();
-  assert.deepEqual(await first, await second);
+  await rejected;
   await stopped;
   assert.deepEqual(methods(), [
     'attach',
-    'Runtime.disable',
     'Runtime.enable',
     'Network.enable',
     'Runtime.releaseObjectGroup',
+    'Runtime.disable',
+    'Network.disable',
   ]);
   await operation.close();
 });
@@ -639,7 +658,11 @@ test('failed worker responses have a target origin and a terminal body status', 
   await logs.start({ ...scope, getFrames: api.webNavigation.getAllFrames });
   const query = { kind: 'network', origin, detail: true };
   await logs.read(tabId, query);
-  emit('Target.attachedToTarget', { sessionId: 'worker', targetInfo: { url: origin + '/worker.js' } });
+  emit('Target.attachedToTarget', {
+    sessionId: 'worker',
+    targetInfo: { targetId: 'worker', type: 'worker', url: origin + '/worker.js' },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
   const started = request('failed', { documentURL: '', request: { url: origin + '/data', headers: {} } });
   emit('Network.requestWillBeSent', started, 'worker');
   emit('Network.responseReceived', { ...started, response: { headers: {} } }, 'worker');
@@ -686,4 +709,36 @@ test('a fresh start waits for cancelled attachment cleanup', async () => {
   assert.equal((await second).tracking, true);
   await logs.stop(tabId);
   assert.equal(methods().at(-1), 'detach');
+});
+
+test('a detailed network read reports partial child coverage but retains root requests', async () => {
+  const { api, emit } = fakeChrome((method) => {
+    if (method === 'Target.setAutoAttach') throw new Error('Invalid parameters');
+  });
+  const logs = createPageLog(api);
+  await logs.start({ ...scope, getFrames: api.webNavigation.getAllFrames });
+  const query = { origin, kind: 'network', detail: true };
+  assert.equal((await logs.read(tabId, query)).childTargetCoverage, 'partial');
+  emit('Network.requestWillBeSent', request('root', { request: { url: origin + '/root', headers: {} } }));
+  assert.equal(logs.read(tabId, query).entries[0].url, origin + '/root');
+  await logs.stop(tabId);
+});
+
+test('stopping a log during buffer upgrade cannot start a later child subscription', async () => {
+  const upgrading = Promise.withResolvers();
+  const pending = Promise.withResolvers();
+  const { api, methods } = fakeChrome((method) => {
+    if (method === 'Network.enable' && methods().filter((name) => name === method).length === 2) {
+      upgrading.resolve();
+      return pending.promise;
+    }
+  });
+  const logs = createPageLog(api);
+  await logs.start({ ...scope, getFrames: api.webNavigation.getAllFrames });
+  const rejected = assert.rejects(logs.read(tabId, { origin, kind: 'network', detail: true }), /tracking stopped/);
+  await upgrading.promise;
+  const stopping = logs.stop(tabId);
+  pending.resolve();
+  await Promise.all([rejected, stopping]);
+  assert.equal(methods().includes('Target.setAutoAttach'), false);
 });

@@ -71,6 +71,7 @@ function createBackgroundController(ports, options, services) {
     },
     {
       ...options,
+      validateCall: ports.capabilities.validateCall,
       onChange() {
         notify();
         void settleAndReport(() => services.tasks?.checkpoint(), 'Sidebar task storage failed.');

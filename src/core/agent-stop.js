@@ -1,0 +1,36 @@
+export function runningCounts({ tasks, workflows, visual }, agents = []) {
+  const counts = workflows.runningCounts?.() ?? { workflows: 0, recordings: 0 };
+  return {
+    tasks: tasks?.runningCount() ?? 0,
+    agents: agents.length,
+    workflows: counts.workflows,
+    recordings: counts.recordings + Number(Boolean(visual?.active())),
+  };
+}
+
+/**
+ * @typedef {object} StopOptions
+ * @property {string} [caller]
+ * @property {import('./reply-effect.js').AfterReply} [afterReply]
+ */
+
+/** @param {StopOptions} [options] */
+export function stopAgent(ports, owner, options = {}) {
+  const { caller, afterReply } = options;
+  const { native } = ports;
+  return { accepted: native.stopClient(owner, caller === undefined || caller === owner ? afterReply : undefined) };
+}
+
+/** @param {StopOptions & { panel?: string }} [options] */
+export async function stopAgents(ports, options = {}) {
+  const { panel, caller, afterReply } = options;
+  const { controller, workflows, visual, tasks, agentChat } = ports;
+  const agents = controller.stateFor(panel).agents ?? [];
+  const counts = runningCounts(ports, agents);
+  for (const { id } of agents) stopAgent(ports, id, { caller, afterReply });
+  agentChat?.stop();
+  tasks?.stop();
+  controller.stop();
+  await Promise.all([workflows.pause(), visual?.stopAll()]);
+  return counts;
+}

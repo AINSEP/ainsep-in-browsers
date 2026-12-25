@@ -636,6 +636,7 @@ test('finishing an older debugger watch keeps the current teardown reachable', a
   const detached = Promise.withResolvers();
   state.onCommand = (method) => {
     if (method !== 'Page.disable') return;
+    state.onCommand = undefined;
     disabling.resolve();
     return disabled.promise;
   };
@@ -657,4 +658,56 @@ test('finishing an older debugger watch keeps the current teardown reachable', a
   detached.resolve();
   await current;
   await operation.close();
+});
+
+test('a running watch outlives its RPC and stops with the page grant even if Page.disable fails', async () => {
+  const { tracker, calls, state } = fixture();
+  const call = new AbortController();
+  const page = new AbortController();
+  await tracker.watch({ ...scope, signal: call.signal, pageSignal: page.signal });
+  call.abort();
+  assert.equal(tracker.status(tabId).watching, true);
+  state.onCommand = (method) => {
+    if (method === 'Page.disable') throw new Error('Page closed');
+  };
+  page.abort();
+  await nextTurn();
+  assert.equal(tracker.status(tabId).watching, false);
+  assert.deepEqual(calls.at(-1), ['detach', { tabId }]);
+});
+
+test('aborting the RPC during watch startup closes the Page reservation', async () => {
+  const { tracker, state } = fixture();
+  const enabling = Promise.withResolvers();
+  const reply = Promise.withResolvers();
+  const call = new AbortController();
+  state.onCommand = (method) => {
+    if (method === 'Page.enable') {
+      enabling.resolve();
+      return reply.promise;
+    }
+  };
+  const start = tracker.watch({ ...scope, signal: call.signal });
+  await enabling.promise;
+  call.abort(new Error('Startup cancelled'));
+  reply.resolve();
+  await assert.rejects(start, /Startup cancelled/);
+  assert.equal(tracker.status(tabId).watching, false);
+});
+
+test('a page that never answers Page.disable cannot hold up the end of its watch', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { tracker, calls, state } = fixture();
+  const disabling = Promise.withResolvers();
+  await tracker.watch(scope);
+  state.onCommand = (method) => {
+    if (method !== 'Page.disable') return;
+    disabling.resolve();
+    return new Promise(() => {});
+  };
+  const stopped = tracker.stop(tabId);
+  await disabling.promise;
+  t.mock.timers.tick(500);
+  await stopped;
+  assert.deepEqual(calls.at(-1), ['detach', { tabId }]);
 });
