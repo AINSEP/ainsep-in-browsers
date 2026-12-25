@@ -43,6 +43,9 @@ for (const platform of ['chrome', 'firefox']) {
     assert.equal(count('browser_batch', { steps: [reads[0], actions[0], actions[1]] }), 3);
     assert.equal(count('browser_batch', { steps: [...reads, ...actions] }), reads.length + actions.length);
     assert.equal(count('browser_snapshot', { tabId }), 1);
+    const url = 'https://fixture.test';
+    assert.equal(count('browser_open', { url }), 1);
+    assert.equal(count('browser_open', { urls: [url, url, url], read: 'text' }), 3);
     const fields = Array.from({ length: 8 }, (_, index) => ({
       ref: `${snapshotId}:${index + 1}`,
       kind: 'text',

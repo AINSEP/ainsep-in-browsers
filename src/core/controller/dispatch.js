@@ -13,6 +13,7 @@ import { keyboardInput, mouseInput } from './input-tools.js';
 import { explainPageError } from './load-failures.js';
 import { exportPage, manageDialog, movePointer, pointAtPicture, pressNative, screenshot } from './native-tools.js';
 import { pageText, resize } from './page-tools.js';
+import { openPages, readOpenedPage } from './open-pages.js';
 import { listOpenTabs, takeOpenTab } from './open-tabs.js';
 import { popupAction } from './popups.js';
 import { extract, find, pageMetrics, readElement, snapshot, verify, waitForPage } from './reads.js';
@@ -142,7 +143,7 @@ async function dispatchCall(context, owner, { name, input, signal, checkpoint, u
     case 'browser_request_tab':
       return input.tabId ? takeOpenTab(context, owner, { input, signal }) : requestTab(context, owner);
     case 'browser_open':
-      return openAgentSite(context, owner, { input: /** @type {{url: string}} */ (input), signal });
+      return openAgentSites(context, owner, { input, signal });
     case 'browser_list_tabs':
       return input.all || input.query ? listOpenTabs(context, owner, input) : listTabs(context, owner);
     case 'browser_release_tab':
@@ -153,12 +154,23 @@ async function dispatchCall(context, owner, { name, input, signal, checkpoint, u
   return callOnTab(context, owner, { name, input, signal, checkpoint, upload });
 }
 
-async function openAgentSite(context, owner, request) {
-  const result = await openSite(context, owner, request);
-  if (result.shared) {
-    noteAgentStep(context, owner, { name: 'browser_open', input: { tabId: result.tabId, url: result.url } });
-  }
-  return result;
+function openAgentSites(context, owner, { input, signal }) {
+  if (!input.urls) return openAgentSite(context, owner, { input, signal });
+  // Each address is a call of its own, so pausing the task also holds back the pages that are left.
+  const open = (args) => call(context, owner, { name: 'browser_open', args, signal });
+  return openPages(context, { input, signal, open });
+}
+
+async function openAgentSite(context, owner, { input, signal }) {
+  const result = await openSite(context, owner, { input, signal });
+  if (!result.shared) return result;
+  const { tabId, url } = result;
+  noteAgentStep(context, owner, { name: 'browser_open', input: { tabId, url } });
+  if (!input.read) return result;
+  const { read: format, maxChars } = input;
+  const readText = () =>
+    callOnTab(context, owner, { name: 'browser_page_text', input: { tabId, format, maxChars }, signal });
+  return readOpenedPage(context, result, { signal, readText });
 }
 
 async function listTabs(context, owner) {
