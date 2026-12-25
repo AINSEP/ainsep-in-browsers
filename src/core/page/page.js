@@ -346,7 +346,7 @@ export function operateOnDocument(operation) {
       return () => el.options[el.selectedIndex] === choice;
     }
     for (const option of el.options) option.selected = chosen.has(option);
-    return () => Array.from(el.options).every((option) => option.selected === chosen.has(option));
+    return () => el.selectedOptions.length === chosen.size && Array.from(el.selectedOptions).every((option) => chosen.has(option));
   }
 
   function selectChoices(el) {

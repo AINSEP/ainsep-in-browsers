@@ -1366,3 +1366,20 @@ test('SVG links appear in snapshots, page trees and searches', (t) => {
   assert.equal(actionsFor(run, elements[0].ref)('click').dispatched, true);
   assert.equal(clicks, 1);
 });
+
+test('removing a requested option invalidates both selection and form fill', (t) => {
+  const { get, select, run, values } = regionPage(t);
+  const list = get('regions');
+  const removeSouth = (event) => event.target.querySelector('option[value="s"]').remove();
+  const south = list.querySelector('option[value="s"]');
+  list.addEventListener('change', removeSouth);
+  const selection = select('Regions', { labels: ['North', 'South'] });
+  assert.equal(selection.verified, false, 'selection must verify that South is still in the list');
+  assert.deepEqual(selection.selected, ['North']);
+  list.append(south);
+  assert.deepEqual(run('form-field', { label: 'Regions', value: ['North', 'South'] }), {
+    dispatched: true,
+    verified: false,
+  });
+  assert.deepEqual(values('regions'), ['n']);
+});
