@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { panel } from '../../../fixtures/firefox-panel.mjs';
-import { ownedTab, panelState, settle, savedKeys } from '../../../fixtures/panel-dom.mjs';
+import { ownedTab, panelState, savedKey, savedKeys, settle } from '../../../fixtures/panel-dom.mjs';
 import { maxAttachmentBytes } from '../../../../src/protocol/limits.js';
 
 test('panel startup requires a window in its options', async () => {
@@ -527,7 +527,7 @@ test('the sidebar can save, edit, run and delete shortcuts, and take over a tab'
     message.args?.action === 'run' ? { result: { prompt: prompt.prompt } } : ui.defaultReply(message);
   shortcutButton(0, 'Run prompt').click();
   await settle();
-  assert.equal(ui.node('prompt').value, prompt.prompt);
+  assert.deepEqual(ui.commands().at(-1), { type: 'start-chat', prompt: prompt.prompt, keyId: savedKey.id });
   assert.equal(ui.node('pane-chat').hidden, false);
   assert.equal(ui.node('notice').hidden, true, 'No provider setup notification is shown');
   shortcutButton(0, 'Delete').click();

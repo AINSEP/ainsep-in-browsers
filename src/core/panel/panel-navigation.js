@@ -83,7 +83,8 @@ function bindChatDestinations($, document, { show, clearChat }) {
   const closeModel = bindPopup($, document, 'model-picker');
   for (const id of ['chat-share', 'chat-share-requests']) $(id).addEventListener('click', () => closeShare(true));
   $('model-menu').addEventListener('click', ({ target }) => {
-    if (/** @type {Element} */ (target).closest('#model-keys, #choose-agent')) closeModel(true);
+    // The picker has already moved focus to the prompt, so closing must not pull it back to the trigger.
+    if (/** @type {Element} */ (target).closest('#model-keys, #choose-agent')) closeModel();
   });
   $('manage-model').addEventListener('click', () => show('keys'));
   $('clear').addEventListener('click', () => {

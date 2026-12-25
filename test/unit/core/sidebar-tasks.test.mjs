@@ -313,11 +313,11 @@ test('Stop during startup cancels the reserved task before dispatch and alarms d
 });
 
 test('Clear also settles a startup that fails before creating a run', async (t) => {
-  const { open, storage } = fixture(t);
+  const { open, modelKeys } = fixture(t);
   const { tasks } = open();
   await tasks.restore();
   const config = Promise.withResolvers();
-  storage.session.get = () => config.promise;
+  modelKeys.resolve.mock.mockImplementationOnce(() => config.promise);
   const started = tasks.start(input);
   const failed = assert.rejects(started, /Storage unavailable/);
   const cleared = tasks.clear(7);

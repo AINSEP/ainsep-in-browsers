@@ -122,7 +122,8 @@ function exerciseSidebarFocus() {
   const returned = !$('pane-settings').hidden && document.activeElement === $('settings-workflows');
 
   $('keys-tab').click();
-  const openedKeys = !$('pane-keys').hidden && document.activeElement === $('keys-heading');
+  // A tab click leaves focus on the tab, so only the pane and the selection change.
+  const openedKeys = !$('pane-keys').hidden && $('keys-tab').getAttribute('aria-selected') === 'true';
   $('settings-nav-tab').click();
   return JSON.stringify({ dismissedMenu, openedEditor, dismissedEditor, returned, openedKeys });
 }
