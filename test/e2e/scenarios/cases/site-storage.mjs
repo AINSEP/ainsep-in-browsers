@@ -80,6 +80,20 @@ async function isolateIframe({ mcp, fixture, waitFor }, { tabId, page }) {
   assert.equal((await local('delete', { frameId, key })).removed, true);
 }
 
+async function pagePastOversizedValue(mcp, { page, tabId }) {
+  await page.evaluate(`(() => {
+    // A page-created value can exceed the native message budget even though it fits in Web Storage.
+    localStorage.setItem('a-oversized', 'x'.repeat(300_000));
+    localStorage.setItem('b-visible', 'retained');
+  })()`);
+  const args = { tabId, area: 'local', action: 'list' };
+  const first = await mcp.call('browser_storage', args);
+  assert.equal(first.omittedEntries, 1);
+  assert.equal(first.cursor, '1');
+  const next = await mcp.call('browser_storage', { ...args, cursor: first.cursor });
+  assert.deepEqual(next.entries, [{ key: 'b-visible', value: 'retained' }]);
+}
+
 async function run(context) {
   const { mcp, openFixture, waitFor } = context;
   const tab = await openFixture();
@@ -105,6 +119,7 @@ async function run(context) {
   assert.equal((await session(second.tabId)).found, false);
   await local('clear');
   assert.deepEqual((await local('list')).entries, []);
+  await pagePastOversizedValue(mcp, tab);
   await isolateIframe(context, tab);
 }
 

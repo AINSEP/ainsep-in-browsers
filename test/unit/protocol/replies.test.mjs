@@ -73,3 +73,16 @@ test('page replies resume after delivered records and explicitly skip a single o
   assert.equal(fitted.omittedEntries, 1);
   assert.match(fitted.omission, /exceeded/);
 });
+
+test('storage inventories continue across transport trimming and end after a final oversized record', () => {
+  const huge = { name: 'x'.repeat(maxMessageBytes) };
+  const small = { name: 'kept' };
+  const result = { action: 'list', area: 'indexedDB', stores: [small, huge], offset: 6, cursor: '9' };
+  const trimmed = fitToolReply({ result }).result;
+  assert.deepEqual(trimmed.stores, [small]);
+  assert.equal(trimmed.cursor, '7');
+  const final = fitToolReply({ result: { action: 'search_bookmarks', entries: [huge], offset: 7 } }).result;
+  assert.equal(final.nextOffset, undefined);
+  assert.equal(final.omittedEntries, 1);
+  assert.deepEqual(fitToolReply({ result: { action: 'search_bookmarks', summary: huge } }), { error: replySizeError });
+});

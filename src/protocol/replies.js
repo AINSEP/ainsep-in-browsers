@@ -8,7 +8,8 @@ export function fitsMessage(message) {
 }
 
 function pageField(result) {
-  if (result?.action === 'search_history' || result?.action === 'search_bookmarks') return 'entries';
+  if (['search_history', 'search_bookmarks'].includes(result?.action) && Array.isArray(result.entries))
+    return 'entries';
   if (result?.action === 'list' && ['cookies', 'local', 'session', 'indexedDB'].includes(result.area)) {
     return ['entries', 'databases', 'stores'].find((key) => Array.isArray(result[key]));
   }

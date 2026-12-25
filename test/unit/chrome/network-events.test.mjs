@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createActivity, maxEntries } from '../../../src/core/activity-log.js';
-import { retainedRequests, trackRequest } from '../../../src/core/network-records.js';
+import { requestMetadata, retainedRequests, trackRequest } from '../../../src/core/network-records.js';
 import {
   addExtra,
   allowExtra,
@@ -71,6 +71,8 @@ test('network phase timing distinguishes a reused connection and retains a sanit
       requestTime: 10,
     },
   });
+  finishTiming(first, 10.02);
+  assert.equal(requestMetadata(first.entry).timing.receiveMs, undefined);
   finishTiming(first, 10.05);
   noteRedirect(first, { headers: { Location: '/destination?password=fixture-secret' } });
   const second = add(first);

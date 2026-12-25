@@ -885,6 +885,8 @@ test('only Chrome exposes logpoint actions and the matching adapter', () => {
   };
   assert.deepEqual(chrome.capabilities.validateCall('browser_console', input), input);
   assert.equal(typeof chrome.devtools.openLogpoints, 'function');
+  const description = chrome.capabilities.tools().find(({ name }) => name === 'browser_console').description;
+  assert.match(description, /page can imitate or suppress logpoint messages/i);
   assert.throws(() => firefox.capabilities.validateCall('browser_console', input));
   assert.equal(firefox.devtools.openLogpoints, undefined);
 });

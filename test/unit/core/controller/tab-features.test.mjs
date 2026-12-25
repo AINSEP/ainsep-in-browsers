@@ -149,3 +149,19 @@ test('a start on a new document waits for the old document watch to close', asyn
   assert.equal(await next, 7);
   assert.equal(create.mock.callCount(), 2);
 });
+
+test('feature lookup never returns a handle whose disposal started while awaiting the registry', async () => {
+  const grant = new AbortController();
+  const registry = createTabFeatures(grant.signal);
+  const retiring = Promise.withResolvers();
+  await registry.start('fixture', { create: async () => ({ value: 'live', dispose: () => retiring.promise }) });
+  const reading = registry.get('fixture');
+  await Promise.resolve();
+  const closed = registry.disposer('fixture')();
+  assert.equal(await reading, undefined);
+  assert.equal(await registry.get('fixture'), undefined);
+  retiring.resolve();
+  await closed;
+  grant.abort(new Error('Share ended'));
+  await assert.rejects(registry.get('fixture'), /Share ended/);
+});

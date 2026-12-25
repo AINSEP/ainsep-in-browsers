@@ -175,13 +175,48 @@ test('console subscriptions are scoped to the grant and can be removed by their 
   assert.equal(events.length, 1);
 });
 
-test('controller routes manage emulation, storage, traces and virtual devices using the live grant', async (t) => {
+test('worker console reads and subscriptions report association coverage and filter the same feed', async (t) => {
+  const ports = developerPorts();
+  const requests = [];
+  ports.devtools.startWorkerLog = async (target) => {
+    requests.push(target);
+    return { coverage: 'associated-workers' };
+  };
+  const { call } = await controllerFixture(t, ports, { reviewActions: false });
+  const read = await call('browser_console', { action: 'read', source: 'service_worker' });
+  assert.equal(read.coverage, 'associated-workers');
+  assert.equal(ports.observed.at(-1).source, 'service_worker');
+  const live = await call('browser_console', { action: 'subscribe', source: 'all' });
+  assert.equal(live.coverage, 'associated-workers');
+  ports.devtools.consoleFeed(tabId).append({ text: 'worker', level: 'info', source: 'service_worker' });
+  await call('browser_console', { action: 'unsubscribe', subscriptionId: live.subscriptionId });
+  assert.deepEqual(requests, [tabId, tabId]);
+});
+
+test('page metrics preserve their old reply and add explicit Vitals availability only when requested', async (t) => {
+  const browser = {
+    async runInPage(_tab, documentId, operation) {
+      assert.equal(documentId, 'root');
+      assert.equal(operation.kind, 'page-metrics');
+      return { readyState: 'complete' };
+    },
+  };
+  const performance = {
+    metrics: async () => ({ entries: [], supported: ['layout-shift'], initialCoverage: 'partial' }),
+  };
+  const { call } = await controllerFixture(t, { browser, performance });
+  const legacy = await call('browser_page_metrics', { vitals: false });
+  assert.deepEqual(legacy, { tabId, readyState: 'complete' });
+  const extra = await call('browser_page_metrics', { vitals: true });
+  assert.equal(extra.vitals.cls, 0);
+  assert.equal(extra.vitals.lcpMs, null);
+  assert.match(extra.vitals.reasons.inpMs, /does not expose/);
+  assert.equal(extra.untrustedPageContent, true);
+});
+
+test('the active grant can set, report and reset emulation sections', async (t) => {
   let emulated;
-  let devices;
-  let cleared = 0;
-  let closed = 0;
   const ports = {
-    ...developerPorts(),
     emulation: {
       current: () => emulated,
       async open() {
@@ -197,6 +232,21 @@ test('controller routes manage emulation, storage, traces and virtual devices us
         };
       },
     },
+  };
+  const { call } = await controllerFixture(t, ports);
+  const emulate = (action, fields) => call('browser_emulate', { ...fields, action });
+  assert.equal((await emulate('status')).active, false);
+  assert.equal((await emulate('set', { viewport: { width: 500, height: 500 } })).active, true);
+  assert.deepEqual((await emulate('status')).applied, ['viewport']);
+  await call('browser_emulate', { action: 'set', touch: { enabled: true } }, new AbortController().signal);
+  assert.equal((await emulate('reset', { reset: ['viewport'] })).active, false);
+  assert.equal((await emulate('reset')).active, false);
+  await emulate('set', { viewport: { width: 500, height: 500 } });
+  assert.equal((await emulate('reset')).active, false);
+});
+
+test('the storage controller checks the exact frame and preserves cookie IDs and privacy', async (t) => {
+  const ports = {
     siteStorage: async (scope, input) => ({
       documentId: scope.documentId,
       entries:
@@ -207,54 +257,8 @@ test('controller routes manage emulation, storage, traces and virtual devices us
               { key: 'data', value: { token: 'another-secret' } },
             ],
     }),
-    performance: {
-      async open() {
-        return async () => {
-          closed++;
-          return [];
-        };
-      },
-    },
-    engineTrace: async () => ({ stop: async ({ collect }) => collect && { traceEvents: [] } }),
-    authenticators: {
-      current: () => devices,
-      open: async () => {
-        const entries = new Set();
-        devices = {
-          create: async () => {
-            entries.add(id);
-            return { authenticatorId: id };
-          },
-          configure: async () => ({ automaticPresence: false }),
-          list: async () => [...entries],
-          remove: async (key) => entries.delete(key),
-          clear: async () => {
-            cleared += entries.size;
-            entries.clear();
-            return cleared;
-          },
-          empty: () => !entries.size,
-        };
-        return {
-          value: devices,
-          dispose: () => {
-            devices = undefined;
-          },
-        };
-      },
-    },
   };
-  const { call } = await controllerFixture(t, ports, { reviewActions: false });
-  const emulate = (action, fields) => call('browser_emulate', { ...fields, action });
-  assert.equal((await emulate('status')).active, false);
-  assert.equal((await emulate('set', { viewport: { width: 500, height: 500 } })).active, true);
-  assert.deepEqual((await emulate('status')).applied, ['viewport']);
-  await call('browser_emulate', { action: 'set', touch: { enabled: true } }, new AbortController().signal);
-  assert.equal((await emulate('reset', { reset: ['viewport'] })).active, false);
-  assert.equal((await emulate('reset')).active, false);
-  await emulate('set', { viewport: { width: 500, height: 500 } });
-  assert.equal((await emulate('reset')).active, false);
-
+  const { call } = await controllerFixture(t, ports);
   const storage = await call('browser_storage', { area: 'local', action: 'list', frameId: 3 });
   assert.equal(storage.documentId, 'child');
   assert.equal(storage.entries[0].hidden, true);
@@ -265,7 +269,23 @@ test('controller routes manage emulation, storage, traces and virtual devices us
     (await call('browser_storage', cookieArgs)).entries,
   );
   await assert.rejects(call('browser_storage', { ...cookieArgs, cursor: '00' }), /Invalid storage cursor/);
+});
 
+test('the active grant can start, save and discard Chrome traces', async (t) => {
+  let closed = 0;
+  const ports = {
+    ...developerPorts(),
+    performance: {
+      async open() {
+        return async () => {
+          closed++;
+          return [];
+        };
+      },
+    },
+    engineTrace: async () => ({ stop: async ({ collect }) => collect && { traceEvents: [] } }),
+  };
+  const { call } = await controllerFixture(t, ports);
   const diagnostics = (action, fields) => call('browser_diagnostics', { ...fields, action });
   await assert.rejects(diagnostics('traceStatus', { traceId: id }), /no longer active/);
   const { traceId, format } = await diagnostics('startTrace');
@@ -275,7 +295,42 @@ test('controller routes manage emulation, storage, traces and virtual devices us
   const next = await diagnostics('startTrace');
   assert.equal((await diagnostics('discardTrace', { traceId: next.traceId })).discarded, true);
   assert.equal(closed, 2);
+});
 
+function authenticatorPort() {
+  let devices;
+  return {
+    current: () => devices,
+    async open() {
+      const entries = new Set();
+      devices = {
+        create: async () => {
+          entries.add(id);
+          return { authenticatorId: id };
+        },
+        configure: async () => ({ automaticPresence: false }),
+        list: async () => [...entries],
+        remove: async (key) => entries.delete(key),
+        clear: async () => {
+          const count = entries.size;
+          entries.clear();
+          return count;
+        },
+        empty: () => !entries.size,
+      };
+      return {
+        value: devices,
+        dispose: () => {
+          devices = undefined;
+        },
+      };
+    },
+  };
+}
+
+test('the active grant manages virtual devices and releases the adapter after removing the last', async (t) => {
+  const authenticators = authenticatorPort();
+  const { call } = await controllerFixture(t, { authenticators });
   const auth = (action, fields) => call('browser_webauthn', { ...fields, action });
   assert.deepEqual((await auth('list')).authenticators, []);
   assert.equal((await auth('clear')).removed, 0);
@@ -288,10 +343,40 @@ test('controller routes manage emulation, storage, traces and virtual devices us
     false,
   );
   assert.equal((await auth('clear')).removed, 1);
-  assert.equal(devices, undefined);
+  assert.equal(authenticators.current(), undefined);
   await auth('create');
   assert.equal((await auth('remove', { authenticatorId: id })).removed, true);
-  assert.equal(devices, undefined);
+  assert.equal(authenticators.current(), undefined);
+});
+
+test('virtual authenticator handles are invisible to a replacement grant until the previous devices retire', async (t) => {
+  const retiring = Promise.withResolvers();
+  const authenticators = authenticatorPort();
+  const open = authenticators.open;
+  authenticators.open = async () => {
+    const handle = await open();
+    return {
+      value: handle.value,
+      dispose: async () => {
+        await retiring.promise;
+        handle.dispose();
+      },
+    };
+  };
+  const { call, controller } = await controllerFixture(t, { authenticators });
+  await call('browser_webauthn', { action: 'create' });
+  const next = 'replacement';
+  controller.connect(next, 'Replacement sidebar');
+  await controller.share({ owner: next, panel: next, tabId, origin, transfer: true });
+  const inspect = controller.call(next, 'browser_webauthn', { args: { tabId, action: 'list' } });
+  let resolved = false;
+  void inspect.then(() => {
+    resolved = true;
+  });
+  await setImmediate();
+  retiring.resolve();
+  assert.equal(resolved, false);
+  assert.deepEqual((await inspect).authenticators, []);
 });
 
 test('logpoint tools reuse the current tracker and close their grant feature after the last point', async (t) => {
@@ -446,7 +531,13 @@ test('IndexedDB primary, compound and index keys and JSON storage strings mask s
       if (area === 'local') return { value: '{"token":{"value":"string-secret"}}' };
       if (action === 'set') return { key: 'write-secret', keyPath: 'cardNumber', written: true };
       if (action === 'get') return { found: false };
-      return { entries: [read, { key: '4111111111111111', keyPath: null, value: 'visible' }] };
+      return {
+        entries: [
+          read,
+          { key: '4111111111111111', keyPath: null, value: 'visible' },
+          { key: [4111111111111111, 42], keyPath: null, value: 'numeric key' },
+        ],
+      };
     },
   };
   const { call } = await controllerFixture(t, ports);
@@ -456,6 +547,7 @@ test('IndexedDB primary, compound and index keys and JSON storage strings mask s
   assert.equal(entries[0].indexKey, '[redacted]');
   assert.equal(entries[0].value.password, '[redacted]');
   assert.equal(entries[1].key, '[redacted]');
+  assert.deepEqual(entries[2].key, ['[redacted]', 42]);
   assert.ok(!JSON.stringify(entries).includes('-secret'));
   assert.equal((await call('browser_storage', { ...target, action: 'set', json: '{}' })).key, '[redacted]');
   assert.equal((await call('browser_storage', { ...target, action: 'get', idbKey: '9' })).found, false);

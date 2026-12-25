@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { openChromeTrace } from '../../../src/chrome/performance-trace.js';
+import { createChromePorts } from '../../../src/chrome/ports.js';
 
 test('Chrome reads a trace in chunks and retains only attributable projected events', async () => {
   const calls = [];
@@ -33,7 +34,7 @@ test('Chrome reads a trace in chunks and retains only attributable projected eve
     },
   };
   const scope = { tabId: 7, signal: new AbortController().signal };
-  const trace = await openChromeTrace(api, scope);
+  const trace = await createChromePorts(api).engineTrace(scope);
   await assert.rejects(openChromeTrace(api, { ...scope, tabId: 8 }), ({ failure }) => failure.code === 'TRACE_BUSY');
   const result = await trace.stop({ collect: true });
   assert.equal(result.traceEvents.length, 1);
@@ -45,7 +46,7 @@ test('Chrome reads a trace in chunks and retains only attributable projected eve
   await next.stop({ collect: false });
 });
 
-function streamFixture({ completion, data, failStart }) {
+function streamFixture({ completion, data, failStart, read }) {
   const calls = [];
   const handlers = new Set();
   const debuggerApi = {
@@ -63,7 +64,7 @@ function streamFixture({ completion, data, failStart }) {
           handler(target, 'Page.frameNavigated', { frame: { id: 'next' } });
           handler(target, 'Tracing.tracingComplete', completion);
         }
-      if (method === 'IO.read') return { data, base64Encoded: true, eof: true };
+      if (method === 'IO.read') return read ? read() : { data, base64Encoded: true, eof: true };
     },
   };
   return { api: { debugger: debuggerApi }, calls };
@@ -96,4 +97,23 @@ test('an absent stream reports loss and a malformed stream still closes its brow
   await assert.rejects(openChromeTrace(busy.api, target), ({ failure }) => failure.code === 'TRACE_BUSY');
   const refused = streamFixture({ failStart: 'DevTools attachment changed' });
   await assert.rejects(openChromeTrace(refused.api, target), /attachment changed/);
+});
+
+test('a cancelled trace stop closes the stream even when Chrome does not answer its current read', async () => {
+  const reading = Promise.withResolvers();
+  const stalled = Promise.withResolvers();
+  const { api, calls } = streamFixture({
+    completion: { stream: 'handle' },
+    read() {
+      reading.resolve();
+      return stalled.promise;
+    },
+  });
+  const cancel = new AbortController();
+  const trace = await openChromeTrace(api, { tabId: 7, signal: cancel.signal });
+  const stopped = trace.stop({ collect: true, signal: cancel.signal });
+  await reading.promise;
+  cancel.abort(new Error('Grant ended'));
+  await assert.rejects(stopped, /Grant ended/);
+  assert.ok(calls.includes('IO.close'));
 });

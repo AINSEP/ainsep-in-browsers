@@ -156,3 +156,56 @@ test('Firefox keeps a container’s selected partition and expires exact cookies
   assert.equal((await storage(scope, { ...base, action: 'clear' })).removed, 2);
   assert.ok(requests.every(({ storeId, domain }) => storeId === 'firefox-container-1' && domain === '.fixture.test'));
 });
+
+test('cookies tolerate missing store and partition APIs, and cancelled writes leave storage intact', async () => {
+  let writes = 0;
+  const standard = { name: 'login', value: 'secret-cookie', path: '/', domain: 'fixture.test' };
+  const api = {
+    tabs: { get: async () => ({}) },
+    cookies: {
+      getAllCookieStores: async () => [{ tabIds: [8], id: 'other' }],
+      getAll: async (_options) => [standard],
+      set: async () => {
+        writes++;
+        return null;
+      },
+    },
+  };
+  const call = createSiteStorage(api);
+  const base = { area: 'cookies', offset: 0, limit: 1, allocateCookieId: (name) => name };
+  const receipt = await call(scope, { ...base, action: 'get', key: 'login' });
+  assert.equal(receipt.value, '[redacted]');
+  api.cookies.getPartitionKey = async () => ({});
+  assert.equal((await call(scope, { ...base, action: 'list' })).entries.length, 1);
+  assert.equal((await call(scope, { ...base, action: 'delete', key: 'absent' })).removed, false);
+  const cookie = { name: 'theme', value: 'light' };
+  const signal = AbortSignal.abort(new Error('Storage call cancelled'));
+  await assert.rejects(call(scope, { ...base, action: 'set', cookie, signal }), /cancelled/);
+  assert.equal(writes, 0);
+  assert.equal((await call(scope, { ...base, action: 'set', cookie })).written, false);
+});
+
+test('IndexedDB selection passes database key metadata from the exact document for a single record', async () => {
+  let entries = [{ key: 'value', value: { visible: true } }];
+  const calls = [];
+  const api = {
+    scripting: {
+      async executeScript({ target, func, args }) {
+        calls.push({ target, operation: args[0], handler: func.name });
+        return [{ documentId: 'doc', result: { entries, keyPath: 'privateKey' } }];
+      },
+    },
+  };
+  const storage = createSiteStorage(api);
+  const target = { area: 'indexedDB', database: 'fixture', store: 'rows' };
+  assert.equal((await storage(scope, { ...target, action: 'get', idbKey: '1' })).keyPath, 'privateKey');
+  assert.equal(calls[0].operation.limit, 1);
+  entries = [];
+  assert.deepEqual(await storage(scope, { ...target, action: 'get', idbKey: '2' }), { found: false });
+  await storage(scope, { ...target, action: 'list' });
+  await storage(scope, { ...target, action: 'list', store: undefined });
+  assert.deepEqual(
+    calls.map(({ handler }) => handler),
+    ['indexedDbRead', 'indexedDbRead', 'indexedDbRead', 'indexedDbInventory'],
+  );
+});

@@ -887,6 +887,40 @@ test('a child-frame route records its action and releases the interceptor when t
   await devtools.stopLog(tabId);
 });
 
+test('concurrent service-worker reads share the exact-document probe and one console observer', async () => {
+  const scriptUrl = origin + '/controlled.js';
+  const { api, emit } = fakeChrome();
+  const probes = [];
+  api.scripting = {
+    async executeScript({ target, func, args }) {
+      probes.push({ target, func: func.name, args });
+      return [{ documentId: 'doc', result: { scriptUrl } }];
+    },
+  };
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  await Promise.all([devtools.startWorkerLog(tabId), devtools.startWorkerLog(tabId)]);
+  assert.deepEqual(probes, [{ target: { tabId, documentIds: ['doc'] }, func: 'controlledWorker', args: [{ origin }] }]);
+  const sessionId = 'worker';
+  emit('Target.attachedToTarget', {
+    sessionId,
+    targetInfo: { type: 'service_worker', targetId: sessionId, url: scriptUrl },
+  });
+  await new Promise(setImmediate);
+  emit('Runtime.consoleAPICalled', log('worker event'), sessionId);
+  emit('Runtime.exceptionThrown', { timestamp: 1001, exceptionDetails: { text: 'worker error' } }, sessionId);
+  await new Promise(setImmediate);
+  const result = await devtools.readLog(tabId, { kind: 'console', source: 'service_worker', cursor: true, after: 0 });
+  assert.deepEqual(
+    result.entries.map(({ text, source }) => [text, source]),
+    [
+      ['worker event', 'service_worker'],
+      ['worker error', 'service_worker'],
+    ],
+  );
+  await devtools.stopLog(tabId);
+});
+
 test('stopping console tracking closes its lease even if the logpoint domain fails to disable', async () => {
   const { api, methods } = fakeChrome((method) => {
     if (method === 'Debugger.disable') throw new Error('cannot disable debugger');

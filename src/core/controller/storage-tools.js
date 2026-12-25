@@ -39,7 +39,10 @@ function project(result) {
 function maskDatabaseKey(key, path) {
   if (Array.isArray(key) && Array.isArray(path)) return key.map((part, index) => maskDatabaseKey(part, path[index]));
   const label = typeof path === 'string' ? path.replaceAll('.', ' ') : '';
-  return maskValue(label, key).value;
+  const { value } = maskValue(label, key);
+  if (Array.isArray(value)) return value.map((part) => maskDatabaseKey(part, undefined));
+  if (typeof value === 'number' && redactText(value) !== String(value)) return '[redacted]';
+  return value;
 }
 
 function maskDatabaseRecord({ keyPath, indexKeyPath, ...record }) {

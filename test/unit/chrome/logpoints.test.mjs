@@ -81,3 +81,43 @@ test('expressions that escape a compile context are rejected before any breakpoi
   assert.ok(calls.every(({ parameters }) => parameters.persistScript === false));
   await dispose();
 });
+
+test('logpoints remove exact resolved positions and recover when Chrome refuses to resume or disable', async () => {
+  let receive;
+  let recovered = 0;
+  let closed = 0;
+  let domainFails = false;
+  const lease = {
+    listen(handler) {
+      receive = handler;
+      return () => closed++;
+    },
+    acquireDomain: () => ({
+      ready: Promise.resolve(),
+      release: async () => {
+        if (domainFails) throw new Error('Debugger disable failed');
+      },
+    }),
+    recover: async () => {
+      recovered++;
+    },
+    async send(method) {
+      if (method === 'Debugger.resume') throw new Error('Resume failed');
+      return { breakpointId: 'vendor', locations: [{ scriptId: 'one', lineNumber: 1, columnNumber: 0 }] };
+    },
+  };
+  const signal = new AbortController().signal;
+  const { points, dispose } = await openLogpoints(lease, { signal, marker: 'id', newId: () => 'point' });
+  const point = await points.set({ url: 'https://fixture.test/script', line: 2, message: 'fixture' });
+  assert.equal(point.state, 'resolved');
+  assert.equal(await points.remove(point.logpointId), true);
+  assert.deepEqual(points.list(), []);
+  receive('Debugger.breakpointResolved', { breakpointId: 'vendor', location: point.locations[0] });
+  receive('Debugger.paused', {});
+  await new Promise(setImmediate);
+  assert.equal(recovered, 1);
+  domainFails = true;
+  await assert.rejects(dispose(), /disable failed/);
+  assert.equal(recovered, 2);
+  assert.equal(closed, 0, 'the pause listener remains until disable succeeds or the lease closes');
+});

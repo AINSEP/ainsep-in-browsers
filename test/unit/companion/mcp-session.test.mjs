@@ -602,5 +602,21 @@ test('MCP delivers validated console events only for its native owner and honors
   assert.equal(logs[0].data.text, 'expected');
   assert.equal(logs[0].data.browser, 'chrome');
   assert.equal(logs[1].data.gap, true);
+  assert.equal(logs[1].level, 'error');
   assert.ok(logs.every(({ data }) => data.untrustedPageContent));
+});
+
+test('MCP discards a malformed unsolicited event on its socket without dropping the pending tool reply', async (t) => {
+  const { request, received, socket } = await fixture(t);
+  const server = net.createServer((channel) => readMessages(channel, { onError: assert.fail, onMessage(message) {
+    if (message.type !== 'call') return;
+    channel.write(encodeMessage({ type: 'developer-event', tabId: 7, subscriptionId: 'invalid', sequence: 1 }));
+    channel.write(encodeMessage({ type: 'result', id: message.id, result: { tabs: [] } }));
+  } }));
+  await new Promise((ready) => server.listen(socket, ready));
+  t.after(() => new Promise((done) => server.close(done)));
+  await request(1, 'initialize');
+  const response = await request(2, 'tools/call', { name: 'browser_list_tabs', arguments: {} });
+  assert.deepEqual(response.result.structuredContent, { tabs: [] });
+  assert.equal(received.some(({ method }) => method === 'notifications/message'), false);
 });

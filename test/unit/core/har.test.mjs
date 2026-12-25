@@ -152,6 +152,12 @@ test('a committed document moves its navigation request and redirect chain to it
   const final = add('/next', true, redirect);
   const pending = await retainedRequests(state, { requestId: final.requestId });
   assert.equal(pending[0].page, undefined);
+  state.navigation({});
+  requestMetadata(prior).complete = true;
+  assert.equal(
+    (await retainedRequests(state, { requestId: prior.requestId }))[0].responseBody.unavailable,
+    'not captured',
+  );
   state.navigation({ url: origin + '/next' });
   const { log } = serializeHar(await retainedRequests(state, {}));
   const refs = new Map(log.entries.map(({ _requestId, pageref }) => [_requestId, pageref]));

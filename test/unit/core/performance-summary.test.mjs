@@ -41,3 +41,12 @@ test('Core Web Vitals group interaction durations and explain omitted metrics', 
   assert.equal(summary.longestTaskMs, 90);
   assert.equal(summary.requests, 1);
 });
+
+test('performance summaries count lost observations across documents and explain a missing supported LCP', () => {
+  const empty = { entries: [], supported: ['largest-contentful-paint'], droppedEntries: 2 };
+  const partial = { ...empty, droppedEntries: 3, initialCoverage: 'partial' };
+  assert.match(summarizeVitals(partial).reasons.lcpMs, /No paint candidate/);
+  const summary = summarizeTimeline([empty, partial]);
+  assert.equal(summary.droppedEntries, 5);
+  assert.equal(summary.coverage, 'partial');
+});

@@ -66,8 +66,9 @@ async function saveTrace(context, owner, { input, scope, data, signal }) {
 
 async function collectTrace(context, scope, { trace, signal }) {
   const { traceId, format, startedAt } = trace;
+  const active = signal ? AbortSignal.any([scope.signal, signal]) : scope.signal;
   try {
-    const [documents, engine] = await trace.finish({ collect: true, signal });
+    const [documents, engine] = await trace.finish({ collect: true, signal: active });
     return { traceId, format, durationMs: context.now() - startedAt, documents, engine };
   } finally {
     await scope.features.disposer('performance-trace')?.();

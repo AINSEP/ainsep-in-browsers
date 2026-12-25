@@ -28,7 +28,8 @@ async function readStream(send, handle, signal) {
   const parts = [];
   while (true) {
     signal?.throwIfAborted();
-    const { data, base64Encoded, eof } = await send('IO.read', { handle, size: streamChunkBytes });
+    const reading = send('IO.read', { handle, size: streamChunkBytes });
+    const { data, base64Encoded, eof } = await untilComplete(reading, signal);
     parts.push(
       base64Encoded
         ? decoder.decode(
@@ -44,11 +45,12 @@ async function readStream(send, handle, signal) {
 }
 
 function untilComplete(completion, signal) {
+  if (!signal) return completion;
   return new Promise((resolve, reject) => {
     const expire = () => reject(signal.reason);
-    if (signal.aborted) return expire();
-    signal.addEventListener('abort', expire, { once: true });
     void completion.then(resolve, reject).finally(() => signal.removeEventListener('abort', expire));
+    if (signal.aborted) expire();
+    else signal.addEventListener('abort', expire, { once: true });
   });
 }
 
@@ -67,9 +69,8 @@ function startSession(lease) {
   let finish;
   async function stop({ collect = false, signal = undefined } = {}) {
     const timeout = AbortSignal.timeout(stopTimeoutMs);
-    const active = signal ? AbortSignal.any([signal, timeout]) : timeout;
-    await untilComplete(lease.send('Tracing.end'), active);
-    const { stream, dataLossOccurred } = await untilComplete(ending.promise, active);
+    await untilComplete(lease.send('Tracing.end'), timeout);
+    const { stream, dataLossOccurred } = await untilComplete(ending.promise, timeout);
     if (!stream) return { ...project({}, frames), dataLossOccurred: true };
     try {
       if (collect)
@@ -79,7 +80,7 @@ function startSession(lease) {
         };
       return undefined;
     } finally {
-      await lease.send('IO.close', { handle: stream });
+      await untilComplete(lease.send('IO.close', { handle: stream }), AbortSignal.timeout(stopTimeoutMs));
     }
   }
   return {

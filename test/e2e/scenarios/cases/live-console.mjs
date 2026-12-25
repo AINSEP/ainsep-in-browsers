@@ -5,6 +5,15 @@ function subscriptionEntries(mcp, subscriptionId) {
   return mcp.notifications.filter(({ data }) => data.subscriptionId === subscriptionId).map(({ data }) => data);
 }
 
+async function readInOrder(mcp, { tabId, nextSequence, generation }) {
+  const args = { tabId, onlyErrors: true, pattern: 'live-console-fixture', limit: 1 };
+  const first = await mcp.call('browser_console', { ...args, after: nextSequence });
+  const next = await mcp.call('browser_console', { ...args, after: first.nextSequence });
+  assert.equal(first.generation, generation);
+  assert.equal(next.generation, generation);
+  return [...first.entries, ...next.entries].map(({ sequence }) => sequence);
+}
+
 async function run({ mcp, openMcp, openFixture, waitFor }) {
   const { tabId, page } = await openFixture();
   const peer = await openMcp();
@@ -22,9 +31,9 @@ async function run({ mcp, openMcp, openFixture, waitFor }) {
       assert.ok(subscriptionId);
     },
   );
-  const { subscriptionId, nextSequence } = subscribed;
+  const { subscriptionId } = subscribed;
   await page.evaluate(`(() => {
-    console.error('live-console-fixture first', { password: 'fake-console-password' });
+    console.error('live-console-fixture first', { password: { value: 'fake-console-password' } });
     console.error('live-console-fixture second');
     return true;
   })()`);
@@ -39,10 +48,8 @@ async function run({ mcp, openMcp, openFixture, waitFor }) {
   assert.ok(
     events.every(({ text, untrustedPageContent }) => !text.includes('fake-console-password') && untrustedPageContent),
   );
-  const read = await mcp.call('browser_console', { tabId, after: nextSequence, onlyErrors: true });
-  assert.equal(read.generation, subscribed.generation);
   assert.deepEqual(
-    read.entries.filter(({ text }) => text.includes('live-console-fixture')).map(({ sequence }) => sequence),
+    await readInOrder(mcp, { tabId, ...subscribed }),
     events.map(({ sequence }) => sequence),
   );
   assert.deepEqual(subscriptionEntries(peer, subscriptionId), []);

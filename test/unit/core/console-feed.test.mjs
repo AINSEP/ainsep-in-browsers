@@ -102,3 +102,29 @@ test('a dropped worker batch creates a cursor gap in sequence order', () => {
   assert.equal(events[1].gap, true);
   assert.deepEqual(feed.cursor().lastGap, { after: 1, sequence: 6 });
 });
+
+test('console cursor source filters include worker events only when requested and keep legacy logpoint metadata', () => {
+  const activity = createActivity(0);
+  const feed = createConsoleFeed(activity.console, () => 'generation');
+  const options = { origin: 'https://fixture.test', level: 'debug' };
+  feed.append({ ...options, text: 'page' });
+  feed.append({ ...options, text: 'worker', source: 'service_worker' });
+  feed.append({ ...options, text: 'logpoint', source: 'logpoint', logpointId: 'point' });
+  const legacy = readActivity(activity, { kind: 'console', origin: options.origin });
+  assert.deepEqual(
+    legacy.entries.map(({ source, text }) => [source, text]),
+    [
+      [undefined, 'page'],
+      ['logpoint', 'logpoint'],
+    ],
+  );
+  const read = (source) => readActivity(activity, { kind: 'console', cursor: true, after: 0, source });
+  assert.deepEqual(
+    read('service_worker').entries.map(({ sequence }) => sequence),
+    [2],
+  );
+  assert.deepEqual(
+    read('all').entries.map(({ sequence }) => sequence),
+    [1, 2, 3],
+  );
+});

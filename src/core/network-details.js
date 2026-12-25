@@ -94,8 +94,8 @@ function safeRelativeLocation(value) {
 
 // Use the page reader’s token and payment-number patterns for plain diagnostic text.
 const privateText = /\b(?:\d[ -]?){13,19}\b|\b(?:sk-[a-z0-9_-]{12,}|Bearer\s+[a-z0-9_.-]{12,})\b/gi;
-// Console objects and error messages often contain quoted or unquoted field names and nested JSON values.
-const namedText = /(["']?[\w-]+["']?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[[{]|[^\s,;}{\]]+)/gu;
+// Match quoted or unquoted field names and nested values. Start at a token boundary so long words are scanned once.
+const namedText = /(?<![\w-])(["']?[\w-]+["']?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[[{]|[^\s,;}{\]]+)/gu;
 
 function containerEnd(text, start) {
   let depth = 0;

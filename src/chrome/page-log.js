@@ -339,7 +339,7 @@ async function stopLog(state) {
       Promise.resolve().then(() => state.closeLogpoints?.()),
       Promise.resolve().then(() => releaseConsoleObjects(state.lease)),
       Promise.resolve().then(() => state.children?.release()),
-      Promise.resolve().then(() => state.workerLog?.close()),
+      Promise.resolve().then(() => closeWorkerLog(state)),
     ]);
     state.releasedConsole = true;
     await Promise.allSettled([
@@ -514,12 +514,25 @@ function workerReporter(state, notice) {
   state.feed.append(entry, copy && settleCopies(new Set([copy])));
 }
 
+function openAssociatedWorkers(api, state) {
+  const scope = { tabId: state.tabId, getFrames: state.getFrames, readWorker: state.readWorker };
+  return openWorkerLog(api, state, { scope, report: (entry) => workerReporter(state, entry) });
+}
+
 async function startWorkerLog(api, state) {
-  if (!state.workerLog) {
-    const scope = { tabId: state.tabId, getFrames: state.getFrames, readWorker: state.readWorker };
-    state.workerLog = await openWorkerLog(api, state, { scope, report: (entry) => workerReporter(state, entry) });
-  }
-  return state.workerLog.coverage();
+  const opening = (state.enablingWorker ??= openAssociatedWorkers(api, state).catch((error) => {
+    state.enablingWorker = undefined;
+    throw error;
+  }));
+  const worker = await opening;
+  if (state.stopping) throw new Error('Console tracking stopped before service worker observation started.');
+  state.workerLog = worker;
+  return worker.coverage();
+}
+
+async function closeWorkerLog(state) {
+  const worker = await state.enablingWorker;
+  await worker?.close();
 }
 
 function observeNavigation(state, event) {

@@ -134,14 +134,17 @@ async function findDocument({ browser, wait }, tabId, options) {
 
 async function completedDocument(browser, tabId, { origin, expectedPath = undefined, initialBlank = false }) {
   const tab = await browser.tab(tabId);
-  if (tab?.status !== 'complete') return;
-  // Firefox can briefly report the new tab's initial blank document as complete before the requested URL commits.
-  if (initialBlank && tab.url === 'about:blank') return;
+  if (!canReadWorkflowTab(tab, initialBlank)) return;
   const url = webUrl(tab.url);
   if (!url || url.origin !== origin) throw new Error('The tab is outside the saved site.');
   if (expectedPath !== undefined && url.pathname !== expectedPath) return;
   const documentId = matchingWorkflowFrame(await browser.frames(tabId), url.href);
   if (documentId) return { url, documentId };
+}
+
+function canReadWorkflowTab(tab, initialBlank) {
+  // Firefox can briefly report the new tab's initial blank document as complete before the requested URL commits.
+  return tab?.status === 'complete' && (!initialBlank || tab.url !== 'about:blank');
 }
 
 function matchingWorkflowFrame(frames, href) {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { maxLogReplyBytes } from '../../../src/core/activity-log.js';
-import { headerValue, redactBody, redactHeaders, redactUrl } from '../../../src/core/network-details.js';
+import { headerValue, redactBody, redactHeaders, redactText, redactUrl } from '../../../src/core/network-details.js';
 
 test('network headers redact credentials independently of header case', () => {
   const headers = {
@@ -62,4 +62,15 @@ test('URL and redirect header redaction retains query order, repeated keys and s
   assert.deepEqual(redactHeaders({ Location: '/next' }), { Location: '/next' });
   assert.deepEqual(redactHeaders({ Location: '//fixture.test/next' }), { Location: 'https://fixture.test/next' });
   assert.deepEqual(redactHeaders({ Binary: undefined }), { Binary: '' });
+});
+
+test('request-target masking preserves asterisk form and parses encoded query parameters', () => {
+  assert.equal(redactHeaders({ ':path': '*' })[':path'], '*');
+  assert.equal(redactHeaders({ ':path': '/items?TOKEN=fake&sort=1' })[':path'], '/items?TOKEN=%5Bredacted%5D&sort=1');
+});
+
+test('mixed diagnostic text masks quoted containers and incomplete credentials', () => {
+  const content = '{"password":{"value":"escaped \\" plus } secret"},"visible":"kept"} trailing';
+  assert.equal(redactText(content), '{"password":"[redacted]","visible":"kept"} trailing');
+  assert.equal(redactText('metadata token:[{"value":"secret"'), 'metadata token:"[redacted]"');
 });
