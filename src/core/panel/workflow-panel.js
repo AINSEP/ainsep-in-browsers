@@ -166,6 +166,8 @@ function bindReplayForm({ document, $, readForm, readView, button, resetForm, di
     const submit = button(t('runWorkflow'), undefined, { className: 'primary', icon: 'play' });
     submit.type = 'submit';
     const cancel = button(t('cancel'), resetForm);
+    setPanelText(submit, 'runWorkflow');
+    setPanelText(cancel, 'cancel');
     form.append(submit, cancel);
     form.onsubmit = async (event) => {
       event.preventDefault();

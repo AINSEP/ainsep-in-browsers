@@ -1,3 +1,5 @@
+import { sidebarLanguages } from '../src/core/sidebar-language.js';
+
 const sharedMoves = new Map([
   ['background.js', 'platform/background.js'],
   ['icons/128.png', 'core/icons/128.png'],
@@ -168,7 +170,7 @@ const sharedAdditions = [
   'core/controller/finish-task.js',
   'core/controller/generated-files.js',
   'webext/notifications.js',
-  'core/locales/en.json',
+  ...sidebarLanguages.map(({ tag }) => `core/locales/${tag}.json`),
   'core/sidebar-language.js',
   'core/sidebar-settings.js',
   'core/sidebar-check-copy.js',

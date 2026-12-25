@@ -929,12 +929,16 @@ try {
   client = undefined;
   await stopChrome(chrome);
   chrome = startChrome(web);
+  // A disconnect during shutdown can leave a 30-second reconnect alarm to restore.
+  // Allow Chrome's startup and scheduling time as well as the alarm's minimum delay.
   const afterRestart = await retry(async () => {
-    if (Number(await readFile(hostPidFile, 'utf8')) === preRestartHost) return;
+    if (Number(await readFile(hostPidFile, 'utf8')) === preRestartHost) {
+      throw new Error('The restarted browser has not launched a new native host.');
+    }
     const reply = await tool('browser_list_tabs');
     if (reply.isError) throw new Error(reply.content[0].text);
     return reply.structuredContent;
-  }, 'Chrome to restore the companion on browser startup', 240);
+  }, 'Chrome to restore the companion on browser startup', 480);
   assert.deepEqual(afterRestart.tabs, [], 'a full restart has no inherited tab grant');
   mcp.stdin.end();
   console.log('Chrome smoke passed: Agents, disabled Chat, settings, native reconnect, browser restart, agent-opened tabs, cross-site history, trusted gestures, scoped reads, diagnostics, exports, masked capture, recording, workflows, and Stop.');

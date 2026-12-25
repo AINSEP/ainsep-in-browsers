@@ -228,8 +228,9 @@
   "attachmentLimit": "Choose files totaling no more than {limit} MiB.",
   "attachmentReadFailed": "The file could not be read.",
   "outlineRow": "{role} · {label}",
-  "outlineDisabled": "{control} (disabled)",
-  "outlineManual": "{control} (manual)",
+  "outlineDisabled": "{role} · {label} (disabled)",
+  "outlineDisabledManual": "{role} · {label} (disabled) (manual)",
+  "outlineManual": "{role} · {label} (manual)",
   "outlineSkippedFrames": {
     "one": "{count} frame outside this snapshot.",
     "other": "{count} frames outside this snapshot."

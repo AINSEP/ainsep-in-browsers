@@ -46,6 +46,11 @@ export function matchesSnapshot(active, snapshot) {
   );
 }
 
+function outlineLabel({ disabled, manual }) {
+  if (disabled) return manual ? 'outlineDisabledManual' : 'outlineDisabled';
+  return manual ? 'outlineManual' : 'outlineRow';
+}
+
 function bindInspect({ $, document, send, readView, saveSnapshot, notice }) {
   const activeTab = () => readView()?.active;
   let inspecting = false;
@@ -63,15 +68,15 @@ function bindInspect({ $, document, send, readView, saveSnapshot, notice }) {
       $('elements').replaceChildren(
         ...rows.map(({ role, label, disabled, manual }) => {
           const item = document.createElement('li');
-          const row = t('outlineRow', { role, label });
-          const available = disabled ? t('outlineDisabled', { control: row }) : row;
-          item.textContent = manual ? t('outlineManual', { control: available }) : available;
+          const key = outlineLabel({ disabled, manual });
+          setPanelText(item, key, { role, label });
           return item;
         }),
       );
       if (!rows.length || skippedFrames) {
         const item = document.createElement('li');
-        item.textContent = rows.length ? t('outlineSkippedFrames', { count: skippedFrames }) : t('outlineEmpty');
+        const key = rows.length ? 'outlineSkippedFrames' : 'outlineEmpty';
+        setPanelText(item, key, { count: skippedFrames });
         $('elements').append(item);
       }
       saveSnapshot(active);

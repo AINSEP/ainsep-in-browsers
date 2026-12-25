@@ -307,6 +307,8 @@ test('renders snapshot rows, ignores stale replies, and shows empty and error st
   const rows = [
     { role: 'button', label: 'Search' },
     { role: 'textbox', label: 'Notes', disabled: true, manual: true },
+    { role: 'checkbox', label: 'Archive', disabled: true },
+    { role: 'textbox', label: 'Code', manual: true },
   ];
   const snapshot = { frames: [{ elements: rows }], skippedFrames: 0 };
   ui.env.respond = ({ type }) => (type === 'call' ? { result: snapshot } : ui.defaultReply({ type }));
@@ -314,7 +316,12 @@ test('renders snapshot rows, ignores stale replies, and shows empty and error st
   await settle();
   assert.deepEqual(
     [...ui.node('elements').children].map((row) => row.textContent),
-    ['button · Search', 'textbox · Notes (disabled) (manual)'],
+    [
+      'button · Search',
+      'textbox · Notes (disabled) (manual)',
+      'checkbox · Archive (disabled)',
+      'textbox · Code (manual)',
+    ],
     'Snapshot shows both plain and flagged rows',
   );
   assert.equal(ui.node('page-outline').open, true, 'An accepted snapshot opens the outline');

@@ -144,7 +144,10 @@ function button(label, handler, options = {}) {
   const { className, icon } = options;
   const element = document.createElement('button');
   element.type = 'button';
-  element.textContent = label;
+  const caption = document.createElement('span');
+  caption.dataset.copyPart = '';
+  caption.textContent = label;
+  element.append(caption);
   if (className) element.className = className;
   if (icon) prependIcon(element, icon);
   if (handler) element.addEventListener('click', handler);
