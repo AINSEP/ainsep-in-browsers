@@ -1061,6 +1061,20 @@ test('the mask scan reads the labels of a tree once instead of asking each eleme
   assert.equal(searches, 1);
 });
 
+test('boxes added by joining the last line count against the budget', (t) => {
+  const controls = Array.from({ length: 128 }, (_, index) => {
+    const input = new PageInput('password', {});
+    const x = (index % 16) * 3;
+    const y = Math.floor(index / 16) * 3;
+    input.getClientRects = () => [box(x, y, x + 1, y + 1)];
+    return input;
+  });
+  const halves = [inline('b', ['4111 1111 ']), inline('b', ['1111 1111'])];
+  halves[0].childNodes[0].rects = [box(50, 50, 60, 60)];
+  const { operate } = capturePage(t, [...controls, new PageElement('p', { children: halves })]);
+  assert.equal(operate('mask').error, 'Too many visible regions to mask reliably.');
+});
+
 test('full-page masking accepts exactly 50,000 layout boxes', (t) => {
   const element = new PageElement('span');
   const rect = box(10, 10, 11, 11);
