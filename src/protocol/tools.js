@@ -1,7 +1,7 @@
 import { parseKeyboardKeys } from './keyboard.js';
 import { BrowserToolError, toolFailures } from './errors.js';
 import { browserTargetNames, validateProfileAlias } from './targets.js';
-import { defaultInboxWaitMs, minNativeDragDistance } from './limits.js';
+import { defaultInboxWaitMs, maxHoldMs, minNativeDragDistance } from './limits.js';
 
 const tabId = { type: 'integer', minimum: 1 };
 const frameId = { type: 'integer', minimum: 0 };
@@ -28,6 +28,7 @@ const url = { type: 'string', minLength: 1 };
 const query = { type: 'string', minLength: 1 };
 // Keep a positive interval long enough for the browser to perform its first wait probe.
 const waitTime = { type: 'integer', minimum: 50 };
+const holdMs = { type: 'integer', minimum: 1, maximum: maxHoldMs };
 const choice = (...values) => ({ type: 'string', enum: values });
 const browserSelection = body({ browser: choice(...browserTargetNames), profile: { type: 'string' } }, ['browser']);
 const checkSelection = ({ profile }) => validateProfileAlias(profile);
@@ -132,8 +133,8 @@ export const tools = [
   },
   {
     name: 'browser_click',
-    description: 'Click one element by current ref or CSS selector. Set gesture to click, double, or right to use the native Chrome pointer. A download that starts promptly after the click is reported with its completed path and size, or with a downloadId for browser_wait when the outcome is uncertain. The receipt lists what changed on the page, with refs for new or changed controls, and says None when nothing did.',
-    inputSchema: body({ tabId, ref, selector, gesture: choice('click', 'double', 'right') }, ['tabId']),
+    description: 'Click one element by current ref or CSS selector. Set gesture to click, double, or right to use the native Chrome pointer. Set holdMs to press the control and keep the button down for that many milliseconds, for a control that asks for a long press. A download that starts promptly after the click is reported with its completed path and size, or with a downloadId for browser_wait when the outcome is uncertain. The receipt lists what changed on the page, with refs for new or changed controls, and says None when nothing did.',
+    inputSchema: body({ tabId, ref, selector, gesture: choice('click', 'double', 'right'), holdMs }, ['tabId']),
     annotations: annotations(false),
   },
   {
@@ -412,10 +413,10 @@ export const tools = [
   },
   {
     name: 'browser_mouse',
-    description: 'Click, double-click, right-click, hover, drag or wheel-scroll at viewport CSS coordinates in the shared Chrome tab. A drag needs end. A scroll needs direction and optional pixels.',
+    description: 'Click, double-click, right-click, hover, drag or wheel-scroll at viewport CSS coordinates in the shared Chrome tab. A drag needs end. A scroll needs direction and optional pixels. Set holdMs with a click to keep the button down for that many milliseconds.',
     inputSchema: body({ tabId, action: choice('click', 'double', 'right', 'hover', 'drag', 'scroll'), point: viewportPoint,
       // One scroll can move several viewports, like a long wheel gesture.
-      end: viewportPoint, direction: choice('up', 'down', 'left', 'right'), pixels: { type: 'integer', minimum: 1 } },
+      end: viewportPoint, direction: choice('up', 'down', 'left', 'right'), pixels: { type: 'integer', minimum: 1 }, holdMs },
     ['tabId', 'action', 'point']),
     annotations: annotations(false),
   },
@@ -532,6 +533,10 @@ function requireElementTarget({ ref, selector }) {
   if (Boolean(ref) === Boolean(selector)) throw new Error('Choose one element ref or CSS selector.');
 }
 
+function requireClickToHold({ holdMs }, gesture = 'click') {
+  if (holdMs && gesture !== 'click') throw new Error('Use holdMs only with a click.');
+}
+
 function validateSearchPattern(pattern) {
   try {
     // Compile with the flags the page search uses so an invalid expression fails before any read.
@@ -569,7 +574,10 @@ function checkCollection({ fields, scroll, timeoutMs }) {
 const toolChecks = {
   select_browser: checkSelection,
   switch_browser: checkSelection,
-  browser_click: requireElementTarget,
+  browser_click(input) {
+    requireElementTarget(input);
+    requireClickToHold(input, input.gesture);
+  },
   browser_type: requireElementTarget,
   browser_hover: requireElementTarget,
   browser_find(input) {
@@ -660,6 +668,7 @@ const toolChecks = {
     if (input.keys) parseKeyboardKeys(input.keys);
   },
   browser_mouse(input) {
+    requireClickToHold(input, input.action);
     if ((input.action === 'drag') !== Boolean(input.end)) throw new Error('Provide an end point only for a drag.');
     const scroll = input.action === 'scroll';
     if (scroll !== Boolean(input.direction) || (!scroll && Object.hasOwn(input, 'pixels'))) {

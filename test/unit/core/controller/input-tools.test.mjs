@@ -213,6 +213,16 @@ for (const [action, verb, gesture] of [
   });
 }
 
+test('a coordinate click can keep the button down', async (t) => {
+  const pointer = t.mock.fn(async () => ({ dispatched: true }));
+  const { call, approve } = await controllerFixture(t, { nativeInput: { pointer } });
+  const result = call('browser_mouse', { action: 'click', point, holdMs: 1500 });
+  assert.equal((await approve()).description, `Press and hold for 1500 ms at (120, 340) on ${origin}`);
+  assert.equal((await result).dispatched, true);
+  const [{ gesture, holdMs }] = pointer.mock.calls[0].arguments;
+  assert.deepEqual([gesture, holdMs], ['click', 1500]);
+});
+
 test('an approved drag resolves both coordinates', async (t) => {
   const pointer = t.mock.fn(async (args) => ({ from: await args.start(), to: await args.end() }));
   const { call, approve } = await controllerFixture(t, { nativeInput: { pointer } });

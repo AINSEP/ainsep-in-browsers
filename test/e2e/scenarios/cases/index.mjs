@@ -39,6 +39,7 @@ import { parity } from './parity.mjs';
 import { partlyCoveredControls } from './partly-covered-controls.mjs';
 import { pauseTask } from './pause-task.mjs';
 import { popupTargets } from './popup-targets.mjs';
+import { holdReleasedOnTimeout, pressAndHold } from './press-and-hold.mjs';
 import { recordClip } from './record-clip.mjs';
 import { repeatedRecords } from './repeated-records.mjs';
 import { scrollingLists } from './scrolling-lists.mjs';
@@ -100,4 +101,6 @@ export const scenarios = [
   pageWideText,
   blankFrames,
   pageMarkdown,
+  pressAndHold,
+  holdReleasedOnTimeout,
 ];

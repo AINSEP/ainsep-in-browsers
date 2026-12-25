@@ -224,6 +224,28 @@ test('coordinate mouse input takes an end only for a drag and a direction only f
   }
 });
 
+test('only a plain click can hold the button, and its release fits the call deadline', () => {
+  const point = { x: 1, y: 2 };
+  const click = { tabId, selector: '#hold' };
+  for (const [name, input] of [
+    ['browser_click', { ...click, holdMs: 1 }],
+    ['browser_click', { ...click, holdMs: 90_000, gesture: 'click' }],
+    ['browser_mouse', { tabId, action: 'click', point, holdMs: 500 }],
+  ]) {
+    assert.equal(validateCall(name, input), input);
+  }
+  for (const [name, input] of [
+    ['browser_click', { ...click, holdMs: 500, gesture: 'double' }],
+    ['browser_click', { ...click, holdMs: 500, gesture: 'right' }],
+    ['browser_mouse', { tabId, action: 'hover', point, holdMs: 500 }],
+  ]) {
+    assert.throws(() => validateCall(name, input), { message: 'Use holdMs only with a click.' });
+  }
+  for (const holdMs of [0, 90_001]) {
+    assert.throws(() => validateCall('browser_click', { ...click, holdMs }), /holdMs/);
+  }
+});
+
 test('coordinate mouse input accepts large coordinates and enforces the minimum drag distance', () => {
   const click = { tabId, action: 'click', point: { x: 40_000, y: 40_000 } };
   const drag = { ...click, action: 'drag', end: { x: 39_994, y: 39_992 } };

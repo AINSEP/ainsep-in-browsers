@@ -47,6 +47,46 @@ test('a click moves the pointer, presses the button, focuses the control and rep
   );
 });
 
+test('a press keeps the button down until its release clicks the control', (t) => {
+  const { get, run, take, state, document } = page(t, '<button id="go"><b id="label">Go</b></button>');
+  state.hit = () => get('go');
+  const pressed = run({ kind: 'pointer', action: 'press', point });
+  assert.deepEqual(pressed, { target: { tag: 'button', label: 'Go' }, emulated: [] });
+  assert.deepEqual(take().slice(-3), ['mousemove:go', 'pointerdown:go', 'mousedown:go']);
+  assert.equal(document.activeElement, get('go'));
+  assert.deepEqual(run({ kind: 'pointer', action: 'release' }), { canceled: false, emulated: [] });
+  assert.deepEqual(take(), ['pointerup:go', 'mouseup:go', 'click:go']);
+  assert.deepEqual(run({ kind: 'pointer', action: 'release' }), { error: 'No button is held down in this page.' });
+});
+
+test('a release follows what is under the pointer after the page changed during the hold', (t) => {
+  const { get, run, take, state } = page(
+    t,
+    '<button id="go"><b id="label">Go</b><i id="done"></i></button><button id="off" disabled>Off</button>',
+  );
+  const hold = (pressed, over, change = () => {}) => {
+    state.hit = () => pressed;
+    run({ kind: 'pointer', action: 'press', point });
+    change();
+    take();
+    state.hit = () => over;
+    return run({ kind: 'pointer', action: 'release' }).canceled;
+  };
+  assert.equal(hold(get('label'), get('done')), false);
+  assert.deepEqual(take(), ['pointerup:done', 'mouseup:done', 'click:go'], 'click the control that holds both');
+  assert.equal(hold(get('off'), get('off')), true);
+  assert.deepEqual(take(), ['pointerup:off', 'mouseup:off'], 'a disabled control is not clicked');
+  const go = get('go');
+  const off = get('off');
+  assert.equal(
+    hold(go, off, () => go.remove()),
+    true,
+  );
+  assert.deepEqual(take(), ['pointerup:off', 'mouseup:off'], 'a control that is gone is not clicked');
+  assert.equal(hold(off, null), true);
+  assert.deepEqual(take(), ['pointerup:off', 'mouseup:off'], 'fall back to the pressed control');
+});
+
 test('hover leaves the previous target, right-click opens the context menu and blurs focus elsewhere', (t) => {
   const { get, run, take, state, document } = page(t, '<button id="go">Go</button><p id="text">Some   text</p>');
   state.hit = () => get('go');

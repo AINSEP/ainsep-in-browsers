@@ -4,6 +4,7 @@ import { chooserFrames, fillClickedChooser, quietly, watchFileChooser } from './
 import { hiddenPageInput } from './hidden-page.js';
 import { dialogBeforeInput, inputGuard, raceNativeInput, validPoint } from './input-common.js';
 import { insertText, pressKeys, typeText } from './keyboard-input.js';
+import { keepPressed, pageLeftWhileHeld } from '../webext/held-press.js';
 import { wheel } from './wheel-input.js';
 
 const motionSteps = 8;
@@ -123,6 +124,12 @@ function bindPointResolver(guard) {
   };
 }
 
+// Only the caller's own cancellation skips the receipt; a navigation abort after a press still reports it.
+function pressFailure(error, cancelSignal, receipt = 'Chrome may have received a button press.') {
+  if (cancelSignal?.aborted) return error;
+  return new Error(`${receipt} ${error.message} Inspect the page before retrying.`, { cause: error });
+}
+
 async function clickPointer({ gesture, mouse, resolvePoint, start, cancelSignal }) {
   const { button, buttons, count, name } = {
     click: { button: 'left', buttons: 1, count: 1, name: 'click' },
@@ -145,21 +152,35 @@ async function clickPointer({ gesture, mouse, resolvePoint, start, cancelSignal 
       completed++;
     }
   } catch (error) {
-    // Only the caller's own cancellation skips the receipt; a navigation abort after a press still reports it.
-    if (!started || cancelSignal?.aborted) throw error;
-    const receipt = completed ? 'Chrome received the first click.' : 'Chrome may have received a button press.';
-    throw new Error(`${receipt} ${error.message} Inspect the page before retrying.`, { cause: error });
+    if (!started) throw error;
+    throw pressFailure(error, cancelSignal, completed ? 'Chrome received the first click.' : undefined);
   }
   return { dispatched: true, observed: `Chrome received the approved ${name}. Check the page for its resulting state.` };
 }
 
-async function dragPointer({ mouse, resolvePoint, start, end, guard, signal, checkMotion, drag }) {
+async function holdPointer({ holdMs, mouse, resolvePoint, start, signal, cancelSignal, press }) {
+  const point = await resolvePoint(start);
+  // The cleanup releases a button that is still recorded here, so record it before Chrome can receive the press.
+  press.heldAt = { x: point.x, y: point.y };
+  try {
+    await mouse('mousePressed', point, { button: 'left', buttons: 1, clickCount: 1, approved: true });
+    if (!(await keepPressed(holdMs, { signal, cancelSignal }))) return pageLeftWhileHeld;
+    // A control can move or disappear once the hold completes, so release where the press was.
+    await mouse('mouseReleased', point, { button: 'left', clickCount: 1 });
+  } catch (error) {
+    throw pressFailure(error, cancelSignal);
+  }
+  press.heldAt = undefined;
+  return { dispatched: true, observed: `Chrome held the button down for ${holdMs} ms and released it. Check the page for its resulting state.` };
+}
+
+async function dragPointer({ mouse, resolvePoint, start, end, guard, signal, checkMotion, press }) {
   const from = await resolvePoint(start);
   const to = await resolvePoint(end);
   if (distance(from, to) < minNativeDragDistance) throw new Error('Choose a drag source and destination at different positions.');
   await guard();
 
-  drag.pressed = true;
+  press.dragging = true;
   await mouse('mousePressed', from, { button: 'left', buttons: 1, clickCount: 1, approved: true });
   for (let step = 1; step < motionSteps; step++) {
     await guard();
@@ -177,7 +198,7 @@ async function dragPointer({ mouse, resolvePoint, start, end, guard, signal, che
   if (distance(arrival, final) > maxTargetMovement) throw new Error('The destination moved during the drag.');
   await guard();
   await mouse('mouseReleased', final, { button: 'left', clickCount: 1 });
-  drag.pressed = false;
+  press.dragging = false;
   return { dispatched: true, observed: 'Chrome received the drag and release. Check the page for its resulting state.' };
 }
 
@@ -193,12 +214,13 @@ async function dragPointer({ mouse, resolvePoint, start, end, guard, signal, che
  * @property {AbortSignal} [cancelSignal]
  * @property {() => Promise<void>} guard
  * @property {() => void | Promise<void>} [checkMotion]
- * @property {{pressed: boolean}} drag
+ * @property {number} [holdMs] How long a click keeps the button down.
+ * @property {{dragging?: boolean, heldAt?: Point}} press What the cleanup has to end if the input stops early.
  */
 
 async function dispatchPointer(
   send, sendApproved,
-  /** @type {PointerDispatchOptions} */ { resolvePoint, start, end, gesture, signal, cancelSignal, guard, checkMotion, drag },
+  /** @type {PointerDispatchOptions} */ { resolvePoint, start, end, gesture, holdMs, signal, cancelSignal, guard, checkMotion, press },
 ) {
   function mouse(type, point, { button = 'none', buttons = 0, clickCount = 0, approved = false }) {
     const dispatch = approved ? sendApproved : send;
@@ -210,12 +232,13 @@ async function dispatchPointer(
   if (end) await resolvePoint(end);
   const initial = await resolvePoint(start);
   await mouse('mouseMoved', initial, { approved: !gesture && !end });
+  if (holdMs) return holdPointer({ holdMs, mouse, resolvePoint, start, signal, cancelSignal, press });
   if (gesture) return clickPointer({ gesture, mouse, resolvePoint, start, cancelSignal });
   if (!end) {
     await guard();
     return { dispatched: true, observed: 'Chrome received a hover at the approved target.' };
   }
-  return dragPointer({ mouse, resolvePoint, start, end, guard, signal, checkMotion, drag });
+  return dragPointer({ mouse, resolvePoint, start, end, guard, signal, checkMotion, press });
 }
 
 async function captureWithDialog(dialogOpening, capture) {
@@ -265,17 +288,24 @@ async function movePointer(session, /** @type {PointerMoveOptions} */ { approve,
   }
 }
 
-async function pointer(api, { tabId, signal, cancelSignal = signal, check, start, end, gesture, approve, checkMotion, dialogOpening }) {
+function releaseHeld(/** @type {PointerDispatchOptions['press']} */ { heldAt }, { send }) {
+  if (!heldAt) return;
+  return send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...heldAt, button: 'left', buttons: 0, clickCount: 1 });
+}
+
+async function pointer(api, { tabId, signal, cancelSignal = signal, check, start, end, gesture, holdMs, approve, checkMotion, dialogOpening }) {
   if (gesture !== undefined && (end || !['click', 'double', 'right'].includes(gesture))) {
     throw new Error('Choose a supported click gesture without a drag destination.');
   }
 
   const guard = inputGuard(signal, check);
-  const drag = { pressed: false };
+  /** @type {PointerDispatchOptions['press']} */
+  const press = {};
   const hiddenPage = hiddenPageInput(api, tabId);
   function cleanup(lease) {
     // A stale target or cancelled session must end an active drag without sending a drop.
-    return Promise.all([drag.pressed && lease.send('Input.cancelDragging'), hiddenPage.restore(lease)]);
+    const ended = press.dragging && lease.send('Input.cancelDragging');
+    return Promise.all([ended, releaseHeld(press, lease), hiddenPage.restore(lease)]);
   }
 
   await guard();
@@ -286,7 +316,7 @@ async function pointer(api, { tabId, signal, cancelSignal = signal, check, start
       session.check();
     };
     const resolvePoint = bindPointResolver(guarded);
-    return movePointer(session, { approve, resolvePoint, start, end, gesture, signal, cancelSignal, guard: guarded, checkMotion, drag, dialogOpening, hiddenPage });
+    return movePointer(session, { approve, resolvePoint, start, end, gesture, holdMs, signal, cancelSignal, guard: guarded, checkMotion, press, dialogOpening, hiddenPage });
   });
 }
 
@@ -307,7 +337,7 @@ async function upload(api, { tabId, signal, check, start, setFiles, dialogOpenin
       const frames = await chooserFrames(session, { embedded, origin });
       await session.send('Page.setInterceptFileChooserDialog', { enabled: true });
       const receipt = await movePointer(session, {
-        resolvePoint, start, gesture: 'click', signal, dialogOpening, guard: guarded, drag: { pressed: false }, hiddenPage,
+        resolvePoint, start, gesture: 'click', signal, dialogOpening, guard: guarded, press: {}, hiddenPage,
       });
       if (receipt.requiresDialog) return receipt;
       return await fillClickedChooser(session, chooser, { frames, embedded, setFiles });

@@ -109,12 +109,17 @@ export function syntheticInput(operation) {
     else if (document.activeElement !== document.body) /** @type {HTMLElement} */ (document.activeElement)?.blur();
   }
 
-  function pressButton(target, point, { button, detail }) {
+  function pressDown(target, point, { button, detail }) {
     const buttons = button === 2 ? 2 : 1;
     const init = mouseInit(point, { button, detail });
     if (firePointer(target, 'pointerdown', { ...init, buttons }) && fire(target, 'mousedown', { ...init, buttons })) {
       focusFrom(target);
     }
+  }
+
+  function pressButton(target, point, { button, detail }) {
+    pressDown(target, point, { button, detail });
+    const init = mouseInit(point, { button, detail });
     firePointer(target, 'pointerup', init);
     fire(target, 'mouseup', init);
     if (button === 0 && target.closest(':disabled')) return false;
@@ -123,6 +128,7 @@ export function syntheticInput(operation) {
 
   function click(target, point, gesture) {
     moveTo(target, point);
+    if (gesture === 'press') return hold(target, point);
     if (gesture === 'right') return { canceled: !pressButton(target, point, { button: 2, detail: 1 }) };
     let allowed = pressButton(target, point, { button: 0, detail: 1 });
     if (gesture === 'double') {
@@ -130,6 +136,27 @@ export function syntheticInput(operation) {
       allowed = fire(target, 'dblclick', mouseInit(point, { detail: 2 })) && allowed;
     }
     return { canceled: !allowed };
+  }
+
+  function hold(target, point) {
+    pressDown(target, point, { button: 0, detail: 1 });
+    globalThis.__ainsepSyntheticPress = { target, point };
+    return {};
+  }
+
+  // The page can change during a hold. Like a browser, let go over what is there now and click only an element that
+  // holds both the pressed control and this one.
+  function release() {
+    const held = globalThis.__ainsepSyntheticPress;
+    if (!held) return { error: 'No button is held down in this page.' };
+    delete globalThis.__ainsepSyntheticPress;
+    const over = deepElementAt(held.point) ?? held.target;
+    const init = mouseInit(held.point, { detail: 1 });
+    firePointer(over, 'pointerup', init);
+    fire(over, 'mouseup', init);
+    let shared = held.target;
+    while (shared && !shared.contains(over)) shared = shared.parentElement;
+    return { canceled: !shared || Boolean(shared.closest(':disabled')) || !fire(shared, 'click', init) };
   }
 
   function path(from, to) {
@@ -461,7 +488,8 @@ export function syntheticInput(operation) {
     return { target: describe(focused), inserted: insert(focused, operation.text) };
   }
 
-  const run = { pointer: () => pointer(operation.point), keys, text }[operation.kind];
+  const pointerInput = () => (operation.action === 'release' ? release() : pointer(operation.point));
+  const run = { pointer: pointerInput, keys, text }[operation.kind];
   if (!run) return { error: 'Unsupported synthetic input.' };
   const result = run();
   return result.frame || result.error ? result : { ...result, emulated: [...emulated] };
