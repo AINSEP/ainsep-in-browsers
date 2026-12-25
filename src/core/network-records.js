@@ -68,8 +68,17 @@ function omissions({ timing, requestHeaders, responseHeaders, requestBody, respo
   return missing;
 }
 
+function bodyDetails(details, complete) {
+  return {
+    requestBody: details?.requestBody ?? unavailableBody('not captured'),
+    responseBody: details?.responseBody ?? unavailableBody(complete ? 'not captured' : 'pending'),
+  };
+}
+
 function publicRecord(entry) {
-  const { origin: _origin, details, ...publicEntry } = entry;
+  const publicEntry = { ...entry };
+  delete publicEntry.origin;
+  delete publicEntry.details;
   const meta = requestMetadata(entry);
   const complete = Boolean(meta.complete);
   const record = {
@@ -77,12 +86,11 @@ function publicRecord(entry) {
     url: meta.url,
     requestHeaders: meta.requestHeaders ?? null,
     responseHeaders: meta.responseHeaders ?? null,
-    requestBody: details?.requestBody ?? unavailableBody('not captured'),
-    responseBody: details?.responseBody ?? unavailableBody(complete ? 'not captured' : 'pending'),
+    ...bodyDetails(entry.details, complete),
     timing: recordTiming(meta.timing),
     redirectUrl: meta.redirectUrl ?? headerValue(meta.responseHeaders, 'location') ?? '',
-    ...(meta.httpVersion && { httpVersion: meta.httpVersion }),
-    ...(meta.transferBytes !== undefined && { transferBytes: meta.transferBytes }),
+    httpVersion: meta.httpVersion,
+    transferBytes: meta.transferBytes,
     complete,
     redacted: true,
   };

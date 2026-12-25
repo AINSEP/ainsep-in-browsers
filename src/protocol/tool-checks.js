@@ -108,6 +108,10 @@ const networkActions = {
   list: { optional: ['urlPattern', 'limit', 'clear', 'detail'] },
   get: { required: ['requestId'], optional: ['output', 'saveAs'] },
   har: { optional: ['urlPattern', 'output', 'saveAs'] },
+  route: { required: ['route'] },
+  routes: {},
+  unroute: { required: ['routeId'] },
+  clearRoutes: {},
 };
 
 const shortcutActions = {
@@ -117,6 +121,31 @@ const shortcutActions = {
   delete: { required: ['shortcutId'] },
   run: { required: ['shortcutId'], optional: ['tabId', 'values'] },
 };
+
+function checkRoute({ action, response }) {
+  if (action === 'block' && !response) return;
+  if (action === 'block' || !response) throw new Error('Block takes no response. Other rules require a response.');
+  const { body, base64Body, fileId, status, statusText, headers = [] } = response;
+  const sources = [body, base64Body, fileId].filter((source) => source !== undefined).length;
+  if (sources > 1 || (action === 'replaceBody' && sources !== 1)) throw new Error('Provide one response body source.');
+  if (action === 'replaceBody' && (status !== undefined || statusText !== undefined))
+    throw new Error('Response replacement preserves the HTTP status.');
+  if (containsControl(statusText ?? '') || headers.some(invalidHeader))
+    throw new Error('Invalid HTTP status text or header.');
+}
+
+function containsControl(value) {
+  // Header values permit horizontal tabs, while other ASCII control bytes split or invalidate fields.
+  return Array.from(value).some((character) => {
+    const code = character.charCodeAt(0);
+    return (code < 32 && code !== 9) || code === 127;
+  });
+}
+
+function invalidHeader({ name, value }) {
+  // HTTP field names allow the ASCII token alphabet and cannot contain whitespace or separators.
+  return !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) || containsControl(value);
+}
 
 export const toolChecks = {
   browser_request_tab(input) {
@@ -243,11 +272,15 @@ export const toolChecks = {
       throw new Error('Stop or export with only the recording ID.');
     }
   },
-  browser_network({ tabId: _tabId, action = 'list', ...fields }) {
-    checkActionFields({ action, ...fields }, networkActions);
+  browser_network(input) {
+    const { action = 'list' } = input;
+    const fields = { ...input };
+    delete fields.tabId;
+    checkActionFields({ ...fields, action }, networkActions);
     if (action === 'har' && fields.output === 'inline') {
       throw new BrowserToolError('HAR requires artifact or file output.', toolFailures.invalidCombination);
     }
+    if (action === 'route') checkRoute(fields.route);
   },
   browser_shortcuts(input) {
     checkActionFields(input, shortcutActions);

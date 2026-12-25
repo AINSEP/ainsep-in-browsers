@@ -829,14 +829,25 @@ function serveSlowDownload(response, download) {
   void download.promise.then(() => response.end(downloadContent.slice(-1)));
 }
 
+function serveNetworkFixture({ request, response }, routes) {
+  const path = request.url?.split('?')[0];
+  if (path === '/network-details') return (serveNetworkDetails(request, response), true);
+  if (path === '/network-har') return (serveNetworkHar(request, response), true);
+  if (path === '/network-route-counter') return (response.end(String(routes.requests)), true);
+  if (path !== '/network-route') return false;
+  routes.requests++;
+  response.writeHead(202, { 'Content-Type': 'text/plain' }).end('upstream');
+  return true;
+}
+
 export async function startFixture(runtime) {
   runtime.signal.throwIfAborted();
   const model = { handle: undefined };
   const documents = new Map(); // Paths and the bytes of PDF files that a scenario adds.
   const download = Promise.withResolvers();
+  const routes = { requests: 0 };
   const server = createServer((request, response) => {
-    if (request.url?.split('?')[0] === '/network-details') return serveNetworkDetails(request, response);
-    if (request.url?.split('?')[0] === '/network-har') return serveNetworkHar(request, response);
+    if (serveNetworkFixture({ request, response }, routes)) return;
     if (serveDownload(request, response, download)) return;
     if (request.url === '/mock-model' && model.handle) return model.handle(request, response);
     if (serveTimedRoute(request, response)) return;

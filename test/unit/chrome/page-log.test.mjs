@@ -301,7 +301,12 @@ test('network tracking records request metadata, redirects and failures for page
   assert.equal(new Set(entries.map(({ requestId }) => requestId)).size, entries.length);
   assert.equal(entries[2].redirectFrom, entries[1].requestId);
   assert.deepEqual(
-    entries.map(({ requestId, redirectFrom, ...entry }) => entry),
+    entries.map((entry) => {
+      const metadata = { ...entry };
+      delete metadata.requestId;
+      delete metadata.redirectFrom;
+      return metadata;
+    }),
     [
       {
         url: `${origin}/fetch`,
@@ -747,4 +752,26 @@ test('stopping a log during buffer upgrade cannot start a later child subscripti
   pending.resolve();
   await Promise.all([rejected, stopping]);
   assert.equal(methods().includes('Target.setAutoAttach'), false);
+});
+
+test('Chrome request interception makes a decision while the activity tracker remains live', async () => {
+  const { api, emit, methods } = fakeChrome((method) => {
+    if (method === 'Fetch.fulfillRequest') throw new Error('fixture failed');
+  });
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  const controller = new AbortController();
+  const dispose = await devtools.openNetworkRoutes({ tabId, signal: controller.signal, newId: () => 'rule' });
+  const rules = devtools.networkRoutes(tabId);
+  rules.add({ url: origin + '/*', action: 'fulfill', response: { status: 200, bytes: new Uint8Array(), headers: [] } });
+  emit('Fetch.requestPaused', { requestId: 'interception', request: { method: 'GET', url: origin + '/fixture' } });
+  await new Promise(setImmediate);
+  assert.ok(methods().includes('Fetch.fulfillRequest'));
+  assert.equal(methods().filter((method) => method === 'Fetch.continueRequest').length, 1);
+  assert.equal(rules.list()[0].hits, 0);
+  await dispose();
+  assert.ok(methods().includes('Fetch.disable'));
+  assert.equal(devtools.networkRoutes(tabId), undefined);
+  assert.equal(devtools.tracking(tabId), true);
+  await devtools.stopLog(tabId);
 });

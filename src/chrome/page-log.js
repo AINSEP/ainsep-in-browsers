@@ -5,6 +5,7 @@ import { addExtra, allowExtra, finishTiming, headerEntries, noteRedirect, respon
 import { clip } from '../core/bounded-text.js';
 import { consoleText, copyLoggedObjects, settleCopies } from './console-values.js';
 import { metadataNetworkSettings } from './debugger-domains.js';
+import { openChromeRoutes } from './network-routes.js';
 import { acquireDebugger } from './debugger-lease.js';
 import { verifyDocument } from '../core/scoped-document.js';
 import { describeRequest, describeResponse, readResponseBody } from './network-details.js';
@@ -37,6 +38,8 @@ function createState(startedAt, newId) {
     ...createActivity(startedAt),
     requests: new Map(),
     extraHeaders: new Map(),
+    appliedRoutes: new Map(),
+    networkChildren: new Map(),
     newId,
     latestConsole: -Infinity,
     replayCutoff: -Infinity,
@@ -165,6 +168,11 @@ function requestStarted(state, event) {
   if (event.request.headers) recordHeaders(entry, 'requestHeaders', headerEntries(event.request.headers));
   const pending = describeRequest(state, request, event);
   if (pending) trackBody(entry, pending);
+  const applied = state.appliedRoutes.get(event.requestId);
+  if (applied) {
+    entry.route = applied;
+    state.appliedRoutes.delete(event.requestId);
+  }
   state.requests.set(event.requestId, request);
   // Requests that never finish, such as long polls, must not keep the map growing.
   if (state.requests.size > maxEntries) state.requests.delete(state.requests.keys().next().value);
@@ -224,17 +232,20 @@ function observeNetworkChild(state, child) {
     newId: state.newId,
     startedAt: state.startedAt,
     extraHeaders: new Map(),
+    appliedRoutes: new Map(),
     network: state.network,
     requests: new Map(),
     detailed: true,
     lease: { send },
   };
+  state.networkChildren.set(child.sessionId, activity);
   const unlisten = listen((method, params) => dispatch(networkHandlers, activity, { method, params }));
   const network = domains.hold('Network');
   // A frame or worker can exit before Chrome processes Network.enable.
   void network.ready.catch(unlisten);
   return async () => {
     unlisten();
+    state.networkChildren.delete(child.sessionId);
     await network.release();
   };
 }
@@ -385,6 +396,36 @@ async function joinStartup(startup, signal) {
   }
 }
 
+function recordApplied(target, requestId) {
+  const captured = target?.requests.get(requestId)?.entry;
+  return (rule) => {
+    if (!target || !requestId) return;
+    const entry = captured ?? target.requests.get(requestId)?.entry;
+    if (entry) entry.route = rule;
+    else {
+      target.appliedRoutes.set(requestId, rule);
+      // Chrome may omit Network events for an intercepted request.
+      if (target.appliedRoutes.size > maxEntries) target.appliedRoutes.delete(target.appliedRoutes.keys().next().value);
+    }
+  };
+}
+
+async function attachRouting(api, state, target) {
+  await enableNetworkDetails(state);
+  const handle = await openChromeRoutes(api, {
+    ...target,
+    apply(sessionId, requestId) {
+      const owner = sessionId ? state.networkChildren.get(sessionId) : state;
+      return recordApplied(owner, requestId);
+    },
+    forgotten: () => {
+      state.routes = undefined;
+    },
+  });
+  state.routes = handle;
+  return handle.dispose;
+}
+
 export function createPageLog(api, options = {}) {
   const { now = Date.now } = options;
   const logs = new Map();
@@ -408,6 +449,8 @@ export function createPageLog(api, options = {}) {
       return joinStartup(starting.get(tabId), signal);
     },
     read: (tabId, query) => readLog(logs.get(tabId), query),
+    openNetworkRoutes: (target) => attachRouting(api, logs.get(target.tabId), target),
+    networkRoutes: (tabId) => logs.get(tabId)?.routes?.rules,
     async networkRecords(tabId, query) {
       const state = logs.get(tabId);
       await enableNetworkDetails(state);

@@ -1698,7 +1698,7 @@
     },
     {
       "name": "browser_network",
-      "description": "List recorded requests, look up one request by ID, or export a redacted HAR 1.2 file. Tracking starts on the first call. List detail includes available headers and structured bodies across origins. urlPattern matches a literal part of the displayed URL.",
+      "description": "List recorded requests, look up one request by ID, or export a redacted HAR 1.2 file. Tracking starts on the first call. List detail includes available headers and structured bodies across origins. urlPattern matches a literal part of the displayed URL. Install tab-scoped rules to block requests, fulfill them with a fixture, or replace response bodies.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1708,7 +1708,85 @@
           },
           "action": {
             "type": "string",
-            "enum": ["list", "get", "har"]
+            "enum": ["list", "get", "har", "route", "routes", "unroute", "clearRoutes"]
+          },
+          "route": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "minLength": 1
+              },
+              "match": {
+                "type": "string",
+                "enum": ["glob", "exact"]
+              },
+              "method": {
+                "type": "string",
+                "minLength": 1
+              },
+              "resourceTypes": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "action": {
+                "type": "string",
+                "enum": ["block", "fulfill", "replaceBody"]
+              },
+              "response": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "minimum": 200,
+                    "maximum": 599
+                  },
+                  "statusText": {
+                    "type": "string"
+                  },
+                  "headers": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "value": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["name", "value"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "body": {
+                    "type": "string"
+                  },
+                  "base64Body": {
+                    "type": "string"
+                  },
+                  "fileId": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9-]{36}$",
+                    "maxLength": 36
+                  }
+                },
+                "required": [],
+                "additionalProperties": false
+              }
+            },
+            "required": ["url", "action"],
+            "additionalProperties": false
+          },
+          "routeId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
           },
           "urlPattern": {
             "type": "string",
@@ -3593,7 +3671,7 @@
     },
     {
       "name": "browser_network",
-      "description": "List recorded requests, look up one request by ID, or export a redacted HAR 1.2 file. Tracking starts on the first call. List detail includes available headers and structured bodies across origins. urlPattern matches a literal part of the displayed URL.",
+      "description": "List recorded requests, look up one request by ID, or export a redacted HAR 1.2 file. Tracking starts on the first call. List detail includes available headers and structured bodies across origins. urlPattern matches a literal part of the displayed URL. Install tab-scoped rules to block requests or replace observable response bodies.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3603,7 +3681,77 @@
           },
           "action": {
             "type": "string",
-            "enum": ["list", "get", "har"]
+            "enum": ["list", "get", "har", "route", "routes", "unroute", "clearRoutes"]
+          },
+          "route": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "minLength": 1
+              },
+              "match": {
+                "type": "string",
+                "enum": ["glob", "exact"]
+              },
+              "method": {
+                "type": "string",
+                "minLength": 1
+              },
+              "resourceTypes": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "action": {
+                "type": "string",
+                "enum": ["block", "replaceBody"]
+              },
+              "response": {
+                "type": "object",
+                "properties": {
+                  "headers": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "value": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["name", "value"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "body": {
+                    "type": "string"
+                  },
+                  "base64Body": {
+                    "type": "string"
+                  },
+                  "fileId": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9-]{36}$",
+                    "maxLength": 36
+                  }
+                },
+                "required": [],
+                "additionalProperties": false
+              }
+            },
+            "required": ["url", "action"],
+            "additionalProperties": false
+          },
+          "routeId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
           },
           "urlPattern": {
             "type": "string",

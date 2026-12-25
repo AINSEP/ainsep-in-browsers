@@ -1,7 +1,10 @@
 import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
 import { maxLogReplyBytes } from '../activity-log.js';
+import { artifactBytes, requireUsableArtifact } from '../file-export.js';
+import { canReplaceBody } from '../network-routes.js';
 import { serializeHar } from '../har.js';
-import { activityScope } from './devtools.js';
+import { activityScope, startActivityLog } from './devtools.js';
+import { documentScope, grantScope } from './scopes.js';
 import { artifactSink, presentGenerated, storeGenerated } from './generated-files.js';
 
 const encoder = new TextEncoder();
@@ -81,6 +84,7 @@ async function exportHar(context, owner, { scope, signal, input, records }) {
 
 export async function readNetwork(context, owner, { input, signal }) {
   const { tabId, action = 'list' } = input;
+  if (routeActions.has(action)) return manageRoutes(context, owner, { input, signal });
   const { devtools, scope } = await activityScope(context, owner, { tabId, signal });
   if (action === 'list') return listNetwork(devtools, scope, input);
   const records = await devtools.networkRecords(tabId, input);
@@ -88,4 +92,66 @@ export async function readNetwork(context, owner, { input, signal }) {
   await scope.check();
   const request = { scope, signal, input, records };
   return action === 'get' ? getRequest(context, owner, request) : exportHar(context, owner, request);
+}
+
+const routeActions = new Set(['route', 'routes', 'unroute', 'clearRoutes']);
+
+function responseBytes(context, owner, { body, base64Body, fileId }) {
+  if (fileId) {
+    const entry = context.artifacts.get(owner, fileId);
+    if (!entry)
+      throw new BrowserToolError('That fixture file is not available in this session.', toolFailures.artifactNotFound);
+    return artifactBytes(requireUsableArtifact(entry, fileId));
+  }
+  if (base64Body !== undefined) return artifactBytes({ data: base64Body });
+  return encoder.encode(body ?? '');
+}
+
+function prepareRoute(context, owner, route) {
+  if (!route.response) return route;
+  const { headers = [], status = 200, statusText } = route.response;
+  const bytes = responseBytes(context, owner, route.response);
+  if (route.action === 'fulfill' && bytes.length && !canReplaceBody(route.method?.toUpperCase(), status))
+    throw new Error('The selected HTTP method or status cannot carry a response body.');
+  return { ...route, response: { headers, status, statusText, bytes } };
+}
+
+function routeResult(rules, { action, routeId }, route) {
+  if (!rules && action === 'routes') return { routes: [] };
+  if (!rules && action === 'unroute') return { routeId, removed: false };
+  if (!rules) return { removed: 0 };
+  if (action === 'route') return rules.add(route);
+  if (action === 'routes') return { routes: rules.list() };
+  if (action === 'unroute') return { routeId, removed: rules.remove(routeId) };
+  return { removed: rules.clear() };
+}
+
+async function manageRoutes(context, owner, { input, signal }) {
+  const { tabId, action } = input;
+  const scope = await grantScope(context, owner, tabId);
+  const devtools = context.devtools;
+  if (!devtools?.networkRoutes)
+    throw new BrowserToolError('Request routing is unavailable in this browser.', toolFailures.unsupportedCapability);
+  const prepare = action === 'route' && prepareRoute(context, owner, input.route);
+  if (prepare && !devtools.networkRoutes(tabId)) {
+    await startNetworkRouting(context, owner, { scope, signal, devtools });
+  }
+  await scope.check();
+  const result = routeResult(devtools.networkRoutes(tabId), input, prepare);
+  if (action === 'clearRoutes' || (action === 'unroute' && !devtools.networkRoutes(tabId)?.list().length))
+    await scope.features.disposer('network-routes')?.();
+  return { tabId, ...result };
+}
+
+async function startNetworkRouting(context, owner, { scope, signal, devtools }) {
+  const document = await documentScope(context, owner, scope.tabId);
+  await startActivityLog(context, { scope: document, devtools, signal });
+  return scope.features.start('network-routes', {
+    signal,
+    reuse: () => Boolean(devtools.networkRoutes(scope.tabId)),
+    create: async (active) => {
+      const dispose = await devtools.openNetworkRoutes({ ...scope, signal: active, newId: context.newId });
+      return { value: undefined, dispose };
+    },
+  });
 }

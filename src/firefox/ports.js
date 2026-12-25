@@ -21,6 +21,8 @@ function createDevtools(api, getFrames) {
     startLog: (target) => activity.start({ ...target, getFrames }),
     readLog: activity.read,
     networkRecords: activity.networkRecords,
+    openNetworkRoutes: activity.openNetworkRoutes,
+    networkRoutes: activity.networkRoutes,
     stopLog: activity.stop,
     tracking: activity.tracking,
     navigationCommitted: activity.navigationCommitted,

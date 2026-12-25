@@ -217,7 +217,16 @@ function verifyAgentTools(ports, tools) {
 }
 
 function verifyDevtools(devtools, tools) {
-  const members = ['evaluate', 'startLog', 'readLog', 'networkRecords', 'stopLog', 'tracking'];
+  const members = [
+    'evaluate',
+    'startLog',
+    'readLog',
+    'networkRecords',
+    'openNetworkRoutes',
+    'networkRoutes',
+    'stopLog',
+    'tracking',
+  ];
   const complete = members.every((member) => typeof devtools?.[member] === 'function');
   assert.equal(Boolean(devtools), complete, 'the developer tools port is complete or absent');
   for (const name of ['browser_evaluate', 'browser_console', 'browser_network']) {
@@ -777,4 +786,22 @@ test('both network profiles accept request lookup and HAR actions with action-sp
       /requires artifact/,
     );
   }
+});
+
+test('Firefox network routing omits synthetic fulfillment and status fields', () => {
+  const chrome = createChromePorts(fakeApi('chrome').api).capabilities;
+  const firefox = createFirefoxPorts(fakeApi('firefox').api).capabilities;
+  const route = { url: 'https://fixture.test/*', action: 'fulfill', response: { status: 201, body: '' } };
+  const input = { tabId: 7, action: 'route', route };
+  assert.deepEqual(chrome.validateCall('browser_network', input), input);
+  assert.throws(() => firefox.validateCall('browser_network', input));
+  assert.throws(
+    () => firefox.validateCall('browser_network', { ...input, route: { ...route, action: 'replaceBody' } }),
+    /unavailable/,
+  );
+  const replacement = { ...input, route: { ...route, action: 'replaceBody', response: { body: 'ok' } } };
+  assert.deepEqual(firefox.validateCall('browser_network', replacement), replacement);
+  const schema = firefox.tools().find(({ name }) => name === 'browser_network').inputSchema.properties.route.properties;
+  assert.deepEqual(schema.action.enum, ['block', 'replaceBody']);
+  assert.ok(!Object.hasOwn(schema.response.properties, 'statusText'));
 });

@@ -47,6 +47,7 @@ const sharedAdditions = [
   'core/bounded-text.js',
   'core/network-details.js',
   'core/network-records.js',
+  'core/network-routes.js',
   'core/har.js',
   // Added for frames without a web address of their own.
   'core/frame-site.js',
@@ -200,6 +201,7 @@ const chromeChanges = {
     'platform/page-log.js',
     'platform/network-details.js',
     'platform/network-events.js',
+    'platform/network-routes.js',
     'platform/input-common.js',
     'platform/keyboard-input.js',
     'platform/wheel-input.js',

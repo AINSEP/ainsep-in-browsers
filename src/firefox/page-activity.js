@@ -1,4 +1,5 @@
 import { append, createActivity, readActivity, trackingResult } from '../core/activity-log.js';
+import { createRouteRules } from '../core/network-routes.js';
 import { retainedRequests } from '../core/network-records.js';
 import { clip } from '../core/bounded-text.js';
 import { hookPageConsole, relayPageConsole } from '../core/page/console-hook.js';
@@ -84,7 +85,7 @@ async function startLog(api, logs, { target, now, listen, stop }) {
   await verifyDocument(getFrames, target);
   signal?.throwIfAborted();
   if (logs.has(tabId)) return trackingResult(logs.get(tabId));
-  /** @type {ReturnType<typeof createActivity> & {requests: Map<number, object>, detailed: boolean, unwatch?: () => void, hooks: Set<Promise<void>>}} */
+  /** @type {ReturnType<typeof createActivity> & {requests: Map<string, object>, newId: () => string, routes?: ReturnType<typeof createRouteRules>, detailed: boolean, unwatch?: () => void, hooks: Set<Promise<void>>}} */
   const state = {
     ...createActivity(now()),
     requests: new Map(),
@@ -104,6 +105,33 @@ async function startLog(api, logs, { target, now, listen, stop }) {
     throw error;
   }
   return trackingResult(state);
+}
+
+function activityReads(logs) {
+  return {
+    read(tabId, query) {
+      const state = logs.get(tabId);
+      if (state && (query.capture || query.detail)) state.detailed = true;
+      return readActivity(state, query);
+    },
+    async openNetworkRoutes({ tabId, signal, newId }) {
+      signal.throwIfAborted();
+      const state = logs.get(tabId);
+      state.detailed = true;
+      const rules = createRouteRules(newId);
+      state.routes = rules;
+      return () => {
+        rules.clear();
+        if (state.routes === rules) state.routes = undefined;
+      };
+    },
+    networkRoutes: (tabId) => logs.get(tabId)?.routes,
+    networkRecords(tabId, query) {
+      const state = logs.get(tabId);
+      state.detailed = true;
+      return retainedRequests(state, query);
+    },
+  };
 }
 
 /** @param {{now?: () => number, routeNavigation?: boolean}} options */
@@ -140,16 +168,7 @@ export function createPageActivity(api, options = {}) {
   return {
     navigationCommitted: onCommitted,
     start: (target) => startLog(api, logs, { target, now, listen, stop }),
-    read(tabId, query) {
-      const state = logs.get(tabId);
-      if (state && (query.capture || query.detail)) state.detailed = true;
-      return readActivity(state, query);
-    },
-    networkRecords(tabId, query) {
-      const state = logs.get(tabId);
-      state.detailed = true;
-      return retainedRequests(state, query);
-    },
+    ...activityReads(logs),
     stop(tabId) {
       return stop(tabId, logs.get(tabId));
     },

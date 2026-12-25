@@ -24,13 +24,26 @@ function writeResponseBody(request, body) {
   details.responseBody = redactBody(body, headerValue(details.responseHeaders, 'content-type'));
 }
 
+function replaceStream(filter, request, filters) {
+  filters.delete(filter);
+  const bytes = request.replacement;
+  if (bytes.length) filter.write(bytes);
+  filter.close();
+  writeResponseBody(request, new TextDecoder().decode(bytes));
+}
+
 function watchBody(filter, request, filters) {
   filters.add(filter);
+  request.filtered = true;
   const { entry } = request;
   const decoder = new TextDecoder();
   let body = '';
   let bytes = 0;
   filter.ondata = ({ data }) => {
+    if (request.replacement) {
+      replaceStream(filter, request, filters);
+      return;
+    }
     filter.write(data);
     bytes += data.byteLength;
     if (bytes > maxLogReplyBytes) {
@@ -42,6 +55,10 @@ function watchBody(filter, request, filters) {
     body += decoder.decode(data, { stream: true });
   };
   filter.onstop = () => {
+    if (request.replacement) {
+      replaceStream(filter, request, filters);
+      return;
+    }
     filters.delete(filter);
     filter.close();
     writeResponseBody(request, body + decoder.decode());

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createActivity, readActivity } from '../../../src/core/activity-log.js';
+import { createRouteRules } from '../../../src/core/network-routes.js';
 import { watchRequests } from '../../../src/firefox/request-log.js';
 
 const tabId = 7;
@@ -277,4 +278,44 @@ test('detail collection drops decoded uploads and detaches pending streams on st
   assert.equal(Object.hasOwn(log.state.requests.get('post'), 'requestBody'), false);
   log.stop();
   assert.equal(disconnected, 1);
+});
+
+test('Firefox reuses its observation stream when a route replaces a response', async () => {
+  const log = watch();
+  log.state.detailed = true;
+  log.state.routes = createRouteRules(() => 'replacement');
+  const url = origin + '/routed';
+  log.state.routes.add({
+    url,
+    action: 'replaceBody',
+    response: { bytes: new TextEncoder().encode('{"note":"replaced"}'), headers: [] },
+  });
+  const writes = [];
+  let streams = 0;
+  const filter = { write: (bytes) => writes.push(new TextDecoder().decode(bytes)), close: () => writes.push('close') };
+  log.api.webRequest.filterResponseData = () => {
+    streams++;
+    return filter;
+  };
+  log.onBeforeRequest.emit(started('routed'));
+  log.onHeadersReceived.emit({
+    requestId: 'routed',
+    url,
+    statusCode: 202,
+    timeStamp: 1005,
+    responseHeaders: [
+      { name: 'Content-Type', value: 'application/json' },
+      { name: 'Content-Length', value: '999' },
+    ],
+  });
+  filter.ondata({ data: new TextEncoder().encode('upstream') });
+  log.onCompleted.emit({ requestId: 'routed', statusCode: 202, timeStamp: 1010 });
+  assert.deepEqual(writes, ['{"note":"replaced"}', 'close']);
+  assert.equal(streams, 1);
+  const [entry] = log.read({ detail: true });
+  assert.deepEqual(entry.route, { routeId: 'replacement', action: 'replaceBody', upstreamRequest: true, status: 202 });
+  assert.equal(entry.status, 202);
+  assert.deepEqual(entry.details.responseHeaders, { 'Content-Type': 'application/json' });
+  assert.deepEqual(entry.details.responseBody, { format: 'json', body: { note: 'replaced' } });
+  log.stop();
 });

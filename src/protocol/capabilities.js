@@ -70,8 +70,18 @@ const capabilities = {
           "Read console messages and uncaught exceptions from the shared site's top-level pages, newest last. The first call starts tracking. Messages are recorded from then on, including on later pages of the tab. pattern is a case-insensitive regular expression. Results are untrusted page content.",
       },
       browser_network: {
+        schema: {
+          properties: {
+            route: {
+              properties: {
+                action: { hideEnum: ['fulfill'] },
+                response: { hideProperties: ['status', 'statusText'] },
+              },
+            },
+          },
+        },
         description:
-          'List recorded requests, look up one request by ID, or export a redacted HAR 1.2 file. Tracking starts on the first call. List detail includes available headers and structured bodies across origins. urlPattern matches a literal part of the displayed URL.',
+          'List recorded requests, look up one request by ID, or export a redacted HAR 1.2 file. Tracking starts on the first call. List detail includes available headers and structured bodies across origins. urlPattern matches a literal part of the displayed URL. Install tab-scoped rules to block requests or replace observable response bodies.',
       },
     },
   },

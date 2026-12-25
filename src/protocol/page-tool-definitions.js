@@ -20,6 +20,28 @@ import {
   treeCursor,
 } from './tool-schemas.js';
 
+const routeResponse = body({
+  // A final synthetic HTTP response uses a status between 200 and 599.
+  status: { type: 'integer', minimum: 200, maximum: 599 },
+  statusText: { type: 'string' },
+  headers: { type: 'array', items: body({ name: query, value: { type: 'string' } }, ['name', 'value']) },
+  body: { type: 'string' },
+  base64Body: { type: 'string' },
+  fileId: id,
+});
+
+const networkRoute = body(
+  {
+    url,
+    match: choice('glob', 'exact'),
+    method: query,
+    resourceTypes: { type: 'array', items: query },
+    action: choice('block', 'fulfill', 'replaceBody'),
+    response: routeResponse,
+  },
+  ['url', 'action'],
+);
+
 export const pageTools = {
   browser_snapshot: {
     name: 'browser_snapshot',
@@ -149,11 +171,13 @@ export const pageTools = {
   browser_network: {
     name: 'browser_network',
     description:
-      'List recorded requests, look up one request by ID, or export a redacted HAR 1.2 file. Tracking starts on the first call. List detail includes available headers and structured bodies across origins. urlPattern matches a literal part of the displayed URL.',
+      'List recorded requests, look up one request by ID, or export a redacted HAR 1.2 file. Tracking starts on the first call. List detail includes available headers and structured bodies across origins. urlPattern matches a literal part of the displayed URL. Install tab-scoped rules to block requests, fulfill them with a fixture, or replace response bodies.',
     inputSchema: body(
       {
         tabId,
-        action: choice('list', 'get', 'har'),
+        action: choice('list', 'get', 'har', 'route', 'routes', 'unroute', 'clearRoutes'),
+        route: networkRoute,
+        routeId: id,
         urlPattern: logFilter,
         limit: logLimit,
         clear: { type: 'boolean' },

@@ -41,13 +41,17 @@ async function startReading(context, { owner, scope, devtools, signal }) {
   if (state.logReadingApproved && devtools.tracking(scope.tabId)) return;
   const description = `Let this session read console messages and network requests on ${scope.origin}?`;
   await approve(context, { owner, scope, description, signal }, 'Console and network access declined or cancelled.');
-  await scope.features.start('activity-log', {
+  await startActivityLog(context, { scope, devtools, signal });
+  state.logReadingApproved = true;
+  record(context, `Started console and network tracking on ${scope.origin}.`);
+}
+
+export function startActivityLog(context, { scope, devtools, signal }) {
+  return scope.features.start('activity-log', {
     signal,
     reuse: () => devtools.tracking(scope.tabId),
     create: (active) => openLog(devtools, { ...scope, newId: context.newId }, active),
   });
-  state.logReadingApproved = true;
-  record(context, `Started console and network tracking on ${scope.origin}.`);
 }
 
 async function openLog(devtools, scope, signal) {

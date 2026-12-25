@@ -177,7 +177,7 @@
   },
   {
     "tool": "browser_network",
-    "ui": "Open the browser’s Network panel to inspect requests and export a HAR."
+    "ui": "Use the browser’s Network panel to inspect requests and export a HAR. Developer Tools can block requests and override responses where supported."
   },
   {
     "tool": "browser_page_text",
