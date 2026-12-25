@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { controllerFixture, origin, owner, tabId } from './fixture.mjs';
+
+function readFile(controller, fileId) {
+  return controller.call(owner, 'browser_artifact', { args: { action: 'read', fileId } });
+}
+
+test('fetch resolves against the shared document and paginates a complete redacted report', async (t) => {
+  const token = 'fixture-auth-token';
+  const card = '4242 4242 4242 4242';
+  const text = JSON.stringify({ message: 'é'.repeat(2000), token, accessToken: token, display: card });
+  const pageOperation = t.mock.fn(async () => ({
+    format: 'json',
+    text,
+    contentType: 'application/json',
+    status: 410,
+    ok: false,
+  }));
+  const { call, controller } = await controllerFixture(t, { browser: { pageOperation } });
+  const fetched = await call('browser_fetch', { url: 'report', maxChars: 1000 });
+  const [target, request] = pageOperation.mock.calls[0].arguments;
+  assert.equal(target.documentId, 'root');
+  assert.equal(target.tabId, tabId);
+  assert.equal(request.action, 'fetch');
+  assert.equal(request.url, origin + '/report');
+  assert.equal(request.format, 'auto');
+  assert.equal(fetched.format, 'json');
+  assert.equal(fetched.status, 410);
+  assert.equal(fetched.truncated, true);
+  assert.equal(fetched.nextOffset, 1000);
+  const file = await readFile(controller, fetched.file.fileId);
+  const decoded = JSON.parse(file.text);
+  assert.equal(decoded.message.length, 2000);
+  assert.equal(decoded.accessToken, '[redacted]');
+  assert.equal(decoded.display, '[masked]');
+  await assert.rejects(call('browser_fetch', { url: 'about:blank' }), /HTTP\(S\)/u);
+  assert.equal(pageOperation.mock.callCount(), 1);
+});
+
+test('plain, HTML, malformed JSON and binary responses follow their content paths', async (t) => {
+  const base = { url: origin + '/final', status: 200, ok: true };
+  const pageOperation = t.mock.fn();
+  const { call } = await controllerFixture(t, { browser: { pageOperation } });
+  const fetch = (result, options = {}) => {
+    pageOperation.mock.mockImplementationOnce(async () => ({ ...base, ...result }));
+    return call('browser_fetch', { url: '/report', ...options });
+  };
+  const html = {
+    tokens: [{ tag: 'heading', level: 1 }, 'Summary', { end: 'heading' }, { tag: 'br' }, 'Details'],
+    contentType: 'text/html',
+  };
+  assert.equal((await fetch({ ...html, format: 'markdown' })).text, '# Summary\n\nDetails');
+  assert.equal((await fetch({ ...html, format: 'text' })).text, 'Summary\nDetails');
+  const invalid = await fetch({ format: 'json', contentType: 'application/json', text: 'invalid' });
+  assert.deepEqual([invalid.format, invalid.text, invalid.truncated], ['text', 'invalid', false]);
+  const jsonAsText = await fetch({ format: 'text', contentType: 'application/json', text: '{"password":"fixture"}' });
+  assert.deepEqual([jsonAsText.format, jsonAsText.text], ['text', '{"password":"[redacted]"}']);
+  const binary = await fetch({ format: 'binary', contentType: '', data: 'AAEC' });
+  assert.equal(binary.file.mimeType, 'application/octet-stream');
+  assert.equal(binary.file.bytes, 3);
+});
+
+test('WebMCP registers opaque IDs to the listed document and returns masked invocation receipts', async (t) => {
+  const siteTools = t.mock.fn(async (_scope, operation) => {
+    if (operation.phase) return { cleared: true };
+    if (operation.action === 'list') {
+      return { available: true, tools: [{ toolId: operation.ids[0], name: 'check', description: 'Report' }] };
+    }
+    return { name: 'check', completed: true, resultJson: '{"count":2,"password":"fixture"}' };
+  });
+  const { call, state, child } = await controllerFixture(t, { devtools: { siteTools } });
+  const list = await call('browser_webmcp', { action: 'list', frameId: child.frameId, offset: 4 });
+  const [{ toolId, frameId }] = list.tools;
+  assert.equal(frameId, child.frameId);
+  const [scope, operation] = siteTools.mock.calls[0].arguments;
+  assert.equal(scope.documentId, child.documentId);
+  assert.equal(operation.offset, 4);
+  const args = { action: 'call', toolId, arguments: { name: 'test' } };
+  const result = await call('browser_webmcp', args);
+  assert.deepEqual(result.result, { count: 2, password: '[redacted]' });
+  assert.equal(siteTools.mock.calls[1].arguments[1].args.name, 'test');
+  siteTools.mock.mockImplementationOnce(async () => ({
+    name: 'check',
+    completed: false,
+    executionError: 'Unregistered',
+  }));
+  const failed = await call('browser_webmcp', args);
+  assert.deepEqual([failed.completed, failed.error], [false, 'Unregistered']);
+  state.frames = state.frames.map((frame) => (frame === child ? { ...child, documentId: 'replaced' } : frame));
+  await assert.rejects(call('browser_webmcp', args), /document changed/u);
+  await assert.rejects(
+    call('browser_webmcp', { action: 'call', toolId: '00000000-0000-4000-8000-000000000000' }),
+    /WebMCP discovery/u,
+  );
+});

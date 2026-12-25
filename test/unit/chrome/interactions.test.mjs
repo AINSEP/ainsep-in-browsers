@@ -391,7 +391,7 @@ test('masking includes open shadow inputs and closed content outside its host bo
   const closedHost = new Element(40);
   const closedRoot = { mode: 'closed', childNodes: [new Element(100)] };
   const masked = runOnDocument({
-    operation: { kind: 'mask', origin }, location: { origin }, HTMLElement: Element,
+    operation: { kind: 'mask', origin }, location: { origin }, HTMLElement: Element, devicePixelRatio: 1,
     document: { body: { childNodes: [openHost, closedHost] }, createRange: () => ({}) },
     visualViewport: { offsetLeft: 0, offsetTop: 0, width: 200, height: 140, pageLeft: 0, pageTop: 0 },
     chrome: { dom: { openOrClosedShadowRoot: (element) => element === closedHost ? closedRoot : null } },

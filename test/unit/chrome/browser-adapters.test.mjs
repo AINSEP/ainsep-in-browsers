@@ -646,6 +646,6 @@ test('generated Chrome files preserve MIME type and split large source chunks ac
   assert.equal(receipt.mimeType, 'application/json');
   assert.equal(receipt.bytes, file.bytes);
   assert.deepEqual(messages.map(({ operation }) => operation), ['start', 'append', 'append', 'finish', 'revoke']);
-  assert.equal(messages[0].mimeType, 'application/json');
+  assert.equal(messages[0].mimeType, 'application/octet-stream', 'the blob uses download transport MIME');
   assert.equal(transferredBytes(messages), text);
 });

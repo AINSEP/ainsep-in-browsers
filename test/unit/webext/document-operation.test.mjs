@@ -87,3 +87,48 @@ test('WebMCP calls the retained registration exactly once using object arguments
   await run({ phase: 'forget-tools', group });
   await assert.rejects(run({ action: 'call', group, toolId: 'opaque', args: {} }), /List the site/);
 });
+
+test('fetch handles an empty response, rejects oversized streams and preserves binary bytes', async (t) => {
+  const fetch = t.mock.fn(async () => new Response(null, { status: 204 }));
+  const { run } = fixture(t, { fetch });
+  const request = { action: 'fetch', url: 'https://fixture.test/report', format: 'auto', byteLimit: 1000 };
+  const empty = await run(request);
+  assert.deepEqual([empty.status, empty.format, empty.text], [204, 'text', '']);
+  fetch.mock.mockImplementationOnce(
+    async () =>
+      new Response(new Uint8Array([0, 1, 255]), {
+        headers: { 'Content-Type': 'application/octet-stream' },
+      }),
+  );
+  assert.equal((await run(request)).data, 'AAH/');
+  fetch.mock.mockImplementationOnce(async () => new Response('é'.repeat(600)));
+  await assert.rejects(run(request), /exceeds the existing file export size/u);
+});
+
+test('discovery pages native registrations and never treats a registration-only API as available', async (t) => {
+  const context = { registerTool() {} };
+  const { run } = fixture(t, { document: { modelContext: context } });
+  const request = { action: 'list', group: 'fixture-group', offset: 0, ids: ['one'] };
+  const unavailable = await run(request);
+  assert.equal(unavailable.available, false);
+  assert.match(unavailable.reason, /does not expose/u);
+  const tool = {
+    name: 'direct-call',
+    async execute(args, { signal }) {
+      assert.equal(signal.aborted, false);
+      return args;
+    },
+  };
+  globals(t, {
+    Tool: class {
+      execute() {}
+    },
+  });
+  context.getTools = async () => [tool, { name: 'other', execute() {} }];
+  const discovered = await run(request);
+  assert.equal(discovered.nextOffset, 1);
+  assert.equal(discovered.tools[0].inputSchema, undefined);
+  const execution = await run({ action: 'call', group: request.group, toolId: 'one', args: { count: 4 } });
+  assert.deepEqual(execution, { name: 'direct-call', completed: true, resultJson: '{"count":4}' });
+  assert.equal((await run({ ...request, offset: 2 })).tools.length, 0);
+});

@@ -1751,6 +1751,10 @@ export function operateOnDocument(operation) {
       found = preferredDismissal(found, dismissCandidate(node, target));
       if (found?.control && found.kind === 'cookies') break;
     }
+    return dismissalScanReceipt(found);
+  }
+
+  function dismissalScanReceipt(found) {
     if (!found) return { found: false };
     const { node, control, kind, choice } = found;
     return { found: true, kind, choice, overlay: stableRef(node, operation.overlayRef), control: control && dismissRef(control) };
@@ -1970,7 +1974,8 @@ export function operateOnDocument(operation) {
   function checkPage() {
     const phrase = operation.phrase.toLocaleLowerCase();
     const title = clean(document.title);
-    const body = composedText(documentRoot).slice(0, 80_000) /* Keep repeated checks responsive on long pages. */.toLocaleLowerCase();
+    // Keep repeated phrase comparisons responsive on very long pages.
+    const body = composedText(documentRoot).slice(0, 80_000).toLocaleLowerCase();
     return { title, matched: title.toLocaleLowerCase().includes(phrase) || body.includes(phrase) || textMatches(phrase, 1).matches.length > 0 };
   }
 
@@ -2369,7 +2374,7 @@ export function operateOnDocument(operation) {
   function maskResult({ rects, picture, selection, documentSize, x, y }, viewport) {
     const pointer = picture ? pictureReadiness(picture, viewport, rects) : undefined;
     return { rects, width: viewport.width, height: viewport.height, x, y,
-      pixelRatio: window.devicePixelRatio,
+      pixelRatio: globalThis.devicePixelRatio,
       ...(documentSize && { documentSize }),
       ...(pointer && { picture: pointer }),
       ...selection };
