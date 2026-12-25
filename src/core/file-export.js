@@ -377,6 +377,20 @@ export function generatedFileReceipt({ fileId, filename, mimeType, bytes, downlo
   return { fileId, filename, mimeType, bytes, downloadId, complete };
 }
 
+async function saveGeneratedFile(save, scope, { file, format }) {
+  if (file.bytes > maxFileBytes) throw new Error('The file exceeds the 8 MiB export limit.');
+  const result = await save(scope, file, format);
+  const receipt = generatedFileReceipt({
+    fileId: result.fileId ?? null,
+    filename: result.filename ?? format.filename,
+    mimeType: format.contentType ?? format.mimeType,
+    bytes: result.bytes ?? file.bytes,
+    downloadId: result.downloadId,
+    complete: !scope.startOnly,
+  });
+  return { ...result, ...receipt };
+}
+
 export function createFileExports(
   { downloads, verify, prepareUrl },
   { fetcher = fetch, setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout } = {},
@@ -415,27 +429,13 @@ export function createFileExports(
     }
   }
 
-  async function save(scope, file, format) {
-    if (file.bytes > maxFileBytes) throw new Error('The file exceeds the 8 MiB export limit.');
-    const result = await saveFile(scope, file, format);
-    const receipt = generatedFileReceipt({
-      fileId: result.fileId ?? null,
-      filename: result.filename ?? format.filename,
-      mimeType: format.contentType ?? format.mimeType,
-      bytes: result.bytes ?? file.bytes,
-      downloadId: result.downloadId,
-      complete: !scope.startOnly,
-    });
-    return { ...result, ...receipt };
-  }
-
   function waitForFile(downloadId, signal) {
     const completion = track(downloadId, async () => {});
     return withinDeadline(finishDownload(downloadId, completion, downloads), downloadId, signal);
   }
 
   return {
-    save,
+    save: (scope, file, format) => saveGeneratedFile(saveFile, scope, { file, format }),
     download: (scope) => downloadFile(scope, { fetcher, verify, save: saveFile }),
     readDownload: downloads.readDownload,
     watchStartedDownload: createStartedDownloadWatch(downloads, { waitForFile, setTimer, clearTimer }),

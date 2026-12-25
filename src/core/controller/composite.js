@@ -9,7 +9,8 @@ import { assertNoObservedDialog, documentScope, frameScope } from './scopes.js';
 const fillResponseMs = 10_000;
 
 /** @param {{run: Function, steps: {name: string, arguments: object}[], signal?: AbortSignal, checkpoint?: Function, continueOnError?: boolean}} options */
-export async function batch(context, owner, { run, steps, signal, checkpoint, continueOnError }) {
+export async function batch(context, owner, options) {
+  const { run, steps, signal, checkpoint, continueOnError } = options;
   const receipt = (name, result) => batchReceipt(context, owner, { name, result });
   const entries = [];
   let complete = true;

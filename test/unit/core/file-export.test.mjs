@@ -569,7 +569,7 @@ test('a completed save records an artifact from start to final receipt', async (
   const receipt = await env.exports.save(
     { origin, artifact },
     { chunks: [bytes], bytes: 2 },
-    { filename: 'fixture', mimeType: 'text/plain' },
+    { filename: 'fixture', mimeType: 'application/octet-stream', contentType: 'text/plain' },
   );
   assert.deepEqual(receipt, {
     downloadId: 42,

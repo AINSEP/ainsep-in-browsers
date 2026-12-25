@@ -17,6 +17,7 @@ function release(id) {
   if (file.url) URL.revokeObjectURL(file.url);
 }
 
+/** @param {LocalFileMessage} message */
 function startFile({ id, mimeType, bytes }) {
   if (files.has(id) || files.size >= maxFiles) {
     return { error: 'Finish an existing local download before starting another.' };
