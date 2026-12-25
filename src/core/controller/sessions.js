@@ -198,7 +198,7 @@ export async function share(
     releaseIfCurrent(context, tabId, grant);
     return false;
   }
-  return { tab: current, grouped };
+  return { tab: current, grouped, grant };
 }
 
 function shareDestination(current, { opened, origin }) {

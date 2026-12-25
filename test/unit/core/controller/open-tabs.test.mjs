@@ -170,3 +170,16 @@ test('a cancelled tab request leaves the previous grant and its attachments in p
   const { files } = await call('browser_list_attachments');
   assert.equal(files[0].name, 'notes.txt');
 });
+
+test('asking for an already held tab detects a replacement during lookup', async (t) => {
+  const { browser, controller, one, share } = await openTabsFixture(t);
+  await one('browser_request_tab', { tabId });
+  const lookup = browser.tab;
+  browser.tab = async (id) => {
+    browser.tab = lookup;
+    controller.release(tabId);
+    await share();
+    return lookup(id);
+  };
+  await assert.rejects(one('browser_request_tab', { tabId }), /The tab was released/);
+});
