@@ -56,6 +56,65 @@ test('a pointer click reveals, resolves and dispatches in the main frame', async
   assert.deepEqual(receipt.target, { tag: 'button', label: 'Go' });
 });
 
+const hold = { tabId, check, start: point(10, 20), gesture: 'click', holdMs: 60_000 };
+const actions = (calls) => calls.map(({ target, operation }) => [target.documentIds[0], operation.action]);
+
+test('a held click presses, waits and releases in the document that took the press', async () => {
+  const { input, calls } = fixture([
+    { frame: { frameId: 7, point: { x: 3, y: 4 } } },
+    { target: { tag: 'button', label: 'Hold' }, emulated: [] },
+    { canceled: false, emulated: [] },
+  ]);
+  const started = performance.now();
+  const receipt = await input.pointer({ ...hold, holdMs: 40 });
+  // Timers may fire a millisecond early.
+  assert.ok(performance.now() - started >= 39);
+  assert.deepEqual(actions(calls), [
+    ['doc-0', 'press'],
+    ['doc-7', 'press'],
+    ['doc-7', 'release'],
+  ]);
+  assert.deepEqual(calls[1].operation.point, { x: 3, y: 4 });
+  assert.match(receipt.observed, /^Firefox dispatched synthetic press, 40 ms hold and release events\./);
+  assert.deepEqual([receipt.dispatched, receipt.trusted, receipt.canceled], [true, false, false]);
+  assert.deepEqual(receipt.target, { tag: 'button', label: 'Hold' });
+});
+
+test('a held click is released when the call is cancelled', async () => {
+  const cancel = new AbortController();
+  const { input, calls } = fixture([
+    () => {
+      setTimeout(() => cancel.abort(new Error('Stopped')), 10);
+      return [{ result: { target: {} } }];
+    },
+    { canceled: false },
+  ]);
+  await assert.rejects(input.pointer({ ...hold, signal: cancel.signal }), /^Error: Stopped$/);
+  assert.deepEqual(actions(calls), [
+    ['doc-0', 'press'],
+    ['doc-0', 'release'],
+  ]);
+});
+
+test('a held click ends with a receipt when its document goes away', async () => {
+  const page = new AbortController();
+  const { input, calls } = fixture([
+    () => {
+      setTimeout(() => page.abort(new Error('The page changed.')), 10);
+      return [{ result: { target: {} } }];
+    },
+    { canceled: false },
+  ]);
+  const signals = { signal: page.signal, cancelSignal: new AbortController().signal };
+  const left = await input.pointer({ ...hold, ...signals });
+  assert.match(left.observed, /^The page changed while the button was held down/);
+  assert.deepEqual([left.dispatched, left.trusted], [true, false]);
+  assert.equal(calls.length, 2, 'the release is still sent');
+
+  const gone = fixture([{ target: {} }, { error: 'No button is held down in this page.' }]);
+  assert.equal((await gone.input.pointer({ ...hold, holdMs: 1 })).observed, left.observed);
+});
+
 test('a pointer without a gesture hovers and a destination drags after approval and motion checks', async () => {
   const { input, calls } = fixture();
   await input.pointer({ tabId, check, start: point(1, 2) });

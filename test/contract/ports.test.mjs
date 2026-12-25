@@ -35,6 +35,8 @@ const required = {
     'runInFrames',
     'frameGeometry',
     'pageText',
+    'readFile',
+    'inflate',
     'resizeWindow',
   ],
   files: ['download', 'readDownload', 'watchStartedDownload'],
@@ -680,6 +682,19 @@ test('both browser ports expose the bridge 9 compound schemas and accept larger 
         expected,
         `${browser} ${name} validation preserves input`,
       );
+    }
+  }
+});
+
+test('both browser profiles hold a click through the pointer port', () => {
+  const hold = { type: 'integer', minimum: 1, maximum: 90_000 };
+  for (const [browser, createPorts] of browsers) {
+    const { capabilities, nativeInput } = createPorts(fakeApi(browser).api);
+    const tools = new Map(capabilities.tools().map((tool) => [tool.name, tool]));
+    assert.equal(typeof nativeInput.pointer, 'function');
+    for (const name of ['browser_click', 'browser_mouse']) {
+      assert.deepEqual(tools.get(name).inputSchema.properties.holdMs, hold, `${browser} ${name}`);
+      assert.match(tools.get(name).description, /holdMs/, `${browser} ${name}`);
     }
   }
 });

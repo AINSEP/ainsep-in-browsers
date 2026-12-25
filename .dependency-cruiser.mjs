@@ -18,6 +18,7 @@ const sharedBrowser = '^src/webext/browser[.]js$';
 const sharedDownloads = '^src/webext/downloads[.]js$';
 const sharedCapture = '^src/webext/capture[.]js$';
 const sharedKeys = '^src/webext/key-presses[.]js$';
+const sharedHold = '^src/webext/held-press[.]js$';
 const companionEntry = '^src/companion/ainsep[.]mjs$';
 const controller = '^src/core/controller/';
 
@@ -60,7 +61,10 @@ export default {
       severity: 'error',
       comment: 'Keep shared adapter internals within WebExtension code and browser entry points.',
       from: { pathNot: sharedAdapterImporters },
-      to: { path: '^src/webext/', pathNot: [sharedPorts, sharedBrowser, sharedDownloads, sharedCapture, sharedKeys] },
+      to: {
+        path: '^src/webext/',
+        pathNot: [sharedPorts, sharedBrowser, sharedDownloads, sharedCapture, sharedKeys, sharedHold],
+      },
     },
     {
       name: 'webext-ports-stay-in-composition',
@@ -96,6 +100,13 @@ export default {
       comment: 'The Chrome and Firefox keyboard adapters parse key names with the shared table.',
       from: { pathNot: [...sharedAdapterImporters, '^src/(?:chrome/keyboard-input|firefox/interactions)[.]js$'] },
       to: { path: sharedKeys },
+    },
+    {
+      name: 'webext-hold-stays-in-pointer-adapters',
+      severity: 'error',
+      comment: 'The Chrome and Firefox pointer adapters time a held press with the shared wait.',
+      from: { pathNot: [...sharedAdapterImporters, '^src/(?:chrome|firefox)/interactions[.]js$'] },
+      to: { path: sharedHold },
     },
     {
       name: 'companion-internals-stay-in-companion',

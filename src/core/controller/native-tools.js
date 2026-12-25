@@ -331,7 +331,18 @@ async function checkPictureImage(context, { scope, picture, bounds, check, signa
   await check();
 }
 
-export async function movePointer(context, owner, { name, input: { tabId, ref, targetRef, gesture }, signal }) {
+function describePointer({ action, start, end, holdMs }) {
+  if (end) {
+    const destinationSite = end.origin !== start.origin ? ` on ${end.origin}` : '';
+    return `Drag “${start.label}” onto “${end.label}”${destinationSite}`;
+  }
+  if (holdMs) return `Press and hold “${start.label}” for ${holdMs} ms`;
+  const verb = { click: 'Click', double: 'Double-click', right: 'Right-click', hover: 'Hover over' }[action];
+  return `${verb} “${start.label}”`;
+}
+
+export async function movePointer(context, owner, { name, input, signal }) {
+  const { tabId, ref, targetRef, holdMs, gesture = holdMs && 'click' } = input;
   const { nativeInput, dialogs } = context;
   const scope = await documentScope(context, owner, tabId);
   const cancelSignal = cancellation(signal);
@@ -339,9 +350,7 @@ export async function movePointer(context, owner, { name, input: { tabId, ref, t
   const action = gesture ?? (name === 'browser_drag' ? 'drag' : 'hover');
   const start = await locatePointerTarget(context, scope, { owner, ref, action });
   const end = targetRef ? await locatePointerTarget(context, scope, { owner, ref: targetRef, action }) : undefined;
-  const verb = { click: 'Click', double: 'Double-click', right: 'Right-click', hover: 'Hover over' }[action];
-  const destinationSite = end && end.origin !== start.origin ? ` on ${end.origin}` : '';
-  const description = end ? `Drag “${start.label}” onto “${end.label}”${destinationSite}` : `${verb} “${start.label}”`;
+  const description = describePointer({ action, start, end, holdMs });
   if (!(await ask(context, { owner, tabId, origin: start.origin, description, signal })))
     throw new Error('Pointer action declined or cancelled.');
   await scope.check();
@@ -356,6 +365,7 @@ export async function movePointer(context, owner, { name, input: { tabId, ref, t
     start: start.point,
     end: end?.point,
     gesture,
+    holdMs,
     dialogOpening: pointerDialogOpening(dialogs, tabId),
   });
   record(context, `Pointer action dispatched on ${scope.origin}.`);

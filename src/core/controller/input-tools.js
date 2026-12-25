@@ -83,15 +83,16 @@ export async function keyboardInput(context, owner, { input: { tabId, keys, text
   }
 }
 
-function describeMouse({ action, point, end, direction, pixels }, origin) {
+function describeMouse({ action, point, end, direction, pixels, holdMs }, origin) {
   const at = `(${point.x}, ${point.y})`;
   if (action === 'drag') return `Drag from ${at} to (${end.x}, ${end.y}) on ${origin}`;
   if (action === 'scroll') return `Scroll ${direction} ${pixels} px at ${at} on ${origin}`;
+  if (holdMs) return `Press and hold for ${holdMs} ms at ${at} on ${origin}`;
   return `${verbs[action]} at ${at} on ${origin}`;
 }
 
 function dispatchMouse(nativeInput, input, { resolve, ...options }) {
-  const { action, point, end, direction, pixels } = input;
+  const { action, point, end, direction, pixels, holdMs } = input;
   if (action === 'scroll') {
     const check = async () => {
       await options.check();
@@ -104,6 +105,7 @@ function dispatchMouse(nativeInput, input, { resolve, ...options }) {
     start: () => resolve(point),
     end: end && (() => resolve(end)),
     gesture: gestures.has(action) ? action : undefined,
+    holdMs,
   });
 }
 

@@ -304,6 +304,22 @@ test('a native click gesture watches page-started downloads for the approved tar
   assert.equal(stop.mock.callCount(), 1, 'stop the watch after the receipt');
 });
 
+test('a held click uses the native pointer with its duration', async (t) => {
+  const pointer = t.mock.fn(async ({ start }) => {
+    await start();
+    return { dispatched: true };
+  });
+  const { browser, call, approve, finishReceipt } = await controllerFixture(t, { nativeInput: { pointer } });
+  nativePage(browser);
+  await call('browser_snapshot');
+  const pending = call('browser_click', { ref, holdMs: 2000 });
+  assert.equal((await approve()).description, 'Press and hold “Fixture” for 2000 ms');
+  await finishReceipt();
+  assert.equal((await pending).dispatched, true);
+  const [{ gesture, holdMs, end }] = pointer.mock.calls[0].arguments;
+  assert.deepEqual([gesture, holdMs, end], ['click', 2000, undefined]);
+});
+
 test('element pointer review can decline without pointer dispatch and rejects a stale reference', async (t) => {
   const pointer = t.mock.fn(async ({ start, dialogOpening }) => {
     assert.equal(dialogOpening, undefined, 'omit the opening watcher without a dialog port');
@@ -321,6 +337,9 @@ test('element pointer review can decline without pointer dispatch and rejects a 
   const hover = call('browser_hover', { ref });
   await approve();
   assert.equal((await hover).dispatched, true, 'dispatch an accepted pointer');
+  const drag = assert.rejects(call('browser_drag', { ref, targetRef: ref }), /Pointer action declined/);
+  assert.equal((await approve(false)).description, 'Drag “Fixture” onto “Fixture”', 'name a site only when it differs');
+  await drag;
 });
 
 test('dialog actions require a manageable observed dialog and preserve user choice', async (t) => {

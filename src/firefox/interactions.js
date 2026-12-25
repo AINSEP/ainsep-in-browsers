@@ -1,4 +1,5 @@
 import { syntheticInput } from '../core/page/synthetic-input.js';
+import { keepPressed, pageLeftWhileHeld } from '../webext/held-press.js';
 import {
   modifierKeys,
   pacedSteps,
@@ -126,7 +127,35 @@ async function resolveTargets(resolvePoint, { start, end, approve }) {
   return { point: await resolvePoint(start), destination: end && (await resolvePoint(end)) };
 }
 
-async function pointer(api, { tabId, signal, check, start, end, gesture, approve, checkMotion, dialogOpening }) {
+// The document can be gone by the time of the release, and its pressed button with it.
+async function releaseHeld(api, target) {
+  try {
+    return await injectFrame(api, { target, operation: { kind: 'pointer', action: 'release' } });
+  } catch {
+    return undefined;
+  }
+}
+
+// Presses and releases in two injections, so the page runs its own timers while the button is down.
+async function holdPointer(api, { tabId, operation, holdMs, signal, cancelSignal }) {
+  let documentId;
+  const beforeFrame = async (frameId) => (documentId = await operation.beforeFrame(frameId));
+  const pressed = await runSynthetic(api, tabId, { ...operation, action: 'press', beforeFrame });
+  let held;
+  let released;
+  try {
+    held = await keepPressed(holdMs, { signal, cancelSignal });
+  } finally {
+    released = await releaseHeld(api, { tabId, documentIds: [documentId] });
+  }
+  if (!held || !released) return { ...pageLeftWhileHeld, trusted: false };
+  return receipt({ ...pressed, ...released }, `press, ${holdMs} ms hold and release`);
+}
+
+async function pointer(
+  api,
+  { tabId, signal, cancelSignal = signal, check, start, end, gesture, holdMs, approve, checkMotion, dialogOpening },
+) {
   if (gesture !== undefined && (end || !gestures.has(gesture))) {
     throw new Error('Choose a supported click gesture without a drag destination.');
   }
@@ -144,7 +173,11 @@ async function pointer(api, { tabId, signal, check, start, end, gesture, approve
   };
   const opening = dialogOpening?.();
   try {
-    return await dispatch(opening, async () => receipt(await runSynthetic(api, tabId, operation), 'pointer'));
+    return await dispatch(opening, async () =>
+      holdMs
+        ? holdPointer(api, { tabId, operation, holdMs, signal, cancelSignal })
+        : receipt(await runSynthetic(api, tabId, operation), 'pointer'),
+    );
   } finally {
     opening?.close();
   }

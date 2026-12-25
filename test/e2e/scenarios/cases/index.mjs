@@ -26,6 +26,7 @@ import { backgroundSidebar } from './background-sidebar.mjs';
 import { browserSwitch } from './browser-switch.mjs';
 import { blankFrames } from './blank-frames.mjs';
 import { pageMarkdown } from './page-markdown.mjs';
+import { pdfText } from './pdf-text.mjs';
 import { captureGeometry } from './capture-geometry.mjs';
 import { clipboard } from './clipboard.mjs';
 import { crossSiteNavigation } from './cross-site-navigation.mjs';
@@ -40,6 +41,7 @@ import { parity } from './parity.mjs';
 import { partlyCoveredControls } from './partly-covered-controls.mjs';
 import { pauseTask } from './pause-task.mjs';
 import { popupTargets } from './popup-targets.mjs';
+import { holdReleasedOnTimeout, pressAndHold } from './press-and-hold.mjs';
 import { recordClip } from './record-clip.mjs';
 import { repeatedRecords } from './repeated-records.mjs';
 import { scrollingLists } from './scrolling-lists.mjs';
@@ -104,4 +106,7 @@ export const scenarios = [
   pageWideText,
   blankFrames,
   pageMarkdown,
+  pressAndHold,
+  holdReleasedOnTimeout,
+  pdfText,
 ];

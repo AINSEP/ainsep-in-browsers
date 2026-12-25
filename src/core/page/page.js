@@ -3611,6 +3611,7 @@ export function operateOnDocument(operation) {
 
   // Reads the main content as a flat list of elements and text, which the controller writes as Markdown.
   function readContent() {
+    if (document.contentType === 'application/pdf') return { pdf: true }; // The viewer keeps the text out of the page.
     const { source, root } = operation.embedded ? { source: 'body', root: documentRoot } : contentRoot();
     const tokens = [];
     if (!operation.embedded || !undisplayedFrame()) contentNode(root, { style: getComputedStyle(root), tokens });

@@ -63,6 +63,17 @@ const sharedAdditions = [
   // Added for page text as Markdown.
   'core/controller/page-markdown.js',
   'core/markdown.js',
+  // Added for the text of PDF files.
+  'core/controller/page-pdf.js',
+  'core/pdf/content.js',
+  'core/pdf/file.js',
+  'core/pdf/fonts.js',
+  'core/pdf/glyphs.js',
+  'core/pdf/streams.js',
+  'core/pdf/syntax.js',
+  'core/pdf/text.js',
+  'core/pdf/work.js',
+  'webext/inflate.js',
   'core/controller/open-tabs.js',
   'core/controller/popups.js',
   'core/controller/reads.js',
@@ -126,6 +137,7 @@ const sharedAdditions = [
   // Added for Firefox screenshots and synthetic input: the page input function and the code both browsers share.
   'core/page/synthetic-input.js',
   'webext/capture.js',
+  'webext/held-press.js',
   'webext/key-presses.js',
 ];
 
