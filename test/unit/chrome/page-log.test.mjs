@@ -1058,6 +1058,73 @@ test('a child-frame route records its action and releases the interceptor when t
   await devtools.stopLog(tabId);
 });
 
+test('a worker without the Fetch domain does not detach the shared debugger', async () => {
+  const { api, emit, methods } = fakeChrome((method, _emit, { target }) => {
+    if (target.sessionId !== 'worker') return;
+    if (method === 'Fetch.enable' || method === 'Fetch.disable') throw new Error(`'${method}' wasn't found`);
+  });
+  const { devtools, emulation } = createChromePorts(api);
+  const signal = new AbortController().signal;
+  await devtools.startLog(scope);
+  const settings = await emulation.open({ tabId, signal });
+  await settings.value.set({ timezone: 'Europe/Paris' });
+  const dispose = await devtools.openNetworkRoutes({ tabId, signal, newId: () => 'rule', report: assert.fail });
+  const routes = devtools.networkRoutes(tabId);
+  routes.add({ url: origin + '/fixture', action: 'block' });
+  emit('Target.attachedToTarget', { sessionId: 'worker', targetInfo: { type: 'worker', targetId: 'worker' } });
+  await new Promise(setImmediate);
+  emit('Fetch.requestPaused', { requestId: 'page', request: { method: 'GET', url: origin + '/fixture' } });
+  await new Promise(setImmediate);
+  assert.ok(!methods().includes('detach'));
+  assert.equal(devtools.tracking(tabId), true);
+  assert.equal(emulation.current(tabId).status().timezone, 'Europe/Paris');
+  assert.equal(devtools.networkRoutes(tabId), routes);
+  assert.equal(routes.list()[0].hits, 1);
+  await dispose();
+  assert.ok(!methods().includes('detach'));
+  await settings.dispose();
+  await devtools.stopLog(tabId);
+});
+
+test('a Fetch not enabled decision error is ignored during close and recovers while open', async () => {
+  const disabling = Promise.withResolvers();
+  const entered = Promise.withResolvers();
+  const { api, emit, methods } = fakeChrome((method) => {
+    if (method === 'Fetch.disable') {
+      entered.resolve();
+      return disabling.promise;
+    }
+    if (method === 'Fetch.continueRequest') throw new Error('Fetch domain is not enabled');
+  });
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  const reports = [];
+  const target = {
+    tabId,
+    signal: new AbortController().signal,
+    newId: () => 'rule',
+    report: (kinds) => reports.push(kinds),
+  };
+  const dispose = await devtools.openNetworkRoutes(target);
+  const closing = dispose();
+  await entered.promise;
+  emit('Fetch.requestPaused', { requestId: 'late' });
+  await new Promise(setImmediate);
+  disabling.resolve();
+  await closing;
+  assert.ok(methods().includes('Fetch.continueRequest'));
+  assert.deepEqual(reports, []);
+  assert.ok(!methods().includes('detach'));
+  assert.equal(devtools.tracking(tabId), true);
+  const stop = await devtools.openNetworkRoutes(target);
+  emit('Fetch.requestPaused', { requestId: 'open' });
+  await new Promise(setImmediate);
+  await stop();
+  assert.deepEqual(reports[0], ['routes']);
+  assert.ok(methods().includes('detach'));
+  assert.equal(devtools.tracking(tabId), false);
+});
+
 test('concurrent service-worker reads share the exact-document probe and one console observer', async () => {
   const scriptUrl = origin + '/controlled.js';
   const { api, emit } = fakeChrome((method) => {

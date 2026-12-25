@@ -1,4 +1,5 @@
 import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
+import { reportRouteInterruption } from './developer-interruptions.js';
 import { documentScope, grantScope } from './scopes.js';
 
 async function openPoints(context, owner, { scope, signal, startActivityLog }) {
@@ -8,7 +9,13 @@ async function openPoints(context, owner, { scope, signal, startActivityLog }) {
   return scope.features.start('logpoints', {
     signal,
     reuse: () => Boolean(devtools.logpoints(scope.tabId)),
-    create: (active) => devtools.openLogpoints({ ...scope, signal: active, newId: context.newId }),
+    create: (active) =>
+      devtools.openLogpoints({
+        ...scope,
+        signal: active,
+        newId: context.newId,
+        report: (kinds) => reportRouteInterruption(scope, kinds),
+      }),
   });
 }
 

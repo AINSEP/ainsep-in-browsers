@@ -5,6 +5,10 @@ import { createActivity } from '../../../../src/core/activity-log.js';
 import { createConsoleFeed } from '../../../../src/core/console-feed.js';
 import { createRouteRules } from '../../../../src/core/network-routes.js';
 import { controllerFixture, origin, owner, tabId } from './fixture.mjs';
+import {
+  reportRouteInterruption,
+  withDeveloperInterruption,
+} from '../../../../src/core/controller/developer-interruptions.js';
 
 const id = '12345678-1234-4234-9234-123456789012';
 const noBody = { unavailable: 'not captured' };
@@ -460,11 +464,13 @@ test('virtual authenticator handles are invisible to a replacement grant until t
 test('logpoint tools reuse the current tracker and close their grant feature after the last point', async (t) => {
   const ports = developerPorts();
   let points;
+  let report;
   let closed = 0;
   let refuse = true;
   const map = new Map();
   ports.devtools.logpoints = () => points;
-  ports.devtools.openLogpoints = async () => {
+  ports.devtools.openLogpoints = async (target) => {
+    report = target.report;
     points = {
       set: async (point) => {
         if (refuse) throw new Error('Expression did not compile');
@@ -498,6 +504,8 @@ test('logpoint tools reuse the current tracker and close their grant feature aft
   refuse = false;
   assert.equal((await log('setLogpoint', { logpoint })).logpointId, id);
   assert.equal((await log('setLogpoint', { logpoint })).logpointId, id);
+  report(['log']);
+  assert.match((await log('logpoints')).developerInterruption, /paused request or script/);
   refuse = true;
   await assert.rejects(log('setLogpoint', { logpoint }), /did not compile/);
   assert.equal(closed, 1, 'leave other logpoints active');
@@ -608,9 +616,16 @@ test('a debugger recovery reports the lost developer features to the owning agen
     call('browser_emulate', { action: 'status' }),
     /reset its shared debugger.*no longer has this handle/,
   );
-  assert.match((await call('browser_console', {})).developerInterruption, /reset its shared debugger/);
+  assert.match((await call('browser_console', {})).developerInterruption, /paused request or script/);
   assert.equal((await call('browser_console', {})).developerInterruption, undefined);
   assert.match((await call('browser_webauthn', { action: 'list' })).developerInterruption, /reset its shared debugger/);
+  const scope = { features: {}, signal: new AbortController().signal };
+  const state = { developer: { features: scope.features } };
+  reportRouteInterruption(scope, ['recording', 'pointerHold', 'unknown']);
+  for (const tool of ['browser_record', 'browser_mouse']) {
+    const reply = await withDeveloperInterruption(state, tool, async () => ({}));
+    assert.match(reply.developerInterruption, /paused request or script/);
+  }
   controller.release(tabId);
   assert.doesNotThrow(() => report(['routes']));
 });

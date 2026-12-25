@@ -40,9 +40,23 @@ function deliver(send, event, rule) {
   return send('Fetch.fulfillRequest', fulfillParams(event, rule));
 }
 
+function errorMessage(error) {
+  return String(error?.message ?? error);
+}
+
+function fetchUnavailable(error) {
+  // Dedicated workers can lack the Fetch domain, so Chrome rejects Fetch commands as not found.
+  return /wasn't found|domain not found|method not found/i.test(errorMessage(error));
+}
+
+function fetchDisabled(error) {
+  // A request paused right as Fetch.disable runs can fail once Chrome turns the domain off.
+  return /Fetch domain is not enabled/i.test(errorMessage(error));
+}
+
 function requestGone(target, event, error) {
   if (!target.attached() || event.responseErrorReason || event.failed) return true;
-  const message = String(error?.message ?? error);
+  const message = errorMessage(error);
   // Chrome reports disposed Fetch IDs separately from invalid response parameters.
   if (/\bInvalid InterceptionId\b/i.test(message)) return true;
   // Flat child sessions can disappear before their detached event reaches the extension.
@@ -114,9 +128,22 @@ function watchPaused(target, { signal, rules, applied }, interrupt) {
   };
 }
 
+async function finishClose(target, { ready, recovery, listener }, failedDecision) {
+  let needsDisable = true;
+  try {
+    await ready;
+  } catch (error) {
+    needsDisable = !fetchUnavailable(error);
+  }
+  if (failedDecision && target.attached()) await recovery.recover();
+  if (needsDisable) await turnOff(target, recovery);
+  listener.close();
+}
+
 function intercept(target, options, recovery) {
   let closing;
   const listener = watchPaused(target, options, (error) => {
+    if (fetchDisabled(error) && closing) return;
     recovery.noteFailure(error);
     void close(true);
     recovery.interrupt();
@@ -125,13 +152,7 @@ function intercept(target, options, recovery) {
   function close(failedDecision = false) {
     listener.passThrough();
     // Keep continuing requests until Fetch is disabled or this target is gone.
-    return (closing ??= ready
-      .catch(() => {})
-      .then(async () => {
-        if (failedDecision && target.attached()) await recovery.recover();
-        await turnOff(target, recovery);
-        listener.close();
-      }));
+    return (closing ??= finishClose(target, { ready, recovery, listener }, failedDecision));
   }
   return { ready, close };
 }
