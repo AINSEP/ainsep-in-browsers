@@ -227,6 +227,7 @@ function saveShare(context, current, { tabId, owner, origin }) {
     origin,
     committedUrl: current.url,
     commitRevision: 0,
+    loadsStarted: 0,
     refs: new Map(),
     files: new Map(),
     popups: new Set(),
@@ -269,6 +270,7 @@ export function tabChanged(context, tabId, change) {
   const { tabs, onInvalidated, onChange } = context;
   const state = tabs.get(tabId);
   if (!state || !(change.url || change.status === 'loading')) return;
+  if (change.status === 'loading') state.loadsStarted++;
   // A provisional blank during a process swap invalidates references. A subsequent read checks the final URL.
   if (change.url && change.url !== 'about:blank') {
     // Hash and pushState changes can update the tab URL without a new document commit.

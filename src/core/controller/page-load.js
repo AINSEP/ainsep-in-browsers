@@ -3,14 +3,22 @@ const loadWindowMs = 10_000;
 // Several lookups per second notice the load quickly without flooding the tabs API.
 const loadPollMs = 125;
 
+/**
+ * @typedef {object} LoadWait
+ * @property {any} state
+ * @property {AbortSignal} [signal]
+ * @property {number} [loadsBefore] What `state.loadsStarted` was before the caller asked for a load. The document in the
+ *   tab doesn't count until another load starts.
+ */
+
 /** Waits until the page of a shared tab has finished loading, the share ends, or the time is up. */
-export async function untilLoaded(context, tabId, { state, signal }) {
+export async function untilLoaded(context, tabId, /** @type {LoadWait} */ { state, signal, loadsBefore }) {
   const { now, setTimer, tabs } = context;
   const until = now() + loadWindowMs;
   let previous;
-  // Firefox can restore the page and then reload it, so the same document has to be there twice in a row.
+  // Firefox can list a provisional document during a process swap, so the same one has to be there twice in a row.
   while (now() < until && tabs.get(tabId) === state) {
-    const current = await loadedDocument(context, tabId);
+    const current = state.loadsStarted === loadsBefore ? undefined : await loadedDocument(context, tabId);
     if (current && current === previous) return;
     previous = current;
     await new Promise((resolve) => setTimer(resolve, loadPollMs));
