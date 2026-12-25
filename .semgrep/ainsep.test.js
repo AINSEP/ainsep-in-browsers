@@ -499,3 +499,12 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   // ok: ainsep-offscreen-download-sender
   reply({});
 });
+
+function logpointScope(lease, debuggerApi, target, parameters) {
+  // ruleid: ainsep-cdp-logpoint-adapter-scope
+  lease.send('Debugger.setBreakpointByUrl', parameters);
+  // ruleid: ainsep-cdp-logpoint-adapter-scope
+  debuggerApi.sendCommand(target, 'Debugger.setBreakpointByUrl', parameters);
+  // ok: ainsep-cdp-logpoint-adapter-scope
+  lease.send('Debugger.removeBreakpoint', parameters);
+}

@@ -231,7 +231,7 @@ function recordAction(context, { tabId, action, entry, target, url, args, result
   record(context, 'activityControlAction', { action: action[0].toUpperCase() + action.slice(1), origin: entry.site });
   if (result.dispatched !== true) return;
   if (entry.embedded || !replayable(action, args) || url.search || url.hash) {
-    onOperation({
+    context.onUnsupportedWorkflowStep({
       tabId,
       origin: url.origin,
       unsupported: 'An action targeted a frame or used inputs that cannot be replayed.',

@@ -1,5 +1,5 @@
 import { maxEntries } from '../core/activity-log.js';
-import { headerValue, redactHeaders, redactUrl, unavailableBody } from '../core/network-details.js';
+import { headerValue, redactHeaderEntries, redactUrl, unavailableBody } from '../core/network-details.js';
 import { recordHeaders, requestMetadata } from '../core/network-records.js';
 
 // CDP reports event timestamps in seconds and response phase offsets in milliseconds.
@@ -81,9 +81,9 @@ export function allowExtra(state, { requestId, entry }) {
 
 export function addExtra(state, side, { requestId, headers }) {
   // Sanitize at receipt so out-of-order events never queue credential-bearing header values.
-  const sanitized = redactHeaders(headers);
+  const sanitized = redactHeaderEntries(headerEntries(headers));
   const queue = extraState(state, requestId)[side];
-  queue.events.push(headerEntries(sanitized));
+  queue.events.push(sanitized);
   if (queue.events.length > maxEntries) queue.events.shift();
   matchExtra(queue, side);
 }

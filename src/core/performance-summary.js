@@ -41,7 +41,7 @@ function interactionDurations(entries) {
   return [...durations.values()].sort((left, right) => right - left);
 }
 
-function checkMetric(supported, { type, name, value, unavailable }, reasons) {
+function checkMetric(supported, { type, name, value, unavailable = 'No matching entry was observed.' }, reasons) {
   if (!supported.includes(type)) reasons[name] = 'The browser does not expose this PerformanceObserver entry type.';
   else if (value === undefined) reasons[name] = unavailable;
   return Object.hasOwn(reasons, name) ? null : value;

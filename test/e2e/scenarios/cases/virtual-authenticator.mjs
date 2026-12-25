@@ -31,6 +31,8 @@ async function run({ mcp, fixture, findPage, waitFor }) {
     assert.equal(reply.protocol, 'ctap2');
     assert.equal(reply.credentialCount, 0);
   });
+  await mcp.call('browser_tab', { tabId, action: 'focus' });
+  await waitFor(() => page.evaluate('document.hasFocus()'), 'the passkey test page has browser focus');
   assert.deepEqual(await passkeyRoundTrip(page), { registered: true, asserted: true });
   const listed = await mcp.call('browser_webauthn', { tabId, action: 'list' });
   assert.equal(listed.authenticators[0].credentialCount, 1);

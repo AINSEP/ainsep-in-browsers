@@ -51,6 +51,10 @@ async function verifyRecording({ mcp, fixture, openFixture, waitFor }) {
   );
   assert.ok(!JSON.stringify(recipe).includes('fixture-original-input'));
   await navigate('/workflow-record-fixture');
+  await waitFor(
+    () => page.evaluate('location.pathname === "/workflow-record-fixture" && document.readyState === "complete"'),
+    'the replay start page committed',
+  );
   assert.equal(
     (await shortcuts(mcp, 'run', { tabId, shortcutId: saved.id, values: { 1: 'fixture-new-input' } })).steps,
     3,

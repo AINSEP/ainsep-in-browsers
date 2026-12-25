@@ -42,7 +42,9 @@ test('overrides remove actions, enum members and nested fields in discovery and 
   const profile = compileToolProfile({
     unavailableTools: { browser_hover: 'Hover is unavailable.' },
     toolOverrides: {
-      browser_history: { schema: { properties: { action: { hideEnum: ['list_tasks'] } } } },
+      browser_history: {
+        schema: { properties: { action: { hideEnum: ['list_tasks', 'search_history', 'search_bookmarks'] } } },
+      },
       browser_press: { schema: { properties: { key: { hideEnum: ['Enter'] } }, hideProperties: ['shift'] } },
       browser_extract: {
         schema: {

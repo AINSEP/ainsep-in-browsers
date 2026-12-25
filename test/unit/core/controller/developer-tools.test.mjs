@@ -1,0 +1,276 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createActivity } from '../../../../src/core/activity-log.js';
+import { createConsoleFeed } from '../../../../src/core/console-feed.js';
+import { createRouteRules } from '../../../../src/core/network-routes.js';
+import { controllerFixture, origin, owner, tabId } from './fixture.mjs';
+
+const id = '12345678-1234-4234-9234-123456789012';
+const noBody = { unavailable: 'not captured' };
+const request = {
+  requestId: id,
+  url: origin + '/api',
+  method: 'GET',
+  type: 'Fetch',
+  complete: true,
+  status: 200,
+  redirectUrl: '',
+  timing: {
+    startedAt: '2026-12-24T12:00:00.000Z',
+    dnsMs: null,
+    connectMs: null,
+    sendMs: 1,
+    waitMs: 2,
+    receiveMs: 1,
+    sslMs: null,
+    totalMs: 4,
+  },
+  requestHeaders: null,
+  responseHeaders: [],
+  requestBody: noBody,
+  responseBody: { format: 'json', body: { result: 'ok' } },
+  omissions: { requestBody: 'not captured' },
+  redacted: true,
+};
+
+function developerPorts() {
+  let tracking = false;
+  let rules;
+  let feed;
+  const saved = [];
+  const observed = [];
+  return {
+    saved,
+    observed,
+    files: {
+      async saveGenerated(scope, { chunks, bytes }, { filename, mimeType }) {
+        saved.push({ filename, mimeType, text: new TextDecoder().decode(chunks[0]) });
+        const downloadId = 4;
+        const fileId = scope.artifact.started({ filename, mimeType, downloadId });
+        scope.artifact.completed(fileId, { chunks, bytes, mimeType, filename });
+        return { fileId, filename, mimeType, bytes, downloadId, complete: true };
+      },
+    },
+    devtools: {
+      async startLog({ newId }) {
+        tracking = true;
+        feed = createConsoleFeed(createActivity(0).console, newId);
+      },
+      tracking: () => tracking,
+      stopLog: async () => {
+        tracking = false;
+      },
+      readLog: (_tab, query) => {
+        observed.push(query);
+        return { entries: [], ...feed.cursor() };
+      },
+      consoleFeed: () => feed,
+      networkRecords: async (_tab, { requestId, urlPattern }) => {
+        if (requestId && requestId !== id) return [];
+        if (urlPattern === 'empty') return [];
+        return [request];
+      },
+      networkRoutes: () => rules,
+      openNetworkRoutes: async ({ newId }) => {
+        rules = createRouteRules(newId);
+        return () => {
+          rules.clear();
+          rules = undefined;
+        };
+      },
+    },
+  };
+}
+
+test('network get and HAR use the retained grant and the generated-file receipt', async (t) => {
+  const ports = developerPorts();
+  const { call, controller } = await controllerFixture(t, ports, { reviewActions: false });
+  const get = await call('browser_network', { action: 'get', requestId: id });
+  assert.deepEqual(get.request, request);
+  const har = await call('browser_network', { action: 'har', saveAs: 'test/path.har' });
+  assert.equal(har.entries, 1);
+  assert.equal(har.file.filename, 'test-path.har');
+  const file = await controller.call(owner, 'browser_artifact', { args: { action: 'read', fileId: har.file.fileId } });
+  assert.equal(JSON.parse(file.text).log.entries[0]._requestId, id);
+  const stored = await call('browser_network', { action: 'get', requestId: id, output: 'artifact', saveAs: '...' });
+  assert.equal(stored.file.filename, 'request.json');
+  const downloaded = await call('browser_network', { action: 'har', output: 'file', saveAs: 'other.har' });
+  assert.equal(downloaded.file.downloadId, 4);
+  assert.equal(ports.saved[0].mimeType, 'application/json');
+  assert.equal((await call('browser_network', { action: 'har', urlPattern: 'empty' })).entries, 0);
+  await assert.rejects(
+    call('browser_network', { action: 'get', requestId: '0'.repeat(36) }),
+    ({ failure }) => failure.code === 'REQUEST_NOT_FOUND',
+  );
+  controller.release(tabId);
+  await assert.rejects(call('browser_network', { action: 'get', requestId: id }), /share/i);
+});
+
+test('grant-local request rules read fixture files and release their dispatcher when removed', async (t) => {
+  const ports = developerPorts();
+  const { call } = await controllerFixture(t, ports, { reviewActions: false });
+  const network = (args) => call('browser_network', args);
+  assert.deepEqual((await network({ action: 'routes' })).routes, []);
+  assert.equal((await network({ action: 'unroute', routeId: id })).removed, false);
+  assert.equal((await network({ action: 'clearRoutes' })).removed, 0);
+  const url = origin + '/api';
+  const block = await network({ action: 'route', route: { url, action: 'block' } });
+  const handler = ports.devtools.networkRoutes(tabId);
+  assert.ok(handler);
+  await assert.rejects(
+    network({ action: 'route', route: { url, action: 'fulfill', response: { fileId: id } } }),
+    /not available/,
+  );
+  await assert.rejects(
+    network({ action: 'route', route: { url, action: 'fulfill', response: { status: 204, body: 'body' } } }),
+    /cannot carry/,
+  );
+  const replacement = await network({
+    action: 'route',
+    route: { url, action: 'replaceBody', response: { base64Body: 'eA==' } },
+  });
+  assert.ok(replacement.installed);
+  assert.equal((await network({ action: 'unroute', routeId: block.routeId })).removed, true);
+  assert.deepEqual([...handler.match({ url }).response.bytes], [120]);
+  const { file } = await network({ action: 'get', requestId: id, output: 'artifact' });
+  const mock = await network({
+    action: 'route',
+    route: { url: origin + '/mock', action: 'fulfill', response: { fileId: file.fileId } },
+  });
+  assert.ok(mock.installed);
+  assert.equal((await network({ action: 'routes' })).routes.length, 2);
+  await network({ action: 'clearRoutes' });
+  assert.equal(ports.devtools.networkRoutes(tabId), undefined);
+});
+
+test('console subscriptions are scoped to the grant and can be removed by their exact ID', async (t) => {
+  const ports = developerPorts();
+  const { call, controller } = await controllerFixture(t, ports, { reviewActions: false });
+  const events = [];
+  const receipt = await controller.call(owner, 'browser_console', {
+    args: { tabId, action: 'subscribe', pattern: 'sample', after: 0 },
+    emitDeveloper: (event) => events.push(event),
+  });
+  const feed = ports.devtools.consoleFeed(tabId);
+  feed.append({ level: 'error', text: 'sample' });
+  assert.equal(events[0].tabId, tabId);
+  assert.equal(events[0].subscriptionId, receipt.subscriptionId);
+  await call('browser_console', { after: receipt.nextSequence });
+  assert.equal(ports.observed.at(-1).cursor, true);
+  assert.equal((await call('browser_console', { action: 'unsubscribe', subscriptionId: id })).removed, false);
+  assert.equal(
+    (await call('browser_console', { action: 'unsubscribe', subscriptionId: receipt.subscriptionId })).removed,
+    true,
+  );
+  feed.append({ level: 'error', text: 'sample after removal' });
+  assert.equal(events.length, 1);
+});
+
+test('controller routes manage emulation, storage, traces and virtual devices using the live grant', async (t) => {
+  let emulated;
+  let devices;
+  let cleared = 0;
+  let closed = 0;
+  const ports = {
+    ...developerPorts(),
+    emulation: {
+      current: () => emulated,
+      async open() {
+        emulated = {
+          status: () => ({ active: true, applied: ['viewport'] }),
+          set: async (settings) => ({ active: Boolean(settings.viewport), applied: Object.keys(settings) }),
+        };
+        return {
+          value: emulated,
+          dispose: () => {
+            emulated = undefined;
+          },
+        };
+      },
+    },
+    siteStorage: async (scope, input) => ({
+      documentId: scope.documentId,
+      entries:
+        input.area === 'cookies'
+          ? [{ cookieId: input.allocateCookieId('cookie'), value: 'theme' }]
+          : [
+              { key: 'password', value: 'fixture-secret' },
+              { key: 'data', value: { token: 'another-secret' } },
+            ],
+    }),
+    performance: {
+      async open() {
+        return async () => {
+          closed++;
+          return [];
+        };
+      },
+    },
+    engineTrace: async () => ({ stop: async ({ collect }) => collect && { traceEvents: [] } }),
+    authenticators: {
+      current: () => devices,
+      open: async () => {
+        const entries = new Set();
+        devices = {
+          create: async () => {
+            entries.add(id);
+            return { authenticatorId: id };
+          },
+          configure: async () => ({ automaticPresence: false }),
+          list: async () => [...entries],
+          remove: async (key) => entries.delete(key),
+          clear: async () => {
+            cleared += entries.size;
+            entries.clear();
+            return cleared;
+          },
+          empty: () => !entries.size,
+        };
+        return {
+          value: devices,
+          dispose: () => {
+            devices = undefined;
+          },
+        };
+      },
+    },
+  };
+  const { call } = await controllerFixture(t, ports, { reviewActions: false });
+  const emulate = (action, fields) => call('browser_emulate', { ...fields, action });
+  assert.equal((await emulate('status')).active, false);
+  assert.equal((await emulate('set', { viewport: { width: 500, height: 500 } })).active, true);
+  assert.equal((await emulate('reset')).active, false);
+
+  const storage = await call('browser_storage', { area: 'local', action: 'list', frameId: 3 });
+  assert.equal(storage.documentId, 'child');
+  assert.equal(storage.entries[0].hidden, true);
+  assert.equal(storage.entries[1].value.token, '[redacted]');
+  const cookieArgs = { area: 'cookies', action: 'list' };
+  assert.deepEqual(
+    (await call('browser_storage', cookieArgs)).entries,
+    (await call('browser_storage', cookieArgs)).entries,
+  );
+  await assert.rejects(call('browser_storage', { ...cookieArgs, cursor: '00' }), /Invalid storage cursor/);
+
+  const diagnostics = (action, fields) => call('browser_diagnostics', { ...fields, action });
+  await assert.rejects(diagnostics('traceStatus', { traceId: id }), /no longer active/);
+  const { traceId, format } = await diagnostics('startTrace');
+  assert.equal(format, 'chrome-trace');
+  assert.equal((await diagnostics('traceStatus', { traceId })).active, true);
+  assert.equal((await diagnostics('stopTrace', { traceId, output: 'file', saveAs: 'trace.json' })).file.complete, true);
+  const next = await diagnostics('startTrace');
+  assert.equal((await diagnostics('discardTrace', { traceId: next.traceId })).discarded, true);
+  assert.equal(closed, 2);
+
+  const auth = (action, fields) => call('browser_webauthn', { ...fields, action });
+  assert.deepEqual((await auth('list')).authenticators, []);
+  assert.equal((await auth('clear')).removed, 0);
+  assert.equal((await auth('remove', { authenticatorId: id })).removed, false);
+  assert.equal((await auth('create')).authenticatorId, id);
+  assert.equal(
+    (await auth('configure', { authenticatorId: id, options: { automaticPresence: false } })).automaticPresence,
+    false,
+  );
+  assert.equal((await auth('clear')).removed, 1);
+  assert.equal(devices, undefined);
+});

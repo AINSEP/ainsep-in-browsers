@@ -13,7 +13,7 @@ function noTrace() {
 
 function finishTrace(timeline, engine) {
   let finishing;
-  return ({ collect, signal }) => {
+  return ({ collect, signal = undefined }) => {
     finishing ??= Promise.all([timeline(), engine?.stop({ collect, signal })]);
     return finishing;
   };

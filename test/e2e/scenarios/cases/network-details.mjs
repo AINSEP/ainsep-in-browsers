@@ -89,8 +89,11 @@ function checkHarEntries({ log }) {
   const redirect = log.entries.find(({ response }) => response.status === 307);
   const next = log.entries.find(({ _redirectFrom }) => _redirectFrom === redirect._requestId);
   assert.equal(next.response.status, 200);
+  // Chrome can omit the repeated upload on the redirected hop. Inspect the hop where it exposed the form.
+  const form = [redirect, next].find(({ request }) => request.postData?.params)?.request.postData;
+  assert.ok(form, 'Chrome or Firefox exposed the submitted form');
   assert.deepEqual(
-    next.request.postData.params.filter(({ name }) => name === 'item'),
+    form.params.filter(({ name }) => name === 'item'),
     [
       { name: 'item', value: 'one' },
       { name: 'item', value: 'two' },

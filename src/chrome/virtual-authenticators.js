@@ -9,10 +9,15 @@ function defaults(options = {}) {
     automaticPresence = true,
     verified = userVerification,
   } = options;
+  const device = { protocol, transport, residentKey, userVerification, automaticPresence, verified };
+  validateDevice(device);
+  return device;
+}
+
+function validateDevice({ protocol, residentKey, userVerification, verified }) {
   if (protocol === 'u2f' && (residentKey || userVerification))
     throw new Error('U2F virtual devices do not support resident credentials or user verification.');
   if (verified && !userVerification) throw new Error('Create a device with user verification to mark it verified.');
-  return { protocol, transport, residentKey, userVerification, automaticPresence, verified };
 }
 
 function browserOptions({ protocol, transport, residentKey, userVerification, automaticPresence, verified }) {

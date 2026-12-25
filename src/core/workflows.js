@@ -100,7 +100,11 @@ function createStore(storage, { onChange, now }) {
     });
   }
 
-  function storeOutcome(id, status, matched = undefined) {
+  const storeOutcome = (id, status, matched = undefined) => recordOutcome({ mutate, now }, id, { status, matched });
+  return { state, get, mutate, ready, storeOutcome, replaceItems };
+}
+
+function recordOutcome({ mutate, now }, id, { status, matched }) {
     let outcome;
     return mutate(({ items }) => {
       const item = items.find((item) => item.id === id);
@@ -111,9 +115,6 @@ function createStore(storage, { onChange, now }) {
       }
     }).then(() => outcome);
   }
-
-  return { state, get, mutate, ready, storeOutcome, replaceItems };
-}
 
 async function findDocument({ browser, wait }, tabId, { origin, signal, expectedPath }) {
   for (let attempt = 0; attempt < 40; attempt++) {
@@ -248,7 +249,7 @@ async function pageLoaded({ controller, browser, state, record, arm, disarm, onC
   const draft = state.recording;
   if (!draft || event.frameId !== 0 || event.tabId !== draft.tabId || draft.documentId === event.documentId) return;
   const tab = await browser.tab(draft.tabId);
-  if (state.recording !== draft || tab?.url !== event.url || controller.stateFor('', tab).active?.owner !== draft.owner) return;
+  if (!continuesRecording({ controller, state, draft }, { tab, event })) return;
   const url = webUrl(event.url);
   if (!url || url.origin !== draft.origin) {
     interruptRecording({ state, disarm, onChange }, draft);
@@ -260,6 +261,10 @@ async function pageLoaded({ controller, browser, state, record, arm, disarm, onC
   }
   record({ tabId: draft.tabId, origin: draft.origin, action: 'navigate', path: localPath(url.pathname) });
   await arm(draft, event.documentId);
+}
+
+function continuesRecording({ controller, state, draft }, { tab, event }) {
+  return state.recording === draft && tab?.url === event.url && controller.stateFor('', tab).active?.owner === draft.owner;
 }
 
 function interruptRecording({ state, disarm, onChange }, draft) {
@@ -496,8 +501,12 @@ async function runCheck({ browser, documentAt, store, onChange, notify }, id, op
     running.delete(id);
     onChange();
   }
-  if (scheduled && outcome) await notify(item.name, checkMessage(outcome.matched));
+  await notifyScheduledOutcome(notify, item, { scheduled, outcome });
   return { running: false, outcome };
+}
+
+function notifyScheduledOutcome(notify, item, { scheduled, outcome }) {
+  if (scheduled && outcome) return notify(item.name, checkMessage(outcome.matched));
 }
 
 function combineCheckSignals(abort, caller) {

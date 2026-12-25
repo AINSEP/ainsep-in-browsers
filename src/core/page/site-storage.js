@@ -72,19 +72,18 @@ export async function indexedDbInventory({ origin, database, offset, limit }) {
 export async function indexedDbRead({ origin, database, store, action, index, idbKey, offset, limit }) {
   if (location.origin !== origin) return { error: 'The storage document changed.' };
   function describe(value, seen = new WeakSet()) {
-    if (value === undefined) return { type: 'Undefined' };
-    if (typeof value === 'bigint') return { type: 'BigInt', value: String(value) };
-    if (!value || typeof value !== 'object') return value;
+    // The standard object brand is the word inside `[object Type]`, including primitives.
+    const type = Object.prototype.toString.call(value).slice(8, -1);
+    if (['BigInt', 'Undefined'].includes(type)) return { type, value: String(value) };
+    if (type === 'Null' || typeof value !== 'object') return value;
     if (seen.has(value)) return { type: 'CircularReference' };
     seen.add(value);
-    const type = value.constructor.name;
-    if (value instanceof Date || value instanceof RegExp) return { type, value: String(value) };
-    if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return { type, bytes: value.byteLength };
-    if (value instanceof Blob) return { type, bytes: value.size, mimeType: value.type };
-    if (value instanceof Map || value instanceof Set)
-      return { type, entries: [...value].map((item) => describe(item, seen)) };
-    if (Array.isArray(value)) return value.map((item) => describe(item, seen));
-    return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, describe(item, seen)]));
+    const nested = (item) => describe(item, seen);
+    if (type === 'Array') return value.map(nested);
+    if (type === 'Object') return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, nested(item)]));
+    if (['Date', 'RegExp'].includes(type)) return { type, value: String(value) };
+    if (['Map', 'Set'].includes(type)) return { type, entries: [...value].map(nested) };
+    return { type, bytes: value.byteLength ?? value.size };
   }
   const db = await new Promise((resolve, reject) => {
     const opening = indexedDB.open(database);
@@ -99,9 +98,8 @@ export async function indexedDbRead({ origin, database, store, action, index, id
   db.onversionchange = () => db.close();
   try {
     const source = db.transaction(store).objectStore(store);
-    const cursor = (index ? source.index(index) : source).openCursor(
-      action === 'get' ? IDBKeyRange.only(JSON.parse(idbKey)) : null,
-    );
+    const key = action === 'get' ? IDBKeyRange.only(JSON.parse(idbKey)) : null;
+    const cursor = (index ? source.index(index) : source).openCursor(key);
     return await new Promise((resolve, reject) => {
       const entries = [];
       let skip = offset;
@@ -112,9 +110,9 @@ export async function indexedDbRead({ origin, database, store, action, index, id
           return resolve({ entries, ...(item && { cursor: String(offset + entries.length) }) });
         if (skip) {
           // IndexedDB's native advance count is an unsigned 32-bit integer.
-          item.advance(Math.min(skip, 0xffffffff));
-          skip -= Math.min(skip, 0xffffffff);
-          return;
+          const advance = Math.min(skip, 0xffffffff);
+          skip -= advance;
+          return item.advance(advance);
         }
         entries.push({ key: describe(item.primaryKey), value: describe(item.value) });
         item.continue();

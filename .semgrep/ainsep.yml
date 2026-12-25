@@ -377,3 +377,19 @@ rules:
               || typeof $MESSAGE.id !== 'string' || !/^[a-f0-9-]{36}$/.test($MESSAGE.id)) return;
             ...
           })
+
+  - id: ainsep-cdp-logpoint-adapter-scope
+    languages: [javascript]
+    severity: ERROR
+    message: Install debugger conditions only in the reviewed Chrome logpoint adapter.
+    paths:
+      include:
+        - src/
+        - ainsep.test.js
+      exclude:
+        - src/chrome/logpoints.js
+    pattern-either:
+      - pattern: $LEASE.send('Debugger.setBreakpointByUrl', ...)
+      - pattern: send('Debugger.setBreakpointByUrl', ...)
+      - pattern: $API.sendCommand($TARGET, 'Debugger.setBreakpointByUrl', ...)
+      - pattern: sendCommand($TARGET, 'Debugger.setBreakpointByUrl', ...)

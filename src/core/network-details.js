@@ -70,7 +70,7 @@ export function redactUrl(value, base) {
   return url.href;
 }
 
-export function redactHeaderEntries(headers, base) {
+export function redactHeaderEntries(headers, base = undefined) {
   return headers.map(({ name, value }) => {
     const key = name.toLowerCase();
     if (typeof value !== 'string') return { name, value: '' };

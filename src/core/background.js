@@ -82,6 +82,7 @@ function createBackgroundController(ports, options, services) {
         services.agentChat.disconnect(owner);
       },
       onOperation: (event) => services.workflows.record(event),
+      onUnsupportedWorkflowStep: (event) => services.workflows.record(event),
       onInvalidated: (tabId, reason) => {
         if (reason === 'released') services.workflows.tabReleased(tabId);
         else void settleAndReport(() => services.visual?.navigation(tabId));

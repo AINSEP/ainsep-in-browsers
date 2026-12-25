@@ -34,6 +34,16 @@ function createDevtools(api, getFrames) {
   };
 }
 
+function createChromeDeveloperPorts(api, browser) {
+  return {
+    emulation: createChromeEmulation(api),
+    authenticators: createChromeAuthenticators(api),
+    engineTrace: (scope) => openChromeTrace(api, scope),
+    diagnostics: (scope) => collectDiagnostics(api, scope),
+    devtools: createDevtools(api, browser.frames),
+  };
+}
+
 export function createChromePorts(api, options = {}) {
   const shared = createWebExtensionPorts(api, {
     panelPath: 'platform/panel.html',
@@ -67,11 +77,7 @@ export function createChromePorts(api, options = {}) {
     clipboard: createChromeClipboard(api, ensureOffscreen),
     nativeInput: createInteractionDriver(api),
     capture,
-    emulation: createChromeEmulation(api),
-    authenticators: createChromeAuthenticators(api),
-    engineTrace: (scope) => openChromeTrace(api, scope),
-    diagnostics: (scope) => collectDiagnostics(api, scope),
-    devtools: createDevtools(api, browser.frames),
+    ...createChromeDeveloperPorts(api, browser),
     dialogs: (onChange, timers) => createDialogTracker(api, { ...timers, onChange }),
     recording: {
       observePointer,
