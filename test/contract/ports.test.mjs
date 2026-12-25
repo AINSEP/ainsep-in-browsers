@@ -39,7 +39,7 @@ const required = {
     'inflate',
     'resizeWindow',
   ],
-  files: ['download', 'readDownload', 'watchStartedDownload'],
+  files: ['download', 'readDownload', 'saveGenerated', 'watchStartedDownload'],
   clipboard: ['read', 'write'],
   nativeChannel: ['connect'],
   panelChannel: ['connect'],
@@ -128,6 +128,7 @@ test('both browser profiles support element, navigation and tracked download wai
     const { files, capabilities } = createPorts(api);
     const tools = new Map(capabilities.tools().map((tool) => [tool.name, tool.inputSchema.properties]));
     assert.equal(typeof files.readDownload, 'function');
+    assert.equal(typeof files.saveGenerated, 'function');
     const wait = tools.get('browser_wait');
     assert.deepEqual(wait.downloadId, { type: 'integer', minimum: 0 });
     for (const input of [

@@ -29,21 +29,19 @@ function matchingWatches(active, item) {
 
 export function createStartedDownloadWatch(downloads, tools) {
   const active = new Set();
-  let unsubscribe;
 
   function onCreated(item) {
     const matches = matchingWatches(active, item);
     for (const { collect } of matches) collect(item.id, matches.length > 1);
   }
 
+  // The background binds this router at startup. Only live actions receive newly created downloads.
+  downloads.onCreated?.(onCreated);
+
   function subscribe(scope, collect) {
     const watch = { scope, collect };
     active.add(watch);
-    if (active.size === 1) unsubscribe = downloads.onCreated?.(onCreated);
-    return () => {
-      active.delete(watch);
-      if (!active.size) unsubscribe?.();
-    };
+    return () => active.delete(watch);
   }
 
   return (scope) => watchStartedDownload(subscribe, scope, tools);

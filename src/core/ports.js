@@ -62,6 +62,7 @@
  * @property {(tabId: number, query: object) => object | Promise<object>} readLog Read recorded console or network entries.
  * @property {(tabId: number) => Promise<void>} stopLog Stop recording and forget the entries.
  * @property {(tabId: number) => boolean} tracking Whether the tab is being recorded.
+ * @property {(event: {tabId: number, frameId: number}) => void} [navigationCommitted] Route a commit to a live log.
  */
 
 /**
@@ -75,7 +76,7 @@
 /**
  * @typedef {object} Ports
  * @property {Browser} browser
- * @property {{ download: Function, readDownload: (downloadId: number) => Promise<object>, watchStartedDownload?: Function, exportPdf?: Function }} files
+ * @property {{ download: Function, saveGenerated: ReturnType<typeof import('./file-export.js').createFileExports>['save'], readDownload: (downloadId: number) => Promise<object>, watchStartedDownload?: Function, exportPdf?: Function }} files
  * @property {{ read: () => Promise<string>, write: (text: string) => Promise<void> }} clipboard The computer's clipboard text.
  * @property {{ connect: (host: string) => Channel }} nativeChannel
  * @property {{ connect: () => Channel }} panelChannel
@@ -98,11 +99,12 @@
 
 /**
  * @typedef {object} DialogTracker
+ * @property {(tabId: number) => {watching: boolean}} status
  * @property {Function} observed
  * @property {(tabId: number) => {result: Promise<unknown>, ended: Promise<void>, close: () => void} | undefined} opening
  * @property {Function} respond
  * @property {Function} watch
- * @property {(scope: object) => Promise<void>} watchLeaving Watch a page that may ask before it is left.
+ * @property {(scope: object) => Promise<(() => Promise<void>) | void>} watchLeaving Watch a page that may ask before it is left.
  * @property {Function} stop
  */
 

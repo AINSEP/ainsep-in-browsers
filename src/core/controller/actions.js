@@ -260,7 +260,7 @@ export async function navigate(context, owner, { input: { tabId, url: destinatio
     forgetLoadFailure(context, tabId);
     await browser.navigate(tabId, next.href);
   };
-  const prompt = await leavePage(context, owner, { tabId, leave });
+  const prompt = await leavePage(context, owner, { tabId, leave, signal });
   if (prompt) return { tabId, ...prompt };
   record(context, 'activityNavigation', { origin: next.origin });
   if (next.origin === url.origin && !next.search && !next.hash)
@@ -320,7 +320,7 @@ export async function history(context, owner, { input: { tabId, direction }, sig
     forgetLoadFailure(context, tabId);
     await browser[historyMethods[direction]](tabId);
   };
-  const prompt = await leavePage(context, owner, { tabId, leave });
+  const prompt = await leavePage(context, owner, { tabId, leave, signal });
   if (prompt) return { tabId, ...prompt };
   record(context, 'activityHistoryNavigation', { origin });
   return { tabId, dispatched: true, observed: 'The browser accepted the navigation. Take a snapshot after it loads.' };
@@ -358,7 +358,7 @@ async function closeSharedTab(context, owner, { tabId, state, url, signal }) {
     checkTabChange(current, { state, url }, signal);
     await context.browser.closeTab(tabId);
   };
-  const prompt = await leavePage(context, owner, { tabId, leave });
+  const prompt = await leavePage(context, owner, { tabId, leave, signal });
   if (prompt) return { tabId, ...prompt };
   releaseIfCurrent(context, tabId, state);
   return { tabId, disposed: true };

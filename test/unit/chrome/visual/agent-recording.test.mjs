@@ -20,7 +20,8 @@ function fixture(t) {
   const stopOwned = t.mock.fn(async () => {});
   const start = t.mock.fn(async () => ({ id }));
   const focusTab = t.mock.fn(async () => ({ windowId: 1 }));
-  const scope = t.mock.fn(async () => ({ check: async () => {} }));
+  const grant = new AbortController();
+  const scope = t.mock.fn(async () => ({ check: async () => {}, grantSignal: grant.signal }));
   const recording = bindAgentRecording(
     { browser: { focusTab }, controller: { visualScope: scope }, start, frame, encode },
     {
@@ -36,7 +37,7 @@ function fixture(t) {
   );
   const call = (action, input, { who = owner, signal } = {}) =>
     recording.call({ owner: who, signal, input: { action, tabId: 7, recordingId: id, ...input } });
-  return { recording, call, frame, encode, timers, start, scope, focusTab, stopOwned };
+  return { recording, call, frame, encode, timers, start, scope, focusTab, stopOwned, grant };
 }
 
 test('an agent can start, sample, stop, and export only its own recording', async (t) => {
@@ -127,4 +128,13 @@ test('a finished encoder failure remains available to stop and export callers', 
   recording.disconnect(owner);
   await setImmediate();
   assert.equal(encode.discard.mock.callCount(), 1);
+});
+
+test('grant release during the first encoded frame rolls back startup', async (t) => {
+  const { call, grant, encode, stopOwned } = fixture(t);
+  encode.add.mock.mockImplementationOnce(async () => grant.abort(new Error('Tab released')));
+  await assert.rejects(call('start'), /Tab released/);
+  assert.equal(stopOwned.mock.callCount(), 1);
+  assert.equal(encode.discard.mock.callCount(), 1);
+  await assert.rejects(call('stop'), /belongs to this session/);
 });

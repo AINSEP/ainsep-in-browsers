@@ -73,7 +73,11 @@ test('Firefox starts tracking by watching requests and hooking the page console'
   ]);
   assert.equal(firefox.api.webRequest.onCompleted.size(), 1);
   assert.equal(firefox.api.runtime.onMessage.size(), 1);
-  assert.equal(firefox.api.webNavigation.onCommitted.size(), 1);
+  assert.equal(
+    firefox.api.webNavigation.onCommitted.size(),
+    0,
+    'the background routes commits to this activity instance',
+  );
 
   firefox.api.webRequest.onBeforeRequest.emit({
     requestId: '1',
@@ -405,4 +409,47 @@ test('a failed request watch cannot release another observer’s console hook', 
   assert.equal(injections.length, 2);
   await live.stop(tabId);
   assert.deepEqual(injections.at(-1).args, ['ainsep-console-entry', false]);
+});
+
+test('cancelling before or during scope verification leaves Firefox tracking idle', async () => {
+  const firefox = fakeFirefox();
+  const abort = new AbortController();
+  const getFrames = firefox.api.webNavigation.getAllFrames;
+  firefox.api.webNavigation.getAllFrames = async () => {
+    abort.abort(new Error('Cancelled while verifying'));
+    return getFrames();
+  };
+  const { devtools } = createFirefoxPorts(firefox.api);
+  await assert.rejects(devtools.startLog({ ...scope, signal: AbortSignal.abort() }), { name: 'AbortError' });
+  await assert.rejects(devtools.startLog({ ...scope, signal: abort.signal }), /Cancelled while verifying/);
+  assert.equal(devtools.tracking(tabId), false);
+  assert.deepEqual(firefox.injections, []);
+});
+
+test('stopping a routed Firefox log waits for the pending hook before disabling it', async () => {
+  const entered = Promise.withResolvers();
+  const injected = Promise.withResolvers();
+  const firefox = fakeFirefox(({ world, target, args }) => {
+    if (world === 'MAIN' && target.frameIds && args[1]) {
+      entered.resolve();
+      return injected.promise;
+    }
+    return [];
+  });
+  const { devtools } = createFirefoxPorts(firefox.api);
+  await devtools.startLog(scope);
+  devtools.navigationCommitted({ tabId, frameId: 0 });
+  await entered.promise;
+  const stopped = devtools.stopLog(tabId);
+  assert.equal(devtools.tracking(tabId), false);
+  assert.equal(firefox.injections.at(-1).args[1], true, 'leave the hook alone while its earlier install is pending');
+  injected.resolve([]);
+  await stopped;
+  assert.deepEqual(firefox.injections.at(-1).args, ['ainsep-console-entry', false]);
+  devtools.navigationCommitted({ tabId, frameId: 0 });
+  assert.deepEqual(
+    firefox.injections.at(-1).args,
+    ['ainsep-console-entry', false],
+    'released logs ignore later commits',
+  );
 });

@@ -19,6 +19,8 @@ const grant = {
 function context(onChange = () => {}) {
   return {
     tabs: new Map(),
+    retiringGrants: new Map(),
+    newGrantId: () => crypto.randomUUID(),
     approvals: new Map(),
     clients: new Map([[owner, 'Sidebar']]),
     activity: [],
@@ -42,6 +44,8 @@ test('restore rechecks each tab and reconstructs handoff and pause without inher
   });
   assert.deepEqual([...restored.tabs.keys()], [6, 7, 8]);
   assert.equal(restored.tabs.get(7).handoff, handoff);
+  assert.equal(restored.tabs.get(7).developer.lifetime.signal.aborted, false);
+  assert.notEqual(restored.tabs.get(7).developer.generation, restored.tabs.get(8).developer.generation);
   const wait = restored.tabs.get(7).handoffWait;
   assert.ok(wait.promise instanceof Promise);
   const marker = Symbol('handoff resumed');

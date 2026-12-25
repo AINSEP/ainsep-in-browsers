@@ -1,7 +1,8 @@
 import { BrowserToolError, toolFailures } from '../protocol/errors.js';
 import { createStartedDownloadWatch } from './started-download.js';
 
-const maxFileBytes = 8 * 1024 * 1024;
+// The browser save pipeline holds one file within the existing export budget.
+export const maxFileBytes = 8 * 1024 * 1024;
 // A long session can save many large files. Keep the newest ones within both a byte and an entry budget.
 const maxRetainedBytes = 64 * 1024 * 1024;
 const maxRetainedEntries = 200;
@@ -142,6 +143,7 @@ function joinChunks(chunks) {
   return bytes;
 }
 
+/** @param {{chunks?: Uint8Array[], data?: string}} file */
 export function artifactBytes({ chunks, data }) {
   if (chunks) return joinChunks(chunks);
   return Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
@@ -371,6 +373,24 @@ function declaredType(response) {
   return response.headers.get('content-type')?.split(';')[0].trim();
 }
 
+export function generatedFileReceipt({ fileId, filename, mimeType, bytes, downloadId, complete }) {
+  return { fileId, filename, mimeType, bytes, downloadId, complete };
+}
+
+async function saveGeneratedFile(save, scope, { file, format }) {
+  if (file.bytes > maxFileBytes) throw new Error('The file exceeds the 8 MiB export limit.');
+  const result = await save(scope, file, format);
+  const receipt = generatedFileReceipt({
+    fileId: result.fileId ?? null,
+    filename: result.filename ?? format.filename,
+    mimeType: format.contentType ?? format.mimeType,
+    bytes: result.bytes ?? file.bytes,
+    downloadId: result.downloadId,
+    complete: !scope.startOnly,
+  });
+  return { ...result, ...receipt };
+}
+
 export function createFileExports(
   { downloads, verify, prepareUrl },
   { fetcher = fetch, setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout } = {},
@@ -379,7 +399,7 @@ export function createFileExports(
   const withinDeadline = (finished, downloadId, signal) =>
     withCompletionDeadline(finished, downloadId, { signal, setTimer, clearTimer });
 
-  async function save(scope, { chunks, bytes }, { filename, mimeType, contentType = mimeType }) {
+  async function saveFile(scope, { chunks, bytes }, { filename, mimeType, contentType = mimeType }) {
     if (!bytes) throw new Error('There were no bytes to save.');
     await verify(scope);
     const file = await prepareUrl(chunks, bytes, mimeType);
@@ -415,8 +435,8 @@ export function createFileExports(
   }
 
   return {
-    save,
-    download: (scope) => downloadFile(scope, { fetcher, verify, save }),
+    save: (scope, file, format) => saveGeneratedFile(saveFile, scope, { file, format }),
+    download: (scope) => downloadFile(scope, { fetcher, verify, save: saveFile }),
     readDownload: downloads.readDownload,
     watchStartedDownload: createStartedDownloadWatch(downloads, { waitForFile, setTimer, clearTimer }),
   };

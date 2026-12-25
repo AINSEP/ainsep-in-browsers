@@ -23,10 +23,12 @@ function display(text) {
 
 export function createDialogTracker(api, /** @type {DialogTrackerOptions} */ { onChange, setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout, newId = () => crypto.randomUUID() } = {}) {
   const active = new Map();
+  const closing = new Map();
 
   function forget(tabId, watch) {
     if (active.get(tabId) !== watch) return;
     active.delete(tabId);
+    rememberClosing(closing, tabId, watch.lease);
     clearTimer(watch.timer);
     watch.unlinkPage?.();
     watch.listeners.clear();
@@ -35,9 +37,13 @@ export function createDialogTracker(api, /** @type {DialogTrackerOptions} */ { o
   }
 
   function stop(tabId, watch = active.get(tabId)) {
-    if (!watch || active.get(tabId) !== watch) return;
+    if (!watch) return closing.get(tabId);
+    if (active.get(tabId) !== watch) return watch.lease?.close();
     forget(tabId, watch);
-    return stopWatch(watch);
+    // Before the lease exists, this cancels its attach. Afterwards the lease is already closing and
+    // releases the Page domain within its own time limit, even if the page never answers.
+    watch.abort.abort(new Error('The dialog watch was cancelled.'));
+    return watch.lease?.close();
   }
 
   function observed(tabId) {
@@ -68,18 +74,19 @@ export function createDialogTracker(api, /** @type {DialogTrackerOptions} */ { o
   };
 }
 
-async function stopWatch(watch) {
-  watch.unlisten?.();
-  try {
-    if (watch.started) await watch.page.release().catch(() => {});
-    else watch.abort.abort(new Error('The dialog watch was cancelled.'));
-  } finally {
-    await watch.lease?.close();
-  }
+// A watch leaves the event router immediately. Keep its debugger teardown reachable so the
+// grant registry can wait before opening the replacement watch.
+function rememberClosing(closing, tabId, lease) {
+  if (!lease) return;
+  const pending = lease.close();
+  closing.set(tabId, pending);
+  void pending.then(() => {
+    if (closing.get(tabId) === pending) closing.delete(tabId);
+  });
 }
 
 function listenForDialogs(watch, { onChange, newId }) {
-  return watch.lease.listen((event, params) => {
+  watch.lease.listen((event, params) => {
     if (event === 'Page.javascriptDialogOpening') {
       watch.dialog = observedDialog(params, watch.origin, newId);
       for (const listener of watch.listeners) listener(watch.dialog);
@@ -196,11 +203,9 @@ async function startWatch(state, { lease, check, tracker }) {
   state.lease = lease;
   await check();
   lease.check();
-  state.unlisten = listenForDialogs(state, tracker);
-  state.page = lease.acquireDomain('Page');
-  await Promise.race([state.page.ready, state.ended]);
+  listenForDialogs(state, tracker);
+  await Promise.race([lease.acquireDomain('Page').ready, state.ended]);
   lease.check();
-  state.started = true;
 }
 
 // Nothing can answer an open dialog once its watch ends, so the watch outlasts the dialog.

@@ -128,7 +128,7 @@ test('MCP limits pending calls and cancels a request before it reaches the socke
   assert.equal(replies.has(1), false, 'the cancelled request has no JSON-RPC reply');
 });
 
-test('MCP returns JPEGs separately and leaves metadata in structured content', async (t) => {
+test('MCP returns images separately and leaves metadata in structured content', async (t) => {
   const { tool, channels, replies } = fixture(t);
   tool(1);
   const [channel] = channels;
@@ -143,6 +143,8 @@ test('MCP returns JPEGs separately and leaves metadata in structured content', a
     [2, { ...jpeg, mimeType: 'image/png' }],
     [3, { ...jpeg, data: 42 }],
     [4, null],
+    [5, { ...jpeg, mimeType: 'text/plain' }],
+    [6, { data: jpeg.data }],
   ]) {
     if (id > 1) {
       tool(id);
@@ -152,13 +154,28 @@ test('MCP returns JPEGs separately and leaves metadata in structured content', a
     const metadata = { tabId: 7 };
     channel.receive({ id: call, result: { ...metadata, image } });
     const content = [{ type: 'text', text: JSON.stringify(metadata) }];
-    if (id === 1) content.push({ type: 'image', ...jpeg });
+    if (id === 1 || id === 2) content.push({ type: 'image', ...image });
     assert.deepEqual(
       replies.get(id)?.result,
       { structuredContent: metadata, content },
-      'only a JPEG with string data becomes an MCP image',
+      'only an image MIME type with string data becomes an MCP image',
     );
   }
+});
+
+test('MCP keeps base64 artifact pages in text content and leaves only metadata in structured content', async (t) => {
+  const { tool, channels, replies } = fixture(t);
+  tool(1);
+  const [channel] = channels;
+  channel.emit('connect');
+  await settle();
+  const { id } = channel.sent.at(-1);
+  const metadata = { encoding: 'base64', mimeType: 'image/png', offset: 0, nextOffset: 1000 };
+  channel.receive({ id, result: { ...metadata, imageData: 'AAAB' } });
+  assert.deepEqual(replies.get(1)?.result, {
+    structuredContent: metadata,
+    content: [{ type: 'text', text: JSON.stringify({ ...metadata, text: 'AAAB' }) }],
+  });
 });
 
 test('MCP destroys a channel after a decoding error and reports the lost in-flight call', async (t) => {

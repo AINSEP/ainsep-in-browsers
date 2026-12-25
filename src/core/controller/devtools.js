@@ -36,13 +36,31 @@ export async function evaluate(context, owner, { input: { tabId, expression }, s
 }
 
 async function startReading(context, { owner, scope, devtools, signal }) {
+  scope.grantSignal.throwIfAborted();
   const state = context.tabs.get(scope.tabId);
   if (state.logReadingApproved && devtools.tracking(scope.tabId)) return;
   const description = `Let this session read console messages and network requests on ${scope.origin}?`;
   await approve(context, { owner, scope, description, signal }, 'Console and network access declined or cancelled.');
-  await devtools.startLog({ ...scope, signal });
+  await scope.features.start('activity-log', {
+    signal,
+    reuse: () => devtools.tracking(scope.tabId),
+    create: (active) => openLog(devtools, scope, active),
+  });
   state.logReadingApproved = true;
   record(context, 'activityDiagnostics', { origin: scope.origin });
+}
+
+async function openLog(devtools, scope, signal) {
+  await scope.check();
+  const dispose = () => devtools.stopLog(scope.tabId);
+  try {
+    await devtools.startLog({ ...scope, signal });
+  } catch (error) {
+    // A caller can cancel at the same time the adapter publishes its log and finishes startup.
+    if (signal.aborted) await dispose().catch(() => {});
+    throw error;
+  }
+  return { value: undefined, dispose };
 }
 
 async function readActivity(context, owner, { input, signal, kind }) {
@@ -52,7 +70,9 @@ async function readActivity(context, owner, { input, signal, kind }) {
   await startReading(context, { owner, scope, devtools, signal });
   const query = { origin: scope.origin, kind, pattern, urlPattern, onlyErrors, limit, clear };
   if (input.detail) Object.assign(query, { detail: true });
+  scope.grantSignal.throwIfAborted();
   const activity = await devtools.readLog(tabId, query);
+  scope.grantSignal.throwIfAborted();
   if (input.detail) await scope.check();
   return { tabId, ...activity, untrustedPageContent: true };
 }

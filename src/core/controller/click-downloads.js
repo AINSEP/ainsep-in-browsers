@@ -1,16 +1,19 @@
 import { activatesControl, clickReceipt, watchClickNavigation } from './click-navigation.js';
 
 export function watchClickDownload({ files, tabs }, control, signal) {
-  if (!activatesControl(control)) return undefined;
+  if (!activatesControl(control) || !files?.watchStartedDownload) return undefined;
   const { tabId, origin, destination } = control;
-  const watch = files?.watchStartedDownload?.({ origin, destination, signal });
+  const { downloadIds, developer } = tabs.get(tabId);
+  const grant = developer.lifetime.signal;
+  const active = signal ? AbortSignal.any([signal, grant]) : grant;
+  const watch = files.watchStartedDownload({ origin, destination, signal: active });
   if (!watch) return undefined;
-  // A navigation replaces the tab's state but carries this set over, so take it before the click.
-  const { downloadIds } = tabs.get(tabId);
+  // Capture the owning grant before input dispatch. A later grant owns a different set of IDs.
   return {
-    stop: watch.stop,
+    stop: developer.features.register(watch.stop, active),
     async finish() {
       const receipt = await watch.finish();
+      grant.throwIfAborted();
       for (const id of startedIds(receipt.download)) downloadIds.add(id);
       return receipt;
     },
@@ -39,9 +42,11 @@ export function watchActivation(context, control, signal) {
 /** Waits for a navigation and a page-started download side by side, so a click never pays for both in turn. */
 export async function clickOutcome(result, { navigation, download }) {
   if (!download || result.requiresDialog || result.dispatched === false) return clickReceipt(result, navigation);
-  const started = download.finish();
-  const receipt = await clickReceipt(result, navigation);
-  // The clicked document is gone after a navigation, so it can start nothing more.
-  if (receipt.navigated) download.stop();
-  return { ...receipt, ...(await started) };
+  const afterClick = clickReceipt(result, navigation).then((receipt) => {
+    // The clicked document is gone after a navigation, so it can start nothing more.
+    if (receipt.navigated) download.stop();
+    return receipt;
+  });
+  const [receipt, started] = await Promise.all([afterClick, download.finish()]);
+  return { ...receipt, ...started };
 }

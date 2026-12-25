@@ -89,7 +89,9 @@ const unclaimedTabTools = {
 
 const directTools = {
   browser_batch: (context, owner, { input, signal, checkpoint }) =>
-    batch((name, args, signal) => call(context, owner, { name, args, signal }), input.steps, {
+    batch(context, owner, {
+      run: (name, args, signal) => call(context, owner, { name, args, signal }),
+      steps: input.steps,
       signal,
       checkpoint,
       continueOnError: input.continueOnError,
