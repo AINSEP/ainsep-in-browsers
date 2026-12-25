@@ -121,3 +121,28 @@ test('U2F devices use their test transport and disappear immediately on debugger
   assert.equal(adapter.current(7), undefined);
   await dispose();
 });
+
+test('cancelled virtual authenticator startup closes its lease even if domain teardown fails', async () => {
+  const cancel = new AbortController();
+  const commands = [];
+  const api = {
+    debugger: {
+      onEvent: { addListener() {}, removeListener() {} },
+      onDetach: { addListener() {}, removeListener() {} },
+      async attach() {},
+      async detach() {
+        commands.push('detach');
+      },
+      async sendCommand(_target, method) {
+        commands.push(method);
+        if (method === 'WebAuthn.enable') cancel.abort(new Error('Share ended during startup'));
+        if (method === 'WebAuthn.disable') throw new Error('Renderer already left');
+      },
+    },
+  };
+  const adapter = createChromeAuthenticators(api);
+  const scope = { tabId: 7, signal: cancel.signal, newId: () => 'device' };
+  await assert.rejects(adapter.open(scope), /Share ended during startup/);
+  assert.equal(adapter.current(7), undefined);
+  assert.deepEqual(commands, ['WebAuthn.enable', 'WebAuthn.disable', 'detach']);
+});

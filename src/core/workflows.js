@@ -152,7 +152,7 @@ function matchingWorkflowFrame(frames, href) {
     frameId === 0 && documentLifecycle === 'active' && documentId && url === href)?.documentId;
 }
 
-async function sharedTab({ browser, controller }, tabId, { panel, own = false }) {
+async function sharedTab({ browser, controller }, tabId, { panel, own }) {
   const tab = await browser.tab(tabId);
   const active = controller.stateFor(panel, tab).active;
   if (!active?.owner || (own && active.owner !== panel)) throw new Error('Share this tab with the sidebar first.');

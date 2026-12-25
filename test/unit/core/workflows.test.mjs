@@ -168,7 +168,10 @@ test('workflows bind recording to the current top document and persist only boun
   ]);
   assert.equal((await workflows.state()).recording, undefined);
   workflows.receive(step, { ...sender, frameId: 1 });
-  workflows.receive(step, { ...sender, tab: { ...sender.tab, id: 8 } });
+  state.owner = undefined;
+  workflows.receive(step, sender);
+  assert.equal(probes.length, 3, 'ignore messages from a document whose tab share has ended');
+  state.owner = panel;
   workflows.receive(step, sender);
   await workflows.pageLoaded(navigation);
   assert.equal(probes.at(-1).kind, 'record-stop', 'remove a stale recorder on the next eligible page message');
@@ -313,7 +316,9 @@ test('replay waits for the saved navigation and then resolves a fresh snapshot r
     { action: 'navigate', path: '/next' },
     { action: 'click', path: '/next', role: 'button', label: 'Continue' },
   ] };
-  const { workflows, tabs, state, calls } = fixture({ [storageKey]: { items: [item] } });
+  const { workflows, browser, tabs, state, calls } = fixture(
+    { [storageKey]: { items: [item] } }, { setTimeout: (ready) => ready() },
+  );
   for (const url of [origin + '/different', first + '#private', 'https://other.test/start']) {
     tabs.get(7).url = url;
     await assert.rejects(workflows.replay({ id: item.id, tabId: 7, panel }),
@@ -322,12 +327,36 @@ test('replay waits for the saved navigation and then resolves a fresh snapshot r
   assert.deepEqual(calls, [], 'reject a different address before dispatching a tool');
   tabs.get(7).url = first;
   state.elements = [{ role: 'button', label: 'Continue', ref: 'next-document-ref' }];
+  const tab = browser.tab;
+  let sawProvisionalPath = false;
+  browser.tab = async (id) => {
+    const current = await tab(id);
+    if (current.url === origin + '/next' && !sawProvisionalPath) {
+      sawProvisionalPath = true;
+      return { ...current, url: origin + '/intermediate' };
+    }
+    return current;
+  };
   assert.deepEqual(await workflows.replay({ id: item.id, tabId: 7, panel }), { steps: 2 }, 'complete both steps');
+  assert.equal(sawProvisionalPath, true, 'wait through the intermediate same-site document');
   assert.deepEqual(calls, [
     { name: 'browser_navigate', args: { tabId: 7, url: origin + '/next' } },
     { name: 'browser_snapshot', args: { tabId: 7 } },
     { name: 'browser_click', args: { tabId: 7, ref: 'next-document-ref' } },
   ], 'navigate before obtaining and using a fresh element reference');
+});
+
+test('a stale recorder after restart ignores a failed attempt to stop a disappearing document', async () => {
+  const { workflows, browser } = fixture();
+  const stopped = Promise.withResolvers();
+  browser.runInPage = async (_tabId, _documentId, operation) => {
+    stopped.resolve(operation);
+    throw new Error('The recording document disappeared');
+  };
+  const event = { id: 'old-generation', action: 'click' };
+  workflows.receive(event, { tab: active, url: first, documentId: 'document-7', frameId: 0 });
+  assert.equal((await stopped.promise).recordingId, event.id);
+  assert.equal((await workflows.state()).recording, undefined);
 });
 
 test('checks skip missing, paused, and active workflows and always close redirected pages', { timeout: 3000 }, async () => {
