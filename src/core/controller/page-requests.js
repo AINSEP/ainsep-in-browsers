@@ -120,6 +120,7 @@ function maskJSONTokens(body) {
 }
 
 function mayNamePrivate(text) {
+  // A \u escape holds its character code in hexadecimal, base 16.
   const words = text
     .replace(unicodeEscape, (_escape, hex) => String.fromCharCode(parseInt(hex, 16)))
     .replace(nonNameRun, ' ');
