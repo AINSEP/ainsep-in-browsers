@@ -42,15 +42,19 @@ export async function fetchDocumentRequest({ id, url, format, byteLimit }) {
     return contentType.includes('json') ? 'json' : 'text';
   }
   const response = await fetch(url, { method: 'GET', credentials: 'include', signal });
-  const contentType = response.headers.get('content-type') ?? '';
+  const contentType = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
   const metadata = { url: response.url, status: response.status, ok: response.ok, contentType };
   const reader = response.body?.getReader();
   const blob = new Blob(reader ? await readBody(reader) : []);
-  if (contentType.includes('html')) {
+  if (contentType === 'text/html' || contentType === 'application/xhtml+xml') {
     return { ...metadata, markup: await blob.text(), format: format === 'markdown' ? 'markdown' : 'text' };
   }
   // Structured and textual media types can be decoded as content. Other media types use the binary file path.
-  if (!contentType || /^(?:text\/|.*(?:json|xml))/i.test(contentType)) {
+  if (
+    !contentType ||
+    contentType === 'application/x-www-form-urlencoded' ||
+    /^(?:text\/|.*(?:json|xml))/u.test(contentType)
+  ) {
     return { ...metadata, format: textFormat(contentType), text: await blob.text() };
   }
   let binary = '';
@@ -71,9 +75,12 @@ export async function listDocumentTools({ id, offset, ids, group }) {
   }
   const pending = globalThis[Symbol.for('ainsep-page-requests')]?.get(id);
   if (!pending) return { error: 'The document operation ended before dispatch.' };
-  // Chrome also exposes tools registered by other same-origin frames. Keep the selected document's registrations.
+  // Chrome exposes other same-origin registrations. Stable builds call the owning window `window`; newer builds use `source`.
   const visible = await context.getTools();
-  const registered = visible.filter((tool) => !('source' in tool) || tool.source === globalThis.window);
+  const registered = visible.filter((tool) => {
+    const owner = 'source' in tool ? tool.source : tool.window;
+    return Boolean(owner && owner === globalThis.window);
+  });
   pending.controller.signal.throwIfAborted();
   const groups = (globalThis[Symbol.for('ainsep-webmcp-registrations')] ??= new Map());
   if (!groups.has(group)) groups.set(group, new Map());

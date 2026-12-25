@@ -71,7 +71,13 @@ test('live page requests are stopped after cancellation and do not need a new do
 });
 
 test('WebMCP calls the retained registration exactly once using object arguments', async (t) => {
-  const original = { name: 'report', description: 'Read a report', inputSchema: { type: 'object' } };
+  const frameWindow = {};
+  const original = {
+    window: frameWindow,
+    name: 'report',
+    description: 'Read a report',
+    inputSchema: { type: 'object' },
+  };
   const getTools = t.mock.fn(async () => [original]);
   const executeTool = t.mock.fn(async (tool, params, options) => {
     assert.equal(tool, original);
@@ -79,7 +85,7 @@ test('WebMCP calls the retained registration exactly once using object arguments
     assert.equal(options.signal.aborted, false);
     return '{"matched":true}';
   });
-  const { run } = fixture(t, { document: { modelContext: { getTools, executeTool } } });
+  const { run } = fixture(t, { window: frameWindow, document: { modelContext: { getTools, executeTool } } });
   const group = 'grant';
   const listed = await run({ action: 'list', group, offset: 0, ids: ['opaque'] });
   assert.equal(listed.available, true);
@@ -115,13 +121,15 @@ test('fetch handles an empty response, rejects oversized streams and preserves b
 
 test('discovery pages native registrations and never treats a registration-only API as available', async (t) => {
   const context = { registerTool() {} };
-  const { run } = fixture(t, { document: { modelContext: context } });
+  const frameWindow = {};
+  const { run } = fixture(t, { window: frameWindow, document: { modelContext: context } });
   const request = { action: 'list', group: 'fixture-group', offset: 0, ids: ['one'] };
   const unavailable = await run(request);
   assert.equal(unavailable.available, false);
   assert.match(unavailable.reason, /does not expose/u);
   const tool = {
     name: 'direct-call',
+    source: frameWindow,
     async execute(args, { signal }) {
       assert.equal(signal.aborted, false);
       return args;
@@ -135,7 +143,8 @@ test('discovery pages native registrations and never treats a registration-only 
   context.getTools = async () => [
     { name: 'another-frame', source: {}, execute() {} },
     tool,
-    { name: 'other', execute() {} },
+    { name: 'other', window: frameWindow, execute() {} },
+    { name: 'owner-unknown', execute() {} },
   ];
   const discovered = await run(request);
   assert.equal(discovered.nextOffset, 1);
@@ -150,7 +159,7 @@ test('HTML is transformed in the isolated world and JSON is identified in the si
   const { window } = new JSDOM('<p>Present page</p>', { url: 'https://fixture.test' });
   t.after(() => window.close());
   const fetch = t.mock.fn(
-    async () => new Response('<h1>Detached report</h1>', { headers: { 'Content-Type': 'text/html' } }),
+    async () => new Response('<h1>Detached report</h1>', { headers: { 'Content-Type': 'Text/HTML; Charset=UTF-8' } }),
   );
   const { run, calls } = fixture(t, {
     fetch,
@@ -200,10 +209,14 @@ test('a cleared page request never dispatches fetch, discovery or execution', as
 });
 
 test('WebMCP normalizes null, objects and non-Error site failures across native methods', async (t) => {
-  const direct = { name: 'direct', execute: async () => undefined };
-  const older = { name: 'legacy' };
+  const frameWindow = {};
+  const direct = { name: 'direct', source: frameWindow, execute: async () => undefined };
+  const older = { name: 'legacy', window: frameWindow };
   const executeTool = t.mock.fn(async () => ({ done: true }));
-  const { run } = fixture(t, { document: { modelContext: { getTools: async () => [direct, older], executeTool } } });
+  const { run } = fixture(t, {
+    window: frameWindow,
+    document: { modelContext: { getTools: async () => [direct, older], executeTool } },
+  });
   const group = 'group';
   await run({ action: 'list', offset: 0, ids: ['first', 'second'], group });
   const call = (toolId) => run({ action: 'call', group, toolId, args: {} });
@@ -215,4 +228,28 @@ test('WebMCP normalizes null, objects and non-Error site failures across native 
     throw 'Site refused';
   });
   assert.equal((await call('second')).executionError, 'Site refused');
+});
+
+test('normalized response media types recognize mixed case, parameters and URL-encoded fields', async (t) => {
+  const fetch = t.mock.fn(
+    async () =>
+      new Response('{"password":"secret"}', {
+        headers: { 'Content-Type': 'Application/JSON; Charset=UTF-8' },
+      }),
+  );
+  const { run } = fixture(t, { fetch });
+  const request = { action: 'fetch', url: 'https://fixture.test/report', format: 'auto', byteLimit: 1000 };
+  const json = await run(request);
+  assert.deepEqual([json.contentType, json.format], ['application/json', 'json']);
+  fetch.mock.mockImplementationOnce(
+    async () =>
+      new Response('password=secret', {
+        headers: { 'Content-Type': 'Application/X-WWW-Form-Urlencoded; Charset=UTF-8' },
+      }),
+  );
+  const form = await run(request);
+  assert.deepEqual(
+    [form.contentType, form.format, form.text],
+    ['application/x-www-form-urlencoded', 'text', 'password=secret'],
+  );
 });

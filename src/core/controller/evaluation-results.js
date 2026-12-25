@@ -1,13 +1,13 @@
 import { encodedSize } from '../bounded-text.js';
-import { parseRedactedJSON } from '../network-details.js';
+import { parseRedactedJSON, redactField } from '../network-details.js';
 import { artifactSink, presentGenerated, storeGenerated } from './generated-files.js';
 
 // This reply is repeated in the legacy text and structured MCP payloads.
 const inlineBytes = 64 * 1024;
 const mimeType = 'application/json';
 const encoder = new TextEncoder();
-// Mask the same card-shaped or recognizable credential strings omitted by ordinary page readers.
-const secretText = /\b(?:\d[ -]?){13,19}\b|\b(?:sk-[a-z0-9_-]{12,}|Bearer\s+[a-z0-9_.-]{12,})\b/giu;
+// Match recognizable credential strings while preserving numeric identifiers in diagnostic exports.
+const secretText = /\b(?:sk-[a-z0-9_-]{12,}|Bearer\s+[a-z0-9_.-]{12,})\b/giu;
 
 function redact(value) {
   return typeof value === 'string' ? value.replace(secretText, '[masked]') : value;
@@ -15,11 +15,15 @@ function redact(value) {
 
 function serializedContent({ value, ...descriptor }) {
   const parsed = value !== undefined ? parseRedactedJSON(value) : undefined;
+  const safe = descriptor.subtype === 'map' && Array.isArray(parsed) ? redactMapEntries(parsed) : parsed;
   const typed = descriptor.subtype && descriptor.subtype !== 'null';
-  const content =
-    value !== undefined && !typed ? parsed : { ...descriptor, ...(value !== undefined && { value: parsed }) };
+  const content = value !== undefined && !typed ? safe : { ...descriptor, ...(value !== undefined && { value: safe }) };
   const text = JSON.stringify(content, (_key, entry) => redact(entry));
   return { text, mimeType, extension: '.json', chunks: [encoder.encode(text)] };
+}
+
+function redactMapEntries(entries) {
+  return entries.map(([name, value]) => [name, typeof name === 'string' ? redactField(name, value) : value]);
 }
 
 export async function presentEvaluation(context, owner, { input, result, scope }) {

@@ -139,3 +139,22 @@ test('main-document WebMCP calls default to empty arguments and expose only mask
   const { tools } = await call('browser_webmcp', { action: 'list' });
   assert.equal((await call('browser_webmcp', { action: 'call', toolId: tools[0].toolId })).result, 'Card [masked]');
 });
+
+test('URL-encoded page content redacts secrets with duplicate parameters preserved', async (t) => {
+  const pageOperation = async () => ({
+    contentType: 'application/x-www-form-urlencoded',
+    format: 'text',
+    text: 'entry=one&entry=two&password=secret',
+  });
+  const { call } = await controllerFixture(t, { browser: { pageOperation } });
+  const { text, format } = await call('browser_fetch', { url: '/form-receipt' });
+  assert.equal(format, 'text');
+  assert.deepEqual(
+    [...new URLSearchParams(text)],
+    [
+      ['entry', 'one'],
+      ['entry', 'two'],
+      ['password', '[redacted]'],
+    ],
+  );
+});

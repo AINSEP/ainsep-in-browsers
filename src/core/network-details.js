@@ -16,8 +16,16 @@ export function headerValue(headers, name) {
   return Object.entries(headers).find(([key]) => key.toLowerCase() === name)?.[1];
 }
 
+export function redactField(name, value) {
+  return privateName.test(name) ? masked : value;
+}
+
 export function parseRedactedJSON(body) {
-  return JSON.parse(body, (name, value) => (privateName.test(name) ? masked : value));
+  return JSON.parse(body, redactField);
+}
+
+export function redactFormFields(body) {
+  return [...new URLSearchParams(body)].map(([name, value]) => [name, String(redactField(name, value))]);
 }
 
 function redactJSON(body) {
@@ -42,11 +50,7 @@ export function redactBody(body, contentType) {
     .toLowerCase();
   if (mime === 'application/json' || mime.endsWith('+json')) return redactJSON(body);
   if (mime === 'application/x-www-form-urlencoded') {
-    const entries = [...new URLSearchParams(body)].map(([name, value]) => [
-      name,
-      privateName.test(name) ? masked : value,
-    ]);
-    return { format: 'form', body: entries };
+    return { format: 'form', body: redactFormFields(body) };
   }
   return unavailableBody('content type cannot be redacted');
 }

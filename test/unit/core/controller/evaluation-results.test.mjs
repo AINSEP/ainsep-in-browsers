@@ -90,3 +90,20 @@ test('evaluations retain typed descriptions alongside any available JSON value',
     value: [['key', 'value']],
   });
 });
+
+test('generated Map entries mask named secrets but preserve long numeric identifiers and inline results', async (t) => {
+  const original = [
+    ['password', 'fixture'],
+    ['id', '4111111111111111'],
+    ['count', 4111111111111111],
+  ];
+  const evaluate = async () => ({ type: 'object', subtype: 'map', value: JSON.stringify(original) });
+  const { call, controller } = await controllerFixture(t, { devtools: { evaluate } }, { reviewActions: false });
+  const inline = await call('browser_evaluate', { expression: 'fixture' });
+  assert.deepEqual(JSON.parse(inline.value), original);
+  const saved = await call('browser_evaluate', { expression: 'fixture', output: 'artifact' });
+  const file = await controller.call(owner, 'browser_artifact', {
+    args: { action: 'read', fileId: saved.file.fileId },
+  });
+  assert.deepEqual(JSON.parse(file.text).value, [['password', '[redacted]'], ...original.slice(1)]);
+});

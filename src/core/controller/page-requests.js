@@ -1,7 +1,7 @@
 import { artifactBytes, maxFileBytes } from '../file-export.js';
 import { textPage } from '../bounded-text.js';
 import { renderMarkdown } from '../markdown.js';
-import { parseRedactedJSON } from '../network-details.js';
+import { parseRedactedJSON, redactFormFields } from '../network-details.js';
 import { safeUrl, webUrl } from '../urls.js';
 import { presentGenerated, storeGenerated } from './generated-files.js';
 import { documentLifetime } from './native-tools.js';
@@ -77,7 +77,7 @@ function presentFetch(context, owner, { input, result, destination }) {
   if (format === 'binary') {
     const file = storeGenerated(context, owner, {
       filename: stem + '.bin',
-      mimeType: contentType.split(';')[0] || 'application/octet-stream',
+      mimeType: contentType || 'application/octet-stream',
       chunks: [artifactBytes({ data: result.data })],
       tabId,
     });
@@ -98,12 +98,21 @@ function presentFetch(context, owner, { input, result, destination }) {
 }
 
 function fetchText({ tokens, format, text, contentType }) {
+  if (contentType === 'application/x-www-form-urlencoded') return formText(text, format);
   if (!tokens && (format === 'json' || contentType.includes('json'))) {
     const scrubbed = jsonOrText(text);
     return format === 'json' ? scrubbed : { ...scrubbed, format };
   }
   const rendered = tokens ? (format === 'markdown' ? renderMarkdown(tokens) : plainTokens(tokens)) : text;
   return { format, text: maskText(rendered) };
+}
+
+function formText(text, format) {
+  const entries = redactFormFields(text).map(([name, value]) => [name, maskText(value)]);
+  return {
+    format,
+    text: format === 'json' ? JSON.stringify(entries) : new URLSearchParams(entries).toString(),
+  };
 }
 
 async function siteSession(context, main, signal) {
