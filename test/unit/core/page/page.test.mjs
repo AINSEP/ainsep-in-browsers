@@ -1581,6 +1581,83 @@ test('dismissal ranks localized declines first and requires an explicit preferen
   assert.deepEqual(scan(), { found: false });
 });
 
+// Shaped like a Cookiebot first layer: the refusing button is one bare verb beside "Customize".
+const cookieDialog = `<div id="CybotCookiebotDialog" role="dialog" aria-modal="true">
+  <div id="CybotCookiebotDialogBodyContent"><h2>This website uses cookies</h2><p>We use cookies to personalise content.</p></div>
+  <div id="CybotCookiebotDialogBodyButtons">
+    <button id="CybotCookiebotDialogBodyButtonDecline">Deny</button>
+    <button id="CybotCookiebotDialogBodyLevelButtonCustomize">Customize <span></span></button>
+    <button id="CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll">Allow all</button>
+  </div>
+</div>`;
+
+const refusingCaptions = [
+  'Deny',
+  'Deny all',
+  'Reject',
+  'Decline',
+  'Refuse',
+  'Disagree',
+  'Reject optional cookies',
+  'Rechazar',
+  'Denegar',
+  'Denegar todas',
+  'Rejeitar',
+  'Recusar',
+  'Negar',
+  'Recusar tudo',
+  'Refuser',
+  'Rejeter',
+  'Tout rejeter',
+  'Ablehnen',
+  'Verweigern',
+  '拒否',
+  '拒否する',
+  '同意しない',
+  '거부',
+  '거절',
+  '모두 거절',
+  '拒绝',
+  '不同意',
+  '拒絕',
+  'Từ chối',
+  'ปฏิเสธ',
+  'ไม่ยอมรับ',
+  'अस्वीकार करें',
+  'अस्वीकार',
+  'Kataa',
+  'Kataa yote',
+];
+
+function cookieScan(run, input = {}) {
+  return run('dismiss-scan', {
+    dismissKind: 'auto',
+    phrases: dismissPhrases,
+    matchRef: 'candidate:1',
+    overlayRef: 'overlay:1',
+    ...input,
+  });
+}
+
+test('dismissal picks a bare refusing button over the manage button beside it in every language', (t) => {
+  const { run, get } = domPage(t, cookieDialog);
+  const button = get('CybotCookiebotDialogBodyButtonDecline');
+  for (const caption of refusingCaptions) {
+    button.textContent = caption;
+    const { control } = cookieScan(run);
+    assert.deepEqual([control.label, ['reject', 'decline'].includes(control.type)], [caption, true], caption);
+  }
+});
+
+test('dismissal opens preferences beside an unrecognised button and never clicks that button', (t) => {
+  const { run, get } = domPage(t, cookieDialog);
+  get('CybotCookiebotDialogBodyButtonDecline').textContent = 'Essentials, thanks';
+  assert.deepEqual([cookieScan(run).control.type, cookieScan(run).control.label], ['manage', 'Customize']);
+  get('CybotCookiebotDialogBodyButtons').innerHTML = '<button>Essentials, thanks</button><button>Allow all</button>';
+  const panel = cookieScan(run, { preferences: true });
+  assert.deepEqual([panel.found, panel.control], [true, undefined], 'no recognised way out leaves the panel open');
+});
+
 test('element handoff delivers the exact open-root node and guards stale, private and closed-root refs', (t) => {
   const { run, get, snapshot, closedRoots } = domPage(
     t,
