@@ -56,14 +56,16 @@ function receiveToolResult(message, { pending, channel, send, toolError, state }
   else send(item.id, reply.result);
 }
 
-function formatToolReply(id, { image, ...metadata }, structured) {
-  const content = [{ type: 'text', text: JSON.stringify(metadata) }];
-  if (image?.mimeType === 'image/jpeg' && typeof image.data === 'string') content.push({ type: 'image', ...image });
+function formatToolReply(id, { image, imageData, ...metadata }, structured) {
+  // Large artifact images use paged base64 in the text content, with only pagination metadata in structuredContent.
+  const textResult = typeof imageData === 'string' ? { ...metadata, text: imageData } : metadata;
+  const content = [{ type: 'text', text: JSON.stringify(textResult) }];
+  if (image?.mimeType?.startsWith('image/') && typeof image.data === 'string') content.push({ type: 'image', ...image });
   if (!structured) {
     const legacy = ({ result }) => ({ jsonrpc: '2.0', id, result: {
       content: [{ type: 'text', text: JSON.stringify(result) }, ...content.slice(1)],
     } });
-    const fitted = fitToolReply({ result: metadata }, legacy);
+    const fitted = fitToolReply({ result: textResult }, legacy);
     return fitted.error ? fitted : legacy(fitted);
   }
   const wrap = ({ result }) => ({ jsonrpc: '2.0', id, result: { content, structuredContent: result } });

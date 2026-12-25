@@ -476,6 +476,11 @@ test('diagnostics release all listeners when a live sample is detached', async (
   assert.equal(api.webNavigation.onCommitted.size(), 0, 'the canceled sample removes its navigation listener');
 });
 
+function transferredBytes(messages, id) {
+  return messages.filter((message) => message.operation === 'append' && (id === undefined || message.id === id))
+    .map(({ data }) => atob(data)).join('');
+}
+
 function fakeExports(options) {
   const { api, calls } = fakeDebugger(options);
   const messages = [];
@@ -486,14 +491,14 @@ function fakeExports(options) {
     getContexts: async () => open ? [{}] : [],
     sendMessage: async (message) => {
       messages.push(message);
-      return message.operation === 'create' ? { url: 'blob:chrome-extension://fixture/temporary' } : {};
+      return message.operation === 'finish' ? { url: 'blob:chrome-extension://fixture/temporary' } : {};
     },
   };
   api.offscreen = { createDocument: async () => { open = true; } };
   api.downloads = {
     onChanged: eventSource(),
     download: async (options) => { downloads.push(options); return downloads.length; },
-    search: async () => [{ state: 'complete', filename: '/downloads/' + downloads.at(-1).filename, fileSize: atob(messages[0].data).length }],
+    search: async () => [{ state: 'complete', filename: '/downloads/' + downloads.at(-1).filename, fileSize: transferredBytes(messages, messages.filter(({ operation }) => operation === 'finish').at(-1).id).length }],
   };
   return { api, calls, messages, downloads };
 }
@@ -505,9 +510,9 @@ test('PDF export streams bounded bytes into an offscreen blob and returns a loca
     return {};
   } });
   const result = await createChromeExports(api).exportPdf(scope);
-  assert.deepEqual(result, { downloadId: 1, path: '/downloads/ainsep-page.pdf', filename: 'ainsep-page.pdf', bytes: 8 });
+  assert.deepEqual(result, { downloadId: 1, path: '/downloads/ainsep-page.pdf', filename: 'ainsep-page.pdf', bytes: 8, fileId: null, mimeType: 'application/pdf', complete: true });
   assert.deepEqual(calls.map(([name]) => name), ['attach', 'Page.printToPDF', 'IO.read', 'IO.close', 'detach']);
-  assert.equal(atob(messages[0].data), '%PDF-1.7');
+  assert.equal(transferredBytes(messages), '%PDF-1.7');
   assert.equal(messages.at(-1).operation, 'revoke');
   assert.equal(downloads[0].url, 'blob:chrome-extension://fixture/temporary');
 });
@@ -527,7 +532,7 @@ test('downloads fetch the exact URL across origins and enforce the byte bound', 
   assert.equal(requests[0].address, url);
   assert.equal(requests[0].init.method, 'GET');
   assert.equal(requests[0].init.redirect, 'error');
-  assert.equal(atob(messages[0].data), 'one,two');
+  assert.equal(transferredBytes(messages), 'one,two');
   assert.equal(downloads[0].url, 'blob:chrome-extension://fixture/temporary');
   await assert.rejects(exporter.download({ ...scope, url: origin + '/large' }), /8 MiB/);
   assert.equal(downloads.length, 1);
@@ -581,9 +586,9 @@ test('concurrent downloads share offscreen creation and later reuse an open docu
   await download({ ...scope, url });
   assert.equal(createDocument.mock.callCount(), 1, 'overlapping and later saves reuse the offscreen document');
   assert.equal(getContexts.mock.callCount(), 2, 'the overlapping saves share one context query');
-  const created = messages.filter((message) => message.operation === 'create');
+  const created = messages.filter((message) => message.operation === 'start');
   assert.deepEqual(created.map((message) => message.id), ['1', '2', '3'], 'each blob has an independent ID');
-  assert.equal(atob(created[0].data), data, 'base64 encoding retains bytes across chunk boundaries');
+  assert.equal(transferredBytes(messages, created[0].id), data, 'base64 encoding retains bytes across chunk boundaries');
   assert.equal(downloads.length, 3, 'all three approved files were saved');
 });
 
@@ -610,9 +615,10 @@ test('PDF export accepts mixed stream encodings and keeps a save error when revo
     ['attach', 'Page.printToPDF', 'IO.read', 'IO.read', 'IO.close', 'detach'],
     'a closed stream still releases the debugger before saving',
   );
-  const [create, revoke] = sendMessage.mock.calls.map((call) => call.arguments[0]);
-  assert.equal(atob(create.data), '%PDF-fixture', 'the text and base64 chunks retain stream order');
-  assert.deepEqual(revoke, { type: create.type, operation: 'revoke', id: create.id }, 'save failure revokes its blob');
+  const messages = sendMessage.mock.calls.map((call) => call.arguments[0]);
+  const [start] = messages;
+  assert.equal(transferredBytes(messages), '%PDF-fixture', 'the text and base64 chunks retain stream order');
+  assert.deepEqual(messages.at(-1), { type: start.type, operation: 'revoke', id: start.id }, 'save failure revokes its blob');
 });
 
 for (const [stream, message, expected] of [
@@ -629,3 +635,17 @@ for (const [stream, message, expected] of [
     assert.deepEqual(downloads, [], 'invalid PDF bytes never reach downloads');
   });
 }
+
+test('generated Chrome files preserve MIME type and split large source chunks across offscreen messages', async () => {
+  const { api, messages } = fakeExports();
+  const text = 'report'.repeat(70_000);
+  const data = new TextEncoder().encode(text);
+  const file = { chunks: [data], bytes: data.length };
+  const { saveGenerated } = createChromeExports(api);
+  const receipt = await saveGenerated(scope, file, { filename: 'report.json', mimeType: 'application/json' });
+  assert.equal(receipt.mimeType, 'application/json');
+  assert.equal(receipt.bytes, file.bytes);
+  assert.deepEqual(messages.map(({ operation }) => operation), ['start', 'append', 'append', 'finish', 'revoke']);
+  assert.equal(messages[0].mimeType, 'application/json');
+  assert.equal(transferredBytes(messages), text);
+});

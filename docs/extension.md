@@ -75,8 +75,8 @@ Only the session that had the tabs is told the key. A client with the same name 
 | `browser_page_metrics` | Read aggregate page timings and resource categories |
 | `browser_pdf` | Print the shared page to PDF. Chrome saves to downloads and Firefox opens its save dialog |
 | `browser_download` | Save a file from an exact HTTP(S) URL. Use `startOnly` to receive a download ID for a subsequent `download_complete` wait |
-| `browser_artifact` | List or read completed downloads, extraction results and selected attachments by portable ID, as text, CSV or Markdown. The IDs are accepted by `browser_upload` |
-| `browser_batch` | Execute typed steps with per-step receipts. Set `continueOnError` to keep going after a failure |
+| `browser_artifact` | List or read generated results, completed downloads, extraction results and selected attachments. Read text or images, format table-like JSON as CSV or Markdown, or reuse the file ID in `browser_upload` |
+| `browser_batch` | Execute typed steps with per-step receipts. Oversized results return a summary with a file receipt in `result.file`. Set `continueOnError` to keep going after a failure |
 | `browser_release_tab` | Release a tab and its element references |
 | `browser_evaluate` | Run JavaScript in the shared page and return its value or exception |
 | `browser_console` | Read console messages and uncaught exceptions from the shared site |
@@ -84,6 +84,10 @@ Only the session that had the tabs is told the key. A client with the same name 
 | `browser_keyboard` | Send key presses with modifiers or insert text at the current focus. Set pacing with text for per-character key events. Firefox sends synthetic events |
 | `browser_mouse` | Click, double-click, right-click, hover, drag or scroll at viewport coordinates, also in background tabs and minimized windows. `holdMs` keeps the button down for a click. Firefox sends synthetic events |
 | `browser_clipboard` | Read or replace the computer's clipboard text, which the user and other apps share. It needs no shared tab. Long text continues from `nextOffset`. A write reads the clipboard back and reports `verified`. Images and other formats are not returned |
+
+Oversized batch steps return `result.omitted: true` and a file receipt with `fileId`, `filename`, `mimeType`, `bytes`, `downloadId` and `complete`. The session file contains the complete masked step result. A session-only file has `downloadId: null`. A completed generated browser download, such as Chrome PDF, also returns its saved `path`.
+
+Read the file with `browser_artifact` using `{ "action": "read", "fileId": "…" }`. Continue text reads by passing `nextOffset` as `offset`. Small generated images arrive as MCP image content with their MIME type. For images with `encoding: "base64"`, concatenate the `text` from each MCP text result in offset order before decoding.
 
 Tree and find references stay valid for live elements through DOM updates and expire on navigation. The extension checks the target's identity and whether it is covered before dispatch. History receipts report when the browser accepts the request. Take a fresh snapshot to confirm the destination. If the browser shows its own error page instead, page tools and the `navigation_committed` and `url_matches` waits say that the page could not be loaded and give the browser's reason, such as `net::ERR_NAME_NOT_RESOLVED` in Chrome or `dnsNotFound` in Firefox. `browser_navigate` and `browser_history` still work from there. Receipts report the dispatch and observed page change separately. The in-page guards require user handoff for password fields and detected payment or credential actions.
 

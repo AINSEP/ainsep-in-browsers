@@ -1,9 +1,9 @@
-import { staleRefError, toolFailures } from '../../protocol/errors.js';
-import { DownloadInterruptedError } from '../file-export.js';
+import { staleRefError } from '../../protocol/errors.js';
 import { clickOutcome, watchActivation } from './click-downloads.js';
 import { safeUrl, webUrl } from '../urls.js';
 import { withAgentGlowHidden } from './agent-glow.js';
 import { ask } from './approvals.js';
+import { artifactSink } from './generated-files.js';
 import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
 import { clearPicture, getShared, record } from './sessions.js';
 
@@ -471,7 +471,7 @@ export async function exportPage(
     throw new Error('Save declined or cancelled.');
   await scope.check();
   signal?.throwIfAborted();
-  const artifact = artifactSink(context, owner, tabId);
+  const artifact = artifactSink(context, owner, { tabId });
   const receipt = download
     ? await downloadForTab(context, scope, { signal, url: file.href, startOnly, artifact })
     : await withAgentGlowHidden(context, tabId, () => files.exportPdf({ ...scope, signal, artifact }));
@@ -484,36 +484,6 @@ async function downloadForTab({ files, tabs }, scope, { signal, url, startOnly, 
   const receipt = await files.download({ ...scope, signal, url, artifact, ...(startOnly && { startOnly }) });
   if (Number.isInteger(receipt.downloadId)) state.downloadIds.add(receipt.downloadId);
   return receipt;
-}
-
-/** Records a browser download as a session artifact from its start through completion or failure. */
-function artifactSink({ artifacts }, owner, tabId) {
-  return {
-    started: ({ filename, mimeType, downloadId }) =>
-      artifacts.add(owner, { name: filename, mimeType, source: 'download', state: 'pending', downloadId, tabId }).id,
-    completed(id, { chunks, bytes, mimeType, ...receipt }) {
-      artifacts.update(id, { chunks, bytes, mimeType, state: 'complete', ...receiptFields(receipt) });
-    },
-    failed(id, error) {
-      artifacts.update(id, { state: artifactFailureState(error) });
-    },
-  };
-}
-
-/** @param {{path?: string, filename?: string, downloadId?: number}} receipt */
-function receiptFields({ path, filename, downloadId }) {
-  return {
-    ...(path && { path }),
-    ...(filename && { name: filename, filename }),
-    ...(downloadId !== undefined && { downloadId }),
-  };
-}
-
-function artifactFailureState(error) {
-  if (error?.name === 'AbortError' || error?.failure === toolFailures.timeout) return 'unknown';
-  // Browsers report a user's cancellation and a failed write as the same interruption.
-  if (error instanceof DownloadInterruptedError) return 'interrupted';
-  return 'failed';
 }
 
 function describeSave(download, file, scope) {

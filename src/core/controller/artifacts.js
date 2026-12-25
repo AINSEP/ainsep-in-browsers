@@ -1,6 +1,7 @@
 import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
+import { maxImageBytes } from '../../protocol/tools.js';
 import { textPage } from '../bounded-text.js';
-import { artifactDetails, artifactText, formatResults, requireUsableArtifact } from '../file-export.js';
+import { artifactDetails, artifactFile, artifactText, formatResults, requireUsableArtifact } from '../file-export.js';
 
 export function manageArtifact(context, owner, { input }) {
   const { artifacts } = context;
@@ -16,6 +17,16 @@ export function manageArtifact(context, owner, { input }) {
 }
 
 function readArtifact(entry, { format = 'text', offset, maxChars }) {
-  const page = textPage(formatResults(artifactText(entry), format), { offset, maxChars });
-  return { ...artifactDetails(entry), format, ...page, untrustedPageContent: true };
+  const details = { ...artifactDetails(entry), format, untrustedPageContent: true };
+  if (format === 'text' && entry.source === 'generated' && entry.mimeType.startsWith('image/')) {
+    return { ...details, ...readImage(entry, { offset, maxChars }) };
+  }
+  return { ...details, ...textPage(formatResults(artifactText(entry), format), { offset, maxChars }) };
+}
+
+function readImage(entry, { offset, maxChars }) {
+  const { mimeType, data } = artifactFile(entry);
+  if (data.length <= maxImageBytes) return { image: { mimeType, data } };
+  const { text: imageData, ...page } = textPage(data, { offset, maxChars });
+  return { encoding: 'base64', ...page, imageData };
 }
