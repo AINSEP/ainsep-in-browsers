@@ -1,25 +1,27 @@
 import { BrowserToolError, toolErrorFields, toolFailures } from '../../protocol/errors.js';
 import { maxCompoundReceiptBytes } from '../../protocol/limits.js';
+import { encodedSize } from '../bounded-text.js';
+import { presentGenerated } from './generated-files.js';
 import { actionNames } from './actions.js';
 import { assertNoObservedDialog, documentScope, frameScope } from './scopes.js';
 
-const encoder = new TextEncoder();
 // A modal dialog blocks the renderer until it closes, so bound a field write and its scope check together.
 const fillResponseMs = 10_000;
 
-/** @param {{signal?: AbortSignal, checkpoint?: Function, continueOnError?: boolean}} [options] */
-export async function batch(run, steps, options = {}) {
-  const { signal, checkpoint, continueOnError } = options;
+/** @param {{run: Function, steps: {name: string, arguments: object}[], signal?: AbortSignal, checkpoint?: Function, continueOnError?: boolean}} options */
+export async function batch(context, owner, options) {
+  const { run, steps, signal, checkpoint, continueOnError } = options;
+  const receipt = (name, result) => batchReceipt(context, owner, { name, result });
   const entries = [];
   let complete = true;
   for (const step of steps) {
     if (signal?.aborted) return { complete: false, entries, failedTool: step.name, error: signal.reason.message };
-    const outcome = await runStep(run, step, signal);
+    const outcome = await runStep(run, step, { signal, receipt });
     // A fail-fast reply keeps the failure at the top level and preserves earlier receipts.
     if (!continueOnError && Object.hasOwn(outcome.entry, 'error'))
       return { complete: false, entries, ...outcome.failure };
     entries.push(outcome.entry);
-    checkpoint?.(entries.length, outcome.entry);
+    checkpoint?.(entries.length, batchCheckpoint(outcome.entry));
     if (!outcome.failure) continue;
     complete = false;
     if (!continueOnError) return { complete, entries, ...outcome.failure };
@@ -27,10 +29,10 @@ export async function batch(run, steps, options = {}) {
   return { complete, entries };
 }
 
-async function runStep(run, { name, arguments: args }, signal) {
+async function runStep(run, { name, arguments: args }, { signal, receipt }) {
   try {
     const result = await run(name, args, signal);
-    const entry = batchReceipt(name, result);
+    const entry = receipt(name, result);
     const failure = stopsBatch(name, args, result) ? { status: 'inspect_before_continuing' } : undefined;
     return { entry, failure };
   } catch (error) {
@@ -39,12 +41,26 @@ async function runStep(run, { name, arguments: args }, signal) {
   }
 }
 
-function batchReceipt(name, result) {
-  const fits = (receipt) => encoder.encode(JSON.stringify(receipt)).length <= maxCompoundReceiptBytes;
-  if (fits(result)) return { name, result };
-  // The outcome of an action matters more than the list of what changed around it.
-  const shortened = result.changes && { ...result, changes: 'Too long for a batch. Take a snapshot to see the page.' };
-  return { name, ...(shortened && fits(shortened) ? { result: shortened } : { omitted: true, tabId: result.tabId }) };
+function batchReceipt(context, owner, { name, result }) {
+  // Keep an action's existing compact receipt when its change report is the only part that does not fit.
+  if (result.changes && encodedSize(result) > maxCompoundReceiptBytes) {
+    const shortened = { ...result, changes: 'Too long for a batch. Take a snapshot to see the page.' };
+    if (encodedSize(shortened) <= maxCompoundReceiptBytes) return { name, result: shortened };
+  }
+  const { tabId, fileId, complete, dispatched } = result;
+  const presented = presentGenerated(context, owner, {
+    result,
+    filename: name + '-' + context.now(),
+    maxBytes: maxCompoundReceiptBytes,
+    summary: { tabId, fileId, complete, dispatched },
+  });
+  const entry = { name, result: presented };
+  return presented === result ? entry : { ...entry, omitted: true, ...(tabId !== undefined && { tabId }) };
+}
+
+function batchCheckpoint(entry) {
+  // The bridge accepts a bounded result or the legacy omission marker as two distinct checkpoint shapes.
+  return entry.omitted ? { name: entry.name, result: entry.result } : entry;
 }
 
 function stopsBatch(name, args, result) {

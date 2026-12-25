@@ -8,6 +8,7 @@ import {
   artifactText,
   createArtifacts,
   createFileExports,
+  maxFileBytes,
   formatResults,
   requireUsableArtifact,
 } from '../../../src/core/file-export.js';
@@ -82,7 +83,15 @@ test('save verifies around URL preparation and waits for the final file even if 
   const format = { filename: 'fixture', mimeType: 'application/octet-stream' };
   assert.deepEqual(
     await env.exports.save(scope, file, format),
-    { downloadId: 42, path: '/fixture/fixture (1)', filename: 'fixture (1)', bytes: 3 },
+    {
+      downloadId: 42,
+      path: '/fixture/fixture (1)',
+      filename: 'fixture (1)',
+      bytes: 3,
+      fileId: null,
+      mimeType: format.mimeType,
+      complete: true,
+    },
     'return the browser’s final filename and size rather than the requested values',
   );
   assert.equal(env.verify.mock.callCount(), 2, 'verify scope before and after preparing the URL');
@@ -133,6 +142,9 @@ test('the existing listener resolves saves and cleans up after completion, inter
           path: '/fixture/fixture',
           filename: 'fixture',
           bytes: 2,
+          fileId: null,
+          mimeType: 'application/octet-stream',
+          complete: true,
         });
       } else {
         assert.equal(await result, 'Download 42 was interrupted.');
@@ -152,7 +164,15 @@ test('startOnly returns the browser download ID while keeping the blob alive unt
     { chunks: [bytes], bytes: 2 },
     { filename: 'fixture', mimeType: 'application/octet-stream' },
   );
-  assert.deepEqual(started, { downloadId: 42, started: true });
+  assert.deepEqual(started, {
+    downloadId: 42,
+    started: true,
+    fileId: null,
+    filename: 'fixture',
+    bytes: 2,
+    mimeType: 'application/octet-stream',
+    complete: false,
+  });
   assert.equal(env.revoke.mock.callCount(), 0);
   assert.equal(env.downloads.readCompletedFile.mock.callCount(), 0);
   env.changeState(42, 'complete');
@@ -165,7 +185,8 @@ test('save rejects empty files and revokes prepared URLs on verification or down
   const scope = { origin };
   const format = { filename: 'fixture', mimeType: 'application/octet-stream' };
   await assert.rejects(env.exports.save(scope, { chunks: [], bytes: 0 }, format), /no bytes/, 'reject empty files');
-  assert.equal(env.verify.mock.callCount(), 0, 'reject empty data before touching the browser');
+  await assert.rejects(env.exports.save(scope, { chunks: [], bytes: maxFileBytes + 1 }, format), /8 MiB/);
+  assert.equal(env.verify.mock.callCount(), 0, 'reject invalid sizes before touching the browser');
   for (const failure of ['verification', 'download']) {
     const attempt = fixture(t);
     const error = new Error(failure);
@@ -548,7 +569,7 @@ test('a completed save records an artifact from start to final receipt', async (
   const receipt = await env.exports.save(
     { origin, artifact },
     { chunks: [bytes], bytes: 2 },
-    { filename: 'fixture', mimeType: 'text/plain' },
+    { filename: 'fixture', mimeType: 'application/octet-stream', contentType: 'text/plain' },
   );
   assert.deepEqual(receipt, {
     downloadId: 42,
@@ -556,6 +577,8 @@ test('a completed save records an artifact from start to final receipt', async (
     filename: 'fixture',
     bytes: 2,
     fileId: 'artifact-1',
+    mimeType: 'text/plain',
+    complete: true,
   });
   assert.deepEqual(events, [
     ['started', { filename: 'fixture', mimeType: 'text/plain', downloadId: 42 }],
@@ -589,7 +612,15 @@ test('startOnly records its artifact even after the prepared URL expires', async
         { chunks: [bytes], bytes: 2 },
         { filename: 'fixture', mimeType: 'text/plain' },
       ),
-      { downloadId: 42, started: true, fileId: 'artifact-1' },
+      {
+        downloadId: 42,
+        started: true,
+        fileId: 'artifact-1',
+        filename: 'fixture',
+        bytes: 2,
+        mimeType: 'text/plain',
+        complete: false,
+      },
     );
     const [retention] = env.timers.values();
     assert.equal(retention.delay, 120_000);
@@ -693,15 +724,23 @@ test('a save that never starts a download leaves no artifact behind', async (t) 
   assert.deepEqual(events, [], 'nothing was recorded because no download started');
 });
 
-test('a save without an artifact ID returns the plain receipt in both modes', async (t) => {
+test('a generated download with no session artifact returns a null file ID in both modes', async (t) => {
   const env = fixture(t);
   const artifact = { started: () => undefined, completed() {}, failed() {} };
   const format = { filename: 'fixture', mimeType: 'text/plain' };
   const receipt = await env.exports.save({ origin, artifact }, { chunks: [bytes], bytes: 2 }, format);
-  assert.equal(Object.hasOwn(receipt, 'fileId'), false);
+  assert.equal(receipt.fileId, null);
   const late = fixture(t, { state: 'in_progress' });
   const started = await late.exports.save({ origin, startOnly: true, artifact }, { chunks: [bytes], bytes: 2 }, format);
-  assert.deepEqual(started, { downloadId: 42, started: true });
+  assert.deepEqual(started, {
+    downloadId: 42,
+    started: true,
+    fileId: null,
+    filename: 'fixture',
+    bytes: 2,
+    mimeType: 'text/plain',
+    complete: false,
+  });
   late.changeState(42, 'complete');
 });
 

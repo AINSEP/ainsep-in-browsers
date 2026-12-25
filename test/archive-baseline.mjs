@@ -166,6 +166,7 @@ const sharedAdditions = [
   // Added for desktop alerts about a waiting or finished task.
   'core/alerts.js',
   'core/controller/finish-task.js',
+  'core/controller/generated-files.js',
   'webext/notifications.js',
 ];
 

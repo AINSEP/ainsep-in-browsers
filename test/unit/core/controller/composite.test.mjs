@@ -1,22 +1,28 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
+import { createArtifacts, artifactText } from '../../../../src/core/file-export.js';
 import { batch } from '../../../../src/core/controller/composite.js';
 import { childRef, controllerFixture, otherOrigin, owner, ref, tabId } from './fixture.mjs';
+
+function runBatch(run, steps, options) {
+  const context = { artifacts: createArtifacts(), now: Date.now };
+  return batch(context, owner, { run, steps, ...options });
+}
 
 test('batch returns ordered successful receipts without optional hooks and stops before an aborted tool', async () => {
   const name = 'browser_list_tabs';
   const step = { name, arguments: {} };
   const result = { tabs: [] };
   assert.deepEqual(
-    await batch(async () => result, [step]),
+    await runBatch(async () => result, [step]),
     { complete: true, entries: [{ name, result }] },
     'complete a batch without optional hooks',
   );
   const abort = new AbortController();
   const visited = [];
   const reason = 'cancel remainder';
-  const stopped = await batch(
+  const stopped = await runBatch(
     async (tool) => {
       visited.push(tool);
       abort.abort(new Error(reason));
@@ -177,7 +183,7 @@ test('a batch can report failure and continue to later steps, while cancellation
     controller.abort();
     return { dispatched: true };
   };
-  const result = await batch(run, [step, step, step], { continueOnError: true, signal: controller.signal });
+  const result = await runBatch(run, [step, step, step], { continueOnError: true, signal: controller.signal });
   assert.equal(visited, 2);
   assert.equal(result.complete, false);
   assert.deepEqual(result.entries, [
@@ -185,7 +191,7 @@ test('a batch can report failure and continue to later steps, while cancellation
     { name: step.name, result: { dispatched: true } },
   ]);
   visited = 0;
-  const continued = await batch(run, [step, step], { continueOnError: true });
+  const continued = await runBatch(run, [step, step], { continueOnError: true });
   assert.equal(continued.complete, false);
   assert.deepEqual(continued.entries, result.entries);
 });
@@ -198,7 +204,7 @@ test('a fail-fast batch keeps its completed receipts and reports the failed tool
     if (name === click.name) throw new Error('Failed');
     return result;
   });
-  assert.deepEqual(await batch(run, [read, click, read]), {
+  assert.deepEqual(await runBatch(run, [read, click, read]), {
     complete: false,
     entries: [{ name: read.name, result }],
     failedTool: click.name,
@@ -340,10 +346,10 @@ test('typed form failures preserve page recovery details', async (t) => {
   assert.deepEqual(entries[0].errorDetails, { code: 'STALE_REF', retryable: true });
 });
 
-test('a batch shortens a long change report before it drops the receipt', async () => {
+test('a batch keeps compact change reports and stores results that still do not fit', async () => {
   const click = { name: 'browser_click', arguments: { tabId: 7 } };
   const receipt = { tabId: 7, dispatched: true, changes: { shown: ['x'.repeat(1200)] } };
-  const { entries } = await batch(async () => receipt, [click]);
+  const { entries } = await runBatch(async () => receipt, [click]);
   assert.deepEqual(entries, [
     {
       name: 'browser_click',
@@ -351,8 +357,26 @@ test('a batch shortens a long change report before it drops the receipt', async 
     },
   ]);
   const large = { ...receipt, note: 'x'.repeat(1200) };
-  const dropped = await batch(async () => large, [click]);
-  assert.deepEqual(dropped.entries, [{ name: 'browser_click', omitted: true, tabId: 7 }]);
+  const context = { artifacts: createArtifacts(), now: () => 100 };
+  const saved = await batch(context, owner, { run: async () => large, steps: [click] });
+  const [entry] = saved.entries;
+  assert.equal(entry.name, click.name);
+  assert.equal(entry.result.omitted, true);
+  assert.equal(entry.result.tabId, 7);
+  assert.equal(entry.result.dispatched, true);
+  assert.equal(entry.result.file.filename, 'browser_click-100.json');
+  assert.deepEqual(JSON.parse(artifactText(context.artifacts.get(owner, entry.result.file.fileId))), large);
+});
+
+test('an oversized batch result with no tab keeps its omission marker and has a checkpoint-safe summary', async () => {
+  const name = 'browser_list_tabs';
+  const result = { tabs: [{ url: 'https://fixture.test/' + 'x'.repeat(1200) }] };
+  const checkpoint = test.mock.fn();
+  const report = await runBatch(async () => result, [{ name, arguments: {} }], { checkpoint });
+  const [entry] = report.entries;
+  assert.equal(entry.omitted, true);
+  assert.equal(Object.hasOwn(entry, 'tabId'), false);
+  assert.deepEqual(checkpoint.mock.calls[0].arguments, [1, { name, result: entry.result }]);
 });
 
 test('a form inside a batch keeps its field receipts and stops later calls if incomplete', async (t) => {

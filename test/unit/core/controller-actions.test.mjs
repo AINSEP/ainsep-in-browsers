@@ -437,7 +437,7 @@ test('browser history uses the tab port and keeps sharing across origins', async
   assert.deepEqual(log, [], 'use no history probes in the page');
 });
 
-test('batches omit oversized observations and stop when a pending write has an uncertain receipt', async (t) => {
+test('batches retain oversized observations and stop when a pending write has an uncertain receipt', async (t) => {
   const { state, control, snapshot, approve, log } = await fixture(t);
   const ref = await snapshot();
   state.findOversize = true;
@@ -454,11 +454,23 @@ test('batches omit oversized observations and stop when a pending write has an u
   await approve();
   const result = await batch;
   assert.equal(result.complete, false);
-  assert.deepEqual(result.entries[0], { name: 'browser_find', omitted: true, tabId });
+  const [find] = result.entries;
+  assert.equal(find.name, 'browser_find');
+  assert.equal(find.omitted, true);
+  assert.equal(find.tabId, tabId);
+  assert.equal(find.result.omitted, true);
+  assert.equal(find.result.tabId, tabId);
+  assert.equal(find.result.untrustedPageContent, true);
+  const recovered = await control.call(owner, 'browser_artifact', {
+    args: { action: 'read', fileId: find.result.file.fileId },
+  });
+  const original = await control.call(owner, 'browser_find', { args: { tabId, query: 'a' } });
+  assert.deepEqual(JSON.parse(recovered.text), original);
+  assert.ok(Buffer.byteLength(JSON.stringify(find.result)) <= 1100);
   assert.equal(result.entries[1].result.dispatched, 'unknown');
   assert.equal(result.status, 'inspect_before_continuing');
   assert.equal(log.filter(({ kind }) => kind === 'act').length, 1);
-  assert.deepEqual(checkpoints, [[1, result.entries[0]], [2, result.entries[1]]]);
+  assert.deepEqual(checkpoints, [[1, { name: find.name, result: find.result }], [2, result.entries[1]]]);
 });
 
 for (const outcome of ['decline', 'cancel']) {
@@ -500,7 +512,7 @@ test('batches checkpoint a stopping receipt and leave later steps untouched', as
     const checkpoints = [];
     const run = async (name) => { visited.push(name); return result; };
     const entries = [{ name, result }];
-    assert.deepEqual(await batch(run, [step, step], { checkpoint: (progress, entry) => checkpoints.push([progress, entry]) }),
+    assert.deepEqual(await batch({ now: Date.now }, owner, { run, steps: [step, step], checkpoint: (progress, entry) => checkpoints.push([progress, entry]) }),
       { complete: false, entries, status: 'inspect_before_continuing' });
     assert.deepEqual(visited, [name]);
     assert.deepEqual(checkpoints, [[1, entries[0]]]);
