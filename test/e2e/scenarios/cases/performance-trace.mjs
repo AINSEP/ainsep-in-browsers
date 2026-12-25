@@ -11,19 +11,31 @@ async function verifyVitals(mcp, tabId) {
   });
 }
 
+function runFixtureWork({ page, waitFor }, description) {
+  // Each document records this mark once. A pending reload may still expose the previous document to the driver.
+  return waitFor(
+    () =>
+      page.evaluate(`(() => {
+        if (typeof window.performWork !== 'function' || performance.getEntriesByName('fixture-work', 'mark').length) {
+          return false;
+        }
+        window.performWork();
+        return true;
+      })()`),
+    description,
+  );
+}
+
 async function run({ browser, mcp, openFixture, waitFor }) {
   const { tabId, page } = await openFixture('/performance-trace');
-  const fixtureReady = () => page.evaluate('typeof window.performWork === "function"');
-  await waitFor(fixtureReady, 'the performance fixture script to load');
   const format = browser === 'chrome' ? 'chrome-trace' : 'web-performance';
   const started = await mcp.call('browser_diagnostics', { tabId, action: 'startTrace' });
   const { traceId } = started;
   assert.equal(started.format, format);
-  await page.evaluate('void window.performWork()');
+  await runFixtureWork({ page, waitFor }, 'the performance fixture to run');
   await verifyVitals(mcp, tabId);
   await mcp.call('browser_history', { tabId, direction: 'reload' });
-  await waitFor(fixtureReady, 'the performance fixture reloaded');
-  await page.evaluate('void window.performWork()');
+  await runFixtureWork({ page, waitFor }, 'the reloaded performance fixture to run');
   const status = await mcp.call('browser_diagnostics', { tabId, action: 'traceStatus', traceId });
   assert.equal(status.active, true);
   const reply = await assertOutcome(
