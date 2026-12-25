@@ -116,3 +116,36 @@ test('a refused navigation ends the watch it started', async (t) => {
   );
   assert.equal(opening.close.mock.callCount(), 1);
 });
+
+test('a close rechecks the grant and cancellation after arming the leave watcher', async (t) => {
+  for (const change of ['release', 'replace', 'regrant', 'cancel']) {
+    const { browser, call, controller, dialogs, ended, share } = await leavingFixture(t);
+    const abort = new AbortController();
+    ended.resolve();
+    dialogs.watchLeaving = async () => {
+      if (change === 'cancel') abort.abort(new Error('Close cancelled'));
+      else controller.release(tabId);
+      if (change === 'regrant') await share();
+      if (change === 'replace') {
+        controller.connect('agent:next', 'Next session');
+        await share({ owner: 'agent:next', panel: 'agent:next' });
+      }
+    };
+    await assert.rejects(
+      call('browser_tab', { action: 'close' }, abort.signal),
+      /not shared|The tab was released|Close cancelled/,
+    );
+    assert.equal(browser.closeTab.mock.callCount(), 0);
+  }
+});
+
+test('finishing a close releases only the grant that started it', async (t) => {
+  const { browser, call, controller, ended, share } = await leavingFixture(t);
+  browser.closeTab = async () => {
+    controller.release(tabId);
+    await share();
+  };
+  ended.resolve();
+  assert.deepEqual(await call('browser_tab', { action: 'close' }), { tabId, disposed: true });
+  assert.deepEqual((await controller.call(owner, 'browser_list_tabs')).tabs, [{ tabId, url: origin + '/start' }]);
+});

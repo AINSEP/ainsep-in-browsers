@@ -6,7 +6,7 @@ import { leavePage } from './leaving.js';
 import { forgetLoadFailure } from './load-failures.js';
 import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
 import { pickFromControl } from './pick.js';
-import { getShared, record, release, tabChanged } from './sessions.js';
+import { getShared, record, releaseIfCurrent, TabReleasedError, tabChanged } from './sessions.js';
 import { shareLoadedTab, unsharedTabReceipt } from './sites.js';
 import { chooserUpload, uploadFiles } from './upload-sources.js';
 
@@ -299,10 +299,7 @@ export async function changeTab(context, owner, { input: { tabId, action, url: d
   const current = await getShared(context, owner, tabId);
   checkTabChange(current, { state, url }, signal);
   if (action === 'close') {
-    const prompt = await leavePage(context, owner, { tabId, leave: () => browser.closeTab(tabId) });
-    if (prompt) return { tabId, ...prompt };
-    release(context, tabId);
-    return { tabId, disposed: true };
+    return closeSharedTab(context, owner, { tabId, state, url, signal });
   }
   if (action === 'focus') {
     await browser.focusTab(tabId);
@@ -315,6 +312,19 @@ export async function changeTab(context, owner, { input: { tabId, action, url: d
   if (!shared) return unsharedTabReceipt(opened.id);
   const { tab: child, grouped } = shared;
   return { tabId: child.id, opened: true, shared: true, grouped };
+}
+
+async function closeSharedTab(context, owner, { tabId, state, url, signal }) {
+  const leave = async () => {
+    const current = await getShared(context, owner, tabId);
+    if (context.tabs.get(tabId) !== state) throw new TabReleasedError();
+    checkTabChange(current, { state, url }, signal);
+    await context.browser.closeTab(tabId);
+  };
+  const prompt = await leavePage(context, owner, { tabId, leave });
+  if (prompt) return { tabId, ...prompt };
+  releaseIfCurrent(context, tabId, state);
+  return { tabId, disposed: true };
 }
 
 function prepareTabChange(action, url, destination) {

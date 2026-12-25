@@ -44,7 +44,7 @@ function observeTabNetwork(browser, tabId) {
   return browser.observeNetwork?.(tabId);
 }
 
-function releaseIfCurrent(context, tabId, state) {
+export function releaseIfCurrent(context, tabId, state) {
   if (context.tabs.get(tabId) === state) release(context, tabId);
 }
 
