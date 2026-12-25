@@ -64,6 +64,35 @@ test('ending a session or stopping removes Follow and its last tab', async (t) =
   assert.equal(controller.stateFor(agent).agents[0].following, false);
 });
 
+test('equal labels get independent session names and a recovered session retains its custom name', async (t) => {
+  const groupTab = t.mock.fn(async () => true);
+  const renameAgentGroups = t.mock.fn(async () => ({ groupingAvailable: true, updatedGroups: 0 }));
+  const env = await controllerFixture(t, { browser: { groupTab, renameAgentGroups } });
+  const { controller } = env;
+  const peer = 'agent:peer';
+  const replacement = 'agent:recovered';
+  await grantToAgent(env);
+  controller.connect(peer, 'MCP session 1');
+  await assert.rejects(controller.setGroupName(owner, 'Sidebar'), /Only connected agents/);
+  assert.equal((await controller.setGroupName(peer, '')).groupName, 'AINSEP · MCP session 1 · 2');
+  assert.deepEqual(await controller.setGroupName(agent, 'Research'), {
+    groupName: 'AINSEP · Research · 1',
+    groupingAvailable: true,
+    updatedGroups: 0,
+  });
+  await callAgent(controller, 'browser_snapshot');
+  const { sessionKey } = await controller.call(agent, 'browser_list_tabs');
+  controller.disconnect(agent);
+  controller.connect(replacement, 'MCP session 1');
+  await controller.call(replacement, 'browser_request_tab', { args: { sessionKey } });
+  await controller.call(replacement, 'browser_snapshot', { args: { tabId } });
+  const titles = groupTab.mock.calls.map(({ arguments: [, id, title] }) => [id, title]);
+  assert.deepEqual(titles, [
+    [agent, 'AINSEP · Research · 1'],
+    [replacement, 'AINSEP · Research · 1'],
+  ]);
+});
+
 async function grantToAgent({ controller, share }) {
   controller.connect(agent, 'MCP session 1');
   await controller.call(agent, 'browser_request_tab');
@@ -118,7 +147,7 @@ test('manual shares stay quiet, then activity lingers without flicker and releas
   await callAgent(controller, 'browser_snapshot');
   const first = linger(clock);
   assert.deepEqual(modes(), ['active']);
-  assert.deepEqual(groupTab.mock.calls[0].arguments, [tab, agent]);
+  assert.deepEqual(groupTab.mock.calls[0].arguments, [tab, agent, 'AINSEP · MCP session 1 · 1']);
   await callAgent(controller, 'browser_snapshot');
   assert.equal(clock.has(first.timer), false);
   assert.deepEqual(modes(), ['active'], 'back-to-back calls preserve the same indicator');

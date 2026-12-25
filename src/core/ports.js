@@ -40,7 +40,8 @@
  * @property {(tabId: number) => Promise<object>} activateTab Select a tab within its window without focusing the window.
  * @property {(tabId: number) => Promise<void>} closeTab Close a tab. The last one in a browser window leaves an empty tab.
  * @property {() => Promise<void>} clearOrphanedTabGroups
- * @property {(tab: object, owner: string) => Promise<boolean>} groupTab
+ * @property {(tab: object, owner: string, title: string) => Promise<boolean>} groupTab
+ * @property {(owner: string, title: string) => Promise<{ groupingAvailable: boolean, updatedGroups: number }>} renameAgentGroups
  * @property {(tabId: number) => Promise<void>} ungroupTab
  * @property {(tabId: number, state: 'off' | 'hidden' | 'idle' | 'active') => Promise<void>} setAgentGlow
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} runInPage Run a page operation,

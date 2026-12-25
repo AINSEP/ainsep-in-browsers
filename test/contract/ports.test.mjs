@@ -33,6 +33,7 @@ const required = {
     'closeTab',
     'clearOrphanedTabGroups',
     'groupTab',
+    'renameAgentGroups',
     'ungroupTab',
     'setAgentGlow',
     'runInPage',
@@ -409,11 +410,13 @@ for (const [name, namespace] of scenarios) {
     const groupScans = [];
     const group = t.mock.fn();
     api.tabs.group = api.tabs.ungroup = group;
-    api.tabGroups = {
-      query: async () => {
-        groupScans.push([...handlers.keys()].sort());
-        return [];
+    api.tabGroups = { get: group, update: group };
+    api.storage.session = {
+      async get(key) {
+        if (key === 'ainsep-agent-tab-groups') groupScans.push([...handlers.keys()].sort());
+        return {};
       },
+      async set() {},
     };
     api.runtime.connectNative = t.mock.fn(() => ({
       onDisconnect: { addListener() {} },

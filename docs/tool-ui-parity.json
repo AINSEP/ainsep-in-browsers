@@ -93,7 +93,7 @@
   },
   {
     "tool": "browser_settings",
-    "ui": "Use Settings for the companion profile, language, appearance and desktop alerts, the main tabs, and the Follow and Stop buttons in the Agents view."
+    "ui": "Use Settings for the companion profile, language, appearance and desktop alerts, the main tabs, and the Follow and Stop buttons in the Agents view. Use browser_settings to give the session’s activity groups a custom title."
   },
   {
     "tool": "list_connected_browsers",

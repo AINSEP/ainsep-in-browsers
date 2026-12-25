@@ -28,6 +28,21 @@ export function followAgentTab(context, owner, tabId) {
   if (follow.owner === owner) activateFollowedTab(context, tabId);
 }
 
+function sessionGroupName({ groupSessions, clients }, owner) {
+  const { name, ordinal } = groupSessions.get(owner);
+  return `AINSEP · ${name || clients.get(owner)} · ${ordinal}`;
+}
+
+export async function setGroupName(context, owner, name) {
+  const session = context.groupSessions.get(owner);
+  if (!session)
+    throw new BrowserToolError('Only connected agents can name their tab groups.', toolFailures.invalidCombination);
+  session.name = name;
+  const groupName = sessionGroupName(context, owner);
+  const result = await context.browser.renameAgentGroups(owner, groupName);
+  return { groupName, ...result };
+}
+
 export function syncAgentGlow({ browser, tabs }, tabId) {
   const state = tabs.get(tabId);
   if (!state?.agent || (!state.acting && state.glowTimer === undefined)) return;
@@ -43,7 +58,7 @@ function beginActivity(context, tabId, state) {
   followAgentTab(context, state.owner, tabId);
   if (!showing) {
     void syncAgentGlow(context, tabId);
-    state.grouped = context.browser.groupTab?.(state.tab, state.owner);
+    state.grouped = context.browser.groupTab?.(state.tab, state.owner, sessionGroupName(context, state.owner));
   }
   context.onChange();
 }

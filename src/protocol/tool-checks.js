@@ -208,6 +208,7 @@ const settingsActions = {
   set_appearance: { required: ['appearance'] },
   set_alerts: { required: ['enabled'] },
   follow: { required: ['enabled'], optional: ['agentId'] },
+  set_group_name: { required: ['name'] },
   stop_agent: { required: ['agentId'] },
   stop_all: {},
 };

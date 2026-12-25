@@ -68,6 +68,7 @@ export function disconnect(context, owner, { stopped = false } = {}) {
   resumeTask(context, owner);
   context.onDisconnect(owner);
   context.agentSteps.delete(owner);
+  context.groupSessions.delete(owner);
   context.follow.tabs.delete(owner);
   if (context.follow.owner === owner) context.follow.owner = undefined;
   requests.delete(owner);
@@ -80,6 +81,9 @@ export function connect(context, owner, label) {
   const { clients, onChange } = context;
   if (clients.size >= maxSessions && !clients.has(owner)) throw new Error('Ainsep has too many connected sessions.');
   clients.set(owner, label);
+  if (owner.startsWith('agent:') && !context.groupSessions.has(owner)) {
+    context.groupSessions.set(owner, { ordinal: ++context.nextGroupOrdinal, name: '' });
+  }
   onChange();
 }
 

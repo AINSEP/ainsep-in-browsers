@@ -595,6 +595,16 @@ test('Follow defaults to the calling agent and can name a peer', async (t) => {
   );
 });
 
+test('Naming a group applies to the calling session', async (t) => {
+  const receipt = { groupName: 'AINSEP · Research · 1', groupingAvailable: true, updatedGroups: 1 };
+  const setGroupName = t.mock.fn(async () => receipt);
+  const { services } = createServices();
+  services.controller.setGroupName = setGroupName;
+  const input = { action: 'set_group_name', name: 'Research' };
+  assert.deepEqual(await createSettingsControl(services).call({ owner: 'agent:alpha', input }), receipt);
+  assert.deepEqual(setGroupName.mock.calls[0].arguments, ['agent:alpha', 'Research']);
+});
+
 test('stop_all reports selfStopped, stops caller last with afterReply, and handles missing agents', async () => {
   const { services, calls } = createServices();
   const control = createSettingsControl(services);

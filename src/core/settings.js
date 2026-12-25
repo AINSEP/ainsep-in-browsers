@@ -229,6 +229,10 @@ function follow(services, { input, owner }) {
   return { action: 'follow', agentId: toAgentId(target), ...services.controller.setFollow(target, input.enabled) };
 }
 
+function setGroupName({ controller }, { input, owner }) {
+  return controller.setGroupName(owner, input.name);
+}
+
 async function stopAll(services, { owner, afterReply }) {
   const releasedTabs = services.controller.sharedTabs();
   const agentsBefore = services.controller.stateFor(owner).agents ?? [];
@@ -253,6 +257,7 @@ const actionHandlers = {
   set_appearance: setAppearance,
   set_alerts: setAlerts,
   follow,
+  set_group_name: setGroupName,
   stop_agent: stopOneAgent,
   stop_all: stopAll,
 };

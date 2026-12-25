@@ -54,6 +54,7 @@ export const sessionTools = {
       'set_appearance to set the sidebar appearance, ' +
       'set_alerts to turn desktop alerts on or off, ' +
       'follow with enabled to toggle Follow for yourself or the connected agent identified by agentId. Use follow when the user asks to follow or stop following an agent. Get reports following on each agent. ' +
+      'set_group_name with name to name the current session’s activity groups, or an empty name to restore automatic naming. ' +
       'stop_agent to stop one connected agent by agentId, ' +
       'and stop_all to stop all connected agents, stop recordings and pause workflow schedules. ' +
       'Stop actions disconnect agents and leave open pages open.',
@@ -67,6 +68,7 @@ export const sessionTools = {
           'set_appearance',
           'set_alerts',
           'follow',
+          'set_group_name',
           'stop_agent',
           'stop_all',
         ),
@@ -81,6 +83,7 @@ export const sessionTools = {
         },
         appearance: choice('system', 'light', 'dark'),
         enabled: { type: 'boolean' },
+        name: { type: 'string' },
         // Agent IDs are non-empty identifiers.
         agentId: { type: 'string', minLength: 1 },
       },

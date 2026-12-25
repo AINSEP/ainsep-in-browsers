@@ -165,6 +165,8 @@ test('browser_settings accepts valid action payloads on chrome and firefox', () 
     { action: 'set_alerts', enabled: false },
     { action: 'follow', enabled: true },
     { action: 'follow', agentId: 'alpha', enabled: false },
+    { action: 'set_group_name', name: '' },
+    { action: 'set_group_name', name: 'Research' },
     { action: 'stop_agent', agentId: 'alpha' },
     { action: 'stop_all' },
   ];
@@ -184,6 +186,7 @@ test('browser_settings rejects missing required fields, disallowed arguments, in
     [{ action: 'set_appearance' }, /requires "appearance"/],
     [{ action: 'set_alerts' }, /requires "enabled"/],
     [{ action: 'follow' }, /requires "enabled"/],
+    [{ action: 'set_group_name' }, /requires "name"/],
     [{ action: 'stop_agent' }, /requires "agentId"/],
   ];
 

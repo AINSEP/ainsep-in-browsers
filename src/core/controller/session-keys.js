@@ -16,22 +16,23 @@ export function withSessionKey({ sessionKeys, tabs, newId }, owner, reply) {
 }
 
 /** Remembers which tabs a session had. They are released all the same, so anyone can use them in the meantime. */
-export function endSession({ sessionKeys, endedSessions, clients, tabs }, owner, { stopped }) {
+export function endSession({ sessionKeys, endedSessions, clients, tabs, groupSessions }, owner, { stopped }) {
   const key = sessionKeys.get(owner);
   sessionKeys.delete(owner);
   if (!key || stopped) return;
   const tabIds = [...tabs].flatMap(([tabId, state]) => (state.owner === owner ? [tabId] : []));
-  endedSessions.set(key, { label: clients.get(owner), tabIds });
+  endedSessions.set(key, { label: clients.get(owner), tabIds, grouping: groupSessions.get(owner) });
   if (endedSessions.size > maxEndedSessions) endedSessions.delete(endedSessions.keys().next().value);
 }
 
 /** Makes this connection the ended session, with the same key and name. */
-export function continueSession({ sessionKeys, endedSessions, clients }, owner, key) {
+export function continueSession({ sessionKeys, endedSessions, clients, groupSessions }, owner, key) {
   const ended = endedSessions.get(key);
   if (!ended) throw new BrowserToolError(whyNotContinued(sessionKeys, key), toolFailures.noAccess);
   endedSessions.delete(key);
   sessionKeys.set(owner, key);
   clients.set(owner, ended.label);
+  groupSessions.set(owner, ended.grouping);
   return ended;
 }
 

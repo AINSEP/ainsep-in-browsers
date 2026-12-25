@@ -243,4 +243,76 @@ const settingsFollow = {
   },
 };
 
-export const settingsCases = [settingsPreferences, settingsAgentStop, settingsFollow];
+async function createUserGroup(panel) {
+  return panel.evaluate(`(async () => {
+    const api = ${browserApi};
+    if (!api.tabs.group || !api.tabs.ungroup || !api.tabGroups?.get || !api.tabGroups?.update) return null;
+    const { id } = await api.tabs.create({ url: 'about:blank', active: false });
+    const group = await api.tabs.group({ tabIds: [id] });
+    await api.tabGroups.update(group, { title: 'User notes' });
+    return id;
+  })()`);
+}
+
+function stripGroup(panel, tabId) {
+  return panel.evaluate(`(async () => {
+    const api = ${browserApi};
+    const { groupId, index } = await api.tabs.get(${tabId});
+    const group = groupId < 0 ? null : await api.tabGroups.get(groupId);
+    return { groupId, title: group?.title ?? null, index };
+  })()`);
+}
+
+async function checkSessionGroups(context, { user, peer }) {
+  const { panel, openFixture, mcp, fixture, waitFor } = context;
+  const saved = await stripGroup(panel, user);
+  const [{ tabId: first }, { tabId: second }] = await Promise.all([
+    openFixture('/form'),
+    peer.call('browser_open', { url: fixture.url('/next') }),
+  ]);
+  const work = (agent, tabId) => agent.call('browser_page_text', { tabId });
+  await Promise.all([work(mcp, first), work(peer, second)]);
+  const firstGroup = await stripGroup(panel, first);
+  const secondGroup = await stripGroup(panel, second);
+  assert.equal(firstGroup.title, 'AINSEP · AINSEP agent scenarios · 1');
+  assert.equal(secondGroup.title, 'AINSEP · AINSEP agent scenarios · 2');
+  await callSettings(mcp, { action: 'set_group_name', name: 'Research' }, (receipt) => {
+    assert.deepEqual(receipt, { groupName: 'AINSEP · Research · 1', groupingAvailable: true, updatedGroups: 1 });
+  });
+  assert.deepEqual(await stripGroup(panel, first), { ...firstGroup, title: 'AINSEP · Research · 1' });
+  assert.deepEqual(await stripGroup(panel, second), secondGroup);
+  await waitFor(async () => (await stripGroup(panel, first)).title === null, 'the idle activity group to clear');
+  assert.deepEqual(await stripGroup(panel, user), saved);
+  await work(mcp, first);
+  assert.equal((await stripGroup(panel, first)).title, 'AINSEP · Research · 1');
+  await callSettings(mcp, { action: 'set_group_name', name: '' }, (receipt) => {
+    assert.equal(receipt.groupName, firstGroup.title);
+    assert.equal(receipt.updatedGroups, 1);
+  });
+}
+
+const settingsGroups = {
+  id: 'settings-named-groups',
+  title: 'Name private session activity groups, preserve strip order, and clear on idle',
+  browsers: ['chrome', 'firefox'],
+  dpr: [1],
+  async run(context) {
+    const { mcp, panel, note } = context;
+    const user = await createUserGroup(panel);
+    await callSettings(mcp, { action: 'get' }, checkInitialSettings);
+    if (user === null) {
+      await callSettings(mcp, { action: 'set_group_name', name: 'Research' }, (receipt) => {
+        assert.deepEqual(receipt, { groupName: 'AINSEP · Research · 1', groupingAvailable: false, updatedGroups: 0 });
+      });
+      note('This browser exposes no tab grouping API. The tool reported grouping as unavailable.');
+      return;
+    }
+    const peer = await openClient(context);
+    await checkSessionGroups(context, { user, peer });
+    note(
+      'Equal client labels produced distinct groups. Renaming, lingering, resuming and resetting preserved the user’s group.',
+    );
+  },
+};
+
+export const settingsCases = [settingsPreferences, settingsAgentStop, settingsFollow, settingsGroups];
