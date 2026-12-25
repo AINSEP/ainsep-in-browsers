@@ -60,7 +60,7 @@ const capabilities = {
       // Firefox has no debugger API, so these tools use the page's main world, a console hook and webRequest.
       browser_diagnostics: {
         description:
-          'Sample top-level console events and observable same-origin network requests in the shared tab. Optional details include relative timing and HTTP status. The browser reports requests only for permitted hosts.',
+          'Sample top-level console events and observable same-origin network requests in the shared tab. Optional details include relative timing and HTTP status. The browser reports requests only for permitted hosts. Start, stop or discard a Firefox Web Performance trace for the tab share.',
       },
       browser_evaluate: {
         description:

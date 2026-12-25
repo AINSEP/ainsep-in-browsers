@@ -192,9 +192,21 @@ export const browserTools = {
   browser_diagnostics: {
     name: 'browser_diagnostics',
     description:
-      'Observe console and network event counts on the shared tab. Enable detail to include bounded individual timing and status events.',
+      'Observe console and network event counts on the shared tab. Enable detail to include bounded individual timing and status events. Start, stop or discard a Chrome engine trace for the tab share.',
     // A minimum sample gives event listeners time to observe delayed page activity.
-    inputSchema: body({ tabId, detail: { type: 'boolean' }, durationMs: { type: 'integer', minimum: 250 } }, ['tabId']),
+    inputSchema: body(
+      {
+        tabId,
+        action: choice('sample', 'startTrace', 'traceStatus', 'stopTrace', 'discardTrace'),
+        detail: boolean,
+        // A sample needs a useful observation window before returning diagnostics.
+        durationMs: { type: 'integer', minimum: 250 },
+        traceId: id,
+        output: choice('artifact', 'file'),
+        saveAs: url,
+      },
+      ['tabId'],
+    ),
     annotations: annotations(true),
   },
   browser_pdf: {

@@ -27,7 +27,7 @@ function bindWorkflowEvents(events, { workflows, controller, tasks }) {
   events.onRecordedStep(workflows.receive);
 }
 
-function bindTabEvents(events, { controller, notify, visual, devtools }) {
+function bindTabEvents(events, { controller, notify, visual, devtools, performance }) {
   events.onTabRemoved((id) => controller.tabClosed(id));
   events.onTabReplaced((added, removed) => controller.tabClosed(removed, added));
   events.onPopupOpened(controller.popupOpened);
@@ -39,6 +39,7 @@ function bindTabEvents(events, { controller, notify, visual, devtools }) {
   events.onNavigationCommitted((event) => {
     controller.frameChanged(event);
     devtools?.navigationCommitted?.(event);
+    performance?.navigationCommitted(event);
     if (event.frameId === 0) void settleAndReport(() => visual?.navigation(event.tabId));
   });
   events.onPageLoadFailed(controller.pageLoadFailed);
@@ -123,7 +124,7 @@ export function startBackground(ports, options = {}) {
 }
 
 function bindBackgroundEvents(events, services) {
-  const { browser, native, visual, controller, panels, devtools } = services;
+  const { browser, native, visual, controller, panels, devtools, performance } = services;
   const startup = () => settleAndReport(() => Promise.all([browser.clearOrphanedTabGroups(), native.start()]));
   events.onStartup(startup);
   events.onInstalled(startup);
@@ -132,7 +133,8 @@ function bindBackgroundEvents(events, services) {
   events.onTabDetached?.((tabId) => {
     void settleAndReport(() => visual?.stopTab(tabId));
   });
-  bindTabEvents(events, { controller, notify: () => notifyPanels(panels), visual, devtools });
+  bindTabEvents(events, { controller, notify: () => notifyPanels(panels), visual, devtools, performance });
+  if (performance) events.onPerformance(performance.receive);
   bindWorkflowEvents(events, services);
   events.onNotificationClicked((id) => settleAndReport(() => openAlert(services, id)));
 }

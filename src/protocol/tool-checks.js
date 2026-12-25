@@ -335,6 +335,19 @@ export const toolChecks = {
       throw new Error('Choose a drag source and destination at different positions.');
     }
   },
+  browser_diagnostics(input) {
+    checkTabAction(
+      input,
+      {
+        sample: { optional: ['detail', 'durationMs'] },
+        startTrace: {},
+        traceStatus: { required: ['traceId'] },
+        stopTrace: { required: ['traceId'], optional: ['output', 'saveAs'] },
+        discardTrace: { required: ['traceId'] },
+      },
+      'sample',
+    );
+  },
   browser_storage: checkStorage,
   browser_emulate(input) {
     const fields = Object.keys(emulationSettings);

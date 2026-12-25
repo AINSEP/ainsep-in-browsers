@@ -115,6 +115,8 @@ test('both browser profiles publish the same stable tool error codes and retry g
       unsupportedCapability: { code: 'UNSUPPORTED_CAPABILITY', retryable: false },
       artifactNotFound: { code: 'ARTIFACT_NOT_FOUND', retryable: false },
       invalidCombination: { code: 'INVALID_COMBINATION', retryable: false },
+      traceBusy: { code: 'TRACE_BUSY', retryable: true },
+      developerSessionEnded: { code: 'DEVELOPER_SESSION_ENDED', retryable: false },
       requestNotFound: { code: 'REQUEST_NOT_FOUND', retryable: false },
     });
   }
@@ -860,6 +862,24 @@ test('both storage profiles validate action fields and provide exact-document st
     assert.throws(
       () => capabilities.validateCall('browser_storage', { tabId: 7, area: 'indexedDB', action: 'list', store: 'x' }),
       /Choose a database/,
+    );
+  }
+});
+
+test('both platforms expose vitals and traces while Chrome supplies an engine recorder', () => {
+  for (const [browser, build] of [
+    ['chrome', createChromePorts],
+    ['firefox', createFirefoxPorts],
+  ]) {
+    const ports = build(fakeApi(browser).api);
+    assert.equal(typeof ports.performance.metrics, 'function');
+    assert.equal(typeof ports.performance.open, 'function');
+    assert.equal(Boolean(ports.engineTrace), browser === 'chrome');
+    const input = { tabId: 7, vitals: true };
+    assert.deepEqual(ports.capabilities.validateCall('browser_page_metrics', input), input);
+    assert.throws(
+      () => ports.capabilities.validateCall('browser_diagnostics', { tabId: 7, action: 'stopTrace' }),
+      /requires "traceId"/,
     );
   }
 });

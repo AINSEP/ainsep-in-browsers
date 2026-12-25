@@ -1397,13 +1397,16 @@
     },
     {
       "name": "browser_page_metrics",
-      "description": "Read available document timing, viewport size and sampled resource counts by category. Omits URLs, headers, console content and request payloads.",
+      "description": "Read available document timing, viewport size and sampled resource counts by category. Optionally report available Core Web Vitals. Omits URLs, headers, console content and request payloads.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "tabId": {
             "type": "integer",
             "minimum": 1
+          },
+          "vitals": {
+            "type": "boolean"
           }
         },
         "required": ["tabId"],
@@ -1479,7 +1482,7 @@
     },
     {
       "name": "browser_diagnostics",
-      "description": "Observe console and network event counts on the shared tab. Enable detail to include bounded individual timing and status events.",
+      "description": "Observe console and network event counts on the shared tab. Enable detail to include bounded individual timing and status events. Start, stop or discard a Chrome engine trace for the tab share.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1487,12 +1490,29 @@
             "type": "integer",
             "minimum": 1
           },
+          "action": {
+            "type": "string",
+            "enum": ["sample", "startTrace", "traceStatus", "stopTrace", "discardTrace"]
+          },
           "detail": {
             "type": "boolean"
           },
           "durationMs": {
             "type": "integer",
             "minimum": 250
+          },
+          "traceId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "output": {
+            "type": "string",
+            "enum": ["artifact", "file"]
+          },
+          "saveAs": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": ["tabId"],
@@ -3704,13 +3724,16 @@
     },
     {
       "name": "browser_page_metrics",
-      "description": "Read available document timing, viewport size and sampled resource counts by category. Omits URLs, headers, console content and request payloads.",
+      "description": "Read available document timing, viewport size and sampled resource counts by category. Optionally report available Core Web Vitals. Omits URLs, headers, console content and request payloads.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "tabId": {
             "type": "integer",
             "minimum": 1
+          },
+          "vitals": {
+            "type": "boolean"
           }
         },
         "required": ["tabId"],
@@ -3758,7 +3781,7 @@
     },
     {
       "name": "browser_diagnostics",
-      "description": "Sample top-level console events and observable same-origin network requests in the shared tab. Optional details include relative timing and HTTP status. The browser reports requests only for permitted hosts.",
+      "description": "Sample top-level console events and observable same-origin network requests in the shared tab. Optional details include relative timing and HTTP status. The browser reports requests only for permitted hosts. Start, stop or discard a Firefox Web Performance trace for the tab share.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3766,12 +3789,29 @@
             "type": "integer",
             "minimum": 1
           },
+          "action": {
+            "type": "string",
+            "enum": ["sample", "startTrace", "traceStatus", "stopTrace", "discardTrace"]
+          },
           "detail": {
             "type": "boolean"
           },
           "durationMs": {
             "type": "integer",
             "minimum": 250
+          },
+          "traceId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "output": {
+            "type": "string",
+            "enum": ["artifact", "file"]
+          },
+          "saveAs": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": ["tabId"],

@@ -21,6 +21,11 @@ export function createEvents(api, onPanelConnect) {
     onPermissionAdded: (listen) => api.permissions.onAdded.addListener(listen),
     onNotificationClicked: (listen) => onNotificationClicked(api, listen),
     onPermissionRemoved: (listen) => api.permissions.onRemoved.addListener(listen),
+    onPerformance(listen) {
+      api.runtime.onMessage.addListener((message, sender) => {
+        if (message?.type === 'ainsep-performance' && sender.id === api.runtime.id) listen(message, sender);
+      });
+    },
     onRecordedStep(listen) {
       api.runtime.onMessage.addListener((message, sender) => {
         if (message?.type === 'ainsep-recorded-step' && sender.id === api.runtime.id) listen(message, sender);

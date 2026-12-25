@@ -555,6 +555,10 @@ export const downloadResults = JSON.stringify([
 
 const pages = new Map([
   [
+    '/performance-trace',
+    '<title>Performance fixture</title><button onclick="window.performWork()">Run performance task</button><div id="items">Performance fixture</div><script src="/performance-fixture.js"></script>',
+  ],
+  [
     '/emulation',
     '<title>Device fixture</title><meta name="viewport" content="width=device-width, initial-scale=1"><label>Device input <input id="device-input"></label>',
   ],
@@ -848,8 +852,18 @@ const logpointScript = `window.fixtureLogpoint = (value) => {
   return value + 1;
 };`;
 
+const performanceScript = `
+window.performWork = () => {
+  const deadline = performance.now() + 80;
+  while (performance.now() < deadline) {}
+  document.getElementById('items').style.marginTop = '60px';
+  performance.mark('fixture-work');
+};
+`;
+
 const developerScripts = new Map([
   ['/worker-console.js', workerConsoleScript],
+  ['/performance-fixture.js', performanceScript],
   ['/logpoint-fixture.js', logpointScript],
 ]);
 

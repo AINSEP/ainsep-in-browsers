@@ -16,6 +16,7 @@ import { readNetwork } from './network-tools.js';
 import { keyboardInput, mouseInput } from './input-tools.js';
 import { explainPageError } from './load-failures.js';
 import { exportPage, manageDialog, movePointer, pointAtPicture, pressNative, screenshot } from './native-tools.js';
+import { manageTrace } from './performance-tools.js';
 import { pageText, resize } from './page-tools.js';
 import { openPages, readOpenedPage } from './open-pages.js';
 import { listOpenTabs, takeOpenTab, takeSessionTabs } from './open-tabs.js';
@@ -53,7 +54,10 @@ const tabTools = Object.freeze({
   browser_check: act,
   browser_hover: movePointer,
   browser_drag: movePointer,
-  browser_diagnostics: exportPage,
+  browser_diagnostics: (context, owner, request) =>
+    request.input.action && request.input.action !== 'sample'
+      ? manageTrace(context, owner, request)
+      : exportPage(context, owner, request),
   browser_download: exportPage,
   browser_pdf: exportPage,
   browser_screenshot: screenshot,

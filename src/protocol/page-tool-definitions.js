@@ -159,8 +159,8 @@ export const pageTools = {
   browser_page_metrics: {
     name: 'browser_page_metrics',
     description:
-      'Read available document timing, viewport size and sampled resource counts by category. Omits URLs, headers, console content and request payloads.',
-    inputSchema: body({ tabId }, ['tabId']),
+      'Read available document timing, viewport size and sampled resource counts by category. Optionally report available Core Web Vitals. Omits URLs, headers, console content and request payloads.',
+    inputSchema: body({ tabId, vitals: { type: 'boolean' } }, ['tabId']),
     annotations: annotations(true),
   },
   browser_evaluate: {

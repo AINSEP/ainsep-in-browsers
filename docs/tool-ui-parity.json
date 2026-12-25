@@ -137,7 +137,8 @@
   },
   {
     "tool": "browser_page_metrics",
-    "reason": "The sidebar has no aggregate page metrics view. Browser developer tools expose timing, viewport, and resource information in separate views."
+    "reason": "The sidebar has no aggregate page metrics view. Browser developer tools expose timing, viewport, and resource information in separate views.",
+    "ui": "Use browser Developer Tools to inspect viewport, timing and available Core Web Vitals."
   },
   {
     "tool": "browser_tab",
@@ -149,7 +150,8 @@
   },
   {
     "tool": "browser_diagnostics",
-    "reason": "The sidebar has no control to take a bounded sample of console and network activity. Users can observe these events directly in Chrome's Console and Network developer tools."
+    "reason": "The sidebar has no control to take a bounded sample of console and network activity. Users can observe these events directly in Chrome's Console and Network developer tools.",
+    "ui": "Use the Network, Console and Performance panels in browser Developer Tools."
   },
   {
     "tool": "browser_pdf",
