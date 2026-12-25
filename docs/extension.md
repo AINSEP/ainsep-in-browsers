@@ -61,7 +61,7 @@ Only the session that had the tabs is told the key. A client with the same name 
 | `browser_screenshot` | Capture a masked viewport, region, visible element by reference or CSS selector, or stable full page. Regions and elements retain up to native resolution |
 | `browser_pointer` | Use a pointer gesture tied to the latest masked screenshot. Firefox sends synthetic events |
 | `browser_record` | Start, stop and export a masked GIF or WebM in Chrome with a viewport region and overlays |
-| `browser_shortcuts` | List, save, edit, delete and run saved prompts and workflows |
+| `browser_shortcuts` | Read, save, run or edit shortcuts, schedule page checks, and record workflows in the sidebar’s shared store |
 | `list_connected_browsers` | List connected local browser/profile aliases and the current MCP selection |
 | `select_browser` | Route subsequent MCP calls to the selected browser and alias |
 | `switch_browser` | Switch the MCP session to another connected browser/profile |
@@ -147,6 +147,7 @@ Use the `records` kind of `browser_extract` to read a list of rows or cards as t
 
 - **Screenshot** captures the viewport and shows the masked image under **Settings → Current tab**. AINSEP masks visible form regions, embeds and detected sensitive text. Use **Download screenshot** to save the image.
 - Use `selector` as an alternative to `ref` for click, type, hover and screenshot, or as an alternative to the text query in find. A selector must match exactly one element. Errors identify the matching element labels and frames. `browser_find` can search a single permitted frame with `frameId`, and its `pattern` option searches normalized observation text with a regular expression and returns ancestor context. `browser_read_page` reports element boxes in viewport CSS coordinates for the shared page, including elements inside permitted frames. Existing sensitive-field and screenshot masking rules apply, including masks over embedded documents.
+- Use `browser_shortcuts` to create a page check at a fixed HTTP(S) address and optionally schedule it hourly, daily or weekly. Recordings capture replayable page actions and list the steps that need fresh inputs during playback. Both use the same store and controls as the sidebar.
 - In Chrome, `browser_webauthn` creates virtual test authenticators that expire with the tab share. Set the protocol, transport, resident credentials and verification capability at creation. Use `configure` to simulate presence and verification for a test. Only normalized device status and a count of test credentials are returned.
 - Pass `vitals: true` to `browser_page_metrics` for Core Web Vitals and reasons for unavailable values. `browser_diagnostics` uses `startTrace`, `traceStatus`, `stopTrace`, and `discardTrace`. A trace follows the tab share across navigation. Chrome saves a frame-attributed engine trace and Firefox saves a Web Performance timeline.
 - `browser_storage` uses the selected document’s storage context. Cookie IDs distinguish paths and partitions. Sign-in and HttpOnly cookie values and recognized sensitive fields are hidden. IndexedDB writes use JSON values and report success after the transaction commits.

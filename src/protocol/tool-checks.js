@@ -182,7 +182,15 @@ function checkDatabase({ database, store, index, idbKey, json }) {
 }
 
 const shortcutActions = {
-  list: {},
+  list: { optional: ['kind', 'offset'] },
+  create_check: { required: ['tabId', 'name', 'phrase'], optional: ['minutes'] },
+  schedule: { required: ['shortcutId', 'minutes'] },
+  resume_schedules: {},
+  get: { required: ['shortcutId'] },
+  record_start: { required: ['tabId'] },
+  record_save: { required: ['recordingId', 'name'] },
+  record_discard: { required: ['recordingId'] },
+  record_status: { optional: ['recordingId'] },
   save: { required: ['name'], optional: ['prompt', 'recipe'] },
   edit: { required: ['shortcutId'], optional: ['name', 'prompt', 'recipe'] },
   delete: { required: ['shortcutId'] },

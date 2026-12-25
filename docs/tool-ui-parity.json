@@ -85,7 +85,7 @@
   },
   {
     "tool": "browser_shortcuts",
-    "ui": "Open Settings > Shortcuts and workflows to save prompts, edit or delete shortcuts, and replay workflows. Run saved prompts from a connected MCP client while sidebar Chat is disabled."
+    "ui": "Use the sidebar to create and schedule page checks, record workflows, and run saved shortcuts."
   },
   {
     "tool": "list_connected_browsers",

@@ -554,6 +554,12 @@ export const downloadResults = JSON.stringify([
 ]);
 
 const pages = new Map([
+  [
+    '/workflow-record-fixture',
+    `<title>Workflow recording fixture</title>
+    <button id="prepare" onclick="this.textContent = 'Prepared'">Prepare report</button>
+    <label>Report note <input id="record-note" oninput="sessionStorage.setItem('record-note', this.value)"></label>`,
+  ],
   ['/virtual-authenticator', '<title>Virtual authenticator fixture</title><h1>Passkey test application</h1>'],
   [
     '/performance-trace',
@@ -889,8 +895,14 @@ export async function startFixture(runtime) {
   const documents = new Map(); // Paths and the bytes of PDF files that a scenario adds.
   const download = Promise.withResolvers();
   const routes = { requests: 0 };
+  const report = { ready: false };
   const server = createServer((request, response) => {
     if (serveNetworkFixture({ request, response }, routes)) return;
+    if (request.url === '/reports') {
+      return response
+        .writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' })
+        .end(report.ready ? '<p>Ready to download</p>' : '<p>Report pending</p>');
+    }
     if (serveDownload(request, response, download)) return;
     if (request.url === '/mock-model' && model.handle) return model.handle(request, response);
     if (serveTimedRoute(request, response)) return;
@@ -919,6 +931,9 @@ export async function startFixture(runtime) {
     url: (path) => new URL(path, origin).href,
     model,
     documents,
+    setReportReady: (ready) => {
+      report.ready = ready;
+    },
     finishDownload: download.resolve,
     // The alternate loopback hostname exercises a different site without contacting an external server.
     otherUrl: (path) => new URL(path, `http://localhost:${server.address().port}`).href,

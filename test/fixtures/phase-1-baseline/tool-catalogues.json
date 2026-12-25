@@ -908,13 +908,48 @@
     },
     {
       "name": "browser_shortcuts",
-      "description": "List saved prompts and workflows with their latest saved outcomes, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values.",
+      "description": "List saved prompts and workflows with their latest saved outcomes, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values. Create and schedule read-only page checks or record a workflow alongside the sidebar.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "action": {
             "type": "string",
-            "enum": ["list", "save", "edit", "delete", "run"]
+            "enum": [
+              "list",
+              "save",
+              "edit",
+              "delete",
+              "run",
+              "create_check",
+              "schedule",
+              "resume_schedules",
+              "get",
+              "record_start",
+              "record_save",
+              "record_discard",
+              "record_status"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["check", "recipe", "prompt"]
+          },
+          "phrase": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minutes": {
+            "type": "integer",
+            "enum": [0, 60, 1440, 10080]
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "recordingId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
           },
           "shortcutId": {
             "type": "string",
@@ -3292,13 +3327,48 @@
     },
     {
       "name": "browser_shortcuts",
-      "description": "List saved prompts and workflows with their latest saved outcomes, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values.",
+      "description": "List saved prompts and workflows with their latest saved outcomes, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values. Create and schedule read-only page checks or record a workflow alongside the sidebar.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "action": {
             "type": "string",
-            "enum": ["list", "save", "edit", "delete", "run"]
+            "enum": [
+              "list",
+              "save",
+              "edit",
+              "delete",
+              "run",
+              "create_check",
+              "schedule",
+              "resume_schedules",
+              "get",
+              "record_start",
+              "record_save",
+              "record_discard",
+              "record_status"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["check", "recipe", "prompt"]
+          },
+          "phrase": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minutes": {
+            "type": "integer",
+            "enum": [0, 60, 1440, 10080]
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "recordingId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
           },
           "shortcutId": {
             "type": "string",

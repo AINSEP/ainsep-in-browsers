@@ -44,6 +44,7 @@ import { emulation } from './emulation.mjs';
 import { siteStorage } from './site-storage.mjs';
 import { performanceTrace } from './performance-trace.mjs';
 import { virtualAuthenticator } from './virtual-authenticator.mjs';
+import { agentWorkflows } from './agent-workflows.mjs';
 import { openSeveralPages } from './open-several-pages.mjs';
 import { openAndClick } from './open-and-click.mjs';
 import { pageActions } from './page-actions.mjs';
@@ -97,6 +98,7 @@ export const scenarios = [
   siteStorage,
   performanceTrace,
   virtualAuthenticator,
+  agentWorkflows,
   backgroundSidebar,
   ...parity,
   dialogsAndLeases,

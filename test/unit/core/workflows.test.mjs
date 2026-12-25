@@ -129,7 +129,7 @@ test('workflows bind recording to the current top document and persist only boun
   assert.equal((await workflows.state()).recording, undefined);
   workflows.receive(step, sender);
   await workflows.pageLoaded(navigation);
-  assert.equal(probes.length, 3, 'ignore document messages after the draft ends');
+  assert.equal(probes.at(-1).kind, 'record-stop', 'remove a stale recorder on the next eligible page message');
 });
 
 test('scheduled checks restore alarms, close their private tabs, and report only bounded outcomes', async () => {
@@ -598,7 +598,7 @@ test('saved prompts and recipes share durable workflow storage and enforce repla
   const call = (action, fields, signal) => workflows.shortcut({ input: { action, ...fields }, owner: panel, signal });
   const { id } = await call('save', { name: ' Read fixture ', prompt: 'Read and report.' });
   assert.deepEqual((await call('list')).shortcuts, [
-    { id: 'check', kind: 'check', name: 'Check', url: first },
+    { id: 'check', kind: 'check', name: 'Check', url: first, phrase: 'Found', minutes: 0, due: false, paused: false, running: false },
     { id, kind: 'prompt', name: 'Read fixture' },
   ]);
   await call('edit', { shortcutId: id, prompt: 'Read twice.' });
@@ -763,4 +763,61 @@ test('a queued alarm cannot revive a recipe that was just unscheduled', async ()
   await Promise.all([workflows.schedule('w', 0), workflows.onAlarm({ name: scheduleName('w') })]);
   assert.equal((await workflows.state()).items[0].due, false);
   assert.deepEqual(notices, []);
+});
+
+test('agent check creation persists its initial schedule in one write and duplicate runs return running', async () => {
+  const { workflows, state, browser, alarmsByName, stored } = fixture();
+  const call = (action, input) => workflows.shortcut({ input: { action, ...input }, owner: panel });
+  let writes = 0;
+  state.beforeStore = () => { writes++; };
+  const check = await call('create_check', { tabId: 7, name: 'Ready', phrase: 'Complete', minutes: 60 });
+  assert.equal(check.phrase, 'Complete');
+  assert.equal(check.minutes, 60);
+  assert.equal(writes, 1);
+  assert.equal(stored[storageKey].items[0].minutes, 60);
+  assert.equal(alarmsByName.get(scheduleName(check.id)).periodInMinutes, 60);
+  const pending = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  browser.runInPage = () => { started.resolve(); return pending.promise; };
+  const run = call('run', { shortcutId: check.id });
+  await started.promise;
+  const duplicate = await call('run', { shortcutId: check.id });
+  assert.equal(duplicate.running, true);
+  assert.equal(duplicate.outcome, undefined);
+  pending.resolve({ matched: false });
+  const result = await run;
+  assert.equal(result.outcome.matched, false);
+  assert.equal((await call('get', { shortcutId: check.id })).running, false);
+  assert.equal((await call('list', { kind: 'recipe' })).shortcuts.length, 0);
+  assert.equal((await call('schedule', { shortcutId: check.id, minutes: 0 })).minutes, 0);
+  assert.equal(alarmsByName.has(scheduleName(check.id)), false);
+  await workflows.pause();
+  assert.equal((await call('resume_schedules')).paused, false);
+});
+
+test('an agent records one shared draft, deduplicates trusted actions and cannot save a newer draft by stale ID', async () => {
+  const { workflows, probes, tabs, stored } = fixture();
+  const call = (action, input, owner = panel) => workflows.shortcut({ input: { action, ...input }, owner });
+  const start = await call('record_start', { tabId: 7 });
+  const draft = await call('record_status', {});
+  assert.equal(draft.recordingId, start.recordingId);
+  assert.equal((await call('record_status', {}, 'other')).state, 'idle');
+  const event = { id: start.recordingId, action: 'type', role: 'textbox', label: 'Note', text: 'discard this value' };
+  const sender = { tab: active, url: first, documentId: 'document-7', frameId: 0 };
+  workflows.receive(event, sender);
+  workflows.record({ tabId: 7, origin, path: '/start', action: 'type', role: 'textbox', label: 'Note' });
+  workflows.record({ tabId: 7, origin, unsupported: 'A frame action cannot be replayed.' });
+  const status = await call('record_status', { recordingId: start.recordingId });
+  assert.equal(status.steps, 1);
+  assert.equal(status.unsupported.count, 1);
+  const saved = await call('record_save', { recordingId: start.recordingId, name: 'Type a note' });
+  assert.equal(saved.state, 'saved');
+  assert.deepEqual(saved.valueSteps, [0]);
+  assert.ok(!JSON.stringify(stored).includes('discard this value'));
+  const next = await call('record_start', { tabId: 7 });
+  await assert.rejects(call('record_save', { recordingId: start.recordingId, name: 'Stale' }), /ended/);
+  tabs.get(7).url = 'https://other.test/';
+  await workflows.pageLoaded({ tabId: 7, frameId: 0, documentId: 'other-document', url: tabs.get(7).url });
+  assert.equal((await call('record_status', { recordingId: next.recordingId })).state, 'interrupted');
+  assert.equal(probes.at(-1).kind, 'record-stop');
 });

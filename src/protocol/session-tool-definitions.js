@@ -11,6 +11,7 @@ import {
   pageTextChars,
   pageTextOffset,
   shortcutRecipe,
+  workflowPeriods,
   batchNames,
 } from './tool-schemas.js';
 
@@ -79,10 +80,29 @@ export const sessionTools = {
   browser_shortcuts: {
     name: 'browser_shortcuts',
     description:
-      'List saved prompts and workflows with their latest saved outcomes, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values.',
+      'List saved prompts and workflows with their latest saved outcomes, save a prompt or workflow, edit a shortcut, delete it or run it. Running a prompt returns its saved instructions for you to follow. Running a recorded workflow uses a shared tab and any supplied input values. Create and schedule read-only page checks or record a workflow alongside the sidebar.',
     inputSchema: body(
       {
-        action: choice('list', 'save', 'edit', 'delete', 'run'),
+        action: choice(
+          'list',
+          'save',
+          'edit',
+          'delete',
+          'run',
+          'create_check',
+          'schedule',
+          'resume_schedules',
+          'get',
+          'record_start',
+          'record_save',
+          'record_discard',
+          'record_status',
+        ),
+        kind: choice('check', 'recipe', 'prompt'),
+        phrase: { type: 'string', minLength: 1 },
+        minutes: { type: 'integer', enum: workflowPeriods },
+        offset: pageTextOffset,
+        recordingId: id,
         shortcutId: id,
         name: { type: 'string', minLength: 1 },
         prompt: { type: 'string', minLength: 1 },
