@@ -242,7 +242,7 @@ function demoButton(prependIcon) {
   };
 }
 
-function renderDemo({ $, modules, name, state, sample }) {
+function renderDemo({ $, modules, name, state }) {
   const { render, agents, icons, tools } = modules;
   const noop = () => {};
   const send = async () => {};
