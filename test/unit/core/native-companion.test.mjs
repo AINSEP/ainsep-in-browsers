@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
 import test from 'node:test';
 import { createNativeCompanion } from '../../../src/core/native-companion.js';
+import { createNativeSessions } from '../../../src/core/native-sessions.js';
 import { stopAgent, stopAgents } from '../../../src/core/agent-stop.js';
 import { saveCompanionProfile } from '../../../src/core/native-profile.js';
 import { setup } from '../../fixtures/native-companion.mjs';
@@ -825,4 +826,22 @@ test('global Stop defers only its calling MCP session', async (t) => {
   assert.deepEqual(await stopAgents({ native: bridge.native, controller, workflows }), {
     tasks: 0, agents: 0, workflows: 0, recordings: 0,
   });
+});
+
+test('native sessions accept a trimmed client label and use a generic label for a blank one', (t) => {
+  const controller = { connect: t.mock.fn(), disconnect: t.mock.fn() };
+  const channel = { post: t.mock.fn() };
+  const sessions = createNativeSessions({
+    controller,
+    isCurrent: (candidate) => candidate === channel,
+    lost: () => assert.fail('The channel is live'),
+  });
+  sessions.receive(channel, { type: 'session-start', owner: 'first', label: ' Research client ' });
+  sessions.receive(channel, { type: 'session-start', owner: 'second', label: ' ' });
+  assert.deepEqual(controller.connect.mock.calls.map((call) => call.arguments), [
+    ['agent:first', 'Research client'], ['agent:second', 'MCP session 2'],
+  ]);
+  assert.equal(channel.post.mock.callCount(), 0);
+  sessions.clear(false);
+  assert.equal(controller.disconnect.mock.callCount(), 2);
 });

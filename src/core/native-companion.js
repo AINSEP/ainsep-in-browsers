@@ -93,7 +93,7 @@ function createConnection(ports, options) {
   const { state, show, profile, hostName, setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout } = options;
   let port, generation = 0, opening = false, handshakeTimer;
   const isCurrent = (channel) => channel === port;
-  const sessions = createNativeSessions(ports, { ...options, isCurrent, lost });
+  const sessions = createNativeSessions({ capabilities: ports.capabilities, controller: options.controller, isCurrent, lost }, options);
 
   function clear(stopped = false) {
     generation++;

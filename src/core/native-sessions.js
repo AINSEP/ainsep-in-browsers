@@ -15,8 +15,7 @@ function checkpointPoster(channel, message, { signal, isCurrent, channelLost }) 
   };
 }
 
-export function createNativeSessions({ capabilities }, options = {}) {
-  const { controller, isCurrent, lost } = options;
+export function createNativeSessions({ capabilities, controller, isCurrent, lost }, timers = {}) {
   const channelLost = (channel) => {
     if (isCurrent(channel)) lost();
   };
@@ -49,15 +48,16 @@ export function createNativeSessions({ capabilities }, options = {}) {
     startSession(channel, message, { owner, controller, owners, number: ++sessionNumber });
   const receive = (channel, message) =>
     receiveSessionMessage(channel, message, {
-      ...options,
       capabilities,
+      controller,
+      isCurrent,
       start,
       owners,
       end,
       calls,
       uploads,
       transitions,
-      timers: options,
+      timers,
       channelLost,
     });
 
