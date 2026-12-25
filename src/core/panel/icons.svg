@@ -34,6 +34,10 @@
   <symbol id="key" viewBox="0 0 24 24"><path d="M15 3a6 6 0 0 0-5.7 7.9L3 17.2V21h4v-2h2v-2h2l2.1-2.3A6 6 0 1 0 15 3Z"/><circle cx="17" cy="7" r="1"/></symbol>
   <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
   <symbol id="video" viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-3v10l-6-3"/></symbol>
+  <symbol id="tab" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M3 9h18M6 6.5h.1M9 6.5h.1"/></symbol>
+  <symbol id="left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  <symbol id="right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></symbol>
   <symbol id="ready" viewBox="0 0 176 118">
     <ellipse cx="88" cy="59" rx="78" ry="49" fill="var(--ainsep-surface)" stroke="none"/>
     <circle cx="84" cy="61" r="46" stroke="var(--ainsep-border)" stroke-dasharray="2 6"/>

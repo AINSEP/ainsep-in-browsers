@@ -25,7 +25,7 @@ function setGlobal(t, name, value) {
 
 function fixture(t, reply = () => assert.fail('Unexpected request')) {
   const nodes = Object.fromEntries([
-    'start', 'stop', 'status', 'preview', 'download', 'discard', 'download-gif', 'follow', 'pointer', 'caption',
+    'start', 'stop', 'status', 'preview', 'download', 'discard', 'download-gif', 'follow', 'pointer', 'caption', 'options', 'result',
   ].map((id) => [id, {
     textContent: id === 'status' ? 'Share a tab to record a local clip.' : '', dataset: {}, value: '', checked: false,
     hidden: ['stop', 'preview', 'download', 'discard', 'download-gif'].includes(id),
@@ -205,7 +205,8 @@ test('recording uses the shared tab, samples the returned frames, and exports th
   assert.equal(nodes.status.dataset.recording, 'true');
   assert.equal(nodes.start.disabled, true);
   assert.equal(nodes.stop.hidden, false);
-  assert.equal(nodes.discard.disabled, true);
+  assert.equal(nodes.discard.hidden, true);
+  assert.equal(nodes.options.hidden, true);
   await nodes.start.onclick();
   await setImmediate();
   assert.equal(nodes.status.textContent, 'Recording https://fixture.test locally · up to 2 minutes');
@@ -306,7 +307,8 @@ test('failed starts report the specific or fallback error and restore the contro
   assert.equal(nodes.status.textContent, failure.message);
   assert.equal(nodes.start.disabled, false);
   assert.equal(nodes.stop.hidden, true);
-  assert.equal(nodes.discard.disabled, false);
+  assert.equal(nodes.discard.hidden, true);
+  assert.equal(nodes.options.hidden, false);
   failure = new Error();
   await nodes.start.onclick();
   assert.equal(nodes.status.textContent, 'Recording ended.');
@@ -358,6 +360,9 @@ test('encoder failure stops the stream and preserves the previous successful cli
   assert.equal(await state.urls.get(firstClip).text(), 'partial-webm');
   assert.equal(track.stop.mock.callCount(), 1);
 
+  assert.equal(nodes.start.hidden, false);
+  assert.equal(nodes.start.textContent, 'Record another clip');
+  assert.equal(nodes.result.hidden, false);
   failStart = true;
   await nodes.start.onclick();
   assert.equal(nodes.status.textContent, 'Camera disabled.');

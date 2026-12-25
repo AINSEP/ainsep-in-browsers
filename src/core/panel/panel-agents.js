@@ -1,4 +1,5 @@
 import { setPanelText, t } from './panel-copy.js';
+import { prependIcon } from './panel-icons.js';
 
 function listItem(document, text) {
   const item = document.createElement('li');
@@ -20,15 +21,30 @@ function createCard(template, id, stop) {
   };
 }
 
-function updateCard(document, card, agent) {
+function sharedTab(document, { origin, tabId }) {
+  const item = document.createElement('li');
+  const site = document.createElement('span');
+  site.textContent = origin;
+  const number = document.createElement('span');
+  number.className = 'agent-tab-number';
+  number.textContent = t('historyTabs', { count: 1, tabs: String(tabId) });
+  item.setAttribute('aria-label', t('agentTab', { origin, tab: String(tabId) }));
+  item.append(site, number);
+  prependIcon(item, 'tab');
+  return item;
+}
+
+function updateCard(document, card, { agent, waiting }) {
   card.name.textContent = agent.label;
   card.stop.setAttribute('aria-label', t('stopAgent', { agent: agent.label }));
-  setPanelText(card.status, agent.acting ? 'agentWorking' : 'agentIdle');
-  card.status.dataset.working = String(agent.acting);
+  const state = waiting ? 'waiting' : agent.acting ? 'working' : 'idle';
+  const captions = { waiting: 'agentWaiting', working: 'agentWorking', idle: 'agentIdle' };
+  setPanelText(card.status, captions[state]);
+  card.status.dataset.working = String(state === 'working');
   card.empty.hidden = Boolean(agent.tabs.length);
   const shared = agent.tabs.map(({ origin, tabId }) => t('agentTab', { origin, tab: String(tabId) }));
   if (shared.join('\n') !== card.shared) {
-    card.tabs.replaceChildren(...shared.map((line) => listItem(document, line)));
+    card.tabs.replaceChildren(...agent.tabs.map((tab) => sharedTab(document, tab)));
     card.shared = shared.join('\n');
   }
   const steps = agent.steps.map((step) => (typeof step === 'string' ? step : t(step.key, step.values)));
@@ -39,7 +55,11 @@ function updateCard(document, card, agent) {
 
 export function bindAgentFeed($, document, stop) {
   const cards = new Map();
-  return (agents = []) => {
+  return (agents = [], handoffs = []) => {
+    const waitingTabs = new Set(handoffs.map(({ tabId }) => tabId));
+    const waiting = new Set(
+      agents.filter(({ tabs }) => tabs.some(({ tabId }) => waitingTabs.has(tabId))).map(({ id }) => id),
+    );
     const live = new Set(agents.map(({ id }) => id));
     for (const [id, card] of cards) {
       if (live.has(id)) continue;
@@ -52,13 +72,15 @@ export function bindAgentFeed($, document, stop) {
         cards.set(agent.id, card);
         $('agent-feed').append(card.card);
       }
-      updateCard(document, cards.get(agent.id), agent);
+      updateCard(document, cards.get(agent.id), { agent, waiting: waiting.has(agent.id) });
     }
     $('agents-empty').hidden = Boolean(agents.length);
-    const working = agents.filter(({ acting }) => acting).length;
+    const working = agents.filter(({ id, acting }) => acting && !waiting.has(id)).length;
     $('agents-active').hidden = !working;
     $('agents-working').hidden = !working;
     setPanelText($('agents-working'), 'workingAgents', { count: working });
+    $('agents-waiting').hidden = !waiting.size;
+    setPanelText($('agents-waiting'), 'waitingAgents', { count: waiting.size });
   };
 }
 

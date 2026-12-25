@@ -175,7 +175,7 @@ function render(next) {
     renderTaskButton();
   }
   renderStatus(next, { $, document, elements });
-  renderAgents(next.agents);
+  renderAgents(next.agents, next.handoffs);
   renderStopButton($('stop'), next.running);
   toasts.companionError(next.nativeStatus);
   refreshTooltip();
@@ -506,7 +506,6 @@ function bindWorkflowControls(window) {
     readForm: (form) => Object.fromEntries(new window.FormData(form)),
     send,
     notice,
-    enableAlerts,
     button,
     readView,
     runPrompt: chatEnabled ? runShortcutPrompt : undefined,

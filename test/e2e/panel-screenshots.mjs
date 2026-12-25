@@ -1,7 +1,6 @@
 // Renders the sidebar in headless Chrome for Testing and saves PNGs for design review.
-// The loopback server serves the markup, stylesheet, and SVG sprite from one origin.
-// It leaves the extension entry script to the real browser, and the scenes populate
-// the preview with representative content.
+// The loopback server serves the markup, sidebar renderers, and SVG sprite from one origin.
+// Representative scenes exercise those renderers without a running companion.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -9,13 +8,35 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { sidebarLanguages } from '../../src/core/sidebar-language.js';
 import english from '../../src/core/locales/en.json' with { type: 'json' };
+import { pseudoCatalogue } from '../fixtures/pseudo-language.mjs';
 import { selectTestChromium } from '../../scripts/test-browser.mjs';
 
 const output = resolve(process.argv[2] ?? 'panel-screenshots');
 const panelPath = '/chrome/panel.html';
 const previewAssets = new Map([
   [panelPath, 'text/html; charset=utf-8'],
+  ['/firefox/panel.html', 'text/html; charset=utf-8'],
+  ...sidebarLanguages.map(({ tag }) => [`/core/locales/${tag}.json`, 'application/json']),
+  ...[
+    'panel-agents',
+    'panel-copy',
+    'panel-icons',
+    'panel-navigation',
+    'panel-preferences',
+    'panel-render',
+    'panel-status-copy',
+    'panel-tab-tools',
+    'shortcut-editor',
+    'workflow-panel',
+    'header-tooltip',
+  ].map((name) => [`/core/panel/${name}.js`, 'text/javascript; charset=utf-8']),
+  ...['sidebar-check-copy', 'sidebar-language', 'sidebar-settings'].map((name) => [
+    `/core/${name}.js`,
+    'text/javascript; charset=utf-8',
+  ]),
+  ['/protocol/limits.js', 'text/javascript; charset=utf-8'],
   ['/core/panel/panel.css', 'text/css; charset=utf-8'],
   ['/core/panel/icons.svg', 'image/svg+xml'],
 ]);
@@ -43,7 +64,7 @@ async function startPanelServer() {
   const server = createServer(servePreview);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  return { server, panelUrl: `http://127.0.0.1:${server.address().port}${panelPath}` };
+  return { server, panelUrl: `http://127.0.0.1:${server.address().port}` };
 }
 
 async function retry(read, label, attempts = 100) {
@@ -93,286 +114,481 @@ async function devtools(profile) {
   return { send, close: () => socket.close() };
 }
 
-// Page functions below run inside the panel document and must stay self-contained.
-function fillCopy(catalogue) {
-  const set = (root) => {
-    for (const node of root.querySelectorAll('[data-copy]')) node.textContent = catalogue[node.dataset.copy];
-    for (const node of root.querySelectorAll('[data-copy-label]'))
-      node.setAttribute('aria-label', catalogue[node.dataset.copyLabel]);
-    for (const node of root.querySelectorAll('[data-copy-placeholder]'))
-      node.setAttribute('placeholder', catalogue[node.dataset.copyPlaceholder]);
+// These fixtures run the sidebar renderers with representative data over the same
+// loopback origin as the markup. Browser actions are stubbed and never leave it.
+async function prepareScene({ name, language, sample }) {
+  const modules = await loadRenderers();
+  const $ = (id) => document.getElementById(id);
+  const { copy, navigation, preferences, tooltip } = modules;
+  copy.resetPanelLanguage(document);
+  const settings = {
+    ainsepDesktopAlerts: !['settings-alerts-off', 'handoff'].includes(name),
+    ainsepLanguage: language,
   };
-  set(document);
-  set(document.getElementById('agent-template').content);
-  delete document.documentElement.dataset.preferencesLoading;
-}
-
-function selectView(name) {
-  for (const section of document.querySelectorAll('main > section')) section.hidden = section.id !== `pane-${name}`;
-  for (const tab of ['chat', 'agents', 'activity', 'settings']) {
-    const button = document.getElementById(tab === 'settings' ? 'settings-nav-tab' : `${tab}-tab`);
-    button.setAttribute('aria-selected', String(tab === name));
-    button.tabIndex = tab === name ? 0 : -1;
+  await new Promise((changed) => {
+    preferences.bindPanelPreferences(window, { get: async () => settings }, { changed, failed: changed });
+  });
+  const agents = $('agents-tab').getAttribute('aria-label');
+  if (document.documentElement.lang !== language || agents !== sample.agents) {
+    throw new Error(`The ${language} catalogue did not load`);
   }
+  $('companion-install-command').textContent = 'node ainsep.mjs install YOUR_EXTENSION_ID';
+  const show = navigation.bindPanelNavigation($, document, { storage: { get: async () => ({}) }, chatEnabled: false });
+  tooltip.bindHeaderTooltip(window);
+  const context = { $, show, modules, name, sample, state: demoState(name) };
+  renderDemo(context);
+  selectScene(context);
 }
 
-function setCompanion({ state, status, action }) {
-  const icon = document.getElementById('companion-status');
-  icon.dataset.state = state;
-  const labels = { connected: 'Companion connected', pending: 'Companion connecting', off: 'Companion not connected' };
-  icon.setAttribute('aria-label', labels[state]);
-  icon.querySelector('use').setAttribute('href', '../core/panel/icons.svg#plug');
-  document.getElementById('connection-light').dataset.state = state;
-  document.getElementById('connection-status').textContent = status;
-  const connect = document.getElementById('connect');
-  connect.querySelector('[data-copy-part]').textContent = action;
-  connect.disabled = false;
-  const connected = state === 'connected';
-  document.getElementById('companion-setup').open = !connected;
-  document.getElementById('companion-profile').disabled = connected;
-  document.getElementById('save-companion-profile').disabled = connected;
-}
-
-function focusComposer() {
-  const prompt = document.getElementById('prompt');
-  prompt.disabled = false;
-  prompt.placeholder = 'Message AINSEP';
-  prompt.focus();
-  if (document.activeElement !== prompt) throw new Error('Chat composer did not receive focus');
-  document.getElementById('compose-actions').hidden = false;
-  document.getElementById('model-label').textContent = 'Connected agent (MCP)';
-  document.getElementById('send').hidden = false;
-  document.getElementById('send').disabled = true;
-}
-
-function checkGreenAccent() {
-  const selected = document.querySelector('.main-tabs [aria-selected="true"]');
-  const handshake = document.getElementById('companion-status');
-  const accent = getComputedStyle(handshake).color;
-  if (getComputedStyle(selected).color !== getComputedStyle(document.body).color)
-    throw new Error('Selected tab uses the wrong ink');
-  const dot = document.getElementById('agents-active');
-  if (!dot.hidden && getComputedStyle(dot).backgroundColor !== accent) throw new Error('Activity dot color differs');
-  const composer = document.getElementById('prompt-form');
-  if (
-    composer.matches(':focus-within') &&
-    getComputedStyle(composer).outlineColor !== getComputedStyle(document.body).color
-  ) {
-    throw new Error('Focused composer does not use the shared focus color');
-  }
-}
-
-function addAgents() {
-  const feed = document.getElementById('agent-feed');
-  const template = document.getElementById('agent-template');
-  const showList = (list, entries) => {
-    for (const entry of entries) {
-      const row = document.createElement('li');
-      row.textContent = entry;
-      list.append(row);
-    }
+async function loadRenderers() {
+  const base = '/core/panel/';
+  const names = {
+    copy: 'panel-copy',
+    render: 'panel-render',
+    agents: 'panel-agents',
+    icons: 'panel-icons',
+    tools: 'panel-tab-tools',
+    navigation: 'panel-navigation',
+    preferences: 'panel-preferences',
+    tooltip: 'header-tooltip',
+    workflow: 'workflow-panel',
   };
-  const clients = [
-    ['Notes agent', 'https://example.com · Tab 7', ['Opened example.com', 'Clicked “View notes”']],
-    ['Research agent', 'https://example.org · Tab 12', ['Opened example.org', 'Inspected the page']],
+  return Object.fromEntries(
+    await Promise.all(Object.entries(names).map(async ([key, name]) => [key, await import(base + name + '.js')])),
+  );
+}
+
+function demoState(name) {
+  const origin = 'https://cinema.example';
+  const agent = 'Cinema agent';
+  const owner = { 'settings-unshared': undefined, 'settings-alerts-off': undefined, 'settings-agent': 'agent' };
+  const active = { id: 7, title: 'Lantern Cinema', origin, attachments: [], owner: 'sidebar' };
+  if (Object.hasOwn(owner, name)) active.owner = owner[name];
+  if (active.owner === 'agent') active.ownerLabel = agent;
+  const nativeEnabled = name !== 'settings-alerts-off';
+  const nativeStatus = name === 'settings-connecting' ? 'Connecting…' : nativeEnabled ? 'Connected' : 'Disconnected';
+  return {
+    panel: 'sidebar',
+    active,
+    nativeEnabled,
+    nativeStatus,
+    companionProfile: '',
+    alerts: name !== 'handoff',
+    approvals: [],
+    requests: [],
+    handoffs: [],
+    tasks: [],
+    activity: [],
+  };
+}
+
+function fillActivity(state) {
+  state.activity = [
+    { at: Date.UTC(2026, 0, 1, 10, 42, 8), message: 'Cinema agent clicked “This weekend”' },
+    { at: Date.UTC(2026, 0, 1, 10, 41, 55), message: 'Tab shared with Cinema agent' },
+    { at: Date.UTC(2026, 0, 1, 10, 40, 12), message: 'Released notes.example' },
   ];
-  for (const [name, tab, steps] of clients) {
-    const card = template.content.firstElementChild.cloneNode(true);
-    card.querySelector('h3').textContent = name;
-    const status = card.querySelector('.agent-status');
-    status.textContent = 'Working';
-    status.dataset.working = 'true';
-    card.querySelector('button').setAttribute('aria-label', `Stop ${name}`);
-    card.querySelector('.agent-no-tabs').hidden = true;
-    showList(card.querySelector('.agent-tabs'), [tab]);
-    showList(card.querySelector('.agent-steps'), steps);
-    feed.append(card);
+  state.tasks = [
+    {
+      id: 'history',
+      prompt: 'Find Saturday screenings',
+      outcome: 'completed',
+      tabs: [7],
+      steps: [
+        { name: 'Open cinema page', outcome: 'completed' },
+        { name: 'Read showtimes', outcome: 'completed' },
+      ],
+      result: 'Found two afternoon screenings at the Lantern.',
+    },
+  ];
+}
+
+function fillRequests(name, state) {
+  if (name === 'share-request' || name === 'messages') {
+    state.requests.push({ id: 'cinema', label: 'Cinema agent' });
+    state.active.owner = undefined;
   }
-  document.getElementById('agents-empty').hidden = true;
-  const working = document.getElementById('agents-working');
-  working.textContent = '2 working';
-  working.hidden = false;
-  document.getElementById('agents-active').hidden = false;
-  document.getElementById('stop').hidden = false;
-}
-
-function showTooltip(id) {
-  const button = document.getElementById(id);
-  const tooltip = document.getElementById('header-tooltip');
-  const { left, right, width, bottom } = button.getBoundingClientRect();
-  tooltip.textContent = button.getAttribute('aria-label');
-  const edge = 8;
-  const centered = left + (width - tooltip.offsetWidth) / 2;
-  const anchor = button.closest('.header-bar') ? right - tooltip.offsetWidth : centered;
-  const max = document.documentElement.clientWidth - tooltip.offsetWidth - edge;
-  tooltip.style.left = `${Math.max(edge, Math.min(anchor, max))}px`;
-  tooltip.style.top = `calc(${bottom}px + var(--ainsep-tooltip-gap))`;
-  tooltip.dataset.visible = 'true';
-}
-
-function showStopSummary() {
-  document.getElementById('stop-toast').hidden = false;
-  document.getElementById('stop-message').textContent = 'Stopped 2 agents and 1 recording.';
-}
-
-function addActivity(entries) {
-  for (const [time, message] of entries) {
-    const item = document.createElement('li');
-    const stamp = document.createElement('time');
-    stamp.className = 'activity-time';
-    stamp.textContent = time;
-    const text = document.createElement('span');
-    text.textContent = message;
-    item.append(stamp, text);
-    document.getElementById('activity').append(item);
+  if (name === 'handoff' || name === 'messages') {
+    state.handoffs.push({
+      id: 'handoff',
+      tabId: 7,
+      origin: state.active.origin,
+      label: 'Cinema agent',
+      reason: 'login',
+      instructions: 'Sign in on the cinema tab to view the seating plan. When you’re finished, click Continue.',
+    });
+  }
+  if (name === 'messages') {
+    state.approvals.push({
+      id: 'review',
+      label: 'Cinema agent',
+      origin: state.active.origin,
+      description: 'Review screenshot',
+    });
   }
 }
 
-function fillCurrentTab({ title, origin, badge }) {
-  document.getElementById('tab-title').textContent = title;
-  document.getElementById('tab-origin').textContent = origin;
-  document.getElementById('tab-badge').textContent = badge;
-  for (const id of ['share', 'inspect', 'capture', 'record-action']) document.getElementById(id).disabled = false;
-  document.getElementById('share').hidden = true;
-  for (const id of ['inspect', 'capture', 'attach', 'take-over', 'release']) document.getElementById(id).hidden = false;
-  document.getElementById('companion-install-command').textContent =
-    'node src/companion/ainsep.mjs install YOUR_EXTENSION_ID';
-  document.getElementById('agent-settings').open = true;
-  document.getElementById('workflow-settings').open = false;
-  document.querySelector('input[name=appearance][value=system]').checked = true;
-  document.getElementById('desktop-alerts-status').closest('.desktop-alerts').dataset.enabled = 'true';
+function demoButton(prependIcon) {
+  return (text, handler, { icon, className } = {}) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.onclick = handler ?? null;
+    if (className) button.className = className;
+    const label = document.createElement('span');
+    label.dataset.copyPart = '';
+    label.textContent = text;
+    button.append(label);
+    if (icon) prependIcon(button, icon);
+    return button;
+  };
 }
 
-function alertsOff() {
-  const alerts = document.querySelector('.desktop-alerts');
-  alerts.dataset.enabled = 'false';
-  alerts.querySelector('.section-title use').setAttribute('href', '../core/panel/icons.svg#belloff');
-  alerts.querySelector('#desktop-alerts-status').textContent = 'Off';
-  alerts.querySelector('.alerts-copy > p').textContent = 'For handoffs, completed tasks and scheduled checks.';
-  const button = alerts.querySelector('#alert-toggle');
-  button.classList.add('primary');
-  button.querySelector('[data-copy-part]').textContent = 'Enable alerts';
-  button.querySelector('use').setAttribute('href', '../core/panel/icons.svg#bellring');
+function renderDemo({ $, modules, name, state, sample }) {
+  const { render, agents, icons, tools } = modules;
+  const noop = () => {};
+  const send = async () => {};
+  const elements = render.readElements($);
+  const button = demoButton(icons.prependIcon);
+  fillRequests(name, state);
+  if (name === 'history') fillActivity(state);
+  const screenshot = tools.bindScreenshot({ document, send, notice: noop, readView: () => state });
+  render.renderTab(state, {
+    $,
+    document,
+    elements,
+    button,
+    screenshot,
+    enableAlerts: noop,
+    send,
+    share: noop,
+    review: noop,
+  });
+  render.renderStatus(state, { $, document, elements });
+  $('task-prompts').hidden = [$('share-request'), $('reviews'), $('handoffs')].every((section) => section.hidden);
+  if (['agents-active', 'agents-expanded', 'handoff'].includes(name))
+    addAgents($, agents, { name, stopLabel: sample.stop });
+  if (name.startsWith('workflow')) addWorkflows({ $, modules, state, name, button });
 }
 
-function showPreferences() {
-  document.getElementById('appearance-heading').closest('section').scrollIntoView({ block: 'start' });
+function addAgents($, agents, { name, stopLabel }) {
+  const stop = () => {};
+  const update = agents.bindAgentFeed($, document, stop);
+  const cinema = {
+    id: 'cinema',
+    label: 'Cinema agent',
+    acting: true,
+    tabs: [{ origin: 'cinema.example', tabId: 7 }],
+    steps: ['Opened cinema.example', 'Clicked “This weekend”', 'Read the page'],
+  };
+  const notes = {
+    id: 'notes',
+    label: 'Notes agent with a long display name',
+    acting: true,
+    tabs: [{ origin: 'notes.example', tabId: 12 }],
+    steps: ['Opened notes.example', 'Clicked “Weekend plans”', 'Inspected the page'],
+  };
+  update(name === 'handoff' ? [cinema] : [cinema, notes], name === 'handoff' ? [{ tabId: 7 }] : []);
+  agents.renderStopButton($('stop'), { agents: true });
+  if (name === 'agents-expanded') {
+    for (const caption of document.querySelectorAll('.agent-card button [data-copy-part]')) {
+      caption.textContent = stopLabel;
+    }
+  }
 }
 
-function showWorkflows() {
-  const settings = document.getElementById('workflow-settings');
-  settings.open = true;
-  const list = document.getElementById('workflow-list');
-  const card = document.createElement('article');
-  card.className = 'workflow';
-  const heading = document.createElement('h2');
-  heading.textContent = 'Matinee tickets';
-  const phrase = document.createElement('p');
-  phrase.className = 'secondary';
-  phrase.textContent = 'Check for “Tickets available”';
-  const status = document.createElement('p');
-  status.textContent = 'Phrase found.';
-  card.append(heading, phrase, status);
-  list.append(card);
-  settings.scrollIntoView({ block: 'start' });
+function demoWorkflows(origin, name) {
+  const pageCheck = {
+    id: 'check',
+    kind: 'check',
+    name: 'Matinee tickets',
+    origin,
+    path: '/weekend',
+    phrase: 'Tickets available',
+    minutes: 1440,
+    outcome: { status: 'Phrase found.' },
+  };
+  const recipe = {
+    id: 'recipe',
+    kind: 'recipe',
+    name: 'Find screenings',
+    origin,
+    path: '/weekend',
+    steps: [{ action: 'type', label: 'Cinema location' }],
+  };
+  return {
+    items: name === 'workflow-replay' || name === 'workflow-recipe' ? [recipe] : [pageCheck],
+    running: [],
+    recording: name === 'workflow-recording' ? { count: 2 } : undefined,
+  };
+}
+
+function addWorkflows({ $, modules, state, name, button }) {
+  const options = {
+    document,
+    button,
+    makeOption: (text, value) => new Option(text, value),
+    readForm: (form) => Object.fromEntries(new FormData(form)),
+    confirm: () => true,
+    send: async () => ({}),
+    notice: () => {},
+    readView: () => state,
+  };
+  state.workflows = demoWorkflows(state.active.origin, name);
+  modules.workflow.bindWorkflowPanel(options).render(state);
+  const editor = {
+    'workflow-prompt': '#new-shortcut',
+    'workflow-check': '#new-check summary',
+    'workflow-edit': '.edit-workflow',
+    'workflow-recipe': '.edit-workflow',
+    'workflow-replay': '.run-workflow',
+  }[name];
+  if (editor) document.querySelector(editor).click();
+  if (name === 'workflow-recording') $('workflow-name').value = 'Find screenings';
+}
+
+function setVisual($, name, copy) {
+  const visual = $('visual-recording');
+  visual.open = true;
+  const ready = name === 'visual-ready';
+  const recording = name === 'visual-recording';
+  $('visual-start').hidden = recording;
+  $('visual-start').disabled = recording;
+  if (ready) copy.setPanelText($('visual-start'), 'recordAnotherClip');
+  $('visual-result').hidden = !ready;
+  $('visual-options').hidden = ready || recording;
+  for (const field of $('visual-options').querySelectorAll('input')) field.disabled = false;
+  $('visual-stop').hidden = !recording;
+  for (const id of ['visual-preview', 'visual-download', 'visual-download-gif', 'visual-discard'])
+    $(id).hidden = !ready;
+  if (ready) {
+    const frame = document.createElement('canvas');
+    frame.width = 320;
+    frame.height = 180;
+    const paint = frame.getContext('2d');
+    paint.fillStyle = '#151311';
+    paint.fillRect(0, 0, frame.width, frame.height);
+    paint.fillStyle = '#d9b145';
+    paint.font = '600 22px system-ui';
+    paint.fillText('Lantern Cinema', 26, 42);
+    $('visual-preview').poster = frame.toDataURL();
+  }
+  const statuses = {
+    'visual-idle': 'visualReady',
+    'visual-recording': 'visualRecordingLocal',
+    'visual-ready': 'visualReadyToDownload',
+    'visual-error': 'activeTabChanged',
+  };
+  copy.setPanelText($('visual-status'), statuses[name], { origin: 'https://cinema.example', count: 2 });
+  $('visual-status').dataset.recording = String(recording);
+  $('visual-status').toggleAttribute('data-error', name === 'visual-error');
+  visual.scrollIntoView({ block: 'center' });
+}
+
+function showMessages($, name) {
+  $('stop-toast').hidden = false;
+  $('stop-message').textContent = 'Stopped 2 agents and 1 recording.';
+  if (name !== 'messages') return;
+  $('notice').hidden = false;
+  $('notice-message').textContent = 'AINSEP restarted. Share the tab again.';
+  $('browser-status-error').hidden = false;
+  $('browser-status-message').textContent = 'The browser window did not respond.';
+}
+
+function showEditor($, name) {
+  const id = {
+    'workflow-check': 'check-form',
+    'workflow-edit': 'shortcut-editor',
+    'workflow-recipe': 'shortcut-editor',
+    'workflow-replay': 'replay-form',
+  }[name];
+  if (!id) return;
+  const form = $(id);
+  form.scrollIntoView({ block: 'nearest' });
+  const { bottom } = form.getBoundingClientRect();
+  if (bottom > window.innerHeight + 1) throw new Error(`The ${name} editor does not fit in the screenshot`);
+}
+
+function selectScene({ $, name, show, modules }) {
+  const view = { history: 'activity', 'chat-disabled': 'chat', 'api-keys': 'credentials' };
+  if (name.startsWith('settings') || name.startsWith('visual') || name === 'appearance') show('settings', false);
+  else if (name.startsWith('workflow')) {
+    show('workflows', false);
+    showEditor($, name);
+  } else if (view[name]) show(view[name], false);
+
+  if (name.startsWith('visual')) setVisual($, name, modules.copy);
+  if (name === 'appearance') $('appearance-heading').closest('section').scrollIntoView({ block: 'center' });
+  if (name === 'history') $('task-history').querySelector('details').open = true;
+  if (name === 'stop-summary' || name === 'messages') showMessages($, name);
 }
 
 function emptyIcons() {
   return [...document.querySelectorAll('svg')].flatMap((icon) => {
     if (!icon.checkVisibility() || !icon.getBoundingClientRect().width) return [];
     const artwork = icon.querySelector('use') ?? icon;
-    const { width, height } = artwork.getBBox();
-    return width && height ? [] : [artwork.getAttribute('href') ?? icon.outerHTML];
+    const box = artwork.getBBox();
+    return box.width && box.height ? [] : [`Missing artwork: ${artwork.getAttribute('href') ?? icon.outerHTML}`];
   });
 }
 
-const connected = { state: 'connected', status: 'Connected', action: 'Disconnect' };
-const pending = { state: 'pending', status: 'Connecting…', action: 'Disconnect' };
-const currentTab = { title: 'Example notes', origin: 'https://example.com', badge: 'AINSEP sidebar' };
-const scenes = {
-  'agents-empty': [[setCompanion, connected]],
-  'agents-active': [[setCompanion, connected], [addAgents], [checkGreenAccent]],
-  'chat-disabled': [
-    [selectView, 'chat'],
-    [setCompanion, connected],
-  ],
-  'chat-focused': [[selectView, 'chat'], [setCompanion, connected], [focusComposer], [checkGreenAccent]],
-  'header-tooltip': [
-    [setCompanion, connected],
-    [showTooltip, 'companion-status'],
-  ],
-  'tab-tooltip': [
-    [setCompanion, connected],
-    [showTooltip, 'agents-tab'],
-  ],
-  'stop-summary': [[setCompanion, connected], [showStopSummary]],
-  history: [
-    [selectView, 'activity'],
-    [
-      addActivity,
-      [
-        ['10:42:08 AM', 'Workspace agent clicked “Save note”'],
-        ['10:41:55 AM', 'Tab shared with Workspace agent'],
-        ['10:40:12 AM', 'Released example.com'],
-      ],
-    ],
-  ],
-  settings: [
-    [selectView, 'settings'],
-    [setCompanion, connected],
-    [fillCurrentTab, currentTab],
-  ],
-  'settings-connecting': [
-    [selectView, 'settings'],
-    [setCompanion, pending],
-    [fillCurrentTab, currentTab],
-  ],
-  'settings-alerts-off': [
-    [selectView, 'settings'],
-    [setCompanion, connected],
-    [fillCurrentTab, currentTab],
-    [alertsOff],
-  ],
-  appearance: [[selectView, 'settings'], [setCompanion, connected], [fillCurrentTab, currentTab], [showPreferences]],
-  workflows: [[selectView, 'settings'], [setCompanion, connected], [fillCurrentTab, currentTab], [showWorkflows]],
-};
+function clippedButtons() {
+  const width = document.documentElement.clientWidth;
+  return [...document.querySelectorAll('button')].flatMap((button) => {
+    if (!button.checkVisibility()) return [];
+    const box = button.getBoundingClientRect();
+    const caption = button.querySelector('[data-copy-part]');
+    return buttonOverflow(box, { caption, width, label: button.id || button.textContent.trim() });
+  });
+}
 
-async function capture(page, panelUrl, { scene, theme, width }) {
+function buttonOverflow(box, { caption, width, label }) {
+  const text = caption?.getBoundingClientRect();
+  const outsideButton = text && (text.left < box.left - 1 || text.right > box.right + 1);
+  const clipped = caption && caption.scrollWidth > caption.clientWidth + 1;
+  return box.right > width || box.left < 0 || outsideButton || clipped ? [`Clipped button: ${label}`] : [];
+}
+
+function clippedFields() {
+  return [...document.querySelectorAll('label, summary, select')].flatMap((control) => {
+    if (!control.checkVisibility() || control.closest('.sr-only') || control.scrollWidth <= control.clientWidth + 1)
+      return [];
+    return [`Clipped field or disclosure: ${control.id || control.textContent.trim()}`];
+  });
+}
+
+function clippedOptions() {
+  const measure = document.createElement('canvas').getContext('2d');
+  return [...document.querySelectorAll('select')].flatMap((select) => {
+    if (!select.checkVisibility()) return [];
+    const style = getComputedStyle(select);
+    measure.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const room = select.clientWidth - parseFloat(style.paddingInlineStart) - parseFloat(style.paddingInlineEnd);
+    const crowded = [...select.options].find((option) => measure.measureText(option.text).width > room + 1);
+    return crowded ? [`Clipped option: ${crowded.text}`] : [];
+  });
+}
+
+const scenes = [
+  'agents-empty',
+  'agents-active',
+  'agents-expanded',
+  'chat-disabled',
+  'header-tooltip',
+  'tab-tooltip',
+  'stop-summary',
+  'history',
+  'settings',
+  'settings-connecting',
+  'settings-alerts-off',
+  'settings-unshared',
+  'settings-agent',
+  'settings-firefox',
+  'appearance',
+  'api-keys',
+  'visual-idle',
+  'visual-recording',
+  'visual-ready',
+  'visual-error',
+  'share-request',
+  'handoff',
+  'messages',
+  'workflows',
+  'workflow-prompt',
+  'workflow-check',
+  'workflow-edit',
+  'workflow-recipe',
+  'workflow-replay',
+  'workflow-recording',
+];
+
+async function capture(page, panelUrl, { scene, theme, width, language, sample, screenshots }) {
   // A query string per capture tells the new document apart from the previous one.
-  const search = `?scene=${scene}-${theme}-${width}`;
-  await page.send('Page.navigate', { url: panelUrl + search });
+  const suffix = language === 'en' ? '' : `-${language}`;
+  const search = `?scene=${scene}-${theme}-${width}${suffix}`;
+  const path = scene === 'settings-firefox' ? '/firefox/panel.html' : panelPath;
+  await page.send('Page.navigate', { url: panelUrl + path + search });
   const loaded = `location.search === ${JSON.stringify(search)} && document.readyState === 'complete'`;
   await retry(async () => {
     const { result } = await page.send('Runtime.evaluate', { expression: loaded, returnByValue: true });
     return result.value;
   }, 'the panel document');
-  for (const [step, argument] of [[fillCopy, english], ...scenes[scene]]) {
-    const { exceptionDetails } = await page.send('Runtime.evaluate', {
-      expression: `(${step})(${JSON.stringify(argument)})`,
-    });
-    if (exceptionDetails) throw new Error(`Scene ${scene} failed in ${step.name}: ${exceptionDetails.text}`);
-  }
-  if (scene.endsWith('-tooltip')) {
-    await retry(async () => {
-      const { result } = await page.send('Runtime.evaluate', {
-        expression: "getComputedStyle(document.getElementById('header-tooltip')).visibility === 'visible'",
-        returnByValue: true,
-      });
-      return result.value;
-    }, 'the delayed header tooltip');
-  }
+  const source = [
+    loadRenderers,
+    prepareScene,
+    demoState,
+    fillActivity,
+    fillRequests,
+    demoButton,
+    renderDemo,
+    addAgents,
+    demoWorkflows,
+    addWorkflows,
+    setVisual,
+    showMessages,
+    showEditor,
+    selectScene,
+  ].join('\n');
+  const { exceptionDetails } = await page.send('Runtime.evaluate', {
+    expression: `(async () => { ${source} await prepareScene(${JSON.stringify({ name: scene, language, sample })}); })()`,
+    awaitPromise: true,
+  });
+  if (exceptionDetails)
+    throw new Error(`Scene ${scene}: ${exceptionDetails.exception?.description ?? exceptionDetails.text}`);
+  if (scene.endsWith('-tooltip')) await hoverTooltip(page, scene);
   await retry(async () => {
-    const { result } = await page.send('Runtime.evaluate', { expression: `(${emptyIcons})()`, returnByValue: true });
-    if (result.value.length) throw new Error(`Missing visible artwork in ${search}: ${result.value.join(', ')}`);
+    const { result } = await page.send('Runtime.evaluate', {
+      expression: `(() => {
+        ${buttonOverflow}
+        return [...(${emptyIcons})(), ...(${clippedButtons})(), ...(${clippedFields})(), ...(${clippedOptions})()];
+      })()`,
+      returnByValue: true,
+    });
+    if (result.value.length) throw new Error(`Scene validation failed in ${search}: ${result.value.join(', ')}`);
     return true;
   }, 'visible SVG artwork');
-  const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
-  await writeFile(join(output, `${scene}-${theme}-${width}.png`), Buffer.from(data, 'base64'));
+  if (screenshots) {
+    const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
+    await writeFile(join(output, `${scene}-${theme}-${width}${suffix}.png`), Buffer.from(data, 'base64'));
+  }
 }
 
-const narrowScenes = ['agents-empty', 'agents-active', 'settings', 'settings-alerts-off', 'appearance', 'workflows'];
+async function hoverTooltip(page, scene) {
+  const target = scene === 'header-tooltip' ? 'companion-status' : 'agents-tab';
+  // Exercise the delayed hover handler on the intended element. The real pointer
+  // stays outside the controls while the headless viewport changes between scenes.
+  await page.send('Runtime.evaluate', {
+    expression: `document.getElementById('${target}').dispatchEvent(new PointerEvent('pointerenter'))`,
+  });
+  await retry(async () => {
+    const { result } = await page.send('Runtime.evaluate', {
+      expression: `(() => {
+        const tooltip = document.getElementById('header-tooltip');
+        const target = document.getElementById('${target}');
+        return getComputedStyle(tooltip).visibility === 'visible'
+          && tooltip.textContent === target.getAttribute('aria-label')
+          && tooltip.getBoundingClientRect().top >= target.getBoundingClientRect().bottom;
+      })()`,
+      returnByValue: true,
+    });
+    return result.value;
+  }, 'the delayed tooltip anchored to its control');
+}
 
-async function captureViewport(page, panelUrl, { width, theme, sceneNames }) {
+const translatedScenes = [
+  'agents-active',
+  'settings',
+  'settings-alerts-off',
+  'settings-agent',
+  'api-keys',
+  'appearance',
+  'visual-idle',
+  'handoff',
+  'workflow-check',
+  'workflow-recipe',
+];
+const screenshotLanguages = new Set(['de', 'ja', 'th']);
+
+async function captureViewport(page, panelUrl, { width, theme, language = 'en' }) {
   await page.send('Emulation.setDeviceMetricsOverride', { ...viewport, width });
   await page.send('Emulation.setEmulatedMedia', {
     features: [
@@ -380,7 +596,24 @@ async function captureViewport(page, panelUrl, { width, theme, sceneNames }) {
       { name: 'prefers-reduced-motion', value: 'reduce' },
     ],
   });
-  for (const scene of sceneNames) await capture(page, panelUrl, { scene, theme, width });
+  const catalogue = JSON.parse(await readFile(`src/core/locales/${language}.json`, 'utf8'));
+  const sample = { agents: catalogue.agents, stop: pseudoCatalogue(english).stop };
+  const screenshots = language === 'en' || screenshotLanguages.has(language);
+  for (const scene of language === 'en' ? scenes : translatedScenes) {
+    await capture(page, panelUrl, { scene, theme, width, language, sample, screenshots });
+  }
+}
+
+async function captureAll(page, panelUrl) {
+  for (const theme of ['dark', 'light']) {
+    await captureViewport(page, panelUrl, { width: normalWidth, theme });
+    await captureViewport(page, panelUrl, { width: narrowWidth, theme });
+    for (const { tag } of sidebarLanguages.slice(1)) {
+      if (theme === 'light' || screenshotLanguages.has(tag)) {
+        await captureViewport(page, panelUrl, { width: narrowWidth, theme, language: tag });
+      }
+    }
+  }
 }
 
 // Wait for Chrome to exit before deleting its profile, and force it if it lingers.
@@ -414,10 +647,8 @@ const { server, panelUrl } = await startPanelServer();
 try {
   await mkdir(output, { recursive: true });
   const page = await devtools(profile);
-  for (const theme of ['dark', 'light']) {
-    await captureViewport(page, panelUrl, { width: normalWidth, theme, sceneNames: Object.keys(scenes) });
-    await captureViewport(page, panelUrl, { width: narrowWidth, theme, sceneNames: narrowScenes });
-  }
+  await page.send('Emulation.setTimezoneOverride', { timezoneId: 'UTC' });
+  await captureAll(page, panelUrl);
   page.close();
   console.log(`Saved panel screenshots in ${output}.`);
 } finally {

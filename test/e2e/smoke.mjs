@@ -10,7 +10,7 @@ import { once } from 'node:events';
 import { installPlan } from '../../src/companion/install.mjs';
 import { encodeMessage, readMessages } from '../../src/companion/wire.mjs';
 import { platformTools } from '../../src/protocol/capabilities.js';
-import { verifyNarrowSidebar } from './sidebar-preferences.mjs';
+import { verifyNarrowSidebar, verifySidebarAccessibility } from './sidebar-preferences.mjs';
 import { appendProbeSource, selectTestChromium } from '../../scripts/test-browser.mjs';
 
 const executable = await selectTestChromium();
@@ -365,6 +365,14 @@ try {
   await panel.command('Emulation.setFocusEmulationEnabled', { enabled: false });
   const sidebarEnglish = JSON.parse(await readFile(`${extension}/core/locales/en.json`, 'utf8'));
   await verifyNarrowSidebar(panel, sidebarEnglish);
+  await verifySidebarAccessibility(panel);
+  await panel.command('Emulation.setEmulatedMedia', {
+    features: [{ name: 'forced-colors', value: 'active' }, { name: 'prefers-reduced-motion', value: 'reduce' }],
+  });
+  assert.equal(await panel(`matchMedia('(forced-colors: active)').matches
+    && getComputedStyle(document.querySelector('#settings-nav-tab')).borderBottomStyle === 'solid'
+    && getComputedStyle(document.querySelector('#settings-nav-tab')).transitionDuration.split(', ').every(value => value === '0s')`), true);
+  await panel.command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
   await panel("document.querySelector('#chat-tab').click()");
   assert.equal(await panel(`!document.querySelector('#pane-chat').hidden
     && document.querySelector('#prompt').disabled
@@ -374,7 +382,7 @@ try {
   await retry(() => panel(`(() => {
     const notice = !document.querySelector('#notice').hidden && document.querySelector('#notice-message').textContent;
     if (notice) throw new Error(notice);
-    return document.querySelector('#tab-badge').textContent === 'Ainsep sidebar';
+    return document.querySelector('#tab-badge').textContent === 'Shared with sidebar';
   })()`), 'tab share');
   assert.equal(await panel("!document.querySelector('#pane-settings').hidden && document.querySelector('#pane-chat').hidden"), true);
   await panel("document.querySelector('#inspect').click()");

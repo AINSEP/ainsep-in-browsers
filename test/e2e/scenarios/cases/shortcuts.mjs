@@ -10,7 +10,7 @@ export const shortcuts = {
   async run({ mcp, fixture, panel, waitFor, openFixture, note }) {
     await panel.click('#more');
     await panel.click('#settings-tab');
-    await panel.click('#workflow-settings > summary');
+    await panel.click('#settings-workflows');
     await panel.click('#new-shortcut');
     await panel.evaluate(`(() => {
       document.querySelector('#shortcut-name').value = 'Fixture prompt';
