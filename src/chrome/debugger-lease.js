@@ -243,7 +243,7 @@ async function openLease(session, { check, close, acquired }, methods) {
 /**
  * @typedef {object} DebuggerScope
  * @property {number} tabId
- * @property {'exclusive' | 'operation' | 'watch' | 'log' | 'recording' | 'routes'} [kind]
+ * @property {'exclusive' | 'operation' | 'watch' | 'log' | 'recording' | 'routes' | 'emulation'} [kind]
  * @property {AbortSignal} [signal]
  * @property {(lease: { send: (method: string, params?: object) => Promise<unknown>, shared: boolean, hasActiveLease: (kind: string) => boolean }) => void | Promise<unknown>} [cleanup]
  * @property {() => void} [onClose]

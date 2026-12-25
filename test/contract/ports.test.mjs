@@ -287,11 +287,12 @@ const toolNames = [
   'browser_mouse',
   'browser_read_page',
   'browser_clipboard',
+  'browser_emulate',
 ];
-const exclusions = { chrome: [], firefox: ['browser_dialog', 'browser_record'] };
+const exclusions = { chrome: [], firefox: ['browser_dialog', 'browser_emulate', 'browser_record'] };
 
 for (const [name, label, buildPorts, toolCount] of [
-  ['chrome', 'AINSEP in Chrome', createChromePorts, 51],
+  ['chrome', 'AINSEP in Chrome', createChromePorts, 52],
   ['firefox', 'AINSEP in Firefox', createFirefoxPorts, 49],
 ]) {
   test(`${label} exposes the required ports and exactly its advertised browser capabilities`, () => {
@@ -819,4 +820,24 @@ test('only Chrome exposes logpoint actions and the matching adapter', () => {
   assert.equal(typeof chrome.devtools.openLogpoints, 'function');
   assert.throws(() => firefox.capabilities.validateCall('browser_console', input));
   assert.equal(firefox.devtools.openLogpoints, undefined);
+});
+
+test('Chrome emulation accepts fractional settings only where the schema allows them', () => {
+  const chrome = createChromePorts(fakeApi('chrome').api);
+  const firefox = createFirefoxPorts(fakeApi('firefox').api);
+  const call = {
+    tabId: 7,
+    action: 'set',
+    viewport: { width: 390, height: 844, deviceScaleFactor: 1.5 },
+    cpuSlowdown: 2.5,
+  };
+  assert.deepEqual(chrome.capabilities.validateCall('browser_emulate', call), call);
+  assert.equal(typeof chrome.emulation.open, 'function');
+  assert.throws(() => chrome.capabilities.validateCall('browser_emulate', { tabId: 7, action: 'set' }), /at least one/);
+  assert.throws(
+    () => chrome.capabilities.validateCall('browser_emulate', { ...call, action: 'status' }),
+    /does not apply/,
+  );
+  assert.throws(() => firefox.capabilities.validateCall('browser_emulate', call), /unavailable/);
+  assert.equal(firefox.emulation, undefined);
 });

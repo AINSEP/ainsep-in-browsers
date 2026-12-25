@@ -67,6 +67,7 @@ export const tools = [
   inputTools.browser_mouse,
   pageTools.browser_read_page,
   sessionTools.browser_clipboard,
+  browserTools.browser_emulate,
 ];
 
 const toolsByName = new Map(tools.map((tool) => [tool.name, tool]));

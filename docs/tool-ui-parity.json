@@ -202,5 +202,9 @@
   {
     "tool": "browser_clipboard",
     "ui": "Copy text in any app to replace the clipboard, or paste it into a text field to read it."
+  },
+  {
+    "tool": "browser_emulate",
+    "ui": "Use Chrome DevTools Device Toolbar, Sensors, Rendering, Performance and Network controls for emulation."
   }
 ]

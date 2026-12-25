@@ -554,6 +554,10 @@ export const downloadResults = JSON.stringify([
 ]);
 
 const pages = new Map([
+  [
+    '/emulation',
+    '<title>Device fixture</title><meta name="viewport" content="width=device-width, initial-scale=1"><label>Device input <input id="device-input"></label>',
+  ],
   ['/logpoints', '<title>Logpoints</title><script src="/logpoint-fixture.js"></script>'],
   ['/popup-opener', popupOpener],
   ['/popup-target', home],

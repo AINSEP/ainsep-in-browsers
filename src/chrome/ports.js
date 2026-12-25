@@ -3,6 +3,7 @@ import { injectDocument } from '../webext/browser.js';
 import { createWebExtensionPorts } from '../webext/ports.js';
 import { createChromeClipboard } from './clipboard.js';
 import { captureTab, openTabCapture } from './capture.js';
+import { createChromeEmulation } from './emulation.js';
 import { collectDiagnostics } from './diagnostics.js';
 import { createDialogTracker } from './dialogs.js';
 import { evaluateInPage } from './evaluate.js';
@@ -64,6 +65,7 @@ export function createChromePorts(api, options = {}) {
     clipboard: createChromeClipboard(api, ensureOffscreen),
     nativeInput: createInteractionDriver(api),
     capture,
+    emulation: createChromeEmulation(api),
     diagnostics: (scope) => collectDiagnostics(api, scope),
     devtools: createDevtools(api, browser.frames),
     dialogs: (onChange, timers) => createDialogTracker(api, { ...timers, onChange }),

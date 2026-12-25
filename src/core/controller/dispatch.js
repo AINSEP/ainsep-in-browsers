@@ -9,6 +9,7 @@ import { noteAgentStep } from './agent-steps.js';
 import { withAgentGlowActivity } from './agent-glow.js';
 import { annotateTabFailure, batch, fillFields, fillForm } from './composite.js';
 import { useClipboard } from './clipboard.js';
+import { emulate } from './emulation-tools.js';
 import { finishTask } from './finish-task.js';
 import { evaluate, readConsole } from './devtools.js';
 import { readNetwork } from './network-tools.js';
@@ -73,6 +74,7 @@ const tabTools = Object.freeze({
       ? popupAction(context, owner, request)
       : changeTab(context, owner, request),
   browser_evaluate: evaluate,
+  browser_emulate: emulate,
   browser_console: readConsole,
   browser_network: readNetwork,
   browser_page_text: pageText,

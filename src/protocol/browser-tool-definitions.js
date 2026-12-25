@@ -12,7 +12,62 @@ import {
   maxImageBytes,
 } from './tool-schemas.js';
 
+const positiveNumber = { type: 'number', exclusiveMinimum: 0 };
+const nonnegative = { type: 'number', minimum: 0 };
+const positiveInteger = { type: 'integer', minimum: 1 };
+const boolean = { type: 'boolean' };
+export const emulationSettings = {
+  viewport: body(
+    {
+      width: positiveInteger,
+      height: positiveInteger,
+      deviceScaleFactor: positiveNumber,
+      mobile: boolean,
+      orientation: choice('portrait', 'landscape'),
+    },
+    ['width', 'height'],
+  ),
+  touch: body({ enabled: boolean, maxTouchPoints: positiveInteger }, ['enabled']),
+  geolocation: body(
+    {
+      // Valid coordinates are bounded by the poles and antimeridian.
+      latitude: { type: 'number', minimum: -90, maximum: 90 },
+      longitude: { type: 'number', minimum: -180, maximum: 180 },
+      accuracy: nonnegative,
+    },
+    ['latitude', 'longitude'],
+  ),
+  timezone: url,
+  locale: url,
+  media: body({
+    type: choice('screen', 'print'),
+    features: { type: 'array', items: body({ name: url, value: url }, ['name', 'value']) },
+  }),
+  cpuSlowdown: { type: 'number', minimum: 1 },
+  network: body({
+    offline: boolean,
+    latencyMs: nonnegative,
+    downloadBytesPerSecond: positiveNumber,
+    uploadBytesPerSecond: positiveNumber,
+  }),
+};
+
 export const browserTools = {
+  browser_emulate: {
+    name: 'browser_emulate',
+    description:
+      'Set, inspect or reset viewport, touch, location, time zone, locale, media, CPU or network emulation for a Chrome tab share.',
+    inputSchema: body(
+      {
+        tabId,
+        action: choice('set', 'status', 'reset'),
+        ...emulationSettings,
+        reset: { type: 'array', items: choice(...Object.keys(emulationSettings)) },
+      },
+      ['tabId', 'action'],
+    ),
+    annotations: annotations(false),
+  },
   browser_history: {
     name: 'browser_history',
     description:

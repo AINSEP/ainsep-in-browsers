@@ -1,3 +1,4 @@
+import { emulationSettings } from './browser-tool-definitions.js';
 import { checkActionFields } from './action-fields.js';
 import { parseKeyboardKeys } from './keyboard.js';
 import { BrowserToolError, toolFailures } from './errors.js';
@@ -283,6 +284,12 @@ export const toolChecks = {
     if (input.end && Math.hypot(input.end.x - input.point.x, input.end.y - input.point.y) < minNativeDragDistance) {
       throw new Error('Choose a drag source and destination at different positions.');
     }
+  },
+  browser_emulate(input) {
+    const fields = Object.keys(emulationSettings);
+    checkTabAction(input, { status: {}, set: { optional: fields }, reset: { optional: ['reset'] } }, 'status');
+    if (input.action === 'set' && !fields.some((section) => Object.hasOwn(input, section)))
+      throw new BrowserToolError('Supply at least one emulation setting.', toolFailures.invalidCombination);
   },
   browser_record(input) {
     if (input.action === 'start') {
