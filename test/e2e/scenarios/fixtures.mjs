@@ -782,6 +782,23 @@ const pages = new Map([
     <label>Password <input id="password" type="password" value="fixture"></label>
     <iframe title="Ref child" src="/evaluate-child"></iframe>`,
   ],
+  [
+    '/element-style',
+    `<title>Element styles</title>
+    <style>#move { display: inline-flex; color: rgb(12, 34, 56); --theme: cobalt; }
+      #move::before { content: 'Preview'; font-size: 16px; }</style>
+    <button id="move">Move me</button><output id="out">Waiting</output><div id="host"></div>
+    <iframe title="Style child" src="/element-style-child"></iframe>
+    <script>
+      document.getElementById('move').onclick = () => document.getElementById('out').textContent = 'Clicked';
+      document.getElementById('host').attachShadow({ mode: 'closed' }).innerHTML =
+        '<button id="shadow-style" style="color: rgb(80, 24, 90)">Styled component</button>';
+    </script>`,
+  ],
+  [
+    '/element-style-child',
+    '<title>Style frame</title><button id="frame-style" style="font-size:19px">Styled child</button>',
+  ],
   ['/evaluate-child', '<title>Child ref script</title><button id="child">Product</button>'],
   ['/evaluate-csp', '<title>Script policy</title><button id="provided">Run script</button>'],
   ['/partly-covered', partlyCovered],

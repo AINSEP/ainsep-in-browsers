@@ -54,6 +54,7 @@ function matchesNumber(value, { minimum = -Infinity, maximum = Infinity, exclusi
 }
 
 function matches(value, schema) {
+  if (schema.anyOf) return schema.anyOf.some((alternative) => matches(value, alternative));
   if (schema.enum && !schema.enum.includes(value)) return false;
   const { type } = schema;
   if (Array.isArray(type)) return type.some((entry) => matchesType(value, schema, entry));

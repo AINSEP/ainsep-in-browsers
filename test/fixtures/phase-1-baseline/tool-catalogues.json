@@ -1267,7 +1267,7 @@
     },
     {
       "name": "browser_element",
-      "description": "Read standard properties of an element from the latest snapshot, such as its role, checked state, or same-site link path.",
+      "description": "Read element metadata by ref. Request styles by property name or use true for all computed properties. With styles, pseudo chooses ::before, ::after or ::marker. Set highlight to show or hide a document-bound outline.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1279,6 +1279,35 @@
             "type": "string",
             "pattern": "^[a-f0-9-]{36}:[1-9][0-9]{0,2}$",
             "maxLength": 40
+          },
+          "styles": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "enum": [true]
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              }
+            ]
+          },
+          "pseudo": {
+            "type": "string",
+            "enum": ["::before", "::after", "::marker"]
+          },
+          "highlight": {
+            "type": "string",
+            "enum": ["show", "hide"]
+          },
+          "color": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": ["tabId", "ref"],
@@ -3223,7 +3252,7 @@
     },
     {
       "name": "browser_element",
-      "description": "Read standard properties of an element from the latest snapshot, such as its role, checked state, or same-site link path.",
+      "description": "Read element metadata by ref. Request styles by property name or use true for all computed properties. With styles, pseudo chooses ::before, ::after or ::marker. Set highlight to show or hide a document-bound outline.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3235,6 +3264,35 @@
             "type": "string",
             "pattern": "^[a-f0-9-]{36}:[1-9][0-9]{0,2}$",
             "maxLength": 40
+          },
+          "styles": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "enum": [true]
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              }
+            ]
+          },
+          "pseudo": {
+            "type": "string",
+            "enum": ["::before", "::after", "::marker"]
+          },
+          "highlight": {
+            "type": "string",
+            "enum": ["show", "hide"]
+          },
+          "color": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": ["tabId", "ref"],

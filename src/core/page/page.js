@@ -133,7 +133,7 @@ export function operateOnDocument(operation) {
 
   function pageNode(node) {
     // The agent indicator must not count toward page reads, masks, or layout stability checks.
-    return node && node !== globalThis.__ainsepAgentGlow?.host;
+    return node && node !== globalThis.__ainsepAgentGlow?.host && node !== globalThis.__ainsepHighlight?.host;
   }
 
   function elementShadow(node) {
@@ -1608,8 +1608,80 @@ export function operateOnDocument(operation) {
     if (error) return { error };
     const data = { tag: el.tagName.toLowerCase(), role: info.role,
       label: manual ? 'Sensitive field' : label(el, labelPreviewChars, true), disabled: info.disabled, manual };
-    if (manual) return data;
-    return { ...data, ...publicRefState(el, info) };
+    if (manual) return operation.styles ? { element: data } : data;
+    const element = { ...data, ...publicRefState(el, info) };
+    return operation.styles ? { element, styles: elementStyles(el) } : element;
+  }
+
+  function elementStyles(el) {
+    const computed = getComputedStyle(el, operation.pseudo);
+    const properties = operation.styles === true ? Array.from(computed) : operation.styles;
+    return Object.fromEntries(properties.map((name) => [name, computed.getPropertyValue(name).replace(textPattern, '[masked]')]));
+  }
+
+  function showHighlight() {
+    const { el, manual, error } = checkedReadEntry();
+    if (error) return { error };
+    if (manual) return { highlighted: false };
+    const { color = '#2563eb', highlightId, ref, hidden } = operation; // A blue outline contrasts with the activity glow.
+    if (!CSS.supports('color', color)) return { error: 'Choose a valid CSS color.' };
+    globalThis.__ainsepHighlight?.remove();
+    const { host, box, suspend } = mountHighlight(color);
+    globalThis.__ainsepHighlight = followHighlight(el, { host, box, suspend, id: highlightId, ref });
+    suspend(hidden);
+    return { highlighted: true };
+  }
+
+  function mountHighlight(color) {
+    const host = document.createElement('div');
+    host.setAttribute('aria-hidden', 'true');
+    host.inert = true;
+    const shadow = host.attachShadow({ mode: 'closed' });
+    const sheet = new CSSStyleSheet();
+    // Fixed geometry leaves the document flow alone. Use the top stacking level for a visible outline.
+    sheet.replaceSync(`:host { all: initial !important; pointer-events: none !important; z-index: 2147483647 !important;
+      position: fixed !important; inset: 0 !important; display: block !important; }
+      :host::before,:host::after { content:none !important; }
+      div { position: absolute; box-sizing: border-box; pointer-events: none; border: 2px solid; }
+      [hidden] { display:none; } @media print { div { display:none; } }`);
+    shadow.adoptedStyleSheets = [sheet];
+    const box = document.createElement('div');
+    box.style.borderColor = color;
+    shadow.append(box);
+    document.documentElement.append(host);
+    return { host, box, suspend: (hidden) => { box.hidden = Boolean(hidden); } };
+  }
+
+  function followHighlight(el, overlay) {
+    const { id, host, box } = overlay;
+    let frame;
+    function remove() {
+      cancelAnimationFrame(frame);
+      host.remove();
+      window.removeEventListener('pagehide', remove);
+      if (globalThis.__ainsepHighlight?.id === id) delete globalThis.__ainsepHighlight;
+    }
+    function update() {
+      if (!el.isConnected || !host.isConnected) return remove();
+      const { left, top, width, height } = el.getBoundingClientRect();
+      box.style.left = `${left}px`;
+      box.style.top = `${top}px`;
+      box.style.width = `${width}px`;
+      box.style.height = `${height}px`;
+      frame = requestAnimationFrame(update);
+    }
+    window.addEventListener('pagehide', remove);
+    update();
+    return { ...overlay, remove };
+  }
+
+  function updateHighlight() {
+    const highlight = globalThis.__ainsepHighlight;
+    if (highlight && highlight.id === operation.highlightId) {
+      if (operation.kind === 'highlight-clear') highlight.remove();
+      else highlight.suspend(operation.hidden);
+    }
+    return { highlighted: Boolean(globalThis.__ainsepHighlight) };
   }
 
   function deliverElement() {
@@ -2199,6 +2271,8 @@ export function operateOnDocument(operation) {
       elements.push(snapshotElement(el, ref, info));
     }
     keepStableNodes(nodes);
+    const highlight = globalThis.__ainsepHighlight;
+    if (highlight && !nodes.has(highlight.ref)) highlight.remove();
     return {
       title: clean(document.title), elements,
       omitted,
@@ -3869,6 +3943,9 @@ export function operateOnDocument(operation) {
     ['verify-ref', verifyRef],
     ['verify-selector', verifySelector],
     ['read-ref', readRef],
+    ['highlight-show', showHighlight],
+    ['highlight-clear', updateHighlight],
+    ['highlight-visibility', updateHighlight],
     ['deliver-ref', deliverElement],
     ['focus-sensitive', focusSensitive],
     ['typed-enter-check', typedEnterTarget],

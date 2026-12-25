@@ -55,8 +55,23 @@ export const pageTools = {
   browser_element: {
     name: 'browser_element',
     description:
-      'Read standard properties of an element from the latest snapshot, such as its role, checked state, or same-site link path.',
-    inputSchema: body({ tabId, ref }, ['tabId', 'ref']),
+      'Read element metadata by ref. Request styles by property name or use true for all computed properties. With styles, pseudo chooses ::before, ::after or ::marker. Set highlight to show or hide a document-bound outline.',
+    inputSchema: body(
+      {
+        tabId,
+        ref,
+        styles: {
+          anyOf: [
+            { type: 'boolean', enum: [true] },
+            { type: 'array', items: selector, minItems: 1, uniqueItems: true },
+          ],
+        },
+        pseudo: choice('::before', '::after', '::marker'),
+        highlight: choice('show', 'hide'),
+        color: selector,
+      },
+      ['tabId', 'ref'],
+    ),
     annotations: annotations(true),
   },
   browser_wait: {

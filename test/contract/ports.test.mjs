@@ -814,6 +814,23 @@ test('ref evaluation accepts retained output with the same schema in both browse
   }
 });
 
+test('both profiles validate the computed styles and highlight options', () => {
+  const options = { tabId: 7, ref: '00000000-0000-4000-8000-000000000000:1' };
+  for (const [platform, createPorts] of browsers) {
+    const { capabilities } = createPorts(fakeApi(platform).api);
+    const validate = (input) => capabilities.validateCall('browser_element', { ...options, ...input });
+    for (const styles of [true, ['--accent', 'color']]) {
+      const input = { styles, pseudo: '::before', highlight: 'show', color: '#234' };
+      assert.deepEqual(validate(input), { ...options, ...input });
+    }
+    for (const styles of [false, [], ['color', 'color'], [7]]) {
+      assert.throws(() => validate({ styles }), /Invalid styles/);
+    }
+    assert.throws(() => validate({ pseudo: '::marker' }), /Choose styles/);
+    assert.throws(() => validate({ highlight: 'hide', color: '#234' }), /only when showing/);
+  }
+});
+
 test('compound schemas reject element references beyond the three-digit slot limit', () => {
   const tabId = 7;
   const ref = '00000000-0000-4000-8000-000000000000:1000';

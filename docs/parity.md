@@ -299,4 +299,4 @@ Reproduction for the historical package uses `node test/e2e/scenarios/run.mjs di
 
 See [the prioritized implementation plan](parity-next-steps.md).
 
-Both browsers evaluate ref functions in the exact document, including child frames, and keep complete generated results as session artifacts or browser downloads. A closed-root event whose inner element cannot be identified is refused.
+Both browsers read computed styles and show a temporary outline that follows a referenced element and is excluded from capture. Both browsers evaluate ref functions in the exact document, including child frames, and keep complete generated results as session artifacts or browser downloads. A closed-root event whose inner element cannot be identified is refused.

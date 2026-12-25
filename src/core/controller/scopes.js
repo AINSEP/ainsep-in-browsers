@@ -1,5 +1,5 @@
 import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/errors.js';
-import { withAgentGlowHidden } from './agent-glow.js';
+import { withPageOverlaysHidden } from './agent-glow.js';
 import { frameChain } from '../frame-chain.js';
 import { frameSite } from '../frame-site.js';
 import { getShared, TabReleasedError } from './sessions.js';
@@ -230,7 +230,7 @@ export async function visualScope(context, tabId, owner) {
     )
       throw new Error('The recorded tab navigated or was released.');
   };
-  return { ...scope, grant: state, capture: (run) => withAgentGlowHidden(context, tabId, run) };
+  return { ...scope, grant: state, capture: (run) => withPageOverlaysHidden(context, tabId, run) };
 }
 
 // Lists the main document and every frame the browser lets the extension reach.

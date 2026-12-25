@@ -144,6 +144,10 @@ export const toolChecks = {
   },
   browser_type: requireElementTarget,
   browser_evaluate: checkGeneratedOutput,
+  browser_element({ pseudo, styles, color, highlight }) {
+    if (pseudo && !styles) throw new Error('Choose styles when requesting a pseudo-element.');
+    if (color && highlight !== 'show') throw new Error('Use color only when showing a highlight.');
+  },
   browser_hover: requireElementTarget,
   browser_find(input) {
     const modes = [input.query, input.pattern, input.selector].filter((value) => value !== undefined);

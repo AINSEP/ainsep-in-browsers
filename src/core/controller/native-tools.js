@@ -2,7 +2,7 @@ import { staleRefError } from '../../protocol/errors.js';
 import { activatesControl } from './click-navigation.js';
 import { clickOutcome, watchActivation } from './click-downloads.js';
 import { safeUrl, webUrl } from '../urls.js';
-import { withAgentGlowHidden } from './agent-glow.js';
+import { withPageOverlaysHidden } from './agent-glow.js';
 import { ask } from './approvals.js';
 import { artifactSink } from './generated-files.js';
 import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
@@ -153,7 +153,7 @@ async function embeddedRegion(context, frame, { x, y, width, height }) {
 }
 
 function captureWithoutGlow(context, target) {
-  return withAgentGlowHidden(context, target.tabId, () => context.capture.screenshot(target));
+  return withPageOverlaysHidden(context, target.tabId, () => context.capture.screenshot(target));
 }
 
 function assertScreenshotReference(state, ref, documentId) {
@@ -502,7 +502,7 @@ export async function exportPage(
   const artifact = artifactSink(context, owner, { tabId });
   const receipt = download
     ? await downloadForTab(context, scope, { signal, url: file.href, startOnly, artifact })
-    : await withAgentGlowHidden(context, tabId, () => files.exportPdf({ ...scope, signal, artifact }));
+    : await withPageOverlaysHidden(context, tabId, () => files.exportPdf({ ...scope, signal, artifact }));
   record(context, `Requested a ${download ? 'file' : 'PDF'} save from ${scope.origin}.`);
   return { tabId, ...receipt };
 }

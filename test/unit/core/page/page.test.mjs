@@ -1458,3 +1458,47 @@ test('closed-root CSS and text reads follow slots, deduplicate matches and withh
   assert.equal(plain.split('Slotted choice').length, 2);
   assert.equal(document.querySelector('#nested-choice'), null);
 });
+
+test('computed styles and highlights use the checked element and remove their document overlay', (t) => {
+  const { document, get, run, snapshot } = domPage(t, '<button id="move">Move me</button>');
+  const ref = snapshot().elements[0].ref;
+  const actualStyle = globalThis.getComputedStyle;
+  const values = { '--theme': 'purple', color: 'rgb(20, 30, 40)', content: '4111111111111111' };
+  const valuesOf = (element, pseudo) => ({
+    ...actualStyle(element),
+    ...Object.keys(values),
+    length: 3,
+    getPropertyValue: (key) => (pseudo === '::before' && key === 'color' ? 'red' : (values[key] ?? '')),
+  });
+  const frames = new Map();
+  globals(t, {
+    CSS: { supports: (_kind, color) => color === 'magenta' || color === '#2563eb' },
+    CSSStyleSheet: class {
+      replaceSync() {}
+    },
+    getComputedStyle: valuesOf,
+    requestAnimationFrame: (callback) => (frames.set(callback, callback), callback),
+    cancelAnimationFrame: (callback) => frames.delete(callback),
+    __ainsepHighlight: undefined,
+  });
+  const selected = run('read-ref', { ref, styles: ['--theme', 'color'], pseudo: '::before' });
+  assert.deepEqual(selected.styles, { '--theme': 'purple', color: 'red' });
+  assert.deepEqual(run('read-ref', { ref, styles: true }).styles, { ...values, content: '[masked]' });
+  const highlightId = 'overlay';
+  assert.match(run('highlight-show', { ref, highlightId, color: 'invalid' }).error, /valid CSS color/);
+  assert.deepEqual(run('highlight-show', { ref, highlightId, color: 'magenta' }), { highlighted: true });
+  const overlay = globalThis.__ainsepHighlight;
+  assert.equal(overlay.host.isConnected, true);
+  assert.equal(overlay.host.shadowRoot, null);
+  assert.equal(overlay.box.style.borderColor, 'magenta');
+  get('move').getBoundingClientRect = () => ({ left: 43, top: 17, width: 100, height: 23 });
+  frames.values().next().value();
+  assert.deepEqual([overlay.box.style.left, overlay.box.style.top], ['43px', '17px']);
+  run('highlight-visibility', { highlightId, hidden: true });
+  assert.equal(overlay.box.hidden, true);
+  run('highlight-visibility', { highlightId, hidden: false });
+  assert.equal(overlay.box.hidden, false);
+  assert.deepEqual(run('highlight-clear', { highlightId }), { highlighted: false });
+  assert.equal(document.documentElement.contains(overlay.host), false);
+  assert.equal(frames.size, 0);
+});

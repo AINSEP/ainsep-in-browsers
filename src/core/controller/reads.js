@@ -1,6 +1,8 @@
 import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/errors.js';
 import { withBrowserDeadline, withReadDeadline } from '../browser-deadline.js';
 import { matchesUrl, safeUrl, webUrl } from '../urls.js';
+import { presentGenerated } from './generated-files.js';
+import { changeHighlight } from './highlight.js';
 import { collectRecords, replyPart } from './collect.js';
 import { waitForStartedDownload } from './download-watches.js';
 import { assertPageLoaded } from './load-failures.js';
@@ -39,6 +41,7 @@ export async function snapshot(context, owner, { input: { tabId, includeText = f
   reads.push(...(await Promise.all(children.map((frame) => readSnapshotChild(context, frame, outline)))));
   assertSnapshotCurrent(tabs, tabId, identity);
   const frames = packSnapshot(reads, [main, ...children], { includeText, refs });
+  if (state.highlight && !refs.has(state.highlight.ref)) await state.developer.features.disposer('highlight')?.();
   return { tabId, untrustedPageContent: true, frames, skippedFrames: candidates.length - frames.length };
 }
 
@@ -193,12 +196,27 @@ async function findInFrames(browser, main, operation) {
   return { targets, matches, omitted };
 }
 
-export async function readElement(context, owner, { input: { tabId, ref } }) {
-  const { browser } = context;
-  const { entry, scope } = await referenceScope(context, owner, { tabId, ref });
-  const element = await browser.runInPage(tabId, entry.documentId, { kind: 'read-ref', origin: scope.origin, ref });
+export async function readElement(context, owner, { input, signal }) {
+  const { tabId, ref, styles, pseudo, highlight } = input;
+  const target = await referenceScope(context, owner, input);
+  const { scope } = target;
+  const read = await context.browser.runInPage(tabId, target.entry.documentId, {
+    kind: 'read-ref',
+    origin: scope.origin,
+    ref,
+    ...(styles && { styles, pseudo }),
+  });
   await scope.check();
-  return { tabId, element, untrustedPageContent: true };
+  const changed = highlight ? await changeHighlight(context, target, { input, signal }) : undefined;
+  const { element, ...details } = styles ? read : { element: read };
+  const summary = { tabId, element, ...changed, untrustedPageContent: true };
+  if (!styles) return summary;
+  return presentGenerated(context, owner, {
+    result: { ...summary, ...details },
+    summary,
+    filename: `computed-styles-${context.now()}`,
+    maxBytes: 64 * 1024, // The companion writes the result as text and structured MCP content.
+  });
 }
 
 export async function extract(context, owner, { input, signal }) {
