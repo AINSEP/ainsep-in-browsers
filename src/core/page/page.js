@@ -2364,6 +2364,7 @@ export function operateOnDocument(operation) {
   // A full-page capture keeps and compares every box, so this bounds what it holds between its two scans.
   const maskLayoutBoxBudget = 50_000;
   const maskTooLarge = 'This page is too large to prepare a masked preview.';
+  const maskTooMany = 'Too many visible regions to mask reliably.';
 
   /** @returns {PageResult<MaskMeasurement>} */
   function measureMasks(viewport, fullPage, { starting, documentSize }) {
@@ -2466,10 +2467,11 @@ export function operateOnDocument(operation) {
       if (++visited > maskNodeBudget) return maskTooLarge;
       const error = scanMaskNode(item, state, maskContext);
       if (error) return error;
-      if (rects.length > maskRectBudget) break;
+      // Stop here: a later, larger box can swallow earlier ones and hide that the rest was never scanned.
+      if (rects.length > maskRectBudget) return maskTooMany;
     }
     maskSplitValues(state.run, maskContext);
-    if (rects.length > maskRectBudget) return 'Too many visible regions to mask reliably.';
+    if (rects.length > maskRectBudget) return maskTooMany;
   }
 
   function scanMaskNode(item, state, context) {

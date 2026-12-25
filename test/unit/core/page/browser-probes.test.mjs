@@ -986,6 +986,20 @@ test('viewport masking accepts exactly 128 disjoint private boxes', (t) => {
     'the 129th disjoint private box exceeds the mask budget');
 });
 
+test('passing the box budget refuses at once, before a later box can swallow the earlier ones', (t) => {
+  const halves = [inline('b', ['4111 1111 ']), inline('b', ['1111 1111'])];
+  halves[0].childNodes[0].rects = [box(0, 0, 100, 100)];
+  const controls = Array.from({ length: 129 }, (_, index) => {
+    const input = new PageInput('password', {});
+    const x = (index % 16) * 3;
+    const y = Math.floor(index / 16) * 3;
+    input.getClientRects = () => [box(x, y, x + 1, y + 1)];
+    return input;
+  });
+  const { operate } = capturePage(t, [new PageElement('p', { children: [...halves, ...controls] })]);
+  assert.equal(operate('mask').error, 'Too many visible regions to mask reliably.');
+});
+
 test('full-page masking accepts exactly 50,000 layout boxes', (t) => {
   const element = new PageElement('span');
   const rect = box(10, 10, 11, 11);
