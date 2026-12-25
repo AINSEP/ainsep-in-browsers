@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { createDownloadObservation, waitForStartedDownload } from '../../../../src/core/controller/download-watches.js';
-import { attributeStartedDownload } from '../../../../src/core/started-download.js';
+import { attributeStartedDownload, createStartedDownloadWatch } from '../../../../src/core/started-download.js';
 
 const origin = 'https://fixture.test';
 const destination = origin + '/file';
@@ -119,4 +119,89 @@ test('exact destination beats site attribution and ambiguous matches stay marked
   });
   assert.equal(attributeStartedDownload([a], a, { ...file, byExtensionId: 'same-extension' }), undefined);
   assert.equal(attributeStartedDownload([a], a, { ...file, startedAt: 4 }), undefined);
+});
+
+test('event subscribers share one browser listener and stop getting items after disposal', (t) => {
+  const bound = t.mock.fn();
+  const files = createStartedDownloadWatch({ onCreated: bound }, {});
+  const first = t.mock.fn();
+  const second = t.mock.fn();
+  const stop = files.onStartedDownload(first);
+  files.onStartedDownload(second);
+  assert.equal(bound.mock.callCount(), 1);
+  const [event] = bound.mock.calls[0].arguments;
+  const item = { id: 2, url: destination };
+  event(item);
+  stop();
+  event({ id: 3, url: destination });
+  assert.deepEqual(
+    first.mock.calls.map(({ arguments: [entry] }) => entry.id),
+    [2],
+  );
+  assert.deepEqual(
+    second.mock.calls.map(({ arguments: [entry] }) => entry.id),
+    [2, 3],
+  );
+});
+
+test('download attribution handles opaque data and rejects a known different source', () => {
+  const observation = { startedAt: 8, origin };
+  const active = [observation];
+  assert.deepEqual(
+    attributeStartedDownload(active, observation, { id: 2, url: 'data:text/plain,fixture', startedAt: 10 }),
+    {
+      attribution: 'timing',
+      uncertain: true,
+    },
+  );
+  assert.equal(
+    attributeStartedDownload(active, observation, { id: 3, referrer: 'https://different.test/', startedAt: 10 }),
+    undefined,
+  );
+  assert.equal(attributeStartedDownload(active, observation, undefined), undefined);
+});
+
+test('a timing-only download does not end a wait before a destination match', async (t) => {
+  const { wait, files, started, publish } = fixture(t);
+  files.findStartedDownloads.mock.mockImplementationOnce(async () => [started(4, 'https://another-tab.test/file')]);
+  const result = wait();
+  let settled = false;
+  void result.then(() => {
+    settled = true;
+  });
+  await setImmediate();
+  assert.equal(settled, false);
+  publish(started(5));
+  const { download } = await result;
+  assert.equal(download.downloadId, 5);
+  assert.equal(download.attribution, 'destination');
+  assert.ok(download.candidates.some(({ downloadId, uncertain }) => downloadId === 4 && uncertain));
+});
+
+test('timing-only matches are returned at expiry with their cross-tab uncertainty', async (t) => {
+  const { wait, files, started } = fixture(t);
+  files.findStartedDownloads.mock.mockImplementationOnce(async () => [started(4, 'https://another-tab.test/file')]);
+  const { download } = await wait({ deadline: Date.now() + 15 });
+  assert.equal(download.uncertain, true);
+  assert.deepEqual(download.downloadIds, [4]);
+  assert.match(download.observed, /may come from another tab/u);
+});
+
+test('equally plausible active watches in two shares report uncertainty for both', async (t) => {
+  const { context, state, watch, wait, files, started } = fixture(t);
+  const otherOwner = 'agent:other';
+  const otherTab = tabId + 1;
+  const second = { ...state, owner: otherOwner, downloadWatches: new Map(), downloadIds: new Set() };
+  context.tabs.set(otherTab, second);
+  context.clients.set(otherOwner, {});
+  const other = createDownloadObservation(context, { tabId: otherTab, origin, destination });
+  watch.startedAt = other.startedAt;
+  files.findStartedDownloads.mock.mockImplementation(async () => [{ ...started(8), startedAt: watch.startedAt + 5 }]);
+  const first = await wait();
+  const next = await waitForStartedDownload(context, otherOwner, {
+    input: { tabId: otherTab, until, watchId: other.id },
+    deadline: Date.now() + 1000,
+  });
+  assert.equal(first.download.uncertain, true);
+  assert.equal(next.download.uncertain, true);
 });
