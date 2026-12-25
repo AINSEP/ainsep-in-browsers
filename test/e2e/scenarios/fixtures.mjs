@@ -58,6 +58,40 @@ const typeEnter = `<title>Type and Enter</title>
     });
   </script>`;
 
+const dismissFixture = `<title>Dismiss fixture</title>
+  <section data-consent role="dialog" aria-label="Cookie preferences" id="cookie-banner">
+    <p>Choose cookies</p><button id="accept">Accept all</button>
+    <button id="manage">Manage preferences</button>
+  </section>
+  <section role="dialog" id="newsletter"><p>Newsletter cover</p><button id="close">No thanks</button></section>
+  <iframe title="Consent frame" src="/dismiss-child"></iframe>
+  <script>
+    globalThis.consent = 'unset';
+    const banner = document.getElementById('cookie-banner');
+    document.getElementById('accept').onclick = () => { consent = 'accepted'; banner.remove(); };
+    document.getElementById('manage').onclick = () => {
+      const preferences = document.createElement('section');
+      preferences.id = 'preferences';
+      preferences.setAttribute('role', 'dialog');
+      preferences.setAttribute('data-consent', '');
+      preferences.innerHTML = '<p>Cookie settings</p><label>Analytics <input type="checkbox" checked></label>' +
+        '<button>Save preferences</button>';
+      banner.replaceWith(preferences);
+      preferences.querySelector('button').onclick = () => {
+        consent = preferences.querySelector('input').checked ? 'tracking' : 'essential';
+        preferences.remove();
+      };
+    };
+    document.getElementById('close').onclick = () => document.getElementById('newsletter').remove();
+  </script>`;
+
+const dismissChild = `<title>Consent frame</title><div id="host"></div>
+  <script>
+    const root = document.getElementById('host').attachShadow({ mode: 'open' });
+    root.innerHTML = '<section data-consent role="dialog"><p>Cookies</p><button>Tout refuser</button></section>';
+    root.querySelector('button').onclick = () => { root.replaceChildren(); document.title = 'Declined'; };
+  </script>`;
+
 const mouseButtons = `<title>Pointer events</title>
   <button id="pick" type="button">Select items</button>
   <button id="drag" type="button" style="display:block;width:320px;height:140px;margin-top:24px">Drag area</button>
@@ -715,6 +749,8 @@ const pages = new Map([
   ['/form', form],
   ['/hold', hold],
   ['/mouse-buttons', mouseButtons],
+  ['/dismiss', dismissFixture],
+  ['/dismiss-child', dismissChild],
   ['/type-enter', typeEnter],
   ['/late-download', '<title>Late download</title><a href="/late-download-landing">Prepare late report</a>'],
   [

@@ -605,9 +605,15 @@ export function operateOnDocument(operation) {
   }
 
   function openHit(doc, x, y) {
+    return shadowHit(doc, { x, y });
+  }
+
+  function shadowHit(doc, { x, y }, closed = false) {
     let hit = doc.elementFromPoint(x, y);
-    for (let depth = 0; hit?.shadowRoot && depth < 80; depth++) {
-      const nested = hit.shadowRoot.elementFromPoint(x, y);
+    // Cap descent for pathological nesting, as with ordinary open-root hit checks.
+    for (let depth = 0; hit && depth < 80; depth++) {
+      const root = closed ? elementShadow(hit) : hit.shadowRoot;
+      const nested = root?.elementFromPoint?.(x, y);
       if (!nested || hit === nested || !containsComposed(hit, nested)) break;
       hit = nested;
     }
@@ -715,7 +721,7 @@ export function operateOnDocument(operation) {
 
   function hitAtPoint(target, owner, { x, y, native, labels }) {
     if (nativeViewportUnsupported(owner, native)) return null;
-    const hit = openHit(owner.document, x, y);
+    const hit = shadowHit(owner.document, { x, y }, operation.dismissal === true);
     if (!hit) return null;
     // Another control inside the label is the closest control there, so only the label's own area counts.
     return containsComposed(target, hit) || labels.includes(closestComposed(hit, pointerControls)) ? hit : null;
@@ -1682,6 +1688,104 @@ export function operateOnDocument(operation) {
       else highlight.suspend(operation.hidden);
     }
     return { highlighted: Boolean(globalThis.__ainsepHighlight) };
+  }
+
+  const consentMarker = '[data-consent], [data-cookie-banner], [id*=cookie-banner i], [id*=consent i], [class*=cookie-banner i]';
+  const dismissModal = 'dialog[open], [role=dialog], [role=alertdialog], [aria-modal=true]';
+  const dismissControl = 'button, a[href], [role=button], input[type=button], input[type=submit], [role=switch], input[type=checkbox]';
+
+  function isOverlay(el) {
+    if (!visible(el) || el === documentRoot) return false;
+    if (el.matches(`${dismissModal}, ${consentMarker}`)) return true;
+    if (getComputedStyle(el).position !== 'fixed') return false;
+    const { width, height } = el.getBoundingClientRect();
+    // Exclude thin fixed bars and small floating controls that do not form an overlay.
+    return width >= Math.min(220, innerWidth / 2) && height >= 48;
+  }
+
+  function normalizedPhrase(value) {
+    // Trim UI punctuation and fold Unicode compatibility forms used in localized button captions.
+    return value.normalize('NFKC').toLocaleLowerCase().replace(/[!！.。:：]+$/u, '').trim();
+  }
+
+  function overlayKind(el) {
+    if (el.matches(consentMarker)) return 'cookies';
+    const words = normalizedPhrase(recordContent(el).text);
+    return operation.phrases.cookie.some((word) => words.includes(word)) ? 'cookies' : 'overlay';
+  }
+
+  function overlayWithin(el, target) {
+    if (!target) return true;
+    return containsComposed(el, target) || containsComposed(target, el);
+  }
+
+  function dismissScan() {
+    const target = operation.ref && globalThis.__ainsepDocumentNodes?.get(operation.ref)?.el;
+    if (operation.ref && !target?.isConnected) return { error: 'The dismissal reference is no longer on the page.' };
+    let found;
+    for (const node of readableNodes(documentRoot)) {
+      if (node.nodeType !== 1 || !overlayWithin(node, target) || !isOverlay(node)) continue;
+      const kind = overlayKind(node);
+      if (operation.dismissKind !== 'auto' && operation.dismissKind !== kind) continue;
+      const choice = operation.choice ?? (kind === 'cookies' ? 'decline' : 'close');
+      const action = dismissTarget(node, { kind, choice, target });
+      const candidate = { found: true, kind, choice, ...action };
+      if (!found || (!found.control && action.control) || (action.control && kind === 'cookies')) {
+        found = { ...candidate, overlay: stableRef(node, operation.overlayRef) };
+      }
+      if (found.control && found.kind === 'cookies') break;
+    }
+    return found ?? { found: false };
+  }
+
+  function dismissalGone() {
+    const overlay = globalThis.__ainsepDocumentNodes?.get(operation.ref)?.el;
+    return { gone: !overlay || !isOverlay(overlay) };
+  }
+
+  function dismissalOptions({ kind, choice, preferences }) {
+    if (choice === 'accept') return ['accept'];
+    if (choice === 'close' || kind === 'overlay') return ['close'];
+    if (preferences) return ['reject', 'decline', 'necessary', 'optional', 'save'];
+    return ['reject', 'decline', 'necessary', 'manage'];
+  }
+
+  function dismissTarget(overlay, { kind, choice, target }) {
+    const preferences = operation.preferences;
+    const options = dismissalOptions({ kind, choice, preferences });
+    const controls = Array.from(readableNodes(overlay)).filter((node) => node.nodeType === 1
+      && node.matches(dismissControl) && visible(node) && !actionError(actionTarget(node)));
+    const preferred = target?.matches(dismissControl) ? controls.filter((node) => node === target) : controls;
+    const actions = preferred.map(dismissControlState);
+    const matched = chooseDismissal(actions, options);
+    if (matched) return { control: dismissRef(matched) };
+    if (kind === 'overlay' && choice === 'close') {
+      const focused = deepActiveElement();
+      if (focused && containsComposed(overlay, focused) && !actionError(actionTarget(focused))) {
+        return { control: dismissRef({ node: focused, type: 'escape', caption: 'Escape' }) };
+      }
+    }
+    return {};
+  }
+
+  function dismissControlState(node) {
+    const caption = label(node, labelPreviewChars, true);
+    const normalized = normalizedPhrase(caption);
+    const type = Object.keys(operation.phrases).find((kind) =>
+      kind !== 'cookie' && operation.phrases[kind].includes(normalized));
+    return { node, type, caption, checked: controlChecked(node) };
+  }
+
+  function chooseDismissal(actions, options) {
+    for (const type of options) {
+      if (type === 'save' && !actions.some(({ type, checked }) => type === 'optional' && checked === false)) continue;
+      const match = actions.find((item) => item.type === type && (type !== 'optional' || item.checked === true));
+      if (match) return match;
+    }
+  }
+
+  function dismissRef({ node, type, caption }) {
+    return { ref: stableRef(node, operation.matchRef), label: caption, type };
   }
 
   function deliverElement() {
@@ -3947,6 +4051,8 @@ export function operateOnDocument(operation) {
     ['highlight-clear', updateHighlight],
     ['highlight-visibility', updateHighlight],
     ['deliver-ref', deliverElement],
+    ['dismiss-scan', dismissScan],
+    ['dismiss-gone', dismissalGone],
     ['focus-sensitive', focusSensitive],
     ['typed-enter-check', typedEnterTarget],
     ['typed-enter-page', typedEnterTarget],

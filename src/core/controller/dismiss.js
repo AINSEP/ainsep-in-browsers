@@ -1,0 +1,93 @@
+import { dismissPhrases } from '../dismiss-phrases.js';
+import { act } from './actions.js';
+import { documentScope, frameScope, observationTargets, referenceScope } from './scopes.js';
+
+async function dismissalTargets(context, owner, input) {
+  const { tabId, ref, frameId } = input;
+  if (ref) {
+    const { main, scope, entry } = await referenceScope(context, owner, input);
+    if (frameId !== undefined && entry.frameId !== frameId)
+      throw new Error('The dismissal ref belongs to another frame.');
+    return { main, targets: [{ entry, scope }] };
+  }
+  const main = await documentScope(context, owner, tabId);
+  const frames = await observationTargets(context.browser, main);
+  const entries = frames.filter((frame) => frameId === undefined || frame.frameId === frameId);
+  if (!entries.length) throw new Error('The dismissal frame is unavailable.');
+  const targets = entries.map((entry) => ({ entry, scope: entry.frameId === 0 ? main : undefined }));
+  return { main, targets };
+}
+
+async function scanDismissal(context, state, options) {
+  const { main, target, signal, kind, choice } = state;
+  const { entry, scope } = target;
+  const { tabId } = main;
+  signal?.throwIfAborted();
+  await scope?.check();
+  const result = await context.browser.runInPage(tabId, entry.documentId, {
+    kind: 'dismiss-scan',
+    origin: entry.origin,
+    matchRef: `${context.newId()}:1`,
+    overlayRef: `${context.newId()}:1`,
+    phrases: dismissPhrases,
+    ...options,
+    dismissKind: kind,
+    choice,
+  });
+  if (result.control) main.references().set(result.control.ref, { ...entry, stable: true });
+  return result;
+}
+
+function dismissalReceipt(state, result) {
+  return { tabId: state.main.tabId, steps: state.steps, untrustedPageContent: true, ...result };
+}
+
+async function performDismissal(context, owner, state) {
+  const { initial, signal, main } = state;
+  const { kind, choice } = initial;
+  const base = { kind, choice, found: true };
+  const seen = new Set();
+  let outcome = initial;
+  let preferences = false;
+  while (outcome.control) {
+    const { ref, label, type } = outcome.control;
+    const escape = type === 'escape';
+    const selection = `${type}:${label}`;
+    if (seen.has(selection)) break;
+    seen.add(selection);
+    const input = { tabId: main.tabId, ref, dismissal: true, ...(escape && { key: 'Escape' }) };
+    const name = escape ? 'browser_press' : 'browser_click';
+    const result = await act(context, owner, { name, input, signal });
+    state.steps.push({ action: escape ? 'press' : 'click', label, dispatched: result.dispatched });
+    if (result.dispatched !== true || result.requiresDialog || result.navigated) break;
+    if (!['manage', 'optional'].includes(type)) {
+      const dismissed = await verifyDismissal(context, state, outcome.overlay);
+      return dismissalReceipt(state, { ...base, dismissed, verified: dismissed });
+    }
+    preferences ||= type === 'manage';
+    outcome = await scanDismissal(context, { ...state, kind, choice }, { preferences });
+    if (!outcome.found) break;
+  }
+  return dismissalReceipt(state, { ...base, dismissed: false, verified: false });
+}
+
+async function verifyDismissal({ browser }, { main, target, signal }, ref) {
+  const { documentId, origin } = target.entry;
+  await target.scope.check();
+  signal?.throwIfAborted();
+  const result = await browser.runInPage(main.tabId, documentId, { kind: 'dismiss-gone', origin, ref });
+  return result.gone;
+}
+
+export async function dismiss(context, owner, { input, signal }) {
+  const { main, targets } = await dismissalTargets(context, owner, input);
+  const { kind = 'auto', choice, ref } = input;
+  const steps = [];
+  for (const target of targets) {
+    target.scope ??= await frameScope(context, owner, { tabId: main.tabId, target: target.entry, preparedScope: main });
+    const state = { main, target, kind, choice, signal, steps };
+    const initial = await scanDismissal(context, state, { ref });
+    if (initial.found) return performDismissal(context, owner, { ...state, initial });
+  }
+  return dismissalReceipt({ main, steps }, { found: false, dismissed: false, verified: false });
+}

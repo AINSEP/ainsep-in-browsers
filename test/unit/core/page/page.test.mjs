@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
+import { dismissPhrases } from '../../../../src/core/dismiss-phrases.js';
 import { pageEntry } from '../../../../src/core/page/operations.js';
 import { globals } from '../../../fixtures/panel-dom.mjs';
 
@@ -1501,4 +1502,40 @@ test('computed styles and highlights use the checked element and remove their do
   assert.deepEqual(run('highlight-clear', { highlightId }), { highlighted: false });
   assert.equal(document.documentElement.contains(overlay.host), false);
   assert.equal(frames.size, 0);
+});
+
+test('dismissal ranks localized declines first and requires an explicit preference or close control', (t) => {
+  const { run, get } = domPage(
+    t,
+    `<section role="dialog" id="newsletter">
+    <p>Subscribe now</p><button>Close</button></section>
+    <section role="dialog" data-consent id="consent"><p>Cookies</p>
+      <button id="affirm">Accept all</button><button hidden id="hidden">Reject all</button>
+      <button id="manage">Manage preferences</button><button id="decline">Tout refuser</button>
+    </section>`,
+  );
+  const scan = (input = {}) =>
+    run('dismiss-scan', {
+      dismissKind: 'auto',
+      phrases: dismissPhrases,
+      matchRef: 'candidate:1',
+      overlayRef: 'overlay:1',
+      ...input,
+    });
+  const initial = scan();
+  assert.deepEqual([initial.kind, initial.choice, initial.control.label], ['cookies', 'decline', 'Tout refuser']);
+  assert.equal(scan({ choice: 'accept' }).control.label, 'Accept all');
+  get('decline').remove();
+  assert.equal(scan().control.type, 'manage');
+  const consent = get('consent');
+  consent.innerHTML =
+    '<label>Analytics <input id="analytics" type="checkbox" checked></label><button>Save preferences</button>';
+  assert.equal(scan({ preferences: true }).control.type, 'optional');
+  get('analytics').checked = false;
+  assert.equal(scan({ preferences: true }).control.type, 'save');
+  consent.remove();
+  assert.deepEqual(run('dismiss-gone', { ref: initial.overlay }), { gone: true });
+  assert.equal(scan().control.label, 'Close');
+  get('newsletter').remove();
+  assert.deepEqual(scan(), { found: false });
 });

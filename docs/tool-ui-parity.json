@@ -32,6 +32,10 @@
     "ui": "Click, double-click, right-click or middle-click the target control on the page. Hold Shift, Control, Command or Alt to modify the click. A download started by the page appears in the browser's downloads; the MCP receipt reports its path and size when available and gives a watch ID for delayed starts."
   },
   {
+    "tool": "browser_dismiss",
+    "ui": "Use the cookie banner or overlay controls on the page to decline, accept or close it."
+  },
+  {
     "tool": "browser_type",
     "ui": "Focus the text field or editor, select its contents or go to the end, and type or paste text. Press Enter afterward when the field calls for it."
   },

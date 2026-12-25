@@ -1,3 +1,4 @@
+import { dismiss } from './dismiss.js';
 import { browserSelectionError, chatTools, companionTools } from '../../protocol/capabilities.js';
 import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
 import { withReadDeadline } from '../browser-deadline.js';
@@ -44,6 +45,7 @@ const tabListingTools = new Set(['browser_open', 'browser_request_tab', 'browser
 
 const tabTools = Object.freeze({
   browser_click: act,
+  browser_dismiss: dismiss,
   browser_type: act,
   browser_select: act,
   browser_upload: act,

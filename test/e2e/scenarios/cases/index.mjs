@@ -43,6 +43,7 @@ import { parity } from './parity.mjs';
 import { partlyCoveredControls } from './partly-covered-controls.mjs';
 import { pauseTask } from './pause-task.mjs';
 import { popupTargets } from './popup-targets.mjs';
+import { dismissOverlays } from './dismiss-overlays.mjs';
 import { elementStyleHighlight } from './element-style-highlight.mjs';
 import { evaluateRefFile } from './evaluate-ref-file.mjs';
 import { lateDownload } from './late-download.mjs';
@@ -122,6 +123,7 @@ export const scenarios = [
   lateDownload,
   evaluateRefFile,
   elementStyleHighlight,
+  dismissOverlays,
   pressAndHold,
   holdReleasedOnTimeout,
   pdfText,

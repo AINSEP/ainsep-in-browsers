@@ -1,5 +1,6 @@
 import {
   tabId,
+  frameId,
   ref,
   selector,
   body,
@@ -23,6 +24,22 @@ export const inputTools = {
     description:
       'Click one element by current ref or CSS selector. Set gesture to click, double, right or middle, or supply modifiers for a pointer click. Set holdMs to press the control and keep the button down for that many milliseconds, for a control that asks for a long press. Use the downloadWatchId with browser_wait download_started for files that begin later. A download that starts promptly after the click is reported with its completed path and size, or with one or more download IDs for browser_wait when the outcome is uncertain. The receipt lists what changed on the page, with refs for new or changed controls, and says None when nothing did.',
     inputSchema: body({ tabId, ref, selector, gesture: clickGesture, modifiers, holdMs }, ['tabId']),
+    annotations: annotations(false),
+  },
+  browser_dismiss: {
+    name: 'browser_dismiss',
+    description:
+      'Find and dismiss a visible cookie banner or page overlay. Defaults to declining optional cookies or closing an overlay. Pass kind or choice to select the action, and frameId or ref to target a specific banner or control. Reports the clicks and whether the requested dismissal was verified.',
+    inputSchema: body(
+      {
+        tabId,
+        kind: choice('auto', 'cookies', 'overlay'),
+        choice: choice('decline', 'accept', 'close'),
+        frameId,
+        ref,
+      },
+      ['tabId'],
+    ),
     annotations: annotations(false),
   },
   browser_type: {

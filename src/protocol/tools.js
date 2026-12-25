@@ -24,6 +24,7 @@ export const tools = [
   pageTools.browser_snapshot,
   pageTools.browser_extract,
   inputTools.browser_click,
+  inputTools.browser_dismiss,
   inputTools.browser_type,
   inputTools.browser_press,
   inputTools.browser_scroll,

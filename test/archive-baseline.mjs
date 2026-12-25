@@ -75,6 +75,8 @@ const sharedAdditions = [
   'core/controller/download-watches.js',
   'core/controller/evaluation-results.js',
   'core/controller/highlight.js',
+  'core/controller/dismiss.js',
+  'core/dismiss-phrases.js',
   'webext/page-operation.js',
   'webext/evaluate-element.js',
   'core/controller/load-failures.js',

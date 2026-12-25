@@ -241,6 +241,7 @@ const toolNames = [
   'browser_snapshot',
   'browser_extract',
   'browser_click',
+  'browser_dismiss',
   'browser_type',
   'browser_press',
   'browser_scroll',
@@ -288,8 +289,8 @@ const toolNames = [
 const exclusions = { chrome: [], firefox: ['browser_dialog', 'browser_record'] };
 
 for (const [name, label, buildPorts, toolCount] of [
-  ['chrome', 'AINSEP in Chrome', createChromePorts, 51],
-  ['firefox', 'AINSEP in Firefox', createFirefoxPorts, 49],
+  ['chrome', 'AINSEP in Chrome', createChromePorts, 52],
+  ['firefox', 'AINSEP in Firefox', createFirefoxPorts, 50],
 ]) {
   test(`${label} exposes the required ports and exactly its advertised browser capabilities`, () => {
     const { api } = fakeApi(name);
@@ -828,6 +829,16 @@ test('both profiles validate the computed styles and highlight options', () => {
     }
     assert.throws(() => validate({ pseudo: '::marker' }), /Choose styles/);
     assert.throws(() => validate({ highlight: 'hide', color: '#234' }), /only when showing/);
+  }
+});
+
+test('both profiles support scoped dismissal through the exact-document port', () => {
+  for (const [platform, createPorts] of browsers) {
+    const { capabilities, browser } = createPorts(fakeApi(platform).api);
+    const args = { tabId: 7, kind: 'cookies', choice: 'decline', frameId: 3 };
+    assert.equal(typeof browser.runInPage, 'function');
+    assert.deepEqual(capabilities.validateCall('browser_dismiss', args), args);
+    assert.throws(() => capabilities.validateCall('browser_dismiss', { ...args, choice: 'unknown' }), /Invalid choice/);
   }
 });
 

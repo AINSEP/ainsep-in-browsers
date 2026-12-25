@@ -132,6 +132,7 @@ function actionRequest({ entry, action, files }, ref, args) {
     ...(args.date && { date: args.date }),
     ...(args.chooser && { chooser: true }),
     ...(args.drop && { drop: true }),
+    ...(args.dismissal && { dismissal: true }),
     ...(args.append && { append: true }),
     ...(args.format && { format: args.format }),
     ...(files && { files: files.map(({ name, mimeType }) => ({ name, mimeType })) }),
