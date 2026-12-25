@@ -348,6 +348,8 @@ test('Follow stays focused on the same card and sends the next pressed state', a
   assert.equal(button.textContent.trim(), 'Follow');
   assert.equal(button.getAttribute('aria-pressed'), 'false');
   assert.equal(button.getAttribute('aria-label'), 'Follow Agent One');
+  assert.equal(button.classList.contains('primary'), false, 'an offer to follow is an outline button');
+  assert.equal(button.querySelector('use').getAttribute('href'), '../core/panel/icons.svg#eye');
   button.focus();
   button.click();
   await settle();
@@ -356,6 +358,8 @@ test('Follow stays focused on the same card and sends the next pressed state', a
   assert.equal(ui.document.activeElement, button);
   assert.equal(button.textContent.trim(), 'Following');
   assert.equal(button.getAttribute('aria-pressed'), 'true');
+  assert.equal(button.classList.contains('primary'), true, 'following is filled, so the two states differ');
+  assert.equal(button.querySelector('use').getAttribute('href'), '../core/panel/icons.svg#check');
   button.click();
   await settle();
   assert.deepEqual(ui.commands().at(-1), { type: 'follow-agent', owner: agent.id, enabled: false });

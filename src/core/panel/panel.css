@@ -584,6 +584,28 @@ main {
 #messages:empty {
   visibility: hidden;
 }
+/* The picture takes the log's own grid cell until the first message arrives. */
+#messages,
+.chat-empty {
+  grid-area: 2 / 1;
+}
+.chat-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ainsep-space-3);
+  min-height: 0;
+  overflow: hidden;
+  padding: var(--ainsep-space-4);
+  text-align: center;
+}
+.chat-empty p {
+  max-width: 265px;
+}
+#messages:not(:empty) + .chat-empty {
+  display: none;
+}
 #task-history:empty ~ #activity:empty ~ .activity-empty {
   display: block;
 }
@@ -1226,15 +1248,25 @@ button.back-link {
 .agent-card h3 {
   margin: 0;
 }
+/* Equal columns keep the four controls even, whatever length their labels are in each language. */
 .agent-actions {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--ainsep-space-2);
   margin-block-start: var(--ainsep-space-2);
 }
 .agent-actions button {
-  max-inline-size: 100%;
+  min-inline-size: 0;
+  min-height: 32px;
+  padding-inline: var(--ainsep-space-2);
+  gap: 6px;
+  font-size: 12px;
+  line-height: 16px;
   overflow-wrap: anywhere;
+}
+.agent-actions .panel-icon {
+  width: 14px;
+  height: 14px;
 }
 .agent-tabs,
 .agent-steps {

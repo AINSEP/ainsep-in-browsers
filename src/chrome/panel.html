@@ -181,6 +181,12 @@
           </button>
         </div>
         <div id="messages" role="log" data-copy-label="chatMessages" aria-live="polite" tabindex="0"></div>
+        <div class="chat-empty">
+          <svg class="empty-art" viewBox="0 0 176 118" aria-hidden="true">
+            <use href="../core/panel/icons.svg#ready"></use>
+          </svg>
+          <p class="secondary" data-copy="chatEmpty"></p>
+        </div>
         <form id="prompt-form">
           <label class="sr-only" for="prompt"><span data-copy="messageAinsep"></span></label>
           <textarea
@@ -333,8 +339,9 @@
               </button>
             </header>
             <div class="agent-actions">
-              <button class="primary agent-follow" type="button" aria-pressed="false">
-                <span data-copy-part></span>
+              <button class="agent-follow" type="button" aria-pressed="false">
+                <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#eye"></use></svg
+                ><span data-copy-part></span>
               </button>
               <button
                 class="primary"
@@ -342,10 +349,12 @@
                 data-agent-send="send-selection"
                 data-send-label="pageSendSelectionFor"
               >
-                <span data-copy-part data-copy="pageSendSelection"></span>
+                <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#selection"></use></svg
+                ><span data-copy-part data-copy="pageSendSelection"></span>
               </button>
               <button class="primary" type="button" data-agent-send="pick-element" data-send-label="pagePickElementFor">
-                <span data-copy-part data-copy="pagePickElement"></span>
+                <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#cursor"></use></svg
+                ><span data-copy-part data-copy="pagePickElement"></span>
               </button>
               <button
                 class="primary"
@@ -353,7 +362,8 @@
                 data-agent-send="send-page-picture"
                 data-send-label="pagePictureFor"
               >
-                <span data-copy-part data-copy="pagePicture"></span>
+                <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#camera"></use></svg
+                ><span data-copy-part data-copy="pagePicture"></span>
               </button>
             </div>
             <ul class="agent-tabs" data-copy-label="sharedTabs"></ul>
