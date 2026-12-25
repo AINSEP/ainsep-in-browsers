@@ -104,6 +104,25 @@ test('a failed final release closes the lease and attempts the event once', asyn
   assert.equal(calls.filter(({ type }) => type === 'mouseReleased').length, 1);
 });
 
+test('concurrent requests cannot release the same native press twice', async () => {
+  const delivery = Promise.withResolvers();
+  const sent = Promise.withResolvers();
+  const { api, calls, start } = fixture(({ type }) => {
+    if (type === 'mouseReleased') {
+      sent.resolve();
+      return delivery.promise;
+    }
+  });
+  const held = await beginPointer(api, start);
+  const request = { ...start, position: { point: end } };
+  const first = held.release(request);
+  await sent.promise;
+  const second = held.release(request);
+  delivery.resolve();
+  await Promise.allSettled([first, second]);
+  assert.equal(calls.filter(({ type }) => type === 'mouseReleased').length, 1);
+});
+
 test('a failed native press reports uncertain delivery and cleans up', async () => {
   const { api, calls, start } = fixture(({ type, clickCount }) => {
     if (type === 'mousePressed' && clickCount) throw new Error('Press failed.');

@@ -17,7 +17,7 @@ function event(type, { point, button, modifiers }) {
   };
 }
 
-function release(state, send, position = state) {
+function release(state, send, position) {
   if (!state.held) return;
   state.held = false;
   return send('Input.dispatchMouseEvent', event('mouseReleased', position));

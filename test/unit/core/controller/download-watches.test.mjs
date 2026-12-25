@@ -115,9 +115,13 @@ test('a wait returns all plausible downloads and expires without forgetting the 
 test('exact destination beats site attribution and ambiguous matches stay marked', () => {
   const a = { destination, startedAt: 5, origin };
   const b = { startedAt: 5, origin };
+  const later = { ...a, startedAt: 11 };
   const file = { url: destination, referrer: origin + '/', startedAt: 10 };
   assert.equal(attributeStartedDownload([a, b], b, file), undefined);
-  assert.deepEqual(attributeStartedDownload([a, b], a, file), { attribution: 'destination', uncertain: false });
+  assert.deepEqual(attributeStartedDownload([a, b, later], a, file), {
+    attribution: 'destination',
+    uncertain: false,
+  });
   assert.deepEqual(attributeStartedDownload([b, { ...b }], b, file), { attribution: 'origin', uncertain: true });
   assert.deepEqual(attributeStartedDownload([a], a, { url: 'https://elsewhere.test/file', startedAt: 10 }), {
     attribution: 'timing',

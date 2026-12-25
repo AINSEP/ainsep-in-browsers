@@ -597,11 +597,12 @@ test('Firefox Enter checks and uses the selected document, preserving a refusal 
     },
   };
   const ready = fixture([{}]);
-  const success = await ready.input.enterTarget(request);
+  const success = await ready.input.enterTarget({ ...request, enterToken: 'proof' });
   assert.equal(verified, 1);
   assert.equal(success.dispatched, true);
   assert.equal(ready.calls[0].target.documentIds[0], 'doc-7');
   assert.equal(ready.calls[0].operation.ref, ref);
+  assert.equal(ready.calls[0].operation.enterToken, 'proof');
   assert.equal(ready.calls[0].operation.presses[0].key, 'Enter');
   const refused = fixture([{ error: 'Ref was replaced.' }]);
   await assert.rejects(refused.input.enterTarget(request), { name: 'PageOperationError' });
@@ -624,8 +625,10 @@ test('Firefox Enter checks and uses the selected document, preserving a refusal 
 
 test('Firefox forwards coordinate modifiers and does not release a press that failed before delivery', async () => {
   const { input, calls } = fixture();
-  await input.pointer({ tabId, check, start: point(10, 20), gesture: 'middle', modifiers: ['alt'] });
+  const targetRef = 'fixture:1';
+  await input.pointer({ tabId, check, start: point(10, 20), gesture: 'middle', modifiers: ['alt'], targetRef });
   assert.deepEqual(calls[0].operation.modifiers, ['alt']);
+  assert.equal(calls[0].operation.targetRef, targetRef);
   const lifetime = new AbortController().signal;
   let checks = 0;
   const checkPress = async () => {

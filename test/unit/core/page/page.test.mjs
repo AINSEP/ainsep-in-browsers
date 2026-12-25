@@ -1895,4 +1895,7 @@ test('the checked save path revalidates switches after the preferences scan', (t
   get('social').checked = false;
   assert.equal(save('click', { consentSave: { overlay, phrases: dismissPhrases } }).dispatched, true);
   assert.equal(saves, 1);
+  document.body.append(get('save'));
+  assert.equal(save('click', { consentSave: { overlay, phrases: dismissPhrases } }).dispatched, false);
+  assert.equal(saves, 1);
 });
