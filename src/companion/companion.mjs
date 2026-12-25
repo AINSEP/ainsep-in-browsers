@@ -65,7 +65,9 @@ function receiveClientRequest(request, client, bridge) {
 
 function requestedDuration(name, args) {
   if (name === 'browser_chat_inbox') return args.waitMs ?? defaultInboxWaitMs;
-  if (name === 'browser_wait') return args.timeoutMs ?? 0;
+  if (name === 'browser_wait' || name === 'browser_extract') return args.timeoutMs ?? 0;
+  // The typing driver sends one event sequence per code point and pauses only between characters.
+  if (name === 'browser_keyboard' && args.pacing) return ([...args.text].length - 1) * args.pacing;
   if (name === 'browser_diagnostics') return args.durationMs ?? 0;
   if (name === 'browser_batch') {
     return args.steps.reduce((total, step) => total + requestedDuration(step.name, step.arguments), 0);

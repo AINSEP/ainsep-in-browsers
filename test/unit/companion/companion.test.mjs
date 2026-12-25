@@ -11,6 +11,8 @@ import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { startCompanion } from '../../../src/companion/companion.mjs';
 import { encodeMessage, readMessages } from '../../../src/companion/wire.mjs';
+import { callWorkUnits } from '../../../src/protocol/capabilities.js';
+import { callWorkUnitMs } from '../../../src/protocol/limits.js';
 import { bridgeVersion } from '../../../src/protocol/tools.js';
 import { FakeServer } from '../../fixtures/companion-sockets.mjs';
 
@@ -31,6 +33,7 @@ async function fixture(t, { open, output = new PassThrough() } = {}) {
   const input = new PassThrough();
   const messages = [];
   const timers = new Set();
+  const delays = [];
   // A test that emits an output error on purpose allows it here, because this reader shares the stream.
   let outputErrorExpected = false;
   const created = t.mock.method(net, 'createServer', (accept) => new FakeServer(accept));
@@ -45,7 +48,8 @@ async function fixture(t, { open, output = new PassThrough() } = {}) {
     input,
     output,
     socket,
-    setTimeout(run) {
+    setTimeout(run, delay) {
+      delays.push(delay);
       timers.add(run);
       return run;
     },
@@ -63,7 +67,7 @@ async function fixture(t, { open, output = new PassThrough() } = {}) {
   const expectOutputError = () => {
     outputErrorExpected = true;
   };
-  return { input, output, socket, server, host, closed, messages, native, ready, timers, expectOutputError };
+  return { input, output, socket, server, host, closed, messages, native, ready, timers, delays, expectOutputError };
 }
 
 function call(client, id) {
@@ -493,4 +497,34 @@ test('a blocked upload releases the file on cancellation and output close', asyn
   }
   await settle(() => closes === 2);
   assert.equal(timers.size, 0);
+});
+
+const fields = [
+  { name: 'rows', kind: 'records', item: 'li', columns: [{ name: 'label', selector: 'span', type: 'text' }] },
+];
+const extract = { name: 'browser_extract', arguments: { tabId: 7, fields, scroll: true, timeoutMs: 180_000 } };
+const keyboard = { name: 'browser_keyboard', arguments: { tabId: 7, text: 'a🪴b', pacing: 75_000 } };
+
+test('the companion budgets scrolling extraction and Unicode typing in standalone calls and batches', async (t) => {
+  const { server, ready, delays, messages } = await fixture(t);
+  ready();
+  const client = server.connect();
+  const steps = [
+    [extract, 180_000],
+    [keyboard, 150_000],
+    [{ name: 'browser_batch', arguments: { steps: [extract, keyboard] } }, 330_000],
+    [{ ...extract, arguments: { tabId: 7, fields, scroll: true } }, 0],
+    [{ ...extract, arguments: { tabId: 7, fields } }, 0],
+    [{ ...keyboard, arguments: { tabId: 7, keys: 'Enter' } }, 0],
+    [{ ...keyboard, arguments: { tabId: 7, text: 'abc' } }, 0],
+    [{ ...keyboard, arguments: { tabId: 7, text: '🪴', pacing: 75_000 } }, 0],
+  ];
+  for (const [index, [{ name, arguments: args }]] of steps.entries()) {
+    client.receive({ type: 'call', id: String(index), name, args });
+    assert.equal(messages.at(-1).name, name);
+  }
+  assert.deepEqual(
+    delays,
+    steps.map(([{ name, arguments: args }, duration]) => callWorkUnits(name, args) * callWorkUnitMs + duration),
+  );
 });

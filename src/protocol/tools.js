@@ -83,7 +83,7 @@ const shortcutRecipe = body({ url, steps: { type: 'array', minItems: 1, items: r
 const batchNames = [
   'browser_list_tabs', 'browser_snapshot', 'browser_find', 'browser_element', 'browser_wait', 'browser_click', 'browser_press',
   'browser_type', 'browser_select', 'browser_check', 'browser_scroll', 'browser_hover', 'browser_drag',
-  'browser_navigate', 'browser_history', 'browser_verify', 'browser_page_metrics',
+  'browser_navigate', 'browser_history', 'browser_verify', 'browser_page_metrics', 'browser_extract', 'browser_keyboard',
 ];
 
 export const tools = [
