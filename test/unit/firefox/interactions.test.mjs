@@ -637,3 +637,29 @@ test('Firefox forwards coordinate modifiers and does not release a press that fa
   );
   assert.equal(calls.length, 1);
 });
+
+test('a dialog interrupted Firefox release still schedules exactly one cleanup', async () => {
+  const lifetime = new AbortController().signal;
+  const opened = Promise.withResolvers();
+  const pending = Promise.withResolvers();
+  const { input, calls } = fixture([
+    {},
+    () => {
+      opened.resolve();
+      return pending.promise;
+    },
+    {},
+  ]);
+  const held = await input.beginPointer({ tabId, point: { x: 1, y: 2 }, lifetime, check, pressId: 'held' });
+  const signal = new AbortController().signal;
+  const action = await held.release({
+    signal,
+    check,
+    position: { point: { x: 1, y: 2 } },
+    dialogOpening: () => ({ result: opened.promise, close() {} }),
+  });
+  assert.equal(action.dispatched, 'queued');
+  await held.close();
+  assert.equal(calls.filter(({ operation }) => operation.cleanup).length, 1);
+  pending.resolve([{ result: {} }]);
+});

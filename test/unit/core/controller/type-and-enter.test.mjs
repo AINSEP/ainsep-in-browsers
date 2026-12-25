@@ -2,10 +2,21 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { controllerFixture, ref, tabId } from './fixture.mjs';
 
+function enterOperation(kind, { error, canUseNative = true, pageEnter }) {
+  if (kind === 'typed-enter-check') {
+    if (error) throw error;
+    return { native: canUseNative, role: 'textbox' };
+  }
+  if (kind === 'typed-enter-clear') return { cleared: true };
+  if (kind === 'typed-enter-page') {
+    return pageEnter?.() ?? { dispatched: true, trusted: false, canceled: true };
+  }
+  assert.fail(`Unexpected page operation ${kind}.`);
+}
+
 async function typing(t, options = {}) {
   const probes = [];
-  const { error, verified = true, canUseNative = true } = options;
-  const kind = ({ kind }) => kind;
+  const { verified = true } = options;
   const runInPage = async (_tabId, documentId, operation) => {
     probes.push(operation);
     if (operation.kind === 'snapshot') {
@@ -20,16 +31,7 @@ async function typing(t, options = {}) {
       options.afterType?.();
       return { dispatched: true, verified };
     }
-    if (operation.kind === 'typed-enter-check') {
-      if (error) throw error;
-      return { native: canUseNative, role: 'textbox' };
-    }
-    if (operation.kind === 'typed-enter-clear') return { cleared: true };
-    if (operation.kind === 'typed-enter-page') {
-      if (options.pageEnter) return options.pageEnter();
-      return { dispatched: true, trusted: false, canceled: true };
-    }
-    assert.fail(`Unexpected page operation ${kind(operation)}.`);
+    return enterOperation(operation.kind, options);
   };
   const keyboard = t.mock.fn(async ({ key, verify }) => {
     assert.equal(key, 'Enter');

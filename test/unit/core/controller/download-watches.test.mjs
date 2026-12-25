@@ -205,3 +205,21 @@ test('equally plausible active watches in two shares report uncertainty for both
   assert.equal(first.download.uncertain, true);
   assert.equal(next.download.uncertain, true);
 });
+
+test('a call cancellation preserves initial candidates and detaches the pending listener', async (t) => {
+  const { wait, files, started, watch, listeners } = fixture(t);
+  watch.initialIds.add(12);
+  files.findStartedDownloads.mock.mockImplementationOnce(async () => [started(12)]);
+  assert.equal((await wait()).download.attribution, 'destination');
+  watch.initialIds.clear();
+  const call = new AbortController();
+  const pending = assert.rejects(wait({ signal: call.signal }), /Call ended/u);
+  await setImmediate();
+  call.abort(new Error('Call ended'));
+  await pending;
+  assert.equal(listeners.size, 0);
+  assert.deepEqual(attributeStartedDownload([watch], watch, { id: 5, referrer: 'about:blank' }), {
+    attribution: 'timing',
+    uncertain: true,
+  });
+});

@@ -110,3 +110,16 @@ test('exact-document scripts distinguish execution refusal, missing replies and 
   await assert.rejects(evaluateElement(api, scope), /content security policy/u);
   assert.deepEqual(phases, ['arm', 'run', 'clear']);
 });
+
+test('a malformed ref callback or page CSP is reported without invoking the target', async (t) => {
+  const { run, second } = fixture(t);
+  const malformed = await run('element => (');
+  assert.match(malformed.exception, /SyntaxError/u);
+  globals(t, {
+    Function: function denied() {
+      throw new EvalError('Page CSP');
+    },
+  });
+  await assert.rejects(run('element => element.id'), /content security policy/u);
+  assert.equal(second.dataset.invoked, undefined);
+});

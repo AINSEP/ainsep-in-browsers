@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { heldPointerAction } from '../../../../src/core/controller/pointer-session.js';
 import { createInteractionDriver } from '../../../../src/chrome/interactions.js';
 import { controllerFixture, origin, tabId } from './fixture.mjs';
 
@@ -465,4 +466,18 @@ test('one tab hold rejects intervening pointer actions and is cancelled before h
   assert.equal(close.mock.callCount(), 0);
   assert.equal((await call('browser_handoff', { action: 'request', reason: 'manual' })).status, 'waiting_for_user');
   assert.equal(close.mock.callCount(), 1);
+});
+
+test('a disappeared hold is not recreated by a release racing native cleanup', async () => {
+  const signal = new AbortController().signal;
+  const features = {
+    disposer: () => () => {},
+    start: (_name, { create }) => create(signal),
+  };
+  const scope = { features, tabId, origin, documentSignal: signal };
+  const context = { nativeInput: { beginPointer() {} } };
+  await assert.rejects(
+    heldPointerAction(context, scope, { input: { action: 'release' }, signal }),
+    /No mouse button is held/u,
+  );
 });

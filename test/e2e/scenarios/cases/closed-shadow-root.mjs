@@ -10,14 +10,7 @@ async function run(session) {
   assert.deepEqual(roots, { open: 'open', closed: null }, 'The fixture did not create open and closed shadow roots.');
 
   await session.mcp.call('browser_tab', { tabId, action: 'focus' });
-  for (const id of ['closed', 'light']) {
-    const region = await page.evaluate(`(() => {
-      const {left,top}=document.getElementById('${id}').getBoundingClientRect();
-      return {x:Math.floor(left),y:Math.floor(top),width:120,height:40};
-    })()`);
-    const { regionsMasked } = await session.mcp.call('browser_screenshot', { tabId, region });
-    assert.equal(regionsMasked > 0, id === 'closed', id);
-  }
+  await checkShadowMasks(session, { tabId, page });
 
   const { frames } = await session.mcp.call('browser_snapshot', { tabId, includeText: true });
   const frame = frames.find(({ frameId }) => frameId === 0);
@@ -54,6 +47,17 @@ async function run(session) {
     'The open shadow button did not receive the click.',
   );
   await verifyClosedClicks(session, { tabId, page, ref: closed });
+}
+
+async function checkShadowMasks(session, { tabId, page }) {
+  for (const id of ['closed', 'light']) {
+    const region = await page.evaluate(`(() => {
+      const {left,top}=document.getElementById('${id}').getBoundingClientRect();
+      return {x:Math.floor(left),y:Math.floor(top),width:120,height:40};
+    })()`);
+    const { regionsMasked } = await session.mcp.call('browser_screenshot', { tabId, region });
+    assert.equal(regionsMasked > 0, id === 'closed', id);
+  }
 }
 
 async function verifyClosedClicks({ mcp }, { tabId, page, ref }) {

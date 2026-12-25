@@ -93,7 +93,8 @@ function heading({ level, children }) {
 function codeBlock({ text, language = '' }) {
   if (!text.trim()) return [];
   const fence = fenceFor(text, 3); // A code block starts with at least three backticks.
-  return [`${fence}${language}\n${text}\n${fence}`];
+  const separator = text.endsWith('\n') ? '' : '\n';
+  return [`${fence}${language}\n${text}${separator}${fence}`];
 }
 
 // Code can hold backticks itself, so its fence is longer than any run inside it.

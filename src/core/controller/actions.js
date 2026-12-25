@@ -133,6 +133,7 @@ function actionRequest({ entry, action, files }, ref, args) {
     ...(args.chooser && { chooser: true }),
     ...(args.drop && { drop: true }),
     ...(args.dismissal && { dismissal: true }),
+    ...(args.consentSave && { consentSave: args.consentSave }),
     ...(args.append && { append: true }),
     ...(args.enterToken && { enterToken: args.enterToken }),
     ...(args.format && { format: args.format }),

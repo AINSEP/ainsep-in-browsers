@@ -1519,6 +1519,8 @@ test('computed styles and highlights use the checked element and remove their do
   assert.equal(frames.size, 0);
   assert.deepEqual(run('highlight-show', { ref, highlightId }), { highlighted: true });
   const next = globalThis.__ainsepHighlight;
+  overlay.remove();
+  assert.equal(globalThis.__ainsepHighlight, next);
   next.host.remove();
   frames.values().next().value();
   assert.equal(globalThis.__ainsepHighlight, undefined);
@@ -1849,6 +1851,37 @@ test('Enter rejects mutations after verified append and rich-editor input', asyn
     if (element === editor) element.innerHTML = '<b>typed</b>';
     else element.value += 'changed';
     assert.match(run('typed-enter-page', { ref, enterToken }).error, /typed value changed/u);
+    assert.deepEqual(run('typed-enter-clear', { enterToken: 'another-call' }), { cleared: true });
+    assert.equal(globalThis.__ainsepTypedValue.token, enterToken);
     assert.deepEqual(run('typed-enter-clear', { enterToken }), { cleared: true });
   }
+});
+
+test('the checked save path revalidates switches after the preferences scan', (t) => {
+  const { get, run, document } = domPage(
+    t,
+    `<section data-consent role="dialog">
+    <label>Social media <input type="checkbox" id="social"></label><button id="save">Save preferences</button></section>`,
+  );
+  const { control, overlay } = run('dismiss-scan', {
+    dismissKind: 'cookies',
+    choice: 'decline',
+    preferences: true,
+    phrases: dismissPhrases,
+    matchRef: 'saved:1',
+    overlayRef: 'saved:2',
+  });
+  assert.equal(control.type, 'save');
+  get('social').checked = true;
+  document.elementFromPoint = () => get('save');
+  let saves = 0;
+  get('save').onclick = () => saves++;
+  const save = actionsFor(run, control.ref);
+  const receipt = save('click', { consentSave: { overlay, phrases: dismissPhrases } });
+  assert.equal(receipt.dispatched, false);
+  assert.deepEqual(receipt.leftOn, ['Social media']);
+  assert.equal(saves, 0);
+  get('social').checked = false;
+  assert.equal(save('click', { consentSave: { overlay, phrases: dismissPhrases } }).dispatched, true);
+  assert.equal(saves, 1);
 });

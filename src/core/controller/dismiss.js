@@ -42,15 +42,25 @@ function dismissalReceipt(state, result) {
   return { tabId: state.main.tabId, steps: state.steps, untrustedPageContent: true, ...result };
 }
 
-async function dismissControl(context, owner, { state, control }) {
+async function dismissControl(context, owner, { state, control, overlay }) {
   const { ref, label, type } = control;
   const escape = type === 'escape';
   const { main, signal } = state;
-  const input = { tabId: main.tabId, ref, dismissal: true, ...(escape && { key: 'Escape' }) };
+  const consentSave = type === 'save' && { overlay, phrases: dismissPhrases };
+  const input = {
+    tabId: main.tabId,
+    ref,
+    dismissal: true,
+    ...(escape && { key: 'Escape' }),
+    ...(consentSave && { consentSave }),
+  };
   const name = escape ? 'browser_press' : 'browser_click';
   const result = await act(context, owner, { name, input, signal });
   state.steps.push({ action: escape ? 'press' : 'click', label, dispatched: result.dispatched });
-  return result.dispatched === true && !result.requiresDialog && !result.navigated;
+  return {
+    sent: result.dispatched === true && !result.requiresDialog && !result.navigated,
+    ...remainingChoices(result),
+  };
 }
 
 async function performDismissal(context, owner, state) {
@@ -66,7 +76,14 @@ async function performDismissal(context, owner, state) {
     const selection = type === 'optional' ? ref : `${type}:${label}`;
     if (seen.has(selection)) break;
     seen.add(selection);
-    if (!(await dismissControl(context, owner, { state, control }))) break;
+    const delivery = await dismissControl(context, owner, { state, control, overlay });
+    if (!delivery.sent)
+      return dismissalReceipt(state, {
+        ...base,
+        dismissed: false,
+        verified: false,
+        ...remainingChoices({ ...outcome, ...delivery }),
+      });
     if (!['manage', 'optional'].includes(type)) {
       return verifiedDismissal(context, state, { base, outcome, overlay, preferences, type });
     }

@@ -374,7 +374,7 @@ test('synthetic receipts use the checked label reader without returning field co
     '<textarea id="editor">4111111111111111</textarea><button id="card" aria-label="Report 4111111111111111">Run</button><label for="cvv">Security code</label><textarea id="cvv">private value</textarea>',
   );
   for (const [id, expected] of [
-    ['editor', 'textbox'],
+    ['editor', ''],
     ['cvv', 'Sensitive field'],
   ]) {
     get(id).focus();
@@ -384,4 +384,49 @@ test('synthetic receipts use the checked label reader without returning field co
   state.hit = () => get('card');
   const button = run({ kind: 'pointer', action: 'hover', point });
   assert.equal(button.target.label, 'Report [masked]');
+});
+
+test('an exact Firefox ref rechecks its field and retained Enter proof', (t) => {
+  const { get, run } = page(t, '<input id="original"><input id="other">');
+  const target = get('original');
+  globalThis.__ainsepDocumentNodes = new Map([['typed', { el: target }]]);
+  globalThis.__ainsepTypedValue = { token: 'proof', matches: (el) => el.value === 'first' };
+  const operation = { kind: 'keys', presses: [], ref: 'typed', enterToken: 'proof' };
+  get('other').focus();
+  assert.match(run(operation).error, /lost focus/u);
+  target.focus();
+  assert.match(run(operation).error, /value changed/u);
+  target.value = 'first';
+  assert.equal(run(operation).presses, 0);
+});
+
+test('an explicit synthetic release can route through a frame and clear inherited modifiers', (t) => {
+  const { get, run, state, frameIds } = page(t, '<iframe id="frame"></iframe><button id="go">Go</button>');
+  const frame = get('frame');
+  frameIds.set(frame, 9);
+  state.hit = () => frame;
+  assert.equal(run({ kind: 'pointer', action: 'release', pressId: 'different', point }).frame.frameId, 9);
+  state.hit = () => get('go');
+  assert.match(run({ kind: 'pointer', action: 'release', pressId: 'different', point }).error, /No button/u);
+  const result = [];
+  get('go').onpointerup = (event) => result.push(event.ctrlKey);
+  run({ kind: 'pointer', action: 'press', pressId: 'control-click', point, modifiers: ['ctrl'] });
+  run({ kind: 'pointer', action: 'release', pressId: 'control-click', point, modifiers: [] });
+  assert.deepEqual(result, [false]);
+});
+
+test('a checked Firefox pointer ref uses its own closed shadow root rather than its host', (t) => {
+  const { get, run, state } = page(t, '<div id="host"></div>');
+  const host = get('host');
+  const root = host.attachShadow({ mode: 'closed' });
+  root.innerHTML = '<button>Closed button</button>';
+  const button = root.querySelector('button');
+  root.elementFromPoint = () => button;
+  state.hit = () => host;
+  globalThis.__ainsepDocumentNodes = new Map([['closed:1', { el: button }]]);
+  let hits = 0;
+  button.onclick = () => hits++;
+  const result = run({ kind: 'pointer', action: 'click', point, targetRef: 'closed:1', modifiers: ['shift'] });
+  assert.equal(result.target.label, 'Closed button');
+  assert.equal(hits, 1);
 });

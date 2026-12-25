@@ -37,6 +37,17 @@ export async function fetchDocumentRequest({ id, url, format, byteLimit }) {
     }
     return chunks;
   }
+  function bodyKind(contentType) {
+    if (contentType === 'text/html' || contentType === 'application/xhtml+xml') return 'html';
+    // Structured and textual media types can be decoded as content. Other media types use the binary file path.
+    if (
+      !contentType ||
+      contentType === 'application/x-www-form-urlencoded' ||
+      /^(?:text\/|.*(?:json|xml))/u.test(contentType)
+    )
+      return 'text';
+    return 'binary';
+  }
   function textFormat(contentType) {
     if (format !== 'auto') return format;
     return contentType.includes('json') ? 'json' : 'text';
@@ -46,15 +57,11 @@ export async function fetchDocumentRequest({ id, url, format, byteLimit }) {
   const metadata = { url: response.url, status: response.status, ok: response.ok, contentType };
   const reader = response.body?.getReader();
   const blob = new Blob(reader ? await readBody(reader) : []);
-  if (contentType === 'text/html' || contentType === 'application/xhtml+xml') {
+  const kind = bodyKind(contentType);
+  if (kind === 'html') {
     return { ...metadata, markup: await blob.text(), format: format === 'markdown' ? 'markdown' : 'text' };
   }
-  // Structured and textual media types can be decoded as content. Other media types use the binary file path.
-  if (
-    !contentType ||
-    contentType === 'application/x-www-form-urlencoded' ||
-    /^(?:text\/|.*(?:json|xml))/u.test(contentType)
-  ) {
+  if (kind === 'text') {
     return { ...metadata, format: textFormat(contentType), text: await blob.text() };
   }
   let binary = '';

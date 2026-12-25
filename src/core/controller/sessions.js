@@ -433,7 +433,7 @@ export async function handoff(context, owner, { tabId, action, reason, instructi
   state.handoff = { id: newId(), tabId, origin: url.origin, label: clients.get(owner), reason, instructions };
   state.handoffWait = Promise.withResolvers();
   await stopHold?.();
-  if (reason === 'login' || reason === 'verification') showSignIn(context, state, url);
+  if (['login', 'verification'].includes(reason)) showSignIn(context, state, url);
   record(context, 'activityTakeOver', { origin: url.origin });
   // A user who clicked Take over already knows.
   if (!interrupt) void alertHandoff(context, state);

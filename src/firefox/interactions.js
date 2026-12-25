@@ -183,15 +183,8 @@ async function pointer(
   await checkMotion?.();
   await guard();
   const action = destination ? 'drag' : (gesture ?? 'hover');
-  const operation = {
-    kind: 'pointer',
-    action,
-    point,
-    end: destination,
-    ...(modifiers && { modifiers }),
-    ...(targetRef && { targetRef }),
-    beforeFrame: await pinFrames(api, tabId, guard),
-  };
+  const beforeFrame = await pinFrames(api, tabId, guard);
+  const operation = pointerOperation({ action, point, destination, modifiers, targetRef, beforeFrame });
   const opening = dialogOpening?.();
   try {
     return await dispatch(opening, async () =>
@@ -202,6 +195,18 @@ async function pointer(
   } finally {
     opening?.close();
   }
+}
+
+function pointerOperation({ action, point, destination, modifiers, targetRef, beforeFrame }) {
+  return {
+    kind: 'pointer',
+    action,
+    point,
+    end: destination,
+    ...(modifiers && { modifiers }),
+    ...(targetRef && { targetRef }),
+    beforeFrame,
+  };
 }
 
 function waitForSyntheticInput(promise, signal) {

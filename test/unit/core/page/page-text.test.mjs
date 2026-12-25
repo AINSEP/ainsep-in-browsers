@@ -27,7 +27,7 @@ function textPage(t, markup) {
   return { document, read: (options) => operateOnDocument({ kind: 'read-text', origin, ...options }) };
 }
 
-test('page text prefers the first visible main landmark and normalizes blank lines', (t) => {
+test('page text prefers the first visible main landmark and collapses source whitespace', (t) => {
   const { read } = textPage(
     t,
     `<title>Fixture story</title>
@@ -38,9 +38,9 @@ test('page text prefers the first visible main landmark and normalizes blank lin
   assert.deepEqual(read(), {
     title: 'Fixture story',
     source: 'main',
-    text: 'Lead\n\n\tBody line',
+    text: 'Lead Body line',
     offset: 0,
-    totalChars: 16,
+    totalChars: 14,
     truncated: false,
   });
 });

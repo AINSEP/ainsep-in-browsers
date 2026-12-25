@@ -687,6 +687,8 @@ test('masked comparison geometry uses the crop, preserves fit retention, and sup
   const withQuality = await screenshot({ quality: 0 });
   assert.equal(withQuality.pixels, undefined);
   assert.equal(calls.filter(({ method }) => method === 'Page.captureScreenshot').at(-1).params.format, 'png');
+  const viewport = await captureTab(api, { ...scope, settings: { compare: true } });
+  assert.deepEqual(viewport.pixels.geometry.area, { x: 0, y: 0, width: geometry.width, height: geometry.height });
   const canvas = new OffscreenCanvas(60, 60);
   assert.ok((await encodeCapturePreview(canvas, { mimeType: 'image/jpeg', imageBytes: 4000 })).width < 60);
 });

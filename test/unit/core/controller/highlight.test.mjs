@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { changeHighlight } from '../../../../src/core/controller/highlight.js';
+import { withPageOverlaysHidden } from '../../../../src/core/controller/agent-glow.js';
+import { createTabFeatures } from '../../../../src/core/controller/tab-features.js';
 import { controllerFixture, childRef, ref, tabId } from './fixture.mjs';
 
 test('one highlight follows its validated frame and yields to capture, replacement and a fresh snapshot', async (t) => {
@@ -111,4 +114,36 @@ test('an active highlight can be hidden and removed even when its original docum
   });
   await assert.rejects(call('browser_element', { ref, highlight: 'show', color: 'pink' }), /Cannot mount/u);
   assert.equal(clear.mock.callCount(), 2);
+});
+
+test('capture can overlap a highlight that fails during mounting', async (t) => {
+  const mounted = Promise.withResolvers();
+  const showing = Promise.withResolvers();
+  const browser = {
+    async runInPage(_tabId, _documentId, operation) {
+      if (operation.kind === 'highlight-show') {
+        showing.resolve();
+        return mounted.promise;
+      }
+      if (operation.kind === 'highlight-clear') return {};
+      assert.fail('A failed highlight should not enter the capture overlay sequence.');
+    },
+  };
+  const state = { hiddenGlow: 0 };
+  const tabs = new Map([[tabId, state]]);
+  const context = { browser, tabs, newId: () => 'fixture-highlight' };
+  const signal = new AbortController().signal;
+  const main = { tabId, features: createTabFeatures(signal), pageSignal: signal };
+  const target = { main, scope: { check: async () => {} }, entry: { documentId: 'exact', origin: 'fixture' } };
+  const failure = assert.rejects(
+    changeHighlight(context, target, { input: { ref, highlight: 'show' } }),
+    /Mount refused/u,
+  );
+  await showing.promise;
+  const capture = t.mock.fn(async () => 'masked');
+  const pending = withPageOverlaysHidden(context, tabId, capture);
+  mounted.reject(new Error('Mount refused'));
+  await failure;
+  assert.equal(await pending, 'masked');
+  assert.equal(capture.mock.callCount(), 1);
 });

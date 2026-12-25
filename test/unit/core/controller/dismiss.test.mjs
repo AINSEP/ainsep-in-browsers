@@ -10,18 +10,7 @@ async function dismissal(t, { choices, receipt, gone = true } = {}) {
   const calls = [];
   browser.runInPage = async (id, documentId, operation) => {
     calls.push({ documentId, ...operation });
-    if (operation.kind === 'dismiss-scan') {
-      const next = choices?.shift();
-      if (!next) return { found: false };
-      const { type, label } = next;
-      return {
-        found: true,
-        kind: next.kind ?? 'cookies',
-        choice: operation.choice ?? 'decline',
-        control: type && { ref: operation.matchRef, label, type },
-        overlay: operation.overlayRef,
-      };
-    }
+    if (operation.kind === 'dismiss-scan') return scanReply(operation, choices);
     if (operation.kind === 'inspect') return { role: 'button', label: 'Fixture control', signature: 'same' };
     if (operation.kind === 'pointer-point') return { x: 2, y: 2 };
     if (operation.kind === 'act') return receipt ?? { dispatched: true };
@@ -29,6 +18,19 @@ async function dismissal(t, { choices, receipt, gone = true } = {}) {
     return original(id, documentId, operation);
   };
   return { ...fixture, calls };
+}
+
+function scanReply(operation, choices) {
+  const next = choices?.shift();
+  if (!next) return { found: false };
+  const { type, label } = next;
+  return {
+    found: true,
+    kind: next.kind ?? 'cookies',
+    choice: operation.choice ?? 'decline',
+    control: type && { ref: operation.matchRef, label, type },
+    overlay: operation.overlayRef,
+  };
 }
 
 test('dismiss resolves new controls on each preference change and verifies the final overlay', async (t) => {
