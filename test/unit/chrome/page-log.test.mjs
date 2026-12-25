@@ -832,6 +832,61 @@ test('Chrome keeps continuing newly paused requests during a refused Fetch disab
   assert.equal(devtools.tracking(tabId), false);
 });
 
+test('a failed debugger recovery retries Fetch cleanup without dropping the activity tracker', async () => {
+  let disables = 0;
+  let detachAttempts = 0;
+  const { api } = fakeChrome((method) => {
+    if (method === 'Fetch.disable' && ++disables === 1) throw new Error('renderer is transitioning');
+  });
+  api.debugger.detach = async () => {
+    if (++detachAttempts === 1) throw new Error('renderer is transitioning');
+  };
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  const dispose = await devtools.openNetworkRoutes({
+    tabId,
+    signal: new AbortController().signal,
+    newId: () => 'rule',
+  });
+  await dispose();
+  assert.equal(disables, 2);
+  assert.equal(devtools.networkRoutes(tabId), undefined);
+  assert.equal(devtools.tracking(tabId), true);
+  await devtools.stopLog(tabId);
+});
+
+test('a child-frame route records its action and releases the interceptor when the child detaches', async () => {
+  const commands = [];
+  const { api, emit } = fakeChrome((method, _emit, { target }) => {
+    commands.push({ method, target });
+  });
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  const dispose = await devtools.openNetworkRoutes({
+    tabId,
+    signal: new AbortController().signal,
+    newId: () => 'frame-rule',
+  });
+  devtools.networkRoutes(tabId).add({ url: foreign + '/*', action: 'block' });
+  const sessionId = 'child';
+  emit('Target.attachedToTarget', { sessionId, targetInfo: { type: 'iframe', targetId: sessionId, url: foreign } });
+  await new Promise(setImmediate);
+  const traffic = request('inner-request', { documentURL: foreign, request: { method: 'GET', url: foreign + '/api' } });
+  emit('Network.requestWillBeSent', traffic, sessionId);
+  emit(
+    'Fetch.requestPaused',
+    { requestId: 'paused-child', networkId: traffic.requestId, request: traffic.request },
+    sessionId,
+  );
+  await new Promise(setImmediate);
+  assert.ok(commands.some(({ method, target }) => method === 'Fetch.failRequest' && target.sessionId === sessionId));
+  const [entry] = await devtools.networkRecords(tabId, {});
+  assert.equal(entry.route.routeId, 'frame-rule');
+  emit('Target.detachedFromTarget', { sessionId });
+  await dispose();
+  await devtools.stopLog(tabId);
+});
+
 test('stopping console tracking closes its lease even if the logpoint domain fails to disable', async () => {
   const { api, methods } = fakeChrome((method) => {
     if (method === 'Debugger.disable') throw new Error('cannot disable debugger');
