@@ -340,3 +340,36 @@ test('transient scope failure during navigation is retried', async (t) => {
   state.onScope = undefined;
   assert.equal((await recorder.frame(panel, id)).data, 'first');
 });
+
+test('stopping before scope validation closes the startup reservation once', async () => {
+  const { recorder, state, badges } = fixture();
+  const scope = deferred();
+  state.onScope = () => scope.promise;
+  const started = assert.rejects(recorder.start(configuration), { name: 'AbortError' });
+  const closing = recorder.stopAll();
+  assert.equal(recorder.stopAll(), closing);
+  scope.resolve();
+  await closing;
+  await started;
+  assert.equal(recorder.active(), false);
+  assert.deepEqual(badges, []);
+});
+
+test('grant release during pointer setup still closes the capture', async () => {
+  const { recorder, state, events, grant } = fixture();
+  const installing = Promise.withResolvers();
+  const installed = Promise.withResolvers();
+  state.onPointer = () => {
+    installing.resolve();
+    return installed.promise;
+  };
+  const started = assert.rejects(recorder.start({ ...configuration, pointerOverlay: true }), /Pointer setup failed/);
+  await installing.promise;
+  grant.abort();
+  const closing = recorder.stopAll();
+  installed.reject(new Error('Pointer setup failed'));
+  await closing;
+  await started;
+  assert.equal(events.at(-1).type, 'capture-close');
+  assert.equal(recorder.active(), false);
+});

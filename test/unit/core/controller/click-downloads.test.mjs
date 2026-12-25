@@ -30,6 +30,8 @@ test('only gestures that activate a control watch for downloads', (t) => {
   for (const action of ['click', 'double']) assert.ok(watchClickDownload(context, { ...click, action }, call.signal));
   const [{ signal, ...scope }] = watchStartedDownload.mock.calls[0].arguments;
   assert.deepEqual(scope, { origin, destination: click.destination });
+  watchStartedDownload.mock.mockImplementationOnce(() => undefined);
+  assert.equal(watchClickDownload(context, click), undefined, 'a port can decline to observe a click');
   call.abort();
   assert.equal(signal.aborted, true);
 });

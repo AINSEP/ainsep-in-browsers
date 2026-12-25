@@ -67,7 +67,8 @@ function bindRecordingStop(state, { pointer, ui, clearTimer, onChange }) {
         await session.capture?.close();
         if (session.badged) await ui.setBadge(session.tabId, '').catch(() => {});
       } finally {
-        if (state.recording === session) state.recording = undefined;
+        // The reservation stays in place until its one shared cleanup finishes.
+        state.recording = undefined;
         onChange();
       }
     }
