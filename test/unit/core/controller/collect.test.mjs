@@ -120,3 +120,26 @@ test('a failed or cancelled read restores the page and reports the first error',
   await assert.rejects(cancelled.collect({}, cancel.signal));
   assert.deepEqual(kinds(cancelled.operations), ['start', 'step', 'stop']);
 });
+
+test('a large omission report is shortened with the rows and the full extraction is saved', async (t) => {
+  const records = Array.from({ length: 1200 }, (_, index) => ({ title: `Row ${index}` }));
+  const omissions = records.map(({ title }, index) => ({
+    column: 'amount',
+    reason: 'type',
+    text: `${title} `.padEnd(160, 'x'),
+    records: [index],
+  }));
+  const steps = [{ ...still, records }, still];
+  const { collect, readFile } = await collecting(t, { steps, stop: () => ({ omissions }) });
+  const result = await collect();
+  assert.ok(result.fileId);
+  const count = result.fields.rows.length;
+  assert.ok(count > 0 && count < records.length);
+  assert.deepEqual(result.fields.rows, records.slice(0, count));
+  assert.deepEqual(result.omissions.rows, [
+    ...omissions.slice(0, count),
+    { reason: 'limit', count: records.length - count },
+  ]);
+  const { text } = await readFile({ fileId: result.fileId, offset: 270_000 });
+  assert.match(text, /Row 1199 x/);
+});
