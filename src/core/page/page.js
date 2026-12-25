@@ -1134,9 +1134,9 @@ export function operateOnDocument(operation) {
     return { ready: true };
   }
 
-  /** @param {{ section?: Element, items?: Element[] }} list */
-  function listArea({ section, items }) {
-    const area = findScrollableArea(items[0] ?? section, false);
+  /** @param {{ section?: Element, scan?: { shown: Element[] } }} list */
+  function listArea({ section, scan }) {
+    const area = findScrollableArea(scan.shown[0] ?? section, false);
     // The viewport takes over the body's scrolling, unless the root element has its own.
     const viewport = !area || (area === document.body && getComputedStyle(document.documentElement).overflowY === 'visible');
     return viewport ? document.scrollingElement : area;
