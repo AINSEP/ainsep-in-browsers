@@ -17,7 +17,7 @@ const annotations = (readOnlyHint) => ({
 
 export const nativeHostName = 'com.ainsep.browser';
 // Bump this when the native or socket message shape changes, so an outdated companion is told to update.
-export const bridgeVersion = 20;
+export const bridgeVersion = 21;
 export const ainsepVersion = '0.7.0';
 // Leave room for screenshot metadata and the MCP envelope in the shared message budget.
 export const maxImageBytes = 128_000;
