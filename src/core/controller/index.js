@@ -5,7 +5,8 @@ import { callFromSession } from './dispatch.js';
 import { pageLoadFailed } from './load-failures.js';
 import { popupOpened, tabClosed } from './popups.js';
 import { restoreSidebar, sidebarCheckpoint } from './sidebar-session.js';
-import { visualScope } from './scopes.js';
+import { bindDialogWatches } from './dialog-watches.js';
+import { grantScope, visualScope } from './scopes.js';
 import {
   attachFiles,
   connect,
@@ -25,12 +26,16 @@ import {
 /** @param {Pick<import('../ports.js').Ports, 'browser' | 'files' | 'clipboard' | 'notifications' | 'nativeInput' | 'capture' | 'diagnostics' | 'devtools'> & {dialogs?: import('../ports.js').DialogTracker} & import('../ports.js').AgentServices} ports */
 export function createController(ports, options = {}) {
   const settings = controllerSettings(options);
+  const tabs = new Map();
   return bindController({
     ...ports,
     ...settings,
     validateCall: options.validateCall ?? validateCommonCall,
     artifacts: createArtifacts(settings),
-    tabs: new Map(),
+    tabs,
+    dialogs: ports.dialogs && bindDialogWatches(ports.dialogs, tabs),
+    retiringGrants: new Map(),
+    newGrantId: options.newGrantId ?? (() => crypto.randomUUID()),
     clients: new Map(),
     requests: new Map(),
     approvals: new Map(),
@@ -94,6 +99,7 @@ function bindController(context) {
     stateFor: stateFor.bind(null, context),
     finishApproval: finishApproval.bind(null, context),
     attachFiles: (tabId, origin, files) => attachFiles(context, tabId, { origin, files }),
+    grantScope: grantScope.bind(null, context),
     visualScope: visualScope.bind(null, context),
     completeHandoffAfterNavigation: completeHandoffAfterNavigation.bind(null, context),
     takeOver: takeOver.bind(null, context),

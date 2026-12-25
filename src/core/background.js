@@ -27,7 +27,7 @@ function bindWorkflowEvents(events, { workflows, controller, tasks }) {
   events.onRecordedStep(workflows.receive);
 }
 
-function bindTabEvents(events, { controller, notify, visual, dialogs }) {
+function bindTabEvents(events, { controller, notify, visual, devtools }) {
   events.onTabRemoved((id) => controller.tabClosed(id));
   events.onTabReplaced((added, removed) => controller.tabClosed(removed, added));
   events.onPopupOpened(controller.popupOpened);
@@ -38,10 +38,8 @@ function bindTabEvents(events, { controller, notify, visual, dialogs }) {
   events.onTabActivated(notify);
   events.onNavigationCommitted((event) => {
     controller.frameChanged(event);
-    if (event.frameId === 0) {
-      void settleAndReport(() => visual?.navigation(event.tabId));
-      void dialogs?.stop(event.tabId)?.catch(() => {});
-    }
+    devtools?.navigationCommitted?.(event);
+    if (event.frameId === 0) void settleAndReport(() => visual?.navigation(event.tabId));
   });
   events.onPageLoadFailed(controller.pageLoadFailed);
   events.onPermissionAdded(notify);
@@ -55,18 +53,6 @@ function notifyPanels(panels) {
     } catch {
       panels.delete(panel);
     }
-  }
-}
-
-function invalidateTab(tabId, reason, { visual, devtools, dialogs }) {
-  if (reason === 'navigating') {
-    void settleAndReport(() => visual?.navigation(tabId));
-  } else {
-    void settleAndReport(() => visual?.stopTab(tabId));
-    // Tracking follows the tab across navigation. Releases discard its recorded activity.
-    void devtools?.stopLog(tabId).catch(() => {});
-    // A page that starts to navigate can still ask whether to leave, so its watch ends at the commit instead.
-    void dialogs?.stop(tabId)?.catch(() => {});
   }
 }
 
@@ -97,7 +83,7 @@ function createBackgroundController(ports, options, services) {
       onOperation: (event) => services.workflows.record(event),
       onInvalidated: (tabId, reason) => {
         if (reason === 'released') services.workflows.tabReleased(tabId);
-        invalidateTab(tabId, reason, { visual: services.visual, devtools: ports.devtools, dialogs });
+        else void settleAndReport(() => services.visual?.navigation(tabId));
       },
     },
   );
@@ -127,11 +113,7 @@ export function startBackground(ports, options = {}) {
     },
   });
   const agentChat = createAgentChat(ports, { ...options, tasks, newId });
-  bindBackgroundEvents(
-    events,
-    Object.assign(services, { controller, visual, workflows, native, tasks, agentChat }),
-    dialogs,
-  );
+  bindBackgroundEvents(events, Object.assign(services, { controller, visual, workflows, native, tasks, agentChat }));
   // A service worker or event page can wake without an install or browser startup event.
   void settleAndReport(() => ports.browser.clearOrphanedTabGroups());
   ui.installActionBehavior();
@@ -140,8 +122,8 @@ export function startBackground(ports, options = {}) {
   void native.restore();
 }
 
-function bindBackgroundEvents(events, services, dialogs) {
-  const { browser, native, visual, controller, panels } = services;
+function bindBackgroundEvents(events, services) {
+  const { browser, native, visual, controller, panels, devtools } = services;
   const startup = () => settleAndReport(() => Promise.all([browser.clearOrphanedTabGroups(), native.start()]));
   events.onStartup(startup);
   events.onInstalled(startup);
@@ -150,7 +132,7 @@ function bindBackgroundEvents(events, services, dialogs) {
   events.onTabDetached?.((tabId) => {
     void settleAndReport(() => visual?.stopTab(tabId));
   });
-  bindTabEvents(events, { controller, notify: () => notifyPanels(panels), visual, dialogs });
+  bindTabEvents(events, { controller, notify: () => notifyPanels(panels), visual, devtools });
   bindWorkflowEvents(events, services);
   events.onNotificationClicked((id) => settleAndReport(() => openAlert(services, id)));
 }

@@ -13,20 +13,11 @@ function fixture(t, { state = 'in_progress', noOnCreated } = {}) {
   const timers = new Map();
   const listeners = new Set();
   let changeState;
-  const unsubscribe = t.mock.fn();
   const downloads = {
     onStateChanged: (listener) => {
       changeState = listener;
     },
-    onCreated: noOnCreated
-      ? undefined
-      : (listener) => {
-          listeners.add(listener);
-          return () => {
-            listeners.delete(listener);
-            unsubscribe();
-          };
-        },
+    onCreated: noOnCreated ? undefined : (listener) => listeners.add(listener),
     readState: (_id, listener) => listener(state),
     readCompletedFile: t.mock.fn(async () => file),
   };
@@ -52,7 +43,7 @@ function fixture(t, { state = 'in_progress', noOnCreated } = {}) {
   return {
     watch,
     downloads,
-    unsubscribe,
+    listeners,
     timers,
     delays,
     expire,
@@ -168,20 +159,22 @@ test('an interrupted, expired or cancelled page download reports uncertainty', a
   }
 });
 
-test('stopping or cancelling the watch ends the wait and removes the listener once', async (t) => {
+test('stopping or cancelling a watch leaves the single startup router idle', async (t) => {
   const abort = new AbortController();
   for (const [scope, end] of [
     [{}, (watch) => watch.stop()],
     [{ signal: abort.signal }, () => abort.abort()],
   ]) {
     const env = fixture(t);
+    assert.equal(env.listeners.size, 1, 'bind the router before the first watch');
+    env.create({ id: 4, url: report, referrer: page });
     const watch = env.watch({ origin, ...scope });
     const pending = watch.finish();
     end(watch);
     assert.deepEqual(await pending, {});
     watch.stop();
     assert.deepEqual(await watch.finish(), {}, 'a stopped watch does not wait again');
-    assert.equal(env.unsubscribe.mock.callCount(), 1, 'remove the created listener exactly once');
+    assert.equal(env.listeners.size, 1, 'reuse the same router for later actions');
     assert.equal(env.timers.size, 0, 'clear the start window');
   }
 });

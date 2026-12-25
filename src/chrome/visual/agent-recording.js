@@ -40,7 +40,15 @@ async function startClip(services, owner, { input, signal }) {
   signal?.throwIfAborted();
   const { windowId } = await browser.focusTab(tabId);
   await scope.check();
-  const { id } = await start({ ...input, owner, panel: owner, windowId, pointerOverlay: pointer || clicks });
+  const { id } = await start({
+    ...input,
+    owner,
+    panel: owner,
+    windowId,
+    pointerOverlay: pointer || clicks,
+    signal,
+    preparedScope: scope,
+  });
   const interval = input.format === 'gif' ? gifInterval : captureInterval;
   const clip = { id, owner, interval, abort: new AbortController() };
   clips.set(id, clip);
@@ -49,6 +57,7 @@ async function startClip(services, owner, { input, signal }) {
     await encode.start(id, input);
     await addFrame(clip, { frame, encode });
     signal?.throwIfAborted();
+    scope.grantSignal.throwIfAborted();
     clip.finished = finishClip(clip, services);
     // The stop and export calls surface encoding failures.
     clip.finished.catch(() => {});

@@ -15,13 +15,14 @@ function firefoxFrames(frames) {
 
 // Firefox has no debugger API. Scripts run in the page's main world, and the log uses webRequest and a console hook.
 function createDevtools(api, getFrames) {
-  const activity = createPageActivity(api);
+  const activity = createPageActivity(api, { routeNavigation: true });
   return {
     evaluate: (target) => runRequestedScript(api, { ...target, getFrames }),
     startLog: (target) => activity.start({ ...target, getFrames }),
     readLog: activity.read,
     stopLog: activity.stop,
     tracking: activity.tracking,
+    navigationCommitted: activity.navigationCommitted,
   };
 }
 

@@ -64,7 +64,18 @@ export async function documentScope(context, owner, tabId) {
   }
   await check();
   const { documentId } = frame;
-  return { tabId, origin: url.origin, href: url.href, documentId, documentSignal, pageSignal, check, references };
+  return {
+    tabId,
+    origin: url.origin,
+    href: url.href,
+    documentId,
+    documentSignal,
+    pageSignal,
+    check,
+    references,
+    features: state.developer.features,
+    grantSignal: state.developer.lifetime.signal,
+  };
 }
 
 /**
@@ -155,6 +166,25 @@ export async function mapObservationOrigin(context, scope) {
   }
   await scope.check();
   return origin;
+}
+
+export async function grantScope(context, owner, tabId) {
+  const { state } = await getShared(context, owner, tabId);
+  const { generation, lifetime, features } = state.developer;
+  const { signal } = lifetime;
+  signal.throwIfAborted();
+  return {
+    tabId,
+    generation,
+    signal,
+    features,
+    async check() {
+      signal.throwIfAborted();
+      const current = await getShared(context, owner, tabId);
+      signal.throwIfAborted();
+      return current;
+    },
+  };
 }
 
 export async function visualScope(context, tabId, owner) {

@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { createTabFeatures } from '../../../src/core/controller/tab-features.js';
 import { createController } from '../../../src/core/controller/index.js';
 import { capabilityProfile } from '../../../src/protocol/capabilities.js';
 import { runAssistant } from '../../../src/core/providers.js';
@@ -238,6 +239,7 @@ test('keyboard, scroll, history and screenshot inputs accept their documented va
 
 test('visual frames stay with the requesting sidebar and are discarded after the tab leaves scope', async () => {
   let onSite = true;
+  const features = createTabFeatures(new AbortController().signal);
   let completeFrame;
   const frameReady = new Promise((resolve) => { completeFrame = resolve; });
   const badges = [];
@@ -250,7 +252,7 @@ test('visual frames stay with the requesting sidebar and are discarded after the
       open: async () => ({ frame: () => frameReady, close: async () => { closed++; } }),
     },
     controller: { visualScope: async () => ({
-      origin: 'https://site.test', documentId: 'doc', capture: (run) => run(),
+      origin: 'https://site.test', documentId: 'doc', features, capture: (run) => run(),
       check: async () => { if (!onSite) throw new Error('The recorded tab navigated.'); },
     }) },
     ui: {
