@@ -324,7 +324,15 @@ async function upload(api, { tabId, signal, check, start, setFiles, dialogOpenin
   const guard = inputGuard(signal, check);
   await guard();
   const hiddenPage = hiddenPageInput(api, tabId);
-  return withDebugger(api, { tabId, signal, kind: 'operation', cleanup: hiddenPage.restore }, async (session) => {
+  let intercepting = false;
+  let domEnabled = false;
+  // A surviving debugger lease keeps enabled domains and interception active after this lease closes.
+  const cleanup = (lease) => Promise.all([
+    domEnabled && quietly(() => lease.send('DOM.disable')),
+    intercepting && quietly(() => lease.send('Page.setInterceptFileChooserDialog', { enabled: false })),
+    hiddenPage.restore(lease),
+  ]);
+  return withDebugger(api, { tabId, signal, kind: 'operation', cleanup }, async (session) => {
     const guarded = async () => {
       session.check();
       await guard();
@@ -335,16 +343,19 @@ async function upload(api, { tabId, signal, check, start, setFiles, dialogOpenin
     try {
       await session.send('Page.enable');
       const frames = await chooserFrames(session, { embedded, origin });
+      intercepting = true;
       await session.send('Page.setInterceptFileChooserDialog', { enabled: true });
       const receipt = await movePointer(session, {
         resolvePoint, start, gesture: 'click', signal, dialogOpening, guard: guarded, press: {}, hiddenPage,
       });
       if (receipt.requiresDialog) return receipt;
-      return await fillClickedChooser(session, chooser, { frames, embedded, setFiles });
+      const enableDom = () => {
+        domEnabled = true;
+        return session.send('DOM.enable');
+      };
+      return await fillClickedChooser(session, chooser, { frames, embedded, setFiles, enableDom });
     } finally {
       chooser.close();
-      // Another lease may keep this debugger session attached, so give the page its native picker back.
-      await quietly(() => session.send('Page.setInterceptFileChooserDialog', { enabled: false }));
     }
   });
 }

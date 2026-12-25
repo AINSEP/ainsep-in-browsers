@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
+import { acquireDebugger } from '../../../src/chrome/debugger-lease.js';
 import { createInteractionDriver } from '../../../src/chrome/interactions.js';
 
 const tabId = 7;
@@ -55,7 +56,7 @@ function chooserFixture({ onRelease = () => {}, replies = {} } = {}) {
       ...options,
     });
   const sent = (method) => calls.filter(([name]) => name === method).map(([, params]) => params);
-  return { calls, listeners, sent, upload };
+  return { api, calls, listeners, sent, upload };
 }
 
 const chooser = (backendNodeId, frameId = 'main') => ({ backendNodeId, frameId, mode: 'selectSingle' });
@@ -206,19 +207,26 @@ test('a control that opens no chooser is reported once the click activation expi
   assert.deepEqual(sent('Page.setInterceptFileChooserDialog'), [{ enabled: true }, { enabled: false }]);
 });
 
-test('cancelling a chooser wait ends it without setting files', async () => {
+test('cancelling a chooser wait restores the picker and DOM while console tracking survives', async (t) => {
   const abort = new AbortController();
-  const { listeners, upload } = chooserFixture();
+  const { api, listeners, sent, upload } = chooserFixture();
+  api.scripting = { executeScript: async () => [{ result: true }] };
+  const log = await acquireDebugger(api, { tabId, kind: 'log' });
+  t.after(log.close);
   const uploading = upload({ signal: abort.signal, setFiles: () => assert.fail('no files are set after Stop') });
   await setImmediate();
   abort.abort(new Error('Stopped'));
   await assert.rejects(uploading, { message: 'Stopped' });
-  assert.equal(listeners.size, 0);
+  assert.equal(sent('DOM.disable').length, 1);
+  assert.deepEqual(sent('Page.setInterceptFileChooserDialog'), [{ enabled: true }, { enabled: false }]);
+  log.check();
+  assert.equal(listeners.size, 0, 'the chooser listener is removed');
+  assert.deepEqual(sent('Emulation.setFocusEmulationEnabled'), [{ enabled: true }, { enabled: false }]);
 });
 
-test('a dialog opened by the chooser click returns the queued receipt', async () => {
+test('a dialog returns the chooser receipt and restores the picker on the surviving lease', async (t) => {
   const opening = Promise.withResolvers();
-  const { upload } = chooserFixture({
+  const { api, sent, upload } = chooserFixture({
     replies: {
       'Input.dispatchMouseEvent': ({ type }) => {
         if (type !== 'mousePressed') return;
@@ -227,10 +235,28 @@ test('a dialog opened by the chooser click returns the queued receipt', async ()
       },
     },
   });
+  const watch = await acquireDebugger(api, { tabId, kind: 'watch' });
+  t.after(watch.close);
   const receipt = await upload({
     setFiles: () => assert.fail('a dialog stops the chooser upload'),
     dialogOpening: () => ({ result: opening.promise, close() {} }),
   });
   assert.equal(receipt.requiresDialog, true);
   assert.equal(receipt.dispatched, 'queued');
+  assert.deepEqual(sent('Page.setInterceptFileChooserDialog'), [{ enabled: true }, { enabled: false }]);
+  assert.deepEqual(sent('DOM.disable'), []);
+  watch.check();
+});
+
+test('failed DOM cleanup still restores chooser interception', async () => {
+  const { sent, upload } = chooserFixture({
+    onRelease: (emit) => emit(chooser(4)),
+    replies: {
+      'DOM.disable': () => {
+        throw new Error('DOM unavailable');
+      },
+    },
+  });
+  assert.deepEqual(await upload(), filled);
+  assert.deepEqual(sent('Page.setInterceptFileChooserDialog'), [{ enabled: true }, { enabled: false }]);
 });

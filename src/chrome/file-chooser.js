@@ -108,13 +108,12 @@ async function fillFirstChooser(session, chooser, { frames, embedded, setFiles }
 }
 
 /** Sets files on the input behind the first chooser that a click opened in one of the target frames. */
-export async function fillClickedChooser(session, chooser, target) {
+export async function fillClickedChooser(session, chooser, { enableDom, ...target }) {
   const timer = setTimeout(chooser.end, activationMs);
   try {
-    await session.send('DOM.enable');
+    await enableDom();
     return await fillFirstChooser(session, chooser, target);
   } finally {
     clearTimeout(timer);
-    await quietly(() => session.send('DOM.disable'));
   }
 }
