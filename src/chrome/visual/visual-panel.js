@@ -1,3 +1,5 @@
+import { setPanelRaw, setPanelText } from '../../core/panel/panel-copy.js';
+import { localizedNotice } from '../../core/panel/panel-status-copy.js';
 import { maxClipDuration } from './visual-recording.js';
 import { createGifEncoder } from './gif.js';
 import { clipCaption, drawVisualOverlays } from './visual-overlays.js';
@@ -66,8 +68,8 @@ function renderRecording(view, { startButton, stopButton, followNavigation, poin
   stopButton.hidden = !current;
   stopButton.disabled = Boolean(current?.abort.signal.aborted);
   discard.disabled = Boolean(current);
-  if (!current && !clip.url && ['Share a tab to record a local clip.', 'Record a masked clip of the shared tab.'].includes(status.textContent)) {
-    setStatus(shared ? 'Record a masked clip of the shared tab.' : 'Share a tab to record a local clip.');
+  if (!current && !clip.url && !('error' in status.dataset) && (!status.dataset.copy || ['shareATabToRecordA', 'visualReady'].includes(status.dataset.copy))) {
+    setStatus(shared ? 'visualReady' : 'shareATabToRecordA');
   }
 }
 
@@ -87,12 +89,12 @@ function startEncoders(media, image, stop) {
       media.chunks.push(data);
       media.bytes += data.size;
     } else if (data.size) {
-      media.outcome = 'Clip reached its size limit.';
+      media.outcome = 'visualSizeLimit';
       stop();
     }
   };
   media.recorder.onerror = () => {
-    media.outcome = 'Chrome stopped the video encoder.';
+    media.outcome = 'visualEncoderStopped';
     finished.resolve();
     stop();
   };
@@ -150,7 +152,8 @@ async function recordClip(tabId, { run, media }, { send, setStatus, stop, showCl
     run.id = id;
     const signal = run.abort.signal;
     signal.throwIfAborted();
-    setStatus(`Recording ${origin} locally · up to 2 minutes`, true);
+    // Recording duration is stored in milliseconds, and the display uses minutes.
+    setStatus('visualRecordingLocal', { recording: true, values: { origin, count: maxClipDuration / 60_000 } });
     const timeStarted = performance.now();
     while (!signal.aborted && performance.now() - timeStarted < maxClipDuration && media.bytes < maxClipBytes) {
       const next = await send('visual-frame', { recordingId: id }, signal);
@@ -164,7 +167,10 @@ async function recordClip(tabId, { run, media }, { send, setStatus, stop, showCl
       await wait(captureInterval);
     }
   } catch (error) {
-    if (!run.abort.signal.aborted) media.outcome = error.message || 'Recording ended.';
+    if (!run.abort.signal.aborted) {
+      media.outcome = 'visualEnded';
+      media.error = error.message;
+    }
   } finally {
     if (run.id) await send('visual-stop', { recordingId: run.id }).catch(() => {});
     stopEncoder(media);
@@ -173,8 +179,15 @@ async function recordClip(tabId, { run, media }, { send, setStatus, stop, showCl
   }
 }
 
-function setRecordingStatus(status, message, recording = false) {
-  status.textContent = message;
+function setRecordingStatus(status, key, { recording = false, values, error } = {}) {
+  if (error) {
+    setPanelRaw(status, localizedNotice(error));
+    status.dataset.error = '';
+  }
+  else {
+    setPanelText(status, key, values);
+    delete status.dataset.error;
+  }
   status.dataset.recording = String(recording);
 }
 
@@ -184,7 +197,7 @@ export function bindVisualPanel({ document, send, readView }) {
   const clip = {};
   const state = { current: undefined };
   const { clearClip, showClip } = bindClipPreview(controls, clip);
-  const setStatus = (message, recording) => setRecordingStatus(status, message, recording);
+  const setStatus = (key, options) => setRecordingStatus(status, key, options);
   const render = (view) => renderRecording(view, controls, { current: state.current, clip, setStatus });
 
   function stop() {
@@ -192,13 +205,13 @@ export function bindVisualPanel({ document, send, readView }) {
     if (!current || current.abort.signal.aborted) return;
     current.abort.abort();
     if (current.id) void send('visual-stop', { recordingId: current.id }).catch(() => {});
-    setStatus('Finishing clip…');
+    setStatus('visualFinishing');
     render(readView());
   }
 
-  function finishRecording({ chunks, outcome }) {
+  function finishRecording({ chunks, outcome, error }) {
     state.current = undefined;
-    setStatus(chunks.length ? outcome : (outcome === 'Clip ready to download.' ? 'No frames were captured.' : outcome));
+    setStatus(chunks.length || outcome !== 'visualReadyToDownload' ? outcome : 'visualNoFrames', { error });
     render(readView());
   }
 
@@ -207,7 +220,7 @@ export function bindVisualPanel({ document, send, readView }) {
     const tabId = readView()?.active?.id;
     if (!tabId || state.current || readView().visualActive) return;
     if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported('video/webm')) {
-      setStatus('WebM recording is unavailable in this browser.');
+      setStatus('visualWebmUnavailable');
       return;
     }
     const run = {
@@ -216,9 +229,9 @@ export function bindVisualPanel({ document, send, readView }) {
     };
     state.current = run;
     render(readView());
-    setStatus('Starting recording…', true);
-    const media = { canvas: document.createElement('canvas'), chunks: [], bytes: 0, gifSampleAt: -Infinity,
-      outcome: 'Clip ready to download.' };
+    setStatus('visualStarting', { recording: true });
+    const media = { error: undefined, canvas: document.createElement('canvas'), chunks: [], bytes: 0, gifSampleAt: -Infinity,
+      outcome: 'visualReadyToDownload' };
     return recordClip(tabId, { run, media }, { send, setStatus, stop, showClip, finishRecording });
   }
 
@@ -226,7 +239,7 @@ export function bindVisualPanel({ document, send, readView }) {
   stopButton.onclick = stop;
   discard.onclick = () => {
     clearClip();
-    setStatus('Clip discarded.');
+    setStatus('visualDiscarded');
     render(readView());
   };
 

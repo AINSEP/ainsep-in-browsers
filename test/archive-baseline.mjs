@@ -165,6 +165,15 @@ const sharedAdditions = [
   'core/alerts.js',
   'core/controller/finish-task.js',
   'webext/notifications.js',
+  'core/locales/en.json',
+  'core/sidebar-language.js',
+  'core/sidebar-settings.js',
+  'core/sidebar-check-copy.js',
+  'core/panel/icons.svg',
+  'core/panel/panel-copy.js',
+  'core/panel/panel-icons.js',
+  'core/panel/panel-preferences.js',
+  'core/panel/panel-status-copy.js',
 ];
 
 const chromeChanges = {

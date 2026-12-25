@@ -1,5 +1,6 @@
 const mainTabs = ['agents', 'chat'];
-const panes = [...mainTabs, 'activity', 'credentials', 'settings'];
+const tabViews = [...mainTabs, 'activity', 'settings'];
+const panes = [...tabViews, 'credentials'];
 const defaultTab = mainTabs[0];
 
 function bindPopup($, document, id) {
@@ -28,24 +29,31 @@ function bindPopup($, document, id) {
   return () => toggle(false);
 }
 
+function tabTarget(tabs, index, key, rtl) {
+  if (key === 'Home') return tabs[0];
+  if (key === 'End') return tabs.at(-1);
+  const forward = (key === 'ArrowRight') !== rtl;
+  // Wrap around both ends while keeping the roving tab order in document order.
+  return tabs[(index + (forward ? 1 : tabs.length - 1)) % tabs.length];
+}
+
 function bindMainTabs($, select) {
-  const tabs = mainTabs.map((view) => ({ view, button: $(`${view}-tab`) }));
+  const tabs = tabViews.map((view) => ({ view, button: $(view === 'settings' ? 'settings-nav-tab' : `${view}-tab`) }));
   const tabKeys = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
-  for (const { button, view } of tabs) {
-    button.addEventListener('click', () => select(view));
+  for (const [index, { button, view }] of tabs.entries()) {
+    button.addEventListener('click', () => select(view, false, true));
     button.addEventListener('keydown', (event) => {
       if (!tabKeys.has(event.key)) return;
       event.preventDefault();
-      const target =
-        event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs.at(-1) : tabs.find((tab) => tab.view !== view);
+      const target = tabTarget(tabs, index, event.key, button.ownerDocument.dir === 'rtl');
       select(target.view);
       target.button.focus();
     });
   }
-  return (view, selected) => {
+  return (view) => {
     for (const { button, view: name } of tabs) {
       button.setAttribute('aria-selected', String(name === view));
-      button.tabIndex = name === (mainTabs.includes(view) ? view : selected) ? 0 : -1;
+      button.tabIndex = name === view ? 0 : -1;
     }
   };
 }
@@ -58,10 +66,6 @@ function bindDestinations($, show, back) {
   }
   $('companion-status').addEventListener('click', () => showSettings('agent-settings', 'companion-heading'));
   $('back-main').addEventListener('click', back);
-  $('activity-tab').addEventListener('click', () => {
-    if ($('pane-activity').hidden) show('activity');
-    else back();
-  });
   $('settings-tab').addEventListener('click', () => show('settings'));
   $('workflows-tab').addEventListener('click', () => showSettings('workflow-settings', 'workflows-heading'));
 }
@@ -80,7 +84,7 @@ function bindChatDestinations($, document, { show, clearChat }) {
 }
 
 function paneFocus(view, chatEnabled) {
-  if (view === 'chat') return chatEnabled ? 'prompt' : 'chat-tab';
+  if (view === 'chat' && chatEnabled) return 'prompt';
   return `${view}-heading`;
 }
 
@@ -109,14 +113,16 @@ export function bindPanelNavigation($, document, { storage, chatEnabled, clearCh
     navigated = true;
     for (const dismiss of close) dismiss();
     for (const pane of panes) $(`pane-${pane}`).hidden = pane !== view;
-    syncMainTabs(view, selected);
-    $('activity-tab').setAttribute('aria-pressed', String(view === 'activity'));
+    syncMainTabs(view === 'credentials' ? 'settings' : view);
     if (focus) $(paneFocus(view, chatEnabled)).focus();
   }
-  const syncMainTabs = bindMainTabs($, (view) => {
-    selected = view;
-    show(view, false);
-    void storeTab(storage, view);
+  const syncMainTabs = bindMainTabs($, (view, focus = false, clicked = false) => {
+    if (mainTabs.includes(view)) {
+      selected = view;
+      void storeTab(storage, view);
+    }
+    const destination = clicked && view === 'activity' && !$('pane-activity').hidden ? selected : view;
+    show(destination, focus || destination !== view);
   });
   bindDestinations($, show, () => show(selected));
   if (chatEnabled) close.push(...bindChatDestinations($, document, { show, clearChat }));

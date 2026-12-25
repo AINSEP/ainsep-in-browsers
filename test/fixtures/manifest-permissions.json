@@ -7,6 +7,7 @@
       "debugger",
       "downloads",
       "nativeMessaging",
+      "notifications",
       "offscreen",
       "scripting",
       "sidePanel",
@@ -16,7 +17,7 @@
       "webNavigation",
       "webRequest"
     ],
-    "optional_permissions": ["notifications"],
+    "optional_permissions": [],
     "host_permissions": ["<all_urls>"],
     "optional_host_permissions": [],
     "content_scripts": null,
@@ -30,6 +31,7 @@
       "clipboardWrite",
       "downloads",
       "nativeMessaging",
+      "notifications",
       "scripting",
       "storage",
       "tabGroups",
@@ -39,7 +41,7 @@
       "webRequestBlocking",
       "webRequestFilterResponse"
     ],
-    "optional_permissions": ["notifications"],
+    "optional_permissions": [],
     "host_permissions": ["<all_urls>"],
     "optional_host_permissions": [],
     "content_scripts": null,

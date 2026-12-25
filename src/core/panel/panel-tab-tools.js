@@ -1,3 +1,4 @@
+import { setPanelText, t } from './panel-copy.js';
 import { maxAttachmentBytes } from '../../protocol/limits.js';
 
 function bindAttachments({ $, window, send, readView, notice }) {
@@ -8,15 +9,16 @@ function bindAttachments({ $, window, send, readView, notice }) {
     $('files').value = '';
     if (!active || !files.length) return;
     try {
+      // A MiB is 1,024 KiB of 1,024 bytes each.
       if (files.reduce((total, file) => total + file.size, 0) > maxAttachmentBytes) {
-        throw new Error('Choose files totaling no more than 6 MiB.');
+        throw new Error(t('attachmentLimit', { limit: maxAttachmentBytes / (1024 * 1024) }));
       }
       const selected = await Promise.all(
         files.map(async (file) => {
           const data = await new Promise((resolve, reject) => {
             const reader = new window.FileReader();
             reader.onload = () => resolve(String(reader.result).split(',')[1]);
-            reader.onerror = () => reject(reader.error);
+            reader.onerror = () => reject(new Error('attachmentReadFailed'));
             reader.readAsDataURL(file);
           });
           return { name: file.name, mimeType: file.type, data };
@@ -61,15 +63,15 @@ function bindInspect({ $, document, send, readView, saveSnapshot, notice }) {
       $('elements').replaceChildren(
         ...rows.map(({ role, label, disabled, manual }) => {
           const item = document.createElement('li');
-          item.textContent = `${role} · ${label}${disabled ? ' (disabled)' : ''}${manual ? ' (manual)' : ''}`;
+          const row = t('outlineRow', { role, label });
+          const available = disabled ? t('outlineDisabled', { control: row }) : row;
+          item.textContent = manual ? t('outlineManual', { control: available }) : available;
           return item;
         }),
       );
       if (!rows.length || skippedFrames) {
         const item = document.createElement('li');
-        item.textContent = rows.length
-          ? `${skippedFrames} frame(s) outside this snapshot.`
-          : 'No controls found in this snapshot.';
+        item.textContent = rows.length ? t('outlineSkippedFrames', { count: skippedFrames }) : t('outlineEmpty');
         $('elements').append(item);
       }
       saveSnapshot(active);
@@ -91,7 +93,8 @@ export function bindTabTools(controls) {
 function approvalPreview(preview, points, document) {
   const image = document.createElement('img');
   image.className = 'capture';
-  image.alt = 'Masked screenshot awaiting approval';
+  image.dataset.copyAlt = 'approvalScreenshot';
+  image.alt = t('approvalScreenshot');
   image.src = preview;
   const layer = document.createElement('div');
   layer.className = 'capture-layer';
@@ -118,12 +121,13 @@ export function bindScreenshot({ document, send, notice, readView }) {
       const { image } = await send('call', { name: 'browser_screenshot', args: { tabId } });
       const preview = document.createElement('img');
       preview.className = 'capture';
-      preview.alt = 'Approved masked screenshot';
+      preview.dataset.copyAlt = 'approvedScreenshot';
+      preview.alt = t('approvedScreenshot');
       preview.src = `data:${image.mimeType};base64,${image.data}`;
       const link = document.createElement('a');
       link.href = preview.src;
       link.download = 'ainsep-screenshot.jpg';
-      link.textContent = 'Download screenshot';
+      setPanelText(link, 'downloadScreenshot');
       document.getElementById('screenshot-result').replaceChildren(preview, link);
     } catch (error) {
       notice(error);
@@ -133,6 +137,7 @@ export function bindScreenshot({ document, send, notice, readView }) {
   return {
     render: (own) => {
       capture.disabled = !own;
+      capture.hidden = !own;
     },
     approvalPreview: (preview, points) => approvalPreview(preview, points, document),
   };

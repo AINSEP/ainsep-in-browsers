@@ -1,3 +1,5 @@
+import { setPanelText, t } from './panel-copy.js';
+
 function listItem(document, text) {
   const item = document.createElement('li');
   item.textContent = text;
@@ -14,14 +16,17 @@ function createCard(template, id, stop) {
     tabs: card.querySelector('.agent-tabs'),
     empty: card.querySelector('.agent-no-tabs'),
     steps: card.querySelector('.agent-steps'),
+    status: card.querySelector('.agent-status'),
   };
 }
 
 function updateCard(document, card, agent) {
   card.name.textContent = agent.label;
-  card.stop.setAttribute('aria-label', `Stop ${agent.label}`);
+  card.stop.setAttribute('aria-label', t('stopAgent', { agent: agent.label }));
+  setPanelText(card.status, agent.acting ? 'agentWorking' : 'agentIdle');
+  card.status.dataset.working = String(agent.acting);
   card.empty.hidden = Boolean(agent.tabs.length);
-  const shared = agent.tabs.map(({ origin, tabId }) => `${origin} · Tab ${tabId}`);
+  const shared = agent.tabs.map(({ origin, tabId }) => t('agentTab', { origin, tab: tabId }));
   if (shared.join('\n') !== card.shared) {
     card.tabs.replaceChildren(...shared.map((line) => listItem(document, line)));
     card.shared = shared.join('\n');
@@ -50,7 +55,10 @@ export function bindAgentFeed($, document, stop) {
       updateCard(document, cards.get(agent.id), agent);
     }
     $('agents-empty').hidden = Boolean(agents.length);
-    $('agents-active').hidden = !agents.some(({ acting }) => acting);
+    const working = agents.filter(({ acting }) => acting).length;
+    $('agents-active').hidden = !working;
+    $('agents-working').hidden = !working;
+    setPanelText($('agents-working'), 'workingAgents', { count: working });
   };
 }
 

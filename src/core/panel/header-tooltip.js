@@ -23,17 +23,18 @@ export function bindHeaderTooltip(window) {
     tooltip.style.top = `calc(${bottom}px + var(--ainsep-space-1))`;
   }
 
-  function show(button) {
+  function show(button, keyboard) {
     active = button;
     refresh();
     tooltip.dataset.visible = 'true';
+    tooltip.dataset.keyboard = String(keyboard);
   }
 
-  for (const button of document.querySelectorAll('.app-header .icon-button')) {
-    button.addEventListener('pointerenter', () => show(button));
+  for (const button of document.querySelectorAll('[data-tooltip]')) {
+    button.addEventListener('pointerenter', () => show(button, false));
     button.addEventListener('pointerleave', () => hide(button));
     button.addEventListener('focus', () => {
-      if (button.matches(':focus-visible')) show(button);
+      if (button.matches(':focus-visible')) show(button, true);
     });
     button.addEventListener('blur', () => hide(button));
     button.addEventListener('click', () => hide(button));

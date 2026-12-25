@@ -1,3 +1,4 @@
+import { checkMessage } from './sidebar-check-copy.js';
 import { bindShortcuts } from './shortcuts.js';
 import { webUrl } from './urls.js';
 
@@ -377,7 +378,7 @@ async function runCheck({ browser, documentAt, store, onChange, notify }, id, op
   running.set(id, abort);
   onChange();
   let tab;
-  let status;
+  let matched;
   try {
     assertCheckCanStart(running, scheduled);
     if (!await browser.hasAccess(url)) throw new Error('The site permission was revoked.');
@@ -389,8 +390,8 @@ async function runCheck({ browser, documentAt, store, onChange, notify }, id, op
     if (!await browser.hasAccess(page.url)) throw new Error('The site permission was revoked.');
     const result = await browser.runInPage(tab.id, page.documentId, { kind: 'check', origin: url.origin, phrase: item.phrase });
     currentSignal.throwIfAborted();
-    status = result.matched ? 'Phrase found.' : 'Phrase not found in the first 80,000 page characters.';
-    await storeOutcome(id, status);
+    matched = result.matched;
+    await storeOutcome(id, matched ? 'Phrase found.' : 'Phrase not found in the first 80,000 page characters.');
   } catch (error) {
     await storeOutcome(id, `Check stopped. ${error.message}`);
     return;
@@ -399,7 +400,7 @@ async function runCheck({ browser, documentAt, store, onChange, notify }, id, op
     running.delete(id);
     onChange();
   }
-  if (scheduled) await notify(item.name, status);
+  if (scheduled) await notify(item.name, checkMessage(matched));
 }
 
 function combineCheckSignals(abort, caller) {
@@ -455,7 +456,7 @@ function createSchedules({ alarms, store, check, notify, cancelRecording }) {
       const scheduled = items.find((entry) => entry.id === id);
       if (!scheduled?.minutes) return;
       scheduled.due = true;
-      return () => notify(scheduled.name, 'Scheduled workflow is ready to run.');
+      return () => notify(scheduled.name, { key: 'scheduledWorkflowReady' });
     });
   }
 

@@ -1,8 +1,8 @@
 const steps = {
-  login: 'Sign in, then click Continue in the sidebar.',
-  verification: 'Complete the verification, then click Continue in the sidebar.',
+  login: 'alertLoginStep',
+  verification: 'alertVerificationStep',
 };
-const otherStep = 'Complete the step, then click Continue in the sidebar.';
+const otherStep = 'alertOtherStep';
 
 // A browser keeps an alert longer than a background script, so its ID holds the tab that a click opens.
 const alertId = (kind, target) => `ainsep.${kind}.${target}`;
@@ -21,8 +21,10 @@ async function show(notifications, { id, title, message }) {
 export async function alertHandoff({ notifications }, { handoff, handoffWait }) {
   const { tabId, origin, label, reason, instructions } = handoff;
   const id = alertId('handoff', tabId);
-  const message = `${instructions ?? steps[reason] ?? otherStep}\n${origin}`;
-  if (await show(notifications, { id, title: `${label} needs you`, message })) {
+  const suffix = `\n${origin}`;
+  const message = instructions == null ? { key: steps[reason] ?? otherStep, suffix } : instructions + suffix;
+  const title = { key: 'alertHandoffTitle', values: { agent: label } };
+  if (await show(notifications, { id, title, message })) {
     await clearHandoffAlert({ notifications }, { tabId, handoffWait });
   }
 }
@@ -35,7 +37,8 @@ export async function clearHandoffAlert({ notifications }, { tabId, handoffWait 
 
 /** Tells the user that a task is done. A later alert for the same tab, or from the same session, replaces it. */
 export function alertDone({ notifications }, { owner, label, tabId, message }) {
-  return show(notifications, { id: alertId('done', tabId ?? owner), title: `${label} is done`, message });
+  const title = { key: 'alertDoneTitle', values: { agent: label } };
+  return show(notifications, { id: alertId('done', tabId ?? owner), title, message });
 }
 
 /** Opens the tab that an alert is about and removes the alert. */

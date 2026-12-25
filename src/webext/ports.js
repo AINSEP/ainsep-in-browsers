@@ -3,23 +3,36 @@ import { createChannels } from './channels.js';
 import { createEvents } from './events.js';
 import { createNotifications } from './notifications.js';
 
-function storageArea(getArea) {
+function storageArea(getArea, watch) {
   return {
     get: (key) => getArea().get(key),
     set: (items) => getArea().set(items),
+    ...(watch && { watch }),
   };
+}
+
+function watchLocalStorage(api, listen) {
+  const changed = (changes, area) => {
+    if (area === 'local') listen(changes);
+  };
+  api.storage.onChanged.addListener(changed);
+  return () => api.storage.onChanged.removeListener(changed);
 }
 
 /** @param {import('./channels.js').ChannelOptions & Parameters<typeof createWebExtensionBrowser>[1]} [options] */
 export function createWebExtensionPorts(api, options = {}) {
   const { nativeChannel, panelChannel, onPanelConnect } = createChannels(api.runtime, options);
+  const local = storageArea(
+    () => api.storage.local,
+    (listen) => watchLocalStorage(api, listen),
+  );
   return {
     browser: createWebExtensionBrowser(api, options),
     nativeChannel,
     panelChannel,
     events: createEvents(api, onPanelConnect),
     storage: {
-      local: storageArea(() => api.storage.local),
+      local,
       session: storageArea(() => api.storage.session),
     },
     alarms: {
@@ -30,7 +43,7 @@ export function createWebExtensionPorts(api, options = {}) {
     permissions: {
       request: (request) => api.permissions.request(request),
     },
-    notifications: createNotifications(api),
+    notifications: createNotifications(api, local),
     ui: {
       currentWindow: () => api.windows.getCurrent(),
       setBadge: (tabId, text) => api.action.setBadgeText({ tabId, text }),

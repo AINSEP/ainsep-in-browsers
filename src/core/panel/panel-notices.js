@@ -1,51 +1,68 @@
-const units = { tasks: 'sidebar task', agents: 'agent', workflows: 'workflow', recordings: 'recording' };
+import { formatList, t } from './panel-copy.js';
+import { localizedNotice } from './panel-status-copy.js';
+
+const units = { tasks: 'stopTasks', agents: 'stopAgents', workflows: 'stopWorkflows', recordings: 'stopRecordings' };
 // Give the owner time to read the summary without leaving it over the conversation.
 const summaryDisplayMs = 4000;
 
 function stopSummary(counts) {
-  const stopped = Object.entries(units).flatMap(([kind, label]) => {
+  const stopped = Object.entries(units).flatMap(([kind, key]) => {
     const count = counts[kind];
-    return count ? [`${count} ${label}${count === 1 ? '' : 's'}`] : [];
+    return count ? [t(key, { count })] : [];
   });
-  const last = stopped.pop();
-  if (!last) return 'Nothing was running.';
-  return `Stopped ${stopped.length ? stopped.join(', ') + ' and ' : ''}${last}.`;
+  return stopped.length ? t('stopSummary', { items: formatList(stopped) }) : t('stopNothing');
 }
 
 function bindStopNotice($, { setTimer, clearTimer }) {
   const toast = $('stop-toast');
   let timer;
+  let lastCounts;
   function hide() {
     clearTimer(timer);
     toast.hidden = true;
   }
+  function refresh() {
+    if (lastCounts) $('stop-message').textContent = stopSummary(lastCounts);
+  }
   $('dismiss-stop').addEventListener('click', hide);
-  return (counts) => {
-    clearTimer(timer);
-    $('stop-message').textContent = stopSummary(counts);
-    toast.hidden = false;
-    timer = setTimer(hide, summaryDisplayMs);
+  return {
+    refresh,
+    show(counts) {
+      clearTimer(timer);
+      lastCounts = counts;
+      refresh();
+      toast.hidden = false;
+      timer = setTimer(hide, summaryDisplayMs);
+    },
   };
 }
 
 export function bindNotices($, timers) {
   const notice = $('notice');
   const browserStatus = $('browser-status-error');
+  const stop = bindStopNotice($, timers);
   let lastStatus;
+  let message = '';
   $('dismiss-notice').addEventListener('click', () => (notice.hidden = true));
   $('dismiss-browser-status').addEventListener('click', () => (browserStatus.hidden = true));
+  function refresh() {
+    $('notice-message').textContent = localizedNotice(message);
+    stop.refresh();
+  }
   /** @param {string | Error} error */
   function show(error) {
-    $('notice-message').textContent = error instanceof Error ? error.message : error;
+    message = error;
+    refresh();
     notice.hidden = !error;
   }
   return {
     show,
-    stopped: bindStopNotice($, timers),
+    refresh,
+    stopped: stop.show,
     companionError(status) {
       if (lastStatus === status) return;
       lastStatus = status;
-      if (status === 'Companion version mismatch') show('Companion version mismatch. Reinstall it from Settings.');
+      if (status === 'Companion version mismatch') show('reinstallCompanion');
     },
   };
 }
