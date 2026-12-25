@@ -119,7 +119,8 @@ async function scrolledOption({ run, find, seen }) {
 }
 
 // The list may have been open before the action. Its options then look like a part of the page.
-async function openOption({ run, find }) {
+async function openOption({ run, find, seen }) {
+  if (seen.size) return undefined;
   return find(await run('read', { patience: 0, anywhere: true }));
 }
 
@@ -142,13 +143,18 @@ async function pickDate(run, date) {
   const names = monthNames(view.lang);
   const verification = { names, hint: view.hint };
   if (view.segments.length) return setSegments(run, view.segments, date);
-  const shown = view.calendars.length ? view : await run('read', { patience: 0, anywhere: true });
+  const shown = await openCalendar(run, view);
   const problem = shown.calendars.length ? await chooseDay(run, shown, { date, names }) : 'No calendar opened.';
   if (!problem) return dateReceipt(await run('check', { patience: openMs }), date, verification);
   const typed = view.writable && (await run('type', { text: fieldDate(date, view) })).typed;
   if (!typed) return refused(problem);
   const receipt = dateReceipt(await run('check', { patience: drawMs }), date, verification);
   return receipt.result.verified ? receipt : refused(`${problem} The field did not accept the typed date.`);
+}
+
+function openCalendar(run, view) {
+  if (view.calendars.length || view.options.length) return view;
+  return run('read', { patience: 0, anywhere: true });
 }
 
 function dateReceipt({ text, around, chosen, open }, date, verification) {

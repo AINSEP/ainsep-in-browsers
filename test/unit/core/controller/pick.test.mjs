@@ -296,3 +296,24 @@ test('a date field that displays transposed month and day gives an unverified re
     assert.equal((await select({ date: '2026-08-12' })).verified, false, text);
   }
 });
+
+test('a missing option in the opened list does not fall back to another list', async (t) => {
+  const { select, taken } = await pickerFixture(t, {
+    reads: [options('North')],
+    read: ({ anywhere }) => (anywhere ? options('South') : options('North')),
+  });
+  const receipt = await select({ label: 'South' });
+  assert.equal(receipt.verified, false);
+  assert.deepEqual(receipt.options, ['North']);
+  assert.equal(taken('press').length, 0);
+  assert.ok(taken('read').every(({ anywhere }) => !anywhere));
+});
+
+test('a date picker with a related list does not look for a calendar elsewhere', async (t) => {
+  const { select, taken } = await pickerFixture(t, {
+    reads: [options('North')],
+    read: ({ anywhere }) => (anywhere ? august : options('North')),
+  });
+  assert.equal((await select({ date: '2026-08-12' })).verified, false);
+  assert.equal(taken('press').length, 0);
+});

@@ -3082,16 +3082,23 @@ export function operateOnDocument(operation) {
 
   // Reads the open popup. With a patience it first waits for a view that differs from the last one.
   async function readPicker(state) {
-    // Plain list items stay out, because any page has many of them.
-    if (operation.anywhere) state.known = new Set([...state.known].filter((item) => item.matches(`li:not(${pickerOptions})`)));
     const end = performance.now() + operation.patience;
     let view = pickerView(state);
+    if (operation.anywhere && canReadOpenPicker(state, view)) {
+      // Plain list items stay out, because any page has many of them.
+      state.known = new Set([...state.known].filter((item) => item.matches(`li:not(${pickerOptions})`)));
+      view = pickerView(state);
+    }
     while (JSON.stringify(view) === state.last && performance.now() < end) {
       await pickerPause(pickerPollMs);
       view = pickerView(state);
     }
     state.last = JSON.stringify(view);
     return view;
+  }
+
+  function canReadOpenPicker({ el }, { options, calendars }) {
+    return !options.length && !calendars.length && pickerRoots(el).length === 1;
   }
 
   function pressPicked(state) {
