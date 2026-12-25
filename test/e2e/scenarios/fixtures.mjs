@@ -772,6 +772,14 @@ const pages = new Map([
   ['/mouse-buttons', mouseButtons],
   ['/dismiss', dismissFixture],
   [
+    '/large-private',
+    `<title>Large private fixture</title><style>body { margin: 0 } input, p { margin: 8px }</style>
+    <input type="password" value="fixture value"><p>4111 1111 <b>1111 1111</b></p>
+    <script>
+      for (let i = 0; i < 30_000; i++) document.body.append(Object.assign(document.createElement('p'), { textContent: 'Row ' + i }));
+    </script>`,
+  ],
+  [
     '/dismiss-stalled',
     `<title>Slow embedded frame</title><script>
     addEventListener('message', ({ data, source }) => {

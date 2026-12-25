@@ -7,6 +7,8 @@ export function operateOnDocument(operation) {
   }
 
   const textPattern = /\b(?:\d[ -]?){13,19}\b|\b(?:sk-[a-z0-9_-]{12,}|Bearer\s+[a-z0-9_.-]{12,})\b/gi;
+  // The same values read across element edges, where boxes can join with no space and so leave no word boundary.
+  const splitPattern = /(?:\d[ -]?){13,}|(?:sk-[a-z0-9_-]{12,}|Bearer ?[a-z0-9_.-]{12,})/gi;
   // Require a token boundary for card autocomplete names so ordinary acc-* identifiers stay public.
   const fieldPattern = /(?:password|passcode|one.time.code|verification.code|security.code|card.number|(?:^|[^a-z0-9])cc-\w|cvv|cvc|credit.card|api.key|access.token|private.key|seed.phrase|routing.number|secret|(?:^|[\s_-])(?:otp|ssn)(?:$|[\s_-]))/i;
   // PIN also names ordinary actions such as pinning a tab. Treat it as a credential on value controls.
@@ -109,8 +111,10 @@ export function operateOnDocument(operation) {
       if (!pageNode(node)) continue;
       const shadow = elementShadow(node);
       const closed = shadow?.mode === 'closed';
-      yield { node, privateScope: level.privateScope, closed };
-      if (closed && !includeClosed) continue;
+      const item = { node, privateScope: level.privateScope, closed, skipChildren: closed && !includeClosed };
+      yield item;
+      // A consumer can also set skipChildren to leave a subtree out after it has seen the element.
+      if (item.skipChildren) continue;
       const children = composedChildren(node, shadow);
       if (children?.length) stack.push({ nodes: children.values(), privateScope: level.privateScope || closed });
     }
@@ -224,10 +228,34 @@ export function operateOnDocument(operation) {
   }
 
   // Detect secret-bearing controls so agent reads and actions route them to manual handling.
-  function sensitive(el) {
-    return basicSensitive(el) || [...labelReferences(el), ...Array.from(el.labels ?? [])]
+  function sensitive(el, labelsOf = ownLabels) {
+    return basicSensitive(el) || [...labelReferences(el), ...labelsOf(el)]
       // Follow the composed label without calling the sensitive-content filter from inside itself.
       .some((reference) => sensitiveName(el, labelDetails(reference, { allowHidden: true, closed: true }).text));
+  }
+
+  function ownLabels(el) {
+    return Array.from(el.labels ?? []);
+  }
+
+  // Each element's labels list searches its whole tree again, so a scan of every element reads each tree's labels once.
+  function labelIndex() {
+    const trees = new Map();
+    return (el) => {
+      if (!('labels' in el)) return []; // Testing for the property does not run the search.
+      const root = el.getRootNode();
+      if (!trees.has(root)) trees.set(root, labelsByControl(root));
+      return trees.get(root).get(el) ?? [];
+    };
+  }
+
+  function labelsByControl(root) {
+    const labels = new Map();
+    for (const label of root.querySelectorAll('label')) {
+      if (!labels.has(label.control)) labels.set(label.control, []);
+      labels.get(label.control).push(label);
+    }
+    return labels;
   }
 
   function role(el) {
@@ -1870,9 +1898,12 @@ export function operateOnDocument(operation) {
   }
 
   function overlayKind(el) {
-    if (el.matches(consentMarker)) return 'cookies';
-    const words = normalizedPhrase(recordContent(el).text);
-    return operation.phrases.cookie.some((word) => words.includes(word)) ? 'cookies' : 'overlay';
+    return el.matches(consentMarker) || mentions(el, operation.phrases.cookie) ? 'cookies' : 'overlay';
+  }
+
+  function mentions(el, words) {
+    const text = normalizedPhrase(recordContent(el).text);
+    return words.some((word) => text.includes(word));
   }
 
   function overlayWithin(el, target) {
@@ -1940,13 +1971,19 @@ export function operateOnDocument(operation) {
   function dismissControlState(node, { overlay, phrases }) {
     const caption = label(node, labelPreviewChars, true);
     const normalized = normalizedPhrase(caption);
-    const type = Object.keys(phrases).find((kind) =>
-      !['cookie', 'requiredCategory'].includes(kind) && phrases[kind].includes(normalized));
+    const kind = Object.keys(phrases).find((name) =>
+      !['cookie', 'cookieWord', 'requiredCategory'].includes(name) && phrases[name].includes(normalized));
+    const type = kind === 'bareRefusal' ? bareRefusalType(overlay, phrases) : kind;
     const target = consentClickTarget(node, overlay);
     return {
       node, target, type, caption, checked: controlChecked(node), usable: Boolean(target), locked: disabled(node),
       necessary: phrases.requiredCategory.includes(normalized),
     };
+  }
+
+  // Elsewhere "Reject" may answer a timesheet or a data request, so it stays an unrecognised button.
+  function bareRefusalType(overlay, { cookieWord }) {
+    if (mentions(overlay, cookieWord)) return 'decline';
   }
 
   function consentClickTarget(node, overlay) {
@@ -2353,6 +2390,14 @@ export function operateOnDocument(operation) {
   }
 
   const maskSelector = 'input, textarea, select, [contenteditable], iframe, frame, fencedframe, object, embed, portal, canvas, video';
+  // Each node costs a few microseconds to check, so this many keeps the scan within about a second.
+  const maskNodeBudget = 200_000;
+  // More separate boxes than this cannot be painted and checked reliably.
+  const maskRectBudget = 128;
+  // A full-page capture keeps and compares every box, so this bounds what it holds between its two scans.
+  const maskLayoutBoxBudget = 50_000;
+  const maskTooLarge = 'This page is too large to prepare a masked preview.';
+  const maskTooMany = 'Too many visible regions to mask reliably.';
 
   /** @returns {PageResult<MaskMeasurement>} */
   function measureMasks(viewport, fullPage, { starting, documentSize }) {
@@ -2361,7 +2406,8 @@ export function operateOnDocument(operation) {
     if (selection?.error) return /** @type {{error: string}} */ (selection);
     const rects = [];
     const picture = operation.pictureId ? preparePicture() : undefined;
-    const state = { picture, geometry: [], watchedMasks: [], roots: [], layoutBoxes: 0, textNodes: 0 };
+    const emptyRun = () => ({ run: { line: null, parts: [], length: 0, spaced: false } });
+    const state = { picture, geometry: [], watchedMasks: [], roots: [], layoutBoxes: 0, shown: emptyRun(), hidden: emptyRun() };
     const addRect = maskRectCollector(rects, bounds);
     const collectMasks = (read, boxes = read()) => {
       if (starting) state.watchedMasks.push({ read, coordinates: JSON.stringify(boxCoordinates(boxes)) });
@@ -2447,15 +2493,19 @@ export function operateOnDocument(operation) {
 
   function scanMasks(state, context) {
     const { fullPage, rects } = context;
-    const maskContext = { ...context, textRange: document.createRange() };
+    const maskContext = { ...context, textRange: document.createRange(), lines: new Map(), unrendered: new WeakSet(), labelsOf: labelIndex() };
     let visited = 0;
     for (const item of walkTree(fullPage ? document.documentElement : documentRoot, true)) {
       // Fail closed if a large document cannot be masked without stalling the page.
-      if (++visited > 20_000) return 'This page is too large to prepare a masked preview.';
+      if (++visited > maskNodeBudget) return maskTooLarge;
       const error = scanMaskNode(item, state, maskContext);
       if (error) return error;
-      if (rects.length > 128) return 'Too many visible regions to mask reliably.';
+      // Stop here: a later, larger box can swallow earlier ones and hide that the rest was never scanned.
+      if (rects.length > maskRectBudget) return maskTooMany;
     }
+    maskSplitValues(state.shown.run, maskContext);
+    maskSplitValues(state.hidden.run, maskContext);
+    if (rects.length > maskRectBudget) return maskTooMany;
   }
 
   function scanMaskNode(item, state, context) {
@@ -2463,11 +2513,21 @@ export function operateOnDocument(operation) {
     if (node.nodeType === 1) {
       const error = scanMaskElement(item, state, context);
       if (error) return error;
+      skipUnrendered(item, context);
     }
-    if (node.nodeType === 3) return scanMaskText(item, state, context);
+    if (node.nodeType === 3) scanMaskText(item, state, context); // Text node.
   }
 
-  function scanMaskElement(item, state, { collectMasks, maskSelector, starting, fullPage }) {
+  // Nothing under display:none has a box, so a viewport picture skips it and keeps it out of the budget. A full-page
+  // capture resizes the viewport, which can reveal it, so there it is still scanned and watched.
+  function skipUnrendered(item, { fullPage, unrendered }) {
+    const { node } = item;
+    if (!unrendered.has(composedParent(node)) && getComputedStyle(node).display !== 'none') return;
+    if (fullPage) unrendered.add(node);
+    else item.skipChildren = true;
+  }
+
+  function scanMaskElement(item, state, { collectMasks, maskSelector, labelsOf, starting, fullPage }) {
     const { node } = item;
     observeMaskShadow(node, state, starting);
     let boxes;
@@ -2475,17 +2535,17 @@ export function operateOnDocument(operation) {
       if (unstableLayout(node)) return 'Full-page capture requires a stable document without fixed, sticky or deferred content.';
       boxes = node.getClientRects();
       state.layoutBoxes += boxes.length;
-      if (state.layoutBoxes > 50_000) return 'This page is too large to prepare a masked preview.';
+      if (state.layoutBoxes > maskLayoutBoxBudget) return maskTooLarge;
       state.geometry.push(boxCoordinates(boxes));
     }
-    if (shouldMaskElement(item, maskSelector)) {
+    if (shouldMaskElement(item, maskSelector, labelsOf)) {
       collectMasks(() => node.getClientRects(), boxes);
     }
   }
 
-  function shouldMaskElement({ node, closed, privateScope }, maskSelector) {
+  function shouldMaskElement({ node, closed, privateScope }, maskSelector, labelsOf) {
     const opaque = !('openOrClosedShadowRoot' in node) && !globalThis.chrome?.dom?.openOrClosedShadowRoot && node.localName?.includes('-') && !node.shadowRoot;
-    return closed || privateScope || opaque || node.matches(maskSelector) || sensitive(node);
+    return closed || privateScope || opaque || node.matches(maskSelector) || sensitive(node, labelsOf);
   }
 
   function observeMaskShadow(node, { picture, roots }, starting) {
@@ -2507,15 +2567,107 @@ export function operateOnDocument(operation) {
     return false;
   }
 
-  function scanMaskText({ node, privateScope }, state, { textRange, collectMasks }) {
-    if (++state.textNodes > 3000) return 'This page is too large to prepare a masked preview.';
-    if (privateScope || node.nodeValue.search(textPattern) >= 0) {
-      collectMasks(() => {
-        textRange.selectNodeContents(node);
-        return textRange.getClientRects();
-      });
+  function scanMaskText({ node, privateScope }, state, context) {
+    // Pages render a run of white space, including a line break in the source, as one space.
+    const text = node.nodeValue.replace(/\s+/g, ' ');
+    if (privateScope || text.search(textPattern) >= 0) maskText(node, context);
+    // Hidden text is joined on its own, so that it cannot break up a visible value around it.
+    joinMaskText({ node, text }, context.unrendered.has(composedParent(node)) ? state.hidden : state.shown, context);
+  }
+
+  function maskText(node, { textRange, collectMasks }) {
+    collectMasks(() => {
+      textRange.selectNodeContents(node);
+      return textRange.getClientRects();
+    });
+  }
+
+  // Inline-level boxes and the items of a flex row sit side by side, so one value can be split across them.
+  function besideText(el) {
+    const parent = composedParent(el);
+    if (!parent) return false;
+    if (/^(?:inline|contents|ruby)/.test(getComputedStyle(el).display)) return true; // Boxes that do not break a line.
+    const { display, flexDirection = 'row' } = getComputedStyle(parent);
+    return display.endsWith('flex') && flexDirection.startsWith('row');
+  }
+
+  // The nearest box that starts its own line. The map saves repeated style reads on deeply nested text.
+  function maskLine(node, lines) {
+    const path = [];
+    let el = composedParent(node);
+    while (!lines.has(el) && besideText(el)) {
+      path.push(el);
+      el = composedParent(el);
+    }
+    const line = lines.get(el) ?? el;
+    for (const inner of path) lines.set(inner, line);
+    return line;
+  }
+
+  function joinMaskText({ node, text }, side, context) {
+    const line = maskLine(node, context.lines);
+    if (side.run.line !== line) {
+      maskSplitValues(side.run, context);
+      side.run = { line, parts: [], length: 0, spaced: false };
+    }
+    const { run } = side;
+    const part = run.spaced ? text.replace(/^ /, '') : text; // Spaces on both sides of an element edge render as one.
+    if (!part) return;
+    run.parts.push({ node, text: part, start: run.length, end: run.length + part.length });
+    run.length += part.length;
+    run.spaced = part.endsWith(' ');
+  }
+
+  // Masks every node that holds part of a value which no single node holds whole.
+  function maskSplitValues({ parts }, context) {
+    if (parts.length < 2) return;
+    const joined = parts.map(({ text }) => text).join('');
+    let first = 0;
+    for (const match of joined.matchAll(splitPattern)) {
+      while (parts[first].end <= match.index) first++;
+      const end = match.index + match[0].length;
+      if (parts[first].end >= end || insideWord(joined, match, parts[first])) continue;
+      const held = partsBefore(parts, first, end);
+      if (unrelatedFigures(match, held)) continue;
+      for (const { node } of held) maskText(node, context);
     }
   }
+
+  function partsBefore(parts, first, end) {
+    let last = first;
+    while (last < parts.length && parts[last].start < end) last++;
+    return parts.slice(first, last);
+  }
+
+  // Boxes side by side can run unrelated figures together, such as a calendar week or page numbers. Digits from
+  // several nodes are masked only if all of them make a card number, or four groups of four as printed on a card do.
+  function unrelatedFigures({ 0: value, index }, held) {
+    if (!/^\d/.test(value)) return false; // Tokens carry a prefix of their own.
+    const groups = held.map(({ text, start }) => text.slice(Math.max(0, index - start), index + value.length - start))
+      .join(' ').split(/\D+/).filter(Boolean); // A node edge ends a group, as a space or a hyphen does.
+    return !cardNumber(groups.join('')) && !groups.some((_, at) => {
+      // Sixteen-digit cards are printed as four groups of four.
+      const four = groups.slice(at, at + 4);
+      return four.every((group) => group.length === 4) && cardNumber(four.join(''));
+    });
+  }
+
+  // Card numbers are 13 to 19 digits long and end in a Luhn check digit.
+  function cardNumber(digits) {
+    if (digits.length < 13 || digits.length > 19) return false;
+    let sum = 0;
+    for (let i = 0; i < digits.length; i++) {
+      const value = Number(digits[digits.length - 1 - i]) * (i % 2 + 1); // Every second digit from the right counts twice.
+      sum += value > 9 ? value - 9 : value; // A two-digit product adds its digits, which is the product less nine.
+    }
+    return sum % 10 === 0; // Luhn totals are multiples of ten.
+  }
+
+  // A token prefix that continues a word within one node, as in "task-", is not the start of a token.
+  function insideWord(joined, { 0: value, index }, part) {
+    return /^\D/.test(value) && index > part.start && /\w/.test(joined[index - 1]); // Digit runs have no prefix.
+  }
+
 
   function watchFullPage(id, viewport, { geometry, roots, watchedMasks, x, y }) {
     const listeners = new AbortController();

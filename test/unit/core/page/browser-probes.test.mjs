@@ -885,25 +885,88 @@ test('screenshot masking clips and deduplicates private boxes and protects the p
   }).error, /screenshot or viewport changed/, 'scroll invalidates the screenshot coordinates');
 });
 
-test('viewport masking accepts exactly 20,000 visited nodes', (t) => {
+test('viewport masking accepts exactly 200,000 visited nodes', (t) => {
   const { operate } = capturePage(t, []);
   const comment = { nodeType: 8, parentElement: document.body };
   // The scan also visits the body itself.
-  document.body.childNodes = Array(19_999).fill(comment);
-  assert.deepEqual(operate('mask').rects, [], '20,000 visited nodes fit the traversal budget');
+  document.body.childNodes = Array(199_999).fill(comment);
+  assert.deepEqual(operate('mask').rects, [], '200,000 visited nodes fit the traversal budget');
   document.body.childNodes.push(comment);
   assert.equal(operate('mask').error, 'This page is too large to prepare a masked preview.',
-    'the 20,001st visited node exceeds the traversal budget');
+    'the 200,001st visited node exceeds the traversal budget');
 });
 
-test('viewport masking accepts exactly 3,000 text nodes', (t) => {
-  const text = 'ordinary text';
-  const paragraph = new PageElement('p', { children: Array(3000).fill(text) });
-  const { operate } = capturePage(t, [paragraph]);
-  assert.deepEqual(operate('mask').rects, [], '3,000 text nodes fit the text budget');
-  paragraph.childNodes.push({ nodeType: 3, nodeValue: text, parentElement: paragraph });
-  assert.equal(operate('mask').error, 'This page is too large to prepare a masked preview.',
-    'the 3,001st text node exceeds the text budget');
+test('a large page with a private field on screen is masked, not refused', (t) => {
+  const field = new PageInput('password', {});
+  field.getClientRects = () => [box(10, 10, 60, 30)];
+  const paragraphs = Array.from({ length: 30_000 }, () => new PageElement('p', { children: ['ordinary text'] }));
+  // Text that sits directly in the root has no line box above it.
+  const { operate } = capturePage(t, [field, 'loose text', ...paragraphs]);
+  assert.deepEqual(operate('mask').rects, [[10, 10, 50, 20]]);
+});
+
+test('content under display:none is neither counted nor scanned', (t) => {
+  const secret = new PageElement('p', { children: ['4111 1111 1111 1111'] });
+  secret.matches = () => assert.fail('A node under display:none was inspected.');
+  const hidden = new PageElement('div', { children: [secret] });
+  hidden.style.display = 'none';
+  hidden.getClientRects = () => [];
+  const { operate } = capturePage(t, [hidden]);
+  assert.deepEqual(operate('mask').rects, []);
+});
+
+// Each piece gets its own box, so the returned rectangles name the text nodes that were masked.
+function textBoxes(elements) {
+  const nodes = elements.flatMap(function textNodes(node) {
+    return node.nodeType === 3 ? [node] : node.childNodes.flatMap(textNodes);
+  });
+  nodes.forEach((node, index) => (node.rects = [box(index * 5, 0, index * 5 + 4, 4)]));
+}
+
+function inline(tag, children, display = 'inline') {
+  const element = new PageElement(tag, { children });
+  element.style.display = display;
+  return element;
+}
+
+function maskedPieces(t, elements) {
+  textBoxes(elements);
+  const { operate } = capturePage(t, elements);
+  return operate('mask').rects.map(([left]) => left / 5);
+}
+
+test('a card number or token split across inline elements masks every node that holds part of it', (t) => {
+  const elements = [
+    new PageElement('p', { children: ['Card ', inline('b', ['4111 1111']), ' \n ', inline('b', ['1111 1111'])] }),
+    new PageElement('p', { children: [inline('span', ['4111'], 'inline-block'), inline('span', ['111111111111'])] }),
+    new PageElement('p', { children: ['Key sk-abc', inline('i', ['defgh'], 'contents'), inline('em', ['ijklmnop'])] }),
+    new PageElement('p', { children: ['Authorization:', inline('span', ['Bearer']), inline('code', ['abcdefghijklmnop'])] }),
+  ];
+  // Pieces 0 and 9 are labels, and piece 2 is the white space between the halves of the first number.
+  assert.deepEqual(maskedPieces(t, elements), [1, 2, 3, 4, 5, 6, 7, 8, 10, 11]);
+});
+
+test('the items of a flex row join into one line, but blocks and flex columns do not', (t) => {
+  const groups = () => [new PageElement('div', { children: ['4111 1111 '] }), new PageElement('div', { children: ['1111 1111'] })];
+  const row = inline('div', groups(), 'flex');
+  const column = inline('div', groups(), 'flex');
+  column.style.flexDirection = 'column';
+  const block = new PageElement('div', { children: groups() });
+  assert.deepEqual(maskedPieces(t, [row, column, block]), [0, 1]);
+});
+
+test('joining lines keeps whole values masked and leaves ordinary split words readable', (t) => {
+  const elements = [
+    // A trailing label removes the word boundary from the joined text, so the single node has to match by itself.
+    new PageElement('p', { children: ['4111111111111111', inline('span', ['Expires'])] }),
+    // The source line break renders as a space.
+    new PageElement('p', { children: ['4111 1111\n1111 1111'] }),
+    new PageElement('p', { children: ['task-', inline('mark', ['runner-configuration'])] }),
+    new PageElement('p', { children: ['Order 123456 ', inline('span', ['']), inline('b', ['of 7'])] }),
+    // Two text nodes in one inline element share its line.
+    new PageElement('p', { children: [inline('b', ['one ', inline('i', ['two']), ' three'])] }),
+  ];
+  assert.deepEqual(maskedPieces(t, elements), [0, 2]);
 });
 
 test('viewport masking accepts exactly 128 disjoint private boxes', (t) => {
@@ -921,6 +984,95 @@ test('viewport masking accepts exactly 128 disjoint private boxes', (t) => {
   document.body.childNodes.push(extra);
   assert.equal(operate('mask').error, 'Too many visible regions to mask reliably.',
     'the 129th disjoint private box exceeds the mask budget');
+});
+
+test('passing the box budget refuses at once, before a later box can swallow the earlier ones', (t) => {
+  const halves = [inline('b', ['4111 1111 ']), inline('b', ['1111 1111'])];
+  halves[0].childNodes[0].rects = [box(0, 0, 100, 100)];
+  const controls = Array.from({ length: 129 }, (_, index) => {
+    const input = new PageInput('password', {});
+    const x = (index % 16) * 3;
+    const y = Math.floor(index / 16) * 3;
+    input.getClientRects = () => [box(x, y, x + 1, y + 1)];
+    return input;
+  });
+  const { operate } = capturePage(t, [new PageElement('p', { children: [...halves, ...controls] })]);
+  assert.equal(operate('mask').error, 'Too many visible regions to mask reliably.');
+});
+
+function flexRow(values) {
+  return inline('div', values.map((value) => new PageElement('div', { children: [value] })), 'flex');
+}
+
+test('figures in neighbouring boxes stay readable unless they make a card number', (t) => {
+  const elements = [
+    flexRow(['15', '16', '17', '18', '19', '20', '21']),
+    flexRow(['1024', '2048', '4096', '8192', '16384']),
+    flexRow(['4111', '1111', '1111', '1112']),
+  ];
+  assert.deepEqual(maskedPieces(t, elements), []);
+});
+
+test('a card number in neighbouring boxes is masked alone, beside other figures, or in another grouping', (t) => {
+  const elements = [
+    flexRow(['3782', '822463', '10005']),
+    // The expiry month and the row number join the digits, so only the groups of four still make a card number.
+    flexRow(['4111', '1111', '1111', '1111', '12/27']),
+    flexRow(['7', '4111 1111 ', '1111 1111']),
+  ];
+  assert.deepEqual(maskedPieces(t, elements), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+});
+
+test('a full-page capture keeps watching content under display:none, which a resize can reveal', (t) => {
+  const input = new PageInput('password', {});
+  input.getClientRects = () => [];
+  const menu = inline('div', [inline('div', [input])], 'none');
+  const { operate, window } = capturePage(t, [menu]);
+  assert.deepEqual(operate('mask', { fullPage: { phase: 'start', id: 'menu' } }).rects, []);
+  input.getClientRects = () => [box(10, 10, 20, 20)];
+  window.dispatchEvent(new Event('resize'));
+  assert.match(operate('mask', { fullPage: { phase: 'finish', id: 'menu' } }).error, /page shifted/);
+});
+
+test('hidden text does not break up a value around it, and is still matched on its own', (t) => {
+  const halves = () => [inline('b', ['4111 1111 ']), inline('b', ['1111 1111'])];
+  const [first, second] = halves();
+  const visible = new PageElement('p', { children: [first, inline('span', ['copy'], 'none'), second] });
+  const hidden = inline('div', halves(), 'none');
+  textBoxes([visible, hidden]);
+  const { operate } = capturePage(t, [visible, hidden]);
+  const { rects } = operate('mask', { fullPage: { phase: 'start', id: 'hidden-text' } });
+  assert.deepEqual(rects.map(([left]) => left / 5), [0, 2, 3, 4]);
+});
+
+test('the mask scan reads the labels of a tree once instead of asking each element for its own', (t) => {
+  let searches = 0;
+  const buttons = ['Show', 'Reveal', 'Copy'].map((name) => new PageElement('button', { children: [name] }));
+  const labels = [new PageElement('label', { children: ['Password'] }), new PageElement('label', { children: ['Password'] })];
+  for (const label of labels) label.control = buttons[1];
+  const tree = { querySelectorAll: () => { searches += 1; return labels; } };
+  for (const button of buttons) {
+    Object.defineProperty(button, 'labels', { get: () => assert.fail('the scan asked one element for its labels') });
+    button.getRootNode = () => tree;
+  }
+  buttons[1].getClientRects = () => [box(10, 10, 20, 20)];
+  const { operate } = capturePage(t, buttons);
+  assert.deepEqual(operate('mask').rects, [[10, 10, 10, 10]]);
+  assert.equal(searches, 1);
+});
+
+test('boxes added by joining the last line count against the budget', (t) => {
+  const controls = Array.from({ length: 128 }, (_, index) => {
+    const input = new PageInput('password', {});
+    const x = (index % 16) * 3;
+    const y = Math.floor(index / 16) * 3;
+    input.getClientRects = () => [box(x, y, x + 1, y + 1)];
+    return input;
+  });
+  const halves = [inline('b', ['4111 1111 ']), inline('b', ['1111 1111'])];
+  halves[0].childNodes[0].rects = [box(50, 50, 60, 60)];
+  const { operate } = capturePage(t, [...controls, new PageElement('p', { children: halves })]);
+  assert.equal(operate('mask').error, 'Too many visible regions to mask reliably.');
 });
 
 test('full-page masking accepts exactly 50,000 layout boxes', (t) => {

@@ -396,6 +396,7 @@ test('masking includes open shadow inputs and closed content outside its host bo
     document: { body: { childNodes: [openHost, closedHost] }, createRange: () => ({}) },
     visualViewport: { offsetLeft: 0, offsetTop: 0, width: 200, height: 140, pageLeft: 0, pageTop: 0 },
     chrome: { dom: { openOrClosedShadowRoot: (element) => element === closedHost ? closedRoot : null } },
+    getComputedStyle: () => ({ display: 'block' }),
   });
   assert.deepEqual(structuredClone(masked.rects), [[10, 10, 20, 20], [40, 10, 20, 20], [100, 10, 20, 20]]);
 });

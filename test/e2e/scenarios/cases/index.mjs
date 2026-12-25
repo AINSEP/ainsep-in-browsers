@@ -17,6 +17,7 @@ import {
 import { cancelledScript } from './cancelled-script.mjs';
 import { batchAndFormDeadlines } from './batch-and-form-deadlines.mjs';
 import { closedShadowRoot } from './closed-shadow-root.mjs';
+import { largePageMasks } from './large-page-masks.mjs';
 import { customPickers } from './custom-pickers.mjs';
 import { dialogsAndLeases } from './dialogs-and-leases.mjs';
 import { firefoxNativeReconnect } from './firefox-native-reconnect.mjs';
@@ -135,6 +136,7 @@ export const scenarios = [
   pageRecording,
   firefoxNativeReconnect,
   closedShadowRoot,
+  largePageMasks,
   partlyCoveredControls,
   customPickers,
   staleElementIdentity,
