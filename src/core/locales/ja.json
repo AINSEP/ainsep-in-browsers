@@ -86,6 +86,7 @@
   "disconnectCompanion": "コンパニオンを切断",
   "companionSetupDescription": "コンパニオンは MCP クライアントをこのブラウザーに接続します。インストール後は、切断しない限り自動で再接続されます。",
   "companionProfile": "コンパニオンプロファイル",
+  "companionProfileFailed": "プロファイル {profile} で接続できませんでした。前のプロファイルに戻しました。",
   "default": "既定",
   "saveProfile": "プロファイルを保存",
   "currentTab": "現在のタブ",

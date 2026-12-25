@@ -390,6 +390,9 @@ test('the Agents card sends selection and opens the picker without changing view
       : request.type === 'send-selection'
         ? { error: 'pageSendNoSelection' }
         : ui.defaultReply(request);
+  // The first press cancels the pick that is still waiting; the second starts one the page then cancels.
+  ui.document.querySelector('[data-agent-send="pick-element"]').click();
+  await settle();
   ui.document.querySelector('[data-agent-send="pick-element"]').click();
   await settle();
   assert.equal(ui.node('notice').hidden, true);
@@ -432,4 +435,67 @@ test('decorative site icons use the neutral fallback on error and keep tab-butto
   await refresh({});
   assert.equal(button.querySelector('img'), null);
   assert.equal(ui.document.activeElement, button);
+});
+
+test('Escape in the sidebar, the same Pick button and another agent cancel a pick', async (t) => {
+  const ui = await panel(t);
+  await ui.clock.run(30);
+  const agents = ['agent:one', 'agent:two'].map((id) => ({ id, label: id, tabs: [], steps: [] }));
+  ui.env.respond = (request) => (request.type === 'pick-element' ? undefined : ui.defaultReply(request));
+  await ui.refresh({ ...ui.env.state, agents });
+  const [first, second] = ui.document.querySelectorAll('[data-agent-send="pick-element"]');
+  const press = (key) => {
+    const { KeyboardEvent } = ui.document.defaultView;
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+    ui.document.dispatchEvent(event);
+    return event;
+  };
+  const picks = () => ui.commands().filter(({ type }) => type === 'pick-element').length;
+
+  first.click();
+  await settle();
+  press('Enter');
+  assert.equal(ui.node('notice').hidden, false);
+  assert.equal(press('Escape').defaultPrevented, true);
+  await settle();
+  assert.equal(ui.node('notice').hidden, true);
+  assert.equal(ui.commands().at(-1).type, 'cancel');
+  assert.equal(press('Escape').defaultPrevented, false, 'Escape is left alone once no pick is waiting');
+
+  first.click();
+  await settle();
+  first.click();
+  await settle();
+  assert.equal(picks(), 2);
+  assert.equal(ui.commands().at(-1).type, 'cancel');
+  assert.equal(ui.node('notice').hidden, true);
+
+  first.click();
+  await settle();
+  second.click();
+  await settle();
+  assert.deepEqual(
+    ui
+      .commands()
+      .slice(-2)
+      .map(({ type, owner }) => [type, owner]),
+    [
+      ['cancel', undefined],
+      ['pick-element', 'agent:two'],
+    ],
+  );
+  assert.equal(ui.node('notice').hidden, false);
+});
+
+test('a failed profile change is named in the companion settings', async (t) => {
+  const ui = await panel(t);
+  await ui.clock.run(30);
+  const shown = async (companionProfileFailed) => {
+    await ui.refresh({ ...ui.env.state, companionProfile: '', companionProfileFailed });
+    const node = ui.node('companion-profile-failed');
+    return node.hidden ? null : node.textContent;
+  };
+  assert.equal(await shown(undefined), null);
+  assert.equal(await shown('typo'), 'Could not connect with profile typo. The previous profile is back.');
+  assert.equal(await shown(''), 'Could not connect with profile default. The previous profile is back.');
 });

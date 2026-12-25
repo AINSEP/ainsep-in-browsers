@@ -86,6 +86,7 @@
   "disconnectCompanion": "Disconnect companion",
   "companionSetupDescription": "The companion connects MCP clients to this browser. After installation, it reconnects automatically unless you disconnect it.",
   "companionProfile": "Companion profile",
+  "companionProfileFailed": "Could not connect with profile {profile}. The previous profile is back.",
   "default": "Default",
   "saveProfile": "Save profile",
   "currentTab": "Current tab",

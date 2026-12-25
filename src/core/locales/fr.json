@@ -86,6 +86,7 @@
   "disconnectCompanion": "Déconnecter le compagnon",
   "companionSetupDescription": "Le compagnon connecte les clients MCP à ce navigateur. Après l’installation, il se reconnecte automatiquement tant que vous ne le déconnectez pas.",
   "companionProfile": "Profil du compagnon",
+  "companionProfileFailed": "Impossible de se connecter avec le profil {profile}. Le profil précédent a été rétabli.",
   "default": "Par défaut",
   "saveProfile": "Enregistrer le profil",
   "currentTab": "Onglet actif",

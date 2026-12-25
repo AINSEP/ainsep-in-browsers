@@ -152,7 +152,13 @@ async function getSettings(services, { input, owner, deadline }) {
     browser: services.label,
     version: readSync(() => services.ui.version()),
     bridgeVersion,
-    companion: { enabled: services.native.enabled, status: services.native.status, profile },
+    companion: {
+      enabled: services.native.enabled,
+      status: services.native.status,
+      profile,
+      // The default profile is the empty string, so only absence means that no change failed.
+      ...(services.native.profileFailure !== undefined && { failedProfile: services.native.profileFailure }),
+    },
     sidebar: { mainTab, chatAvailable: false, language: prefs.language, appearance: prefs.appearance },
     alerts: { enabled: prefs.desktopAlerts, permission, enableAt: alertEnablePath },
     session: { agentId: toAgentId(owner), taskPaused: Boolean(state.taskPaused) },

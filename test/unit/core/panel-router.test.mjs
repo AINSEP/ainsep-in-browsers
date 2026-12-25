@@ -504,3 +504,9 @@ test('accepted sidebar stops still close their sessions if the workflow pause st
   assert.equal(await request, undefined);
   assert.equal(close.mock.callCount(), 1);
 });
+
+test('panel state names a profile change that failed, including one to the default profile', async (t) => {
+  const { port, native } = fixture(t);
+  native.profileFailure = '';
+  assert.equal((await port.request('state')).result.companionProfileFailed, '');
+});

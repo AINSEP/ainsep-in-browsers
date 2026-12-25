@@ -86,6 +86,7 @@
   "disconnectCompanion": "断开本地助手",
   "companionSetupDescription": "本地助手可将 MCP 客户端连接到此浏览器。安装后，除非你手动断开，否则它会自动重新连接。",
   "companionProfile": "本地助手配置",
+  "companionProfileFailed": "无法使用配置 {profile} 连接。已恢复先前的配置。",
   "default": "默认",
   "saveProfile": "保存配置",
   "currentTab": "当前标签页",

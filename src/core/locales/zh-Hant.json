@@ -86,6 +86,7 @@
   "disconnectCompanion": "中斷輔助程式連線",
   "companionSetupDescription": "輔助程式會將 MCP 用戶端連線至這個瀏覽器。安裝後會自動重新連線，除非您手動中斷連線。",
   "companionProfile": "輔助程式設定檔",
+  "companionProfileFailed": "無法使用設定檔 {profile} 連線。已還原先前的設定檔。",
   "default": "預設",
   "saveProfile": "儲存設定檔",
   "currentTab": "目前分頁",

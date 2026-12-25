@@ -673,3 +673,14 @@ test('call rejects aborted signals and unknown actions', async () => {
     (error) => error instanceof BrowserToolError && error.message === 'Unknown action "toString".',
   );
 });
+
+test('get names a profile change that failed', async () => {
+  const { services } = createServices();
+  services.native.profileFailure = 'typo';
+  const result = await createSettingsControl(services).call({
+    input: { action: 'get', windowId: 12 },
+    owner: 'agent:alpha',
+    signal: new AbortController().signal,
+  });
+  assert.equal(result.companion.failedProfile, 'typo');
+});

@@ -86,6 +86,7 @@
   "disconnectCompanion": "Desconectar app auxiliar",
   "companionSetupDescription": "La app auxiliar conecta clientes MCP a este navegador. Tras la instalación, se reconecta automáticamente a menos que la desconectes.",
   "companionProfile": "Perfil de la app auxiliar",
+  "companionProfileFailed": "No se pudo conectar con el perfil {profile}. Se restauró el perfil anterior.",
   "default": "Predeterminado",
   "saveProfile": "Guardar perfil",
   "currentTab": "Pestaña actual",

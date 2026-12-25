@@ -597,6 +597,11 @@ async function openFixture(bridge) {
   return port;
 }
 
+// A rollback passes through several storage and connection turns.
+async function settle() {
+  for (let turn = 0; turn < 5; turn++) await new Promise(setImmediate);
+}
+
 const list = { type: 'call', name: 'browser_list_tabs', owner: 'first', id: 'request' };
 const forwarded = { type: 'result-forwarded', id: list.id, owner: list.owner };
 
@@ -733,7 +738,7 @@ test('a failed profile save leaves the current host connected', async (t) => {
   assert.equal(bridge.settings[profileKey], undefined);
 });
 
-test('a committed profile survives channel loss before acknowledgement and retries a missing host', async (t) => {
+test('a profile whose host is missing after an unacknowledged channel loss gives way to the previous one', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let missing = false;
   const bridge = setup({}, {
@@ -757,12 +762,14 @@ test('a committed profile survives channel loss before acknowledgement and retri
   first.receive(forwarded);
   t.mock.timers.tick(1000);
   await new Promise(setImmediate);
-  assert.equal(bridge.settings[profileKey], 'research');
+  await settle();
+  assert.equal(bridge.settings[profileKey], '');
   assert.equal(bridge.native.status, 'Disconnected');
+  assert.equal(bridge.native.profileFailure, 'research');
   missing = false;
   await bridge.native.onAlarm(bridge.alarms.get(retryAlarm));
   const second = bridge.ports.at(-1);
-  assert.equal(second.name, 'com.ainsep.browser.research');
+  assert.equal(second.name, 'com.ainsep.browser');
   sayHello(second, false);
   assert.equal(bridge.native.status, 'Connected');
 });
@@ -844,4 +851,98 @@ test('native sessions accept a trimmed client label and use a generic label for 
   assert.equal(channel.post.mock.callCount(), 0);
   sessions.clear(false);
   assert.equal(controller.disconnect.mock.callCount(), 2);
+});
+
+test('a profile that never completes a handshake gives way to the one that worked', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let refusals = 0;
+  const bridge = setup({}, {
+    open() { if (refusals-- > 0) throw new Error('Host unavailable'); },
+  });
+  t.after(() => bridge.native.setEnabled(false));
+  await openFixture(bridge);
+  const failures = [
+    ['refused', () => {}],
+    ['closed', () => bridge.ports.at(-1).disconnect()],
+    ['silent', () => t.mock.timers.tick(10_000)],
+    ['outdated', () => bridge.ports.at(-1).receive({ type: 'hello', version: bridgeVersion + 1 })],
+  ];
+  for (const [alias, fail] of failures) {
+    refusals = alias === 'refused' ? 1 : 0;
+    await bridge.native.setProfile(alias);
+    await settle();
+    fail();
+    await settle();
+    assert.equal(await bridge.native.profile(), '', alias);
+    assert.equal(bridge.native.profileFailure, alias);
+    assert.equal(bridge.ports.at(-1).name, 'com.ainsep.browser');
+    sayHello(bridge.ports.at(-1), false);
+    assert.equal(bridge.native.status, 'Connected');
+    assert.equal(bridge.native.profileFailure, alias, 'the failure stays visible after the old profile returns');
+  }
+  await bridge.native.setEnabled(false);
+  await bridge.native.setEnabled(true);
+  assert.equal(bridge.native.profileFailure, undefined, 'connecting again clears the failure');
+});
+
+test('a profile that worked stays, and so does a first profile whose companion is not installed yet', async (t) => {
+  const fresh = setup();
+  t.after(() => fresh.native.setEnabled(false));
+  const opening = once(fresh.events, 'port');
+  await fresh.native.restore();
+  await opening;
+  await fresh.native.setProfile('work');
+  await settle();
+  fresh.ports.at(-1).disconnect();
+  await settle();
+  assert.equal(await fresh.native.profile(), 'work');
+  assert.equal(fresh.native.profileFailure, undefined);
+
+  const bridge = setup();
+  t.after(() => bridge.native.setEnabled(false));
+  await openFixture(bridge);
+  await bridge.native.setProfile('research');
+  await settle();
+  sayHello(bridge.ports.at(-1), false);
+  bridge.ports.at(-1).disconnect();
+  await settle();
+  assert.equal(await bridge.native.profile(), 'research');
+  assert.equal(bridge.native.profileFailure, undefined);
+});
+
+test('disconnecting cancels a rollback and a rollback that cannot be saved stays disconnected', async (t) => {
+  let gate;
+  let refuseWrites = false;
+  const bridge = setup({}, {
+    async set(values) {
+      if (!Object.hasOwn(values, profileKey)) return;
+      if (refuseWrites) throw new Error('Storage failed');
+      await gate?.promise;
+    },
+  });
+  t.after(() => bridge.native.setEnabled(false));
+  await openFixture(bridge);
+  await bridge.native.setProfile('first');
+  await settle();
+  gate = Promise.withResolvers();
+  bridge.ports.at(-1).disconnect();
+  await settle();
+  await bridge.native.setEnabled(false);
+  gate.resolve();
+  await settle();
+  assert.equal(bridge.native.status, 'Disconnected');
+  assert.equal(bridge.native.profileFailure, undefined);
+
+  gate = undefined;
+  await bridge.native.setProfile('');
+  await bridge.native.setEnabled(true);
+  await settle();
+  sayHello(bridge.ports.at(-1), false);
+  await bridge.native.setProfile('second');
+  await settle();
+  refuseWrites = true;
+  bridge.ports.at(-1).disconnect();
+  await settle();
+  assert.equal(bridge.native.status, 'Disconnected');
+  assert.equal(bridge.native.profileFailure, undefined);
 });

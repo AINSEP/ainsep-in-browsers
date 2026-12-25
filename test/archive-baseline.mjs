@@ -48,6 +48,7 @@ const sharedAdditions = [
   'core/activity-log.js',
   'core/console-feed.js',
   'core/agent-chat.js',
+  'core/native-rollback.js',
   'core/page-sharing.js',
   'core/page/context-pointer.js',
   'core/bounded-text.js',

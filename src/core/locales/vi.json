@@ -86,6 +86,7 @@
   "disconnectCompanion": "Ngắt kết nối trình đồng hành",
   "companionSetupDescription": "Trình đồng hành kết nối ứng dụng MCP với trình duyệt này. Sau khi cài đặt, nó sẽ tự động kết nối lại trừ khi bạn ngắt kết nối.",
   "companionProfile": "Hồ sơ trình đồng hành",
+  "companionProfileFailed": "Không thể kết nối bằng hồ sơ {profile}. Đã khôi phục hồ sơ trước đó.",
   "default": "Mặc định",
   "saveProfile": "Lưu hồ sơ",
   "currentTab": "Thẻ hiện tại",

@@ -282,7 +282,10 @@ function renderCompanionIcon(icon, light, status) {
   icon.setAttribute('aria-label', t(label));
 }
 
-function renderProfile($, document, { saved, nativeStatus }) {
+function renderProfile($, document, { saved, nativeStatus, failed }) {
+  const failure = $('companion-profile-failed');
+  failure.hidden = failed === undefined;
+  if (failed !== undefined) setPanelText(failure, 'companionProfileFailed', { profile: failed || t('default') });
   const profile = $('companion-profile');
   if (document.activeElement !== profile && saved !== undefined && displayedProfiles.get(profile) !== saved) {
     profile.value = saved;
@@ -332,7 +335,8 @@ export function renderStatus(next, { $, document, elements }) {
   profile.hidden = !connected;
   if (next.companionProfile) setPanelRaw(profile, next.companionProfile);
   else setPanelText(profile, 'default');
-  renderProfile($, document, { saved: next.companionProfile, nativeStatus });
+  const failed = next.companionProfileFailed;
+  renderProfile($, document, { saved: next.companionProfile, nativeStatus, failed });
 }
 
 export function renderTab(next, controls) {

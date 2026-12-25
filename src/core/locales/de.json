@@ -86,6 +86,7 @@
   "disconnectCompanion": "Companion trennen",
   "companionSetupDescription": "Der Companion verbindet MCP-Clients mit diesem Browser. Nach der Installation verbindet er sich automatisch erneut, solange du ihn nicht trennst.",
   "companionProfile": "Companion-Profil",
+  "companionProfileFailed": "Mit dem Profil {profile} konnte keine Verbindung hergestellt werden. Das vorherige Profil wurde wiederhergestellt.",
   "default": "Standard",
   "saveProfile": "Profil speichern",
   "currentTab": "Aktueller Tab",

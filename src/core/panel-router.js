@@ -37,6 +37,7 @@ async function state(
     nativeStatus: native.status,
     nativeEnabled: native.enabled,
     companionProfile,
+    ...(native.profileFailure !== undefined && { companionProfileFailed: native.profileFailure }),
     hasSiteAccess,
     alerts,
     ...(pageSendNotice && { pageSendNotice }),

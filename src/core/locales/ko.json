@@ -86,6 +86,7 @@
   "disconnectCompanion": "컴패니언 연결 해제",
   "companionSetupDescription": "컴패니언은 MCP 클라이언트를 이 브라우저에 연결해요. 설치 후에는 연결을 해제하지 않는 한 자동으로 다시 연결돼요.",
   "companionProfile": "컴패니언 프로필",
+  "companionProfileFailed": "프로필 {profile}(으)로 연결할 수 없습니다. 이전 프로필로 되돌렸습니다.",
   "default": "기본값",
   "saveProfile": "프로필 저장",
   "currentTab": "현재 탭",
