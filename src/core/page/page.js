@@ -2373,8 +2373,8 @@ export function operateOnDocument(operation) {
     if (selection?.error) return /** @type {{error: string}} */ (selection);
     const rects = [];
     const picture = operation.pictureId ? preparePicture() : undefined;
-    const run = { line: null, parts: [], length: 0, spaced: false };
-    const state = { picture, geometry: [], watchedMasks: [], roots: [], layoutBoxes: 0, run };
+    const emptyRun = () => ({ run: { line: null, parts: [], length: 0, spaced: false } });
+    const state = { picture, geometry: [], watchedMasks: [], roots: [], layoutBoxes: 0, shown: emptyRun(), hidden: emptyRun() };
     const addRect = maskRectCollector(rects, bounds);
     const collectMasks = (read, boxes = read()) => {
       if (starting) state.watchedMasks.push({ read, coordinates: JSON.stringify(boxCoordinates(boxes)) });
@@ -2460,7 +2460,7 @@ export function operateOnDocument(operation) {
 
   function scanMasks(state, context) {
     const { fullPage, rects } = context;
-    const maskContext = { ...context, textRange: document.createRange(), lines: new Map() };
+    const maskContext = { ...context, textRange: document.createRange(), lines: new Map(), unrendered: new WeakSet() };
     let visited = 0;
     for (const item of walkTree(fullPage ? document.documentElement : documentRoot, true)) {
       // Fail closed if a large document cannot be masked without stalling the page.
@@ -2470,7 +2470,8 @@ export function operateOnDocument(operation) {
       // Stop here: a later, larger box can swallow earlier ones and hide that the rest was never scanned.
       if (rects.length > maskRectBudget) return maskTooMany;
     }
-    maskSplitValues(state.run, maskContext);
+    maskSplitValues(state.shown.run, maskContext);
+    maskSplitValues(state.hidden.run, maskContext);
     if (rects.length > maskRectBudget) return maskTooMany;
   }
 
@@ -2479,10 +2480,18 @@ export function operateOnDocument(operation) {
     if (node.nodeType === 1) {
       const error = scanMaskElement(item, state, context);
       if (error) return error;
-      // Nothing under display:none has a box, so none of it can reach the picture or use up the budget.
-      if (getComputedStyle(node).display === 'none') item.skipChildren = true;
+      skipUnrendered(item, context);
     }
     if (node.nodeType === 3) scanMaskText(item, state, context);
+  }
+
+  // Nothing under display:none has a box, so a viewport picture skips it and keeps it out of the budget. A full-page
+  // capture resizes the viewport, which can reveal it, so there it is still scanned and watched.
+  function skipUnrendered(item, { fullPage, unrendered }) {
+    const { node } = item;
+    if (!unrendered.has(composedParent(node)) && getComputedStyle(node).display !== 'none') return;
+    if (fullPage) unrendered.add(node);
+    else item.skipChildren = true;
   }
 
   function scanMaskElement(item, state, { collectMasks, maskSelector, starting, fullPage }) {
@@ -2529,7 +2538,8 @@ export function operateOnDocument(operation) {
     // Pages render a run of white space, including a line break in the source, as one space.
     const text = node.nodeValue.replace(/\s+/g, ' ');
     if (privateScope || text.search(textPattern) >= 0) maskText(node, context);
-    joinMaskText({ node, text }, state, context);
+    // Hidden text is joined on its own, so that it cannot break up a visible value around it.
+    joinMaskText({ node, text }, context.unrendered.has(composedParent(node)) ? state.hidden : state.shown, context);
   }
 
   function maskText(node, { textRange, collectMasks }) {
@@ -2561,13 +2571,13 @@ export function operateOnDocument(operation) {
     return line;
   }
 
-  function joinMaskText({ node, text }, state, context) {
+  function joinMaskText({ node, text }, side, context) {
     const line = maskLine(node, context.lines);
-    if (state.run.line !== line) {
-      maskSplitValues(state.run, context);
-      state.run = { line, parts: [], length: 0, spaced: false };
+    if (side.run.line !== line) {
+      maskSplitValues(side.run, context);
+      side.run = { line, parts: [], length: 0, spaced: false };
     }
-    const { run } = state;
+    const { run } = side;
     const part = run.spaced ? text.replace(/^ /, '') : text; // Spaces on both sides of an element edge render as one.
     if (!part) return;
     run.parts.push({ node, text: part, start: run.length, end: run.length + part.length });

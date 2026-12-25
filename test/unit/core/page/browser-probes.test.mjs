@@ -1023,6 +1023,28 @@ test('a card number in neighbouring boxes is masked alone, beside other figures,
   assert.deepEqual(maskedPieces(t, elements), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 });
 
+test('a full-page capture keeps watching content under display:none, which a resize can reveal', (t) => {
+  const input = new PageInput('password', {});
+  input.getClientRects = () => [];
+  const menu = inline('div', [inline('div', [input])], 'none');
+  const { operate, window } = capturePage(t, [menu]);
+  assert.deepEqual(operate('mask', { fullPage: { phase: 'start', id: 'menu' } }).rects, []);
+  input.getClientRects = () => [box(10, 10, 20, 20)];
+  window.dispatchEvent(new Event('resize'));
+  assert.match(operate('mask', { fullPage: { phase: 'finish', id: 'menu' } }).error, /page shifted/);
+});
+
+test('hidden text does not break up a value around it, and is still matched on its own', (t) => {
+  const halves = () => [inline('b', ['4111 1111 ']), inline('b', ['1111 1111'])];
+  const [first, second] = halves();
+  const visible = new PageElement('p', { children: [first, inline('span', ['copy'], 'none'), second] });
+  const hidden = inline('div', halves(), 'none');
+  textBoxes([visible, hidden]);
+  const { operate } = capturePage(t, [visible, hidden]);
+  const { rects } = operate('mask', { fullPage: { phase: 'start', id: 'hidden-text' } });
+  assert.deepEqual(rects.map(([left]) => left / 5), [0, 2, 3, 4]);
+});
+
 test('full-page masking accepts exactly 50,000 layout boxes', (t) => {
   const element = new PageElement('span');
   const rect = box(10, 10, 11, 11);
