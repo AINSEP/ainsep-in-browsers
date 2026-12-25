@@ -124,9 +124,14 @@ test('discovery pages native registrations and never treats a registration-only 
       execute() {}
     },
   });
-  context.getTools = async () => [tool, { name: 'other', execute() {} }];
+  context.getTools = async () => [
+    { name: 'another-frame', source: {}, execute() {} },
+    tool,
+    { name: 'other', execute() {} },
+  ];
   const discovered = await run(request);
   assert.equal(discovered.nextOffset, 1);
+  assert.equal(discovered.tools[0].name, 'direct-call');
   assert.equal(discovered.tools[0].inputSchema, undefined);
   const execution = await run({ action: 'call', group: request.group, toolId: 'one', args: { count: 4 } });
   assert.deepEqual(execution, { name: 'direct-call', completed: true, resultJson: '{"count":4}' });

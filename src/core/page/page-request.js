@@ -71,7 +71,9 @@ export async function listDocumentTools({ id, offset, ids, group }) {
   }
   const pending = globalThis[Symbol.for('ainsep-page-requests')]?.get(id);
   if (!pending) return { error: 'The document operation ended before dispatch.' };
-  const registered = await context.getTools();
+  // Chrome also exposes tools registered by other same-origin frames. Keep the selected document's registrations.
+  const visible = await context.getTools();
+  const registered = visible.filter((tool) => !('source' in tool) || tool.source === globalThis.window);
   pending.controller.signal.throwIfAborted();
   const groups = (globalThis[Symbol.for('ainsep-webmcp-registrations')] ??= new Map());
   if (!groups.has(group)) groups.set(group, new Map());
