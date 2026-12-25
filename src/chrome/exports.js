@@ -57,6 +57,7 @@ export function createChromeExports(api, options = {}) {
   );
   return {
     exportPdf: (scope) => exportPdf(api, scope, { getFrames, save }),
+    saveGenerated: save,
     download,
     readDownload,
     watchStartedDownload,
