@@ -331,6 +331,7 @@ export function renderStatus(next, { $, document, elements }) {
   renderCompanionIcon($('companion-status'), elements.light, nativeStatus);
   const connected = nativeStatus === 'Connected';
   $('agent-settings').dataset.connected = String(connected);
+  setPanelText($('agents-lead'), connected ? 'agentsLeadConnected' : 'agentsLead');
   renderCompanionSetup($('companion-setup'), connected);
   const profile = $('companion-profile-label');
   profile.hidden = !connected;
