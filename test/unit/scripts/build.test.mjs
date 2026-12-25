@@ -145,7 +145,8 @@ for (const browser of browsers) {
     delete baseline.optional_host_permissions;
     baseline.host_permissions = ['<all_urls>'];
     // Added after the Phase 1 baseline: agents read and write the clipboard text.
-    baseline.permissions = [...baseline.permissions, 'clipboardRead', 'clipboardWrite'];
+    delete baseline.optional_permissions;
+    baseline.permissions = [...baseline.permissions, 'clipboardRead', 'clipboardWrite', 'notifications'];
     for (const icons of [baseline.icons, baseline.action.default_icon]) {
       for (const size of Object.keys(icons)) icons[size] = 'core/' + icons[size];
     }

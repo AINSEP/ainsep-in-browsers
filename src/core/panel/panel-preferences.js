@@ -1,0 +1,88 @@
+import { matchSidebarLanguage, sidebarLanguages } from '../sidebar-language.js';
+import { createSidebarSettings } from '../sidebar-settings.js';
+import { applyPanelLanguage, loadPanelLanguage, setPanelText, t } from './panel-copy.js';
+import { setIcon } from './panel-icons.js';
+
+function renderAlerts(button, status, enabled) {
+  button.closest('.desktop-alerts').dataset.enabled = String(enabled);
+  setIcon(status.parentElement, enabled ? 'bellring' : 'belloff');
+  setIcon(button, enabled ? 'belloff' : 'bellring');
+  setPanelText(status, enabled ? 'alertsOn' : 'alertsOff');
+  setPanelText(
+    button.closest('.desktop-alerts').querySelector('.alerts-copy > .secondary'),
+    enabled ? 'desktopAlertsDescription' : 'desktopAlertsOffDescription',
+  );
+  setPanelText(button, enabled ? 'turnOffAlerts' : 'enableAlerts');
+  const accessibleName = enabled ? 'turnOffDesktopAlerts' : 'enableAlerts';
+  button.dataset.copyLabel = accessibleName;
+  button.setAttribute('aria-label', t(accessibleName));
+  button.classList.toggle('primary', !enabled);
+}
+
+function preferenceControls(window, languages) {
+  const { document } = window;
+  const appearance = [...document.querySelectorAll('input[name="appearance"]')].map(
+    (input) => /** @type {HTMLInputElement} */ (input),
+  );
+  const language = /** @type {HTMLSelectElement} */ (document.getElementById('sidebar-language'));
+  for (const { tag, name } of languages) language.append(new window.Option(name, tag));
+  return {
+    appearance,
+    language,
+    alerts: document.getElementById('alert-toggle'),
+    status: document.getElementById('desktop-alerts-status'),
+  };
+}
+
+/** @param {import('../ports.js').StorageArea} local */
+export function bindPanelPreferences(
+  window,
+  local,
+  { languages = sidebarLanguages, requestCatalogue, changed, failed },
+) {
+  const { document, navigator } = window;
+  const service = createSidebarSettings({ local }, { languages });
+  const { appearance, language, alerts, status } = preferenceControls(window, languages);
+  let revision = 0;
+  let activeLanguage = 'en';
+  let enabled = true;
+
+  async function refresh() {
+    const generation = ++revision;
+    const next = await service.read();
+    if (generation !== revision) return;
+    document.documentElement.dataset.appearance = next.appearance;
+    const locale = next.language === 'browser' ? navigator.language : next.language;
+    const selected = matchSidebarLanguage(locale, languages);
+    const translator = selected.tag !== activeLanguage && (await loadPanelLanguage(selected, requestCatalogue));
+    if (generation !== revision) return;
+    if (translator) applyPanelLanguage(document, selected, translator);
+    activeLanguage = selected.tag;
+    delete document.documentElement.dataset.preferencesLoading;
+    for (const control of appearance) control.checked = control.value === next.appearance;
+    language.value = next.language;
+    enabled = next.desktopAlerts;
+    renderAlerts(alerts, status, enabled);
+    changed(enabled);
+  }
+
+  async function write(update) {
+    try {
+      await service.write(update);
+    } catch {
+      failed('settingsWriteFailed');
+    }
+    await refresh();
+  }
+
+  const enableAlerts = () => write({ desktopAlerts: true });
+  alerts.onclick = () => write({ desktopAlerts: !enabled });
+  for (const control of appearance) {
+    control.onchange = () => write({ appearance: control.value });
+  }
+  language.onchange = () => write({ language: language.value });
+  service.watch(() => void refresh());
+  window.addEventListener('languagechange', () => void refresh());
+  void refresh();
+  return { enableAlerts };
+}

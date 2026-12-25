@@ -32,7 +32,7 @@ function matches({ title = '', url }, words) {
   return words.every((word) => text.includes(word));
 }
 
-// Chrome 120 does not report when a tab was last used, so its tabs keep their window order.
+// Preserve window order when the browser provides no last-used timestamp.
 const lastUsed = ({ lastAccessed = 0 }) => lastAccessed;
 
 function describe({ tabs, clients }, owner, { id, title = '', url, windowId, active }) {
@@ -60,7 +60,7 @@ export async function takeOpenTab(context, owner, { input: { tabId }, signal }) 
 export async function takeSessionTabs(context, owner, sessionKey) {
   const { label, tabIds } = continueSession(context, owner, sessionKey);
   context.requests.delete(owner);
-  record(context, `${label} reconnected and continues its session.`);
+  record(context, 'activityReconnected', { agent: label });
   const tabs = await Promise.all(tabIds.map((tabId) => takeBack(context, owner, tabId)));
   return { tabs, untrustedPageContent: true };
 }

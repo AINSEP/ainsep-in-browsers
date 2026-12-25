@@ -66,7 +66,7 @@ test('sidebar renders tab ownership, attachments, and the existing approval and 
   ];
   const shared = { ...view, active, approvals, handoffs };
   renderTab(shared, controls);
-  assert.equal($('chat-share').textContent, 'Transfer to chat', 'offer to transfer the agent-owned tab');
+  assert.equal($('chat-share').textContent.trim(), 'Transfer to chat', 'offer to transfer the agent-owned tab');
   assert.equal($('attachment-names').textContent, 'a.pdf', 'show the attachment on the active tab');
   const [card] = $('reviews').children;
   assert.equal(card.children[2], previewNode, 'place the masked preview before review actions');
@@ -86,7 +86,7 @@ test('sidebar renders tab ownership, attachments, and the existing approval and 
 
   $('page-outline').hidden = false;
   renderTab({ ...view, active: { ...active, owner: view.panel } }, controls);
-  assert.equal($('chat-share').textContent, 'Tab shared', 'show that the sidebar owns the tab');
+  assert.equal($('chat-share').textContent.trim(), 'Tab shared', 'show that the sidebar owns the tab');
   assert.equal($('page-outline').hidden, false, 'keep the outline for the current snapshot tab');
   renderTab({ ...view, active: { ...active, id: 8, owner: view.panel } }, controls);
   assert.equal($('page-outline').hidden, true, 'hide an outline from another tab');
@@ -98,14 +98,20 @@ test('a waiting card offers alerts only while they are off', async (t) => {
   const active = { id: 7, origin: 'https://fixture.test', attachments: [] };
   const view = { panel: 'panel', requests: [], approvals: [], active };
   const labels = (alerts) => {
-    renderTab({ ...view, alerts, handoffs: [{ id: 'handoff', tabId: 7 }] }, { ...controls, enableAlerts });
+    renderTab(
+      { ...view, alerts, handoffs: [{ id: 'handoff', tabId: 7, reason: 'login' }] },
+      { ...controls, enableAlerts },
+    );
     return [...$('handoffs').querySelectorAll('button')].map((button) => button.textContent);
   };
   assert.deepEqual(labels(true), ['Continue']);
+  assert.equal($('handoffs').querySelectorAll('p')[1].textContent, 'Login');
   assert.deepEqual(labels(false), ['Continue', 'Enable alerts'], 'an unchanged card gets the button');
   $('handoffs').querySelectorAll('button')[1].click();
   assert.equal(enableAlerts.mock.callCount(), 1);
   assert.deepEqual(sends, [], 'the wait continues');
+  renderTab({ ...view, alerts: true, handoffs: [{ id: 'older-handoff', tabId: 7 }] }, { ...controls, enableAlerts });
+  assert.equal($('handoffs').querySelectorAll('p')[1].textContent, '', 'an older request can omit optional detail');
 });
 
 test('refresh preserves a focused profile edit', async (t) => {
@@ -116,13 +122,15 @@ test('refresh preserves a focused profile edit', async (t) => {
   assert.equal(controls.document.activeElement, profile);
   renderStatus({ activity: [], nativeStatus: 'Connected', nativeEnabled: true, companionProfile: 'saved' }, controls);
   assert.equal(profile.value, 'typing', 'preserve the focused input');
-  assert.equal($('save-companion-profile').disabled, false, 'allow profile edits while connected');
+  assert.equal($('save-companion-profile').disabled, true, 'disable profile edits while connected');
+  assert.equal($('companion-setup').open, false);
   assert.equal($('connection-light').dataset.state, 'connected', 'render the connected status');
   assert.equal($('companion-status').getAttribute('aria-label'), 'Companion connected');
   renderStatus({ activity: [], nativeStatus: 'Connecting…', nativeEnabled: true }, controls);
   assert.equal($('connection-light').dataset.state, 'pending', 'render an enabled companion that is not connected yet');
   assert.equal($('companion-status').getAttribute('aria-label'), 'Companion connecting');
-  assert.equal($('connect').textContent, 'Disconnect companion');
+  assert.equal($('connect').textContent.trim(), 'Disconnect');
+  assert.equal($('connect').getAttribute('aria-label'), 'Disconnect companion');
   renderStatus(
     { activity: [], nativeStatus: 'Companion not installed', nativeEnabled: true, companionProfile: 'saved' },
     controls,
@@ -135,7 +143,7 @@ test('refresh preserves a focused profile edit', async (t) => {
   renderStatus({ activity: [], nativeStatus: 'Disconnected', nativeEnabled: false }, controls);
   assert.equal($('connection-light').dataset.state, 'off', 'render a disconnected companion');
   assert.equal($('companion-status').getAttribute('aria-label'), 'Companion not connected');
-  assert.equal($('connect').textContent, 'Connect companion');
+  assert.equal($('connect').textContent.trim(), 'Connect companion');
   assert.equal(profile.disabled, true, 'disable the profile while storage is unavailable');
   renderStatus(
     { activity: [], nativeStatus: 'Disconnected', nativeEnabled: false, companionProfile: 'saved' },
@@ -149,7 +157,14 @@ test('activity entries render a machine-readable time beside the message', async
   const { $, controls } = await fixture(t);
   const at = Date.UTC(2026, 0, 2, 3, 4, 5);
   renderStatus(
-    { activity: [{ at, message: 'Tab shared' }], nativeStatus: 'Disconnected', nativeEnabled: false },
+    {
+      activity: [
+        { at, message: 'Tab shared' },
+        { at, copy: { key: 'activityTabShared', values: { origin: 'https://fixture.test', agent: 'Agent' } } },
+      ],
+      nativeStatus: 'Disconnected',
+      nativeEnabled: false,
+    },
     controls,
   );
   const [item] = $('activity').children;
@@ -157,8 +172,27 @@ test('activity entries render a machine-readable time beside the message', async
   assert.equal(time.tagName, 'TIME');
   assert.equal(time.className, 'activity-time');
   assert.equal(time.dateTime, '2026-01-02T03:04:05.000Z');
-  assert.equal(time.textContent, new Date(at).toLocaleTimeString());
+  assert.equal(time.textContent, new Date(at).toLocaleTimeString('en'));
   assert.equal(text.textContent, 'Tab shared');
+  assert.match($('activity').lastElementChild.textContent, /Shared https:\/\/fixture\.test with Agent\./);
+});
+
+test('task history renders large tab IDs as identifiers in the formatted list', async (t) => {
+  const { $, controls } = await fixture(t);
+  renderStatus(
+    {
+      activity: [],
+      nativeStatus: 'Disconnected',
+      nativeEnabled: false,
+      tasks: [
+        { prompt: 'One tab', tabs: [1817650413], steps: [], outcome: 'completed' },
+        { prompt: 'Two tabs', tabs: [1817650413, 1917650413], steps: [], outcome: 'completed' },
+      ],
+    },
+    controls,
+  );
+  const scopes = [...$('task-history').querySelectorAll('p')].map(({ textContent }) => textContent);
+  assert.deepEqual(scopes, ['Tab 1817650413', 'Tabs 1817650413 and 1917650413']);
 });
 
 test('review actions remain available when an approval has no preview', async (t) => {

@@ -325,8 +325,8 @@ test('the Firefox add-on ID agrees across the manifest, panel command and CLI de
   const manifestUrl = new URL('../../../src/firefox/manifest.json', import.meta.url);
   const manifest = JSON.parse(await readFile(manifestUrl, 'utf8'));
   assert.equal(manifest.browser_specific_settings.gecko.id, firefoxAddonId);
-  const panel = await readFile(new URL('../../../src/firefox/panel.html', import.meta.url), 'utf8');
-  assert.equal(panel.includes(`install ${firefoxAddonId} --browser firefox`), true);
+  const panel = await readFile(new URL('../../../src/firefox/panel.js', import.meta.url), 'utf8');
+  assert.equal(panel.includes('install ${firefoxAddonId} --browser firefox'), true);
   const dryRun = spawnSync(process.execPath, [entry, 'install', '--browser', 'firefox', '--dry-run'], {
     encoding: 'utf8',
   });

@@ -100,7 +100,7 @@ test('an agent takes an open tab at once, with no step for the user', async (t) 
   );
   const [feed] = controller.stateFor(owner, open[1]).agents;
   assert.deepEqual(feed.tabs, [{ tabId: 20, origin: 'https://docs.test' }]);
-  assert.equal(feed.steps[1], 'Started using an open tab');
+  assert.deepEqual(feed.steps[1], { key: 'stepUseOpenTab' });
   assert.equal((await one('browser_request_tab', { tabId })).shared, true, 'a tab in the sidebar moves to the agent');
   assert.equal(panel().active.owner, agent);
   open[1].title = undefined;

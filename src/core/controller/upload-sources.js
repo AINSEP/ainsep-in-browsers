@@ -75,7 +75,7 @@ export async function chooserUpload(context, owner, { tabId, ref, entry, target,
       }),
     dialogOpening: pointerDialogOpening(dialogs, tabId),
   });
-  if (!result.requiresDialog) record(context, `Attached files through a page control on ${entry.site}.`);
+  if (!result.requiresDialog) record(context, 'activityAttachedFiles', { origin: entry.site });
   return { tabId, action: 'upload', ...result };
 }
 

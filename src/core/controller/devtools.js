@@ -31,7 +31,7 @@ export async function evaluate(context, owner, { input: { tabId, expression }, s
   const description = `Run JavaScript on ${scope.origin}: ${scriptPreview(expression)}`;
   await approve(context, { owner, scope, description, signal }, 'JavaScript run declined or cancelled.');
   const result = await devtools.evaluate({ ...scope, signal, expression });
-  record(context, `Ran JavaScript on ${scope.origin}.`);
+  record(context, 'activityJavascript', { origin: scope.origin });
   return { tabId, ...result, untrustedPageContent: true };
 }
 
@@ -47,7 +47,7 @@ async function startReading(context, { owner, scope, devtools, signal }) {
     create: (active) => openLog(devtools, scope, active),
   });
   state.logReadingApproved = true;
-  record(context, `Started console and network tracking on ${scope.origin}.`);
+  record(context, 'activityDiagnostics', { origin: scope.origin });
 }
 
 async function openLog(devtools, scope, signal) {

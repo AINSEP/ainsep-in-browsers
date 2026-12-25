@@ -4,6 +4,8 @@ AINSEP connects external MCP agents to your signed-in Chrome or Firefox browser.
 
 ## Load the extension
 
+Use Chrome 123 or later.
+
 1. Open `chrome://extensions` and turn on Developer mode.
 2. Choose **Load unpacked** and select `dist/chrome` after building the checkout, or `apps/chrome-extension` inside the extracted portable ZIP. Use **Reload** to refresh a build already loaded from that location.
 3. Open an HTTP or HTTPS page and choose **Open AINSEP** in the toolbar.
@@ -13,11 +15,11 @@ For Firefox 153 or later, load the Firefox XPI temporarily from `about:debugging
 
 From the repository root, run `npm ci` and `npm run build:dev` to build unpacked packages. Load `dist/chrome` in Chromium or Chrome for Testing using a disposable profile. Its fixed dev extension ID is `aedngmhodklokonohfklenfffbmdgibl`. Use that ID if you register the companion for the dev build. In Firefox, temporarily load `dist/firefox/manifest.json` from `about:debugging`.
 
-The always-dark sidebar opens to **Agents** by default and remembers your last tab selection. The **Chat** icon remains, but the composer reads “Chat coming soon” and does not send messages. Give instructions to your agent in its MCP client.
+The sidebar opens to **Agents** by default and remembers your last main tab selection. **Settings** lets you choose an appearance and language. The defaults match the system appearance and browser language. The **Chat** icon remains, but the composer reads “Chat coming soon” and does not send messages. Give instructions to your agent in its MCP client.
 
 ## Connect a local agent
 
-After [companion setup](companion.md), the native host connects automatically. The handshake in the header is green when connected, amber while connecting and red when not connected. Select it to open **Settings → Companion** for the install command and connection controls. The header’s **Task history** icon opens Activity with recent tab shares, releases and agent actions. The agent can call `browser_open` to open a site in a new background tab and share its committed page. The extension declares host access at installation, and shared tabs stay available when they navigate to a different site. To use a tab you already have, the agent finds it with `browser_list_tabs` and starts using it with `browser_request_tab` and its `tabId`. You do not need to share it first. The agent can take a tab from the sidebar, but not from another agent. It can also ask you to choose: activate the page you want it to use and select **Share with MCP session**. When another session owns the tab, the sidebar offers an explicit transfer. **Release** removes the current tab from the session. **Stop all** appears while a sidebar task, agent tab action, workflow or recording is running. It releases shared tabs, stops running work, pauses scheduled checks and shows a summary.
+After [companion setup](companion.md), the native host connects automatically. The header shows a plug with a green badge when connected and a crossed-out plug when disconnected. Select it to open **Settings → Companion** for the install command and connection controls. The **Activity** icon opens task history and events with recent tab shares, releases and agent actions. The agent can call `browser_open` to open a site in a new background tab and share its committed page. The extension declares host access at installation, and shared tabs stay available when they navigate to a different site. To use a tab you already have, the agent finds it with `browser_list_tabs` and starts using it with `browser_request_tab` and its `tabId`. You do not need to share it first. The agent can take a tab from the sidebar, but not from another agent. It can also ask you to choose: activate the page you want it to use and select **Share with MCP session**. When another session owns the tab, the sidebar offers an explicit transfer. **Release** removes the current tab from the session. **Stop all** appears while a sidebar task, agent tab action, workflow or recording is running. It releases shared tabs, stops running work, pauses scheduled checks and shows a summary.
 
 The **Agents** robot icon opens a live feed with each client’s name, shared tabs and steps. A dot shows when a client is acting. Use **Stop** on a client’s card to end that session and release just its tabs. When no agents appear, use **How to connect an agent** for companion setup. The MCP inbox and reply tools remain available, but the sidebar does not send or display chat messages.
 
@@ -65,7 +67,7 @@ Only the session that had the tabs is told the key. A client with the same name 
 | `list_connected_browsers` | List connected local browser/profile aliases and the current MCP selection |
 | `select_browser` | Route subsequent MCP calls to the selected browser and alias |
 | `switch_browser` | Switch the MCP session to another connected browser/profile |
-| `browser_handoff` | Request a manual tab handoff, use `pause_task` and `resume_task` to control all tabs in the session, or use `done` with a `message` to say that a task is finished. If the user enabled alerts, a request and `done` each show a desktop alert in Chrome and Firefox |
+| `browser_handoff` | Request a manual tab handoff, use `pause_task` and `resume_task` to control all tabs in the session, or use `done` with a `message` to say that a task is finished. Requests and `done` can each show a desktop alert in Chrome and Firefox when desktop alerts are on |
 | `browser_navigate` | Open an HTTP(S) URL in the shared tab, including on another site. Chrome reports a page's prompt about unsaved changes for `browser_dialog` to answer. In Firefox, answer it in the browser |
 | `browser_tab` | Open, focus or close a shared tab. Discover page-opened tabs and popup windows with `list_popups`, then share a selected target with `adopt_popup` |
 | `browser_resize` | Resize the browser window that holds the shared tab |
@@ -163,7 +165,7 @@ Saved workflows use the available browser extension storage. A quota failure rep
 - **Save a prompt** saves instructions for reuse. An MCP agent can call `browser_shortcuts` with `action: "list"`, then `"run"` with a `shortcutId` to retrieve and follow a saved prompt, or replay a workflow with a shared `tabId` and any fresh input `values`. The catalog also supports `save`, `edit` and `delete`.
 
 - **Record workflow** captures manual clicks and field changes in the top-level page and actions Ainsep successfully dispatches. Save the recording to replay it from the same starting page. Replay verifies the current page and target for each action. Typed values and attachment contents are supplied again when running the workflow.
-- **New page check** watches a saved address for a phrase and keeps the most recent result. Use **Check now** or schedule it hourly, daily, or weekly. Scheduled page checks run in background tabs while Chrome is available. A scheduled replay appears as ready for the user to start. **Enable alerts** adds desktop alerts for page checks, for requests that need you and for finished tasks. The browser asks you once.
+- **New page check** watches a saved address for a phrase and keeps the most recent result. Use **Check now** or schedule it hourly, daily, or weekly. Scheduled page checks run in background tabs while Chrome is available. A scheduled replay appears as ready for the user to start. Desktop alerts are on by default for page checks, requests that need you and finished tasks. Both browsers declare the `notifications` permission at installation. Use **Settings → Desktop alerts** to turn alerts off or back on.
 
 ## Build scope
 

@@ -43,13 +43,13 @@ test('the live feed keeps same-name clients separate and records only their own 
   assert.equal(first.acting, true);
   assert.deepEqual(first.tabs, [{ tabId: 7, origin: state.origin }]);
   assert.deepEqual(first.steps, [
-    'Clicked “Open notes”',
-    'Clicked “#link”',
-    'Clicked an element',
-    'Opened fixture.test',
-    'Opened a page',
-    'Inspected the page',
-    'list attachments',
+    { key: 'stepClickNamed', values: { label: 'Open notes' } },
+    { key: 'stepClickNamed', values: { label: '#link' } },
+    { key: 'stepClick' },
+    { key: 'stepOpenSite', values: { site: 'fixture.test' } },
+    { key: 'stepOpenPage' },
+    { key: 'stepInspect' },
+    { key: 'stepTool', values: { tool: 'list attachments' } },
   ]);
   assert.equal(onChange.mock.callCount(), first.steps.length);
   assert.deepEqual(second, { id: other, label: 'Fixture agent', tabs: [], steps: [], acting: false });

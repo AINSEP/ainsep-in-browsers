@@ -1,32 +1,64 @@
-// Renders the sidebar markup and stylesheet in headless Chrome for Testing and saves
-// dark PNG screenshots. CI uploads them for design review.
-// The page loads from file://, where Chrome refuses the module script, so no extension
-// code runs. Each scene fills the static markup with representative content instead.
+// Renders the sidebar in headless Chrome for Testing and saves PNGs for design review.
+// The loopback server serves the markup, stylesheet, and SVG sprite from one origin.
+// It leaves the extension entry script to the real browser, and the scenes populate
+// the preview with representative content.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { pathToFileURL } from 'node:url';
+import english from '../../src/core/locales/en.json' with { type: 'json' };
 import { selectTestChromium } from '../../scripts/test-browser.mjs';
 
 const output = resolve(process.argv[2] ?? 'panel-screenshots');
-const panelUrl = pathToFileURL(resolve('src/chrome/panel.html')).href;
-// A typical side panel width and a laptop-height viewport, captured at 2x for legible review.
-const viewport = { width: 360, height: 760, deviceScaleFactor: 2, mobile: false };
+const panelPath = '/chrome/panel.html';
+const previewAssets = new Map([
+  [panelPath, 'text/html; charset=utf-8'],
+  ['/core/panel/panel.css', 'text/css; charset=utf-8'],
+  ['/core/panel/icons.svg', 'image/svg+xml'],
+]);
+// Use the proposal's two panel widths and a laptop-height viewport, captured at 2x.
+const viewport = { height: 760, deviceScaleFactor: 2, mobile: false };
+const normalWidth = 360;
+const narrowWidth = 280;
+
+async function servePreview(request, response) {
+  const pathname = request.url.split('?')[0];
+  const contentType = previewAssets.get(pathname);
+  if (!contentType) {
+    response.writeHead(404).end();
+    return;
+  }
+  try {
+    const asset = await readFile(resolve('src', '.' + pathname));
+    response.writeHead(200, { 'Content-Type': contentType }).end(asset);
+  } catch {
+    response.writeHead(500).end();
+  }
+}
+
+async function startPanelServer() {
+  const server = createServer(servePreview);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return { server, panelUrl: `http://127.0.0.1:${server.address().port}${panelPath}` };
+}
 
 async function retry(read, label, attempts = 100) {
+  let lastError;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
       const value = await read();
       if (value) return value;
-    } catch {
+    } catch (error) {
+      lastError = error;
       // Chrome is still starting. Try again after a short wait.
     }
     await delay(100); // Poll Chrome's startup files ten times per second.
   }
-  throw new Error(`Timed out waiting for ${label}.`);
+  throw new Error(`Timed out waiting for ${label}.`, { cause: lastError });
 }
 
 async function devtools(profile) {
@@ -62,13 +94,25 @@ async function devtools(profile) {
 }
 
 // Page functions below run inside the panel document and must stay self-contained.
+function fillCopy(catalogue) {
+  const set = (root) => {
+    for (const node of root.querySelectorAll('[data-copy]')) node.textContent = catalogue[node.dataset.copy];
+    for (const node of root.querySelectorAll('[data-copy-label]'))
+      node.setAttribute('aria-label', catalogue[node.dataset.copyLabel]);
+    for (const node of root.querySelectorAll('[data-copy-placeholder]'))
+      node.setAttribute('placeholder', catalogue[node.dataset.copyPlaceholder]);
+  };
+  set(document);
+  set(document.getElementById('agent-template').content);
+  delete document.documentElement.dataset.preferencesLoading;
+}
+
 function selectView(name) {
   for (const section of document.querySelectorAll('main > section')) section.hidden = section.id !== `pane-${name}`;
-  document.getElementById('activity-tab').setAttribute('aria-pressed', String(name === 'activity'));
-  for (const tab of ['chat', 'agents']) {
-    const button = document.getElementById(`${tab}-tab`);
+  for (const tab of ['chat', 'agents', 'activity', 'settings']) {
+    const button = document.getElementById(tab === 'settings' ? 'settings-nav-tab' : `${tab}-tab`);
     button.setAttribute('aria-selected', String(tab === name));
-    button.tabIndex = tab === name || (tab === 'agents' && name !== 'chat') ? 0 : -1;
+    button.tabIndex = tab === name ? 0 : -1;
   }
 }
 
@@ -77,15 +121,16 @@ function setCompanion({ state, status, action }) {
   icon.dataset.state = state;
   const labels = { connected: 'Companion connected', pending: 'Companion connecting', off: 'Companion not connected' };
   icon.setAttribute('aria-label', labels[state]);
+  icon.querySelector('use').setAttribute('href', '../core/panel/icons.svg#plug');
   document.getElementById('connection-light').dataset.state = state;
   document.getElementById('connection-status').textContent = status;
   const connect = document.getElementById('connect');
-  connect.textContent = action;
+  connect.querySelector('[data-copy-part]').textContent = action;
   connect.disabled = false;
-}
-
-function fillEmptyAgents() {
-  document.getElementById('agents-browser').textContent = 'Chrome';
+  const connected = state === 'connected';
+  document.getElementById('companion-setup').open = !connected;
+  document.getElementById('companion-profile').disabled = connected;
+  document.getElementById('save-companion-profile').disabled = connected;
 }
 
 function focusComposer() {
@@ -104,12 +149,16 @@ function checkGreenAccent() {
   const selected = document.querySelector('.main-tabs [aria-selected="true"]');
   const handshake = document.getElementById('companion-status');
   const accent = getComputedStyle(handshake).color;
-  if (getComputedStyle(selected).color !== accent) throw new Error('Selected tab and handshake colors differ');
+  if (getComputedStyle(selected).color !== getComputedStyle(document.body).color)
+    throw new Error('Selected tab uses the wrong ink');
   const dot = document.getElementById('agents-active');
   if (!dot.hidden && getComputedStyle(dot).backgroundColor !== accent) throw new Error('Activity dot color differs');
   const composer = document.getElementById('prompt-form');
-  if (composer.matches(':focus-within') && getComputedStyle(composer).borderColor !== accent) {
-    throw new Error('Focused composer color differs');
+  if (
+    composer.matches(':focus-within') &&
+    getComputedStyle(composer).outlineColor !== getComputedStyle(document.body).color
+  ) {
+    throw new Error('Focused composer does not use the shared focus color');
   }
 }
 
@@ -130,6 +179,9 @@ function addAgents() {
   for (const [name, tab, steps] of clients) {
     const card = template.content.firstElementChild.cloneNode(true);
     card.querySelector('h3').textContent = name;
+    const status = card.querySelector('.agent-status');
+    status.textContent = 'Working';
+    status.dataset.working = 'true';
     card.querySelector('button').setAttribute('aria-label', `Stop ${name}`);
     card.querySelector('.agent-no-tabs').hidden = true;
     showList(card.querySelector('.agent-tabs'), [tab]);
@@ -137,17 +189,24 @@ function addAgents() {
     feed.append(card);
   }
   document.getElementById('agents-empty').hidden = true;
+  const working = document.getElementById('agents-working');
+  working.textContent = '2 working';
+  working.hidden = false;
   document.getElementById('agents-active').hidden = false;
   document.getElementById('stop').hidden = false;
 }
 
-function showHeaderTooltip() {
-  const button = document.getElementById('companion-status');
+function showTooltip(id) {
+  const button = document.getElementById(id);
   const tooltip = document.getElementById('header-tooltip');
-  const { left, width, bottom } = button.getBoundingClientRect();
+  const { left, right, width, bottom } = button.getBoundingClientRect();
   tooltip.textContent = button.getAttribute('aria-label');
-  tooltip.style.left = `${left + (width - tooltip.offsetWidth) / 2}px`;
-  tooltip.style.top = `calc(${bottom}px + var(--ainsep-space-1))`;
+  const edge = 8;
+  const centered = left + (width - tooltip.offsetWidth) / 2;
+  const anchor = button.closest('.header-bar') ? right - tooltip.offsetWidth : centered;
+  const max = document.documentElement.clientWidth - tooltip.offsetWidth - edge;
+  tooltip.style.left = `${Math.max(edge, Math.min(anchor, max))}px`;
+  tooltip.style.top = `calc(${bottom}px + var(--ainsep-tooltip-gap))`;
   tooltip.dataset.visible = 'true';
 }
 
@@ -174,24 +233,79 @@ function fillCurrentTab({ title, origin, badge }) {
   document.getElementById('tab-origin').textContent = origin;
   document.getElementById('tab-badge').textContent = badge;
   for (const id of ['share', 'inspect', 'capture', 'record-action']) document.getElementById(id).disabled = false;
-  for (const id of ['attach', 'release']) document.getElementById(id).hidden = false;
+  document.getElementById('share').hidden = true;
+  for (const id of ['inspect', 'capture', 'attach', 'take-over', 'release']) document.getElementById(id).hidden = false;
+  document.getElementById('companion-install-command').textContent =
+    'node src/companion/ainsep.mjs install YOUR_EXTENSION_ID';
   document.getElementById('agent-settings').open = true;
-  document.getElementById('workflow-settings').open = true;
+  document.getElementById('workflow-settings').open = false;
+  document.querySelector('input[name=appearance][value=system]').checked = true;
+  document.getElementById('desktop-alerts-status').closest('.desktop-alerts').dataset.enabled = 'true';
 }
 
-const connected = { state: 'connected', status: 'Connected', action: 'Disconnect companion' };
-const pending = { state: 'pending', status: 'Connecting…', action: 'Disconnect companion' };
+function alertsOff() {
+  const alerts = document.querySelector('.desktop-alerts');
+  alerts.dataset.enabled = 'false';
+  alerts.querySelector('.section-title use').setAttribute('href', '../core/panel/icons.svg#belloff');
+  alerts.querySelector('#desktop-alerts-status').textContent = 'Off';
+  alerts.querySelector('.alerts-copy > p').textContent = 'For handoffs, completed tasks and scheduled checks.';
+  const button = alerts.querySelector('#alert-toggle');
+  button.classList.add('primary');
+  button.querySelector('[data-copy-part]').textContent = 'Enable alerts';
+  button.querySelector('use').setAttribute('href', '../core/panel/icons.svg#bellring');
+}
+
+function showPreferences() {
+  document.getElementById('appearance-heading').closest('section').scrollIntoView({ block: 'start' });
+}
+
+function showWorkflows() {
+  const settings = document.getElementById('workflow-settings');
+  settings.open = true;
+  const list = document.getElementById('workflow-list');
+  const card = document.createElement('article');
+  card.className = 'workflow';
+  const heading = document.createElement('h2');
+  heading.textContent = 'Matinee tickets';
+  const phrase = document.createElement('p');
+  phrase.className = 'secondary';
+  phrase.textContent = 'Check for “Tickets available”';
+  const status = document.createElement('p');
+  status.textContent = 'Phrase found.';
+  card.append(heading, phrase, status);
+  list.append(card);
+  settings.scrollIntoView({ block: 'start' });
+}
+
+function emptyIcons() {
+  return [...document.querySelectorAll('svg')].flatMap((icon) => {
+    if (!icon.checkVisibility() || !icon.getBoundingClientRect().width) return [];
+    const artwork = icon.querySelector('use') ?? icon;
+    const { width, height } = artwork.getBBox();
+    return width && height ? [] : [artwork.getAttribute('href') ?? icon.outerHTML];
+  });
+}
+
+const connected = { state: 'connected', status: 'Connected', action: 'Disconnect' };
+const pending = { state: 'pending', status: 'Connecting…', action: 'Disconnect' };
 const currentTab = { title: 'Example notes', origin: 'https://example.com', badge: 'AINSEP sidebar' };
 const scenes = {
-  'agents-empty': [[setCompanion, connected], [fillEmptyAgents]],
+  'agents-empty': [[setCompanion, connected]],
   'agents-active': [[setCompanion, connected], [addAgents], [checkGreenAccent]],
   'chat-disabled': [
     [selectView, 'chat'],
     [setCompanion, connected],
   ],
   'chat-focused': [[selectView, 'chat'], [setCompanion, connected], [focusComposer], [checkGreenAccent]],
-  'header-tooltip': [[setCompanion, connected], [fillEmptyAgents], [showHeaderTooltip]],
-  'stop-summary': [[setCompanion, connected], [fillEmptyAgents], [showStopSummary]],
+  'header-tooltip': [
+    [setCompanion, connected],
+    [showTooltip, 'companion-status'],
+  ],
+  'tab-tooltip': [
+    [setCompanion, connected],
+    [showTooltip, 'agents-tab'],
+  ],
+  'stop-summary': [[setCompanion, connected], [showStopSummary]],
   history: [
     [selectView, 'activity'],
     [
@@ -213,24 +327,32 @@ const scenes = {
     [setCompanion, pending],
     [fillCurrentTab, currentTab],
   ],
+  'settings-alerts-off': [
+    [selectView, 'settings'],
+    [setCompanion, connected],
+    [fillCurrentTab, currentTab],
+    [alertsOff],
+  ],
+  appearance: [[selectView, 'settings'], [setCompanion, connected], [fillCurrentTab, currentTab], [showPreferences]],
+  workflows: [[selectView, 'settings'], [setCompanion, connected], [fillCurrentTab, currentTab], [showWorkflows]],
 };
 
-async function capture(page, scene) {
+async function capture(page, panelUrl, { scene, theme, width }) {
   // A query string per capture tells the new document apart from the previous one.
-  const search = `?scene=${scene}-dark`;
+  const search = `?scene=${scene}-${theme}-${width}`;
   await page.send('Page.navigate', { url: panelUrl + search });
   const loaded = `location.search === ${JSON.stringify(search)} && document.readyState === 'complete'`;
   await retry(async () => {
     const { result } = await page.send('Runtime.evaluate', { expression: loaded, returnByValue: true });
     return result.value;
   }, 'the panel document');
-  for (const [step, argument] of scenes[scene]) {
+  for (const [step, argument] of [[fillCopy, english], ...scenes[scene]]) {
     const { exceptionDetails } = await page.send('Runtime.evaluate', {
       expression: `(${step})(${JSON.stringify(argument)})`,
     });
     if (exceptionDetails) throw new Error(`Scene ${scene} failed in ${step.name}: ${exceptionDetails.text}`);
   }
-  if (scene === 'header-tooltip') {
+  if (scene.endsWith('-tooltip')) {
     await retry(async () => {
       const { result } = await page.send('Runtime.evaluate', {
         expression: "getComputedStyle(document.getElementById('header-tooltip')).visibility === 'visible'",
@@ -239,8 +361,26 @@ async function capture(page, scene) {
       return result.value;
     }, 'the delayed header tooltip');
   }
+  await retry(async () => {
+    const { result } = await page.send('Runtime.evaluate', { expression: `(${emptyIcons})()`, returnByValue: true });
+    if (result.value.length) throw new Error(`Missing visible artwork in ${search}: ${result.value.join(', ')}`);
+    return true;
+  }, 'visible SVG artwork');
   const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
-  await writeFile(join(output, `${scene}-dark.png`), Buffer.from(data, 'base64'));
+  await writeFile(join(output, `${scene}-${theme}-${width}.png`), Buffer.from(data, 'base64'));
+}
+
+const narrowScenes = ['agents-empty', 'agents-active', 'settings', 'settings-alerts-off', 'appearance', 'workflows'];
+
+async function captureViewport(page, panelUrl, { width, theme, sceneNames }) {
+  await page.send('Emulation.setDeviceMetricsOverride', { ...viewport, width });
+  await page.send('Emulation.setEmulatedMedia', {
+    features: [
+      { name: 'prefers-color-scheme', value: theme },
+      { name: 'prefers-reduced-motion', value: 'reduce' },
+    ],
+  });
+  for (const scene of sceneNames) await capture(page, panelUrl, { scene, theme, width });
 }
 
 // Wait for Chrome to exit before deleting its profile, and force it if it lingers.
@@ -270,21 +410,18 @@ const chrome = spawn(
   ],
   { stdio: 'ignore' },
 );
+const { server, panelUrl } = await startPanelServer();
 try {
   await mkdir(output, { recursive: true });
   const page = await devtools(profile);
-  await page.send('Emulation.setDeviceMetricsOverride', viewport);
-  // Reduced motion turns off transitions, so a capture never lands mid-fade.
-  await page.send('Emulation.setEmulatedMedia', {
-    features: [
-      { name: 'prefers-color-scheme', value: 'dark' },
-      { name: 'prefers-reduced-motion', value: 'reduce' },
-    ],
-  });
-  for (const scene of Object.keys(scenes)) await capture(page, scene);
+  for (const theme of ['dark', 'light']) {
+    await captureViewport(page, panelUrl, { width: normalWidth, theme, sceneNames: Object.keys(scenes) });
+    await captureViewport(page, panelUrl, { width: narrowWidth, theme, sceneNames: narrowScenes });
+  }
   page.close();
   console.log(`Saved panel screenshots in ${output}.`);
 } finally {
+  server.close();
   await stopChrome(chrome);
   await rm(profile, { recursive: true, force: true, maxRetries: 3 });
 }
