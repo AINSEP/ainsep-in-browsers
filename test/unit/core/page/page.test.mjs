@@ -1177,6 +1177,26 @@ test('CSS selectors use native matching, redact sensitive descriptions and regis
   assert.equal(run('inspect', { ref: 'selector:1', action: 'click' }).label, 'Go');
 });
 
+test('a CSS selector names an ordinary control by its caption and keeps secret and private content masked', (t) => {
+  const { run } = domPage(
+    t,
+    `
+    <label><input type="radio" name="size" value="medium"> Medium</label>
+    <textarea aria-label="Comments">Typed by the user</textarea>
+    <textarea name="notes">Typed by the user</textarea>
+    <input type="password" aria-label="Password">
+    <input autocomplete="cc-number" aria-label="Number">
+    <label>Secret code <input id="code"></label>
+    <div contenteditable="true"><img alt="Pasted by the user"></div>
+  `,
+  );
+  const select = (selector) => run('select-elements', { selector }).matches.map(({ label }) => label);
+  assert.deepEqual(select('input[name=size][value=medium]'), ['Medium']);
+  assert.deepEqual(select('textarea'), ['Comments', 'notes']);
+  const masked = 'Sensitive field';
+  assert.deepEqual(select('input[type=password], input[autocomplete], #code, img'), [masked, masked, masked, masked]);
+});
+
 test('embedded screenshot geometry uses the normal masked-element selection guard', (t) => {
   const { run } = domPage(t, '<button id="go">Go</button><input id="secret" type="password">');
   const select = (selector) => run('select-elements', { selector, matchRef: 'selector:1' });

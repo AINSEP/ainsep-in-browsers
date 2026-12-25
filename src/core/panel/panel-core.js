@@ -1,3 +1,4 @@
+import { toolStepKey } from '../tool-steps.js';
 import { resetPanelLanguage, setPanelText, t } from './panel-copy.js';
 import { bindPanelPreferences } from './panel-preferences.js';
 import { setPanelNotice } from './panel-status-copy.js';
@@ -433,9 +434,7 @@ function renderChat(chat) {
 }
 
 function busyLabel(tool) {
-  return tool
-    ? (tool.startsWith('browser_') ? tool.slice('browser_'.length) : tool).replaceAll('_', ' ')
-    : t('modelWaiting');
+  return t(tool ? toolStepKey(tool) : 'modelWaiting');
 }
 
 function resetChat() {
