@@ -6,8 +6,7 @@ import { downloadContent, pageDownloadContent, reportDownloadContent, scriptDown
 import { firefoxPdfPath } from '../firefox-pdf.mjs';
 import { assertOutcome, assertToolError, elementRef, mainFrame } from './helpers.mjs';
 
-const chooserUnavailable =
-  'This browser cannot attach files through a page control. Upload to the file input directly.';
+const chooserUnavailable = 'Argument "chooser" is unavailable in this browser.';
 
 async function readSaved(receipt) {
   assert.ok(isAbsolute(receipt.path), 'The receipt must contain an absolute path.');

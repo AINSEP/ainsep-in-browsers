@@ -1,3 +1,4 @@
+import { validateCall as validateCommonCall } from '../../protocol/tools.js';
 import { createArtifacts } from '../file-export.js';
 import { finishApproval } from './approvals.js';
 import { callFromSession } from './dispatch.js';
@@ -50,6 +51,7 @@ function controllerSettings({
   onOperation = () => {},
   onInvalidated = () => {},
   onDisconnect = () => {},
+  validateCall = validateCommonCall,
   reviewActions = false,
   reportChanges = true,
   now = Date.now,
@@ -62,6 +64,7 @@ function controllerSettings({
     onOperation,
     onInvalidated,
     onDisconnect,
+    validateCall,
     reviewActions,
     reportChanges,
     now,

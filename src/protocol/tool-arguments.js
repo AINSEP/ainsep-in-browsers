@@ -1,8 +1,10 @@
-export function validateToolArguments(input, { properties, required }) {
+import { rejectHiddenProperty } from './schema-overrides.js';
+
+export function validateToolArguments(input, schema) {
+  if (!isObject(input)) throw new Error('Invalid tool arguments.');
+  rejectHiddenProperty(input, schema);
+  const { properties, required } = schema;
   if (
-    !input ||
-    typeof input !== 'object' ||
-    Array.isArray(input) ||
     Object.keys(input).some((key) => !Object.hasOwn(properties, key)) ||
     required.some((key) => !Object.hasOwn(input, key))
   ) {
@@ -13,8 +15,13 @@ export function validateToolArguments(input, { properties, required }) {
   }
 }
 
+function isObject(value) {
+  return value && typeof value === 'object' && !Array.isArray(value);
+}
+
 function matchesObject(value, schema) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  if (!isObject(value)) return false;
+  rejectHiddenProperty(value, schema);
   const { required = [], properties = {} } = schema;
   return (
     required.every((key) => Object.hasOwn(value, key)) &&
@@ -41,15 +48,17 @@ function matchesString(value, schema) {
   );
 }
 
-function matchesInteger(value, schema) {
-  return Number.isSafeInteger(value) && value >= schema.minimum && value <= (schema.maximum ?? Number.MAX_SAFE_INTEGER);
+function matchesNumber(value, { minimum = -Infinity, maximum = Infinity, exclusiveMinimum = -Infinity }) {
+  return Number.isFinite(value) && value >= minimum && value <= maximum && value > exclusiveMinimum;
 }
 
-function matches(value, schema) {
-  if (Array.isArray(schema.type)) return schema.type.some((type) => matches(value, { ...schema, type }));
-  if (schema.type === 'object') return matchesObject(value, schema);
-  if (schema.type === 'array') return matchesArray(value, schema);
-  if (schema.type === 'integer') return matchesInteger(value, schema);
-  if (typeof value !== schema.type || (schema.enum && !schema.enum.includes(value))) return false;
-  return typeof value !== 'string' || matchesString(value, schema);
+function matches(value, schema, type = schema.type) {
+  if (Array.isArray(type)) return type.some((entry) => matches(value, schema, entry));
+  if (schema.enum && !schema.enum.includes(value)) return false;
+  if (type === 'object') return matchesObject(value, schema);
+  if (type === 'array') return matchesArray(value, schema);
+  if (type === 'integer') return Number.isSafeInteger(value) && matchesNumber(value, schema);
+  if (type === 'number') return matchesNumber(value, schema);
+  if (typeof value !== type) return false;
+  return type !== 'string' || matchesString(value, schema);
 }

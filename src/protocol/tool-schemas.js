@@ -137,6 +137,8 @@ export const batchNames = [
   'browser_verify',
   'browser_page_metrics',
   'browser_extract',
+  'browser_fill_form',
+  'browser_form_fill',
   'browser_keyboard',
 ];
 

@@ -1,3 +1,4 @@
+import { checkActionFields } from './action-fields.js';
 import { parseKeyboardKeys } from './keyboard.js';
 import { BrowserToolError, toolFailures } from './errors.js';
 import { validateProfileAlias } from './targets.js';
@@ -47,7 +48,7 @@ function validatePageWait({ until = 'present', query, ref, frameId, url, value }
 function validateShortcutEdit({ action, name, prompt, recipe }) {
   if (prompt && recipe) throw new Error('Choose either a prompt or a workflow.');
   const hasContent = Boolean(prompt || recipe);
-  if (action === 'save' && (!name || !hasContent)) throw new Error('Provide a name and either a prompt or a workflow.');
+  if (action === 'save' && !hasContent) throw new Error('Provide a name and either a prompt or a workflow.');
   if (action === 'edit' && !(name || hasContent)) throw new Error('Provide a name or content to edit.');
   if (recipe) validateRecipeSteps(recipe.steps);
 }
@@ -102,6 +103,14 @@ function checkCollection({ fields, scroll, timeoutMs }) {
   if (fields.length !== 1 || kind !== 'records') throw new Error('Use scroll with one records field.');
   if (start !== undefined) throw new Error('A scrolled read starts at the top. Its file holds every record.');
 }
+
+const shortcutActions = {
+  list: {},
+  save: { required: ['name'], optional: ['prompt', 'recipe'] },
+  edit: { required: ['shortcutId'], optional: ['name', 'prompt', 'recipe'] },
+  delete: { required: ['shortcutId'] },
+  run: { required: ['shortcutId'], optional: ['tabId', 'values'] },
+};
 
 export const toolChecks = {
   browser_request_tab(input) {
@@ -229,13 +238,8 @@ export const toolChecks = {
     }
   },
   browser_shortcuts(input) {
-    const { action, shortcutId, name, prompt, recipe, tabId, values } = input;
-    const writes = ['save', 'edit'].includes(action);
-    if ((action === 'list' || action === 'save') === Boolean(shortcutId))
-      throw new Error('Provide a shortcut ID for edit, delete or run.');
-    if (writes) validateShortcutEdit(input);
-    else if (name || prompt || recipe) throw new Error('Use name and content only when saving or editing.');
-    if ((tabId || values) && action !== 'run') throw new Error('Use a tab ID or values only when running a shortcut.');
+    checkActionFields(input, shortcutActions);
+    if (['save', 'edit'].includes(input.action)) validateShortcutEdit(input);
   },
   browser_history({ action, tabId, direction }) {
     if (action ? tabId !== undefined || direction !== undefined : tabId === undefined || direction === undefined) {
@@ -268,13 +272,8 @@ export const toolChecks = {
     if (input.date && !isCalendarDate(input.date)) throw new Error('Provide a date that exists, as YYYY-MM-DD.');
   },
   browser_form_fill(input) {
-    if (
-      input.fields.some(
-        ({ ref, label, value }) =>
-          Boolean(ref) === Boolean(label) || (typeof value === 'number' && !Number.isFinite(value)),
-      )
-    ) {
-      throw new Error('Provide a finite value and either a ref or a label for each field.');
+    if (input.fields.some(({ ref, label }) => Boolean(ref) === Boolean(label))) {
+      throw new Error('Provide either a ref or a label for each field.');
     }
   },
   browser_fill_form(input) {

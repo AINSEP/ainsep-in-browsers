@@ -69,13 +69,18 @@ export const tools = [
   sessionTools.browser_clipboard,
 ];
 
-export function validateCall(name, input = {}) {
-  const tool = tools.find((entry) => entry.name === name);
+const toolsByName = new Map(tools.map((tool) => [tool.name, tool]));
+
+export function validateDefinition(tool, input = {}, validateStep = validateCall) {
   if (!tool) throw new Error('Unknown Ainsep tool.');
   validateToolArguments(input, tool.inputSchema);
-  if (Object.hasOwn(toolChecks, name)) toolChecks[name](input);
-  if (name === 'browser_batch') {
-    for (const step of input.steps) validateCall(step.name, step.arguments);
+  if (Object.hasOwn(toolChecks, tool.name)) toolChecks[tool.name](input);
+  if (tool.name === 'browser_batch') {
+    for (const step of input.steps) validateStep(step.name, step.arguments);
   }
   return input;
+}
+
+export function validateCall(name, input = {}) {
+  return validateDefinition(toolsByName.get(name), input);
 }
