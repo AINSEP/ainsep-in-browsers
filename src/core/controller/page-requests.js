@@ -127,8 +127,29 @@ async function checkedSiteScope(context, owner, { main, frameId }) {
   return frameId ? frameScope(context, owner, { tabId: main.tabId, target: { frameId }, preparedScope: main }) : main;
 }
 
-function sanitizedTool(tool, frameId) {
-  return { ...tool, frameId, name: maskText(tool.name), description: maskText(tool.description) };
+function toolMetadata(value) {
+  try {
+    const data = typeof value === 'string' ? JSON.parse(value) : value;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return undefined;
+    // JSON Schema property names are part of the callable contract. Mask recognizable secrets in its strings.
+    return JSON.parse(JSON.stringify(data, (_key, field) => (typeof field === 'string' ? maskText(field) : field)));
+  } catch {
+    return undefined;
+  }
+}
+
+function sanitizedTool({ toolId, name, description, title, inputSchema, annotations }, frameId) {
+  const schema = toolMetadata(inputSchema);
+  const hints = toolMetadata(annotations);
+  return {
+    toolId,
+    frameId,
+    name: maskText(name),
+    description: maskText(description),
+    ...(title && { title: maskText(title) }),
+    ...(schema && { inputSchema: schema }),
+    ...(hints && { annotations: hints }),
+  };
 }
 
 async function listSiteTools(context, owner, { input, main, session, signal }) {

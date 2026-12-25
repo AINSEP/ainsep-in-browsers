@@ -65,7 +65,21 @@ test('WebMCP registers opaque IDs to the listed document and returns masked invo
   const siteTools = t.mock.fn(async (_scope, operation) => {
     if (operation.phase) return { cleared: true };
     if (operation.action === 'list') {
-      return { available: true, tools: [{ toolId: operation.ids[0], name: 'check', description: 'Report' }] };
+      return {
+        available: true,
+        tools: [
+          {
+            toolId: operation.ids[0],
+            name: 'check',
+            description: 'Report',
+            title: 'Check report',
+            inputSchema:
+              '{"type":"object","properties":{"password":{"type":"string","description":"Bearer abcdefghijklmnop"}}}',
+            annotations: { readOnlyHint: true },
+          },
+          { toolId: operation.ids[1], name: 'malformed', description: '', inputSchema: '{', annotations: [true] },
+        ],
+      };
     }
     return { name: 'check', completed: true, resultJson: '{"count":2,"password":"fixture"}' };
   });
@@ -73,6 +87,11 @@ test('WebMCP registers opaque IDs to the listed document and returns masked invo
   const list = await call('browser_webmcp', { action: 'list', frameId: child.frameId, offset: 4 });
   const [{ toolId, frameId }] = list.tools;
   assert.equal(frameId, child.frameId);
+  assert.equal(list.tools[0].title, 'Check report');
+  assert.deepEqual(list.tools[0].inputSchema.properties.password, { type: 'string', description: '[masked]' });
+  assert.deepEqual(list.tools[0].annotations, { readOnlyHint: true });
+  assert.equal(list.tools[1].inputSchema, undefined);
+  assert.equal(list.tools[1].annotations, undefined);
   const [scope, operation] = siteTools.mock.calls[0].arguments;
   assert.equal(scope.documentId, child.documentId);
   assert.equal(operation.offset, 4);

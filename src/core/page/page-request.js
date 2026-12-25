@@ -79,7 +79,8 @@ export async function listDocumentTools({ id, offset, ids, group }) {
   const tools = registered.slice(offset, offset + ids.length).map((tool, index) => {
     const toolId = ids[index];
     stored.set(toolId, tool);
-    return { toolId, name: tool.name, description: tool.description, inputSchema: tool.inputSchema ?? undefined };
+    const { name, description, title, inputSchema, annotations } = tool;
+    return { toolId, name, description, title, inputSchema: inputSchema ?? undefined, annotations };
   });
   const nextOffset = offset + tools.length;
   return { available: true, tools, ...(nextOffset < registered.length && { nextOffset }) };
