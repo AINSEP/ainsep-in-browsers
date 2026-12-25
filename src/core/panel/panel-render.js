@@ -1,4 +1,4 @@
-import { formatList, formatNumber, formatTime, panelLanguage, setPanelRaw, setPanelText, t } from './panel-copy.js';
+import { formatList, formatTime, panelLanguage, setPanelRaw, setPanelText, t } from './panel-copy.js';
 import { localizedStatus } from './panel-status-copy.js';
 import { setIcon } from './panel-icons.js';
 import { matchesSnapshot } from './panel-tab-tools.js';
@@ -168,7 +168,7 @@ function historyItem(document, { prompt, tabs, steps, outcome, result }) {
   summary.textContent = t('activityEntry', { name: prompt, status: localizedStatus(outcome) });
   const scope = document.createElement('p');
   scope.textContent = tabs.length
-    ? t('historyTabs', { count: tabs.length, tabs: formatList(tabs.map((tab) => formatNumber(tab))) })
+    ? t('historyTabs', { count: tabs.length, tabs: formatList(tabs.map(String)) })
     : t('historyNoTabs');
   const list = document.createElement('ol');
   for (const { name, outcome } of steps) {
@@ -198,6 +198,16 @@ function renderCompanionIcon(icon, light, status) {
   icon.setAttribute('aria-label', t(label));
 }
 
+function renderProfile($, document, { saved, nativeStatus }) {
+  const profile = $('companion-profile');
+  if (document.activeElement !== profile && saved !== undefined && displayedProfiles.get(profile) !== saved) {
+    profile.value = saved;
+    displayedProfiles.set(profile, saved);
+  }
+  profile.disabled = nativeStatus === 'Connected' || saved === undefined;
+  $('save-companion-profile').disabled = profile.disabled;
+}
+
 export function renderStatus(next, { $, document, elements }) {
   const { activity, nativeStatus, nativeEnabled, tasks = [] } = next;
   if (changed($('task-history'), tasks))
@@ -207,22 +217,16 @@ export function renderStatus(next, { $, document, elements }) {
   // Rewriting an unchanged live region makes some screen readers announce it again.
   setPanelRaw(elements.status, localizedStatus(nativeStatus));
   $('companion-install-profile').textContent = next.companionProfile ? ` --profile ${next.companionProfile}` : '';
-  setPanelText(elements.connect, nativeEnabled ? 'disconnectCompanion' : 'connectCompanion');
+  setPanelText(elements.connect, nativeEnabled ? 'disconnect' : 'connectCompanion');
+  elements.connect.dataset.copyLabel = nativeEnabled ? 'disconnectCompanion' : 'connectCompanion';
+  elements.connect.setAttribute('aria-label', t(elements.connect.dataset.copyLabel));
   setIcon(elements.connect, nativeEnabled ? 'unplug' : 'plug');
   elements.connect.classList.toggle('primary', !nativeEnabled);
   elements.connect.disabled = false;
+  const previous = elements.light.dataset.state;
   renderCompanionIcon($('companion-status'), elements.light, nativeStatus);
-  const profile = $('companion-profile');
-  if (
-    document.activeElement !== profile &&
-    next.companionProfile !== undefined &&
-    displayedProfiles.get(profile) !== next.companionProfile
-  ) {
-    profile.value = next.companionProfile;
-    displayedProfiles.set(profile, next.companionProfile);
-  }
-  profile.disabled = nativeStatus === 'Connected' || next.companionProfile === undefined;
-  $('save-companion-profile').disabled = profile.disabled;
+  if (previous !== elements.light.dataset.state) $('companion-setup').open = nativeStatus !== 'Connected';
+  renderProfile($, document, { saved: next.companionProfile, nativeStatus });
 }
 
 export function renderTab(next, controls) {

@@ -1,11 +1,11 @@
 import english from './locales/en.json' with { type: 'json' };
 
 /** @typedef {Record<string, string | Record<string, string>>} Catalogue */
-/** @typedef {{ tag: string, name: string, dir: 'ltr' | 'rtl', load: () => Promise<Catalogue> }} SidebarLanguage */
+/** @typedef {{ tag: string, name: string, dir: 'ltr' | 'rtl' }} SidebarLanguage */
 /** @typedef {Record<string, string | number>} MessageValues */
 
 /** @type {SidebarLanguage[]} */
-export const sidebarLanguages = [{ tag: 'en', name: 'English', dir: 'ltr', load: async () => english }];
+export const sidebarLanguages = [{ tag: 'en', name: 'English', dir: 'ltr' }];
 
 function browserLocale(tag) {
   try {
@@ -54,15 +54,28 @@ export function createSidebarTranslator(tag, catalogue = english) {
   }
   return {
     text,
-    number: (value) => numbers.format(value),
     time: (date) => times.format(date),
     list: (items) => lists.format(items),
   };
 }
 
-export async function loadSidebarTranslator(language) {
+/**
+ * Fetch the catalogue from the extension package. Chrome service workers support
+ * this path even though they cannot dynamically import translation modules.
+ * @param {string} tag
+ * @param {typeof fetch} [request]
+ * @returns {Promise<Catalogue>}
+ */
+export async function readSidebarCatalogue(tag, request = fetch) {
+  if (tag === 'en') return english;
+  const response = await request(new URL(`./locales/${tag}.json`, import.meta.url));
+  if (!response.ok) throw new Error('Could not load the sidebar catalogue.');
+  return response.json();
+}
+
+export async function loadSidebarTranslator(language, request) {
   try {
-    return createSidebarTranslator(language.tag, await language.load());
+    return createSidebarTranslator(language.tag, await readSidebarCatalogue(language.tag, request));
   } catch {
     return createSidebarTranslator(language.tag);
   }

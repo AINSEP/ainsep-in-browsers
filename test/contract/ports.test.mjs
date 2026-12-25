@@ -1,3 +1,5 @@
+import { sidebarLanguages } from '../../src/core/sidebar-language.js';
+import { createNotifications } from '../../src/webext/notifications.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fakeApi } from '../fixtures/extension-api.mjs';
@@ -574,6 +576,42 @@ test('workflow notifications start on, respect stored settings and tolerate OS r
   const [, alert] = api.notifications.create.mock.calls[1].arguments;
   assert.equal(alert.title, 'Agent needs you');
   assert.equal(alert.message, 'Complete the step, then click Continue in the sidebar.\nhttps://fixture.test');
+});
+
+test('local settings watch ignores session changes and can unsubscribe', () => {
+  const { api } = fakeApi('chrome');
+  const addListener = test.mock.fn();
+  const removeListener = test.mock.fn();
+  api.storage.onChanged = { addListener, removeListener };
+  const { storage } = createChromePorts(api);
+  const listener = test.mock.fn();
+  const stop = storage.local.watch(listener);
+  const [publish] = addListener.mock.calls[0].arguments;
+  const changes = { ainsepAppearance: { newValue: 'dark' } };
+  publish(changes, 'session');
+  assert.equal(listener.mock.callCount(), 0);
+  publish(changes, 'local');
+  assert.deepEqual(listener.mock.calls[0].arguments, [changes]);
+  stop();
+  assert.deepEqual(removeListener.mock.calls[0].arguments, [publish]);
+});
+
+test('background notifications fetch a selected catalogue from the extension package', async () => {
+  const { api } = fakeApi('chrome');
+  api.storage.local.get = async () => ({ ainsepLanguage: 'en-XA' });
+  api.notifications = { create: test.mock.fn(async () => {}) };
+  const languages = [...sidebarLanguages, { tag: 'en-XA', name: 'Pseudo', dir: 'ltr' }];
+  const requestCatalogue = test.mock.fn(async (url) => {
+    assert.match(url.pathname, /\/core\/locales\/en-XA\.json$/);
+    return Response.json({ alertHandoffTitle: 'Pseudo: {agent}' });
+  });
+  const local = { get: (key) => api.storage.local.get(key) };
+  const notifications = createNotifications(api, local, { languages, requestCatalogue });
+  await notifications.show({ key: 'alertHandoffTitle', values: { agent: 'Fixture agent' } }, { key: 'alertOtherStep' });
+  assert.equal(requestCatalogue.mock.callCount(), 1);
+  const [{ title, message }] = api.notifications.create.mock.calls[0].arguments;
+  assert.equal(title, 'Pseudo: Fixture agent');
+  assert.equal(message, 'Complete the step, then click Continue in the sidebar.');
 });
 
 for (const [name, buildPorts] of browsers) {

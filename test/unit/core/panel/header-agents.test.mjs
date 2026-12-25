@@ -38,11 +38,15 @@ test('the icon-only tabs switch views, report activity, and target Stop by clien
   ui.key('settings-nav-tab', 'Home');
   assert.equal(ui.node('agents-tab').tabIndex, 0);
 
+  ui.key('agents-tab', 'ArrowRight');
+  assert.equal(ui.node('chat-tab').tabIndex, 0);
+  ui.key('chat-tab', 'Home');
+
   const first = {
     id: 'agent:1',
     label: 'Same name',
     acting: true,
-    tabs: [{ origin: 'https://fixture.test', tabId: 7 }],
+    tabs: [{ origin: 'https://fixture.test', tabId: 1817650413 }],
     steps: ['Opened fixture.test'],
   };
   const second = { id: 'agent:2', label: 'Same name', acting: false, tabs: [], steps: [] };
@@ -50,7 +54,7 @@ test('the icon-only tabs switch views, report activity, and target Stop by clien
   const [firstCard, secondCard] = ui.node('agent-feed').children;
   assert.equal(ui.node('agents-active').hidden, false);
   assert.equal(ui.node('agents-empty').hidden, true);
-  assert.equal(firstCard.querySelector('.agent-tabs li').textContent, 'https://fixture.test · Tab 7');
+  assert.equal(firstCard.querySelector('.agent-tabs li').textContent, 'https://fixture.test · Tab 1817650413');
   assert.equal(firstCard.querySelector('.agent-no-tabs').hidden, true);
   assert.equal(secondCard.querySelector('.agent-no-tabs').hidden, false);
   assert.equal(secondCard.querySelector('button').getAttribute('aria-label'), 'Stop Same name');

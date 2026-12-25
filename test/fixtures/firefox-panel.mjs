@@ -50,6 +50,7 @@ export async function panel(t, overrides = {}) {
     window: dom.window,
     chatEnabled: env.chatEnabled,
     languages: env.languages,
+    requestCatalogue: env.requestCatalogue,
     newId: () => `message-${++id}`,
   });
   return {

@@ -163,7 +163,7 @@ function bindReplayForm({ document, $, readForm, readView, button, resetForm, di
       label.append(input);
       form.append(label);
     }
-    const submit = button(t('runWorkflow'), () => {}, { className: 'primary', icon: 'play' });
+    const submit = button(t('runWorkflow'), undefined, { className: 'primary', icon: 'play' });
     submit.type = 'submit';
     const cancel = button(t('cancel'), resetForm);
     form.append(submit, cancel);

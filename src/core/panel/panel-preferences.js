@@ -35,7 +35,11 @@ function preferenceControls(window, languages) {
 }
 
 /** @param {import('../ports.js').StorageArea} local */
-export function bindPanelPreferences(window, local, { languages = sidebarLanguages, changed, failed }) {
+export function bindPanelPreferences(
+  window,
+  local,
+  { languages = sidebarLanguages, requestCatalogue, changed, failed },
+) {
   const { document, navigator } = window;
   const service = createSidebarSettings({ local }, { languages });
   const { appearance, language, alerts, status } = preferenceControls(window, languages);
@@ -50,7 +54,7 @@ export function bindPanelPreferences(window, local, { languages = sidebarLanguag
     document.documentElement.dataset.appearance = next.appearance;
     const locale = next.language === 'browser' ? navigator.language : next.language;
     const selected = matchSidebarLanguage(locale, languages);
-    const translator = selected.tag !== activeLanguage && (await loadSidebarTranslator(selected));
+    const translator = selected.tag !== activeLanguage && (await loadSidebarTranslator(selected, requestCatalogue));
     if (generation !== revision) return;
     if (translator) applyPanelLanguage(document, selected, translator);
     activeLanguage = selected.tag;

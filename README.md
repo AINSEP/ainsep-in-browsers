@@ -2,7 +2,7 @@
 
 # AINSEP in Browsers
 
-AINSEP lets external MCP agents work in your signed-in Chrome or Firefox browser. An agent can open an HTTP(S) site in a new tab, or find and use a tab you already have open, and act without a site or action approval prompt. Tabs stay shared with their owning session across site changes. The sidebar and local MCP companion use the same browser tools.
+AINSEP lets external MCP agents work in your signed-in Chrome or Firefox browser. An agent can open an HTTP(S) site in a new tab, or find and use a tab you already have open, and act without a site or action approval prompt. Tabs stay shared with their owning session across site changes. The sidebar and local MCP companion use the same browser tools. Chrome 123 or later is required.
 
 ## Install in Chrome
 

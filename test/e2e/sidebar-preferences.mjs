@@ -62,7 +62,8 @@ async function switchAndMeasure({ doc, win, messages, expected }, dependencies) 
       set: async (patch) => Object.assign(preferences, patch),
     },
     {
-      languages: [...sidebarLanguages, { tag: 'en-XA', dir: 'ltr', name: 'Pseudo', load: async () => messages }],
+      languages: [...sidebarLanguages, { tag: 'en-XA', dir: 'ltr', name: 'Pseudo' }],
+      requestCatalogue: async () => Response.json(messages),
       changed: () => rendered(),
       failed: (error) => {
         throw new Error(error);

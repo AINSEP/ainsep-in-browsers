@@ -323,5 +323,7 @@
   "anotherWorkflowWasActive": "Another workflow was active.",
   "thePageRedirectedAwayFromTheSaved": "The page redirected away from the saved address.",
   "chooseHourlyDailyOrWeekly": "Choose hourly, daily or weekly.",
-  "theWorkflowWasRemoved": "The workflow was removed."
+  "theWorkflowWasRemoved": "The workflow was removed.",
+  "companionSetup": "Profile and setup",
+  "disconnect": "Disconnect"
 }

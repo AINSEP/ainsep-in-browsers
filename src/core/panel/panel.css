@@ -56,6 +56,7 @@
   --ainsep-radius-pill: 999px;
   --ainsep-shadow-sm: 0 8px 18px var(--ainsep-shade);
   --ainsep-duration-fast: 120ms;
+  --ainsep-tooltip-gap: 6px;
   --ainsep-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
   --ainsep-control-bg: transparent;
@@ -1094,7 +1095,6 @@ li {
   pointer-events: none;
   max-width: calc(100% - var(--ainsep-space-4));
   padding: var(--ainsep-space-1) var(--ainsep-space-2);
-  border: 1px solid transparent;
   border-radius: var(--ainsep-radius-xs);
   background: var(--ainsep-text);
   color: var(--ainsep-bg);
@@ -1213,6 +1213,21 @@ li {
 }
 
 @media (max-width: 319px) {
+  .header-bar,
+  .header-actions {
+    gap: var(--ainsep-space-1);
+  }
+  .header-bar {
+    padding-inline: var(--ainsep-space-2);
+  }
+  #back-main {
+    gap: var(--ainsep-space-1);
+  }
+  #back-main svg {
+    width: 22px;
+    height: 22px;
+  }
+
   .activity-view,
   .settings-view,
   .page-head {
@@ -1262,7 +1277,7 @@ li {
     outline: 2px solid Highlight;
   }
   .header-tooltip {
-    border-color: CanvasText;
+    outline: 1px solid CanvasText;
   }
   #agents-active,
   #companion-status[data-state='connected']::after {
@@ -1315,4 +1330,84 @@ li {
 .settings-view {
   scrollbar-width: thin;
   scrollbar-color: var(--ainsep-control-border) var(--ainsep-bg);
+}
+
+#back-main {
+  gap: 6px;
+}
+#companion-heading,
+#visual-title {
+  justify-content: flex-start;
+}
+#companion-heading::after,
+#visual-title::after,
+.companion-setup summary::after {
+  margin-inline-start: auto;
+}
+.companion-setup {
+  margin-block-start: var(--ainsep-space-2);
+  border-block-start: 1px solid var(--ainsep-border);
+  padding-block-start: var(--ainsep-space-1);
+}
+.companion-setup summary {
+  color: var(--ainsep-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.companion-setup code {
+  display: block;
+  padding: var(--ainsep-space-2) var(--ainsep-space-3);
+  border: 1px solid var(--ainsep-border);
+  border-radius: var(--ainsep-radius);
+  background: var(--ainsep-bg);
+}
+.companion-setup > :is(p, code) {
+  margin-block-start: var(--ainsep-space-2);
+}
+#connect:not(.primary) {
+  border-color: var(--ainsep-control-border);
+}
+#alert-toggle {
+  min-height: 32px;
+  padding-block: var(--ainsep-space-1);
+}
+#new-shortcut {
+  margin-block-start: var(--ainsep-space-2);
+}
+.agent-identity {
+  display: flex;
+  align-items: center;
+  gap: var(--ainsep-space-2);
+}
+.agent-avatar {
+  width: 36px;
+  height: 36px;
+  padding: var(--ainsep-space-2);
+  border-radius: var(--ainsep-radius);
+  background: var(--ainsep-accent-bg);
+}
+.agent-tabs {
+  font-size: 12px;
+  line-height: 17px;
+}
+.agent-steps {
+  border-block-start: 1px solid var(--ainsep-border);
+  padding-block-start: var(--ainsep-space-2);
+  font-size: 13px;
+  line-height: 19px;
+}
+.agent-card .stop {
+  color: var(--ainsep-danger);
+}
+.agent-card .stop:enabled:hover {
+  background: var(--ainsep-danger-bg);
+}
+
+@media (max-width: 319px) {
+  #back-main {
+    gap: var(--ainsep-space-1);
+  }
+  #connect {
+    width: 100%;
+  }
 }

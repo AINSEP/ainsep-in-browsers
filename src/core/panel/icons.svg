@@ -33,6 +33,7 @@
   <symbol id="record" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/></symbol>
   <symbol id="key" viewBox="0 0 24 24"><path d="M15 3a6 6 0 0 0-5.7 7.9L3 17.2V21h4v-2h2v-2h2l2.1-2.3A6 6 0 1 0 15 3Z"/><circle cx="17" cy="7" r="1"/></symbol>
   <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="video" viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-3v10l-6-3"/></symbol>
   <symbol id="ready" viewBox="0 0 176 118">
     <ellipse cx="88" cy="59" rx="78" ry="49" fill="var(--ainsep-surface)" stroke="none"/>
     <circle cx="84" cy="61" r="46" stroke="var(--ainsep-border)" stroke-dasharray="2 6"/>

@@ -356,16 +356,13 @@ try {
     && document.querySelector('#agents-empty').textContent.includes('signed-in browser')
     && document.querySelector('#pane-chat').hidden && document.querySelector('#pane-settings').hidden`), true);
   await panel.command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
-  assert.equal(await panel(`(() => {
-    const pane = document.getElementById('pane-agents');
-    const { colorScheme } = getComputedStyle(document.documentElement);
-    pane.tabIndex = -1;
-    pane.focus();
-    const { outlineStyle, borderTopWidth } = getComputedStyle(pane);
-    pane.blur();
-    pane.removeAttribute('tabindex');
-    return colorScheme.includes('light') && outlineStyle === 'solid' && borderTopWidth === '0px';
-  })()`), true, 'a light system preference applies and the Agents pane has visible keyboard focus');
+  assert.match(await panel("getComputedStyle(document.documentElement).colorScheme"), /light/u);
+  await panel.command('Emulation.setFocusEmulationEnabled', { enabled: true });
+  await panel.command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+  await panel.command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+  assert.equal(await panel(`document.activeElement.matches(':focus-visible')
+    && getComputedStyle(document.activeElement).outlineStyle === 'solid'`), true, 'keyboard navigation has visible focus');
+  await panel.command('Emulation.setFocusEmulationEnabled', { enabled: false });
   const sidebarEnglish = JSON.parse(await readFile(`${extension}/core/locales/en.json`, 'utf8'));
   await verifyNarrowSidebar(panel, sidebarEnglish);
   await panel("document.querySelector('#chat-tab').click()");
@@ -670,7 +667,7 @@ try {
   await retry(() => panel(`document.querySelector('#connection-status').textContent === 'Companion not installed'
     && document.querySelector('#companion-status').getAttribute('aria-label') === 'Companion not connected'
     && document.querySelector('#companion-install-command').textContent === 'node src/companion/ainsep.mjs install ' + ${JSON.stringify(extensionId)}
-    && document.querySelector('#connect').textContent === 'Disconnect companion'`),
+    && document.querySelector('#connect').getAttribute('aria-label') === 'Disconnect companion'`),
     'the missing companion status and install command');
   await mkdir(hosts, { recursive: true });
   await writeFile(launcher, plan.script.replace('#!/bin/sh\n', () =>

@@ -293,3 +293,13 @@ test('polls preserve the schedule control and failed replays keep their values',
   await Promise.resolve();
   assert.equal(form.hidden, false);
 });
+
+test('check outcomes use catalogue copy for an absent phrase and a stopped check', () => {
+  const ui = fixture();
+  const show = (status) => {
+    ui.render({ workflows: { items: [{ ...check, outcome: { status } }], running: [] } });
+    return ui.card(0).children[2].textContent;
+  };
+  assert.equal(show('Phrase not found in the first 80,000 page characters.'), 'Phrase not found in the first 80,000 page characters.');
+  assert.equal(show('Check stopped. Browser closed.'), 'Check stopped. Browser closed.');
+});

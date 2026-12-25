@@ -1,18 +1,21 @@
 import assert from 'node:assert/strict';
-import { readdir } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import english from '../../../src/core/locales/en.json' with { type: 'json' };
 import {
   createSidebarTranslator,
   loadSidebarTranslator,
   matchSidebarLanguage,
+  readSidebarCatalogue,
   sidebarLanguages,
 } from '../../../src/core/sidebar-language.js';
-import { panelDom, settle } from '../../fixtures/panel-dom.mjs';
+import { deferred, panelDom, settle } from '../../fixtures/panel-dom.mjs';
 import { panel } from '../../fixtures/firefox-panel.mjs';
+import { bindPanelPreferences } from '../../../src/core/panel/panel-preferences.js';
 import { pseudoCatalogue } from '../../fixtures/pseudo-language.mjs';
 
-const fake = { tag: 'en-XA', dir: 'rtl', name: 'Pseudo', load: async () => pseudoCatalogue(english) };
+const fake = { tag: 'en-XA', dir: 'rtl', name: 'Pseudo' };
+const translated = pseudoCatalogue(english);
 const sorted = (values) => [...values].sort();
 const placeholders = (value) =>
   sorted(new Set([...value.matchAll(/\{([A-Za-z][A-Za-z0-9]*)\}/g)].map((match) => match[1])));
@@ -33,8 +36,9 @@ function validateCatalogue(candidate) {
 test('every shipped language provides the same keys and placeholders', async () => {
   const files = await readdir(new URL('../../../src/core/locales/', import.meta.url));
   assert.deepEqual(sorted(files), sorted(sidebarLanguages.map(({ tag }) => `${tag}.json`)));
-  for (const language of sidebarLanguages) validateCatalogue(await language.load());
-  validateCatalogue(await fake.load());
+  const request = async (url) => Response.json(JSON.parse(await readFile(url, 'utf8')));
+  for (const { tag } of sidebarLanguages) validateCatalogue(await readSidebarCatalogue(tag, request));
+  validateCatalogue(translated);
   const { agentTab, ...missing } = english;
   assert.throws(() => validateCatalogue(missing), /catalogue key set/);
   assert.throws(() => validateCatalogue({ ...english, extra: 'Extra' }), /catalogue key set/);
@@ -60,15 +64,15 @@ test('catalogue lookup matches browser regions, handles plural rules and falls b
   assert.equal(french.text('stopTasks', { count: 0 }), '0 sidebar tasks', 'fallback uses the English plural rule');
   assert.equal(french.text('stopAgent'), 'Stop {agent}');
   assert.equal(french.text('unknown'), 'unknown');
-  assert.equal(french.number(1234), new Intl.NumberFormat('fr').format(1234));
+  const russian = createSidebarTranslator('ru', { entries: { other: 'Entries: {count}' } });
+  assert.equal(russian.text('entries', { count: 2 }), 'Entries: 2');
+  assert.equal(
+    french.text('entries', { count: 1234, label: 'page' }),
+    `${new Intl.NumberFormat('fr').format(1234)} · pages`,
+  );
   assert.equal(french.time(0), new Intl.DateTimeFormat('fr', { timeStyle: 'medium' }).format(0));
   assert.equal(french.list(['first', 'last']), new Intl.ListFormat('fr').format(['first', 'last']));
-  const fallback = await loadSidebarTranslator({
-    tag: 'fr',
-    load: async () => {
-      throw Error('read failed');
-    },
-  });
+  const fallback = await loadSidebarTranslator({ tag: 'fr' }, async () => new Response(null, { status: 404 }));
   assert.equal(fallback.text('settings'), 'Settings');
 });
 
@@ -103,6 +107,10 @@ test('saved language switches the visible sidebar live while preserving input an
   let listener;
   const ui = await panel(t, {
     languages: [...sidebarLanguages, fake],
+    requestCatalogue: async (url) => {
+      assert.match(url.pathname, /\/locales\/en-XA\.json$/);
+      return Response.json(translated);
+    },
     ports: {
       storage: {
         local: {
@@ -118,14 +126,22 @@ test('saved language switches the visible sidebar live while preserving input an
   await ui.clock.run(30);
   await ui.refresh({
     ...ui.env.state,
-    agents: [{ id: 'sample', label: 'Unchanged agent', acting: false, steps: ['Unchanged step'], tabs: [] }],
+    agents: [
+      {
+        id: 'sample',
+        label: 'Unchanged agent',
+        acting: false,
+        steps: ['Unchanged step'],
+        stepCopy: [{ key: 'stepTool', values: { tool: 'Unchanged step' } }],
+        tabs: [],
+      },
+    ],
   });
   ui.click('settings-nav-tab');
   ui.node('companion-profile').value = 'unsaved';
   ui.node('sidebar-language').value = fake.tag;
   ui.event('sidebar-language', 'change');
   await settle();
-  const translated = await fake.load();
   assert.equal(ui.document.documentElement.lang, fake.tag);
   assert.equal(ui.document.documentElement.dir, 'rtl');
   assert.equal(ui.text('settings-heading'), translated.settings);
@@ -139,4 +155,52 @@ test('saved language switches the visible sidebar live while preserving input an
   assert.equal(ui.document.documentElement.dir, 'ltr');
   listener({ unrelated: {} });
   assert.equal(ui.node('pane-settings').hidden, false);
+});
+
+test('live appearance and language favor the newest read even when storage and catalogue loads finish out of order', async (t) => {
+  const { window, document, node } = await panelDom(t, 'chrome');
+  const initial = deferred();
+  const catalogue = deferred();
+  const stored = { ainsepLanguage: fake.tag, ainsepAppearance: 'dark' };
+  let listen;
+  let first = true;
+  bindPanelPreferences(
+    window,
+    {
+      get: async () => {
+        if (!first) return { ...stored };
+        first = false;
+        return initial.promise;
+      },
+      set: async (updates) => Object.assign(stored, updates),
+      watch: (refresh) => {
+        listen = refresh;
+      },
+    },
+    {
+      languages: [...sidebarLanguages, fake],
+      requestCatalogue: async () => catalogue.promise,
+      changed: () => {},
+      failed: assert.fail,
+    },
+  );
+  listen({ ainsepLanguage: {} });
+  await settle();
+  stored.ainsepLanguage = 'browser';
+  stored.ainsepAppearance = 'light';
+  window.dispatchEvent(new window.Event('languagechange'));
+  await settle();
+  initial.resolve({ ainsepLanguage: fake.tag, ainsepAppearance: 'dark' });
+  catalogue.resolve(Response.json(translated));
+  await settle();
+  assert.equal(document.documentElement.lang, 'en');
+  assert.equal(document.documentElement.dataset.appearance, 'light');
+  assert.equal(document.querySelector('input[value="light"]').checked, true);
+  const dark = document.querySelector('input[value="dark"]');
+  dark.checked = true;
+  dark.dispatchEvent(new window.Event('change'));
+  await settle();
+  assert.equal(stored.ainsepAppearance, 'dark');
+  assert.equal(document.documentElement.dataset.appearance, 'dark');
+  assert.equal(node('sidebar-language').value, 'browser');
 });

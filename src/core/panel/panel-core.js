@@ -147,7 +147,7 @@ function button(label, handler, options = {}) {
   element.textContent = label;
   if (className) element.className = className;
   if (icon) prependIcon(element, icon);
-  element.addEventListener('click', handler);
+  if (handler) element.addEventListener('click', handler);
   return element;
 }
 
@@ -537,9 +537,10 @@ function bindPanelViews(window, timers) {
   renderAgents = bindAgentFeed($, document, (owner) => send('stop-agent', { owner }).catch(notice));
 }
 
-function bindPreferences(window, languages) {
+function bindPreferences(window, { languages, requestCatalogue }) {
   preferences = bindPanelPreferences(window, ports.storage.local, {
     languages,
+    requestCatalogue,
     failed: notice,
     changed(enabled) {
       alertsEnabled = enabled;
@@ -568,6 +569,7 @@ function watchPanel(window, setRefreshInterval) {
  * @property {string} [installCommand]
  * @property {boolean} [chatEnabled]
  * @property {import('../sidebar-language.js').SidebarLanguage[]} [languages]
+ * @property {typeof fetch} [requestCatalogue]
  * @property {(controls: PanelBinding) => {render: (view: object) => void, stop: () => void}} [bindVisualPanel]
  * @property {(controls: ScreenshotBinding) => {
  *   render: (own: boolean) => void,
@@ -587,6 +589,7 @@ export function startPanel(
     window,
     chatEnabled: enableChat = sidebarChatEnabled,
     languages,
+    requestCatalogue,
     installCommand = 'node src/companion/ainsep.mjs install YOUR_EXTENSION_ID',
     bindVisualPanel,
     bindScreenshot,
@@ -619,7 +622,7 @@ export function startPanel(
   bindTabTools({ $, document, window, send, readView, notice, saveSnapshot: rememberSnapshot });
   screenshot = bindScreenshot?.({ send, notice, readView });
   bindChatControls();
-  bindPreferences(window, languages);
+  bindPreferences(window, { languages, requestCatalogue });
   queueRefresh();
   watchPanel(window, setRefreshInterval);
 }

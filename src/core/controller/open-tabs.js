@@ -32,7 +32,7 @@ function matches({ title = '', url }, words) {
   return words.every((word) => text.includes(word));
 }
 
-// Chrome 120 does not report when a tab was last used, so its tabs keep their window order.
+// Preserve window order when the browser provides no last-used timestamp.
 const lastUsed = ({ lastAccessed = 0 }) => lastAccessed;
 
 function describe({ tabs, clients }, owner, { id, title = '', url, windowId, active }) {

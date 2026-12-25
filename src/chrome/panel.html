@@ -310,11 +310,16 @@
         <template id="agent-template">
           <section class="agent-card">
             <header>
-              <div>
-                <h3></h3>
-                <p class="agent-status secondary"></p>
+              <div class="agent-identity">
+                <svg class="panel-icon agent-avatar" aria-hidden="true">
+                  <use href="../core/panel/icons.svg#agents"></use>
+                </svg>
+                <div>
+                  <h3></h3>
+                  <p class="agent-status secondary"></p>
+                </div>
               </div>
-              <button class="stop" type="button">
+              <button class="quiet stop" type="button">
                 <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#stop"></use></svg
                 ><span data-copy-part data-copy="stop"></span>
               </button>
@@ -377,39 +382,45 @@
       <section id="pane-settings" role="tabpanel" aria-labelledby="settings-nav-tab" class="settings-view" hidden>
         <h2 id="settings-heading" class="page-heading" tabindex="-1" data-copy="settings"></h2>
         <details class="settings" id="agent-settings" open>
-          <summary id="companion-heading"><span data-copy="companion"></span></summary>
+          <summary id="companion-heading">
+            <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#plug"></use></svg
+            ><span data-copy="companion"></span>
+          </summary>
           <div class="companion" role="group" aria-labelledby="companion-name">
             <span id="connection-light" class="connection" data-state="pending" aria-hidden="true"></span>
             <p class="companion-text">
-              <span id="companion-name" class="companion-name" data-copy="companion"></span>
+              <span id="companion-name" class="sr-only" data-copy="companion"></span>
               <span id="connection-status" class="secondary" role="status" data-copy="connecting"></span>
             </p>
-            <button id="connect" type="button" disabled>
+            <button id="connect" type="button" data-copy-label="disconnectCompanion" disabled>
               <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#unplug"></use></svg
-              ><span data-copy-part data-copy="disconnectCompanion"></span>
+              ><span data-copy-part data-copy="disconnect"></span>
             </button>
+          </div>
+          <details class="companion-setup" id="companion-setup" open>
+            <summary><span data-copy="companionSetup"></span></summary>
+            <p class="secondary"><span data-copy="companionSetupDescription"></span></p>
+            <form id="companion-profile-form">
+              <label for="companion-profile"><span data-copy="companionProfile"></span></label>
+              <div class="inline-field">
+                <input
+                  id="companion-profile"
+                  type="text"
+                  maxlength="24"
+                  data-copy-placeholder="default"
+                  pattern="[a-z][a-z0-9_]{0,23}"
+                  autocomplete="off"
+                />
+                <button id="save-companion-profile" type="submit">
+                  <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#save"></use></svg
+                  ><span data-copy-part data-copy="saveProfile"></span>
+                </button>
+              </div>
+            </form>
             <code class="secondary"
               ><span id="companion-install-command"></span><span id="companion-install-profile"></span
             ></code>
-          </div>
-          <p class="secondary"><span data-copy="companionSetupDescription"></span></p>
-          <form id="companion-profile-form">
-            <label for="companion-profile"><span data-copy="companionProfile"></span></label>
-            <div class="inline-field">
-              <input
-                id="companion-profile"
-                type="text"
-                maxlength="24"
-                data-copy-placeholder="default"
-                pattern="[a-z][a-z0-9_]{0,23}"
-                autocomplete="off"
-              />
-              <button id="save-companion-profile" type="submit">
-                <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#save"></use></svg
-                ><span data-copy-part data-copy="saveProfile"></span>
-              </button>
-            </div>
-          </form>
+          </details>
         </details>
 
         <section class="settings desktop-alerts" aria-labelledby="desktop-alerts-heading">
@@ -425,34 +436,6 @@
             <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#belloff"></use></svg
             ><span data-copy-part data-copy="turnOffAlerts"></span>
           </button>
-        </section>
-        <section class="settings preferences" aria-labelledby="appearance-heading">
-          <h3 id="appearance-heading" data-copy="appearance"></h3>
-          <div class="segments" role="radiogroup" aria-labelledby="appearance-heading">
-            <label class="appearance-option"
-              ><input type="radio" name="appearance" value="system" data-tooltip data-copy-label="matchSystem" /><svg
-                class="panel-icon"
-                aria-hidden="true"
-              >
-                <use href="../core/panel/icons.svg#monitor"></use></svg></label
-            ><label class="appearance-option"
-              ><input type="radio" name="appearance" value="light" data-tooltip data-copy-label="light" /><svg
-                class="panel-icon"
-                aria-hidden="true"
-              >
-                <use href="../core/panel/icons.svg#sun"></use></svg></label
-            ><label class="appearance-option"
-              ><input type="radio" name="appearance" value="dark" data-tooltip data-copy-label="dark" /><svg
-                class="panel-icon"
-                aria-hidden="true"
-              >
-                <use href="../core/panel/icons.svg#moon"></use></svg
-            ></label>
-          </div>
-          <label for="sidebar-language" data-copy="language"></label>
-          <select id="sidebar-language">
-            <option value="browser" data-copy="matchBrowser"></option>
-          </select>
         </section>
         <section class="tab-card" aria-labelledby="tab-heading">
           <div class="tab-info">
@@ -504,8 +487,11 @@
           <div id="screenshot-result" class="screenshot-result" aria-live="polite"></div>
         </section>
 
-        <details class="settings" id="visual-recording" open>
-          <summary id="visual-title"><span data-copy="visualRecording"></span></summary>
+        <details class="settings" id="visual-recording">
+          <summary id="visual-title">
+            <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#video"></use></svg
+            ><span data-copy="visualRecording"></span>
+          </summary>
           <p id="visual-status" class="secondary" role="status"><span data-copy="visualShareFirst"></span></p>
           <label class="clip-toggle"
             ><input id="visual-follow" type="checkbox" disabled /><span data-copy="continueAcrossPagesOnThisSite"></span
@@ -536,6 +522,34 @@
           </button>
         </details>
 
+        <section class="settings preferences" aria-labelledby="appearance-heading">
+          <h3 id="appearance-heading" data-copy="appearance"></h3>
+          <div class="segments" role="radiogroup" aria-labelledby="appearance-heading">
+            <label class="appearance-option"
+              ><input type="radio" name="appearance" value="system" data-tooltip data-copy-label="matchSystem" /><svg
+                class="panel-icon"
+                aria-hidden="true"
+              >
+                <use href="../core/panel/icons.svg#monitor"></use></svg></label
+            ><label class="appearance-option"
+              ><input type="radio" name="appearance" value="light" data-tooltip data-copy-label="light" /><svg
+                class="panel-icon"
+                aria-hidden="true"
+              >
+                <use href="../core/panel/icons.svg#sun"></use></svg></label
+            ><label class="appearance-option"
+              ><input type="radio" name="appearance" value="dark" data-tooltip data-copy-label="dark" /><svg
+                class="panel-icon"
+                aria-hidden="true"
+              >
+                <use href="../core/panel/icons.svg#moon"></use></svg
+            ></label>
+          </div>
+          <label for="sidebar-language" data-copy="language"></label>
+          <select id="sidebar-language">
+            <option value="browser" data-copy="matchBrowser"></option>
+          </select>
+        </section>
         <details class="settings" id="workflow-settings">
           <summary id="workflows-heading"><span data-copy="shortcutsAndWorkflows"></span></summary>
           <p id="workflow-unavailable" class="secondary" hidden>

@@ -26,7 +26,7 @@ function updateCard(document, card, agent) {
   setPanelText(card.status, agent.acting ? 'agentWorking' : 'agentIdle');
   card.status.dataset.working = String(agent.acting);
   card.empty.hidden = Boolean(agent.tabs.length);
-  const shared = agent.tabs.map(({ origin, tabId }) => t('agentTab', { origin, tab: tabId }));
+  const shared = agent.tabs.map(({ origin, tabId }) => t('agentTab', { origin, tab: String(tabId) }));
   if (shared.join('\n') !== card.shared) {
     card.tabs.replaceChildren(...shared.map((line) => listItem(document, line)));
     card.shared = shared.join('\n');

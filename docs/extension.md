@@ -4,6 +4,8 @@ AINSEP connects external MCP agents to your signed-in Chrome or Firefox browser.
 
 ## Load the extension
 
+Use Chrome 123 or later.
+
 1. Open `chrome://extensions` and turn on Developer mode.
 2. Choose **Load unpacked** and select `dist/chrome` after building the checkout, or `apps/chrome-extension` inside the extracted portable ZIP. Use **Reload** to refresh a build already loaded from that location.
 3. Open an HTTP or HTTPS page and choose **Open AINSEP** in the toolbar.

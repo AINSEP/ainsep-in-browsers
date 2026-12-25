@@ -185,7 +185,8 @@ async function recordClip(tabId, { run, media }, { send, setStatus, stop, showCl
 }
 
 /** @param {{ recording?: boolean, values?: import('../../core/sidebar-language.js').MessageValues, error?: string }} [options] */
-function setRecordingStatus(status, key, { recording = false, values, error } = {}) {
+function setRecordingStatus(status, key, options = {}) {
+  const { recording = false, values, error } = options;
   if (error) {
     setPanelRaw(status, localizedNotice(error));
     status.dataset.error = '';

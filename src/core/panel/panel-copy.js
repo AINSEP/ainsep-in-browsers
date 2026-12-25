@@ -8,7 +8,6 @@ let languageTag = 'en';
 
 export const t = (key, fields) => translator.text(key, fields);
 export const panelLanguage = () => languageTag;
-export const formatNumber = (value) => translator.number(value);
 export const formatTime = (date) => translator.time(date);
 export const formatList = (items) => translator.list(items);
 

@@ -1,16 +1,20 @@
 import { createSidebarSettings } from '../core/sidebar-settings.js';
-import { loadSidebarTranslator, matchSidebarLanguage } from '../core/sidebar-language.js';
+import { loadSidebarTranslator, matchSidebarLanguage, sidebarLanguages } from '../core/sidebar-language.js';
 
-/** @param {import('../core/ports.js').StorageArea} local */
-export function createNotifications(api, local) {
-  const settings = createSidebarSettings({ local });
+/**
+ * @param {import('../core/ports.js').StorageArea} local
+ * @param {{ languages?: import('../core/sidebar-language.js').SidebarLanguage[], requestCatalogue?: typeof fetch }} [options]
+ */
+export function createNotifications(api, local, options = {}) {
+  const { languages = sidebarLanguages, requestCatalogue } = options;
+  const settings = createSidebarSettings({ local }, { languages });
   return {
     allowed: async () => (await settings.read()).desktopAlerts,
     async show(title, message, id) {
       const { desktopAlerts, language } = await settings.read();
       if (!desktopAlerts) return false;
       const locale = language === 'browser' ? api.i18n?.getUILanguage() : language;
-      const { text } = await loadSidebarTranslator(matchSidebarLanguage(locale));
+      const { text } = await loadSidebarTranslator(matchSidebarLanguage(locale, languages), requestCatalogue);
       const format = (value) =>
         typeof value === 'string' ? value : text(value.key, value.values) + (value.suffix ?? '');
       const options = {
