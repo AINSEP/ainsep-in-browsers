@@ -9,8 +9,6 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { sidebarLanguages } from '../../src/core/sidebar-language.js';
-import english from '../../src/core/locales/en.json' with { type: 'json' };
-import { pseudoCatalogue } from '../fixtures/pseudo-language.mjs';
 import { selectTestChromium } from '../../scripts/test-browser.mjs';
 
 const output = resolve(process.argv[2] ?? 'panel-screenshots');
@@ -232,7 +230,7 @@ function demoButton(prependIcon) {
   };
 }
 
-function renderDemo({ $, modules, name, state, sample }) {
+function renderDemo({ $, modules, name, state }) {
   const { render, agents, icons, tools } = modules;
   const noop = () => {};
   const send = async () => {};
@@ -255,7 +253,7 @@ function renderDemo({ $, modules, name, state, sample }) {
   render.renderStatus(state, { $, document, elements });
   $('task-prompts').hidden = [$('share-request'), $('reviews'), $('handoffs')].every((section) => section.hidden);
   if (['agents-active', 'agents-expanded', 'agents-picking', 'agents-picture-refused', 'handoff'].includes(name))
-    addAgents($, agents, { name, stopLabel: sample.stop });
+    addAgents($, agents, { name });
   const noticeKeys = { 'agents-picking': 'pagePickInstruction', 'agents-picture-refused': 'pagePictureUseMenu' };
   if (noticeKeys[name]) {
     $('notice-message').textContent = modules.copy.t(noticeKeys[name]);
@@ -297,7 +295,7 @@ function showComposer($, { picker, copy }, keys) {
   $('model-menu').hidden = false;
 }
 
-function addAgents($, agents, { name, stopLabel }) {
+function addAgents($, agents, { name }) {
   const stop = () => {};
   const update = agents.bindAgentFeed($, document, { stop, follow: stop, focusTab: stop, sendPage: stop });
   const cinema = {
@@ -323,11 +321,6 @@ function addAgents($, agents, { name, stopLabel }) {
   };
   update(name === 'handoff' ? [cinema] : [cinema, notes], name === 'handoff' ? [{ tabId: 7 }] : []);
   agents.renderStopButton($('stop'), { agents: true });
-  if (name === 'agents-expanded') {
-    for (const caption of document.querySelectorAll('.agent-card .stop [data-copy-part]')) {
-      caption.textContent = stopLabel;
-    }
-  }
 }
 
 function demoWorkflows(origin, name) {
@@ -650,7 +643,7 @@ async function captureViewport(page, panelUrl, { width, theme, language = 'en' }
     ],
   });
   const catalogue = JSON.parse(await readFile(`src/core/locales/${language}.json`, 'utf8'));
-  const sample = { agents: catalogue.agents, stop: pseudoCatalogue(english).stop };
+  const sample = { agents: catalogue.agents };
   const screenshots = language === 'en' || screenshotLanguages.has(language);
   for (const scene of language === 'en' ? scenes : translatedScenes) {
     await capture(page, panelUrl, { scene, theme, width, language, sample, screenshots });

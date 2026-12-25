@@ -60,7 +60,10 @@ test('the icon-only tabs switch views, report activity, and target Stop by clien
   assert.equal(shared.lastElementChild.textContent, 'Tab 1817650413');
   assert.equal(firstCard.querySelector('.agent-no-tabs').hidden, true);
   assert.equal(secondCard.querySelector('.agent-no-tabs').hidden, false);
-  assert.equal(secondCard.querySelector('button').getAttribute('aria-label'), 'Stop Same name');
+  const stopOne = secondCard.querySelector('button');
+  assert.equal(stopOne.getAttribute('aria-label'), 'Stop Same name');
+  assert.equal(stopOne.title, 'Stop Same name', 'an icon-only button names itself on hover');
+  assert.equal(stopOne.textContent.trim(), '');
   await ui.refresh({
     ...ui.env.state,
     agents: [first, second],
@@ -69,10 +72,13 @@ test('the icon-only tabs switch views, report activity, and target Stop by clien
   assert.equal(firstCard.querySelector('.agent-status').textContent, 'Waiting for you');
   assert.equal(secondCard.querySelector('.agent-status').textContent, 'Connected');
   assert.equal(ui.node('agents-waiting').textContent, '1 waiting');
+  assert.equal(ui.node('agents-resume-note').hidden, false);
+  assert.equal(ui.node('agents-resume-note').textContent, 'The agent will resume after you click Continue.');
   assert.equal(ui.node('agents-working').hidden, true);
   await ui.refresh({ ...ui.env.state, agents: [first, second], handoffs: [] });
   assert.equal(firstCard.querySelector('.agent-status').textContent, 'Working');
   assert.equal(ui.node('agents-waiting').hidden, true);
+  assert.equal(ui.node('agents-resume-note').hidden, true);
   secondCard.querySelector('button').click();
   await settle();
   assert.deepEqual(ui.commands().at(-1), { type: 'stop-agent', owner: 'agent:2' });
@@ -87,6 +93,23 @@ test('the icon-only tabs switch views, report activity, and target Stop by clien
   assert.equal(firstCard.querySelector('.agent-steps').textContent, 'Started again');
   assert.equal(ui.node('agents-active').hidden, true);
   assert.equal(ui.node('agent-feed').firstElementChild, firstCard, 'the existing controls stay in place');
+});
+
+test('the designed links and state words lead where they say', async (t) => {
+  const ui = await panel(t);
+  await ui.clock.run(30);
+  await ui.refresh({ ...ui.env.state, nativeStatus: 'Disconnected' });
+  assert.equal(ui.node('companion-status').textContent.trim(), 'Not connected');
+  assert.equal(ui.node('agents-lead').textContent, 'Start a task in an MCP client to see its browser actions here.');
+  await ui.refresh({ ...ui.env.state, nativeStatus: 'Connected' });
+  assert.match(ui.text('agents-lead'), /^Your companion is connected\./u);
+  ui.click('view-activity');
+  assert.equal(ui.node('pane-activity').hidden, false);
+  assert.equal(ui.document.activeElement, ui.node('activity-heading'));
+  ui.click('settings-workflows');
+  ui.click('check-alerts-hint');
+  assert.equal(ui.node('pane-settings').hidden, false);
+  assert.equal(ui.document.activeElement, ui.node('settings-heading'));
 });
 
 test('Stop all is visible for any work and reports a short count summary', async (t) => {

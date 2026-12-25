@@ -68,6 +68,8 @@ function bindDestinations($, show, back) {
     $('companion-heading').focus();
   });
   $('back-main').addEventListener('click', back);
+  $('view-activity').addEventListener('click', () => show('activity'));
+  $('check-alerts-hint').addEventListener('click', () => show('settings'));
   $('settings-tab').addEventListener('click', () => show('settings'));
   $('workflows-tab').addEventListener('click', () => show('workflows'));
   const link = $('settings-workflows');
