@@ -14,12 +14,12 @@ async function isHidden(api, tabId) {
   }
 }
 
-// Chrome never answers mouse input for a hidden page, because the page draws no frames. Focus emulation makes the
-// page draw. It is limited to hidden pages because it also sends focus and blur events, which can close open menus.
+// A hidden page can leave mouse input unanswered and drop keys. Focus emulation prepares it for native input.
+// Limit emulation to hidden pages because its focus and blur events can close open menus.
 export function hiddenPageInput(api, tabId) {
   let emulated = false;
   async function prepare(send) {
-    if (!(await isHidden(api, tabId))) return;
+    if (emulated || !(await isHidden(api, tabId))) return;
     emulated = true;
     await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   }

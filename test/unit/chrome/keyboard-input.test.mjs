@@ -281,7 +281,7 @@ test('typed text is inserted at the focus in one command', async () => {
   const { events, text } = fixture();
   assert.deepEqual(await text({ text: 'Hello, world' }), {
     dispatched: true,
-    observed: 'Chrome inserted the approved text at the focus. Check the page for its result.',
+    observed: 'Chrome acknowledged the text insertion request. Check the page to confirm the text arrived.',
   });
   assert.deepEqual(events, [
     { attach: 7 },
@@ -362,7 +362,7 @@ test('paced text types each character as its own key event', async (t) => {
     dispatched: true,
     typedCharacters: 2,
     insertedCharacters: 0,
-    observed: 'Chrome typed 2 characters as key events. Check the page for its result.',
+    observed: 'Chrome acknowledged the keyboard commands. Check the page to confirm the text arrived.',
   });
 });
 
@@ -371,7 +371,7 @@ test('characters without a key layout are inserted at the caret instead', async 
   const receipt = await typeText({ text: 'aé', pacing: 0 });
   assert.equal(receipt.typedCharacters, 1);
   assert.equal(receipt.insertedCharacters, 1);
-  assert.match(receipt.observed, /typed 1 character as key events and inserted 1 that the key layout does not have/);
+  assert.match(receipt.observed, /Check the page to confirm the text arrived/);
   assert.deepEqual(
     events.filter(({ method }) => method === 'Input.insertText'),
     [{ method: 'Input.insertText', params: { text: 'é' } }],

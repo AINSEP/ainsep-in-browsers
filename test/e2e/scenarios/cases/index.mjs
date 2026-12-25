@@ -2,6 +2,7 @@ import { coverageFiles } from './coverage-files.mjs';
 import { coverageInput } from './coverage-input.mjs';
 import { coverageTabs } from './coverage-tabs.mjs';
 import { hiddenTabInput } from './hidden-tab-input.mjs';
+import { hiddenTabKeyboard } from './hidden-tab-keyboard.mjs';
 import { idleIndicators } from './idle-indicators.mjs';
 import { orphanTabGroups } from './orphan-tab-groups.mjs';
 import { actionChanges } from './action-changes.mjs';
@@ -105,6 +106,7 @@ export const scenarios = [
   sleepingTabs,
   openSeveralPages,
   hiddenTabInput,
+  hiddenTabKeyboard,
   pageWideText,
   blankFrames,
   pageMarkdown,
