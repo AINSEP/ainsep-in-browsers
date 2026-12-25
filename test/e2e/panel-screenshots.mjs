@@ -8,6 +8,9 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { sidebarLanguages } from '../../src/core/sidebar-language.js';
+import english from '../../src/core/locales/en.json' with { type: 'json' };
+import { pseudoCatalogue } from '../fixtures/pseudo-language.mjs';
 import { selectTestChromium } from '../../scripts/test-browser.mjs';
 
 const output = resolve(process.argv[2] ?? 'panel-screenshots');
@@ -15,7 +18,7 @@ const panelPath = '/chrome/panel.html';
 const previewAssets = new Map([
   [panelPath, 'text/html; charset=utf-8'],
   ['/firefox/panel.html', 'text/html; charset=utf-8'],
-  ['/core/locales/en.json', 'application/json'],
+  ...sidebarLanguages.map(({ tag }) => [`/core/locales/${tag}.json`, 'application/json']),
   ...[
     'panel-agents',
     'panel-copy',
@@ -113,19 +116,26 @@ async function devtools(profile) {
 
 // These fixtures run the sidebar renderers with representative data over the same
 // loopback origin as the markup. Browser actions are stubbed and never leave it.
-async function prepareScene(name) {
+async function prepareScene({ name, language, sample }) {
   const modules = await loadRenderers();
   const $ = (id) => document.getElementById(id);
   const { copy, navigation, preferences, tooltip } = modules;
   copy.resetPanelLanguage(document);
-  const settings = { ainsepDesktopAlerts: !['settings-alerts-off', 'handoff'].includes(name) };
+  const settings = {
+    ainsepDesktopAlerts: !['settings-alerts-off', 'handoff'].includes(name),
+    ainsepLanguage: language,
+  };
   await new Promise((changed) => {
     preferences.bindPanelPreferences(window, { get: async () => settings }, { changed, failed: changed });
   });
+  const agents = $('agents-tab').getAttribute('aria-label');
+  if (document.documentElement.lang !== language || agents !== sample.agents) {
+    throw new Error(`The ${language} catalogue did not load`);
+  }
   $('companion-install-command').textContent = 'node ainsep.mjs install YOUR_EXTENSION_ID';
   const show = navigation.bindPanelNavigation($, document, { storage: { get: async () => ({}) }, chatEnabled: false });
   tooltip.bindHeaderTooltip(window);
-  const context = { $, show, modules, name, state: demoState(name) };
+  const context = { $, show, modules, name, sample, state: demoState(name) };
   renderDemo(context);
   selectScene(context);
 }
@@ -233,7 +243,7 @@ function demoButton(prependIcon) {
   };
 }
 
-function renderDemo({ $, modules, name, state }) {
+function renderDemo({ $, modules, name, state, sample }) {
   const { render, agents, icons, tools } = modules;
   const noop = () => {};
   const send = async () => {};
@@ -255,11 +265,12 @@ function renderDemo({ $, modules, name, state }) {
   });
   render.renderStatus(state, { $, document, elements });
   $('task-prompts').hidden = [$('share-request'), $('reviews'), $('handoffs')].every((section) => section.hidden);
-  if (['agents-active', 'agents-expanded', 'handoff'].includes(name)) addAgents($, agents, name);
+  if (['agents-active', 'agents-expanded', 'handoff'].includes(name))
+    addAgents($, agents, { name, stopLabel: sample.stop });
   if (name.startsWith('workflow')) addWorkflows({ $, modules, state, name, button });
 }
 
-function addAgents($, agents, name) {
+function addAgents($, agents, { name, stopLabel }) {
   const stop = () => {};
   const update = agents.bindAgentFeed($, document, stop);
   const cinema = {
@@ -279,8 +290,8 @@ function addAgents($, agents, name) {
   update(name === 'handoff' ? [cinema] : [cinema, notes], name === 'handoff' ? [{ tabId: 7 }] : []);
   agents.renderStopButton($('stop'), { agents: true });
   if (name === 'agents-expanded') {
-    for (const stopLabel of document.querySelectorAll('.agent-card button [data-copy-part]')) {
-      stopLabel.textContent = 'Stôôp';
+    for (const caption of document.querySelectorAll('.agent-card button [data-copy-part]')) {
+      caption.textContent = stopLabel;
     }
   }
 }
@@ -339,14 +350,14 @@ function addWorkflows({ $, modules, state, name, button }) {
   if (name === 'workflow-recording') $('workflow-name').value = 'Find screenings';
 }
 
-function setVisual($, name) {
+function setVisual($, name, copy) {
   const visual = $('visual-recording');
   visual.open = true;
   const ready = name === 'visual-ready';
   const recording = name === 'visual-recording';
   $('visual-start').hidden = recording;
   $('visual-start').disabled = recording;
-  if (ready) $('visual-start').querySelector('[data-copy-part]').textContent = 'Record another clip';
+  if (ready) copy.setPanelText($('visual-start'), 'recordAnotherClip');
   $('visual-result').hidden = !ready;
   $('visual-options').hidden = ready || recording;
   for (const field of $('visual-options').querySelectorAll('input')) field.disabled = false;
@@ -366,12 +377,12 @@ function setVisual($, name) {
     $('visual-preview').poster = frame.toDataURL();
   }
   const statuses = {
-    'visual-idle': 'Record a masked clip of the shared tab.',
-    'visual-recording': 'Recording https://cinema.example locally · up to 2 minutes',
-    'visual-ready': 'Clip ready to download.',
-    'visual-error': 'The active tab changed.',
+    'visual-idle': 'visualReady',
+    'visual-recording': 'visualRecordingLocal',
+    'visual-ready': 'visualReadyToDownload',
+    'visual-error': 'activeTabChanged',
   };
-  $('visual-status').textContent = statuses[name];
+  copy.setPanelText($('visual-status'), statuses[name], { origin: 'https://cinema.example', count: 2 });
   $('visual-status').dataset.recording = String(recording);
   $('visual-status').toggleAttribute('data-error', name === 'visual-error');
   visual.scrollIntoView({ block: 'center' });
@@ -387,13 +398,13 @@ function showMessages($, name) {
   $('browser-status-message').textContent = 'The browser window did not respond.';
 }
 
-function selectScene({ $, name, show }) {
+function selectScene({ $, name, show, modules }) {
   const view = { history: 'activity', 'chat-disabled': 'chat', 'api-keys': 'credentials' };
   if (name.startsWith('settings') || name.startsWith('visual') || name === 'appearance') show('settings', false);
   else if (name.startsWith('workflow')) show('workflows', false);
   else if (view[name]) show(view[name], false);
 
-  if (name.startsWith('visual')) setVisual($, name);
+  if (name.startsWith('visual')) setVisual($, name, modules.copy);
   if (name === 'appearance') $('appearance-heading').closest('section').scrollIntoView({ block: 'center' });
   if (name === 'history') $('task-history').querySelector('details').open = true;
   if (name === 'stop-summary' || name === 'messages') showMessages($, name);
@@ -414,8 +425,22 @@ function clippedButtons() {
     if (!button.checkVisibility()) return [];
     const box = button.getBoundingClientRect();
     const caption = button.querySelector('[data-copy-part]');
-    const clipped = box.right > width || box.left < 0 || (caption && caption.scrollWidth > caption.clientWidth + 1);
-    return clipped ? [`Clipped button: ${button.id || button.textContent.trim()}`] : [];
+    return buttonOverflow(box, { caption, width, label: button.id || button.textContent.trim() });
+  });
+}
+
+function buttonOverflow(box, { caption, width, label }) {
+  const text = caption?.getBoundingClientRect();
+  const outsideButton = text && (text.left < box.left - 1 || text.right > box.right + 1);
+  const clipped = caption && caption.scrollWidth > caption.clientWidth + 1;
+  return box.right > width || box.left < 0 || outsideButton || clipped ? [`Clipped button: ${label}`] : [];
+}
+
+function clippedFields() {
+  return [...document.querySelectorAll('label, summary, select')].flatMap((control) => {
+    if (!control.checkVisibility() || control.closest('.sr-only') || control.scrollWidth <= control.clientWidth + 1)
+      return [];
+    return [`Clipped field or disclosure: ${control.id || control.textContent.trim()}`];
   });
 }
 
@@ -452,9 +477,10 @@ const scenes = [
   'workflow-recording',
 ];
 
-async function capture(page, panelUrl, { scene, theme, width }) {
+async function capture(page, panelUrl, { scene, theme, width, language, sample, screenshots }) {
   // A query string per capture tells the new document apart from the previous one.
-  const search = `?scene=${scene}-${theme}-${width}`;
+  const suffix = language === 'en' ? '' : `-${language}`;
+  const search = `?scene=${scene}-${theme}-${width}${suffix}`;
   const path = scene === 'settings-firefox' ? '/firefox/panel.html' : panelPath;
   await page.send('Page.navigate', { url: panelUrl + path + search });
   const loaded = `location.search === ${JSON.stringify(search)} && document.readyState === 'complete'`;
@@ -478,7 +504,7 @@ async function capture(page, panelUrl, { scene, theme, width }) {
     selectScene,
   ].join('\n');
   const { exceptionDetails } = await page.send('Runtime.evaluate', {
-    expression: `(async () => { ${source} await prepareScene(${JSON.stringify(scene)}); })()`,
+    expression: `(async () => { ${source} await prepareScene(${JSON.stringify({ name: scene, language, sample })}); })()`,
     awaitPromise: true,
   });
   if (exceptionDetails)
@@ -486,14 +512,19 @@ async function capture(page, panelUrl, { scene, theme, width }) {
   if (scene.endsWith('-tooltip')) await hoverTooltip(page, scene);
   await retry(async () => {
     const { result } = await page.send('Runtime.evaluate', {
-      expression: `[...(${emptyIcons})(), ...(${clippedButtons})()]`,
+      expression: `(() => {
+        ${buttonOverflow}
+        return [...(${emptyIcons})(), ...(${clippedButtons})(), ...(${clippedFields})()];
+      })()`,
       returnByValue: true,
     });
     if (result.value.length) throw new Error(`Scene validation failed in ${search}: ${result.value.join(', ')}`);
     return true;
   }, 'visible SVG artwork');
-  const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
-  await writeFile(join(output, `${scene}-${theme}-${width}.png`), Buffer.from(data, 'base64'));
+  if (screenshots) {
+    const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
+    await writeFile(join(output, `${scene}-${theme}-${width}${suffix}.png`), Buffer.from(data, 'base64'));
+  }
 }
 
 async function hoverTooltip(page, scene) {
@@ -518,7 +549,21 @@ async function hoverTooltip(page, scene) {
   }, 'the delayed tooltip anchored to its control');
 }
 
-async function captureViewport(page, panelUrl, { width, theme }) {
+const translatedScenes = [
+  'agents-active',
+  'settings',
+  'settings-alerts-off',
+  'settings-agent',
+  'api-keys',
+  'appearance',
+  'visual-idle',
+  'handoff',
+  'workflow-check',
+  'workflow-recipe',
+];
+const screenshotLanguages = new Set(['de', 'ja', 'th']);
+
+async function captureViewport(page, panelUrl, { width, theme, language = 'en' }) {
   await page.send('Emulation.setDeviceMetricsOverride', { ...viewport, width });
   await page.send('Emulation.setEmulatedMedia', {
     features: [
@@ -526,7 +571,12 @@ async function captureViewport(page, panelUrl, { width, theme }) {
       { name: 'prefers-reduced-motion', value: 'reduce' },
     ],
   });
-  for (const scene of scenes) await capture(page, panelUrl, { scene, theme, width });
+  const catalogue = JSON.parse(await readFile(`src/core/locales/${language}.json`, 'utf8'));
+  const sample = { agents: catalogue.agents, stop: pseudoCatalogue(english).stop };
+  const screenshots = language === 'en' || screenshotLanguages.has(language);
+  for (const scene of language === 'en' ? scenes : translatedScenes) {
+    await capture(page, panelUrl, { scene, theme, width, language, sample, screenshots });
+  }
 }
 
 // Wait for Chrome to exit before deleting its profile, and force it if it lingers.
@@ -564,6 +614,11 @@ try {
   for (const theme of ['dark', 'light']) {
     await captureViewport(page, panelUrl, { width: normalWidth, theme });
     await captureViewport(page, panelUrl, { width: narrowWidth, theme });
+    for (const { tag } of sidebarLanguages.slice(1)) {
+      if (theme === 'light' || screenshotLanguages.has(tag)) {
+        await captureViewport(page, panelUrl, { width: narrowWidth, theme, language: tag });
+      }
+    }
   }
   page.close();
   console.log(`Saved panel screenshots in ${output}.`);

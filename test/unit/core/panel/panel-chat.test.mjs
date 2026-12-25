@@ -292,6 +292,8 @@ test('the minimal header and composer expose the agent, secondary views, and dis
   assert.equal(ui.node('pane-chat').hidden, false);
   ui.click('model-picker');
   ui.click('choose-agent');
+  assert.equal(ui.node('model-menu').hidden, true);
+  assert.equal(ui.document.activeElement, ui.node('prompt'));
   prompt(ui, 'Are you connected?');
   assert.match(ui.text('notice-message'), /Connect the companion/u);
   ui.click('dismiss-notice');

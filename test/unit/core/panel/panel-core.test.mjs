@@ -224,9 +224,13 @@ test('desktop alerts start on, can be toggled without a browser prompt and repor
   assert.deepEqual(prefs, { ainsepDesktopAlerts: false });
   assert.equal(ui.text('desktop-alerts-status'), 'Off');
   assert.equal(ui.node('workflow-alerts'), null);
-  ui.click('alert-toggle');
+  await ui.refresh(panelState({ handoffs: [{ id: 'handoff', tabId: ownedTab.id, reason: 'login' }] }));
+  const request = ui.node('handoffs');
+  assert.equal(request.querySelectorAll('button').length, 2);
+  request.querySelector('button:last-child').click();
   await settle();
   assert.deepEqual(prefs, { ainsepDesktopAlerts: true });
+  assert.equal(request.querySelectorAll('button').length, 1);
   assert.equal(ui.text('desktop-alerts-status'), 'On');
   assert.equal(ui.ports.permissions.request.mock.callCount(), 0);
   local.set.mock.mockImplementation(async () => {

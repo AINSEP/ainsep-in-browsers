@@ -63,7 +63,9 @@ export function bindWorkflowPanel(/** @type {WorkflowPanelOptions} */ { document
     editor.refresh((id) => cards.get(id)?.querySelector('.edit-workflow'));
     replay.refresh((id) => cards.get(id)?.querySelector('.run-workflow'));
     renderWorkflowGroups($, items, cards);
-    if (keepFocus && focused instanceof document.defaultView.HTMLElement && focused.isConnected) focused.focus();
+    if (keepFocus && focused instanceof document.defaultView.HTMLElement && focused.isConnected && !focused.closest('[hidden]')) {
+      focused.focus();
+    }
   }
 
   bindWorkflowControls({ $, dispatch, readView });

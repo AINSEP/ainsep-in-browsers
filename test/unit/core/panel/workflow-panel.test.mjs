@@ -264,3 +264,13 @@ test('check outcomes use catalogue copy for an absent phrase and a stopped check
   assert.equal(show('Phrase not found in the first 80,000 page characters.'), 'Phrase not found in the first 80,000 page characters.');
   assert.equal(show('Check stopped. Browser closed.'), 'Check stopped. Browser closed.');
 });
+
+test('an inline editor returns focus when its item disappears during a refresh', async (t) => {
+  const ui = await fixture(t);
+  ui.render();
+  action(ui.card(0), 'Edit').onclick();
+  assert.equal(ui.document.activeElement, ui.node('shortcut-name'));
+  ui.render({ workflows: { items: [check], running: [] } });
+  assert.equal(ui.node('shortcut-editor').hidden, true);
+  assert.equal(ui.document.activeElement, ui.node('new-shortcut'));
+});
