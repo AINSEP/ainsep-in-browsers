@@ -1,7 +1,7 @@
 import { artifactBytes, maxFileBytes } from '../file-export.js';
 import { textPage } from '../bounded-text.js';
 import { renderMarkdown } from '../markdown.js';
-import { parseRedactedJSON, redactFormFields } from '../network-details.js';
+import { parseRedactedJSON, redactField, redactFormFields } from '../network-details.js';
 import { safeUrl, webUrl } from '../urls.js';
 import { presentGenerated, storeGenerated } from './generated-files.js';
 import { documentLifetime } from './native-tools.js';
@@ -20,16 +20,56 @@ function maskText(value) {
   return String(value).replace(privateText, '[masked]');
 }
 
-function jsonOrText(text) {
+function redactedJSON(text) {
+  return JSON.stringify(parseRedactedJSON(text), (_key, value) =>
+    typeof value === 'string' ? maskText(value) : value,
+  );
+}
+
+function jsonOrText(text, contentType = null) {
   try {
-    return {
-      format: 'json',
-      text: JSON.stringify(parseRedactedJSON(text), (_key, value) =>
-        typeof value === 'string' ? maskText(value) : value,
-      ),
-    };
+    return { format: 'json', text: redactedJSON(text) };
   } catch {
-    return { format: 'text', text: maskText(text) };
+    if (contentType === null) return { format: 'text', text: maskText(text) };
+    const lines = text.split('\n');
+    const delimited = contentType.includes('ndjson') || contentType.includes('jsonl');
+    return { format: 'text', text: delimited ? lines.map(redactJSONLine).join('\n') : inferredJSONLines(lines, text) };
+  }
+}
+
+function inferredJSONLines(lines, text) {
+  try {
+    return lines.map((line) => (line.trim() ? redactedJSON(line) : line)).join('\n');
+  } catch {
+    return maskMalformedJSON(text);
+  }
+}
+
+function redactJSONLine(line) {
+  if (!line.trim()) return line;
+  try {
+    return redactedJSON(line);
+  } catch {
+    return maskMalformedJSON(line);
+  }
+}
+
+function maskMalformedJSON(text) {
+  // Recognize quoted JSON names, including escaped characters, and the common malformed bare or single-quoted names.
+  const property = /(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|(?<![\w-])([\w-]+))\s*:/gu;
+  for (const [, quoted, single, bare] of text.matchAll(property)) {
+    const name = quoted === undefined ? (single ?? bare) : decodePropertyName(quoted);
+    // A malformed value may extend across commas or lines, so mask the whole record when its boundary is unknown.
+    if (redactField(name, '') !== '') return '[redacted]';
+  }
+  return maskText(text);
+}
+
+function decodePropertyName(quoted) {
+  try {
+    return JSON.parse(`"${quoted}"`);
+  } catch {
+    return quoted;
   }
 }
 
@@ -100,7 +140,7 @@ function presentFetch(context, owner, { input, result, destination }) {
 function fetchText({ tokens, format, text, contentType }) {
   if (contentType === 'application/x-www-form-urlencoded') return formText(text, format);
   if (!tokens && (format === 'json' || contentType.includes('json'))) {
-    const scrubbed = jsonOrText(text);
+    const scrubbed = jsonOrText(text, contentType);
     return format === 'json' ? scrubbed : { ...scrubbed, format };
   }
   const rendered = tokens ? (format === 'markdown' ? renderMarkdown(tokens) : plainTokens(tokens)) : text;

@@ -63,3 +63,22 @@ test('a fragmented screenshot keeps the image and returns a bounded region list 
   const saved = artifacts.get('owner', reply.changes.regionFileId);
   assert.deepEqual(JSON.parse(new TextDecoder().decode(saved.chunks[0])), regions);
 });
+
+test('large full-page screenshots leave a size marker instead of retaining their canvas', async (t) => {
+  const compareView = t.mock.fn();
+  const context = { capture: { compareView } };
+  const scope = { documentId: 'page' };
+  const pixels = { geometry: { width: 4000, height: 8000 }, canvas: {} };
+  const input = { fullPage: true };
+  const request = { scope, input, image: { pixels } };
+  const { baseline } = await screenshotChanges(context, {}, request);
+  assert.equal(baseline.pixels, undefined);
+  const changes = { compared: false, reason: 'baseline_too_large' };
+  const next = { ...request, input: { ...input, changes: true } };
+  assert.deepEqual((await screenshotChanges(context, {}, next)).changes, changes);
+  next.image = { pixels: { ...pixels, geometry: { width: 640, height: 480 } } };
+  const after = await screenshotChanges(context, { captureBaseline: baseline }, next);
+  assert.deepEqual(after.changes, changes);
+  assert.equal(after.baseline.pixels, next.image.pixels);
+  assert.equal(compareView.mock.callCount(), 0);
+});

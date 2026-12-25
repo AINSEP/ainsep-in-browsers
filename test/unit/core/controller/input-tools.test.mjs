@@ -468,6 +468,22 @@ test('one tab hold rejects intervening pointer actions and is cancelled before h
   assert.equal(close.mock.callCount(), 1);
 });
 
+test('pausing a task releases the pointer hold before the task resumes', async (t) => {
+  const close = t.mock.fn(async () => {});
+  const beginPointer = async () => ({ receipt: { dispatched: true }, close });
+  const { call, controller } = await controllerFixture(
+    t,
+    { nativeInput: { beginPointer, pointer: t.mock.fn() } },
+    { reviewActions: false },
+  );
+  await call('browser_mouse', { action: 'press', point });
+  const task = (action) => controller.call('owner', 'browser_handoff', { args: { action } });
+  assert.deepEqual(await task('pause_task'), { paused: true });
+  assert.equal(close.mock.callCount(), 1);
+  await task('resume_task');
+  await assert.rejects(call('browser_mouse', { action: 'release' }), /No mouse button/u);
+});
+
 test('a disappeared hold is not recreated by a release racing native cleanup', async () => {
   const signal = new AbortController().signal;
   const features = {

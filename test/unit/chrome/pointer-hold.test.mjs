@@ -94,6 +94,27 @@ test('document loss and close cancel dragging and clear the button without a cli
   assert.equal(calls.filter(({ type }) => type === 'mouseReleased').length, 1);
 });
 
+test('a failed native drag cancel still resets and clears the held button', async () => {
+  const { api, calls, start } = fixture();
+  const send = api.debugger.sendCommand;
+  api.debugger.sendCommand = async (target, method, params) => {
+    const result = await send(target, method, params);
+    if (method === 'Input.cancelDragging') throw new Error('Drag cancel failed.');
+    return result;
+  };
+  const held = await beginPointer(api, start);
+  await held.close();
+  assert.deepEqual(
+    calls.map(({ method, type, clickCount }) => [type ?? method, clickCount]),
+    [
+      ['mousePressed', 1],
+      ['Input.cancelDragging', undefined],
+      ['mousePressed', 0],
+      ['mouseReleased', 0],
+    ],
+  );
+});
+
 test('a failed final release closes the lease and attempts the event once', async () => {
   const { api, calls, start } = fixture(({ type }) => {
     if (type === 'mouseReleased') throw new Error('Release failed.');

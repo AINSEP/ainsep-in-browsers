@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { controllerFixture, childRef, ref } from './fixture.mjs';
 
 async function dismissal(t, { choices, receipt, gone = true } = {}) {
@@ -58,6 +59,7 @@ test('dismiss resolves new controls on each preference change and verifies the f
   assert.equal(scans[0].dismissKind, 'auto');
   assert.ok(scans.slice(1).every(({ preferences }) => preferences));
   assert.equal(calls.at(-1).ref, scans.at(-1).overlayRef);
+  assert.ok(calls.filter(({ kind }) => kind === 'act').every((operation) => !Object.hasOwn(operation, 'dismissal')));
   await assert.rejects(call('browser_dismiss', { ref: childRef, frameId: 0 }), /belongs to another frame/u);
   await assert.rejects(call('browser_dismiss', { frameId: 65 }), /frame is unavailable/u);
 });
@@ -123,4 +125,74 @@ test('a decline reports optional switches that prevent or invalidate a save', as
   const after = await pending;
   assert.equal(after.verified, false);
   assert.deepEqual(after.leftOn, leftOn);
+  const locked = await dismissal(t, { choices: [save], receipt: { dispatched: true, leftOn } });
+  const saving = locked.call('browser_dismiss');
+  await locked.finishReceipt();
+  const partial = await saving;
+  assert.equal(partial.dismissed, true);
+  assert.equal(partial.verified, false);
+  assert.deepEqual(partial.leftOn, leftOn);
+});
+
+async function withBrokenChild(t, probe) {
+  const choices = [{ kind: 'overlay' }, { type: 'reject', label: 'Reject all' }];
+  const fixture = await dismissal(t, { choices });
+  const { browser, child, state } = fixture;
+  const run = browser.runInPage;
+  state.frames.push({ ...child, frameId: 8, documentId: 'second-child' });
+  browser.runInPage = async (tab, documentId, operation) => {
+    if (operation.kind === 'dismiss-scan' && documentId === child.documentId) return probe();
+    return run(tab, documentId, operation);
+  };
+  return fixture;
+}
+
+test('automatic dismissal skips a child which disappears but an explicit frame reports its error', async (t) => {
+  const failure = new Error('Frame detached.');
+  const { call, finishReceipt, child } = await withBrokenChild(t, () => {
+    throw failure;
+  });
+  const pending = call('browser_dismiss');
+  await finishReceipt();
+  assert.equal((await pending).verified, true);
+  await assert.rejects(call('browser_dismiss', { frameId: child.frameId }), failure);
+});
+
+test('a stalled dismissal frame times out and a cancellation still ends the call', async (t) => {
+  const stalled = Promise.withResolvers();
+  const { call, timers, finishReceipt, child } = await withBrokenChild(t, () => stalled.promise);
+  const pending = call('browser_dismiss');
+  await setImmediate();
+  const [, expire] = [...timers].find(([timer]) => timer.delay === 3000);
+  expire();
+  await finishReceipt();
+  assert.equal((await pending).verified, true);
+  const controller = new AbortController();
+  const canceled = assert.rejects(call('browser_dismiss', { frameId: child.frameId }, controller.signal), /Stopped/u);
+  await setImmediate();
+  controller.abort(new Error('Stopped'));
+  await canceled;
+  stalled.resolve({ found: false });
+});
+
+test('a regenerated switch cannot keep a dismissal running indefinitely', async (t) => {
+  const toggle = { type: 'optional', label: 'Repeating switch', leftOn: ['Repeating switch'] };
+  const { call, finishReceipt } = await dismissal(t, { choices: Array.from({ length: 15 }, () => toggle) });
+  const pending = call('browser_dismiss');
+  for (let step = 0; step < 12; step++) await finishReceipt();
+  const result = await pending;
+  assert.equal(result.steps.length, 12);
+  assert.equal(result.dismissed, false);
+  assert.deepEqual(result.leftOn, toggle.leftOn);
+  assert.match(result.observed, /step limit/u);
+});
+
+test('Stop cancels dismissal while an embedded frame is stalled', async (t) => {
+  const stalled = Promise.withResolvers();
+  const { call, controller } = await withBrokenChild(t, () => stalled.promise);
+  const stopped = assert.rejects(call('browser_dismiss'));
+  await setImmediate();
+  controller.stop();
+  await stopped;
+  stalled.resolve({ found: false });
 });

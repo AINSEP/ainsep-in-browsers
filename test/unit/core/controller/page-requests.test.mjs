@@ -160,3 +160,26 @@ test('URL-encoded page content redacts secrets with duplicate parameters preserv
   assert.equal(json.format, 'json');
   assert.deepEqual(JSON.parse(json.text), entries);
 });
+
+test('page fetch redacts names from newline-delimited and malformed JSON before returning text', async (t) => {
+  const broken = String.raw`{"pass\u0077ord": "private-value"`;
+  const responses = [
+    {
+      contentType: 'application/x-ndjson',
+      text: ['{"password":"first","id":1}', '', broken, '{token:"third"', '{"note":"last"}'].join('\n'),
+    },
+    { contentType: 'application/json', text: '{"id":1}\n{"password":"second"}' },
+    { contentType: 'application/json', text: broken },
+    { contentType: 'application/json', text: "{'password':secret," },
+    { contentType: 'application/json', text: String.raw`{"password\q": "private-value"` },
+    { contentType: '', text: broken },
+  ];
+  const pageOperation = async () => ({ format: 'json', ...responses.shift() });
+  const { call } = await controllerFixture(t, { browser: { pageOperation } });
+  const read = async () => (await call('browser_fetch', { url: '/report' })).text;
+  assert.equal(await read(), '{"password":"[redacted]","id":1}\n\n[redacted]\n[redacted]\n{"note":"last"}');
+  assert.equal(await read(), '{"id":1}\n{"password":"[redacted]"}');
+  for (const rest of responses.slice()) {
+    assert.equal(await read(), '[redacted]', rest.text);
+  }
+});

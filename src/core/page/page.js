@@ -1021,8 +1021,7 @@ export function operateOnDocument(operation) {
   function selectElements() {
     let elements;
     try {
-      const local = operation.documentFirst ? [...document.querySelectorAll(operation.selector)] : [];
-      elements = local.length ? local : composedMatches(document, operation.selector);
+      elements = selectorMatches(operation.documentFirst);
     } catch {
       // Return a stable error without echoing selectors that can contain form values.
       return { invalid: true };
@@ -1032,10 +1031,15 @@ export function operateOnDocument(operation) {
     return { matches };
   }
 
+  function selectorMatches(documentFirst) {
+    const local = documentFirst ? [...document.querySelectorAll(operation.selector)] : [];
+    return local.length ? local : composedMatches(document, operation.selector);
+  }
+
   function verifySelector() {
     let elements;
     try {
-      elements = composedMatches(document, operation.selector);
+      elements = selectorMatches(true);
     } catch {
       return { error: 'Invalid CSS selector.' };
     }
@@ -1798,7 +1802,7 @@ export function operateOnDocument(operation) {
 
   function dismissalControls(overlay, phrases) {
     const controls = Array.from(readableNodes(overlay)).filter((node) => node.nodeType === 1 && node.matches(dismissControl));
-    return controls.map((node) => dismissControlState(node, phrases));
+    return controls.map((node) => dismissControlState(node, { overlay, phrases }));
   }
 
   function overlayEscape(overlay, { kind, choice }) {
@@ -1809,15 +1813,24 @@ export function operateOnDocument(operation) {
     }
   }
 
-  function dismissControlState(node, phrases) {
+  function dismissControlState(node, { overlay, phrases }) {
     const caption = label(node, labelPreviewChars, true);
     const normalized = normalizedPhrase(caption);
     const type = Object.keys(phrases).find((kind) =>
       !['cookie', 'requiredCategory'].includes(kind) && phrases[kind].includes(normalized));
+    const target = consentClickTarget(node, overlay);
     return {
-      node, type, caption, checked: controlChecked(node), usable: visible(node) && !actionError(actionTarget(node)),
+      node, target, type, caption, checked: controlChecked(node), usable: Boolean(target), locked: disabled(node),
       necessary: phrases.requiredCategory.includes(normalized),
     };
+  }
+
+  function consentClickTarget(node, overlay) {
+    if (actionError(actionTarget(node))) return;
+    if (visible(node)) return node;
+    if (!node.matches('input[type=checkbox]')) return;
+    return Array.from(node.labels).find((label) => containsComposed(overlay, label)
+      && visible(label) && !actionError(actionTarget(label)));
   }
 
   function declineChoice(actions, preferred) {
@@ -1826,10 +1839,12 @@ export function operateOnDocument(operation) {
     const preferences = operation.preferences || actions.some(({ type }) => type === 'save');
     if (!preferences) return { control: chooseDismissal(preferred, ['manage']) };
     const checked = activePreferences(actions);
-    const inspected = actions.some(({ checked, necessary }) => checked === false && !necessary);
-    if (!checked.length) return { control: inspected ? chooseDismissal(preferred, ['save']) : undefined };
-    const toggle = checked.find((item) => item.checked === true && item.usable && preferred.includes(item));
-    return { control: toggle && { ...toggle, type: 'optional' }, leftOn: checked.map(({ caption }) => caption) };
+    const enabled = checked.filter(({ locked }) => !locked);
+    const leftOn = checked.map(({ caption }) => caption);
+    const inspected = checked.length || actions.some(({ checked, necessary }) => checked === false && !necessary);
+    if (!enabled.length) return { control: inspected ? chooseDismissal(preferred, ['save']) : undefined, leftOn };
+    const toggle = enabled.find((item) => item.checked === true && item.usable && preferred.includes(item));
+    return { control: toggle && { ...toggle, type: 'optional' }, leftOn };
   }
 
   function chooseDismissal(actions, options) {
@@ -1843,16 +1858,18 @@ export function operateOnDocument(operation) {
     return actions.filter(({ checked, necessary }) => (checked === true || checked === 'mixed') && !necessary);
   }
 
-  function unverifiedConsent({ overlay, phrases }, button) {
+  function consentSaveState({ overlay, phrases }, button) {
     const panel = globalThis.__ainsepDocumentNodes?.get(overlay)?.el;
     const observed = 'Optional choices changed before saving. Inspect the consent preferences.';
     if (!panel?.isConnected || !containsComposed(panel, button)) return { dispatched: false, observed };
     const active = activePreferences(dismissalControls(panel, phrases));
-    if (active.length) return { dispatched: false, observed, leftOn: active.map(({ caption }) => caption) };
+    const leftOn = active.map(({ caption }) => caption);
+    if (active.some(({ locked }) => !locked)) return { dispatched: false, observed, leftOn };
+    return { leftOn };
   }
 
-  function dismissRef({ node, type, caption }) {
-    return { ref: stableRef(node, operation.matchRef), label: caption, type };
+  function dismissRef({ node, target = node, type, caption }) {
+    return { ref: stableRef(target, operation.matchRef), label: caption, type };
   }
 
   function deliverElement() {
@@ -2814,8 +2831,12 @@ export function operateOnDocument(operation) {
     if (!operation.enterToken) return;
     globalThis.__ainsepTypedValue = {
       token: operation.enterToken,
-      matches: (target) => target === el && (target.isContentEditable ? target.innerHTML : target.value) === expected,
+      matches: (target) => target === el && typedEditorValue(target) === expected,
     };
+  }
+
+  function typedEditorValue(el) {
+    return el.isContentEditable ? (el.innerText ?? el.textContent) : el.value;
   }
 
   function typedValueMatches(el) {
@@ -2945,11 +2966,12 @@ export function operateOnDocument(operation) {
   }
 
   function performClick(el, before) {
-    const unsafe = operation.consentSave && unverifiedConsent(operation.consentSave, el);
-    if (unsafe) return unsafe;
+    const consent = operation.consentSave && consentSaveState(operation.consentSave, el);
+    if (consent?.dispatched === false) return consent;
     clickElement(el);
     return {
       dispatched: true,
+      ...consent,
       observed: unchangedAfterAction(el, before)
         ? 'No immediate page change was observed.' : 'Page text, title, URL or control state changed.',
     };
@@ -3007,7 +3029,7 @@ export function operateOnDocument(operation) {
     const { dispatched, verified, changed } = await writeEditor(el, { content, append }, ready);
     if (!dispatched) return { error: 'Focus moved or the field changed before input.' };
     if (verified) {
-      rememberTypedValue(el, el.innerHTML);
+      rememberTypedValue(el, typedEditorValue(el));
       return { dispatched, verified, observed: 'The editor shows the requested text.' };
     }
     return { dispatched, verified, observed: changed
@@ -4082,8 +4104,7 @@ export function operateOnDocument(operation) {
     const lines = textLines(({ flow, parts }) => {
       const part = renderedRun(flow, parts.join(''));
       if (!part) return;
-      const separator = breaks || (flow?.localName === 'p' || previous?.localName === 'p' ? 2 : 1);
-      if (text) text += '\n'.repeat(separator);
+      if (text) text += renderedSeparator(previous, flow, breaks);
       text += part;
       breaks = 0;
       previous = flow;
@@ -4099,6 +4120,15 @@ export function operateOnDocument(operation) {
         return text;
       },
     };
+  }
+
+  function renderedSeparator(previous, flow, breaks) {
+    if (breaks) return '\n'.repeat(breaks);
+    const cell = closestComposed(flow, 'td, th');
+    const priorCell = closestComposed(previous, 'td, th');
+    if (cell && priorCell && cell !== priorCell && cell.parentElement === priorCell.parentElement) return '\t';
+    // Paragraphs have an extra rendered line break; other block boundaries use a single break.
+    return flow?.localName === 'p' || previous?.localName === 'p' ? '\n\n' : '\n';
   }
 
   function renderedRun(flow, raw) {

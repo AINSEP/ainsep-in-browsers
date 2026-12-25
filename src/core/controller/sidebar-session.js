@@ -24,7 +24,7 @@ export function sidebarCheckpoint({ tabs, taskPauses }, owner) {
 }
 
 export async function restoreSidebar(context, owner, { grants, paused }) {
-  if (paused) setTaskPaused(context, owner, true);
+  if (paused) await setTaskPaused(context, owner, true);
   await Promise.all(
     grants.map(async (grant) => {
       const { tabId, origin, refs, files, handoff } = grant;

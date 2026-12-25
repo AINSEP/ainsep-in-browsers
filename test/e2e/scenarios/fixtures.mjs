@@ -754,6 +754,31 @@ const pages = new Map([
   ['/mouse-buttons', mouseButtons],
   ['/dismiss', dismissFixture],
   [
+    '/dismiss-stalled',
+    `<title>Slow embedded frame</title><script>
+    addEventListener('message', ({ data, source }) => {
+      if (data !== 'stall') return;
+      source.postMessage('stalling', '*');
+      // Keep the cross-site renderer busy longer than the scan deadline, with a finite fallback if removal fails.
+      const until = performance.now() + 6500;
+      while (performance.now() < until) { /* Simulate a frame whose event loop stopped answering. */ }
+    });
+  </script>`,
+  ],
+  [
+    '/stop-pointer-frame',
+    `<title>Cross-site pointer fixture</title><style>body { margin: 0 } button { width: 120px; height: 80px }</style>
+    <button id="pick">Capture pointer</button><script>
+      const target = document.getElementById('pick');
+      target.onpointerdown = event => {
+        target.setPointerCapture(event.pointerId);
+        parent.postMessage({ pointerReport: 'down', buttons: event.buttons }, '*');
+      };
+      target.onpointerup = event => parent.postMessage({ pointerReport: 'up', buttons: event.buttons }, '*');
+      target.onclick = () => parent.postMessage({ pointerReport: 'click' }, '*');
+    </script>`,
+  ],
+  [
     '/rendered-page-text',
     '<title>Rendered text</title><main><div>One      <span>two</span><br><br>Three</div><p>Paragraph</p><pre>  first\n    second  </pre></main>',
   ],

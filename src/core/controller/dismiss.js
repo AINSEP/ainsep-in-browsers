@@ -1,6 +1,10 @@
+import { untilPageAbort, withBrowserDeadline } from '../browser-deadline.js';
 import { dismissPhrases } from '../dismiss-phrases.js';
 import { act } from './actions.js';
 import { documentScope, frameScope, observationTargets, referenceScope } from './scopes.js';
+
+// A preference panel can regenerate control refs on every click. Stop before those clicks become an unbounded loop.
+const maxDismissSteps = 12;
 
 async function dismissalTargets(context, owner, input) {
   const { tabId, ref, frameId } = input;
@@ -34,6 +38,7 @@ async function scanDismissal(context, state, options) {
     dismissKind: kind,
     choice,
   });
+  signal?.throwIfAborted();
   if (result.control) main.references().set(result.control.ref, { ...entry, stable: true });
   return result;
 }
@@ -50,7 +55,6 @@ async function dismissControl(context, owner, { state, control, overlay }) {
   const input = {
     tabId: main.tabId,
     ref,
-    dismissal: true,
     ...(escape && { key: 'Escape' }),
     ...(consentSave && { consentSave }),
   };
@@ -59,7 +63,7 @@ async function dismissControl(context, owner, { state, control, overlay }) {
   state.steps.push({ action: escape ? 'press' : 'click', label, dispatched: result.dispatched });
   return {
     sent: result.dispatched === true && !result.requiresDialog && !result.navigated,
-    ...remainingChoices(result),
+    ...(result.leftOn && { leftOn: result.leftOn }),
   };
 }
 
@@ -70,7 +74,7 @@ async function performDismissal(context, owner, state) {
   const seen = new Set();
   let outcome = initial;
   let preferences = false;
-  while (outcome.control) {
+  while (outcome.control && state.steps.length < maxDismissSteps) {
     const { control, overlay } = outcome;
     const { ref, label, type } = control;
     const selection = type === 'optional' ? ref : `${type}:${label}`;
@@ -85,12 +89,25 @@ async function performDismissal(context, owner, state) {
         ...remainingChoices({ ...outcome, ...delivery }),
       });
     if (!['manage', 'optional'].includes(type)) {
-      return verifiedDismissal(context, state, { base, outcome, overlay, preferences, type });
+      return verifiedDismissal(context, state, {
+        base,
+        outcome: { ...outcome, ...delivery },
+        overlay,
+        preferences,
+        type,
+      });
     }
     preferences ||= type === 'manage';
     outcome = await scanDismissal(context, { ...state, kind, choice }, { preferences });
   }
-  return dismissalReceipt(state, { ...base, dismissed: false, verified: false, ...remainingChoices(outcome) });
+  const exhausted = state.steps.length === maxDismissSteps && outcome.control;
+  return dismissalReceipt(state, {
+    ...base,
+    dismissed: false,
+    verified: false,
+    ...remainingChoices(outcome),
+    ...(exhausted && { observed: 'Dismissal reached its step limit. Inspect the remaining controls.' }),
+  });
 }
 
 async function verifiedDismissal(context, state, { base, outcome, overlay, preferences, type }) {
@@ -99,11 +116,12 @@ async function verifiedDismissal(context, state, { base, outcome, overlay, prefe
     !dismissed && type === 'save'
       ? await scanDismissal(context, { ...state, kind: base.kind, choice: base.choice }, { preferences })
       : outcome;
+  const remaining = remainingChoices(unresolved);
   return dismissalReceipt(state, {
     ...base,
     dismissed,
-    verified: dismissed,
-    ...(!dismissed && remainingChoices(unresolved)),
+    verified: dismissed && !remaining.leftOn,
+    ...remaining,
   });
 }
 
@@ -119,15 +137,46 @@ async function verifyDismissal({ browser }, { main, target, signal }, ref) {
   return result.gone;
 }
 
+async function scanTarget(context, state, { owner, ref, requested }) {
+  const { main, target, signal } = state;
+  if (target.entry.frameId === 0) return scanDismissal(context, state, { ref });
+  const controller = new AbortController();
+  const active = AbortSignal.any([signal, controller.signal]);
+  try {
+    return await withBrowserDeadline(
+      untilPageAbort(scanChild(context, { ...state, signal: active }, { owner, ref }), active),
+      'The dismissal frame did not answer.',
+      { setTimeout: context.setTimer, clearTimeout: context.clearTimer },
+    );
+  } catch (error) {
+    signal.throwIfAborted();
+    if (requested) throw error;
+    await main.check();
+    return { found: false };
+  } finally {
+    controller.abort();
+  }
+}
+
+async function scanChild(context, state, { owner, ref }) {
+  const { main, target } = state;
+  target.scope ??= await frameScope(context, owner, { tabId: main.tabId, target: target.entry, preparedScope: main });
+  return scanDismissal(context, state, { ref });
+}
+
 export async function dismiss(context, owner, { input, signal }) {
   const { main, targets } = await dismissalTargets(context, owner, input);
   const { kind = 'auto', choice, ref } = input;
+  const active = signal ? AbortSignal.any([signal, main.documentSignal]) : main.documentSignal;
   const steps = [];
   let unresolved;
   for (const target of targets) {
-    target.scope ??= await frameScope(context, owner, { tabId: main.tabId, target: target.entry, preparedScope: main });
-    const state = { main, target, kind, choice, signal, steps };
-    const initial = await scanDismissal(context, state, { ref });
+    const state = { main, target, kind, choice, signal: active, steps };
+    const initial = await scanTarget(context, state, {
+      owner,
+      ref,
+      requested: Boolean(ref) || input.frameId !== undefined,
+    });
     if (initial.control) return performDismissal(context, owner, { ...state, initial });
     if (initial.found) unresolved ??= { ...state, initial };
   }
