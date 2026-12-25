@@ -35,15 +35,16 @@ export async function leavePage(context, owner, /** @type {Departure} */ { tabId
 async function watchLeavePrompt(context, owner, { tabId, signal }) {
   const { dialogs } = context;
   if (!dialogs) return undefined;
-  let scope;
+  let scope, stop;
   try {
     scope = await documentScope(context, owner, tabId);
-    await dialogs.watchLeaving({ ...scope, signal });
+    stop = await dialogs.watchLeaving({ ...scope, signal });
   } catch {
     // A page that is loading, frozen or already being debugged can still be left, without a prompt to answer.
   }
   if (!scope || scope.pageSignal.aborted) return undefined;
-  return dialogs.opening(tabId);
+  const opening = dialogs.opening(tabId);
+  return opening && { ...opening, stop };
 }
 
 async function promptWindow({ setTimer, clearTimer }, { ended }) {

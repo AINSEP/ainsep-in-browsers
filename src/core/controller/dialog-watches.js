@@ -26,11 +26,7 @@ export function bindDialogWatches(dialogs, tabs) {
     },
     async watchLeaving(scope) {
       await startWatch(dialogs, scope, (pageSignal) => dialogs.watchLeaving({ ...scope, pageSignal }));
-    },
-    opening(tabId) {
-      const opening = dialogs.opening(tabId);
-      if (!opening) return undefined;
-      return { ...opening, stop: disposer(tabId) };
+      return scope.features.disposer('dialog-watch');
     },
     stop: (tabId) => disposer(tabId)?.(),
   };

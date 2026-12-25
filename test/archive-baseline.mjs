@@ -52,6 +52,7 @@ const sharedAdditions = [
   'core/controller/dates.js',
   'core/controller/pick.js',
   'core/controller/devtools.js',
+  'core/controller/dialog-watches.js',
   'core/controller/dispatch.js',
   'core/controller/handoff.js',
   'core/controller/input-tools.js',
@@ -83,6 +84,7 @@ const sharedAdditions = [
   // Added for continuing a session after its client restarts.
   'core/controller/session-keys.js',
   'core/controller/sites.js',
+  'core/controller/tab-features.js',
   'core/controller/sleeping-tabs.js',
   'core/controller/page-load.js',
   // Added for opening several pages in one call.

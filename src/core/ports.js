@@ -96,10 +96,10 @@
  * @typedef {object} DialogTracker
  * @property {(tabId: number) => {watching: boolean}} status
  * @property {Function} observed
- * @property {(tabId: number) => {result: Promise<unknown>, ended: Promise<void>, close: () => void, stop?: () => Promise<void>} | undefined} opening
+ * @property {(tabId: number) => {result: Promise<unknown>, ended: Promise<void>, close: () => void} | undefined} opening
  * @property {Function} respond
  * @property {Function} watch
- * @property {(scope: object) => Promise<void>} watchLeaving Watch a page that may ask before it is left.
+ * @property {(scope: object) => Promise<(() => Promise<void>) | void>} watchLeaving Watch a page that may ask before it is left.
  * @property {Function} stop
  */
 
