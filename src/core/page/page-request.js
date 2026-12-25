@@ -106,6 +106,6 @@ export async function callDocumentTool({ id, group, toolId, args }) {
 
     return { name: tool.name, completed: true, resultJson };
   } catch (error) {
-    return { name: tool.name, completed: false, error: String(error?.message ?? error) };
+    return { name: tool.name, completed: false, executionError: String(error?.message ?? error) };
   }
 }

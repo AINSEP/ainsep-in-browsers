@@ -174,7 +174,7 @@ async function invokeSiteTool(context, owner, { input, main, session, signal }) 
       args: input.arguments ?? {},
     },
   );
-  const { name, completed, resultJson, error } = result;
+  const { name, completed, resultJson, executionError } = result;
   const redacted = resultJson === undefined ? undefined : jsonOrText(resultJson);
   const value = redacted?.format === 'json' ? JSON.parse(redacted.text) : redacted?.text;
   const reply = {
@@ -182,7 +182,7 @@ async function invokeSiteTool(context, owner, { input, main, session, signal }) 
     name: maskText(name),
     completed,
     result: value,
-    ...(error && { error: maskText(error) }),
+    ...(executionError && { error: maskText(executionError) }),
     untrustedPageContent: true,
   };
   return presentGenerated(context, owner, {

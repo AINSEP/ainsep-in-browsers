@@ -57,4 +57,3 @@ export async function untilPageAbort(promise, signal) {
     signal.removeEventListener('abort', abort);
   }
 }
-

@@ -2369,7 +2369,8 @@ export function operateOnDocument(operation) {
   function maskResult({ rects, picture, selection, documentSize, x, y }, viewport) {
     const pointer = picture ? pictureReadiness(picture, viewport, rects) : undefined;
     return { rects, width: viewport.width, height: viewport.height, x, y,
-      ...(documentSize && { documentSize, pixelRatio: devicePixelRatio }),
+      pixelRatio: window.devicePixelRatio,
+      ...(documentSize && { documentSize }),
       ...(pointer && { picture: pointer }),
       ...selection };
   }

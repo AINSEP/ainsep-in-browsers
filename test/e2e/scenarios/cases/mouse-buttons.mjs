@@ -23,6 +23,7 @@ async function modifiedClicks({ browser, mcp }, { tabId, page }) {
 
   const point = await pointAt(page, 'pick');
   const { screenshotId } = await mcp.call('browser_screenshot', { tabId });
+  assert.ok(screenshotId, 'The focused tab did not return a usable screenshot ID.');
   await assertOutcome(
     mcp,
     {
@@ -68,6 +69,7 @@ export const mouseButtons = {
   dpr: [1],
   async run(session) {
     const tab = await session.openFixture('/mouse-buttons');
+    await session.mcp.call('browser_tab', { tabId: tab.tabId, action: 'focus' });
     await modifiedClicks(session, tab);
     await separateEvents(session, tab);
   },

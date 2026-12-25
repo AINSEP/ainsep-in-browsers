@@ -39,8 +39,8 @@ const form = `<title>AINSEP scenario form</title>
   </script>`;
 
 const typeEnter = `<title>Type and Enter</title>
-  <form id="search" action="/next">
-    <label>Search term <input type="search"></label>
+  <form id="search" action="/type-enter-results">
+    <label>Search term <input type="search" name="q"></label>
     <button type="submit">Find</button>
   </form>
   <label>Multiline notes <textarea id="notes"></textarea></label>
@@ -791,6 +791,22 @@ const pages = new Map([
   ],
   ['/dismiss-child', dismissChild],
   ['/type-enter', typeEnter],
+  ['/type-enter-results?q=orchids', '<title>Search results</title><h1>Orchid results</h1>'],
+  [
+    '/batch-page-tools',
+    `<title>Batch page tools</title>
+      <form>
+        <label>Account <input id="account"></label>
+        <label><input id="updates" type="checkbox"> Updates</label>
+        <button type="button" id="publish">Publish report</button>
+      </form>
+      <main><h1>Batch report</h1><p id="report">Waiting to publish</p></main>
+      <script>
+        document.querySelector('#publish').onclick = () => {
+          document.querySelector('#report').textContent = 'Batch report published';
+        };
+      </script>`,
+  ],
   ['/late-download', '<title>Late download</title><a href="/late-download-landing">Prepare late report</a>'],
   [
     '/late-download-landing',

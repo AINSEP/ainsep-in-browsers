@@ -20,7 +20,7 @@ export const typeEnter = {
     });
     await assertOutcome(mcp, { name, args: type('input[type=search]', 'orchids') }, async (receipt) => {
       assert.deepEqual([receipt.typed, receipt.enter.dispatched], [true, true]);
-      await waitForPage({ page, waitFor }, fixture.url('/next'));
+      await waitForPage({ page, waitFor }, fixture.url('/type-enter-results?q=orchids'));
       const observed = await page.evaluate(
         "JSON.stringify([sessionStorage.getItem('submissions'), sessionStorage.getItem('typed-search')])",
       );

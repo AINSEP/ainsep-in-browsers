@@ -79,6 +79,11 @@ test('WebMCP calls the retained registration exactly once using object arguments
   const reply = await run({ action: 'call', group, toolId: 'opaque', args: { id: 8 } });
   assert.equal(reply.completed, true);
   assert.equal(executeTool.mock.callCount(), 1);
+  executeTool.mock.mockImplementationOnce(async () => {
+    throw new Error('Registration removed');
+  });
+  const failed = await run({ action: 'call', group, toolId: 'opaque', args: { id: 8 } });
+  assert.deepEqual(failed, { name: 'report', completed: false, executionError: 'Registration removed' });
   await run({ phase: 'forget-tools', group });
   await assert.rejects(run({ action: 'call', group, toolId: 'opaque', args: {} }), /List the site/);
 });

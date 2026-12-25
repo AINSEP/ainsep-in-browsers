@@ -47,7 +47,8 @@ async function exerciseDialogs(session, tabId) {
   for (const { type, action, text, outcome } of dialogs) {
     const description = `Open fixture ${type}`;
     const ref = elementRef(frame, description);
-    const clicked = await session.mcp.call('browser_click', { tabId, ref });
+    const { downloadWatchId, ...clicked } = await session.mcp.call('browser_click', { tabId, ref });
+    assert.ok(downloadWatchId);
     assert.deepEqual(
       clicked,
       {
