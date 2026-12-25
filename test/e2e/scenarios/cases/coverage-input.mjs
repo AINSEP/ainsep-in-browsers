@@ -30,7 +30,8 @@ async function keys({ mcp, page, tabId }, frame) {
     assert.equal(dispatched, true);
     assert.equal(await page.evaluate("document.querySelector('#pressed').value"), 'Enter');
   });
-  await page.evaluate("void document.querySelector('#entry').focus()");
+  // Typing must work straight after an ordinary click, without the page moving focus itself.
+  await mcp.call('browser_click', { tabId, selector: '#entry' });
   const text = 'Keyboard fixture';
   await assertOutcome(mcp, { name: 'browser_keyboard', args: { tabId, text } }, async () =>
     assert.equal(await page.evaluate("document.querySelector('#entry').value"), text),

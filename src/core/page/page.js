@@ -2568,6 +2568,12 @@ export function operateOnDocument(operation) {
     else el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
   }
 
+  function clickElement(el) {
+    // click() leaves focus alone, but a real click puts the caret in a text field, ready for keyboard input.
+    if (writable(el)) el.focus({ preventScroll: true });
+    activateElement(el);
+  }
+
   function performAction(el, { chosen, point }) {
     const before = pageObservation();
     if (operation.action === 'press') return pressKey(el, before);
@@ -2575,7 +2581,7 @@ export function operateOnDocument(operation) {
     if (operation.action === 'check') return checkControl(el);
     if (operation.action === 'select') return chosen ? selectOption(el, chosen) : openPicker(el);
     if (operation.action === 'upload') return operation.drop ? dropFiles(point) : uploadFiles(el);
-    activateElement(el);
+    clickElement(el);
     return {
       dispatched: true,
       observed: unchangedAfterAction(el, before)
