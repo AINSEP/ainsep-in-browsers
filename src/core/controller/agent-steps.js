@@ -1,7 +1,4 @@
-import { createSidebarTranslator } from '../sidebar-language.js';
 import { webUrl } from '../urls.js';
-
-const english = createSidebarTranslator('en');
 
 const summaries = {
   browser_snapshot: 'stepInspect',
@@ -35,14 +32,12 @@ export function noteAgentStep({ tabs, agentSteps, onChange }, owner, request) {
 
 function clientState({ tabs, agentSteps }, id, label) {
   const shared = [...tabs].filter(([, state]) => state.owner === id);
-  const copy = agentSteps.get(id) ?? [];
   return {
     id,
     label,
     acting: shared.some(([, state]) => Boolean(state.acting)),
     tabs: shared.map(([tabId, { origin }]) => ({ tabId, origin })),
-    steps: copy.map(({ key, values }) => english.text(key, values)),
-    ...(copy.length && { stepCopy: copy }),
+    steps: agentSteps.get(id) ?? [],
   };
 }
 

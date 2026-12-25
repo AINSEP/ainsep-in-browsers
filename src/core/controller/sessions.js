@@ -1,4 +1,3 @@
-import { createSidebarTranslator } from '../sidebar-language.js';
 import { maxAttachmentBytes } from '../../protocol/limits.js';
 import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
 import { alertHandoff } from '../alerts.js';
@@ -13,11 +12,9 @@ import { endSession } from './session-keys.js';
 
 const maxSessions = 24;
 
-const english = createSidebarTranslator('en');
-
 export function record(context, key, values) {
   const { now, activity, onChange } = context;
-  activity.unshift({ at: now(), message: english.text(key, values), copy: { key, values } });
+  activity.unshift({ at: now(), copy: { key, values } });
   activity.splice(12);
   onChange();
 }

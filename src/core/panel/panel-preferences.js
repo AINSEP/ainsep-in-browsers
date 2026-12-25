@@ -1,6 +1,6 @@
-import { loadSidebarTranslator, matchSidebarLanguage, sidebarLanguages } from '../sidebar-language.js';
+import { matchSidebarLanguage, sidebarLanguages } from '../sidebar-language.js';
 import { createSidebarSettings } from '../sidebar-settings.js';
-import { applyPanelLanguage, setPanelText, t } from './panel-copy.js';
+import { applyPanelLanguage, loadPanelLanguage, setPanelText, t } from './panel-copy.js';
 import { setIcon } from './panel-icons.js';
 
 function renderAlerts(button, status, enabled) {
@@ -54,7 +54,7 @@ export function bindPanelPreferences(
     document.documentElement.dataset.appearance = next.appearance;
     const locale = next.language === 'browser' ? navigator.language : next.language;
     const selected = matchSidebarLanguage(locale, languages);
-    const translator = selected.tag !== activeLanguage && (await loadSidebarTranslator(selected, requestCatalogue));
+    const translator = selected.tag !== activeLanguage && (await loadPanelLanguage(selected, requestCatalogue));
     if (generation !== revision) return;
     if (translator) applyPanelLanguage(document, selected, translator);
     activeLanguage = selected.tag;

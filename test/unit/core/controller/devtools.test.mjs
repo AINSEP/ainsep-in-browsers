@@ -40,7 +40,7 @@ test('each script needs its own approval and returns untrusted page content', as
   assert.equal(target.expression, '  1 +\n\t1  ', 'the page receives the script exactly as requested');
   assert.equal(target.origin, origin);
   assert.equal(target.documentId, 'root');
-  assert.match(panel().activity[0].message, /Ran JavaScript/);
+  assert.deepEqual(panel().activity[0].copy, { key: 'activityJavascript', values: { origin: 'https://fixture.test' } });
 
   const long = `return ${'x'.repeat(400)}`;
   const second = call('browser_evaluate', { expression: long });
@@ -74,7 +74,10 @@ test('the first console or network read asks once to start tracking for the gran
   const review = await approve();
   assert.equal(review.description, `Let this session read console messages and network requests on ${origin}?`);
   assert.deepEqual(await first, { tabId, ...page, untrustedPageContent: true });
-  assert.match(panel().activity[0].message, /Started console and network tracking/);
+  assert.deepEqual(panel().activity[0].copy, {
+    key: 'activityDiagnostics',
+    values: { origin: 'https://fixture.test' },
+  });
   assert.deepEqual(devtools.readLog.mock.calls[0].arguments, [
     tabId,
     { origin, kind: 'console', pattern: 'fail', urlPattern: undefined, onlyErrors: true, limit: 5, clear: true },

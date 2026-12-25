@@ -1,3 +1,4 @@
+import english from '../../src/core/locales/en.json' with { type: 'json' };
 import { sidebarLanguages } from '../../src/core/sidebar-language.js';
 import { createNotifications } from '../../src/webext/notifications.js';
 import assert from 'node:assert/strict';
@@ -540,13 +541,15 @@ test('native channels read the browser-specific disconnect error inside the even
   }
 });
 
+const englishCatalogue = async () => Response.json(english);
+
 test('workflow notifications start on, respect stored settings and tolerate OS rejection', async () => {
   const { api } = fakeApi('firefox');
   api.i18n = { getUILanguage: () => 'en-US' };
   let stored = {};
   api.storage.local.get = async () => stored;
   api.notifications = { create: test.mock.fn(async () => {}) };
-  const { notifications } = createFirefoxPorts(api);
+  const notifications = createNotifications(api, api.storage.local, { requestCatalogue: englishCatalogue });
   const message = { key: 'phraseFound' };
   assert.equal(await notifications.show('Saved check', message), true);
   assert.deepEqual(api.notifications.create.mock.calls[0].arguments, [
@@ -602,13 +605,14 @@ test('background notifications fetch a selected catalogue from the extension pac
   api.notifications = { create: test.mock.fn(async () => {}) };
   const languages = [...sidebarLanguages, { tag: 'en-XA', name: 'Pseudo', dir: 'ltr' }];
   const requestCatalogue = test.mock.fn(async (url) => {
+    if (url.pathname.endsWith('/en.json')) return englishCatalogue();
     assert.match(url.pathname, /\/core\/locales\/en-XA\.json$/);
     return Response.json({ alertHandoffTitle: 'Pseudo: {agent}' });
   });
   const local = { get: (key) => api.storage.local.get(key) };
   const notifications = createNotifications(api, local, { languages, requestCatalogue });
   await notifications.show({ key: 'alertHandoffTitle', values: { agent: 'Fixture agent' } }, { key: 'alertOtherStep' });
-  assert.equal(requestCatalogue.mock.callCount(), 1);
+  assert.equal(requestCatalogue.mock.callCount(), 2);
   const [{ title, message }] = api.notifications.create.mock.calls[0].arguments;
   assert.equal(title, 'Pseudo: Fixture agent');
   assert.equal(message, 'Complete the step, then click Continue in the sidebar.');
@@ -617,8 +621,7 @@ test('background notifications fetch a selected catalogue from the extension pac
 for (const [name, buildPorts] of browsers) {
   test(`${name}: an alert with an ID can be replaced and cleared`, async () => {
     const { api } = fakeApi(name);
-    api.permissions.contains = async () => true;
-    const { notifications } = buildPorts(api);
+    const notifications = createNotifications(api, api.storage.local, { requestCatalogue: englishCatalogue });
     await notifications.clear('waiting');
     api.notifications = { create: test.mock.fn(async () => {}), clear: test.mock.fn(async () => true) };
     assert.equal(await notifications.allowed(), true);

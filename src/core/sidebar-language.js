@@ -1,5 +1,3 @@
-import english from './locales/en.json' with { type: 'json' };
-
 /** @typedef {Record<string, string | Record<string, string>>} Catalogue */
 /** @typedef {{ tag: string, name: string, dir: 'ltr' | 'rtl' }} SidebarLanguage */
 /** @typedef {Record<string, string | number>} MessageValues */
@@ -32,19 +30,18 @@ function templateFor(entry, values, plurals) {
   return entry[plurals.select(Number(values.count))] ?? entry.other;
 }
 
-/** @param {string} tag @param {Catalogue} [catalogue] */
-export function createSidebarTranslator(tag, catalogue = english) {
+/** @param {string} tag @param {Catalogue} catalogue @param {Catalogue} [english] */
+export function createSidebarTranslator(tag, catalogue, english = catalogue) {
   const plurals = new Intl.PluralRules(tag);
   const numbers = new Intl.NumberFormat(tag);
   const times = new Intl.DateTimeFormat(tag, { timeStyle: 'medium' });
   const lists = new Intl.ListFormat(tag);
   const fallback = new Intl.PluralRules('en');
-  const base = /** @type {Catalogue} */ (english);
   /** @param {string} key @param {MessageValues} [values] */
   function text(key, values = {}) {
     const template = Object.hasOwn(catalogue, key)
       ? templateFor(catalogue[key], values, plurals)
-      : templateFor(base[key] ?? key, values, fallback);
+      : templateFor(english[key] ?? key, values, fallback);
     // Brace-delimited identifiers give translators control of the operand order.
     return template.replace(/\{([A-Za-z][A-Za-z0-9]*)\}/g, (placeholder, name) => {
       if (!Object.hasOwn(values, name)) return placeholder;
@@ -67,16 +64,25 @@ export function createSidebarTranslator(tag, catalogue = english) {
  * @returns {Promise<Catalogue>}
  */
 export async function readSidebarCatalogue(tag, request = fetch) {
-  if (tag === 'en') return english;
   const response = await request(new URL(`./locales/${tag}.json`, import.meta.url));
   if (!response.ok) throw new Error('Could not load the sidebar catalogue.');
   return response.json();
 }
 
-export async function loadSidebarTranslator(language, request) {
+/**
+ * Chrome can lose a worker that statically imports JSON after a browser restart.
+ * Load English and other catalogues through package URLs in workers. The panel
+ * can reuse the English catalogue it already has for its initial paint.
+ * @param {SidebarLanguage} language
+ * @param {{ request?: typeof fetch, english?: Catalogue }} [options]
+ */
+export async function loadSidebarTranslator(language, options = {}) {
+  const { request, english = await readSidebarCatalogue('en', request) } = options;
+  const { tag } = language;
+  if (tag === 'en') return createSidebarTranslator(tag, english);
   try {
-    return createSidebarTranslator(language.tag, await readSidebarCatalogue(language.tag, request));
+    return createSidebarTranslator(tag, await readSidebarCatalogue(tag, request), english);
   } catch {
-    return createSidebarTranslator(language.tag);
+    return createSidebarTranslator(tag, {}, english);
   }
 }

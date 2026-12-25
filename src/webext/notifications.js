@@ -13,17 +13,18 @@ export function createNotifications(api, local, options = {}) {
     async show(title, message, id) {
       const { desktopAlerts, language } = await settings.read();
       if (!desktopAlerts) return false;
-      const locale = language === 'browser' ? api.i18n?.getUILanguage() : language;
-      const { text } = await loadSidebarTranslator(matchSidebarLanguage(locale, languages), requestCatalogue);
-      const format = (value) =>
-        typeof value === 'string' ? value : text(value.key, value.values) + (value.suffix ?? '');
-      const options = {
-        type: 'basic',
-        title: format(title),
-        message: format(message),
-        iconUrl: api.runtime.getURL('core/icons/128.png'),
-      };
       try {
+        const locale = language === 'browser' ? api.i18n?.getUILanguage() : language;
+        const selected = matchSidebarLanguage(locale, languages);
+        const { text } = await loadSidebarTranslator(selected, { request: requestCatalogue });
+        const format = (value) =>
+          typeof value === 'string' ? value : text(value.key, value.values) + (value.suffix ?? '');
+        const options = {
+          type: 'basic',
+          title: format(title),
+          message: format(message),
+          iconUrl: api.runtime.getURL('core/icons/128.png'),
+        };
         await (id ? api.notifications.create(id, options) : api.notifications.create(options));
         return true;
       } catch {

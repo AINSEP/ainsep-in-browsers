@@ -12,8 +12,8 @@ async function narrowSidebar({ messages, expected }) {
   document.body.append(frame);
   const runtime = (globalThis.browser ?? globalThis.chrome).runtime;
   const { bindPanelPreferences } = await import(runtime.getURL('core/panel/panel-preferences.js'));
-  const { applyPanelLanguage } = await import(runtime.getURL('core/panel/panel-copy.js'));
-  const { createSidebarTranslator, sidebarLanguages } = await import(runtime.getURL('core/sidebar-language.js'));
+  const { resetPanelLanguage } = await import(runtime.getURL('core/panel/panel-copy.js'));
+  const { sidebarLanguages } = await import(runtime.getURL('core/sidebar-language.js'));
   try {
     const sheet = markup.querySelector('link[rel="stylesheet"]');
     const loaded = new Promise((resolve, reject) => {
@@ -30,22 +30,19 @@ async function narrowSidebar({ messages, expected }) {
       { doc, win, messages, expected },
       {
         bindPanelPreferences,
-        applyPanelLanguage,
-        createSidebarTranslator,
+        resetPanelLanguage,
         sidebarLanguages,
       },
     );
   } finally {
-    const [language] = sidebarLanguages;
-    applyPanelLanguage(document, language, createSidebarTranslator(language.tag));
+    resetPanelLanguage(document);
     frame.remove();
   }
 }
 
 async function switchAndMeasure({ doc, win, messages, expected }, dependencies) {
-  const { bindPanelPreferences, applyPanelLanguage, createSidebarTranslator, sidebarLanguages } = dependencies;
-  const [en] = sidebarLanguages;
-  applyPanelLanguage(doc, en, createSidebarTranslator(en.tag));
+  const { bindPanelPreferences, resetPanelLanguage, sidebarLanguages } = dependencies;
+  resetPanelLanguage(doc);
   doc.getElementById('pane-agents').hidden = true;
   doc.getElementById('pane-settings').hidden = false;
   const preferences = {};

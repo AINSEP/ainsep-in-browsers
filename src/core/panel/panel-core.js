@@ -1,5 +1,4 @@
-import { createSidebarTranslator } from '../sidebar-language.js';
-import { applyPanelLanguage, setPanelRaw, setPanelText, t } from './panel-copy.js';
+import { resetPanelLanguage, setPanelRaw, setPanelText, t } from './panel-copy.js';
 import { bindPanelPreferences } from './panel-preferences.js';
 import { localizedNotice } from './panel-status-copy.js';
 import { prependIcon, setIcon } from './panel-icons.js';
@@ -610,7 +609,7 @@ export function startPanel(
       clearTimeout: clearTimer,
     });
   document = window.document;
-  applyPanelLanguage(document, { tag: 'en', dir: 'ltr' }, createSidebarTranslator('en'));
+  resetPanelLanguage(document);
   chatEnabled = enableChat;
   makeId = newId;
   schedule = setTimer;

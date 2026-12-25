@@ -59,7 +59,11 @@ test('catalogue lookup matches browser regions, handles plural rules and falls b
     ['%bad', 'en'],
   ])
     assert.equal(matchSidebarLanguage(browser, supported).tag, expected);
-  const french = createSidebarTranslator('fr', { entries: { one: '{count} · {label}', other: '{count} · {label}s' } });
+  const french = createSidebarTranslator(
+    'fr',
+    { entries: { one: '{count} · {label}', other: '{count} · {label}s' } },
+    english,
+  );
   assert.equal(french.text('entries', { count: 0, label: 'page' }), '0 · page');
   assert.equal(french.text('entries', { count: 2, label: 'page' }), '2 · pages');
   assert.equal(french.text('stopTasks', { count: 0 }), '0 sidebar tasks', 'fallback uses the English plural rule');
@@ -73,8 +77,12 @@ test('catalogue lookup matches browser regions, handles plural rules and falls b
   );
   assert.equal(french.time(0), new Intl.DateTimeFormat('fr', { timeStyle: 'medium' }).format(0));
   assert.equal(french.list(['first', 'last']), new Intl.ListFormat('fr').format(['first', 'last']));
-  const fallback = await loadSidebarTranslator({ tag: 'fr' }, async () => new Response(null, { status: 404 }));
+  const fallback = await loadSidebarTranslator(
+    { tag: 'fr' },
+    { english, request: async () => new Response(null, { status: 404 }) },
+  );
   assert.equal(fallback.text('settings'), 'Settings');
+  assert.equal(fallback.text('stopTasks', { count: 0 }), '0 sidebar tasks');
 });
 
 function checkAttributes(node) {
@@ -132,8 +140,7 @@ test('saved language switches the visible sidebar live while preserving input an
         id: 'sample',
         label: 'Unchanged agent',
         acting: false,
-        steps: ['Unchanged step'],
-        stepCopy: [{ key: 'stepTool', values: { tool: 'Unchanged step' } }],
+        steps: [{ key: 'stepTool', values: { tool: 'Unchanged step' } }],
         tabs: [],
       },
     ],
@@ -204,4 +211,14 @@ test('live appearance and language favor the newest read even when storage and c
   assert.equal(stored.ainsepAppearance, 'dark');
   assert.equal(document.documentElement.dataset.appearance, 'dark');
   assert.equal(node('sidebar-language').value, 'browser');
+});
+
+test('the common loader reads the packaged English catalogue through fetch', async (t) => {
+  const request = t.mock.method(globalThis, 'fetch', async (url) =>
+    Response.json(JSON.parse(await readFile(url, 'utf8'))),
+  );
+  const translator = await loadSidebarTranslator(sidebarLanguages[0]);
+  assert.equal(translator.text('settings'), 'Settings');
+  const [url] = request.mock.calls[0].arguments;
+  assert.match(url.pathname, /\/core\/locales\/en\.json$/);
 });

@@ -1,9 +1,11 @@
-import { createSidebarTranslator } from '../sidebar-language.js';
+import english from '../locales/en.json' with { type: 'json' };
+import { createSidebarTranslator, loadSidebarTranslator, sidebarLanguages } from '../sidebar-language.js';
 
 const attributes = { label: 'aria-label', placeholder: 'placeholder', title: 'title', alt: 'alt' };
 const selector = ['[data-copy]', ...Object.keys(attributes).map((name) => `[data-copy-${name}]`)].join(', ');
 const values = new WeakMap();
-let translator = createSidebarTranslator('en');
+const initial = createSidebarTranslator('en', english);
+let translator = initial;
 let languageTag = 'en';
 
 export const t = (key, fields) => translator.text(key, fields);
@@ -32,6 +34,14 @@ export function applyPanelLanguage(document, language, next) {
   for (const template of document.querySelectorAll('template')) {
     for (const node of template.content.querySelectorAll(selector)) translateNode(node);
   }
+}
+
+export function resetPanelLanguage(document) {
+  applyPanelLanguage(document, sidebarLanguages[0], initial);
+}
+
+export function loadPanelLanguage(language, request) {
+  return loadSidebarTranslator(language, { request, english });
 }
 
 /** Set a translatable label without replacing a button's icon or a field's input. */

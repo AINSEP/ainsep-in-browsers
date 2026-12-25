@@ -31,7 +31,7 @@ function updateCard(document, card, agent) {
     card.tabs.replaceChildren(...shared.map((line) => listItem(document, line)));
     card.shared = shared.join('\n');
   }
-  const steps = agent.stepCopy?.map(({ key, values }) => t(key, values)) ?? agent.steps;
+  const steps = agent.steps.map((step) => (typeof step === 'string' ? step : t(step.key, step.values)));
   // Stop can clear a still-connected client's feed between polls.
   if ([...card.steps.children].some((item, index) => item.textContent !== steps[index])) card.steps.replaceChildren();
   for (const step of steps.slice(card.steps.childElementCount)) card.steps.append(listItem(document, step));
