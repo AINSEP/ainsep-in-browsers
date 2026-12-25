@@ -79,6 +79,11 @@ async function settleDisposal(dispose) {
   }
 }
 
+/**
+ * @param {{named: Map, track: Function, key: string | symbol}} slot
+ * @param {{ create: Function, signal?: AbortSignal }} options
+ * @param {AbortSignal} lifetime
+ */
 function openFeature({ named, track, key }, { create, signal }, lifetime) {
   const controller = new AbortController();
   const active = AbortSignal.any([lifetime, controller.signal]);

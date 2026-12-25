@@ -33,6 +33,7 @@ export function createController(ports, options = {}) {
     tabs,
     dialogs: ports.dialogs && bindDialogWatches(ports.dialogs, tabs),
     retiringGrants: new Map(),
+    newGrantId: options.newGrantId ?? (() => crypto.randomUUID()),
     clients: new Map(),
     requests: new Map(),
     approvals: new Map(),
@@ -60,7 +61,6 @@ function controllerSettings({
   setTimeout: setTimer = setTimeout,
   clearTimeout: clearTimer = clearTimeout,
   newId = () => crypto.randomUUID(),
-  newGrantId = () => crypto.randomUUID(),
 }) {
   return {
     onChange,
@@ -73,7 +73,6 @@ function controllerSettings({
     setTimer,
     clearTimer,
     newId,
-    newGrantId,
   };
 }
 

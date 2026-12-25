@@ -199,28 +199,33 @@ test('grant scope survives reference refresh, loading and commit', async (t) => 
   assert.equal((await controller.grantScope(owner, tabId)).generation, scope.generation);
 });
 
-test('release, transfer, close, replacement and disconnect end the exact grant', async (t) => {
-  const other = 'other';
-  for (const event of ['release', 'transfer', 'close', 'replace', 'disconnect']) {
-    let generation = 0;
-    const { controller, share } = await controllerFixture(t, {}, { newGrantId: () => String(++generation) });
+test('release, close, replacement and disconnect end the exact grant', async (t) => {
+  const cases = [
+    ['release', (controller) => controller.release(tabId)],
+    ['close', (controller) => controller.tabClosed(tabId)],
+    ['replacement', (controller) => controller.tabClosed(tabId, tabId + 1)],
+    ['disconnect', (controller) => controller.disconnect(owner)],
+  ];
+  for (const [event, close] of cases) {
+    const { controller } = await controllerFixture(t);
     const active = await controller.grantScope(owner, tabId);
-    if (event === 'release') controller.release(tabId);
-    if (event === 'close') controller.tabClosed(tabId);
-    if (event === 'replace') controller.tabClosed(tabId, tabId + 1);
-    if (event === 'disconnect') controller.disconnect(owner);
-    if (event === 'transfer') {
-      controller.connect(other, 'Other session');
-      await share({ owner: other, panel: other, transfer: true });
-    }
+    close(controller);
     assert.equal(active.signal.aborted, true, event);
     await assert.rejects(active.check(), /released/);
-    if (event === 'transfer') {
-      const next = await controller.grantScope(other, tabId);
-      assert.notEqual(next.generation, active.generation);
-      assert.equal(next.signal.aborted, false);
-    }
   }
+});
+
+test('transfer creates a new generation for the next owner', async (t) => {
+  let generation = 0;
+  const other = 'other';
+  const { controller, share } = await controllerFixture(t, {}, { newGrantId: () => String(++generation) });
+  const active = await controller.grantScope(owner, tabId);
+  controller.connect(other, 'Other session');
+  await share({ owner: other, panel: other, transfer: true });
+  await assert.rejects(active.check(), /released/);
+  const next = await controller.grantScope(other, tabId);
+  assert.notEqual(next.generation, active.generation);
+  assert.equal(next.signal.aborted, false);
 });
 
 test('successive regrants preserve the pending teardown barrier', async (t) => {

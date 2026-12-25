@@ -119,7 +119,7 @@ export function createPageActivity(api, options = {}) {
     if (!routeNavigation) api.webNavigation.onCommitted.addListener(onCommitted);
   }
   async function stop(tabId, state) {
-    if (logs.get(tabId) !== state) return;
+    if (!state || logs.get(tabId) !== state) return;
     logs.delete(tabId);
     state.unwatch?.();
     if (!logs.size) {
@@ -138,9 +138,8 @@ export function createPageActivity(api, options = {}) {
       if (state && query.detail) state.detailed = true;
       return readActivity(state, query);
     },
-    async stop(tabId) {
-      const state = logs.get(tabId);
-      if (state) await stop(tabId, state);
+    stop(tabId) {
+      return stop(tabId, logs.get(tabId));
     },
     tracking: (tabId) => logs.has(tabId),
     snapshot(tabId, origin) {
