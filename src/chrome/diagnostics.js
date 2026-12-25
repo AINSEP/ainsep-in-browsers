@@ -1,3 +1,4 @@
+import { metadataNetworkSettings } from './debugger-domains.js';
 import { withDebugger } from './debugger-lease.js';
 import { verifyDocument } from '../core/scoped-document.js';
 
@@ -79,69 +80,40 @@ function createDetailRecorder(detail) {
   };
 }
 
-function bindConsoleEvents(contexts, { rootId, origin, startedAt, detail, keep, console }) {
-  function observeConsole(level, event, { contextId, source }) {
-    if (detail && contexts.get(contextId) === rootId) {
+function bindConsoleEvents(contexts, { frames, rootId, origin, startedAt, detail, keep, console }) {
+  function frameFor(contextId, timestamp) {
+    if (!Number.isFinite(timestamp) || timestamp < startedAt) return;
+    const context = contexts.byId(contextId);
+    if (!context || originOf(context.origin) !== origin) return;
+    const { frameId } = context.auxData;
+    if (frames.has(frameId)) return frameId;
+  }
+
+  function observeConsole(level, event, source) {
+    if (detail) {
       keep('console', { level, elapsedMs: elapsedMs(startedAt, event.timestamp), ...sourcePosition(source, origin) });
     }
   }
 
-  function isDuringSample(event) {
-    return !(event.timestamp < startedAt || !Number.isFinite(event.timestamp));
-  }
-
   function consoleCalled(event) {
-    if (!isDuringSample(event) || !contexts.has(event.executionContextId)) return;
+    const frameId = frameFor(event.executionContextId, event.timestamp);
+    if (frameId === undefined) return;
     const level = consoleTypes.get(event.type) ?? 'other';
     increment(console.levels, level);
-    observeConsole(level, event, { contextId: event.executionContextId, source: event.stackTrace?.callFrames?.[0] });
+    if (frameId === rootId) observeConsole(level, event, event.stackTrace?.callFrames?.[0]);
   }
 
   function exceptionThrown(event) {
     const exception = event.exceptionDetails;
-    if (!isDuringSample(event) || !contexts.has(exception?.executionContextId)) return;
+    const frameId = frameFor(exception?.executionContextId, event.timestamp);
+    if (frameId === undefined) return;
     console.uncaughtExceptions++;
-    observeConsole('error', event, { contextId: exception.executionContextId, source: exception });
+    if (frameId === rootId) observeConsole('error', event, exception);
   }
 
-  return { consoleCalled, exceptionThrown };
-}
-
-/**
- * @param {object} sample
- * @param {Map<string, string>} sample.frames
- * @param {string} sample.rootId
- * @param {string} sample.origin
- * @param {number} sample.startedAt
- * @param {object | undefined} sample.detail
- * @param {ReturnType<typeof createDetailRecorder>} sample.keep
- * @param {{levels: Record<string, number>, uncaughtExceptions: number}} sample.console
- */
-function bindRuntimeEvents({ frames, origin, ...options }) {
-  const contexts = new Map();
-  const { consoleCalled, exceptionThrown } = bindConsoleEvents(contexts, { origin, ...options });
   return function receiveRuntime(method, event) {
-    switch (method) {
-      case 'Runtime.executionContextCreated': {
-        const context = event.context;
-        if (context?.auxData?.isDefault && frames.has(context.auxData.frameId) && originOf(context.origin) === origin) {
-          contexts.set(context.id, context.auxData.frameId);
-        }
-        break;
-      }
-      case 'Runtime.executionContextDestroyed':
-        contexts.delete(event.executionContextId);
-        break;
-      case 'Runtime.executionContextsCleared':
-        contexts.clear();
-        break;
-      case 'Runtime.consoleAPICalled':
-        consoleCalled(event);
-        break;
-      case 'Runtime.exceptionThrown':
-        exceptionThrown(event);
-        break;
-    }
+    if (method === 'Runtime.consoleAPICalled') consoleCalled(event);
+    if (method === 'Runtime.exceptionThrown') exceptionThrown(event);
   };
 }
 
@@ -212,7 +184,7 @@ function bindNetworkEvents({ frames, rootId, origin, detail, keep, network, requ
   };
 }
 
-function sample({ frames, rootId, origin, startedAt, includeDetail }) {
+function sample(contexts, { frames, rootId, origin, startedAt, includeDetail }) {
   const requests = new Map();
   const console = { levels: {}, uncaughtExceptions: 0 };
   const network = { requests: 0, redirects: 0, httpErrors: 0, methods: {}, resourceTypes: {}, responseClasses: {}, failures: {} };
@@ -221,10 +193,10 @@ function sample({ frames, rootId, origin, startedAt, includeDetail }) {
   let truncated = false;
 
   const keep = createDetailRecorder(detail);
-  const receiveRuntime = bindRuntimeEvents({ frames, rootId, origin, startedAt, detail, keep, console });
+  const receiveRuntime = bindConsoleEvents(contexts, { frames, rootId, origin, startedAt, detail, keep, console });
   const receiveNetwork = bindNetworkEvents({ frames, rootId, origin, detail, keep, network, requests });
 
-  function receive(method, event = {}) {
+  function receive(method, event) {
     if (!relevant.has(method)) return;
     if (++processed > maxEvents) {
       truncated = true;
@@ -236,61 +208,50 @@ function sample({ frames, rootId, origin, startedAt, includeDetail }) {
   return { receive, result: () => ({ console, network: { ...network, pending: requests.size }, truncated, ...(detail && { detail }) }) };
 }
 
-function cleanupDiagnostics({ shared, hasActiveLease, send }) {
-  if (shared && !hasActiveLease('log')) return Promise.all([send('Runtime.disable'), send('Network.disable')]);
+async function readSample(api, lease, { scope, getFrames, duration, lifetime }) {
+  const { tabId, origin, detail } = scope;
+  await verifyDocument(getFrames, scope);
+  const { frameTree } = await lease.send('Page.getFrameTree');
+  const frames = sameOriginFrames(frameTree, origin);
+  if (!frames.size) throw new Error('The shared tab changed before diagnostics started.');
+  const startedAt = Date.now();
+  const { receive, result } = sample(lease.contexts, { frames, rootId: frameTree.frame.id, origin, startedAt, includeDetail: detail === true });
+  const unlisten = lease.listen((method, params) => {
+    if (!lifetime.signal.aborted) receive(method, params);
+  });
+  const onCommitted = (frame) => {
+    if (frame.tabId === tabId && frame.frameId === 0 && frame.documentId !== scope.documentId) {
+      lifetime.abort(new Error('The shared page changed during diagnostics.'));
+    }
+  };
+  api.webNavigation.onCommitted.addListener(onCommitted);
+  try {
+    await verifyDocument(getFrames, scope);
+    await lease.acquireDomain('Runtime').ready;
+    await lease.acquireDomain('Network', metadataNetworkSettings).ready;
+    const samplingStarted = Date.now();
+    while (Date.now() - samplingStarted < duration) {
+      // Check the document periodically while still finishing close to the requested sample duration.
+      await delay(Math.min(200, Math.max(0, duration - (Date.now() - samplingStarted))), lifetime.signal);
+      await verifyDocument(getFrames, scope);
+    }
+    lifetime.signal.throwIfAborted();
+    return { sampledMilliseconds: Date.now() - samplingStarted, ...result() };
+  } finally {
+    unlisten();
+    api.webNavigation.onCommitted.removeListener(onCommitted);
+  }
 }
 
 export async function collectDiagnostics(api, scope) {
-  const { tabId, origin, signal, durationMs, detail } = scope;
+  const { signal, durationMs } = scope;
   // Give delayed page events time to reach the listeners when no duration is supplied or the sample is very short.
   const duration = Number.isFinite(durationMs) ? Math.max(250, Math.trunc(durationMs)) : 1500;
   const { getFrames = (id) => api.webNavigation.getAllFrames({ tabId: id }) } = scope;
   await verifyDocument(getFrames, scope);
-  // Console and network tracking can hold the same tab session, so join it as an operation.
-  return withDebugger(api, { ...scope, kind: 'operation', cleanup: cleanupDiagnostics }, async ({ send, hasActiveLease }) => {
-    await verifyDocument(getFrames, scope);
-    const { frameTree } = await send('Page.getFrameTree');
-    const frames = sameOriginFrames(frameTree, origin);
-    if (!frames.size) throw new Error('The shared tab changed before diagnostics started.');
-    const detached = new AbortController();
-    const lifetime = signal ? AbortSignal.any([signal, detached.signal]) : detached.signal;
-    const startedAt = Date.now();
-    const { receive, result } = sample({ frames, rootId: frameTree.frame.id, origin, startedAt, includeDetail: detail === true });
-    const onEvent = (source, method, params) => {
-      if (source.tabId === tabId && !source.sessionId && !lifetime.aborted) receive(method, params);
-    };
-    const onDetach = (source) => {
-      if (source.tabId === tabId) detached.abort(new Error('Chrome detached the debugger during diagnostics.'));
-    };
-    const onCommitted = (frame) => {
-      if (frame.tabId === tabId && frame.frameId === 0 && frame.documentId !== scope.documentId) {
-        detached.abort(new Error('The shared page changed during diagnostics.'));
-      }
-    };
-    api.debugger.onEvent.addListener(onEvent);
-    api.debugger.onDetach.addListener(onDetach);
-    api.webNavigation.onCommitted.addListener(onCommitted);
-    try {
-      await verifyDocument(getFrames, scope);
-      // Runtime.enable is a no-op when another lease already enabled it, so restart the domain to receive
-      // the current execution contexts that same-origin filtering needs.
-      await send('Runtime.disable');
-      await send('Runtime.enable');
-      // A log lease may already buffer response bodies. Reuse its domain settings while sampling.
-      if (!hasActiveLease('log')) {
-        await send('Network.enable', { maxTotalBufferSize: 0, maxResourceBufferSize: 0, maxPostDataSize: 0 });
-      }
-      const samplingStarted = Date.now();
-      while (Date.now() - samplingStarted < duration) {
-        await delay(Math.min(200, Math.max(0, duration - (Date.now() - samplingStarted))), lifetime);
-        await verifyDocument(getFrames, scope);
-      }
-      lifetime.throwIfAborted();
-      return { sampledMilliseconds: Date.now() - samplingStarted, ...result() };
-    } finally {
-      api.debugger.onEvent.removeListener(onEvent);
-      api.debugger.onDetach.removeListener(onDetach);
-      api.webNavigation.onCommitted.removeListener(onCommitted);
-    }
-  });
+  const lifetime = new AbortController();
+  const onClose = () => lifetime.abort(signal?.reason ?? new Error('Chrome detached the debugger during diagnostics.'));
+  return withDebugger(api, { ...scope, kind: 'operation', onClose }, (lease) =>
+    readSample(api, lease, { scope, getFrames, duration, lifetime }),
+  );
 }

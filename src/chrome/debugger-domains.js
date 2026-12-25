@@ -1,4 +1,6 @@
 // Omitted limits ask Chrome for body buffers. Metadata-only observers explicitly request zero.
+export const metadataNetworkSettings = { maxTotalBufferSize: 0, maxResourceBufferSize: 0, maxPostDataSize: 0 };
+
 const networkLimits = ['maxTotalBufferSize', 'maxResourceBufferSize', 'maxPostDataSize'];
 
 /** @param {object[]} requirements */
@@ -29,6 +31,7 @@ function runtimeContexts() {
     if (method !== 'Runtime.executionContextCreated' || !event.context?.auxData?.isDefault) return;
     const context = event.context;
     const previous = contexts.get(context.id);
+    contexts.delete(context.id);
     contexts.set(context.id, context);
     return previous;
   }

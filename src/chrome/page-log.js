@@ -2,6 +2,7 @@ import { append, createActivity, maxEntries, readActivity, trackingResult } from
 import { unavailableBody } from '../core/network-details.js';
 import { clip } from '../core/bounded-text.js';
 import { consoleText, copyLoggedObjects, settleCopies } from './console-values.js';
+import { metadataNetworkSettings } from './debugger-domains.js';
 import { acquireDebugger } from './debugger-lease.js';
 import { verifyDocument } from '../core/scoped-document.js';
 import { describeRequest, describeResponse, readResponseBody } from './network-details.js';
@@ -32,12 +33,10 @@ function originOf(value) {
 function createState(startedAt) {
   return {
     ...createActivity(startedAt),
-    contexts: new Map(),
     requests: new Map(),
     latestConsole: -Infinity,
     replayCutoff: -Infinity,
     detailed: false,
-    childTargets: new Map(),
     copies: new Set(),
   };
 }
@@ -60,24 +59,17 @@ function consoleEntry(event) {
   };
 }
 
-// Runtime.enable replays the console messages Chrome stored since the page loaded. When the domain restarts
-// for another debugger lease, those replays are older than the last recorded entry and are dropped.
+// Chrome can replay saved console messages when a renderer reports its contexts again.
 function markReplay(state) {
   state.replayCutoff = state.latestConsole;
 }
 
-function contextCreated(state, { context }) {
-  const origin = originOf(context?.origin);
-  if (!context?.auxData?.isDefault || !origin) return;
-  if (state.contexts.has(context.id)) markReplay(state);
-  state.contexts.set(context.id, { origin, uniqueId: context.uniqueId });
-}
-
 function recordConsole(state, contextId, entry) {
-  const context = state.contexts.get(contextId);
-  if (!context || !Number.isFinite(entry.timestamp) || entry.timestamp <= state.replayCutoff) return;
+  const context = state.lease.contexts.byId(contextId);
+  const origin = originOf(context?.origin);
+  if (!origin || !Number.isFinite(entry.timestamp) || entry.timestamp <= state.replayCutoff) return;
   state.latestConsole = Math.max(state.latestConsole, entry.timestamp);
-  const recorded = { origin: context.origin, ...entry };
+  const recorded = { origin, ...entry };
   append(state.console, recorded);
   return recorded;
 }
@@ -108,7 +100,7 @@ function exceptionThrown(
   recordConsole(state, contextId, {
     level: 'error',
     exception: true,
-    exceptionSource: { id: details.exceptionId, contextId, uniqueId: state.contexts.get(contextId)?.uniqueId },
+    exceptionSource: { id: details.exceptionId, contextId, uniqueId: state.lease.contexts.byId(contextId)?.uniqueId },
     text: clip(details.exception?.description ?? details.text ?? 'Uncaught', maxTextLength),
     ...location(details.url, details.lineNumber),
     timestamp,
@@ -121,7 +113,7 @@ function exceptionRevoked(state, { exceptionId }) {
   const index = entries.findLastIndex(({ exceptionSource }) => {
     if (exceptionSource?.id !== exceptionId) return false;
     // Exception IDs can be reused after a renderer swap. Match the live context that reported the exception.
-    const context = state.contexts.get(exceptionSource.contextId);
+    const context = state.lease.contexts.byId(exceptionSource.contextId);
     return context && context.uniqueId === exceptionSource.uniqueId;
   });
   if (index >= 0) entries.splice(index, 1);
@@ -173,12 +165,10 @@ function requestFailed(state, event) {
 }
 
 const handlers = {
-  'Runtime.executionContextCreated': contextCreated,
-  'Runtime.executionContextDestroyed': (state, event) => state.contexts.delete(event.executionContextId),
-  'Runtime.executionContextsCleared': (state) => {
-    state.contexts.clear();
-    markReplay(state);
+  'Runtime.executionContextCreated': (state, event, previous) => {
+    if (previous && originOf(event.context.origin)) markReplay(state);
   },
+  'Runtime.executionContextsCleared': markReplay,
   'Runtime.consoleAPICalled': consoleCalled,
   'Runtime.exceptionThrown': exceptionThrown,
   'Runtime.exceptionRevoked': exceptionRevoked,
@@ -205,82 +195,86 @@ async function releaseConsoleObjects({ send }) {
   }
 }
 
-const autoAttach = {
-  autoAttach: true,
-  flatten: true,
-  waitForDebuggerOnStart: false,
-  // Keep network capture in the shared tab, including its out-of-process frames and dedicated workers.
-  filter: [{ type: 'iframe' }, { type: 'worker' }, { exclude: true }],
-};
+const networkChildTypes = ['iframe', 'worker'];
 
-async function enableNetworkDetails(state) {
-  if (state.enablingDetails) return state.enablingDetails;
-  state.enablingDetails = (async () => {
-    // Chrome applies its default body buffers when enabled without a size override.
-    await state.lease.send('Network.enable');
-    state.detailed = true;
-    await state.lease.send('Target.setAutoAttach', autoAttach);
-    state.detailsReady = true;
-  })().catch((error) => {
-    state.enablingDetails = undefined;
-    throw error;
-  });
-  return state.enablingDetails;
-}
-
-async function attachNetworkChild(state, { sessionId, targetInfo }) {
-  const send = (method, params) => state.lease.send(method, params, sessionId);
-  state.childTargets.set(sessionId, {
-    targetUrl: targetInfo?.url,
+function observeNetworkChild(state, child) {
+  const { send, info, listen, domains } = child;
+  const activity = {
+    targetUrl: info.url,
     network: state.network,
     requests: new Map(),
     detailed: true,
     lease: { send },
-  });
+  };
+  const unlisten = listen((method, params) => dispatch(networkHandlers, activity, method, { params }));
+  const network = domains.hold('Network');
+  // A frame or worker can exit before Chrome processes Network.enable.
+  void network.ready.catch(unlisten);
+  return async () => {
+    unlisten();
+    await network.release();
+  };
+}
+
+async function startDetails(state) {
+  const { lease } = state;
+  const bodies = lease.acquireDomain('Network');
+  state.bodies = bodies;
   try {
-    await send('Network.enable');
-    await send('Target.setAutoAttach', autoAttach);
-  } catch {
-    // A frame or worker can exit before Chrome processes the enable commands.
-    state.childTargets.delete(sessionId);
+    await bodies.ready;
+    if (state.stopping) throw new Error('Console and network tracking stopped for this tab.');
+    state.detailed = true;
+    const children = lease.watchTargets(networkChildTypes, (child) => observeNetworkChild(state, child));
+    state.children = children;
+    await children.ready;
+    lease.check();
+    state.detailsReady = true;
+  } catch (error) {
+    state.detailed = false;
+    await Promise.allSettled([bodies.release(), state.children?.release()]);
+    throw error;
   }
 }
 
-function trackDebuggerEvent(state, { sessionId }, { method, params }) {
-  const target = sessionId ? state.childTargets.get(sessionId) : state;
-  if (!target) return;
-  if (method === 'Target.attachedToTarget' && state.detailed) {
-    void attachNetworkChild(state, params);
-  } else if (method === 'Target.detachedFromTarget') {
-    state.childTargets.delete(params.sessionId);
-  } else if (Object.hasOwn(networkHandlers, method)) {
-    networkHandlers[method](target, params);
-  } else if (!sessionId && Object.hasOwn(handlers, method)) {
-    handlers[method](state, params);
-  }
+function enableNetworkDetails(state) {
+  return (state.enablingDetails ??= startDetails(state).catch((error) => {
+    state.enablingDetails = undefined;
+    throw error;
+  }));
 }
 
-function cleanupLog(state, { send, shared, hasActiveLease }) {
-  if (!shared) return;
-  const idle = !hasActiveLease('operation');
-  return Promise.all([
-    idle && state.enablingRuntime && send('Runtime.disable'),
-    idle && state.enablingNetwork && send('Network.disable'),
-    state.detailed && send('Target.setAutoAttach', { ...autoAttach, autoAttach: false }),
-    state.enablingRuntime && releaseConsoleObjects({ send }),
-  ]);
+function dispatch(handlersByMethod, state, method, { params, previous }) {
+  if (Object.hasOwn(handlersByMethod, method)) handlersByMethod[method](state, params, previous);
 }
 
 async function enableLog(state, target) {
   await verifyDocument(target.getFrames, target);
-  const { send } = state.lease;
-  // Restart Runtime so Chrome reports the current execution contexts even if another lease enabled it.
-  await send('Runtime.disable');
-  state.enablingRuntime = true;
-  await send('Runtime.enable');
-  state.enablingNetwork = true;
+  state.unlisten = state.lease.listen((method, params, previous) => {
+    dispatch(networkHandlers, state, method, { params });
+    dispatch(handlers, state, method, { params, previous });
+  });
+  state.runtime = state.lease.acquireDomain('Runtime');
+  await state.runtime.ready;
   // Tracking uses request metadata and does not need Chrome to keep bodies in memory.
-  await send('Network.enable', { maxTotalBufferSize: 0, maxResourceBufferSize: 0, maxPostDataSize: 0 });
+  state.networkMetadata = state.lease.acquireDomain('Network', metadataNetworkSettings);
+  await state.networkMetadata.ready;
+}
+
+async function stopLog(state) {
+  state.stopping = true;
+  state.unlisten();
+  try {
+    await releaseConsoleObjects(state.lease);
+    state.releasedConsole = true;
+    await Promise.all([
+      state.children?.release(),
+      state.networkMetadata.release(),
+      state.bodies?.release(),
+      state.runtime.release(),
+    ]);
+  } finally {
+    await state.lease.close();
+  }
 }
 
 async function startLog(api, logs, { target, now }) {
@@ -289,18 +283,15 @@ async function startLog(api, logs, { target, now }) {
   const existing = logs.get(tabId);
   if (existing) return trackingResult(existing);
   await verifyDocument(getFrames, target);
-  /** @type {ReturnType<typeof createState> & {lease?: Awaited<ReturnType<typeof acquireDebugger>>}} */
+  /** @type {ReturnType<typeof createState> & {lease?: Awaited<ReturnType<typeof acquireDebugger>>, runtime?: object, releasedConsole?: boolean}} */
   const state = createState(now());
-  const listener = (debuggee, method, params) => {
-    if (debuggee.tabId === tabId) trackDebuggerEvent(state, debuggee, { method, params: params ?? {} });
-  };
-  const forget = () => {
-    api.debugger.onEvent.removeListener(listener);
-    if (logs.get(tabId) === state) logs.delete(tabId);
-  };
   // Forward aborts while opening the log. A running tracker belongs to the tab grant.
   const opening = new AbortController();
   const cancelled = /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
+  const forget = () => {
+    if (logs.get(tabId) === state) logs.delete(tabId);
+    cancelled.resolve();
+  };
   const onAbort = () => {
     opening.abort(signal.reason);
     cancelled.resolve();
@@ -313,10 +304,11 @@ async function startLog(api, logs, { target, now }) {
       kind: 'log',
       signal: opening.signal,
       onClose: forget,
-      cleanup: (session) => cleanupLog(state, session),
+      cleanup: ({ send }) => {
+        if (state.runtime && !state.releasedConsole) return releaseConsoleObjects({ send });
+      },
     });
     state.lease.check();
-    api.debugger.onEvent.addListener(listener);
     await Promise.race([enableLog(state, target), cancelled.promise]);
     state.lease.check();
     logs.set(tabId, state);
@@ -340,9 +332,15 @@ function readNow(state, query) {
   // The tracker copies text as events arrive, so a read can release the console objects that no copy still needs.
   if (state?.copies.size === 0) void releaseConsoleObjects(state.lease);
   if (query.detail && state && !state.detailsReady) {
-    return enableNetworkDetails(state).then(() => readActivity(state, query));
+    return enableNetworkDetails(state).then(() => logResult(state, query));
   }
-  return readActivity(state, query);
+  return logResult(state, query);
+}
+
+function logResult(state, query) {
+  const result = readActivity(state, query);
+  if (query.detail && state.children?.partial()) return { ...result, childTargetCoverage: 'partial' };
+  return result;
 }
 
 // A tab owns one startup. Cancel its debugger work only when every waiting read has left.
@@ -387,8 +385,15 @@ export function createPageLog(api, options = {}) {
     },
     read: (tabId, query) => readLog(logs.get(tabId), query),
     async stop(tabId) {
-      if (starting.has(tabId)) await starting.get(tabId).ready;
-      await logs.get(tabId)?.lease.close();
+      const state = logs.get(tabId);
+      if (!state) {
+        const pending = starting.get(tabId);
+        pending?.controller.abort(new Error('Console and network tracking stopped during startup.'));
+        await pending?.ready.catch(() => {});
+        return;
+      }
+      logs.delete(tabId);
+      await stopLog(state);
     },
     tracking: (tabId) => logs.has(tabId),
   };

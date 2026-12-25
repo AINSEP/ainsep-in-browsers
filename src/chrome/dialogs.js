@@ -28,6 +28,7 @@ export function createDialogTracker(api, /** @type {DialogTrackerOptions} */ { o
     if (active.get(tabId) !== watch) return;
     active.delete(tabId);
     clearTimer(watch.timer);
+    watch.unlinkPage?.();
     watch.listeners.clear();
     watch.end();
     onChange();
@@ -36,8 +37,7 @@ export function createDialogTracker(api, /** @type {DialogTrackerOptions} */ { o
   function stop(tabId, watch = active.get(tabId)) {
     if (!watch || active.get(tabId) !== watch) return;
     forget(tabId, watch);
-    watch.abort.abort(new Error('The dialog watch was cancelled.'));
-    return watch.lease?.close();
+    return stopWatch(watch);
   }
 
   function observed(tabId) {
@@ -55,9 +55,8 @@ export function createDialogTracker(api, /** @type {DialogTrackerOptions} */ { o
   }
 
   bindDebuggerDetach(api);
-  bindDialogEvents(api, { active, onChange, newId });
 
-  const watch = (scope) => watchDialog(api, { active, onChange, forget, stop, setTimer }, scope);
+  const watch = (scope) => watchDialog(api, { active, onChange, forget, stop, setTimer, newId }, scope);
 
   return {
     watch,
@@ -69,10 +68,18 @@ export function createDialogTracker(api, /** @type {DialogTrackerOptions} */ { o
   };
 }
 
-function bindDialogEvents(api, { active, onChange, newId }) {
-  api.debugger.onEvent.addListener((source, event, params) => {
-    const watch = active.get(source.tabId);
-    if (!watch?.enabling || source.sessionId) return;
+async function stopWatch(watch) {
+  watch.unlisten?.();
+  try {
+    if (watch.started) await watch.page.release().catch(() => {});
+    else watch.abort.abort(new Error('The dialog watch was cancelled.'));
+  } finally {
+    await watch.lease?.close();
+  }
+}
+
+function listenForDialogs(watch, { onChange, newId }) {
+  return watch.lease.listen((event, params) => {
     if (event === 'Page.javascriptDialogOpening') {
       watch.dialog = observedDialog(params, watch.origin, newId);
       for (const listener of watch.listeners) listener(watch.dialog);
@@ -146,37 +153,54 @@ async function wasUsed(api, { tabId, documentId }) {
   return entry.result;
 }
 
-async function watchDialog(api, { active, onChange, forget, stop, setTimer }, { tabId, origin, check, signal }) {
+async function watchDialog(api, tracker, { tabId, origin, check, signal, pageSignal }) {
+  const { active, onChange, forget, stop, setTimer } = tracker;
   if (active.has(tabId)) return { watching: true };
   await check();
   signal?.throwIfAborted();
+  pageSignal?.throwIfAborted();
   if (active.has(tabId)) return { watching: true };
   const abort = new AbortController();
-  const lifetime = signal ? AbortSignal.any([signal, abort.signal]) : abort.signal;
+  const onAbort = () => abort.abort(signal.reason);
+  signal?.addEventListener('abort', onAbort, { once: true });
   const { promise: ended, resolve: end } = Promise.withResolvers();
   const state = { origin, abort, ended, end, listeners: new Set() };
   active.set(tabId, state);
+  linkWatchToPage(state, pageSignal, () => stop(tabId, state));
   try {
     const lease = await acquireDebugger(api, {
-      tabId, kind: 'watch', signal: lifetime,
+      tabId, kind: 'watch', signal: abort.signal,
       onClose: () => forget(tabId, state),
-      cleanup: ({ send, shared }) => {
-        if (state.enabling && shared) return send('Page.disable');
-      },
     });
-    state.lease = lease;
-    await check();
-    lease.check();
-    state.enabling = true;
-    await lease.send('Page.enable');
-    lease.check();
+    await startWatch(state, { lease, check, tracker });
     expireWatch(state, { setTimer, stop: () => stop(tabId, state) });
     onChange();
     return { watching: true, expiresInMs: lifetimeMs };
   } catch (error) {
     await stop(tabId, state);
     throw error;
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
   }
+}
+
+// The tab grant outlives the initiating RPC and ends when its document is released.
+function linkWatchToPage(state, signal, stop) {
+  if (!signal) return;
+  const end = () => { void stop(); };
+  signal.addEventListener('abort', end, { once: true });
+  state.unlinkPage = () => signal.removeEventListener('abort', end);
+}
+
+async function startWatch(state, { lease, check, tracker }) {
+  state.lease = lease;
+  await check();
+  lease.check();
+  state.unlisten = listenForDialogs(state, tracker);
+  state.page = lease.acquireDomain('Page');
+  await Promise.race([state.page.ready, state.ended]);
+  lease.check();
+  state.started = true;
 }
 
 // Nothing can answer an open dialog once its watch ends, so the watch outlasts the dialog.
