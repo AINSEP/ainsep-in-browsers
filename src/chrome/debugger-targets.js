@@ -4,7 +4,8 @@ const invalidParameters = -32602; // CDP JSON-RPC error for an unsupported comma
 const methodNotFound = -32601; // CDP JSON-RPC error for an unavailable command.
 
 /** @param {{ sessionId?: string, parent?: object, info?: { type: string, targetId: string, url?: string } }} [options] */
-function createTarget(send, { sessionId, parent, info } = {}) {
+function createTarget(send, options = {}) {
+  const { sessionId, parent, info } = options;
   const listeners = new Set();
   let live = true;
   const serialize = serializeCommands();
@@ -75,6 +76,7 @@ function unsupportedAutoAttach(error) {
   return (
     error?.code === invalidParameters ||
     error?.code === methodNotFound ||
+    // The extension API can flatten protocol errors into these message strings.
     /invalid parameters|wasn't found|unexpected property/i.test(error?.message)
   );
 }
@@ -153,7 +155,8 @@ async function verifyChild(child) {
 }
 
 function attachChildren({ targets, watches, remove }, send) {
-  return async (parent, { sessionId, targetInfo }) => {
+  return async (parent, event) => {
+    const { sessionId, targetInfo } = event;
     if (!watches.types().includes(targetInfo?.type) || targets.has(sessionId)) return;
     const child = createTarget(send, { sessionId, parent, info: targetInfo });
     targets.set(sessionId, child);

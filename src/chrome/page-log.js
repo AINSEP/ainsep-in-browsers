@@ -206,7 +206,7 @@ function observeNetworkChild(state, child) {
     detailed: true,
     lease: { send },
   };
-  const unlisten = listen((method, params) => dispatch(networkHandlers, activity, method, { params }));
+  const unlisten = listen((method, params) => dispatch(networkHandlers, activity, { method, params }));
   const network = domains.hold('Network');
   // A frame or worker can exit before Chrome processes Network.enable.
   void network.ready.catch(unlisten);
@@ -243,15 +243,16 @@ function enableNetworkDetails(state) {
   }));
 }
 
-function dispatch(handlersByMethod, state, method, { params, previous }) {
+function dispatch(handlersByMethod, state, event) {
+  const { method, params, previous } = event;
   if (Object.hasOwn(handlersByMethod, method)) handlersByMethod[method](state, params, previous);
 }
 
 async function enableLog(state, target) {
   await verifyDocument(target.getFrames, target);
   state.unlisten = state.lease.listen((method, params, previous) => {
-    dispatch(networkHandlers, state, method, { params });
-    dispatch(handlers, state, method, { params, previous });
+    dispatch(networkHandlers, state, { method, params });
+    dispatch(handlers, state, { method, params, previous });
   });
   state.runtime = state.lease.acquireDomain('Runtime');
   await state.runtime.ready;

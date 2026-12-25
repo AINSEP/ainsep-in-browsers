@@ -45,7 +45,7 @@ function fixture(reply = () => undefined) {
   };
 }
 
-function announce(emit, sessionId, type, parent) {
+function announce(emit, sessionId, { type, parent }) {
   emit('Target.attachedToTarget', { sessionId, targetInfo: { targetId: sessionId, type } }, parent);
 }
 
@@ -197,15 +197,15 @@ test('child subscriptions merge their filter and route nested target events by s
     return child.listen((method) => seen.push([child.sessionId, method]));
   });
   await frames.ready;
-  announce(emit, 'parent', 'iframe');
+  announce(emit, 'parent', { type: 'iframe' });
   await settle();
   const workers = watch.watchTargets(['iframe', 'worker'], (child) =>
     child.listen((method) => seen.push(['watch', child.sessionId, method])),
   );
   await workers.ready;
-  announce(emit, 'worker', 'worker', 'parent');
-  announce(emit, 'unrequested', 'service_worker');
-  announce(emit, 'parent', 'iframe');
+  announce(emit, 'worker', { type: 'worker', parent: 'parent' });
+  announce(emit, 'unrequested', { type: 'service_worker' });
+  announce(emit, 'parent', { type: 'iframe' });
   await settle();
   seen.length = 0;
   emit('Runtime.executionContextCreated', context(1, 'child'), 'parent');
@@ -243,7 +243,7 @@ test('older Chrome cannot accidentally enable a child domain on the root debugge
   const log = await acquire('log');
   const children = log.watchTargets(['worker'], () => assert.fail('Visiting a child whose session was ignored'));
   await children.ready;
-  announce(emit, 'worker', 'worker');
+  announce(emit, 'worker', { type: 'worker' });
   await settle();
   assert.equal(children.partial(), true);
   assert.deepEqual(commandNames(), ['Target.setAutoAttach', 'Target.getTargetInfo']);
@@ -276,7 +276,7 @@ test('a child closed during verification cannot acquire domains and cleanup can 
   const watch = await acquire('watch');
   const targets = log.watchTargets(['worker'], () => assert.fail('Detached child was visited'));
   await targets.ready;
-  announce(emit, 'worker', 'worker');
+  announce(emit, 'worker', { type: 'worker' });
   emit('Target.detachedFromTarget', { sessionId: 'worker' });
   probe.resolve({ targetInfo: { targetId: 'worker' } });
   await settle();
@@ -300,10 +300,10 @@ test('child command failures keep root capture available', async () => {
     return () => {};
   });
   await targets.ready;
-  announce(emit, 'worker', 'worker');
+  announce(emit, 'worker', { type: 'worker' });
   await settle();
   assert.equal(targets.partial(), true);
-  announce(emit, 'rejected', 'worker');
+  announce(emit, 'rejected', { type: 'worker' });
   await settle();
   assert.deepEqual(commandNames(), [
     'Target.setAutoAttach',
@@ -327,9 +327,9 @@ test('a failed child probe or nested filter leaves other child sessions usable',
     child.listen((method) => seen.push([child.sessionId, method])),
   );
   await targets.ready;
-  announce(emit, 'gone', 'worker');
-  announce(emit, 'closing', 'worker');
-  announce(emit, 'worker', 'worker');
+  announce(emit, 'gone', { type: 'worker' });
+  announce(emit, 'closing', { type: 'worker' });
+  announce(emit, 'worker', { type: 'worker' });
   emit('Target.detachedFromTarget', { sessionId: 'closing' });
   pending.reject(new Error('Target closed'));
   await settle();
