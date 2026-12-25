@@ -29,6 +29,26 @@ async function abortRequests(tab, url) {
   assert.ok(cancelled > 0, 'the page must cancel real fetch calls during interception');
 }
 
+// A dedicated worker must boot and stay running without breaking the page's interception or emulation.
+async function startDedicatedWorker(tab) {
+  const reply = await tab.page.evaluate(`new Promise((resolve, reject) => {
+    const source = "self.onmessage = (event) => self.postMessage(event.data);";
+    const blobUrl = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+    const worker = new Worker(blobUrl);
+    globalThis.__networkRouteWorker = worker;
+    worker.onmessage = (event) => {
+      URL.revokeObjectURL(blobUrl);
+      resolve(event.data);
+    };
+    worker.onerror = (event) => {
+      URL.revokeObjectURL(blobUrl);
+      reject(new Error(event.message || 'Dedicated worker failed'));
+    };
+    worker.postMessage('ready');
+  })`);
+  assert.equal(reply, 'ready');
+}
+
 async function inspectMock({ mcp, fixture, browser }, tab) {
   if (browser !== 'chrome') return;
   const url = fixture.url('/network-route?mock=1');
@@ -37,6 +57,7 @@ async function inspectMock({ mcp, fixture, browser }, tab) {
   assert.deepEqual(await fetchFixture(tab, url), { status: 201, body: 'from-fixture' });
   await mcp.call('browser_emulate', { tabId: tab.tabId, action: 'set', timezone: 'Europe/Paris' });
   await abortRequests(tab, url);
+  await startDedicatedWorker(tab);
   assert.equal((await mcp.call('browser_emulate', { tabId: tab.tabId, action: 'status' })).timezone, 'Europe/Paris');
   assert.deepEqual(await fetchFixture(tab, url), { status: 201, body: 'from-fixture' });
   assert.equal((await fetchFixture(tab, fixture.url('/network-route-counter'))).body, '0');

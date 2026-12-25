@@ -103,6 +103,7 @@ test('logpoints remove exact resolved positions and recover when Chrome refuses 
     recover: async () => {
       recovered++;
       if (recoveryFails) throw new Error('Debugger recovery failed');
+      return ['log', 'routes'];
     },
     async send(method) {
       if (method === 'Debugger.resume') throw new Error('Resume failed');
@@ -112,8 +113,14 @@ test('logpoints remove exact resolved positions and recover when Chrome refuses 
       };
     },
   };
-  const signal = new AbortController().signal;
-  const { points, dispose } = await openLogpoints(lease, { signal, marker: 'id', newId: () => 'point' });
+  const reported = [];
+  const options = {
+    signal: new AbortController().signal,
+    marker: 'id',
+    newId: () => 'point',
+    report: (kinds) => reported.push(kinds),
+  };
+  const { points, dispose } = await openLogpoints(lease, options);
   const point = await points.set({ url: 'https://fixture.test/script', line: 2, message: 'fixture' });
   assert.equal(point.state, 'resolved');
   assert.equal(await points.remove(point.logpointId), true);
@@ -127,14 +134,28 @@ test('logpoints remove exact resolved positions and recover when Chrome refuses 
   receive('Debugger.paused', {});
   await new Promise(setImmediate);
   assert.equal(recovered, 1);
+  assert.deepEqual(reported, [['log', 'routes']]);
   recoveryFails = true;
   receive('Debugger.paused', {});
   await new Promise(setImmediate);
   assert.equal(recovered, 2);
+  assert.equal(reported.length, 1);
   recoveryFails = false;
   domainFails = true;
   await assert.rejects(dispose(), /disable failed/);
   assert.equal(recovered, 3);
+  assert.deepEqual(reported, [
+    ['log', 'routes'],
+    ['log', 'routes'],
+  ]);
+  recoveryFails = true;
+  await assert.rejects(dispose(), /recovery failed/);
+  assert.equal(reported.length, 2);
+  recoveryFails = false;
+  options.report = undefined;
+  await assert.rejects(dispose(), /disable failed/);
+  lease.recover = undefined;
+  await assert.rejects(dispose(), /disable failed/);
   assert.equal(closed, 0, 'the pause listener remains until disable succeeds or the lease closes');
 });
 

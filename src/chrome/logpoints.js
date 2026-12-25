@@ -89,13 +89,19 @@ function createPoints(lease, { newId, signal, marker }) {
   };
 }
 
+async function recoverLease(lease, options) {
+  if (!lease.recover) return;
+  const kinds = await lease.recover();
+  options.report?.(kinds);
+}
+
 export async function openLogpoints(lease, options) {
   const points = createPoints(lease, options);
   const unlisten = lease.listen((method, event) => {
     if (method === 'Debugger.paused') {
       void Promise.resolve()
         .then(() => lease.send('Debugger.resume'))
-        .catch(() => lease.recover?.().catch(() => {}));
+        .catch(() => recoverLease(lease, options).catch(() => {}));
     } else points.receive(method, event);
   });
   const domain = lease.acquireDomain('Debugger');
@@ -104,7 +110,7 @@ export async function openLogpoints(lease, options) {
       await points.clear();
       await domain.release();
     } catch (error) {
-      await lease.recover?.();
+      await recoverLease(lease, options);
       throw error;
     }
     unlisten();

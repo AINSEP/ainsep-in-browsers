@@ -7,6 +7,8 @@ const leaseTools = {
   emulation: ['browser_emulate'],
   webauthn: ['browser_webauthn'],
   trace: ['browser_diagnostics'],
+  recording: ['browser_record'],
+  pointerHold: ['browser_mouse'],
 };
 
 export function reportRouteInterruption({ features, signal }, kinds) {
@@ -16,7 +18,7 @@ export function reportRouteInterruption({ features, signal }, kinds) {
   const message =
     kinds.length === 1 && kinds[0] === 'routes'
       ? 'Chrome stopped request interception after a paused request could not be continued. Reinstall the rules to resume routing.'
-      : 'Chrome reset its shared debugger to release a paused request. Restart any affected developer features you still need.';
+      : 'Chrome reset its shared debugger to release a paused request or script. Restart any affected developer features you still need.';
   for (const kind of kinds) {
     for (const name of leaseTools[kind] ?? []) pending.set(name, message);
   }
