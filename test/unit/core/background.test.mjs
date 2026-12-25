@@ -265,7 +265,6 @@ test('a click on an alert opens its tab and removes the alert', async (t) => {
   ports.browser.focusTab = t.mock.fn(async () => {});
   startBackground(ports);
   await emitters.NotificationClicked.emit('ainsep.handoff.7');
-  await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(ports.browser.focusTab.mock.calls.map(({ arguments: args }) => args), [[7]]);
   assert.deepEqual(ports.notifications.clear.mock.calls.map(({ arguments: args }) => args), [['ainsep.handoff.7']]);
 });

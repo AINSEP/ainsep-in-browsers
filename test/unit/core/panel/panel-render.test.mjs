@@ -95,7 +95,8 @@ test('sidebar renders tab ownership, attachments, and the existing approval and 
 test('a waiting card offers alerts only while they are off', async (t) => {
   const { $, controls, sends } = await fixture(t);
   const enableAlerts = t.mock.fn();
-  const view = { panel: 'panel', requests: [], approvals: [], active: { id: 7, origin: 'https://fixture.test' } };
+  const active = { id: 7, origin: 'https://fixture.test', attachments: [] };
+  const view = { panel: 'panel', requests: [], approvals: [], active };
   const labels = (alerts) => {
     renderTab({ ...view, alerts, handoffs: [{ id: 'handoff', tabId: 7 }] }, { ...controls, enableAlerts });
     return [...$('handoffs').querySelectorAll('button')].map((button) => button.textContent);
