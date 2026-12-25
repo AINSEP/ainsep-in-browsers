@@ -6,7 +6,14 @@ import { leavePage } from './leaving.js';
 import { forgetLoadFailure } from './load-failures.js';
 import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
 import { pickFromControl } from './pick.js';
-import { getShared, record, releaseIfCurrent, TabReleasedError, tabChanged } from './sessions.js';
+import {
+  getShared,
+  getSharedForNavigation,
+  record,
+  releaseIfCurrent,
+  TabReleasedError,
+  tabChanged,
+} from './sessions.js';
 import { shareLoadedTab, unsharedTabReceipt } from './sites.js';
 import { chooserUpload, uploadFiles } from './upload-sources.js';
 
@@ -207,14 +214,14 @@ function recordAction(context, { tabId, action, entry, target, url, args, result
 
 export async function navigate(context, owner, { input: { tabId, url: destination }, signal }) {
   const { browser, onOperation } = context;
-  const { state, url } = await getShared(context, owner, tabId);
+  const { state, url } = await getSharedForNavigation(context, owner, tabId);
   const next = webUrl(destination);
   if (!next) throw new Error('Navigation needs an HTTP(S) web page.');
   const description = `Open ${safeUrl(next.href)}`;
-  if (!(await ask(context, { owner, tabId, origin: url.origin, description, signal })))
+  if (!(await ask(context, { owner, tabId, origin: state.origin, description, signal })))
     throw new Error('Navigation declined, cancelled, or timed out.');
   const leave = async () => {
-    const current = await getShared(context, owner, tabId);
+    const current = await getSharedForNavigation(context, owner, tabId);
     signal?.throwIfAborted();
     if (current.state !== state || current.url.href !== url.href) {
       throw new BrowserToolError('The page or session changed before navigation.', toolFailures.navigation);
