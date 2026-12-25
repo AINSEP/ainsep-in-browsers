@@ -1,8 +1,17 @@
 const recordKey = 'ainsep-agent-tab-groups';
+// Session storage empties on a browser restart or extension reload, so a missing marker shows that one happened.
+const sessionKey = 'ainsep-agent-tab-groups-session';
 const activityColor = 'yellow';
 
 export function createAgentGroups(api) {
-  const context = { api, groups: new Map(), activeTabs: new Map(), storage: api.storage?.session };
+  const context = {
+    api,
+    groups: new Map(),
+    activeTabs: new Map(),
+    // Browser groups outlive a restart, so their records must too.
+    storage: api.storage?.local,
+    session: api.storage?.session,
+  };
   let pending = Promise.resolve();
   // Older Firefox builds do not support the full set of tab group operations.
   const supported = () => api.tabs.group && api.tabs.ungroup && api.tabGroups?.get && api.tabGroups?.update;
@@ -47,7 +56,15 @@ async function assignGroup(context, tab, { owner, title }) {
   const previous = adjacent && (await stillOwned(api, adjacent)) ? adjacent : undefined;
   const options = previous ? { groupId: previous.id } : { createProperties: { windowId: tab.windowId } };
   const id = await api.tabs.group({ tabIds: [tab.id], ...options });
-  const group = previous ?? { id, owner, title, windowId: tab.windowId, members: new Set(), active: new Set() };
+  const group = previous ?? {
+    id,
+    owner,
+    title,
+    windowId: tab.windowId,
+    color: activityColor,
+    members: new Set(),
+    active: new Set(),
+  };
   group.members.add(tab.id);
   if (!previous) await styleGroup(api, group);
   context.groups.set(id, group);
@@ -136,24 +153,54 @@ async function renameGroup(api, group, title) {
 
 async function saveLiveRecords({ storage, groups }) {
   if (!storage) return;
-  const records = [...groups.values()].map(({ id, members, title, windowId }) => ({
+  const records = [...groups.values()].map(({ id, members, title, windowId, color }) => ({
     id,
     members: [...members],
     title,
     windowId,
+    color,
   }));
-  // Grouping still works for the current background lifetime if session storage is unavailable.
+  // Grouping still works for the current background lifetime if local storage is unavailable.
   await storage.set({ [recordKey]: records }).catch(() => {});
 }
 
+// A browser restart gives restored groups new ids, leaving only their exact title and color to go by.
+function looksRecorded(group, records) {
+  return records.some(({ title, color }) => group.title === title && group.color === color);
+}
+
+async function ungroupRestored(api, { id }, records) {
+  const tabs = await api.tabs.query({ groupId: id });
+  // The user may have renamed the group since it was listed.
+  if (!tabs.length || !looksRecorded(await api.tabGroups.get(id), records)) return;
+  await api.tabs.ungroup(tabs.map((tab) => tab.id));
+}
+
+async function sweepRestored({ api, groups }, records) {
+  const styled = records.filter(({ color }) => color);
+  if (!styled.length) return;
+  for (const group of await api.tabGroups.query({})) {
+    // A group that kept a recorded id is judged by its members instead.
+    const known = groups.has(group.id) || records.some(({ id }) => id === group.id);
+    // A group that closed meanwhile cannot keep later leftover groups from being checked.
+    if (!known && looksRecorded(group, styled)) await ungroupRestored(api, group, styled).catch(() => {});
+  }
+}
+
 async function clearOrphans(context) {
-  const { api, storage, groups } = context;
+  const { api, storage, session, groups } = context;
   if (!storage) return;
   const { [recordKey]: records = [] } = await storage.get(recordKey);
+  // Without session storage a restart cannot be told apart, so only ids and titles are trusted.
+  const restarted = Boolean(session) && !(await session.get(sessionKey))[sessionKey];
   for (const record of records) {
     if (groups.has(record.id)) continue;
     // A missing group or a user edit cannot keep later recorded groups from being checked.
     await clearGroup(api, { ...record, members: new Set(record.members) }, { relinquish: false }).catch(() => {});
+  }
+  if (restarted) {
+    await sweepRestored(context, records);
+    await session.set({ [sessionKey]: true });
   }
   await saveLiveRecords(context);
 }

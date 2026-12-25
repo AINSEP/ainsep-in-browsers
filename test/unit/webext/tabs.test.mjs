@@ -2,15 +2,20 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createTabActions } from '../../../src/webext/tabs.js';
 
-function fixture({ withStorage = true } = {}) {
+function fixture({ withStorage = true, withSession = withStorage } = {}) {
   const calls = [];
   const groups = new Map();
   const tabs = new Map();
   const state = { next: 41, failGroup: false, windowId: 2 };
   const recordKey = 'ainsep-agent-tab-groups';
   let records = [];
+  const marker = {};
+  const session = {
+    async get(key) { return { [key]: marker[key] }; },
+    async set(entries) { Object.assign(marker, entries); },
+  };
   const actions = createTabActions({
-    ...(withStorage && { storage: { session: {
+    ...(withStorage && { storage: { ...(withSession && { session }), local: {
       async get(key) { await state.onGroupQuery?.(); return key === recordKey ? { [recordKey]: records } : {}; },
       async set(entries) { if (state.failStorage) throw new Error('Storage unavailable'); records = structuredClone(entries[recordKey]); },
     } } }),
@@ -62,8 +67,8 @@ function fixture({ withStorage = true } = {}) {
     tabs.set(id, tab);
     return tab;
   };
-  const record = (tab, title, members = [tab.id]) => {
-    records.push({ id: tab.groupId, members, title, windowId: tab.windowId });
+  const record = (tab, title, members = [tab.id], color = undefined) => {
+    records.push({ id: tab.groupId, members, title, windowId: tab.windowId, color });
   };
   return { actions, calls, groups, state, add, tabs, record, records: () => records };
 }
@@ -272,7 +277,7 @@ test('a failed neutralization still relinquishes the group', async () => {
   assert.deepEqual(calls, attempted);
 });
 
-test('renaming touches only matching live groups and updates their session records', async () => {
+test('renaming touches only matching live groups and updates their records', async () => {
   const { actions, add, groups, state, records } = fixture();
   const title = 'AINSEP · Research · 1';
   const named = 'AINSEP · Report · 1';
@@ -291,7 +296,7 @@ test('renaming touches only matching live groups and updates their session recor
   assert.equal(groups.get(detached.groupId).title, 'User title');
   assert.equal(groups.get(peer.groupId).title, 'AINSEP · Research · 2');
   assert.deepEqual(records().find(({ id }) => id === first.groupId), {
-    id: first.groupId, title: named, windowId: first.windowId, members: [first.id],
+    id: first.groupId, title: named, windowId: first.windowId, members: [first.id], color: 'yellow',
   });
   state.onGroupUpdate = (id) => { if (id === first.groupId) throw new Error('Browser refused the update'); };
   assert.deepEqual(await actions.renameAgentGroups('one', title), { groupingAvailable: true, updatedGroups: 1 });
@@ -323,6 +328,45 @@ test('grouping remains usable without session storage and tolerates a refused ro
   state.onGroupUpdate = () => { throw new Error('Style refused'); };
   state.failUngroup = true;
   assert.equal(await actions.groupTab(second, 'two'), false);
+});
+
+test('after a restart, groups with new ids go by their exact recorded title and color', async () => {
+  const { actions, calls, groups, add, state, record, records } = fixture();
+  const title = 'AINSEP · Research · 1';
+  const [restored, recolored, renamed, closed, later] = [900, 901, 902, 903, 904].map((id, index) => {
+    groups.set(id, { title, color: id === 901 ? 'blue' : 'yellow' });
+    return add(index + 1, index, { groupId: id });
+  });
+  groups.set(905, { title, color: 'yellow' });
+  record({ groupId: 50, windowId: 9 }, title, [60], 'yellow');
+  state.onTabQuery = ({ groupId }) => {
+    if (groupId === renamed.groupId) groups.set(groupId, { title: 'Notes', color: 'yellow' });
+    if (groupId === closed.groupId) groups.delete(groupId);
+  };
+  await actions.clearOrphanedTabGroups();
+  assert.deepEqual(calls, [['ungroup', [restored.id]], ['ungroup', [later.id]]]);
+  assert.equal(recolored.groupId, 901);
+  assert.equal(renamed.groupId, 902);
+  assert.deepEqual(records(), []);
+  // The same browser session never goes by looks again.
+  groups.set(906, { title, color: 'yellow' });
+  const users = add(20, 9, { groupId: 906 });
+  record({ groupId: 51, windowId: 9 }, title, [61], 'yellow');
+  await actions.clearOrphanedTabGroups();
+  assert.equal(users.groupId, 906);
+});
+
+test('without session storage only recorded ids are cleared', async () => {
+  const { actions, groups, add, record } = fixture({ withSession: false });
+  const title = 'AINSEP';
+  groups.set(800, { title, color: 'yellow' });
+  groups.set(801, { title, color: 'yellow' });
+  const recorded = add(1, 0, { groupId: 800 });
+  const lookalike = add(2, 1, { groupId: 801 });
+  record(recorded, title, [recorded.id], 'yellow');
+  await actions.clearOrphanedTabGroups();
+  assert.equal(recorded.groupId, -1);
+  assert.equal(lookalike.groupId, 801);
 });
 
 function windowFixture(windows, tabs = []) {

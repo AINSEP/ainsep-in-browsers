@@ -9,6 +9,19 @@ function createGroup(panel, title) {
   })()`);
 }
 
+// The record a running extension leaves for a group it made, so that its next start can remove the group.
+function recordGroup(panel, { tabId, groupId }, title) {
+  return panel.evaluate(`(async () => {
+    const { windowId } = await chrome.tabs.get(${tabId});
+    await chrome.tabGroups.update(${groupId}, { color: 'yellow' });
+    await chrome.storage.local.set({
+      'ainsep-agent-tab-groups': [
+        { id: ${groupId}, members: [${tabId}], title: ${JSON.stringify(title)}, windowId, color: 'yellow' },
+      ],
+    });
+  })()`);
+}
+
 function readGroup(panel, { tabId, groupId }) {
   return panel.evaluate(`(async () => {
     const tab = await chrome.tabs.get(${tabId});
@@ -34,7 +47,7 @@ function reopenPanel(openPanel, waitFor) {
 
 export const orphanTabGroups = {
   id: 'orphan-tab-groups',
-  title: 'Keep user tab groups with AINSEP-like titles when the packaged extension reloads',
+  title: 'Remove a leftover agent tab group and keep user groups when the packaged extension reloads',
   browsers: ['chrome'],
   dpr: [1],
   reloadExtension: true,
@@ -43,14 +56,18 @@ export const orphanTabGroups = {
     const userTitle = 'AINSEP notes';
     const stale = await createGroup(panel, legacyTitle);
     const user = await createGroup(panel, userTitle);
+    await recordGroup(panel, stale, legacyTitle);
     assert.deepEqual(await readGroup(panel, stale), { groupId: stale.groupId, title: legacyTitle });
     // Let the debugger receive the evaluation result before reload closes the sidebar.
     await panel.evaluate('void setTimeout(() => chrome.runtime.reload(), 0)');
     await waitFor(async () => !(await panel.isOpen()), 'reload to remove the original sidebar');
     // Opening a new sidebar wakes the worker even if Chrome did not dispatch an install event.
     const after = await reopenPanel(openPanel, waitFor);
-    assert.deepEqual(await readGroup(after, stale), { groupId: stale.groupId, title: legacyTitle });
+    await waitFor(
+      async () => (await readGroup(after, stale)).groupId === -1,
+      'the leftover agent tab group to be removed',
+    );
     assert.deepEqual(await readGroup(after, user), { groupId: user.groupId, title: userTitle });
-    note('Reload preserved a user group whose title matched an automatic title and an unrelated user group.');
+    note('Reload removed the recorded agent group and kept an unrelated user group.');
   },
 };
