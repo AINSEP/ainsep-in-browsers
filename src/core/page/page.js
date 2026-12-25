@@ -1898,9 +1898,12 @@ export function operateOnDocument(operation) {
   }
 
   function overlayKind(el) {
-    if (el.matches(consentMarker)) return 'cookies';
-    const words = normalizedPhrase(recordContent(el).text);
-    return operation.phrases.cookie.some((word) => words.includes(word)) ? 'cookies' : 'overlay';
+    return el.matches(consentMarker) || mentions(el, operation.phrases.cookie) ? 'cookies' : 'overlay';
+  }
+
+  function mentions(el, words) {
+    const text = normalizedPhrase(recordContent(el).text);
+    return words.some((word) => text.includes(word));
   }
 
   function overlayWithin(el, target) {
@@ -1968,13 +1971,19 @@ export function operateOnDocument(operation) {
   function dismissControlState(node, { overlay, phrases }) {
     const caption = label(node, labelPreviewChars, true);
     const normalized = normalizedPhrase(caption);
-    const type = Object.keys(phrases).find((kind) =>
-      !['cookie', 'requiredCategory'].includes(kind) && phrases[kind].includes(normalized));
+    const kind = Object.keys(phrases).find((name) =>
+      !['cookie', 'cookieWord', 'requiredCategory'].includes(name) && phrases[name].includes(normalized));
+    const type = kind === 'bareRefusal' ? bareRefusalType(overlay, phrases) : kind;
     const target = consentClickTarget(node, overlay);
     return {
       node, target, type, caption, checked: controlChecked(node), usable: Boolean(target), locked: disabled(node),
       necessary: phrases.requiredCategory.includes(normalized),
     };
+  }
+
+  // Elsewhere "Reject" may answer a timesheet or a data request, so it stays an unrecognised button.
+  function bareRefusalType(overlay, { cookieWord }) {
+    if (mentions(overlay, cookieWord)) return 'decline';
   }
 
   function consentClickTarget(node, overlay) {

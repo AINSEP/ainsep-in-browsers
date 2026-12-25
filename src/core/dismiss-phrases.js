@@ -1,10 +1,9 @@
 // Within each language keep the same order as the operation keys below.
-// Bare refusing verbs belong to "decline", so a button that refuses everything by name is chosen over them.
 const localized = {
   en: [
     'cookie|cookies|tracking',
     'reject all|decline all|refuse all|deny all',
-    'reject non-essential cookies|decline optional cookies|reject|decline|deny|refuse|disagree|reject optional|reject optional cookies|deny optional cookies',
+    'reject non-essential cookies|decline optional cookies|reject optional|reject optional cookies|deny optional cookies',
     'necessary cookies only|continue with necessary cookies|only necessary',
     'manage preferences|cookie settings|customize',
     'save preferences|save settings|confirm choices',
@@ -15,7 +14,7 @@ const localized = {
   es: [
     'cookies|seguimiento',
     'rechazar todo|rechazar todas|denegar todo|denegar todas',
-    'rechazar cookies opcionales|rechazar|denegar|rechazar cookies|no acepto',
+    'rechazar cookies opcionales|rechazar cookies',
     'solo necesarias|solo cookies necesarias',
     'gestionar preferencias|configurar cookies',
     'guardar preferencias|confirmar selección',
@@ -26,7 +25,7 @@ const localized = {
   'pt-BR': [
     'cookies|rastreamento',
     'rejeitar tudo|recusar todos|rejeitar todos|recusar tudo|negar tudo|negar todos',
-    'rejeitar cookies opcionais|rejeitar|recusar|negar|não aceito',
+    'rejeitar cookies opcionais',
     'somente essenciais|apenas os necessários',
     'gerenciar preferências|configurar cookies',
     'salvar preferências|confirmar escolhas',
@@ -37,7 +36,7 @@ const localized = {
   fr: [
     'cookies|traceurs',
     'tout refuser|refuser tout|tout rejeter|rejeter tout|tout interdire',
-    'refuser les cookies non essentiels|refuser|rejeter|interdire|je refuse',
+    'refuser les cookies non essentiels',
     'cookies nécessaires uniquement|continuer sans accepter',
     'gérer les préférences|paramétrer les cookies',
     'enregistrer les préférences|confirmer mes choix',
@@ -48,7 +47,7 @@ const localized = {
   de: [
     'cookies|tracking',
     'alle ablehnen|alles ablehnen|alle verweigern',
-    'optionale cookies ablehnen|ablehnen|verweigern',
+    'optionale cookies ablehnen',
     'nur notwendige cookies|nur erforderlich',
     'einstellungen verwalten|cookie-einstellungen',
     'einstellungen speichern|auswahl bestätigen',
@@ -59,7 +58,7 @@ const localized = {
   ja: [
     'クッキー|cookie',
     'すべて拒否|全て拒否|すべて拒否する|全て拒否する',
-    'オプションのクッキーを拒否|拒否|拒否する|同意しない',
+    'オプションのクッキーを拒否',
     '必須クッキーのみ|必要なクッキーのみ',
     '設定を管理|クッキー設定',
     '設定を保存|選択を確認',
@@ -70,7 +69,7 @@ const localized = {
   ko: [
     '쿠키|추적',
     '모두 거부|모두 거절',
-    '선택적 쿠키 거부|거부|거절|동의 안 함|동의하지 않음',
+    '선택적 쿠키 거부',
     '필수 쿠키만',
     '기본 설정 관리|쿠키 설정',
     '설정 저장|선택 확인',
@@ -81,7 +80,7 @@ const localized = {
   'zh-CN': [
     'cookie|跟踪|饼干',
     '全部拒绝|拒绝所有|全部不同意',
-    '拒绝非必要 cookie|拒绝|不同意',
+    '拒绝非必要 cookie',
     '仅必要 cookie|仅允许必要',
     '管理偏好|cookie 设置',
     '保存偏好|保存设置|确认选择',
@@ -92,7 +91,7 @@ const localized = {
   'zh-TW': [
     'cookie|追蹤|餅乾',
     '全部拒絕|拒絕所有|全部不同意',
-    '拒絕非必要 cookie|拒絕|不同意',
+    '拒絕非必要 cookie',
     '僅允許必要|僅必要 cookie',
     '管理偏好|cookie 設定',
     '儲存偏好|儲存設定|確認選擇',
@@ -103,7 +102,7 @@ const localized = {
   vi: [
     'cookie|theo dõi',
     'từ chối tất cả',
-    'từ chối cookie tùy chọn|từ chối|không đồng ý',
+    'từ chối cookie tùy chọn',
     'chỉ cookie cần thiết',
     'quản lý tùy chọn|cài đặt cookie',
     'lưu tùy chọn|lưu cài đặt',
@@ -114,7 +113,7 @@ const localized = {
   th: [
     'คุกกี้|การติดตาม',
     'ปฏิเสธทั้งหมด',
-    'ปฏิเสธคุกกี้เสริม|ปฏิเสธ|ไม่ยอมรับ|ไม่ยินยอม',
+    'ปฏิเสธคุกกี้เสริม',
     'เฉพาะคุกกี้ที่จำเป็น',
     'จัดการการตั้งค่า|การตั้งค่าคุกกี้',
     'บันทึกการตั้งค่า|ยืนยันตัวเลือก',
@@ -125,7 +124,7 @@ const localized = {
   hi: [
     'कुकी|ट्रैकिंग',
     'सभी अस्वीकार करें|सभी को अस्वीकार करें',
-    'वैकल्पिक कुकी अस्वीकार करें|अस्वीकार करें|अस्वीकार|मना करें',
+    'वैकल्पिक कुकी अस्वीकार करें',
     'केवल आवश्यक कुकी',
     'प्राथमिकताएँ प्रबंधित करें|कुकी सेटिंग',
     'सेटिंग सहेजें|विकल्पों की पुष्टि करें',
@@ -136,7 +135,7 @@ const localized = {
   sw: [
     'vidakuzi|ufuatiliaji',
     'kataa vyote|kataa zote|kataa yote',
-    'kataa vidakuzi vya hiari|kataa|sikubali',
+    'kataa vidakuzi vya hiari',
     'vidakuzi muhimu pekee',
     'dhibiti mapendeleo|mipangilio ya vidakuzi',
     'hifadhi mapendeleo|hifadhi mipangilio',
@@ -165,6 +164,26 @@ const necessaryCategories = {
   sw: 'muhimu|lazima|vidakuzi muhimu|huwa hai',
 };
 
+// A bare verb answers any dialog, so these refuse cookies only where the overlay itself names cookies.
+const bareRefusals = {
+  en: 'reject|decline|deny|refuse|disagree',
+  es: 'rechazar|denegar|no acepto',
+  'pt-BR': 'rejeitar|recusar|negar|não aceito',
+  fr: 'refuser|rejeter|interdire|je refuse',
+  de: 'ablehnen|verweigern',
+  ja: '拒否|拒否する|同意しない',
+  ko: '거부|거절|동의 안 함|동의하지 않음',
+  'zh-Hans': '拒绝|不同意',
+  'zh-Hant': '拒絕|不同意',
+  vi: 'từ chối|không đồng ý',
+  th: 'ปฏิเสธ|ไม่ยอมรับ|ไม่ยินยอม',
+  hi: 'अस्वीकार करें|अस्वीकार|मना करें',
+  sw: 'kataa|sikubali',
+};
+
+// The "cookie" row above also holds words about tracking, which plenty of other dialogs use.
+const cookieWords = 'cookie|クッキー|쿠키|饼干|餅乾|คุกกี้|कुकी|vidakuzi';
+
 export const dismissPhrases = {
   ...Object.fromEntries(
     kinds.map((kind, index) => [
@@ -173,4 +192,6 @@ export const dismissPhrases = {
     ]),
   ),
   requiredCategory: [...new Set(Object.values(necessaryCategories).flatMap((phrases) => phrases.split('|')))],
+  bareRefusal: [...new Set(Object.values(bareRefusals).flatMap((phrases) => phrases.split('|')))],
+  cookieWord: cookieWords.split('|'),
 };

@@ -1658,6 +1658,24 @@ test('dismissal opens preferences beside an unrecognised button and never clicks
   assert.deepEqual([panel.found, panel.control], [true, undefined], 'no recognised way out leaves the panel open');
 });
 
+const bareVerbDialogs = {
+  'a timesheet that mentions tracking': `<div role="dialog" aria-modal="true"><p>Time tracking, week 51</p>
+    <button>Approve</button><button>Reject</button></div>`,
+  'a consent form': `<form id="consent-form"><p>I agree to the processing of my data</p>
+    <button>Accept</button><button>Decline</button></form>`,
+};
+
+test('dismissal leaves a bare refusing button alone where nothing names cookies', (t) => {
+  const { run } = domPage(t, '');
+  for (const [name, markup] of Object.entries(bareVerbDialogs)) {
+    document.body.innerHTML = markup;
+    const scan = cookieScan(run);
+    assert.deepEqual([scan.found, scan.control], [true, undefined], name);
+  }
+  document.body.innerHTML = '<div role="dialog"><p>クッキーを使用します</p><button>拒否</button></div>';
+  assert.equal(cookieScan(run).control.label, '拒否', 'the localized word for cookie counts');
+});
+
 test('element handoff delivers the exact open-root node and guards stale, private and closed-root refs', (t) => {
   const { run, get, snapshot, closedRoots } = domPage(
     t,
