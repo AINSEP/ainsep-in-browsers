@@ -344,8 +344,10 @@ function setVisual($, name) {
   visual.open = true;
   const ready = name === 'visual-ready';
   const recording = name === 'visual-recording';
-  $('visual-start').hidden = ready || recording;
-  $('visual-start').disabled = ready || recording;
+  $('visual-start').hidden = recording;
+  $('visual-start').disabled = recording;
+  if (ready) $('visual-start').querySelector('[data-copy-part]').textContent = 'Record another clip';
+  $('visual-result').hidden = !ready;
   $('visual-options').hidden = ready || recording;
   for (const field of $('visual-options').querySelectorAll('input')) field.disabled = false;
   $('visual-stop').hidden = !recording;
@@ -367,7 +369,7 @@ function setVisual($, name) {
     'visual-idle': 'Record a masked clip of the shared tab.',
     'visual-recording': 'Recording https://cinema.example locally · up to 2 minutes',
     'visual-ready': 'Clip ready to download.',
-    'visual-error': 'WebM recording is unavailable in this browser.',
+    'visual-error': 'The active tab changed.',
   };
   $('visual-status').textContent = statuses[name];
   $('visual-status').dataset.recording = String(recording);
@@ -386,37 +388,35 @@ function showMessages($, name) {
 }
 
 function selectScene({ $, name, show }) {
+  const view = { history: 'activity', 'chat-disabled': 'chat', 'api-keys': 'credentials' };
   if (name.startsWith('settings') || name.startsWith('visual') || name === 'appearance') show('settings', false);
+  else if (name.startsWith('workflow')) show('workflows', false);
+  else if (view[name]) show(view[name], false);
+
   if (name.startsWith('visual')) setVisual($, name);
-  if (name.startsWith('workflow')) show('workflows', false);
   if (name === 'appearance') $('appearance-heading').closest('section').scrollIntoView({ block: 'center' });
-  if (name === 'history') {
-    show('activity', false);
-    $('task-history').querySelector('details').open = true;
-  }
-  if (name === 'chat-disabled') show('chat', false);
-  if (name === 'api-keys') show('credentials', false);
+  if (name === 'history') $('task-history').querySelector('details').open = true;
   if (name === 'stop-summary' || name === 'messages') showMessages($, name);
 }
 
-function visibleArtworkAndLayout() {
-  const errors = [];
-  const width = document.documentElement.clientWidth;
-  for (const icon of document.querySelectorAll('svg')) {
-    if (!icon.checkVisibility() || !icon.getBoundingClientRect().width) continue;
+function emptyIcons() {
+  return [...document.querySelectorAll('svg')].flatMap((icon) => {
+    if (!icon.checkVisibility() || !icon.getBoundingClientRect().width) return [];
     const artwork = icon.querySelector('use') ?? icon;
     const box = artwork.getBBox();
-    if (!box.width || !box.height) errors.push(`Missing artwork: ${artwork.getAttribute('href') ?? icon.outerHTML}`);
-  }
-  for (const button of document.querySelectorAll('button')) {
-    if (!button.checkVisibility()) continue;
+    return box.width && box.height ? [] : [`Missing artwork: ${artwork.getAttribute('href') ?? icon.outerHTML}`];
+  });
+}
+
+function clippedButtons() {
+  const width = document.documentElement.clientWidth;
+  return [...document.querySelectorAll('button')].flatMap((button) => {
+    if (!button.checkVisibility()) return [];
     const box = button.getBoundingClientRect();
     const caption = button.querySelector('[data-copy-part]');
-    if (box.right > width || box.left < 0 || (caption && caption.scrollWidth > caption.clientWidth + 1)) {
-      errors.push(`Clipped button: ${button.id || button.textContent.trim()}`);
-    }
-  }
-  return errors;
+    const clipped = box.right > width || box.left < 0 || (caption && caption.scrollWidth > caption.clientWidth + 1);
+    return clipped ? [`Clipped button: ${button.id || button.textContent.trim()}`] : [];
+  });
 }
 
 const scenes = [
@@ -486,7 +486,7 @@ async function capture(page, panelUrl, { scene, theme, width }) {
   if (scene.endsWith('-tooltip')) await hoverTooltip(page, scene);
   await retry(async () => {
     const { result } = await page.send('Runtime.evaluate', {
-      expression: `(${visibleArtworkAndLayout})()`,
+      expression: `[...(${emptyIcons})(), ...(${clippedButtons})()]`,
       returnByValue: true,
     });
     if (result.value.length) throw new Error(`Scene validation failed in ${search}: ${result.value.join(', ')}`);
@@ -560,6 +560,7 @@ const { server, panelUrl } = await startPanelServer();
 try {
   await mkdir(output, { recursive: true });
   const page = await devtools(profile);
+  await page.send('Emulation.setTimezoneOverride', { timezoneId: 'UTC' });
   for (const theme of ['dark', 'light']) {
     await captureViewport(page, panelUrl, { width: normalWidth, theme });
     await captureViewport(page, panelUrl, { width: narrowWidth, theme });

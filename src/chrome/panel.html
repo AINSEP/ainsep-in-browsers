@@ -540,13 +540,15 @@
               ><span data-copy-part data-copy="stopRecording"></span>
             </button>
           </div>
-          <video id="visual-preview" controls playsinline hidden></video>
-          <a id="visual-download" download="ainsep-clip.webm" hidden data-copy="downloadWebm"></a>
-          <a id="visual-download-gif" download="ainsep-clip.gif" hidden data-copy="downloadGif"></a>
-          <button id="visual-discard" type="button" hidden>
-            <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#trash"></use></svg
-            ><span data-copy-part data-copy="discardClip"></span>
-          </button>
+          <div id="visual-result" hidden>
+            <video id="visual-preview" controls playsinline hidden></video>
+            <a id="visual-download" download="ainsep-clip.webm" hidden data-copy="downloadWebm"></a>
+            <a id="visual-download-gif" download="ainsep-clip.gif" hidden data-copy="downloadGif"></a>
+            <button id="visual-discard" type="button" hidden>
+              <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#trash"></use></svg
+              ><span data-copy-part data-copy="discardClip"></span>
+            </button>
+          </div>
         </details>
 
         <section class="settings preferences" aria-labelledby="appearance-heading">

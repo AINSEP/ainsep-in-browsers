@@ -1029,6 +1029,11 @@ li {
 .workflow {
   overflow-wrap: anywhere;
 }
+.workflow header {
+  display: flex;
+  align-items: center;
+  gap: var(--ainsep-space-2);
+}
 .workflow-editor {
   padding-block-start: var(--ainsep-space-3);
   border-block-start: 1px solid var(--ainsep-border);
@@ -1044,7 +1049,7 @@ li {
   border-block: 1px solid var(--ainsep-border);
 }
 #workflow-settings .schedule-field {
-  grid-template-columns: minmax(0, 1fr) minmax(9rem, 1.5fr);
+  grid-template-columns: minmax(0, 1fr) minmax(7.75rem, 45%);
   align-items: center;
   gap: var(--ainsep-space-2);
 }
@@ -1100,6 +1105,10 @@ button.back-link {
 }
 #visual-recording > :not(summary) + * {
   margin-top: var(--ainsep-space-2);
+}
+#visual-result {
+  display: grid;
+  gap: var(--ainsep-space-2);
 }
 #visual-download,
 #visual-download-gif {
@@ -1567,10 +1576,7 @@ button.back-link {
     grid-template-columns: minmax(0, 1fr);
   }
   .workflow-actions > button {
-    flex: 1 1 auto;
-  }
-  .workflow-actions > .primary {
-    flex-basis: 100%;
+    flex: 1 1 100%;
   }
   .panel-messages:has(.toast:not([hidden]), #task-prompts:not([hidden])) {
     padding-inline: var(--ainsep-space-3);
@@ -1613,6 +1619,10 @@ button.back-link {
 .agent-tabs .panel-icon {
   width: 15px;
   height: 15px;
+}
+.agent-tab-number {
+  flex: none;
+  margin-inline-start: auto;
 }
 .agent-steps > li {
   position: relative;

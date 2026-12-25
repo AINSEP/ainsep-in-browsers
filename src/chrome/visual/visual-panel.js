@@ -20,7 +20,8 @@ function visualControls(document) {
   const pointerOverlay = document.getElementById('visual-pointer');
   const caption = document.getElementById('visual-caption');
   const options = document.getElementById('visual-options');
-  return { startButton, stopButton, status, preview, download, discard, gifDownload, followNavigation, pointerOverlay, caption, options };
+  const result = document.getElementById('visual-result');
+  return { startButton, stopButton, status, preview, download, discard, gifDownload, followNavigation, pointerOverlay, caption, options, result };
 }
 
 function bindClipPreview({ preview, download, discard, gifDownload }, clip) {
@@ -64,15 +65,23 @@ function hasRecordingStatus(status) {
   return ![undefined, 'visualShareFirst', 'visualReady'].includes(status.dataset.copy);
 }
 
-function renderRecording(view, { startButton, stopButton, followNavigation, pointerOverlay, caption, options, status },
+function showRecordingControls({ startButton, followNavigation, pointerOverlay, caption, options, result },
+  { current, clip, shared, busy }) {
+  startButton.hidden = Boolean(current);
+  startButton.disabled = !shared || startButton.hidden || busy;
+  options.hidden = startButton.disabled || Boolean(clip.url);
+  result.hidden = startButton.hidden || !clip.url;
+  followNavigation.disabled = options.hidden;
+  pointerOverlay.disabled = options.hidden;
+  caption.disabled = options.hidden;
+  setPanelText(startButton, clip.url ? 'recordAnotherClip' : 'recordClip');
+}
+
+function renderRecording(view, controls,
   { current, clip, setStatus }) {
   const shared = Boolean(view?.active?.owner);
-  startButton.hidden = Boolean(current || clip.url);
-  startButton.disabled = !shared || startButton.hidden || Boolean(view?.visualActive);
-  options.hidden = startButton.disabled;
-  followNavigation.disabled = startButton.disabled;
-  pointerOverlay.disabled = startButton.disabled;
-  caption.disabled = startButton.disabled;
+  const { stopButton, status } = controls;
+  showRecordingControls(controls, { current, clip, shared, busy: Boolean(view?.visualActive) });
   stopButton.hidden = !current;
   stopButton.disabled = Boolean(current?.abort.signal.aborted);
   if (!current && !clip.url && !hasRecordingStatus(status)) {

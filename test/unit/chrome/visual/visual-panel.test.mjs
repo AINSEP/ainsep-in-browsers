@@ -25,7 +25,7 @@ function setGlobal(t, name, value) {
 
 function fixture(t, reply = () => assert.fail('Unexpected request')) {
   const nodes = Object.fromEntries([
-    'start', 'stop', 'status', 'preview', 'download', 'discard', 'download-gif', 'follow', 'pointer', 'caption', 'options',
+    'start', 'stop', 'status', 'preview', 'download', 'discard', 'download-gif', 'follow', 'pointer', 'caption', 'options', 'result',
   ].map((id) => [id, {
     textContent: id === 'status' ? 'Share a tab to record a local clip.' : '', dataset: {}, value: '', checked: false,
     hidden: ['stop', 'preview', 'download', 'discard', 'download-gif'].includes(id),
@@ -360,14 +360,15 @@ test('encoder failure stops the stream and preserves the previous successful cli
   assert.equal(await state.urls.get(firstClip).text(), 'partial-webm');
   assert.equal(track.stop.mock.callCount(), 1);
 
-  assert.equal(nodes.start.hidden, true);
-  nodes.discard.onclick();
+  assert.equal(nodes.start.hidden, false);
+  assert.equal(nodes.start.textContent, 'Record another clip');
+  assert.equal(nodes.result.hidden, false);
   failStart = true;
   await nodes.start.onclick();
   assert.equal(nodes.status.textContent, 'Camera disabled.');
-  assert.equal(nodes.download.hidden, true);
-  assert.equal(nodes.download.href, undefined);
-  assert.ok(state.revoked.includes(firstClip));
+  assert.equal(nodes.download.hidden, false);
+  assert.equal(nodes.download.href, firstClip);
+  assert.deepEqual(state.revoked, []);
 });
 
 test('a chunk over the size limit stops capture and retries cleanup after a stop error', async (t) => {

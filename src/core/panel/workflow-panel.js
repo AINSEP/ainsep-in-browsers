@@ -101,7 +101,12 @@ function itemDetails(document, item) {
   const source = document.createElement('p');
   source.className = 'secondary';
   source.textContent = item.origin + item.path;
-  header.append(title, source);
+  const avatar = document.createElement('span');
+  avatar.className = 'tab-avatar';
+  prependIcon(avatar, item.kind === 'recipe' ? 'flow' : 'tab');
+  const copy = document.createElement('div');
+  copy.append(title, source);
+  header.append(avatar, copy);
 
   const description = document.createElement('p');
   description.className = 'workflow-detail';
@@ -129,10 +134,7 @@ function editTrigger({ button, edit }, item) {
   return editorTrigger(trigger, 'shortcut-editor', (target) => edit(item, target));
 }
 
-function workflowCard(ui, { active, panel, running, recording }, item) {
-  const { document, button, dispatch, run, confirm } = ui;
-  const card = document.createElement('article');
-  card.className = 'settings workflow';
+function statusLine(document, item, running) {
   const status = document.createElement('p');
   status.className = 'secondary workflow-status';
   status.textContent = workflowStatus(item, running);
@@ -141,6 +143,14 @@ function workflowCard(ui, { active, panel, running, recording }, item) {
     status.classList.add('check-found');
     prependIcon(status, 'check');
   }
+  return status;
+}
+
+function workflowCard(ui, { active, panel, running, recording }, item) {
+  const { document, button, dispatch, run, confirm } = ui;
+  const card = document.createElement('article');
+  card.className = 'settings workflow';
+  const status = statusLine(document, item, running);
   const actions = document.createElement('div');
   actions.className = 'actions workflow-actions';
   const recipe = item.kind === 'recipe';

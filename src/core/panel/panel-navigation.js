@@ -26,7 +26,10 @@ function bindPopup($, document, id) {
     trigger.focus();
     event.preventDefault();
   });
-  return () => toggle(false);
+  return (restoreFocus = false) => {
+    toggle(false);
+    if (restoreFocus) trigger.focus();
+  };
 }
 
 function tabTarget(tabs, index, { key, rtl }) {
@@ -79,8 +82,8 @@ function bindDestinations($, show, back) {
 function bindChatDestinations($, document, { show, clearChat }) {
   const closeShare = bindPopup($, document, 'add-tab');
   const closeModel = bindPopup($, document, 'model-picker');
-  for (const id of ['chat-share', 'chat-share-requests']) $(id).addEventListener('click', closeShare);
-  $('model-menu').addEventListener('click', closeModel);
+  for (const id of ['chat-share', 'chat-share-requests']) $(id).addEventListener('click', () => closeShare(true));
+  for (const id of ['choose-agent', 'choose-provider']) $(id).addEventListener('click', () => closeModel(true));
   $('manage-model').addEventListener('click', () => show('credentials'));
   $('clear').addEventListener('click', () => {
     show('chat');

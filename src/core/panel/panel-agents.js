@@ -21,6 +21,19 @@ function createCard(template, id, stop) {
   };
 }
 
+function sharedTab(document, { origin, tabId }) {
+  const item = document.createElement('li');
+  const site = document.createElement('span');
+  site.textContent = origin;
+  const number = document.createElement('span');
+  number.className = 'agent-tab-number';
+  number.textContent = t('historyTabs', { count: 1, tabs: String(tabId) });
+  item.setAttribute('aria-label', t('agentTab', { origin, tab: String(tabId) }));
+  item.append(site, number);
+  prependIcon(item, 'tab');
+  return item;
+}
+
 function updateCard(document, card, { agent, waiting }) {
   card.name.textContent = agent.label;
   card.stop.setAttribute('aria-label', t('stopAgent', { agent: agent.label }));
@@ -31,13 +44,7 @@ function updateCard(document, card, { agent, waiting }) {
   card.empty.hidden = Boolean(agent.tabs.length);
   const shared = agent.tabs.map(({ origin, tabId }) => t('agentTab', { origin, tab: String(tabId) }));
   if (shared.join('\n') !== card.shared) {
-    card.tabs.replaceChildren(
-      ...shared.map((line) => {
-        const item = listItem(document, line);
-        prependIcon(item, 'tab');
-        return item;
-      }),
-    );
+    card.tabs.replaceChildren(...agent.tabs.map((tab) => sharedTab(document, tab)));
     card.shared = shared.join('\n');
   }
   const steps = agent.steps.map((step) => (typeof step === 'string' ? step : t(step.key, step.values)));
