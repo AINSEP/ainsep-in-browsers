@@ -4,6 +4,7 @@ import { createWebExtensionPorts } from '../webext/ports.js';
 import { createChromeClipboard } from './clipboard.js';
 import { captureTab, openTabCapture } from './capture.js';
 import { openChromeTrace } from './performance-trace.js';
+import { createChromeAuthenticators } from './virtual-authenticators.js';
 import { createChromeEmulation } from './emulation.js';
 import { collectDiagnostics } from './diagnostics.js';
 import { createDialogTracker } from './dialogs.js';
@@ -67,6 +68,7 @@ export function createChromePorts(api, options = {}) {
     nativeInput: createInteractionDriver(api),
     capture,
     emulation: createChromeEmulation(api),
+    authenticators: createChromeAuthenticators(api),
     engineTrace: (scope) => openChromeTrace(api, scope),
     diagnostics: (scope) => collectDiagnostics(api, scope),
     devtools: createDevtools(api, browser.frames),

@@ -97,6 +97,7 @@
  * @property {Function} [diagnostics]
  * @property {{metrics: Function, open: Function, navigationCommitted: Function, receive: Function}} [performance]
  * @property {Function} [engineTrace]
+ * @property {{current: Function, open: Function}} [authenticators] Manage ephemeral virtual WebAuthn devices.
  * @property {{current: Function, open: Function}} [emulation] Change tab-scoped browser environment settings.
  * @property {DevTools} [devtools]
  * @property {{ create: Function, observePointer: Function, encode: { start: Function, add: Function, finish: Function, discard: Function, export: Function } }} [recording]

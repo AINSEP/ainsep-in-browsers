@@ -2397,6 +2397,63 @@
         "idempotentHint": false,
         "openWorldHint": true
       }
+    },
+    {
+      "name": "browser_webauthn",
+      "description": "Create and manage ephemeral virtual authenticators for testing WebAuthn in a shared Chrome tab. Configure automatic presence and verification on an existing test device.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "action": {
+            "type": "string",
+            "enum": ["create", "list", "configure", "remove", "clear"]
+          },
+          "authenticatorId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "options": {
+            "type": "object",
+            "properties": {
+              "protocol": {
+                "type": "string",
+                "enum": ["ctap2", "u2f"]
+              },
+              "transport": {
+                "type": "string",
+                "enum": ["usb", "nfc", "ble", "internal"]
+              },
+              "residentKey": {
+                "type": "boolean"
+              },
+              "userVerification": {
+                "type": "boolean"
+              },
+              "automaticPresence": {
+                "type": "boolean"
+              },
+              "verified": {
+                "type": "boolean"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": ["tabId", "action"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
     }
   ],
   "firefox": [

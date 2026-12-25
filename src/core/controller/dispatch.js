@@ -29,6 +29,7 @@ import { withSessionKey } from './session-keys.js';
 import { manageStorage } from './storage-tools.js';
 import { openSite } from './sites.js';
 import { withAwakePage } from './sleeping-tabs.js';
+import { manageAuthenticators } from './webauthn-tools.js';
 import { readPage } from './tree.js';
 
 const serviceTools = new Map([
@@ -81,6 +82,7 @@ const tabTools = Object.freeze({
   browser_evaluate: evaluate,
   browser_emulate: emulate,
   browser_storage: manageStorage,
+  browser_webauthn: manageAuthenticators,
   browser_console: readConsole,
   browser_network: readNetwork,
   browser_page_text: pageText,

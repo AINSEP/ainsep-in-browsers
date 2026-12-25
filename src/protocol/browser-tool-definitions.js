@@ -66,7 +66,31 @@ const cookieInput = body(
   ['name', 'value'],
 );
 
+const authenticatorOptions = body({
+  protocol: choice('ctap2', 'u2f'),
+  transport: choice('usb', 'nfc', 'ble', 'internal'),
+  residentKey: boolean,
+  userVerification: boolean,
+  automaticPresence: boolean,
+  verified: boolean,
+});
+
 export const browserTools = {
+  browser_webauthn: {
+    name: 'browser_webauthn',
+    description:
+      'Create and manage ephemeral virtual authenticators for testing WebAuthn in a shared Chrome tab. Configure automatic presence and verification on an existing test device.',
+    inputSchema: body(
+      {
+        tabId,
+        action: choice('create', 'list', 'configure', 'remove', 'clear'),
+        authenticatorId: id,
+        options: authenticatorOptions,
+      },
+      ['tabId', 'action'],
+    ),
+    annotations: annotations(false),
+  },
   browser_storage: {
     name: 'browser_storage',
     description:

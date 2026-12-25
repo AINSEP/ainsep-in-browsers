@@ -348,6 +348,27 @@ export const toolChecks = {
       'sample',
     );
   },
+  browser_webauthn(input) {
+    checkTabAction(
+      input,
+      {
+        create: { optional: ['options'] },
+        list: {},
+        configure: { required: ['authenticatorId', 'options'] },
+        remove: { required: ['authenticatorId'] },
+        clear: {},
+      },
+      'list',
+    );
+    if (input.action === 'configure') {
+      const mutable = Object.keys(input.options);
+      if (!mutable.length || mutable.some((key) => !['automaticPresence', 'verified'].includes(key)))
+        throw new BrowserToolError(
+          'Configure automatic presence or verification. Set device capabilities when creating it.',
+          toolFailures.invalidCombination,
+        );
+    }
+  },
   browser_storage: checkStorage,
   browser_emulate(input) {
     const fields = Object.keys(emulationSettings);

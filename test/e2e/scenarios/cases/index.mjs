@@ -43,6 +43,7 @@ import { logpoints } from './logpoints.mjs';
 import { emulation } from './emulation.mjs';
 import { siteStorage } from './site-storage.mjs';
 import { performanceTrace } from './performance-trace.mjs';
+import { virtualAuthenticator } from './virtual-authenticator.mjs';
 import { openSeveralPages } from './open-several-pages.mjs';
 import { openAndClick } from './open-and-click.mjs';
 import { pageActions } from './page-actions.mjs';
@@ -95,6 +96,7 @@ export const scenarios = [
   emulation,
   siteStorage,
   performanceTrace,
+  virtualAuthenticator,
   backgroundSidebar,
   ...parity,
   dialogsAndLeases,

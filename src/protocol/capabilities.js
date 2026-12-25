@@ -12,6 +12,7 @@ const capabilities = {
       browser_dialog: 'This tool is unavailable in Firefox. Handle native JavaScript dialogs in the browser.',
       browser_record: 'Clip recording is unavailable in Firefox.',
       browser_emulate: 'Tab emulation is unavailable in Firefox.',
+      browser_webauthn: 'Virtual authenticators are unavailable in Firefox.',
     },
     // Firefox has no trusted input for extensions, so its pointer and keyboard tools say they send synthetic events.
     toolOverrides: {

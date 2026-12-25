@@ -69,6 +69,7 @@ export const tools = [
   sessionTools.browser_clipboard,
   browserTools.browser_emulate,
   browserTools.browser_storage,
+  browserTools.browser_webauthn,
 ];
 
 const toolsByName = new Map(tools.map((tool) => [tool.name, tool]));

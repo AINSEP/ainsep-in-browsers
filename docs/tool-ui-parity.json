@@ -212,5 +212,9 @@
   {
     "tool": "browser_storage",
     "ui": "Use Application in Chrome Developer Tools or Storage in Firefox Developer Tools to inspect and edit site storage."
+  },
+  {
+    "tool": "browser_webauthn",
+    "ui": "Use Chrome DevTools WebAuthn to add and manage a virtual test authenticator."
   }
 ]

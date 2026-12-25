@@ -291,11 +291,12 @@ const toolNames = [
   'browser_clipboard',
   'browser_emulate',
   'browser_storage',
+  'browser_webauthn',
 ];
-const exclusions = { chrome: [], firefox: ['browser_dialog', 'browser_emulate', 'browser_record'] };
+const exclusions = { chrome: [], firefox: ['browser_dialog', 'browser_emulate', 'browser_record', 'browser_webauthn'] };
 
 for (const [name, label, buildPorts, toolCount] of [
-  ['chrome', 'AINSEP in Chrome', createChromePorts, 53],
+  ['chrome', 'AINSEP in Chrome', createChromePorts, 54],
   ['firefox', 'AINSEP in Firefox', createFirefoxPorts, 50],
 ]) {
   test(`${label} exposes the required ports and exactly its advertised browser capabilities`, () => {
@@ -882,4 +883,19 @@ test('both platforms expose vitals and traces while Chrome supplies an engine re
       /requires "traceId"/,
     );
   }
+});
+
+test('only Chrome exposes virtual WebAuthn devices and creation-only capabilities', () => {
+  const chrome = createChromePorts(fakeApi('chrome').api);
+  const firefox = createFirefoxPorts(fakeApi('firefox').api);
+  const input = { tabId: 7, action: 'create', options: { transport: 'internal', residentKey: true } };
+  assert.deepEqual(chrome.capabilities.validateCall('browser_webauthn', input), input);
+  assert.throws(() => firefox.capabilities.validateCall('browser_webauthn', input), /unavailable/);
+  assert.equal(typeof chrome.authenticators.open, 'function');
+  assert.equal(firefox.authenticators, undefined);
+  const authenticatorId = '12345678-1234-4234-9234-123456789012';
+  assert.throws(
+    () => chrome.capabilities.validateCall('browser_webauthn', { ...input, action: 'configure', authenticatorId }),
+    /creating/,
+  );
 });

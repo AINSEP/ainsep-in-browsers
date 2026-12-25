@@ -554,6 +554,7 @@ export const downloadResults = JSON.stringify([
 ]);
 
 const pages = new Map([
+  ['/virtual-authenticator', '<title>Virtual authenticator fixture</title><h1>Passkey test application</h1>'],
   [
     '/performance-trace',
     '<title>Performance fixture</title><button onclick="window.performWork()">Run performance task</button><div id="items">Performance fixture</div><script src="/performance-fixture.js"></script>',
