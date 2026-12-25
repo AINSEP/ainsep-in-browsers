@@ -51,7 +51,7 @@ export function operateOnDocument(operation) {
     ['disabled', (el) => el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true'],
     ['selected', (el) => el.getAttribute('aria-selected') === 'true' || (el instanceof HTMLOptionElement && el.selected)],
     ['focused', (el) => hasFocus(el)],
-    ['required', (el) => /** @type {HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement} */ (el).required === true || el.getAttribute('aria-required') === 'true'],
+    ['required', (el) => requiredField(el)],
   ];
   // MCP replies carry the result twice, as text and as structured content, under the 256 KiB message limit.
   // Covers the children array punctuation that nesting adds around a node in both copies.
@@ -248,6 +248,10 @@ export function operateOnDocument(operation) {
 
   function disabled(el) {
     return el.matches(':disabled') || Boolean(closestComposed(el, '[aria-disabled="true"]'));
+  }
+
+  function requiredField(el) {
+    return el.required === true || el.getAttribute('aria-required') === 'true';
   }
 
   function credentialForm(form) {
@@ -1567,7 +1571,7 @@ export function operateOnDocument(operation) {
   function publicRefState(el, info) {
     const bool = (value, fallback) => value === 'true' ? true : value === 'false' ? false : fallback;
     const selected = bool(el.getAttribute('aria-selected'), el instanceof HTMLOptionElement ? el.selected : undefined);
-    const required = bool(el.getAttribute('aria-required'), el.required);
+    const required = requiredField(el) || bool(el.getAttribute('aria-required'), el.required);
     const readOnly = bool(el.getAttribute('aria-readonly'), el.readOnly);
     const link = closestComposed(el, 'a[href], area[href]');
     const href = publicRefPath(link);
@@ -2153,10 +2157,12 @@ export function operateOnDocument(operation) {
     globalThis.__ainsepDocumentNodes = nodes;
   }
 
+  // A page can start to require a field after another answer. Keep that out of the description, which identifies a reference.
   function snapshotElement(el, ref, info) {
     return {
       ref, role: info.role, label: info.sensitive && el.type !== 'file' ? 'Sensitive field' : info.label,
       disabled: info.disabled, manual: info.sensitive && el.type !== 'file',
+      ...(requiredField(el) && { required: true }),
       ...(!info.sensitive && info.choices ? { options: info.choices.slice(0, 12).map(([label]) => label) } : {}),
       ...(!info.sensitive && info.checked !== undefined ? { checked: info.checked } : {}),
     };

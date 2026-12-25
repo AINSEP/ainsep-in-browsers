@@ -32,10 +32,10 @@ Sharing a tab covers the frames embedded in it, including payment, sign-in and s
 | `browser_list_tabs` | List tabs shared with the caller. Set `all` to list every open web tab, or pass a `query` to search their titles and addresses |
 | `browser_chat_inbox` | Poll for new sidebar messages with optional `waitMs` (defaults to 15 seconds, or use 0 to check immediately). Each message has an `id`, `text`, `tabId` and `url` |
 | `browser_chat_reply` | Store `text` in the window’s chat transcript (not shown while sidebar Chat is disabled). Use `messageId` to address the originating window, or omit it to use the latest inbox message or active window |
-| `browser_snapshot` | Read a bounded outline and optional rendered text |
+| `browser_snapshot` | Read a bounded outline and optional rendered text. Fields that the page requires have `required: true` |
 | `browser_extract` | Extract named fields as text, headings, links, a table, or repeated records from the shared page or an element, including lists that load rows as they scroll. See [repeated records](#repeated-records) |
 | `browser_page_text` | Read the main readable text of the shared page in pages, like a reader view. `format: "markdown"` keeps headings, links, lists, tables, code and image descriptions, and adds the text of embedded frames. It also reads a PDF that the tab shows |
-| `browser_read_page` | Read the accessibility tree across permitted frames and open shadow roots. Scope it by frame or subtree, filter by depth or interactivity, and set `includeBoxes` for viewport CSS element boxes. `coordinateSpace` is `viewport-css`, or `frame-css` when a hidden or transformed frame keeps its boxes relative to itself |
+| `browser_read_page` | Read the accessibility tree across permitted frames and open shadow roots. `state` holds states such as `checked`, `disabled` and `required`. Scope it by frame or subtree, filter by depth or interactivity, and set `includeBoxes` for viewport CSS element boxes. `coordinateSpace` is `viewport-css`, or `frame-css` when a hidden or transformed frame keeps its boxes relative to itself |
 | `browser_find` | Find one element by CSS selector, rank controls by name, label, role, placeholder and nearby text, or search observation text with a regular expression |
 | `browser_element` | Read fixed metadata such as role, checked state or the path of a same-origin link |
 | `browser_wait` | Wait with a timeout for text, a ref or selector state, a URL change or match, a top-level commit, a tracked download or network idle |
