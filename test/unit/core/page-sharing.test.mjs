@@ -239,7 +239,7 @@ test('pictures are addressed to the chosen agent and discard captures interrupte
     delayed.resolve({ image: {}, masked: true });
     await assert.rejects(pending, error);
   }
-  assert.equal(retain.mock.callCount(), 3);
+  assert.equal(retain.mock.callCount(), 4);
 });
 
 test('leaving the tab of a waiting picker cancels it, and other windows leave it alone', async (t) => {

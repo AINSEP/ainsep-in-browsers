@@ -455,22 +455,17 @@ for (const [name, namespace] of scenarios) {
     // Record what was bound at each storage read. The startup code catches errors from
     // these reads, so an assertion inside the stub would be swallowed.
     const boundAtRead = [];
-    api.storage.local.get = async () => {
+    const groupScans = [];
+    api.storage.local.get = async (key) => {
       boundAtRead.push([...handlers.keys()].sort());
+      if (key === 'ainsep-agent-tab-groups') groupScans.push([...handlers.keys()].sort());
       return {};
     };
     api.alarms.get = async () => undefined;
-    const groupScans = [];
     const group = t.mock.fn();
     api.tabs.group = api.tabs.ungroup = group;
     api.tabGroups = { get: group, update: group };
-    api.storage.session = {
-      async get(key) {
-        if (key === 'ainsep-agent-tab-groups') groupScans.push([...handlers.keys()].sort());
-        return {};
-      },
-      async set() {},
-    };
+    api.storage.local.set = async () => {};
     api.runtime.connectNative = t.mock.fn(() => ({
       onDisconnect: { addListener() {} },
       onMessage: { addListener: (listen) => queueMicrotask(() => listen({ type: 'hello', version: bridgeVersion })) },

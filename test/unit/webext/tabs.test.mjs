@@ -67,7 +67,7 @@ function fixture({ withStorage = true, withSession = withStorage } = {}) {
     tabs.set(id, tab);
     return tab;
   };
-  const record = (tab, title, members = [tab.id], color = undefined) => {
+  const record = (tab, title, { members = [tab.id], color } = {}) => {
     records.push({ id: tab.groupId, members, title, windowId: tab.windowId, color });
   };
   return { actions, calls, groups, state, add, tabs, record, records: () => records };
@@ -338,7 +338,7 @@ test('after a restart, groups with new ids go by their exact recorded title and 
     return add(index + 1, index, { groupId: id });
   });
   groups.set(905, { title, color: 'yellow' });
-  record({ groupId: 50, windowId: 9 }, title, [60], 'yellow');
+  record({ groupId: 50, windowId: 9 }, title, { members: [60], color: 'yellow' });
   state.onTabQuery = ({ groupId }) => {
     if (groupId === renamed.groupId) groups.set(groupId, { title: 'Notes', color: 'yellow' });
     if (groupId === closed.groupId) groups.delete(groupId);
@@ -351,7 +351,7 @@ test('after a restart, groups with new ids go by their exact recorded title and 
   // The same browser session never goes by looks again.
   groups.set(906, { title, color: 'yellow' });
   const users = add(20, 9, { groupId: 906 });
-  record({ groupId: 51, windowId: 9 }, title, [61], 'yellow');
+  record({ groupId: 51, windowId: 9 }, title, { members: [61], color: 'yellow' });
   await actions.clearOrphanedTabGroups();
   assert.equal(users.groupId, 906);
 });
@@ -363,7 +363,7 @@ test('without session storage only recorded ids are cleared', async () => {
   groups.set(801, { title, color: 'yellow' });
   const recorded = add(1, 0, { groupId: 800 });
   const lookalike = add(2, 1, { groupId: 801 });
-  record(recorded, title, [recorded.id], 'yellow');
+  record(recorded, title, { color: 'yellow' });
   await actions.clearOrphanedTabGroups();
   assert.equal(recorded.groupId, -1);
   assert.equal(lookalike.groupId, 801);

@@ -497,5 +497,5 @@ test('a failed profile change is named in the companion settings', async (t) => 
   };
   assert.equal(await shown(undefined), null);
   assert.equal(await shown('typo'), 'Could not connect with profile typo. The previous profile is back.');
-  assert.equal(await shown(''), 'Could not connect with profile default. The previous profile is back.');
+  assert.equal(await shown(''), 'Could not connect with profile Default. The previous profile is back.');
 });
