@@ -1,3 +1,4 @@
+import { fetchPage, siteTools } from './page-requests.js';
 import { dismiss } from './dismiss.js';
 import { browserSelectionError, chatTools, companionTools } from '../../protocol/capabilities.js';
 import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
@@ -55,6 +56,7 @@ const tabTools = Object.freeze({
   browser_drag: movePointer,
   browser_diagnostics: exportPage,
   browser_download: exportPage,
+  browser_fetch: fetchPage,
   browser_pdf: exportPage,
   browser_screenshot: screenshot,
   browser_pointer: pointAtPicture,
@@ -75,6 +77,7 @@ const tabTools = Object.freeze({
       ? popupAction(context, owner, request)
       : changeTab(context, owner, request),
   browser_evaluate: evaluate,
+  browser_webmcp: siteTools,
   browser_console: readConsole,
   browser_network: readNetwork,
   browser_page_text: pageText,

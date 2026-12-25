@@ -43,6 +43,7 @@ import { parity } from './parity.mjs';
 import { partlyCoveredControls } from './partly-covered-controls.mjs';
 import { pauseTask } from './pause-task.mjs';
 import { popupTargets } from './popup-targets.mjs';
+import { pageFetch, webMcpNative, webMcpAvailability } from './page-fetch.mjs';
 import { dismissOverlays } from './dismiss-overlays.mjs';
 import { elementStyleHighlight } from './element-style-highlight.mjs';
 import { evaluateRefFile } from './evaluate-ref-file.mjs';
@@ -124,6 +125,9 @@ export const scenarios = [
   evaluateRefFile,
   elementStyleHighlight,
   dismissOverlays,
+  pageFetch,
+  webMcpAvailability,
+  webMcpNative,
   pressAndHold,
   holdReleasedOnTimeout,
   pdfText,

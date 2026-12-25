@@ -162,6 +162,23 @@ export const pageTools = {
     ),
     annotations: annotations(false),
   },
+  browser_webmcp: {
+    name: 'browser_webmcp',
+    description:
+      'List or call the native WebMCP tools available to the shared Chrome document. List returns opaque tool IDs tied to the original registration. Call takes one toolId and optional JSON arguments.',
+    inputSchema: body(
+      {
+        tabId,
+        action: choice('list', 'call'),
+        frameId,
+        offset: { type: 'integer', minimum: 0 },
+        toolId: id,
+        arguments: { type: 'object', additionalProperties: true },
+      },
+      ['tabId', 'action'],
+    ),
+    annotations: annotations(false),
+  },
   browser_console: {
     name: 'browser_console',
     description:

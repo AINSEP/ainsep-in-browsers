@@ -35,6 +35,7 @@ const required = {
     'runInFrames',
     'frameGeometry',
     'pageText',
+    'pageOperation',
     'readFile',
     'inflate',
     'resizeWindow',
@@ -274,9 +275,11 @@ const toolNames = [
   'browser_diagnostics',
   'browser_pdf',
   'browser_download',
+  'browser_fetch',
   'browser_batch',
   'browser_release_tab',
   'browser_evaluate',
+  'browser_webmcp',
   'browser_console',
   'browser_network',
   'browser_page_text',
@@ -286,11 +289,11 @@ const toolNames = [
   'browser_read_page',
   'browser_clipboard',
 ];
-const exclusions = { chrome: [], firefox: ['browser_dialog', 'browser_record'] };
+const exclusions = { chrome: [], firefox: ['browser_dialog', 'browser_record', 'browser_webmcp'] };
 
 for (const [name, label, buildPorts, toolCount] of [
-  ['chrome', 'AINSEP in Chrome', createChromePorts, 52],
-  ['firefox', 'AINSEP in Firefox', createFirefoxPorts, 50],
+  ['chrome', 'AINSEP in Chrome', createChromePorts, 54],
+  ['firefox', 'AINSEP in Firefox', createFirefoxPorts, 51],
 ]) {
   test(`${label} exposes the required ports and exactly its advertised browser capabilities`, () => {
     const { api } = fakeApi(name);
@@ -839,6 +842,18 @@ test('both profiles support scoped dismissal through the exact-document port', (
     assert.equal(typeof browser.runInPage, 'function');
     assert.deepEqual(capabilities.validateCall('browser_dismiss', args), args);
     assert.throws(() => capabilities.validateCall('browser_dismiss', { ...args, choice: 'unknown' }), /Invalid choice/);
+  }
+});
+
+test('page fetch is portable and WebMCP uses the Chrome-only native port', () => {
+  for (const [platform, createPorts] of browsers) {
+    const { browser, capabilities, devtools } = createPorts(fakeApi(platform).api);
+    const args = { tabId: 7, url: '/report', format: 'markdown', offset: 2 };
+    assert.deepEqual(capabilities.validateCall('browser_fetch', args), args);
+    assert.equal(typeof browser.pageOperation, 'function');
+    const hasTool = capabilities.tools().some(({ name }) => name === 'browser_webmcp');
+    assert.equal(hasTool, platform === 'chrome');
+    assert.equal(typeof devtools.siteTools === 'function', hasTool);
   }
 });
 

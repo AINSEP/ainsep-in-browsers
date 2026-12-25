@@ -11,6 +11,7 @@ const capabilities = {
       // WebExtensions have no interface for observing or responding to native page dialogs.
       browser_dialog: 'This tool is unavailable in Firefox. Handle native JavaScript dialogs in the browser.',
       browser_record: 'Clip recording is unavailable in Firefox.',
+      browser_webmcp: 'Firefox does not expose a native WebMCP consumer interface.',
     },
     // Firefox has no trusted input for extensions, so its pointer and keyboard tools say they send synthetic events.
     toolOverrides: {

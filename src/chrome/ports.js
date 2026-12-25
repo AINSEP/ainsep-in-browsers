@@ -1,4 +1,5 @@
 import { capabilityProfile } from '../protocol/capabilities.js';
+import { runDocumentOperation } from '../webext/document-operation.js';
 import { injectDocument } from '../webext/browser.js';
 import { evaluateElement } from '../webext/evaluate-element.js';
 import { createWebExtensionPorts } from '../webext/ports.js';
@@ -18,6 +19,7 @@ import { createChromeExports } from './exports.js';
 function createDevtools(api, getFrames) {
   const pageLog = createPageLog(api);
   return {
+    siteTools: (scope, operation) => runDocumentOperation(api, scope, operation),
     evaluateElement: (target) => evaluateElement(api, target),
     evaluate: (target) => evaluateInPage(api, { ...target, getFrames }),
     startLog: (target) => pageLog.start({ ...target, getFrames }),

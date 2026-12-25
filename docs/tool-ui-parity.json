@@ -164,6 +164,10 @@
     "ui": "Open the file's URL to download it, or use Save link as on a link to the file."
   },
   {
+    "tool": "browser_fetch",
+    "reason": "Open the resource in the signed-in browser tab. The MCP tool reads the response without opening a separate page."
+  },
+  {
     "tool": "browser_batch",
     "reason": "Users can perform the steps in order or replay a saved workflow for supported actions. The sidebar has no control to submit an ad hoc batch of tool reads and writes."
   },
@@ -174,6 +178,10 @@
   {
     "tool": "browser_evaluate",
     "ui": "Open the browser's developer tools on the page and run the script in the Console panel. The MCP tool can pass an exact ref to the script and retain its complete output."
+  },
+  {
+    "tool": "browser_webmcp",
+    "reason": "Use the site’s controls for its own features. The sidebar does not enumerate or call the native site registrations."
   },
   {
     "tool": "browser_console",

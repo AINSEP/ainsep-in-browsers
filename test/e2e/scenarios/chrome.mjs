@@ -11,7 +11,7 @@ import { waitForSpawn } from './runtime.mjs';
 
 const target = 'chrome-for-testing';
 
-function chromeArgs({ profile, extension, dpr }) {
+function chromeArgs({ profile, extension, dpr, scenario }) {
   return [
     '--headless=new',
     '--disable-gpu',
@@ -25,6 +25,8 @@ function chromeArgs({ profile, extension, dpr }) {
     '--disable-background-timer-throttling',
     '--disable-component-update',
     '--disable-sync',
+    // Only the native-capable scenario opts into Chrome’s experimental WebMCP consumer API.
+    ...(scenario.webMcp ? ['--enable-blink-features=WebMCP,WebMCPShared,WebMCPv2'] : []),
     '--no-proxy-server',
     '--window-size=1280,800',
     `--force-device-scale-factor=${dpr}`,

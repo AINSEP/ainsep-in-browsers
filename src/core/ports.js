@@ -46,6 +46,7 @@
  * @property {(tabId: number, targets: object[], operation: object) => Promise<object[]>} runInFrames Observe permitted documents.
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} fillField Fill a control in one exact document.
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} frameGeometry
+ * @property {Function} pageOperation Runs a cancellable operation in the exact document’s main world.
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} pageText
  * @property {(url: string, options: { maxBytes: number, accepts: FileKind, signal?: AbortSignal }) => Promise<Uint8Array>} readFile Fetch the file that a tab shows.
  *   Fails for one of the other types. Stops soon after maxBytes, or after startBytes if the start is not accepted.
@@ -57,6 +58,7 @@
  * Developer tools on the shared page. Detailed network reads include all origins observed on the tracked tab.
  * @typedef {object} DevTools
  * @property {(target: object) => Promise<object>} evaluate Run a requested script in the page's main world.
+ * @property {Function} [siteTools] Uses the native document tool discovery and invocation APIs.
  * @property {Function} [evaluateElement] Runs a page function with a validated referenced element.
  * @property {(target: object) => Promise<object>} startLog Start recording console messages and network requests.
  * @property {(tabId: number, query: object) => object | Promise<object>} readLog Read recorded console or network entries.

@@ -302,3 +302,5 @@ See [the prioritized implementation plan](parity-next-steps.md).
 Both browsers read computed styles and show a temporary outline that follows a referenced element and is excluded from capture. Both browsers evaluate ref functions in the exact document, including child frames, and keep complete generated results as session artifacts or browser downloads. A closed-root event whose inner element cannot be identified is refused.
 
 `browser_dismiss` handles DOM consent banners and overlays in both browsers. It supports scoped frame and shadow content and matches dismissal phrases in the 13 sidebar languages.
+
+Both browsers fetch readable, masked responses through the shared document’s sign-in context. Chrome discovers and calls native WebMCP registrations with document-bound IDs. Firefox has no catalogue entry for WebMCP.

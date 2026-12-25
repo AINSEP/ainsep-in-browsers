@@ -750,6 +750,33 @@ const pages = new Map([
   ['/hold', hold],
   ['/mouse-buttons', mouseButtons],
   ['/dismiss', dismissFixture],
+  ['/signed-in-fetch', '<title>Disposable session</title><p>Reports signed in</p>'],
+  [
+    '/fetch-html',
+    '<main><h1>Report overview</h1><dialog hidden>Hidden account info</dialog><a href="/next">Next report</a><input value="do-not-return"></main>',
+  ],
+  [
+    '/site-tools',
+    `<title>Site tools</title>
+    <form toolname="survey" tooldescription="Send an example survey" action="/next">
+      <input name="feedback" required><button type="submit">Send</button>
+    </form>
+    <script>
+      globalThis.toolsReady = (async () => {
+        const context = document.modelContext;
+        if (typeof context?.registerTool !== 'function' || typeof context?.getTools !== 'function') return false;
+        if (typeof context.executeTool !== 'function' && typeof globalThis.Tool?.prototype?.execute !== 'function') return false;
+        const registration = new AbortController();
+        await context.registerTool({
+          name: 'findInvoice', description: 'Find one invoice',
+          inputSchema: { type: 'object', properties: { number: { type: 'string' } } },
+          execute: async ({ number }) => ({ number, password: 'fixture-value' }),
+        }, { signal: registration.signal });
+        globalThis.unregisterFixtureTool = () => registration.abort();
+        return true;
+      })();
+    </script>`,
+  ],
   ['/dismiss-child', dismissChild],
   ['/type-enter', typeEnter],
   ['/late-download', '<title>Late download</title><a href="/late-download-landing">Prepare late report</a>'],
@@ -952,6 +979,17 @@ function serveSlowDownload(response, download) {
   void download.promise.then(() => response.end(downloadContent.slice(-1)));
 }
 
+function signedInReport(request, response) {
+  const signedIn = request.headers.cookie?.includes('fixture_session=active');
+  return response
+    .writeHead(signedIn ? 200 : 401, { 'Content-Type': 'application/json' })
+    .end(
+      JSON.stringify(
+        signedIn ? { status: 'ready', count: 42, accessToken: 'disposable-secret' } : { status: 'signed out' },
+      ),
+    );
+}
+
 export async function startFixture(runtime) {
   runtime.signal.throwIfAborted();
   const model = { handle: undefined };
@@ -967,6 +1005,9 @@ export async function startFixture(runtime) {
       return response.end(documents.get(request.url));
     }
     const body = pages.get(request.url);
+    if (request.url === '/signed-in-fetch')
+      response.setHeader('Set-Cookie', 'fixture_session=active; Path=/; HttpOnly; SameSite=Lax');
+    if (request.url === '/private-report') return signedInReport(request, response);
     if (request.url === '/evaluate-csp') response.setHeader('Content-Security-Policy', "script-src 'self'");
     if (request.method !== 'GET' || !body) {
       response.writeHead(404).end();
