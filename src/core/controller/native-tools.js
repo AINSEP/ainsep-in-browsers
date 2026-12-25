@@ -6,6 +6,7 @@ import { withPageOverlaysHidden } from './agent-glow.js';
 import { ask } from './approvals.js';
 import { artifactSink } from './generated-files.js';
 import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
+import { screenshotChanges } from './screenshot-changes.js';
 import { captureSettings, retainScreenshot, screenshotRepresentation } from './screenshot-files.js';
 import { clearPicture, getShared, record } from './sessions.js';
 
@@ -101,7 +102,11 @@ export async function screenshot(context, owner, { input, signal }) {
   if (!approved || signal?.aborted) throw new Error('Screenshot sharing was declined or cancelled.');
   await check();
   signal?.throwIfAborted();
+  const comparison = await screenshotChanges(context, state, { image, input, scope });
   const file = await retainScreenshot(context, owner, { image, scope: { ...scope, signal }, input });
+  await check();
+  signal?.throwIfAborted();
+  if (comparison.baseline) state.captureBaseline = comparison.baseline;
   const screenshotId = approvedScreenshotId(image, { pictureId, expiresAt }, now);
   if (screenshotId)
     rememberPicture(context, state, {
@@ -109,7 +114,7 @@ export async function screenshot(context, owner, { input, signal }) {
       details: { id: screenshotId, documentId, expiresAt, preview, imageBytes, region, elementRef: ref, settings },
     });
   record(context, `Shared a screenshot of ${origin}.`);
-  return screenshotReceipt(tabId, image, { fullPage, screenshotId, file });
+  return screenshotReceipt(tabId, image, { fullPage, screenshotId, file, comparison });
 }
 
 async function screenshotTarget(context, owner, { scope, ref, region, selectorFrame }) {
@@ -167,17 +172,18 @@ function approvedScreenshotId(image, { pictureId, expiresAt }, now) {
   return image.pointerReady && pictureId && now() < expiresAt ? pictureId : undefined;
 }
 
-function screenshotReceipt(tabId, image, { fullPage, screenshotId, file }) {
+function screenshotReceipt(tabId, image, { fullPage, screenshotId, file, comparison }) {
   return {
     tabId,
     regionsMasked: image.regionsMasked,
-    ...screenshotRepresentation(image, file),
+    ...screenshotRepresentation(image, file, comparison.image),
     viewport: image.viewport,
     region: image.region,
     ...(fullPage && { fullPage: true, documentSize: image.documentSize }),
     ...(image.target && { target: image.target, untrustedPageContent: true }),
     ...(screenshotId && { screenshotId }),
-    image: { mimeType: image.mimeType, data: image.data },
+    ...(comparison.changes && { changes: comparison.changes }),
+    image: { mimeType: image.mimeType, data: comparison.image?.data ?? image.data },
   };
 }
 
@@ -332,7 +338,7 @@ async function checkPictureImage(context, { scope, picture, bounds, check, signa
       documentId: scope.documentId,
       signal,
       imageBytes: picture.imageBytes,
-      ...(picture.settings && { settings: picture.settings }),
+      ...(picture.settings && { settings: { ...picture.settings, compare: false, retain: false } }),
       region: picture.region,
       elementRef: picture.elementRef,
       session,

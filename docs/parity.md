@@ -306,3 +306,5 @@ Both browsers read computed styles and show a temporary outline that follows a r
 Both browsers fetch readable, masked responses through the shared document’s sign-in context. Chrome discovers and calls native WebMCP registrations with document-bound IDs. Firefox has no catalogue entry for WebMCP.
 
 Explicit screenshot formats use lossless input before masking and encoding. Both browsers can retain a CSS or device-scale JPEG, PNG or WebP and return a smaller inline preview. Screenshot pointer actions still take viewport CSS coordinates.
+
+Screenshot diffs compare masked captures at matching dimensions. They exclude mask rectangles from either capture and keep the unannotated pointer image available for subsequent input.

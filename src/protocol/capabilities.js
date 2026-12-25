@@ -25,7 +25,7 @@ const capabilities = {
       },
       browser_screenshot: {
         description:
-          'Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a stable full page. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions. Choose JPEG, PNG or WebP, fit, CSS or device scale, and inline, artifact or file output.',
+          'Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a stable full page. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions. Choose JPEG, PNG or WebP, fit, CSS or device scale, and inline, artifact or file output. Set changes to outline what changed since the previous capture of the same view.',
       },
       browser_pointer: {
         description:

@@ -873,6 +873,25 @@ test('screenshot encoders, output and scale share one effective schema', () => {
   }
 });
 
+test('both browser captures share the screenshot comparison contract', () => {
+  const id = '00000000-0000-4000-8000-000000000000';
+  for (const [platform, createPorts] of browsers) {
+    const { capabilities, capture } = createPorts(fakeApi(platform).api);
+    assert.equal(typeof capture.compareView, 'function');
+    assert.equal(typeof capture.compareFiles, 'function');
+    const args = { action: 'compare', baselineId: id, actualId: id, threshold: 12, diffImage: false };
+    assert.deepEqual(capabilities.validateCall('browser_artifact', args), args);
+    assert.throws(
+      () => capabilities.validateCall('browser_artifact', { action: 'compare', baselineId: id }),
+      /actualId/,
+    );
+    assert.deepEqual(capabilities.validateCall('browser_screenshot', { tabId: 7, changes: true }), {
+      tabId: 7,
+      changes: true,
+    });
+  }
+});
+
 test('compound schemas reject element references beyond the three-digit slot limit', () => {
   const tabId = 7;
   const ref = '00000000-0000-4000-8000-000000000000:1000';

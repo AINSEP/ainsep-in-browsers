@@ -1,3 +1,4 @@
+import { compareScreenshotFiles, compareScreenshotView } from '../webext/image-diff.js';
 import { maxImageBytes } from '../protocol/tools.js';
 import {
   bindCaptureFrame,
@@ -72,6 +73,8 @@ function openCapture(api, target) {
 
 export function createFirefoxCapture(api) {
   return {
+    compareFiles: compareScreenshotFiles,
+    compareView: compareScreenshotView,
     screenshot: (target) => captureOnce(api, target, openCapture),
     open: async (target) => openCapture(api, target),
   };

@@ -136,6 +136,7 @@ export function artifactDetails(entry) {
   delete details.owner;
   delete details.chunks;
   delete details.data;
+  delete details.screenshot;
   return details;
 }
 
@@ -412,7 +413,12 @@ export function createFileExports(
     const file = await prepareUrl(chunks, bytes, mimeType);
     let downloadId;
     try {
-      await verify(scope);
+      if (scope.sessionOnly === true) {
+        scope.signal?.throwIfAborted();
+        await scope.check();
+      } else {
+        await verify(scope);
+      }
       downloadId = await downloads.save(file.url, filename);
     } catch (error) {
       await file.revoke();

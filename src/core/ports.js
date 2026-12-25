@@ -88,7 +88,7 @@
  * @property {{ nativeHostName: string, tools: () => object[], validateCall: Function, toolFailures: typeof import('../protocol/errors.js').toolFailures }} capabilities
  * @property {string} label
  * @property {{ pointer: Function, beginPointer?: Function, enterTarget?: Function, keyboard: Function, keys?: Function, insertText?: Function, typeText?: Function, wheel?: Function, upload?: Function }} [nativeInput]
- * @property {{ screenshot: Function, open: Function }} [capture]
+ * @property {{ screenshot: Function, open: Function, compareFiles?: Function, compareView?: Function }} [capture]
  * @property {(notify: Function, options: object) => DialogTracker} [dialogs]
  * @property {Function} [diagnostics]
  * @property {DevTools} [devtools]

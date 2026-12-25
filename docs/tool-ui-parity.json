@@ -73,11 +73,11 @@
   },
   {
     "tool": "browser_artifact",
-    "reason": "The sidebar shows staged attachment names under Settings > Current tab. Listing, reading or formatting saved download, extraction and attachment artifacts has no sidebar control."
+    "reason": "The sidebar shows staged attachment names under Settings > Current tab. Listing, reading or formatting saved download, extraction and attachment artifacts has no sidebar control. MCP can also compare two retained masked screenshots."
   },
   {
     "tool": "browser_screenshot",
-    "ui": "In Chrome, share the tab with the sidebar, choose Settings > Current tab > Screenshot to see the masked viewport image there. Choose Download screenshot to save it. Region, element, full-page capture and encoding options have no dedicated sidebar controls."
+    "ui": "In Chrome, share the tab with the sidebar, choose Settings > Current tab > Screenshot to see the masked viewport image there. Choose Download screenshot to save it. Region, element, full-page capture, change outlines and encoding options have no dedicated sidebar controls."
   },
   {
     "tool": "browser_pointer",

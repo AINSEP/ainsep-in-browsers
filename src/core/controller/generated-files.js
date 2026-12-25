@@ -5,10 +5,18 @@ import { artifactBytes, DownloadInterruptedError, generatedFileReceipt } from '.
 const encoder = new TextEncoder();
 
 /** Records a browser download as a session artifact from its start through completion or failure. */
-export function artifactSink({ artifacts }, owner, { tabId, source = 'download' }) {
+export function artifactSink({ artifacts }, owner, { tabId, source = 'download', screenshot }) {
   return {
     started: ({ filename, mimeType, downloadId }) =>
-      artifacts.add(owner, { name: filename, mimeType, source, state: 'pending', downloadId, tabId }).id,
+      artifacts.add(owner, {
+        name: filename,
+        mimeType,
+        source,
+        state: 'pending',
+        downloadId,
+        tabId,
+        ...(screenshot && { screenshot }),
+      }).id,
     completed(id, { chunks, bytes, mimeType, ...receipt }) {
       artifacts.update(id, { chunks, bytes, mimeType, state: 'complete', ...receiptFields(receipt) });
     },
@@ -35,7 +43,7 @@ function artifactFailureState(error) {
 }
 
 /** Store the complete, already-masked file in the session, independently of a browser download. */
-export function storeGenerated({ artifacts }, owner, { filename, mimeType, chunks, tabId }) {
+export function storeGenerated({ artifacts }, owner, { filename, mimeType, chunks, tabId, screenshot }) {
   const bytes = chunks.reduce((total, chunk) => total + chunk.byteLength, 0);
   const entry = artifacts.add(owner, {
     name: filename,
@@ -44,6 +52,7 @@ export function storeGenerated({ artifacts }, owner, { filename, mimeType, chunk
     chunks,
     bytes,
     ...(tabId !== undefined && { tabId }),
+    ...(screenshot && { screenshot }),
   });
   return generatedFileReceipt({ fileId: entry.id, filename, mimeType, bytes, downloadId: null, complete: true });
 }

@@ -226,11 +226,18 @@ export const toolChecks = {
     }
   },
   browser_artifact(input) {
+    if (input.action === 'compare') {
+      checkActionFields(input, {
+        compare: { required: ['baselineId', 'actualId'], optional: ['threshold', 'ignore', 'diffImage', 'saveAs'] },
+      });
+      return;
+    }
     if (input.action === 'list') {
       if (Object.keys(input).length !== 1) throw new Error('List artifacts without an ID, format, offset or maxChars.');
-    } else if (!input.fileId) {
-      throw new Error('Read an artifact by its file ID.');
+      return;
     }
+    if (!input.fileId) throw new Error('Read an artifact by its file ID.');
+    checkActionFields(input, { read: { required: ['fileId'], optional: ['format', 'offset', 'maxChars'] } });
   },
   browser_clipboard(input) {
     if (input.action === 'read') {

@@ -25,7 +25,7 @@ export const browserTools = {
   browser_screenshot: {
     name: 'browser_screenshot',
     description:
-      'Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a stable full page in Chrome. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions. Choose JPEG, PNG or WebP, fit, CSS or device scale, and inline, artifact or file output.',
+      'Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a stable full page in Chrome. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions. Choose JPEG, PNG or WebP, fit, CSS or device scale, and inline, artifact or file output. Set changes to outline what changed since the previous capture of the same view.',
     inputSchema: body(
       {
         tabId,
@@ -38,6 +38,7 @@ export const browserTools = {
             'Capture the whole main page without scrolling. Use on static pages with no fixed or sticky content.',
         },
         // A very small budget cannot hold a useful masked screenshot.
+        changes: { type: 'boolean' },
         format: choice('jpeg', 'png', 'webp'),
         quality: { type: 'integer', minimum: 0, maximum: 100 },
         scale: choice('fit', 'css', 'device'),

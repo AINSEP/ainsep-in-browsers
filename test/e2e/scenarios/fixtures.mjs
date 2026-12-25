@@ -750,6 +750,18 @@ const pages = new Map([
   ['/hold', hold],
   ['/mouse-buttons', mouseButtons],
   ['/dismiss', dismissFixture],
+  [
+    '/visual-diff',
+    `<title>Screenshot differences</title>
+    <style>body { margin:0; background:white } #box { position:absolute; left:64px; top:48px; width:64px; height:32px; background:#106080 }
+      #secret { position:absolute; left:64px; top:130px; width:100px; }</style>
+    <div role="button" aria-label="Changed panel" id="box"></div>
+    <input id="secret" type="password" value="old-value">
+    <script>
+      globalThis.diffClicked = false;
+      document.querySelector('#box').onclick = () => { diffClicked = true; };
+    </script>`,
+  ],
   ['/signed-in-fetch', '<title>Disposable session</title><p>Reports signed in</p>'],
   [
     '/fetch-html',

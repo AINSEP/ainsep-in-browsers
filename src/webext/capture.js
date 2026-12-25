@@ -208,6 +208,40 @@ async function shrinkToBudget(canvas, { imageBytes, verify, mimeType, original }
   return { canvas, blob };
 }
 
+export async function encodeCapturePreview(canvas, { mimeType, imageBytes, verify = () => {} }) {
+  const original = await encodeCanvas(canvas, mimeType, firstQuality);
+  const fitted = await shrinkToBudget(canvas, { mimeType, imageBytes, original, verify });
+  const data = btoa(encodeImageBytes(new Uint8Array(await fitted.blob.arrayBuffer())));
+  return { width: fitted.canvas.width, height: fitted.canvas.height, mimeType, data };
+}
+
+function scaledMasks(rects, from, to) {
+  return rects.map(({ x, y, width, height }) => ({
+    x: (x * to.width) / from.width,
+    y: (y * to.height) / from.height,
+    width: (width * to.width) / from.width,
+    height: (height * to.height) / from.height,
+  }));
+}
+
+function capturedPixels(drawn, { before, clipped, clip, settings }) {
+  if (!settings?.compare) return undefined;
+  return {
+    canvas: drawn.canvas,
+    masks: drawn.maskRects,
+    geometry: {
+      x: before.x,
+      y: before.y,
+      viewportWidth: before.width,
+      viewportHeight: before.height,
+      pixelRatio: before.pixelRatio,
+      area: clipped ?? { x: 0, y: 0, width: clip.width, height: clip.height },
+      width: drawn.canvas.width,
+      height: drawn.canvas.height,
+    },
+  };
+}
+
 // Masks, scales and encodes a captured bitmap whose pixels cover clip. The bitmap is closed afterwards.
 export async function renderCapture(bitmap, options) {
   const { imageBytes, verify, checkBitmap, settings } = options;
@@ -231,8 +265,17 @@ export async function renderCapture(bitmap, options) {
       : undefined;
     if (retained && !hasExplicitEncoding(settings))
       Object.assign(retained, { width: canvas.width, height: canvas.height });
+    if (retained) retained.masks = scaledMasks(drawn.maskRects, drawn.canvas, retained);
     verify();
-    return { canvas, regionsMasked: drawn.regionsMasked, encoded, mimeType, retained, settings };
+    return {
+      canvas,
+      regionsMasked: drawn.regionsMasked,
+      encoded,
+      mimeType,
+      retained,
+      settings,
+      pixels: capturedPixels(drawn, options),
+    };
   } finally {
     bitmap.close();
   }
@@ -254,9 +297,9 @@ export function verifyCaptureGeometry(before, after) {
   }
 }
 
-/** @param {{canvas: OffscreenCanvas, regionsMasked: number, encoded: string, mimeType: string, viewport: object, clipped: object, pointer?: object, retained?: object, settings?: object}} rendered */
+/** @param {{canvas: OffscreenCanvas, regionsMasked: number, encoded: string, mimeType: string, viewport: object, clipped: object, pointer?: object, retained?: object, settings?: object, pixels?: object}} rendered */
 export function captureImage(
-  { canvas, regionsMasked, encoded, mimeType, viewport, clipped, pointer, retained, settings },
+  { canvas, regionsMasked, encoded, mimeType, viewport, clipped, pointer, retained, settings, pixels },
   { fullPage, before, initialPicture, finalPicture },
 ) {
   return {
@@ -268,6 +311,7 @@ export function captureImage(
     viewport,
     ...(settings && { scale: settings.scale ?? 'fit', pixelRatio: before.pixelRatio }),
     ...(retained && { retained }),
+    ...(pixels && { pixels }),
     ...(fullPage && { documentSize: before.documentSize, scroll: { x: before.x, y: before.y } }),
     ...(clipped && { region: clipped }),
     ...(pointer && { pointer }),

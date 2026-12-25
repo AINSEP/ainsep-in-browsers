@@ -1,6 +1,7 @@
 import { capabilityProfile } from '../protocol/capabilities.js';
 import { runDocumentOperation } from '../webext/document-operation.js';
 import { injectDocument } from '../webext/browser.js';
+import { compareScreenshotFiles, compareScreenshotView } from '../webext/image-diff.js';
 import { evaluateElement } from '../webext/evaluate-element.js';
 import { createWebExtensionPorts } from '../webext/ports.js';
 import { createChromeClipboard } from './clipboard.js';
@@ -36,6 +37,8 @@ export function createChromePorts(api, options = {}) {
   });
   const { browser, ui } = shared;
   const capture = {
+    compareFiles: compareScreenshotFiles,
+    compareView: compareScreenshotView,
     screenshot: (target) => captureTab(api, target),
     open: (target) => openTabCapture(api, target),
   };

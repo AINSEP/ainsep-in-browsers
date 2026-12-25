@@ -727,18 +727,66 @@
     },
     {
       "name": "browser_artifact",
-      "description": "List or read files saved by this session, including generated results, completed downloads, extraction results and selected attachments. Pass an artifact ID to browser_upload in fileIds to reuse the file. Read returns bounded text or images. Table-like JSON supports CSV or Markdown. For long text or paged base64 images, continue from nextOffset.",
+      "description": "List or read files saved by this session, including generated results, completed downloads, extraction results and selected attachments. Pass an artifact ID to browser_upload in fileIds to reuse the file. Read returns bounded text or images. Table-like JSON supports CSV or Markdown. For long text or paged base64 images, continue from nextOffset. Compare two retained masked screenshots to report changed pixels and a PNG diff.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "action": {
             "type": "string",
-            "enum": ["list", "read"]
+            "enum": ["list", "read", "compare"]
           },
           "fileId": {
             "type": "string",
             "pattern": "^[a-f0-9-]{36}$",
             "maxLength": 36
+          },
+          "baselineId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "actualId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "threshold": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "ignore": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "y": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "width": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": ["x", "y", "width", "height"],
+              "additionalProperties": false
+            }
+          },
+          "diffImage": {
+            "type": "boolean"
+          },
+          "saveAs": {
+            "type": "string",
+            "minLength": 1
           },
           "format": {
             "type": "string",
@@ -765,7 +813,7 @@
     },
     {
       "name": "browser_screenshot",
-      "description": "Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a stable full page in Chrome. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions. Choose JPEG, PNG or WebP, fit, CSS or device scale, and inline, artifact or file output.",
+      "description": "Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a stable full page in Chrome. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions. Choose JPEG, PNG or WebP, fit, CSS or device scale, and inline, artifact or file output. Set changes to outline what changed since the previous capture of the same view.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -808,6 +856,9 @@
           "fullPage": {
             "type": "boolean",
             "description": "Capture the whole main page without scrolling. Use on static pages with no fixed or sticky content."
+          },
+          "changes": {
+            "type": "boolean"
           },
           "format": {
             "type": "string",
@@ -2919,18 +2970,66 @@
     },
     {
       "name": "browser_artifact",
-      "description": "List or read files saved by this session, including generated results, completed downloads, extraction results and selected attachments. Pass an artifact ID to browser_upload in fileIds to reuse the file. Read returns bounded text or images. Table-like JSON supports CSV or Markdown. For long text or paged base64 images, continue from nextOffset.",
+      "description": "List or read files saved by this session, including generated results, completed downloads, extraction results and selected attachments. Pass an artifact ID to browser_upload in fileIds to reuse the file. Read returns bounded text or images. Table-like JSON supports CSV or Markdown. For long text or paged base64 images, continue from nextOffset. Compare two retained masked screenshots to report changed pixels and a PNG diff.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "action": {
             "type": "string",
-            "enum": ["list", "read"]
+            "enum": ["list", "read", "compare"]
           },
           "fileId": {
             "type": "string",
             "pattern": "^[a-f0-9-]{36}$",
             "maxLength": 36
+          },
+          "baselineId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "actualId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "maxLength": 36
+          },
+          "threshold": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "ignore": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "y": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "width": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": ["x", "y", "width", "height"],
+              "additionalProperties": false
+            }
+          },
+          "diffImage": {
+            "type": "boolean"
+          },
+          "saveAs": {
+            "type": "string",
+            "minLength": 1
           },
           "format": {
             "type": "string",
@@ -2957,7 +3056,7 @@
     },
     {
       "name": "browser_screenshot",
-      "description": "Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a stable full page. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions. Choose JPEG, PNG or WebP, fit, CSS or device scale, and inline, artifact or file output.",
+      "description": "Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a stable full page. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions. Choose JPEG, PNG or WebP, fit, CSS or device scale, and inline, artifact or file output. Set changes to outline what changed since the previous capture of the same view.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3000,6 +3099,9 @@
           "fullPage": {
             "type": "boolean",
             "description": "Capture the whole main page without scrolling. Use on static pages with no fixed or sticky content."
+          },
+          "changes": {
+            "type": "boolean"
           },
           "format": {
             "type": "string",
