@@ -76,3 +76,14 @@ test('Chrome native pointer steps each contribute to a batch deadline', () => {
   ];
   assert.equal(callWorkUnits('browser_batch', validatePlatformCall('chrome', 'browser_batch', { steps })), 2);
 });
+
+for (const platform of ['chrome', 'firefox']) {
+  test(`${platform} counts an Enter after typing as a second unit of work`, () => {
+    const args = { tabId: 7, selector: 'input', text: 'note', enter: true };
+    const name = 'browser_type';
+    const count = (tool, input) => callWorkUnits(tool, validatePlatformCall(platform, tool, input));
+    assert.equal(count(name, { ...args, enter: false }), 1);
+    assert.equal(count(name, args), 2);
+    assert.equal(count('browser_batch', { steps: [{ name, arguments: args }] }), 2);
+  });
+}

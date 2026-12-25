@@ -43,7 +43,7 @@ test('hover dispatches a single native move after checking the target', async ()
 });
 
 for (const [gesture, button, buttons, clicks] of [
-  ['click', 'left', 1, [1]], ['double', 'left', 1, [1, 2]], ['right', 'right', 2, [1]],
+  ['click', 'left', 1, [1]], ['double', 'left', 1, [1, 2]], ['right', 'right', 2, [1]], ['middle', 'middle', 4, [1]],
 ]) {
   test(`${gesture} dispatches the matching Chrome button events`, async () => {
     const { events, driver } = fixture();
@@ -202,9 +202,10 @@ test('cancelling a held click releases the button before detaching', async () =>
     if (params?.type === 'mousePressed') setTimeout(() => cancel.abort(new Error('Stopped')), 10);
   });
   await assert.rejects(driver.pointer({
-    tabId: 7, gesture: 'click', holdMs: 60_000, signal: cancel.signal, check: async () => {}, start: async () => a,
+    tabId: 7, gesture: 'click', holdMs: 60_000, modifiers: ['shift'], signal: cancel.signal, check: async () => {}, start: async () => a,
   }), /^Error: Stopped$/);
   assert.deepEqual(mouseTypes(events), ['mouseMoved', 'mousePressed', 'mouseReleased']);
+  assert.equal(events.find(({ params }) => params?.type === 'mouseReleased').params.modifiers, 8);
   assert.deepEqual(events.at(-1), { detach: 7 });
 });
 
@@ -391,7 +392,7 @@ test('masking includes open shadow inputs and closed content outside its host bo
   const closedHost = new Element(40);
   const closedRoot = { mode: 'closed', childNodes: [new Element(100)] };
   const masked = runOnDocument({
-    operation: { kind: 'mask', origin }, location: { origin }, HTMLElement: Element,
+    operation: { kind: 'mask', origin }, location: { origin }, HTMLElement: Element, devicePixelRatio: 1,
     document: { body: { childNodes: [openHost, closedHost] }, createRange: () => ({}) },
     visualViewport: { offsetLeft: 0, offsetTop: 0, width: 200, height: 140, pageLeft: 0, pageTop: 0 },
     chrome: { dom: { openOrClosedShadowRoot: (element) => element === closedHost ? closedRoot : null } },
@@ -780,4 +781,12 @@ test('the driver exposes ref-free keys, typed text and wheel input', async () =>
     ['Input.dispatchKeyEvent', 'keyDown'], ['Input.dispatchKeyEvent', 'keyUp'],
     ['Input.dispatchMouseEvent', 'mouseMoved'], ['Input.dispatchMouseEvent', 'mouseWheel'],
   ]);
+});
+
+test('the Chrome interaction port opens, releases and retires a separate press', async () => {
+  const { driver, events } = fixture();
+  const signal = new AbortController().signal;
+  const hold = await driver.beginPointer({ tabId: 7, point: a, button: 'left', modifiers: [], check: async () => {}, signal, lifetime: signal });
+  await hold.release({ signal, position: { point: b }, check: async () => {} });
+  assert.deepEqual(mouseTypes(events), ['mousePressed', 'mouseReleased']);
 });

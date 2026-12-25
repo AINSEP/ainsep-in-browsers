@@ -423,3 +423,94 @@ test('a form inside a batch keeps its field receipts and stops later calls if in
   });
   assert.deepEqual(written, ['Rejected', 'Second']);
 });
+
+test('a batch retains each masked screenshot and forwards only the last preview', async () => {
+  const context = { artifacts: createArtifacts(), now: () => 100 };
+  const name = 'browser_screenshot';
+  const steps = [
+    { name, arguments: { tabId } },
+    { name, arguments: { tabId } },
+  ];
+  const beforeFile = context.artifacts.add(owner, {
+    name: 'shown.png',
+    mimeType: 'image/png',
+    source: 'generated',
+    chunks: [new Uint8Array([7])],
+  });
+  const first = { mimeType: 'image/png', data: 'Bw==' };
+  const second = { mimeType: 'image/webp', data: 'CQ==' };
+  const responses = [
+    { tabId, width: 2, height: 4, screenshotId: 'first', image: first, file: { fileId: beforeFile.id } },
+    { tabId, width: 3, height: 4, screenshotId: 'second', regionsMasked: 1, image: second },
+  ];
+  const checkpoint = test.mock.fn();
+  const result = await batch(context, owner, { steps, run: async () => responses.shift(), checkpoint });
+  assert.deepEqual(result.image, second);
+  assert.equal(result.entries[0].result.artifactId, beforeFile.id);
+  assert.equal(result.entries[1].result.screenshotId, 'second');
+  assert.equal(result.entries[1].result.regionsMasked, 1);
+  assert.equal(context.artifacts.get(owner, result.entries[1].result.artifactId).mimeType, 'image/webp');
+  assert.equal(context.artifacts.list(owner).length, 2);
+  assert.equal(checkpoint.mock.calls.length, 2);
+  assert.equal(checkpoint.mock.calls[1].arguments[1].result.image, undefined);
+});
+
+test('a batch leaves a very large last image available through its artifact', async () => {
+  const name = 'browser_screenshot';
+  const image = { mimeType: 'image/png', data: 'A'.repeat(280_000) };
+  const result = await runBatch(
+    async () => ({ tabId, image, width: 10, height: 10 }),
+    [{ name, arguments: { tabId } }],
+  );
+  assert.equal(result.image, undefined);
+  assert.ok(result.entries[0].result.artifactId);
+});
+
+test('batch dispatch retains screenshot steps at their requested scale and honors explicit file output', async (t) => {
+  const modes = [];
+  const screenshot = async ({ settings }) => {
+    modes.push(settings);
+    const retained = { bytes: Uint8Array.of(5), width: 2, height: 2 };
+    return { regionsMasked: 0, mimeType: 'image/png', data: 'BQ==', width: 2, height: 2, retained };
+  };
+  const saveGenerated = t.mock.fn(async () => ({ complete: true, fileId: 'saved' }));
+  const { controller } = await controllerFixture(
+    t,
+    { capture: { screenshot }, files: { saveGenerated } },
+    { reviewActions: false },
+  );
+  const step = (output) => ({
+    name: 'browser_screenshot',
+    arguments: { tabId, format: 'png', scale: 'css', ...(output && { output }) },
+  });
+  const args = { steps: [step(), step('file')] };
+  const receipt = await controller.call(owner, 'browser_batch', { args });
+  assert.equal(receipt.complete, true);
+  assert.equal(receipt.entries[1].result.artifactId, 'saved');
+  assert.equal(saveGenerated.mock.callCount(), 1);
+  assert.ok(modes.every(({ retain, scale }) => retain === true && scale === 'css'));
+});
+
+test('a stopped batch cancels its own press and leaves a prior standalone hold alone', async (t) => {
+  const close = t.mock.fn(async () => {});
+  const beginPointer = async () => ({ receipt: { dispatched: true }, close });
+  const pointer = t.mock.fn();
+  const { controller, call } = await controllerFixture(
+    t,
+    { nativeInput: { beginPointer, pointer } },
+    { reviewActions: false },
+  );
+  const step = (action) => ({
+    name: 'browser_mouse',
+    arguments: { tabId, action, ...(action !== 'release' && { point: { x: 1, y: 2 } }) },
+  });
+  const batch = (steps) => controller.call(owner, 'browser_batch', { args: { steps } });
+  const stopped = await batch([step('press'), step('click'), step('release')]);
+  assert.equal(stopped.complete, false);
+  assert.match(stopped.error, /browser_mouse action release/u);
+  assert.equal(close.mock.callCount(), 1);
+  const standalone = await call('browser_mouse', { action: 'press', point: { x: 1, y: 2 } });
+  assert.equal(standalone.held, true);
+  assert.equal((await batch([step('click'), step('release')])).complete, false);
+  assert.equal(close.mock.callCount(), 1);
+});

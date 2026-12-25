@@ -6,6 +6,10 @@ import { validateProfileAlias } from './targets.js';
 import { minNativeDragDistance } from './limits.js';
 import { keys } from './tool-schemas.js';
 
+function checkGeneratedOutput({ output, saveAs }) {
+  if (saveAs && output !== 'file') throw new Error('Use saveAs only with file output.');
+}
+
 const checkSelection = ({ profile }) => validateProfileAlias(profile);
 
 function validateTabWait({ until, query, ref, frameId, url, value }) {
@@ -29,6 +33,12 @@ function validateCommitWait({ query, ref, frameId, value }) {
 function validateDownloadWait({ downloadId, query, ref, frameId, url, value }) {
   if (downloadId === undefined || query || ref || frameId !== undefined || url || value !== undefined) {
     throw new Error('Download waits require only the downloadId from browser_download or a click receipt.');
+  }
+}
+
+function validateDownloadStart({ watchId, downloadId, query, ref, selector, frameId, url, value }) {
+  if (!watchId || [downloadId, query, ref, selector, frameId, url, value].some((part) => part !== undefined)) {
+    throw new Error('Use only a watchId from a click receipt for download_started.');
   }
 }
 
@@ -184,6 +194,12 @@ function checkDatabase({ database, store, index, idbKey, json }) {
   if (json !== undefined) JSON.parse(json);
 }
 
+function checkMousePoint({ action, point, button, modifiers }) {
+  if (action !== 'release' && !point) throw new Error('Provide a viewport point.');
+  if (action !== 'press' && button !== undefined) throw new Error('Choose a button only for press.');
+  if (action === 'scroll' && modifiers !== undefined) throw new Error('Scroll does not accept modifiers.');
+}
+
 const shortcutActions = {
   list: { optional: ['kind', 'offset'] },
   create_check: { required: ['tabId', 'name', 'phrase'], optional: ['minutes'] },
@@ -243,6 +259,17 @@ export const toolChecks = {
     requireClickToHold(input, input.gesture);
   },
   browser_type: requireElementTarget,
+  browser_evaluate: checkGeneratedOutput,
+  browser_webmcp(input) {
+    checkActionFields(input, {
+      list: { required: ['tabId'], optional: ['frameId', 'offset'] },
+      call: { required: ['tabId', 'toolId'], optional: ['arguments'] },
+    });
+  },
+  browser_element({ pseudo, styles, color, highlight }) {
+    if (pseudo && !styles) throw new Error('Choose styles when requesting a pseudo-element.');
+    if (color && highlight !== 'show') throw new Error('Use color only when showing a highlight.');
+  },
   browser_hover: requireElementTarget,
   browser_find(input) {
     const modes = [input.query, input.pattern, input.selector].filter((value) => value !== undefined);
@@ -258,6 +285,8 @@ export const toolChecks = {
     }
   },
   browser_wait(input) {
+    if (input.until === 'download_started') return validateDownloadStart(input);
+    if (Object.hasOwn(input, 'watchId')) throw new Error('Provide watchId only for download_started.');
     if (Object.hasOwn(input, 'downloadId') && input.until !== 'download_complete') {
       throw new Error('Provide downloadId only for download_complete.');
     }
@@ -279,6 +308,8 @@ export const toolChecks = {
       throw new Error('Prompt text requires the accept action.');
   },
   browser_screenshot(input) {
+    checkGeneratedOutput(input);
+    if (input.format === 'png' && input.quality !== undefined) throw new Error('PNG does not use a quality setting.');
     const targets = [input.ref, input.selector, input.region].filter(Boolean);
     if (input.fullPage && targets.length) throw new Error('Full-page capture cannot use a ref or region.');
     if (targets.length > 1)
@@ -311,11 +342,18 @@ export const toolChecks = {
     }
   },
   browser_artifact(input) {
+    if (input.action === 'compare') {
+      checkActionFields(input, {
+        compare: { required: ['baselineId', 'actualId'], optional: ['threshold', 'ignore', 'diffImage', 'saveAs'] },
+      });
+      return;
+    }
     if (input.action === 'list') {
       if (Object.keys(input).length !== 1) throw new Error('List artifacts without an ID, format, offset or maxChars.');
-    } else if (!input.fileId) {
-      throw new Error('Read an artifact by its file ID.');
+      return;
     }
+    if (!input.fileId) throw new Error('Read an artifact by its file ID.');
+    checkActionFields(input, { read: { required: ['fileId'], optional: ['format', 'offset', 'maxChars'] } });
   },
   browser_clipboard(input) {
     if (input.action === 'read') {
@@ -336,6 +374,7 @@ export const toolChecks = {
     if (input.keys) parseKeyboardKeys(input.keys);
   },
   browser_mouse(input) {
+    checkMousePoint(input);
     requireClickToHold(input, input.action);
     if ((input.action === 'drag') !== Boolean(input.end)) throw new Error('Provide an end point only for a drag.');
     const scroll = input.action === 'scroll';

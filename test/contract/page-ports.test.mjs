@@ -13,6 +13,8 @@ test('both adapters execute the page text probe in the target document and forwa
   globals(t, {
     document: window.document,
     location: window.location,
+    HTMLElement: window.HTMLElement,
+    Element: window.Element,
     getComputedStyle: window.getComputedStyle.bind(window),
   });
   const main = window.document.querySelector('main');
@@ -55,5 +57,32 @@ test('both adapters execute the page text probe in the target document and forwa
       ],
       name,
     );
+  }
+});
+
+test('both WebExtension ports deliver ref evaluation and signed-in fetch to an exact child document', async (t) => {
+  for (const createPorts of [createChromePorts, createFirefoxPorts]) {
+    const name = createPorts === createChromePorts ? 'chrome' : 'firefox';
+    const { api } = fakeApi(name);
+    const execute = t.mock.fn(async ({ args }) => {
+      const { phase, action } = args.at(-1);
+      if (phase && phase !== 'run') return [{ result: { ready: true } }];
+      return [{ result: action === 'fetch' ? { text: 'report' } : { type: 'string', value: '"exact-child"' } }];
+    });
+    api.scripting = { executeScript: execute };
+    const { browser } = createPorts(api);
+    const scope = { tabId: 7, documentId: 'exact-child', signal: new AbortController().signal, check: async () => {} };
+    const fetch = await browser.pageOperation(scope, { action: 'fetch', id: 'one' });
+    assert.equal(fetch.text, 'report');
+    const deliver = t.mock.fn(async () => {});
+    const evaluated = await browser.evaluateElement({
+      ...scope,
+      expression: 'element => element.id',
+      eventName: 'fixture-child',
+      deliver,
+    });
+    assert.equal(deliver.mock.callCount(), 1);
+    assert.equal(evaluated.value, '"exact-child"');
+    assert.ok(execute.mock.calls.every(({ arguments: [call] }) => call.target.documentIds[0] === 'exact-child'));
   }
 });

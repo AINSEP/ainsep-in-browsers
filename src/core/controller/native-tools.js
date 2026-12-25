@@ -1,10 +1,13 @@
 import { staleRefError } from '../../protocol/errors.js';
+import { activatesControl } from './click-navigation.js';
 import { clickOutcome, watchActivation } from './click-downloads.js';
 import { safeUrl, webUrl } from '../urls.js';
-import { withAgentGlowHidden } from './agent-glow.js';
+import { withPageOverlaysHidden } from './agent-glow.js';
 import { ask } from './approvals.js';
 import { artifactSink } from './generated-files.js';
 import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
+import { screenshotChanges } from './screenshot-changes.js';
+import { captureSettings, retainScreenshot, screenshotRepresentation } from './screenshot-files.js';
 import { clearPicture, getShared, record } from './sessions.js';
 
 const screenshotLifetimeMs = 120_000;
@@ -37,19 +40,17 @@ export async function pressNative(context, owner, { input: { tabId, ref, key, sh
   await check();
   signal?.throwIfAborted();
   assertNoObservedDialog(dialogs, tabId);
-  const opening = dialogs?.opening(tabId);
   const { role, destination } = target;
   const control = { tabId, action: 'press', key, origin, role, destination };
   const activation = watchActivation(context, control, cancelSignal);
   const probe = (kind) => browser.runInPage(tabId, documentId, { ...request, kind, signature: target.signature });
   try {
-    const result = await nativeInput.keyboard({
+    const result = await dispatchNativeKeys(context, {
       tabId,
       signal,
       check,
       key,
       shift,
-      opening,
       prepare: () => probe('key-focus'),
       verify: () => probe('key-verify'),
     });
@@ -57,15 +58,21 @@ export async function pressNative(context, owner, { input: { tabId, ref, key, sh
     return { tabId, action: 'press', ...(await clickOutcome(result, activation)) };
   } finally {
     activation.stop();
+  }
+}
+
+export async function dispatchNativeKeys({ dialogs, nativeInput }, options) {
+  const opening = dialogs?.opening(options.tabId);
+  try {
+    return await nativeInput.keyboard({ ...options, opening });
+  } finally {
     opening?.close();
   }
 }
 
-export async function screenshot(
-  context,
-  owner,
-  { input: { tabId, imageBytes, region, ref, fullPage, selectorFrame }, signal },
-) {
+export async function screenshot(context, owner, { input, signal }) {
+  const { tabId, imageBytes, region, ref, fullPage, selectorFrame } = input;
+  const settings = captureSettings(input);
   const { tabs, nativeInput, now, newId } = context;
   const scope = await documentScope(context, owner, tabId);
   const { origin, documentId, check } = scope;
@@ -80,6 +87,7 @@ export async function screenshot(
     documentId,
     signal,
     imageBytes,
+    settings,
     region: target.region,
     elementRef: target.elementRef,
     pictureId,
@@ -87,6 +95,24 @@ export async function screenshot(
   });
   await target.check?.();
   const expiresAt = now() + screenshotLifetimeMs;
+  const preview = await approveScreenshot(context, owner, { scope, image, fullPage, region, signal });
+  const comparison = await screenshotChanges(context, state, { image, input, scope, owner });
+  const file = await retainScreenshot(context, owner, { image, scope: { ...scope, signal }, input });
+  await check();
+  signal?.throwIfAborted();
+  if (comparison.baseline) state.captureBaseline = comparison.baseline;
+  const screenshotId = approvedScreenshotId(image, { pictureId, expiresAt }, now);
+  if (screenshotId)
+    rememberPicture(context, state, {
+      image,
+      details: { id: screenshotId, documentId, expiresAt, preview, imageBytes, region, elementRef: ref, settings },
+    });
+  record(context, 'activityScreenshot', { origin });
+  return screenshotReceipt(tabId, image, { fullPage, screenshotId, file, comparison });
+}
+
+async function approveScreenshot(context, owner, { scope, image, fullPage, region, signal }) {
+  const { tabId, origin, check } = scope;
   await check();
   const preview = `data:${image.mimeType};base64,${image.data}`;
   const description = describeScreenshot(image, fullPage, region);
@@ -94,14 +120,7 @@ export async function screenshot(
   if (!approved || signal?.aborted) throw new Error('Screenshot sharing was declined or cancelled.');
   await check();
   signal?.throwIfAborted();
-  const screenshotId = approvedScreenshotId(image, { pictureId, expiresAt }, now);
-  if (screenshotId)
-    rememberPicture(context, state, {
-      image,
-      details: { id: screenshotId, documentId, expiresAt, preview, imageBytes, region, elementRef: ref },
-    });
-  record(context, 'activityScreenshot', { origin });
-  return screenshotReceipt(tabId, image, { fullPage, screenshotId });
+  return preview;
 }
 
 async function screenshotTarget(context, owner, { scope, ref, region, selectorFrame }) {
@@ -146,7 +165,7 @@ async function embeddedRegion(context, frame, { x, y, width, height }) {
 }
 
 function captureWithoutGlow(context, target) {
-  return withAgentGlowHidden(context, target.tabId, () => context.capture.screenshot(target));
+  return withPageOverlaysHidden(context, target.tabId, () => context.capture.screenshot(target));
 }
 
 function assertScreenshotReference(state, ref, documentId) {
@@ -159,18 +178,18 @@ function approvedScreenshotId(image, { pictureId, expiresAt }, now) {
   return image.pointerReady && pictureId && now() < expiresAt ? pictureId : undefined;
 }
 
-function screenshotReceipt(tabId, image, { fullPage, screenshotId }) {
+function screenshotReceipt(tabId, image, { fullPage, screenshotId, file, comparison }) {
   return {
     tabId,
     regionsMasked: image.regionsMasked,
-    width: image.width,
-    height: image.height,
+    ...screenshotRepresentation(image, file, comparison.image),
     viewport: image.viewport,
     region: image.region,
     ...(fullPage && { fullPage: true, documentSize: image.documentSize }),
     ...(image.target && { target: image.target, untrustedPageContent: true }),
     ...(screenshotId && { screenshotId }),
-    image: { mimeType: image.mimeType, data: image.data },
+    ...(comparison.changes && { changes: comparison.changes }),
+    image: { mimeType: image.mimeType, data: comparison.image?.data ?? image.data },
   };
 }
 
@@ -204,7 +223,11 @@ export function pointerDialogOpening(dialogs, tabId) {
   };
 }
 
-export async function pointAtPicture(context, owner, { input: { tabId, screenshotId, gesture, point, end }, signal }) {
+export async function pointAtPicture(
+  context,
+  owner,
+  { input: { tabId, screenshotId, gesture, point, end, modifiers }, signal },
+) {
   const { nativeInput, tabs, now, browser, dialogs } = context;
   if (!nativeInput?.pointer) throw new Error('Screenshot pointer actions are unavailable in this browser.');
   const scope = await documentScope(context, owner, tabId);
@@ -219,17 +242,17 @@ export async function pointAtPicture(context, owner, { input: { tabId, screensho
     await scope.check();
     if (state.picture !== picture || now() >= picture.expiresAt) throw new Error(stalePictureMessage);
   }
-  const hit = pictureHit(browser, scope, screenshotId);
+  const control = { tabId, action: gesture, origin: scope.origin };
+  const activation = watchPointerActivation(context, control, { modifiers, signal: cancelSignal });
   try {
-    const receipt = await nativeInput.pointer({
+    const receipt = await pointerReceipt(nativeInput, activation, {
       tabId,
       signal,
       cancelSignal,
       check,
-      start: () => hit(point, end, 'start'),
-      end: end && (() => hit(end, point, 'end')),
-      gesture: ['click', 'double', 'right'].includes(gesture) ? gesture : undefined,
-      checkMotion: end && (() => hit(point, end, 'start')),
+      ...pictureTargets(browser, scope, { screenshotId, point, end }),
+      gesture: activatesControl(control) || gesture === 'right' ? gesture : undefined,
+      ...(modifiers && { modifiers }),
       dialogOpening: pointerDialogOpening(dialogs, tabId),
       approve: approvePicturePointer.bind(null, context, {
         owner,
@@ -247,6 +270,12 @@ export async function pointAtPicture(context, owner, { input: { tabId, screensho
   } finally {
     if (state.picture === picture) clearPicture(context, state);
   }
+}
+
+function pictureTargets(browser, scope, { screenshotId, point, end }) {
+  const hit = pictureHit(browser, scope, screenshotId);
+  const start = () => hit(point, end, 'start');
+  return { start, end: end && (() => hit(end, point, 'end')), checkMotion: end && start };
 }
 
 function assertPictureCurrent(picture, { screenshotId, documentId }, now) {
@@ -280,6 +309,7 @@ async function approvePicturePointer(
     click: 'Click',
     double: 'Double-click',
     right: 'Right-click',
+    middle: 'Middle-click',
     hover: 'Hover over',
     drag: 'Drag',
   }[gesture];
@@ -317,6 +347,7 @@ async function checkPictureImage(context, { scope, picture, bounds, check, signa
       documentId: scope.documentId,
       signal,
       imageBytes: picture.imageBytes,
+      ...(picture.settings && { settings: { ...picture.settings, compare: false, retain: false } }),
       region: picture.region,
       elementRef: picture.elementRef,
       session,
@@ -337,12 +368,18 @@ function describePointer({ action, start, end, holdMs }) {
     return `Drag “${start.label}” onto “${end.label}”${destinationSite}`;
   }
   if (holdMs) return `Press and hold “${start.label}” for ${holdMs} ms`;
-  const verb = { click: 'Click', double: 'Double-click', right: 'Right-click', hover: 'Hover over' }[action];
+  const verb = {
+    click: 'Click',
+    double: 'Double-click',
+    right: 'Right-click',
+    middle: 'Middle-click',
+    hover: 'Hover over',
+  }[action];
   return `${verb} “${start.label}”`;
 }
 
 export async function movePointer(context, owner, { name, input, signal }) {
-  const { tabId, ref, targetRef, holdMs, gesture = holdMs && 'click' } = input;
+  const { tabId, ref, targetRef, holdMs, modifiers, gesture = (holdMs || modifiers) && 'click' } = input;
   const { nativeInput, dialogs } = context;
   const scope = await documentScope(context, owner, tabId);
   const cancelSignal = cancellation(signal);
@@ -364,7 +401,9 @@ export async function movePointer(context, owner, { name, input, signal }) {
     check: scope.check,
     start: start.point,
     end: end?.point,
+    targetRef: ref,
     gesture,
+    ...(modifiers && { modifiers }),
     holdMs,
     dialogOpening: pointerDialogOpening(dialogs, tabId),
   });
@@ -372,11 +411,17 @@ export async function movePointer(context, owner, { name, input, signal }) {
   return { tabId, ...receipt };
 }
 
-async function pointerReceipt(nativeInput, activation, request) {
+export function watchPointerActivation(context, control, { modifiers, signal }) {
+  // The modified gestures can open background tabs even if the page's own URL is unchanged.
+  if (control.action === 'middle' || modifiers?.length) return watchActivation(context, control, signal);
+}
+
+export async function pointerReceipt(nativeInput, activation, request) {
   try {
-    return await clickOutcome(await nativeInput.pointer(request), activation);
+    const result = await nativeInput.pointer(request);
+    return activation ? await clickOutcome(result, activation) : result;
   } finally {
-    activation.stop();
+    activation?.stop();
   }
 }
 
@@ -474,7 +519,7 @@ export async function exportPage(
   const artifact = artifactSink(context, owner, { tabId });
   const receipt = download
     ? await downloadForTab(context, scope, { signal, url: file.href, startOnly, artifact })
-    : await withAgentGlowHidden(context, tabId, () => files.exportPdf({ ...scope, signal, artifact }));
+    : await withPageOverlaysHidden(context, tabId, () => files.exportPdf({ ...scope, signal, artifact }));
   record(context, download ? 'activityFileSave' : 'activityPdfSave', { origin: scope.origin });
   return { tabId, ...receipt };
 }

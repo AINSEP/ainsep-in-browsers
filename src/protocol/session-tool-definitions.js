@@ -12,6 +12,7 @@ import {
   pageTextOffset,
   shortcutRecipe,
   workflowPeriods,
+  screenshotRegion,
   batchNames,
 } from './tool-schemas.js';
 
@@ -64,11 +65,17 @@ export const sessionTools = {
   browser_artifact: {
     name: 'browser_artifact',
     description:
-      'List or read files saved by this session, including generated results, completed downloads, extraction results and selected attachments. Pass an artifact ID to browser_upload in fileIds to reuse the file. Read returns bounded text or images. Table-like JSON supports CSV or Markdown. For long text or paged base64 images, continue from nextOffset.',
+      'List or read files saved by this session, including generated results, completed downloads, extraction results and selected attachments. Pass an artifact ID to browser_upload in fileIds to reuse the file. Read returns bounded text or images. Table-like JSON supports CSV or Markdown. For long text or paged base64 images, continue from nextOffset. Compare two retained masked screenshots to report changed pixels and a PNG diff.',
     inputSchema: body(
       {
-        action: choice('list', 'read'),
+        action: choice('list', 'read', 'compare'),
         fileId: id,
+        baselineId: id,
+        actualId: id,
+        threshold: { type: 'integer', minimum: 0, maximum: 255 }, // Canvas channels have one unsigned byte.
+        ignore: { type: 'array', items: screenshotRegion },
+        diffImage: { type: 'boolean' },
+        saveAs: { type: 'string', minLength: 1 },
         format: choice('text', 'csv', 'markdown'),
         offset: pageTextOffset,
         maxChars: pageTextChars,
@@ -153,7 +160,7 @@ export const sessionTools = {
   browser_batch: {
     name: 'browser_batch',
     description:
-      'Run supported calls in order, with a receipt for each attempted step. If a step result is too large to include, its summary contains a file receipt in result.file. Read it with browser_artifact using its fileId. Set continueOnError to continue after a failed step.',
+      'Run supported calls in order, with a receipt for each attempted step. Mouse input, form tools, text and accessibility reads, and screenshots can be included. Each screenshot has a retrievable image artifact and the last preview is shown when it fits. If a step result is too large to include, its summary contains a file receipt in result.file. Read it with browser_artifact using its fileId. Set continueOnError to continue after a failed step.',
     inputSchema: body(
       {
         continueOnError: { type: 'boolean' },

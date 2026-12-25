@@ -185,3 +185,9 @@ export async function insertText(api, { text, verify, ...options }) {
     };
   });
 }
+
+const pointerKeyNames = { shift: 'Shift', ctrl: 'Control', meta: 'Meta', alt: 'Alt' };
+
+export function pointerModifierMask(modifiers = []) {
+  return modifiers.reduce((mask, name) => mask | modifierKeys.get(pointerKeyNames[name]).bit, 0);
+}

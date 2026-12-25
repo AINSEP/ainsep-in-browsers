@@ -55,15 +55,19 @@ export async function withAgentGlowActivity(context, { tabId, owner }, run) {
   }
 }
 
-export async function withAgentGlowHidden(context, tabId, capture) {
+async function syncPageOverlays(context, tabId, state) {
+  await Promise.all([syncAgentGlow(context, tabId), state.highlight?.suspend(Boolean(state.hiddenGlow))]);
+}
+
+export async function withPageOverlaysHidden(context, tabId, capture) {
   const state = context.tabs.get(tabId);
-  if (!state?.agent) return capture();
+  if (!state) return capture();
   state.hiddenGlow++;
   try {
-    await syncAgentGlow(context, tabId);
+    await syncPageOverlays(context, tabId, state);
     return await capture();
   } finally {
     state.hiddenGlow--;
-    void syncAgentGlow(context, tabId);
+    await syncPageOverlays(context, tabId, state);
   }
 }

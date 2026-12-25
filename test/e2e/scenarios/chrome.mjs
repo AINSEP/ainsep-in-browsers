@@ -11,7 +11,7 @@ import { waitForSpawn } from './runtime.mjs';
 
 const target = 'chrome-for-testing';
 
-function chromeArgs({ profile, extension, dpr }) {
+function chromeArgs({ profile, extension, dpr, scenario }) {
   return [
     '--headless=new',
     '--disable-gpu',
@@ -25,6 +25,8 @@ function chromeArgs({ profile, extension, dpr }) {
     '--disable-background-timer-throttling',
     '--disable-component-update',
     '--disable-sync',
+    // Only the native-capable scenario opts into Chrome’s experimental WebMCP consumer API.
+    ...(scenario.webMcp ? ['--enable-blink-features=WebMCP,WebMCPShared,WebMCPv2'] : []),
     '--no-proxy-server',
     '--window-size=1280,800',
     `--force-device-scale-factor=${dpr}`,
@@ -129,14 +131,18 @@ async function openTargets(send, { manifest, extensionId, session }) {
   };
 }
 
-async function enableUnpackedReload(profile) {
-  // A command-line extension is treated as an unpacked install on reload, which requires Developer mode.
+async function writePreferences({ profile, scratch, scenario }) {
   const defaultProfile = join(profile, 'Default');
   await mkdir(defaultProfile);
-  await writeFile(
-    join(defaultProfile, 'Preferences'),
-    JSON.stringify({ extensions: { ui: { developer_mode: true } } }),
-  );
+  const preferences = {
+    // A CDP download override bypasses extensions' filename suggestions. Use the disposable profile's directory.
+    download: { default_directory: scratch, prompt_for_download: false },
+    // Local fixtures exercise consecutive synthetic downloads without an interactive Chrome permission bubble.
+    profile: { default_content_setting_values: { automatic_downloads: 1 } },
+    // A command-line extension is treated as an unpacked install on reload, which requires Developer mode.
+    ...(scenario.reloadExtension && { extensions: { ui: { developer_mode: true } } }),
+  };
+  await writeFile(join(defaultProfile, 'Preferences'), JSON.stringify(preferences));
 }
 
 async function registerHost(session, { extensionId, profileAlias }) {
@@ -157,13 +163,12 @@ async function registerHost(session, { extensionId, profileAlias }) {
 
 export async function startChrome(session, manifest) {
   const executable = await selectTestChromium();
-  const { extension, profile, scratch, profileAlias, scenario } = session;
+  const { extension, profileAlias, scenario } = session;
   const extensionId = unpackedId(manifest, extension);
   const entry = await registerHost(session, { extensionId, profileAlias });
   if (scenario.reconnectProfile) await registerHost(session, { extensionId, profileAlias: scenario.reconnectProfile });
-  if (session.scenario.reloadExtension) await enableUnpackedReload(profile);
+  await writePreferences(session);
   const send = await startProtocol(executable, session);
   const views = await openTargets(send, { manifest, extensionId, session });
-  await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: scratch });
   return { ...views, entry, target, profile: session.profileAlias };
 }

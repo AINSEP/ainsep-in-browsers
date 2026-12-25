@@ -2,9 +2,12 @@ import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/er
 import { withBrowserDeadline, withReadDeadline } from '../browser-deadline.js';
 import { summarizeVitals } from '../performance-summary.js';
 import { matchesUrl, safeUrl, webUrl } from '../urls.js';
+import { presentGenerated } from './generated-files.js';
+import { changeHighlight } from './highlight.js';
 import { collectRecords, replyPart } from './collect.js';
+import { waitForStartedDownload } from './download-watches.js';
 import { assertPageLoaded } from './load-failures.js';
-import { childTarget, documentScope, frameScope, observationTargets } from './scopes.js';
+import { childTarget, documentScope, frameScope, observationTargets, referenceScope } from './scopes.js';
 import { getShared, requireSharedTab } from './sessions.js';
 import { probePageText, textIsAbsent, unreadReceipt } from './text-probe.js';
 
@@ -39,6 +42,7 @@ export async function snapshot(context, owner, { input: { tabId, includeText = f
   reads.push(...(await Promise.all(children.map((frame) => readSnapshotChild(context, frame, outline)))));
   assertSnapshotCurrent(tabs, tabId, identity);
   const frames = packSnapshot(reads, [main, ...children], { includeText, refs });
+  if (state.highlight && !refs.has(state.highlight.ref)) await state.developer.features.disposer('highlight')?.();
   return { tabId, untrustedPageContent: true, frames, skippedFrames: candidates.length - frames.length };
 }
 
@@ -193,16 +197,27 @@ async function findInFrames(browser, main, operation) {
   return { targets, matches, omitted };
 }
 
-export async function readElement(context, owner, { input: { tabId, ref } }) {
-  const { browser } = context;
-  const main = await documentScope(context, owner, tabId);
-  const entry = main.references().get(ref);
-  if (!entry) throw staleRefError();
-  const scope =
-    entry.frameId === 0 ? main : await frameScope(context, owner, { tabId, target: entry, preparedScope: main });
-  const element = await browser.runInPage(tabId, entry.documentId, { kind: 'read-ref', origin: scope.origin, ref });
+export async function readElement(context, owner, { input, signal }) {
+  const { tabId, ref, styles, pseudo, highlight } = input;
+  const target = await referenceScope(context, owner, input);
+  const { scope } = target;
+  const read = await context.browser.runInPage(tabId, target.entry.documentId, {
+    kind: 'read-ref',
+    origin: scope.origin,
+    ref,
+    ...(styles && { styles, pseudo }),
+  });
   await scope.check();
-  return { tabId, element, untrustedPageContent: true };
+  const changed = highlight ? await changeHighlight(context, target, { input, signal }) : undefined;
+  const { element, ...details } = styles ? read : { element: read };
+  const summary = { tabId, element, ...changed, untrustedPageContent: true };
+  if (!styles) return summary;
+  return presentGenerated(context, owner, {
+    result: { ...summary, ...details },
+    summary,
+    filename: `computed-styles-${context.now()}`,
+    maxBytes: 64 * 1024, // The companion writes the result as text and structured MCP content.
+  });
 }
 
 export async function extract(context, owner, { input, signal }) {
@@ -295,6 +310,7 @@ export async function waitForPage(context, owner, { input, signal }) {
   const { now } = context;
   const { tabId, until = 'present', timeoutMs = defaultWaitMs } = input;
   const deadline = now() + timeoutMs;
+  if (until === 'download_started') return waitForStartedDownload(context, owner, { input, signal, deadline });
   const timeout = new Error('The page wait timed out.');
   const read = (run) => withReadDeadline(context, { deadline, signal, timeout }, run);
   let limited = false;

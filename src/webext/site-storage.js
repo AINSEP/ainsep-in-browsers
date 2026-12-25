@@ -1,6 +1,6 @@
 import { injectDocument } from './browser.js';
 import { indexedDbInventory, indexedDbRead, indexedDbWrite, webStorageOperation } from '../core/page/site-storage.js';
-import { redactText, redactValue } from '../core/network-details.js';
+import { redactText, redactField } from '../core/network-details.js';
 
 // Common session and sign-in cookie prefixes in addition to the shared credential-name projection.
 const loginName = /session|sign[-_]?in|login|auth|jwt|(?:^|[-_])sid(?:$|[-_])/i;
@@ -57,7 +57,7 @@ function cookieIdentity({ name, domain, path, hostOnly, storeId, partitionKey, f
 function cookieEntry(cookie, cookieId) {
   const { name, domain, path, httpOnly, secure, sameSite, expirationDate, hostOnly, partitionKey, firstPartyDomain } =
     cookie;
-  const value = httpOnly || loginName.test(name) ? hidden : redactText(redactValue(name, cookie.value));
+  const value = httpOnly || loginName.test(name) ? hidden : redactText(redactField(name, cookie.value));
   return {
     cookieId,
     name,

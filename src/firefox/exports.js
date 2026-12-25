@@ -41,7 +41,7 @@ export function createFirefoxExports(
   { getFrames = (tabId) => api.webNavigation.getAllFrames({ tabId }), ...options } = {},
 ) {
   const verify = (scope) => verifyDocument(getFrames, scope);
-  const { save, download, readDownload, watchStartedDownload } = createFileExports(
+  const { save, ...files } = createFileExports(
     {
       downloads: createDownloadPort(api.downloads),
       verify,
@@ -54,9 +54,7 @@ export function createFirefoxExports(
   );
   return {
     saveGenerated: save,
-    download,
-    readDownload,
-    watchStartedDownload,
+    ...files,
     exportPdf: (scope) => exportPdf(api, scope, verify),
   };
 }

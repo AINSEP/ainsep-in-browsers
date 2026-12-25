@@ -1,30 +1,33 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
-import { readPageText } from '../../../../src/core/page/page-text.js';
+import { operateOnDocument } from '../../../../src/core/page/page.js';
 import { globals } from '../../../fixtures/panel-dom.mjs';
 
 const origin = 'https://fixture.test';
 
-// jsdom has no layout. Elements are visible unless marked hidden, and innerText reads text content.
+// jsdom has no layout, so give displayed elements a box and supply default computed visibility.
 function textPage(t, markup) {
   const { window } = new JSDOM(markup, { url: `${origin}/article`, pretendToBeVisual: true });
   const { document } = window;
   window.Element.prototype.getClientRects = function () {
     return this.closest('[hidden]') ? [] : [{ width: 10, height: this.id === 'flat' ? 0 : 10 }];
   };
-  Object.defineProperty(window.HTMLElement.prototype, 'innerText', {
-    configurable: true,
-    get() {
-      return this.textContent;
+  globals(t, {
+    document,
+    window,
+    HTMLElement: window.HTMLElement,
+    location: window.location,
+    getComputedStyle(el) {
+      const style = window.getComputedStyle(el);
+      return { display: style.display || 'inline', opacity: style.opacity, visibility: style.visibility || 'visible' };
     },
   });
-  globals(t, { document, getComputedStyle: window.getComputedStyle.bind(window), location: window.location });
   t.after(() => window.close());
-  return { document, read: (options) => readPageText({ origin, ...options }) };
+  return { document, read: (options) => operateOnDocument({ kind: 'read-text', origin, ...options }) };
 }
 
-test('page text prefers the first visible main landmark and normalizes blank lines', (t) => {
+test('page text prefers the first visible main landmark and collapses source whitespace', (t) => {
   const { read } = textPage(
     t,
     `<title>Fixture story</title>
@@ -35,9 +38,9 @@ test('page text prefers the first visible main landmark and normalizes blank lin
   assert.deepEqual(read(), {
     title: 'Fixture story',
     source: 'main',
-    text: 'Lead\n\n\tBody line',
+    text: 'Lead Body line',
     offset: 0,
-    totalChars: 16,
+    totalChars: 14,
     truncated: false,
   });
 });
@@ -53,14 +56,13 @@ test('page text falls back to the longest visible article and then the body', (t
   for (const article of document.querySelectorAll('article')) article.hidden = true;
   const body = read();
   assert.equal(body.source, 'body');
-  assert.equal(body.text, 'ShortA hidden article that is longest\n    The longer articleTied article text!Footer');
+  assert.equal(body.text, 'Footer');
 });
 
 test('page text reads the document root without a body and tolerates a root without innerText', (t) => {
   const { document, read } = textPage(t, '<title>Root</title><p>Paragraph</p>');
   document.body.remove();
-  assert.equal(read().text, 'Root', 'the head remains after the body is removed');
-  Object.defineProperty(document.documentElement, 'innerText', { value: undefined });
+  assert.equal(read().text, '', 'the remaining head is not readable page content');
   assert.deepEqual(read(), { title: 'Root', source: 'body', text: '', offset: 0, totalChars: 0, truncated: false });
 });
 
@@ -76,7 +78,9 @@ test('page text pages by offset without splitting a surrogate pair and refuses a
   const last = read({ offset: 1999, maxChars: 1000 });
   assert.deepEqual([last.text, last.truncated, Object.hasOwn(last, 'nextOffset')], ['b'.repeat(502), false, false]);
   assert.equal(read({ offset: 5000 }).text, '', 'an offset past the end returns no text');
-  assert.deepEqual(readPageText({ origin: 'https://other.test' }), { error: 'The page changed to a different site.' });
+  assert.deepEqual(operateOnDocument({ kind: 'read-text', origin: 'https://other.test' }), {
+    error: 'The page changed to a different site.',
+  });
 });
 
 test('page text ignores empty, collapsed, hidden and inert main landmarks', (t) => {

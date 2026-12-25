@@ -142,6 +142,10 @@ export const batchNames = [
   'browser_fill_form',
   'browser_form_fill',
   'browser_keyboard',
+  'browser_mouse',
+  'browser_page_text',
+  'browser_read_page',
+  'browser_screenshot',
 ];
 
 // Leave room for screenshot metadata and the MCP envelope in the shared message budget.

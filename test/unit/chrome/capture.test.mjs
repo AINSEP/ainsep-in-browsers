@@ -4,6 +4,7 @@ import { captureTab, openTabCapture } from '../../../src/chrome/capture.js';
 import { acquireDebugger } from '../../../src/chrome/debugger-lease.js';
 import { createDialogTracker } from '../../../src/chrome/dialogs.js';
 import { createController } from '../../../src/core/controller/index.js';
+import { encodeCapturePreview } from '../../../src/webext/capture.js';
 
 const scope = { tabId: 3, origin: 'https://fixture.test', documentId: 'fixture-document' };
 const geometry = {
@@ -58,7 +59,7 @@ function fakeGraphics(t, {
     }
     async convertToBlob(options) {
       operations.push({ type: 'encode', target: this, options });
-      return encode(this);
+      return encode(this, options);
     }
   }
   Object.defineProperty(globalThis, 'OffscreenCanvas', { configurable: true, value: Canvas });
@@ -635,4 +636,59 @@ test('a clip shares its debugger with a screenshot and serializes their frame pr
   gate.resolve();
   await Promise.all([first, second]);
   assert.deepEqual(calls.map(({ method }) => method), [...methods, ...methods]);
+});
+
+test('explicit capture encodes lossless pixels and retains the requested resolution beside a small preview', async (t) => {
+  const { operations } = fakeGraphics(t, {
+    encode: ({ width }, options) => new Blob([new Uint8Array(width >= 100 ? 5000 : 200)], { type: options.type }),
+  });
+  const { api, calls } = fixture(undefined, () => ({ ...geometry, pixelRatio: 2 }));
+  const session = await openTabCapture(api, { ...scope, imageBytes: 4000, settings: { format: 'png', scale: 'css' } });
+  t.after(() => session.close());
+  const result = await session.frame();
+  assert.equal(calls[1].params.format, 'png');
+  assert.equal(calls[1].params.quality, undefined);
+  assert.equal(result.mimeType, 'image/png');
+  assert.deepEqual([result.retained.width, result.retained.height, result.retained.bytes.byteLength], [100, 80, 5000]);
+  assert.ok(result.width < 100);
+  assert.ok(operations.filter(({ type }) => type === 'encode').every(({ options }) => options.quality === undefined));
+});
+
+test('explicit zero quality is preserved and a substituted encoder is reported', async (t) => {
+  const { operations } = fakeGraphics(t);
+  const { api } = fixture(undefined, () => ({ ...geometry, pixelRatio: 2 }));
+  const session = await openTabCapture(api, { ...scope, settings: { format: 'jpeg', quality: 0, scale: 'device' } });
+  t.after(() => session.close());
+  const result = await session.frame();
+  assert.equal(operations.find(({ type }) => type === 'encode').options.quality, 0);
+  assert.deepEqual([result.width, result.height, result.scale], [200, 160, 'device']);
+  const webp = await openTabCapture(api, { ...scope, settings: { format: 'webp' }, session: {
+    send: async (method) => method === 'Page.getLayoutMetrics' ? unzoomed() : { data: btoa('synthetic screenshot') },
+  } });
+  await assert.rejects(webp.frame(), /did not encode the requested image\/webp/);
+});
+
+test('masked comparison geometry uses the crop, preserves fit retention, and supports scale or quality by itself', async (t) => {
+  fakeGraphics(t, {
+    encode: ({ width }, options) => new Blob([new Uint8Array(width > 50 ? 4400 : 100)], { type: options.type }),
+  });
+  const { api, calls } = fixture(undefined, () => ({ ...geometry, pixelRatio: 2 }));
+  const region = { x: 20, y: 20, width: 40, height: 40 };
+  const screenshot = (settings) => captureTab(api, { ...scope, region, settings, imageBytes: 4000 });
+  const kept = await screenshot({ retain: true, compare: true });
+  assert.deepEqual(kept.pixels.geometry.area, region);
+  assert.equal(kept.retained.width, kept.width);
+  assert.equal(kept.scale, 'fit');
+  assert.ok(kept.retained.width < kept.pixels.canvas.width);
+  const css = await screenshot({ scale: 'css', compare: true });
+  assert.equal(css.width, 40);
+  assert.equal(css.scale, 'css');
+  assert.equal(css.retained, undefined);
+  const withQuality = await screenshot({ quality: 0 });
+  assert.equal(withQuality.pixels, undefined);
+  assert.equal(calls.filter(({ method }) => method === 'Page.captureScreenshot').at(-1).params.format, 'png');
+  const viewport = await captureTab(api, { ...scope, settings: { compare: true } });
+  assert.deepEqual(viewport.pixels.geometry.area, { x: 0, y: 0, width: geometry.width, height: geometry.height });
+  const canvas = new OffscreenCanvas(60, 60);
+  assert.ok((await encodeCapturePreview(canvas, { mimeType: 'image/jpeg', imageBytes: 4000 })).width < 60);
 });

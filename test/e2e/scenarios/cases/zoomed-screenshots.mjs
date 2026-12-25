@@ -32,7 +32,8 @@ async function checkCapture({ mcp, panel }, args, expected) {
   const raw = await mcp.callRaw('browser_screenshot', args);
   assert.notEqual(raw.isError, true, raw.content?.[0]?.text);
   const receipt = toolContent('browser_screenshot', raw);
-  const scale = receipt.width / (receipt.documentSize ?? receipt.viewport).width;
+  const scale =
+    (receipt.preview?.width ?? receipt.width) / (receipt.region ?? receipt.documentSize ?? receipt.viewport).width;
   const image = raw.content.find(({ type }) => type === 'image');
   // In a full-page image, start between the two boxes to measure only the lower one.
   const fromRow = args.fullPage ? Math.round(1000 * scale) : 0;
@@ -76,5 +77,37 @@ export const zoomedScreenshots = {
       await session.panel.evaluate(`${api}.tabs.setZoom(${tab.tabId}, 1).then(() => true)`);
     }
     if (errors.length) throw new Error(errors.join('\n'));
+  },
+};
+
+export const screenshotFormats = {
+  id: 'screenshot-formats',
+  title: 'Retain PNG, JPEG and WebP at requested scale and use a screenshot for a pointer click',
+  browsers: ['chrome', 'firefox'],
+  dpr: [1, 2],
+  async run(session) {
+    const { browser, mcp, waitFor } = session;
+    const { tabId, page } = await session.openFixture('/zoomed');
+    await mcp.call('browser_tab', { tabId, action: 'focus' });
+    const point = { x: 80, y: 60 };
+    for (const format of ['png', 'jpeg', 'webp']) {
+      const raw = await mcp.callRaw('browser_screenshot', {
+        tabId,
+        format,
+        scale: 'css',
+        output: 'artifact',
+        ...(format !== 'png' && { quality: 80 }),
+      });
+      const shot = toolContent('browser_screenshot', raw);
+      assert.equal(shot.width, Math.ceil(shot.viewport.width));
+      assert.equal(shot.pixelRatio, session.dpr);
+      assert.equal(shot.file.mimeType, `image/${format}`);
+      assert.equal(raw.content.find(({ type }) => type === 'image').mimeType, `image/${format}`);
+      if (format === 'webp' && browser === 'chrome') {
+        await mcp.call('browser_pointer', { tabId, screenshotId: shot.screenshotId, gesture: 'click', point });
+        await waitFor(() => page.evaluate('window.clicked'), 'a click using the WebP screenshot ID');
+      }
+    }
+    await checkCapture(session, { tabId, fullPage: true, format: 'png', scale: 'css' }, nearEnd);
   },
 };

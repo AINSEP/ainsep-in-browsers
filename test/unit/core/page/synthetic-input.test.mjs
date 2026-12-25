@@ -2,6 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { page, point } from '../../../fixtures/synthetic-page.mjs';
 
+test('a synthetic target in an unchecked document reveals no field value or label', (t) => {
+  const { get, run, state } = page(t, '<textarea id="card" aria-label="4111111111111111">4111111111111111</textarea>');
+  globalThis.__ainsepDescribeSyntheticTarget = undefined;
+  state.hit = () => get('card');
+  const receipt = run({ kind: 'pointer', action: 'hover', point });
+  assert.deepEqual(receipt.target, { tag: 'textarea', label: '' });
+});
+
 test('a click moves the pointer, presses the button, focuses the control and reports the target', (t) => {
   const { get, run, take, state, document } = page(t, '<button id="go" aria-label="  Go   now ">Go</button>');
   state.hit = () => get('go');
@@ -317,4 +325,116 @@ test('moving into a menu child keeps the menu open and avoids disabled clicks', 
   const events = take();
   assert.ok(!events.includes('mouseleave:menu'));
   assert.ok(!events.includes('click:child'));
+});
+
+test('middle-click carries modifiers on auxiliary events without a left click', (t) => {
+  const { get, run, state } = page(t, '<button id="go">Go</button>');
+  const target = get('go');
+  state.hit = () => target;
+  const events = [];
+  for (const name of ['pointerdown', 'pointerup', 'click', 'auxclick']) {
+    target.addEventListener(name, (event) =>
+      events.push([
+        event.type,
+        event.button,
+        event.buttons,
+        event.altKey,
+        event.ctrlKey,
+        event.metaKey,
+        event.shiftKey,
+      ]),
+    );
+  }
+  run({ kind: 'pointer', action: 'middle', point, modifiers: ['alt', 'ctrl', 'meta', 'shift'] });
+  assert.deepEqual(events, [
+    ['pointerdown', 1, 4, true, true, true, true],
+    ['pointerup', 1, 0, true, true, true, true],
+    ['auxclick', 1, 0, true, true, true, true],
+  ]);
+});
+
+test('held Firefox events track the last position and consume the original press once', (t) => {
+  const { get, run, take, state } = page(t, '<button id="go">Go</button>');
+  const target = get('go');
+  state.hit = () => target;
+  const pressId = 'held';
+  const kind = 'pointer';
+  const end = { x: 45, y: 60 };
+  const events = [];
+  target.addEventListener('pointermove', (event) => events.push([event.buttons, event.clientX, event.metaKey]));
+  target.addEventListener('pointerup', (event) => events.push([event.buttons, event.clientX, event.metaKey]));
+  const missing = { error: 'No button is held down in this page.' };
+  assert.deepEqual(run({ kind, action: 'move', pressId, point }), missing);
+  run({ kind, action: 'press', pressId, point, button: 'right', modifiers: ['shift'] });
+  run({ kind, action: 'move', pressId, point: end, modifiers: ['meta'] });
+  assert.equal(run({ kind, action: 'release', pressId, cleanup: true }).canceled, true);
+  assert.deepEqual(run({ kind, action: 'release', pressId }), missing);
+  assert.deepEqual(events.slice(-2), [
+    [2, end.x, true],
+    [0, end.x, true],
+  ]);
+  assert.deepEqual(take().slice(-2), ['pointerup:go', 'mouseup:go']);
+});
+
+test('synthetic receipts use the checked label reader without returning field contents', (t) => {
+  const { get, run, state } = page(
+    t,
+    '<textarea id="editor">4111111111111111</textarea><button id="card" aria-label="Report 4111111111111111">Run</button><label for="cvv">Security code</label><textarea id="cvv">private value</textarea>',
+  );
+  for (const [id, expected] of [
+    ['editor', ''],
+    ['cvv', 'Sensitive field'],
+  ]) {
+    get(id).focus();
+    const result = run({ kind: 'keys', presses: [] });
+    assert.equal(result.target.label, expected);
+  }
+  state.hit = () => get('card');
+  const button = run({ kind: 'pointer', action: 'hover', point });
+  assert.equal(button.target.label, 'Report [masked]');
+});
+
+test('an exact Firefox ref rechecks its field and retained Enter proof', (t) => {
+  const { get, run } = page(t, '<input id="original"><input id="other">');
+  const target = get('original');
+  globalThis.__ainsepDocumentNodes = new Map([['typed', { el: target }]]);
+  globalThis.__ainsepTypedValue = { token: 'proof', matches: (el) => el.value === 'first' };
+  const operation = { kind: 'keys', presses: [], ref: 'typed', enterToken: 'proof' };
+  get('other').focus();
+  assert.match(run(operation).error, /lost focus/u);
+  target.focus();
+  assert.match(run(operation).error, /value changed/u);
+  target.value = 'first';
+  assert.equal(run(operation).presses, 0);
+});
+
+test('an explicit synthetic release can route through a frame and clear inherited modifiers', (t) => {
+  const { get, run, state, frameIds } = page(t, '<iframe id="frame"></iframe><button id="go">Go</button>');
+  const frame = get('frame');
+  frameIds.set(frame, 9);
+  state.hit = () => frame;
+  assert.equal(run({ kind: 'pointer', action: 'release', pressId: 'different', point }).frame.frameId, 9);
+  state.hit = () => get('go');
+  assert.match(run({ kind: 'pointer', action: 'release', pressId: 'different', point }).error, /No button/u);
+  const result = [];
+  get('go').onpointerup = (event) => result.push(event.ctrlKey);
+  run({ kind: 'pointer', action: 'press', pressId: 'control-click', point, modifiers: ['ctrl'] });
+  run({ kind: 'pointer', action: 'release', pressId: 'control-click', point, modifiers: [] });
+  assert.deepEqual(result, [false]);
+});
+
+test('a checked Firefox pointer ref uses its own closed shadow root rather than its host', (t) => {
+  const { get, run, state } = page(t, '<div id="host"></div>');
+  const host = get('host');
+  const root = host.attachShadow({ mode: 'closed' });
+  root.innerHTML = '<button>Closed button</button>';
+  const button = root.querySelector('button');
+  root.elementFromPoint = () => button;
+  state.hit = () => host;
+  globalThis.__ainsepDocumentNodes = new Map([['closed:1', { el: button }]]);
+  let hits = 0;
+  button.onclick = () => hits++;
+  const result = run({ kind: 'pointer', action: 'click', point, targetRef: 'closed:1', modifiers: ['shift'] });
+  assert.equal(result.target.label, 'Closed button');
+  assert.equal(hits, 1);
 });

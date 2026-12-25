@@ -1,5 +1,5 @@
 import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
-import { redactProjection, redactText, redactValue } from '../network-details.js';
+import { redactProjection, redactText, redactField } from '../network-details.js';
 import { documentScope, frameScope } from './scopes.js';
 
 // One page keeps storage navigation readable while allowing clients to continue through the entire store.
@@ -21,7 +21,7 @@ async function storageDocument(context, owner, { tabId, frameId }) {
 }
 
 function maskValue(field, value) {
-  const redact = redactValue(field, value);
+  const redact = redactField(field, value);
   const masked = typeof redact === 'string' ? redactText(redact) : redactProjection(redact);
   return { value: masked, ...(masked === '[redacted]' && { hidden: true }) };
 }

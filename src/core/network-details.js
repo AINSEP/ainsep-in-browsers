@@ -16,9 +16,21 @@ export function headerValue(headers, name) {
   return Object.entries(headers ?? {}).find(([key]) => key.toLowerCase() === name)?.[1];
 }
 
+export function redactField(name, value) {
+  return privateName.test(name) ? masked : value;
+}
+
+export function parseRedactedJSON(body) {
+  return JSON.parse(body, redactField);
+}
+
+export function redactFormFields(body) {
+  return [...new URLSearchParams(body)].map(([name, value]) => [name, String(redactField(name, value))]);
+}
+
 function redactJSON(body) {
   try {
-    const parsed = JSON.parse(body, redactValue);
+    const parsed = parseRedactedJSON(body);
     return parsed && typeof parsed === 'object' ? { format: 'json', body: parsed } : unavailableBody('unstructured');
   } catch {
     return unavailableBody('invalid JSON');
@@ -38,17 +50,9 @@ export function redactBody(body, contentType) {
     .toLowerCase();
   if (mime === 'application/json' || mime.endsWith('+json')) return redactJSON(body);
   if (mime === 'application/x-www-form-urlencoded') {
-    const entries = [...new URLSearchParams(body)].map(([name, value]) => [
-      name,
-      privateName.test(name) ? masked : value,
-    ]);
-    return { format: 'form', body: entries };
+    return { format: 'form', body: redactFormFields(body) };
   }
   return unavailableBody('content type cannot be redacted');
-}
-
-export function redactValue(name, value) {
-  return privateName.test(name) ? masked : value;
 }
 
 export function redactUrl(value, base) {
@@ -65,7 +69,7 @@ export function redactUrl(value, base) {
   // Re-encode only after a redaction so ordinary displayed URLs preserve their original escaping.
   const pairs = [...url.searchParams];
   if (pairs.some(([name]) => privateName.test(name))) {
-    url.search = new URLSearchParams(pairs.map(([name, entry]) => [name, redactValue(name, entry)])).toString();
+    url.search = new URLSearchParams(pairs.map(([name, entry]) => [name, redactField(name, entry)])).toString();
   }
   return url.href;
 }
@@ -80,7 +84,7 @@ export function redactHeaderEntries(headers, base = undefined) {
       if (!base && !URL.canParse(value)) return { name, value: safeRelativeLocation(value) };
       return { name, value: redactUrl(value, base) };
     }
-    return { name, value: redactValue(name, value) };
+    return { name, value: redactField(name, value) };
   });
 }
 
@@ -144,6 +148,6 @@ export function redactProjection(value) {
   if (Array.isArray(value)) return value.map(redactProjection);
   if (!value || typeof value !== 'object') return value;
   return Object.fromEntries(
-    Object.entries(value).map(([name, item]) => [name, redactProjection(redactValue(name, item))]),
+    Object.entries(value).map(([name, item]) => [name, redactProjection(redactField(name, item))]),
   );
 }

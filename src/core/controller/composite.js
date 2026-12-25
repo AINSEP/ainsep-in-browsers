@@ -1,7 +1,9 @@
 import { BrowserToolError, toolErrorFields, toolFailures } from '../../protocol/errors.js';
+import { maxMessageBytes } from '../../protocol/tools.js';
 import { maxCompoundReceiptBytes } from '../../protocol/limits.js';
 import { encodedSize } from '../bounded-text.js';
-import { presentGenerated } from './generated-files.js';
+import { artifactBytes } from '../file-export.js';
+import { imageFileExtension, presentGenerated, storeGenerated } from './generated-files.js';
 import { actionNames } from './actions.js';
 import { assertNoObservedDialog, documentScope, frameScope } from './scopes.js';
 
@@ -14,19 +16,23 @@ export async function batch(context, owner, options) {
   const receipt = (name, result) => batchReceipt(context, owner, { name, result });
   const entries = [];
   let complete = true;
+  let lastImage;
   for (const step of steps) {
-    if (signal?.aborted) return { complete: false, entries, failedTool: step.name, error: signal.reason.message };
+    if (signal?.aborted) {
+      return batchImage({ complete: false, entries, failedTool: step.name, error: signal.reason.message }, lastImage);
+    }
     const outcome = await runStep(run, step, { signal, receipt });
+    lastImage = outcome.image ?? lastImage;
     // A fail-fast reply keeps the failure at the top level and preserves earlier receipts.
     if (!continueOnError && Object.hasOwn(outcome.entry, 'error'))
-      return { complete: false, entries, ...outcome.failure };
+      return batchImage({ complete: false, entries, ...outcome.failure }, lastImage);
     entries.push(outcome.entry);
     checkpoint?.(entries.length, batchCheckpoint(outcome.entry));
     if (!outcome.failure) continue;
     complete = false;
-    if (!continueOnError) return { complete, entries, ...outcome.failure };
+    if (!continueOnError) return batchImage({ complete, entries, ...outcome.failure }, lastImage);
   }
-  return { complete, entries };
+  return batchImage({ complete, entries }, lastImage);
 }
 
 async function runStep(run, { name, arguments: args }, { signal, receipt }) {
@@ -34,25 +40,59 @@ async function runStep(run, { name, arguments: args }, { signal, receipt }) {
     const result = await run(name, args, signal);
     const entry = receipt(name, result);
     const failure = stopsBatch(name, args, result) ? { status: 'inspect_before_continuing' } : undefined;
-    return { entry, failure };
+    return { entry, failure, image: name === 'browser_screenshot' ? result.image : undefined };
   } catch (error) {
     const failure = toolErrorFields(error);
     return { entry: { name, ...failure }, failure: { failedTool: name, ...failure } };
   }
 }
 
+function batchImage(result, image) {
+  // Allow room for the native and MCP envelope and for both copies of the structured receipts.
+  const fits =
+    image && encodedSize(result) + encodedSize(JSON.stringify(result)) + encodedSize(image) + 512 <= maxMessageBytes;
+  return fits ? { ...result, image } : result;
+}
+
+function screenshotEntry(context, owner, result) {
+  const { image, file, ...details } = result;
+  const { data, mimeType } = image;
+  const { tabId, screenshotId, width, height, regionsMasked, viewport, region } = details;
+  const receipt =
+    file ??
+    storeGenerated(context, owner, {
+      filename: `screenshot-${context.now()}.${imageFileExtension(mimeType)}`,
+      mimeType,
+      chunks: [artifactBytes({ data })],
+      tabId,
+    });
+  const summary = { tabId, screenshotId, width, height, regionsMasked, viewport, region, artifactId: receipt.fileId };
+  const shown = { ...details, artifactId: receipt.fileId, file: receipt };
+  const name = 'browser_screenshot';
+  return {
+    name,
+    result: presentGenerated(context, owner, {
+      result: shown,
+      filename: `screenshot-receipt-${context.now()}`,
+      maxBytes: maxCompoundReceiptBytes,
+      summary,
+    }),
+  };
+}
+
 function batchReceipt(context, owner, { name, result }) {
+  if (name === 'browser_screenshot' && result.image) return screenshotEntry(context, owner, result);
   // Keep an action's existing compact receipt when its change report is the only part that does not fit.
   if (result.changes && encodedSize(result) > maxCompoundReceiptBytes) {
     const shortened = { ...result, changes: 'Too long for a batch. Take a snapshot to see the page.' };
     if (encodedSize(shortened) <= maxCompoundReceiptBytes) return { name, result: shortened };
   }
-  const { tabId, fileId, complete, dispatched } = result;
+  const { tabId, fileId, complete, dispatched, failedField } = result;
   const presented = presentGenerated(context, owner, {
     result,
     filename: name + '-' + context.now(),
     maxBytes: maxCompoundReceiptBytes,
-    summary: { tabId, fileId, complete, dispatched },
+    summary: { tabId, fileId, complete, dispatched, failedField },
   });
   const entry = { name, result: presented };
   return presented === result ? entry : { ...entry, omitted: true, ...(tabId !== undefined && { tabId }) };
@@ -71,6 +111,7 @@ function stopsBatch(name, args, result) {
     result.dispatched === 'queued' ||
     result.dispatched === 'unknown' ||
     result.conditionMet === false ||
+    result.status === 'inspect_before_continuing' ||
     result.complete === false ||
     result.requiresDialog
   );

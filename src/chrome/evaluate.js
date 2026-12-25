@@ -76,7 +76,8 @@ async function releaseObjects(send) {
   }
 }
 
-function bounded(key, text) {
+function bounded(key, text, complete) {
+  if (complete) return { [key]: text };
   const fitted = fitEncoded(text, maxValueBytes);
   return { [key]: fitted.text, ...(fitted.truncated && { truncated: true }) };
 }
@@ -88,16 +89,16 @@ function describeException({ exception, text }) {
 }
 
 /** @param {Awaited<ReturnType<typeof evaluateRequestedScript>>} outcome */
-function describeOutcome({ result, exceptionDetails }) {
-  if (exceptionDetails) return bounded('exception', describeException(exceptionDetails));
+function describeOutcome({ result, exceptionDetails }, complete) {
+  if (exceptionDetails) return bounded('exception', describeException(exceptionDetails), complete);
   const { type, subtype } = result;
   if (type === 'undefined') return { type };
-  const value = Object.hasOwn(result, 'value') && bounded('value', JSON.stringify(result.value));
+  const value = Object.hasOwn(result, 'value') && bounded('value', JSON.stringify(result.value), complete);
   if (value && !listedSubtypes.has(subtype)) return { type, ...value };
   return {
     type,
     ...(subtype && { subtype }),
-    ...bounded('description', result.unserializableValue ?? result.description ?? type),
+    ...bounded('description', result.unserializableValue ?? result.description ?? type, complete),
     ...value,
   };
 }
@@ -131,7 +132,10 @@ export async function evaluateInPage(api, target) {
       const { send } = lease;
       state.evaluating = true;
       try {
-        const outcome = describeOutcome(await evaluateRequestedScript(send, { expression, uniqueContextId }, state));
+        const outcome = describeOutcome(
+          await evaluateRequestedScript(send, { expression, uniqueContextId }, state),
+          target.complete,
+        );
         return { ...outcome, ...(await pageChanged(verify)) };
       } finally {
         if (!signal?.aborted) {

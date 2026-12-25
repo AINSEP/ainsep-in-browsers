@@ -7,7 +7,7 @@ import { agentFeed } from './agent-steps.js';
 import { authState, shouldResumeHandoff, waitForHandoff } from './handoff.js';
 import { noticeClickNavigation } from './click-navigation.js';
 import { cancelTabApprovals } from './approvals.js';
-import { createTabFeatures } from './tab-features.js';
+import { createTabFeatures, pointerHoldDisposer } from './tab-features.js';
 import { endSession } from './session-keys.js';
 
 const maxSessions = 24;
@@ -265,6 +265,7 @@ function saveShare(context, current, { tabId, owner, origin }) {
     files: new Map(),
     popups: new Set(),
     downloadIds: new Set(),
+    downloadWatches: new Map(),
     closed: false,
     documentRevision: 0,
     developer,
@@ -425,12 +426,14 @@ export async function handoff(context, owner, { tabId, action, reason, instructi
   if (action === 'status') return { tabId, status: state.handoff ? 'waiting_for_user' : 'ready' };
   if (!interrupt && busy.has(tabId)) throw new Error('Finish the current tool call before handing over the tab.');
   if (state.handoff) return { tabId, status: 'waiting_for_user' };
+  const stopHold = pointerHoldDisposer(state);
   if (interrupt) invalidateDocument(state);
   clearPicture(context, state);
   state.refs = new Map();
   state.handoff = { id: newId(), tabId, origin: url.origin, label: clients.get(owner), reason, instructions };
   state.handoffWait = Promise.withResolvers();
-  if (reason === 'login' || reason === 'verification') showSignIn(context, state, url);
+  await stopHold?.();
+  if (['login', 'verification'].includes(reason)) showSignIn(context, state, url);
   record(context, 'activityTakeOver', { origin: url.origin });
   // A user who clicked Take over already knows.
   if (!interrupt) void alertHandoff(context, state);

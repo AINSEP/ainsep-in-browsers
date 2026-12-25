@@ -338,3 +338,9 @@ test('an aborted evaluation releases objects on a shared debugger', async () => 
   await assert.rejects(running, /Cancelled/);
   await watch.close();
 });
+
+test('the Chrome evaluator supplies the complete serialization to generated output', async () => {
+  const value = 'a'.repeat(70_000);
+  const { run } = fakeChrome(evaluating({ result: { type: 'string', value } }));
+  assert.equal((await run('document.title', { complete: true })).value, JSON.stringify(value));
+});

@@ -5,10 +5,18 @@ import { artifactBytes, DownloadInterruptedError, generatedFileReceipt } from '.
 const encoder = new TextEncoder();
 
 /** Records a browser download as a session artifact from its start through completion or failure. */
-export function artifactSink({ artifacts }, owner, { tabId, source = 'download' }) {
+export function artifactSink({ artifacts }, owner, { tabId = undefined, source = 'download', screenshot = undefined }) {
   return {
     started: ({ filename, mimeType, downloadId }) =>
-      artifacts.add(owner, { name: filename, mimeType, source, state: 'pending', downloadId, tabId }).id,
+      artifacts.add(owner, {
+        name: filename,
+        mimeType,
+        source,
+        state: 'pending',
+        downloadId,
+        tabId,
+        ...(screenshot && { screenshot }),
+      }).id,
     completed(id, { chunks, bytes, mimeType, ...receipt }) {
       artifacts.update(id, { chunks, bytes, mimeType, state: 'complete', ...receiptFields(receipt) });
     },
@@ -35,7 +43,11 @@ function artifactFailureState(error) {
 }
 
 /** Store the complete, already-masked file in the session, independently of a browser download. */
-export function storeGenerated({ artifacts }, owner, { filename, mimeType, chunks, tabId }) {
+export function storeGenerated(
+  { artifacts },
+  owner,
+  { filename, mimeType, chunks, tabId = undefined, screenshot = undefined },
+) {
   const bytes = chunks.reduce((total, chunk) => total + chunk.byteLength, 0);
   const entry = artifacts.add(owner, {
     name: filename,
@@ -44,6 +56,7 @@ export function storeGenerated({ artifacts }, owner, { filename, mimeType, chunk
     chunks,
     bytes,
     ...(tabId !== undefined && { tabId }),
+    ...(screenshot && { screenshot }),
   });
   return generatedFileReceipt({ fileId: entry.id, filename, mimeType, bytes, downloadId: null, complete: true });
 }
@@ -52,13 +65,27 @@ export function storeGenerated({ artifacts }, owner, { filename, mimeType, chunk
  * Present an already-masked result. Use a filename stem and supply the inline reply's encoded byte budget.
  * @param {object} context
  * @param {string} owner
- * @param {{result: any, filename: string, maxBytes: number, summary?: {tabId?: number, [field: string]: unknown}}} options
+ * @param {{result: any, filename: string, maxBytes: number, content?: { text?: string, chunks: Uint8Array[], extension: string, mimeType: string }, summary?: {tabId?: number, [field: string]: unknown}}} options
  */
-export function presentGenerated(context, owner, { result, filename, maxBytes, summary = {} }) {
+export function presentGenerated(context, owner, { result, filename, maxBytes, summary = {}, content }) {
   const image = typeof result === 'object' && result?.image;
   if (!image && encodedSize(result) <= maxBytes) return result;
 
-  const content = image ? generatedImage(image) : generatedText(result);
+  return storePresented(context, owner, {
+    result,
+    filename,
+    maxBytes,
+    summary,
+    content: content ?? generatedContent(result, image),
+    image,
+  });
+}
+
+function generatedContent(result, image) {
+  return image ? generatedImage(image) : generatedText(result);
+}
+
+function storePresented(context, owner, { result, filename, maxBytes, summary, content, image }) {
   const file = storeGenerated(context, owner, {
     ...content,
     filename: filename + content.extension,
@@ -81,11 +108,14 @@ function generatedText(result) {
   };
 }
 
-function generatedImage({ mimeType, data }) {
-  // Keep the extension aligned with the image's subtype (JPEG uses the usual .jpg suffix).
+export function imageFileExtension(mimeType) {
+  // Keep the extension aligned with the encoder's actual subtype. JPEG uses the usual .jpg suffix.
   const subtype = mimeType.split('/')[1];
-  const extension = subtype === 'jpeg' ? 'jpg' : subtype;
-  return { mimeType, extension: '.' + extension, chunks: [artifactBytes({ data })] };
+  return subtype === 'jpeg' ? 'jpg' : subtype;
+}
+
+function generatedImage({ mimeType, data }) {
+  return { mimeType, extension: '.' + imageFileExtension(mimeType), chunks: [artifactBytes({ data })] };
 }
 
 function withPreview(details, text, maxBytes) {

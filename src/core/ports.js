@@ -47,6 +47,8 @@
  * @property {(tabId: number, targets: object[], operation: object) => Promise<object[]>} runInFrames Observe permitted documents.
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} fillField Fill a control in one exact document.
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} frameGeometry
+ * @property {Function} evaluateElement Runs a requested function on an exact element handoff.
+ * @property {Function} pageOperation Runs a cancellable operation in the exact document’s main world.
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} pageText
  * @property {(url: string, options: { maxBytes: number, accepts: FileKind, signal?: AbortSignal }) => Promise<Uint8Array>} readFile Fetch the file that a tab shows.
  *   Fails for one of the other types. Stops soon after maxBytes, or after startBytes if the start is not accepted.
@@ -58,6 +60,8 @@
  * Developer tools on the shared page. Detailed network reads include all origins observed on the tracked tab.
  * @typedef {object} DevTools
  * @property {(target: object) => Promise<object>} evaluate Run a requested script in the page's main world.
+ * @property {Function} [siteTools] Uses the native document tool discovery and invocation APIs.
+ * @property {Function} [evaluateElement] Runs a page function with a validated referenced element.
  * @property {(target: object) => Promise<object>} startLog Start recording console messages and network requests.
  * @property {(target: object) => Promise<() => unknown>} [openNetworkRoutes] Start intercepting requests for the grant.
  * @property {(tabId: number) => ReturnType<typeof import('./network-routes.js').createRouteRules>} [networkRoutes] Manage installed request rules.
@@ -83,7 +87,7 @@
 /**
  * @typedef {object} Ports
  * @property {Browser} browser
- * @property {{ download: Function, saveGenerated: ReturnType<typeof import('./file-export.js').createFileExports>['save'], readDownload: (downloadId: number) => Promise<object>, watchStartedDownload?: Function, exportPdf?: Function }} files
+ * @property {{ download: Function, saveGenerated: ReturnType<typeof import('./file-export.js').createFileExports>['save'], readDownload: (downloadId: number) => Promise<object>, watchStartedDownload?: Function, onStartedDownload?: Function, findStartedDownloads?: Function, exportPdf?: Function }} files
  * @property {{ read: () => Promise<string>, write: (text: string) => Promise<void> }} clipboard The computer's clipboard text.
  * @property {{ connect: (host: string) => Channel }} nativeChannel
  * @property {{ connect: () => Channel }} panelChannel
@@ -98,8 +102,8 @@
  * @property {Record<string, Function> & {onPopupOpened: (listen: (target: {openerTabId: number, tabId: number}) => void) => void}} events
  * @property {{ nativeHostName: string, tools: () => object[], validateCall: Function, toolFailures: typeof import('../protocol/errors.js').toolFailures }} capabilities
  * @property {string} label
- * @property {{ pointer: Function, keyboard: Function, keys?: Function, insertText?: Function, typeText?: Function, wheel?: Function, upload?: Function }} [nativeInput]
- * @property {{ screenshot: Function, open: Function }} [capture]
+ * @property {{ pointer: Function, beginPointer?: Function, enterTarget?: Function, keyboard: Function, keys?: Function, insertText?: Function, typeText?: Function, wheel?: Function, upload?: Function }} [nativeInput]
+ * @property {{ screenshot: Function, open: Function, compareFiles?: Function, compareView?: Function }} [capture]
  * @property {(notify: Function, options: object) => DialogTracker} [dialogs]
  * @property {Function} [diagnostics]
  * @property {{metrics: Function, open: Function, navigationCommitted: Function, receive: Function}} [performance]

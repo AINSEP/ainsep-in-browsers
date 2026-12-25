@@ -116,9 +116,24 @@ export function operateOnDocument(operation) {
     }
   }
 
+  function* readableNodes(root, closed = true) {
+    for (const { node } of walkTree(root, closed)) yield node;
+  }
+
+  function composedMatches(root, selector) {
+    const nodes = [...readableNodes(root)];
+    const matches = new Set(root.querySelectorAll(selector));
+    for (const node of nodes) {
+      const shadow = elementShadow(node);
+      if (!shadow) continue;
+      for (const match of shadow.querySelectorAll(selector)) matches.add(match);
+    }
+    return nodes.filter((node) => matches.has(node));
+  }
+
   function pageNode(node) {
     // The agent indicator must not count toward page reads, masks, or layout stability checks.
-    return node && node !== globalThis.__ainsepAgentGlow?.host;
+    return node && node !== globalThis.__ainsepAgentGlow?.host && node !== globalThis.__ainsepHighlight?.host;
   }
 
   function elementShadow(node) {
@@ -171,21 +186,20 @@ export function operateOnDocument(operation) {
     return labelDetails(el, { allowHidden, maxChars }).text;
   }
 
-  function labelDetails(el, { allowHidden = false, omitAriaHidden = false, maxChars = labelScanChars }) {
+  function labelDetails(el, { allowHidden = false, omitAriaHidden = false, read = false, closed = read, maxChars = labelScanChars }) {
     let value = '';
     let visited = 0;
     let cut = false;
     // Leave room for whitespace and masking before normalizing the requested label.
     const textSample = maxChars + 80;
-    for (const { node } of walkTree(el)) {
+    const nodes = readableNodes(el, closed);
+    for (const node of nodes) {
       // This work bound also applies to repeated form and sensitivity checks.
       if (++visited > 500 || value.length >= maxChars) {
         cut = true;
         break;
       }
-      if (node.nodeType !== 3) continue;
-      const parent = composedParent(node);
-      if (!labelParent(parent, { allowHidden, omitAriaHidden })) continue;
+      if (!isLabelText(node, { allowHidden, omitAriaHidden, read })) continue;
       // Keep enough of a text node to identify the label without copying a long description.
       value += ' ' + node.nodeValue.slice(0, textSample);
       cut ||= node.nodeValue.length > textSample;
@@ -193,16 +207,26 @@ export function operateOnDocument(operation) {
     return { text: value.trim(), cut };
   }
 
-  function labelParent(parent, { allowHidden, omitAriaHidden }) {
+  function readLabel(el, options = {}) {
+    return labelDetails(el, { ...options, read: true }).text;
+  }
+
+  function isLabelText(node, options) {
+    return node.nodeType === textNode && labelParent(composedParent(node), options);
+  }
+
+  function labelParent(parent, { allowHidden, omitAriaHidden, read }) {
     if (!parent || closestComposed(parent, privateText)) return false;
     if (omitAriaHidden && closestComposed(parent, '[aria-hidden="true"]')) return false;
+    if (read && insideSensitive(parent)) return false;
     return allowHidden || displayAllowed(parent, { transparent: omitAriaHidden });
   }
 
   // Detect secret-bearing controls so agent reads and actions route them to manual handling.
   function sensitive(el) {
     return basicSensitive(el) || [...labelReferences(el), ...Array.from(el.labels ?? [])]
-      .some((reference) => sensitiveName(el, labelText(reference, true)));
+      // Follow the composed label without calling the sensitive-content filter from inside itself.
+      .some((reference) => sensitiveName(el, labelDetails(reference, { allowHidden: true, closed: true }).text));
   }
 
   function role(el) {
@@ -215,19 +239,37 @@ export function operateOnDocument(operation) {
   // Keep labels short in repeated snapshot and action receipts.
   const labelPreviewChars = 160;
 
-  function label(el, limit = labelPreviewChars) {
-    // Keep the existing scan size for short labels and read more when comparing a longer name.
-    const maxChars = Math.max(labelScanChars, limit);
-    return clean(labelReferences(el).map((reference) => labelText(reference, true, maxChars)).filter(Boolean).join(' ')
-      || el.getAttribute('aria-label')
-      || Array.from(el.labels ?? [], (reference) => labelText(reference, false, maxChars)).filter(Boolean).join(' ')
-      || el.getAttribute('alt') || el.getAttribute('title') || el.getAttribute('placeholder')
-      || labelContent(el)
-      || el.getAttribute('name') || role(el), limit);
+  function label(el, limit = labelPreviewChars, read = false) {
+    return clean(labelTextParts(el, { limit, read }) || role(el), limit);
   }
 
-  function labelContent(el, allowHidden = false) {
-    return (el.isContentEditable || el instanceof HTMLSelectElement ? '' : labelText(el, allowHidden))
+  function labelTextParts(el, { limit, read }) {
+    // Keep the existing scan size for short labels and read more when comparing a longer name.
+    const maxChars = Math.max(labelScanChars, limit);
+    const names = (refs, allowHidden) => Array.from(refs, (reference) =>
+      labelDetails(reference, { allowHidden, maxChars, read }).text).filter(Boolean).join(' ');
+    return names(labelReferences(el), true)
+      || el.getAttribute('aria-label')
+      || names(el.labels ?? [], false)
+      || fallbackLabel(el)
+      || labelContent(el, read)
+      || el.getAttribute('name');
+  }
+
+  function fallbackLabel(el) {
+    return el.getAttribute('alt') || el.getAttribute('title') || el.getAttribute('placeholder');
+  }
+
+  function syntheticTargetDescription(el) {
+    const submits = el.matches('button, input') && ['submit', 'image'].includes(el.type);
+    const manual = sensitive(el) || (submits && credentialForm(el.form ?? el.closest('form')));
+    // Keep a bounded, already-masked tool receipt and never copy editable control contents.
+    const limit = 80;
+    return { tag: el.localName, label: manual ? 'Sensitive field' : clean(labelTextParts(el, { limit, read: true }), limit) };
+  }
+
+  function labelContent(el, read) {
+    return (el.isContentEditable || el instanceof HTMLSelectElement ? '' : labelDetails(el, { read }).text)
       || (el instanceof HTMLInputElement && ['submit', 'button', 'reset'].includes(el.type) ? el.value : '');
   }
 
@@ -437,7 +479,7 @@ export function operateOnDocument(operation) {
     let result = '';
     let visited = 0;
     let textNodes = 0;
-    for (const { node } of walkTree(documentRoot)) {
+    for (const node of readableNodes(documentRoot)) {
       // Bound the work on pages with sparse text as well as the bytes returned in a snapshot.
       if (++visited > 8000 || result.length >= 2400) break;
       if (node.nodeType !== 3) continue;
@@ -478,7 +520,7 @@ export function operateOnDocument(operation) {
     for (const [ref, { el, signature }] of globalThis.__ainsepDocumentNodes ?? []) {
       if (!visible(el) || sensitive(el) || signature !== JSON.stringify(description(el))) continue;
       if (root !== documentRoot && !containsComposed(root, el)) continue;
-      append(label(el), ref);
+      append(label(el, labelPreviewChars, true), ref);
       if (full()) return true;
     }
     return false;
@@ -528,14 +570,19 @@ export function operateOnDocument(operation) {
     const scanLength = Math.max(1800, queryLength);
     const lines = textLines(({ parts }) => {
       // Joined numbers, such as a row of page links, can read as one private number, so try each piece first.
-      const found = parts.filter((part) => append(treeCompact(part)));
       // Join without a space because "#<b>1</b>" reads as "#1".
-      if (!found.length && parts.length > 1) append(treeCompact(parts.join('')));
+      const combined = treeCompact(parts.join(''));
+      if (combined.includes('[masked]')) {
+        append(combined);
+        return;
+      }
+      const found = parts.filter((part) => append(treeCompact(part)));
+      if (!found.length && parts.length > 1) append(combined);
     });
     let omitted = false;
     let visited = 0;
     let textNodes = 0;
-    for (const { node } of walkTree(root)) {
+    for (const node of readableNodes(root)) {
       const text = node.nodeType === 3; // Text nodes have node type 3.
       // Repeated wait probes must yield quickly even when the requested text is absent.
       if (++visited > 12_000 || (text && ++textNodes > 1800)) {
@@ -577,9 +624,22 @@ export function operateOnDocument(operation) {
   }
 
   function openHit(doc, x, y) {
+    return shadowHit(doc, { x, y });
+  }
+
+  function targetRoot(host, target) {
+    // Only the target’s own closed roots can participate in hit testing. A different closed host still covers it.
+    for (let root = target?.getRootNode?.(); root?.host; root = root.host.getRootNode()) {
+      if (root.host === host) return root;
+    }
+  }
+
+  function shadowHit(doc, { x, y }, target) {
     let hit = doc.elementFromPoint(x, y);
-    for (let depth = 0; hit?.shadowRoot && depth < 80; depth++) {
-      const nested = hit.shadowRoot.elementFromPoint(x, y);
+    // Cap descent for pathological nesting, as with ordinary open-root hit checks.
+    for (let depth = 0; hit && depth < 80; depth++) {
+      const root = targetRoot(hit, target) ?? hit.shadowRoot;
+      const nested = root?.elementFromPoint?.(x, y);
       if (!nested || hit === nested || !containsComposed(hit, nested)) break;
       hit = nested;
     }
@@ -687,7 +747,7 @@ export function operateOnDocument(operation) {
 
   function hitAtPoint(target, owner, { x, y, native, labels }) {
     if (nativeViewportUnsupported(owner, native)) return null;
-    const hit = openHit(owner.document, x, y);
+    const hit = shadowHit(owner.document, { x, y }, target);
     if (!hit) return null;
     // Another control inside the label is the closest control there, so only the label's own area counts.
     return containsComposed(target, hit) || labels.includes(closestComposed(hit, pointerControls)) ? hit : null;
@@ -846,7 +906,7 @@ export function operateOnDocument(operation) {
     const phrase = searchPhrase(query);
     const terms = [...new Set(phrase.split(' ').filter((word) => word && !searchFiller.has(word)))];
     const matches = [];
-    for (const { node } of walkTree(root)) {
+    for (const node of readableNodes(root)) {
       if (!terms.length) break;
       const match = rankedCandidate(node, { phrase, terms });
       if (match) matches.push(match);
@@ -896,7 +956,7 @@ export function operateOnDocument(operation) {
     // Match literal search's scan budget so a broad pattern stays responsive on a large page.
     const nodeLimit = 12_000;
     const textLimit = 1800;
-    for (const { node } of walkTree(root)) {
+    for (const node of readableNodes(root)) {
       const text = node.nodeType === 3; // Text nodes have node type 3.
       omitted = ++visited > nodeLimit || (text && ++textNodes > textLimit) || scan.found.length > searchResults;
       if (omitted) break;
@@ -961,7 +1021,8 @@ export function operateOnDocument(operation) {
   function selectElements() {
     let elements;
     try {
-      elements = document.querySelectorAll(operation.selector);
+      const local = operation.documentFirst ? [...document.querySelectorAll(operation.selector)] : [];
+      elements = local.length ? local : composedMatches(document, operation.selector);
     } catch {
       // Return a stable error without echoing selectors that can contain form values.
       return { invalid: true };
@@ -974,7 +1035,7 @@ export function operateOnDocument(operation) {
   function verifySelector() {
     let elements;
     try {
-      elements = document.querySelectorAll(operation.selector);
+      elements = composedMatches(document, operation.selector);
     } catch {
       return { error: 'Invalid CSS selector.' };
     }
@@ -991,7 +1052,7 @@ export function operateOnDocument(operation) {
   function selectorDescription(element) {
     const tag = element.localName;
     if (sensitive(element) || closestComposed(element, privateText)) return { tag, label: 'Sensitive field' };
-    return { tag, label: clean(label(element)) };
+    return { tag, label: label(element, labelPreviewChars, true) };
   }
 
   function searchReferenceId() {
@@ -1248,22 +1309,21 @@ export function operateOnDocument(operation) {
 
   // Walk the composed tree because lists built from web components keep their items in shadow roots.
   function scanRecords(root, selector) {
-    const scan = { shown: [], hidden: 0, frames: 0, closed: 0, cut: false };
+    const scan = { shown: [], hidden: 0, frames: 0, cut: false };
     let visited = 0;
-    for (const { node, closed } of walkTree(root)) {
+    for (const node of readableNodes(root)) {
       // A continued read walks the list again, so allow a longer scan than the other fields.
       if (++visited > 50_000) {
         scan.cut = true;
         break;
       }
-      if (node.nodeType === 1) scanRecordElement(node, { closed, item: node.matches(selector), scan });
+      if (node.nodeType === 1) scanRecordElement(node, { item: node.matches(selector), scan });
     }
     return scan;
   }
 
-  function scanRecordElement(el, { closed, item, scan }) {
-    // An embedded frame cannot host a shadow root, so an element counts as one or the other.
-    if ((closed || el.matches(embeddedFrame)) && recordShown(el)) scan[closed ? 'closed' : 'frames'] += 1;
+  function scanRecordElement(el, { item, scan }) {
+    if (el.matches(embeddedFrame) && recordShown(el)) scan.frames += 1;
     if (!item) return;
     if (recordShown(el)) scan.shown.push(el);
     else scan.hidden += 1;
@@ -1274,9 +1334,9 @@ export function operateOnDocument(operation) {
     return visible(el) || (getComputedStyle(el).display === 'contents' && displayAllowed(el));
   }
 
-  function regionOmissions({ hidden, frames, closed, cut }) {
+  function regionOmissions({ hidden, frames, cut }) {
     return [
-      ...Object.entries({ hidden, 'embedded-frame': frames, 'closed-shadow-root': closed })
+      ...Object.entries({ hidden, 'embedded-frame': frames })
         .filter(([, count]) => count)
         .map(([reason, count]) => ({ reason, count })),
       ...(cut ? [{ reason: 'scan-limit' }] : []),
@@ -1298,16 +1358,14 @@ export function operateOnDocument(operation) {
   }
 
   function readRecord(el, item, columns) {
-    const elements = [...walkTree(el)].map(({ node }) => node).filter((node) => node.nodeType === 1);
-    const roots = [el, ...elements.map(elementShadow).filter((shadow) => shadow?.mode === 'open')];
     const values = {};
     const problems = [];
     for (const column of columns) {
       const { name, selector } = column;
-      const found = new Set(selector ? roots.flatMap((root) => [...root.querySelectorAll(selector)]) : [el]);
+      const found = selector ? composedMatches(el, selector) : [el];
       // Keep the order in which the page shows the elements, also across shadow roots.
       // A record inside this one is returned on its own, so its values do not belong here.
-      const own = elements.filter((node) => found.has(node) && closestComposed(node, item) === el);
+      const own = found.filter((node) => closestComposed(node, item) === el);
       const { value = null, ...problem } = readColumn(own, column);
       values[name] = value;
       if (problem.reason) problems.push({ column: name, ...problem });
@@ -1388,11 +1446,11 @@ export function operateOnDocument(operation) {
     const texts = [];
     const lines = textLines(({ parts }) => texts.push(parts.join('')));
     let hidden = false;
-    for (const { node } of walkTree(root)) {
+    for (const node of readableNodes(root)) {
       if (node.nodeType === 1) {
         scanElement(node, lines);
         hidden ||= sensitive(node) && displayAllowed(node);
-      } else if (node.nodeType === 3 && readableText(node)) lines.add(node, node.nodeValue); // Text nodes have node type 3.
+      } else if (node.nodeType === textNode && readableText(node)) lines.add(node, node.nodeValue); // Text nodes have node type 3.
     }
     lines.finish();
     return { texts, hidden };
@@ -1421,23 +1479,40 @@ export function operateOnDocument(operation) {
 
   function extractText(root, field, matches) {
     let visited = 0;
-    for (const { node } of walkTree(root)) {
+    let stopped = false;
+    const lines = textLines(({ parts }) => { stopped ||= !extractTextParts(parts, field, matches); });
+    for (const node of readableNodes(root)) {
       // A filter with no matches can otherwise walk the entire document once per field.
       if (++visited > 7200) {
         field.limited = true;
         break;
       }
-      if (node.nodeType !== 3 || !readableText(node)) continue;
-      const text = clean(node.nodeValue, 400);
-      if (text && matches(text) && !field.add(text)) break;
-      if (node.nodeValue.length > 400) field.limited = true;
+      if (node.nodeType === 1) scanElement(node, lines);
+      else if (node.nodeType === textNode && readableText(node)) lines.add(node, node.nodeValue);
+      if (stopped) break;
     }
+    lines.finish();
+  }
+
+  // Share a per-fragment budget so a long paragraph leaves room for the rest of an extraction.
+  const extractedTextLimit = 400;
+  const textNode = 3; // A text node carries rendered text in nodeValue rather than child elements.
+
+  function extractTextParts(parts, field, matches) {
+    const combined = treeCompact(parts.join(''));
+    const eligible = combined.includes('[masked]') ? [combined] : parts;
+    for (const part of eligible) {
+      const text = clean(part, extractedTextLimit);
+      if (text && matches(text) && !field.add(text)) return false;
+      if (part.length > extractedTextLimit) field.limited = true;
+    }
+    return true;
   }
 
   function extractElements(root, kind, context) {
     const { field } = context;
     let visited = 0;
-    for (const { node } of walkTree(root)) {
+    for (const node of readableNodes(root)) {
       // Bound each structured scan even when the page has no matching elements.
       if (++visited > 7200) {
         field.limited = true;
@@ -1462,7 +1537,7 @@ export function operateOnDocument(operation) {
 
   function extractHeading(node, { field, matches }) {
     if (!visible(node) || sensitive(node)) return 'skip';
-    const text = clean(node.getAttribute('aria-label') || labelReferences(node).map((el) => labelText(el)).join(' ') || labelText(node), 160);
+    const text = clean(node.getAttribute('aria-label') || labelReferences(node).map((el) => readLabel(el)).join(' ') || readLabel(node), labelPreviewChars);
     const level = headingLevel(node);
     if (text && matches(text) && !field.add({ text, ...(level && { level }) })) return 'stop';
   }
@@ -1480,15 +1555,15 @@ export function operateOnDocument(operation) {
   function extractLink(node, { field, matches }) {
     if (!visible(node) || sensitive(node) || !URL.canParse(linkHref(node), location.href)) return 'skip';
     const url = new URL(linkHref(node), location.href);
-    const text = label(node);
+    const text = label(node, labelPreviewChars, true);
     if (!safeExtractedPath(url) || !matches(text)) return 'skip';
     if (!field.add({ text, path: url.pathname })) return 'stop';
   }
 
   function extractTable(node, { field, matches }) {
     if (!visible(node) || sensitive(node)) return 'skip';
-    const label = clean(node.getAttribute('aria-label') || labelReferences(node).map((el) => labelText(el)).join(' ')
-      || (node.caption && labelText(node.caption)), 160);
+    const label = clean(node.getAttribute('aria-label') || labelReferences(node).map((el) => readLabel(el)).join(' ')
+      || (node.caption && readLabel(node.caption)), labelPreviewChars);
     if (!matches(label)) return 'skip';
     extractRows(node, field);
     return 'stop';
@@ -1497,10 +1572,12 @@ export function operateOnDocument(operation) {
   function extractRows(node, field) {
     const rows = Array.prototype.slice.call(node.rows, 0, 80).filter((row) => visible(row));
     if (rows.length > 8 || node.rows.length > 80) field.limited = true;
-    for (const row of rows.slice(0, 8)) {
+    const columnLimit = 8; // A compact table preview reserves room for the other extracted fields.
+    const cellPreview = 120; // Keep cell text short so every shown column can fit.
+    for (const row of rows.slice(0, columnLimit)) {
       const cells = Array.prototype.slice.call(row.cells, 0, 80).filter((cell) => visible(cell));
       if (cells.length > 8 || row.cells.length > 80) field.limited = true;
-      if (!field.add(cells.slice(0, 8).map((cell) => sensitive(cell) ? '' : clean(labelText(cell), 120)))) break;
+      if (!field.add(cells.slice(0, columnLimit).map((cell) => sensitive(cell) ? '' : clean(readLabel(cell), cellPreview)))) break;
     }
   }
 
@@ -1555,17 +1632,239 @@ export function operateOnDocument(operation) {
     return { error: 'Choose an editable text field to verify its value.' };
   }
 
-  function readRef() {
+  function checkedReadEntry() {
     const entry = globalThis.__ainsepDocumentNodes?.get(operation.ref);
     if (!entry?.el || !visible(entry.el)) return { error: 'The element is no longer visible. Take a fresh snapshot.' };
     const { el } = entry;
     const info = description(el);
     if (!entry.stable && entry.signature !== JSON.stringify(info)) return { error: 'The element changed. Take a fresh snapshot.' };
     const manual = info.sensitive || info.credentialForm;
+    return { el, info, manual };
+  }
+
+  function readRef() {
+    const { el, info, manual, error } = checkedReadEntry();
+    if (error) return { error };
     const data = { tag: el.tagName.toLowerCase(), role: info.role,
-      label: manual ? 'Sensitive field' : info.label, disabled: info.disabled, manual };
-    if (manual) return data;
-    return { ...data, ...publicRefState(el, info) };
+      label: manual ? 'Sensitive field' : label(el, labelPreviewChars, true), disabled: info.disabled, manual };
+    if (manual) return operation.styles ? { element: data } : data;
+    const element = { ...data, ...publicRefState(el, info) };
+    return operation.styles ? { element, styles: elementStyles(el) } : element;
+  }
+
+  function elementStyles(el) {
+    const computed = getComputedStyle(el, operation.pseudo);
+    const properties = operation.styles === true ? Array.from(computed) : operation.styles;
+    return Object.fromEntries(properties.map((name) => [name, computed.getPropertyValue(name).replace(textPattern, '[masked]')]));
+  }
+
+  function showHighlight() {
+    const { el, manual, error } = checkedReadEntry();
+    if (error) return { error };
+    if (manual) return { highlighted: false };
+    const { color = '#2563eb', highlightId, ref, hidden } = operation; // A blue outline contrasts with the activity glow.
+    if (!CSS.supports('color', color)) return { error: 'Choose a valid CSS color.' };
+    globalThis.__ainsepHighlight?.remove();
+    const { host, box, suspend } = mountHighlight(color);
+    globalThis.__ainsepHighlight = followHighlight(el, { host, box, suspend, id: highlightId, ref });
+    suspend(hidden);
+    return { highlighted: true };
+  }
+
+  function mountHighlight(color) {
+    const host = document.createElement('div');
+    host.setAttribute('aria-hidden', 'true');
+    host.inert = true;
+    const shadow = host.attachShadow({ mode: 'closed' });
+    const sheet = new CSSStyleSheet();
+    // Fixed geometry leaves the document flow alone. Use the top stacking level for a visible outline.
+    sheet.replaceSync(`:host { all: initial !important; pointer-events: none !important; z-index: 2147483647 !important;
+      position: fixed !important; inset: 0 !important; display: block !important; }
+      :host::before,:host::after { content:none !important; }
+      div { position: absolute; box-sizing: border-box; pointer-events: none; border: 2px solid; }
+      [hidden] { display:none; } @media print { div { display:none; } }`);
+    shadow.adoptedStyleSheets = [sheet];
+    const box = document.createElement('div');
+    box.style.borderColor = color;
+    shadow.append(box);
+    document.documentElement.append(host);
+    return { host, box, suspend: (hidden) => { box.hidden = Boolean(hidden); } };
+  }
+
+  function followHighlight(el, overlay) {
+    const { id, host, box } = overlay;
+    let frame;
+    function remove() {
+      cancelAnimationFrame(frame);
+      host.remove();
+      window.removeEventListener('pagehide', remove);
+      if (globalThis.__ainsepHighlight?.id === id) delete globalThis.__ainsepHighlight;
+    }
+    function update() {
+      if (!el.isConnected || !host.isConnected) return remove();
+      const { left, top, width, height } = el.getBoundingClientRect();
+      box.style.left = `${left}px`;
+      box.style.top = `${top}px`;
+      box.style.width = `${width}px`;
+      box.style.height = `${height}px`;
+      frame = requestAnimationFrame(update);
+    }
+    window.addEventListener('pagehide', remove);
+    update();
+    return { ...overlay, remove };
+  }
+
+  function updateHighlight() {
+    const highlight = globalThis.__ainsepHighlight;
+    if (highlight && highlight.id === operation.highlightId) {
+      if (operation.kind === 'highlight-clear') highlight.remove();
+      else highlight.suspend(operation.hidden);
+    }
+    return { highlighted: Boolean(globalThis.__ainsepHighlight) };
+  }
+
+  const consentMarker = '[data-consent], [data-cookie-banner], [id*=cookie-banner i], [id*=consent i], [class*=cookie-banner i]';
+  const dismissModal = 'dialog[open], [role=dialog], [role=alertdialog], [aria-modal=true]';
+  const dismissControl = 'button, a[href], [role=button], input[type=button], input[type=submit], [role=switch], [role=checkbox], input[type=checkbox]';
+
+  function isOverlay(el) {
+    if (!visible(el) || el === documentRoot) return false;
+    if (el.matches(`${dismissModal}, ${consentMarker}`)) return true;
+    if (getComputedStyle(el).position !== 'fixed') return false;
+    const { width, height } = el.getBoundingClientRect();
+    // Exclude thin fixed bars and small floating controls that do not form an overlay.
+    return width >= Math.min(220, innerWidth / 2) && height >= 48;
+  }
+
+  function normalizedPhrase(value) {
+    // Trim UI punctuation and fold Unicode compatibility forms used in localized button captions.
+    return value.normalize('NFKC').toLocaleLowerCase().replace(/[!！.。:：]+$/u, '').trim();
+  }
+
+  function overlayKind(el) {
+    if (el.matches(consentMarker)) return 'cookies';
+    const words = normalizedPhrase(recordContent(el).text);
+    return operation.phrases.cookie.some((word) => words.includes(word)) ? 'cookies' : 'overlay';
+  }
+
+  function overlayWithin(el, target) {
+    if (!target) return true;
+    return containsComposed(el, target) || containsComposed(target, el);
+  }
+
+  function dismissCandidate(node, target) {
+    if (node.nodeType !== 1 || !overlayWithin(node, target) || !isOverlay(node)) return;
+    const kind = overlayKind(node);
+    if (operation.dismissKind !== 'auto' && operation.dismissKind !== kind) return;
+    const choice = operation.choice ?? (kind === 'cookies' ? 'decline' : 'close');
+    return { node, kind, choice, ...dismissTarget(node, { kind, choice, target }) };
+  }
+
+  function preferredDismissal(found, candidate) {
+    if (!candidate) return found;
+    if (!found || (candidate.control && (!found.control || candidate.kind === 'cookies'))) return candidate;
+    return found;
+  }
+
+  function dismissScan() {
+    const target = operation.ref && globalThis.__ainsepDocumentNodes?.get(operation.ref)?.el;
+    if (operation.ref && !target?.isConnected) return { error: 'The dismissal reference is no longer on the page.' };
+    let found;
+    for (const node of readableNodes(documentRoot)) {
+      found = preferredDismissal(found, dismissCandidate(node, target));
+      if (found?.control && found.kind === 'cookies') break;
+    }
+    return dismissalScanReceipt(found);
+  }
+
+  function dismissalScanReceipt(found) {
+    if (!found) return { found: false };
+    const { node, control, kind, choice, leftOn } = found;
+    return { found: true, kind, choice, overlay: stableRef(node, operation.overlayRef), control: control && dismissRef(control), ...(leftOn?.length && { leftOn }) };
+  }
+
+  function dismissalGone() {
+    const overlay = globalThis.__ainsepDocumentNodes?.get(operation.ref)?.el;
+    return { gone: !overlay || !isOverlay(overlay) };
+  }
+
+  function dismissTarget(overlay, { kind, choice, target }) {
+    const actions = dismissalControls(overlay, operation.phrases);
+    const preferred = target?.matches(dismissControl) ? actions.filter(({ node }) => node === target) : actions;
+    if (kind === 'cookies' && choice === 'decline') return declineChoice(actions, preferred);
+    const control = chooseDismissal(preferred, [choice === 'accept' ? 'accept' : 'close']);
+    return { control: control ?? overlayEscape(overlay, { kind, choice }) };
+  }
+
+  function dismissalControls(overlay, phrases) {
+    const controls = Array.from(readableNodes(overlay)).filter((node) => node.nodeType === 1 && node.matches(dismissControl));
+    return controls.map((node) => dismissControlState(node, phrases));
+  }
+
+  function overlayEscape(overlay, { kind, choice }) {
+    if (kind !== 'overlay' || choice !== 'close') return;
+    const focused = deepActiveElement();
+    if (focused && containsComposed(overlay, focused) && !actionError(actionTarget(focused))) {
+      return { node: focused, type: 'escape', caption: 'Escape' };
+    }
+  }
+
+  function dismissControlState(node, phrases) {
+    const caption = label(node, labelPreviewChars, true);
+    const normalized = normalizedPhrase(caption);
+    const type = Object.keys(phrases).find((kind) =>
+      !['cookie', 'requiredCategory'].includes(kind) && phrases[kind].includes(normalized));
+    return {
+      node, type, caption, checked: controlChecked(node), usable: visible(node) && !actionError(actionTarget(node)),
+      necessary: phrases.requiredCategory.includes(normalized),
+    };
+  }
+
+  function declineChoice(actions, preferred) {
+    const direct = chooseDismissal(preferred, ['reject', 'decline', 'necessary']);
+    if (direct) return { control: direct };
+    const preferences = operation.preferences || actions.some(({ type }) => type === 'save');
+    if (!preferences) return { control: chooseDismissal(preferred, ['manage']) };
+    const checked = activePreferences(actions);
+    const inspected = actions.some(({ checked, necessary }) => checked === false && !necessary);
+    if (!checked.length) return { control: inspected ? chooseDismissal(preferred, ['save']) : undefined };
+    const toggle = checked.find((item) => item.checked === true && item.usable && preferred.includes(item));
+    return { control: toggle && { ...toggle, type: 'optional' }, leftOn: checked.map(({ caption }) => caption) };
+  }
+
+  function chooseDismissal(actions, options) {
+    for (const type of options) {
+      const match = actions.find((item) => item.type === type && item.usable);
+      if (match) return match;
+    }
+  }
+
+  function activePreferences(actions) {
+    return actions.filter(({ checked, necessary }) => (checked === true || checked === 'mixed') && !necessary);
+  }
+
+  function unverifiedConsent({ overlay, phrases }, button) {
+    const panel = globalThis.__ainsepDocumentNodes?.get(overlay)?.el;
+    const observed = 'Optional choices changed before saving. Inspect the consent preferences.';
+    if (!panel?.isConnected || !containsComposed(panel, button)) return { dispatched: false, observed };
+    const active = activePreferences(dismissalControls(panel, phrases));
+    if (active.length) return { dispatched: false, observed, leftOn: active.map(({ caption }) => caption) };
+  }
+
+  function dismissRef({ node, type, caption }) {
+    return { ref: stableRef(node, operation.matchRef), label: caption, type };
+  }
+
+  function deliverElement() {
+    const { el, manual, error } = checkedReadEntry();
+    if (error) return { error };
+    if (manual) return { error: 'This element requires manual inspection.' };
+    // The public side of a composed event loses any path segment within a closed root.
+    for (let root = el.getRootNode(); root.host; root = root.host.getRootNode()) {
+      if (root.mode === 'closed') return { error: 'The closed shadow root cannot hand off this exact element.' };
+    }
+    el.dispatchEvent(new Event(operation.eventName, { bubbles: true, composed: true }));
+    return { delivered: true };
   }
 
   function publicRefState(el, info) {
@@ -1634,7 +1933,7 @@ export function operateOnDocument(operation) {
       return { error: 'The pointer target changed. Take a fresh snapshot.' };
     }
     const forAct = operation.forAct === true;
-    const clickGesture = !forAct && ['click', 'double', 'right'].includes(operation.action);
+    const clickGesture = !forAct && ['click', 'double', 'right', 'middle'].includes(operation.action);
     const error = pointerError(entry.el, info, { forAct, clickGesture });
     if (error) return { error };
     return resolvePointer(entry.el, { info, signature, forAct, clickGesture });
@@ -1721,7 +2020,8 @@ export function operateOnDocument(operation) {
   function checkPage() {
     const phrase = operation.phrase.toLocaleLowerCase();
     const title = clean(document.title);
-    const body = (document.body?.innerText ?? '').slice(0, 80_000).toLocaleLowerCase();
+    // Keep repeated phrase comparisons responsive on very long pages.
+    const body = composedText(documentRoot).slice(0, 80_000).toLocaleLowerCase();
     return { title, matched: title.toLocaleLowerCase().includes(phrase) || body.includes(phrase) || textMatches(phrase, 1).matches.length > 0 };
   }
 
@@ -2120,7 +2420,8 @@ export function operateOnDocument(operation) {
   function maskResult({ rects, picture, selection, documentSize, x, y }, viewport) {
     const pointer = picture ? pictureReadiness(picture, viewport, rects) : undefined;
     return { rects, width: viewport.width, height: viewport.height, x, y,
-      ...(documentSize && { documentSize, pixelRatio: devicePixelRatio }),
+      pixelRatio: globalThis.devicePixelRatio,
+      ...(documentSize && { documentSize }),
       ...(pointer && { picture: pointer }),
       ...selection };
   }
@@ -2132,7 +2433,7 @@ export function operateOnDocument(operation) {
     const elements = [];
     let visited = 0;
     let omitted = false;
-    for (const { node: el } of walkTree(documentRoot)) {
+    for (const el of readableNodes(documentRoot)) {
       // A sparse page may never reach the element budget, so bound the traversal itself.
       if (++visited > 20_000) { omitted = true; break; }
       if (!matchesControl(el, controlSelector) || !visible(el)) continue;
@@ -2143,6 +2444,8 @@ export function operateOnDocument(operation) {
       elements.push(snapshotElement(el, ref, info));
     }
     keepStableNodes(nodes);
+    const highlight = globalThis.__ainsepHighlight;
+    if (highlight && !nodes.has(highlight.ref)) highlight.remove();
     return {
       title: clean(document.title), elements,
       omitted,
@@ -2160,7 +2463,7 @@ export function operateOnDocument(operation) {
   // A page can start to require a field after another answer. Keep that out of the description, which identifies a reference.
   function snapshotElement(el, ref, info) {
     return {
-      ref, role: info.role, label: info.sensitive && el.type !== 'file' ? 'Sensitive field' : info.label,
+      ref, role: info.role, label: info.sensitive && el.type !== 'file' ? 'Sensitive field' : label(el, labelPreviewChars, true),
       disabled: info.disabled, manual: info.sensitive && el.type !== 'file',
       ...(requiredField(el) && { required: true }),
       ...(!info.sensitive && info.choices ? { options: info.choices.slice(0, 12).map(([label]) => label) } : {}),
@@ -2222,7 +2525,7 @@ export function operateOnDocument(operation) {
     const readable = textReader();
     const lines = textLines(({ parts }) => countKey(state.lines, treeCompact(parts.join(''))));
     let visited = 0;
-    for (const { node } of walkTree(documentRoot)) {
+    for (const node of readableNodes(documentRoot)) {
       // Menus are often added at the end of the body, so read further than the searches that repeat while waiting.
       if (++visited > 50_000) {
         state.cut = true;
@@ -2253,11 +2556,11 @@ export function operateOnDocument(operation) {
   }
 
   // Remembers the answer for each ancestor, because reading a whole page would otherwise repeat them for every line.
-  function textReader() {
+  function textReader(allowEditor = false) {
     const known = new Map();
     const open = (el) => {
       if (!el) return true;
-      if (!known.has(el)) known.set(el, readableLevel(el) && open(composedParent(el)));
+      if (!known.has(el)) known.set(el, readableLevel(el, allowEditor) && open(composedParent(el)));
       return known.get(el);
     };
     return (node) => {
@@ -2266,10 +2569,11 @@ export function operateOnDocument(operation) {
     };
   }
 
-  function readableLevel(el) {
+  function readableLevel(el, allowEditor) {
     const { opacity, display } = getComputedStyle(el);
     if (opacity === '0' || display === 'none') return false;
-    return !el.matches('[hidden], [inert], [aria-hidden="true"]') && !el.matches(privateText) && !sensitive(el);
+    const excluded = el.matches(privateText) && !(allowEditor && el.isContentEditable);
+    return !el.matches('[hidden], [inert], [aria-hidden="true"]') && !excluded && !sensitive(el);
   }
 
   function countKey(counts, key) {
@@ -2506,6 +2810,62 @@ export function operateOnDocument(operation) {
     if (key === 'Enter' && textInput) return formSubmitError(el);
   }
 
+  function rememberTypedValue(el, expected) {
+    if (!operation.enterToken) return;
+    globalThis.__ainsepTypedValue = {
+      token: operation.enterToken,
+      matches: (target) => target === el && (target.isContentEditable ? target.innerHTML : target.value) === expected,
+    };
+  }
+
+  function typedValueMatches(el) {
+    if (!operation.enterToken) return true;
+    const entry = globalThis.__ainsepTypedValue;
+    return entry?.token === operation.enterToken && entry.matches(el);
+  }
+
+  function clearTypedValue() {
+    if (globalThis.__ainsepTypedValue?.token === operation.enterToken) delete globalThis.__ainsepTypedValue;
+    return { cleared: true };
+  }
+
+  function typedEnterGuard(el) {
+    if (!el || !visible(el)) return 'The typed field was replaced or is no longer visible. Take a fresh snapshot.';
+    if (!writable(el) || !hasFocus(el)) return 'The original field changed or lost focus after typing.';
+    if (!typedValueMatches(el)) return 'The typed value changed before Enter. Inspect the field before continuing.';
+  }
+
+  function typedEnterTarget() {
+    const el = globalThis.__ainsepDocumentNodes?.get(operation.ref)?.el;
+    const guard = typedEnterGuard(el);
+    if (guard) return { error: guard };
+    const info = actionTarget(el);
+    const error = actionError(info) || formSubmitError(el);
+    if (error) return { error };
+    if (operation.kind === 'typed-enter-page') return pressTypedEnter(el);
+    const native = window === window.top && document.visibilityState === 'visible';
+    return { native, role: info.role, destination: info.destination };
+  }
+
+  function typedEnterDefault(el) {
+    if (el.isContentEditable) return document.execCommand('insertParagraph');
+    if (el.matches('textarea')) return document.execCommand('insertText', false, '\n');
+    const form = el.form;
+    const submit = form && [...form.elements].find((field) => ['submit', 'image'].includes(field.type));
+    if (form && !submit?.disabled) form.requestSubmit(submit);
+  }
+
+  function pressTypedEnter(el) {
+    const key = (type) => new KeyboardEvent(type, {
+      key: 'Enter', code: 'Enter', bubbles: true, cancelable: true, composed: true,
+    });
+    const down = el.dispatchEvent(key('keydown'));
+    const allowed = down && el.isConnected && hasFocus(el) && el.dispatchEvent(key('keypress'));
+    if (allowed && el.isConnected && hasFocus(el) && typedValueMatches(el) && !formSubmitError(el)) typedEnterDefault(el);
+    if (el.isConnected && hasFocus(el)) el.dispatchEvent(key('keyup'));
+    return { dispatched: true, trusted: false, canceled: !allowed };
+  }
+
   function formSubmitError(el) {
     const form = el.form ?? closestComposed(el, 'form');
     if (!form) return;
@@ -2581,6 +2941,12 @@ export function operateOnDocument(operation) {
     if (operation.action === 'check') return checkControl(el);
     if (operation.action === 'select') return chosen ? selectOption(el, chosen) : openPicker(el);
     if (operation.action === 'upload') return operation.drop ? dropFiles(point) : uploadFiles(el);
+    return performClick(el, before);
+  }
+
+  function performClick(el, before) {
+    const unsafe = operation.consentSave && unverifiedConsent(operation.consentSave, el);
+    if (unsafe) return unsafe;
     clickElement(el);
     return {
       dispatched: true,
@@ -2624,6 +2990,7 @@ export function operateOnDocument(operation) {
     setNativeValue(el, text);
     el.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: operation.text }));
     const verified = el.value === text;
+    if (verified) rememberTypedValue(el, text);
     return { dispatched: true, verified, observed: verified
       ? 'The field reflects the requested value.' : 'No matching field value was observed.' };
   }
@@ -2639,7 +3006,10 @@ export function operateOnDocument(operation) {
     if (!content) return { error: 'This markup reads differently each time it is parsed. Send simpler HTML or plain text.' };
     const { dispatched, verified, changed } = await writeEditor(el, { content, append }, ready);
     if (!dispatched) return { error: 'Focus moved or the field changed before input.' };
-    if (verified) return { dispatched, verified, observed: 'The editor shows the requested text.' };
+    if (verified) {
+      rememberTypedValue(el, el.innerHTML);
+      return { dispatched, verified, observed: 'The editor shows the requested text.' };
+    }
     return { dispatched, verified, observed: changed
       ? 'The editor changed, but its text does not match the request. Read it before retrying.'
       : 'The editor text did not change. Read it before retrying, or click in it and use browser_keyboard.' };
@@ -2756,12 +3126,57 @@ export function operateOnDocument(operation) {
   // A browser drops everything that can run code from pasted markup. The editing command does not, so drop it here.
   // The editor parses the result again, and nested SVG, MathML and forms can come out differently the second time. So
   // repeat until another parse changes nothing, which shows that the editor gets exactly what was checked.
-  function pastedContent(markup) {
+  function fetchedHtmlTokens() {
+    const { markup, base } = operation;
+    const { body } = pastedContent(markup, true);
+    const root = body.querySelector('main, [role=main], article') ?? body;
+    const tokens = [];
+    const skip =
+      'script, style, noscript, template, iframe, object, embed, input, textarea, select, [hidden], [inert], [aria-hidden=true]';
+    function link(node) {
+      const href = node.getAttribute('href');
+      if (!href || !URL.canParse(href, base)) return undefined;
+      const url = new URL(href, base);
+      if (['http:', 'https:', 'mailto:'].includes(url.protocol) && !url.username && !url.password) {
+        // Retain the link destination without response-provided query strings or fragments.
+        url.search = '';
+        url.hash = '';
+        return { tag: 'a', href: url.href };
+      }
+    }
+    function tokenFor(node) {
+      // Only headings with a native HTML level receive Markdown heading syntax.
+      if (/^h[1-6]$/i.test(node.localName)) return { tag: 'heading', level: Number(node.localName[1]) };
+      if (node.localName === 'a') return link(node);
+      if (node.localName === 'br') return { tag: 'br' };
+      if (node.matches('p, main, div, section, article, li, tr')) return { tag: 'div', block: true };
+    }
+    function visit(node) {
+      // Node types 3 and 1 identify text and element nodes.
+      if (node.nodeType === 3) {
+        // Source whitespace outside preformatted content renders as a single space.
+        tokens.push(node.nodeValue.replace(/\s+/gu, ' '));
+        return;
+      }
+      if (node.nodeType !== 1 || node.matches(skip)) return;
+      const token = tokenFor(node);
+      if (token) tokens.push(token);
+      for (const child of node.childNodes) visit(child);
+      if (token && token.tag !== 'br') tokens.push({ end: token.tag });
+    }
+    visit(root);
+    maskContentRuns(tokens);
+    return { tokens };
+  }
+
+  function pastedContent(markup, detached = false) {
     let html = markup;
     // Ordinary markup settles in two or three rounds.
     for (let round = 0; round < 10; round++) {
       const { body } = new DOMParser().parseFromString(html, 'text/html');
       for (const el of body.querySelectorAll('*')) dropCode(el);
+      // Fetch readers consume the cleaned detached tree directly. Only paste needs a reparsing check.
+      if (detached) return { body, html: body.innerHTML, text: body.textContent };
       if (body.innerHTML === html) return { html, text: body.textContent };
       html = body.innerHTML;
     }
@@ -3353,7 +3768,7 @@ export function operateOnDocument(operation) {
   function treeLabels(labels, allowHidden) {
     const names = Array.from(labels, (el) => labelDetails(el, {
       allowHidden: allowHidden && !displayAllowed(el, { transparent: true }),
-      omitAriaHidden: true,
+      omitAriaHidden: true, read: true,
     }));
     return { text: names.map(({ text }) => text).filter(Boolean).join(' '), cut: names.some(({ cut }) => cut) };
   }
@@ -3375,7 +3790,7 @@ export function operateOnDocument(operation) {
     // Options and button-like inputs have native names outside their text descendants.
     if (el instanceof HTMLOptionElement) return { text: el.label };
     if (el instanceof HTMLInputElement && ['submit', 'button', 'reset'].includes(el.type)) return { text: el.value };
-    return labelDetails(el, { omitAriaHidden: true });
+    return labelDetails(el, { omitAriaHidden: true, read: true });
   }
 
   function treeValue(el) {
@@ -3457,7 +3872,7 @@ export function operateOnDocument(operation) {
   }
 
   function treeDescend(node, scope, read) {
-    if (node.matches(treeLeaf) || node.isContentEditable) return undefined;
+    if (node.matches(treeLeaf) || node.isContentEditable || sensitive(node)) return undefined;
     for (const child of composedChildren(node, elementShadow(node))) treeVisit(child, scope, read);
     return undefined;
   }
@@ -3468,7 +3883,7 @@ export function operateOnDocument(operation) {
     const last = read.entries.at(-1);
     // Adjacent text in one line, split only by unnamed inline wrappers, reads as one text node.
     if (last?.text && last.depth === scope.depth && last.flow === scope.flow) {
-      last.node.name += ' ' + text;
+      last.node.name = treeCompact(last.node.name + ' ' + text);
       return undefined;
     }
     read.entries.push({ depth: scope.depth, text: true, flow: scope.flow, node: { role: 'text', name: text } });
@@ -3613,7 +4028,7 @@ export function operateOnDocument(operation) {
   /** @type {Record<string, (element: any) => {tag: string} | undefined>} */
   const contentElements = {
     a: contentLink, img: contentImage,
-    pre: (el) => ({ tag: 'pre', text: el.innerText, language: contentLanguage(el) }),
+    pre: (el) => ({ tag: 'pre', text: composedText(el), language: contentLanguage(el) }),
     br: () => ({ tag: 'br' }), hr: () => ({ tag: 'hr' }), li: () => ({ tag: 'li' }), blockquote: () => ({ tag: 'blockquote' }),
     ul: () => ({ tag: 'ul' }), menu: () => ({ tag: 'ul' }), ol: ({ start }) => ({ tag: 'ol', start }),
     table: (el) => ({ tag: 'table', layout: el.matches('[role=presentation], [role=none]') }),
@@ -3628,19 +4043,108 @@ export function operateOnDocument(operation) {
     const { source, root } = operation.embedded ? { source: 'body', root: documentRoot } : contentRoot();
     const tokens = [];
     if (!operation.embedded || !undisplayedFrame()) contentNode(root, { style: getComputedStyle(root), tokens });
-    // Long titles are rare; 300 characters keep the receipt small.
-    return { title: document.title.slice(0, 300).toWellFormed(), source, tokens };
+    maskContentRuns(tokens);
+    return { title: pageTextTitle(), source, tokens };
   }
 
-  // Chooses the same part of the page as the plain text reader.
+  function canReadRenderedText(root) {
+    for (const node of readableNodes(root)) {
+      if (node.nodeType !== 1) continue;
+      if (elementShadow(node) || node.matches('[inert], [aria-hidden="true"], textarea, select') || sensitive(node)) return false;
+    }
+    return true;
+  }
+
+  function composedText(root) {
+    const html = /** @type {HTMLElement} */ (root);
+    if (typeof html.innerText === 'string' && visible(root) && canReadRenderedText(root)) {
+      return normalizePageText(html.innerText);
+    }
+    const read = { ...renderedLines(), readable: textReader(true) };
+    for (const node of readableNodes(root)) collectRenderedNode(node, read);
+    return normalizePageText(read.text());
+  }
+
+  function collectRenderedNode(node, { readable, lines, breakLine }) {
+    if (node.nodeType === textNode) {
+      if (readable(node)) lines.add(node, node.nodeValue);
+      return;
+    }
+    if (node.nodeType !== 1 || !displayAllowed(node)) return;
+    if (node.localName === 'br' && !insideSensitive(node)) breakLine();
+    else lines.enter(node);
+  }
+
+  function renderedLines() {
+    let text = '';
+    let previous;
+    let breaks = 0;
+    const lines = textLines(({ flow, parts }) => {
+      const part = renderedRun(flow, parts.join(''));
+      if (!part) return;
+      const separator = breaks || (flow?.localName === 'p' || previous?.localName === 'p' ? 2 : 1);
+      if (text) text += '\n'.repeat(separator);
+      text += part;
+      breaks = 0;
+      previous = flow;
+    });
+    return {
+      lines,
+      breakLine() {
+        lines.finish();
+        breaks++;
+      },
+      text() {
+        lines.finish();
+        return text;
+      },
+    };
+  }
+
+  function renderedRun(flow, raw) {
+    // These whitespace modes retain indentation and explicit newlines.
+    const preservesWhitespace = flow && (closestComposed(flow, 'pre') || /^(?:pre|break-spaces)/.test(getComputedStyle(flow).whiteSpace));
+    // CSS collapses ASCII whitespace in ordinary text. Nonbreaking spaces retain their visible spacing.
+    return preservesWhitespace ? raw : raw.replace(/[ \t\n\r\f]+/gu, ' ').trim();
+  }
+
+  function normalizePageText(text) {
+    return text.toWellFormed()
+      // Drop controls that would occupy six bytes in the JSON reply. Keep line breaks and tabs.
+      .replace(/[^\P{Cc}\t\n]/gu, '')
+      .replace(textPattern, '[masked]');
+  }
+
   function contentRoot() {
-    const shown = (selector) => [...document.querySelectorAll(selector)].filter((el) => visible(el) && el.innerText?.trim());
-    const [main] = shown('main, [role="main"]');
-    if (main) return { source: 'main', root: main };
-    const articles = shown('article');
-    if (!articles.length) return { source: 'body', root: documentRoot };
-    const root = articles.reduce((longest, el) => (el.innerText.length > longest.innerText.length ? el : longest));
-    return { source: 'article', root };
+    const roots = composedMatches(document, 'main, [role="main"], article');
+    let article;
+    for (const root of roots) {
+      if (!visible(root)) continue;
+      const text = composedText(root);
+      if (!text.trim()) continue;
+      if (!root.matches('article') || root.matches('[role="main"]')) return { source: 'main', root, text };
+      if (!article || text.length > article.text.length) article = { source: 'article', root, text };
+    }
+    return article ?? { source: 'body', root: documentRoot };
+  }
+
+  function plainPageText() {
+    if (document.contentType === 'application/pdf') return { pdf: true };
+    const { offset = 0, maxChars = 20_000 } = operation; // Match the existing paged plain-text reply.
+    const { source, root, text = composedText(root) } = contentRoot();
+    let end = Math.min(text.length, offset + maxChars);
+    // Never divide the two UTF-16 code units of a supplementary character across replies.
+    if (end < text.length && /[\uD800-\uDBFF]/u.test(text[end - 1])) end--;
+    const truncated = end < text.length;
+    return {
+      title: pageTextTitle(), source, text: text.slice(offset, end).toWellFormed(),
+      offset, totalChars: text.length, truncated, ...(truncated && { nextOffset: end }),
+    };
+  }
+
+  function pageTextTitle() {
+    // Long titles are rare. Keep the existing limit so the receipt leaves room for content.
+    return document.title.slice(0, 300).toWellFormed();
   }
 
   function contentNode(node, { style, tokens }) {
@@ -3650,7 +4154,7 @@ export function operateOnDocument(operation) {
 
   function contentElement(el, tokens) {
     const style = getComputedStyle(el);
-    if (style.display === 'none') return;
+    if (!readableLevel(el, true)) return;
     const token = contentToken(el, style);
     if (['img', 'pre', 'br', 'hr'].includes(token?.tag)) {
       if (style.visibility === 'visible') tokens.push(token);
@@ -3658,15 +4162,55 @@ export function operateOnDocument(operation) {
     }
     if (token) tokens.push(token);
     for (const child of contentChildren(el)) contentNode(child, { style, tokens });
-    if (token) tokens.push({ end: token.tag });
+    if (token) tokens.push({ end: token.tag, ...(token.block && { block: true }) });
   }
 
   function contentChildren(node) {
     // A closed section keeps only its summary on the page.
     if (node.localName === 'details' && !node.open) return node.querySelectorAll(':scope > summary');
-    const shadow = elementShadow(node);
-    // A component that is closed to the page gives only the content the page put into it, as innerText does.
-    return composedChildren(node, shadow?.mode === 'closed' ? null : shadow);
+    return composedChildren(node, elementShadow(node));
+  }
+
+  const markdownInline = new Set(['a', 'img', ...Object.values(contentMarks)]);
+
+  function maskContentRuns(tokens) {
+    let run = [];
+    const flush = () => {
+      maskMarkdownRun(tokens, run);
+      run = [];
+    };
+    for (const [index, token] of tokens.entries()) {
+      if (typeof token === 'string') run.push(index);
+      else if (token.block || !markdownInline.has(token.tag ?? token.end)) flush();
+    }
+    flush();
+  }
+
+  function maskMarkdownRun(tokens, run) {
+    const joined = run.map((index) => tokens[index]).join('');
+    const spans = Array.from(joined.matchAll(textPattern), (match) => ({
+      start: match.index, end: match.index + match[0].length,
+    }));
+    if (!spans.length) return;
+    const cursor = { offset: 0, next: 0 };
+    for (const index of run) tokens[index] = maskMarkdownPart(tokens[index], spans, cursor);
+  }
+
+  function maskMarkdownPart(text, spans, cursor) {
+    const start = cursor.offset;
+    const end = start + text.length;
+    let written = '';
+    let remaining = 0;
+    for (let span = spans[cursor.next]; span && span.start < end; span = spans[cursor.next]) {
+      const first = Math.max(remaining, span.start - start);
+      written += text.slice(remaining, first);
+      if (span.start >= start) written += '[masked]';
+      remaining = span.end - start;
+      if (span.end > end) break;
+      cursor.next++;
+    }
+    cursor.offset = end;
+    return written + text.slice(remaining);
   }
 
   function contentText({ nodeValue }, { style, tokens }) {
@@ -3724,11 +4268,17 @@ export function operateOnDocument(operation) {
     return { challenge, signedIn };
   }
 
+  const syntheticInputChecks = new Set([
+    'focus-sensitive', 'key-focus', 'key-verify', 'typed-enter-check', 'coordinate-point',
+    'pointer-inspect', 'pointer-point', 'picture-point',
+  ]);
   const handlers = new Map([
     ['form-field', fillField],
     ['auth-state', authState],
     ['read-tree', readTree],
     ['read-content', readContent],
+    ['fetched-html', fetchedHtmlTokens],
+    ['read-text', plainPageText],
     ['read-find', findText],
     ['rank-find', rankFind],
     ['pattern-find', patternFind],
@@ -3741,7 +4291,16 @@ export function operateOnDocument(operation) {
     ['verify-ref', verifyRef],
     ['verify-selector', verifySelector],
     ['read-ref', readRef],
+    ['highlight-show', showHighlight],
+    ['highlight-clear', updateHighlight],
+    ['highlight-visibility', updateHighlight],
+    ['deliver-ref', deliverElement],
+    ['dismiss-scan', dismissScan],
+    ['dismiss-gone', dismissalGone],
     ['focus-sensitive', focusSensitive],
+    ['typed-enter-check', typedEnterTarget],
+    ['typed-enter-page', typedEnterTarget],
+    ['typed-enter-clear', clearTypedValue],
     ['coordinate-point', coordinatePoint],
     ['pointer-inspect', pointer],
     ['pointer-point', pointer],
@@ -3759,5 +4318,7 @@ export function operateOnDocument(operation) {
     ['upload-chooser', chooserUpload],
     ['pick', pick],
   ]);
+  // The checked Firefox inputs run a separate fixed function in this same isolated document world.
+  if (syntheticInputChecks.has(operation.kind)) globalThis.__ainsepDescribeSyntheticTarget = syntheticTargetDescription;
   return (handlers.get(operation.kind) ?? act)();
 }

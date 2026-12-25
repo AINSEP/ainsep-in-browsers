@@ -92,3 +92,9 @@ test('the full-page renderer accepts its area, edge, and pixel-ratio boundaries'
     } else assert.throws(() => fullPageClip(page), /unsupported geometry/);
   }
 });
+
+test('explicit full-page capture chooses CSS or device pixels and preserves the browser bounds', () => {
+  const page = { documentSize: { width: 1000, height: 2000 }, x: 0, y: 0, width: 1000, height: 700, pixelRatio: 2 };
+  assert.equal(fullPageClip(page, 'css').scale, 0.5);
+  assert.equal(fullPageClip(page, 'device').scale, 1);
+});

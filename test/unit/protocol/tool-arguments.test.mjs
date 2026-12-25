@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { checkActionFields } from '../../../src/protocol/action-fields.js';
 import { toolFailures } from '../../../src/protocol/errors.js';
+import { validateCall } from '../../../src/protocol/tools.js';
 import { applySchemaOverrides } from '../../../src/protocol/schema-overrides.js';
 import { validateToolArguments } from '../../../src/protocol/tool-arguments.js';
 import { body } from '../../../src/protocol/tool-schemas.js';
@@ -50,4 +51,17 @@ test('action variants accept only their required and optional own arguments', ()
   ]) {
     assert.throws(() => checkActionFields(input, variants), { message, failure: toolFailures.invalidCombination });
   }
+});
+
+test('download-start waits require their own watch and exclude other targets', () => {
+  const watchId = '00000000-0000-4000-8000-000000000001';
+  assert.throws(() => validateCall('browser_wait', { tabId: 1, until: 'download_started' }), /only a watchId/u);
+  assert.throws(
+    () => validateCall('browser_wait', { tabId: 1, until: 'download_started', watchId, query: 'report' }),
+    /only a watchId/u,
+  );
+  assert.throws(
+    () => validateCall('browser_wait', { tabId: 1, until: 'present', watchId, query: 'report' }),
+    /only for download_started/u,
+  );
 });

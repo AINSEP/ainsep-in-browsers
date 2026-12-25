@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { clickOutcome, watchActivation, watchClickDownload } from '../../../../src/core/controller/click-downloads.js';
 import { createTabFeatures } from '../../../../src/core/controller/tab-features.js';
-import { origin, tabId } from './fixture.mjs';
+import { controllerFixture, origin, ref, tabId } from './fixture.mjs';
 
 const click = { tabId, action: 'click', origin, destination: origin + '/report' };
 
@@ -100,4 +100,43 @@ test('releasing a grant stops its watch and discards a late download receipt', a
   await watch.stop();
   assert.equal(stop.mock.callCount(), 1);
   assert.deepEqual([...downloadIds], []);
+});
+
+test('the click receipt supplies a share watch to the browser_wait dispatcher', async (t) => {
+  const files = {
+    watchStartedDownload: () => ({ finish: async () => ({}), stop() {} }),
+    onStartedDownload: () => () => {},
+    findStartedDownloads: async () => [{ id: 3, referrer: origin + '/page', filename: 'late.txt', state: 'complete' }],
+  };
+  const fixture = await controllerFixture(t, { files }, { reviewActions: false });
+  const run = fixture.browser.runInPage;
+  fixture.browser.runInPage = async (id, documentId, op) => {
+    if (op.kind === 'inspect') return { role: 'button', label: 'Download', signature: 'same' };
+    if (op.kind === 'act') return { dispatched: true };
+    return run(id, documentId, op);
+  };
+  await fixture.call('browser_snapshot');
+  const clicking = fixture.call('browser_click', { ref });
+  await fixture.finishReceipt();
+  const { downloadWatchId } = await clicking;
+  assert.ok(downloadWatchId);
+  const watching = await fixture.call('browser_wait', { until: 'download_started', watchId: downloadWatchId });
+  assert.equal(watching.download.downloadId, 3);
+  assert.equal(watching.download.filename, 'late.txt');
+  assert.deepEqual(await clickOutcome({ dispatched: false }, { download: { id: downloadWatchId } }), {
+    dispatched: false,
+  });
+});
+
+test('an undispatched click discards its watch before it can compete with other actions', async (t) => {
+  const { context } = watcher(t);
+  const watches = new Map();
+  context.tabs.get(tabId).downloadWatches = watches;
+  Object.assign(context.files, { findStartedDownloads() {}, onStartedDownload() {} });
+  Object.assign(context, { now: () => 1, newId: () => 'one' });
+  const download = watchClickDownload(context, click);
+  assert.equal(watches.size, 1);
+  assert.deepEqual(await clickOutcome({ dispatched: false }, { download }), { dispatched: false });
+  await download.stop();
+  assert.equal(watches.size, 0);
 });

@@ -14,9 +14,10 @@ function firefoxFrames(frames) {
 }
 
 // Firefox has no debugger API. Scripts run in the page's main world, and the log uses webRequest and a console hook.
-function createDevtools(api, getFrames) {
+function createDevtools(api, { frames: getFrames, evaluateElement }) {
   const activity = createPageActivity(api, { routeNavigation: true });
   return {
+    evaluateElement,
     evaluate: (target) => runRequestedScript(api, { ...target, getFrames }),
     startLog: (target) => activity.start({ ...target, getFrames }),
     readLog: activity.read,
@@ -31,7 +32,7 @@ function createDevtools(api, getFrames) {
 }
 
 export function createFirefoxPorts(api, options = {}) {
-  const shared = createWebExtensionPorts(api, {
+  const { captureDiff, ...shared } = createWebExtensionPorts(api, {
     panelPath: 'platform/panel.html',
     mapFrames: firefoxFrames,
     firefoxContainers: true,
@@ -58,9 +59,9 @@ export function createFirefoxPorts(api, options = {}) {
       read: () => options.clipboard.readText(),
       write: (text) => options.clipboard.writeText(text),
     },
-    devtools: createDevtools(api, shared.browser.frames),
+    devtools: createDevtools(api, shared.browser),
     diagnostics: (scope) => collectDiagnostics(api, { ...scope, getFrames: shared.browser.frames }),
     nativeInput: createSyntheticInput(api),
-    capture: createFirefoxCapture(api),
+    capture: { ...captureDiff, ...createFirefoxCapture(api) },
   };
 }

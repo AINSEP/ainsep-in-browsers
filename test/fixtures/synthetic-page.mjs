@@ -1,6 +1,7 @@
 // A jsdom page for the synthetic input page function. jsdom has no layout, editing commands, drag events or frame IDs,
 // so the fixture supplies each as a small stub and records the events the page function dispatches.
 import { JSDOM } from 'jsdom';
+import { operateOnDocument } from '../../src/core/page/page.js';
 import { syntheticInput } from '../../src/core/page/synthetic-input.js';
 import { globals } from './panel-dom.mjs';
 
@@ -69,11 +70,26 @@ export function page(t, markup, { api = 'browser' } = {}) {
   globals(t, {
     window,
     document,
+    location: window.location,
+    ...Object.fromEntries(
+      [
+        'HTMLElement',
+        'HTMLInputElement',
+        'HTMLTextAreaElement',
+        'HTMLSelectElement',
+        'HTMLLabelElement',
+        'HTMLOptionElement',
+      ].map((name) => [name, window[name]]),
+    ),
+    __ainsepDescribeSyntheticTarget: undefined,
+    __ainsepDocumentNodes: undefined,
+    __ainsepTypedValue: undefined,
     getComputedStyle: (element) => ({
       paddingLeft: '0px',
       paddingTop: '0px',
       overflowX: 'visible',
       overflowY: 'visible',
+      visibility: 'visible',
       ...styles.get(element),
     }),
     getSelection: () => ({ modify: (...args) => log.push(`modify:${args.join(',')}`) }),
@@ -94,6 +110,7 @@ export function page(t, markup, { api = 'browser' } = {}) {
     window.close();
   });
   const get = (id) => document.getElementById(id);
+  operateOnDocument({ kind: 'pointer-inspect', origin: window.location.origin });
   const run = (operation) => syntheticInput(operation);
   const take = () => log.splice(0);
   const editable = (element) => Object.defineProperty(element, 'isContentEditable', { value: true });

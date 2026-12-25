@@ -120,3 +120,37 @@ test('evaluation tolerates unreadable objects and reports DataView byte length',
     exception: 'Uncaught exception',
   });
 });
+
+test('ref evaluation consumes the exact node once and removes its listener', async (t) => {
+  const { JSDOM } = await import('jsdom');
+  const { globals } = await import('../../../fixtures/panel-dom.mjs');
+  const { window } = new JSDOM('<button id="first">Same</button><button id="second">Same</button>');
+  t.after(() => window.close());
+  const { document } = window;
+  globals(t, { window, document });
+  const first = document.getElementById('first');
+  const second = document.getElementById('second');
+  const name = 'unique-ref-handoff';
+  const handoff = (phase, expression = 'node => node.id') => run(expression, { name, phase });
+  const send = (node) => node.dispatchEvent(new window.Event(name, { bubbles: true, composed: true }));
+  assert.deepEqual(await handoff('arm'), { ready: true });
+  send(second);
+  assert.deepEqual(await handoff('run', 'async node => (++node.tabIndex, node.id)'), {
+    type: 'string',
+    value: '"second"',
+  });
+  assert.equal(second.tabIndex, 1);
+  assert.equal(first.tabIndex, 0);
+  assert.match((await handoff('run')).error, /one exact referenced element/);
+  await handoff('arm');
+  send(first);
+  send(second);
+  assert.match((await handoff('run')).error, /one exact referenced element/);
+  await handoff('arm');
+  send(second);
+  assert.match((await handoff('run', '5')).error, /must be a JavaScript function/);
+  await handoff('arm');
+  assert.deepEqual(await handoff('clear'), { cleared: true });
+  send(second);
+  assert.match((await handoff('run')).error, /one exact referenced element/);
+});

@@ -53,6 +53,13 @@ import { parity } from './parity.mjs';
 import { partlyCoveredControls } from './partly-covered-controls.mjs';
 import { pauseTask } from './pause-task.mjs';
 import { popupTargets } from './popup-targets.mjs';
+import { pageFetch, webMcpNative, webMcpAvailability } from './page-fetch.mjs';
+import { dismissOverlays } from './dismiss-overlays.mjs';
+import { elementStyleHighlight } from './element-style-highlight.mjs';
+import { evaluateRefFile } from './evaluate-ref-file.mjs';
+import { lateDownload } from './late-download.mjs';
+import { typeEnter } from './type-enter.mjs';
+import { mouseButtons, stopHeldPointer } from './mouse-buttons.mjs';
 import { holdReleasedOnTimeout, pressAndHold } from './press-and-hold.mjs';
 import { recordClip } from './record-clip.mjs';
 import { repeatedRecords } from './repeated-records.mjs';
@@ -64,7 +71,9 @@ import { sessionResume } from './session-resume.mjs';
 import { sessionWindow } from './session-window.mjs';
 import { shortcuts } from './shortcuts.mjs';
 import { sleepingTabs } from './sleeping-tabs.mjs';
-import { zoomedScreenshots } from './zoomed-screenshots.mjs';
+import { batchPageTools } from './batch-page-tools.mjs';
+import { visualDiff } from './visual-diff.mjs';
+import { screenshotFormats, zoomedScreenshots } from './zoomed-screenshots.mjs';
 
 export const scenarios = [
   autoConnectCompanion,
@@ -79,6 +88,9 @@ export const scenarios = [
   pageActions,
   captureGeometry,
   zoomedScreenshots,
+  screenshotFormats,
+  visualDiff,
+  batchPageTools,
   recordClip,
   loginHandoff,
   browserSwitch,
@@ -132,6 +144,16 @@ export const scenarios = [
   pageWideText,
   blankFrames,
   pageMarkdown,
+  mouseButtons,
+  stopHeldPointer,
+  typeEnter,
+  lateDownload,
+  evaluateRefFile,
+  elementStyleHighlight,
+  dismissOverlays,
+  pageFetch,
+  webMcpAvailability,
+  webMcpNative,
   pressAndHold,
   holdReleasedOnTimeout,
   pdfText,

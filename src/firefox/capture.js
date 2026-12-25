@@ -15,9 +15,9 @@ import {
 // Firefox renders any rectangle of the document, in page CSS pixels, without scrolling or a debugger. A viewport
 // capture asks for the visible rectangle at device resolution; a full page asks for the whole document at a scale
 // that keeps its long edge near the image limit.
-function captureRect(before, viewport, fullPage) {
+function captureRect(before, viewport, { fullPage, settings }) {
   if (!fullPage) return { clip: { x: before.x, y: before.y, ...viewport }, options: {} };
-  const clip = fullPageClip(before);
+  const clip = fullPageClip(before, settings?.scale);
   return { clip, options: { scale: clip.scale * before.pixelRatio } };
 }
 
@@ -29,14 +29,14 @@ function decodeDataUrl(dataUrl) {
 }
 
 async function captureFrame(api, target, frame) {
-  const { tabId, fullPage, selection, imageBytes } = target;
+  const { tabId, fullPage, selection, imageBytes, settings } = target;
   const { verify } = frame;
   const mask = maskCapture(api, target, frame);
   verify();
   const { picture: initialPicture, ...before } = await mask('start');
   const viewport = captureViewport(before);
   const clipped = visibleRegion(before.selection ?? selection, viewport);
-  const { clip, options } = captureRect(before, viewport, fullPage);
+  const { clip, options } = captureRect(before, viewport, { fullPage, settings });
   verify();
   const { x, y, width, height } = clip;
   const dataUrl = await api.tabs.captureTab(tabId, { format: 'png', rect: { x, y, width, height }, ...options });
@@ -45,7 +45,7 @@ async function captureFrame(api, target, frame) {
   verify();
   verifyCaptureGeometry(before, after);
   const bitmap = await decodeDataUrl(dataUrl);
-  const rendered = await renderCapture(bitmap, { fullPage, before, clip, clipped, imageBytes, verify });
+  const rendered = await renderCapture(bitmap, { fullPage, before, clip, clipped, imageBytes, verify, settings });
   return captureImage({ ...rendered, viewport, clipped }, { fullPage, before, initialPicture, finalPicture });
 }
 
@@ -60,11 +60,12 @@ function openCapture(api, target) {
     pictureId,
     elementRef,
     fullPage,
+    settings,
   } = target;
   signal?.throwIfAborted();
   const selection = validateRegion(region);
   const capture = (frame) =>
-    captureFrame(api, { tabId, origin, pictureId, elementRef, fullPage, selection, imageBytes }, frame);
+    captureFrame(api, { tabId, origin, pictureId, elementRef, fullPage, selection, imageBytes, settings }, frame);
   const frame = bindCaptureFrame(api, { tabId, documentId, origin, fullPage, signal }, capture);
   return { frame, close: async () => {} };
 }

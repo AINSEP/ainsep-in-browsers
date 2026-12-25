@@ -10,6 +10,8 @@ import {
   regionSize,
   id,
   screenshotRegion,
+  pageTextOffset,
+  pageTextChars,
   maxImageBytes,
 } from './tool-schemas.js';
 
@@ -151,7 +153,7 @@ export const browserTools = {
   browser_screenshot: {
     name: 'browser_screenshot',
     description:
-      'Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a stable full page in Chrome. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions.',
+      'Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a stable full page in Chrome. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions. Choose JPEG, PNG or WebP, fit, CSS or device scale, and inline, artifact or file output. Set changes to outline what changed since the previous capture of the same view.',
     inputSchema: body(
       {
         tabId,
@@ -164,6 +166,12 @@ export const browserTools = {
             'Capture the whole main page without scrolling. Use on static pages with no fixed or sticky content.',
         },
         // A very small budget cannot hold a useful masked screenshot.
+        changes: { type: 'boolean' },
+        format: choice('jpeg', 'png', 'webp'),
+        quality: { type: 'integer', minimum: 0, maximum: 100 },
+        scale: choice('fit', 'css', 'device'),
+        output: choice('inline', 'artifact', 'file'),
+        saveAs: selector,
         imageBytes: {
           type: 'integer',
           minimum: 4000,
@@ -256,6 +264,23 @@ export const browserTools = {
     inputSchema: body({ tabId, url, startOnly: { type: 'boolean' } }, ['tabId', 'url']),
     annotations: annotations(false),
   },
+  browser_fetch: {
+    name: 'browser_fetch',
+    description:
+      'Fetch a URL by GET from the shared page with its browser-managed sign-in. Relative URLs resolve in the page. Returns masked text, JSON or Markdown with HTTP status, or an artifact for binary responses.',
+    inputSchema: body(
+      {
+        tabId,
+        url: { type: 'string', minLength: 1 },
+        format: choice('auto', 'text', 'json', 'markdown'),
+        offset: pageTextOffset,
+        maxChars: pageTextChars,
+      },
+      ['tabId', 'url'],
+    ),
+    annotations: annotations(true),
+  },
+
   browser_resize: {
     name: 'browser_resize',
     description:

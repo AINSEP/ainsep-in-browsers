@@ -132,7 +132,9 @@ async function collectChromeCoverage(contexts, chromeFiles, extension) {
     ['operateOnDocument', join(extension, 'core/page/page.js')],
     ['pageMetricsEntry', join(extension, 'core/page/page-metrics.js')],
     ['frameGeometry', join(extension, 'core/page/frame-geometry.js')],
-    ['readPageText', join(extension, 'core/page/page-text.js')],
+    ['evaluateRequestedPageScript', join(extension, 'core/page/evaluate.js')],
+    ...['pageRequestControl', 'fetchDocumentRequest', 'listDocumentTools', 'callDocumentTool'].map((name) =>
+      [name, join(extension, 'core/page/page-request.js')]),
     ['observeVisualPointer', join(extension, 'chrome/visual/visual-pointer.js')],
   ]);
   let mappedProbes = 0;
