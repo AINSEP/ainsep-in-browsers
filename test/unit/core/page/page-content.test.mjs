@@ -123,3 +123,9 @@ test('an embedded document gives its whole body, or nothing while it is collapse
   window.innerHeight = 0;
   assert.deepEqual(read({ embedded: true }).tokens, []);
 });
+
+test('page content only names a document that shows a PDF file', (t) => {
+  const { document, read } = contentPage(t, '<embed type="application/pdf">');
+  Object.defineProperty(document, 'contentType', { value: 'application/pdf' });
+  assert.deepEqual(read(), { pdf: true });
+});

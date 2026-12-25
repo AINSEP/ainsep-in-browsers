@@ -63,6 +63,17 @@ const sharedAdditions = [
   // Added for page text as Markdown.
   'core/controller/page-markdown.js',
   'core/markdown.js',
+  // Added for the text of PDF files.
+  'core/controller/page-pdf.js',
+  'core/pdf/content.js',
+  'core/pdf/file.js',
+  'core/pdf/fonts.js',
+  'core/pdf/glyphs.js',
+  'core/pdf/streams.js',
+  'core/pdf/syntax.js',
+  'core/pdf/text.js',
+  'core/pdf/work.js',
+  'webext/inflate.js',
   'core/controller/open-tabs.js',
   'core/controller/popups.js',
   'core/controller/reads.js',
@@ -70,6 +81,7 @@ const sharedAdditions = [
   'core/controller/selectors.js',
   'core/controller/sessions.js',
   'core/controller/sites.js',
+  'core/controller/sleeping-tabs.js',
   // Added for text searches across frames.
   'core/controller/text-probe.js',
   // Added for uploads from local paths and screenshots.

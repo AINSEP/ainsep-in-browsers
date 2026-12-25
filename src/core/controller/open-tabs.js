@@ -2,6 +2,7 @@ import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
 import { safeUrl, webUrl } from '../urls.js';
 import { noteAgentStep } from './agent-steps.js';
 import { share } from './sessions.js';
+import { wakeTab } from './sleeping-tabs.js';
 
 // A long tab strip must not crowd out the rest of the reply. A query reaches the tabs past this point.
 const listedTabs = 50;
@@ -47,7 +48,7 @@ function describe({ tabs, clients }, owner, { id, title = '', url, windowId, act
 }
 
 // The agent takes the tab directly. Only another agent's work in the same tab stands in the way.
-export async function takeOpenTab(context, owner, { tabId }) {
+export async function takeOpenTab(context, owner, { input: { tabId }, signal }) {
   const { browser, tabs } = context;
   const held = tabs.get(tabId);
   assertNoOtherAgent(context, owner, held);
@@ -67,7 +68,7 @@ export async function takeOpenTab(context, owner, { tabId }) {
     title: (tab.title ?? '').slice(0, titleLength),
     url: safeUrl(url.href),
     shared: true,
-    ...(await wake(context, tab)),
+    ...(tab.discarded && (await wakeTab(context, tab, signal))),
   };
 }
 
@@ -85,14 +86,4 @@ async function findTab(browser, tabId) {
   } catch {
     throw new BrowserToolError('That tab is closed. List the open tabs again.', toolFailures.tabClosed);
   }
-}
-
-// The browser unloads tabs that have not been used for a while, and an unloaded page has no document to read.
-async function wake({ browser }, { id, discarded }) {
-  if (!discarded) return {};
-  await browser.reload(id);
-  return {
-    reloading: true,
-    next: 'The browser had unloaded this page and is loading it again. Wait for it before acting.',
-  };
 }

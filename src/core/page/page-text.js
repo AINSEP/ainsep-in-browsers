@@ -45,6 +45,7 @@ export function readPageText({ origin, offset = 0, maxChars = 20_000 }) {
   }
 
   if (location.origin !== origin) return { error: 'The page changed to a different site.' };
+  if (document.contentType === 'application/pdf') return { pdf: true }; // The viewer keeps the text out of the page.
   const { source, text: raw } = readableRoot();
   const text = normalize(raw);
   const end = chunkEnd(text);
