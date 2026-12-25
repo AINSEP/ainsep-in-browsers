@@ -58,7 +58,7 @@ function fakeGraphics(t, {
     }
     async convertToBlob(options) {
       operations.push({ type: 'encode', target: this, options });
-      return encode(this);
+      return encode(this, options);
     }
   }
   Object.defineProperty(globalThis, 'OffscreenCanvas', { configurable: true, value: Canvas });
@@ -635,4 +635,34 @@ test('a clip shares its debugger with a screenshot and serializes their frame pr
   gate.resolve();
   await Promise.all([first, second]);
   assert.deepEqual(calls.map(({ method }) => method), [...methods, ...methods]);
+});
+
+test('explicit capture encodes lossless pixels and retains the requested resolution beside a small preview', async (t) => {
+  const { operations } = fakeGraphics(t, {
+    encode: ({ width }, options) => new Blob([new Uint8Array(width >= 100 ? 5000 : 200)], { type: options.type }),
+  });
+  const { api, calls } = fixture(undefined, () => ({ ...geometry, pixelRatio: 2 }));
+  const session = await openTabCapture(api, { ...scope, imageBytes: 4000, settings: { format: 'png', scale: 'css' } });
+  t.after(() => session.close());
+  const result = await session.frame();
+  assert.equal(calls[1].params.format, 'png');
+  assert.equal(calls[1].params.quality, undefined);
+  assert.equal(result.mimeType, 'image/png');
+  assert.deepEqual([result.retained.width, result.retained.height, result.retained.bytes.byteLength], [100, 80, 5000]);
+  assert.ok(result.width < 100);
+  assert.ok(operations.filter(({ type }) => type === 'encode').every(({ options }) => options.quality === undefined));
+});
+
+test('explicit zero quality is preserved and a substituted encoder is reported', async (t) => {
+  const { operations } = fakeGraphics(t);
+  const { api } = fixture(undefined, () => ({ ...geometry, pixelRatio: 2 }));
+  const session = await openTabCapture(api, { ...scope, settings: { format: 'jpeg', quality: 0, scale: 'device' } });
+  t.after(() => session.close());
+  const result = await session.frame();
+  assert.equal(operations.find(({ type }) => type === 'encode').options.quality, 0);
+  assert.deepEqual([result.width, result.height, result.scale], [200, 160, 'device']);
+  const webp = await openTabCapture(api, { ...scope, settings: { format: 'webp' }, session: {
+    send: async (method) => method === 'Page.getLayoutMetrics' ? unzoomed() : { data: btoa('synthetic screenshot') },
+  } });
+  await assert.rejects(webp.frame(), /did not encode the requested image\/webp/);
 });

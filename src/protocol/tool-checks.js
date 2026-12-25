@@ -192,6 +192,8 @@ export const toolChecks = {
       throw new Error('Prompt text requires the accept action.');
   },
   browser_screenshot(input) {
+    checkGeneratedOutput(input);
+    if (input.format === 'png' && input.quality !== undefined) throw new Error('PNG does not use a quality setting.');
     const targets = [input.ref, input.selector, input.region].filter(Boolean);
     if (input.fullPage && targets.length) throw new Error('Full-page capture cannot use a ref or region.');
     if (targets.length > 1)

@@ -857,6 +857,22 @@ test('page fetch is portable and WebMCP uses the Chrome-only native port', () =>
   }
 });
 
+test('screenshot encoders, output and scale share one effective schema', () => {
+  for (const [platform, createPorts] of browsers) {
+    const { capabilities } = createPorts(fakeApi(platform).api);
+    const args = { tabId: 7, format: 'webp', scale: 'device', quality: 0, output: 'file', saveAs: 'shot.webp' };
+    assert.deepEqual(capabilities.validateCall('browser_screenshot', args), args);
+    assert.throws(
+      () => capabilities.validateCall('browser_screenshot', { ...args, format: 'png' }),
+      /PNG does not use/,
+    );
+    assert.throws(
+      () => capabilities.validateCall('browser_screenshot', { ...args, output: 'artifact' }),
+      /only with file/,
+    );
+  }
+});
+
 test('compound schemas reject element references beyond the three-digit slot limit', () => {
   const tabId = 7;
   const ref = '00000000-0000-4000-8000-000000000000:1000';

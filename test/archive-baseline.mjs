@@ -77,6 +77,7 @@ const sharedAdditions = [
   'core/controller/highlight.js',
   'core/controller/dismiss.js',
   'core/controller/page-requests.js',
+  'core/controller/screenshot-files.js',
   'core/page/page-request.js',
   'webext/document-operation.js',
   'core/dismiss-phrases.js',

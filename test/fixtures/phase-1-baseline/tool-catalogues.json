@@ -765,7 +765,7 @@
     },
     {
       "name": "browser_screenshot",
-      "description": "Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a stable full page in Chrome. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions.",
+      "description": "Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a stable full page in Chrome. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions. Choose JPEG, PNG or WebP, fit, CSS or device scale, and inline, artifact or file output.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -808,6 +808,27 @@
           "fullPage": {
             "type": "boolean",
             "description": "Capture the whole main page without scrolling. Use on static pages with no fixed or sticky content."
+          },
+          "format": {
+            "type": "string",
+            "enum": ["jpeg", "png", "webp"]
+          },
+          "quality": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "scale": {
+            "type": "string",
+            "enum": ["fit", "css", "device"]
+          },
+          "output": {
+            "type": "string",
+            "enum": ["inline", "artifact", "file"]
+          },
+          "saveAs": {
+            "type": "string",
+            "minLength": 1
           },
           "imageBytes": {
             "type": "integer",
@@ -2936,7 +2957,7 @@
     },
     {
       "name": "browser_screenshot",
-      "description": "Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a stable full page. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions.",
+      "description": "Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a stable full page. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions. Choose JPEG, PNG or WebP, fit, CSS or device scale, and inline, artifact or file output.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2979,6 +3000,27 @@
           "fullPage": {
             "type": "boolean",
             "description": "Capture the whole main page without scrolling. Use on static pages with no fixed or sticky content."
+          },
+          "format": {
+            "type": "string",
+            "enum": ["jpeg", "png", "webp"]
+          },
+          "quality": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "scale": {
+            "type": "string",
+            "enum": ["fit", "css", "device"]
+          },
+          "output": {
+            "type": "string",
+            "enum": ["inline", "artifact", "file"]
+          },
+          "saveAs": {
+            "type": "string",
+            "minLength": 1
           },
           "imageBytes": {
             "type": "integer",

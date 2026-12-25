@@ -61,7 +61,7 @@ import { sessionResume } from './session-resume.mjs';
 import { sessionWindow } from './session-window.mjs';
 import { shortcuts } from './shortcuts.mjs';
 import { sleepingTabs } from './sleeping-tabs.mjs';
-import { zoomedScreenshots } from './zoomed-screenshots.mjs';
+import { screenshotFormats, zoomedScreenshots } from './zoomed-screenshots.mjs';
 
 export const scenarios = [
   autoConnectCompanion,
@@ -76,6 +76,7 @@ export const scenarios = [
   pageActions,
   captureGeometry,
   zoomedScreenshots,
+  screenshotFormats,
   recordClip,
   loginHandoff,
   browserSwitch,

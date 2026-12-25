@@ -77,7 +77,7 @@
   },
   {
     "tool": "browser_screenshot",
-    "ui": "In Chrome, share the tab with the sidebar, choose Settings > Current tab > Screenshot to see the masked viewport image there. Choose Download screenshot to save it. Region, element, and full-page capture have no dedicated sidebar controls."
+    "ui": "In Chrome, share the tab with the sidebar, choose Settings > Current tab > Screenshot to see the masked viewport image there. Choose Download screenshot to save it. Region, element, full-page capture and encoding options have no dedicated sidebar controls."
   },
   {
     "tool": "browser_pointer",

@@ -45,8 +45,8 @@ function fakeGraphics(t, { width = 200, height = 160 } = {}) {
     getContext() {
       return { drawImage: () => {}, fillRect: () => {} };
     }
-    async convertToBlob() {
-      return new Blob(['masked jpeg'], { type: 'image/jpeg' });
+    async convertToBlob({ type }) {
+      return new Blob(['masked jpeg'], { type });
     }
   }
   const originals = ['OffscreenCanvas', 'createImageBitmap'].map((name) => [
@@ -144,4 +144,13 @@ test('a capture fails when the shared document is replaced or the page shifts me
   const shifting = fixture({ onMask: () => ({ ...geometry, y: geometry.y + phase++ }) });
   await assert.rejects(shifting.capture.screenshot(scope), /page shifted during capture/);
   assert.deepEqual(decoded, [], 'no pixels are decoded from a rejected capture');
+});
+
+test('Firefox re-encodes lossless source pixels at one output pixel per CSS pixel', async (t) => {
+  fakeGraphics(t);
+  const { capture, captures } = fixture({ onMask: () => ({ ...geometry, pixelRatio: 2 }) });
+  const result = await capture.screenshot({ ...scope, settings: { format: 'webp', scale: 'css', retain: true } });
+  assert.deepEqual([result.mimeType, result.width, result.height, result.pixelRatio], ['image/webp', 100, 80, 2]);
+  assert.equal(captures[0].options.format, 'png');
+  assert.equal(result.retained.bytes.byteLength, 'masked jpeg'.length);
 });

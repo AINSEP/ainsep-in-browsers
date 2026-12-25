@@ -6,6 +6,7 @@ import { withPageOverlaysHidden } from './agent-glow.js';
 import { ask } from './approvals.js';
 import { artifactSink } from './generated-files.js';
 import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
+import { captureSettings, retainScreenshot, screenshotRepresentation } from './screenshot-files.js';
 import { clearPicture, getShared, record } from './sessions.js';
 
 const screenshotLifetimeMs = 120_000;
@@ -68,11 +69,9 @@ export async function dispatchNativeKeys({ dialogs, nativeInput }, options) {
   }
 }
 
-export async function screenshot(
-  context,
-  owner,
-  { input: { tabId, imageBytes, region, ref, fullPage, selectorFrame }, signal },
-) {
+export async function screenshot(context, owner, { input, signal }) {
+  const { tabId, imageBytes, region, ref, fullPage, selectorFrame } = input;
+  const settings = captureSettings(input);
   const { tabs, nativeInput, now, newId } = context;
   const scope = await documentScope(context, owner, tabId);
   const { origin, documentId, check } = scope;
@@ -87,6 +86,7 @@ export async function screenshot(
     documentId,
     signal,
     imageBytes,
+    settings,
     region: target.region,
     elementRef: target.elementRef,
     pictureId,
@@ -101,14 +101,15 @@ export async function screenshot(
   if (!approved || signal?.aborted) throw new Error('Screenshot sharing was declined or cancelled.');
   await check();
   signal?.throwIfAborted();
+  const file = await retainScreenshot(context, owner, { image, scope: { ...scope, signal }, input });
   const screenshotId = approvedScreenshotId(image, { pictureId, expiresAt }, now);
   if (screenshotId)
     rememberPicture(context, state, {
       image,
-      details: { id: screenshotId, documentId, expiresAt, preview, imageBytes, region, elementRef: ref },
+      details: { id: screenshotId, documentId, expiresAt, preview, imageBytes, region, elementRef: ref, settings },
     });
   record(context, `Shared a screenshot of ${origin}.`);
-  return screenshotReceipt(tabId, image, { fullPage, screenshotId });
+  return screenshotReceipt(tabId, image, { fullPage, screenshotId, file });
 }
 
 async function screenshotTarget(context, owner, { scope, ref, region, selectorFrame }) {
@@ -166,12 +167,11 @@ function approvedScreenshotId(image, { pictureId, expiresAt }, now) {
   return image.pointerReady && pictureId && now() < expiresAt ? pictureId : undefined;
 }
 
-function screenshotReceipt(tabId, image, { fullPage, screenshotId }) {
+function screenshotReceipt(tabId, image, { fullPage, screenshotId, file }) {
   return {
     tabId,
     regionsMasked: image.regionsMasked,
-    width: image.width,
-    height: image.height,
+    ...screenshotRepresentation(image, file),
     viewport: image.viewport,
     region: image.region,
     ...(fullPage && { fullPage: true, documentSize: image.documentSize }),
@@ -332,6 +332,7 @@ async function checkPictureImage(context, { scope, picture, bounds, check, signa
       documentId: scope.documentId,
       signal,
       imageBytes: picture.imageBytes,
+      ...(picture.settings && { settings: picture.settings }),
       region: picture.region,
       elementRef: picture.elementRef,
       session,

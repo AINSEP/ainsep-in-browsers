@@ -81,11 +81,14 @@ function generatedText(result) {
   };
 }
 
-function generatedImage({ mimeType, data }) {
-  // Keep the extension aligned with the image's subtype (JPEG uses the usual .jpg suffix).
+export function imageFileExtension(mimeType) {
+  // Keep the extension aligned with the encoder's actual subtype. JPEG uses the usual .jpg suffix.
   const subtype = mimeType.split('/')[1];
-  const extension = subtype === 'jpeg' ? 'jpg' : subtype;
-  return { mimeType, extension: '.' + extension, chunks: [artifactBytes({ data })] };
+  return subtype === 'jpeg' ? 'jpg' : subtype;
+}
+
+function generatedImage({ mimeType, data }) {
+  return { mimeType, extension: '.' + imageFileExtension(mimeType), chunks: [artifactBytes({ data })] };
 }
 
 function withPreview(details, text, maxBytes) {
