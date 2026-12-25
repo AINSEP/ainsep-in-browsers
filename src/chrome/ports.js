@@ -24,6 +24,7 @@ function createDevtools(api, getFrames) {
     startLog: (target) => pageLog.start({ ...target, getFrames }),
     readLog: pageLog.read,
     consoleFeed: pageLog.consoleFeed,
+    startWorkerLog: pageLog.startWorkerLog,
     openLogpoints: pageLog.openLogpoints,
     logpoints: pageLog.logpoints,
     networkRecords: pageLog.networkRecords,
@@ -31,6 +32,7 @@ function createDevtools(api, getFrames) {
     networkRoutes: pageLog.networkRoutes,
     stopLog: pageLog.stop,
     tracking: pageLog.tracking,
+    navigationCommitted: pageLog.navigationCommitted,
   };
 }
 

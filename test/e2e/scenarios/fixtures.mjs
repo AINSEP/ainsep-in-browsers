@@ -852,7 +852,7 @@ self.addEventListener('install', (event) => event.waitUntil(self.skipWaiting()))
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (event) => {
   if (new URL(event.request.url).pathname !== '/worker-console-marker') return;
-  console.info('worker-console-marker');
+  console.info('worker-console-marker', new URL(event.request.url).searchParams.get('label') ?? '');
   event.respondWith(new Response('worker-served'));
 });
 `;

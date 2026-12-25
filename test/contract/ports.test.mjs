@@ -980,3 +980,13 @@ test('both platform libraries validate search argument combinations and inverted
     assert.throws(() => capabilities.validateCall('browser_history', { ...history, tabId: 7 }), /does not apply/);
   }
 });
+
+test('service worker console discovery matches the Chrome observer', () => {
+  const chrome = createChromePorts(fakeApi('chrome').api);
+  const firefox = createFirefoxPorts(fakeApi('firefox').api);
+  const request = { tabId: 7, source: 'service_worker' };
+  assert.equal(typeof chrome.devtools.startWorkerLog, 'function');
+  assert.deepEqual(chrome.capabilities.validateCall('browser_console', request), request);
+  assert.equal(firefox.devtools.startWorkerLog, undefined);
+  assert.throws(() => firefox.capabilities.validateCall('browser_console', request), /unavailable/);
+});

@@ -22,7 +22,9 @@ export function createEvents(api, onPanelConnect) {
     onPermissionRemoved: (listen) => api.permissions.onRemoved.addListener(listen),
     onPerformance(listen) {
       api.runtime.onMessage.addListener((message, sender) => {
-        if (message?.type === 'ainsep-performance' && sender.id === api.runtime.id) listen(message, sender);
+        if (message?.type !== 'ainsep-performance' || sender.id !== api.runtime.id) return;
+        const { traceId, data } = message;
+        listen({ traceId, data }, sender);
       });
     },
     onRecordedStep(listen) {

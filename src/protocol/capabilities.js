@@ -69,7 +69,7 @@ const capabilities = {
       },
       browser_console: {
         schema: {
-          hideProperties: ['logpoint', 'logpointId'],
+          hideProperties: ['logpoint', 'logpointId', 'source'],
           properties: { action: { hideEnum: ['setLogpoint', 'logpoints', 'removeLogpoint', 'clearLogpoints'] } },
         },
         description:

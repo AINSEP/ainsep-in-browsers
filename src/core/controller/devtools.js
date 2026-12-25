@@ -77,18 +77,25 @@ export async function activityScope(context, owner, { tabId, signal }) {
 }
 
 async function readConsoleEntries(context, owner, { input, signal }) {
-  const { tabId, pattern, onlyErrors, limit, clear, after } = input;
+  const { tabId, pattern, onlyErrors, limit, clear, after, source } = input;
   const { devtools, scope } = await activityScope(context, owner, { tabId, signal });
   const query = { origin: scope.origin, kind: 'console', pattern, urlPattern: undefined, onlyErrors, limit, clear };
-  if (input.action || after !== undefined) Object.assign(query, { cursor: true, after });
+  const workers = await workerCoverage(devtools, { tabId, source });
+  if (input.action || after !== undefined || source) Object.assign(query, { cursor: true, after, source });
   const activity = await devtools.readLog(tabId, query);
   scope.grantSignal.throwIfAborted();
-  return { tabId, ...activity, untrustedPageContent: true };
+  return { tabId, ...activity, ...workers, untrustedPageContent: true };
+}
+
+function workerCoverage(devtools, { tabId, source }) {
+  if (source === 'service_worker' || source === 'all') return devtools.startWorkerLog(tabId);
+  return undefined;
 }
 
 async function subscribeConsole(context, owner, { input, signal, emitDeveloper }) {
-  const { tabId, pattern, onlyErrors, after } = input;
+  const { tabId, pattern, onlyErrors, after, source } = input;
   const { devtools, scope } = await activityScope(context, owner, { tabId, signal });
+  const workers = await workerCoverage(devtools, { tabId, source });
   const feed = devtools.consoleFeed(tabId);
   const id = context.newId();
   const subscription = await scope.features.start(`console:${id}`, {
@@ -97,11 +104,11 @@ async function subscribeConsole(context, owner, { input, signal, emitDeveloper }
       const emit = (event) => {
         if (!active.aborted) emitDeveloper?.({ tabId, ...event });
       };
-      const value = feed.subscribe({ id, after, pattern, onlyErrors, emit });
+      const value = feed.subscribe({ id, after, pattern, onlyErrors, source, emit });
       return { value, dispose: () => feed.unsubscribe(id) };
     },
   });
-  return { tabId, ...subscription };
+  return { tabId, ...subscription, ...workers };
 }
 
 async function unsubscribeConsole(context, owner, { tabId, subscriptionId }) {

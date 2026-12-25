@@ -69,3 +69,42 @@ test('request records preserve redirect identity and wait for an already-started
   readActivity(state, { origin, kind: 'network', clear: true });
   assert.deepEqual(await retainedRequests(state, {}), []);
 });
+
+test('HAR assigns page references and reports available declared sizes without reading raw content', () => {
+  const page = {
+    id: 'page-1',
+    title: 'https://fixture.test/',
+    startedDateTime: '2026-12-25T12:00:00.000Z',
+    pageTimings: {},
+  };
+  const header = (name, value) => ({ name, value });
+  const base = {
+    page,
+    requestId: 'request-1',
+    method: 'GET',
+    type: 'Fetch',
+    url: 'https://fixture.test/data',
+    timing: {
+      startedAt: page.startedDateTime,
+      dnsMs: null,
+      connectMs: null,
+      sendMs: null,
+      waitMs: null,
+      receiveMs: null,
+      totalMs: null,
+    },
+    requestBody: { unavailable: 'not captured' },
+    responseBody: { format: 'form', body: [['note', 'ok']] },
+    requestHeaders: [header('Content-Length', '0')],
+    responseHeaders: [header('Content-Length', '20')],
+  };
+  const gzip = { ...base, responseHeaders: [header('Content-Length', '17'), header('Content-Encoding', 'gzip')] };
+  const { log } = serializeHar([base, gzip]);
+  assert.deepEqual(log.pages, [page]);
+  assert.equal(log.entries[0].pageref, page.id);
+  assert.equal(log.entries[0].request.bodySize, 0);
+  assert.equal(log.entries[0].response.content.size, 20);
+  assert.equal(log.entries[0].response.content.text, 'note=ok');
+  assert.equal(log.entries[1].response.content.size, -1);
+  assert.equal(log.entries[1].response.bodySize, 17);
+});

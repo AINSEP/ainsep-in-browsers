@@ -1,6 +1,6 @@
 import { createActivity, readActivity, trackingResult } from '../core/activity-log.js';
 import { createRouteRules } from '../core/network-routes.js';
-import { retainedRequests } from '../core/network-records.js';
+import { networkPageTracking, retainedRequests } from '../core/network-records.js';
 import { createConsoleFeed, safeConsoleText } from '../core/console-feed.js';
 import { clip } from '../core/bounded-text.js';
 import { hookPageConsole, relayPageConsole } from '../core/page/console-hook.js';
@@ -86,12 +86,13 @@ async function startLog(api, logs, { target, now, listen, stop }) {
   if (logs.has(tabId)) return trackingResult(logs.get(tabId));
   const activity = createActivity(now());
   const newId = target.newId ?? (() => crypto.randomUUID());
-  /** @type {ReturnType<typeof createActivity> & {requests: Map<string, object>, newId: () => string, feed: ReturnType<typeof createConsoleFeed>, routes?: ReturnType<typeof createRouteRules>, detailed: boolean, unwatch?: () => void, hooks: Set<Promise<void>>}} */
+  /** @type {ReturnType<typeof createActivity> & {requests: Map<string, object>, newId: () => string, page: () => object, navigation: (event: object) => void, feed: ReturnType<typeof createConsoleFeed>, routes?: ReturnType<typeof createRouteRules>, detailed: boolean, unwatch?: () => void, hooks: Set<Promise<void>>}} */
   const state = {
     ...activity,
     requests: new Map(),
     feed: createConsoleFeed(activity.console, newId),
     newId,
+    ...networkPageTracking(newId, { url: target.href, startedAt: activity.startedAt, now }),
     detailed: false,
     hooks: new Set(),
   };
@@ -144,10 +145,12 @@ export function createPageActivity(api, options = {}) {
   const logs = new Map();
   const onMessage = (message, sender) => receive(api, logs, { message, sender, now });
   // Hook each later page of a tracked tab as early as Firefox allows. Pages without host access fail quietly.
-  const onCommitted = ({ tabId, frameId }) => {
+  const onCommitted = (event) => {
+    const { tabId, frameId } = event;
     if (frameId !== 0) return;
     const state = logs.get(tabId);
     if (!state) return;
+    state.navigation(event);
     const hook = hookConsole(api, { tabId, frameIds: [0] }, state).catch(() => {});
     state.hooks.add(hook);
     void hook.then(() => state.hooks.delete(hook));

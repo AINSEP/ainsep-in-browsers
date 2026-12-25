@@ -52,7 +52,7 @@ function updateFilter(target, types) {
       flatten: true,
       waitForDebuggerOnStart: false,
       // Exclude everything following these explicit matches. Chrome's default filter attaches additional target types.
-      filter: [...types.map((type) => ({ type })), { exclude: true }],
+      ...(key && { filter: [...types.map((type) => ({ type })), { exclude: true }] }),
     })
     .then(() => {
       target.configured = key;

@@ -106,8 +106,8 @@ function checkCollection({ fields, scroll, timeoutMs }) {
 }
 
 const consoleActions = {
-  read: { optional: ['pattern', 'onlyErrors', 'limit', 'clear', 'after'] },
-  subscribe: { optional: ['pattern', 'onlyErrors', 'after'] },
+  read: { optional: ['pattern', 'onlyErrors', 'limit', 'clear', 'after', 'source'] },
+  subscribe: { optional: ['pattern', 'onlyErrors', 'after', 'source'] },
   unsubscribe: { required: ['subscriptionId'] },
   setLogpoint: { required: ['logpoint'] },
   logpoints: {},
@@ -176,9 +176,12 @@ function checkCookieKey(input) {
 function checkDatabase({ database, store, index, idbKey, json }) {
   if ((store && !database) || (index && !store))
     throw new Error('Choose a database for a store and a store for an index.');
-  for (const value of [idbKey, json]) {
-    if (value !== undefined) JSON.parse(value);
+  if (idbKey !== undefined) {
+    const key = JSON.parse(idbKey);
+    if (!['string', 'number'].includes(typeof key) && !Array.isArray(key))
+      throw new Error('IndexedDB keys use JSON strings, numbers or arrays.');
   }
+  if (json !== undefined) JSON.parse(json);
 }
 
 const shortcutActions = {

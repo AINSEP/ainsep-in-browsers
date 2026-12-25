@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createActivity, maxEntries } from '../../../src/core/activity-log.js';
-import { requestMetadata, retainedRequests, trackRequest } from '../../../src/core/network-records.js';
+import { retainedRequests, trackRequest } from '../../../src/core/network-records.js';
 import {
   addExtra,
   allowExtra,

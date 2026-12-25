@@ -55,7 +55,7 @@ export function createController(ports, options = {}) {
 function controllerSettings({
   onChange = () => {},
   onOperation = () => {},
-  onUnsupportedWorkflowStep = () => {},
+  onUnsupportedWorkflowStep,
   onInvalidated = () => {},
   onDisconnect = () => {},
   reviewActions = false,

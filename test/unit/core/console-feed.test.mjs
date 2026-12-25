@@ -46,3 +46,27 @@ test('a console subscription reports when its requested sequence is older than t
   assert.equal(events[0].after, 0);
   assert.equal(events[1].entry.text, 'new');
 });
+
+test('paginated cursor reads advance from the oldest unread event without skipping the retained middle', () => {
+  const activity = createActivity(0);
+  const feed = createConsoleFeed(activity.console, () => 'generation');
+  for (const text of ['first', 'second', 'third']) feed.append({ level: 'info', text });
+  const result = readActivity(activity, { origin: '', kind: 'console', cursor: true, after: 0, limit: 2 });
+  assert.deepEqual(
+    result.entries.map(({ text }) => text),
+    ['first', 'second'],
+  );
+  const cursor = feed.cursor(result);
+  assert.deepEqual(cursor, { generation: 'generation', nextSequence: 2, highWaterMark: 3 });
+  const rest = readActivity(activity, {
+    origin: '',
+    kind: 'console',
+    cursor: true,
+    after: cursor.nextSequence,
+    limit: 2,
+  });
+  assert.deepEqual(
+    rest.entries.map(({ text }) => text),
+    ['third'],
+  );
+});

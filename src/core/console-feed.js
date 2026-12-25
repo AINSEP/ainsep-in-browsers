@@ -42,7 +42,10 @@ export function createConsoleFeed(buffer, newId) {
     }
   }
   return {
-    cursor: () => ({ generation, nextSequence: sequence }),
+    cursor(read = undefined) {
+      const nextSequence = read?.truncated && read.entries.length ? read.entries.at(-1).sequence : sequence;
+      return { generation, nextSequence, ...(nextSequence < sequence && { highWaterMark: sequence }) };
+    },
     append(entry, finalize = undefined) {
       Object.assign(entry, { sequence: ++sequence, source: entry.source ?? 'page' });
       if (finalize) incomplete.add(entry);

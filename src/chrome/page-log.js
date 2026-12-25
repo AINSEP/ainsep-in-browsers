@@ -1,11 +1,19 @@
 import { createActivity, maxEntries, readActivity, trackingResult } from '../core/activity-log.js';
 import { createConsoleFeed, safeConsoleText } from '../core/console-feed.js';
 import { unavailableBody } from '../core/network-details.js';
-import { recordHeaders, requestMetadata, retainedRequests, trackBody, trackRequest } from '../core/network-records.js';
+import {
+  networkPageTracking,
+  recordHeaders,
+  requestMetadata,
+  retainedRequests,
+  trackBody,
+  trackRequest,
+} from '../core/network-records.js';
 import { addExtra, allowExtra, finishTiming, headerEntries, noteRedirect, responseTiming } from './network-events.js';
 import { clip } from '../core/bounded-text.js';
 import { consoleText, copyLoggedObjects, settleCopies } from './console-values.js';
 import { metadataNetworkSettings } from './debugger-domains.js';
+import { openWorkerLog } from './service-worker-log.js';
 import { openLogpoints } from './logpoints.js';
 import { openChromeRoutes } from './network-routes.js';
 import { acquireDebugger } from './debugger-lease.js';
@@ -33,11 +41,12 @@ function originOf(value) {
   }
 }
 
-function createState(startedAt, newId) {
+function createState(startedAt, { newId, url, now }) {
   const activity = createActivity(startedAt);
   return {
     ...activity,
     feed: createConsoleFeed(activity.console, newId),
+    ...networkPageTracking(newId, { url, startedAt, now }),
     requests: new Map(),
     extraHeaders: new Map(),
     appliedRoutes: new Map(),
@@ -253,6 +262,7 @@ function observeNetworkChild(state, child) {
     requests: new Map(),
     detailed: true,
     lease: { send },
+    page: state.page,
   };
   state.networkChildren.set(child.sessionId, activity);
   const unlisten = listen((method, params) => dispatch(networkHandlers, activity, { method, params }));
@@ -320,6 +330,7 @@ async function stopLog(state) {
     state.releasedConsole = true;
     await Promise.all([
       state.children?.release(),
+      state.workerLog?.close(),
       state.networkMetadata.release(),
       state.bodies?.release(),
       state.runtime.release(),
@@ -336,7 +347,8 @@ async function startLog(api, logs, { target, now }) {
   if (existing) return trackingResult(existing);
   await verifyDocument(getFrames, target);
   /** @type {ReturnType<typeof createState> & {lease?: Awaited<ReturnType<typeof acquireDebugger>>, runtime?: object, releasedConsole?: boolean}} */
-  const state = createState(now(), target.newId ?? (() => crypto.randomUUID()));
+  const newId = target.newId ?? (() => crypto.randomUUID());
+  const state = Object.assign(createState(now(), { newId, url: target.href, now }), { getFrames, tabId });
   // Forward aborts while opening the log. A running tracker belongs to the tab grant.
   const opening = new AbortController();
   const cancelled = /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
@@ -391,7 +403,7 @@ function readNow(state, query) {
 
 function logResult(state, query) {
   const result = readActivity(state, query);
-  if (query.cursor) return { ...result, ...state.feed.cursor() };
+  if (query.cursor) return { ...result, ...state.feed.cursor(query.after === undefined ? undefined : result) };
   if (query.detail && state.children?.partial()) return { ...result, childTargetCoverage: 'partial' };
   return result;
 }
@@ -456,6 +468,47 @@ async function attachLogpoints(state, target) {
   return { value: handle.points, dispose };
 }
 
+function eventFromWorker({ method, event, origin, child, workerId }) {
+  const fields = { origin, source: 'service_worker', workerId, attribution: 'shared-worker' };
+  const entry =
+    method === 'Runtime.consoleAPICalled'
+      ? consoleEntry(event)
+      : {
+          level: 'error',
+          exception: true,
+          text: safeConsoleText(
+            event.exceptionDetails?.exception?.description ?? event.exceptionDetails?.text ?? 'Uncaught',
+          ),
+          timestamp: event.timestamp,
+        };
+  return { ...fields, ...location(child.info.url), ...entry };
+}
+
+function workerReporter(state, notice) {
+  const { method, event, child } = notice;
+  const entry = eventFromWorker(notice);
+  const copy =
+    method === 'Runtime.consoleAPICalled' &&
+    copyLoggedObjects({ copies: state.copies, send: child.send }, event.args ?? [], (text) => {
+      entry.text = safeConsoleText(text);
+    });
+  state.feed.append(entry, copy && settleCopies(new Set([copy])));
+}
+
+async function startWorkerLog(api, state) {
+  if (!state.workerLog) {
+    const scope = { tabId: state.tabId, getFrames: state.getFrames };
+    state.workerLog = await openWorkerLog(api, state, { scope, report: (entry) => workerReporter(state, entry) });
+  }
+  return state.workerLog.coverage();
+}
+
+function observeNavigation(state, event) {
+  if (!state || event.frameId !== 0) return;
+  state.navigation(event);
+  state.workerLog?.changed();
+}
+
 export function createPageLog(api, options = {}) {
   const { now = Date.now } = options;
   const logs = new Map();
@@ -480,6 +533,8 @@ export function createPageLog(api, options = {}) {
     },
     read: (tabId, query) => readLog(logs.get(tabId), query),
     consoleFeed: (tabId) => logs.get(tabId)?.feed,
+    navigationCommitted: (event) => observeNavigation(logs.get(event.tabId), event),
+    startWorkerLog: (tabId) => startWorkerLog(api, logs.get(tabId)),
     openLogpoints: (target) => attachLogpoints(logs.get(target.tabId), target),
     logpoints: (tabId) => logs.get(tabId)?.logpoints,
     openNetworkRoutes: (target) => attachRouting(api, logs.get(target.tabId), target),

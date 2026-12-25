@@ -69,7 +69,7 @@ export async function indexedDbInventory({ origin, database, offset, limit }) {
   }
 }
 
-export async function indexedDbRead({ origin, database, store, action, index, idbKey, offset, limit }) {
+export async function indexedDbRead({ origin, database, store, index, idbKey, offset, limit }) {
   if (location.origin !== origin) return { error: 'The storage document changed.' };
   function describe(value, seen = new WeakSet()) {
     // The standard object brand is the word inside `[object Type]`, including primitives.
@@ -98,8 +98,7 @@ export async function indexedDbRead({ origin, database, store, action, index, id
   db.onversionchange = () => db.close();
   try {
     const source = db.transaction(store).objectStore(store);
-    const key = action === 'get' ? IDBKeyRange.only(JSON.parse(idbKey)) : null;
-    const cursor = (index ? source.index(index) : source).openCursor(key);
+    const cursor = (index ? source.index(index) : source).openCursor(idbKey ? JSON.parse(idbKey) : null);
     return await new Promise((resolve, reject) => {
       const entries = [];
       let skip = offset;

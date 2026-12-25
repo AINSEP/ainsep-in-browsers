@@ -35,10 +35,16 @@ function pointId({ source, logpointId }) {
   return source === 'logpoint' && typeof logpointId === 'string' && eventId.test(logpointId) ? logpointId : undefined;
 }
 
+function workerFields({ source, workerId }) {
+  return source === 'service_worker' && typeof workerId === 'string' && eventId.test(workerId)
+    ? { workerId, attribution: 'shared-worker' }
+    : {};
+}
+
 function projectEntry(entry) {
   if (
     !entry ||
-    !['page', 'logpoint'].includes(entry.source) ||
+    !['page', 'logpoint', 'service_worker'].includes(entry.source) ||
     typeof entry.text !== 'string' ||
     !eventLevels.has(entry.level)
   )
@@ -53,6 +59,7 @@ function projectEntry(entry) {
     ...(Number.isSafeInteger(entry.line) && { line: entry.line }),
     ...(entry.exception === true && { exception: true }),
     ...(logpointId && { logpointId }),
+    ...workerFields(entry),
   };
 }
 

@@ -1,3 +1,4 @@
+import { ainsepVersion } from '../protocol/tools.js';
 import { headerValue } from './network-details.js';
 
 // HAR uses -1 when a size or timing phase is not available.
@@ -32,6 +33,13 @@ function postData({ requestBody, requestHeaders }) {
   return undefined;
 }
 
+function declaredSize(headers) {
+  const value = headerValue(headers, 'content-length');
+  if (value === undefined || value.trim() === '') return unknown;
+  const size = Number(value);
+  return Number.isSafeInteger(size) && size >= 0 ? size : unknown;
+}
+
 function requestData(entry) {
   return {
     method: entry.method,
@@ -41,14 +49,15 @@ function requestData(entry) {
     queryString: queryString(entry.url),
     cookies: [],
     headersSize: unknown,
-    bodySize: unknown,
+    bodySize: declaredSize(entry.requestHeaders),
     postData: postData(entry),
   };
 }
 
 function contentData({ responseBody, responseHeaders, mimeType }) {
   const { format, body } = responseBody;
-  const content = { size: unknown, mimeType: mimeType ?? headerValue(responseHeaders, 'content-type') ?? '' };
+  const size = headerValue(responseHeaders, 'content-encoding') ? unknown : declaredSize(responseHeaders);
+  const content = { size, mimeType: mimeType ?? headerValue(responseHeaders, 'content-type') ?? '' };
   if (format === 'json') return { ...content, text: JSON.stringify(body) };
   if (format === 'form') return { ...content, text: new URLSearchParams(body).toString() };
   return content;
@@ -65,7 +74,7 @@ function responseData(entry) {
     content: contentData(entry),
     redirectURL: entry.redirectUrl,
     headersSize: unknown,
-    bodySize: unknown,
+    bodySize: declaredSize(entry.responseHeaders),
     ...(entry.transferBytes !== undefined && { _transferSize: entry.transferBytes }),
   };
 }
@@ -82,6 +91,7 @@ function entryTimings({ dnsMs, connectMs, sendMs, waitMs, receiveMs, sslMs, tota
 function harEntry(entry) {
   return {
     startedDateTime: entry.timing.startedAt,
+    ...(entry.page && { pageref: entry.page.id }),
     ...entryTimings(entry.timing),
     request: requestData(entry),
     response: responseData(entry),
@@ -95,12 +105,13 @@ function harEntry(entry) {
 }
 
 export function serializeHar(records) {
+  const pages = new Map();
+  for (const { page } of records) if (page) pages.set(page.id, page);
   return {
     log: {
       version: '1.2',
-      creator: { name: 'AINSEP', version: '1' },
-      // Browser events do not reliably identify a top-level page for every observed request.
-      pages: [],
+      creator: { name: 'AINSEP', version: ainsepVersion },
+      pages: [...pages.values()],
       entries: records.map(harEntry),
     },
   };

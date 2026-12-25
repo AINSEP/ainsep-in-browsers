@@ -18,11 +18,26 @@ export function trackRequest(state, entry, { startedAt, previous }) {
   };
   records.set(record, {
     url,
+    page: state.page?.(),
     timing: { startedAt: new Date(startedAt).toISOString() },
     pending: new Set(),
   });
   append(state.network, record);
   return record;
+}
+
+function networkPage(newId, { url, startedAt }) {
+  return { id: newId(), startedDateTime: new Date(startedAt).toISOString(), title: redactUrl(url), pageTimings: {} };
+}
+
+export function networkPageTracking(newId, { url, startedAt, now }) {
+  let page = url && networkPage(newId, { url, startedAt });
+  return {
+    page: () => page || undefined,
+    navigation({ url, timeStamp }) {
+      if (url) page = networkPage(newId, { url, startedAt: timeStamp ?? now() });
+    },
+  };
 }
 
 export function requestMetadata(entry) {
@@ -84,6 +99,7 @@ function publicRecord(entry) {
   const record = {
     ...publicEntry,
     url: meta.url,
+    page: meta.page,
     requestHeaders: meta.requestHeaders ?? null,
     responseHeaders: meta.responseHeaders ?? null,
     ...bodyDetails(entry.details, complete),

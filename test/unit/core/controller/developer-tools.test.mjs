@@ -274,3 +274,96 @@ test('controller routes manage emulation, storage, traces and virtual devices us
   assert.equal((await auth('clear')).removed, 1);
   assert.equal(devices, undefined);
 });
+
+test('logpoint tools reuse the current tracker and close their grant feature after the last point', async (t) => {
+  const ports = developerPorts();
+  let points;
+  let closed = 0;
+  const map = new Map();
+  ports.devtools.logpoints = () => points;
+  ports.devtools.openLogpoints = async () => {
+    points = {
+      set: async (point) => {
+        map.set(id, point);
+        return { logpointId: id, state: 'pending', locations: [] };
+      },
+      list: () => [...map.values()],
+      remove: async (key) => map.delete(key),
+      clear: async () => {
+        const size = map.size;
+        map.clear();
+        return size;
+      },
+    };
+    return {
+      value: points,
+      dispose: async () => {
+        closed++;
+        points = undefined;
+      },
+    };
+  };
+  const { call } = await controllerFixture(t, ports, { reviewActions: false });
+  const log = (action, fields) => call('browser_console', { action, ...fields });
+  assert.deepEqual((await log('logpoints')).logpoints, []);
+  assert.equal((await log('removeLogpoint', { logpointId: id })).removed, false);
+  assert.equal((await log('clearLogpoints')).removed, 0);
+  const logpoint = { url: origin + '/fixture.js', line: 1, message: 'Fixture' };
+  assert.equal((await log('setLogpoint', { logpoint })).logpointId, id);
+  assert.deepEqual((await log('logpoints')).logpoints, [logpoint]);
+  assert.equal((await log('removeLogpoint', { logpointId: id })).removed, true);
+  assert.equal(closed, 1);
+  await log('setLogpoint', { logpoint });
+  assert.equal((await log('clearLogpoints')).removed, 1);
+  assert.equal(closed, 2);
+});
+
+test('a controller without the matching grant-scoped ports returns stable capability errors', async (t) => {
+  const { call, controller } = await controllerFixture(t);
+  for (const [name, fields] of [
+    ['browser_network', { action: 'routes' }],
+    ['browser_console', { action: 'logpoints' }],
+    ['browser_emulate', { action: 'status' }],
+    ['browser_storage', { area: 'local', action: 'list' }],
+    ['browser_diagnostics', { action: 'startTrace' }],
+    ['browser_webauthn', { action: 'list' }],
+  ]) {
+    await assert.rejects(call(name, fields), ({ failure }) => failure.code === 'UNSUPPORTED_CAPABILITY');
+  }
+  await assert.rejects(
+    controller.call(owner, 'browser_history', { args: { action: 'search_history', query: '' } }),
+    ({ failure }) => failure.code === 'UNSUPPORTED_CAPABILITY',
+  );
+});
+
+test('Firefox trace artifact exposes an explicitly Web Performance timeline after the grant stops collection', async (t) => {
+  const { call, controller } = await controllerFixture(
+    t,
+    {
+      performance: {
+        async open() {
+          return async () => [
+            {
+              timeOrigin: 100,
+              supported: [],
+              entries: [{ entryType: 'navigation', startTime: 0, duration: 10 }],
+              final: true,
+              initialCoverage: 'buffered',
+            },
+          ];
+        },
+      },
+    },
+    { reviewActions: false },
+  );
+  const { traceId, format } = await call('browser_diagnostics', { action: 'startTrace' });
+  assert.equal(format, 'web-performance');
+  const next = await call('browser_diagnostics', { action: 'startTrace' });
+  assert.equal(next.traceId, traceId);
+  const { file, summary } = await call('browser_diagnostics', { action: 'stopTrace', traceId });
+  assert.equal(summary.documents, 1);
+  const artifact = await controller.call(owner, 'browser_artifact', { args: { action: 'read', fileId: file.fileId } });
+  const result = JSON.parse(artifact.text);
+  assert.equal(result.format, 'web-performance');
+  assert.equal(result.documents[0].entries.length, 1);
+});
