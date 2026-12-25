@@ -2537,8 +2537,8 @@ export function operateOnDocument(operation) {
     });
   }
 
-  // Inline-level boxes and the items of a flex row continue a visual line, so one value can be split across them.
-  function continuesLine(el) {
+  // Inline-level boxes and the items of a flex row sit side by side, so one value can be split across them.
+  function besideText(el) {
     const parent = composedParent(el);
     if (!parent) return false;
     if (/^(?:inline|contents|ruby)/.test(getComputedStyle(el).display)) return true; // Boxes that do not break a line.
@@ -2547,10 +2547,10 @@ export function operateOnDocument(operation) {
   }
 
   // The nearest box that starts its own line. The map saves repeated style reads on deeply nested text.
-  function textLine(node, lines) {
+  function maskLine(node, lines) {
     const path = [];
     let el = composedParent(node);
-    while (!lines.has(el) && continuesLine(el)) {
+    while (!lines.has(el) && besideText(el)) {
       path.push(el);
       el = composedParent(el);
     }
@@ -2560,7 +2560,7 @@ export function operateOnDocument(operation) {
   }
 
   function joinMaskText({ node, text }, state, context) {
-    const line = textLine(node, context.lines);
+    const line = maskLine(node, context.lines);
     if (state.run.line !== line) {
       maskSplitValues(state.run, context);
       state.run = { line, parts: [], length: 0, spaced: false };
