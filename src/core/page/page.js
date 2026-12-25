@@ -1084,7 +1084,8 @@ export function operateOnDocument(operation) {
 
   function selectorDescription(element) {
     const tag = element.localName;
-    if (sensitive(element) || closestComposed(element, privateText)) return { tag, label: 'Sensitive field' };
+    // A form control is named as a snapshot names it, never by its value. Content inside private text stays masked.
+    if (sensitive(element) || closestComposed(composedParent(element), privateText)) return { tag, label: 'Sensitive field' };
     return { tag, label: label(element, labelPreviewChars, true) };
   }
 
