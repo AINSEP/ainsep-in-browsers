@@ -432,3 +432,21 @@ test('a failed initial session read can be retried by the same background', asyn
   await tasks.restore();
   assert.equal(storage.session.get.mock.callCount(), 2);
 });
+
+test('screenshots do not outgrow session storage, and the running conversation keeps them all', async (t) => {
+  const images = ['one', 'two', 'three'].map((data) => ({ type: 'image_url', image_url: { url: data } }));
+  const history = [{ role: 'user', content: images }];
+  const chat = { messages: [], history, model: JSON.stringify([model.provider, model.endpoint, model.model]) };
+  const { open, storage } = fixture(t, { [key]: { 7: chat } });
+  const bodies = [];
+  const { tasks } = open(async (_url, { body }) => {
+    bodies.push(body);
+    return reply('Done');
+  });
+  await tasks.restore();
+  await tasks.start(input);
+  while (tasks.state(7).running) await setImmediate();
+  assert.equal(JSON.parse(bodies[0]).messages[1].content.filter(({ type }) => type === 'image_url').length, 3);
+  const stored = storage.session.values[key][7].history[0].content;
+  assert.equal(stored.filter(({ type }) => type === 'image_url').length, 2);
+});

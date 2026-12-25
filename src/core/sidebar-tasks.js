@@ -1,3 +1,4 @@
+import { historyBudget, trimCursor, trimMessages } from './history-trim.js';
 import { runAssistant } from './providers.js';
 
 const storageKey = 'ainsepSidebarTasks';
@@ -9,13 +10,18 @@ function blankChat() {
   return { messages: [], history: [] };
 }
 
+// Only the saved copy is trimmed, so a running model conversation is never edited under the provider.
+function savedChat(chat, budget, controller) {
+  const { history, run } = chat;
+  const saved = { ...chat, history: trimMessages(history, budget) };
+  if (!run) return saved;
+  const cursor = run.cursor && trimCursor(run.cursor, budget);
+  return { ...saved, run: { ...run, ...(cursor && { cursor }) }, grant: controller.sidebarCheckpoint(run.owner) };
+}
+
 function snapshot(windows, controller) {
-  return Object.fromEntries(
-    [...windows].map(([windowId, chat]) => [
-      windowId,
-      chat.run ? { ...chat, grant: controller.sidebarCheckpoint(chat.run.owner) } : chat,
-    ]),
-  );
+  const budget = historyBudget(windows.size);
+  return Object.fromEntries([...windows].map(([windowId, chat]) => [windowId, savedChat(chat, budget, controller)]));
 }
 
 function receipt({ name, args, output }) {

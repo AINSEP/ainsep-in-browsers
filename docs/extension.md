@@ -21,11 +21,11 @@ The sidebar opens to **Agents** by default and remembers your last main tab sele
 
 Open **API keys** (the key icon) to add a key. Each saved entry has a name, a provider (an OpenAI-compatible endpoint, Anthropic or Gemini), a model ID, an optional reasoning effort and the key itself. A compatible endpoint also takes its URL, which must use HTTPS or point to this computer, and may be saved without a key. The browser asks for access to the endpoint when you save. You can edit or delete entries and choose the default one.
 
-A saved key is never shown again. To keep it while editing an entry, leave the key field blank. Changing the provider or the endpoint's host requires entering the key again, so an edit cannot send a key to another server. No MCP tool can list, read or change keys.
+A saved key is never shown again. To keep it while editing an entry, leave the key field blank. Changing the provider or the endpoint's host requires entering the key again, so an edit cannot send a key to another server. The provider and server a key was entered for are stored with the secret, and a key is refused if the saved entry no longer matches them. No MCP tool can list, read or change keys.
 
 With the companion connected on macOS, keys are stored in the login Keychain under the service `ainsep-model-keys` and survive a browser restart. Without the companion, with an older companion or on another system, keys are kept in browser session storage until the browser closes, and the sidebar says so. The entry's name, provider, endpoint, model and effort persist either way. A key that you delete while the companion is away is removed from the Keychain when it next connects.
 
-Once a key is ready, **Chat** is on and the composer lets you pick which saved key answers. Your prompts, and the results of the browser tools the model calls, go to that provider. The model works in tabs shared with the sidebar or opened by it. A running task continues while the sidebar is closed, and **Pause** holds its browser actions. **New chat** clears the window's transcript.
+Once a key is ready, **Chat** is on and the composer lets you pick which saved key answers. Your prompts, and the results of the browser tools the model calls, go to that provider. The model works in tabs shared with the sidebar or opened by it. A running task continues while the sidebar is closed, and **Pause** holds its browser actions. **New chat** clears the window's transcript. To fit in session storage, the saved copy of a conversation keeps its two latest screenshots and gives up its oldest turns as it grows, so the model may remember less after the browser suspends the extension.
 
 ## Connect a local agent
 
