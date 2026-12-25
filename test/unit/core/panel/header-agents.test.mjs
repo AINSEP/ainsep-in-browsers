@@ -54,10 +54,24 @@ test('the icon-only tabs switch views, report activity, and target Stop by clien
   const [firstCard, secondCard] = ui.node('agent-feed').children;
   assert.equal(ui.node('agents-active').hidden, false);
   assert.equal(ui.node('agents-empty').hidden, true);
-  assert.equal(firstCard.querySelector('.agent-tabs li').textContent, 'https://fixture.test · Tab 1817650413');
+  const shared = firstCard.querySelector('.agent-tabs li');
+  assert.equal(shared.getAttribute('aria-label'), 'https://fixture.test · Tab 1817650413');
+  assert.equal(shared.lastElementChild.textContent, 'Tab 1817650413');
   assert.equal(firstCard.querySelector('.agent-no-tabs').hidden, true);
   assert.equal(secondCard.querySelector('.agent-no-tabs').hidden, false);
   assert.equal(secondCard.querySelector('button').getAttribute('aria-label'), 'Stop Same name');
+  await ui.refresh({
+    ...ui.env.state,
+    agents: [first, second],
+    handoffs: [{ id: 'handoff', tabId: first.tabs[0].tabId }],
+  });
+  assert.equal(firstCard.querySelector('.agent-status').textContent, 'Waiting for you');
+  assert.equal(secondCard.querySelector('.agent-status').textContent, 'Connected');
+  assert.equal(ui.node('agents-waiting').textContent, '1 waiting');
+  assert.equal(ui.node('agents-working').hidden, true);
+  await ui.refresh({ ...ui.env.state, agents: [first, second], handoffs: [] });
+  assert.equal(firstCard.querySelector('.agent-status').textContent, 'Working');
+  assert.equal(ui.node('agents-waiting').hidden, true);
   secondCard.querySelector('button').click();
   await settle();
   assert.deepEqual(ui.commands().at(-1), { type: 'stop-agent', owner: 'agent:2' });
@@ -169,7 +183,7 @@ test('the inactive chat composer is not focusable and never promotes provider se
   assert.deepEqual(ui.commands(), []);
 });
 
-test('remembers tab picks across openings and returns from history without changing the preference', async (t) => {
+test('remembers the main view independently of Activity and Settings', async (t) => {
   let preference = 'settings';
   const storage = {
     local: {
@@ -185,7 +199,8 @@ test('remembers tab picks across openings and returns from history without chang
   ui.click('chat-tab');
   ui.click('activity-tab');
   ui.click('activity-tab');
-  assert.equal(ui.document.activeElement, ui.node('chat-tab'), 'Returning to disabled chat focuses its tab');
+  assert.equal(ui.document.activeElement, ui.node('activity-heading'));
+  assert.equal(ui.node('activity-tab').getAttribute('aria-selected'), 'true');
   ui.click('settings-tab');
   ui.click('back-main');
   assert.equal(ui.node('pane-chat').hidden, false);

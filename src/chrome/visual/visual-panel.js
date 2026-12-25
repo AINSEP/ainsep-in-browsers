@@ -19,7 +19,9 @@ function visualControls(document) {
   const followNavigation = document.getElementById('visual-follow');
   const pointerOverlay = document.getElementById('visual-pointer');
   const caption = document.getElementById('visual-caption');
-  return { startButton, stopButton, status, preview, download, discard, gifDownload, followNavigation, pointerOverlay, caption };
+  const options = document.getElementById('visual-options');
+  const result = document.getElementById('visual-result');
+  return { startButton, stopButton, status, preview, download, discard, gifDownload, followNavigation, pointerOverlay, caption, options, result };
 }
 
 function bindClipPreview({ preview, download, discard, gifDownload }, clip) {
@@ -63,16 +65,25 @@ function hasRecordingStatus(status) {
   return ![undefined, 'visualShareFirst', 'visualReady'].includes(status.dataset.copy);
 }
 
-function renderRecording(view, { startButton, stopButton, followNavigation, pointerOverlay, caption, discard, status },
+function showRecordingControls({ startButton, followNavigation, pointerOverlay, caption, options, result },
+  { current, clip, shared, busy }) {
+  startButton.hidden = Boolean(current);
+  startButton.disabled = !shared || startButton.hidden || busy;
+  options.hidden = startButton.disabled || Boolean(clip.url);
+  result.hidden = startButton.hidden || !clip.url;
+  followNavigation.disabled = options.hidden;
+  pointerOverlay.disabled = options.hidden;
+  caption.disabled = options.hidden;
+  setPanelText(startButton, clip.url ? 'recordAnotherClip' : 'recordClip');
+}
+
+function renderRecording(view, controls,
   { current, clip, setStatus }) {
   const shared = Boolean(view?.active?.owner);
-  startButton.disabled = !shared || Boolean(current) || Boolean(view?.visualActive);
-  followNavigation.disabled = startButton.disabled;
-  pointerOverlay.disabled = startButton.disabled;
-  caption.disabled = startButton.disabled;
+  const { stopButton, status } = controls;
+  showRecordingControls(controls, { current, clip, shared, busy: Boolean(view?.visualActive) });
   stopButton.hidden = !current;
   stopButton.disabled = Boolean(current?.abort.signal.aborted);
-  discard.disabled = Boolean(current);
   if (!current && !clip.url && !hasRecordingStatus(status)) {
     setStatus(shared ? 'visualReady' : 'visualShareFirst');
   }
@@ -225,7 +236,7 @@ export function bindVisualPanel({ document, send, readView }) {
   async function start() {
     const { followNavigation, pointerOverlay, caption } = controls;
     const tabId = readView()?.active?.id;
-    if (!tabId || state.current || readView().visualActive) return;
+    if (!tabId || startButton.hidden || readView().visualActive) return;
     if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported('video/webm')) {
       setStatus('visualWebmUnavailable');
       return;

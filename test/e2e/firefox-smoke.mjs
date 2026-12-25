@@ -1,3 +1,4 @@
+import { verifySidebarAccessibility } from './sidebar-preferences.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -193,6 +194,7 @@ try {
   await retry(() => ui("!document.getElementById('pane-chat').hidden"), 'restoring Chat on reopen');
   await openPane('activity');
   assert.equal(await ui('document.activeElement.id'), 'activity-heading');
+  await openPane('activity');
   await openPane('settings');
   assert.equal(await ui(`['#agent-settings', '#companion-profile', '#share', '#inspect'].every(selector =>
     document.querySelector('#pane-settings').querySelector(selector))
@@ -201,7 +203,7 @@ try {
     && ['#connect', '#connection-status'].every(selector => document.querySelector('#agent-settings').querySelector(selector))
     && !document.querySelector('#requests').closest('main > section')
     && !document.querySelector('#reviews').closest('main > section')`), true);
-  await ui("document.querySelector('#agent-settings').open = true; true");
+  await verifySidebarAccessibility(ui);
   console.log('Firefox opens to Agents, remembers the selected tab, and keeps Chat disabled.');
   const scope = JSON.parse(await ui(`(async () => {
     const tab = (await browser.tabs.query({})).find(candidate => candidate.url === ${JSON.stringify(site)});
