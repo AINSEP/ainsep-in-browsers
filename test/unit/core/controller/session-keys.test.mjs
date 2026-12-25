@@ -1,0 +1,156 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { controllerFixture, origin, owner, tabId } from './fixture.mjs';
+
+const agent = 'agent:one';
+const missing = {
+  message: /^This browser has no session to continue with that key\./,
+  failure: { code: 'NO_ACCESS', retryable: false },
+};
+
+async function sessionsFixture(t) {
+  const env = await controllerFixture(t);
+  const { browser, controller } = env;
+  const open = new Map(
+    [20, 21, 22].map((id) => [id, { id, title: `Tab ${id}`, url: `https://site${id}.test/`, windowId: 1 }]),
+  );
+  browser.tab = async (id) => {
+    if (id === tabId) return env.tab;
+    if (!open.has(id)) throw new Error(`No tab with id: ${id}.`);
+    return open.get(id);
+  };
+  const connect = (session, label = 'Agent') => {
+    controller.connect(session, label);
+    return (name, args = {}) => controller.call(session, name, { args });
+  };
+  const listed = async (call) => (await call('browser_list_tabs')).tabs.map((tab) => tab.tabId);
+  return { ...env, open, connect, listed };
+}
+
+const taken = (id) => ({ tabId: id, title: `Tab ${id}`, url: `https://site${id}.test/`, shared: true });
+
+test('a restarted client takes back its tabs and name with the key', async (t) => {
+  const { controller, connect, listed, panel } = await sessionsFixture(t);
+  const first = connect(agent, 'MCP session 1');
+  const { sessionKey } = await first('browser_request_tab', { tabId: 20 });
+  assert.equal((await first('browser_request_tab', { tabId: 21 })).sessionKey, sessionKey, 'one key per session');
+  await first('browser_request_tab', { tabId: 22 });
+  await first('browser_release_tab', { tabId: 22 });
+  controller.disconnect(agent);
+
+  const second = connect('agent:two', 'MCP session 2');
+  await second('browser_request_tab');
+  assert.deepEqual(await second('browser_request_tab', { sessionKey }), {
+    tabs: [taken(20), taken(21)],
+    untrustedPageContent: true,
+    sessionKey,
+  });
+  assert.deepEqual(panel().requests, [], 'the earlier request for a tab is settled');
+  assert.deepEqual(await listed(second), [20, 21], 'a tab that was released earlier stays released');
+  controller.disconnect('agent:two');
+
+  const third = connect('agent:three', 'MCP session 3');
+  assert.equal(
+    (await third('browser_request_tab', { sessionKey })).tabs.length,
+    2,
+    'the key works after every restart',
+  );
+  const other = connect('agent:other');
+  await assert.rejects(other('browser_request_tab', { tabId: 20 }), /MCP session 1 is using that tab/);
+});
+
+test('a client without the key gets nothing from an ended session', async (t) => {
+  const { controller, connect, listed } = await sessionsFixture(t);
+  const { sessionKey } = await connect(agent)('browser_request_tab', { tabId: 20 });
+  const sameName = connect('agent:two');
+  await assert.rejects(sameName('browser_request_tab', { sessionKey }), {
+    message: /^That session is still connected and has its tabs\./,
+    failure: missing.failure,
+  });
+  controller.disconnect(agent);
+  assert.deepEqual(await sameName('browser_list_tabs'), { tabs: [], paused: false }, 'no key is given without a tab');
+  await assert.rejects(sameName('browser_request_tab', { sessionKey: sessionKey.replace(/^0/, 'f') }), missing);
+  await sameName('browser_request_tab', { sessionKey });
+  assert.deepEqual(await listed(sameName), [20]);
+});
+
+test('tabs that are gone or in use do not hold up the others', async (t) => {
+  const { controller, connect, listed, open } = await sessionsFixture(t);
+  const first = connect(agent);
+  const { sessionKey } = await first('browser_request_tab', { tabId: 20 });
+  await first('browser_request_tab', { tabId: 21 });
+  await first('browser_request_tab', { tabId: 22 });
+  controller.disconnect(agent);
+  open.delete(20);
+  const peer = connect('agent:peer', 'Peer');
+  await peer('browser_request_tab', { tabId: 21 });
+
+  const second = connect('agent:two');
+  const { tabs } = await second('browser_request_tab', { sessionKey });
+  assert.deepEqual(tabs, [
+    {
+      tabId: 20,
+      shared: false,
+      error: 'That tab is closed. List the open tabs again.',
+      errorDetails: { code: 'TAB_CLOSED', retryable: false },
+    },
+    {
+      tabId: 21,
+      shared: false,
+      error: 'Peer is using that tab. Choose another tab or open the page with browser_open.',
+      errorDetails: { code: 'NO_ACCESS', retryable: false },
+    },
+    taken(22),
+  ]);
+  assert.deepEqual(await listed(peer), [21], 'the other agent keeps its tab');
+});
+
+test('a session that the user stopped cannot be continued', async (t) => {
+  const { controller, connect } = await sessionsFixture(t);
+  const stopped = await connect(agent)('browser_request_tab', { tabId: 20 });
+  controller.disconnect(agent, { stopped: true });
+  const ended = await connect('agent:two')('browser_request_tab', { tabId: 21 });
+  controller.disconnect('agent:two');
+  controller.stop();
+  const next = connect('agent:three');
+  for (const { sessionKey } of [stopped, ended]) {
+    await assert.rejects(next('browser_request_tab', { sessionKey }), missing);
+  }
+});
+
+test('Stop during a return leaves the tabs released', async (t) => {
+  const { controller, connect, listed, browser } = await sessionsFixture(t);
+  const { sessionKey } = await connect(agent)('browser_request_tab', { tabId: 20 });
+  controller.disconnect(agent);
+  const second = connect('agent:two');
+  const { tab } = browser;
+  browser.tab = async (id) => {
+    controller.stop();
+    return tab(id);
+  };
+  const { tabs } = await second('browser_request_tab', { sessionKey });
+  assert.equal(tabs[0].shared, false);
+  assert.match(tabs[0].error, /or the user stopped it/);
+  assert.deepEqual(await listed(second), []);
+});
+
+test('only the most recent ended sessions are remembered', async (t) => {
+  const { controller, connect } = await sessionsFixture(t);
+  const keys = [];
+  for (let index = 0; index < 25; index++) {
+    const session = `agent:${index}`;
+    keys.push((await connect(session)('browser_request_tab', { tabId: 20 })).sessionKey);
+    controller.disconnect(session);
+  }
+  const next = connect('agent:next');
+  await assert.rejects(next('browser_request_tab', { sessionKey: keys[0] }), missing);
+  assert.equal((await next('browser_request_tab', { sessionKey: keys[1] })).tabs.length, 1);
+});
+
+test('a sidebar session is given no key', async (t) => {
+  const { controller } = await sessionsFixture(t);
+  assert.deepEqual(await controller.call(owner, 'browser_list_tabs', { args: {} }), {
+    tabs: [{ tabId, url: origin + '/start' }],
+    paused: false,
+  });
+});

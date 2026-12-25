@@ -48,6 +48,7 @@ import { scrollingLists } from './scrolling-lists.mjs';
 import { richText } from './rich-text.mjs';
 import { selectors } from './selectors.mjs';
 import { openStreams } from './open-streams.mjs';
+import { sessionResume } from './session-resume.mjs';
 import { sessionWindow } from './session-window.mjs';
 import { shortcuts } from './shortcuts.mjs';
 import { sleepingTabs } from './sleeping-tabs.mjs';
@@ -100,6 +101,7 @@ export const scenarios = [
   extendedWaits,
   openStreams,
   sessionWindow,
+  sessionResume,
   sleepingTabs,
   openSeveralPages,
   hiddenTabInput,

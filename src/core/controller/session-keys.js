@@ -1,0 +1,45 @@
+import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
+
+// As many as can be connected at once. Each one holds only a name and tab IDs.
+const maxEndedSessions = 24;
+
+/**
+ * Adds the key that lets this session continue after its client restarts. Only the session itself is told the key.
+ * A client's name proves nothing, because every session of the same client has the same name.
+ */
+export function withSessionKey({ sessionKeys, tabs, newId }, owner, reply) {
+  const holdsTab = [...tabs.values()].some((state) => state.owner === owner);
+  // Sidebar sessions have no client that could restart.
+  if (!holdsTab || !owner.startsWith('agent:')) return reply;
+  if (!sessionKeys.has(owner)) sessionKeys.set(owner, newId());
+  return { ...reply, sessionKey: sessionKeys.get(owner) };
+}
+
+/** Remembers which tabs a session had. They are released all the same, so anyone can use them in the meantime. */
+export function endSession({ sessionKeys, endedSessions, clients, tabs }, owner, { stopped }) {
+  const key = sessionKeys.get(owner);
+  sessionKeys.delete(owner);
+  if (!key || stopped) return;
+  const tabIds = [...tabs].flatMap(([tabId, state]) => (state.owner === owner ? [tabId] : []));
+  endedSessions.set(key, { label: clients.get(owner), tabIds });
+  if (endedSessions.size > maxEndedSessions) endedSessions.delete(endedSessions.keys().next().value);
+}
+
+/** Makes this connection the ended session, with the same key and name. */
+export function continueSession({ sessionKeys, endedSessions, clients }, owner, key) {
+  const ended = endedSessions.get(key);
+  if (!ended) throw new BrowserToolError(whyNotContinued(sessionKeys, key), toolFailures.noAccess);
+  endedSessions.delete(key);
+  sessionKeys.set(owner, key);
+  clients.set(owner, ended.label);
+  return ended;
+}
+
+function whyNotContinued(sessionKeys, key) {
+  if ([...sessionKeys.values()].includes(key))
+    return 'That session is still connected and has its tabs. If your client just restarted, try again in a moment.';
+  return [
+    'This browser has no session to continue with that key. The session was stopped, the extension restarted, or it was in another browser.',
+    'To find the tabs, call browser_list_tabs with all, then browser_request_tab with a tabId.',
+  ].join(' ');
+}

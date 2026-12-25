@@ -6,6 +6,7 @@ import { agentFeed } from './agent-steps.js';
 import { authState, shouldResumeHandoff, waitForHandoff } from './handoff.js';
 import { noticeClickNavigation } from './click-navigation.js';
 import { cancelTabApprovals } from './approvals.js';
+import { endSession } from './session-keys.js';
 
 const maxSessions = 24;
 
@@ -46,8 +47,10 @@ function releaseIfCurrent(context, tabId, state) {
   if (context.tabs.get(tabId) === state) release(context, tabId);
 }
 
-export function disconnect(context, owner) {
+/** Ends a session. Its client can continue it with the session key, unless the user stopped the session. */
+export function disconnect(context, owner, { stopped = false } = {}) {
   const { clients, requests, tabs, onChange, artifacts } = context;
+  endSession(context, owner, { stopped });
   clients.delete(owner);
   resumeTask(context, owner);
   context.onDisconnect(owner);
@@ -70,6 +73,7 @@ export function stop(context) {
   context.paused = true;
   context.stopEpoch++;
   context.agentSteps.clear();
+  context.endedSessions.clear();
   requests.clear();
   for (const owner of context.taskPauses.keys()) resumeTask(context, owner);
   for (const id of tabs.keys()) release(context, id);

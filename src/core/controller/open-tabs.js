@@ -1,7 +1,8 @@
-import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
+import { BrowserToolError, toolErrorFields, toolFailures } from '../../protocol/errors.js';
 import { safeUrl, webUrl } from '../urls.js';
 import { noteAgentStep } from './agent-steps.js';
-import { share } from './sessions.js';
+import { continueSession } from './session-keys.js';
+import { record, share } from './sessions.js';
 import { wakeTab } from './sleeping-tabs.js';
 
 // A long tab strip must not crowd out the rest of the reply. A query reaches the tabs past this point.
@@ -49,27 +50,52 @@ function describe({ tabs, clients }, owner, { id, title = '', url, windowId, act
 
 // The agent takes the tab directly. Only another agent's work in the same tab stands in the way.
 export async function takeOpenTab(context, owner, { input: { tabId }, signal }) {
-  const { browser, tabs } = context;
+  const tab = await claimOpenTab(context, owner, tabId);
+  context.requests.delete(owner);
+  return { ...takenTab(tab), ...(tab.discarded && (await wakeTab(context, tab, signal))) };
+}
+
+/** Takes back every tab the session had before its client restarted. A tab that is gone does not hold up the others. */
+export async function takeSessionTabs(context, owner, sessionKey) {
+  const { label, tabIds } = continueSession(context, owner, sessionKey);
+  context.requests.delete(owner);
+  record(context, `${label} reconnected and continues its session.`);
+  const tabs = await Promise.all(tabIds.map((tabId) => takeBack(context, owner, tabId)));
+  return { tabs, untrustedPageContent: true };
+}
+
+async function takeBack(context, owner, tabId) {
+  try {
+    // A sleeping tab is woken by the first tool that needs its page.
+    return takenTab(await claimOpenTab(context, owner, tabId));
+  } catch (error) {
+    return { tabId, shared: false, ...toolErrorFields(error) };
+  }
+}
+
+const takenTab = ({ id, title = '', url }) => ({
+  tabId: id,
+  title: title.slice(0, titleLength),
+  url: safeUrl(url),
+  shared: true,
+});
+
+async function claimOpenTab(context, owner, tabId) {
+  const { browser, tabs, stopEpoch } = context;
   const held = tabs.get(tabId);
   assertNoOtherAgent(context, owner, held);
   const tab = await findTab(browser, tabId);
   const url = webUrl(tab.url);
   if (!url) throw new Error('That tab does not show a web page that AINSEP can use.');
-  if (held?.owner !== owner) {
-    const unchanged = () => tabs.get(tabId) === held;
-    const request = { tabId, origin: url.origin, owner, panel: owner, transfer: Boolean(held) };
-    if (!(await share(context, request, unchanged)))
-      throw new Error('Another session took the tab at the same moment. List the open tabs again.');
-    noteAgentStep(context, owner, { name: 'browser_request_tab', input: { tabId } });
-  }
-  context.requests.delete(owner);
-  return {
-    tabId,
-    title: (tab.title ?? '').slice(0, titleLength),
-    url: safeUrl(url.href),
-    shared: true,
-    ...(tab.discarded && (await wakeTab(context, tab, signal))),
-  };
+  if (held?.owner === owner) return tab;
+  const unchanged = () => tabs.get(tabId) === held && context.stopEpoch === stopEpoch;
+  const request = { tabId, origin: url.origin, owner, panel: owner, transfer: Boolean(held) };
+  if (!(await share(context, request, unchanged)))
+    throw new Error(
+      'Another session took the tab at the same moment, or the user stopped it. List the open tabs again.',
+    );
+  noteAgentStep(context, owner, { name: 'browser_request_tab', input: { tabId } });
+  return tab;
 }
 
 function assertNoOtherAgent({ clients }, owner, held) {

@@ -89,8 +89,8 @@ const batchNames = [
 export const tools = [
   {
     name: 'browser_request_tab',
-    description: 'Use a tab the user already has open. Pass its tabId from browser_list_tabs with all or query to start using it at once. If the browser had unloaded the page to save memory, it is loaded again first. Without a tabId, the user is asked to choose a tab in the AINSEP sidebar.',
-    inputSchema: body({ tabId }),
+    description: 'Use a tab the user already has open. Pass its tabId from browser_list_tabs with all or query to start using it at once. If the browser had unloaded the page to save memory, it is loaded again first. To continue after your client restarted or lost its connection, pass the sessionKey from an earlier reply instead. It takes back every tab that session had, and tabs lists each one. Without a tabId or sessionKey, the user is asked to choose a tab in the AINSEP sidebar.',
+    inputSchema: body({ tabId, sessionKey: id }),
     annotations: annotations(false),
   },
   {
@@ -575,6 +575,9 @@ function checkCollection({ fields, scroll, timeoutMs }) {
 }
 
 const toolChecks = {
+  browser_request_tab(input) {
+    if (input.tabId && input.sessionKey) throw new Error('Provide either tabId or sessionKey.');
+  },
   select_browser: checkSelection,
   switch_browser: checkSelection,
   browser_open(input) {
