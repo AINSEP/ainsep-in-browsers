@@ -25,9 +25,15 @@ A yellow glow and the “AINSEP is working here” pill appear on a tab while an
 
 Sharing a tab covers the frames embedded in it, including payment, sign-in and support frames from other sites. Blank and `srcdoc` frames count as part of the page that wrote them. An agent can read them and use their controls by reference or by CSS selector. A selector for an action looks in the page's own documents first and searches embedded sites and blank frames only when nothing there matches. A snapshot lists up to six documents and leaves out embedded sites with nothing to use or no answer within a second. A reference ends when its frame loads another document.
 
+### Continue a session after a client restarts
+
+A client that restarts or loses its connection starts a new session, and its tabs are released. They stay open. Replies from `browser_open`, `browser_request_tab` and `browser_list_tabs` include a random `sessionKey` while the session has a tab. A new connection that passes this key to `browser_request_tab` takes back those tabs and the session's name. Each tab is reported separately, so one that was closed or is in use by another agent does not hold up the others. The key keeps working after the next restart.
+
+Only the session that had the tabs is told the key. A client with the same name does not get them. A session that is still connected cannot be continued by another client. **Stop** on a session or **Stop all** ends it for good. Keys last until the browser or extension restarts, and AINSEP remembers the 24 most recent sessions. Element references, attachments and a pending handoff do not carry over.
+
 | Tool | Behavior |
 | --- | --- |
-| `browser_request_tab` | Use a tab the user already has open. Pass its `tabId` to start at once, or leave it out to ask the user to choose a tab. A page that the browser unloaded to save memory is loaded again |
+| `browser_request_tab` | Use a tab the user already has open. Pass its `tabId` to start at once, or leave it out to ask the user to choose a tab. Pass a `sessionKey` to take back the tabs of an earlier session. A page that the browser unloaded to save memory is loaded again |
 | `browser_open` | Open an HTTP(S) URL in a new background tab and share it with the caller. Pass `urls` to open several pages, each reported separately, and `read` to include the main text of each page |
 | `browser_list_tabs` | List tabs shared with the caller. Set `all` to list every open web tab, or pass a `query` to search their titles and addresses |
 | `browser_chat_inbox` | Poll for new sidebar messages with optional `waitMs` (defaults to 15 seconds, or use 0 to check immediately). Each message has an `id`, `text`, `tabId` and `url` |

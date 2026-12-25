@@ -38,7 +38,7 @@ async function openTabsFixture(t, extra = []) {
 test('an agent lists every open web tab with who uses it', async (t) => {
   const { one, two } = await openTabsFixture(t);
   await two('browser_request_tab', { tabId: 21 });
-  await one('browser_request_tab', { tabId: 20 });
+  const { sessionKey } = await one('browser_request_tab', { tabId: 20 });
   assert.deepEqual(await one('browser_list_tabs', { all: true }), {
     tabs: [
       {
@@ -54,10 +54,11 @@ test('an agent lists every open web tab with who uses it', async (t) => {
     ],
     paused: false,
     untrustedPageContent: true,
+    sessionKey,
   });
   assert.deepEqual(
     await one('browser_list_tabs', { all: false }),
-    { tabs: [{ tabId: 20, url: 'https://docs.test/report' }], paused: false },
+    { tabs: [{ tabId: 20, url: 'https://docs.test/report' }], paused: false, sessionKey },
     'the plain list still holds only shared tabs',
   );
 });
@@ -89,9 +90,14 @@ test('an agent takes an open tab at once, with no step for the user', async (t) 
   const { one, panel, controller, open } = await openTabsFixture(t);
   await one('browser_request_tab');
   const taken = { tabId: 20, title: 'Quarterly\nReport', url: 'https://docs.test/report', shared: true };
-  assert.deepEqual(await one('browser_request_tab', { tabId: 20 }), taken);
+  const { sessionKey, ...first } = await one('browser_request_tab', { tabId: 20 });
+  assert.deepEqual(first, taken);
   assert.deepEqual(panel().requests, [], 'the earlier request for a tab is settled');
-  assert.deepEqual(await one('browser_request_tab', { tabId: 20 }), taken, 'asking again changes nothing');
+  assert.deepEqual(
+    await one('browser_request_tab', { tabId: 20 }),
+    { ...taken, sessionKey },
+    'asking again changes nothing',
+  );
   const [feed] = controller.stateFor(owner, open[1]).agents;
   assert.deepEqual(feed.tabs, [{ tabId: 20, origin: 'https://docs.test' }]);
   assert.equal(feed.steps[1], 'Started using an open tab');

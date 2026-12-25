@@ -1,6 +1,6 @@
 import { createArtifacts } from '../file-export.js';
 import { finishApproval } from './approvals.js';
-import { call } from './dispatch.js';
+import { callFromSession } from './dispatch.js';
 import { pageLoadFailed } from './load-failures.js';
 import { popupOpened, tabClosed } from './popups.js';
 import { restoreSidebar, sidebarCheckpoint } from './sidebar-session.js';
@@ -37,6 +37,8 @@ export function createController(ports, options = {}) {
     loadFailures: new Map(),
     taskPauses: new Map(),
     agentSteps: new Map(),
+    sessionKeys: new Map(),
+    endedSessions: new Map(),
     activity: [],
     paused: false,
     stopEpoch: 0,
@@ -80,7 +82,7 @@ function bindController(context) {
     stop: stop.bind(null, context),
     release: release.bind(null, context),
     call(owner, name, /** @type {import('./dispatch.js').CallOptions} */ { args, signal, checkpoint, upload } = {}) {
-      return call(context, owner, { name, args, signal, checkpoint, upload });
+      return callFromSession(context, owner, { name, args, signal, checkpoint, upload });
     },
     tabChanged: tabChanged.bind(null, context),
     popupOpened: popupOpened.bind(null, context),

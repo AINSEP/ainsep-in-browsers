@@ -33,6 +33,7 @@ export function setup(
   const events = new EventEmitter();
   const settings = { ...initial };
   const sessions = new Map();
+  const ended = [];
   const ports = [];
   const changes = [];
   const calls = [];
@@ -95,7 +96,9 @@ export function setup(
           if (rejectSession) throw new Error('Too many sessions');
           sessions.set(owner, label);
         },
-        disconnect: (owner) => sessions.delete(owner),
+        disconnect(owner, { stopped = false } = {}) {
+          if (sessions.delete(owner)) ended.push({ owner, stopped });
+        },
         call(owner, name, { args, signal, checkpoint, upload } = {}) {
           calls.push({ owner, name, args, ...(upload && { upload }) });
           return new Promise((resolve) => {
@@ -111,6 +114,7 @@ export function setup(
     native,
     settings,
     sessions,
+    ended,
     events,
     ports,
     changes,

@@ -372,6 +372,19 @@ test('CSS targets are alternatives to refs, queries and screenshot regions', () 
   assert.throws(() => validateCall('browser_screenshot', { tabId, ref, selector }), /Choose an element/);
 });
 
+test('browser_request_tab takes a tab, a session key or neither', () => {
+  const sessionKey = '00000000-0000-4000-8000-000000000001';
+  for (const input of [{}, { tabId: 7 }, { sessionKey }]) {
+    assert.deepEqual(validateCall('browser_request_tab', input), input);
+  }
+  assert.throws(() => validateCall('browser_request_tab', { tabId: 7, sessionKey }), {
+    message: 'Provide either tabId or sessionKey.',
+  });
+  assert.throws(() => validateCall('browser_request_tab', { sessionKey: 'First agent' }), {
+    message: 'Invalid sessionKey.',
+  });
+});
+
 test('browser_open takes one address or a list, and a text length only when it reads', () => {
   const url = 'https://fixture.test';
   for (const input of [{ url }, { url, read: 'text' }, { urls: [url], read: 'markdown', maxChars: 1000 }]) {

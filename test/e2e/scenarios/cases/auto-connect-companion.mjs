@@ -14,6 +14,6 @@ export const autoConnectCompanion = {
     }, 'the packaged extension to connect its native companion without a sidebar');
     assert.deepEqual(await mcp.call('list_connected_browsers'), { browsers: [endpoint], selected: endpoint });
     const { tabId } = await openFixture();
-    assert.deepEqual(await mcp.call('browser_list_tabs'), { tabs: [{ tabId, url: fixture.url('/') }], paused: false });
+    assert.deepEqual((await mcp.call('browser_list_tabs')).tabs, [{ tabId, url: fixture.url('/') }]);
   },
 };

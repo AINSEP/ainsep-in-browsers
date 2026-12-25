@@ -51,7 +51,7 @@ async function openFixture({ fixture, mcp, views, waitFor, dpr }, path) {
     'the agent-opened fixture to finish loading',
   );
   assert.equal(await page.evaluate('devicePixelRatio'), dpr, 'The fixture is running at the wrong DPR.');
-  return { tabId: opened.tabId, page };
+  return { tabId: opened.tabId, sessionKey: opened.sessionKey, page };
 }
 
 export async function startSession(options) {
@@ -75,7 +75,8 @@ export async function startSession(options) {
     return { endpoint: { browser: views.target, profile: views.profile ?? '' }, panel: views.panel };
   }
   const { entry, target, profile } = views;
-  const mcp = await startMcp(context, { entry, target, profile, version: manifest.version });
+  const openMcp = () => startMcp(context, { entry, target, profile, version: manifest.version });
+  const mcp = await openMcp();
   const tools = packageFiles.platformTools(browser).map(({ name }) => name);
   assert.deepEqual(
     mcp.tools.map(({ name }) => name),
@@ -86,6 +87,7 @@ export async function startSession(options) {
     browser,
     dpr,
     mcp,
+    openMcp,
     fixture,
     panel: views.panel,
     openPanel: views.openPanel,

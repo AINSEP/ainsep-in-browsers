@@ -506,7 +506,7 @@ test('an upload assembly failure leaves other companion calls connected', async 
 });
 
 test('stopping one MCP client cancels its in-flight call without affecting another', async (t) => {
-  const { native, events, sessions, calls, complete } = setup();
+  const { native, events, sessions, ended, calls, complete } = setup();
   t.after(() => native.setEnabled(false));
   native.stopClient('agent:offline');
   const opening = once(events, 'port');
@@ -530,6 +530,8 @@ test('stopping one MCP client cancels its in-flight call without affecting anoth
   complete({ tabs: [] });
   await Promise.resolve();
   assert.deepEqual(port.messages.at(-1), { type: 'session-stop', owner: 'first' }, 'no late tool reply reaches the closed session');
+  port.receive({ type: 'session-end', owner: 'second' });
+  assert.deepEqual(ended, [{ owner: 'agent:first', stopped: true }, { owner: 'agent:second', stopped: false }], 'only a stopped session ends for good');
 });
 
 test('a failed session stop write clears a broken connection', async (t) => {

@@ -56,8 +56,10 @@ test('browser_open shares new sites without a review and preserves pending manua
   const { opened, grouped, pages } = openedTabs(browser);
   controller.connect('agent:fixture', 'Agent');
   await controller.call('agent:fixture', 'browser_request_tab');
+  const { sessionKey, ...receipt } = await open(controller, { as: 'agent:fixture' });
+  assert.ok(sessionKey);
   assert.deepEqual(
-    await open(controller, { as: 'agent:fixture' }),
+    receipt,
     { tabId: 100, url: site + '/start', opened: true, shared: true, grouped: true },
     'share the committed tab without waiting for it to finish loading',
   );

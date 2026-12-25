@@ -80,6 +80,8 @@ const sharedAdditions = [
   'core/controller/scopes.js',
   'core/controller/selectors.js',
   'core/controller/sessions.js',
+  // Added for continuing a session after its client restarts.
+  'core/controller/session-keys.js',
   'core/controller/sites.js',
   'core/controller/sleeping-tabs.js',
   'core/controller/page-load.js',

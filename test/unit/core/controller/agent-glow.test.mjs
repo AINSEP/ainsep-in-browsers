@@ -95,7 +95,8 @@ test('an opened MCP tab pulses during a tool call and loses the indicator on dis
     return original(...args);
   };
   controller.connect(agent, 'MCP session 1');
-  const opened = await controller.call(agent, 'browser_open', { args: { url: background.url } });
+  const { sessionKey, ...opened } = await controller.call(agent, 'browser_open', { args: { url: background.url } });
+  assert.ok(sessionKey);
   assert.deepEqual(opened, { tabId: 8, url: background.url, opened: true, shared: true, grouped: true });
   const pending = callAgent(controller, 'browser_snapshot', { tabId: 8 });
   await probing.promise;

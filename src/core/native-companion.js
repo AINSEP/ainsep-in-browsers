@@ -219,16 +219,16 @@ function createSessions({ controller, capabilities, lost }) {
     owners.clear();
   }
 
-  function end(owner) {
+  function end(owner, options) {
     if (!owners.delete(owner)) return false;
-    controller.disconnect(owner);
+    controller.disconnect(owner, options);
     uploads.dropOwner(owner.slice('agent:'.length));
     abortOwnerCalls(calls, owner);
     return true;
   }
 
   function stop(channel, owner) {
-    if (!end(owner)) return;
+    if (!end(owner, { stopped: true })) return;
     try {
       channel.post({ type: 'session-stop', owner: owner.slice('agent:'.length) });
     } catch {

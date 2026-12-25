@@ -14,12 +14,13 @@ import { explainPageError } from './load-failures.js';
 import { exportPage, manageDialog, movePointer, pointAtPicture, pressNative, screenshot } from './native-tools.js';
 import { pageText, resize } from './page-tools.js';
 import { openPages, readOpenedPage } from './open-pages.js';
-import { listOpenTabs, takeOpenTab } from './open-tabs.js';
+import { listOpenTabs, takeOpenTab, takeSessionTabs } from './open-tabs.js';
 import { popupAction } from './popups.js';
 import { extract, find, pageMetrics, readElement, snapshot, verify, waitForPage } from './reads.js';
 import { assertNoObservedDialog } from './scopes.js';
 import { resolveSelector } from './selectors.js';
 import { getShared, handoff, listAttachments, release, requestTab, setTaskPaused, waitForTask } from './sessions.js';
+import { withSessionKey } from './session-keys.js';
 import { openSite } from './sites.js';
 import { withAwakePage } from './sleeping-tabs.js';
 import { readPage } from './tree.js';
@@ -34,6 +35,9 @@ const sessionTools = new Map([
   ['browser_artifact', manageArtifact],
   ['browser_clipboard', useClipboard],
 ]);
+
+// The replies that tell a session which tabs it has.
+const tabListingTools = new Set(['browser_open', 'browser_request_tab', 'browser_list_tabs']);
 
 const tabTools = Object.freeze({
   browser_screenshot: screenshot,
@@ -72,7 +76,13 @@ const tabTools = Object.freeze({
  * @property {import('./actions.js').ActionFile[]} [upload]
  */
 
-export async function call(
+/** Runs a call that a session made itself. The calls that a tool makes in turn go through `call`. */
+export async function callFromSession(context, owner, /** @type {CallOptions & {name: string}} */ request) {
+  const reply = await call(context, owner, request);
+  return tabListingTools.has(request.name) ? withSessionKey(context, owner, reply) : reply;
+}
+
+async function call(
   context,
   owner,
   /** @type {CallOptions & {name: string}} */ { name, args, signal, checkpoint, upload },
@@ -141,7 +151,7 @@ async function dispatchCall(context, owner, { name, input, signal, checkpoint, u
         interrupt: false,
       });
     case 'browser_request_tab':
-      return input.tabId ? takeOpenTab(context, owner, { input, signal }) : requestTab(context, owner);
+      return requestAgentTab(context, owner, { input, signal });
     case 'browser_open':
       return openAgentSites(context, owner, { input, signal });
     case 'browser_list_tabs':
@@ -152,6 +162,11 @@ async function dispatchCall(context, owner, { name, input, signal, checkpoint, u
       return { released: true };
   }
   return callOnTab(context, owner, { name, input, signal, checkpoint, upload });
+}
+
+function requestAgentTab(context, owner, { input, signal }) {
+  if (input.sessionKey) return takeSessionTabs(context, owner, input.sessionKey);
+  return input.tabId ? takeOpenTab(context, owner, { input, signal }) : requestTab(context, owner);
 }
 
 function openAgentSites(context, owner, { input, signal }) {
