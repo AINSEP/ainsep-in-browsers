@@ -212,7 +212,7 @@ export function operateOnDocument(operation) {
   }
 
   function isLabelText(node, options) {
-    return node.nodeType === 3 && labelParent(composedParent(node), options);
+    return node.nodeType === textNode && labelParent(composedParent(node), options);
   }
 
   function labelParent(parent, { allowHidden, omitAriaHidden, read }) {
