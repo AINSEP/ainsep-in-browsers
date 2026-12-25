@@ -172,12 +172,19 @@ async function call(
 
 function callReadyTool(context, owner, request) {
   const { name, input } = request;
-  if (name === 'browser_history' && input.action === 'list_tasks') return savedTasks(context.taskHistory);
+  if (name === 'browser_history' && input.action) return searchLibrary(context, input);
   if (!input.selector || name === 'browser_wait') noteAgentStep(context, owner, request);
   if (serviceTools.has(name))
     return withAgentGlowActivity(context, { tabId: input.tabId, owner }, () => callService(context, owner, request));
   if (sessionTools.has(name)) return sessionTools.get(name)(context, owner, request);
   return dispatchCall(context, owner, request);
+}
+
+function searchLibrary({ taskHistory, library }, input) {
+  if (input.action === 'list_tasks') return savedTasks(taskHistory);
+  if (!library)
+    throw new BrowserToolError('Browser history and bookmarks are unavailable.', toolFailures.unsupportedCapability);
+  return library.search(input);
 }
 
 async function savedTasks(history) {

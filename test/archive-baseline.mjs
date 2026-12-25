@@ -82,6 +82,7 @@ const sharedAdditions = [
   'webext/performance.js',
   'core/page/site-storage.js',
   'webext/site-storage.js',
+  'webext/library.js',
   'core/controller/logpoint-tools.js',
   'core/controller/network-tools.js',
   'core/controller/dialog-watches.js',

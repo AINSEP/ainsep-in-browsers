@@ -49,7 +49,7 @@ for (const browser of ['chrome', 'firefox']) {
 
   test(`${browser} can connect and schedule a retry without requesting a permission`, async () => {
     const { permissions, optional_permissions = [] } = await generateManifest(extension, browser, { version });
-    for (const permission of ['nativeMessaging', 'alarms', 'notifications']) {
+    for (const permission of ['nativeMessaging', 'alarms', 'notifications', 'cookies', 'history', 'bookmarks']) {
       assert.ok(permissions.includes(permission));
       assert.ok(!optional_permissions.includes(permission));
     }

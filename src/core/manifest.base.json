@@ -8,6 +8,8 @@
     "nativeMessaging",
     "storage",
     "cookies",
+    "history",
+    "bookmarks",
     "alarms",
     "downloads",
     "tabGroups",

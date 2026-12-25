@@ -962,3 +962,21 @@ test('both profiles expose page check and recording actions on the shortcode ser
     );
   }
 });
+
+test('both platform libraries validate search argument combinations and inverted history intervals', () => {
+  for (const [browser, build] of [
+    ['chrome', createChromePorts],
+    ['firefox', createFirefoxPorts],
+  ]) {
+    const { capabilities, library } = build(fakeApi(browser).api);
+    assert.equal(typeof library.search, 'function');
+    const history = { action: 'search_history', query: '', startTime: 0, endTime: 100, offset: 0 };
+    assert.deepEqual(capabilities.validateCall('browser_history', history), history);
+    assert.throws(() => capabilities.validateCall('browser_history', { ...history, startTime: 101 }), /after end/);
+    assert.throws(
+      () => capabilities.validateCall('browser_history', { ...history, action: 'search_bookmarks' }),
+      /does not apply/,
+    );
+    assert.throws(() => capabilities.validateCall('browser_history', { ...history, tabId: 7 }), /does not apply/);
+  }
+});

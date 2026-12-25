@@ -23,7 +23,7 @@ import {
   waitForTask,
 } from './sessions.js';
 
-/** @param {Pick<import('../ports.js').Ports, 'browser' | 'files' | 'clipboard' | 'notifications' | 'nativeInput' | 'capture' | 'diagnostics' | 'devtools' | 'emulation' | 'siteStorage' | 'performance' | 'engineTrace' | 'authenticators'> & {dialogs?: import('../ports.js').DialogTracker} & import('../ports.js').AgentServices} ports */
+/** @param {Pick<import('../ports.js').Ports, 'browser' | 'files' | 'clipboard' | 'notifications' | 'nativeInput' | 'capture' | 'diagnostics' | 'devtools' | 'emulation' | 'siteStorage' | 'performance' | 'engineTrace' | 'authenticators' | 'library'> & {dialogs?: import('../ports.js').DialogTracker} & import('../ports.js').AgentServices} ports */
 export function createController(ports, options = {}) {
   const settings = controllerSettings(options);
   const tabs = new Map();

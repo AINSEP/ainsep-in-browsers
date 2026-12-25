@@ -135,8 +135,17 @@ export const browserTools = {
   browser_history: {
     name: 'browser_history',
     description:
-      'Reload the shared page or move one entry backward or forward in its browser history. Take a fresh snapshot afterward. Use action list_tasks without a tab or direction to read past sidebar tasks.',
-    inputSchema: body({ tabId, direction: choice('back', 'forward', 'reload'), action: choice('list_tasks') }),
+      'Reload the shared page or move one entry backward or forward in its browser history. Take a fresh snapshot afterward. Use list_tasks for saved sidebar tasks, or search_history and search_bookmarks to browse the browser library.',
+    inputSchema: body({
+      tabId,
+      direction: choice('back', 'forward', 'reload'),
+      action: choice('list_tasks', 'search_history', 'search_bookmarks'),
+      query: { type: 'string' },
+      startTime: { type: 'integer', minimum: 0 },
+      endTime: { type: 'integer', minimum: 0 },
+      offset: { type: 'integer', minimum: 0 },
+      count: positiveInteger,
+    }),
     annotations: annotations(false),
   },
   browser_screenshot: {

@@ -87,6 +87,7 @@
  * @property {{ connect: (host: string) => Channel }} nativeChannel
  * @property {{ connect: () => Channel }} panelChannel
  * @property {{ local: StorageArea, session: StorageArea }} storage
+ * @property {{search: (options: object) => Promise<object>}} [library] Search visited pages and bookmarked addresses.
  * @property {(scope: object, operation: object) => Promise<object>} [siteStorage] Read or change the selected document's web application data.
  * @property {{ create: Function, get: Function, clear: Function }} alarms
  * @property {{ request: (request: object) => Promise<boolean> }} permissions

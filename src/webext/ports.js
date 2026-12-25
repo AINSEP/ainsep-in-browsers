@@ -2,6 +2,7 @@ import { createWebExtensionBrowser } from './browser.js';
 import { createChannels } from './channels.js';
 import { createEvents } from './events.js';
 import { createWebPerformance } from './performance.js';
+import { createLibrary } from './library.js';
 import { createSiteStorage } from './site-storage.js';
 import { createNotifications } from './notifications.js';
 
@@ -31,6 +32,7 @@ export function createWebExtensionPorts(api, options = {}) {
   return {
     browser: createWebExtensionBrowser(api, options),
     siteStorage: createSiteStorage(api, options),
+    library: createLibrary(api),
     performance: createWebPerformance(api),
     nativeChannel,
     panelChannel,

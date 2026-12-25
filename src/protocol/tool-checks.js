@@ -403,8 +403,19 @@ export const toolChecks = {
     checkActionFields(input, shortcutActions);
     if (['save', 'edit'].includes(input.action)) validateShortcutEdit(input);
   },
-  browser_history({ action, tabId, direction }) {
-    if (action ? tabId !== undefined || direction !== undefined : tabId === undefined || direction === undefined) {
+  browser_history(input) {
+    const { action, startTime, endTime } = input;
+    if (action?.startsWith('search_')) {
+      checkActionFields(input, {
+        search_history: { required: ['query'], optional: ['startTime', 'endTime', 'offset', 'count'] },
+        search_bookmarks: { required: ['query'], optional: ['offset', 'count'] },
+      });
+      if (startTime > endTime)
+        throw new BrowserToolError('Start time cannot be after end time.', toolFailures.invalidCombination);
+      return;
+    }
+    const allowed = action ? ['action'] : ['tabId', 'direction'];
+    if (Object.keys(input).length !== allowed.length || allowed.some((key) => !Object.hasOwn(input, key))) {
       throw new Error('Provide tabId and direction, or use list_tasks by itself.');
     }
   },

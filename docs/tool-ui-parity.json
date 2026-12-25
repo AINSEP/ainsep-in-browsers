@@ -45,7 +45,7 @@
   },
   {
     "tool": "browser_history",
-    "ui": "Use the browser's Back, Forward, or Reload button in the shared tab. Open sidebar Activity for saved task history."
+    "ui": "Use tab navigation controls, sidebar Activity, browser History or the browser’s bookmark manager."
   },
   {
     "tool": "browser_select",

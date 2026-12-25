@@ -423,7 +423,7 @@
     },
     {
       "name": "browser_history",
-      "description": "Reload the shared page or move one entry backward or forward in its browser history. Take a fresh snapshot afterward. Use action list_tasks without a tab or direction to read past sidebar tasks.",
+      "description": "Reload the shared page or move one entry backward or forward in its browser history. Take a fresh snapshot afterward. Use list_tasks for saved sidebar tasks, or search_history and search_bookmarks to browse the browser library.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -437,7 +437,26 @@
           },
           "action": {
             "type": "string",
-            "enum": ["list_tasks"]
+            "enum": ["list_tasks", "search_history", "search_bookmarks"]
+          },
+          "query": {
+            "type": "string"
+          },
+          "startTime": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "endTime": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1
           }
         },
         "required": [],
@@ -2915,7 +2934,7 @@
     },
     {
       "name": "browser_history",
-      "description": "Reload the shared page or move one entry backward or forward in its browser history. Take a fresh snapshot afterward. Use action list_tasks without a tab or direction to read past sidebar tasks.",
+      "description": "Reload the shared page or move one entry backward or forward in its browser history. Take a fresh snapshot afterward. Use list_tasks for saved sidebar tasks, or search_history and search_bookmarks to browse the browser library.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2929,7 +2948,26 @@
           },
           "action": {
             "type": "string",
-            "enum": ["list_tasks"]
+            "enum": ["list_tasks", "search_history", "search_bookmarks"]
+          },
+          "query": {
+            "type": "string"
+          },
+          "startTime": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "endTime": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1
           }
         },
         "required": [],

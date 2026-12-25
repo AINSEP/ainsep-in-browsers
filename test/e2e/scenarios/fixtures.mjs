@@ -554,6 +554,8 @@ export const downloadResults = JSON.stringify([
 ]);
 
 const pages = new Map([
+  ['/library-first', '<title>Library fixture first</title><p>First library entry</p>'],
+  ['/library-second', '<title>Library fixture second</title><p>Second library entry</p>'],
   [
     '/workflow-record-fixture',
     `<title>Workflow recording fixture</title>
