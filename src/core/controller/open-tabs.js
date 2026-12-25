@@ -50,7 +50,7 @@ function describe({ tabs, clients }, owner, { id, title = '', url, windowId, act
 
 // The agent takes the tab directly. Only another agent's work in the same tab stands in the way.
 export async function takeOpenTab(context, owner, { input: { tabId }, signal }) {
-  const tab = await claimOpenTab(context, owner, tabId);
+  const tab = await claimOpenTab(context, owner, { tabId, signal });
   context.requests.delete(owner);
   return { ...takenTab(tab), ...(tab.discarded && (await wakeTab(context, tab, signal))) };
 }
@@ -67,7 +67,7 @@ export async function takeSessionTabs(context, owner, sessionKey) {
 async function takeBack(context, owner, tabId) {
   try {
     // A sleeping tab is woken by the first tool that needs its page.
-    return takenTab(await claimOpenTab(context, owner, tabId));
+    return takenTab(await claimOpenTab(context, owner, { tabId }));
   } catch (error) {
     return { tabId, shared: false, ...toolErrorFields(error) };
   }
@@ -80,7 +80,7 @@ const takenTab = ({ id, title = '', url }) => ({
   shared: true,
 });
 
-async function claimOpenTab(context, owner, tabId) {
+async function claimOpenTab(context, owner, { tabId, signal = undefined }) {
   const { browser, tabs, stopEpoch } = context;
   const held = tabs.get(tabId);
   assertNoOtherAgent(context, owner, held);
@@ -88,12 +88,14 @@ async function claimOpenTab(context, owner, tabId) {
   const url = webUrl(tab.url);
   if (!url) throw new Error('That tab does not show a web page that AINSEP can use.');
   if (held?.owner === owner) return tab;
-  const unchanged = () => tabs.get(tabId) === held && context.stopEpoch === stopEpoch;
+  const unchanged = () => !signal?.aborted && tabs.get(tabId) === held && context.stopEpoch === stopEpoch;
   const request = { tabId, origin: url.origin, owner, panel: owner, transfer: Boolean(held) };
-  if (!(await share(context, request, unchanged)))
+  if (!(await share(context, request, unchanged))) {
+    signal?.throwIfAborted();
     throw new Error(
       'Another session took the tab at the same moment, or the user stopped it. List the open tabs again.',
     );
+  }
   noteAgentStep(context, owner, { name: 'browser_request_tab', input: { tabId } });
   return tab;
 }

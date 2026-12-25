@@ -152,3 +152,21 @@ test('a tab the browser unloaded is loaded again when an agent takes it', async 
   assert.equal('pageReloaded' in (await one('browser_request_tab', { tabId: 30 })), false, 'the page is awake now');
   assert.deepEqual(reloads, [30]);
 });
+
+test('a cancelled tab request leaves the previous grant and its attachments in place', async (t) => {
+  const { browser, controller, panel, call } = await openTabsFixture(t);
+  await controller.attachFiles(tabId, origin, [{ name: 'notes.txt', mimeType: 'text/plain', data: 'YQ==' }]);
+  const abort = new AbortController();
+  const access = browser.hasAccess;
+  browser.hasAccess = async (url) => {
+    abort.abort(new Error('Tab request cancelled'));
+    return access(url);
+  };
+  await assert.rejects(
+    controller.call(agent, 'browser_request_tab', { args: { tabId }, signal: abort.signal }),
+    /Tab request cancelled/,
+  );
+  assert.equal(panel().active.owner, owner);
+  const { files } = await call('browser_list_attachments');
+  assert.equal(files[0].name, 'notes.txt');
+});
