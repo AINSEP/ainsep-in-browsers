@@ -40,11 +40,6 @@ export function readElements($) {
     send: $('send'),
     clear: $('clear'),
     prompt: $('prompt'),
-    provider: $('provider'),
-    model: $('model'),
-    key: $('key'),
-    endpoint: $('endpoint'),
-    effort: $('effort'),
   };
 }
 

@@ -18,7 +18,8 @@ function fakeSecurity({ items = new Map(), override } = {}) {
     if (args[0] === 'delete-generic-password') return void items.delete(id);
     return { stdout: `${items.get(id)}\n` };
   };
-  const execute = (path, args, options, done) => {
+  // execFile passes four arguments. The last two share a rest parameter to stay within the parameter limit.
+  const execute = (path, args, ...[options, done]) => {
     let onError;
     return {
       stdin: {

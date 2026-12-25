@@ -13,6 +13,7 @@ test('the icon-only tabs switch views, report activity, and target Stop by clien
   for (const [id, label] of [
     ['agents-tab', 'Agents'],
     ['chat-tab', 'Chat'],
+    ['keys-tab', 'API keys'],
     ['activity-tab', 'Activity'],
     ['settings-nav-tab', 'Settings'],
   ]) {
@@ -157,7 +158,7 @@ test('one shared tooltip follows hover and keyboard focus, including live status
   assert.equal(tooltip.dataset.visible, 'false');
 });
 
-test('the inactive chat composer is not focusable and never promotes provider setup', async (t) => {
+test('without a saved key the chat composer is off and points to the API keys tab', async (t) => {
   const ui = await panel(t);
   const workflows = { items: [{ id: 'prompt', kind: 'prompt', name: 'Read a page' }], running: [] };
   const chat = { running: true, messages: [{ role: 'error', text: 'Provider setup needed' }] };
@@ -165,7 +166,7 @@ test('the inactive chat composer is not focusable and never promotes provider se
   await ui.clock.run(30);
   ui.click('chat-tab');
   const prompt = ui.node('prompt');
-  assert.equal(prompt.placeholder, 'Chat coming soon');
+  assert.equal(prompt.placeholder, 'Add an API key to chat');
   assert.equal(prompt.disabled, true);
   ui.node('chat-tab').focus();
   prompt.focus();
@@ -181,6 +182,11 @@ test('the inactive chat composer is not focusable and never promotes provider se
   prompt.value = 'Do work';
   ui.event('prompt-form', 'submit');
   assert.deepEqual(ui.commands(), []);
+  assert.equal(ui.node('chat-add-key').hidden, false);
+  ui.click('chat-add-key');
+  assert.equal(ui.node('pane-keys').hidden, false);
+  assert.equal(ui.node('keys-tab').getAttribute('aria-selected'), 'true');
+  assert.equal(ui.document.activeElement, ui.node('keys-heading'));
 });
 
 test('remembers the main view independently of Activity and Settings', async (t) => {

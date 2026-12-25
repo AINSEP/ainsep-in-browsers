@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { panel } from '../../../fixtures/firefox-panel.mjs';
-import { ownedTab, panelState, settle } from '../../../fixtures/panel-dom.mjs';
+import { ownedTab, panelState, settle, savedKeys } from '../../../fixtures/panel-dom.mjs';
 import { maxAttachmentBytes } from '../../../../src/protocol/limits.js';
 
 test('panel startup requires a window in its options', async () => {
@@ -122,7 +122,7 @@ test('drops stale tab details on state errors and reconnects after a restart', a
 });
 
 test('switches panes and sends share, transfer, companion profile, handoff, and stop actions', async (t) => {
-  const ui = await panel(t, { chatEnabled: true });
+  const ui = await panel(t);
   ui.event('share', 'click');
   ui.click('clear-files');
   assert.deepEqual(ui.messages, [], 'Tab actions guard against an uninitialized view');
@@ -459,12 +459,12 @@ test('workflow controls use the real select, confirmation, and replay forms', as
 });
 
 test('the sidebar can save, edit, run and delete shortcuts, and take over a tab', async (t) => {
-  const ui = await panel(t, { chatEnabled: true });
+  const ui = await panel(t);
   await ui.clock.run(30);
   const prompt = { id: 'prompt', kind: 'prompt', name: 'Read heading', prompt: 'Read the heading.' };
   const recipe = { id: 'recipe', kind: 'recipe', name: 'Run steps', origin: ownedTab.origin, path: '/', steps: [] };
   const check = { id: 'check', kind: 'check', name: 'Check', origin: ownedTab.origin, path: '/', phrase: 'Welcome' };
-  await ui.refresh(panelState({ workflows: { items: [prompt, recipe, check], running: [] } }));
+  await ui.refresh(panelState({ keys: savedKeys(), workflows: { items: [prompt, recipe, check], running: [] } }));
   ui.click('settings-tab');
   ui.click('take-over');
   assert.deepEqual(ui.commands().at(-1), { type: 'take-over', tabId: ownedTab.id });
@@ -513,7 +513,9 @@ test('the sidebar can save, edit, run and delete shortcuts, and take over a tab'
   const editor = ui.node('shortcut-editor');
   assert.equal(editor.parentElement, ui.node('workflow-list').querySelectorAll('.workflow')[2]);
   ui.node('shortcut-name').value = 'Keep editing';
-  await ui.refresh(panelState({ workflows: { items: [prompt, recipe, { ...check, minutes: 60 }], running: [] } }));
+  await ui.refresh(
+    panelState({ keys: savedKeys(), workflows: { items: [prompt, recipe, { ...check, minutes: 60 }], running: [] } }),
+  );
   assert.equal(editor.parentElement, ui.node('workflow-list').querySelectorAll('.workflow')[2]);
   assert.equal(ui.node('shortcut-name').value, 'Keep editing');
   assert.equal(ui.document.activeElement, ui.node('shortcut-name'));

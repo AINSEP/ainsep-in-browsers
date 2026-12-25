@@ -19,36 +19,19 @@ const previewAssets = new Map([
   [panelPath, 'text/html; charset=utf-8'],
   ['/firefox/panel.html', 'text/html; charset=utf-8'],
   ...sidebarLanguages.map(({ tag }) => [`/core/locales/${tag}.json`, 'application/json']),
-  ...[
-    'panel-agents',
-    'panel-copy',
-    'panel-focus',
-    'panel-icons',
-    'panel-navigation',
-    'panel-preferences',
-    'panel-render',
-    'panel-status-copy',
-    'panel-tab-tools',
-    'shortcut-editor',
-    'workflow-panel',
-    'header-tooltip',
-  ].map((name) => [`/core/panel/${name}.js`, 'text/javascript; charset=utf-8']),
-  ...['sidebar-check-copy', 'sidebar-language', 'sidebar-settings', 'tool-steps'].map((name) => [
-    `/core/${name}.js`,
-    'text/javascript; charset=utf-8',
-  ]),
-  ['/protocol/limits.js', 'text/javascript; charset=utf-8'],
   ['/core/panel/panel.css', 'text/css; charset=utf-8'],
   ['/core/panel/icons.svg', 'image/svg+xml'],
 ]);
 // Use the proposal's two panel widths and a laptop-height viewport, captured at 2x.
 const viewport = { height: 760, deviceScaleFactor: 2, mobile: false };
+// The renderers import each other and the protocol data, so any module under these two layers is served.
+const moduleAsset = /^\/(?:core|protocol)(?:\/[\w-]+)+\.js$/; // No dots in a segment, so no traversal.
 const normalWidth = 360;
 const narrowWidth = 280;
 
 async function servePreview(request, response) {
   const pathname = request.url.split('?')[0];
-  const contentType = previewAssets.get(pathname);
+  const contentType = previewAssets.get(pathname) ?? (moduleAsset.test(pathname) && 'text/javascript; charset=utf-8');
   if (!contentType) {
     response.writeHead(404).end();
     return;
@@ -134,7 +117,10 @@ async function prepareScene({ name, language, sample }) {
     throw new Error(`The ${language} catalogue did not load`);
   }
   $('companion-install-command').textContent = 'node ainsep.mjs install YOUR_EXTENSION_ID';
-  const show = navigation.bindPanelNavigation($, document, { storage: { get: async () => ({}) }, chatEnabled: false });
+  const show = navigation.bindPanelNavigation($, document, {
+    storage: { get: async () => ({}) },
+    chatEnabled: () => false,
+  });
   tooltip.bindHeaderTooltip(window);
   const context = { $, show, modules, name, sample, state: demoState(name) };
   renderDemo(context);
@@ -153,6 +139,8 @@ async function loadRenderers() {
     preferences: 'panel-preferences',
     tooltip: 'header-tooltip',
     workflow: 'workflow-panel',
+    keys: 'panel-keys',
+    picker: 'panel-model-picker',
   };
   return Object.fromEntries(
     await Promise.all(Object.entries(names).map(async ([key, name]) => [key, await import(base + name + '.js')])),
@@ -274,6 +262,39 @@ function renderDemo({ $, modules, name, state, sample }) {
     $('notice').hidden = false;
   }
   if (name.startsWith('workflow')) addWorkflows({ $, modules, state, name, button });
+  if (name.startsWith('api-keys') || name === 'chat-keys') addKeys({ $, modules, name, button });
+}
+
+function demoKeys(name) {
+  if (name === 'api-keys-add') return { persistent: false, entries: [] };
+  const entry = (id, fields) => ({ id, endpoint: '', storage: 'keychain', ready: true, ...fields });
+  return {
+    persistent: true,
+    defaultId: 'work',
+    entries: [
+      entry('work', { name: 'Work', provider: 'anthropic', model: 'example-large-model', effort: 'high' }),
+      entry('local', { name: 'Local model', provider: 'openai', model: 'example-local-model', storage: 'none' }),
+    ],
+  };
+}
+
+function addKeys({ $, modules, name, button }) {
+  const noop = () => {};
+  const send = async () => ({});
+  const permissions = { request: async () => true };
+  const controls = { $, document, permissions, send, button, notice: noop, refresh: noop, saved: noop };
+  const keys = demoKeys(name);
+  modules.keys.bindKeysPane({ ...controls, confirm: () => true }).render(keys);
+  if (name === 'chat-keys') showComposer($, modules, keys);
+}
+
+function showComposer($, { picker, copy }, keys) {
+  picker.bindModelPicker({ $, document, focus: () => {} }).render(keys);
+  $('prompt').disabled = false;
+  $('prompt').placeholder = copy.t('chatPrompt');
+  $('compose-actions').hidden = false;
+  $('chat-add-key').hidden = true;
+  $('model-menu').hidden = false;
 }
 
 function addAgents($, agents, { name, stopLabel }) {
@@ -424,7 +445,13 @@ function showEditor($, name) {
 }
 
 function selectScene({ $, name, show, modules }) {
-  const view = { history: 'activity', 'chat-disabled': 'chat', 'api-keys': 'credentials' };
+  const view = {
+    history: 'activity',
+    'chat-disabled': 'chat',
+    'chat-keys': 'chat',
+    'api-keys': 'keys',
+    'api-keys-add': 'keys',
+  };
   if (name.startsWith('settings') || name.startsWith('visual') || name === 'appearance') show('settings', false);
   else if (name.startsWith('workflow')) {
     show('workflows', false);
@@ -490,6 +517,7 @@ const scenes = [
   'agents-picking',
   'agents-picture-refused',
   'chat-disabled',
+  'chat-keys',
   'header-tooltip',
   'tab-tooltip',
   'stop-summary',
@@ -502,6 +530,7 @@ const scenes = [
   'settings-firefox',
   'appearance',
   'api-keys',
+  'api-keys-add',
   'visual-idle',
   'visual-recording',
   'visual-ready',
@@ -518,6 +547,27 @@ const scenes = [
   'workflow-recording',
 ];
 
+// The scene page rebuilds these from their source text, so each one is listed.
+const sceneSource = [
+  loadRenderers,
+  prepareScene,
+  demoState,
+  fillActivity,
+  fillRequests,
+  demoButton,
+  demoKeys,
+  addKeys,
+  showComposer,
+  renderDemo,
+  addAgents,
+  demoWorkflows,
+  addWorkflows,
+  setVisual,
+  showMessages,
+  showEditor,
+  selectScene,
+].join('\n');
+
 async function capture(page, panelUrl, { scene, theme, width, language, sample, screenshots }) {
   // A query string per capture tells the new document apart from the previous one.
   const suffix = language === 'en' ? '' : `-${language}`;
@@ -529,24 +579,8 @@ async function capture(page, panelUrl, { scene, theme, width, language, sample, 
     const { result } = await page.send('Runtime.evaluate', { expression: loaded, returnByValue: true });
     return result.value;
   }, 'the panel document');
-  const source = [
-    loadRenderers,
-    prepareScene,
-    demoState,
-    fillActivity,
-    fillRequests,
-    demoButton,
-    renderDemo,
-    addAgents,
-    demoWorkflows,
-    addWorkflows,
-    setVisual,
-    showMessages,
-    showEditor,
-    selectScene,
-  ].join('\n');
   const { exceptionDetails } = await page.send('Runtime.evaluate', {
-    expression: `(async () => { ${source} await prepareScene(${JSON.stringify({ name: scene, language, sample })}); })()`,
+    expression: `(async () => { ${sceneSource} await prepareScene(${JSON.stringify({ name: scene, language, sample })}); })()`,
     awaitPromise: true,
   });
   if (exceptionDetails)
@@ -597,6 +631,7 @@ const translatedScenes = [
   'settings-alerts-off',
   'settings-agent',
   'api-keys',
+  'api-keys-add',
   'appearance',
   'visual-idle',
   'visual-ready',

@@ -47,7 +47,7 @@ async function roundTrip({ panel, mcp, openFixture, fixture, waitFor }) {
   assert.match(await panel.evaluate("document.querySelector('.agent-card h3').textContent"), /AINSEP agent scenarios/u);
   assert.equal(
     await panel.evaluate(`document.getElementById('prompt').disabled
-      && document.getElementById('prompt').placeholder === 'Chat coming soon'
+      && document.getElementById('prompt').placeholder === 'Add an API key to chat'
       && !document.getElementById('messages').textContent`),
     true,
   );

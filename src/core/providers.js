@@ -73,7 +73,8 @@ const adapters = {
   anthropic: {
     headers: (key) => ({ 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }),
     body: (model, messages, browserTools) => ({
-      model, system, messages, max_tokens: 2048,
+      // Thinking counts toward this cap, so a small one can cut a reply off before it names its action.
+      model, system, messages, max_tokens: 8192,
       tools: browserTools.map((tool) => ({ ...description(tool), input_schema: tool.inputSchema })),
     }),
     reply: (data) => {
@@ -214,7 +215,7 @@ export async function runAssistant({ capabilities }, /** @type {AssistantOptions
   const { config, signal = new AbortController().signal, beforeStep, fetcher = fetch, save = async () => {} } = options;
   const { provider, endpoint, model, key } = config;
   const url = providerUrl(provider, endpoint, model);
-  if (provider !== 'openai' && !key) throw new Error('Enter an API key in Model settings.');
+  if (provider !== 'openai' && !key) throw new Error('Enter an API key in the API keys tab.');
   const adapter = adapters[provider];
   const browserTools = capabilities.tools().filter(({ name }) => !mcpOnlyTools.has(name));
   const cursor = assistantCursor(adapter, options);

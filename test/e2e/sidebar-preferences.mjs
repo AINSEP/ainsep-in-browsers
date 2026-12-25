@@ -121,10 +121,10 @@ function exerciseSidebarFocus() {
   $('workflows-back').click();
   const returned = !$('pane-settings').hidden && document.activeElement === $('settings-workflows');
 
-  $('settings-credentials').click();
-  const openedCredentials = !$('pane-credentials').hidden && document.activeElement === $('credentials-heading');
-  $('credentials-back').click();
-  return JSON.stringify({ dismissedMenu, openedEditor, dismissedEditor, returned, openedCredentials });
+  $('keys-tab').click();
+  const openedKeys = !$('pane-keys').hidden && document.activeElement === $('keys-heading');
+  $('settings-nav-tab').click();
+  return JSON.stringify({ dismissedMenu, openedEditor, dismissedEditor, returned, openedKeys });
 }
 
 function measureSidebarPalette(theme) {

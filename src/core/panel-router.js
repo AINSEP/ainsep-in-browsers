@@ -4,26 +4,9 @@ import { withBrowserDeadline } from './browser-deadline.js';
 import { deferReplyEffect } from './reply-effect.js';
 import { webUrl } from './urls.js';
 
-async function state(
-  { windowId },
-  {
-    browser,
-    notifications,
-    controller,
-    panel,
-    workflows,
-    native,
-    visual,
-    deadline,
-    taskHistory,
-    pageSharing,
-    tasks: sidebarTasks,
-    modelKeys,
-  },
-) {
-  const active = await deadline(browser.activeTab(windowId), 'activeTabTimeout');
-  const url = webUrl(active?.url);
-  const [workflowState, companionProfile, tasks, hasSiteAccess, alerts, keys] = await Promise.all([
+// Each store has its own deadline and fallback, so one that stalls cannot hold back the rest of the sidebar.
+function readStores(url, { browser, notifications, workflows, native, deadline, taskHistory, modelKeys }) {
+  return Promise.all([
     deadline(workflows.state(), 'Workflow storage did not respond.').catch(() => undefined),
     native.profile().catch(() => undefined),
     taskHistory && deadline(taskHistory.list(), 'Task history did not respond.').catch(() => []),
@@ -31,6 +14,13 @@ async function state(
     deadline(notifications.allowed(), 'Alert permissions did not respond.').catch(() => false),
     modelKeys && deadline(modelKeys.list(), 'Saved keys did not respond.').catch(() => undefined),
   ]);
+}
+
+async function state({ windowId }, context) {
+  const { browser, controller, panel, workflows, native, visual, deadline, pageSharing, tasks: sidebarTasks } = context;
+  const active = await deadline(browser.activeTab(windowId), 'activeTabTimeout');
+  const url = webUrl(active?.url);
+  const [workflowState, companionProfile, tasks, hasSiteAccess, alerts, keys] = await readStores(url, context);
   const state = controller.stateFor(panel, active);
   const pageSendNotice = pageSharing?.takeNotice(windowId);
   return {

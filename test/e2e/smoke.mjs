@@ -376,8 +376,8 @@ try {
   await panel("document.querySelector('#chat-tab').click()");
   assert.equal(await panel(`!document.querySelector('#pane-chat').hidden
     && document.querySelector('#prompt').disabled
-    && document.querySelector('#prompt').placeholder === 'Chat coming soon'
-    && document.querySelector('#compose-actions').hidden && !document.querySelector('#panel-menu').textContent.includes('API keys')`), true);
+    && document.querySelector('#prompt').placeholder === 'Add an API key to chat'
+    && document.querySelector('#compose-actions').hidden && !document.querySelector('#chat-add-key').hidden`), true);
   await panel("document.querySelector('#settings-tab').click(); document.querySelector('#share').click()", true);
   await retry(() => panel(`(() => {
     const notice = !document.querySelector('#notice').hidden && document.querySelector('#notice-message').textContent;

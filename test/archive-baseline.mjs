@@ -226,6 +226,8 @@ const sharedAdditions = [
   'core/panel/panel-icons.js',
   'core/panel/panel-preferences.js',
   'core/panel/panel-status-copy.js',
+  'core/panel/panel-keys.js',
+  'core/panel/panel-model-picker.js',
 ];
 
 const chromeChanges = {

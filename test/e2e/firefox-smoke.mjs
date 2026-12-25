@@ -186,8 +186,8 @@ try {
     && document.querySelector('#agents-empty a').pathname.endsWith('/docs/companion.md')`), true);
   await openPane('chat');
   assert.equal(await ui(`document.querySelector('#prompt').disabled
-    && document.querySelector('#prompt').placeholder === 'Chat coming soon'
-    && document.querySelector('#compose-actions').hidden && !document.querySelector('#panel-menu').textContent.includes('API keys')`), true);
+    && document.querySelector('#prompt').placeholder === 'Add an API key to chat'
+    && document.querySelector('#compose-actions').hidden && !document.querySelector('#chat-add-key').hidden`), true);
   await retry(() => ui("browser.storage.local.get('ainsepSidebarTab').then(value => value.ainsepSidebarTab === 'chat')"),
     'the saved Chat tab selection');
   await protocol.send('browsingContext.reload', { context: panel, wait: 'complete' });
