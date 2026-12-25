@@ -99,6 +99,15 @@ test('waking stops with the call or with the share', async (t) => {
   assert.equal(released.state.now, 0, 'a released tab is not waited for');
 });
 
+test('a tab that cannot be looked up is left to the tool to report', async (t) => {
+  const { settle, reload, browser } = await sleepingFixture(t);
+  browser.tab = async () => {
+    throw new Error('No tab with that ID.');
+  };
+  assert.match((await settle('browser_snapshot')).error.message, /No tab with that ID|closed/);
+  assert.equal(reload.mock.callCount(), 0);
+});
+
 test('calls that do not need the page leave the tab asleep', async (t) => {
   const { settle, reload, browser, controller } = await sleepingFixture(t);
   browser.navigate = async () => {};
