@@ -70,19 +70,29 @@ async function resizeWindow(api, tabId, { width, height }) {
 }
 
 // The extension reads the file with the sign-ins of the browser, as the tab that shows it did.
-async function readFile(url, { maxBytes, signal }) {
+async function readFile(url, { maxBytes, accepts, signal }) {
   const response = await fetch(url, { credentials: 'include', cache: 'force-cache', signal });
-  if (!response.ok) throw new Error('The file could not be fetched.');
+  if (!response.ok || accepts.otherTypes.test(String(response.headers.get('content-type')))) {
+    await response.body.cancel();
+    throw new Error('The file could not be fetched.');
+  }
   const reader = response.body.getReader();
   const parts = [];
   let size = 0;
-  for (let part = await reader.read(); !part.done; part = await reader.read()) {
-    parts.push(part.value);
-    size += part.value.length;
-    if (size > maxBytes) break;
+  async function readPast(limit) {
+    while (size <= limit) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      parts.push(value);
+      size += value.length;
+    }
   }
+  const joined = async () => new Uint8Array(await new Blob(parts).arrayBuffer());
+  await readPast(accepts.startBytes);
+  // A large file of another kind stops here.
+  if (accepts.start(await joined())) await readPast(maxBytes);
   await reader.cancel();
-  return new Uint8Array(await new Blob(parts).arrayBuffer());
+  return joined();
 }
 
 function createGlowPort(api) {

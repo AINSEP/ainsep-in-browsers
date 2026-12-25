@@ -39,8 +39,15 @@ test('page text reads the file behind the PDF viewer once for all of its text', 
     truncated: false,
   });
   assert.equal(readFile.mock.callCount(), 1);
-  const [href, { maxBytes }] = readFile.mock.calls[0].arguments;
+  const [href, { maxBytes, accepts }] = readFile.mock.calls[0].arguments;
   assert.deepEqual([href, maxBytes], [root.url, 50_000_000]);
+  for (const type of ['text/html; charset=utf-8', 'Image/png', 'video/mp4', 'audio/mpeg'])
+    assert.ok(accepts.otherTypes.test(type), type);
+  for (const type of ['application/pdf', 'application/octet-stream', 'null'])
+    assert.ok(!accepts.otherTypes.test(type), type);
+  const start = (text) => accepts.start(fileBytes(text));
+  assert.deepEqual([start(`${' '.repeat(1019)}%PDF-`), start(`${' '.repeat(1020)}%PDF-`)], [true, false]);
+  assert.equal(accepts.startBytes, 1024);
 });
 
 test('a refused read of the page falls back to the PDF file', async (t) => {

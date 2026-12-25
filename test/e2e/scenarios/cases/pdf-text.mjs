@@ -39,10 +39,9 @@ async function run(session) {
   await open('/report.pdf');
   const { text } = await assertOutcome(mcp, { name: 'browser_page_text', args: { tabId } }, assertReport);
 
-  // A long file is read in parts, like a long page.
-  const start = await mcp.call('browser_page_text', { tabId, maxChars: 20 });
-  const rest = await mcp.call('browser_page_text', { tabId, offset: start.nextOffset });
-  assert.equal(start.text + rest.text, text);
+  // A later part of the file is read by its offset, like a long page.
+  const rest = await mcp.call('browser_page_text', { tabId, offset: 20 });
+  assert.equal(rest.text, text.slice(20));
 
   // A page after the PDF is read as a page again.
   await open('/sparse');

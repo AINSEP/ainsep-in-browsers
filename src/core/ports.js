@@ -16,6 +16,11 @@
  */
 
 /**
+ * @typedef {{ otherTypes: RegExp, startBytes: number, start: (bytes: Uint8Array) => boolean }} FileKind
+ *   The content types that a wanted file never has, and a check of its first bytes.
+ */
+
+/**
  * @typedef {object} Browser
  * @property {(tabId: number) => Promise<object>} tab
  * @property {() => Promise<object[]>} openTabs Every tab in every window of this profile, not only the shared ones.
@@ -42,7 +47,8 @@
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} fillField Fill a control in one exact document.
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} frameGeometry
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} pageText
- * @property {(url: string, options: { maxBytes: number, signal?: AbortSignal }) => Promise<Uint8Array>} readFile Fetch the file that a tab shows. Stops soon after maxBytes.
+ * @property {(url: string, options: { maxBytes: number, accepts: FileKind, signal?: AbortSignal }) => Promise<Uint8Array>} readFile Fetch the file that a tab shows.
+ *   Fails for one of the other types. Stops soon after maxBytes, or after startBytes if the start is not accepted.
  * @property {(bytes: Uint8Array) => AsyncIterable<Uint8Array>} inflate Unpack zlib data. Damaged data throws after the part before the damage.
  * @property {(tabId: number, size: { width: number, height: number }) => Promise<{ width: number, height: number }>} resizeWindow
  */

@@ -11,6 +11,11 @@ const defaultChars = 20_000;
 const fetchMs = 30_000;
 // A long PDF takes several calls. Keep the last one, so that each call does not fetch and read the file again.
 const lastRead = new WeakMap();
+// Viewers accept other bytes before the mark of a PDF, but only this many.
+const startBytes = 1024;
+const hasPdfMark = (bytes) => byteString(bytes.subarray(0, startBytes)).includes('%PDF-');
+// No browser opens its PDF viewer for these types. Other types, such as application/octet-stream, can hold a PDF.
+const otherTypes = /^(?:text|image|audio|video)\//i;
 const problemTexts = {
   characters: `the file does not say which characters ${unknownMark} stands for`,
   format: 'a part uses a compression that is not supported',
@@ -36,19 +41,20 @@ export async function pdfPage(context, scope, { offset, maxChars = defaultChars,
 }
 
 async function fetchPdf({ browser, setTimer, clearTimer }, href, signal) {
-  let source;
+  let bytes;
   try {
-    const file = browser.readFile(href, { maxBytes: pdfLimits.fileBytes, signal });
+    const accepts = { otherTypes, startBytes, start: hasPdfMark };
+    const file = browser.readFile(href, { maxBytes: pdfLimits.fileBytes, accepts, signal });
     const timing = { milliseconds: fetchMs, setTimeout: setTimer, clearTimeout: clearTimer };
-    source = byteString(await withBrowserDeadline(file, 'The file did not arrive.', timing));
+    bytes = await withBrowserDeadline(file, 'The file did not arrive.', timing);
   } catch {
     signal?.throwIfAborted();
     return undefined;
   }
-  if (!source.slice(0, 1024).includes('%PDF-')) return undefined; // Viewers accept other bytes before this mark.
-  if (source.length > pdfLimits.fileBytes)
+  if (!hasPdfMark(bytes)) return undefined;
+  if (bytes.length > pdfLimits.fileBytes)
     throw new Error(`This PDF is larger than ${pdfLimits.fileBytes / 1e6} MB, so it was not read.`); // 1e6 bytes make a megabyte.
-  return source;
+  return byteString(bytes);
 }
 
 async function pdfContent({ browser, now }, source, { href, signal }) {
