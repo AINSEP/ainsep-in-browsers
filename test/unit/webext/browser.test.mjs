@@ -76,3 +76,43 @@ test('agent glow updates are ordered per tab and tolerate a lost document', asyn
     ],
   );
 });
+
+function streamed(t, parts, options) {
+  const cancelled = t.mock.fn();
+  const start = (controller) => parts.forEach((part) => controller.enqueue(Uint8Array.from(part)));
+  const stream = new ReadableStream({ start, cancel: cancelled }, { highWaterMark: 0 });
+  return { answer: new Response(stream, options), cancelled };
+}
+
+test('the shared browser adapter reads the file of a tab with its sign-ins and stops after the size limit', async (t) => {
+  const { readFile } = createWebExtensionBrowser({});
+  const { signal } = new AbortController();
+  const url = 'https://site.test/file.pdf';
+  const accepts = { otherTypes: /^text/, startBytes: 1, start: t.mock.fn(() => true) };
+  const { answer, cancelled } = streamed(t, [[1, 2], [3], [4], [5]]);
+  const fetchFile = t.mock.method(globalThis, 'fetch', async () => answer);
+  assert.deepEqual(await readFile(url, { maxBytes: 3, accepts, signal }), Uint8Array.of(1, 2, 3, 4));
+  assert.equal(cancelled.mock.callCount(), 1);
+  assert.deepEqual(accepts.start.mock.calls[0].arguments, [Uint8Array.of(1, 2)]);
+  assert.deepEqual(fetchFile.mock.calls[0].arguments, [url, { credentials: 'include', cache: 'force-cache', signal }]);
+  const whole = new TextEncoder().encode('whole');
+  fetchFile.mock.mockImplementation(async () => new Response(whole));
+  assert.deepEqual(await readFile(url, { maxBytes: 9, accepts }), whole);
+});
+
+test('the shared browser adapter stops early for a file of another kind', async (t) => {
+  const { readFile } = createWebExtensionBrowser({});
+  const accepts = { otherTypes: /^text/, startBytes: 2, start: () => false };
+  const read = (answer) => {
+    t.mock.method(globalThis, 'fetch', async () => answer);
+    return readFile('https://site.test/file', { maxBytes: 9, accepts });
+  };
+  const other = streamed(t, [[1, 2], [3], [4], [5]]);
+  assert.deepEqual(await read(other.answer), Uint8Array.of(1, 2, 3), 'the rest is not downloaded');
+  assert.equal(other.cancelled.mock.callCount(), 1);
+  for (const options of [{ status: 404 }, { headers: { 'content-type': 'text/html' } }]) {
+    const { answer, cancelled } = streamed(t, [[1]], options);
+    await assert.rejects(read(answer), /could not be fetched/);
+    assert.equal(cancelled.mock.callCount(), 1);
+  }
+});

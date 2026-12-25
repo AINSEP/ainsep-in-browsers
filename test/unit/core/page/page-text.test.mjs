@@ -86,3 +86,9 @@ test('page text ignores empty, collapsed, hidden and inert main landmarks', (t) 
   );
   assert.equal(read().text, 'Story');
 });
+
+test('page text only names a document that shows a PDF file', (t) => {
+  const { document, read } = textPage(t, '<embed type="application/pdf">');
+  Object.defineProperty(document, 'contentType', { value: 'application/pdf' });
+  assert.deepEqual(read(), { pdf: true });
+});

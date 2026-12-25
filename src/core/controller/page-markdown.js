@@ -1,7 +1,7 @@
 import { textPage } from '../bounded-text.js';
 import { withBrowserDeadline } from '../browser-deadline.js';
 import { renderMarkdown } from '../markdown.js';
-import { documentScope, observationTargets } from './scopes.js';
+import { observationTargets } from './scopes.js';
 
 // One frame that is stalled or still loading must not hold up the rest of the page.
 const frameReadMs = 3000;
@@ -9,22 +9,18 @@ const frameReadMs = 3000;
 const defaultChars = 20_000;
 
 /** Reads the main content of the page and the text of its embedded frames as Markdown. */
-export async function pageMarkdown(context, owner, { tabId, offset, maxChars = defaultChars }) {
+export async function pageMarkdown(context, scope, { offset, maxChars = defaultChars }) {
   const { browser } = context;
-  const scope = await documentScope(context, owner, tabId);
+  const { tabId } = scope;
   const [main, ...children] = await observationTargets(browser, scope);
-  const { title, source, tokens } = await browser.runInPage(
-    tabId,
-    main.documentId,
-    contentRequest({ origin: main.origin }),
-  );
+  const content = await browser.runInPage(tabId, main.documentId, contentRequest({ origin: main.origin }));
+  if (content.pdf) return content;
+  const { title, source, tokens } = content;
   const frames = await Promise.all(children.map((frame) => readFrame(context, tabId, frame)));
-  await scope.check();
   const text = [renderMarkdown(tokens), ...frames].filter(Boolean).join('\n\n');
   const page = textPage(text, { offset, maxChars });
   const skippedFrames = frames.filter((frame) => frame === undefined).length;
   return {
-    tabId,
     title,
     source,
     format: 'markdown',
@@ -32,7 +28,6 @@ export async function pageMarkdown(context, owner, { tabId, offset, maxChars = d
     totalChars: text.length,
     truncated: page.nextOffset !== undefined,
     ...(skippedFrames && { skippedFrames }),
-    untrustedPageContent: true,
   };
 }
 

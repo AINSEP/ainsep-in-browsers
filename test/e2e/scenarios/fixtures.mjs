@@ -586,6 +586,13 @@ const pages = new Map([
     '/sparse',
     '<title>Example</title><div><h1>Example</h1><p>This page is for examples.</p><p><a href="/next">More information</a></p></div>',
   ],
+  [
+    '/report',
+    `<title>Quarterly report</title><style>h2 { break-before: page }</style><h1>Quarterly report</h1>
+  <p>The office café offers “regulars” a menu that is long enough to need more than one line on the printed page, whatever its size.</p>
+  <table><tr><th>City</th><th>Sales</th></tr><tr><td>Zürich</td><td>1,204</td></tr></table>
+  <h2>Closing notes</h2><p>The end.</p>`,
+  ],
   ['/split-frame', '<p>Payment <b>accepted</b></p>'],
   ['/wait-destination', '<title>AINSEP destination fixture</title><button id="arrived">Arrived</button>'],
   [
@@ -780,12 +787,17 @@ function serveSlowDownload(response, download) {
 export async function startFixture(runtime) {
   runtime.signal.throwIfAborted();
   const model = { handle: undefined };
+  const documents = new Map(); // Paths and the bytes of PDF files that a scenario adds.
   const download = Promise.withResolvers();
   const server = createServer((request, response) => {
     if (request.url?.split('?')[0] === '/network-details') return serveNetworkDetails(request, response);
     if (serveDownload(request, response, download)) return;
     if (request.url === '/mock-model' && model.handle) return model.handle(request, response);
     if (serveTimedRoute(request, response)) return;
+    if (documents.has(request.url)) {
+      response.writeHead(200, { 'Content-Type': 'application/pdf' });
+      return response.end(documents.get(request.url));
+    }
     const body = pages.get(request.url);
     if (request.method !== 'GET' || !body) {
       response.writeHead(404).end();
@@ -806,6 +818,7 @@ export async function startFixture(runtime) {
   return {
     url: (path) => new URL(path, origin).href,
     model,
+    documents,
     finishDownload: download.resolve,
     // The alternate loopback hostname exercises a different site without contacting an external server.
     otherUrl: (path) => new URL(path, `http://localhost:${server.address().port}`).href,

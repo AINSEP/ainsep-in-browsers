@@ -21,6 +21,7 @@ import { assertNoObservedDialog } from './scopes.js';
 import { resolveSelector } from './selectors.js';
 import { getShared, handoff, listAttachments, release, requestTab, setTaskPaused, waitForTask } from './sessions.js';
 import { openSite } from './sites.js';
+import { withAwakePage } from './sleeping-tabs.js';
 import { readPage } from './tree.js';
 
 const serviceTools = new Map([
@@ -142,7 +143,7 @@ async function dispatchCall(context, owner, { name, input, signal, checkpoint, u
         interrupt: false,
       });
     case 'browser_request_tab':
-      return input.tabId ? takeOpenTab(context, owner, input) : requestTab(context, owner);
+      return input.tabId ? takeOpenTab(context, owner, { input, signal }) : requestTab(context, owner);
     case 'browser_open':
       return openAgentSite(context, owner, { input: /** @type {{url: string}} */ (input), signal });
     case 'browser_list_tabs':
@@ -212,7 +213,8 @@ async function invokeOnTab(context, owner, request) {
 
 async function dispatchOnPage(context, owner, request) {
   try {
-    return await dispatchTargetedTool(context, owner, request);
+    const run = () => dispatchTargetedTool(context, owner, request);
+    return await withAwakePage(context, owner, { request, run });
   } catch (error) {
     throw await explainPageError(context, request, error);
   }
