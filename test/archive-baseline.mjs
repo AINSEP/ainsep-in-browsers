@@ -176,6 +176,7 @@ const sharedAdditions = [
   'core/sidebar-check-copy.js',
   'core/panel/icons.svg',
   'core/panel/panel-copy.js',
+  'core/panel/panel-focus.js',
   'core/panel/panel-icons.js',
   'core/panel/panel-preferences.js',
   'core/panel/panel-status-copy.js',

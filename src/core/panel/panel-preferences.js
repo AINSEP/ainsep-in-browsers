@@ -35,6 +35,14 @@ function preferenceControls(window, languages) {
   };
 }
 
+function bindPreferenceControls({ appearance, language, alerts }, write, alertsEnabled) {
+  alerts.onclick = () => write({ desktopAlerts: !alertsEnabled() });
+  for (const control of appearance) {
+    control.onchange = () => write({ appearance: control.value });
+  }
+  language.onchange = () => write({ language: language.value });
+}
+
 /** @param {import('../ports.js').StorageArea} local */
 export function bindPanelPreferences(
   window,
@@ -43,7 +51,8 @@ export function bindPanelPreferences(
 ) {
   const { document, navigator } = window;
   const service = createSidebarSettings({ local }, { languages });
-  const { appearance, language, languageError, alerts, status } = preferenceControls(window, languages);
+  const controls = preferenceControls(window, languages);
+  const { appearance, language, languageError, alerts, status } = controls;
   let revision = 0;
   let activeLanguage = 'en';
   let visiblePreference = language.value;
@@ -82,14 +91,9 @@ export function bindPanelPreferences(
     await refresh();
   }
 
-  const enableAlerts = () => write({ desktopAlerts: true });
-  alerts.onclick = () => write({ desktopAlerts: !enabled });
-  for (const control of appearance) {
-    control.onchange = () => write({ appearance: control.value });
-  }
-  language.onchange = () => write({ language: language.value });
+  bindPreferenceControls(controls, write, () => enabled);
   service.watch(() => void refresh());
   window.addEventListener('languagechange', () => void refresh());
   void refresh();
-  return { enableAlerts };
+  return { enableAlerts: () => write({ desktopAlerts: true }) };
 }

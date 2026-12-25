@@ -5,6 +5,21 @@ function readArguments(item, { name, prompt, url, steps }) {
   return { ...editing, name };
 }
 
+function fillShortcutFields($, item) {
+  $('shortcut-name').value = item?.name ?? '';
+  $('shortcut-prompt').value = item?.prompt ?? '';
+  $('shortcut-prompt-field').hidden = Boolean(item && item.kind !== 'prompt');
+  const recipe = item?.kind === 'recipe';
+  $('shortcut-recipe-fields').hidden = !recipe;
+  $('shortcut-url').disabled = !recipe;
+  $('shortcut-steps').disabled = !recipe;
+  if (recipe) {
+    $('shortcut-url').value = item.origin + item.path;
+    // Indentation keeps the recorded steps readable in the editor.
+    $('shortcut-steps').value = JSON.stringify(item.steps, null, 2);
+  }
+}
+
 export function bindShortcutEditor({ $, readForm, send, notice, inline }) {
   const form = $('shortcut-editor');
   let editor;
@@ -14,17 +29,7 @@ export function bindShortcutEditor({ $, readForm, send, notice, inline }) {
       return;
     }
     editor = { item: next };
-    $('shortcut-name').value = next?.name ?? '';
-    $('shortcut-prompt').value = next?.prompt ?? '';
-    $('shortcut-prompt-field').hidden = Boolean(next && next.kind !== 'prompt');
-    $('shortcut-recipe-fields').hidden = next?.kind !== 'recipe';
-    $('shortcut-url').disabled = $('shortcut-recipe-fields').hidden;
-    $('shortcut-steps').disabled = $('shortcut-recipe-fields').hidden;
-    if (next?.kind === 'recipe') {
-      $('shortcut-url').value = next.origin + next.path;
-      // Indentation keeps the recorded steps readable in the editor.
-      $('shortcut-steps').value = JSON.stringify(next.steps, null, 2);
-    }
+    fillShortcutFields($, next);
     inline.open(next?.id, trigger);
     $('shortcut-name').focus();
   }
