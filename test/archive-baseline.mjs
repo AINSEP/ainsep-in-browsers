@@ -123,6 +123,11 @@ const sharedAdditions = [
   'core/panel-router.js',
   'core/native-retry.js',
   'core/native-uploads.js',
+  // Shared by the native bridge and sidebar connection controls.
+  'core/agent-stop.js',
+  'core/native-profile.js',
+  'core/native-sessions.js',
+  'core/reply-effect.js',
   'core/ports.js',
   'core/urls.js',
   'protocol/keyboard.js',
