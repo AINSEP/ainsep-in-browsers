@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { acquireDebugger, withDebugger } from '../../../src/chrome/debugger-lease.js';
-import { beginPointer, pointerModifierMask } from '../../../src/chrome/pointer-hold.js';
+import { pointerModifierMask } from '../../../src/chrome/keyboard-input.js';
+import { beginPointer } from '../../../src/chrome/pointer-hold.js';
 
 const tabId = 14;
 const point = { x: 15, y: 20 };

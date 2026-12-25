@@ -1437,8 +1437,7 @@ test('closed-root CSS and text reads follow slots, deduplicate matches and withh
   const nested = outer.getElementById('nested');
   const inner = nested.attachShadow({ mode: 'closed' });
   inner.innerHTML =
-    '<button class="pick" id="nested-choice">Nested choice</button>' +
-    '<label>Card number <input name="cc-number"></label><slot><p>Fallback phrase</p></slot>';
+    '<button class="pick" id="nested-choice">Nested choice</button><label>Card number <input name="cc-number"></label><slot><p>Fallback phrase</p></slot>';
   inner.querySelector('input').value = 'never-expose';
   closedRoots.set(nested, inner);
   const picks = run('select-elements', { selector: '.pick', matchRef: 'pick:1' });

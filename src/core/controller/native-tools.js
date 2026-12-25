@@ -95,13 +95,7 @@ export async function screenshot(context, owner, { input, signal }) {
   });
   await target.check?.();
   const expiresAt = now() + screenshotLifetimeMs;
-  await check();
-  const preview = `data:${image.mimeType};base64,${image.data}`;
-  const description = describeScreenshot(image, fullPage, region);
-  const approved = await ask(context, { owner, tabId, origin, description, preview, signal });
-  if (!approved || signal?.aborted) throw new Error('Screenshot sharing was declined or cancelled.');
-  await check();
-  signal?.throwIfAborted();
+  const preview = await approveScreenshot(context, owner, { scope, image, fullPage, region, signal });
   const comparison = await screenshotChanges(context, state, { image, input, scope });
   const file = await retainScreenshot(context, owner, { image, scope: { ...scope, signal }, input });
   await check();
@@ -115,6 +109,18 @@ export async function screenshot(context, owner, { input, signal }) {
     });
   record(context, 'activityScreenshot', { origin });
   return screenshotReceipt(tabId, image, { fullPage, screenshotId, file, comparison });
+}
+
+async function approveScreenshot(context, owner, { scope, image, fullPage, region, signal }) {
+  const { tabId, origin, check } = scope;
+  await check();
+  const preview = `data:${image.mimeType};base64,${image.data}`;
+  const description = describeScreenshot(image, fullPage, region);
+  const approved = await ask(context, { owner, tabId, origin, description, preview, signal });
+  if (!approved || signal?.aborted) throw new Error('Screenshot sharing was declined or cancelled.');
+  await check();
+  signal?.throwIfAborted();
+  return preview;
 }
 
 async function screenshotTarget(context, owner, { scope, ref, region, selectorFrame }) {
@@ -236,7 +242,6 @@ export async function pointAtPicture(
     await scope.check();
     if (state.picture !== picture || now() >= picture.expiresAt) throw new Error(stalePictureMessage);
   }
-  const hit = pictureHit(browser, scope, screenshotId);
   const control = { tabId, action: gesture, origin: scope.origin };
   const activation = watchPointerActivation(context, control, { modifiers, signal: cancelSignal });
   try {
@@ -245,11 +250,9 @@ export async function pointAtPicture(
       signal,
       cancelSignal,
       check,
-      start: () => hit(point, end, 'start'),
-      end: end && (() => hit(end, point, 'end')),
+      ...pictureTargets(browser, scope, { screenshotId, point, end }),
       gesture: activatesControl(control) || gesture === 'right' ? gesture : undefined,
       ...(modifiers && { modifiers }),
-      checkMotion: end && (() => hit(point, end, 'start')),
       dialogOpening: pointerDialogOpening(dialogs, tabId),
       approve: approvePicturePointer.bind(null, context, {
         owner,
@@ -267,6 +270,12 @@ export async function pointAtPicture(
   } finally {
     if (state.picture === picture) clearPicture(context, state);
   }
+}
+
+function pictureTargets(browser, scope, { screenshotId, point, end }) {
+  const hit = pictureHit(browser, scope, screenshotId);
+  const start = () => hit(point, end, 'start');
+  return { start, end: end && (() => hit(end, point, 'end')), checkMotion: end && start };
 }
 
 function assertPictureCurrent(picture, { screenshotId, documentId }, now) {

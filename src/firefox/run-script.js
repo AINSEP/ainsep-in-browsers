@@ -1,6 +1,6 @@
 import { fitEncoded } from '../core/bounded-text.js';
 import { evaluateRequestedPageScript } from '../core/page/evaluate.js';
-import { untilPageAbort } from '../webext/page-operation.js';
+import { untilPageAbort } from '../core/browser-deadline.js';
 import { verifyDocument } from '../core/scoped-document.js';
 
 // The companion repeats each result as text and as structured content in one 256 KiB MCP message.

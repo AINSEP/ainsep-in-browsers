@@ -71,7 +71,7 @@ export const sessionTools = {
         fileId: id,
         baselineId: id,
         actualId: id,
-        threshold: { type: 'integer', minimum: 0, maximum: 255 },
+        threshold: { type: 'integer', minimum: 0, maximum: 255 }, // Canvas channels have one unsigned byte.
         ignore: { type: 'array', items: screenshotRegion },
         diffImage: { type: 'boolean' },
         saveAs: { type: 'string', minLength: 1 },

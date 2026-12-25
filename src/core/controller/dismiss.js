@@ -42,31 +42,37 @@ function dismissalReceipt(state, result) {
   return { tabId: state.main.tabId, steps: state.steps, untrustedPageContent: true, ...result };
 }
 
+async function dismissControl(context, owner, { state, control }) {
+  const { ref, label, type } = control;
+  const escape = type === 'escape';
+  const { main, signal } = state;
+  const input = { tabId: main.tabId, ref, dismissal: true, ...(escape && { key: 'Escape' }) };
+  const name = escape ? 'browser_press' : 'browser_click';
+  const result = await act(context, owner, { name, input, signal });
+  state.steps.push({ action: escape ? 'press' : 'click', label, dispatched: result.dispatched });
+  return result.dispatched === true && !result.requiresDialog && !result.navigated;
+}
+
 async function performDismissal(context, owner, state) {
-  const { initial, signal, main } = state;
+  const { initial } = state;
   const { kind, choice } = initial;
   const base = { kind, choice, found: true };
   const seen = new Set();
   let outcome = initial;
   let preferences = false;
   while (outcome.control) {
-    const { ref, label, type } = outcome.control;
-    const escape = type === 'escape';
+    const { control, overlay } = outcome;
+    const { label, type } = control;
     const selection = `${type}:${label}`;
     if (seen.has(selection)) break;
     seen.add(selection);
-    const input = { tabId: main.tabId, ref, dismissal: true, ...(escape && { key: 'Escape' }) };
-    const name = escape ? 'browser_press' : 'browser_click';
-    const result = await act(context, owner, { name, input, signal });
-    state.steps.push({ action: escape ? 'press' : 'click', label, dispatched: result.dispatched });
-    if (result.dispatched !== true || result.requiresDialog || result.navigated) break;
+    if (!(await dismissControl(context, owner, { state, control }))) break;
     if (!['manage', 'optional'].includes(type)) {
-      const dismissed = await verifyDismissal(context, state, outcome.overlay);
+      const dismissed = await verifyDismissal(context, state, overlay);
       return dismissalReceipt(state, { ...base, dismissed, verified: dismissed });
     }
     preferences ||= type === 'manage';
     outcome = await scanDismissal(context, { ...state, kind, choice }, { preferences });
-    if (!outcome.found) break;
   }
   return dismissalReceipt(state, { ...base, dismissed: false, verified: false });
 }

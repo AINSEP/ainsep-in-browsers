@@ -1002,6 +1002,20 @@ function signedInReport(request, response) {
     );
 }
 
+function servePage(request, response) {
+  const body = pages.get(request.url);
+  if (request.url === '/signed-in-fetch')
+    response.setHeader('Set-Cookie', 'fixture_session=active; Path=/; HttpOnly; SameSite=Lax');
+  if (request.url === '/private-report') return signedInReport(request, response);
+  if (request.url === '/evaluate-csp') response.setHeader('Content-Security-Policy', "script-src 'self'");
+  if (request.method !== 'GET' || !body) {
+    response.writeHead(404).end();
+    return;
+  }
+  response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  response.end(`<!doctype html><html lang="en"><meta charset="utf-8">${body}</html>`);
+}
+
 export async function startFixture(runtime) {
   runtime.signal.throwIfAborted();
   const model = { handle: undefined };
@@ -1016,17 +1030,7 @@ export async function startFixture(runtime) {
       response.writeHead(200, { 'Content-Type': 'application/pdf' });
       return response.end(documents.get(request.url));
     }
-    const body = pages.get(request.url);
-    if (request.url === '/signed-in-fetch')
-      response.setHeader('Set-Cookie', 'fixture_session=active; Path=/; HttpOnly; SameSite=Lax');
-    if (request.url === '/private-report') return signedInReport(request, response);
-    if (request.url === '/evaluate-csp') response.setHeader('Content-Security-Policy', "script-src 'self'");
-    if (request.method !== 'GET' || !body) {
-      response.writeHead(404).end();
-      return;
-    }
-    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-    response.end(`<!doctype html><html lang="en"><meta charset="utf-8">${body}</html>`);
+    return servePage(request, response);
   });
   server.on('upgrade', acceptSocket);
   runtime.defer(() => {

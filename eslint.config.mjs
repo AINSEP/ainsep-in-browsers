@@ -10,7 +10,7 @@ const injectedPageFunctions = [
   'src/core/page/page.js',
   'src/core/page/page-metrics.js',
   'src/core/page/frame-geometry.js',
-  'src/core/page/page-text.js',
+  'src/core/page/page-request.js',
   'src/core/page/evaluate.js',
   'src/core/page/console-hook.js',
   'src/core/page/synthetic-input.js',

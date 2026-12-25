@@ -41,6 +41,10 @@ export function comparePixels(first, second, { width, height, threshold = 0, ign
     grow(bounds, x, y);
     mark?.(x, y, offset);
   }
+  return comparisonResult({ comparedPixels, differentPixels, bounds });
+}
+
+function comparisonResult({ comparedPixels, differentPixels, bounds }) {
   return {
     equal: differentPixels === 0,
     comparedPixels,

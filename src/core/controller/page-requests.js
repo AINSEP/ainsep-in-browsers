@@ -123,7 +123,7 @@ async function siteSession(context, main, signal) {
   });
 }
 
-async function checkedSiteScope(context, owner, main, frameId) {
+async function checkedSiteScope(context, owner, { main, frameId }) {
   return frameId ? frameScope(context, owner, { tabId: main.tabId, target: { frameId }, preparedScope: main }) : main;
 }
 
@@ -133,7 +133,7 @@ function sanitizedTool(tool, frameId) {
 
 async function listSiteTools(context, owner, { input, main, session, signal }) {
   const { frameId = 0, offset = 0, tabId } = input;
-  const scope = await checkedSiteScope(context, owner, main, frameId);
+  const scope = await checkedSiteScope(context, owner, { main, frameId });
   const ids = Array.from({ length: sitePageSize }, () => context.newId());
   session.documents.set(scope.documentId, scope);
   const result = await context.devtools.siteTools(
@@ -162,7 +162,7 @@ async function listSiteTools(context, owner, { input, main, session, signal }) {
 async function invokeSiteTool(context, owner, { input, main, session, signal }) {
   const slot = session.tools.get(input.toolId);
   if (!slot) throw new Error('Use a toolId from WebMCP discovery in this shared document.');
-  const scope = await checkedSiteScope(context, owner, main, slot.frameId);
+  const scope = await checkedSiteScope(context, owner, { main, frameId: slot.frameId });
   if (scope.documentId !== slot.documentId) throw new Error('The document changed. List its site tools again.');
   const result = await context.devtools.siteTools(
     { ...scope, signal },

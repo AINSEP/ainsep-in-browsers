@@ -14,13 +14,21 @@ function downloadSource({ referrer, url }) {
   return URL.canParse(source) ? new URL(source) : undefined;
 }
 
-export function downloadAttribution(observation, item, allowUnattributed = true) {
-  if (!item || item.byExtensionId || item.startedAt < observation.startedAt) return undefined;
-  if (observation.destination && [item.url, item.finalUrl].includes(observation.destination)) return 'destination';
+function downloadAttribution(observation, item, allowUnattributed = true) {
+  if (unrelatedDownload(observation, item)) return undefined;
+  if (destinationMatch(observation, item)) return 'destination';
   const source = downloadSource(item);
   if (source?.origin === observation.origin) return 'origin';
   if (source?.protocol === 'data:') return 'timing';
   if (allowUnattributed && (!source || source.origin === 'null')) return 'timing';
+}
+
+function unrelatedDownload(observation, item) {
+  return !item || item.byExtensionId || item.startedAt < observation.startedAt;
+}
+
+function destinationMatch({ destination }, item) {
+  return destination && [item.url, item.finalUrl].includes(destination);
 }
 
 // Browser events omit the source tab. A destination match takes precedence over a site or a data URL.
@@ -30,6 +38,7 @@ function matchingWatches(active, item) {
   return watches.filter(({ match }) => attributionRank[match] === rank).map(({ watch }) => watch);
 }
 
+// A named destination outweighs a referring site, and timing alone is the weakest evidence.
 const attributionRank = { timing: 1, origin: 2, destination: 3 };
 
 export function attributeStartedDownload(observations, observation, item) {

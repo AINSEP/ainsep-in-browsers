@@ -1,23 +1,10 @@
-import { withBrowserDeadline } from '../core/browser-deadline.js';
+import { untilPageAbort, withBrowserDeadline } from '../core/browser-deadline.js';
 
-export async function untilPageAbort(promise, signal) {
-  if (!signal) return promise;
-  const { promise: aborted, reject } = Promise.withResolvers();
-  const abort = () => reject(signal.reason);
-  signal.addEventListener('abort', abort, { once: true });
-  if (signal.aborted) abort();
-  try {
-    return await Promise.race([promise, aborted]);
-  } finally {
-    signal.removeEventListener('abort', abort);
-  }
-}
-
-export async function mainWorldOperation(api, { tabId, documentId, signal }, { func, args }) {
+export async function mainWorldOperation(api, { tabId, documentId, signal }, { func, args, world = 'MAIN' }) {
   signal?.throwIfAborted();
   const pending = api.scripting.executeScript({
     target: { tabId, documentIds: [documentId] },
-    world: 'MAIN',
+    world,
     func,
     args,
   });

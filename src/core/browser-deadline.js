@@ -44,3 +44,17 @@ function armReadDeadline({ now, setTimer, clearTimer }, deadline, expire) {
   arm();
   return () => clearTimer(timer);
 }
+
+export async function untilPageAbort(promise, signal) {
+  if (!signal) return promise;
+  const { promise: aborted, reject } = Promise.withResolvers();
+  const abort = () => reject(signal.reason);
+  signal.addEventListener('abort', abort, { once: true });
+  if (signal.aborted) abort();
+  try {
+    return await Promise.race([promise, aborted]);
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
+}
+

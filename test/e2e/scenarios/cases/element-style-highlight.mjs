@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { assertOutcome, waitForPage } from './helpers.mjs';
 
-async function readStyle(mcp, tabId, selector, property) {
+async function readStyle(mcp, tabId, { selector, property }) {
   const { best, matches } = await mcp.call('browser_find', { tabId, selector });
   const { ref } = best ?? matches[0];
   const result = await mcp.call('browser_element', { tabId, ref, styles: [property] });
@@ -41,8 +41,8 @@ export const elementStyleHighlight = {
   async run({ fixture, mcp, openFixture, waitFor }) {
     const tab = await openFixture('/element-style');
     await mcp.call('browser_tab', { tabId: tab.tabId, action: 'focus' });
-    assert.equal(await readStyle(mcp, tab.tabId, '#shadow-style', 'color'), 'rgb(80, 24, 90)');
-    assert.equal(await readStyle(mcp, tab.tabId, '#frame-style', 'font-size'), '19px');
+    assert.equal(await readStyle(mcp, tab.tabId, { selector: '#shadow-style', property: 'color' }), 'rgb(80, 24, 90)');
+    assert.equal(await readStyle(mcp, tab.tabId, { selector: '#frame-style', property: 'font-size' }), '19px');
     await verifiedHighlight(mcp, tab);
     const url = fixture.url('/next');
     await mcp.call('browser_navigate', { tabId: tab.tabId, url });

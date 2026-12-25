@@ -5,7 +5,7 @@ import { artifactBytes, DownloadInterruptedError, generatedFileReceipt } from '.
 const encoder = new TextEncoder();
 
 /** Records a browser download as a session artifact from its start through completion or failure. */
-export function artifactSink({ artifacts }, owner, { tabId, source = 'download', screenshot }) {
+export function artifactSink({ artifacts }, owner, { tabId = undefined, source = 'download', screenshot = undefined }) {
   return {
     started: ({ filename, mimeType, downloadId }) =>
       artifacts.add(owner, {
@@ -43,7 +43,11 @@ function artifactFailureState(error) {
 }
 
 /** Store the complete, already-masked file in the session, independently of a browser download. */
-export function storeGenerated({ artifacts }, owner, { filename, mimeType, chunks, tabId, screenshot }) {
+export function storeGenerated(
+  { artifacts },
+  owner,
+  { filename, mimeType, chunks, tabId = undefined, screenshot = undefined },
+) {
   const bytes = chunks.reduce((total, chunk) => total + chunk.byteLength, 0);
   const entry = artifacts.add(owner, {
     name: filename,
@@ -61,13 +65,27 @@ export function storeGenerated({ artifacts }, owner, { filename, mimeType, chunk
  * Present an already-masked result. Use a filename stem and supply the inline reply's encoded byte budget.
  * @param {object} context
  * @param {string} owner
- * @param {{result: any, filename: string, maxBytes: number, content?: ReturnType<typeof generatedText>, summary?: {tabId?: number, [field: string]: unknown}}} options
+ * @param {{result: any, filename: string, maxBytes: number, content?: { text?: string, chunks: Uint8Array[], extension: string, mimeType: string }, summary?: {tabId?: number, [field: string]: unknown}}} options
  */
 export function presentGenerated(context, owner, { result, filename, maxBytes, summary = {}, content }) {
   const image = typeof result === 'object' && result?.image;
   if (!image && encodedSize(result) <= maxBytes) return result;
 
-  content ??= image ? generatedImage(image) : generatedText(result);
+  return storePresented(context, owner, {
+    result,
+    filename,
+    maxBytes,
+    summary,
+    content: content ?? generatedContent(result, image),
+    image,
+  });
+}
+
+function generatedContent(result, image) {
+  return image ? generatedImage(image) : generatedText(result);
+}
+
+function storePresented(context, owner, { result, filename, maxBytes, summary, content, image }) {
   const file = storeGenerated(context, owner, {
     ...content,
     filename: filename + content.extension,

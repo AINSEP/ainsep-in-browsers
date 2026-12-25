@@ -244,9 +244,13 @@ export function operateOnDocument(operation) {
     return clean(names(labelReferences(el), true)
       || el.getAttribute('aria-label')
       || names(el.labels ?? [], false)
-      || el.getAttribute('alt') || el.getAttribute('title') || el.getAttribute('placeholder')
+      || fallbackLabel(el)
       || labelContent(el, false, read)
       || el.getAttribute('name') || role(el), limit);
+  }
+
+  function fallbackLabel(el) {
+    return el.getAttribute('alt') || el.getAttribute('title') || el.getAttribute('placeholder');
   }
 
   function labelContent(el, allowHidden = false, read = false) {
@@ -1423,7 +1427,7 @@ export function operateOnDocument(operation) {
       if (node.nodeType === 1) {
         scanElement(node, lines);
         hidden ||= sensitive(node) && displayAllowed(node);
-      } else if (node.nodeType === 3 && readableText(node)) lines.add(node, node.nodeValue); // Text nodes have node type 3.
+      } else if (node.nodeType === textNode && readableText(node)) lines.add(node, node.nodeValue); // Text nodes have node type 3.
     }
     lines.finish();
     return { texts, hidden };
@@ -1461,19 +1465,23 @@ export function operateOnDocument(operation) {
         break;
       }
       if (node.nodeType === 1) scanElement(node, lines);
-      else if (node.nodeType === 3 && readableText(node)) lines.add(node, node.nodeValue);
+      else if (node.nodeType === textNode && readableText(node)) lines.add(node, node.nodeValue);
       if (stopped) break;
     }
     lines.finish();
   }
 
+  // Share a per-fragment budget so a long paragraph leaves room for the rest of an extraction.
+  const extractedTextLimit = 400;
+  const textNode = 3; // A text node carries rendered text in nodeValue rather than child elements.
+
   function extractTextParts(parts, field, matches) {
     const combined = treeCompact(parts.join(''));
     const eligible = combined.includes('[masked]') ? [combined] : parts;
     for (const part of eligible) {
-      const text = clean(part, 400);
+      const text = clean(part, extractedTextLimit);
       if (text && matches(text) && !field.add(text)) return false;
-      if (part.length > 400) field.limited = true;
+      if (part.length > extractedTextLimit) field.limited = true;
     }
     return true;
   }
@@ -1506,7 +1514,7 @@ export function operateOnDocument(operation) {
 
   function extractHeading(node, { field, matches }) {
     if (!visible(node) || sensitive(node)) return 'skip';
-    const text = clean(node.getAttribute('aria-label') || labelReferences(node).map((el) => readLabel(el)).join(' ') || readLabel(node), 160);
+    const text = clean(node.getAttribute('aria-label') || labelReferences(node).map((el) => readLabel(el)).join(' ') || readLabel(node), labelPreviewChars);
     const level = headingLevel(node);
     if (text && matches(text) && !field.add({ text, ...(level && { level }) })) return 'stop';
   }
@@ -1532,7 +1540,7 @@ export function operateOnDocument(operation) {
   function extractTable(node, { field, matches }) {
     if (!visible(node) || sensitive(node)) return 'skip';
     const label = clean(node.getAttribute('aria-label') || labelReferences(node).map((el) => readLabel(el)).join(' ')
-      || (node.caption && readLabel(node.caption)), 160);
+      || (node.caption && readLabel(node.caption)), labelPreviewChars);
     if (!matches(label)) return 'skip';
     extractRows(node, field);
     return 'stop';
@@ -1541,10 +1549,12 @@ export function operateOnDocument(operation) {
   function extractRows(node, field) {
     const rows = Array.prototype.slice.call(node.rows, 0, 80).filter((row) => visible(row));
     if (rows.length > 8 || node.rows.length > 80) field.limited = true;
-    for (const row of rows.slice(0, 8)) {
+    const columnLimit = 8; // A compact table preview reserves room for the other extracted fields.
+    const cellPreview = 120; // Keep cell text short so every shown column can fit.
+    for (const row of rows.slice(0, columnLimit)) {
       const cells = Array.prototype.slice.call(row.cells, 0, 80).filter((cell) => visible(cell));
       if (cells.length > 8 || row.cells.length > 80) field.limited = true;
-      if (!field.add(cells.slice(0, 8).map((cell) => sensitive(cell) ? '' : clean(readLabel(cell), 120)))) break;
+      if (!field.add(cells.slice(0, columnLimit).map((cell) => sensitive(cell) ? '' : clean(readLabel(cell), cellPreview)))) break;
     }
   }
 
@@ -1719,23 +1729,31 @@ export function operateOnDocument(operation) {
     return containsComposed(el, target) || containsComposed(target, el);
   }
 
+  function dismissCandidate(node, target) {
+    if (node.nodeType !== 1 || !overlayWithin(node, target) || !isOverlay(node)) return;
+    const kind = overlayKind(node);
+    if (operation.dismissKind !== 'auto' && operation.dismissKind !== kind) return;
+    const choice = operation.choice ?? (kind === 'cookies' ? 'decline' : 'close');
+    return { node, kind, choice, control: dismissTarget(node, { kind, choice, target }) };
+  }
+
+  function preferredDismissal(found, candidate) {
+    if (!candidate) return found;
+    if (!found || (candidate.control && (!found.control || candidate.kind === 'cookies'))) return candidate;
+    return found;
+  }
+
   function dismissScan() {
     const target = operation.ref && globalThis.__ainsepDocumentNodes?.get(operation.ref)?.el;
     if (operation.ref && !target?.isConnected) return { error: 'The dismissal reference is no longer on the page.' };
     let found;
     for (const node of readableNodes(documentRoot)) {
-      if (node.nodeType !== 1 || !overlayWithin(node, target) || !isOverlay(node)) continue;
-      const kind = overlayKind(node);
-      if (operation.dismissKind !== 'auto' && operation.dismissKind !== kind) continue;
-      const choice = operation.choice ?? (kind === 'cookies' ? 'decline' : 'close');
-      const action = dismissTarget(node, { kind, choice, target });
-      const candidate = { found: true, kind, choice, ...action };
-      if (!found || (!found.control && action.control) || (action.control && kind === 'cookies')) {
-        found = { ...candidate, overlay: stableRef(node, operation.overlayRef) };
-      }
-      if (found.control && found.kind === 'cookies') break;
+      found = preferredDismissal(found, dismissCandidate(node, target));
+      if (found?.control && found.kind === 'cookies') break;
     }
-    return found ?? { found: false };
+    if (!found) return { found: false };
+    const { node, control, kind, choice } = found;
+    return { found: true, kind, choice, overlay: stableRef(node, operation.overlayRef), control: control && dismissRef(control) };
   }
 
   function dismissalGone() {
@@ -1758,14 +1776,13 @@ export function operateOnDocument(operation) {
     const preferred = target?.matches(dismissControl) ? controls.filter((node) => node === target) : controls;
     const actions = preferred.map(dismissControlState);
     const matched = chooseDismissal(actions, options);
-    if (matched) return { control: dismissRef(matched) };
+    if (matched) return matched;
     if (kind === 'overlay' && choice === 'close') {
       const focused = deepActiveElement();
       if (focused && containsComposed(overlay, focused) && !actionError(actionTarget(focused))) {
-        return { control: dismissRef({ node: focused, type: 'escape', caption: 'Escape' }) };
+        return { node: focused, type: 'escape', caption: 'Escape' };
       }
     }
-    return {};
   }
 
   function dismissControlState(node) {
@@ -1953,7 +1970,7 @@ export function operateOnDocument(operation) {
   function checkPage() {
     const phrase = operation.phrase.toLocaleLowerCase();
     const title = clean(document.title);
-    const body = composedText(documentRoot).slice(0, 80_000).toLocaleLowerCase();
+    const body = composedText(documentRoot).slice(0, 80_000) /* Keep repeated checks responsive on long pages. */.toLocaleLowerCase();
     return { title, matched: title.toLocaleLowerCase().includes(phrase) || body.includes(phrase) || textMatches(phrase, 1).matches.length > 0 };
   }
 
@@ -3022,12 +3039,56 @@ export function operateOnDocument(operation) {
   // A browser drops everything that can run code from pasted markup. The editing command does not, so drop it here.
   // The editor parses the result again, and nested SVG, MathML and forms can come out differently the second time. So
   // repeat until another parse changes nothing, which shows that the editor gets exactly what was checked.
-  function pastedContent(markup) {
+  function fetchedHtmlTokens() {
+    const { markup, base } = operation;
+    const { body } = pastedContent(markup, true);
+    const root = body.querySelector('main, [role=main], article') ?? body;
+    const tokens = [];
+    const skip =
+      'script, style, noscript, template, iframe, object, embed, input, textarea, select, [hidden], [inert], [aria-hidden=true]';
+    function link(node) {
+      const href = node.getAttribute('href');
+      if (!href || !URL.canParse(href, base)) return undefined;
+      const url = new URL(href, base);
+      if (['http:', 'https:', 'mailto:'].includes(url.protocol) && !url.username && !url.password) {
+        // Retain the link destination without response-provided query strings or fragments.
+        url.search = '';
+        url.hash = '';
+        return { tag: 'a', href: url.href };
+      }
+    }
+    function tokenFor(node) {
+      // Only headings with a native HTML level receive Markdown heading syntax.
+      if (/^h[1-6]$/i.test(node.localName)) return { tag: 'heading', level: Number(node.localName[1]) };
+      if (node.localName === 'a') return link(node);
+      if (node.localName === 'br') return { tag: 'br' };
+      if (node.matches('p, main, div, section, article, li, tr')) return { tag: 'div', block: true };
+    }
+    function visit(node) {
+      // Node types 3 and 1 identify text and element nodes.
+      if (node.nodeType === 3) {
+        // Source whitespace outside preformatted content renders as a single space.
+        tokens.push(node.nodeValue.replace(/\s+/gu, ' '));
+        return;
+      }
+      if (node.nodeType !== 1 || node.matches(skip)) return;
+      const token = tokenFor(node);
+      if (token) tokens.push(token);
+      for (const child of node.childNodes) visit(child);
+      if (token && token.tag !== 'br') tokens.push({ end: token.tag });
+    }
+    visit(root);
+    return { tokens };
+  }
+
+  function pastedContent(markup, detached = false) {
     let html = markup;
     // Ordinary markup settles in two or three rounds.
     for (let round = 0; round < 10; round++) {
       const { body } = new DOMParser().parseFromString(html, 'text/html');
       for (const el of body.querySelectorAll('*')) dropCode(el);
+      // Fetch readers consume the cleaned detached tree directly. Only paste needs a reparsing check.
+      if (detached) return { body, html: body.innerHTML, text: body.textContent };
       if (body.innerHTML === html) return { html, text: body.textContent };
       html = body.innerHTML;
     }
@@ -3902,7 +3963,7 @@ export function operateOnDocument(operation) {
     const readable = textReader(true);
     const line = textLines(({ parts }) => lines.push(parts.join('')));
     for (const node of readableNodes(root)) {
-      if (node.nodeType === 3 && readable(node)) line.add(node, node.nodeValue);
+      if (node.nodeType === textNode && readable(node)) line.add(node, node.nodeValue);
       else if (node.nodeType === 1 && displayAllowed(node)) scanElement(node, line);
     }
     line.finish();
@@ -4034,6 +4095,7 @@ export function operateOnDocument(operation) {
     ['auth-state', authState],
     ['read-tree', readTree],
     ['read-content', readContent],
+    ['fetched-html', fetchedHtmlTokens],
     ['read-text', plainPageText],
     ['read-find', findText],
     ['rank-find', rankFind],

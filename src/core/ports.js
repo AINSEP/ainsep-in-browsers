@@ -47,6 +47,7 @@
  * @property {(tabId: number, targets: object[], operation: object) => Promise<object[]>} runInFrames Observe permitted documents.
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} fillField Fill a control in one exact document.
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} frameGeometry
+ * @property {Function} evaluateElement Runs a requested function on an exact element handoff.
  * @property {Function} pageOperation Runs a cancellable operation in the exact document’s main world.
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} pageText
  * @property {(url: string, options: { maxBytes: number, accepts: FileKind, signal?: AbortSignal }) => Promise<Uint8Array>} readFile Fetch the file that a tab shows.

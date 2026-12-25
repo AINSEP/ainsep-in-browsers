@@ -11,6 +11,7 @@ const activatingGestures = new Set(['click', 'double', 'middle']);
 const activatingKeys = new Set(['Enter', 'Space']);
 
 /** Whether an action can make the page navigate, open a tab or start a download. */
+/** @param {{action: string, key?: string}} control */
 export function activatesControl({ action, key }) {
   return activatingGestures.has(action) || (action === 'press' && activatingKeys.has(key));
 }

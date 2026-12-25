@@ -1,16 +1,10 @@
 import { acquireDebugger, untilCancelled } from './debugger-lease.js';
 import { hiddenPageInput } from './hidden-page.js';
 import { raceNativeInput } from './input-common.js';
-import { modifierKeys } from '../webext/key-presses.js';
+import { pointerModifierMask } from './keyboard-input.js';
 
 // DOM buttons masks for the primary, secondary and auxiliary buttons.
 const buttons = { left: 1, right: 2, middle: 4 };
-const keyNames = { shift: 'Shift', ctrl: 'Control', meta: 'Meta', alt: 'Alt' };
-
-export function pointerModifierMask(modifiers = []) {
-  return modifiers.reduce((mask, name) => mask | modifierKeys.get(keyNames[name]).bit, 0);
-}
-
 function event(type, { point, button, modifiers }) {
   return {
     type,

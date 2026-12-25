@@ -1,6 +1,6 @@
+import { operateOnDocument } from '../core/page/page.js';
 import {
   callDocumentTool,
-  fetchedHtmlTokens,
   fetchDocumentRequest,
   listDocumentTools,
   pageRequestControl,
@@ -17,15 +17,18 @@ export async function runDocumentOperation(api, scope, operation) {
     await mainWorldOperation(api, scope, control('arm'));
     await scope.check();
     const result = await mainWorldOperation(api, scope, { func: pageMethods[operation.action], args: [operation] });
-    const body = result.html
-      ? await mainWorldOperation(api, scope, {
-          func: fetchedHtmlTokens,
-          args: [{ id: operation.id, base: result.url }],
-        })
-      : {};
+    const { markup, ...metadata } = result;
+    const body =
+      markup === undefined
+        ? {}
+        : await mainWorldOperation(api, scope, {
+            func: operateOnDocument,
+            world: 'ISOLATED',
+            args: [{ kind: 'fetched-html', markup, base: result.url, origin: scope.origin }],
+          });
     await scope.check();
     scope.signal?.throwIfAborted();
-    return { ...result, ...body };
+    return { ...metadata, ...body };
   } finally {
     await clearMainWorldOperation(api, scope, control('clear'));
   }

@@ -150,7 +150,7 @@ function outputDimensions(source, { before, clip, clipped, fullPage, settings })
   return { width: Math.ceil(source.width * scale), height: Math.ceil(source.height * scale) };
 }
 
-export function drawMaskedCapture(bitmap, options) {
+function drawMaskedCapture(bitmap, options) {
   const { clip, clipped, before } = options;
   const source = sourcePixels(bitmap, clip, clipped);
   const { width, height } = outputDimensions(source, options);
@@ -242,40 +242,39 @@ function capturedPixels(drawn, { before, clipped, clip, settings }) {
   };
 }
 
+async function retainedCapture(drawn, { original, fitted, settings }) {
+  const explicit = hasExplicitEncoding(settings);
+  if (!settings?.retain && !(explicit && fitted.blob !== original)) return;
+  const { canvas, blob } = explicit ? { canvas: drawn.canvas, blob: original } : fitted;
+  return {
+    width: canvas.width,
+    height: canvas.height,
+    bytes: new Uint8Array(await blob.arrayBuffer()),
+    masks: scaledMasks(drawn.maskRects, drawn.canvas, canvas),
+  };
+}
+
+async function encodeMaskedCapture(drawn, options) {
+  const { imageBytes, verify, settings } = options;
+  const mimeType = 'image/' + (settings?.format ?? 'jpeg');
+  // The tool’s integer quality is expressed as a percentage, unlike convertToBlob’s fraction.
+  const quality = settings?.quality === undefined ? firstQuality : settings.quality / 100;
+  const original = await encodeCanvas(drawn.canvas, mimeType, quality);
+  const fitted = await shrinkToBudget(drawn.canvas, { imageBytes, verify, mimeType, original });
+  const encoded = encodeImageBytes(new Uint8Array(await fitted.blob.arrayBuffer()));
+  const retained = await retainedCapture(drawn, { original, fitted, settings });
+  verify();
+  return { canvas: fitted.canvas, encoded, mimeType, retained, settings };
+}
+
 // Masks, scales and encodes a captured bitmap whose pixels cover clip. The bitmap is closed afterwards.
 export async function renderCapture(bitmap, options) {
-  const { imageBytes, verify, checkBitmap, settings } = options;
   try {
-    checkBitmap?.(bitmap);
+    options.checkBitmap?.(bitmap);
     const drawn = drawMaskedCapture(bitmap, options);
-    verify();
-    const mimeType = 'image/' + (settings?.format ?? 'jpeg');
-    // The tool’s integer quality is expressed as a percentage, unlike convertToBlob’s fraction.
-    const quality = settings?.quality === undefined ? firstQuality : settings.quality / 100;
-    const original = await encodeCanvas(drawn.canvas, mimeType, quality);
-    const { canvas, blob } = await shrinkToBudget(drawn.canvas, { imageBytes, verify, mimeType, original });
-    const encoded = encodeImageBytes(new Uint8Array(await blob.arrayBuffer()));
-    const keep = settings?.retain || (hasExplicitEncoding(settings) && blob !== original);
-    const retained = keep
-      ? {
-          width: drawn.canvas.width,
-          height: drawn.canvas.height,
-          bytes: new Uint8Array(await (hasExplicitEncoding(settings) ? original : blob).arrayBuffer()),
-        }
-      : undefined;
-    if (retained && !hasExplicitEncoding(settings))
-      Object.assign(retained, { width: canvas.width, height: canvas.height });
-    if (retained) retained.masks = scaledMasks(drawn.maskRects, drawn.canvas, retained);
-    verify();
-    return {
-      canvas,
-      regionsMasked: drawn.regionsMasked,
-      encoded,
-      mimeType,
-      retained,
-      settings,
-      pixels: capturedPixels(drawn, options),
-    };
+    options.verify();
+    const encoded = await encodeMaskedCapture(drawn, options);
+    return { ...encoded, regionsMasked: drawn.regionsMasked, pixels: capturedPixels(drawn, options) };
   } finally {
     bitmap.close();
   }
@@ -312,9 +311,15 @@ export function captureImage(
     ...(settings && { scale: settings.scale ?? 'fit', pixelRatio: before.pixelRatio }),
     ...(retained && { retained }),
     ...(pixels && { pixels }),
-    ...(fullPage && { documentSize: before.documentSize, scroll: { x: before.x, y: before.y } }),
     ...(clipped && { region: clipped }),
     ...(pointer && { pointer }),
+    ...capturePageDetails(before, { fullPage, initialPicture, finalPicture }),
+  };
+}
+
+function capturePageDetails(before, { fullPage, initialPicture, finalPicture }) {
+  return {
+    ...(fullPage && { documentSize: before.documentSize, scroll: { x: before.x, y: before.y } }),
     ...(!fullPage && initialPicture?.ready && finalPicture?.ready && { pointerReady: true }),
     ...(before.target && { target: before.target }),
   };

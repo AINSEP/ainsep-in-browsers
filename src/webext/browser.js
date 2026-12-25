@@ -2,6 +2,7 @@ import { inflate } from './inflate.js';
 import { observeNetwork } from './network.js';
 import { createTabActions } from './tabs.js';
 import { operateOnDocument } from '../core/page/page.js';
+import { evaluateElement } from './evaluate-element.js';
 import { runDocumentOperation } from './document-operation.js';
 import { pageEntry } from '../core/page/operations.js';
 import { frameGeometry } from '../core/page/frame-geometry.js';
@@ -144,6 +145,7 @@ export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames 
       }),
     frameGeometry: (tabId, documentId, operation) =>
       injectDocument(api, tabId, { documentId, func: frameGeometry, operation }),
+    evaluateElement: (scope) => evaluateElement(api, scope),
     pageOperation: (scope, operation) => runDocumentOperation(api, scope, operation),
     pageText: (tabId, documentId, operation) =>
       injectDocument(api, tabId, {

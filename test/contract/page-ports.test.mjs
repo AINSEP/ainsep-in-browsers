@@ -13,6 +13,8 @@ test('both adapters execute the page text probe in the target document and forwa
   globals(t, {
     document: window.document,
     location: window.location,
+    HTMLElement: window.HTMLElement,
+    Element: window.Element,
     getComputedStyle: window.getComputedStyle.bind(window),
   });
   const main = window.document.querySelector('main');

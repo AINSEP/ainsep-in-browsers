@@ -3,9 +3,9 @@ import { withDebugger } from './debugger-lease.js';
 import { chooserFrames, fillClickedChooser, quietly, watchFileChooser } from './file-chooser.js';
 import { hiddenPageInput } from './hidden-page.js';
 import { dialogBeforeInput, inputGuard, raceNativeInput, validPoint } from './input-common.js';
-import { insertText, pressKeys, typeText } from './keyboard-input.js';
+import { insertText, pointerModifierMask, pressKeys, typeText } from './keyboard-input.js';
 import { keepPressed, pageLeftWhileHeld } from '../webext/held-press.js';
-import { beginPointer, pointerModifierMask } from './pointer-hold.js';
+import { beginPointer } from './pointer-hold.js';
 import { wheel } from './wheel-input.js';
 
 const motionSteps = 8;

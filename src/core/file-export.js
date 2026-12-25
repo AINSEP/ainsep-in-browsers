@@ -399,6 +399,12 @@ async function saveGeneratedFile(save, scope, { file, format }) {
   return { ...result, ...receipt };
 }
 
+async function verifyDownloadScope(scope, verify) {
+  if (scope.sessionOnly !== true) return verify(scope);
+  scope.signal?.throwIfAborted();
+  await scope.check();
+}
+
 export function createFileExports(
   { downloads, verify, prepareUrl },
   { fetcher = fetch, setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout } = {},
@@ -413,12 +419,7 @@ export function createFileExports(
     const file = await prepareUrl(chunks, bytes, mimeType);
     let downloadId;
     try {
-      if (scope.sessionOnly === true) {
-        scope.signal?.throwIfAborted();
-        await scope.check();
-      } else {
-        await verify(scope);
-      }
+      await verifyDownloadScope(scope, verify);
       downloadId = await downloads.save(file.url, filename);
     } catch (error) {
       await file.revoke();
