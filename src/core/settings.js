@@ -54,6 +54,7 @@ async function readMainTab(local, deadline) {
 async function readSidebarPreferences(local, deadline) {
   let failed = false;
   const tracked = {
+    ...local,
     async get(keys) {
       try {
         return await deadline(local.get(keys), 'Sidebar settings storage did not respond.');
