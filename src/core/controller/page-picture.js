@@ -38,13 +38,15 @@ export async function capturePagePicture(context, tab, signal) {
   const { browser } = context;
   await checkActive(browser, tab);
   signal?.throwIfAborted();
-  const url = webUrl(tab.url);
+  const file = String(tab.url).startsWith('file:');
+  const url = webUrl(tab.url) ?? (file && (await browser.hasAccess(new URL(tab.url))) ? new URL(tab.url) : null);
   const image = url
     ? await maskedPicture(context, tab, { url, signal })
     : await protectedPicture(browser, tab.windowId);
   await checkActive(browser, tab);
   signal?.throwIfAborted();
-  return { image, masked: Boolean(url) };
+  if (url) return { image, masked: true };
+  return { image, masked: false, reason: file ? 'fileAccess' : 'scripts' };
 }
 
 export function retainPagePicture(context, owner, { tabId, image }) {
