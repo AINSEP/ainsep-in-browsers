@@ -71,6 +71,8 @@ test('modern Chrome emulation applies both network commands and reports section 
           throw new Error('Unsupported timezone override');
         if (method === 'Emulation.setEmulatedMedia' && failMediaReset && args.media === '')
           throw new Error('Media rollback failed');
+        if (method === 'Network.overrideNetworkState' && args?.offline === false && args.latency === 9)
+          throw new Error('Browser rejected throttling');
       },
     },
   };
@@ -88,6 +90,9 @@ test('modern Chrome emulation applies both network commands and reports section 
   );
   const offline = calls.find(([method]) => method === 'Network.overrideNetworkState');
   assert.equal(offline[1].offline, true);
+  const failure = await session.value.set({ network: { latencyMs: 9 } }, signal);
+  assert.equal(failure.failures[0].section, 'network');
+  assert.equal(session.value.status().network.offline, true);
   assert.ok(calls.some(([method]) => method === 'Emulation.setGeolocationOverride'));
   failTimezone = true;
   failMediaReset = true;

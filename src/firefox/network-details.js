@@ -25,10 +25,21 @@ function writeResponseBody(request, body) {
 }
 
 function replaceStream(filter, request, filters) {
-  filters.delete(filter);
   const bytes = request.replacement;
-  if (bytes.length) filter.write(bytes);
-  filter.close();
+  try {
+    if (bytes.length) filter.write(bytes);
+    filter.close();
+  } catch {
+    request.entry.details.responseBody = unavailableBody('browser rejected the response replacement');
+    try {
+      filter.disconnect();
+    } catch {
+      // Firefox can invalidate the response filter before reporting its terminal error.
+    }
+    return;
+  } finally {
+    filters.delete(filter);
+  }
   writeResponseBody(request, new TextDecoder().decode(bytes));
 }
 

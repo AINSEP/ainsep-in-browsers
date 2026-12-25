@@ -43,6 +43,7 @@ test('the injected performance collector reports buffered metrics, forwards page
       },
     },
   };
+  values.chrome = values.browser;
   for (const [key, value] of Object.entries(values)) {
     const previous = Object.getOwnPropertyDescriptor(globalThis, key);
     Object.defineProperty(globalThis, key, { value, configurable: true });
@@ -83,4 +84,13 @@ test('the injected performance collector reports buffered metrics, forwards page
   observePerformance({ origin, action: 'stop', traceId });
   assert.ok(observers.every(({ closed }) => closed));
   assert.equal(globalThis[slot], undefined);
+  values.document.readyState = 'complete';
+  values.chrome.runtime.sendMessage = async () => {
+    throw new Error('The document already closed');
+  };
+  Object.defineProperty(globalThis, 'browser', { value: undefined, configurable: true });
+  const late = observePerformance({ origin, action: 'start', traceId });
+  assert.equal(late.initialCoverage, 'partial');
+  events.dispatchEvent(new Event('pagehide'));
+  observePerformance({ origin, action: 'stop', traceId });
 });

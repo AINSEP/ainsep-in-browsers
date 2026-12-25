@@ -152,6 +152,25 @@ test('grant-local request rules read fixture files and release their dispatcher 
   assert.equal(ports.devtools.networkRoutes(tabId), undefined);
 });
 
+test('request rules disappear when their browser dispatcher detaches and start cleanly again', async (t) => {
+  const ports = developerPorts();
+  const current = ports.devtools.networkRoutes;
+  const open = ports.devtools.openNetworkRoutes;
+  let detached = false;
+  ports.devtools.networkRoutes = () => (detached ? undefined : current());
+  ports.devtools.openNetworkRoutes = (options) => {
+    detached = false;
+    return open(options);
+  };
+  const { call } = await controllerFixture(t, ports);
+  const route = { url: origin + '/api', action: 'block' };
+  await call('browser_network', { action: 'route', route });
+  detached = true;
+  assert.deepEqual((await call('browser_network', { action: 'routes' })).routes, []);
+  await call('browser_network', { action: 'route', route });
+  assert.equal((await call('browser_network', { action: 'routes' })).routes.length, 1);
+});
+
 test('console subscriptions are scoped to the grant and can be removed by their exact ID', async (t) => {
   const ports = developerPorts();
   const { call, controller } = await controllerFixture(t, ports, { reviewActions: false });
@@ -193,6 +212,31 @@ test('worker console reads and subscriptions report association coverage and fil
   assert.deepEqual(requests, [tabId, tabId]);
 });
 
+test('a callback queued before release cannot deliver a console notification to the old grant', async (t) => {
+  const ports = developerPorts();
+  const current = ports.devtools.consoleFeed;
+  let queued;
+  ports.devtools.consoleFeed = (target) => {
+    const feed = current(target);
+    return {
+      ...feed,
+      subscribe(options) {
+        queued = options.emit;
+        return feed.subscribe(options);
+      },
+    };
+  };
+  const { controller } = await controllerFixture(t, ports, { reviewActions: false });
+  const events = [];
+  await controller.call(owner, 'browser_console', {
+    args: { tabId, action: 'subscribe' },
+    emitDeveloper: (message) => events.push(message),
+  });
+  controller.release(tabId);
+  queued({ entry: { source: 'page', text: 'late' }, sequence: 1 });
+  assert.deepEqual(events, []);
+});
+
 test('page metrics preserve their old reply and add explicit Vitals availability only when requested', async (t) => {
   const browser = {
     async runInPage(_tab, documentId, operation) {
@@ -216,10 +260,12 @@ test('page metrics preserve their old reply and add explicit Vitals availability
 
 test('the active grant can set, report and reset emulation sections', async (t) => {
   let emulated;
+  let opened = 0;
   const ports = {
     emulation: {
       current: () => emulated,
       async open() {
+        opened++;
         emulated = {
           status: () => ({ active: true, applied: ['viewport'] }),
           set: async (settings) => ({ active: Boolean(settings.viewport), applied: Object.keys(settings) }),
@@ -243,6 +289,11 @@ test('the active grant can set, report and reset emulation sections', async (t) 
   assert.equal((await emulate('reset')).active, false);
   await emulate('set', { viewport: { width: 500, height: 500 } });
   assert.equal((await emulate('reset')).active, false);
+  await emulate('set', { viewport: { width: 500, height: 500 } });
+  emulated = undefined;
+  assert.equal((await emulate('status')).active, false);
+  await emulate('set', { viewport: { width: 500, height: 500 } });
+  assert.equal(opened, 4);
 });
 
 test('the storage controller checks the exact frame and preserves cookie IDs and privacy', async (t) => {
@@ -291,7 +342,8 @@ test('the active grant can start, save and discard Chrome traces', async (t) => 
   const { traceId, format } = await diagnostics('startTrace');
   assert.equal(format, 'chrome-trace');
   assert.equal((await diagnostics('traceStatus', { traceId })).active, true);
-  assert.equal((await diagnostics('stopTrace', { traceId, output: 'file', saveAs: 'trace.json' })).file.complete, true);
+  const args = { action: 'stopTrace', traceId, output: 'file', saveAs: 'trace.json' };
+  assert.equal((await call('browser_diagnostics', args, new AbortController().signal)).file.complete, true);
   const next = await diagnostics('startTrace');
   assert.equal((await diagnostics('discardTrace', { traceId: next.traceId })).discarded, true);
   assert.equal(closed, 2);
@@ -347,6 +399,24 @@ test('the active grant manages virtual devices and releases the adapter after re
   await auth('create');
   assert.equal((await auth('remove', { authenticatorId: id })).removed, true);
   assert.equal(authenticators.current(), undefined);
+});
+
+test('a lost debugger attachment leaves no stale virtual authenticator and can be reopened', async (t) => {
+  const authenticators = authenticatorPort();
+  const current = authenticators.current;
+  const open = authenticators.open;
+  let lost = false;
+  authenticators.current = () => (lost ? undefined : current());
+  authenticators.open = () => {
+    lost = false;
+    return open();
+  };
+  const { call } = await controllerFixture(t, { authenticators });
+  await call('browser_webauthn', { action: 'create' });
+  lost = true;
+  assert.deepEqual((await call('browser_webauthn', { action: 'list' })).authenticators, []);
+  await call('browser_webauthn', { action: 'create' });
+  assert.deepEqual((await call('browser_webauthn', { action: 'list' })).authenticators, [id]);
 });
 
 test('virtual authenticator handles are invisible to a replacement grant until the previous devices retire', async (t) => {
@@ -421,6 +491,9 @@ test('logpoint tools reuse the current tracker and close their grant feature aft
   await log('setLogpoint', { logpoint });
   assert.equal((await log('clearLogpoints')).removed, 1);
   assert.equal(closed, 2);
+  await log('setLogpoint', { logpoint });
+  points = undefined;
+  assert.deepEqual((await log('logpoints')).logpoints, []);
 });
 
 test('a controller without the matching grant-scoped ports returns stable capability errors', async (t) => {

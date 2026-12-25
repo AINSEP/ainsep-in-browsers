@@ -59,6 +59,7 @@ function notifyPanels(panels) {
 
 function createBackgroundController(ports, options, services) {
   const { dialogs, taskHistory, notify } = services;
+  const recordWorkflowStep = (event) => services.workflows.record(event);
   return createController(
     {
       ...ports,
@@ -81,8 +82,8 @@ function createBackgroundController(ports, options, services) {
         void settleAndReport(() => services.visual?.disconnect?.(owner));
         services.agentChat.disconnect(owner);
       },
-      onOperation: (event) => services.workflows.record(event),
-      onUnsupportedWorkflowStep: (event) => services.workflows.record(event),
+      onOperation: recordWorkflowStep,
+      onUnsupportedWorkflowStep: recordWorkflowStep,
       onInvalidated: (tabId, reason) => {
         if (reason === 'released') services.workflows.tabReleased(tabId);
         else void settleAndReport(() => services.visual?.navigation(tabId));

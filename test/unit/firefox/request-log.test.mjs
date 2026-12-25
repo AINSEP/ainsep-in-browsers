@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createActivity, readActivity } from '../../../src/core/activity-log.js';
+import { createActivity, maxEntries, readActivity } from '../../../src/core/activity-log.js';
 import { createRouteRules } from '../../../src/core/network-routes.js';
 import { watchRequests } from '../../../src/firefox/request-log.js';
 
@@ -353,5 +353,71 @@ test('Firefox blocks before opening a stream and bodyless statuses keep their up
   assert.deepEqual(writes, ['closed']);
   assert.equal(log.read()[0].route.action, 'block');
   assert.equal(log.read()[1].route, undefined);
+  log.stop();
+});
+
+test('Firefox replaces an empty upstream stream and disconnects if Firefox rejects the replacement', () => {
+  const log = watch();
+  log.state.detailed = true;
+  log.state.routes = createRouteRules(() => 'replacement');
+  log.state.routes.add({
+    url: origin + '/*',
+    action: 'replaceBody',
+    response: {
+      bytes: new TextEncoder().encode('{"replacement":true}'),
+      headers: [{ name: 'Content-Type', value: 'application/json' }],
+    },
+  });
+  const writes = [];
+  let fail = false;
+  const filter = {
+    write(bytes) {
+      if (fail) throw new Error('The stream is transitioning');
+      writes.push(new TextDecoder().decode(bytes));
+    },
+    close: () => writes.push('closed'),
+    disconnect: () => writes.push('disconnected'),
+  };
+  log.api.webRequest.filterResponseData = () => filter;
+  for (const requestId of ['empty', 'failed']) {
+    const request = started(requestId);
+    log.onBeforeRequest.emit(request);
+    log.onHeadersReceived.emit({ ...request, statusCode: 200 });
+    filter.onstop();
+    log.onCompleted.emit({ ...request, statusCode: 200 });
+    fail = true;
+  }
+  assert.deepEqual(writes, ['{"replacement":true}', 'closed', 'disconnected']);
+  const [success, failure] = log.read({ detail: true });
+  assert.equal(success.details.responseBody.body.replacement, true);
+  assert.match(failure.details.responseBody.unavailable, /rejected/);
+  log.stop();
+});
+
+test('Firefox marks unsuccessful and redirect hops without waiting for pending stream callbacks', () => {
+  const log = watch();
+  log.state.detailed = true;
+  log.api.webRequest.filterResponseData = () => ({ disconnect() {} });
+  const needsBody = started('failed');
+  log.onBeforeRequest.emit(needsBody);
+  log.onErrorOccurred.emit({ ...needsBody, error: 'Network failure' });
+  const redirect = started('redirected');
+  log.onBeforeRequest.emit(redirect);
+  log.onBeforeRedirect.emit({ ...redirect, statusCode: 302, redirectUrl: origin + '/new' });
+  const [failure, intermediate] = log.read({ detail: true });
+  assert.equal(failure.details.responseBody.unavailable, 'request failed');
+  assert.match(intermediate.details.responseBody.unavailable, /redirect/);
+  log.stop();
+});
+
+test('unobserved redirect destinations use the same bound as the retained network entries', () => {
+  const log = watch();
+  for (let index = 0; index <= maxEntries; index++) {
+    const request = started(String(index));
+    log.onBeforeRequest.emit(request);
+    log.onBeforeRedirect.emit({ ...request, statusCode: 302 });
+  }
+  assert.equal(log.state.redirects.size, maxEntries);
+  assert.equal(log.state.redirects.has('0'), false);
   log.stop();
 });

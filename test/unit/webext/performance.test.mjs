@@ -40,6 +40,7 @@ test('web performance observations follow committed documents and preserve final
     { traceId: 'trace', data: { timeOrigin: 99, supported: [], entries: [] } },
     { frameId: 1, tab: { id: 7 } },
   );
+  observer.receive({ traceId: 'trace', data: { timeOrigin: 99, entries: [] } }, { frameId: 0, tab: { id: 7 } });
   observer.receive(
     { traceId: 'trace', data: { timeOrigin: 1, supported: [], entries: [], final: true } },
     { frameId: 0, tab: { id: 7 } },

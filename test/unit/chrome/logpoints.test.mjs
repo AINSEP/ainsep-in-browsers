@@ -87,6 +87,7 @@ test('logpoints remove exact resolved positions and recover when Chrome refuses 
   let recovered = 0;
   let closed = 0;
   let domainFails = false;
+  let includeLocations = true;
   const lease = {
     listen(handler) {
       receive = handler;
@@ -103,7 +104,10 @@ test('logpoints remove exact resolved positions and recover when Chrome refuses 
     },
     async send(method) {
       if (method === 'Debugger.resume') throw new Error('Resume failed');
-      return { breakpointId: 'vendor', locations: [{ scriptId: 'one', lineNumber: 1, columnNumber: 0 }] };
+      return {
+        breakpointId: 'vendor',
+        ...(includeLocations && { locations: [{ scriptId: 'one', lineNumber: 1, columnNumber: 0 }] }),
+      };
     },
   };
   const signal = new AbortController().signal;
@@ -113,6 +117,11 @@ test('logpoints remove exact resolved positions and recover when Chrome refuses 
   assert.equal(await points.remove(point.logpointId), true);
   assert.deepEqual(points.list(), []);
   receive('Debugger.breakpointResolved', { breakpointId: 'vendor', location: point.locations[0] });
+  includeLocations = false;
+  assert.equal(
+    (await points.set({ url: 'https://fixture.test/script', line: 2, message: 'fixture' })).state,
+    'pending',
+  );
   receive('Debugger.paused', {});
   await new Promise(setImmediate);
   assert.equal(recovered, 1);

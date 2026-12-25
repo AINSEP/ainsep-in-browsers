@@ -89,3 +89,35 @@ test('failed virtual authenticator startup releases its debugger and failed upda
   assert.equal((await value.list())[0].automaticPresence, true);
   await dispose();
 });
+
+test('U2F devices use their test transport and disappear immediately on debugger detach', async () => {
+  let detached;
+  const api = {
+    debugger: {
+      onEvent: { addListener() {}, removeListener() {} },
+      onDetach: {
+        addListener(handler) {
+          detached = handler;
+        },
+        removeListener() {},
+      },
+      async attach() {},
+      async detach() {},
+      async sendCommand(_target, method) {
+        if (method === 'WebAuthn.addVirtualAuthenticator') return { authenticatorId: 'temporary-device' };
+      },
+    },
+  };
+  const adapter = createChromeAuthenticators(api);
+  const { value, dispose } = await adapter.open({
+    tabId: 7,
+    signal: new AbortController().signal,
+    newId: () => 'public',
+  });
+  await assert.rejects(value.create({ protocol: 'u2f', userVerification: true }), /do not support/);
+  const device = await value.create({ protocol: 'u2f' });
+  assert.deepEqual({ protocol: device.protocol, transport: device.transport }, { protocol: 'u2f', transport: 'usb' });
+  detached({ tabId: 7 });
+  assert.equal(adapter.current(7), undefined);
+  await dispose();
+});

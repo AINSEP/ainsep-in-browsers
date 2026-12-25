@@ -375,7 +375,10 @@ async function saveRecording({ state, replaceItems }, { newId, disarm }, name) {
     const steps = [...draft.steps];
     return {
       items: [...items, { ...item, steps }],
-      result: { state: 'saved', id: item.id, kind: item.kind, name: title, steps: steps.length, valueSteps: replayValues(steps) },
+      result: {
+        state: 'saved', id: item.id, kind: item.kind, name: title, steps: steps.length, valueSteps: replayValues(steps),
+        ...(draft.unsupported && { unsupported: draft.unsupported }),
+      },
       afterSave() {
         if (state.recording === draft) state.recording = undefined;
         disarm(draft);

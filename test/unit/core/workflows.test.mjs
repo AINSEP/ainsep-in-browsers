@@ -9,6 +9,42 @@ const panel = 'panel:test';
 const active = { id: 7, url: first, status: 'complete' };
 const scheduleName = (id) => `ainsep.workflow.${id}`;
 
+test('shortcut filters page through saved prompts and preserve prompt content for get and run', async () => {
+  const prompts = Array.from({ length: 27 }, (_, index) => ({ id: `prompt-${index}`, kind: 'prompt', name: `Prompt ${index}`, prompt: `Content for ${index}` }));
+  const check = { id: 'check', kind: 'check', name: 'Inventory', origin, path: '/start', phrase: 'ready' };
+  const { workflows } = fixture({ [storageKey]: { items: [check, ...prompts] } });
+  const invoke = (action, fields) => workflows.shortcut({ input: { action, ...fields }, owner: panel });
+  const firstPage = await invoke('list', { kind: 'prompt' });
+  assert.equal(firstPage.shortcuts.length, 25);
+  const nextPage = await invoke('list', { kind: 'prompt', offset: firstPage.nextOffset });
+  assert.deepEqual(nextPage.shortcuts.map(({ id }) => id), ['prompt-25', 'prompt-26']);
+  assert.equal((await invoke('list', { offset: 0 })).shortcuts[0].id, 'check');
+  assert.equal((await invoke('get', { shortcutId: 'prompt-25' })).prompt, 'Content for 25');
+  assert.equal((await invoke('run', { shortcutId: 'prompt-25' })).prompt, 'Content for 25');
+});
+
+test('agent recording receipts report unsupported navigation and identify an interrupted recording to its owner', async () => {
+  const { workflows, tabs } = fixture();
+  const invoke = (action, fields) => workflows.shortcut({ input: { action, ...fields }, owner: panel });
+  const handle = await invoke('record_start', { tabId: 7 });
+  workflows.record({ tabId: 7, origin, action: 'click', path: '/start', role: 'button', label: 'Run' });
+  const move = async (url) => {
+    tabs.get(7).url = url;
+    await workflows.pageLoaded({ tabId: 7, frameId: 0, url, documentId: 'replacement' });
+  };
+  await move(first + '?filter=example');
+  const saved = await invoke('record_save', { recordingId: handle.recordingId, name: 'Fixture workflow' });
+  assert.equal(saved.unsupported.count, 1);
+  assert.match(saved.unsupported.reason, /query or fragment/);
+  await move(first);
+  const next = await invoke('record_start', { tabId: 7 });
+  await move('https://other.test/');
+  assert.equal((await invoke('record_status', { recordingId: next.recordingId })).state, 'interrupted');
+  await assert.rejects(invoke('record_save', { recordingId: next.recordingId, name: 'Fixture workflow' }), /ended/);
+  const peer = await workflows.shortcut({ input: { action: 'record_status' }, owner: 'different-owner' });
+  assert.deepEqual(peer, { state: 'idle' });
+});
+
 function fixture(data = {}, { setTimeout, withNotifications = true } = {}) {
   const stored = structuredClone(data);
   const tabs = new Map([[active.id, { ...active }]]);

@@ -1080,6 +1080,8 @@ test('both browser adapters continue cursor reads after the last delivered conso
       );
     }
     const query = { cursor: true, kind: 'console', origin: scope.origin, limit: 2 };
+    const recent = await port.readLog(scope.tabId, query);
+    assert.equal(recent.nextSequence, 3, browser);
     const read = (after) => port.readLog(scope.tabId, { ...query, after });
     const first = await read(0);
     assert.deepEqual(

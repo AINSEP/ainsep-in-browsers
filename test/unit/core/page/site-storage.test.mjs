@@ -161,9 +161,12 @@ test('IndexedDB reports inventory, page cursors and typed values without opening
   const all = await indexedDbInventory({ origin, offset: 0, limit: 1 });
   assert.equal(all.databases[0].name, 'another');
   assert.equal(all.cursor, '1');
+  fixture.database.objectStoreNames.push('extra');
   const catalog = await indexedDbInventory(operation);
   assert.equal(catalog.version, 3);
+  assert.equal(catalog.cursor, '1');
   assert.equal(catalog.stores[0].keyPath, 'id');
+  fixture.database.onversionchange();
   const first = await indexedDbRead({ ...operation, action: 'list' });
   assert.deepEqual(first.entries, [{ key: 1, value: { value: 'F' } }]);
   assert.equal(first.keyPath, 'id');

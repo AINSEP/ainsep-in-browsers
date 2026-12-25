@@ -34,14 +34,16 @@ async function run(context) {
     action: 'set',
     viewport: { width: 390, height: 844, deviceScaleFactor: 2, mobile: true },
     touch: { enabled: true, maxTouchPoints: 2 },
+    geolocation: { latitude: 48.8566, longitude: 2.3522, accuracy: 10 },
     timezone: 'Europe/Paris',
     locale: 'fr-FR',
     media: { features: [{ name: 'prefers-color-scheme', value: 'dark' }] },
     cpuSlowdown: 2,
   };
-  await assertOutcome(mcp, { name: 'browser_emulate', args }, ({ active, failures }) => {
+  await assertOutcome(mcp, { name: 'browser_emulate', args }, ({ active, applied, failures }) => {
     assert.ok(active, JSON.stringify(failures));
     assert.equal(failures, undefined);
+    assert.ok(applied.includes('geolocation'), 'the Chrome adapter accepted the location override');
   });
   await waitFor(async () => (await measurements(page)).width === 390, 'the emulated viewport');
   const { narrow, dark, touch, timezone, locale } = await measurements(page);
@@ -54,8 +56,15 @@ async function run(context) {
   const screenshot = await mcp.callRaw('browser_screenshot', { tabId });
   assert.equal(screenshot.isError, undefined);
   await offline(context, tab);
+  await page.evaluate('document.body.dataset.beforeEmulationReload = "true"');
   await mcp.call('browser_history', { tabId, direction: 'reload' });
-  await waitFor(async () => (await measurements(page)).dark, 'media emulation after reload');
+  await waitFor(async () => {
+    const reloaded = await page.evaluate(
+      'document.readyState === "complete" && !document.body.dataset.beforeEmulationReload',
+    );
+    return reloaded && (await measurements(page)).dark;
+  }, 'media emulation after reload');
+  assert.match((await measurements(page)).locale, /^fr(?:-|$)/i, 'the locale override survives reload');
   assert.equal((await mcp.call('browser_emulate', { tabId, action: 'reset' })).active, false);
   await waitFor(async () => (await measurements(page)).width === original.width, 'reset viewport');
 }

@@ -136,6 +136,12 @@ test('Firefox keeps a container’s selected partition and expires exact cookies
                 value: 'c',
                 partitionKey: { topLevelSite: 'https://unrelated.test' },
               },
+              {
+                ...settings[0],
+                firstPartyDomain: '',
+                value: 'invalid',
+                partitionKey: { topLevelSite: 'invalid site' },
+              },
             ]
           : settings;
       },
@@ -164,7 +170,7 @@ test('cookies tolerate missing store and partition APIs, and cancelled writes le
     tabs: { get: async () => ({}) },
     cookies: {
       getAllCookieStores: async () => [{ tabIds: [8], id: 'other' }],
-      getAll: async (_options) => [standard],
+      getAll: async () => [standard],
       set: async () => {
         writes++;
         return null;

@@ -123,3 +123,58 @@ test('worker log overflow creates one gap and a stopped observer abandons its pe
   assert.equal(probes, 1);
   assert.equal(reports.length, 100);
 });
+
+test('worker observation reports unavailable coverage when the document or Runtime probe cannot be opened', async () => {
+  let frame;
+  let visit;
+  const origin = 'https://fixture.test';
+  const url = origin + '/worker.js';
+  let readError = true;
+  const scope = {
+    tabId: 7,
+    getFrames: async () => frame && [frame],
+    async readWorker() {
+      if (readError) throw new Error('document left');
+      return { scriptUrl: url };
+    },
+  };
+  const lease = {
+    check() {},
+    watchTargets(_types, callback) {
+      visit = callback;
+      return { ready: Promise.resolve(), release: async () => {} };
+    },
+  };
+  const observer = await openWorkerLog({}, { lease, newId: () => 'worker' }, { scope, report: assert.fail });
+  assert.match((await observer.coverage()).reason, /no observable/);
+  frame = { frameId: 0, documentId: 'root', documentLifecycle: 'active', url: origin };
+  assert.match((await observer.coverage()).reason, /no observable/);
+  readError = false;
+  const child = {
+    info: { targetId: 'test', url },
+    listen: () => () => {},
+    domains: {
+      hold: () => ({ ready: Promise.reject(new Error('Runtime refused')), release: async () => {} }),
+    },
+  };
+  const close = visit(child);
+  assert.match((await observer.coverage()).reason, /did not expose/);
+  await close();
+  await observer.close();
+  assert.match((await observer.coverage()).reason, /no observable/);
+});
+
+test('a refused worker target watch is cleaned up before the failure is reported', async () => {
+  let released = 0;
+  const lease = {
+    watchTargets: () => ({
+      ready: Promise.reject(new Error('target unavailable')),
+      async release() {
+        released++;
+        throw new Error('target already ended');
+      },
+    }),
+  };
+  await assert.rejects(openWorkerLog({}, { lease }, { scope: {}, report: assert.fail }), /target unavailable/);
+  assert.equal(released, 1);
+});

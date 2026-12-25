@@ -110,4 +110,7 @@ test('library search handles unavailable folder metadata and normalizes incomple
       { folder: undefined, title: '' },
     ],
   );
+  assert.deepEqual((await library.search({ action: 'search_bookmarks', query: 'find', offset: 2 })).entries, []);
+  api.bookmarks.get = async () => [{ id: 'folder' }];
+  assert.equal((await library.search({ action: 'search_bookmarks', query: 'find' })).entries[0].folder, undefined);
 });
