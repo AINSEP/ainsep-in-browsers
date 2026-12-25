@@ -24,7 +24,6 @@ function targetId(api, info, newId) {
 }
 
 async function readController({ tabId, getFrames, readWorker }, active) {
-  if (!active()) return {};
   const frame = activeFrame(await getFrames(tabId), 0);
   const origin = webUrl(frame?.url)?.origin;
   if (!active() || !origin || !frame?.documentId) return {};

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createActivity, maxEntries, readActivity } from '../../../src/core/activity-log.js';
 import { createRouteRules } from '../../../src/core/network-routes.js';
+import { requestHeaders, responseHeaders } from '../../../src/firefox/network-details.js';
 import { watchRequests } from '../../../src/firefox/request-log.js';
 
 const tabId = 7;
@@ -394,6 +395,28 @@ test('Firefox replaces an empty upstream stream and disconnects if Firefox rejec
   log.stop();
 });
 
+test('a Firefox route may replace a successful response with a zero-byte body', () => {
+  const log = watch();
+  log.state.detailed = true;
+  log.state.routes = createRouteRules(() => 'empty');
+  const details = started('empty');
+  log.state.routes.add({ url: details.url, action: 'replaceBody', response: { bytes: new Uint8Array(), headers: [] } });
+  let closed = false;
+  const filter = {
+    write: () => assert.fail('there are no replacement bytes'),
+    close: () => {
+      closed = true;
+    },
+  };
+  log.api.webRequest.filterResponseData = () => filter;
+  log.onBeforeRequest.emit(details);
+  log.onHeadersReceived.emit({ ...details, statusCode: 200, responseHeaders: [] });
+  filter.onstop();
+  assert.equal(closed, true);
+  assert.equal(log.read()[0].route.routeId, 'empty');
+  log.stop();
+});
+
 test('Firefox marks unsuccessful and redirect hops without waiting for pending stream callbacks', () => {
   const log = watch();
   log.state.detailed = true;
@@ -412,6 +435,9 @@ test('Firefox marks unsuccessful and redirect hops without waiting for pending s
 
 test('unobserved redirect destinations use the same bound as the retained network entries', () => {
   const log = watch();
+  const unknown = started('not-observed');
+  log.onBeforeRedirect.emit({ ...unknown, statusCode: 302 });
+  assert.equal(log.state.redirects.size, 0);
   for (let index = 0; index <= maxEntries; index++) {
     const request = started(String(index));
     log.onBeforeRequest.emit(request);
@@ -419,5 +445,19 @@ test('unobserved redirect destinations use the same bound as the retained networ
   }
   assert.equal(log.state.redirects.size, maxEntries);
   assert.equal(log.state.redirects.has('0'), false);
+  log.stop();
+});
+
+test('Firefox header observation tolerates orphan headers and captures a basic request without upload details', () => {
+  const headers = [{ name: 'Content-Type', value: 'application/json' }];
+  assert.doesNotThrow(() => requestHeaders(undefined, headers));
+  assert.doesNotThrow(() => responseHeaders(undefined, headers));
+  const log = watch();
+  const request = started('basic');
+  log.onBeforeRequest.emit(request);
+  log.onBeforeSendHeaders.emit({ ...request, requestHeaders: headers });
+  log.state.detailed = true;
+  const [record] = log.read({ detail: true });
+  assert.equal(record.details, undefined);
   log.stop();
 });

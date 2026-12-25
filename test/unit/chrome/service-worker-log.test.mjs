@@ -59,6 +59,10 @@ test('worker logs match the controlling script and are released when its target 
   await setImmediate();
   assert.equal(calls.length, 1);
   assert.equal(calls[0].workerId, 'worker-id');
+  childEvent('Runtime.consoleAPICalled', { args: [] });
+  observer.changed();
+  await setImmediate();
+  assert.equal(calls.length, 1, 'a queued check from the previous document cannot publish');
   controller = origin + '/new-worker.js';
   observer.changed();
   childEvent('Runtime.consoleAPICalled', { args: [] });
@@ -177,4 +181,57 @@ test('a refused worker target watch is cleaned up before the failure is reported
   };
   await assert.rejects(openWorkerLog({}, { lease }, { scope: {}, report: assert.fail }), /target unavailable/);
   assert.equal(released, 1);
+});
+
+test('one service worker keeps a public identity across observing tab shares until both release it', async () => {
+  const origin = 'https://fixture.test';
+  const url = origin + '/worker.js';
+  const api = {};
+  const entries = [];
+  let rejectProjection = true;
+  const active = new Set();
+  const child = {
+    info: { targetId: 'shared-worker', url },
+    listen(callback) {
+      active.add(callback);
+      return () => active.delete(callback);
+    },
+    domains: { hold: () => ({ ready: Promise.resolve(), release: async () => {} }) },
+  };
+  const lease = {
+    check() {},
+    watchTargets(_types, callback) {
+      return { ready: Promise.resolve(), release: callback(child) };
+    },
+  };
+  const observe = (tabId) =>
+    openWorkerLog(
+      api,
+      { lease, newId: () => 'created-for-' + tabId },
+      {
+        report: ({ workerId, event }) => {
+          if (event.rejected && rejectProjection) throw new Error('The page entry could not be projected');
+          entries.push({ tabId, workerId });
+        },
+        scope: {
+          tabId,
+          getFrames: async () => [{ frameId: 0, documentId: 'root', documentLifecycle: 'active', url: origin }],
+          readWorker: async () => ({ scriptUrl: url }),
+        },
+      },
+    );
+  const one = await observe(7);
+  const two = await observe(8);
+  for (const publish of active) publish('Runtime.consoleAPICalled', { rejected: true });
+  await setImmediate();
+  rejectProjection = false;
+  for (const publish of active) publish('Runtime.consoleAPICalled', {});
+  await setImmediate();
+  assert.deepEqual(entries, [
+    { tabId: 7, workerId: 'created-for-7' },
+    { tabId: 8, workerId: 'created-for-7' },
+  ]);
+  await one.close();
+  await two.close();
+  assert.equal(active.size, 0);
 });

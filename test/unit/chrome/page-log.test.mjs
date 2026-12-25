@@ -4,6 +4,7 @@ import { acquireDebugger } from '../../../src/chrome/debugger-lease.js';
 import { createPageLog } from '../../../src/chrome/page-log.js';
 import { createChromePorts } from '../../../src/chrome/ports.js';
 import { collectDiagnostics } from '../../../src/chrome/diagnostics.js';
+import { maxEntries } from '../../../src/core/activity-log.js';
 
 const tabId = 7;
 const origin = 'https://fixture.test';
@@ -804,6 +805,28 @@ test('Chrome recovers the shared debugger if a routed command and its fallback b
   await dispose();
 });
 
+test('a rejected pass-through decision triggers Chrome recovery even when no rule matched', async () => {
+  const retired = Promise.withResolvers();
+  let disables = 0;
+  let recoveries = 0;
+  const { api, emit } = fakeChrome((method) => {
+    if (method === 'Fetch.continueRequest') throw new Error('Continue rejected');
+    if (method === 'Fetch.disable' && ++disables === 1) throw new Error('Fetch is transitioning');
+  });
+  api.debugger.detach = async () => {
+    if (++recoveries === 1) throw new Error('Debugger is transitioning');
+    retired.resolve();
+  };
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  const stop = await devtools.openNetworkRoutes({ tabId, signal: new AbortController().signal, newId: () => 'rule' });
+  emit('Fetch.requestPaused', { requestId: 'unmatched' });
+  await retired.promise;
+  await stop();
+  assert.equal(devtools.tracking(tabId), false);
+  assert.equal(recoveries, 2);
+});
+
 test('Chrome keeps continuing newly paused requests during a refused Fetch disable and detach', async () => {
   const attempted = Promise.withResolvers();
   const allow = Promise.withResolvers();
@@ -859,6 +882,7 @@ test('a child-frame route records its action and releases the interceptor when t
   const commands = [];
   const { api, emit } = fakeChrome((method, _emit, { target }) => {
     commands.push({ method, target });
+    if (method === 'Fetch.enable' && target.sessionId === 'refused') throw new Error('Interception unavailable');
   });
   const { devtools } = createChromePorts(api);
   await devtools.startLog(scope);
@@ -868,6 +892,7 @@ test('a child-frame route records its action and releases the interceptor when t
     newId: () => 'frame-rule',
   });
   devtools.networkRoutes(tabId).add({ url: foreign + '/*', action: 'block' });
+  emit('Target.attachedToTarget', { sessionId: 'refused', targetInfo: { type: 'iframe', targetId: 'refused' } });
   const sessionId = 'child';
   emit('Target.attachedToTarget', { sessionId, targetInfo: { type: 'iframe', targetId: sessionId, url: foreign } });
   await new Promise(setImmediate);
@@ -880,6 +905,7 @@ test('a child-frame route records its action and releases the interceptor when t
   );
   await new Promise(setImmediate);
   assert.ok(commands.some(({ method, target }) => method === 'Fetch.failRequest' && target.sessionId === sessionId));
+  assert.ok(commands.some(({ method, target }) => method === 'Fetch.disable' && target.sessionId === 'refused'));
   const [entry] = await devtools.networkRecords(tabId, {});
   assert.equal(entry.route.routeId, 'frame-rule');
   emit('Target.detachedFromTarget', { sessionId });
@@ -889,7 +915,10 @@ test('a child-frame route records its action and releases the interceptor when t
 
 test('concurrent service-worker reads share the exact-document probe and one console observer', async () => {
   const scriptUrl = origin + '/controlled.js';
-  const { api, emit } = fakeChrome();
+  const { api, emit } = fakeChrome((method) => {
+    if (method === 'Runtime.getProperties')
+      return { result: [{ name: 'password', enumerable: true, value: { type: 'string', value: 'worker-secret' } }] };
+  });
   const probes = [];
   api.scripting = {
     async executeScript({ target, func, args }) {
@@ -909,6 +938,13 @@ test('concurrent service-worker reads share the exact-document probe and one con
   await new Promise(setImmediate);
   emit('Runtime.consoleAPICalled', log('worker event'), sessionId);
   emit('Runtime.exceptionThrown', { timestamp: 1001, exceptionDetails: { text: 'worker error' } }, sessionId);
+  emit('Runtime.exceptionThrown', { timestamp: 1002 }, sessionId);
+  emit('Runtime.consoleAPICalled', { type: 'info', timestamp: 1003 }, sessionId);
+  emit(
+    'Runtime.consoleAPICalled',
+    { type: 'debug', timestamp: 1004, args: [{ type: 'object', objectId: 'child-value' }] },
+    sessionId,
+  );
   await new Promise(setImmediate);
   const result = await devtools.readLog(tabId, { kind: 'console', source: 'service_worker', cursor: true, after: 0 });
   assert.deepEqual(
@@ -916,8 +952,12 @@ test('concurrent service-worker reads share the exact-document probe and one con
     [
       ['worker event', 'service_worker'],
       ['worker error', 'service_worker'],
+      ['Uncaught', 'service_worker'],
+      ['', 'service_worker'],
+      ['{"password":"[redacted]"}', 'service_worker'],
     ],
   );
+  devtools.navigationCommitted({ tabId, frameId: 0, url: origin + '/next' });
   await devtools.stopLog(tabId);
 });
 
@@ -1008,6 +1048,95 @@ test('Chrome associates an early document redirect with the main document while 
   assert.equal(hop.page.title, next);
   assert.equal(final.page.id, hop.page.id);
   assert.equal(final.redirectFrom, hop.requestId);
+  await devtools.stopLog(tabId);
+});
+
+test('a redirect preserves an outstanding upload read and separately applies reordered header envelopes', async () => {
+  const upload = Promise.withResolvers();
+  const { api, emit } = fakeChrome((method) => {
+    if (method === 'Network.getRequestPostData') return upload.promise;
+  });
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  await devtools.readLog(tabId, { kind: 'network', origin, detail: true });
+  const requestId = 'redirect';
+  const defaultRequest = request(requestId).request;
+  const headers = { 'Content-Type': 'application/json' };
+  emit(
+    'Network.requestWillBeSent',
+    request(requestId, { wallTime: 2, request: { ...defaultRequest, headers, hasPostData: true } }),
+  );
+  emit('Network.requestWillBeSentExtraInfo', { requestId, headers: { 'X-Hop': 'first' } });
+  emit('Network.responseReceivedExtraInfo', { requestId, headers: { Location: '/next?token=hidden' } });
+  emit(
+    'Network.requestWillBeSent',
+    request(requestId, {
+      request: { ...defaultRequest, url: origin + '/next' },
+      redirectHasExtraInfo: true,
+      redirectResponse: { status: 303, headers: { Location: '/next?token=hidden' } },
+    }),
+  );
+  emit('Network.responseReceived', { requestId, hasExtraInfo: true, response: { status: 200 } });
+  emit('Network.responseReceivedExtraInfo', { requestId, headers: { 'X-Hop': 'second' } });
+  const reading = devtools.networkRecords(tabId, {});
+  upload.resolve({ postData: '{"password":"dummy","value":3}' });
+  const [first, second] = await reading;
+  assert.equal(first.timing.startedAt, '1970-01-01T00:00:02.000Z');
+  assert.deepEqual(first.requestBody.body, { password: '[redacted]', value: 3 });
+  assert.equal(first.requestHeaders[0].value, 'first');
+  assert.equal(second.responseHeaders[0].value, 'second');
+  await devtools.stopLog(tabId);
+});
+
+test('a route is recorded when interception arrives before the corresponding Network event', async () => {
+  const decision = Promise.withResolvers();
+  const { api, emit } = fakeChrome((method) => {
+    if (method === 'Fetch.failRequest') return decision.promise;
+  });
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  const stop = await devtools.openNetworkRoutes({ tabId, signal: new AbortController().signal, newId: () => 'block' });
+  devtools.networkRoutes(tabId).add({ url: origin + '/*', action: 'block' });
+  const intercept = (networkId) =>
+    emit('Fetch.requestPaused', {
+      requestId: 'paused-' + networkId,
+      networkId,
+      request: request(networkId).request,
+    });
+  intercept('during');
+  emit('Network.requestWillBeSent', request('during'));
+  decision.resolve();
+  intercept('after');
+  await new Promise(setImmediate);
+  emit('Network.requestWillBeSent', request('after'));
+  const entries = await devtools.networkRecords(tabId, {});
+  assert.deepEqual(
+    entries.map(({ route }) => route.routeId),
+    ['block', 'block'],
+  );
+  await stop();
+  await devtools.stopLog(tabId);
+});
+
+test('Chrome bounds applied-rule metadata when corresponding Network events never arrive', async () => {
+  const { api, emit } = fakeChrome();
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  const stop = await devtools.openNetworkRoutes({ tabId, signal: new AbortController().signal, newId: () => 'rule' });
+  devtools.networkRoutes(tabId).add({ url: origin + '/*', action: 'block' });
+  for (let index = 0; index <= maxEntries; index++) {
+    const networkId = String(index);
+    emit('Fetch.requestPaused', { requestId: 'paused-' + networkId, networkId, request: request(networkId).request });
+  }
+  await new Promise(setImmediate);
+  emit('Network.requestWillBeSent', request('0'));
+  emit('Network.requestWillBeSent', request(String(maxEntries)));
+  const entries = await devtools.networkRecords(tabId, {});
+  assert.deepEqual(
+    entries.map(({ route }) => route?.routeId),
+    [undefined, 'rule'],
+  );
+  await stop();
   await devtools.stopLog(tabId);
 });
 
@@ -1140,6 +1269,7 @@ test('Chrome accepts bodyless fixture responses and passes through failed and in
 test('a refused Chrome interception startup leaves its shared activity log available', async () => {
   const { api, methods } = fakeChrome((method) => {
     if (method === 'Fetch.enable') throw new Error('Chrome refused interception');
+    if (method === 'Page.getFrameTree') throw new Error('The renderer is changing');
   });
   const { devtools } = createChromePorts(api);
   await devtools.startLog(scope);

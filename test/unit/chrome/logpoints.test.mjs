@@ -87,6 +87,7 @@ test('logpoints remove exact resolved positions and recover when Chrome refuses 
   let recovered = 0;
   let closed = 0;
   let domainFails = false;
+  let recoveryFails = false;
   let includeLocations = true;
   const lease = {
     listen(handler) {
@@ -101,6 +102,7 @@ test('logpoints remove exact resolved positions and recover when Chrome refuses 
     }),
     recover: async () => {
       recovered++;
+      if (recoveryFails) throw new Error('Debugger recovery failed');
     },
     async send(method) {
       if (method === 'Debugger.resume') throw new Error('Resume failed');
@@ -125,8 +127,31 @@ test('logpoints remove exact resolved positions and recover when Chrome refuses 
   receive('Debugger.paused', {});
   await new Promise(setImmediate);
   assert.equal(recovered, 1);
+  recoveryFails = true;
+  receive('Debugger.paused', {});
+  await new Promise(setImmediate);
+  assert.equal(recovered, 2);
+  recoveryFails = false;
   domainFails = true;
   await assert.rejects(dispose(), /disable failed/);
-  assert.equal(recovered, 2);
+  assert.equal(recovered, 3);
   assert.equal(closed, 0, 'the pause listener remains until disable succeeds or the lease closes');
+});
+
+test('aborted logpoint setup releases the debugger domain and removes its pause listener', async () => {
+  const closed = [];
+  const lease = {
+    listen: () => () => closed.push('listener'),
+    acquireDomain: () => ({ ready: Promise.resolve(), release: async () => closed.push('domain') }),
+  };
+  const signal = AbortSignal.abort(new Error('Share ended'));
+  await assert.rejects(openLogpoints(lease, { signal }), /Share ended/);
+  assert.deepEqual(closed, ['domain', 'listener']);
+  lease.acquireDomain = () => ({
+    ready: Promise.reject(new Error('Enable failure')),
+    release: async () => {
+      throw new Error('The domain already ended');
+    },
+  });
+  await assert.rejects(openLogpoints(lease, { signal }), /Enable failure/);
 });

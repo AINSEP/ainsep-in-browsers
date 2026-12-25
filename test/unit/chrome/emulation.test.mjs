@@ -4,9 +4,10 @@ import { createChromeEmulation } from '../../../src/chrome/emulation.js';
 
 function setup() {
   const calls = [];
+  const detach = new Set();
   const api = {
     debugger: {
-      onDetach: { addListener() {}, removeListener() {} },
+      onDetach: { addListener: (fn) => detach.add(fn), removeListener: (fn) => detach.delete(fn) },
       onEvent: { addListener() {}, removeListener() {} },
       async attach() {},
       async detach() {
@@ -20,8 +21,18 @@ function setup() {
       },
     },
   };
-  return { calls, emulation: createChromeEmulation(api) };
+  return { calls, detach, emulation: createChromeEmulation(api) };
 }
+
+test('an externally detached debugger invalidates its emulation handle before grant disposal', async () => {
+  const { detach, emulation } = setup();
+  const handle = await emulation.open({ tabId: 7, signal: new AbortController().signal });
+  await handle.value.set({ timezone: 'Europe/Paris' });
+  for (const handler of detach) handler({ tabId: 7 }, 'canceled_by_user');
+  assert.equal(emulation.current(7), undefined);
+  await handle.dispose();
+  assert.equal(detach.size, 0);
+});
 
 test('device settings merge, rollback and reset through the shared Chrome debugger lease', async () => {
   const { calls, emulation } = setup();

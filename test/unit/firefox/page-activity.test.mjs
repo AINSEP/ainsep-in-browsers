@@ -484,7 +484,11 @@ test('Firefox observes the richest request records and scopes route controls and
   assert.equal(console.nextSequence, 1);
   assert.equal(console.highWaterMark, 2);
   assert.equal(events[1].entry.text, 'second');
+  const stopReplacement = await devtools.openNetworkRoutes({ tabId, signal: controller.signal, newId: () => 'next' });
+  const replacement = devtools.networkRoutes(tabId);
   stop();
+  assert.equal(devtools.networkRoutes(tabId), replacement);
+  stopReplacement();
   assert.equal(devtools.networkRoutes(tabId), undefined);
   await assert.rejects(
     devtools.openNetworkRoutes({

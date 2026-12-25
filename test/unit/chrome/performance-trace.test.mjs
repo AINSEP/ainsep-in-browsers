@@ -43,7 +43,7 @@ test('Chrome reads a trace in chunks and retains only attributable projected eve
   assert.equal(calls.filter(([command]) => command === 'IO.read').length, 2);
   assert.ok(calls.some(([command]) => command === 'IO.close'));
   const next = await openChromeTrace(api, scope);
-  await next.stop({ collect: false });
+  await next.stop();
 });
 
 function streamFixture({ completion, data, failStart, read }) {
@@ -61,6 +61,7 @@ function streamFixture({ completion, data, failStart, read }) {
       if (method === 'Tracing.end')
         for (const handler of handlers) {
           handler(target, 'Page.frameNavigated', { frame: { id: 'ignored', parentId: 'root' } });
+          handler(target, 'Page.frameNavigated', { frame: {} });
           handler(target, 'Page.frameNavigated', { frame: { id: 'next' } });
           handler(target, 'Tracing.tracingComplete', completion);
         }
@@ -115,5 +116,19 @@ test('a cancelled trace stop closes the stream even when Chrome does not answer 
   await reading.promise;
   cancel.abort(new Error('Grant ended'));
   await assert.rejects(stopped, /Grant ended/);
+  assert.ok(calls.includes('IO.close'));
+});
+
+test('trace cancellation during IO dispatch still closes the stream', async () => {
+  const cancel = new AbortController();
+  const { api, calls } = streamFixture({
+    completion: { stream: 'handle' },
+    read() {
+      cancel.abort(new Error('Grant ended during dispatch'));
+      return Promise.withResolvers().promise;
+    },
+  });
+  const trace = await openChromeTrace(api, { tabId: 7, signal: cancel.signal });
+  await assert.rejects(trace.stop({ collect: true, signal: cancel.signal }), /during dispatch/);
   assert.ok(calls.includes('IO.close'));
 });

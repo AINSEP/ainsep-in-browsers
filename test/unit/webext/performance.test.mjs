@@ -107,3 +107,27 @@ test('performance startup rolls back the document tracker when injection is refu
   observer.navigationCommitted({ tabId: 7, frameId: 0, documentId: 'later', url: origin + '/later' });
   assert.equal(attempts, 1);
 });
+
+test('a trace retains its earlier observations if a navigated document refuses injection', async () => {
+  const attempted = [];
+  const snapshot = { timeOrigin: 1, supported: [], entries: [], final: false };
+  const api = {
+    scripting: {
+      async executeScript({ target, args }) {
+        const [documentId] = target.documentIds;
+        attempted.push([documentId, args[0].action]);
+        if (documentId !== root.documentId) throw new Error('The document has already gone');
+        return [{ documentId, result: snapshot }];
+      },
+    },
+  };
+  const observer = createWebPerformance(api);
+  const finish = await observer.open(root, 'trace');
+  observer.navigationCommitted({ tabId: 7, frameId: 0, documentId: 'next', url: origin });
+  assert.deepEqual(await finish(), [snapshot]);
+  assert.deepEqual(attempted, [
+    ['root', 'start'],
+    ['next', 'start'],
+    ['next', 'stop'],
+  ]);
+});

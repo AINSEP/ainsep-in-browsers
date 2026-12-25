@@ -21,6 +21,7 @@ test('shortcut filters page through saved prompts and preserve prompt content fo
   assert.equal((await invoke('list', { offset: 0 })).shortcuts[0].id, 'check');
   assert.equal((await invoke('get', { shortcutId: 'prompt-25' })).prompt, 'Content for 25');
   assert.equal((await invoke('run', { shortcutId: 'prompt-25' })).prompt, 'Content for 25');
+  await assert.rejects(invoke('edit', { shortcutId: 'check', name: 'x'.repeat(81) }), /check name/);
 });
 
 test('agent recording receipts report unsupported navigation and identify an interrupted recording to its owner', async () => {
@@ -43,6 +44,9 @@ test('agent recording receipts report unsupported navigation and identify an int
   await assert.rejects(invoke('record_save', { recordingId: next.recordingId, name: 'Fixture workflow' }), /ended/);
   const peer = await workflows.shortcut({ input: { action: 'record_status' }, owner: 'different-owner' });
   assert.deepEqual(peer, { state: 'idle' });
+  await move(first);
+  const opened = await invoke('record_start', { tabId: 7 });
+  assert.equal((await invoke('record_discard', { recordingId: opened.recordingId })).state, 'discarded');
 });
 
 function fixture(data = {}, { setTimeout, withNotifications = true } = {}) {
@@ -163,6 +167,8 @@ test('workflows bind recording to the current top document and persist only boun
     ['record-start', 'document-7'], ['record-start', 'second'], ['record-stop', 'second'],
   ]);
   assert.equal((await workflows.state()).recording, undefined);
+  workflows.receive(step, { ...sender, frameId: 1 });
+  workflows.receive(step, { ...sender, tab: { ...sender.tab, id: 8 } });
   workflows.receive(step, sender);
   await workflows.pageLoaded(navigation);
   assert.equal(probes.at(-1).kind, 'record-stop', 'remove a stale recorder on the next eligible page message');
@@ -865,6 +871,9 @@ test('an agent records one shared draft, deduplicates trusted actions and cannot
   const saved = await call('record_save', { recordingId: start.recordingId, name: 'Type a note' });
   assert.equal(saved.state, 'saved');
   assert.deepEqual(saved.valueSteps, [0]);
+  assert.equal(saved.unsupported.count, 1);
+  const recipe = await call('get', { shortcutId: saved.id });
+  assert.equal(recipe.steps[0].label, 'Note');
   assert.ok(!JSON.stringify(stored).includes('discard this value'));
   const next = await call('record_start', { tabId: 7 });
   await assert.rejects(call('record_save', { recordingId: start.recordingId, name: 'Stale' }), /ended/);
@@ -872,4 +881,23 @@ test('an agent records one shared draft, deduplicates trusted actions and cannot
   await workflows.pageLoaded({ tabId: 7, frameId: 0, documentId: 'other-document', url: tabs.get(7).url });
   assert.equal((await call('record_status', { recordingId: next.recordingId })).state, 'interrupted');
   assert.equal(probes.at(-1).kind, 'record-stop');
+});
+
+test('a check deleted during an agent run still returns the identity of that run', async () => {
+  const { workflows, browser } = fixture();
+  const call = (action, input) => workflows.shortcut({ input: { action, ...input }, owner: panel });
+  const check = await call('create_check', { tabId: 7, name: 'Ready', phrase: 'Complete' });
+  const pending = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  browser.runInPage = () => {
+    started.resolve();
+    return pending.promise;
+  };
+  const run = call('run', { shortcutId: check.id });
+  await started.promise;
+  await call('delete', { shortcutId: check.id });
+  pending.resolve({ matched: true });
+  const result = await run;
+  assert.equal(result.id, check.id);
+  assert.equal((await call('list', {})).shortcuts.length, 0);
 });

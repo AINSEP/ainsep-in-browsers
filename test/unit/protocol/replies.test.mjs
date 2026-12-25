@@ -85,4 +85,6 @@ test('storage inventories continue across transport trimming and end after a fin
   assert.equal(final.nextOffset, undefined);
   assert.equal(final.omittedEntries, 1);
   assert.deepEqual(fitToolReply({ result: { action: 'search_bookmarks', summary: huge } }), { error: replySizeError });
+  const largeSummary = { action: 'search_bookmarks', entries: [small], offset: 7, metadata: huge };
+  assert.deepEqual(fitToolReply({ result: largeSummary }), { error: replySizeError });
 });

@@ -186,7 +186,7 @@ test('IndexedDB reports inventory, page cursors and typed values without opening
 });
 
 test('IndexedDB writes only report success after commit and handle aborted transactions', async (t) => {
-  const { records, abortWrite } = databaseFixture(t);
+  const { records, abortWrite, database, closed } = databaseFixture(t);
   const operation = { origin, database: 'fixture', store: 'records' };
   assert.deepEqual(await indexedDbWrite({ ...operation, action: 'set', json: '{"id":3,"value":false}' }), {
     committed: true,
@@ -195,6 +195,9 @@ test('IndexedDB writes only report success after commit and handle aborted trans
     keyPath: 'id',
   });
   assert.equal(records.get(3).value, false);
+  const beforeClose = closed();
+  database.onversionchange();
+  assert.equal(closed(), beforeClose + 1);
   await indexedDbWrite({ ...operation, action: 'delete', idbKey: '1' });
   assert.equal(records.has(1), false);
   await indexedDbWrite({ ...operation, action: 'clear' });
@@ -210,6 +213,7 @@ test('IndexedDB writes only report success after commit and handle aborted trans
 test('IndexedDB describes structured clone values and closes cursors after failures', async (t) => {
   const fixture = databaseFixture(t);
   const sample = { date: new Date(0), regex: /fixture/u, nested: [2n, undefined], typed: new Uint8Array([1, 2]) };
+  sample.blob = new Blob(['abc']);
   sample.circle = sample;
   sample.map = new Map([['id', new Set([4])]]);
   fixture.records.set(3, sample);
@@ -221,6 +225,7 @@ test('IndexedDB describes structured clone values and closes cursors after failu
   ]);
   assert.equal(entries[0].value.circle.type, 'CircularReference');
   assert.equal(entries[0].value.typed.bytes, 2);
+  assert.deepEqual(entries[0].value.blob, { type: 'Blob', bytes: 3 });
   assert.equal(entries[0].value.regex.type, 'RegExp');
   assert.equal(entries[0].value.map.entries[0][1].type, 'Set');
   fixture.database.onversionchange();

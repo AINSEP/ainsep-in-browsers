@@ -60,7 +60,7 @@ async function fixture(t, browser = 'chrome', { profile, timing = {} } = {}) {
   const result = (id) => find(() => replies.get(id));
   const request = (id, method, params) => { begin(id, method, params); return result(id); };
   const tool = (id, name, args) => begin(id, 'tools/call', { name, arguments: args });
-  return { start, request, tool, result, send, messages, replies, received, socket };
+  return { start, request, tool, result, send, messages, replies, received, socket, mcp, mcpOut };
 }
 
 test('MCP reports JSON-RPC errors, advertises its platform tools, and rejects invalid calls before they reach the browser', async (t) => {
@@ -607,11 +607,19 @@ test('MCP delivers validated console events only for its native owner and honors
 });
 
 test('MCP discards a malformed unsolicited event on its socket without dropping the pending tool reply', async (t) => {
-  const { request, received, socket } = await fixture(t);
+  const { request, received, socket, mcp, mcpOut } = await fixture(t);
+  readMessages(mcpOut, { onError: assert.fail, onMessage(message) {
+    if (message.id === 2) mcp.close();
+  } });
   const server = net.createServer((channel) => readMessages(channel, { onError: assert.fail, onMessage(message) {
     if (message.type !== 'call') return;
-    channel.write(encodeMessage({ type: 'developer-event', tabId: 7, subscriptionId: 'invalid', sequence: 1 }));
-    channel.write(encodeMessage({ type: 'result', id: message.id, result: { tabs: [] } }));
+    const malformed = { type: 'developer-event', tabId: 7, subscriptionId: 'invalid', sequence: 1 };
+    const late = {
+      ...malformed, sequence: 2, subscriptionId: '12345678-1234-4234-9234-123456789012',
+      generation: '00000000-0000-4000-8000-000000000000', entry: { source: 'page', level: 'error', text: 'late' },
+    };
+    const reply = { type: 'result', id: message.id, result: { tabs: [] } };
+    channel.write(Buffer.concat([malformed, reply, late].map((event) => encodeMessage(event))));
   } }));
   await new Promise((ready) => server.listen(socket, ready));
   t.after(() => new Promise((done) => server.close(done)));

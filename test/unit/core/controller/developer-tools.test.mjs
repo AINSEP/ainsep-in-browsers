@@ -69,6 +69,12 @@ function developerPorts() {
       networkRecords: async (_tab, { requestId, urlPattern }) => {
         if (requestId && requestId !== id) return [];
         if (urlPattern === 'empty') return [];
+        if (urlPattern === 'mixed')
+          return [
+            request,
+            { ...request, complete: false, omissions: { responseBody: 'pending' } },
+            { ...request, omissions: {} },
+          ];
         return [request];
       },
       networkRoutes: () => rules,
@@ -102,6 +108,8 @@ test('network get and HAR use the retained grant and the generated-file receipt'
   assert.equal(downloaded.file.downloadId, 4);
   assert.equal(ports.saved[0].mimeType, 'application/json');
   assert.equal((await call('browser_network', { action: 'har', urlPattern: 'empty' })).entries, 0);
+  const mixed = await call('browser_network', { action: 'har', urlPattern: 'mixed' });
+  assert.deepEqual(mixed.omissions, { unavailableBodies: 2, pendingRequests: 1 });
   await assert.rejects(
     call('browser_network', { action: 'get', requestId: '0'.repeat(36) }),
     ({ failure }) => failure.code === 'REQUEST_NOT_FOUND',

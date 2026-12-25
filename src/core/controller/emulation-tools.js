@@ -4,9 +4,7 @@ import { clearPicture } from './sessions.js';
 
 const geometry = new Set(['viewport', 'touch', 'media']);
 
-function invalidateGeometry(context, tabId) {
-  const state = context.tabs.get(tabId);
-  if (!state) return;
+function invalidateGeometry(context, state) {
   clearPicture(context, state);
   state.refs = new Map();
   state.treeRead = undefined;
@@ -16,7 +14,7 @@ function receipt(tabId, handle) {
   return { tabId, ...(handle?.status() ?? { active: false, applied: [], reloadRecommended: false }) };
 }
 
-async function applySections(context, handle, { scope, signal, changes }) {
+async function applySections(context, handle, { scope, state, signal, changes }) {
   const { tabId } = scope;
   const invalidate = Object.keys(changes).some((section) => geometry.has(section));
   try {
@@ -25,7 +23,7 @@ async function applySections(context, handle, { scope, signal, changes }) {
     if (!result.active) await scope.features.disposer('emulation')?.();
     return { tabId, ...result };
   } finally {
-    if (invalidate && !scope.signal.aborted) invalidateGeometry(context, tabId);
+    if (invalidate && !scope.signal.aborted) invalidateGeometry(context, state);
   }
 }
 
@@ -45,10 +43,10 @@ export async function emulate(context, owner, { input, signal }) {
       reuse: () => Boolean(emulation.current(tabId)),
       create: (active) => emulation.open({ tabId, signal: active }),
     }));
-  await scope.check();
+  const { state } = await scope.check();
   const changes =
     action === 'set'
       ? settings
       : Object.fromEntries((reset ?? handle.status().applied).map((section) => [section, undefined]));
-  return applySections(context, handle, { scope, signal, changes });
+  return applySections(context, handle, { scope, state, signal, changes });
 }
