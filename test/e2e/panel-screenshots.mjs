@@ -342,11 +342,7 @@ function addWorkflows({ $, modules, state, name, button }) {
     'workflow-recipe': '.edit-workflow',
     'workflow-replay': '.run-workflow',
   }[name];
-  if (editor) {
-    document.querySelector(editor).click();
-    const form = { 'workflow-check': 'check-form', 'workflow-recipe': 'shortcut-editor' }[name];
-    if (form) $(form).scrollIntoView({ block: 'end' });
-  }
+  if (editor) document.querySelector(editor).click();
   if (name === 'workflow-recording') $('workflow-name').value = 'Find screenings';
 }
 
@@ -401,8 +397,16 @@ function showMessages($, name) {
 function selectScene({ $, name, show, modules }) {
   const view = { history: 'activity', 'chat-disabled': 'chat', 'api-keys': 'credentials' };
   if (name.startsWith('settings') || name.startsWith('visual') || name === 'appearance') show('settings', false);
-  else if (name.startsWith('workflow')) show('workflows', false);
-  else if (view[name]) show(view[name], false);
+  else if (name.startsWith('workflow')) {
+    show('workflows', false);
+    const editor = {
+      'workflow-check': 'check-form',
+      'workflow-edit': 'shortcut-editor',
+      'workflow-recipe': 'shortcut-editor',
+      'workflow-replay': 'replay-form',
+    }[name];
+    if (editor) $(editor).scrollIntoView({ block: 'nearest' });
+  } else if (view[name]) show(view[name], false);
 
   if (name.startsWith('visual')) setVisual($, name, modules.copy);
   if (name === 'appearance') $('appearance-heading').closest('section').scrollIntoView({ block: 'center' });
