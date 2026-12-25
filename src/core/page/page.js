@@ -7,6 +7,8 @@ export function operateOnDocument(operation) {
   }
 
   const textPattern = /\b(?:\d[ -]?){13,19}\b|\b(?:sk-[a-z0-9_-]{12,}|Bearer\s+[a-z0-9_.-]{12,})\b/gi;
+  // The same values read across element edges, where boxes can join with no space and so leave no word boundary.
+  const splitPattern = /(?:\d[ -]?){13,}|(?:sk-[a-z0-9_-]{12,}|Bearer ?[a-z0-9_.-]{12,})/gi;
   // Require a token boundary for card autocomplete names so ordinary acc-* identifiers stay public.
   const fieldPattern = /(?:password|passcode|one.time.code|verification.code|security.code|card.number|(?:^|[^a-z0-9])cc-\w|cvv|cvc|credit.card|api.key|access.token|private.key|seed.phrase|routing.number|secret|(?:^|[\s_-])(?:otp|ssn)(?:$|[\s_-]))/i;
   // PIN also names ordinary actions such as pinning a tab. Treat it as a credential on value controls.
@@ -109,8 +111,10 @@ export function operateOnDocument(operation) {
       if (!pageNode(node)) continue;
       const shadow = elementShadow(node);
       const closed = shadow?.mode === 'closed';
-      yield { node, privateScope: level.privateScope, closed };
-      if (closed && !includeClosed) continue;
+      const item = { node, privateScope: level.privateScope, closed, skipChildren: closed && !includeClosed };
+      yield item;
+      // A consumer can also set skipChildren to leave a subtree out after it has seen the element.
+      if (item.skipChildren) continue;
       const children = composedChildren(node, shadow);
       if (children?.length) stack.push({ nodes: children.values(), privateScope: level.privateScope || closed });
     }
@@ -2353,6 +2357,13 @@ export function operateOnDocument(operation) {
   }
 
   const maskSelector = 'input, textarea, select, [contenteditable], iframe, frame, fencedframe, object, embed, portal, canvas, video';
+  // Each node costs a few microseconds to check, so this many keeps the scan within about a second.
+  const maskNodeBudget = 200_000;
+  // More separate boxes than this cannot be painted and checked reliably.
+  const maskRectBudget = 128;
+  // A full-page capture keeps and compares every box, so this bounds what it holds between its two scans.
+  const maskLayoutBoxBudget = 50_000;
+  const maskTooLarge = 'This page is too large to prepare a masked preview.';
 
   /** @returns {PageResult<MaskMeasurement>} */
   function measureMasks(viewport, fullPage, { starting, documentSize }) {
@@ -2361,7 +2372,8 @@ export function operateOnDocument(operation) {
     if (selection?.error) return /** @type {{error: string}} */ (selection);
     const rects = [];
     const picture = operation.pictureId ? preparePicture() : undefined;
-    const state = { picture, geometry: [], watchedMasks: [], roots: [], layoutBoxes: 0, textNodes: 0 };
+    const run = { line: null, parts: [], length: 0, spaced: false };
+    const state = { picture, geometry: [], watchedMasks: [], roots: [], layoutBoxes: 0, run };
     const addRect = maskRectCollector(rects, bounds);
     const collectMasks = (read, boxes = read()) => {
       if (starting) state.watchedMasks.push({ read, coordinates: JSON.stringify(boxCoordinates(boxes)) });
@@ -2447,15 +2459,17 @@ export function operateOnDocument(operation) {
 
   function scanMasks(state, context) {
     const { fullPage, rects } = context;
-    const maskContext = { ...context, textRange: document.createRange() };
+    const maskContext = { ...context, textRange: document.createRange(), lines: new Map() };
     let visited = 0;
     for (const item of walkTree(fullPage ? document.documentElement : documentRoot, true)) {
       // Fail closed if a large document cannot be masked without stalling the page.
-      if (++visited > 20_000) return 'This page is too large to prepare a masked preview.';
+      if (++visited > maskNodeBudget) return maskTooLarge;
       const error = scanMaskNode(item, state, maskContext);
       if (error) return error;
-      if (rects.length > 128) return 'Too many visible regions to mask reliably.';
+      if (rects.length > maskRectBudget) break;
     }
+    maskSplitValues(state.run, maskContext);
+    if (rects.length > maskRectBudget) return 'Too many visible regions to mask reliably.';
   }
 
   function scanMaskNode(item, state, context) {
@@ -2463,8 +2477,10 @@ export function operateOnDocument(operation) {
     if (node.nodeType === 1) {
       const error = scanMaskElement(item, state, context);
       if (error) return error;
+      // Nothing under display:none has a box, so none of it can reach the picture or use up the budget.
+      if (getComputedStyle(node).display === 'none') item.skipChildren = true;
     }
-    if (node.nodeType === 3) return scanMaskText(item, state, context);
+    if (node.nodeType === 3) scanMaskText(item, state, context);
   }
 
   function scanMaskElement(item, state, { collectMasks, maskSelector, starting, fullPage }) {
@@ -2475,7 +2491,7 @@ export function operateOnDocument(operation) {
       if (unstableLayout(node)) return 'Full-page capture requires a stable document without fixed, sticky or deferred content.';
       boxes = node.getClientRects();
       state.layoutBoxes += boxes.length;
-      if (state.layoutBoxes > 50_000) return 'This page is too large to prepare a masked preview.';
+      if (state.layoutBoxes > maskLayoutBoxBudget) return maskTooLarge;
       state.geometry.push(boxCoordinates(boxes));
     }
     if (shouldMaskElement(item, maskSelector)) {
@@ -2507,15 +2523,74 @@ export function operateOnDocument(operation) {
     return false;
   }
 
-  function scanMaskText({ node, privateScope }, state, { textRange, collectMasks }) {
-    if (++state.textNodes > 3000) return 'This page is too large to prepare a masked preview.';
-    if (privateScope || node.nodeValue.search(textPattern) >= 0) {
-      collectMasks(() => {
-        textRange.selectNodeContents(node);
-        return textRange.getClientRects();
-      });
+  function scanMaskText({ node, privateScope }, state, context) {
+    // Pages render a run of white space, including a line break in the source, as one space.
+    const text = node.nodeValue.replace(/\s+/g, ' ');
+    if (privateScope || text.search(textPattern) >= 0) maskText(node, context);
+    joinMaskText({ node, text }, state, context);
+  }
+
+  function maskText(node, { textRange, collectMasks }) {
+    collectMasks(() => {
+      textRange.selectNodeContents(node);
+      return textRange.getClientRects();
+    });
+  }
+
+  // Inline-level boxes and the items of a flex row continue a visual line, so one value can be split across them.
+  function continuesLine(el) {
+    const parent = composedParent(el);
+    if (!parent) return false;
+    if (/^(?:inline|contents|ruby)/.test(getComputedStyle(el).display)) return true; // Boxes that do not break a line.
+    const { display, flexDirection = 'row' } = getComputedStyle(parent);
+    return display.endsWith('flex') && flexDirection.startsWith('row');
+  }
+
+  // The nearest box that starts its own line. The map saves repeated style reads on deeply nested text.
+  function textLine(node, lines) {
+    const path = [];
+    let el = composedParent(node);
+    while (!lines.has(el) && continuesLine(el)) {
+      path.push(el);
+      el = composedParent(el);
+    }
+    const line = lines.get(el) ?? el;
+    for (const inner of path) lines.set(inner, line);
+    return line;
+  }
+
+  function joinMaskText({ node, text }, state, context) {
+    const line = textLine(node, context.lines);
+    if (state.run.line !== line) {
+      maskSplitValues(state.run, context);
+      state.run = { line, parts: [], length: 0, spaced: false };
+    }
+    const { run } = state;
+    const part = run.spaced ? text.replace(/^ /, '') : text; // Spaces on both sides of an element edge render as one.
+    if (!part) return;
+    run.parts.push({ node, text: part, start: run.length, end: run.length + part.length });
+    run.length += part.length;
+    run.spaced = part.endsWith(' ');
+  }
+
+  // Masks every node that holds part of a value which no single node holds whole.
+  function maskSplitValues({ parts }, context) {
+    if (parts.length < 2) return;
+    const joined = parts.map(({ text }) => text).join('');
+    let first = 0;
+    for (const match of joined.matchAll(splitPattern)) {
+      while (parts[first].end <= match.index) first++;
+      const end = match.index + match[0].length;
+      if (parts[first].end >= end || insideWord(joined, match, parts[first])) continue;
+      for (let i = first; i < parts.length && parts[i].start < end; i++) maskText(parts[i].node, context);
     }
   }
+
+  // A token prefix that continues a word within one node, as in "task-", is not the start of a token.
+  function insideWord(joined, { 0: value, index }, part) {
+    return /^\D/.test(value) && index > part.start && /\w/.test(joined[index - 1]); // Digit runs have no prefix.
+  }
+
 
   function watchFullPage(id, viewport, { geometry, roots, watchedMasks, x, y }) {
     const listeners = new AbortController();
