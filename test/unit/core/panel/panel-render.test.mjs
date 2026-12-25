@@ -218,3 +218,15 @@ test('both panel inputs enforce the protocol profile alias boundaries', async (t
     assert.equal(pattern.test('2work'), false, browser);
   }
 });
+
+test('task history stays expanded when its live result changes', async (t) => {
+  const { $, controls } = await fixture(t);
+  const task = { id: 'task', outcome: 'running', prompt: 'Find notes', tabs: [7], steps: [] };
+  const view = { nativeStatus: 'Connected', nativeEnabled: true, activity: [] };
+  renderStatus({ ...view, tasks: [task] }, controls);
+  $('task-history').querySelector('details').open = true;
+  renderStatus({ ...view, tasks: [{ ...task, outcome: 'completed', result: 'Notes found.' }] }, controls);
+  const details = $('task-history').querySelector('details');
+  assert.equal(details.open, true);
+  assert.equal(details.querySelector('.history-result').textContent, 'Notes found.');
+});

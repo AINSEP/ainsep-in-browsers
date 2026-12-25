@@ -5,10 +5,10 @@ function readArguments(item, { name, prompt, url, steps }) {
   return { ...editing, name };
 }
 
-export function bindShortcutEditor({ $, readForm, send, notice }) {
+export function bindShortcutEditor({ $, readForm, send, notice, inline }) {
   const form = $('shortcut-editor');
   let editor;
-  function edit(next) {
+  function edit(next, trigger) {
     editor = { item: next };
     $('shortcut-name').value = next?.name ?? '';
     $('shortcut-prompt').value = next?.prompt ?? '';
@@ -21,13 +21,14 @@ export function bindShortcutEditor({ $, readForm, send, notice }) {
       // Indentation keeps the recorded steps readable in the editor.
       $('shortcut-steps').value = JSON.stringify(next.steps, null, 2);
     }
-    form.hidden = false;
+    inline.open(next?.id, trigger);
     $('shortcut-name').focus();
   }
 
-  $('new-shortcut').onclick = () => edit();
+  $('new-shortcut').onclick = () => edit(undefined, $('new-shortcut'));
   $('cancel-shortcut').onclick = () => {
-    form.hidden = true;
+    editor = undefined;
+    inline.close();
   };
   form.onsubmit = async (event) => {
     event.preventDefault();
@@ -39,7 +40,7 @@ export function bindShortcutEditor({ $, readForm, send, notice }) {
       const args = readArguments(current.item, readForm(form));
       await send('call', { name: 'browser_shortcuts', args });
       // A cancelled save can settle after another editor has opened.
-      if (current === editor) form.hidden = true;
+      if (current === editor) inline.close();
       notice();
     } catch (error) {
       notice(error instanceof SyntaxError ? 'invalidWorkflowSteps' : error);
@@ -48,4 +49,42 @@ export function bindShortcutEditor({ $, readForm, send, notice }) {
     }
   };
   return edit;
+}
+
+// Keep the same form while a poll replaces the surrounding workflow cards.
+export function bindInlineEditor(form, fallback) {
+  const home = form.parentElement;
+  let current;
+  function mount(trigger) {
+    current.trigger = trigger;
+    trigger.setAttribute('aria-expanded', 'true');
+    const card = trigger.closest('.workflow');
+    if (card) card.append(form);
+    else trigger.after(form);
+  }
+  function close(restore = true) {
+    if (!current) return;
+    const { trigger } = current;
+    current = undefined;
+    trigger.setAttribute('aria-expanded', 'false');
+    if (restore && trigger.isConnected && !trigger.disabled) trigger.focus();
+    else fallback.focus();
+    form.hidden = true;
+    home.append(form);
+  }
+  return {
+    open(id, trigger) {
+      current?.trigger.setAttribute('aria-expanded', 'false');
+      current = { id, trigger };
+      mount(trigger);
+      form.hidden = false;
+    },
+    refresh(findTrigger) {
+      if (!current?.id) return;
+      const trigger = findTrigger(current.id);
+      if (trigger && !trigger.disabled) mount(trigger);
+      else close(false);
+    },
+    close,
+  };
 }

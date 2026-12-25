@@ -22,8 +22,7 @@ export const loginHandoff = {
       async ({ status }) => {
         assert.equal(status, 'waiting_for_user');
         await waitFor(
-          () =>
-            panel.evaluate(`document.querySelector('#handoffs h2')?.textContent === 'Sign in, then click Continue'`),
+          () => panel.evaluate(`document.querySelector('#handoffs h2')?.textContent === 'Sign in to continue'`),
           'the sign-in card',
         );
       },
@@ -69,10 +68,7 @@ async function turnOffAlerts(panel) {
 async function resumeFromContinue({ mcp, panel, waitFor }, tabId) {
   await mcp.call('browser_handoff', { tabId, action: 'request', reason: 'verification' });
   await waitFor(
-    () =>
-      panel.evaluate(
-        `document.querySelector('#handoffs h2')?.textContent === 'Complete the verification, then click Continue'`,
-      ),
+    () => panel.evaluate(`document.querySelector('#handoffs h2')?.textContent === 'Verify to continue'`),
     'the verification card',
   );
   const verification = mcp.call('browser_handoff', { tabId, action: 'wait' });

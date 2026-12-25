@@ -1,6 +1,6 @@
 import { formatList, formatTime, panelLanguage, setPanelRaw, setPanelText, t } from './panel-copy.js';
 import { localizedStatus } from './panel-status-copy.js';
-import { setIcon } from './panel-icons.js';
+import { prependIcon, setIcon } from './panel-icons.js';
 import { matchesSnapshot } from './panel-tab-tools.js';
 
 // Keep the current controls and their focus when polling returns the same data.
@@ -44,12 +44,14 @@ export function readElements($) {
   };
 }
 
-function renderActiveHeading(elements, active, paused) {
+function renderActiveHeading(elements, active, { paused, own }) {
   if (active?.title !== undefined) setPanelRaw(elements.title, active.title);
   else setPanelText(elements.title, 'openPageToShare');
   elements.origin.textContent = active?.origin ?? '';
-  if (active?.ownerLabel) setPanelRaw(elements.badge, active.ownerLabel);
+  if (own) setPanelText(elements.badge, 'sharedWithSidebar');
+  else if (active?.ownerLabel) setPanelRaw(elements.badge, active.ownerLabel);
   else setPanelText(elements.badge, paused ? 'stopped' : 'unshared');
+  elements.badge.dataset.shared = String(Boolean(active?.owner));
 }
 
 function renderShareControls(elements, active, own) {
@@ -113,40 +115,59 @@ function renderApprovals(approvals, { button, document, elements, review, screen
     );
 }
 
-function renderHandoffs({ active, handoffs = [], alerts }, { $, button, document, notice, send, enableAlerts }) {
+function handoffHeading(document, { label, reason }) {
+  const header = document.createElement('header');
+  prependIcon(header, 'lock');
+  const copy = document.createElement('div');
+  if (label) {
+    const status = document.createElement('p');
+    status.className = 'secondary';
+    setPanelText(status, 'alertHandoffTitle', { agent: label });
+    copy.append(status);
+  }
+  const heading = document.createElement('h2');
+  const titles = { login: 'handoffLogin', verification: 'handoffVerification' };
+  setPanelText(heading, titles[reason] ?? 'handoffOther');
+  copy.append(heading);
+  header.append(copy);
+  return header;
+}
+
+function handoffCard({ id, tabId, origin, label, reason, instructions }, alerts, controls) {
+  const { button, document, notice, send, enableAlerts } = controls;
+  const request = document.createElement('article');
+  request.className = 'review handoff';
+  const site = document.createElement('p');
+  site.className = 'secondary request-site';
+  if (origin) {
+    site.textContent = origin;
+    prependIcon(site, 'tab');
+  }
+  site.hidden = !origin;
+  const details = document.createElement('p');
+  const reasonKeys = { login: 'handoffReasonLogin', verification: 'handoffReasonVerification' };
+  details.textContent = instructions || (reasonKeys[reason] ? t(reasonKeys[reason]) : (reason ?? ''));
+  const actions = document.createElement('div');
+  actions.className = 'actions';
+  actions.append(
+    button(t('handoffContinue'), () => send('resume-handoff', { handoffId: id, tabId }).catch(notice), {
+      className: 'primary',
+      icon: 'arrow',
+    }),
+  );
+  if (alerts === false) actions.append(button(t('enableAlerts'), enableAlerts, { icon: 'bellring' }));
+  request.append(handoffHeading(document, { label, reason }), site, details, actions);
+  return request;
+}
+
+function renderHandoffs({ active, handoffs = [], alerts }, controls) {
+  const { $ } = controls;
   const activeHandoffs = handoffs.filter(({ tabId }) => tabId === active?.id);
-  $('handoffs').hidden = !activeHandoffs.length;
-  const nextHandoffs = [alerts, ...activeHandoffs.map(({ id }) => id)];
-  if (changed($('handoffs'), nextHandoffs))
-    $('handoffs').replaceChildren(
-      ...activeHandoffs.map(({ id, tabId, origin, label, reason, instructions }) => {
-        const request = document.createElement('article');
-        request.className = 'review';
-        const title = document.createElement('h2');
-        const steps = {
-          login: 'handoffLogin',
-          verification: 'handoffVerification',
-        };
-        title.textContent = t(steps[reason] ?? 'handoffOther');
-        const site = document.createElement('p');
-        site.className = 'secondary';
-        site.textContent = `${label} · ${origin}`;
-        const details = document.createElement('p');
-        const reasonKeys = { login: 'handoffReasonLogin', verification: 'handoffReasonVerification' };
-        details.textContent = instructions || (reasonKeys[reason] ? t(reasonKeys[reason]) : (reason ?? ''));
-        const actions = document.createElement('div');
-        actions.className = 'actions';
-        actions.append(
-          button(t('handoffContinue'), () => send('resume-handoff', { handoffId: id, tabId }).catch(notice), {
-            className: 'primary',
-            icon: 'arrow',
-          }),
-        );
-        if (alerts === false) actions.append(button(t('enableAlerts'), enableAlerts, { icon: 'bellring' }));
-        request.append(title, site, details, actions);
-        return request;
-      }),
-    );
+  const list = $('handoffs');
+  list.hidden = !activeHandoffs.length;
+  if (changed(list, [alerts, activeHandoffs])) {
+    list.replaceChildren(...activeHandoffs.map((handoff) => handoffCard(handoff, alerts, controls)));
+  }
 }
 
 function activityItem(document, { at, message, copy }) {
@@ -161,12 +182,24 @@ function activityItem(document, { at, message, copy }) {
   return item;
 }
 
-function historyItem(document, { prompt, tabs, steps, outcome, result }) {
+function historyItem(document, { id, prompt, tabs, steps, outcome, result }, open) {
   const item = document.createElement('li');
   const details = document.createElement('details');
+  details.dataset.taskId = id;
+  details.open = open;
   const summary = document.createElement('summary');
-  summary.textContent = t('activityEntry', { name: prompt, status: localizedStatus(outcome) });
+  const heading = document.createElement('div');
+  const badge = document.createElement('span');
+  badge.className = 'pill history-outcome';
+  badge.dataset.outcome = outcome;
+  badge.textContent = localizedStatus(outcome);
+  if (outcome === 'completed') prependIcon(badge, 'check');
+  const name = document.createElement('h3');
+  name.textContent = prompt;
+  heading.append(badge, name);
+  summary.append(heading);
   const scope = document.createElement('p');
+  scope.className = 'secondary';
   scope.textContent = tabs.length
     ? t('historyTabs', { count: tabs.length, tabs: formatList(tabs.map(String)) })
     : t('historyNoTabs');
@@ -179,6 +212,7 @@ function historyItem(document, { prompt, tabs, steps, outcome, result }) {
   details.append(summary, scope, list);
   if (result) {
     const reply = document.createElement('p');
+    reply.className = 'history-result';
     reply.textContent = result;
     details.append(reply);
   }
@@ -208,10 +242,16 @@ function renderProfile($, document, { saved, nativeStatus }) {
   $('save-companion-profile').disabled = profile.disabled;
 }
 
+function renderHistory(list, tasks, document) {
+  if (!changed(list, tasks)) return;
+  const expanded = [...list.querySelectorAll('details')].filter((entry) => entry.open);
+  const opened = new Set(expanded.map(({ dataset }) => dataset.taskId));
+  list.replaceChildren(...tasks.map((entry) => historyItem(document, entry, opened.has(entry.id))));
+}
+
 export function renderStatus(next, { $, document, elements }) {
   const { activity, nativeStatus, nativeEnabled, tasks = [] } = next;
-  if (changed($('task-history'), tasks))
-    $('task-history').replaceChildren(...tasks.map((entry) => historyItem(document, entry)));
+  renderHistory($('task-history'), tasks, document);
   if (changed(elements.activity, activity))
     elements.activity.replaceChildren(...activity.map((entry) => activityItem(document, entry)));
   // Rewriting an unchanged live region makes some screen readers announce it again.
@@ -225,15 +265,21 @@ export function renderStatus(next, { $, document, elements }) {
   elements.connect.disabled = false;
   const previous = elements.light.dataset.state;
   renderCompanionIcon($('companion-status'), elements.light, nativeStatus);
-  if (previous !== elements.light.dataset.state) $('companion-setup').open = nativeStatus !== 'Connected';
+  const connected = nativeStatus === 'Connected';
+  $('agent-settings').dataset.connected = String(connected);
+  if (previous !== elements.light.dataset.state) $('companion-setup').open = !connected;
+  const profile = $('companion-profile-label');
+  profile.hidden = !connected;
+  if (next.companionProfile) setPanelRaw(profile, next.companionProfile);
+  else setPanelText(profile, 'default');
   renderProfile($, document, { saved: next.companionProfile, nativeStatus });
 }
 
 export function renderTab(next, controls) {
   const { active, panel, paused, requests, approvals, handoffs = [] } = next;
   const { $, elements, screenshot, snapshotTab } = controls;
-  const own = active?.owner === panel;
-  renderActiveHeading(elements, active, paused);
+  const own = Boolean(active?.owner && active.owner === panel);
+  renderActiveHeading(elements, active, { paused, own });
   renderShareControls(elements, active, own);
   screenshot?.render(own);
   renderAttachments($, active);
