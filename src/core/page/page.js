@@ -2515,7 +2515,7 @@ export function operateOnDocument(operation) {
       if (error) return error;
       skipUnrendered(item, context);
     }
-    if (node.nodeType === 3) scanMaskText(item, state, context);
+    if (node.nodeType === 3) scanMaskText(item, state, context); // Text node.
   }
 
   // Nothing under display:none has a box, so a viewport picture skips it and keeps it out of the budget. A full-page
@@ -2646,6 +2646,7 @@ export function operateOnDocument(operation) {
     const groups = held.map(({ text, start }) => text.slice(Math.max(0, index - start), index + value.length - start))
       .join(' ').split(/\D+/).filter(Boolean); // A node edge ends a group, as a space or a hyphen does.
     return !cardNumber(groups.join('')) && !groups.some((_, at) => {
+      // Sixteen-digit cards are printed as four groups of four.
       const four = groups.slice(at, at + 4);
       return four.every((group) => group.length === 4) && cardNumber(four.join(''));
     });
