@@ -1,4 +1,8 @@
 import { maxImageBytes } from '../../protocol/tools.js';
+import { storeGenerated } from './generated-files.js';
+
+// Keep rectangles within the structured reply budget beside a full-size preview.
+const inlineRegions = 64;
 
 function comparisonReason(previous, current) {
   if (!previous) return 'baseline_missing';
@@ -7,7 +11,7 @@ function comparisonReason(previous, current) {
   if (previous.geometryKey !== current.geometryKey) return 'geometry_changed';
 }
 
-export async function screenshotChanges(context, state, { image, input, scope }) {
+export async function screenshotChanges(context, state, { image, input, scope, owner }) {
   const { pixels } = image;
   const { fullPage = false, changes, imageBytes = maxImageBytes } = input;
   if (!pixels) return changes ? { changes: { compared: false, reason: 'baseline_missing' } } : {};
@@ -24,5 +28,23 @@ export async function screenshotChanges(context, state, { image, input, scope })
     mimeType: image.mimeType,
     fullPage,
   });
-  return { baseline: current, ...compared };
+  return { baseline: current, ...compared, changes: retainRegions(context, owner, compared.changes) };
+}
+
+function retainRegions(context, owner, changes) {
+  const { regions } = changes;
+  if (!regions || regions.length <= inlineRegions) return changes;
+  const chunks = [new TextEncoder().encode(JSON.stringify(regions))];
+  const file = storeGenerated(context, owner, {
+    filename: `screenshot-change-regions-${context.now()}.json`,
+    mimeType: 'application/json',
+    chunks,
+  });
+  return {
+    ...changes,
+    regions: regions.slice(0, inlineRegions),
+    regionCount: regions.length,
+    regionFileId: file.fileId,
+    regionsOmitted: regions.length - inlineRegions,
+  };
 }

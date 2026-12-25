@@ -96,7 +96,7 @@ export async function screenshot(context, owner, { input, signal }) {
   await target.check?.();
   const expiresAt = now() + screenshotLifetimeMs;
   const preview = await approveScreenshot(context, owner, { scope, image, fullPage, region, signal });
-  const comparison = await screenshotChanges(context, state, { image, input, scope });
+  const comparison = await screenshotChanges(context, state, { image, input, scope, owner });
   const file = await retainScreenshot(context, owner, { image, scope: { ...scope, signal }, input });
   await check();
   signal?.throwIfAborted();
@@ -401,6 +401,7 @@ export async function movePointer(context, owner, { name, input, signal }) {
     check: scope.check,
     start: start.point,
     end: end?.point,
+    targetRef: ref,
     gesture,
     ...(modifiers && { modifiers }),
     holdMs,
