@@ -22,6 +22,7 @@ const previewAssets = new Map([
   ...[
     'panel-agents',
     'panel-copy',
+    'panel-focus',
     'panel-icons',
     'panel-navigation',
     'panel-preferences',
