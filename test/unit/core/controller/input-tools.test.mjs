@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { heldPointerAction } from '../../../../src/core/controller/pointer-session.js';
+import { assertNoPointerHold, heldPointerAction } from '../../../../src/core/controller/pointer-session.js';
 import { createInteractionDriver } from '../../../../src/chrome/interactions.js';
 import { controllerFixture, origin, tabId } from './fixture.mjs';
 
@@ -480,4 +480,33 @@ test('a disappeared hold is not recreated by a release racing native cleanup', a
     heldPointerAction(context, scope, { input: { action: 'release' }, signal }),
     /No mouse button is held/u,
   );
+});
+
+test('a press that loses its disposer before the receipt cannot register a batch hold', async (t) => {
+  const signal = new AbortController().signal;
+  const position = { point, button: 'left', modifiers: [] };
+  const handle = { receipt: { dispatched: 'unknown' } };
+  const features = { disposer: () => undefined, start: async () => ({ handle, position }) };
+  const scope = { features, tabId, origin, documentSignal: signal };
+  const context = { nativeInput: { beginPointer() {} }, now: Date.now, activity: [], onChange() {} };
+  const onPointerHold = t.mock.fn();
+  const result = await heldPointerAction(context, scope, {
+    input: { action: 'press', tabId, point },
+    signal,
+    onPointerHold,
+  });
+  assert.equal(result.held, false);
+  assert.equal(onPointerHold.mock.callCount(), 0);
+});
+
+test('an active hold blocks pointer-based uploads but allows a direct file-field write', () => {
+  const developer = { features: { disposer: () => () => {} } };
+  const context = { tabs: new Map([[tabId, { developer }]]) };
+  for (const args of [{ chooser: true }, { drop: true }]) {
+    assert.throws(
+      () => assertNoPointerHold(context, 'browser_upload', { tabId, ...args }),
+      /browser_mouse action release/u,
+    );
+  }
+  assert.doesNotThrow(() => assertNoPointerHold(context, 'browser_upload', { tabId }));
 });

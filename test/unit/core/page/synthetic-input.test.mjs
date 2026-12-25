@@ -2,6 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { page, point } from '../../../fixtures/synthetic-page.mjs';
 
+test('a synthetic target in an unchecked document reveals no field value or label', (t) => {
+  const { get, run, state } = page(t, '<textarea id="card" aria-label="4111111111111111">4111111111111111</textarea>');
+  globalThis.__ainsepDescribeSyntheticTarget = undefined;
+  state.hit = () => get('card');
+  const receipt = run({ kind: 'pointer', action: 'hover', point });
+  assert.deepEqual(receipt.target, { tag: 'textarea', label: '' });
+});
+
 test('a click moves the pointer, presses the button, focuses the control and reports the target', (t) => {
   const { get, run, take, state, document } = page(t, '<button id="go" aria-label="  Go   now ">Go</button>');
   state.hit = () => get('go');

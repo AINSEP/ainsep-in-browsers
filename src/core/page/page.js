@@ -1788,17 +1788,11 @@ export function operateOnDocument(operation) {
     return { gone: !overlay || !isOverlay(overlay) };
   }
 
-  function dismissalOptions({ kind, choice }) {
-    if (choice === 'accept') return ['accept'];
-    if (choice === 'close' || kind === 'overlay') return ['close'];
-    return ['reject', 'decline', 'necessary', 'manage'];
-  }
-
   function dismissTarget(overlay, { kind, choice, target }) {
     const actions = dismissalControls(overlay, operation.phrases);
     const preferred = target?.matches(dismissControl) ? actions.filter(({ node }) => node === target) : actions;
     if (kind === 'cookies' && choice === 'decline') return declineChoice(actions, preferred);
-    const control = chooseDismissal(preferred, dismissalOptions({ kind, choice }));
+    const control = chooseDismissal(preferred, [choice === 'accept' ? 'accept' : 'close']);
     return { control: control ?? overlayEscape(overlay, { kind, choice }) };
   }
 

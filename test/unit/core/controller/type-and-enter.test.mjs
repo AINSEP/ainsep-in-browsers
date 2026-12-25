@@ -2,12 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { controllerFixture, ref, tabId } from './fixture.mjs';
 
-function enterOperation(kind, { error, canUseNative = true, pageEnter }) {
+function enterOperation(kind, { error, canUseNative = true, pageEnter, clearError }) {
   if (kind === 'typed-enter-check') {
     if (error) throw error;
     return { native: canUseNative, role: 'textbox' };
   }
-  if (kind === 'typed-enter-clear') return { cleared: true };
+  if (kind === 'typed-enter-clear') {
+    if (clearError) throw clearError;
+    return { cleared: true };
+  }
   if (kind === 'typed-enter-page') {
     return pageEnter?.() ?? { dispatched: true, trusted: false, canceled: true };
   }
@@ -107,6 +110,14 @@ test('a cancelled call after typing and an unverified type do not press Enter', 
   assert.equal(unverified.enter.dispatched, false);
   assert.equal(unverified.status, 'inspect_before_continuing');
   assert.equal(keyboard.mock.callCount(), 0);
+});
+
+test('navigation can end the proof’s document before cleanup answers', async (t) => {
+  const { call, probes, finishReceipt } = await typing(t, { clearError: new Error('Original document gone.') });
+  const pending = call('browser_type', { ref, text: 'note', enter: true });
+  await finishReceipt();
+  assert.deepEqual((await pending).enter, { dispatched: true, trusted: true });
+  assert.equal(probes.at(-1).kind, 'typed-enter-clear');
 });
 
 test('Firefox selects its exact-document synthetic key adapter even when native keys are unavailable', async (t) => {

@@ -17,6 +17,7 @@ test('one highlight follows its validated frame and yields to capture, replaceme
     if (kind === 'read-ref') return { role: 'button' };
     if (kind.startsWith('highlight-')) {
       probes.push({ id, documentId, kind, hidden });
+      if (kind === 'highlight-visibility' && hidden) throw new Error('The overlay document stopped answering.');
       return { highlighted: kind !== 'highlight-clear' };
     }
     if (kind === 'agent-glow') return {};
