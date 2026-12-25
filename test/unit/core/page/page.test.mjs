@@ -874,6 +874,22 @@ test('approved click actions check live signatures and report observed page chan
   assert.equal(clicks, 2, 'each successful action dispatches one click');
 });
 
+test('clicking a text field focuses it before the click, and clicking a button leaves focus alone', (t) => {
+  const { document, get, run, snapshot } = domPage(t, '<input id="name" aria-label="Name"><button id="go">Go</button>');
+  const [field, button] = snapshot().elements;
+  const focusedAtClick = [];
+  document.addEventListener('click', () => focusedAtClick.push(document.activeElement.id));
+  const click = (id, ref) => {
+    // jsdom lacks elementFromPoint, so report a hit on the clicked control.
+    document.elementFromPoint = () => get(id);
+    const request = { ref, action: 'click' };
+    return run('act', { ...request, signature: run('inspect', request).signature });
+  };
+  assert.equal(click('name', field.ref).dispatched, true);
+  assert.equal(click('go', button.ref).dispatched, true);
+  assert.deepEqual(focusedAtClick, ['name', 'name']);
+});
+
 test('synthetic Space and Enter activate the supported controls after key events', (t) => {
   const { document, get, run, snapshot } = domPage(
     t,
