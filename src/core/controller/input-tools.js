@@ -3,7 +3,14 @@ import { frameChain } from '../frame-chain.js';
 import { frameSite } from '../frame-site.js';
 import { activeFrame } from '../scoped-document.js';
 import { ask } from './approvals.js';
-import { cancellation, documentLifetime, pointerDialogOpening } from './native-tools.js';
+import {
+  cancellation,
+  documentLifetime,
+  pointerDialogOpening,
+  pointerReceipt,
+  watchPointerActivation,
+} from './native-tools.js';
+import { heldPointerAction } from './pointer-session.js';
 import { assertNoObservedDialog, documentScope } from './scopes.js';
 import { record } from './sessions.js';
 
@@ -11,8 +18,15 @@ import { record } from './sessions.js';
 const textPreviewLength = 80;
 // One wheel scroll moves about a third of a typical viewport when the caller gives no distance.
 const defaultScrollPixels = 300;
-const gestures = new Set(['click', 'double', 'right']);
-const verbs = { click: 'Click', double: 'Double-click', right: 'Right-click', hover: 'Hover' };
+const gestures = new Set(['click', 'double', 'right', 'middle']);
+const verbs = {
+  click: 'Click',
+  double: 'Double-click',
+  right: 'Right-click',
+  middle: 'Middle-click',
+  hover: 'Hover',
+  move: 'Move',
+};
 
 function describeKeyboard({ keys, repeat, text, pacing }, origin) {
   if (keys) return `Press ${keys.trim()}${repeat > 1 ? ` ×${repeat}` : ''} on ${origin}`;
@@ -92,7 +106,7 @@ function describeMouse({ action, point, end, direction, pixels, holdMs }, origin
 }
 
 function dispatchMouse(nativeInput, input, { resolve, ...options }) {
-  const { action, point, end, direction, pixels, holdMs } = input;
+  const { action, point, end, direction, pixels, holdMs, modifiers } = input;
   if (action === 'scroll') {
     const check = async () => {
       await options.check();
@@ -100,16 +114,18 @@ function dispatchMouse(nativeInput, input, { resolve, ...options }) {
     };
     return nativeInput.wheel({ ...options, check, point, direction, pixels });
   }
-  return nativeInput.pointer({
-    ...options,
+  const { activation, ...pointerOptions } = options;
+  return pointerReceipt(nativeInput, activation, {
+    ...pointerOptions,
     start: () => resolve(point),
     end: end && (() => resolve(end)),
     gesture: gestures.has(action) ? action : undefined,
+    ...(modifiers && { modifiers }),
     holdMs,
   });
 }
 
-export async function mouseInput(context, owner, { input, signal }) {
+export async function mouseInput(context, owner, { input, signal, onPointerHold }) {
   const { tabId, action, pixels = defaultScrollPixels } = input;
   const { nativeInput, browser, dialogs } = context;
   if (!(action === 'scroll' ? nativeInput?.wheel : nativeInput?.pointer))
@@ -118,20 +134,30 @@ export async function mouseInput(context, owner, { input, signal }) {
   const cancelSignal = cancellation(signal);
   signal = documentLifetime(scope, signal);
   const { origin, documentId, check } = scope;
+  const resolve = (point) => browser.runInPage(tabId, documentId, { kind: 'coordinate-point', origin, point });
+  const held = await heldPointerAction(context, scope, { input, signal, cancelSignal, resolve, onPointerHold });
+  if (held) return held;
   const description = describeMouse({ ...input, pixels }, origin);
   if (!(await ask(context, { owner, tabId, origin, description, signal })))
     throw new Error('Mouse input declined or cancelled.');
   await check();
   signal.throwIfAborted();
   assertNoObservedDialog(dialogs, tabId);
-  const resolve = (point) => browser.runInPage(tabId, documentId, { kind: 'coordinate-point', origin, point });
   await resolve(input.point);
   if (input.end) await resolve(input.end);
   signal.throwIfAborted();
+  const activation = watchPointerActivation(
+    context,
+    { tabId, action, origin },
+    {
+      modifiers: input.modifiers,
+      signal: cancelSignal,
+    },
+  );
   const receipt = await dispatchMouse(
     nativeInput,
     { ...input, pixels },
-    { tabId, signal, cancelSignal, check, resolve, dialogOpening: pointerDialogOpening(dialogs, tabId) },
+    { tabId, signal, cancelSignal, check, resolve, activation, dialogOpening: pointerDialogOpening(dialogs, tabId) },
   );
   record(context, 'activityCoordinatePointer', { origin });
   return { tabId, action, ...receipt };

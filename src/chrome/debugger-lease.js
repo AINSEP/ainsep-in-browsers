@@ -243,7 +243,7 @@ async function openLease(session, { check, close, acquired }, methods) {
 /**
  * @typedef {object} DebuggerScope
  * @property {number} tabId
- * @property {'exclusive' | 'operation' | 'watch' | 'log' | 'recording'} [kind]
+ * @property {'exclusive' | 'operation' | 'watch' | 'log' | 'recording' | 'pointerHold'} [kind]
  * @property {AbortSignal} [signal]
  * @property {(lease: { send: (method: string, params?: object) => Promise<unknown>, shared: boolean, hasActiveLease: (kind: string) => boolean }) => void | Promise<unknown>} [cleanup]
  * @property {() => void} [onClose]
@@ -264,7 +264,7 @@ export async function acquireDebugger(api, /** @type {DebuggerScope} */ { tabId,
 
 // Chrome may never answer a command, for example a script that awaits a promise which never settles. Detaching
 // rejects that command, but another lease can keep the debugger attached, so a cancelled operation stops waiting.
-async function untilCancelled(work, signal) {
+export async function untilCancelled(work, signal) {
   const abandoned = Promise.withResolvers();
   let timer;
   const abort = () => {

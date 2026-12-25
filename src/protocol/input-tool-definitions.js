@@ -1,5 +1,6 @@
 import {
   tabId,
+  frameId,
   ref,
   selector,
   body,
@@ -14,18 +15,37 @@ import {
   keys,
 } from './tool-schemas.js';
 
+const modifiers = { type: 'array', uniqueItems: true, items: choice('shift', 'ctrl', 'meta', 'alt') };
+const clickGesture = choice('click', 'double', 'right', 'middle');
+
 export const inputTools = {
   browser_click: {
     name: 'browser_click',
     description:
-      'Click one element by current ref or CSS selector. Set gesture to click, double, or right to use the native Chrome pointer. Set holdMs to press the control and keep the button down for that many milliseconds, for a control that asks for a long press. A download that starts promptly after the click is reported with its completed path and size, or with one or more download IDs for browser_wait when the outcome is uncertain. The receipt lists what changed on the page, with refs for new or changed controls, and says None when nothing did.',
-    inputSchema: body({ tabId, ref, selector, gesture: choice('click', 'double', 'right'), holdMs }, ['tabId']),
+      'Click one element by current ref or CSS selector. Set gesture to click, double, right or middle, or supply modifiers for a pointer click. Set holdMs to press the control and keep the button down for that many milliseconds, for a control that asks for a long press. Use the downloadWatchId with browser_wait download_started for files that begin later. A download that starts promptly after the click is reported with its completed path and size, or with one or more download IDs for browser_wait when the outcome is uncertain. The receipt lists what changed on the page, with refs for new or changed controls, and says None when nothing did.',
+    inputSchema: body({ tabId, ref, selector, gesture: clickGesture, modifiers, holdMs }, ['tabId']),
+    annotations: annotations(false),
+  },
+  browser_dismiss: {
+    name: 'browser_dismiss',
+    description:
+      'Find and dismiss a visible cookie banner or page overlay. Defaults to declining optional cookies or closing an overlay. Pass kind or choice to select the action, and frameId or ref to target a specific banner or control. Reports the clicks and whether the requested dismissal was verified.',
+    inputSchema: body(
+      {
+        tabId,
+        kind: choice('auto', 'cookies', 'overlay'),
+        choice: choice('decline', 'accept', 'close'),
+        frameId,
+        ref,
+      },
+      ['tabId'],
+    ),
     annotations: annotations(false),
   },
   browser_type: {
     name: 'browser_type',
     description:
-      'Replace the contents of one text field or rich-text editor by current ref or CSS selector. Set append to add to the end instead. In a rich-text editor, set format to html to insert formatted text. Sensitive fields require manual entry. This tool never presses Enter. The receipt lists what changed on the page, such as suggestions or a validation error, with refs for new or changed controls.',
+      'Replace the contents of one text field or rich-text editor by current ref or CSS selector. Set append to add to the end instead. In a rich-text editor, set format to html to insert formatted text. Sensitive fields require manual entry. Set enter to true to press Enter once on the same field after verifying the text. The receipt reports the two outcomes separately. The receipt lists what changed on the page, such as suggestions or a validation error, with refs for new or changed controls.',
     inputSchema: body(
       {
         tabId,
@@ -33,6 +53,7 @@ export const inputTools = {
         selector,
         text: { type: 'string' },
         append: { type: 'boolean' },
+        enter: { type: 'boolean' },
         format: { ...choice('text', 'html'), description: 'How to read text. html works in rich-text editors only.' },
       },
       ['tabId', 'text'],
@@ -136,12 +157,13 @@ export const inputTools = {
   browser_pointer: {
     name: 'browser_pointer',
     description:
-      'Click, double-click, right-click, hover or drag in Chrome using the latest masked screenshot. Use viewport CSS coordinates inside its returned region. Use a new screenshot for every gesture.',
+      'Click, double-click, right-click, middle-click, hover or drag using the latest masked screenshot. Modifiers are shift, ctrl, meta and alt. Use viewport CSS coordinates inside its returned region. Use a new screenshot for every gesture.',
     inputSchema: body(
       {
         tabId,
         screenshotId: id,
-        gesture: choice('click', 'double', 'right', 'hover', 'drag'),
+        gesture: choice(...clickGesture.enum, 'hover', 'drag'),
+        modifiers,
         point: viewportPoint,
         end: viewportPoint,
       },
@@ -186,19 +208,21 @@ export const inputTools = {
   browser_mouse: {
     name: 'browser_mouse',
     description:
-      'Click, double-click, right-click, hover, drag or wheel-scroll at viewport CSS coordinates in the shared Chrome tab. A drag needs end. A scroll needs direction and optional pixels. Set holdMs with a click to keep the button down for that many milliseconds.',
+      'Send trusted input at viewport CSS coordinates. Use click, double, right, middle, hover, drag or scroll. Use press, move and release to keep a button held across calls. Release defaults to the last point. Modifiers are shift, ctrl, meta and alt. A drag needs end. A scroll needs direction and optional pixels. Set holdMs with a click to keep the button down for that many milliseconds.',
     inputSchema: body(
       {
         tabId,
-        action: choice('click', 'double', 'right', 'hover', 'drag', 'scroll'),
+        action: choice(...clickGesture.enum, 'hover', 'drag', 'scroll', 'press', 'move', 'release'),
         point: viewportPoint,
+        button: choice('left', 'middle', 'right'),
+        modifiers,
         // One scroll can move several viewports, like a long wheel gesture.
         end: viewportPoint,
         direction: choice('up', 'down', 'left', 'right'),
         pixels: { type: 'integer', minimum: 1 },
         holdMs,
       },
-      ['tabId', 'action', 'point'],
+      ['tabId', 'action'],
     ),
     annotations: annotations(false),
   },

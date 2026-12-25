@@ -135,8 +135,10 @@ test('created downloads are normalized for the core and can be unobserved', (t) 
     finalUrl: item.finalUrl,
     referrer: item.referrer,
     byExtensionId: 'extension',
+    filename: 'report.csv',
+    state: 'in_progress',
   };
-  assert.deepEqual(seen, [expected], 'forward only the attribution fields the core reads');
+  assert.deepEqual(seen, [expected], 'forward the attribution fields and public download status');
   stop();
   assert.deepEqual(removeListener.mock.calls[0].arguments, [created], 'remove the exact listener');
   for (const downloads of [undefined, {}, { onCreated: { addListener() {} } }]) {
@@ -145,4 +147,26 @@ test('created downloads are normalized for the core and can be unobserved', (t) 
       'a browser without the event or its removal yields a no-op unsubscribe',
     );
   }
+});
+
+test('started downloads query the same time filter in both browsers and normalize display names', async () => {
+  const startedAt = Date.parse('2026-01-02T12:00:00.000Z');
+  const file = {
+    id: 6,
+    url: 'https://fixture.test/report',
+    startTime: '2026-01-02T12:00:01.000Z',
+    filename: 'C:\\Downloads\\report.txt',
+    state: 'in_progress',
+  };
+  const port = createDownloadPort({
+    async search(query) {
+      assert.deepEqual(query, { startedAfter: '2026-01-02T12:00:00.000Z' });
+      return [file];
+    },
+  });
+  const [started] = await port.findStartedDownloads({ startedAt });
+  assert.deepEqual(
+    [started.id, started.filename, started.startedAt, started.state],
+    [6, 'report.txt', Date.parse(file.startTime), 'in_progress'],
+  );
 });

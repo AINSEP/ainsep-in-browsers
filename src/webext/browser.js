@@ -2,9 +2,10 @@ import { inflate } from './inflate.js';
 import { observeNetwork } from './network.js';
 import { createTabActions } from './tabs.js';
 import { operateOnDocument } from '../core/page/page.js';
+import { evaluateElement } from './evaluate-element.js';
+import { runDocumentOperation } from './document-operation.js';
 import { pageEntry } from '../core/page/operations.js';
 import { frameGeometry } from '../core/page/frame-geometry.js';
-import { readPageText } from '../core/page/page-text.js';
 import { agentGlowCss, renderAgentGlow } from '../core/page/agent-glow.js';
 import { BrowserToolError, toolFailures } from '../protocol/errors.js';
 import { permissionOrigin } from '../core/urls.js';
@@ -144,8 +145,14 @@ export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames 
       }),
     frameGeometry: (tabId, documentId, operation) =>
       injectDocument(api, tabId, { documentId, func: frameGeometry, operation }),
+    evaluateElement: (scope) => evaluateElement(api, scope),
+    pageOperation: (scope, operation) => runDocumentOperation(api, scope, operation),
     pageText: (tabId, documentId, operation) =>
-      injectDocument(api, tabId, { documentId, func: readPageText, operation }),
+      injectDocument(api, tabId, {
+        documentId,
+        func: pageEntry('read-text'),
+        operation: { ...operation, kind: 'read-text' },
+      }),
     readFile,
     inflate,
     resizeWindow: (tabId, size) => resizeWindow(api, tabId, size),

@@ -782,3 +782,27 @@ test('two waits for the same download finish together and both prepared URLs are
   );
   assert.equal(env.timers.size, 0);
 });
+
+test('session-only generated files check the session before creating and saving the blob', async (t) => {
+  const env = fixture(t);
+  let current = true;
+  const check = t.mock.fn(async () => {
+    if (!current) throw new Error('The artifact session ended.');
+  });
+  const file = { chunks: [bytes], bytes: bytes.length };
+  const format = { filename: 'difference.png', mimeType: 'image/png' };
+  const scope = { check, sessionOnly: true };
+  assert.equal((await env.exports.save(scope, file, format)).filename, 'difference.png');
+  assert.equal(check.mock.callCount(), 2);
+  assert.equal(env.verify.mock.callCount(), 0);
+  const cancel = AbortSignal.abort(new Error('Session save cancelled.'));
+  await assert.rejects(env.exports.save({ ...scope, signal: cancel }, file, format), /cancelled/u);
+  assert.equal(env.prepareUrl.mock.callCount(), 1);
+  env.prepareUrl.mock.mockImplementationOnce(async () => {
+    current = false;
+    return { url: 'blob:fixture', revoke: env.revoke };
+  });
+  await assert.rejects(env.exports.save(scope, file, format), /artifact session ended/u);
+  assert.equal(env.downloads.save.mock.callCount(), 1);
+  assert.equal(env.revoke.mock.callCount(), 2);
+});

@@ -162,3 +162,9 @@ test('caller cancellation wins when an injection fails during navigation', async
   });
   await assert.rejects(browser.run('1', { signal: controller.signal }), (error) => error === canceled);
 });
+
+test('the Firefox evaluator supplies the complete serialization to generated output', async () => {
+  const value = JSON.stringify('é'.repeat(70_000));
+  const { run } = fakeFirefox(returning({ type: 'string', value }));
+  assert.equal((await run('document.title', { complete: true })).value, value);
+});

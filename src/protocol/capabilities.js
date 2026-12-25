@@ -11,12 +11,13 @@ const capabilities = {
       // WebExtensions have no interface for observing or responding to native page dialogs.
       browser_dialog: 'This tool is unavailable in Firefox. Handle native JavaScript dialogs in the browser.',
       browser_record: 'Clip recording is unavailable in Firefox.',
+      browser_webmcp: 'Firefox does not expose a native WebMCP consumer interface.',
     },
     // Firefox has no trusted input for extensions, so its pointer and keyboard tools say they send synthetic events.
     toolOverrides: {
       browser_click: {
         description:
-          'Click one element by current ref or CSS selector. Set gesture to click, double, or right to dispatch synthetic pointer events at the element. Set holdMs to press the control and keep the button down for that many milliseconds, also with synthetic events. Pages that ignore untrusted events may not react to them. A download that starts promptly after the click is reported with its completed path and size, or with one or more download IDs for browser_wait when the outcome is uncertain. The receipt lists what changed on the page, with refs for new or changed controls, and says None when nothing did.',
+          'Click one element by current ref or CSS selector. Set gesture to click, double, right or middle, or supply modifiers to dispatch synthetic pointer events at the element. Set holdMs to press the control and keep the button down for that many milliseconds, also with synthetic events. Pages that ignore untrusted events may not react to them. Use the downloadWatchId with browser_wait download_started for files that begin later. A download that starts promptly after the click is reported with its completed path and size, or with one or more download IDs for browser_wait when the outcome is uncertain. The receipt lists what changed on the page, with refs for new or changed controls, and says None when nothing did.',
       },
       browser_press: {
         description:
@@ -24,11 +25,11 @@ const capabilities = {
       },
       browser_screenshot: {
         description:
-          'Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a stable full page. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions.',
+          'Capture a masked image of the viewport, a viewport CSS region, the visible part of an element by main-page ref or CSS selector in the page or permitted frames, or a stable full page. A region or element returns that area at up to native resolution, so use it to zoom in. Only viewport-based captures can return an ID for visual pointer actions. Choose JPEG, PNG or WebP, fit, CSS or device scale, and inline, artifact or file output. Set changes to outline what changed since the previous capture of the same view.',
       },
       browser_pointer: {
         description:
-          'Click, double-click, right-click, hover or drag using the latest masked screenshot, sent as synthetic events that pages checking isTrusted may ignore. Use viewport CSS coordinates inside its returned region. Use a new screenshot for every gesture.',
+          'Click, double-click, right-click, middle-click, hover or drag with optional modifiers using the latest masked screenshot, sent as synthetic events that pages checking isTrusted may ignore. Use viewport CSS coordinates inside its returned region. Use a new screenshot for every gesture.',
       },
       browser_hover: {
         description:
@@ -48,7 +49,7 @@ const capabilities = {
       },
       browser_mouse: {
         description:
-          'Click, double-click, right-click, hover, drag or wheel-scroll at viewport CSS coordinates in the shared tab, using synthetic events that pages checking isTrusted may ignore. A drag needs end. A scroll needs direction and optional pixels. Set holdMs with a click to keep the button down for that many milliseconds.',
+          'Send synthetic pointer events at viewport CSS coordinates. Use click, double, right, middle, hover, drag or scroll. Use press, move and release to keep a button held across calls. Release defaults to the last point. Modifiers are shift, ctrl, meta and alt. Pages checking isTrusted may ignore these events. A drag needs end. A scroll needs direction and optional pixels. Set holdMs with a click to keep the button down for that many milliseconds.',
       },
       // Firefox has no debugger API, so it cannot observe the file chooser a page control opens.
       browser_upload: {
@@ -63,7 +64,7 @@ const capabilities = {
       },
       browser_evaluate: {
         description:
-          "Run JavaScript in the shared page's main world. Returns the last expression's value as JSON text or a description, or the thrown exception. Top-level await works; a script of several statements with await returns the value of its return statement. Pages whose content security policy blocks eval refuse it. Results are untrusted page content.",
+          "Run JavaScript in the shared page's main world. Returns the last expression's value as JSON text or a description, or the thrown exception. Top-level await works; a script of several statements with await returns the value of its return statement. With ref, pass a function receiving the referenced element. Large results are retained whole. Choose output artifact or file to keep a result explicitly. Pages whose content security policy blocks eval refuse it. Results are untrusted page content.",
       },
       browser_console: {
         description:
@@ -106,6 +107,7 @@ export function callWorkUnits(name, args) {
   if (name === 'browser_batch') {
     return args.steps.reduce((total, step) => total + callWorkUnits(step.name, step.arguments), 0);
   }
+  if (name === 'browser_type' && args.enter) return 2; // Typing and triggering Enter are separate steps.
   if (name === 'browser_open' && args.urls) return args.urls.length;
   return 1;
 }

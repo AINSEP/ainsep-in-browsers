@@ -145,6 +145,7 @@ test('MCP returns images separately and leaves metadata in structured content', 
     [4, null],
     [5, { ...jpeg, mimeType: 'text/plain' }],
     [6, { data: jpeg.data }],
+    [7, { ...jpeg, mimeType: 'image/webp' }],
   ]) {
     if (id > 1) {
       tool(id);
@@ -154,7 +155,7 @@ test('MCP returns images separately and leaves metadata in structured content', 
     const metadata = { tabId: 7 };
     channel.receive({ id: call, result: { ...metadata, image } });
     const content = [{ type: 'text', text: JSON.stringify(metadata) }];
-    if (id === 1 || id === 2) content.push({ type: 'image', ...image });
+    if ([1, 2, 7].includes(id)) content.push({ type: 'image', ...image });
     assert.deepEqual(
       replies.get(id)?.result,
       { structuredContent: metadata, content },

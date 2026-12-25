@@ -1,3 +1,4 @@
+import { pageEntry } from '../../src/core/page/operations.js';
 import english from '../../src/core/locales/en.json' with { type: 'json' };
 import { sidebarLanguages } from '../../src/core/sidebar-language.js';
 import { createNotifications } from '../../src/webext/notifications.js';
@@ -7,7 +8,6 @@ import { fakeApi } from '../fixtures/extension-api.mjs';
 import { createChromePorts } from '../../src/chrome/ports.js';
 import { observeVisualPointer } from '../../src/chrome/visual/visual-pointer.js';
 import { frameGeometry } from '../../src/core/page/frame-geometry.js';
-import { readPageText } from '../../src/core/page/page-text.js';
 import { operateOnDocument } from '../../src/core/page/page.js';
 import { pageMetricsEntry } from '../../src/core/page/page-metrics.js';
 import { createFirefoxPorts } from '../../src/firefox/ports.js';
@@ -38,11 +38,19 @@ const required = {
     'runInFrames',
     'frameGeometry',
     'pageText',
+    'pageOperation',
     'readFile',
     'inflate',
     'resizeWindow',
   ],
-  files: ['download', 'readDownload', 'saveGenerated', 'watchStartedDownload'],
+  files: [
+    'download',
+    'readDownload',
+    'saveGenerated',
+    'watchStartedDownload',
+    'onStartedDownload',
+    'findStartedDownloads',
+  ],
   clipboard: ['read', 'write'],
   nativeChannel: ['connect'],
   panelChannel: ['connect'],
@@ -138,6 +146,7 @@ test('both browser profiles support element, navigation and tracked download wai
       { tabId: 7, selector: '#ready', until: 'visible', frameId: 0 },
       { tabId: 7, until: 'navigation_committed', url: 'https://fixture.test/ready' },
       { tabId: 7, until: 'download_complete', downloadId: 0 },
+      { tabId: 7, until: 'download_started', watchId: '00000000-0000-4000-8000-000000000000' },
       { tabId: 7, until: 'network_idle', timeoutMs: 100 },
     ]) {
       assert.ok(wait.until.enum.includes(input.until));
@@ -219,7 +228,7 @@ function verifyAgentTools(ports, tools) {
 }
 
 function verifyDevtools(devtools, tools) {
-  const members = ['evaluate', 'startLog', 'readLog', 'stopLog', 'tracking'];
+  const members = ['evaluate', 'evaluateElement', 'startLog', 'readLog', 'stopLog', 'tracking'];
   const complete = members.every((member) => typeof devtools?.[member] === 'function');
   assert.equal(Boolean(devtools), complete, 'the developer tools port is complete or absent');
   for (const name of ['browser_evaluate', 'browser_console', 'browser_network']) {
@@ -236,6 +245,7 @@ const toolNames = [
   'browser_snapshot',
   'browser_extract',
   'browser_click',
+  'browser_dismiss',
   'browser_type',
   'browser_press',
   'browser_scroll',
@@ -268,9 +278,11 @@ const toolNames = [
   'browser_diagnostics',
   'browser_pdf',
   'browser_download',
+  'browser_fetch',
   'browser_batch',
   'browser_release_tab',
   'browser_evaluate',
+  'browser_webmcp',
   'browser_console',
   'browser_network',
   'browser_page_text',
@@ -280,11 +292,11 @@ const toolNames = [
   'browser_read_page',
   'browser_clipboard',
 ];
-const exclusions = { chrome: [], firefox: ['browser_dialog', 'browser_record'] };
+const exclusions = { chrome: [], firefox: ['browser_dialog', 'browser_record', 'browser_webmcp'] };
 
 for (const [name, label, buildPorts, toolCount] of [
-  ['chrome', 'AINSEP in Chrome', createChromePorts, 51],
-  ['firefox', 'AINSEP in Firefox', createFirefoxPorts, 49],
+  ['chrome', 'AINSEP in Chrome', createChromePorts, 54],
+  ['firefox', 'AINSEP in Firefox', createFirefoxPorts, 51],
 ]) {
   test(`${label} exposes the required ports and exactly its advertised browser capabilities`, () => {
     const { api } = fakeApi(name);
@@ -313,7 +325,7 @@ for (const [name, label, buildPorts, toolCount] of [
       [browser.runInPage, operateOnDocument, { kind: 'snapshot' }],
       [browser.runInPage, pageMetricsEntry, { kind: 'page-metrics' }],
       [browser.frameGeometry, frameGeometry, { kind: 'measure' }],
-      [browser.pageText, readPageText, { origin: 'https://fixture.test', maxChars: 1000 }],
+      [browser.pageText, pageEntry('read-text'), { kind: 'read-text', origin: 'https://fixture.test', maxChars: 1000 }],
     ];
     if (recording) probes.push([recording.observePointer, observeVisualPointer, { kind: 'pointer' }]);
     for (const [run, func, operation] of probes) {
@@ -784,6 +796,159 @@ test('both browser profiles hold a click through the pointer port', () => {
       assert.deepEqual(tools.get(name).inputSchema.properties.holdMs, hold, `${browser} ${name}`);
       assert.match(tools.get(name).description, /holdMs/, `${browser} ${name}`);
     }
+  }
+});
+
+test('both browser profiles expose the same modified and separate pointer contracts', () => {
+  const tabId = 7;
+  const ref = '00000000-0000-4000-8000-000000000000:1';
+  const screenshotId = '00000000-0000-4000-8000-000000000000';
+  const point = { x: 40, y: 20 };
+  const modifiers = ['shift', 'ctrl', 'meta', 'alt'];
+  for (const [browser, createPorts] of browsers) {
+    const { capabilities, nativeInput } = createPorts(fakeApi(browser).api);
+    assert.equal(typeof nativeInput.beginPointer, 'function');
+    const valid = [
+      ['browser_click', { tabId, ref, modifiers }],
+      ['browser_click', { tabId, ref, gesture: 'middle' }],
+      ['browser_pointer', { tabId, screenshotId, gesture: 'middle', point, modifiers }],
+      ['browser_mouse', { tabId, action: 'press', button: 'middle', point, modifiers }],
+      ['browser_mouse', { tabId, action: 'move', point }],
+      ['browser_mouse', { tabId, action: 'release', modifiers: [] }],
+    ];
+    for (const [name, args] of valid) assert.deepEqual(capabilities.validateCall(name, args), args);
+    const invalid = [
+      [{ action: 'press' }, /viewport point/],
+      [{ action: 'move', point, button: 'right' }, /only for press/],
+      [{ action: 'release', modifiers: ['alt', 'alt'] }, /Invalid modifiers/],
+      [{ action: 'scroll', point, direction: 'up', modifiers }, /does not accept modifiers/],
+    ];
+    for (const [args, error] of invalid) {
+      assert.throws(() => capabilities.validateCall('browser_mouse', { tabId, ...args }), error);
+    }
+  }
+});
+
+test('type and Enter uses the same standalone and nested schema', () => {
+  const plain = { tabId: 7, ref: '00000000-0000-4000-8000-000000000000:1', text: '' };
+  for (const [platform, createPorts] of browsers) {
+    const { capabilities, nativeInput } = createPorts(fakeApi(platform).api);
+    assert.equal(typeof nativeInput.enterTarget, platform === 'firefox' ? 'function' : 'undefined');
+    for (const args of [plain, { ...plain, enter: false }, { ...plain, enter: true }]) {
+      assert.deepEqual(capabilities.validateCall('browser_type', args), args);
+      const batch = { steps: [{ name: 'browser_type', arguments: args }] };
+      assert.deepEqual(capabilities.validateCall('browser_batch', batch), batch);
+    }
+  }
+});
+
+test('ref evaluation accepts retained output with the same schema in both browsers', () => {
+  for (const [platform, createPorts] of browsers) {
+    const { capabilities, devtools } = createPorts(fakeApi(platform).api);
+    assert.equal(typeof devtools.evaluateElement, 'function');
+    const args = {
+      tabId: 7,
+      expression: 'el => el.tagName',
+      ref: '00000000-0000-4000-8000-000000000000:1',
+    };
+    const validate = (options) => capabilities.validateCall('browser_evaluate', { ...args, ...options });
+    assert.deepEqual(validate({}), args);
+    assert.deepEqual(validate({ output: 'file', saveAs: 'output.json' }), {
+      ...args,
+      output: 'file',
+      saveAs: 'output.json',
+    });
+    assert.throws(() => validate({ output: 'artifact', saveAs: 'output.json' }), /only with file output/);
+  }
+});
+
+test('both profiles validate the computed styles and highlight options', () => {
+  const options = { tabId: 7, ref: '00000000-0000-4000-8000-000000000000:1' };
+  for (const [platform, createPorts] of browsers) {
+    const { capabilities } = createPorts(fakeApi(platform).api);
+    const validate = (input) => capabilities.validateCall('browser_element', { ...options, ...input });
+    for (const styles of [true, ['--accent', 'color']]) {
+      const input = { styles, pseudo: '::before', highlight: 'show', color: '#234' };
+      assert.deepEqual(validate(input), { ...options, ...input });
+    }
+    for (const styles of [false, [], ['color', 'color'], [7]]) {
+      assert.throws(() => validate({ styles }), /Invalid styles/);
+    }
+    assert.throws(() => validate({ pseudo: '::marker' }), /Choose styles/);
+    assert.throws(() => validate({ highlight: 'hide', color: '#234' }), /only when showing/);
+  }
+});
+
+test('both profiles support scoped dismissal through the exact-document port', () => {
+  for (const [platform, createPorts] of browsers) {
+    const { capabilities, browser } = createPorts(fakeApi(platform).api);
+    const args = { tabId: 7, kind: 'cookies', choice: 'decline', frameId: 3 };
+    assert.equal(typeof browser.runInPage, 'function');
+    assert.deepEqual(capabilities.validateCall('browser_dismiss', args), args);
+    assert.throws(() => capabilities.validateCall('browser_dismiss', { ...args, choice: 'unknown' }), /Invalid choice/);
+  }
+});
+
+test('page fetch is portable and WebMCP uses the Chrome-only native port', () => {
+  for (const [platform, createPorts] of browsers) {
+    const { browser, capabilities, devtools } = createPorts(fakeApi(platform).api);
+    const args = { tabId: 7, url: '/report', format: 'markdown', offset: 2 };
+    assert.deepEqual(capabilities.validateCall('browser_fetch', args), args);
+    assert.equal(typeof browser.pageOperation, 'function');
+    const hasTool = capabilities.tools().some(({ name }) => name === 'browser_webmcp');
+    assert.equal(hasTool, platform === 'chrome');
+    assert.equal(typeof devtools.siteTools === 'function', hasTool);
+  }
+});
+
+test('screenshot encoders, output and scale share one effective schema', () => {
+  for (const [platform, createPorts] of browsers) {
+    const { capabilities } = createPorts(fakeApi(platform).api);
+    const args = { tabId: 7, format: 'webp', scale: 'device', quality: 0, output: 'file', saveAs: 'shot.webp' };
+    assert.deepEqual(capabilities.validateCall('browser_screenshot', args), args);
+    assert.throws(
+      () => capabilities.validateCall('browser_screenshot', { ...args, format: 'png' }),
+      /PNG does not use/,
+    );
+    assert.throws(
+      () => capabilities.validateCall('browser_screenshot', { ...args, output: 'artifact' }),
+      /only with file/,
+    );
+  }
+});
+
+test('both browser captures share the screenshot comparison contract', () => {
+  const id = '00000000-0000-4000-8000-000000000000';
+  for (const [platform, createPorts] of browsers) {
+    const { capabilities, capture } = createPorts(fakeApi(platform).api);
+    assert.equal(typeof capture.compareView, 'function');
+    assert.equal(typeof capture.compareFiles, 'function');
+    const args = { action: 'compare', baselineId: id, actualId: id, threshold: 12, diffImage: false };
+    assert.deepEqual(capabilities.validateCall('browser_artifact', args), args);
+    assert.throws(
+      () => capabilities.validateCall('browser_artifact', { action: 'compare', baselineId: id }),
+      /actualId/,
+    );
+    assert.deepEqual(capabilities.validateCall('browser_screenshot', { tabId: 7, changes: true }), {
+      tabId: 7,
+      changes: true,
+    });
+  }
+});
+
+test('expanded batches use each standalone tool schema on both browsers', () => {
+  const tabId = 7;
+  const steps = [
+    { name: 'browser_mouse', arguments: { tabId, action: 'middle', point: { x: 1, y: 2 } } },
+    { name: 'browser_page_text', arguments: { tabId, format: 'markdown' } },
+    { name: 'browser_read_page', arguments: { tabId, filter: 'interactive' } },
+    { name: 'browser_screenshot', arguments: { tabId, changes: true, scale: 'css', format: 'png' } },
+  ];
+  for (const [platform, createPorts] of browsers) {
+    const { capabilities } = createPorts(fakeApi(platform).api);
+    assert.deepEqual(capabilities.validateCall('browser_batch', { steps }), { steps });
+    const invalid = [{ name: 'browser_screenshot', arguments: { tabId, format: 'png', quality: 42 } }];
+    assert.throws(() => capabilities.validateCall('browser_batch', { steps: invalid }), /PNG does not use/);
   }
 });
 

@@ -29,11 +29,15 @@
   },
   {
     "tool": "browser_click",
-    "ui": "Click, double-click, or right-click the target control directly on the page. A download started by the page appears in the browser's downloads; the MCP receipt reports its path and size."
+    "ui": "Click, double-click, right-click or middle-click the target control on the page. Hold Shift, Control, Command or Alt to modify the click. A download started by the page appears in the browser's downloads; the MCP receipt reports its path and size when available and gives a watch ID for delayed starts."
+  },
+  {
+    "tool": "browser_dismiss",
+    "ui": "Use the cookie banner or overlay controls on the page to decline, accept or close it."
   },
   {
     "tool": "browser_type",
-    "ui": "Focus the text field or editor, select its contents or go to the end, and type or paste without submitting the form."
+    "ui": "Focus the text field or editor, select its contents or go to the end, and type or paste text. Press Enter afterward when the field calls for it."
   },
   {
     "tool": "browser_press",
@@ -69,15 +73,15 @@
   },
   {
     "tool": "browser_artifact",
-    "reason": "The sidebar shows staged attachment names under Settings > Current tab. Listing, reading or formatting saved download, extraction and attachment artifacts has no sidebar control."
+    "reason": "The sidebar shows staged attachment names under Settings > Current tab. Listing, reading or formatting saved download, extraction and attachment artifacts has no sidebar control. MCP can also compare two retained masked screenshots."
   },
   {
     "tool": "browser_screenshot",
-    "ui": "In Chrome, share the tab with the sidebar, choose Settings > Current tab > Screenshot to see the masked viewport image there. Choose Download screenshot to save it. Region, element, and full-page capture have no dedicated sidebar controls."
+    "ui": "In Chrome, share the tab with the sidebar, choose Settings > Current tab > Screenshot to see the masked viewport image there. Choose Download screenshot to save it. Region, element, full-page capture, change outlines and encoding options have no dedicated sidebar controls."
   },
   {
     "tool": "browser_pointer",
-    "ui": "On the live page, move the pointer to the location shown in the screenshot and click, double-click, right-click, hover, or drag directly."
+    "ui": "On the live page, move the pointer to the location shown in the screenshot and click, double-click, right-click, middle-click, hover or drag directly, with modifier keys when needed."
   },
   {
     "tool": "browser_record",
@@ -125,7 +129,7 @@
   },
   {
     "tool": "browser_element",
-    "ui": "Look at the control and its state directly, or choose Inspect in the sidebar for its role and label. Hover over a link to see its destination in the browser. Reopen Inspect to refresh the outline after navigating or when a control changes."
+    "ui": "Look at the control and its state directly, or choose Inspect in the sidebar for its role and label. Hover over a link to see its destination in the browser. Reopen Inspect to refresh the outline after navigating or when a control changes. Use the computed styles panel or the element inspector outline."
   },
   {
     "tool": "browser_wait",
@@ -160,8 +164,12 @@
     "ui": "Open the file's URL to download it, or use Save link as on a link to the file."
   },
   {
+    "tool": "browser_fetch",
+    "reason": "Open the resource in the signed-in browser tab. The MCP tool reads the response without opening a separate page."
+  },
+  {
     "tool": "browser_batch",
-    "reason": "Users can perform the steps in order or replay a saved workflow for supported actions. The sidebar has no control to submit an ad hoc batch of tool reads and writes."
+    "reason": "Users can perform the steps in order or replay a saved workflow for supported actions. The sidebar has no control to submit an ad hoc batch of tool reads and writes. The MCP batch includes forms, coordinate actions, page reads and screenshots."
   },
   {
     "tool": "browser_release_tab",
@@ -169,7 +177,11 @@
   },
   {
     "tool": "browser_evaluate",
-    "ui": "Open the browser's developer tools on the page and run the script in the Console panel."
+    "ui": "Open the browser's developer tools on the page and run the script in the Console panel. The MCP tool can pass an exact ref to the script and retain its complete output."
+  },
+  {
+    "tool": "browser_webmcp",
+    "reason": "Use the site’s controls for its own features. The sidebar does not enumerate or call the native site registrations."
   },
   {
     "tool": "browser_console",
@@ -193,11 +205,11 @@
   },
   {
     "tool": "browser_mouse",
-    "ui": "Use the mouse or trackpad on the page to click, double-click, right-click, hover, drag or scroll at that position."
+    "ui": "Use the mouse or trackpad on the page to click, double-click, right-click, middle-click, hover, drag or scroll. Press a button and keep it held while moving, then release it."
   },
   {
     "tool": "browser_read_page",
-    "ui": "Open the browser's developer tools on the page and read its accessibility tree in the Accessibility pane or panel."
+    "ui": "Open the browser's developer tools on the page and read its accessibility tree in the Accessibility pane or panel. MCP reads eligible content across open and closed shadow roots."
   },
   {
     "tool": "browser_clipboard",

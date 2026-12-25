@@ -38,6 +38,85 @@ const form = `<title>AINSEP scenario form</title>
     });
   </script>`;
 
+const typeEnter = `<title>Type and Enter</title>
+  <form id="search" action="/type-enter-results">
+    <label>Search term <input type="search" name="q"></label>
+    <button type="submit">Find</button>
+  </form>
+  <label>Multiline notes <textarea id="notes"></textarea></label>
+  <label>Replaced field <input id="replace"></label>
+  <script>
+    search.addEventListener('submit', () => {
+      sessionStorage.setItem('submissions', String(Number(sessionStorage.getItem('submissions')) + 1));
+      sessionStorage.setItem('typed-search', search.querySelector('input').value);
+    });
+    document.querySelector('#replace').addEventListener('input', (event) => {
+      const field = event.target;
+      const fresh = field.cloneNode();
+      field.replaceWith(fresh);
+      fresh.focus();
+    });
+  </script>`;
+
+const dismissFixture = `<title>Dismiss fixture</title>
+  <section data-consent role="dialog" aria-label="Cookie preferences" id="cookie-banner">
+    <p>Choose cookies</p><button id="accept">Accept all</button>
+    <button id="manage">Manage preferences</button>
+  </section>
+  <header role="dialog" id="no-controls"><p>Notice without a button</p></header>
+  <section role="dialog" id="newsletter"><p>Newsletter cover</p><button id="close">No thanks</button></section>
+  <iframe title="Consent frame" src="/dismiss-child"></iframe>
+  <script>
+    globalThis.consent = 'unset';
+    const banner = document.getElementById('cookie-banner');
+    document.getElementById('accept').onclick = () => { consent = 'accepted'; banner.remove(); };
+    document.getElementById('manage').onclick = () => {
+      const preferences = document.createElement('section');
+      preferences.id = 'preferences';
+      preferences.setAttribute('role', 'dialog');
+      preferences.setAttribute('data-consent', '');
+      preferences.innerHTML = '<p>Cookie settings</p><label>Analytics <input type="checkbox" checked></label>' +
+        '<label>Social media <input type="checkbox" checked></label><label>Strictly necessary cookies <input type="checkbox" checked></label>' +
+        '<button>Save preferences</button>';
+      banner.replaceWith(preferences);
+      preferences.querySelector('button').onclick = () => {
+        const [analytics, social, necessary] = preferences.querySelectorAll('input');
+        consent = analytics.checked || social.checked || !necessary.checked ? 'wrong-preferences' : 'essential';
+        preferences.remove();
+      };
+    };
+    document.getElementById('close').onclick = () => document.getElementById('newsletter').remove();
+  </script>`;
+
+const dismissChild = `<title>Consent frame</title><div id="host"></div>
+  <script>
+    const root = document.getElementById('host').attachShadow({ mode: 'open' });
+    root.innerHTML = '<section data-consent role="dialog"><p>Cookies</p><button>Tout refuser</button></section>';
+    root.querySelector('button').onclick = () => { root.replaceChildren(); document.title = 'Declined'; };
+  </script>`;
+
+const mouseButtons = `<title>Pointer events</title>
+  <button id="pick" type="button">Select items</button>
+  <button id="drag" type="button" style="display:block;width:320px;height:140px;margin-top:24px">Drag area</button>
+  <a id="popup" href="/next">Open next</a>
+  <script>
+    globalThis.mouseEvents = [];
+    globalThis.selectedItems = [];
+    pick.addEventListener('click', (event) => {
+      if (event.shiftKey) selectedItems.push(1, 2, 3);
+      if (event.ctrlKey || event.metaKey) selectedItems.push(5);
+    });
+    for (const name of ['pointerdown', 'pointermove', 'pointerup', 'click', 'auxclick']) {
+      document.addEventListener(name, (event) => {
+        if (!event.target.id) return;
+        mouseEvents.push({
+          name, id: event.target.id, button: event.button, buttons: event.buttons,
+          shift: event.shiftKey, ctrl: event.ctrlKey, alt: event.altKey, meta: event.metaKey, trusted: event.isTrusted,
+        });
+      });
+    }
+  </script>`;
+
 const hold = `<title>AINSEP press and hold fixture</title>
   <h1>Press and hold</h1>
   <button id="confirm" type="button">Hold to confirm</button>
@@ -287,10 +366,11 @@ const recording = `<title>AINSEP workflow fixture</title>
   </script>`;
 
 const shadow = `<title>AINSEP shadow fixture</title>
-  <div id="closed" style="height:48px"></div>
+  <div id="closed" style="min-height:48px"><span slot="receipt">Slotted receipt text</span></div>
   <light-host id="light" style="display:block;margin:24px 0;height:48px">Visible</light-host>
   <div id="open"></div>
   <output id="shadow-result">Waiting</output>
+  <iframe title="Shadow child frame" src="/shadow-child"></iframe>
   <script>
     for (const mode of ['open', 'closed']) {
       const host = document.getElementById(mode);
@@ -301,7 +381,23 @@ const shadow = `<title>AINSEP shadow fixture</title>
         document.querySelector('#shadow-result').textContent = mode + ' clicked';
       };
       root.append(button);
+      if (mode === 'closed') {
+        const details = document.createElement('section');
+        details.innerHTML = '<h2>Closed heading</h2><slot name="receipt"></slot><a href="/next">Closed link</a>' +
+          '<table aria-label="Closed table"><tr><th>Report</th><td>Quarterly figures</td></tr></table>' +
+          '<label>Password <input id="password" type="password" value="not-readable"></label>' +
+          '<label>Card number <input id="card-number" value="4111111111111111"></label><div id="nested"></div>';
+        root.append(details);
+        const inner = root.getElementById('nested').attachShadow({ mode: 'closed' });
+        inner.innerHTML = '<button id="nested-go">Read nested report</button>';
+      }
     }
+  </script>`;
+
+const shadowChild = `<title>Shadow child</title><div id="host"></div>
+  <script>
+    document.getElementById('host').attachShadow({ mode: 'closed' }).innerHTML =
+      '<p>Closed child frame receipt</p><a href="/next">Child report link</a>';
   </script>`;
 
 const partlyCovered = `<title>AINSEP partly covered fixture</title>
@@ -655,6 +751,96 @@ const pages = new Map([
   ['/', home],
   ['/form', form],
   ['/hold', hold],
+  ['/mouse-buttons', mouseButtons],
+  ['/dismiss', dismissFixture],
+  [
+    '/rendered-page-text',
+    '<title>Rendered text</title><main><div>One      <span>two</span><br><br>Three</div><p>Paragraph</p><pre>  first\n    second  </pre></main>',
+  ],
+  [
+    '/visual-diff',
+    `<title>Screenshot differences</title>
+    <style>body { margin:0; background:white } #box { position:absolute; left:64px; top:48px; width:64px; height:32px; background:#106080 }
+      #secret { position:absolute; left:64px; top:130px; width:100px; }</style>
+    <div role="button" aria-label="Changed panel" id="box"></div>
+    <input id="secret" type="password" value="old-value">
+    <script>
+      globalThis.diffClicked = false;
+      document.querySelector('#box').onclick = () => { diffClicked = true; };
+    </script>`,
+  ],
+  ['/signed-in-fetch', '<title>Disposable session</title><p>Reports signed in</p>'],
+  [
+    '/fetch-html',
+    '<main><h1>Report overview</h1><dialog hidden>Hidden account info</dialog><a href="/next">Next report</a><input value="do-not-return"></main>',
+  ],
+  [
+    '/site-tools',
+    `<title>Site tools</title>
+    <iframe id="tool-child" title="Invoice lookup" src="/site-tools-child"></iframe>
+    <form toolname="survey" tooldescription="Send an example survey" action="/next">
+      <input name="feedback" required><button type="submit">Send</button>
+    </form>
+    <script>
+      globalThis.toolsReady = (async () => {
+        const context = document.modelContext;
+        if (typeof context?.registerTool !== 'function' || typeof context?.getTools !== 'function') return false;
+        if (typeof context.executeTool !== 'function' && typeof globalThis.Tool?.prototype?.execute !== 'function') return false;
+        const registration = new AbortController();
+        await context.registerTool({
+          name: 'findInvoice', description: 'Find one invoice',
+          inputSchema: { type: 'object', properties: { number: { type: 'string' } } },
+          execute: async ({ number }) => ({ number, password: 'fixture-value' }),
+        }, { signal: registration.signal });
+        globalThis.unregisterFixtureTool = () => registration.abort();
+        return true;
+      })();
+    </script>`,
+  ],
+  [
+    '/site-tools-child',
+    `<title>Invoice lookup frame</title><button type="button">Child invoice lookup</button>
+    <script>
+      const context = document.modelContext;
+      globalThis.toolsReady = typeof context?.registerTool === 'function' && context.registerTool({
+        name: 'findChildInvoice', description: 'Find an invoice from the frame',
+        inputSchema: { type: 'object' }, execute: () => ({ source: 'frame' }),
+      });
+    </script>`,
+  ],
+  ['/dismiss-child', dismissChild],
+  ['/type-enter', typeEnter],
+  ['/type-enter-results?q=orchids', '<title>Search results</title><h1>Orchid results</h1>'],
+  [
+    '/batch-page-tools',
+    `<title>Batch page tools</title>
+      <form>
+        <label>Account <input id="account"></label>
+        <label><input id="updates" type="checkbox"> Updates</label>
+        <button type="button" id="publish">Publish report</button>
+      </form>
+      <main><h1>Batch report</h1><p id="report">Waiting to publish</p></main>
+      <script>
+        document.querySelector('#publish').onclick = () => {
+          document.querySelector('#report').textContent = 'Batch report published';
+        };
+      </script>`,
+  ],
+  ['/late-download', '<title>Late download</title><a href="/late-download-landing">Prepare late report</a>'],
+  [
+    '/late-download-landing',
+    `<title>Late download landing</title>
+    <p>Preparing the report</p>
+    <script>
+      // Let the original click receipt finish before starting a browser download from this document.
+      setTimeout(() => {
+        const link = document.createElement('a');
+        link.href = '/late-download-report';
+        document.body.append(link);
+        link.click();
+      }, 2200);
+    </script>`,
+  ],
   ['/form-dialog', formDialog],
   ['/records', records],
   ['/scrolling-lists', scrollingLists],
@@ -698,6 +884,33 @@ const pages = new Map([
   ['/recording', recording],
   ['/zoomed', zoomed],
   ['/shadow', shadow],
+  ['/shadow-child', shadowChild],
+  [
+    '/evaluate-ref',
+    `<title>Ref script</title>
+    <button id="first">Product</button><button id="second">Product</button>
+    <label>Password <input id="password" type="password" value="fixture"></label>
+    <iframe title="Ref child" src="/evaluate-child"></iframe>`,
+  ],
+  [
+    '/element-style',
+    `<title>Element styles</title>
+    <style>#move { display: inline-flex; color: rgb(12, 34, 56); --theme: cobalt; }
+      #move::before { content: 'Preview'; font-size: 16px; }</style>
+    <button id="move">Move me</button><output id="out">Waiting</output><div id="host"></div>
+    <iframe title="Style child" src="/element-style-child"></iframe>
+    <script>
+      document.getElementById('move').onclick = () => document.getElementById('out').textContent = 'Clicked';
+      document.getElementById('host').attachShadow({ mode: 'closed' }).innerHTML =
+        '<button id="shadow-style" style="color: rgb(80, 24, 90)">Styled component</button>';
+    </script>`,
+  ],
+  [
+    '/element-style-child',
+    '<title>Style frame</title><button id="frame-style" style="font-size:19px">Styled child</button>',
+  ],
+  ['/evaluate-child', '<title>Child ref script</title><button id="child">Product</button>'],
+  ['/evaluate-csp', '<title>Script policy</title><button id="provided">Run script</button>'],
   ['/partly-covered', partlyCovered],
   ['/pickers', pickers],
   [
@@ -785,6 +998,7 @@ const attachmentDownloads = new Map([
   ['/attachment-download.txt', ['page-download.txt', pageDownloadContent]],
   ['/attachment-script.txt', ['script-download.txt', scriptDownloadContent]],
   ['/attachment-second.txt', ['second-download.txt', concurrentDownloadContent]],
+  ['/late-download-report', ['late-report.txt', reportDownloadContent]],
 ]);
 
 function serveDownload(request, response, download) {
@@ -812,6 +1026,31 @@ function serveSlowDownload(response, download) {
   void download.promise.then(() => response.end(downloadContent.slice(-1)));
 }
 
+function signedInReport(request, response) {
+  const signedIn = request.headers.cookie?.includes('fixture_session=active');
+  return response
+    .writeHead(signedIn ? 200 : 401, { 'Content-Type': 'application/json' })
+    .end(
+      JSON.stringify(
+        signedIn ? { status: 'ready', count: 42, accessToken: 'disposable-secret' } : { status: 'signed out' },
+      ),
+    );
+}
+
+function servePage(request, response) {
+  const body = pages.get(request.url);
+  if (request.url === '/signed-in-fetch')
+    response.setHeader('Set-Cookie', 'fixture_session=active; Path=/; HttpOnly; SameSite=Lax');
+  if (request.url === '/private-report') return signedInReport(request, response);
+  if (request.url === '/evaluate-csp') response.setHeader('Content-Security-Policy', "script-src 'self'");
+  if (request.method !== 'GET' || !body) {
+    response.writeHead(404).end();
+    return;
+  }
+  response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  response.end(`<!doctype html><html lang="en"><meta charset="utf-8">${body}</html>`);
+}
+
 export async function startFixture(runtime) {
   runtime.signal.throwIfAborted();
   const model = { handle: undefined };
@@ -826,13 +1065,7 @@ export async function startFixture(runtime) {
       response.writeHead(200, { 'Content-Type': 'application/pdf' });
       return response.end(documents.get(request.url));
     }
-    const body = pages.get(request.url);
-    if (request.method !== 'GET' || !body) {
-      response.writeHead(404).end();
-      return;
-    }
-    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-    response.end(`<!doctype html><html lang="en"><meta charset="utf-8">${body}</html>`);
+    return servePage(request, response);
   });
   server.on('upgrade', acceptSocket);
   runtime.defer(() => {

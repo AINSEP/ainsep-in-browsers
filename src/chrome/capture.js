@@ -1,6 +1,6 @@
 import { maxImageBytes } from '../protocol/tools.js';
 import {
-  bindCaptureFrame, captureImage, captureOnce, captureViewport, fullPageClip, maskCapture, renderCapture,
+  bindCaptureFrame, captureImage, captureOnce, captureViewport, fullPageClip, hasExplicitEncoding, maskCapture, renderCapture,
   validateRegion, verifyCaptureGeometry, visibleRegion,
 } from '../webext/capture.js';
 import { acquireDebugger } from './debugger-lease.js';
@@ -59,8 +59,9 @@ function verifyFullPageImage(bitmap, clip, pixelRatio) {
   }
 }
 
-function screenshotClip(before, viewport, { fullPage, clipped }) {
-  if (fullPage) return fullPageClip(before);
+function screenshotClip(before, viewport, { fullPage, clipped, settings }) {
+  if (fullPage) return fullPageClip(before, settings?.scale);
+  if (hasExplicitEncoding(settings)) return { x: before.x, y: before.y, ...viewport, scale: 1 };
   // Request at most 960 CSS pixels on the long edge of what is returned. A region sizes the request by itself, so a
   // small region arrives at device resolution and can be cropped sharply.
   const extent = clipped ?? viewport;
@@ -73,18 +74,18 @@ function screenshotOptions(format, clip, fullPage) {
 }
 
 async function captureFrame(api, target, frame) {
-  const { fullPage, selection, imageBytes, send } = target;
+  const { fullPage, selection, imageBytes, send, settings } = target;
   const { verify, readPointer } = frame;
   const mask = maskCapture(api, target, frame);
   verify();
   const { picture: initialPicture, ...before } = await mask('start');
   const viewport = captureViewport(before);
   const clipped = visibleRegion(before.selection ?? selection, viewport);
-  const clip = screenshotClip(before, viewport, { fullPage, clipped });
+  const clip = screenshotClip(before, viewport, { fullPage, clipped, settings });
   const layout = await send('Page.getLayoutMetrics');
   if (fullPage) verifyFullPageLayout(layout, before);
   verify();
-  const format = fullPage ? 'png' : 'jpeg';
+  const format = fullPage || hasExplicitEncoding(settings) ? 'png' : 'jpeg';
   const { data } = await send('Page.captureScreenshot', screenshotOptions(format, deviceClip(clip, layout), fullPage));
   verify();
   if (fullPage) verifyFullPageLayout(await send('Page.getLayoutMetrics'), before);
@@ -95,7 +96,7 @@ async function captureFrame(api, target, frame) {
   const bytes = Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
   const bitmap = await createImageBitmap(new Blob([bytes], { type: `image/${format}` }));
   const checkBitmap = fullPage ? (image) => verifyFullPageImage(image, clip, before.pixelRatio) : undefined;
-  const rendered = await renderCapture(bitmap, { fullPage, before, clip, clipped, imageBytes, verify, checkBitmap });
+  const rendered = await renderCapture(bitmap, { fullPage, before, clip, clipped, imageBytes, verify, checkBitmap, settings });
   return captureImage({ ...rendered, viewport, clipped, pointer: cropPointer(pointer, { viewport, clipped }) }, { fullPage, before, initialPicture, finalPicture });
 }
 
@@ -119,14 +120,14 @@ function queuedFrame(api, tabId, frame) {
   };
 }
 
-export async function openTabCapture(api, { tabId, origin, documentId, signal, imageBytes = maxImageBytes, region, pictureId, elementRef, fullPage, session, kind = /** @type {const} */ ('operation') }) {
+export async function openTabCapture(api, { tabId, origin, documentId, signal, imageBytes = maxImageBytes, region, pictureId, elementRef, fullPage, settings, session, kind = /** @type {const} */ ('operation') }) {
   signal?.throwIfAborted();
   const selection = validateRegion(region);
   const debuggerSession = session ?? await acquireDebugger(api, { tabId, signal, kind });
   const { send, check: checkLease } = debuggerSession;
   const close = session ? async () => {} : debuggerSession.close;
 
-  const capture = (frame) => captureFrame(api, { tabId, origin, pictureId, elementRef, fullPage, selection, imageBytes, send }, frame);
+  const capture = (frame) => captureFrame(api, { tabId, origin, pictureId, elementRef, fullPage, selection, imageBytes, send, settings }, frame);
   const frame = bindCaptureFrame(api, { tabId, documentId, origin, fullPage, signal, checkLease }, capture);
 
   try {

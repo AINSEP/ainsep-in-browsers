@@ -1,5 +1,5 @@
-import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
-import { withAgentGlowHidden } from './agent-glow.js';
+import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/errors.js';
+import { withPageOverlaysHidden } from './agent-glow.js';
 import { frameChain } from '../frame-chain.js';
 import { frameSite } from '../frame-site.js';
 import { getShared, TabReleasedError } from './sessions.js';
@@ -76,6 +76,22 @@ export async function documentScope(context, owner, tabId) {
     features: state.developer.features,
     grantSignal: state.developer.lifetime.signal,
   };
+}
+
+export async function referenceScope(context, owner, { tabId, ref }) {
+  const main = await documentScope(context, owner, tabId);
+  const entry = main.references().get(ref);
+  if (!entry) throw staleRefError();
+  const scope =
+    entry.frameId === 0
+      ? main
+      : await frameScope(context, owner, {
+          tabId,
+          target: entry,
+          preparedScope: main,
+        });
+  await scope.check();
+  return { main, entry, scope };
 }
 
 /**
@@ -214,7 +230,7 @@ export async function visualScope(context, tabId, owner) {
     )
       throw new Error('The recorded tab navigated or was released.');
   };
-  return { ...scope, grant: state, capture: (run) => withAgentGlowHidden(context, tabId, run) };
+  return { ...scope, grant: state, capture: (run) => withPageOverlaysHidden(context, tabId, run) };
 }
 
 // Lists the main document and every frame the browser lets the extension reach.

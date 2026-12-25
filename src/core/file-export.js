@@ -32,12 +32,18 @@ function downloadName(url) {
   } catch {
     decoded = part;
   }
-  const basename = decoded
+  return `ainsep-${downloadBasename(decoded)}`;
+}
+
+function downloadBasename(value) {
+  const basename = value
+    // Replace characters that the download APIs treat as path separators or forbid in filenames.
     .replace(/[\\/:*?"<>|\p{C}]/gu, '-')
     .trim()
+    // Strip leading dots and trailing dots or spaces so the name works on supported hosts.
     .replace(/^[.]+|[. ]+$/g, '')
-    .slice(0, 96);
-  return `ainsep-${basename || 'download'}`;
+    .slice(0, 96); // Leave space for the browser’s collision suffix and the enclosing directory.
+  return basename || 'download';
 }
 
 export function appendFileBytes(chunks, bytes, total) {
@@ -130,6 +136,7 @@ export function artifactDetails(entry) {
   delete details.owner;
   delete details.chunks;
   delete details.data;
+  delete details.screenshot;
   return details;
 }
 
@@ -379,16 +386,23 @@ export function generatedFileReceipt({ fileId, filename, mimeType, bytes, downlo
 
 async function saveGeneratedFile(save, scope, { file, format }) {
   if (file.bytes > maxFileBytes) throw new Error('The file exceeds the 8 MiB export limit.');
-  const result = await save(scope, file, format);
+  const filename = downloadBasename(format.filename);
+  const result = await save(scope, file, { ...format, filename });
   const receipt = generatedFileReceipt({
     fileId: result.fileId ?? null,
-    filename: result.filename ?? format.filename,
+    filename: result.filename ?? filename,
     mimeType: format.contentType ?? format.mimeType,
     bytes: result.bytes ?? file.bytes,
     downloadId: result.downloadId,
     complete: !scope.startOnly,
   });
   return { ...result, ...receipt };
+}
+
+async function verifyDownloadScope(scope, verify) {
+  if (scope.sessionOnly !== true) return verify(scope);
+  scope.signal?.throwIfAborted();
+  await scope.check();
 }
 
 export function createFileExports(
@@ -401,11 +415,11 @@ export function createFileExports(
 
   async function saveFile(scope, { chunks, bytes }, { filename, mimeType, contentType = mimeType }) {
     if (!bytes) throw new Error('There were no bytes to save.');
-    await verify(scope);
+    await verifyDownloadScope(scope, verify);
     const file = await prepareUrl(chunks, bytes, mimeType);
     let downloadId;
     try {
-      await verify(scope);
+      await verifyDownloadScope(scope, verify);
       downloadId = await downloads.save(file.url, filename);
     } catch (error) {
       await file.revoke();
@@ -438,6 +452,7 @@ export function createFileExports(
     save: (scope, file, format) => saveGeneratedFile(saveFile, scope, { file, format }),
     download: (scope) => downloadFile(scope, { fetcher, verify, save: saveFile }),
     readDownload: downloads.readDownload,
-    watchStartedDownload: createStartedDownloadWatch(downloads, { waitForFile, setTimer, clearTimer }),
+    findStartedDownloads: downloads.findStartedDownloads,
+    ...createStartedDownloadWatch(downloads, { waitForFile, setTimer, clearTimer }),
   };
 }

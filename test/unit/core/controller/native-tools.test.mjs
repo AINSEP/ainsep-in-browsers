@@ -362,3 +362,42 @@ test('dialog actions require a manageable observed dialog and preserve user choi
     'pass the approved answer to the exact dialog ID',
   );
 });
+
+test('annotated screenshots retain an unchanged pointer picture and apply click modifiers', async (t) => {
+  const pixels = { geometry: { x: 0, y: 0, width: 100, height: 100 }, masks: [] };
+  const screenshot = async () => ({ ...masked, pixels });
+  const compareView = t.mock.fn(async () => ({ image: { ...masked, data: 'outlined' }, changes: { compared: true } }));
+  const pointer = t.mock.fn(async ({ start, modifiers, approve }) => {
+    const target = await start();
+    await approve?.({ start: target, session: {}, captureImage: (run) => run() });
+    assert.deepEqual(modifiers, ['ctrl']);
+    return { dispatched: true };
+  });
+  const { browser, call, finishReceipt } = await controllerFixture(
+    t,
+    {
+      capture: { screenshot, compareView },
+      nativeInput: { pointer },
+    },
+    { reviewActions: false },
+  );
+  nativePage(browser);
+  await call('browser_screenshot');
+  const latest = await call('browser_screenshot', { changes: true });
+  assert.equal(latest.image.data, 'outlined');
+  assert.equal(latest.changes.compared, true);
+  assert.equal(compareView.mock.calls[0].arguments[0].previous, pixels);
+  const action = call('browser_pointer', {
+    screenshotId: latest.screenshotId,
+    point,
+    gesture: 'click',
+    modifiers: ['ctrl'],
+  });
+  await finishReceipt();
+  assert.equal((await action).dispatched, true);
+  await call('browser_snapshot');
+  const click = call('browser_click', { ref, modifiers: ['ctrl'] });
+  await finishReceipt();
+  assert.equal((await click).dispatched, true);
+  assert.equal(pointer.mock.callCount(), 2);
+});

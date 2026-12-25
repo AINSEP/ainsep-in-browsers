@@ -14,9 +14,11 @@ import { createOffscreenDocument } from './offscreen/document.js';
 import { createRecordingFiles } from './visual/recording-files.js';
 import { createChromeExports } from './exports.js';
 
-function createDevtools(api, getFrames) {
+function createDevtools(api, { frames: getFrames, pageOperation, evaluateElement }) {
   const pageLog = createPageLog(api);
   return {
+    siteTools: pageOperation,
+    evaluateElement,
     evaluate: (target) => evaluateInPage(api, { ...target, getFrames }),
     startLog: (target) => pageLog.start({ ...target, getFrames }),
     readLog: pageLog.read,
@@ -26,19 +28,17 @@ function createDevtools(api, getFrames) {
 }
 
 export function createChromePorts(api, options = {}) {
-  const shared = createWebExtensionPorts(api, {
+  const { captureDiff, ...shared } = createWebExtensionPorts(api, {
     panelPath: 'platform/panel.html',
     nativeError: () => api.runtime.lastError?.message,
   });
   const { browser, ui } = shared;
   const capture = {
+    ...captureDiff,
     screenshot: (target) => captureTab(api, target),
     open: (target) => openTabCapture(api, target),
   };
-  const observePointer = (tabId, documentId, operation) =>
-    injectDocument(api, tabId, { documentId, func: observeVisualPointer, operation });
   const ensureOffscreen = createOffscreenDocument(api);
-  const encode = createRecordingFiles(api, ensureOffscreen);
   let files;
   return {
     ...shared,
@@ -59,19 +59,20 @@ export function createChromePorts(api, options = {}) {
     nativeInput: createInteractionDriver(api),
     capture,
     diagnostics: (scope) => collectDiagnostics(api, scope),
-    devtools: createDevtools(api, browser.frames),
+    devtools: createDevtools(api, browser),
     dialogs: (onChange, timers) => createDialogTracker(api, { ...timers, onChange }),
-    recording: {
-      observePointer,
-      encode,
-      create: (controller, onChange, timers) =>
-        createVisualRecording(
-          { browser, controller, ui, capture, observePointer, encode },
-          {
-            ...timers,
-            onChange,
-          },
-        ),
-    },
+    recording: chromeRecording(api, { browser, ui, capture, ensureOffscreen }),
+  };
+}
+
+function chromeRecording(api, { browser, ui, capture, ensureOffscreen }) {
+  const observePointer = (tabId, documentId, operation) =>
+    injectDocument(api, tabId, { documentId, func: observeVisualPointer, operation });
+  const encode = createRecordingFiles(api, ensureOffscreen);
+  return {
+    observePointer,
+    encode,
+    create: (controller, onChange, timers) =>
+      createVisualRecording({ browser, controller, ui, capture, observePointer, encode }, { ...timers, onChange }),
   };
 }

@@ -1,3 +1,6 @@
+import { assertNoPointerHold } from './pointer-session.js';
+import { fetchPage, siteTools } from './page-requests.js';
+import { dismiss } from './dismiss.js';
 import { browserSelectionError, chatTools, companionTools } from '../../protocol/capabilities.js';
 import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
 import { withReadDeadline } from '../browser-deadline.js';
@@ -18,6 +21,7 @@ import { pageText, resize } from './page-tools.js';
 import { openPages, readOpenedPage } from './open-pages.js';
 import { listOpenTabs, takeOpenTab, takeSessionTabs } from './open-tabs.js';
 import { popupAction } from './popups.js';
+import { typeAndEnter } from './type-and-enter.js';
 import { extract, find, pageMetrics, readElement, snapshot, verify, waitForPage } from './reads.js';
 import { assertNoObservedDialog } from './scopes.js';
 import { resolveSelector } from './selectors.js';
@@ -43,6 +47,7 @@ const tabListingTools = new Set(['browser_open', 'browser_request_tab', 'browser
 
 const tabTools = Object.freeze({
   browser_click: act,
+  browser_dismiss: dismiss,
   browser_type: act,
   browser_select: act,
   browser_upload: act,
@@ -52,6 +57,7 @@ const tabTools = Object.freeze({
   browser_drag: movePointer,
   browser_diagnostics: exportPage,
   browser_download: exportPage,
+  browser_fetch: fetchPage,
   browser_pdf: exportPage,
   browser_screenshot: screenshot,
   browser_pointer: pointAtPicture,
@@ -72,6 +78,7 @@ const tabTools = Object.freeze({
       ? popupAction(context, owner, request)
       : changeTab(context, owner, request),
   browser_evaluate: evaluate,
+  browser_webmcp: siteTools,
   browser_console: readConsole,
   browser_network: readNetwork,
   browser_page_text: pageText,
@@ -88,14 +95,7 @@ const unclaimedTabTools = {
 };
 
 const directTools = {
-  browser_batch: (context, owner, { input, signal, checkpoint }) =>
-    batch(context, owner, {
-      run: (name, args, signal) => call(context, owner, { name, args, signal }),
-      steps: input.steps,
-      signal,
-      checkpoint,
-      continueOnError: input.continueOnError,
-    }),
+  browser_batch: runBatchCall,
   browser_handoff: (context, owner, { input, signal }) => {
     if (input.action === 'done')
       return finishTask(context, owner, /** @type {Parameters<typeof finishTask>[2]} */ (input));
@@ -127,6 +127,7 @@ export function hasControllerToolHandler(name) {
 
 /**
  * @typedef {object} CallOptions
+ * @property {(dispose: () => Promise<void>) => void} [onPointerHold] Tracks a press owned by a compound call.
  * @property {object} [args]
  * @property {AbortSignal} [signal]
  * @property {(progress: number, entry: object) => void} [checkpoint]
@@ -143,7 +144,7 @@ export async function callFromSession(context, owner, /** @type {CallOptions & {
 async function call(
   context,
   owner,
-  /** @type {CallOptions & {name: string}} */ { name, args, signal, checkpoint, upload, afterReply },
+  /** @type {CallOptions & {name: string}} */ { name, args, signal, checkpoint, upload, afterReply, onPointerHold },
 ) {
   signal?.throwIfAborted();
   if (!context.clients.has(owner)) throw new Error('The session is disconnected.');
@@ -155,7 +156,7 @@ async function call(
     return setTaskPaused(context, owner, input.action === 'pause_task');
   }
   if (context.taskPauses.has(owner)) await waitForTask(context, owner, signal);
-  return callReadyTool(context, owner, { name, input, signal, checkpoint, upload, afterReply });
+  return callReadyTool(context, owner, { name, input, signal, checkpoint, upload, afterReply, onPointerHold });
 }
 
 function callReadyTool(context, owner, request) {
@@ -293,6 +294,7 @@ async function dispatchOnPage(context, owner, request) {
 
 async function dispatchTargetedTool(context, owner, request) {
   const { name, input } = request;
+  assertNoPointerHold(context, name, input);
   if (!input.selector || name === 'browser_wait') return dispatchWatched(context, owner, request);
   const match = await resolveSelector(context, owner, request);
   noteAgentStep(context, owner, { name, input: { ...input, ref: match.ref } });
@@ -309,6 +311,37 @@ function dispatchWatched(context, owner, request) {
   return withActionChanges(context, owner, { request, run: () => dispatchTabTool(context, owner, request) });
 }
 
+async function runBatchCall(context, owner, { input, signal, checkpoint }) {
+  const holds = new Set();
+  const run = (name, args, signal) =>
+    call(context, owner, {
+      name,
+      args: batchArguments(name, args),
+      signal,
+      onPointerHold: (dispose) => holds.add(dispose),
+    });
+  let complete = false;
+  try {
+    const result = await batch(context, owner, {
+      run,
+      steps: input.steps,
+      signal,
+      checkpoint,
+      continueOnError: input.continueOnError,
+    });
+    complete = result.complete;
+    return result;
+  } finally {
+    if (!complete) await Promise.allSettled([...holds].map((dispose) => dispose()));
+  }
+}
+
+function batchArguments(name, args) {
+  // A batch keeps every screenshot as an image artifact, including steps that use the inline default.
+  if (name === 'browser_screenshot' && args.output !== 'file') return { ...args, output: 'artifact' };
+  return args;
+}
+
 function claimTab({ dialogs, busy }, input) {
   assertNoObservedDialog(dialogs, input.tabId);
   if (busy.has(input.tabId)) throw new Error('This tab already has a tool call in progress.');
@@ -317,8 +350,10 @@ function claimTab({ dialogs, busy }, input) {
 
 function dispatchTabTool(context, owner, request) {
   const { name, input } = request;
+  if (name === 'browser_type' && input.enter) return typeAndEnter(context, owner, request);
   if (name === 'browser_press' && input.native) return pressNative(context, owner, request);
-  // A plain click runs in the page. A gesture or a hold needs the pointer.
-  if (name === 'browser_click' && (input.gesture || input.holdMs)) return movePointer(context, owner, request);
+  // A plain click runs in the page. Explicit pointer options select pointer events.
+  if (name === 'browser_click' && (input.gesture || input.holdMs || input.modifiers))
+    return movePointer(context, owner, request);
   return tabTools[name](context, owner, request);
 }

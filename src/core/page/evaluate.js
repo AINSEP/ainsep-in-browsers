@@ -2,7 +2,7 @@
 // agent can run page JavaScript after the user approves each script, like typing it into the DevTools
 // console. The Semgrep rule ainsep-page-requested-script-scope keeps its definition in this file.
 // It runs in the page's main world and is serialized into the page, so it must stay self-contained.
-async function evaluateRequestedPageScript(expression) {
+async function evaluateRequestedPageScript(expression, handoff) {
   // Object.prototype.toString returns "[object Tag]". The tag starts at index 8 and ends before the last character.
   const tagStart = 8;
   const subtypes = new Map([
@@ -104,6 +104,56 @@ async function evaluateRequestedPageScript(expression) {
     } catch {
       return 'Uncaught exception';
     }
+  }
+
+  function arm(key, name) {
+    let element;
+    let seen = 0;
+    const receive = (event) => {
+      seen++;
+      const target = event.composedPath()[0];
+      if (target?.nodeType === 1 && target.ownerDocument === document) element = target;
+    };
+    window.addEventListener(name, receive, true);
+    globalThis[key] = {
+      dispose: () => window.removeEventListener(name, receive, true),
+      element: () => (seen === 1 && element?.isConnected ? element : undefined),
+    };
+    return { ready: true };
+  }
+
+  function take(key) {
+    const state = globalThis[key];
+    delete globalThis[key];
+    state?.dispose();
+    return state?.element();
+  }
+
+  async function boundEvaluation(element) {
+    let requested;
+    try {
+      // Compile before invoking the callback so a thrown or rejected callback is never retried.
+      requested = new Function(`return (\n${expression}\n);`)();
+    } catch (error) {
+      if (error instanceof EvalError) return { blocked: true };
+      return { exception: errorText(error) };
+    }
+    if (typeof requested !== 'function') return { error: 'With ref, expression must be a JavaScript function.' };
+    try {
+      return describe(await requested(element));
+    } catch (error) {
+      return { exception: errorText(error) };
+    }
+  }
+
+  if (handoff) {
+    const { name, phase } = handoff;
+    const key = Symbol.for(name);
+    if (phase === 'arm') return arm(key, name);
+    const element = take(key);
+    if (phase === 'clear') return { cleared: true };
+    if (!element) return { error: 'The page could not identify one exact referenced element.' };
+    return boundEvaluation(element);
   }
 
   let source;

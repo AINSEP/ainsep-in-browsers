@@ -534,3 +534,135 @@ test('a dialog opened while typing returns a queued receipt', async () => {
     observed: 'A JavaScript dialog opened during synthetic input. Handle it before continuing.',
   });
 });
+
+test('a separate Firefox press routes movement and release to the pinned frame', async () => {
+  const child = { frame: { frameId: 7, point: { x: 3, y: 4 } } };
+  const { input, calls } = fixture([child, {}, child, {}, child, { canceled: false }]);
+  const call = new AbortController();
+  const lifetime = new AbortController().signal;
+  const pressId = 'press';
+  const start = { tabId, point: { x: 10, y: 20 }, check, button: 'right', modifiers: ['meta'], pressId, lifetime };
+  const held = await input.beginPointer({ ...start, signal: call.signal });
+  call.abort();
+  assert.equal(held.receipt.trusted, false);
+  const position = { point: { x: 15, y: 25 }, modifiers: [] };
+  const options = { check, signal: lifetime, position };
+  assert.equal((await held.move(options)).dispatched, true);
+  assert.equal((await held.release(options)).canceled, false);
+  await held.close();
+  assert.deepEqual(actions(calls), [
+    ['doc-0', 'press'],
+    ['doc-7', 'press'],
+    ['doc-0', 'move'],
+    ['doc-7', 'move'],
+    ['doc-0', 'release'],
+    ['doc-7', 'release'],
+  ]);
+  assert.deepEqual(calls[1].operation.modifiers, ['meta']);
+  assert.deepEqual(calls[5].operation.modifiers, []);
+  assert.ok(calls.every(({ operation }) => operation.pressId === pressId));
+});
+
+test('a Firefox press tries one release after racing close calls or a refused startup', async () => {
+  const signal = new AbortController().signal;
+  const start = { tabId, point: { x: 10, y: 20 }, check, pressId: 'press', signal, lifetime: signal };
+  const gone = { error: 'Document missing.' };
+  const opened = fixture([{}, gone]);
+  const held = await opened.input.beginPointer(start);
+  await Promise.all([held.close(), held.close()]);
+  assert.deepEqual(actions(opened.calls), [
+    ['doc-0', 'press'],
+    ['doc-0', 'release'],
+  ]);
+  assert.equal(opened.calls[1].operation.cleanup, true);
+  const failed = fixture([gone, gone]);
+  await assert.rejects(failed.input.beginPointer(start), { message: gone.error });
+  assert.deepEqual(actions(failed.calls), [
+    ['doc-0', 'press'],
+    ['doc-0', 'release'],
+  ]);
+});
+
+test('Firefox Enter checks and uses the selected document, preserving a refusal or uncertain delivery', async () => {
+  const signal = new AbortController().signal;
+  const ref = 'fixture:1';
+  let verified = 0;
+  const request = {
+    tabId,
+    documentId: 'doc-7',
+    ref,
+    signal,
+    verify: async () => {
+      verified++;
+    },
+  };
+  const ready = fixture([{}]);
+  const success = await ready.input.enterTarget({ ...request, enterToken: 'proof' });
+  assert.equal(verified, 1);
+  assert.equal(success.dispatched, true);
+  assert.equal(ready.calls[0].target.documentIds[0], 'doc-7');
+  assert.equal(ready.calls[0].operation.ref, ref);
+  assert.equal(ready.calls[0].operation.enterToken, 'proof');
+  assert.equal(ready.calls[0].operation.presses[0].key, 'Enter');
+  const refused = fixture([{ error: 'Ref was replaced.' }]);
+  await assert.rejects(refused.input.enterTarget(request), { name: 'PageOperationError' });
+  const disappeared = fixture([
+    () => {
+      throw new Error('Document left after key dispatch.');
+    },
+  ]);
+  const uncertain = await disappeared.input.enterTarget(request);
+  assert.deepEqual(uncertain, { dispatched: 'unknown', trusted: false, error: 'Document left after key dispatch.' });
+  const cancel = new AbortController();
+  const interrupted = fixture([
+    () => {
+      cancel.abort(new Error('Cancelled during entry'));
+      return new Promise(() => {});
+    },
+  ]);
+  assert.equal((await interrupted.input.enterTarget({ ...request, signal: cancel.signal })).dispatched, 'unknown');
+});
+
+test('Firefox forwards coordinate modifiers and does not release a press that failed before delivery', async () => {
+  const { input, calls } = fixture();
+  const targetRef = 'fixture:1';
+  await input.pointer({ tabId, check, start: point(10, 20), gesture: 'middle', modifiers: ['alt'], targetRef });
+  assert.deepEqual(calls[0].operation.modifiers, ['alt']);
+  assert.equal(calls[0].operation.targetRef, targetRef);
+  const lifetime = new AbortController().signal;
+  let checks = 0;
+  const checkPress = async () => {
+    if (++checks === 2) throw new Error('Point changed before dispatch.');
+  };
+  await assert.rejects(
+    input.beginPointer({ tabId, point: { x: 10, y: 20 }, lifetime, check: checkPress }),
+    /before dispatch/u,
+  );
+  assert.equal(calls.length, 1);
+});
+
+test('a dialog interrupted Firefox release still schedules exactly one cleanup', async () => {
+  const lifetime = new AbortController().signal;
+  const opened = Promise.withResolvers();
+  const pending = Promise.withResolvers();
+  const { input, calls } = fixture([
+    {},
+    () => {
+      opened.resolve();
+      return pending.promise;
+    },
+    {},
+  ]);
+  const held = await input.beginPointer({ tabId, point: { x: 1, y: 2 }, lifetime, check, pressId: 'held' });
+  const signal = new AbortController().signal;
+  const action = await held.release({
+    signal,
+    check,
+    position: { point: { x: 1, y: 2 } },
+    dialogOpening: () => ({ result: opened.promise, close() {} }),
+  });
+  assert.equal(action.dispatched, 'queued');
+  await held.close();
+  assert.equal(calls.filter(({ operation }) => operation.cleanup).length, 1);
+  pending.resolve([{ result: {} }]);
+});

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { assertNoPointerHold, heldPointerAction } from '../../../../src/core/controller/pointer-session.js';
 import { createInteractionDriver } from '../../../../src/chrome/interactions.js';
 import { controllerFixture, origin, tabId } from './fixture.mjs';
 
@@ -369,4 +370,143 @@ test('pacing falls back to one insertion when the browser cannot send per-charac
     paced: false,
   });
   assert.equal(insertText.mock.callCount(), 1);
+});
+
+test('a grant holds the press past the call and inherits the final mouse position and modifiers', async (t) => {
+  const close = t.mock.fn(async () => {});
+  const dispatched = { dispatched: true, trusted: true };
+  const move = t.mock.fn(async ({ check }) => {
+    await check();
+    return dispatched;
+  });
+  const release = t.mock.fn(move);
+  const beginPointer = t.mock.fn(async ({ check }) => {
+    await check();
+    return { receipt: dispatched, move, release, close };
+  });
+  const { call, finishReceipt, panel } = await controllerFixture(t, {
+    nativeInput: { beginPointer, pointer: t.mock.fn() },
+  });
+  const name = 'browser_mouse';
+  const pressCall = new AbortController();
+  const down = await call(name, { action: 'press', button: 'middle', point, modifiers: ['shift'] }, pressCall.signal);
+  assert.deepEqual(down, {
+    tabId,
+    action: 'press',
+    button: 'middle',
+    buttons: 4,
+    point,
+    modifiers: ['shift'],
+    held: true,
+    ...dispatched,
+  });
+  assert.equal(panel().approvals.length, 0);
+  pressCall.abort();
+  assert.equal(beginPointer.mock.calls[0].arguments[0].lifetime.aborted, false);
+  await assert.rejects(call(name, { action: 'press', point }), /Release the held mouse button/);
+  const moved = await call(name, { action: 'move', point: end });
+  assert.deepEqual([moved.held, moved.point, moved.modifiers], [true, end, ['shift']]);
+  const released = call(name, { action: 'release', modifiers: [] });
+  await finishReceipt();
+  const up = await released;
+  assert.deepEqual([up.held, up.buttons, up.point, up.modifiers], [false, 0, end, []]);
+  assert.equal(close.mock.callCount(), 1);
+  await assert.rejects(call(name, { action: 'release' }), /No mouse button is held/);
+});
+
+test('mouse hold reports uncertain press delivery and can be detached by the native driver', async (t) => {
+  const close = t.mock.fn();
+  const beginPointer = t.mock.fn(async ({ check, onDispatch, onClose }) => {
+    await check();
+    onDispatch();
+    return { receipt: { dispatched: true }, close, onClose };
+  });
+  const pointer = t.mock.fn(async ({ start, modifiers }) => {
+    await start();
+    assert.deepEqual(modifiers, ['ctrl']);
+    return { dispatched: true };
+  });
+  const { call } = await controllerFixture(t, { nativeInput: { beginPointer, pointer } }, { reviewActions: false });
+  const name = 'browser_mouse';
+  await call(name, { action: 'move', point, modifiers: ['ctrl'] });
+  assert.equal(pointer.mock.callCount(), 1);
+  await call(name, { action: 'press', point });
+  beginPointer.mock.calls[0].arguments[0].onClose();
+  await assert.rejects(call(name, { action: 'release' }), /No mouse button/u);
+  assert.equal(close.mock.callCount(), 1);
+  const failure = new Error('Press delivery disappeared');
+  beginPointer.mock.mockImplementationOnce(async () => {
+    throw failure;
+  });
+  await assert.rejects(call(name, { action: 'press', point }), failure);
+  beginPointer.mock.mockImplementationOnce(async ({ onDispatch }) => {
+    onDispatch();
+    throw failure;
+  });
+  const receipt = await call(name, { action: 'press', point });
+  assert.equal(receipt.dispatched, 'unknown');
+  assert.equal(receipt.held, false);
+  const unsupported = await controllerFixture(t, { nativeInput: { pointer } });
+  await assert.rejects(unsupported.call(name, { action: 'press', point }), /Separate mouse events/u);
+});
+
+test('one tab hold rejects intervening pointer actions and is cancelled before handoff', async (t) => {
+  const close = t.mock.fn(async () => {});
+  const pointer = t.mock.fn();
+  const beginPointer = async () => ({ receipt: { dispatched: true }, close });
+  const { call } = await controllerFixture(t, { nativeInput: { beginPointer, pointer } }, { reviewActions: false });
+  await call('browser_mouse', { action: 'press', point });
+  for (const [name, args] of [
+    ['browser_click', { selector: '#submit' }],
+    ['browser_mouse', { action: 'drag', point, end }],
+  ]) {
+    await assert.rejects(call(name, args), /browser_mouse action release/u);
+  }
+  assert.equal(pointer.mock.callCount(), 0);
+  assert.equal(close.mock.callCount(), 0);
+  assert.equal((await call('browser_handoff', { action: 'request', reason: 'manual' })).status, 'waiting_for_user');
+  assert.equal(close.mock.callCount(), 1);
+});
+
+test('a disappeared hold is not recreated by a release racing native cleanup', async () => {
+  const signal = new AbortController().signal;
+  const features = {
+    disposer: () => () => {},
+    start: (_name, { create }) => create(signal),
+  };
+  const scope = { features, tabId, origin, documentSignal: signal };
+  const context = { nativeInput: { beginPointer() {} } };
+  await assert.rejects(
+    heldPointerAction(context, scope, { input: { action: 'release' }, signal }),
+    /No mouse button is held/u,
+  );
+});
+
+test('a press that loses its disposer before the receipt cannot register a batch hold', async (t) => {
+  const signal = new AbortController().signal;
+  const position = { point, button: 'left', modifiers: [] };
+  const handle = { receipt: { dispatched: 'unknown' } };
+  const features = { disposer: () => undefined, start: async () => ({ handle, position }) };
+  const scope = { features, tabId, origin, documentSignal: signal };
+  const context = { nativeInput: { beginPointer() {} }, now: Date.now, activity: [], onChange() {} };
+  const onPointerHold = t.mock.fn();
+  const result = await heldPointerAction(context, scope, {
+    input: { action: 'press', tabId, point },
+    signal,
+    onPointerHold,
+  });
+  assert.equal(result.held, false);
+  assert.equal(onPointerHold.mock.callCount(), 0);
+});
+
+test('an active hold blocks pointer-based uploads but allows a direct file-field write', () => {
+  const developer = { features: { disposer: () => () => {} } };
+  const context = { tabs: new Map([[tabId, { developer }]]) };
+  for (const args of [{ chooser: true }, { drop: true }]) {
+    assert.throws(
+      () => assertNoPointerHold(context, 'browser_upload', { tabId, ...args }),
+      /browser_mouse action release/u,
+    );
+  }
+  assert.doesNotThrow(() => assertNoPointerHold(context, 'browser_upload', { tabId }));
 });

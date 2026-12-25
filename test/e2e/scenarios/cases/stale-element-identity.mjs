@@ -28,7 +28,8 @@ async function rejectClick(session, { tabId, ref }, message) {
 }
 
 async function click(session, { tabId, ref, target }, count) {
-  const { changes, ...receipt } = await session.mcp.call('browser_click', { tabId, ref });
+  const { changes, downloadWatchId, ...receipt } = await session.mcp.call('browser_click', { tabId, ref });
+  assert.ok(downloadWatchId);
   assert.deepEqual(
     receipt,
     {
