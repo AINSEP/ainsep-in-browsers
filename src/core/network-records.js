@@ -7,7 +7,7 @@ const records = new WeakMap();
 // The legacy list keeps the beginning of long data and tracking URLs.
 const maxListUrlLength = 1000;
 
-export function trackRequest(state, entry, { startedAt, previous }) {
+export function trackRequest(state, entry, { startedAt, previous, navigation = false }) {
   const requestId = state.newId();
   const url = redactUrl(entry.url);
   const record = {
@@ -18,7 +18,9 @@ export function trackRequest(state, entry, { startedAt, previous }) {
   };
   records.set(record, {
     url,
-    page: state.page?.(),
+    page: navigation ? undefined : state.page?.(),
+    navigation,
+    previous: previous && records.get(previous.entry),
     timing: { startedAt: new Date(startedAt).toISOString() },
     pending: new Set(),
   });
@@ -30,12 +32,22 @@ function networkPage(newId, { url, startedAt }) {
   return { id: newId(), startedDateTime: new Date(startedAt).toISOString(), title: redactUrl(url), pageTimings: {} };
 }
 
-export function networkPageTracking(newId, { url, startedAt, now }) {
+function placeNavigation(buffer, page) {
+  const latest = buffer.entries.findLast((entry) => {
+    const record = records.get(entry);
+    return record.navigation && !record.page && record.url === page.title;
+  });
+  for (let record = records.get(latest); record && !record.page; record = record.previous) record.page = page;
+}
+
+export function networkPageTracking(newId, { url, startedAt, now, buffer }) {
   let page = url && networkPage(newId, { url, startedAt });
   return {
     page: () => page || undefined,
     navigation({ url, timeStamp }) {
-      if (url) page = networkPage(newId, { url, startedAt: timeStamp ?? now() });
+      if (!url) return;
+      page = networkPage(newId, { url, startedAt: timeStamp ?? now() });
+      placeNavigation(buffer, page);
     },
   };
 }

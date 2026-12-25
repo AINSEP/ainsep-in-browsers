@@ -35,7 +35,8 @@ export async function emulate(context, owner, { input, signal }) {
   if (!emulation)
     throw new BrowserToolError('Emulation is unavailable in this browser.', toolFailures.unsupportedCapability);
   const scope = await grantScope(context, owner, tabId);
-  const enabled = emulation.current(tabId);
+  const owned = await scope.features.get('emulation');
+  const enabled = owned === emulation.current(tabId) ? owned : undefined;
   if (action === 'status' || (action === 'reset' && !enabled)) return receipt(tabId, enabled);
   const handle =
     enabled ??

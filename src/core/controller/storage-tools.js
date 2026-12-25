@@ -36,6 +36,25 @@ function project(result) {
   return maskRecord(result);
 }
 
+function maskDatabaseKey(key, path) {
+  if (Array.isArray(key) && Array.isArray(path)) return key.map((part, index) => maskDatabaseKey(part, path[index]));
+  const label = typeof path === 'string' ? path.replaceAll('.', ' ') : '';
+  return maskValue(label, key).value;
+}
+
+function maskDatabaseRecord({ keyPath, indexKeyPath, ...record }) {
+  const masked = maskRecord(record);
+  if (Object.hasOwn(record, 'key')) masked.key = maskDatabaseKey(record.key, keyPath);
+  if (Object.hasOwn(record, 'indexKey')) masked.indexKey = maskDatabaseKey(record.indexKey, indexKeyPath);
+  return masked;
+}
+
+function projectStorage(area, result) {
+  if (area !== 'indexedDB') return project(result);
+  if (Array.isArray(result.entries)) return { ...result, entries: result.entries.map(maskDatabaseRecord) };
+  return maskDatabaseRecord(result);
+}
+
 function storagePage({ cursor, limit = defaultLimit }) {
   const offset = cursor === undefined ? 0 : Number(cursor);
   if (!Number.isSafeInteger(offset) || offset < 0 || (cursor !== undefined && String(offset) !== cursor))
@@ -67,5 +86,12 @@ export async function manageStorage(context, owner, { input, signal }) {
   const result = await context.siteStorage(scope, operation);
   scope.grantSignal.throwIfAborted();
   await scope.check();
-  return { tabId, area, action, ...project(result), untrustedPageContent: true };
+  return {
+    tabId,
+    area,
+    action,
+    ...projectStorage(area, result),
+    ...(action === 'list' && { offset: operation.offset }),
+    untrustedPageContent: true,
+  };
 }

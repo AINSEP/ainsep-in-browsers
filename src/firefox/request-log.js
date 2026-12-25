@@ -64,7 +64,7 @@ function started(state, details) {
       method: details.method ?? 'GET',
       type: resourceTypes.get(details.type) ?? 'Other',
     },
-    { startedAt: timeStamp ?? state.startedAt, previous },
+    { startedAt: timeStamp ?? state.startedAt, previous, navigation: details.type === 'main_frame' },
   );
   state.requests.set(requestId, { entry, startedAt: timeStamp });
   // Requests that never finish, such as long polls, must not keep the map growing.

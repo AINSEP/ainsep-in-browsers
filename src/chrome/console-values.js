@@ -1,3 +1,5 @@
+import { redactProjection, redactText } from '../core/network-details.js';
+
 // Chrome reports a logged object as a reference. Read its properties so that the log shows JSON text, as the
 // Firefox hook does. Runtime.getProperties only reads the object: it sends no script and runs no getters.
 
@@ -48,18 +50,22 @@ async function copyValue(send, remote, { depth, budget }) {
 }
 
 async function copiedText(send, argument) {
-  if (!isCopied(argument)) return String(describe(argument));
+  if (!isCopied(argument)) return display(describe(argument));
   try {
     const copy = await copyValue(send, argument, { depth: maxDepth, budget: { objects: maxObjects } });
-    return typeof copy === 'string' ? copy : JSON.stringify(copy);
+    return display(copy);
   } catch {
     // The page navigated, the debugger detached or the object was released.
-    return String(describe(argument));
+    return display(describe(argument));
   }
 }
 
 export function consoleText(args) {
-  return args.map((argument) => String(describe(argument))).join(' ');
+  return args.map((argument) => display(describe(argument))).join(' ');
+}
+
+function display(value) {
+  return value && typeof value === 'object' ? JSON.stringify(redactProjection(value)) : redactText(value);
 }
 
 // Replace the entry's text once Chrome has returned the logged objects. The copies set holds the unfinished work.

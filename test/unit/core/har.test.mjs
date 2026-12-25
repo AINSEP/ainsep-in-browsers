@@ -4,6 +4,7 @@ import { createActivity, readActivity } from '../../../src/core/activity-log.js'
 import { serializeHar } from '../../../src/core/har.js';
 import {
   recordHeaders,
+  networkPageTracking,
   requestMetadata,
   retainedRequests,
   trackBody,
@@ -119,4 +120,42 @@ test('HAR assigns page references and reports available declared sizes without r
   assert.deepEqual(request.postData, { mimeType: 'application/json', text: '{"enabled":true}' });
   assert.equal(request.bodySize, -1);
   assert.equal(response.bodySize, -1);
+});
+
+test('a committed document moves its navigation request and redirect chain to its new HAR page', async () => {
+  let number = 0;
+  const newId = () => String(++number);
+  const activity = createActivity(1000);
+  const origin = 'https://fixture.test';
+  const state = {
+    ...activity,
+    newId,
+    ...networkPageTracking(newId, {
+      url: origin + '/first',
+      startedAt: 1000,
+      now: () => 1500,
+      buffer: activity.network,
+    }),
+  };
+  const add = (path, navigation, previous) =>
+    trackRequest(
+      state,
+      { origin, url: origin + path, method: 'GET' },
+      {
+        startedAt: 1200,
+        navigation,
+        previous: previous && { entry: previous },
+      },
+    );
+  const prior = add('/first.js', false);
+  const redirect = add('/redirect', true);
+  const final = add('/next', true, redirect);
+  const pending = await retainedRequests(state, { requestId: final.requestId });
+  assert.equal(pending[0].page, undefined);
+  state.navigation({ url: origin + '/next' });
+  const { log } = serializeHar(await retainedRequests(state, {}));
+  const refs = new Map(log.entries.map(({ _requestId, pageref }) => [_requestId, pageref]));
+  assert.notEqual(refs.get(prior.requestId), refs.get(redirect.requestId));
+  assert.equal(refs.get(redirect.requestId), refs.get(final.requestId));
+  assert.equal(log.pages.find(({ id }) => id === refs.get(final.requestId)).title, origin + '/next');
 });

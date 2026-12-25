@@ -74,6 +74,7 @@ export function redactHeaderEntries(headers, base = undefined) {
   return headers.map(({ name, value }) => {
     const key = name.toLowerCase();
     if (typeof value !== 'string') return { name, value: '' };
+    if (key === ':path') return { name, value: value === '*' ? value : safeRelativeLocation(value) };
     if (['location', 'referer', 'content-location'].includes(key)) {
       // Extra header events can arrive before the browser identifies the base URL.
       if (!base && !URL.canParse(value)) return { name, value: safeRelativeLocation(value) };
@@ -93,17 +94,46 @@ function safeRelativeLocation(value) {
 
 // Use the page reader’s token and payment-number patterns for plain diagnostic text.
 const privateText = /\b(?:\d[ -]?){13,19}\b|\b(?:sk-[a-z0-9_-]{12,}|Bearer\s+[a-z0-9_.-]{12,})\b/gi;
-// Console objects and error messages often contain key-value pairs in JSON or compact text form.
-const namedText = /(["']?[\w-]+["']?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;}{\]]+)/gu;
+// Console objects and error messages often contain quoted or unquoted field names and nested JSON values.
+const namedText = /(["']?[\w-]+["']?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[\[{]|[^\s,;}{\]]+)/gu;
+
+function containerEnd(text, start) {
+  let depth = 0;
+  let quoted = false;
+  for (let index = start; index < text.length; index++) {
+    const char = text[index];
+    if (quoted && char === '\\') index++;
+    else if (char === '"') quoted = !quoted;
+    else if (!quoted && (char === '{' || char === '[')) depth++;
+    else if (!quoted && (char === '}' || char === ']') && --depth === 0) return index + 1;
+  }
+  return text.length;
+}
+
+function redactUnstructured(text) {
+  let cursor = 0;
+  let output = '';
+  for (const { 0: match, 1: label, 2: value, index } of text.matchAll(namedText)) {
+    if (index < cursor || !privateName.test(label.trim().slice(0, -1).trim())) continue;
+    const whole = value === '{' || value === '[';
+    output += text.slice(cursor, index) + label + JSON.stringify(masked);
+    cursor = whole ? containerEnd(text, index + label.length) : index + match.length;
+  }
+  return (output + text.slice(cursor)).replace(privateText, masked);
+}
 
 export function redactText(text) {
-  return String(text)
-    .replace(privateText, masked)
-    .replace(namedText, (match, label) => {
-      const key = label.trim().slice(0, -1).trim();
-      if (!privateName.test(key)) return match;
-      return label + JSON.stringify(masked);
-    });
+  const value = String(text);
+  const initial = value.trimStart()[0];
+  if (initial === '{' || initial === '[') {
+    try {
+      const maskedValue = redactProjection(JSON.parse(value));
+      return JSON.stringify(maskedValue);
+    } catch {
+      // A logged JSON object can be followed by another argument or an unstructured message.
+    }
+  }
+  return redactUnstructured(value);
 }
 
 export function redactProjection(value) {

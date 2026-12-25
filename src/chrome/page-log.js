@@ -46,7 +46,7 @@ function createState(startedAt, { newId, url, now }) {
   return {
     ...activity,
     feed: createConsoleFeed(activity.console, newId),
-    ...networkPageTracking(newId, { url, startedAt, now }),
+    ...networkPageTracking(newId, { url, startedAt, now, buffer: activity.network }),
     requests: new Map(),
     extraHeaders: new Map(),
     appliedRoutes: new Map(),
@@ -184,7 +184,11 @@ function requestStarted(state, event) {
   const entry = trackRequest(
     state,
     { origin, url, method: event.request.method ?? 'GET', type: event.type ?? 'Other' },
-    { startedAt: event.wallTime === undefined ? state.startedAt : event.wallTime * millisecondsPerSecond, previous },
+    {
+      startedAt: event.wallTime === undefined ? state.startedAt : event.wallTime * millisecondsPerSecond,
+      previous,
+      navigation: event.type === 'Document' && Boolean(state.rootFrameId) && event.frameId === state.rootFrameId,
+    },
   );
   const request = { entry, startedAt: event.timestamp };
   if (event.request.headers) recordHeaders(entry, 'requestHeaders', headerEntries(event.request.headers));
@@ -282,6 +286,8 @@ async function startDetails(state) {
   state.bodies = bodies;
   try {
     await bodies.ready;
+    const tree = await lease.send('Page.getFrameTree').catch(() => undefined);
+    state.rootFrameId = tree?.frameTree?.frame?.id;
     if (state.stopping) throw new Error('Console and network tracking stopped for this tab.');
     state.detailed = true;
     const children = lease.watchTargets(networkChildTypes, (child) => observeNetworkChild(state, child));
@@ -323,17 +329,19 @@ async function enableLog(state, target) {
 
 async function stopLog(state) {
   state.stopping = true;
-  await state.closeLogpoints?.();
-  state.unlisten();
   try {
-    await releaseConsoleObjects(state.lease);
+    state.unlisten();
+    await Promise.allSettled([
+      Promise.resolve().then(() => state.closeLogpoints?.()),
+      releaseConsoleObjects(state.lease),
+      Promise.resolve().then(() => state.children?.release()),
+      Promise.resolve().then(() => state.workerLog?.close()),
+    ]);
     state.releasedConsole = true;
-    await Promise.all([
-      state.children?.release(),
-      state.workerLog?.close(),
-      state.networkMetadata.release(),
-      state.bodies?.release(),
-      state.runtime.release(),
+    await Promise.allSettled([
+      Promise.resolve().then(() => state.networkMetadata.release()),
+      Promise.resolve().then(() => state.bodies?.release()),
+      Promise.resolve().then(() => state.runtime.release()),
     ]);
   } finally {
     await state.lease.close();
@@ -457,7 +465,10 @@ async function attachRouting(api, state, target) {
     },
   });
   state.routes = handle;
-  return handle.dispose;
+  return () => {
+    if (state.routes === handle) state.routes = undefined;
+    return handle.dispose();
+  };
 }
 
 async function attachLogpoints(state, target) {

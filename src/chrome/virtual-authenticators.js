@@ -122,7 +122,13 @@ export function createChromeAuthenticators(api) {
         await devices.ready;
         signal.throwIfAborted();
         tabs.set(tabId, devices.value);
-        return { value: devices.value, dispose: devices.close };
+        return {
+          value: devices.value,
+          dispose() {
+            if (tabs.get(tabId) === devices.value) tabs.delete(tabId);
+            return devices.close();
+          },
+        };
       } catch (error) {
         await devices.close().catch(() => {});
         throw error;

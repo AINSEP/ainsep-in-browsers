@@ -50,3 +50,42 @@ test('virtual authenticators use generated IDs, expose credential counts and cle
   assert.ok(calls.some(([name]) => name === 'WebAuthn.disable'));
   assert.equal(authenticator.current(7), undefined);
 });
+
+test('failed virtual authenticator startup releases its debugger and failed updates restore device settings', async () => {
+  const commands = [];
+  let denied = true;
+  const api = {
+    debugger: {
+      onEvent: { addListener() {}, removeListener() {} },
+      onDetach: { addListener() {}, removeListener() {} },
+      async attach() {},
+      async detach() {
+        commands.push(['detach']);
+      },
+      async sendCommand(_, method, parameters) {
+        commands.push([method, parameters]);
+        if (method === 'WebAuthn.enable' && denied) throw new Error('Virtual authenticator unavailable');
+        if (method === 'WebAuthn.setUserVerified') throw new Error('Test device rejected verification');
+        if (method === 'WebAuthn.addVirtualAuthenticator') return { authenticatorId: 'vendor' };
+        if (method === 'WebAuthn.getCredentials') return { credentials: [] };
+      },
+    },
+  };
+  const adapter = createChromeAuthenticators(api);
+  const target = { tabId: 7, signal: new AbortController().signal, newId: () => 'device' };
+  await assert.rejects(adapter.open(target), /Virtual authenticator unavailable/);
+  assert.equal(adapter.current(7), undefined);
+  assert.ok(commands.some(([method]) => method === 'detach'));
+  denied = false;
+  const { dispose, value } = await adapter.open(target);
+  assert.throws(() => value.configure('missing', {}), /no longer available/);
+  await assert.rejects(value.create({ verified: true }), /with user verification/);
+  await value.create({ userVerification: true });
+  await assert.rejects(
+    value.configure('device', { automaticPresence: false, verified: false }),
+    /rejected verification/,
+  );
+  assert.equal(commands.at(-1)[1].enabled, true);
+  assert.equal((await value.list())[0].automaticPresence, true);
+  await dispose();
+});

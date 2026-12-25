@@ -22,33 +22,46 @@ function deliver(subscriber, entry, generation) {
   subscriber.emit({ subscriptionId: subscriber.id, generation, sequence: entry.sequence, entry: copy });
 }
 
+function gap(subscriber, sequence, generation) {
+  const { id: subscriptionId, after } = subscriber;
+  subscriber.after = sequence;
+  subscriber.emit({ subscriptionId, generation, sequence, after, gap: true });
+}
+
+function flushSubscriber(subscriber, { entries, sequence, generation }, incomplete) {
+  for (const entry of entries) {
+    if (entry.sequence <= subscriber.after) continue;
+    if (entry.sequence > subscriber.after + 1) gap(subscriber, entry.sequence - 1, generation);
+    if (incomplete.has(entry)) return;
+    deliver(subscriber, entry, generation);
+  }
+  if (sequence > subscriber.after) gap(subscriber, sequence, generation);
+}
+
 export function createConsoleFeed(buffer, newId) {
   const generation = newId();
   const subscribers = new Map();
   const incomplete = new WeakSet();
   let sequence = 0;
+  let lastGap;
   function flush() {
-    for (const subscriber of subscribers.values()) {
-      const initial = buffer.entries[0]?.sequence;
-      if (initial > subscriber.after + 1)
-        subscriber.emit({
-          subscriptionId: subscriber.id,
-          generation,
-          sequence: initial - 1,
-          after: subscriber.after,
-          gap: true,
-        });
-      for (const entry of buffer.entries) {
-        if (entry.sequence <= subscriber.after) continue;
-        if (incomplete.has(entry)) break;
-        deliver(subscriber, entry, generation);
-      }
-    }
+    for (const subscriber of subscribers.values())
+      flushSubscriber(subscriber, { entries: buffer.entries, sequence, generation }, incomplete);
   }
   return {
     cursor(read = undefined) {
       const nextSequence = read?.truncated && read.entries.length ? read.entries.at(-1).sequence : sequence;
-      return { generation, nextSequence, ...(nextSequence < sequence && { highWaterMark: sequence }) };
+      return {
+        generation,
+        nextSequence,
+        ...(nextSequence < sequence && { highWaterMark: sequence }),
+        ...(lastGap && { lastGap }),
+      };
+    },
+    skip(count) {
+      lastGap = { after: sequence, sequence: sequence + count };
+      sequence += count;
+      flush();
     },
     append(entry, finalize = undefined) {
       Object.assign(entry, { sequence: ++sequence, source: entry.source ?? 'page' });

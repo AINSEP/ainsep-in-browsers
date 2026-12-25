@@ -36,6 +36,9 @@ export async function indexedDbInventory({ origin, database, offset, limit }) {
     const end = offset + limit;
     return { databases: all.slice(offset, end), ...(end < all.length && { cursor: String(end) }) };
   }
+  if (indexedDB.databases && !(await indexedDB.databases()).some(({ name }) => name === database)) {
+    return { error: 'The requested database does not exist.' };
+  }
   const db = await new Promise((resolve, reject) => {
     const opening = indexedDB.open(database);
     let blocked = false;
@@ -98,7 +101,8 @@ export async function indexedDbRead({ origin, database, store, index, idbKey, of
   db.onversionchange = () => db.close();
   try {
     const source = db.transaction(store).objectStore(store);
-    const cursor = (index ? source.index(index) : source).openCursor(idbKey ? JSON.parse(idbKey) : null);
+    const lookup = index ? source.index(index) : source;
+    const cursor = lookup.openCursor(idbKey ? JSON.parse(idbKey) : null);
     return await new Promise((resolve, reject) => {
       const entries = [];
       let skip = offset;
@@ -113,7 +117,12 @@ export async function indexedDbRead({ origin, database, store, index, idbKey, of
           skip -= advance;
           return item.advance(advance);
         }
-        entries.push({ key: describe(item.primaryKey), value: describe(item.value) });
+        entries.push({
+          keyPath: source.keyPath,
+          key: describe(item.primaryKey),
+          ...(index && { indexKeyPath: lookup.keyPath, indexKey: describe(item.key) }),
+          value: describe(item.value),
+        });
         item.continue();
       };
     });
@@ -145,7 +154,7 @@ export async function indexedDbWrite({ origin, database, store, action, idbKey, 
       transaction.oncomplete = resolve;
       transaction.onabort = () => reject(transaction.error ?? new Error('IndexedDB transaction aborted.'));
     });
-    if (action === 'set') return { committed: true, written: true, key: change.result };
+    if (action === 'set') return { committed: true, written: true, key: change.result, keyPath: target.keyPath };
     return { committed: true, removed: true };
   } finally {
     db.close();

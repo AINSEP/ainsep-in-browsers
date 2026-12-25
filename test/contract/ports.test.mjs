@@ -856,6 +856,25 @@ test('Firefox network routing omits synthetic fulfillment and status fields', ()
   assert.ok(!Object.hasOwn(schema.response.properties, 'statusText'));
 });
 
+test('routing validates body sources and HTTP headers before installing a rule', () => {
+  const { validateCall } = createChromePorts(fakeApi('chrome').api).capabilities;
+  const url = 'https://fixture.test/*';
+  const validate = (route) => validateCall('browser_network', { tabId: 7, action: 'route', route: { url, ...route } });
+  assert.throws(() => validate({ action: 'block', response: {} }), /takes no response/);
+  assert.throws(() => validate({ action: 'fulfill' }), /require a response/);
+  assert.throws(() => validate({ action: 'fulfill', response: { body: '', base64Body: 'eA==' } }), /body source/);
+  assert.throws(() => validate({ action: 'replaceBody', response: {} }), /body source/);
+  assert.throws(() => validate({ action: 'replaceBody', response: { body: '', statusText: 'OK' } }), /preserves/);
+  for (const headers of [[{ name: 'invalid header', value: '' }], [{ name: 'X-List', value: 'first\r\nsecond' }]]) {
+    assert.throws(() => validate({ action: 'fulfill', response: { headers } }), /Invalid HTTP/);
+  }
+  assert.throws(() => validate({ action: 'fulfill', response: { statusText: 'OK\x7f' } }), /Invalid HTTP/);
+  assert.equal(
+    validate({ action: 'fulfill', response: { headers: [{ name: 'X-List', value: 'first\tsecond' }] } }).action,
+    'route',
+  );
+});
+
 test('only Chrome exposes logpoint actions and the matching adapter', () => {
   const chrome = createChromePorts(fakeApi('chrome').api);
   const firefox = createFirefoxPorts(fakeApi('firefox').api);
@@ -909,6 +928,19 @@ test('both storage profiles validate action fields and provide exact-document st
       /Choose a database/,
     );
   }
+});
+
+test('storage accepts exact cookie identities and checks IndexedDB key and index arguments', () => {
+  const { validateCall } = createFirefoxPorts(fakeApi('firefox').api).capabilities;
+  const call = (action, area, fields) => validateCall('browser_storage', { tabId: 7, area, action, ...fields });
+  const cookieId = '12345678-1234-4234-9234-123456789012';
+  assert.equal(call('get', 'cookies', { cookieId }).cookieId, cookieId);
+  assert.throws(() => call('delete', 'cookies', { key: 'theme', cookieId }), /one cookie/);
+  assert.throws(() => call('list', 'indexedDB', { database: 'db', index: 'by-date' }), /store for an index/);
+  const target = { database: 'db', store: 'store' };
+  assert.throws(() => call('get', 'indexedDB', { ...target, idbKey: 'true' }), /JSON strings, numbers or arrays/);
+  assert.equal(call('get', 'indexedDB', { ...target, idbKey: '[1,"id"]' }).idbKey, '[1,"id"]');
+  assert.equal(call('set', 'indexedDB', { ...target, json: '{"id":1}' }).json, '{"id":1}');
 });
 
 test('both platforms expose vitals and traces while Chrome supplies an engine recorder', () => {
@@ -989,4 +1021,76 @@ test('service worker console discovery matches the Chrome observer', () => {
   assert.deepEqual(chrome.capabilities.validateCall('browser_console', request), request);
   assert.equal(firefox.devtools.startWorkerLog, undefined);
   assert.throws(() => firefox.capabilities.validateCall('browser_console', request), /unavailable/);
+});
+
+function cursorPorts(browser, build) {
+  const origin = 'https://fixture.test';
+  const tabId = 7;
+  const frame = { frameId: 0, documentId: 'doc', url: origin + '/', documentLifecycle: 'active' };
+  const handlers = new Map();
+  const { api } = fakeApi(browser, (event, handler) => handlers.set(event, handler));
+  api.webNavigation.getAllFrames = async () => [frame];
+  api.scripting = { executeScript: async () => [] };
+  api.runtime.onMessage.removeListener = () => {};
+  if (browser === 'chrome') {
+    Object.assign(api.debugger, { attach: async () => {}, detach: async () => {}, sendCommand: async () => ({}) });
+    api.debugger.onEvent.removeListener = () => {};
+    api.debugger.onDetach.removeListener = () => {};
+  } else {
+    api.webRequest = Object.fromEntries(
+      [
+        'onBeforeRequest',
+        'onBeforeSendHeaders',
+        'onHeadersReceived',
+        'onBeforeRedirect',
+        'onCompleted',
+        'onErrorOccurred',
+      ].map((key) => [key, { addListener() {}, removeListener() {} }]),
+    );
+  }
+  return { port: build(api).devtools, scope: { tabId, origin, documentId: frame.documentId }, handlers };
+}
+
+test('both browser adapters continue cursor reads after the last delivered console entry', async () => {
+  for (const [browser, build] of browsers) {
+    const { port, scope, handlers } = cursorPorts(browser, build);
+    await port.startLog(scope);
+    const id = { tabId: scope.tabId };
+    const debug = handlers.get('debugger.onEvent');
+    debug?.(id, 'Runtime.executionContextCreated', {
+      context: { id: 1, origin: scope.origin, auxData: { isDefault: true } },
+    });
+    for (const [timestamp, text] of ['first', 'second', 'third'].entries()) {
+      debug?.(id, 'Runtime.consoleAPICalled', {
+        type: 'log',
+        timestamp,
+        executionContextId: 1,
+        args: [{ value: text }],
+      });
+      handlers.get('runtime.onMessage')?.(
+        { type: 'ainsep-console-entry', entry: { text, level: 'log' } },
+        {
+          tab: { id: scope.tabId },
+          id: 'fixture',
+          frameId: 0,
+          url: scope.origin,
+        },
+      );
+    }
+    const query = { cursor: true, kind: 'console', origin: scope.origin, limit: 2 };
+    const read = (after) => port.readLog(scope.tabId, { ...query, after });
+    const first = await read(0);
+    assert.deepEqual(
+      first.entries.map(({ text }) => text),
+      ['first', 'second'],
+      browser,
+    );
+    assert.equal(first.nextSequence, 2, browser);
+    assert.deepEqual(
+      (await read(first.nextSequence)).entries.map(({ text }) => text),
+      ['third'],
+      browser,
+    );
+    await port.stopLog(scope.tabId);
+  }
 });

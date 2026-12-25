@@ -38,6 +38,8 @@ async function cookies(mcp, tabId) {
   assert.equal((await call('get', { key: 'theme' })).found, false);
   assert.equal((await call('set', { cookie: { name: 'theme', value: 'light', path: '/' } })).written, true);
   assert.equal((await call('get', { key: 'theme' })).value, 'light');
+  assert.equal((await call('clear')).removed, 2);
+  assert.deepEqual((await call('list')).entries, []);
 }
 
 async function indexedDb(mcp, tabId) {
@@ -54,9 +56,32 @@ async function indexedDb(mcp, tabId) {
   assert.equal((await call('delete', { ...target, idbKey: '1' })).committed, true);
   assert.equal((await call('clear', target)).committed, true);
   assert.deepEqual((await call('list', target)).entries, []);
+  const inventory = await call('list');
+  await assert.rejects(call('list', { database: 'missing-db' }), /does not exist/i);
+  assert.deepEqual((await call('list')).databases, inventory.databases);
 }
 
-async function run({ mcp, openFixture, waitFor }) {
+async function isolateIframe({ mcp, fixture, waitFor }, { tabId, page }) {
+  const url = JSON.stringify(fixture.otherUrl('/outside-frame'));
+  await page.evaluate(`(() => {
+    const frame = document.createElement('iframe');
+    frame.src = ${url};
+    document.body.append(frame);
+  })()`);
+  const frameId = await waitFor(async () => {
+    const { best } = await mcp.call('browser_find', { tabId, query: 'Outside frame action' });
+    return best?.frameId;
+  }, 'the cross-origin storage frame');
+  const local = (action, fields) => mcp.call('browser_storage', { tabId, area: 'local', action, ...fields });
+  const key = 'frame-only';
+  assert.equal((await local('set', { frameId, key, value: 'embedded' })).written, true);
+  assert.equal((await local('get', { frameId, key })).value, 'embedded');
+  assert.equal((await local('get', { key })).found, false);
+  assert.equal((await local('delete', { frameId, key })).removed, true);
+}
+
+async function run(context) {
+  const { mcp, openFixture, waitFor } = context;
   const tab = await openFixture();
   const { tabId, page } = tab;
   await seed(tab);
@@ -80,6 +105,7 @@ async function run({ mcp, openFixture, waitFor }) {
   assert.equal((await session(second.tabId)).found, false);
   await local('clear');
   assert.deepEqual((await local('list')).entries, []);
+  await isolateIframe(context, tab);
 }
 
 export const siteStorage = {

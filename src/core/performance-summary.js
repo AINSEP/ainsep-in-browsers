@@ -47,7 +47,7 @@ function checkMetric(supported, { type, name, value, unavailable = 'No matching 
   return Object.hasOwn(reasons, name) ? null : value;
 }
 
-export function summarizeVitals({ entries, supported, interactionCount, final, initialCoverage }) {
+export function summarizeVitals({ entries, supported, interactionCount, final, initialCoverage, droppedEntries }) {
   const collect = grouped(entries);
   const firstInput = collect('first-input')[0]?.startTime ?? Infinity;
   const lcp = collect('largest-contentful-paint').findLast(({ startTime }) => startTime <= firstInput);
@@ -81,6 +81,7 @@ export function summarizeVitals({ entries, supported, interactionCount, final, i
     source: 'performance-observer',
     frameCoverage: 'top-level',
     coverage: initialCoverage,
+    ...(droppedEntries && { droppedEntries }),
     ...(Object.keys(reasons).length && { reasons }),
   };
 }
@@ -92,6 +93,7 @@ export function summarizeTimeline(documents) {
   const requests = entries.filter(({ entryType }) => entryType === 'resource').length;
   const latest = documents.at(-1);
   const vitals = latest ? summarizeVitals(latest) : {};
+  const droppedEntries = documents.reduce((count, document) => count + (document.droppedEntries ?? 0), 0);
   return {
     documents: documents.length,
     ...vitals,
@@ -99,6 +101,7 @@ export function summarizeTimeline(documents) {
     longestTaskMs: Math.max(0, ...tasks.map(({ duration }) => duration)),
     totalBlockingTimeMs,
     requests,
+    ...(droppedEntries && { droppedEntries }),
     observations: [
       `Collected performance data from ${documents.length} document(s) and observed ${requests} resources.`,
       `Observed ${tasks.length} long task(s) with ${Math.round(totalBlockingTimeMs)} ms of blocking time.`,

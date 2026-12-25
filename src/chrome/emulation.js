@@ -171,8 +171,12 @@ export function createChromeEmulation(api) {
       return {
         value,
         async dispose() {
-          await value.cleanup();
-          await lease.close();
+          if (tabs.get(tabId) === value) tabs.delete(tabId);
+          try {
+            await value.cleanup();
+          } finally {
+            await lease.close();
+          }
         },
       };
     },

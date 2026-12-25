@@ -30,16 +30,24 @@ test('out-of-order Chrome headers attach to the right redirect hop and retain pr
   const first = add(undefined, {});
   const second = add(first);
   const requestId = 'reused-by-chrome';
-  addExtra(state, 'request', { requestId, headers: { Cookie: 'one\ntwo', 'X-Stage': 'first' } });
+  addExtra(state, 'request', {
+    requestId,
+    headers: { Cookie: 'one\ntwo', 'X-Stage': 'first', ':path': '/old?token=fixture-secret' },
+  });
   addExtra(state, 'response', { requestId, headers: { Location: '/next?token=secret' } });
   allowExtra(state, { requestId, entry: first.entry });
   allowExtra(state, { requestId, entry: second.entry });
   addExtra(state, 'request', { requestId, headers: { 'X-Stage': 'second' } });
   addExtra(state, 'response', { requestId, headers: { 'X-Multi': 'a\nb' } });
-  assert.deepEqual(first.entry.details.requestHeaders, { Cookie: '[redacted]', 'X-Stage': 'first' });
+  assert.deepEqual(first.entry.details.requestHeaders, {
+    Cookie: '[redacted]',
+    'X-Stage': 'first',
+    ':path': '/old?token=%5Bredacted%5D',
+  });
   const records = await retainedRequests(state, {});
   assert.equal(records[0].responseHeaders[0].value, 'https://fixture.test/next?token=%5Bredacted%5D');
   assert.equal(records[0].requestHeaders.filter(({ name }) => name === 'Cookie').length, 2);
+  assert.equal(records[0].requestHeaders.find(({ name }) => name === ':path').value, '/old?token=%5Bredacted%5D');
   assert.equal(records[1].responseHeaders.length, 2);
   assert.equal(records[1].redirectFrom, records[0].requestId);
 });

@@ -126,6 +126,11 @@ export function debuggerCommands(debuggerApi, target, send, sendCommand, lease, 
   // ruleid: ainsep-cdp-code-strings
   lease.sendCommand('Runtime.callFunctionOn');
   // ok: ainsep-cdp-code-strings
+  // ruleid: ainsep-logpoint-compile-scope
+  lease.send('Runtime.compileScript', { expression, sourceURL: '', persistScript: false });
+  // ruleid: ainsep-cdp-code-strings
+  lease.send('Runtime.compileScript', { expression, sourceURL: '', persistScript: true });
+  // ok: ainsep-cdp-code-strings
   debuggerApi.sendCommand(target, 'Runtime.enable');
   // ok: ainsep-cdp-code-strings
   send('Page.getLayoutMetrics');

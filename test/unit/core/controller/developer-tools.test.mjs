@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { createActivity } from '../../../../src/core/activity-log.js';
 import { createConsoleFeed } from '../../../../src/core/console-feed.js';
 import { createRouteRules } from '../../../../src/core/network-routes.js';
@@ -139,6 +140,10 @@ test('grant-local request rules read fixture files and release their dispatcher 
   });
   assert.ok(mock.installed);
   assert.equal((await network({ action: 'routes' })).routes.length, 2);
+  assert.equal((await network({ action: 'unroute', routeId: replacement.routeId })).removed, true);
+  assert.equal((await network({ action: 'unroute', routeId: mock.routeId })).removed, true);
+  assert.equal(ports.devtools.networkRoutes(tabId), undefined);
+  await network({ action: 'route', route: { url, action: 'block' } });
   await network({ action: 'clearRoutes' });
   assert.equal(ports.devtools.networkRoutes(tabId), undefined);
 });
@@ -266,12 +271,17 @@ test('controller routes manage emulation, storage, traces and virtual devices us
   assert.deepEqual((await auth('list')).authenticators, []);
   assert.equal((await auth('clear')).removed, 0);
   assert.equal((await auth('remove', { authenticatorId: id })).removed, false);
+  await assert.rejects(auth('configure', { authenticatorId: id, options: { verified: false } }), /no longer available/);
   assert.equal((await auth('create')).authenticatorId, id);
+  assert.deepEqual((await auth('list')).authenticators, [id]);
   assert.equal(
     (await auth('configure', { authenticatorId: id, options: { automaticPresence: false } })).automaticPresence,
     false,
   );
   assert.equal((await auth('clear')).removed, 1);
+  assert.equal(devices, undefined);
+  await auth('create');
+  assert.equal((await auth('remove', { authenticatorId: id })).removed, true);
   assert.equal(devices, undefined);
 });
 
@@ -366,4 +376,134 @@ test('Firefox trace artifact exposes an explicitly Web Performance timeline afte
   const result = JSON.parse(artifact.text);
   assert.equal(result.format, 'web-performance');
   assert.equal(result.documents[0].entries.length, 1);
+});
+
+test('failed Chrome trace startup closes the timeline and allows a new trace on the same grant', async (t) => {
+  let refused = true;
+  let closed = 0;
+  const ports = {
+    performance: {
+      open: async () => async () => {
+        closed++;
+        return [];
+      },
+    },
+    engineTrace: async () => {
+      if (refused) throw new Error('Tracing already active');
+      return { stop: async () => ({ traceEvents: [] }) };
+    },
+  };
+  const { call } = await controllerFixture(t, ports);
+  await assert.rejects(call('browser_diagnostics', { action: 'startTrace' }), /Tracing already active/);
+  assert.equal(closed, 1);
+  refused = false;
+  const { traceId } = await call('browser_diagnostics', { action: 'startTrace' });
+  const { file } = await call('browser_diagnostics', { action: 'stopTrace', traceId, saveAs: '...' });
+  assert.equal(file.filename, 'performance.json');
+  assert.equal(closed, 2);
+});
+
+test('IndexedDB primary, compound and index keys and JSON storage strings mask sensitive values', async (t) => {
+  const read = {
+    key: ['visible', 'compound-secret'],
+    keyPath: ['account.id', 'account.cardNumber'],
+    indexKey: 'index-secret',
+    indexKeyPath: 'privateKey',
+    value: { password: { value: 'object-secret' }, text: '{"token":{"value":"embedded-secret"}}' },
+  };
+  const ports = {
+    siteStorage: async (_scope, { action, area }) => {
+      if (area === 'local') return { value: '{"token":{"value":"string-secret"}}' };
+      if (action === 'set') return { key: 'write-secret', keyPath: 'cardNumber', written: true };
+      return { entries: [read, { key: '4111111111111111', keyPath: null, value: 'visible' }] };
+    },
+  };
+  const { call } = await controllerFixture(t, ports);
+  const target = { area: 'indexedDB', database: 'db', store: 'store' };
+  const { entries } = await call('browser_storage', { ...target, action: 'list' });
+  assert.deepEqual(entries[0].key, ['visible', '[redacted]']);
+  assert.equal(entries[0].indexKey, '[redacted]');
+  assert.equal(entries[0].value.password, '[redacted]');
+  assert.equal(entries[1].key, '[redacted]');
+  assert.ok(!JSON.stringify(entries).includes('-secret'));
+  assert.equal((await call('browser_storage', { ...target, action: 'set', json: '{}' })).key, '[redacted]');
+  const local = await call('browser_storage', { area: 'local', action: 'get', key: 'settings' });
+  assert.equal(local.value, '{"token":"[redacted]"}');
+});
+
+test('a replacement share waits for device retirement and cannot read a previous agent’s state', async (t) => {
+  const retiring = Promise.withResolvers();
+  const entered = Promise.withResolvers();
+  let current;
+  const handle = {
+    status: () => ({ active: true, applied: ['timezone'] }),
+    set: async () => ({ active: true, applied: ['timezone'] }),
+  };
+  const emulation = {
+    current: () => current,
+    async open() {
+      current = handle;
+      return {
+        value: handle,
+        dispose: async () => {
+          entered.resolve();
+          await retiring.promise;
+          current = undefined;
+        },
+      };
+    },
+  };
+  const { call, controller } = await controllerFixture(t, { emulation });
+  await call('browser_emulate', { action: 'set', timezone: 'Europe/Paris' });
+  const next = 'replacement';
+  controller.connect(next, 'Replacement sidebar');
+  await controller.share({ owner: next, panel: next, tabId, origin, transfer: true });
+  await entered.promise;
+  let resolved = false;
+  const status = controller.call(next, 'browser_emulate', { args: { tabId, action: 'status' } }).then((reply) => {
+    resolved = true;
+    return reply;
+  });
+  await setImmediate();
+  retiring.resolve();
+  assert.equal(resolved, false);
+  assert.equal((await status).active, false);
+});
+
+test('ending a trace retires its recorder and a failed save can retry the collected data', async (t) => {
+  const { files, ...ports } = developerPorts();
+  let refused = true;
+  let captureFails = false;
+  let stopped = 0;
+  const { call } = await controllerFixture(t, {
+    ...ports,
+    performance: { open: async () => async () => [] },
+    engineTrace: async () => ({
+      stop: async () => {
+        stopped++;
+        if (captureFails) throw new Error('Capture lost');
+        return { traceEvents: [] };
+      },
+    }),
+    files: {
+      async saveGenerated(scope, payload, format) {
+        assert.equal(scope.documentId, 'root');
+        assert.equal(scope.origin, origin);
+        if (refused) throw new Error('Download refused');
+        return files.saveGenerated(scope, payload, format);
+      },
+    },
+  });
+  const invoke = (action, fields) => call('browser_diagnostics', { action, ...fields });
+  const { traceId } = await invoke('startTrace');
+  await assert.rejects(invoke('stopTrace', { traceId, output: 'file' }), /Download refused/);
+  assert.equal((await invoke('traceStatus', { traceId })).savePending, true);
+  assert.equal((await invoke('traceStatus', { traceId })).active, false);
+  refused = false;
+  assert.equal((await invoke('stopTrace', { traceId, output: 'file' })).file.complete, true);
+  assert.equal(stopped, 1);
+  const failed = await invoke('startTrace');
+  captureFails = true;
+  await assert.rejects(invoke('stopTrace', { traceId: failed.traceId }), /Capture lost/);
+  await assert.rejects(invoke('traceStatus', { traceId: failed.traceId }), /no longer active/);
 });

@@ -67,7 +67,7 @@ function createSession(api, sessions, tabId) {
   const targets = createDebuggerTargets((method, params, sessionId) =>
     explained(api.debugger.sendCommand(sessionId ? { ...target, sessionId } : target, method, params)),
   );
-  const session = { target, targets, leases, ended: false, detaching: false, end };
+  const session = { target, targets, leases, ended: false, detaching: false, end, recovering: undefined };
   const unbind = bindSessionEvents(api, tabId, session);
   function forget() {
     unbind?.();
@@ -100,7 +100,20 @@ function createSession(api, sessions, tabId) {
       throw error;
     });
   session.detach = detach;
+  session.recover = () => recoverSession(api, session, forget);
   return session;
+}
+
+function recoverSession(api, session, forget) {
+  if (session.ended) return Promise.resolve();
+  if (session.recovering) return session.recovering;
+  session.detaching = true;
+  session.recovering = Promise.resolve().then(() => api.debugger.detach(session.target)).then(session.end).finally(() => {
+    session.recovering = undefined;
+    session.detaching = false;
+    if (session.ended) forget();
+  });
+  return session.recovering;
 }
 
 // Non-exclusive kinds share one attached session, one lease of each kind at a time, while another lease is live.
@@ -221,6 +234,7 @@ function createLease(api, session, { kind, signal, cleanup, onClose }) {
   }
   const open = () => openLease(session, { check, close, acquired: () => { acquired = true; } }, {
     ...resources.methods, send, check, close, hasActiveLease: (kind) => leases.get(kind)?.isActive(),
+    recover: session.recover, attached: () => !session.ended,
   });
   const lease = { end, open, isActive: () => !closed };
   leases.set(kind, lease);

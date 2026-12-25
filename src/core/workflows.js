@@ -116,22 +116,28 @@ function recordOutcome({ mutate, now }, id, { status, matched }) {
     }).then(() => outcome);
   }
 
-async function findDocument({ browser, wait }, tabId, { origin, signal, expectedPath, initialBlank = false }) {
+async function findDocument({ browser, wait }, tabId, { signal, ...target }) {
   for (let attempt = 0; attempt < 40; attempt++) {
     signal?.throwIfAborted();
-    const tab = await browser.tab(tabId);
-    // Firefox can briefly report the new tab's initial blank document as complete before the requested URL commits.
-    if (tab?.status === 'complete' && !(initialBlank && tab.url === 'about:blank')) {
-      const url = webUrl(tab.url);
-      if (!url || url.origin !== origin) throw new Error('The tab is outside the saved site.');
-      const frames = await browser.frames(tabId);
-      const main = frames?.find(({ frameId, documentLifecycle, documentId, url: frameUrl }) =>
-        frameId === 0 && documentLifecycle === 'active' && documentId && frameUrl === url.href);
-      if (main && (expectedPath === undefined || url.pathname === expectedPath)) return { url, documentId: main.documentId };
-    }
+    const page = await completedDocument(browser, tabId, target);
+    if (page) return page;
     await wait();
   }
   throw new Error('The page did not finish loading.');
+}
+
+async function completedDocument(browser, tabId, { origin, expectedPath, initialBlank = false }) {
+  const tab = await browser.tab(tabId);
+  if (tab?.status !== 'complete') return;
+  // Firefox can briefly report the new tab's initial blank document as complete before the requested URL commits.
+  if (initialBlank && tab.url === 'about:blank') return;
+  const url = webUrl(tab.url);
+  if (!url || url.origin !== origin) throw new Error('The tab is outside the saved site.');
+  if (expectedPath !== undefined && url.pathname !== expectedPath) return;
+  const frames = await browser.frames(tabId);
+  const main = frames?.find(({ frameId, documentLifecycle, documentId, url: frameUrl }) =>
+    frameId === 0 && documentLifecycle === 'active' && documentId && frameUrl === url.href);
+  if (main) return { url, documentId: main.documentId };
 }
 
 async function sharedTab({ browser, controller }, tabId, { panel, own = false }) {

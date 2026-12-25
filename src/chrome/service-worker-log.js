@@ -23,20 +23,22 @@ function targetId(api, info, newId) {
   };
 }
 
-async function readController({ tabId, getFrames, readWorker }) {
+async function readController({ tabId, getFrames, readWorker }, active) {
+  if (!active()) return {};
   const frame = activeFrame(await getFrames(tabId), 0);
   const origin = webUrl(frame?.url)?.origin;
-  if (!origin || !frame?.documentId) return {};
+  if (!active() || !origin || !frame?.documentId) return {};
   const { scriptUrl } = await readWorker({ tabId, documentId: frame.documentId, origin });
   return { scriptUrl, origin, documentId: frame.documentId };
 }
 
-function controlledDocument(scope) {
+function controlledDocument(scope, active) {
   let pending;
   let generation = 0;
-  function check() {
+  function check(observing = active) {
+    if (!observing()) return Promise.resolve({});
     if (pending) return pending;
-    const opening = readController(scope)
+    const opening = readController(scope, observing)
       .catch(() => ({}))
       .finally(() => {
         if (pending === opening) pending = undefined;
@@ -45,9 +47,9 @@ function controlledDocument(scope) {
     return opening;
   }
   return {
-    async matches(url) {
+    async matches(url, observing) {
       const started = generation;
-      const controller = await check();
+      const controller = await check(observing);
       if (started === generation && controller.scriptUrl === url) return controller.origin;
       return undefined;
     },
@@ -59,22 +61,53 @@ function controlledDocument(scope) {
   };
 }
 
-function watchWorker(child, { api, state, document, report, current }) {
+// A burst gets one document association check per batch. Bound the queued debugger events during a slow check.
+const maxWorkerBatch = 100;
+
+function workerQueue({ active, document, report }, { child, workerId, skip }) {
+  let queued = [];
+  let dropped = 0;
+  let running = false;
+  async function flush() {
+    running = true;
+    try {
+      while (active() && queued.length) {
+        const origin = await document.matches(child.info.url, active);
+        if (!active()) return;
+        const batch = queued;
+        const lost = dropped;
+        queued = [];
+        dropped = 0;
+        if (origin) for (const { method, event } of batch) report({ method, event, origin, child, workerId });
+        if (origin && lost) skip(lost);
+      }
+    } finally {
+      running = false;
+    }
+  }
+  return (method, event) => {
+    if (!active() || (method !== 'Runtime.consoleAPICalled' && method !== 'Runtime.exceptionThrown')) return;
+    if (queued.length < maxWorkerBatch) queued.push({ method, event });
+    else dropped++;
+    if (!running) void flush().catch(() => {});
+  };
+}
+
+function watchWorker(child, { api, state, document, report, current, observing }) {
   const { info } = child;
   const identity = targetId(api, info, state.newId);
   const observer = { url: info.url, ready: false };
   let active = true;
   current.add(observer);
-  let sequence = Promise.resolve();
-  const unlisten = child.listen((method, event) => {
-    if (method !== 'Runtime.consoleAPICalled' && method !== 'Runtime.exceptionThrown') return;
-    sequence = sequence
-      .then(async () => {
-        const origin = await document.matches(info.url);
-        if (active && origin) report({ method, event, origin, child, workerId: identity.workerId });
-      })
-      .catch(() => {});
-  });
+  const queue = workerQueue(
+    { active: () => active && observing(), document, report },
+    {
+      child,
+      workerId: identity.workerId,
+      skip: (count) => state.feed?.skip(count),
+    },
+  );
+  const unlisten = child.listen(queue);
   const runtime = child.domains.hold('Runtime');
   void runtime.ready.then(
     () => {
@@ -92,20 +125,26 @@ function watchWorker(child, { api, state, document, report, current }) {
 }
 
 export async function openWorkerLog(api, state, { scope, report }) {
-  const document = controlledDocument(scope);
+  let active = true;
+  const observing = () => active;
+  const document = controlledDocument(scope, observing);
   const current = new Set();
   const watch = state.lease.watchTargets(['service_worker'], (child) =>
-    watchWorker(child, { api, state, document, report, current }),
+    watchWorker(child, { api, state, document, report, current, observing }),
   );
   try {
     await watch.ready;
     state.lease.check();
   } catch (error) {
+    active = false;
     await watch.release().catch(() => {});
     throw error;
   }
   return {
-    close: watch.release,
+    close() {
+      active = false;
+      return watch.release();
+    },
     changed: document.changed,
     async coverage() {
       const { scriptUrl } = await document.check();

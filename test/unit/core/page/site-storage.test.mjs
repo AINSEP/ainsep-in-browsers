@@ -155,12 +155,15 @@ test('IndexedDB reports inventory, page cursors and typed values without opening
   assert.equal(catalog.version, 3);
   assert.equal(catalog.stores[0].keyPath, 'id');
   const first = await indexedDbRead({ ...operation, action: 'list' });
-  assert.deepEqual(first.entries, [{ key: 1, value: { value: 'F' } }]);
+  assert.deepEqual(first.entries, [{ key: 1, keyPath: 'id', value: { value: 'F' } }]);
   assert.equal(first.cursor, '1');
   const next = await indexedDbRead({ ...operation, offset: 1, action: 'list', index: 'by-name' });
+  assert.equal(next.entries[0].indexKeyPath, 'id');
   assert.equal(next.entries[0].value.value.type, 'Date');
   assert.equal(next.cursor, undefined);
   assert.equal((await indexedDbRead({ ...operation, action: 'get', idbKey: '3' })).entries.length, 0);
+  assert.match((await indexedDbInventory({ ...operation, database: 'absent' })).error, /does not exist/);
+  fixture.indexedDB.databases = undefined;
   await assert.rejects(indexedDbInventory({ ...operation, database: 'missing' }), /Missing database/);
   assert.equal(fixture.isCreated(), false);
   fixture.blocked();
@@ -175,6 +178,7 @@ test('IndexedDB writes only report success after commit and handle aborted trans
     committed: true,
     written: true,
     key: 3,
+    keyPath: 'id',
   });
   assert.equal(records.get(3).value, false);
   await indexedDbWrite({ ...operation, action: 'delete', idbKey: '1' });

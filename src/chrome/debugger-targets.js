@@ -32,6 +32,7 @@ function createTarget(send, options = {}) {
     parent,
     info,
     send: guarded,
+    attached: () => live,
     domains,
     receive,
     listen,

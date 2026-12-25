@@ -129,6 +129,20 @@ rules:
           function evaluateRequestedScript(...) {
             ...
           }
+      # A compile-only call in the reviewed logpoint adapter checks two expression contexts without running either.
+      - pattern-not: $LEASE.send('Runtime.compileScript', { expression, sourceURL: '', persistScript: false })
+
+  - id: ainsep-logpoint-compile-scope
+    languages: [javascript]
+    severity: ERROR
+    message: Compile logpoint expressions only inside the reviewed Chrome adapter.
+    paths:
+      include:
+        - src/
+        - ainsep.test.js
+      exclude:
+        - src/chrome/logpoints.js
+    pattern: $LEASE.send('Runtime.compileScript', { expression, sourceURL: '', persistScript: false })
 
   - id: ainsep-cdp-requested-script-scope
     languages: [javascript]

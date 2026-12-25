@@ -157,6 +157,27 @@ async function verifyHar({ fixture, mcp, waitFor }, tab) {
   });
 }
 
+async function verifyNavigationPage({ fixture, mcp, waitFor }, { page, tabId }) {
+  await mcp.call('browser_network', { tabId, clear: true });
+  const destination = fixture.url('/next');
+  await mcp.call('browser_navigate', { tabId, url: fixture.url('/redirect') });
+  await waitFor(
+    () => page.evaluate(`location.href === ${JSON.stringify(destination)} && document.readyState === 'complete'`),
+    'the final HAR document to commit',
+  );
+  const { file } = await mcp.call('browser_network', { tabId, action: 'har' });
+  const { text } = await mcp.call('browser_artifact', { action: 'read', fileId: file.fileId });
+  const { log } = JSON.parse(text);
+  const redirect = log.entries.find(
+    ({ request, response }) => request.url === fixture.url('/redirect') && response.status >= 300,
+  );
+  const final = log.entries.find(({ _redirectFrom }) => _redirectFrom === redirect?._requestId);
+  const document = log.pages.find(({ title }) => title === destination);
+  assert.ok(document && redirect && final, 'the HAR includes the committed page and both navigation hops');
+  assert.equal(redirect.pageref, document.id);
+  assert.equal(final.pageref, document.id);
+}
+
 async function run(context) {
   const { mcp, openFixture, fixture } = context;
   const tab = await openFixture();
@@ -172,6 +193,7 @@ async function run(context) {
   await waitForFrameCapture(context, tab, { ...embedded, url: fixture.url(path) });
   await verifyRequest(context, tab, embedded);
   await verifyHar(context, tab);
+  await verifyNavigationPage(context, tab);
 }
 
 export const networkDetails = {

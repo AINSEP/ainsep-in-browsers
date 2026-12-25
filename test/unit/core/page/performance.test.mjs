@@ -32,8 +32,9 @@ test('the injected performance collector reports buffered metrics, forwards page
       getEntriesByType: (type) => (type === 'resource' ? [{ entryType: type, initiatorType: 'fetch' }] : []),
     },
     location: { origin },
-    document: { visibilityState: 'visible' },
+    document: { visibilityState: 'visible', readyState: 'loading' },
     addEventListener: events.addEventListener.bind(events),
+    removeEventListener: events.removeEventListener.bind(events),
     browser: {
       runtime: {
         sendMessage: async (event) => {
@@ -55,6 +56,10 @@ test('the injected performance collector reports buffered metrics, forwards page
   });
   const traceId = 'trace';
   assert.ok(observePerformance({ origin: 'https://elsewhere.test' }).error);
+  observePerformance({ origin, action: 'read' });
+  assert.ok(observers.every(({ closed }) => closed));
+  assert.equal(globalThis[slot], undefined);
+  observers.length = 0;
   const open = observePerformance({ origin, action: 'start', traceId });
   assert.deepEqual(open.supported, ['layout-shift', 'event']);
   assert.equal(observers[1].options.durationThreshold, 16);
@@ -62,6 +67,16 @@ test('the injected performance collector reports buffered metrics, forwards page
   const snapshot = observePerformance({ origin, action: 'read' });
   assert.equal(snapshot.entries[0].value, 0.1);
   assert.equal(snapshot.initialCoverage, 'buffered');
+  observers[0].deliver({
+    getEntries: () => Array.from({ length: 10_001 }, () => ({ entryType: 'layout-shift', value: 0.2 })),
+  });
+  const bounded = observePerformance({ origin, action: 'read' });
+  assert.equal(bounded.droppedEntries, 2);
+  assert.equal(
+    bounded.entries.length,
+    10_001,
+    'the retained observers and the browser resource inventory are separate',
+  );
   events.dispatchEvent(new Event('pagehide'));
   assert.equal(sent[0].data.final, true);
   assert.equal(sent[0].traceId, traceId);

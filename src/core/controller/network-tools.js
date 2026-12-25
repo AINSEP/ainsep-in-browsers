@@ -134,12 +134,12 @@ async function manageRoutes(context, owner, { input, signal }) {
   if (!devtools?.networkRoutes)
     throw new BrowserToolError('Request routing is unavailable in this browser.', toolFailures.unsupportedCapability);
   const prepare = action === 'route' && prepareRoute(context, owner, input.route);
-  if (prepare && !devtools.networkRoutes(tabId)) {
-    await startNetworkRouting(context, owner, { scope, signal, devtools });
-  }
+  const owned = await scope.features.get('network-routes');
+  let rules = owned === devtools.networkRoutes(tabId) ? owned : undefined;
+  if (prepare && !rules) rules = await startNetworkRouting(context, owner, { scope, signal, devtools });
   await scope.check();
-  const result = routeResult(devtools.networkRoutes(tabId), input, prepare);
-  if (action === 'clearRoutes' || (action === 'unroute' && !devtools.networkRoutes(tabId)?.list().length))
+  const result = routeResult(rules, input, prepare);
+  if (action === 'clearRoutes' || (action === 'unroute' && !rules?.list().length))
     await scope.features.disposer('network-routes')?.();
   return { tabId, ...result };
 }
@@ -152,7 +152,7 @@ async function startNetworkRouting(context, owner, { scope, signal, devtools }) 
     reuse: () => Boolean(devtools.networkRoutes(scope.tabId)),
     create: async (active) => {
       const dispose = await devtools.openNetworkRoutes({ ...scope, signal: active, newId: context.newId });
-      return { value: undefined, dispose };
+      return { value: devtools.networkRoutes(scope.tabId), dispose };
     },
   });
 }

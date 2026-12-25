@@ -13,6 +13,7 @@ test('Chrome logpoints translate coordinates, update resolved locations, and rem
     acquireDomain: (name) => ({ ready: Promise.resolve(), release: () => calls.push(name + '.release') }),
     async send(method, parameters) {
       calls.push({ method, parameters });
+      if (method === 'Runtime.compileScript') return {};
       if (method === 'Debugger.setBreakpointByUrl') return { breakpointId: 'breakpoint', locations: [] };
     },
   };
@@ -21,13 +22,18 @@ test('Chrome logpoints translate coordinates, update resolved locations, and rem
   const url = 'https://fixture.test/script.js';
   const point = await points.set({ url, line: 2, column: 3, message: 'test', expressions: ['item + 1'] });
   assert.deepEqual(point, { logpointId: 'logpoint-id', state: 'pending', locations: [] });
-  const [{ method, parameters }] = calls;
+  const { method, parameters } = calls.find(({ method }) => method === 'Debugger.setBreakpointByUrl');
   assert.equal(method, 'Debugger.setBreakpointByUrl');
   assert.equal(parameters.url, url);
   assert.equal(parameters.lineNumber, 1);
   assert.equal(parameters.columnNumber, 2);
   assert.match(parameters.condition, /return false/);
   assert.match(parameters.condition, /item \+ 1/);
+  assert.doesNotMatch(parameters.condition, /\beval\(/);
+  assert.equal(calls.filter(({ method }) => method === 'Runtime.compileScript').length, 2);
+  receive('Debugger.paused', {});
+  await Promise.resolve();
+  assert.equal(calls.at(-1).method, 'Debugger.resume');
   const location = { scriptId: 'one', lineNumber: 4, columnNumber: 5 };
   receive('Debugger.breakpointResolved', { breakpointId: 'breakpoint', location });
   receive('Debugger.breakpointResolved', { breakpointId: 'breakpoint', location });
@@ -40,8 +46,33 @@ test('Chrome logpoints translate coordinates, update resolved locations, and rem
   assert.equal(await points.remove('unknown'), false);
   await dispose();
   assert.deepEqual(calls.slice(-3), [
-    'unlisten',
     { method: 'Debugger.removeBreakpoint', parameters: { breakpointId: 'breakpoint' } },
     'Debugger.release',
+    'unlisten',
   ]);
+});
+
+test('expressions that escape a compile context are rejected before any breakpoint is installed', async () => {
+  const calls = [];
+  const lease = {
+    listen: () => () => {},
+    acquireDomain: () => ({ ready: Promise.resolve(), release: async () => {} }),
+    async send(method, parameters) {
+      calls.push({ method, parameters });
+      if (parameters.expression.startsWith('`')) return { exceptionDetails: {} };
+      return {};
+    },
+  };
+  const options = { signal: new AbortController().signal, marker: 'marker', newId: () => 'point' };
+  const { points, dispose } = await openLogpoints(lease, options);
+  await assert.rejects(
+    points.set({ url: 'https://fixture.test/script', line: 1, message: 'fixture', expressions: ['1); (2'] }),
+    /Invalid logpoint expression/,
+  );
+  assert.deepEqual(
+    calls.map(({ method }) => method),
+    ['Runtime.compileScript', 'Runtime.compileScript'],
+  );
+  assert.ok(calls.every(({ parameters }) => parameters.persistScript === false));
+  await dispose();
 });

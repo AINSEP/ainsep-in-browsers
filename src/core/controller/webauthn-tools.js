@@ -29,7 +29,8 @@ export async function manageAuthenticators(context, owner, { input, signal }) {
       toolFailures.unsupportedCapability,
     );
   const scope = await grantScope(context, owner, tabId);
-  const current = authenticators.current(tabId);
+  const owned = await scope.features.get(feature);
+  const current = owned === authenticators.current(tabId) ? owned : undefined;
   const devices =
     current ??
     (action === 'create' &&

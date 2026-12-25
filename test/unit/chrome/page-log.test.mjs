@@ -776,6 +776,78 @@ test('Chrome request interception makes a decision while the activity tracker re
   await devtools.stopLog(tabId);
 });
 
+test('Chrome recovers the shared debugger if a routed command and its fallback both fail', async () => {
+  const retired = Promise.withResolvers();
+  const { api, emit, methods } = fakeChrome((method) => {
+    if (method === 'Fetch.fulfillRequest' || method === 'Fetch.continueRequest') throw new Error('decision rejected');
+  });
+  api.debugger.detach = async () => retired.resolve();
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  const dispose = await devtools.openNetworkRoutes({
+    tabId,
+    signal: new AbortController().signal,
+    newId: () => 'rule',
+  });
+  devtools
+    .networkRoutes(tabId)
+    .add({ url: origin + '/*', action: 'fulfill', response: { status: 200, bytes: new Uint8Array(), headers: [] } });
+  const paused = { requestId: 'paused', request: { method: 'GET', url: origin + '/fixture' } };
+  emit('Fetch.requestPaused', paused);
+  emit('Fetch.requestPaused', paused);
+  await retired.promise;
+  await new Promise(setImmediate);
+  assert.equal(methods().filter((method) => method === 'Fetch.fulfillRequest').length, 1);
+  assert.equal(methods().filter((method) => method === 'Fetch.continueRequest').length, 1);
+  assert.equal(devtools.tracking(tabId), false);
+  await dispose();
+});
+
+test('Chrome keeps continuing newly paused requests during a refused Fetch disable and detach', async () => {
+  const attempted = Promise.withResolvers();
+  const allow = Promise.withResolvers();
+  const { api, emit, calls } = fakeChrome((method) => {
+    if (method === 'Fetch.disable') throw new Error('disable refused');
+  });
+  api.debugger.detach = async () => {
+    attempted.resolve();
+    await allow.promise;
+  };
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  const dispose = await devtools.openNetworkRoutes({
+    tabId,
+    signal: new AbortController().signal,
+    newId: () => 'rule',
+  });
+  const closing = dispose();
+  await attempted.promise;
+  emit('Fetch.requestPaused', { requestId: 'pass-through' });
+  assert.ok(
+    calls.some(([method, params]) => method === 'Fetch.continueRequest' && params.requestId === 'pass-through'),
+  );
+  allow.resolve();
+  await closing;
+  assert.equal(devtools.tracking(tabId), false);
+});
+
+test('stopping console tracking closes its lease even if the logpoint domain fails to disable', async () => {
+  const { api, methods } = fakeChrome((method) => {
+    if (method === 'Debugger.disable') throw new Error('cannot disable debugger');
+  });
+  let attempts = 0;
+  api.debugger.detach = async () => {
+    if (++attempts === 1) throw new Error('temporary detach failure');
+  };
+  const { devtools } = createChromePorts(api);
+  await devtools.startLog(scope);
+  await devtools.openLogpoints({ tabId, signal: new AbortController().signal, newId: () => 'point' });
+  await devtools.stopLog(tabId);
+  assert.equal(devtools.tracking(tabId), false);
+  assert.ok(methods().includes('Runtime.disable'));
+  assert.equal(attempts, 2);
+});
+
 test('Chrome routes block and fulfill before the origin or replace a response with its original status', async () => {
   const { api, emit, calls } = fakeChrome();
   const { devtools } = createChromePorts(api);

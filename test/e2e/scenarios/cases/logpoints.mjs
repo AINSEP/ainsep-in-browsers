@@ -15,13 +15,14 @@ async function expectLog({ mcp, waitFor }, { tabId, logpointId, after }, text) {
 async function run(context) {
   const { mcp, openFixture, fixture, waitFor } = context;
   const { page, tabId } = await openFixture('/logpoints');
+  assert.equal(await page.evaluate('window.fixtureEvalBlocked()'), true);
   const { nextSequence: after } = await mcp.call('browser_console', { tabId, action: 'read' });
   const logpoint = {
     url: fixture.url('/logpoint-fixture.js'),
-    // The generated script's first executable line is line two.
-    line: 2,
+    // Line three runs after the outgoing debugger statement has been resumed.
+    line: 3,
     message: 'fixture logpoint',
-    expressions: ['value * 2', 'missingVariable'],
+    expressions: ['value * 2', 'source', 'values', 'missingVariable'],
   };
   const { logpointId } = await assertOutcome(
     mcp,
@@ -32,7 +33,7 @@ async function run(context) {
     },
   );
   assert.equal(await fire(page, 7), 8);
-  const entry = await expectLog(context, { tabId, logpointId, after }, 'fixture logpoint 14');
+  const entry = await expectLog(context, { tabId, logpointId, after }, 'fixture logpoint 14 page-source page-values');
   assert.equal(entry.source, 'logpoint');
   assert.ok(entry.text.includes('[expression unavailable]'));
   await mcp.call('browser_history', { tabId, direction: 'reload' });

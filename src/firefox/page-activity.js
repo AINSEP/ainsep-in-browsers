@@ -92,7 +92,7 @@ async function startLog(api, logs, { target, now, listen, stop }) {
     requests: new Map(),
     feed: createConsoleFeed(activity.console, newId),
     newId,
-    ...networkPageTracking(newId, { url: target.href, startedAt: activity.startedAt, now }),
+    ...networkPageTracking(newId, { url: target.href, startedAt: activity.startedAt, now, buffer: activity.network }),
     detailed: false,
     hooks: new Set(),
   };

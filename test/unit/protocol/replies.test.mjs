@@ -56,3 +56,20 @@ test('reply fitting budgets for transport framing while preserving the original 
   assert.deepEqual(fitted, { id: 'call', result: { complete: false, entries: [first], omittedEntries: 1 } });
   assert.ok(Buffer.byteLength(JSON.stringify(wrap(fitted))) <= maxMessageBytes);
 });
+
+test('page replies resume after delivered records and explicitly skip a single oversized record', () => {
+  const huge = { value: 'x'.repeat(maxMessageBytes) };
+  const small = { value: 'visible' };
+  const history = {
+    id: 1,
+    result: { action: 'search_history', offset: 8, entries: [small, huge, small], nextOffset: 11 },
+  };
+  assert.deepEqual(fitToolReply(history).result.entries, [small]);
+  assert.equal(fitToolReply(history).result.nextOffset, 9);
+  const storage = { id: 2, result: { area: 'indexedDB', action: 'list', offset: 9, entries: [huge, small] } };
+  const fitted = fitToolReply(storage).result;
+  assert.deepEqual(fitted.entries, []);
+  assert.equal(fitted.cursor, '10');
+  assert.equal(fitted.omittedEntries, 1);
+  assert.match(fitted.omission, /exceeded/);
+});

@@ -70,3 +70,56 @@ test('worker logs match the controlling script and are released when its target 
   await observer.close();
   assert.ok(watchReleased);
 });
+
+test('worker log overflow creates one gap and a stopped observer abandons its pending association check', async () => {
+  const origin = 'https://fixture.test';
+  let frameRead = Promise.withResolvers();
+  let readCount = 0;
+  let probes = 0;
+  let forward;
+  const reports = [];
+  const dropped = [];
+  const scope = {
+    tabId: 7,
+    getFrames() {
+      readCount++;
+      return frameRead.promise;
+    },
+    async readWorker() {
+      probes++;
+      return { scriptUrl: origin + '/worker.js' };
+    },
+  };
+  const child = {
+    info: { targetId: 'worker', url: origin + '/worker.js' },
+    listen(listener) {
+      forward = listener;
+      return () => {};
+    },
+    domains: { hold: () => ({ ready: Promise.resolve(), release: async () => {} }) },
+  };
+  const lease = {
+    check() {},
+    watchTargets(_types, callback) {
+      return { ready: Promise.resolve(), release: callback(child) };
+    },
+  };
+  const state = { lease, newId: () => 'worker-id', feed: { skip: (count) => dropped.push(count) } };
+  const observer = await openWorkerLog({}, state, { scope, report: ({ event }) => reports.push(event) });
+  const frames = [{ frameId: 0, documentId: 'doc', documentLifecycle: 'active', url: origin + '/' }];
+  for (let index = 0; index < 103; index++) forward('Runtime.consoleAPICalled', { index });
+  frameRead.resolve(frames);
+  await setImmediate();
+  assert.equal(reports.length, 100);
+  assert.equal(readCount, 1);
+  assert.deepEqual(dropped, [3]);
+  frameRead = Promise.withResolvers();
+  forward('Runtime.consoleAPICalled', { index: 'in flight' });
+  await observer.close();
+  frameRead.resolve(frames);
+  forward('Runtime.consoleAPICalled', { index: 'stopped' });
+  await setImmediate();
+  assert.equal(readCount, 2);
+  assert.equal(probes, 1);
+  assert.equal(reports.length, 100);
+});

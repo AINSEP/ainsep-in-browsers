@@ -857,8 +857,13 @@ self.addEventListener('fetch', (event) => {
 });
 `;
 
-const logpointScript = `window.fixtureLogpoint = (value) => {
+const logpointScript = `window.fixtureLogpoint = (value, source = 'page-source', values = 'page-values') => {
+  debugger;
   return value + 1;
+};
+window.fixtureEvalBlocked = () => {
+  try { eval('true'); return false; }
+  catch (error) { return error instanceof EvalError; }
 };`;
 
 const performanceScript = `
@@ -917,7 +922,11 @@ export async function startFixture(runtime) {
       response.writeHead(404).end();
       return;
     }
-    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    response.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      ...(request.url === '/logpoints' && { 'Content-Security-Policy': "script-src 'self'" }),
+    });
     response.end(`<!doctype html><html lang="en"><meta charset="utf-8">${body}</html>`);
   });
   server.on('upgrade', acceptSocket);

@@ -1,15 +1,22 @@
-// The debugger parses the condition in the hit script's lexical scope. The outer condition always returns false.
-// JSON encoding keeps user text and expressions from changing the condition's structure.
+// Compile both contexts because an expression cannot close the wrapper's parenthesis or template brace in both.
+async function checkLogpointExpression(lease, source) {
+  for (const expression of [`(\n${source}\n)`, '`logpoint${\n' + source + '\n}`']) {
+    const result = await lease.send('Runtime.compileScript', { expression, sourceURL: '', persistScript: false });
+    if (result.exceptionDetails)
+      throw new Error('Invalid logpoint expression. Provide a single JavaScript expression.');
+  }
+}
+
+// Unnamed arrow scopes evaluate directly in the hit script's lexical scope and require no page eval permission.
 function breakpointCondition(marker, point) {
   const { logpointId, message, expressions = [] } = point;
   const args = JSON.stringify([marker, logpointId, message]);
-  const sources = JSON.stringify(expressions);
+  const values = expressions.map(
+    (source) => `(() => { try { return (\n${source}\n); } catch { return '[expression unavailable]'; } })()`,
+  );
   return `(() => {
     try {
-      const values = ${sources}.map((source) => {
-        try { return eval(source); } catch { return '[expression unavailable]'; }
-      });
-      console.debug(...${args}, ...values);
+      console.debug(...${args}, ...[${values.join(', ')}]);
     } catch {}
     return false;
   })()`;
@@ -32,6 +39,7 @@ function uniqueLocation(locations, location) {
 }
 
 async function install(lease, marker, point) {
+  for (const source of point.expressions ?? []) await checkLogpointExpression(lease, source);
   return lease.send('Debugger.setBreakpointByUrl', {
     url: point.url,
     lineNumber: point.line - 1,
@@ -83,12 +91,23 @@ function createPoints(lease, { newId, signal, marker }) {
 
 export async function openLogpoints(lease, options) {
   const points = createPoints(lease, options);
-  const unlisten = lease.listen(points.receive);
+  const unlisten = lease.listen((method, event) => {
+    if (method === 'Debugger.paused') {
+      void Promise.resolve()
+        .then(() => lease.send('Debugger.resume'))
+        .catch(() => lease.recover?.().catch(() => {}));
+    } else points.receive(method, event);
+  });
   const domain = lease.acquireDomain('Debugger');
   async function dispose() {
+    try {
+      await points.clear();
+      await domain.release();
+    } catch (error) {
+      await lease.recover?.();
+      throw error;
+    }
     unlisten();
-    await points.clear();
-    await domain.release();
   }
   try {
     await domain.ready;

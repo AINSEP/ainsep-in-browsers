@@ -26,12 +26,13 @@ async function run({ browser, mcp, openFixture, waitFor }) {
   assert.equal(status.active, true);
   const reply = await assertOutcome(
     mcp,
-    { name: 'browser_diagnostics', args: { tabId, action: 'stopTrace', traceId } },
+    { name: 'browser_diagnostics', args: { tabId, action: 'stopTrace', traceId, output: 'file' } },
     ({ summary, file }) => {
       assert.ok(summary.documents >= 1);
       assert.ok(summary.totalBlockingTimeMs >= 0);
       assert.ok(summary.observations.length);
       assert.equal(file.complete, true);
+      assert.ok(Number.isInteger(file.downloadId));
     },
   );
   const { text } = await mcp.call('browser_artifact', { action: 'read', fileId: reply.file.fileId });

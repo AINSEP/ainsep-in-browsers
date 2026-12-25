@@ -70,3 +70,31 @@ test('paginated cursor reads advance from the oldest unread event without skippi
     ['third'],
   );
 });
+
+test('console diagnostic text masks nested sensitive containers and preserves the rest of the log message', () => {
+  const body =
+    'prefix {"password":{"value":"nested-secret","list":[{"code":"another-secret"}]},"label":"kept"} followed';
+  const text = safeConsoleText(body);
+  assert.ok(!text.includes('-secret'));
+  assert.match(text, /prefix .*\[redacted\].*kept.* followed/);
+  assert.deepEqual(JSON.parse(safeConsoleText('{"token":{"value":"nested-secret"},"plain":"kept"}')), {
+    token: '[redacted]',
+    plain: 'kept',
+  });
+});
+
+test('a dropped worker batch creates a cursor gap in sequence order', () => {
+  const { console } = createActivity(0);
+  const feed = createConsoleFeed(console, () => 'id');
+  const events = [];
+  feed.subscribe({ emit: (event) => events.push(event) });
+  feed.append({ text: 'before' });
+  feed.skip(5);
+  feed.append({ text: 'after' });
+  assert.deepEqual(
+    events.map(({ sequence }) => sequence),
+    [1, 6, 7],
+  );
+  assert.equal(events[1].gap, true);
+  assert.deepEqual(feed.cursor().lastGap, { after: 1, sequence: 6 });
+});
