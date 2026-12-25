@@ -74,24 +74,65 @@ export function monthOfDay(text, day, names) {
   return named === day ? monthSerial({ year, month }) : undefined;
 }
 
-/** Reports whether a text shows the date in any common order. */
-export function showsDate(text, { year, month, day }, names) {
-  const words = tokens(text);
-  const named = words.some((word) => names.get(word) === month);
+// Look ahead from each number so earlier numbers cannot consume the start of a date.
+const numericDates = /(?=\b(\d{1,4})[./\s-]+(\d{1,4})[./\s-]+(\d{1,4})\b)/g;
+// A field or label can show more than one ISO date.
+const isoDates = new RegExp(isoPattern, 'g');
+
+function numericShowsDate(parts, date, hint) {
+  const order = dateHint(hint);
+  if (order) return matchesDateParts(parts, date, order);
+  // A four-digit first part is a year even when the separators vary.
+  if (parts[0].length === 4) return matchesDateParts(parts, date, ['year', 'month', 'day']);
+  return (
+    matchesDateParts(parts, date, ['day', 'month', 'year']) || matchesDateParts(parts, date, ['month', 'day', 'year'])
+  );
+}
+
+function matchesDateParts(parts, date, order) {
+  return order.every((kind, index) => {
+    const part = parts[index];
+    // A short year is displayed with two digits.
+    const expected = kind === 'year' && part.length === 2 ? date.year % 100 : date[kind];
+    return Number(part) === expected;
+  });
+}
+
+/** Reports whether a text shows the date, using the field's pattern when available. */
+export function showsDate(text, date, verification) {
+  let start = 0;
+  for (const iso of text.matchAll(isoDates)) {
+    if (matchesDateParts(iso.slice(1), date, ['year', 'month', 'day'])) return true;
+    // Check the text between ISO dates without interpreting ISO month and day in another order.
+    if (showsOtherDate(text.slice(start, iso.index), date, verification)) return true;
+    start = iso.index + iso[0].length;
+  }
+  return showsOtherDate(text.slice(start), date, verification);
+}
+
+function showsOtherDate(text, date, { names, hint = '' }) {
+  if (namedShowsDate(tokens(text), date, names)) return true;
+  for (const [, ...parts] of text.matchAll(numericDates)) {
+    if (numericShowsDate(parts, date, hint)) return true;
+  }
+  return false;
+}
+
+function namedShowsDate(words, { year, month, day }, names) {
+  if (!words.some((word) => names.get(word) === month)) return false;
   const numbers = words.map(Number);
-  const rest = numbers.filter((_, index) => index !== numbers.indexOf(day));
-  if (!numbers.includes(day) || (!named && !rest.includes(month))) return false;
+  const index = numbers.indexOf(day);
+  if (index < 0) return false;
+  const rest = numbers.filter((_, at) => at !== index);
   if (rest.includes(year) || rest.includes(year % 100)) return true; // Short dates show two digits of the year.
-  return named && !words.some((word) => yearPattern.test(word));
+  return !words.some((word) => yearPattern.test(word));
 }
 
 /** Writes the date the way a text field asks for it, or in the page's language. */
 export function fieldDate({ year, month, day, iso }, { hint, text, lang }) {
   if (/^\d{4}-\d/.test(text)) return iso; // The field already holds a year-first date.
-  const runs = hint.match(/\p{L}+/gu) ?? [];
-  const kinds = runs.map(hintKind);
-  // Only a hint with one year, one month and one day is a date pattern.
-  if (runs.length === 3 && new Set(kinds).size === 3) {
+  const kinds = dateHint(hint);
+  if (kinds) {
     const values = { year, month, day };
     let index = 0;
     // Replace only the letters, so the field gets its own separators.
@@ -100,6 +141,14 @@ export function fieldDate({ year, month, day, iso }, { hint, text, lang }) {
   const options = /** @type {Intl.DateTimeFormatOptions} */ ({ year: 'numeric', month: '2-digit', day: '2-digit' });
   const locale = lang ? knownLocale(lang) : 'en-US';
   return new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' }).format(Date.UTC(year, month - 1, day)); // Date months start at 0.
+}
+
+function dateHint(hint) {
+  // Letters in a hint stand for date parts, separated by punctuation or spaces.
+  const runs = hint.match(/\p{L}+/gu) ?? [];
+  const kinds = runs.map(hintKind);
+  // Only a hint with one year, one month and one day is a date pattern.
+  return runs.length === 3 && new Set(kinds).size === 3 ? kinds : undefined;
 }
 
 // Hints are translated, as in "TT.MM.JJJJ" or "jj/mm/aaaa". The year is the long part, and most languages use M for the month.

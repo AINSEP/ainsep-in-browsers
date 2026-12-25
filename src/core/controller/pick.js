@@ -140,18 +140,19 @@ function optionReceipt({ text, around, chosen, open }, label) {
 async function pickDate(run, date) {
   const view = await openedView(run);
   const names = monthNames(view.lang);
+  const verification = { names, hint: view.hint };
   if (view.segments.length) return setSegments(run, view.segments, date);
   const shown = view.calendars.length ? view : await run('read', { patience: 0, anywhere: true });
   const problem = shown.calendars.length ? await chooseDay(run, shown, { date, names }) : 'No calendar opened.';
-  if (!problem) return dateReceipt(await run('check', { patience: openMs }), date, names);
+  if (!problem) return dateReceipt(await run('check', { patience: openMs }), date, verification);
   const typed = view.writable && (await run('type', { text: fieldDate(date, view) })).typed;
   if (!typed) return refused(problem);
-  const receipt = dateReceipt(await run('check', { patience: drawMs }), date, names);
+  const receipt = dateReceipt(await run('check', { patience: drawMs }), date, verification);
   return receipt.result.verified ? receipt : refused(`${problem} The field did not accept the typed date.`);
 }
 
-function dateReceipt({ text, around, chosen, open }, date, names) {
-  const verified = chosen || [text, around].some((value) => showsDate(value, date, names));
+function dateReceipt({ text, around, chosen, open }, date, verification) {
+  const verified = chosen || [text, around].some((value) => showsDate(value, date, verification));
   const waiting = open ? ' The calendar is still open and may need its own button to confirm.' : '';
   const observed = verified
     ? 'The requested date is selected.'

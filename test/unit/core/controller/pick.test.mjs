@@ -180,6 +180,7 @@ test('a day in the calendar is pressed and checked', async (t) => {
   const cases = [
     [shown, true, 'The requested date is selected.'],
     [{ ...shown, chosen: false, text: '12 Aug 2026' }, true, 'The requested date is selected.'],
+    [{ ...shown, chosen: false, text: '2026-08-01 to 2026-08-12' }, true, 'The requested date is selected.'],
     [{ ...shown, chosen: false }, false, 'The day was pressed, but the field does not show it.'],
     [
       { ...shown, open: true },
@@ -281,4 +282,17 @@ test('a cancelled call stops between two steps', async (t) => {
   await assert.rejects(select({ label: 'South' }, cancel.signal), /Cancelled/);
   assert.equal(taken('press').length, 0);
   assert.equal(taken('end').length, 1, 'the page still closes the list');
+});
+
+test('a date field that displays transposed month and day gives an unverified receipt', async (t) => {
+  for (const [hint, text] of [
+    ['', '2026-12-08'],
+    ['MM/DD/YYYY', '12/08/2026'],
+  ]) {
+    const { select } = await pickerFixture(t, {
+      reads: [{ ...august, hint }],
+      check: () => ({ ...shown, chosen: false, text }),
+    });
+    assert.equal((await select({ date: '2026-08-12' })).verified, false, text);
+  }
 });
