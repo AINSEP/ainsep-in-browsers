@@ -33,7 +33,7 @@ const previewAssets = new Map([
     'workflow-panel',
     'header-tooltip',
   ].map((name) => [`/core/panel/${name}.js`, 'text/javascript; charset=utf-8']),
-  ...['sidebar-check-copy', 'sidebar-language', 'sidebar-settings'].map((name) => [
+  ...['sidebar-check-copy', 'sidebar-language', 'sidebar-settings', 'tool-steps'].map((name) => [
     `/core/${name}.js`,
     'text/javascript; charset=utf-8',
   ]),
