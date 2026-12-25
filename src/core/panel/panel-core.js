@@ -532,14 +532,48 @@ function bindChatControls() {
   void restoreModel();
 }
 
-async function sendAgentPage(type, owner) {
-  notice(type === 'pick-element' ? 'pagePickInstruction' : '');
+const pickCancelled = Symbol('pick-cancelled');
+let activePick;
+
+function cancelPick() {
+  const pick = activePick;
+  if (!pick) return;
+  activePick = undefined;
+  pick.abort.abort(pickCancelled);
+  notice('');
+}
+
+function cancelPickOnEscape(event) {
+  if (event.key !== 'Escape') return;
+  event.preventDefault();
+  cancelPick();
+}
+
+async function runPageSend(type, owner, signal) {
   try {
-    const receipt = await send(type, { owner });
+    const receipt = await send(type, { owner }, signal);
     notice(receipt ? 'pageSendComplete' : '');
   } catch (error) {
-    notice(error);
+    if (error !== pickCancelled) notice(error);
   }
+}
+
+async function sendAgentPage(type, owner) {
+  if (type !== 'pick-element') {
+    notice('');
+    return runPageSend(type, owner);
+  }
+  const samePick = activePick?.owner === owner;
+  cancelPick();
+  if (samePick) return;
+  const pick = { owner, abort: new AbortController() };
+  activePick = pick;
+  // The page has its own Escape handler; this one serves a user whose focus is still in the sidebar.
+  document.addEventListener('keydown', cancelPickOnEscape);
+  notice('pagePickInstruction');
+  await runPageSend(type, owner, pick.abort.signal);
+  if (activePick === pick) activePick = undefined;
+  if (!activePick) document.removeEventListener('keydown', cancelPickOnEscape);
 }
 
 function bindPanelViews(window, timers) {

@@ -241,3 +241,18 @@ test('pictures are addressed to the chosen agent and discard captures interrupte
   }
   assert.equal(retain.mock.callCount(), 3);
 });
+
+test('leaving the tab of a waiting picker cancels it, and other windows leave it alone', async (t) => {
+  const { service, sendPage, runInPage } = fixture(t);
+  const stops = () => runInPage.mock.calls.filter(({ arguments: [, , { kind }] }) => kind === 'share-pick-stop');
+  const picking = service.send({ owner, mode: 'pick', tab });
+  await setImmediate();
+  service.switchTab({ tabId: 99, windowId: tab.windowId + 1 });
+  service.switchTab({ tabId: tab.id, windowId: tab.windowId });
+  await setImmediate();
+  assert.equal(stops().length, 0);
+  service.switchTab({ tabId: tab.id + 1, windowId: tab.windowId });
+  assert.equal(await picking, null);
+  assert.ok(stops().length);
+  assert.equal(sendPage.mock.callCount(), 0);
+});

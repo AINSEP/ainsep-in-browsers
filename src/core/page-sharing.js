@@ -57,11 +57,11 @@ async function clearPicker(browser, { tabId, pickerId, targets }) {
 }
 
 async function selectElement({ browser, pickers }, operation) {
-  const { tabId, targets, owner, signal } = operation;
+  const { tabId, windowId, targets, owner, signal } = operation;
   const previous = pickers.get(tabId);
   previous?.abort.abort();
   const abort = new AbortController();
-  const active = { owner, abort };
+  const active = { owner, windowId, abort };
   pickers.set(tabId, active);
   const stopped = signal ? AbortSignal.any([signal, abort.signal]) : abort.signal;
   const { promise, resolve } = /** @type {PromiseWithResolvers<null>} */ (Promise.withResolvers());
@@ -141,13 +141,21 @@ function abortPictures(pictures, matches, key) {
   for (const [abort, picture] of pictures) if (matches(picture)) abort.abort(new Error(key));
 }
 
+// A picker on a tab the user has left cannot be answered there.
+function cancelOtherTabs(pickers, { tabId, windowId }) {
+  for (const [id, picker] of pickers) if (picker.windowId === windowId && id !== tabId) picker.abort.abort();
+}
+
 async function readSharedPage({ browser, pickers, newId }, tab, request) {
   const { mode, owner, signal } = request;
   const { targets, documentId } = await targetsFor(browser, tab, request);
   if (!targets.length) throw new Error('pageSendUnavailable');
   const found =
     mode === 'pick'
-      ? await selectElement({ browser, pickers }, { tabId: tab.id, targets, owner, signal, pickerId: newId() })
+      ? await selectElement(
+          { browser, pickers },
+          { tabId: tab.id, windowId: tab.windowId, targets, owner, signal, pickerId: newId() },
+        )
       : await readPageContent(browser, tab.id, { targets, mode });
   if (found === null || found?.result.cancelled) return null;
   if (!found?.result.text) throw new Error(mode === 'selection' ? 'pageSendNoSelection' : 'pageSendUnavailable');
@@ -181,6 +189,7 @@ export function createPageSharing(ports, { newId }) {
       abortPictures(pictures, ({ tab }) => tab.id === tabId, 'activeTabChanged');
     },
     switchTab({ tabId, windowId }) {
+      cancelOtherTabs(pickers, { tabId, windowId });
       abortPictures(pictures, ({ tab }) => tab.windowId === windowId && tab.id !== tabId, 'activeTabChanged');
     },
     disconnect(owner) {
