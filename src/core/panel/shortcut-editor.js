@@ -42,7 +42,7 @@ export function bindShortcutEditor({ $, readForm, send, notice }) {
       if (current === editor) form.hidden = true;
       notice();
     } catch (error) {
-      notice(error);
+      notice(error instanceof SyntaxError ? 'invalidWorkflowSteps' : error);
     } finally {
       submit.disabled = false;
     }

@@ -8,7 +8,7 @@ async function state(
   { windowId },
   { browser, notifications, controller, panel, workflows, native, visual, deadline, taskHistory, tasks: sidebarTasks },
 ) {
-  const active = await deadline(browser.activeTab(windowId), 'The browser did not return the active tab.');
+  const active = await deadline(browser.activeTab(windowId), 'activeTabTimeout');
   const url = webUrl(active?.url);
   const [workflowState, companionProfile, tasks, hasSiteAccess, alerts] = await Promise.all([
     deadline(workflows.state(), 'Workflow storage did not respond.').catch(() => undefined),
@@ -51,7 +51,7 @@ async function call(request, context) {
 }
 
 function checkActiveTab(tab, request) {
-  if (tab?.id !== request.tabId) throw new Error('The active tab changed.');
+  if (tab?.id !== request.tabId) throw new Error('activeTabChanged');
 }
 
 const commands = {
@@ -95,7 +95,7 @@ const commands = {
     await workflows.resume();
   },
   'visual-start': ({ tabId, windowId, followNavigation, pointerOverlay }, { visual, panel }) => {
-    if (!visual) throw new Error('Clip recording is unavailable in this browser.');
+    if (!visual) throw new Error('visualUnavailable');
     return visual.start({
       panel,
       tabId,
@@ -105,7 +105,7 @@ const commands = {
     });
   },
   'visual-frame': ({ recordingId }, { visual, panel }) => {
-    if (!visual) throw new Error('Clip recording is unavailable in this browser.');
+    if (!visual) throw new Error('visualUnavailable');
     return visual.frame(panel, recordingId);
   },
   'visual-stop': async ({ recordingId }, { visual, panel }) => {
@@ -126,7 +126,7 @@ const commands = {
   },
   'resume-handoff': async (request, { browser, controller }) => {
     checkActiveTab(await browser.activeTab(request.windowId), request);
-    if (!controller.resumeHandoff) throw new Error('No handoff is pending.');
+    if (!controller.resumeHandoff) throw new Error('noPendingHandoff');
     await controller.resumeHandoff(request.handoffId, request.tabId);
   },
   connect: async (_request, { native }) => {
@@ -145,7 +145,7 @@ async function handleRequest(port, request, context) {
   };
   try {
     const type = request.type;
-    if (typeof type !== 'string' || !Object.hasOwn(commands, type)) throw new Error('Unknown panel request.');
+    if (typeof type !== 'string' || !Object.hasOwn(commands, type)) throw new Error('unknownPanelRequest');
     const response = commands[type](request, context, afterReply);
     const result = response instanceof Promise ? await response : response;
     if (!context.signal.aborted) port.post({ id: request.id, result });

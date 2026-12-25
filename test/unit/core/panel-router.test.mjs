@@ -171,11 +171,11 @@ test('panel commands forward ownership, active tab, and boolean choices', async 
   controller.resumeHandoff = undefined;
   assert.equal(
     (await port.request('resume-handoff', { tabId: tab.id })).error,
-    'No handoff is pending.',
+    'noPendingHandoff',
     'report unavailable handoff support',
   );
   for (const type of [null, 'toString']) {
-    assert.equal((await port.request(type)).error, 'Unknown panel request.', 'reject invalid commands');
+    assert.equal((await port.request(type)).error, 'unknownPanelRequest', 'reject invalid commands');
   }
 });
 
@@ -417,7 +417,7 @@ test('a detached panel cannot cause a second rejection on a failed request', asy
   port.post.mock.mockImplementation(() => {
     throw new Error('detached');
   });
-  assert.equal((await port.request('unknown')).error, 'Unknown panel request.');
+  assert.equal((await port.request('unknown')).error, 'unknownPanelRequest');
   assert.equal(port.post.mock.callCount(), 1);
 });
 

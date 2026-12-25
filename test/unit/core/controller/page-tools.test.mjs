@@ -49,5 +49,5 @@ test('window resize asks for approval, honors a decline, and returns the size th
   await approve();
   assert.deepEqual(await resized, { tabId, window: { width: 1280, height: 790 } });
   assert.deepEqual(resizeWindow.mock.calls[0].arguments, [tabId, { width: 1280, height: 800 }]);
-  assert.match(panel().activity[0].message, /Resized the window of a shared tab on https:\/\/fixture\.test/);
+  assert.deepEqual(panel().activity[0].copy, { key: 'activityResized', values: { origin: 'https://fixture.test' } });
 });

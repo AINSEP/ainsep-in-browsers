@@ -12,10 +12,10 @@
     "downloads",
     "tabGroups",
     "clipboardRead",
-    "clipboardWrite"
+    "clipboardWrite",
+    "notifications"
   ],
   "host_permissions": ["<all_urls>"],
-  "optional_permissions": ["notifications"],
   "action": {
     "default_title": "Open AINSEP",
     "default_icon": {

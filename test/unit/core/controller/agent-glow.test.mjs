@@ -229,7 +229,7 @@ test('Stop clears the live feed while the agent stays connected', async (t) => {
   await grantToAgent(env);
   await callAgent(env.controller, 'browser_snapshot');
   const steps = () => env.controller.stateFor(owner, env.tab).agents[0].steps;
-  assert.deepEqual(steps(), ['Inspected the page']);
+  assert.deepEqual(steps(), [{ key: 'stepInspect' }]);
   env.controller.stop();
   assert.deepEqual(steps(), []);
 });

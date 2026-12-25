@@ -1,4 +1,5 @@
 import { workflowPeriods } from '../protocol/tool-schemas.js';
+import { checkMessage } from './sidebar-check-copy.js';
 import { bindShortcuts } from './shortcuts.js';
 import { webUrl } from './urls.js';
 
@@ -495,7 +496,7 @@ async function runCheck({ browser, documentAt, store, onChange, notify }, id, op
     running.delete(id);
     onChange();
   }
-  if (scheduled && outcome) await notify(item.name, outcome.status);
+  if (scheduled && outcome) await notify(item.name, checkMessage(outcome.matched));
   return { running: false, outcome };
 }
 
@@ -553,7 +554,7 @@ function createSchedules({ alarms, store, check, notify, cancelRecording }) {
       const scheduled = items.find((entry) => entry.id === id);
       if (!scheduled?.minutes) return;
       scheduled.due = true;
-      return () => notify(scheduled.name, 'Scheduled workflow is ready to run.');
+      return () => notify(scheduled.name, { key: 'scheduledWorkflowReady' });
     });
   }
 

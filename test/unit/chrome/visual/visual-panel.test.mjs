@@ -30,7 +30,16 @@ function fixture(t, reply = () => assert.fail('Unexpected request')) {
     textContent: id === 'status' ? 'Share a tab to record a local clip.' : '', dataset: {}, value: '', checked: false,
     hidden: ['stop', 'preview', 'download', 'discard', 'download-gif'].includes(id),
     pause: t.mock.fn(), load: t.mock.fn(),
-    removeAttribute(name) { delete this[name]; },
+    querySelector() { return null; },
+    setAttribute(name, value) {
+      if (name === 'data-copy') this.dataset.copy = value;
+      else this[name] = value;
+    },
+    getAttribute(name) { return name === 'data-copy' ? this.dataset.copy : this[name]; },
+    removeAttribute(name) {
+      if (name === 'data-copy') delete this.dataset.copy;
+      else delete this[name];
+    },
   }]));
   const state = { view: { active: tab }, images: [], frames: [], urls: new Map(), samples: [], recorders: [], revoked: [] };
   const context = {

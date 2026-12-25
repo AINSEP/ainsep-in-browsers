@@ -228,7 +228,7 @@ function replayable(action, { drop, labels, date, append, format }) {
 
 function recordAction(context, { tabId, action, entry, target, url, args, result }) {
   const { onOperation } = context;
-  record(context, `${action[0].toUpperCase() + action.slice(1)} dispatched on ${entry.site}.`);
+  record(context, 'activityControlAction', { action: action[0].toUpperCase() + action.slice(1), origin: entry.site });
   if (result.dispatched !== true) return;
   if (entry.embedded || !replayable(action, args) || url.search || url.hash) {
     onOperation({
@@ -269,7 +269,7 @@ export async function navigate(context, owner, { input: { tabId, url: destinatio
   };
   const prompt = await leavePage(context, owner, { tabId, leave, signal });
   if (prompt) return { tabId, ...prompt };
-  record(context, `Navigation requested to ${next.origin}.`);
+  record(context, 'activityNavigation', { origin: next.origin });
   if (next.origin === url.origin && !next.search && !next.hash)
     onOperation({ tabId, origin: url.origin, action: 'navigate', path: next.pathname });
   return { tabId, dispatched: true, observed: 'The browser accepted the navigation. Take a snapshot after it loads.' };
@@ -301,7 +301,7 @@ export async function scroll(context, owner, { input: { tabId, direction, pixels
   await check();
   signal?.throwIfAborted();
   const result = await browser.runInPage(tabId, target, { ...input, kind: 'scroll', label });
-  record(context, `Scroll dispatched on ${site}.`);
+  record(context, 'activityScroll', { origin: site });
   return { tabId, ...result };
 }
 
@@ -329,7 +329,7 @@ export async function history(context, owner, { input: { tabId, direction }, sig
   };
   const prompt = await leavePage(context, owner, { tabId, leave, signal });
   if (prompt) return { tabId, ...prompt };
-  record(context, `History navigation requested on ${origin}.`);
+  record(context, 'activityHistoryNavigation', { origin });
   return { tabId, dispatched: true, observed: 'The browser accepted the navigation. Take a snapshot after it loads.' };
 }
 

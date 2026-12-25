@@ -21,6 +21,15 @@ export function globals(t, values) {
   });
 }
 
+export function storageChangeEvent() {
+  const listeners = new Set();
+  return {
+    addListener: (listener) => listeners.add(listener),
+    removeListener: (listener) => listeners.delete(listener),
+    emit: (changes, area) => listeners.forEach((listener) => listener(changes, area)),
+  };
+}
+
 export async function panelDom(t, browser) {
   const html = await readFile(new URL(`../../src/${browser}/panel.html`, import.meta.url), 'utf8');
   const { window } = new JSDOM(html, {
@@ -37,7 +46,7 @@ export async function panelDom(t, browser) {
     event: (id, type) => node(id).dispatchEvent(new window.Event(type, { bubbles: true, cancelable: true })),
     key: (id, key, options) =>
       node(id).dispatchEvent(new window.KeyboardEvent('keydown', { key, cancelable: true, ...options })),
-    text: (id) => node(id).textContent,
+    text: (id) => node(id).textContent.trim(),
   };
 }
 

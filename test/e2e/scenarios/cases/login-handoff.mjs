@@ -7,6 +7,7 @@ export const loginHandoff = {
   browsers: ['chrome', 'firefox'],
   dpr: [1],
   async run({ mcp, fixture, panel, findPage, waitFor, note }) {
+    await turnOffAlerts(panel);
     const url = fixture.url('/login');
     const { tabId } = await mcp.call('browser_open', { url });
     const page = await findPage(url);
@@ -54,6 +55,17 @@ export const loginHandoff = {
   },
 };
 
+async function turnOffAlerts(panel) {
+  assert.equal(
+    await panel.evaluate(
+      "(globalThis.browser ?? globalThis.chrome).storage.local.get('ainsepDesktopAlerts').then(prefs => prefs.ainsepDesktopAlerts ?? true)",
+    ),
+    true,
+    'desktop alerts start on',
+  );
+  await panel.evaluate('(globalThis.browser ?? globalThis.chrome).storage.local.set({ ainsepDesktopAlerts: false })');
+}
+
 async function resumeFromContinue({ mcp, panel, waitFor }, tabId) {
   await mcp.call('browser_handoff', { tabId, action: 'request', reason: 'verification' });
   await waitFor(
@@ -75,7 +87,7 @@ async function reportDone({ mcp, panel, waitFor }, tabId) {
     { name: 'browser_handoff', args: { tabId, action: 'done', message } },
     async ({ status, alerted, next }) => {
       assert.equal(status, 'done');
-      assert.equal(alerted, false, 'a fresh profile has not allowed desktop alerts');
+      assert.equal(alerted, false, 'the desktop alerts preference is off');
       assert.match(next, /Enable alerts/);
       await waitFor(
         () => panel.evaluate(`document.querySelector('#activity').textContent.includes('${message}')`),

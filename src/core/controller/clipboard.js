@@ -8,11 +8,11 @@ export async function useClipboard(context, owner, { input }) {
   const { clipboard } = context;
   if (input.action === 'read') {
     const text = await clipboard.read();
-    record(context, 'Read the clipboard text.');
+    record(context, 'activityReadClipboard');
     return { ...textPage(text, input), totalChars: text.length, untrustedPageContent: true };
   }
   await clipboard.write(input.text);
-  record(context, 'Replaced the clipboard text.');
+  record(context, 'activityReplacedClipboard');
   const verified = sameLines(await clipboard.read()) === sameLines(input.text);
   return { written: true, verified, totalChars: input.text.length };
 }
