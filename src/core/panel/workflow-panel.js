@@ -1,6 +1,10 @@
+import { checkMessage } from '../sidebar-check-copy.js';
+import { panelLanguage, setPanelText, t } from './panel-copy.js';
+import { localizedStatus } from './panel-status-copy.js';
 import { bindShortcutEditor } from './shortcut-editor.js';
 
-const frequencies = [[0, 'Unscheduled'], [60, 'Hourly'], [1440, 'Daily'], [10080, 'Weekly']];
+// The same minute intervals back the persisted workflow schedules.
+const frequencies = [[0, 'scheduleUnscheduled'], [60, 'scheduleHourly'], [1440, 'scheduleDaily'], [10080, 'scheduleWeekly']];
 
 /**
  * @typedef {object} WorkflowPanelOptions
@@ -10,11 +14,19 @@ const frequencies = [[0, 'Unscheduled'], [60, 'Hourly'], [1440, 'Daily'], [10080
  * @property {(message: string) => boolean} [confirm]
  * @property {(type: string, fields?: object) => Promise<unknown>} [send]
  * @property {(error?: string | Error) => void} [notice]
- * @property {() => Promise<unknown>} [enableAlerts] Asks the browser to allow desktop alerts.
- * @property {(label: string, handler: (event: MouseEvent) => void, className?: string) => HTMLButtonElement} [button]
+ * @property {() => Promise<unknown>} [enableAlerts] Turns desktop alerts on.
+ * @property {(label: string, handler: (event: MouseEvent) => void, options?: { className?: string, icon?: string }) => HTMLButtonElement} [button]
  * @property {(prompt: string) => void} [runPrompt]
  * @property {() => {active?: {id: number, owner?: string}}} [readView]
  */
+
+function renderRecordingControls($, { workflows, active, running, recording }) {
+  const canRecord = Boolean(workflows && active?.owner);
+  /** @type {HTMLButtonElement} */ ($('record-action')).disabled = !canRecord || Boolean(recording) || running.length > 0;
+  /** @type {HTMLButtonElement} */ ($('save-check')).disabled = !canRecord;
+  $('save-workflow').hidden = !recording;
+  setPanelText($('record-action'), recording ? 'recordingActions' : 'recordWorkflow', { count: recording?.count });
+}
 
 export function bindWorkflowPanel(/** @type {WorkflowPanelOptions} */ { document, makeOption, readForm, confirm, send, notice, enableAlerts, button, readView, runPrompt } = {}) {
   const $ = (id) => document.getElementById(id);
@@ -30,16 +42,14 @@ export function bindWorkflowPanel(/** @type {WorkflowPanelOptions} */ { document
   const identity = (active) => [active?.id, active?.owner];
   let previous;
   function render({ active, panel, workflows, alerts }) {
-    $('workflow-alerts').textContent = alertsLabel(alerts);
+    setPanelText($('workflow-alerts'), alerts ? 'alertsEnabled' : 'enableAlerts');
+    /** @type {HTMLButtonElement} */ ($('workflow-alerts')).disabled = alerts === true;
     const { paused, items, running, recording } = workflows ?? { items: [], running: [] };
     $('workflow-unavailable').hidden = Boolean(workflows);
-    /** @type {HTMLButtonElement} */ ($('record-action')).disabled = !workflows || !active?.owner || !!recording || !!running.length;
-    /** @type {HTMLButtonElement} */ ($('save-check')).disabled = !workflows || !active?.owner;
     $('schedule-paused').hidden = !paused;
-    $('save-workflow').hidden = !recording;
+    renderRecordingControls($, { workflows, active, running, recording });
     if (!workflows) resetForm();
-    $('record-action').textContent = recording ? `Recording · ${recording.count} actions` : 'Record workflow';
-    const key = JSON.stringify([identity(active), panel, workflows]);
+    const key = JSON.stringify([panelLanguage(), identity(active), panel, workflows]);
     if (previous === key) return;
     previous = key;
     const ui = { document, makeOption, button, dispatch, run, confirm, edit };
@@ -53,8 +63,6 @@ export function bindWorkflowPanel(/** @type {WorkflowPanelOptions} */ { document
   return { render };
 }
 
-const alertsLabel = (enabled) => (enabled ? 'Alerts enabled' : 'Enable alerts');
-
 function workflowCard({ document, makeOption, button, dispatch, run, confirm, edit }, { active, panel, running, recording }, item) {
   const card = document.createElement('article');
   card.className = 'workflow';
@@ -62,24 +70,27 @@ function workflowCard({ document, makeOption, button, dispatch, run, confirm, ed
   const title = document.createElement('h2');
   title.textContent = item.name;
   const frequency = document.createElement('select');
-  frequency.setAttribute('aria-label', `Schedule for ${item.name}`);
-  for (const [minutes, name] of frequencies) frequency.add(makeOption(name, minutes));
+  frequency.setAttribute('aria-label', t('scheduleFor', { name: item.name }));
+  for (const [minutes, name] of frequencies) frequency.add(makeOption(t(name), minutes));
   frequency.value = String(item.minutes ?? 0);
   frequency.onchange = () => dispatch('workflow-schedule', { workflowId: item.id, minutes: Number(frequency.value) });
   header.append(title, frequency);
   const description = document.createElement('p');
   description.className = 'secondary';
-  description.textContent = `${item.origin}${item.path} · ${item.kind === 'recipe' ? `${item.steps.length} actions` : `Check for “${item.phrase}”`}`;
+  const source = item.kind === 'recipe'
+    ? t('workflowActions', { count: item.steps.length })
+    : t('checkForPhrase', { phrase: item.phrase });
+  description.textContent = t('workflowSource', { page: item.origin + item.path, description: source });
   const status = document.createElement('p');
   status.className = 'secondary';
   status.textContent = workflowStatus(item, running);
   const actions = document.createElement('div');
   actions.className = 'actions';
-  const activate = button(item.kind === 'recipe' ? 'Run workflow' : 'Check now', () => run(item), 'primary');
+  const activate = button(t(item.kind === 'recipe' ? 'runWorkflow' : 'checkNow'), () => run(item), { className: 'primary', icon: item.kind === 'recipe' ? 'play' : 'refresh' });
   activate.disabled = running.includes(item.id) || (item.kind === 'recipe' && (active?.owner !== panel || !!recording));
-  actions.append(activate, button('Edit', () => edit(item)), button('Delete', () => {
-    if (confirm(`Delete “${item.name}” and its schedule?`)) dispatch('workflow-remove', { workflowId: item.id });
-  }));
+  actions.append(activate, button(t('edit'), () => edit(item), { icon: 'edit' }), button(t('delete'), () => {
+    if (confirm(t('deleteWorkflowConfirm', { name: item.name }))) dispatch('workflow-remove', { workflowId: item.id });
+  }, { icon: 'trash' }));
   card.append(header, description, status, actions);
   return card;
 }
@@ -94,19 +105,26 @@ function promptCard({ document, button, edit, send, notice, runPrompt, dispatch 
   const invoke = () => send('call', {
     name: 'browser_shortcuts', args: { action: 'run', shortcutId: item.id },
   }).then(({ prompt }) => runPrompt(prompt)).catch(notice);
-  if (runPrompt) actions.append(button('Run prompt', invoke, 'primary'));
+  if (runPrompt) actions.append(button(t('runPrompt'), invoke, { className: 'primary', icon: 'play' }));
   actions.append(
-    button('Edit', () => edit(item)),
-    button('Delete', () => dispatch('call', { name: 'browser_shortcuts', args: { action: 'delete', shortcutId: item.id } })),
+    button(t('edit'), () => edit(item), { icon: 'edit' }),
+    button(t('delete'), () => dispatch('call', { name: 'browser_shortcuts', args: { action: 'delete', shortcutId: item.id } }), { icon: 'trash' }),
   );
   card.append(title, actions);
   return card;
 }
 
 function workflowStatus(item, running) {
-  if (running.includes(item.id)) return 'Running…';
-  if (item.due) return 'Scheduled run ready. Open and share the start page to run it.';
-  return item.outcome?.status ?? '';
+  if (running.includes(item.id)) return t('workflowRunning');
+  if (item.due) return t('workflowReady');
+  const status = item.outcome?.status ?? '';
+  if (status === 'Phrase found.' || status === 'Phrase not found in the first 80,000 page characters.') {
+    const message = checkMessage(status === 'Phrase found.');
+    return t(message.key, message.values);
+  }
+  const prefix = 'Check stopped. ';
+  if (status.startsWith(prefix)) return t('checkStopped', { message: localizedStatus(status.slice(prefix.length)) });
+  return localizedStatus(status);
 }
 
 function bindWorkflowControls({ $, dispatch, enableAlerts, readView }) {
@@ -134,7 +152,9 @@ function bindReplayForm({ document, $, readForm, readView, button, resetForm, di
     form.replaceChildren();
     for (const { step, index } of inputs) {
       const label = document.createElement('label');
-      label.textContent = `Text for ${step.label}`;
+      const title = document.createElement('span');
+      setPanelText(title, 'workflowReplayField', { label: step.label });
+      label.append(title);
       const input = document.createElement('input');
       input.name = String(index);
       input.required = true;
@@ -143,11 +163,12 @@ function bindReplayForm({ document, $, readForm, readView, button, resetForm, di
       label.append(input);
       form.append(label);
     }
-    const submit = document.createElement('button');
+    const submit = button(t('runWorkflow'), undefined, { className: 'primary', icon: 'play' });
     submit.type = 'submit';
-    submit.className = 'primary';
-    submit.textContent = 'Run workflow';
-    form.append(submit, button('Cancel', resetForm));
+    const cancel = button(t('cancel'), resetForm);
+    setPanelText(submit, 'runWorkflow');
+    setPanelText(cancel, 'cancel');
+    form.append(submit, cancel);
     form.onsubmit = async (event) => {
       event.preventDefault();
       if (submit.disabled) return;

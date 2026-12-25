@@ -8,7 +8,7 @@ const next =
 export async function finishTask(context, owner, { tabId, message }) {
   if (tabId !== undefined) await getShared(context, owner, tabId);
   const label = context.clients.get(owner);
-  record(context, `${label} is done: ${message}`);
+  record(context, 'activityTaskDone', { agent: label, message });
   const alerted = await alertDone(context, { owner, label, tabId, message });
   return { status: 'done', alerted, ...(!alerted && { next }) };
 }

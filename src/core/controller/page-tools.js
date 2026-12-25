@@ -45,6 +45,6 @@ export async function resize(context, owner, { input: { tabId, width, height }, 
   await check();
   signal?.throwIfAborted();
   const size = await context.browser.resizeWindow(tabId, { width, height });
-  record(context, `Resized the window of a shared tab on ${origin}.`);
+  record(context, 'activityResized', { origin });
   return { tabId, window: size };
 }

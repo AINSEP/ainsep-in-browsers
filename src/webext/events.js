@@ -1,5 +1,4 @@
 import { onPageLoadFailed } from './load-failures.js';
-import { onNotificationClicked } from './notifications.js';
 
 export function createEvents(api, onPanelConnect) {
   return {
@@ -19,7 +18,7 @@ export function createEvents(api, onPanelConnect) {
     onNavigationCompleted: (listen) => api.webNavigation.onCompleted.addListener(listen),
     onPageLoadFailed: (listen) => onPageLoadFailed(api, listen),
     onPermissionAdded: (listen) => api.permissions.onAdded.addListener(listen),
-    onNotificationClicked: (listen) => onNotificationClicked(api, listen),
+    onNotificationClicked: (listen) => api.notifications?.onClicked.addListener(listen),
     onPermissionRemoved: (listen) => api.permissions.onRemoved.addListener(listen),
     onRecordedStep(listen) {
       api.runtime.onMessage.addListener((message, sender) => {

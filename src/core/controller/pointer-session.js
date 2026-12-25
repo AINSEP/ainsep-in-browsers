@@ -105,6 +105,6 @@ export async function heldPointerAction(context, scope, request) {
   if (!heldActions.has(action)) return undefined;
   if (!context.nativeInput.beginPointer) throw new Error('Separate mouse events are unavailable in this browser.');
   const receipt = await (action === 'press' ? press(context, scope, request) : update(context, scope, request));
-  if (receipt) record(context, `Coordinate pointer input dispatched on ${scope.origin}.`);
+  if (receipt) record(context, 'activityCoordinatePointer', { origin: scope.origin });
   return receipt;
 }

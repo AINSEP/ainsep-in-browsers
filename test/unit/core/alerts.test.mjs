@@ -22,14 +22,17 @@ async function alertsFixture(t, options) {
 test('each request alerts the user with the step and the site until the wait ends', async (t) => {
   const { call, controller, panel, notifications } = await alertsFixture(t);
   const steps = [
-    [{ reason: 'login' }, 'Sign in, then click Continue in the sidebar.'],
-    [{ reason: 'verification' }, 'Complete the verification, then click Continue in the sidebar.'],
-    [{ reason: 'payment' }, 'Complete the step, then click Continue in the sidebar.'],
+    [{ reason: 'login' }, 'alertLoginStep'],
+    [{ reason: 'verification' }, 'alertVerificationStep'],
+    [{ reason: 'payment' }, 'alertOtherStep'],
     [{ reason: 'manual', instructions: 'Choose a seat.' }, 'Choose a seat.'],
   ];
   for (const [index, [request, step]] of steps.entries()) {
     await call('browser_handoff', { action: 'request', ...request });
-    assert.deepEqual(calls(notifications.show)[index], ['Fixture sidebar needs you', `${step}\n${origin}`, waitingId]);
+    const title = { key: 'alertHandoffTitle', values: { agent: 'Fixture sidebar' } };
+    const suffix = `\n${origin}`;
+    const message = request.instructions ? step + suffix : { key: step, suffix };
+    assert.deepEqual(calls(notifications.show)[index], [title, message, waitingId]);
     await setImmediate();
     assert.equal(notifications.clear.mock.callCount(), index, 'the alert stays while the tab waits');
     await controller.resumeHandoff(panel().handoffs[0].id, tabId);
@@ -94,8 +97,8 @@ test('done tells the user once, for a tab or for the whole session', async (t) =
     alerted: true,
   });
   assert.deepEqual(calls(notifications.show), [
-    ['Fixture sidebar is done', message, `ainsep.done.${tabId}`],
-    ['Fixture sidebar is done', message, `ainsep.done.${owner}`],
+    [{ key: 'alertDoneTitle', values: { agent: 'Fixture sidebar' } }, message, `ainsep.done.${tabId}`],
+    [{ key: 'alertDoneTitle', values: { agent: 'Fixture sidebar' } }, message, `ainsep.done.${owner}`],
   ]);
   await assert.rejects(call('browser_handoff', { action: 'done', message, tabId: 99 }), /not shared/);
 });

@@ -1,9 +1,13 @@
+import { formatList, formatTime, panelLanguage, setPanelRaw, setPanelText, t } from './panel-copy.js';
+import { localizedStatus } from './panel-status-copy.js';
+import { setIcon } from './panel-icons.js';
 import { matchesSnapshot } from './panel-tab-tools.js';
 
 // Keep the current controls and their focus when polling returns the same data.
 const rendered = new WeakMap();
+const displayedProfiles = new WeakMap();
 function changed(node, value) {
-  const key = JSON.stringify(value);
+  const key = JSON.stringify([panelLanguage(), value]);
   if (rendered.get(node) === key) return false;
   rendered.set(node, key);
   return true;
@@ -41,36 +45,38 @@ export function readElements($) {
 }
 
 function renderActiveHeading(elements, active, paused) {
-  elements.title.textContent = active?.title ?? 'Open a web page to share it.';
+  if (active?.title !== undefined) setPanelRaw(elements.title, active.title);
+  else setPanelText(elements.title, 'openPageToShare');
   elements.origin.textContent = active?.origin ?? '';
-  elements.badge.textContent = active?.ownerLabel ?? (paused ? 'Stopped' : 'Unshared');
+  if (active?.ownerLabel) setPanelRaw(elements.badge, active.ownerLabel);
+  else setPanelText(elements.badge, paused ? 'stopped' : 'unshared');
 }
 
 function renderShareControls(elements, active, own) {
   elements.share.disabled = !active || own;
-  elements.share.textContent = active?.owner ? 'Transfer to sidebar' : 'Share with sidebar';
+  elements.share.hidden = own;
+  setPanelText(elements.share, active?.owner ? 'transferToSidebar' : 'shareWithSidebar');
   elements.chatShare.disabled = !active || own;
-  elements.chatShare.textContent = own ? 'Tab shared' : active?.owner ? 'Transfer to chat' : 'Share tab';
-  elements.chatShare.title = active?.title ?? 'Open a web page to share it.';
+  setPanelText(elements.chatShare, own ? 'tabShared' : active?.owner ? 'transferToChat' : 'shareTab');
+  elements.chatShare.title = active?.title ?? t('openPageToShare');
   elements.inspect.disabled = !own;
+  elements.inspect.hidden = !own;
 }
 
 function renderAttachments($, active) {
   $('attach').hidden = !active?.owner;
   $('attachments').hidden = !active?.attachments.length;
-  $('attachment-names').textContent = active?.attachments.join(', ') ?? '';
+  $('attachment-names').textContent = active ? formatList(active.attachments) : '';
 }
 
 function renderShareRequests(active, requests, { $, button, elements, share }) {
   $('share-request').hidden = requests.length === 0;
-  $('share-request-site').textContent = active
-    ? `${active.title} · ${active.origin}`
-    : 'Open the web page you want to share.';
+  $('share-request-site').textContent = active ? `${active.title} · ${active.origin}` : t('openPageForRequest');
   if (changed(elements.requests, [active?.id, active?.owner, requests])) {
     const choices = () =>
       requests.map(({ id, label }) => {
-        const labelText = active?.owner && active.owner !== id ? 'Transfer to' : 'Share with';
-        const element = button(`${labelText} ${label}`, () => share(id));
+        const key = active?.owner && active.owner !== id ? 'transferToAgent' : 'shareWithAgent';
+        const element = button(t(key, { agent: label }), () => share(id), { icon: 'share' });
         element.disabled = !active;
         return element;
       });
@@ -96,8 +102,8 @@ function renderApprovals(approvals, { button, document, elements, review, screen
         const actions = document.createElement('div');
         actions.className = 'actions';
         actions.append(
-          button('Allow once', () => review(id, true), 'primary'),
-          button('Decline', () => review(id, false)),
+          button(t('reviewAllow'), () => review(id, true), { className: 'primary', icon: 'check' }),
+          button(t('reviewDecline'), () => review(id, false), { icon: 'close' }),
         );
         block.append(heading, details);
         if (preview && screenshot) block.append(screenshot.approvalPreview(preview, points));
@@ -118,35 +124,39 @@ function renderHandoffs({ active, handoffs = [], alerts }, { $, button, document
         request.className = 'review';
         const title = document.createElement('h2');
         const steps = {
-          login: 'Sign in, then click Continue',
-          verification: 'Complete the verification, then click Continue',
+          login: 'handoffLogin',
+          verification: 'handoffVerification',
         };
-        title.textContent = steps[reason] ?? 'Complete the step, then click Continue';
+        title.textContent = t(steps[reason] ?? 'handoffOther');
         const site = document.createElement('p');
         site.className = 'secondary';
         site.textContent = `${label} · ${origin}`;
         const details = document.createElement('p');
-        details.textContent = instructions || reason;
+        const reasonKeys = { login: 'handoffReasonLogin', verification: 'handoffReasonVerification' };
+        details.textContent = instructions || (reasonKeys[reason] ? t(reasonKeys[reason]) : (reason ?? ''));
         const actions = document.createElement('div');
         actions.className = 'actions';
         actions.append(
-          button('Continue', () => send('resume-handoff', { handoffId: id, tabId }).catch(notice), 'primary'),
+          button(t('handoffContinue'), () => send('resume-handoff', { handoffId: id, tabId }).catch(notice), {
+            className: 'primary',
+            icon: 'arrow',
+          }),
         );
-        if (alerts === false) actions.append(button('Enable alerts', enableAlerts));
+        if (alerts === false) actions.append(button(t('enableAlerts'), enableAlerts, { icon: 'bellring' }));
         request.append(title, site, details, actions);
         return request;
       }),
     );
 }
 
-function activityItem(document, { at, message }) {
+function activityItem(document, { at, message, copy }) {
   const item = document.createElement('li');
   const time = document.createElement('time');
   time.className = 'activity-time';
   time.dateTime = new Date(at).toISOString();
-  time.textContent = new Date(at).toLocaleTimeString();
+  time.textContent = formatTime(new Date(at));
   const text = document.createElement('span');
-  text.textContent = message;
+  text.textContent = copy ? t(copy.key, copy.values) : message;
   item.append(time, text);
   return item;
 }
@@ -155,13 +165,15 @@ function historyItem(document, { prompt, tabs, steps, outcome, result }) {
   const item = document.createElement('li');
   const details = document.createElement('details');
   const summary = document.createElement('summary');
-  summary.textContent = `${prompt} · ${outcome}`;
+  summary.textContent = t('activityEntry', { name: prompt, status: localizedStatus(outcome) });
   const scope = document.createElement('p');
-  scope.textContent = tabs.length ? `Tabs ${tabs.join(', ')}` : 'No tabs used';
+  scope.textContent = tabs.length
+    ? t('historyTabs', { count: tabs.length, tabs: formatList(tabs.map(String)) })
+    : t('historyNoTabs');
   const list = document.createElement('ol');
   for (const { name, outcome } of steps) {
     const step = document.createElement('li');
-    step.textContent = `${name} · ${outcome}`;
+    step.textContent = t('activityEntry', { name, status: localizedStatus(outcome) });
     list.append(step);
   }
   details.append(summary, scope, list);
@@ -176,12 +188,24 @@ function historyItem(document, { prompt, tabs, steps, outcome, result }) {
 
 function renderCompanionIcon(icon, light, status) {
   const state = status === 'Connected' ? 'connected' : status === 'Connecting…' ? 'pending' : 'off';
-  const label = { connected: 'Companion connected', pending: 'Companion connecting', off: 'Companion not connected' }[
+  const label = { connected: 'companionConnected', pending: 'companionConnecting', off: 'companionNotConnected' }[
     state
   ];
+  icon.dataset.copyLabel = label;
+  setIcon(icon, state === 'off' ? 'unplug' : 'plug');
   icon.dataset.state = state;
   light.dataset.state = state;
-  icon.setAttribute('aria-label', label);
+  icon.setAttribute('aria-label', t(label));
+}
+
+function renderProfile($, document, { saved, nativeStatus }) {
+  const profile = $('companion-profile');
+  if (document.activeElement !== profile && saved !== undefined && displayedProfiles.get(profile) !== saved) {
+    profile.value = saved;
+    displayedProfiles.set(profile, saved);
+  }
+  profile.disabled = nativeStatus === 'Connected' || saved === undefined;
+  $('save-companion-profile').disabled = profile.disabled;
 }
 
 export function renderStatus(next, { $, document, elements }) {
@@ -191,15 +215,18 @@ export function renderStatus(next, { $, document, elements }) {
   if (changed(elements.activity, activity))
     elements.activity.replaceChildren(...activity.map((entry) => activityItem(document, entry)));
   // Rewriting an unchanged live region makes some screen readers announce it again.
-  if (elements.status.textContent !== nativeStatus) elements.status.textContent = nativeStatus;
+  setPanelRaw(elements.status, localizedStatus(nativeStatus));
   $('companion-install-profile').textContent = next.companionProfile ? ` --profile ${next.companionProfile}` : '';
-  elements.connect.textContent = nativeEnabled ? 'Disconnect companion' : 'Connect companion';
+  setPanelText(elements.connect, nativeEnabled ? 'disconnect' : 'connectCompanion');
+  elements.connect.dataset.copyLabel = nativeEnabled ? 'disconnectCompanion' : 'connectCompanion';
+  elements.connect.setAttribute('aria-label', t(elements.connect.dataset.copyLabel));
+  setIcon(elements.connect, nativeEnabled ? 'unplug' : 'plug');
+  elements.connect.classList.toggle('primary', !nativeEnabled);
   elements.connect.disabled = false;
+  const previous = elements.light.dataset.state;
   renderCompanionIcon($('companion-status'), elements.light, nativeStatus);
-  const profile = $('companion-profile');
-  if (document.activeElement !== profile && next.companionProfile !== undefined) profile.value = next.companionProfile;
-  profile.disabled = next.companionProfile === undefined;
-  $('save-companion-profile').disabled = profile.disabled;
+  if (previous !== elements.light.dataset.state) $('companion-setup').open = nativeStatus !== 'Connected';
+  renderProfile($, document, { saved: next.companionProfile, nativeStatus });
 }
 
 export function renderTab(next, controls) {

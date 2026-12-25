@@ -30,7 +30,7 @@ test('the parity audit and guides match the current tool catalog', async () => {
   assert.ok(readme.includes(`Chrome advertises ${chrome.length} MCP tools`));
   assert.ok(readme.includes(`Firefox advertises ${firefox.length} MCP tools`));
 
-  const table = [...extensionReadme.matchAll(/^\| `(\w+)` \|/gm)].map(([, name]) => name);
+  const table = [...extensionReadme.matchAll(/^\| `(\w+)` +\|/gm)].map(([, name]) => name);
   assert.deepEqual([...table].sort(), [...chrome].sort());
 });
 
@@ -43,8 +43,15 @@ test('the Chrome 158 live run retains its observed tool count', async () => {
 test('the parity audit describes every screenshot pointer gesture and the Firefox download tool', async () => {
   const parity = await read('docs/parity.md');
   const pointer = platformTools('chrome').find(({ name }) => name === 'browser_pointer');
-  assert.deepEqual(pointer.inputSchema.properties.gesture.enum, ['click', 'double', 'right', 'hover', 'drag']);
-  assert.match(parity, /screenshot-bound coordinate click, double-click, right-click, hover and drag/);
+  assert.deepEqual(pointer.inputSchema.properties.gesture.enum, [
+    'click',
+    'double',
+    'right',
+    'middle',
+    'hover',
+    'drag',
+  ]);
+  assert.match(parity, /screenshot-bound coordinate click, double-click, right-click, middle-click, hover and drag/);
   assert.ok(names('firefox').includes('browser_download'));
   assert.match(parity, /Firefox does provide `browser_download`/);
 });

@@ -39,7 +39,7 @@ export async function evaluate(context, owner, { input, signal }) {
   const result = target
     ? await evaluateReference(context, target, { ref, expression, signal: documentLifetime(main, signal) })
     : await devtools.evaluate({ ...main, signal, expression, complete: true });
-  record(context, `Ran JavaScript on ${origin}.`);
+  record(context, 'activityJavascript', { origin });
   return presentEvaluation(context, owner, { input, result, scope: { ...main, signal } });
 }
 
@@ -77,7 +77,7 @@ async function startReading(context, { owner, scope, devtools, signal }) {
     create: (active) => openLog(devtools, scope, active),
   });
   state.logReadingApproved = true;
-  record(context, `Started console and network tracking on ${scope.origin}.`);
+  record(context, 'activityDiagnostics', { origin: scope.origin });
 }
 
 async function openLog(devtools, scope, signal) {

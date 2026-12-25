@@ -69,7 +69,7 @@ async function smokeArchives(staging, { storeName, localName, testChromium }) {
   run('unzip', ['-q', join(staging, storeName), '-d', installed], { cwd: staging });
   run('unzip', ['-q', join(staging, localName), '-d', portable], { cwd: staging });
   const test = join(portable, 'test/e2e/smoke.mjs');
-  await copyFiles(portable, root, { entries: ['test/e2e/smoke.mjs', 'scripts/test-browser.mjs'] });
+  await copyFiles(portable, root, { entries: ['test/e2e/smoke.mjs', 'test/e2e/sidebar-preferences.mjs', 'test/fixtures/pseudo-language.mjs', 'scripts/test-browser.mjs'] });
   run(process.execPath, [test], {
     cwd: portable,
     extraEnv: { AINSEP_EXTENSION_DIR: installed, AINSEP_CHROME: testChromium },

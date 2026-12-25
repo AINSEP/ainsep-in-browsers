@@ -19,6 +19,7 @@ class Element {
   focused = false;
 
   constructor(tag) { this.tag = tag; }
+  getAttribute(name) { return this.attributes.get(name); }
   setAttribute(name, value) { this.attributes.set(name, value); }
   append(...children) { this.children.push(...children); }
   add(option) { this.append(option); }
@@ -151,7 +152,7 @@ test('saved items show their scope and scheduled status, and ask before removing
   const ui = fixture();
   ui.render({ workflows: { items: [{ ...recipe, due: true }, { ...check, outcome: { status: 'Phrase found.' } }], running: [] } });
   assert.equal(ui.card(0).querySelector('h2').textContent, recipe.name);
-  assert.equal(ui.card(0).children[1].textContent, 'https://fixture.test/start · 1 actions');
+  assert.equal(ui.card(0).children[1].textContent, 'https://fixture.test/start · 1 action');
   assert.equal(ui.card(0).children[2].textContent, 'Scheduled run ready. Open and share the start page to run it.');
   assert.equal(ui.card(1).children[1].textContent, 'https://fixture.test/inventory · Check for “In stock”');
   assert.equal(ui.card(1).children[2].textContent, 'Phrase found.');
@@ -197,27 +198,27 @@ test('typed workflow replay collects fresh values using the original step indexe
   const [first, last] = form.children;
   for (const label of [first, last]) {
     assert.equal(label.tag, 'label');
-    const [input] = label.children;
+    const [, input] = label.children;
     assert.equal(input.required, true);
     assert.equal(input.value, '');
     assert.equal(input.maxLength, 2048);
     assert.equal(input.autocomplete, 'off');
   }
-  assert.equal(first.textContent, 'Text for First name');
-  assert.equal(last.textContent, 'Text for Last name');
-  assert.equal(first.children[0].focused, true);
+  assert.equal(first.children[0].textContent, 'Text for First name');
+  assert.equal(last.children[0].textContent, 'Text for Last name');
+  assert.equal(first.children[1].focused, true);
   assert.equal(form.children[2].type, 'submit');
 
-  first.children[0].value = 'Unsaved';
+  first.children[1].value = 'Unsaved';
   action(form, 'Cancel').onclick();
   assert.equal(form.hidden, true);
   assert.deepEqual(form.children, []);
   assert.deepEqual(ui.requests, []);
 
   run.onclick();
-  assert.equal(form.children[0].children[0].value, '');
-  form.children[0].children[0].value = 'Mira';
-  form.children[1].children[0].value = 'Shah';
+  assert.equal(form.children[0].children[1].value, '');
+  form.children[0].children[1].value = 'Mira';
+  form.children[1].children[1].value = 'Shah';
   submit(form);
   await Promise.resolve();
   assert.deepEqual(ui.requests, [
@@ -276,7 +277,7 @@ test('polls preserve the schedule control and failed replays keep their values',
   assert.equal(ui.card(0), card);
   action(card, 'Run workflow').onclick();
   const form = ui.node('replay-form');
-  form.children[0].children[0].value = 'Mira';
+  form.children[0].children[1].value = 'Mira';
   ui.render({ workflows, active: { ...active, id: 88 } });
   ui.state.sendError = new Error('Retry');
   submit(form);
@@ -285,10 +286,20 @@ test('polls preserve the schedule control and failed replays keep their values',
   assert.equal(ui.requests.length, 1);
   assert.equal(ui.requests[0][1].tabId, 88);
   assert.equal(form.hidden, false);
-  assert.equal(form.children[0].children[0].value, 'Mira');
+  assert.equal(form.children[0].children[1].value, 'Mira');
   ui.state.sendError = undefined;
   submit(form);
   action(card, 'Run workflow').onclick();
   await Promise.resolve();
   assert.equal(form.hidden, false);
+});
+
+test('check outcomes use catalogue copy for an absent phrase and a stopped check', () => {
+  const ui = fixture();
+  const show = (status) => {
+    ui.render({ workflows: { items: [{ ...check, outcome: { status } }], running: [] } });
+    return ui.card(0).children[2].textContent;
+  };
+  assert.equal(show('Phrase not found in the first 80,000 page characters.'), 'Phrase not found in the first 80,000 page characters.');
+  assert.equal(show('Check stopped. Browser closed.'), 'Check stopped. Browser closed.');
 });

@@ -154,7 +154,7 @@ test('scheduled checks restore alarms, close their private tabs, and report only
   await workflows.onAlarm({ name: scheduleName(id) });
   assert.equal(probes[0].kind, 'check');
   assert.equal(probes[0].phrase, 'in stock');
-  assert.deepEqual(notices, [['Inventory', 'Phrase found.']]);
+  assert.deepEqual(notices, [['Inventory', { key: 'phraseFound' }]]);
   assert.deepEqual(closed, [8]);
   assert.equal((await workflows.state()).items[0].outcome.status, 'Phrase found.');
   state.match = false;
@@ -214,7 +214,7 @@ test('replay uses current unique control references and stops after uncertain de
   } });
   await workflows.onAlarm({ name: scheduleName(id) });
   assert.equal((await workflows.state()).items[0].due, true);
-  assert.deepEqual(notices, [['Setup', 'Scheduled workflow is ready to run.']]);
+  assert.deepEqual(notices, [['Setup', { key: 'scheduledWorkflowReady' }]]);
 
   await assert.rejects(workflows.replay({ id: 'missing', tabId: 7, panel }), /removed/);
   state.owner = 'agent';
