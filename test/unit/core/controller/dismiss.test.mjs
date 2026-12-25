@@ -23,13 +23,14 @@ async function dismissal(t, { choices, receipt, gone = true } = {}) {
 function scanReply(operation, choices) {
   const next = choices?.shift();
   if (!next) return { found: false };
-  const { type, label } = next;
+  const { type, label, leftOn } = next;
   return {
     found: true,
     kind: next.kind ?? 'cookies',
     choice: operation.choice ?? 'decline',
     control: type && { ref: operation.matchRef, label, type },
     overlay: operation.overlayRef,
+    leftOn,
   };
 }
 
@@ -107,4 +108,19 @@ test('an unresolved overlay does not block a frame with usable consent controls'
   const other = await dismissal(t, { choices: [{ kind: 'overlay' }] });
   assert.equal((await other.call('browser_dismiss')).found, true);
   assert.equal(other.calls.filter(({ kind }) => kind === 'dismiss-scan').length, 2);
+});
+
+test('a decline reports optional switches that prevent or invalidate a save', async (t) => {
+  const save = { type: 'save', label: 'Save preferences' };
+  const leftOn = ['Social media'];
+  const blocked = await dismissal(t, { choices: [save], receipt: { dispatched: false, leftOn } });
+  const before = await blocked.call('browser_dismiss');
+  assert.equal(before.verified, false);
+  assert.deepEqual(before.leftOn, leftOn);
+  const stayed = await dismissal(t, { choices: [save, { leftOn }], gone: false });
+  const pending = stayed.call('browser_dismiss');
+  await stayed.finishReceipt();
+  const after = await pending;
+  assert.equal(after.verified, false);
+  assert.deepEqual(after.leftOn, leftOn);
 });

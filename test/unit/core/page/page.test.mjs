@@ -1517,7 +1517,7 @@ test('computed styles and highlights use the checked element and remove their do
   assert.deepEqual(run('highlight-clear', { highlightId }), { highlighted: false });
   assert.equal(document.documentElement.contains(overlay.host), false);
   assert.equal(frames.size, 0);
-  assert.deepEqual(run('highlight-show', { ref, highlightId }), { highlighted: true });
+  assert.deepEqual(run('highlight-show', { ref, highlightId: 'next-overlay' }), { highlighted: true });
   const next = globalThis.__ainsepHighlight;
   overlay.remove();
   assert.equal(globalThis.__ainsepHighlight, next);
@@ -1795,6 +1795,17 @@ test('composed plain text keeps explicit line breaks, collapsed whitespace and c
   assert.equal(run('read-text').text, 'One two\n\nThree\n  boxed\n    code  ');
   const content = run('read-content').tokens.find((token) => token.tag === 'pre');
   assert.equal(content.text, '  boxed\n    code  ');
+});
+
+test('plain reads use rendered browser text until composed or sensitive content needs a guarded traversal', (t) => {
+  const { get, run, closedRoots } = domPage(t, '<main id="main"><div id="host"></div></main>');
+  Object.defineProperty(get('main'), 'innerText', { value: 'One\n\n  code\n4111111111111111' });
+  assert.equal(run('read-text').text, 'One\n\n  code\n[masked]');
+  const host = get('host');
+  const root = host.attachShadow({ mode: 'closed' });
+  root.innerHTML = '<div>Current<br>Shadow</div><textarea aria-label="Card number">4111111111111111</textarea>';
+  closedRoots.set(host, root);
+  assert.equal(run('read-text').text, 'Current\nShadow');
 });
 
 test('declining preferences cannot save while an unknown or disabled optional switch is on', (t) => {

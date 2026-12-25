@@ -78,14 +78,20 @@ test('a wait can wake for a later start and share loss interrupts a subsequent w
 test('an initial download remains eligible when browser history was cleared', async (t) => {
   const { wait, watch } = fixture(t);
   watch.initialIds.add(14);
-  const result = await wait();
-  assert.deepEqual(result.download, {
-    downloadId: 14,
-    attribution: 'observed',
-    uncertain: true,
-    state: undefined,
-    filename: undefined,
-  });
+  const result = await wait({ deadline: Date.now() + 10 });
+  assert.equal(result.download.uncertain, true);
+  assert.deepEqual(result.download.downloadIds, [14]);
+  assert.equal(result.download.candidates[0].attribution, 'observed');
+});
+
+test('an earlier observed ID cannot override a stronger watch attribution', async (t) => {
+  const { context, files, wait, watch, started } = fixture(t);
+  watch.destination = undefined;
+  watch.initialIds.add(14);
+  const stronger = createDownloadObservation(context, { tabId, origin, destination });
+  stronger.startedAt = watch.startedAt;
+  files.findStartedDownloads.mock.mockImplementationOnce(async () => [{ ...started(14), referrer: `${origin}/page` }]);
+  assert.deepEqual(await wait({ deadline: Date.now() + 10 }), { tabId, until, conditionMet: false, timedOut: true });
 });
 
 test('a wait returns all plausible downloads and expires without forgetting the watch', async (t) => {

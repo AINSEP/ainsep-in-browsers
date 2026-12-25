@@ -28,9 +28,8 @@ function pendingCandidates(context, observation) {
       const match = attributeStartedDownload(all, observation, item);
       return match ? [{ item, ...match }] : [];
     });
-    const ids = new Set(candidates.map(({ item }) => item.id));
     for (const id of observation.initialIds) {
-      if (!ids.has(id)) candidates.push({ item: { id }, attribution: 'observed', uncertain: true });
+      if (!items.has(id)) candidates.push({ item: { id }, attribution: 'observed', uncertain: true });
     }
     return candidates;
   }
@@ -57,7 +56,7 @@ async function downloadCandidates(files, observation, { collect, matched, signal
     for (;;) {
       signal.throwIfAborted();
       const candidates = matched();
-      if (candidates.some(({ attribution }) => attribution !== 'timing')) return candidates;
+      if (candidates.some(attributable)) return candidates;
       await event.promise;
       event = /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
     }
@@ -72,8 +71,12 @@ function downloadCandidate({ item, attribution }) {
   return { downloadId, filename, state, attribution };
 }
 
+function attributable({ attribution }) {
+  return attribution === 'destination' || attribution === 'origin';
+}
+
 function startReceipt(matches) {
-  const strong = matches.filter(({ attribution }) => attribution !== 'timing');
+  const strong = matches.filter(attributable);
   const candidates = matches.map((match) => ({
     ...downloadCandidate(match),
     ...(match.uncertain && { uncertain: true }),
@@ -83,7 +86,7 @@ function startReceipt(matches) {
     const download = downloadCandidate(match);
     return { ...download, ...(match.uncertain && { uncertain: true }), ...(matches.length > 1 && { candidates }) };
   }
-  const observed = strong.length ? undefined : 'These downloads matched by time only and may come from another tab.';
+  const observed = strong.length ? undefined : 'These downloads could not be attributed and may come from another tab.';
   return {
     candidates,
     downloadIds: candidates.map(({ downloadId }) => downloadId),
