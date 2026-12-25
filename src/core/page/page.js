@@ -133,7 +133,8 @@ export function operateOnDocument(operation) {
 
   function pageNode(node) {
     // The agent indicator must not count toward page reads, masks, or layout stability checks.
-    return node && node !== globalThis.__ainsepAgentGlow?.host && node !== globalThis.__ainsepHighlight?.host;
+    return node && node !== globalThis.__ainsepAgentGlow?.host && node !== globalThis.__ainsepHighlight?.host
+      && node !== globalThis.__ainsepPagePicker?.overlay;
   }
 
   function elementShadow(node) {
@@ -1057,6 +1058,117 @@ export function operateOnDocument(operation) {
     const tag = element.localName;
     if (sensitive(element) || closestComposed(element, privateText)) return { tag, label: 'Sensitive field' };
     return { tag, label: label(element, labelPreviewChars, true) };
+  }
+
+  function selectedRangeText(range) {
+    const parts = [];
+    const lines = textLines((line) => parts.push(line.parts.join('').trim()));
+    for (const node of readableNodes(range.commonAncestorContainer)) {
+      if (!range.intersectsNode(node)) continue;
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        if (node.localName === 'br') lines.finish();
+        else lines.enter(node);
+      } else if (node.nodeType === Node.TEXT_NODE && readableText(node)) {
+        const start = range.startContainer === node ? range.startOffset : 0;
+        const end = range.endContainer === node ? range.endOffset : node.length;
+        // Collapse ordinary HTML whitespace while retaining line breaks from block elements and br.
+        lines.add(node, node.data.slice(start, end).replace(/\s+/g, ' '));
+      }
+    }
+    lines.finish();
+    return parts.filter(Boolean).join('\n');
+  }
+
+  function selectedText() {
+    const selection = document.getSelection();
+    const ranges = Array.from({ length: selection?.rangeCount ?? 0 }, (_, index) => selection.getRangeAt(index));
+    const text = ranges.map(selectedRangeText).filter(Boolean).join('\n');
+    // Replace line breaks with one space for matching across rendered lines without changing match offsets.
+    const matches = [...text.replaceAll('\n', ' ').matchAll(textPattern)];
+    const masked = matches.reduceRight((result, match) =>
+      result.slice(0, match.index) + '[masked]' + result.slice(match.index + match[0].length), text);
+    return { text: masked, focused: document.hasFocus(), childFocused: Boolean(document.activeElement?.matches(embeddedFrame)) };
+  }
+
+  function shareElement(target) {
+    if (!target?.isConnected || !pageNode(target) || insideSensitive(target)) return {};
+    const element = closestComposed(target, treeActionable) ?? target;
+    const info = description(element);
+    if (info.sensitive || info.credentialForm || !visible(element)) return {};
+    const text = clean(info.label || readLabel(element, { read: true }), treeStubLimit);
+    const role = treeRole(element);
+    const refs = [];
+    for (const [ref, entry] of globalThis.__ainsepDocumentNodes ?? []) {
+      if (entry.el === element && (entry.stable || entry.signature === JSON.stringify(info))) refs.push(ref);
+    }
+    return { text: text || role, element: { role, label: text }, refs };
+  }
+
+  function contextElement() {
+    const target = globalThis.__ainsepContextElement?.deref();
+    delete globalThis.__ainsepContextElement;
+    return shareElement(target);
+  }
+
+  function dismissPagePicker() {
+    const current = globalThis.__ainsepPagePicker;
+    if (current?.id === operation.pickerId) current.finish({ closed: true });
+    return { closed: true };
+  }
+
+  function pagePicker() {
+    globalThis.__ainsepPagePicker?.finish({ closed: true });
+    const overlay = document.createElement('div');
+    const abort = new AbortController();
+    const id = operation.pickerId;
+    overlay.setAttribute('aria-hidden', 'true');
+    overlay.dataset.ainsepPagePicker = '';
+    overlay.style.cssText = 'display:none;position:fixed;pointer-events:none;z-index:2147483647;box-sizing:border-box;border:2px solid #c59a2e';
+    document.documentElement.append(overlay);
+    return new Promise((resolve) => {
+      const finish = (result) => {
+        overlay.remove();
+        abort.abort();
+        delete globalThis.__ainsepPagePicker;
+        resolve(result);
+      };
+      globalThis.__ainsepPagePicker = { id, overlay, finish };
+      const events = { capture: true, signal: abort.signal };
+      window.addEventListener('pointermove', (event) => pointPicker(event, overlay), events);
+      window.addEventListener('pointerdown', stopPickerEvent, events);
+      window.addEventListener('pointerup', stopPickerEvent, events);
+      window.addEventListener('click', (event) => pickPageElement(event, finish), events);
+      window.addEventListener('keydown', (event) => cancelPicker(event, finish), events);
+      window.addEventListener('pagehide', () => finish({ closed: true }), events);
+    });
+  }
+
+  function pointPicker(event, overlay) {
+    if (!event.isTrusted) return;
+    const target = event.composedPath().find((node) => node.nodeType === Node.ELEMENT_NODE);
+    const box = target?.getBoundingClientRect();
+    if (!box) return;
+    const { top, left, width, height } = box;
+    Object.assign(overlay.style, { display: 'block', top: `${top}px`, left: `${left}px`, width: `${width}px`, height: `${height}px` });
+  }
+
+  function stopPickerEvent(event) {
+    if (!event.isTrusted) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+
+  function pickPageElement(event, finish) {
+    if (!event.isTrusted) return;
+    stopPickerEvent(event);
+    const target = event.composedPath().find((node) => node.nodeType === Node.ELEMENT_NODE);
+    finish(shareElement(target));
+  }
+
+  function cancelPicker(event, finish) {
+    if (!event.isTrusted || event.key !== 'Escape') return;
+    stopPickerEvent(event);
+    finish({ cancelled: true });
   }
 
   function searchReferenceId() {
@@ -4314,6 +4426,10 @@ export function operateOnDocument(operation) {
     ['rank-find', rankFind],
     ['pattern-find', patternFind],
     ['select-elements', selectElements],
+    ['share-selection', selectedText],
+    ['share-context-element', contextElement],
+    ['share-pick-start', pagePicker],
+    ['share-pick-stop', dismissPagePicker],
     ['wait-probe', findText],
     ['extract', extract],
     ['collect-start', collectStart],

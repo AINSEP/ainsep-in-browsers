@@ -76,6 +76,85 @@ export const sidebarAgentChat = {
   run: roundTrip,
 };
 
+function sendFromCard({ panel, waitFor }, { tabId, mode }) {
+  const card = `document.querySelector('[data-focus-item="${tabId}"]')?.closest('.agent-card')`;
+  const button = `${card}?.querySelector('[data-agent-send="${mode}"]')`;
+  return waitFor(() => panel.evaluate(`Boolean(${button})`), `the recipient’s ${mode} control`).then(() =>
+    panel.evaluate(`${button}.click()`),
+  );
+}
+
+async function chooseFixtureText(page) {
+  await page.evaluate(`(() => {
+    const child = document.querySelector('#share-frame').contentDocument;
+    const range = child.createRange();
+    range.selectNodeContents(child.querySelector('#share-text'));
+    const selection = child.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  })()`);
+}
+
+async function receivePageContent(context, { peer, page, tabId }) {
+  const { mcp, fixture, waitFor } = context;
+  const match =
+    (kind, text) =>
+    ({ messages }) => {
+      assert.equal(messages.length, 1);
+      const [message] = messages;
+      assert.equal(message.kind, kind);
+      assert.equal(message.text, text);
+      assert.equal(message.tabId, tabId);
+      assert.equal(message.url, fixture.url('/send-to-agent-frame'));
+      assert.equal(message.untrustedPageContent, true);
+      assert.ok(message.frameId > 0);
+    };
+  const args = { waitMs: 10_000 };
+  const inbox = (verify) => assertOutcome(peer, { name: 'browser_chat_inbox', args }, verify);
+  const unrelated = mcp.call('browser_chat_inbox', { waitMs: 2_000 });
+  const selection = inbox(match('selection', 'Quarterly report\nCard: [masked]'));
+  await chooseFixtureText(page);
+  await sendFromCard(context, { tabId, mode: 'send-selection' });
+  await selection;
+  await peer.call('browser_snapshot', { tabId });
+  const picked = inbox(match('element', 'Download report'));
+  await sendFromCard(context, { tabId, mode: 'pick-element' });
+  await waitFor(
+    () =>
+      page.evaluate(
+        `Boolean(document.querySelector('#share-frame').contentDocument.querySelector('[data-ainsep-page-picker]'))`,
+      ),
+    'the picker to arm in the fixture frame',
+  );
+  await page.click('#share-frame');
+  const { element } = (await picked).messages[0];
+  assert.equal(element.role, 'button');
+  assert.equal(element.label, 'Download report');
+  assert.ok(element.ref, 'the receiving agent holds the exact frame ref');
+  assert.deepEqual(await unrelated, { messages: [] });
+  assert.deepEqual(await mcp.call('browser_chat_inbox', { waitMs: 0 }), { messages: [] });
+}
+
+export const sidebarPageSharing = {
+  id: 'sidebar-page-sharing',
+  title: 'Send masked selection and a picked iframe element only to the second agent',
+  browsers: ['chrome', 'firefox'],
+  dpr: [1],
+  async run(context) {
+    const { mcp, openMcp, openFixture, note } = context;
+    const { tabId, page } = await openFixture('/send-to-agent');
+    await mcp.call('browser_release_tab', { tabId });
+    const peer = await openMcp();
+    peer.evidence = mcp.evidence;
+    await peer.call('browser_request_tab', { tabId });
+    await peer.call('browser_tab', { action: 'focus', tabId });
+    await receivePageContent(context, { peer, page, tabId });
+    note(
+      'The second agent received a masked iframe selection and a valid iframe element ref. The first received neither.',
+    );
+  },
+};
+
 export const clickNavigation = {
   id: 'click-navigation-receipt',
   title: 'Report a link navigation that commits after the click',

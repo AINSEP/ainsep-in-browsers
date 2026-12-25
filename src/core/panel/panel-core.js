@@ -176,6 +176,7 @@ function render(next) {
   }
   renderStatus(next, { $, document, elements });
   renderAgents(next.agents, next.handoffs);
+  if (next.pageSendNotice) notice(next.pageSendNotice);
   renderStopButton($('stop'), next.running);
   toasts.companionError(next.nativeStatus);
   refreshTooltip();
@@ -531,6 +532,16 @@ function bindChatControls() {
   void restoreModel();
 }
 
+async function sendAgentPage(type, owner) {
+  notice(type === 'pick-element' ? 'pagePickInstruction' : '');
+  try {
+    const receipt = await send(type, { owner });
+    notice(receipt ? 'pageSendComplete' : '');
+  } catch (error) {
+    notice(error);
+  }
+}
+
 function bindPanelViews(window, timers) {
   refreshTooltip = bindHeaderTooltip(window);
   showPane = bindPanelNavigation($, document, { storage: ports.storage.local, chatEnabled, clearChat });
@@ -538,6 +549,7 @@ function bindPanelViews(window, timers) {
   renderAgents = bindAgentFeed($, document, {
     stop: (owner) => send('stop-agent', { owner }).catch(notice),
     follow: (owner, enabled) => send('follow-agent', { owner, enabled }).catch(notice),
+    sendPage: sendAgentPage,
     focusTab: (tabId) =>
       ports.browser
         .focusTab(tabId)

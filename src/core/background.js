@@ -7,6 +7,7 @@ import { createSidebarTasks } from './sidebar-tasks.js';
 import { createAgentChat } from './agent-chat.js';
 import { bindPanelConnections } from './panel-router.js';
 import { createSettingsControl } from './settings.js';
+import { createPageSharing } from './page-sharing.js';
 
 async function settleAndReport(run, fallback = 'Background operation failed.') {
   try {
@@ -28,8 +29,11 @@ function bindWorkflowEvents(events, { workflows, controller, tasks }) {
   events.onRecordedStep(workflows.receive);
 }
 
-function bindTabEvents(events, { controller, notify, visual, devtools, performance }) {
-  events.onTabRemoved((id) => controller.tabClosed(id));
+function bindTabEvents(events, { controller, notify, visual, devtools, performance, pageSharing }) {
+  events.onTabRemoved((id) => {
+    pageSharing.cancelTab(id);
+    controller.tabClosed(id);
+  });
   events.onTabReplaced((added, removed) => controller.tabClosed(removed, added));
   events.onPopupOpened(controller.popupOpened);
   events.onTabUpdated((id, changes) => {
@@ -41,7 +45,10 @@ function bindTabEvents(events, { controller, notify, visual, devtools, performan
     controller.frameChanged(event);
     devtools?.navigationCommitted?.(event);
     performance?.navigationCommitted(event);
-    if (event.frameId === 0) void settleAndReport(() => visual?.navigation(event.tabId));
+    if (event.frameId === 0) {
+      pageSharing.cancelTab(event.tabId);
+      void settleAndReport(() => visual?.navigation(event.tabId));
+    }
   });
   events.onPageLoadFailed(controller.pageLoadFailed);
   events.onPermissionAdded(notify);
@@ -78,11 +85,13 @@ function createBackgroundController(ports, options, services) {
       validateCall: ports.capabilities.validateCall,
       onChange() {
         notify();
+        updateShareMenu(services);
         void settleAndReport(() => services.tasks?.checkpoint(), 'Sidebar task storage failed.');
       },
       onDisconnect: (owner) => {
         void settleAndReport(() => services.visual?.disconnect?.(owner));
         services.agentChat.disconnect(owner);
+        services.pageSharing.disconnect(owner);
       },
       onOperation: recordWorkflowStep,
       onUnsupportedWorkflowStep: recordWorkflowStep,
@@ -92,6 +101,11 @@ function createBackgroundController(ports, options, services) {
       },
     },
   );
+}
+
+function updateShareMenu({ shareMenu, controller }) {
+  if (!shareMenu) return;
+  void shareMenu.update(controller.stateFor().agents.map(({ id, label }) => ({ id, label })));
 }
 
 /** @param {import('./ports.js').Ports} ports */
@@ -119,9 +133,10 @@ export function startBackground(ports, options = {}) {
   });
   const agentChat = createAgentChat(ports, { ...options, tasks, newId });
   const settings = createSettingsControl(services, options);
+  const pageSharing = createPageSharing({ ...services, agentChat, controller }, { newId });
   bindBackgroundEvents(
     events,
-    Object.assign(services, { controller, visual, workflows, native, tasks, agentChat, settings }),
+    Object.assign(services, { controller, visual, workflows, native, tasks, agentChat, settings, pageSharing }),
   );
   // A service worker or event page can wake without an install or browser startup event.
   void settleAndReport(() => ports.browser.clearOrphanedTabGroups());
@@ -131,8 +146,19 @@ export function startBackground(ports, options = {}) {
   void native.restore();
 }
 
+function bindPageSharing({ pageSharing, shareMenu }) {
+  shareMenu?.attach(async (request) => {
+    const { windowId } = request.tab;
+    try {
+      if (await pageSharing.send(request)) pageSharing.notice(windowId, 'pageSendComplete');
+    } catch (error) {
+      pageSharing.notice(windowId, error.message);
+    }
+  });
+}
+
 function bindBackgroundEvents(events, services) {
-  const { browser, native, visual, controller, panels, devtools, performance } = services;
+  const { browser, native, visual } = services;
   const startup = () => settleAndReport(() => Promise.all([browser.clearOrphanedTabGroups(), native.start()]));
   events.onStartup(startup);
   events.onInstalled(startup);
@@ -141,8 +167,9 @@ function bindBackgroundEvents(events, services) {
   events.onTabDetached?.((tabId) => {
     void settleAndReport(() => visual?.stopTab(tabId));
   });
-  bindTabEvents(events, { controller, notify: () => notifyPanels(panels), visual, devtools, performance });
-  if (performance) events.onPerformance(performance.receive);
+  bindTabEvents(events, services);
+  if (services.performance) events.onPerformance(services.performance.receive);
   bindWorkflowEvents(events, services);
+  bindPageSharing(services);
   events.onNotificationClicked((id) => settleAndReport(() => openAlert(services, id)));
 }

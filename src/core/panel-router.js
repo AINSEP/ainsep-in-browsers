@@ -6,7 +6,19 @@ import { webUrl } from './urls.js';
 
 async function state(
   { windowId },
-  { browser, notifications, controller, panel, workflows, native, visual, deadline, taskHistory, tasks: sidebarTasks },
+  {
+    browser,
+    notifications,
+    controller,
+    panel,
+    workflows,
+    native,
+    visual,
+    deadline,
+    taskHistory,
+    pageSharing,
+    tasks: sidebarTasks,
+  },
 ) {
   const active = await deadline(browser.activeTab(windowId), 'activeTabTimeout');
   const url = webUrl(active?.url);
@@ -18,6 +30,7 @@ async function state(
     deadline(notifications.allowed(), 'Alert permissions did not respond.').catch(() => false),
   ]);
   const state = controller.stateFor(panel, active);
+  const pageSendNotice = pageSharing?.takeNotice(windowId);
   return {
     ...state,
     running: runningCounts({ workflows, visual, tasks: sidebarTasks }, state.agents),
@@ -26,6 +39,7 @@ async function state(
     companionProfile,
     hasSiteAccess,
     alerts,
+    ...(pageSendNotice && { pageSendNotice }),
     ...(tasks && { tasks }),
     ...(sidebarTasks && { chat: sidebarTasks.state(windowId) }),
     visualActive: visual?.active() ?? false,
@@ -114,6 +128,9 @@ const commands = {
   stop: (_request, context, afterReply) => stopAgents(context, { panel: context.panel, afterReply }),
   'stop-agent': ({ owner }, context, afterReply) => stopAgent(context, owner, { afterReply }),
   'follow-agent': ({ owner, enabled }, { controller }) => controller.setFollow(owner, enabled === true),
+  'send-selection': ({ windowId, owner }, { pageSharing }) => pageSharing.send({ windowId, owner, mode: 'selection' }),
+  'pick-element': ({ windowId, owner }, { pageSharing, signal }) =>
+    pageSharing.send({ windowId, owner, signal, mode: 'pick' }),
   release: async (request, { browser, controller }) => {
     checkActiveTab(await browser.activeTab(request.windowId), request);
     controller.release(request.tabId);

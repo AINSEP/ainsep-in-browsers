@@ -6,6 +6,7 @@ import { createWebPerformance } from './performance.js';
 import { createLibrary } from './library.js';
 import { createSiteStorage } from './site-storage.js';
 import { createNotifications } from './notifications.js';
+import { createShareMenu } from './share-menu.js';
 
 function storageArea(getArea, watch) {
   return {
@@ -52,6 +53,7 @@ export function createWebExtensionPorts(api, options = {}) {
       request: (request) => api.permissions.request(request),
     },
     notifications: createNotifications(api, local),
+    shareMenu: createShareMenu(api, local),
     ui: {
       currentWindow: () => api.windows.getCurrent(),
       version: () => api.runtime.getManifest().version,

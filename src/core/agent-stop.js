@@ -33,10 +33,11 @@ function stopOtherAgents(ports, agents, { caller, afterReply }) {
 /** @param {StopOptions & { panel?: string }} [options] */
 export async function stopAgents(ports, options = {}) {
   const { panel, caller, afterReply } = options;
-  const { controller, workflows, visual, tasks, agentChat } = ports;
+  const { controller, workflows, visual, tasks, agentChat, pageSharing } = ports;
   const agents = controller.stateFor(panel).agents ?? [];
   const counts = runningCounts(ports, agents);
   const deferCaller = stopOtherAgents(ports, agents, { caller, afterReply });
+  pageSharing?.stop();
   agentChat?.stop();
   tasks?.stop();
   controller.stop();

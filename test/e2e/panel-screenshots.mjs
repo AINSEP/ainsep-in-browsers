@@ -266,14 +266,18 @@ function renderDemo({ $, modules, name, state, sample }) {
   });
   render.renderStatus(state, { $, document, elements });
   $('task-prompts').hidden = [$('share-request'), $('reviews'), $('handoffs')].every((section) => section.hidden);
-  if (['agents-active', 'agents-expanded', 'handoff'].includes(name))
+  if (['agents-active', 'agents-expanded', 'agents-picking', 'handoff'].includes(name))
     addAgents($, agents, { name, stopLabel: sample.stop });
+  if (name === 'agents-picking') {
+    $('notice-message').textContent = modules.copy.t('pagePickInstruction');
+    $('notice').hidden = false;
+  }
   if (name.startsWith('workflow')) addWorkflows({ $, modules, state, name, button });
 }
 
 function addAgents($, agents, { name, stopLabel }) {
   const stop = () => {};
-  const update = agents.bindAgentFeed($, document, { stop, follow: stop, focusTab: stop });
+  const update = agents.bindAgentFeed($, document, { stop, follow: stop, focusTab: stop, sendPage: stop });
   const cinema = {
     id: 'cinema',
     label: 'Cinema agent',
@@ -475,6 +479,7 @@ const scenes = [
   'agents-empty',
   'agents-active',
   'agents-expanded',
+  'agents-picking',
   'chat-disabled',
   'header-tooltip',
   'tab-tooltip',

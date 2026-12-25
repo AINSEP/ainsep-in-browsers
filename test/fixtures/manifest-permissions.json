@@ -5,6 +5,7 @@
       "bookmarks",
       "clipboardRead",
       "clipboardWrite",
+      "contextMenus",
       "cookies",
       "debugger",
       "downloads",
@@ -23,7 +24,7 @@
     "optional_permissions": [],
     "host_permissions": ["<all_urls>"],
     "optional_host_permissions": [],
-    "content_scripts": null,
+    "content_scripts": [{ "matches": ["http://*/*", "https://*/*"] }],
     "externally_connectable": null,
     "web_accessible_resources": null
   },
@@ -33,6 +34,7 @@
       "bookmarks",
       "clipboardRead",
       "clipboardWrite",
+      "contextMenus",
       "cookies",
       "downloads",
       "history",
@@ -50,7 +52,7 @@
     "optional_permissions": [],
     "host_permissions": ["<all_urls>"],
     "optional_host_permissions": [],
-    "content_scripts": null,
+    "content_scripts": [{ "matches": ["http://*/*", "https://*/*"] }],
     "externally_connectable": null,
     "web_accessible_resources": null
   }

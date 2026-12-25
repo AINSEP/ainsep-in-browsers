@@ -8,12 +8,16 @@ function listItem(document, text) {
   return item;
 }
 
-function createCard(template, id, { stop, follow, focusTab }) {
+function createCard(template, id, { stop, follow, focusTab, sendPage }) {
   const card = template.content.firstElementChild.cloneNode(true);
   const stopButton = card.querySelector('.stop');
   stopButton.addEventListener('click', () => stop(id));
   const followButton = card.querySelector('.agent-follow');
   followButton.addEventListener('click', () => follow(id, followButton.getAttribute('aria-pressed') !== 'true'));
+  const sendButtons = card.querySelectorAll('[data-agent-send]');
+  for (const button of sendButtons) {
+    button.addEventListener('click', () => sendPage(button.getAttribute('data-agent-send'), id));
+  }
   const name = card.querySelector('h3');
   name.tabIndex = -1;
   return {
@@ -22,6 +26,7 @@ function createCard(template, id, { stop, follow, focusTab }) {
     name,
     stop: stopButton,
     follow: followButton,
+    sendButtons,
     tabs: card.querySelector('.agent-tabs'),
     empty: card.querySelector('.agent-no-tabs'),
     steps: card.querySelector('.agent-steps'),
@@ -56,6 +61,9 @@ function updateCard(document, card, { agent, waiting }) {
   card.follow.setAttribute('aria-pressed', String(Boolean(agent.following)));
   card.follow.setAttribute('aria-label', t('followAgent', { agent: agent.label }));
   setPanelText(card.follow, agent.following ? 'following' : 'follow');
+  for (const button of card.sendButtons) {
+    button.setAttribute('aria-label', t(button.getAttribute('data-send-label'), { agent: agent.label }));
+  }
   const state = waiting ? 'waiting' : agent.acting ? 'working' : 'idle';
   const captions = { waiting: 'agentWaiting', working: 'agentWorking', idle: 'agentIdle' };
   setPanelText(card.status, captions[state]);

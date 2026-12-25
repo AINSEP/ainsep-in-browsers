@@ -350,3 +350,30 @@ test('Follow stays focused on the same card and sends the next pressed state', a
   await settle();
   assert.deepEqual(ui.commands().at(-1), { type: 'follow-agent', owner: agent.id, enabled: false });
 });
+
+test('the Agents card sends selection and opens the picker without changing views', async (t) => {
+  const ui = await panel(t);
+  await ui.clock.run(30);
+  const agent = { id: 'agent:one', label: 'Agent One', tabs: [], steps: [] };
+  const agents = [agent];
+  ui.env.respond = (request) =>
+    request.type === 'send-selection'
+      ? { result: { id: 'page' } }
+      : request.type === 'pick-element'
+        ? undefined
+        : ui.defaultReply(request);
+  await ui.refresh({ ...ui.env.state, agents });
+  const selection = ui.document.querySelector('[data-agent-send="send-selection"]');
+  assert.equal(selection.getAttribute('aria-label'), 'Send selection to Agent One');
+  selection.click();
+  await settle();
+  assert.deepEqual(ui.commands().at(-1), { type: 'send-selection', owner: agent.id });
+  assert.equal(ui.node('notice-message').textContent, 'Sent to agent.');
+  ui.document.querySelector('[data-agent-send="pick-element"]').click();
+  await settle();
+  assert.deepEqual(ui.commands().at(-1), { type: 'pick-element', owner: agent.id });
+  assert.equal(ui.node('notice-message').textContent, 'Click an element on the page. Press Escape to cancel.');
+  assert.equal(ui.node('pane-chat').hidden, true);
+  await ui.refresh({ ...ui.env.state, pageSendNotice: 'pageSendNoAgent' });
+  assert.equal(ui.node('notice-message').textContent, 'Connect an agent before sending page content.');
+});

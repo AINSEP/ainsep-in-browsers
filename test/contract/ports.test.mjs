@@ -59,6 +59,7 @@ const required = {
   alarms: ['create', 'get', 'clear'],
   permissions: ['request'],
   notifications: ['allowed', 'show', 'clear'],
+  shareMenu: ['update', 'attach'],
   ui: ['currentWindow', 'installActionBehavior', 'setBadge'],
   events: [
     'onPanelConnect',

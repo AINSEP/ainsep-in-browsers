@@ -13,7 +13,7 @@
   },
   {
     "tool": "browser_chat_inbox",
-    "reason": "The MCP inbox remains available, but the Chat composer is disabled and cannot send new messages."
+    "ui": "Use Send selection or Pick element on an agent card, or use Send to agent in the page context menu. The Agents view delivers the content while the Chat composer stays disabled."
   },
   {
     "tool": "browser_chat_reply",
