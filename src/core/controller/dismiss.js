@@ -68,22 +68,26 @@ async function performDismissal(context, owner, state) {
     seen.add(selection);
     if (!(await dismissControl(context, owner, { state, control }))) break;
     if (!['manage', 'optional'].includes(type)) {
-      const dismissed = await verifyDismissal(context, state, overlay);
-      const unresolved =
-        !dismissed && type === 'save'
-          ? await scanDismissal(context, { ...state, kind, choice }, { preferences })
-          : outcome;
-      return dismissalReceipt(state, {
-        ...base,
-        dismissed,
-        verified: dismissed,
-        ...(!dismissed && remainingChoices(unresolved)),
-      });
+      return verifiedDismissal(context, state, { base, outcome, overlay, preferences, type });
     }
     preferences ||= type === 'manage';
     outcome = await scanDismissal(context, { ...state, kind, choice }, { preferences });
   }
   return dismissalReceipt(state, { ...base, dismissed: false, verified: false, ...remainingChoices(outcome) });
+}
+
+async function verifiedDismissal(context, state, { base, outcome, overlay, preferences, type }) {
+  const dismissed = await verifyDismissal(context, state, overlay);
+  const unresolved =
+    !dismissed && type === 'save'
+      ? await scanDismissal(context, { ...state, kind: base.kind, choice: base.choice }, { preferences })
+      : outcome;
+  return dismissalReceipt(state, {
+    ...base,
+    dismissed,
+    verified: dismissed,
+    ...(!dismissed && remainingChoices(unresolved)),
+  });
 }
 
 function remainingChoices({ leftOn }) {

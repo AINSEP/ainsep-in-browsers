@@ -4033,16 +4033,19 @@ export function operateOnDocument(operation) {
     if (typeof html.innerText === 'string' && visible(root) && canReadRenderedText(root)) {
       return normalizePageText(html.innerText);
     }
-    const readable = textReader(true);
-    const { lines, text, breakLine } = renderedLines();
-    for (const node of readableNodes(root)) {
-      if (node.nodeType === textNode && readable(node)) lines.add(node, node.nodeValue);
-      else if (node.nodeType === 1 && displayAllowed(node)) {
-        if (node.localName === 'br' && !insideSensitive(node)) breakLine();
-        else lines.enter(node);
-      }
+    const read = { ...renderedLines(), readable: textReader(true) };
+    for (const node of readableNodes(root)) collectRenderedNode(node, read);
+    return normalizePageText(read.text());
+  }
+
+  function collectRenderedNode(node, { readable, lines, breakLine }) {
+    if (node.nodeType === textNode) {
+      if (readable(node)) lines.add(node, node.nodeValue);
+      return;
     }
-    return normalizePageText(text());
+    if (node.nodeType !== 1 || !displayAllowed(node)) return;
+    if (node.localName === 'br' && !insideSensitive(node)) breakLine();
+    else lines.enter(node);
   }
 
   function renderedLines() {
