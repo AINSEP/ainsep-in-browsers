@@ -831,6 +831,7 @@ main {
   font-size: var(--ainsep-font-size-md);
   line-height: 26px;
   letter-spacing: -0.5px;
+  text-wrap: balance;
 }
 .page-heading:focus {
   outline: none;
@@ -931,6 +932,10 @@ li {
 #companion-profile-form {
   display: grid;
   gap: var(--ainsep-space-3);
+}
+.model-field {
+  display: grid;
+  gap: var(--ainsep-space-1);
 }
 #model-form label,
 #workflow-settings label,
@@ -1092,7 +1097,6 @@ button.settings-link {
 button.back-link {
   min-height: 28px;
   justify-self: start;
-  padding-inline: 0 var(--ainsep-space-3);
 }
 :is(.back-link, .settings-link):dir(rtl) .panel-icon {
   scale: -1 1;
@@ -1131,7 +1135,7 @@ button.back-link {
   width: fit-content;
 }
 #visual-status[data-recording='true'] {
-  color: var(--ainsep-danger);
+  color: var(--ainsep-accent-green);
 }
 
 .main-tabs {
@@ -1305,11 +1309,19 @@ button.back-link {
   gap: var(--ainsep-space-2);
   align-items: center;
 }
+.alerts-heading,
 .section-title {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--ainsep-space-2);
+}
+.alerts-heading > .section-title {
+  min-inline-size: 0;
+  flex-wrap: nowrap;
+}
+.alerts-heading h3 {
+  overflow-wrap: anywhere;
 }
 .section-title > .panel-icon {
   width: 17px;
@@ -1385,7 +1397,12 @@ button.back-link {
   }
   .tab-tools button {
     flex: 1 1 0;
-    min-inline-size: min-content;
+  }
+  .tab-tools :is(#inspect, #capture) {
+    min-inline-size: max-content;
+  }
+  #workflow-settings .schedule-field {
+    grid-template-columns: minmax(0, 1fr);
   }
   .tab-tools :is(#share, #attach) {
     flex-basis: 100%;

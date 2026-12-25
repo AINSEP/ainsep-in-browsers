@@ -70,9 +70,9 @@
   "googleGemini": "Google Gemini",
   "chatCompletionsEndpoint": "Chat Completions 엔드포인트",
   "modelId": "모델 ID",
-  "modelIdFromYourProvider": "Provider’s model ID",
+  "modelIdFromYourProvider": "제공업체의 모델 ID",
   "apiKey": "API 키",
-  "storedForThisBrowserSession": "This session only",
+  "storedForThisBrowserSession": "현재 브라우저 세션 동안만 저장돼요",
   "effort": "추론 강도",
   "providerDefault": "제공업체 기본값",
   "low": "낮음",
@@ -190,7 +190,7 @@
   "stopRecordings": {
     "other": "녹화 {count}개"
   },
-  "panelRestarted": "AINSEP restarted. Share the tab again.",
+  "panelRestarted": "AINSEP이 다시 시작되었어요. 탭을 다시 공유하세요.",
   "browserWindowTimeout": "브라우저 창이 응답하지 않았어요.",
   "browserWindowUnknown": "AINSEP이 이 브라우저 창을 식별할 수 없어요.",
   "browserStatusUnavailable": "브라우저 상태를 확인할 수 없어요",

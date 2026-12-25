@@ -367,18 +367,20 @@
             <label id="endpoint-label"
               ><span data-copy="chatCompletionsEndpoint"></span><input id="endpoint" type="url" autocomplete="off" />
             </label>
-            <label
-              ><span data-copy="modelId"></span
-              ><input id="model" required autocomplete="off" data-copy-placeholder="modelIdFromYourProvider"
-            /></label>
-            <label
-              ><span data-copy="apiKey"></span
-              ><input id="key" type="password" autocomplete="off" data-copy-placeholder="storedForThisBrowserSession"
-            /></label>
+            <div class="model-field">
+              <label for="model" data-copy="modelId"></label>
+              <input id="model" required autocomplete="off" aria-describedby="model-id-help" />
+              <p id="model-id-help" class="secondary" data-copy="modelIdFromYourProvider"></p>
+            </div>
+            <div class="model-field">
+              <label for="key" data-copy="apiKey"></label>
+              <input id="key" type="password" autocomplete="off" aria-describedby="api-key-help" />
+              <p id="api-key-help" class="secondary" data-copy="storedForThisBrowserSession"></p>
+            </div>
             <label
               ><span data-copy="effort"></span
               ><select id="effort">
-                <option value="" data-copy="providerDefault"></option>
+                <option value="" data-copy="default" data-copy-label="providerDefault"></option>
                 <option value="low" data-copy="low"></option>
                 <option value="medium" data-copy="medium"></option>
                 <option value="high" data-copy="high"></option>
@@ -441,9 +443,11 @@
 
         <section class="settings desktop-alerts" aria-labelledby="desktop-alerts-heading">
           <div class="alerts-copy">
-            <div class="section-title">
-              <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#bellring"></use></svg>
-              <h3 id="desktop-alerts-heading" data-copy="desktopAlerts"></h3>
+            <div class="alerts-heading">
+              <div class="section-title">
+                <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#bellring"></use></svg>
+                <h3 id="desktop-alerts-heading" data-copy="desktopAlerts"></h3>
+              </div>
               <span id="desktop-alerts-status" role="status" data-copy="alertsOn"></span>
             </div>
             <p class="secondary" data-copy="desktopAlertsDescription"></p>
@@ -472,7 +476,7 @@
               <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#share"></use></svg
               ><span data-copy-part data-copy="shareWithSidebar"></span>
             </button>
-            <button id="inspect" type="button" disabled>
+            <button id="inspect" type="button" hidden disabled>
               <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#inspect"></use></svg
               ><span data-copy-part data-copy="inspect"></span>
             </button>

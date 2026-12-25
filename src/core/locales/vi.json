@@ -70,9 +70,9 @@
   "googleGemini": "Google Gemini",
   "chatCompletionsEndpoint": "Điểm cuối Chat Completions",
   "modelId": "ID mô hình",
-  "modelIdFromYourProvider": "Provider’s model ID",
+  "modelIdFromYourProvider": "ID mô hình từ nhà cung cấp của bạn",
   "apiKey": "Khóa API",
-  "storedForThisBrowserSession": "This session only",
+  "storedForThisBrowserSession": "Lưu trong phiên trình duyệt này",
   "effort": "Mức suy luận",
   "providerDefault": "Mặc định nhà cung cấp",
   "low": "Thấp",
@@ -190,7 +190,7 @@
   "stopRecordings": {
     "other": "{count} bản ghi"
   },
-  "panelRestarted": "AINSEP restarted. Share the tab again.",
+  "panelRestarted": "AINSEP đã khởi động lại. Hãy chia sẻ lại thẻ.",
   "browserWindowTimeout": "Cửa sổ trình duyệt không phản hồi.",
   "browserWindowUnknown": "AINSEP không thể nhận diện cửa sổ trình duyệt này.",
   "browserStatusUnavailable": "Không có trạng thái trình duyệt",

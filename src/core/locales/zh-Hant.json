@@ -70,9 +70,9 @@
   "googleGemini": "Google Gemini",
   "chatCompletionsEndpoint": "Chat Completions 端點",
   "modelId": "模型 ID",
-  "modelIdFromYourProvider": "Provider’s model ID",
+  "modelIdFromYourProvider": "供應商提供的模型 ID",
   "apiKey": "API 金鑰",
-  "storedForThisBrowserSession": "This session only",
+  "storedForThisBrowserSession": "僅儲存於此次瀏覽器工作階段",
   "effort": "思考強度",
   "providerDefault": "供應商預設",
   "low": "低",
@@ -190,7 +190,7 @@
   "stopRecordings": {
     "other": "{count} 段錄製"
   },
-  "panelRestarted": "AINSEP restarted. Share the tab again.",
+  "panelRestarted": "AINSEP 已重新啟動，請重新共用分頁。",
   "browserWindowTimeout": "瀏覽器視窗沒有回應。",
   "browserWindowUnknown": "AINSEP 無法辨識這個瀏覽器視窗。",
   "browserStatusUnavailable": "無法取得瀏覽器狀態",

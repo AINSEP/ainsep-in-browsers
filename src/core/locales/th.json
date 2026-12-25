@@ -70,9 +70,9 @@
   "googleGemini": "Google Gemini",
   "chatCompletionsEndpoint": "ปลายทาง Chat Completions",
   "modelId": "รหัสโมเดล",
-  "modelIdFromYourProvider": "Provider’s model ID",
+  "modelIdFromYourProvider": "รหัสโมเดลจากผู้ให้บริการของคุณ",
   "apiKey": "คีย์ API",
-  "storedForThisBrowserSession": "This session only",
+  "storedForThisBrowserSession": "จัดเก็บไว้สำหรับเซสชันเบราว์เซอร์นี้เท่านั้น",
   "effort": "ระดับการคิด",
   "providerDefault": "ค่าเริ่มต้นของผู้ให้บริการ",
   "low": "ต่ำ",
@@ -190,7 +190,7 @@
   "stopRecordings": {
     "other": "การบันทึก {count} รายการ"
   },
-  "panelRestarted": "AINSEP restarted. Share the tab again.",
+  "panelRestarted": "AINSEP รีสตาร์ตแล้ว โปรดแชร์แท็บอีกครั้ง",
   "browserWindowTimeout": "หน้าต่างเบราว์เซอร์ไม่ตอบสนอง",
   "browserWindowUnknown": "AINSEP ไม่สามารถระบุหน้าต่างเบราว์เซอร์นี้ได้",
   "browserStatusUnavailable": "ไม่สามารถดูสถานะเบราว์เซอร์ได้",

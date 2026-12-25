@@ -444,6 +444,18 @@ function clippedFields() {
   });
 }
 
+function clippedOptions() {
+  const measure = document.createElement('canvas').getContext('2d');
+  return [...document.querySelectorAll('select')].flatMap((select) => {
+    if (!select.checkVisibility()) return [];
+    const style = getComputedStyle(select);
+    measure.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const room = select.clientWidth - parseFloat(style.paddingInlineStart) - parseFloat(style.paddingInlineEnd);
+    const crowded = [...select.options].find((option) => measure.measureText(option.text).width > room + 1);
+    return crowded ? [`Clipped option: ${crowded.text}`] : [];
+  });
+}
+
 const scenes = [
   'agents-empty',
   'agents-active',
@@ -514,7 +526,7 @@ async function capture(page, panelUrl, { scene, theme, width, language, sample, 
     const { result } = await page.send('Runtime.evaluate', {
       expression: `(() => {
         ${buttonOverflow}
-        return [...(${emptyIcons})(), ...(${clippedButtons})(), ...(${clippedFields})()];
+        return [...(${emptyIcons})(), ...(${clippedButtons})(), ...(${clippedFields})(), ...(${clippedOptions})()];
       })()`,
       returnByValue: true,
     });
@@ -579,6 +591,18 @@ async function captureViewport(page, panelUrl, { width, theme, language = 'en' }
   }
 }
 
+async function captureAll(page, panelUrl) {
+  for (const theme of ['dark', 'light']) {
+    await captureViewport(page, panelUrl, { width: normalWidth, theme });
+    await captureViewport(page, panelUrl, { width: narrowWidth, theme });
+    for (const { tag } of sidebarLanguages.slice(1)) {
+      if (theme === 'light' || screenshotLanguages.has(tag)) {
+        await captureViewport(page, panelUrl, { width: narrowWidth, theme, language: tag });
+      }
+    }
+  }
+}
+
 // Wait for Chrome to exit before deleting its profile, and force it if it lingers.
 async function stopChrome(browser) {
   if (browser.exitCode !== null || browser.signalCode !== null) return;
@@ -611,15 +635,7 @@ try {
   await mkdir(output, { recursive: true });
   const page = await devtools(profile);
   await page.send('Emulation.setTimezoneOverride', { timezoneId: 'UTC' });
-  for (const theme of ['dark', 'light']) {
-    await captureViewport(page, panelUrl, { width: normalWidth, theme });
-    await captureViewport(page, panelUrl, { width: narrowWidth, theme });
-    for (const { tag } of sidebarLanguages.slice(1)) {
-      if (theme === 'light' || screenshotLanguages.has(tag)) {
-        await captureViewport(page, panelUrl, { width: narrowWidth, theme, language: tag });
-      }
-    }
-  }
+  await captureAll(page, panelUrl);
   page.close();
   console.log(`Saved panel screenshots in ${output}.`);
 } finally {

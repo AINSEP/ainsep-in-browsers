@@ -70,9 +70,9 @@
   "googleGemini": "Google Gemini",
   "chatCompletionsEndpoint": "Chat Completions エンドポイント",
   "modelId": "モデル ID",
-  "modelIdFromYourProvider": "Provider’s model ID",
+  "modelIdFromYourProvider": "プロバイダー指定のモデル ID",
   "apiKey": "API キー",
-  "storedForThisBrowserSession": "This session only",
+  "storedForThisBrowserSession": "このブラウザーセッション中のみ保存されます",
   "effort": "推論レベル",
   "providerDefault": "プロバイダーの既定",
   "low": "低",
@@ -190,7 +190,7 @@
   "stopRecordings": {
     "other": "記録 {count} 件"
   },
-  "panelRestarted": "AINSEP restarted. Share the tab again.",
+  "panelRestarted": "AINSEP が再起動しました。タブをもう一度共有してください。",
   "browserWindowTimeout": "ブラウザーウィンドウが応答しませんでした。",
   "browserWindowUnknown": "AINSEP はこのブラウザーウィンドウを識別できませんでした。",
   "browserStatusUnavailable": "ブラウザーの状態を取得できません",
