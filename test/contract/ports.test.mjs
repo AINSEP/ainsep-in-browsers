@@ -29,9 +29,15 @@ const required = {
     'openTab',
     'openBackgroundTab',
     'focusTab',
+    'activateTab',
+    'captureVisiblePicture',
+    'tabIcon',
     'closeTab',
     'clearOrphanedTabGroups',
+    'followTabAddress',
+    'injectContextPointers',
     'groupTab',
+    'renameAgentGroups',
     'ungroupTab',
     'setAgentGlow',
     'runInPage',
@@ -57,7 +63,8 @@ const required = {
   alarms: ['create', 'get', 'clear'],
   permissions: ['request'],
   notifications: ['allowed', 'show', 'clear'],
-  ui: ['currentWindow', 'installActionBehavior', 'setBadge'],
+  shareMenu: ['update', 'attach'],
+  ui: ['currentWindow', 'installActionBehavior', 'openSidebar', 'setBadge'],
   events: [
     'onPanelConnect',
     'onStartup',
@@ -107,6 +114,55 @@ test('both browser profiles expose popup discovery and adoption with browser-rep
     events.onPopupOpened((target) => observed.push(target));
     handlers.get('webNavigation.onCreatedNavigationTarget')({ sourceTabId: 7, tabId: 8, url: 'https://fixture.test' });
     assert.deepEqual(observed, [{ openerTabId: 7, tabId: 8 }]);
+  }
+});
+
+test('Chrome uses its favicon service and Firefox uses its tab image without issuing requests', () => {
+  const page = 'https://fixture.test/docs?q=1&demo=2';
+  const data = 'data:image/png;base64,AQID';
+  const { api: chromeApi } = fakeApi('chrome');
+  const { api: firefoxApi } = fakeApi('firefox');
+  const chrome = createChromePorts(chromeApi).browser;
+  const firefox = createFirefoxPorts(firefoxApi).browser;
+  const url = new URL(chrome.tabIcon({ url: page, favIconUrl: data }));
+  assert.equal(url.pathname, '/_favicon/');
+  assert.equal(url.searchParams.get('pageUrl'), page);
+  assert.equal(url.searchParams.get('size'), '16');
+  assert.equal(chrome.tabIcon(), undefined);
+  assert.equal(chrome.tabIcon({ url: page }), undefined);
+  assert.equal(chrome.tabIcon({ favIconUrl: data }), undefined);
+  assert.equal(firefox.tabIcon({ favIconUrl: data }), data);
+  assert.equal(firefox.tabIcon(), undefined);
+  assert.equal(firefox.tabIcon({}), undefined);
+  assert.equal(firefox.tabIcon({ favIconUrl: 'https://fixture.test/favicon.ico' }), undefined);
+});
+
+test('a context-menu gesture can show the sidebar and tolerate a browser refusal', async (t) => {
+  const { api: chromeApi } = fakeApi('chrome');
+  const { api: firefoxApi } = fakeApi('firefox');
+  const open = t.mock.fn(async () => {
+    throw new Error('Window closed');
+  });
+  chromeApi.sidePanel.open = open;
+  firefoxApi.sidebarAction.open = open;
+  await createChromePorts(chromeApi).ui.openSidebar(17);
+  await createFirefoxPorts(firefoxApi).ui.openSidebar(17);
+  assert.deepEqual(
+    open.mock.calls.map(({ arguments: args }) => args),
+    [[{ windowId: 17 }], []],
+  );
+});
+
+test('both picture ports return PNG data from the active tab in the requested window', async (t) => {
+  for (const [name, ports] of [
+    ['chrome', createChromePorts],
+    ['firefox', createFirefoxPorts],
+  ]) {
+    const { api } = fakeApi(name);
+    const capture = t.mock.fn(async () => 'data:image/png;base64,AQID');
+    api.tabs.captureVisibleTab = capture;
+    assert.deepEqual(await ports(api).browser.captureVisiblePicture(17), { mimeType: 'image/png', data: 'AQID' });
+    assert.deepEqual(capture.mock.calls[0].arguments, [17, { format: 'png' }]);
   }
 });
 
@@ -274,6 +330,7 @@ const toolNames = [
   'browser_pointer',
   'browser_record',
   'browser_shortcuts',
+  'browser_settings',
   'list_connected_browsers',
   'select_browser',
   'switch_browser',
@@ -315,8 +372,8 @@ const exclusions = {
 };
 
 for (const [name, label, buildPorts, toolCount] of [
-  ['chrome', 'AINSEP in Chrome', createChromePorts, 57],
-  ['firefox', 'AINSEP in Firefox', createFirefoxPorts, 52],
+  ['chrome', 'AINSEP in Chrome', createChromePorts, 58],
+  ['firefox', 'AINSEP in Firefox', createFirefoxPorts, 53],
 ]) {
   test(`${label} exposes the required ports and exactly its advertised browser capabilities`, () => {
     const { api } = fakeApi(name);
@@ -399,20 +456,17 @@ for (const [name, namespace] of scenarios) {
     // Record what was bound at each storage read. The startup code catches errors from
     // these reads, so an assertion inside the stub would be swallowed.
     const boundAtRead = [];
-    api.storage.local.get = async () => {
+    const groupScans = [];
+    api.storage.local.get = async (key) => {
       boundAtRead.push([...handlers.keys()].sort());
+      if (key === 'ainsep-agent-tab-groups') groupScans.push([...handlers.keys()].sort());
       return {};
     };
     api.alarms.get = async () => undefined;
-    const groupScans = [];
     const group = t.mock.fn();
     api.tabs.group = api.tabs.ungroup = group;
-    api.tabGroups = {
-      query: async () => {
-        groupScans.push([...handlers.keys()].sort());
-        return [];
-      },
-    };
+    api.tabGroups = { get: group, update: group };
+    api.storage.local.set = async () => {};
     api.runtime.connectNative = t.mock.fn(() => ({
       onDisconnect: { addListener() {} },
       onMessage: { addListener: (listen) => queueMicrotask(() => listen({ type: 'hello', version: bridgeVersion })) },

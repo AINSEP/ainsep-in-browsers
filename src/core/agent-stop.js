@@ -21,16 +21,31 @@ export function stopAgent(ports, owner, options = {}) {
   return { accepted: native.stopClient(owner, caller === undefined || caller === owner ? afterReply : undefined) };
 }
 
+function stopOtherAgents(ports, agents, { caller, afterReply }) {
+  let deferCaller = false;
+  for (const { id } of agents) {
+    if (caller !== undefined && id === caller) deferCaller = true;
+    else stopAgent(ports, id, { caller, afterReply });
+  }
+  return deferCaller;
+}
+
 /** @param {StopOptions & { panel?: string }} [options] */
 export async function stopAgents(ports, options = {}) {
   const { panel, caller, afterReply } = options;
-  const { controller, workflows, visual, tasks, agentChat } = ports;
+  const { controller, workflows, visual, tasks, agentChat, pageSharing } = ports;
   const agents = controller.stateFor(panel).agents ?? [];
   const counts = runningCounts(ports, agents);
-  for (const { id } of agents) stopAgent(ports, id, { caller, afterReply });
+  const deferCaller = stopOtherAgents(ports, agents, { caller, afterReply });
+  pageSharing?.stop();
   agentChat?.stop();
   tasks?.stop();
   controller.stop();
-  await Promise.all([workflows.pause(), visual?.stopAll()]);
+  try {
+    await Promise.all([workflows.pause(), visual?.stopAll()]);
+  } finally {
+    // The calling agent is stopped last so it can read the reply, and must still stop when cleanup fails.
+    if (deferCaller) stopAgent(ports, caller, { caller, afterReply });
+  }
   return counts;
 }

@@ -21,6 +21,7 @@ export const sessionWindow = {
     assert.notEqual(other.id, home);
     const second = await openFixture('/form');
     assert.equal(await windowOf(panel, second.tabId), home, 'the tab opened in the window the user moved to');
+    await mcp.call('browser_tab', { action: 'focus', tabId: first.tabId });
 
     // Leave one shared tab in the other window, then close it as the agent.
     await panel.evaluate(`${api}.tabs.move(${second.tabId}, { windowId: ${other.id}, index: -1 })`);
@@ -28,6 +29,12 @@ export const sessionWindow = {
     const inOther = () =>
       panel.evaluate(`${api}.tabs.query({ windowId: ${other.id} }).then((tabs) => tabs.map(({ id }) => id))`);
     await waitFor(async () => (await inOther()).length === 1, 'the shared tab to be the only one in its window');
+    await mcp.call('browser_tab', { action: 'focus', tabId: second.tabId });
+    const { tabs: listed } = await mcp.call('browser_list_tabs', { all: true });
+    assert.deepEqual(
+      listed.filter(({ active }) => active).map(({ tabId }) => tabId),
+      [second.tabId],
+    );
     assert.deepEqual(await mcp.call('browser_tab', { tabId: second.tabId, action: 'close' }), {
       tabId: second.tabId,
       disposed: true,
@@ -35,6 +42,8 @@ export const sessionWindow = {
     const left = await inOther();
     assert.equal(left.length, 1, 'closing the last tab closed its window');
     assert.notEqual(left[0], second.tabId);
-    note('Tabs follow the session window, and closing its last tab leaves an empty one.');
+    note(
+      'Only the focused window’s selected page was marked active. Closing that window’s last tab left an empty one.',
+    );
   },
 };

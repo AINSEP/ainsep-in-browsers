@@ -9,7 +9,7 @@ import { act, changeTab, history, navigate, scroll } from './actions.js';
 import { manageArtifact } from './artifacts.js';
 import { withActionChanges } from './action-changes.js';
 import { noteAgentStep } from './agent-steps.js';
-import { withAgentGlowActivity } from './agent-glow.js';
+import { followAgentTab, withAgentGlowActivity } from './agent-glow.js';
 import { annotateTabFailure, batch, fillFields, fillForm } from './composite.js';
 import { useClipboard } from './clipboard.js';
 import { withDeveloperInterruption } from './developer-interruptions.js';
@@ -40,6 +40,7 @@ import { readPage } from './tree.js';
 const serviceTools = new Map([
   ['browser_shortcuts', 'shortcuts'],
   ['browser_record', 'recording'],
+  ['browser_settings', 'settings'],
 ]);
 
 // Tools that work on the session or the computer, not on one tab.
@@ -228,12 +229,12 @@ function isTaskControl(name, input) {
   return name === 'browser_handoff' && ['pause_task', 'resume_task'].includes(input.action);
 }
 
-function callService(context, owner, { name, input, signal }) {
+function callService(context, owner, { name, input, signal, afterReply }) {
   const service = context[serviceTools.get(name)];
   if (!service) {
     throw new BrowserToolError('This tool is unavailable in this browser.', toolFailures.unsupportedCapability);
   }
-  return service.call({ input, owner, signal });
+  return service.call({ input, owner, signal, ...(afterReply && { afterReply }) });
 }
 
 function dispatchCall(context, owner, request) {
@@ -258,6 +259,7 @@ async function openAgentSite(context, owner, { input, signal }) {
   const result = await openSite(context, owner, { input, signal });
   if (!result.shared) return result;
   const { tabId, url } = result;
+  if (owner.startsWith('agent:')) followAgentTab(context, owner, tabId);
   noteAgentStep(context, owner, { name: 'browser_open', input: { tabId, url } });
   if (!input.read) return result;
   const { read: format, maxChars } = input;

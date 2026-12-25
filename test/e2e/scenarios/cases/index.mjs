@@ -7,7 +7,13 @@ import { idleIndicators } from './idle-indicators.mjs';
 import { orphanTabGroups } from './orphan-tab-groups.mjs';
 import { actionChanges } from './action-changes.mjs';
 import { autoConnectCompanion } from './auto-connect-companion.mjs';
-import { clickNavigation, sidebarAgentChat } from './sidebar-agent-chat.mjs';
+import {
+  clickNavigation,
+  sidebarAgentChat,
+  sidebarPageSharing,
+  sidebarPagePicture,
+  sidebarSiteIcons,
+} from './sidebar-agent-chat.mjs';
 import { cancelledScript } from './cancelled-script.mjs';
 import { batchAndFormDeadlines } from './batch-and-form-deadlines.mjs';
 import { closedShadowRoot } from './closed-shadow-root.mjs';
@@ -72,6 +78,7 @@ import { sessionWindow } from './session-window.mjs';
 import { shortcuts } from './shortcuts.mjs';
 import { sleepingTabs } from './sleeping-tabs.mjs';
 import { batchPageTools } from './batch-page-tools.mjs';
+import { settingsCases } from './settings.mjs';
 import { visualDiff } from './visual-diff.mjs';
 import { screenshotFormats, zoomedScreenshots } from './zoomed-screenshots.mjs';
 
@@ -81,6 +88,9 @@ export const scenarios = [
   idleIndicators,
   orphanTabGroups,
   sidebarAgentChat,
+  sidebarPageSharing,
+  sidebarPagePicture,
+  sidebarSiteIcons,
   clickNavigation,
   crossSiteNavigation,
   failedNavigation,
@@ -96,6 +106,7 @@ export const scenarios = [
   browserSwitch,
   nativeTransition,
   shortcuts,
+  ...settingsCases,
   selectors,
   repeatedRecords,
   scrollingLists,

@@ -76,10 +76,199 @@ export const sidebarAgentChat = {
   run: roundTrip,
 };
 
+function sendFromCard({ panel, waitFor }, { tabId, mode }) {
+  const card = `document.querySelector('[data-focus-item="${tabId}"]')?.closest('.agent-card')`;
+  const button = `${card}?.querySelector('[data-agent-send="${mode}"]')`;
+  return waitFor(() => panel.evaluate(`Boolean(${button})`), `the recipient’s ${mode} control`).then(() =>
+    panel.evaluate(`${button}.click()`),
+  );
+}
+
+async function chooseFixtureText(page) {
+  await page.evaluate(`(() => {
+    const child = document.querySelector('#share-frame').contentDocument;
+    const range = child.createRange();
+    range.selectNodeContents(child.querySelector('#share-text'));
+    const selection = child.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  })()`);
+}
+
+async function receivePageContent(context, { peer, page, tabId }) {
+  const { mcp, fixture, waitFor } = context;
+  const match =
+    (kind, text) =>
+    ({ messages }) => {
+      assert.equal(messages.length, 1);
+      const [message] = messages;
+      assert.equal(message.kind, kind);
+      assert.equal(message.text, text);
+      assert.equal(message.tabId, tabId);
+      assert.equal(message.url, fixture.url('/send-to-agent-frame'));
+      assert.equal(message.untrustedPageContent, true);
+      assert.ok(message.frameId > 0);
+    };
+  const args = { waitMs: 10_000 };
+  const inbox = (verify) => assertOutcome(peer, { name: 'browser_chat_inbox', args }, verify);
+  const unrelated = mcp.call('browser_chat_inbox', { waitMs: 2_000 });
+  const selection = inbox(match('selection', 'Quarterly report\nCard: [masked]'));
+  await chooseFixtureText(page);
+  await sendFromCard(context, { tabId, mode: 'send-selection' });
+  await selection;
+  await peer.call('browser_snapshot', { tabId });
+  const picked = inbox(match('element', 'Download report'));
+  await sendFromCard(context, { tabId, mode: 'pick-element' });
+  await waitFor(
+    () =>
+      page.evaluate(
+        `Boolean(document.querySelector('#share-frame').contentDocument.querySelector('[data-ainsep-page-picker]'))`,
+      ),
+    'the picker to arm in the fixture frame',
+  );
+  await page.click('#share-frame');
+  const { element } = (await picked).messages[0];
+  assert.equal(element.role, 'button');
+  assert.equal(element.label, 'Download report');
+  assert.ok(element.ref, 'the receiving agent holds the exact frame ref');
+  assert.deepEqual(await unrelated, { messages: [] });
+  assert.deepEqual(await mcp.call('browser_chat_inbox', { waitMs: 0 }), { messages: [] });
+}
+
+export const sidebarPageSharing = {
+  id: 'sidebar-page-sharing',
+  title: 'Send masked selection and a picked iframe element only to the second agent',
+  browsers: ['chrome', 'firefox'],
+  dpr: [1],
+  async run(context) {
+    const { mcp, openMcp, openFixture, note } = context;
+    const { tabId, page } = await openFixture('/send-to-agent');
+    await mcp.call('browser_release_tab', { tabId });
+    const peer = await openMcp();
+    peer.evidence = mcp.evidence;
+    await peer.call('browser_request_tab', { tabId });
+    await peer.call('browser_tab', { action: 'focus', tabId });
+    await receivePageContent(context, { peer, page, tabId });
+    note(
+      'The second agent received a masked iframe selection and a valid iframe element ref. The first received neither.',
+    );
+  },
+};
+
 export const clickNavigation = {
   id: 'click-navigation-receipt',
   title: 'Report a link navigation that commits after the click',
   browsers: ['chrome', 'firefox'],
   dpr: [1],
   run: delayedClick,
+};
+
+async function readPagePicture({ mcp }, { fileId, mimeType }) {
+  await assertOutcome(mcp, { name: 'browser_artifact', args: { action: 'read', fileId }, raw: true }, ({ content }) => {
+    const image = content.find(({ type }) => type === 'image');
+    assert.equal(image?.mimeType, mimeType);
+    assert.ok(image.data.length > 0);
+  });
+}
+
+async function checkProtectedPicture({ browser, panel, note, mcp, waitFor }, { owner }) {
+  const url = browser === 'chrome' ? 'chrome://settings/' : 'about:addons';
+  const api = '(globalThis.browser ?? globalThis.chrome)';
+  const protectedTab = await panel.evaluate(`${api}.tabs.create({ active: true, url: ${JSON.stringify(url)} }).then(
+    ({ id }) => ({ id }), (error) => ({ error: error.message }))`);
+  if (!protectedTab.id) {
+    assert.equal(browser, 'firefox');
+    note(`Firefox refused opening the protected capture fixture: ${protectedTab.error}`);
+    return;
+  }
+  await waitFor(
+    () =>
+      panel.evaluate(
+        `${api}.tabs.get(${protectedTab.id}).then(({ active, status }) => active && status === 'complete')`,
+      ),
+    'the protected tab to load',
+  );
+  // The headless sidebar fixture opens as an extension page and has no browser-toolbar user gesture.
+  const picture = await panelRequest(panel.evaluate, 'send-page-picture', { owner }).catch((error) => ({
+    error: error.message,
+  }));
+  const { messages } = await mcp.call('browser_chat_inbox', { waitMs: 0 });
+  if (picture.error || browser === 'chrome') {
+    assert.match(String(picture.error), /pagePictureUseMenu/);
+    assert.deepEqual(messages, []);
+    note(`${browser} refused the protected picture from the sidebar without a browser grant.`);
+    return;
+  }
+  assert.equal(messages[0]?.masked, false);
+  assert.match(messages[0].text, /unmasked/u);
+  await readPagePicture({ mcp }, messages[0].file);
+  note('Firefox allowed the protected picture and the received artifact disclosed that it was unmasked.');
+}
+
+export const sidebarPagePicture = {
+  id: 'sidebar-page-picture',
+  title: 'Send a masked page picture as a readable file and fail closed without protected-page access',
+  browsers: ['chrome', 'firefox'],
+  dpr: [1],
+  async run(context) {
+    const { mcp, panel, openFixture, note } = context;
+    const { tabId } = await openFixture('/next');
+    await mcp.call('browser_tab', { action: 'focus', tabId });
+    await sendFromCard(context, { tabId, mode: 'send-page-picture' });
+    const receipt = await assertOutcome(
+      mcp,
+      { name: 'browser_chat_inbox', args: { waitMs: 10_000 } },
+      ({ messages }) => {
+        assert.equal(messages.length, 1);
+        const [message] = messages;
+        assert.equal(message.kind, 'picture');
+        assert.equal(message.tabId, tabId);
+        assert.equal(message.masked, true);
+        assert.equal(message.untrustedPageContent, true);
+        assert.ok(message.file.fileId);
+      },
+    );
+    await readPagePicture(context, receipt.messages[0].file);
+    note('The sidebar sent a masked picture. The chosen agent read the image through its artifact receipt.');
+    const { agents } = await panelRequest(panel.evaluate, 'state');
+    await checkProtectedPicture(context, { owner: agents[0].id });
+  },
+};
+
+export const sidebarSiteIcons = {
+  id: 'sidebar-site-icons',
+  title: 'Show the site’s browser-provided icon and preserve a decorative fallback',
+  browsers: ['chrome', 'firefox'],
+  dpr: [1],
+  async run({ openFixture, panel, browser, waitFor, note }) {
+    const { tabId } = await openFixture('/site-icon');
+    const image = `document.querySelector('[data-focus-item="${tabId}"] img')`;
+    const icon = await waitFor(
+      () =>
+        panel.evaluate(`(() => {
+      const icon = ${image};
+      return icon && !icon.hidden && icon.naturalWidth > 0 && {
+        source: icon.getAttribute('src'), alt: icon.alt, hidden: icon.getAttribute('aria-hidden'),
+      };
+    })()`),
+      'the site icon to load',
+    );
+    assert.equal(icon.alt, '');
+    assert.equal(icon.hidden, 'true');
+    if (browser === 'chrome') assert.equal(new URL(icon.source).pathname, '/_favicon/');
+    else assert.match(icon.source, /^data:image\//u);
+    const { tabId: noIcon } = await openFixture('/next');
+    await waitFor(
+      () =>
+        panel.evaluate(`(() => {
+      const button = document.querySelector('[data-focus-item="${noIcon}"] .agent-tab');
+      const fallback = button?.querySelector('svg[aria-hidden="true"]');
+      return Boolean(fallback && !fallback.hasAttribute('hidden'));
+    })()`),
+      'a neutral decorative icon for a tab with no favicon',
+    );
+    note(
+      'The sidebar used the browser icon for the fixture and a decorative neutral icon where no favicon was available.',
+    );
+  },
 };

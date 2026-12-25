@@ -1,13 +1,16 @@
 {
   "chrome": {
     "permissions": [
+      "activeTab",
       "alarms",
       "bookmarks",
       "clipboardRead",
       "clipboardWrite",
+      "contextMenus",
       "cookies",
       "debugger",
       "downloads",
+      "favicon",
       "history",
       "nativeMessaging",
       "notifications",
@@ -23,16 +26,18 @@
     "optional_permissions": [],
     "host_permissions": ["<all_urls>"],
     "optional_host_permissions": [],
-    "content_scripts": null,
+    "content_scripts": [{ "matches": ["http://*/*", "https://*/*"] }],
     "externally_connectable": null,
     "web_accessible_resources": null
   },
   "firefox": {
     "permissions": [
+      "activeTab",
       "alarms",
       "bookmarks",
       "clipboardRead",
       "clipboardWrite",
+      "contextMenus",
       "cookies",
       "downloads",
       "history",
@@ -50,7 +55,7 @@
     "optional_permissions": [],
     "host_permissions": ["<all_urls>"],
     "optional_host_permissions": [],
-    "content_scripts": null,
+    "content_scripts": [{ "matches": ["http://*/*", "https://*/*"] }],
     "externally_connectable": null,
     "web_accessible_resources": null
   }

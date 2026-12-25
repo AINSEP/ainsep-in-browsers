@@ -1,9 +1,123 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { withPageOverlaysHidden } from '../../../../src/core/controller/agent-glow.js';
+import { followAgentTab, setFollow, withPageOverlaysHidden } from '../../../../src/core/controller/agent-glow.js';
 import { controllerFixture, origin, owner, ref, tabId } from './fixture.mjs';
 
 const agent = 'agent:fixture';
+
+test('Follow switches only when the followed agent changes tabs and tolerates a closed tab', async () => {
+  const other = 'agent:peer';
+  const selected = [];
+  const context = {
+    browser: {
+      async activateTab(id) {
+        selected.push(id);
+        throw new Error('Tab closed');
+      },
+    },
+    onChange() {},
+    follow: { owner: undefined, tabs: new Map() },
+    clients: new Map([
+      [agent, 'Agent'],
+      [other, 'Agent'],
+      ['panel:local', 'Panel'],
+    ]),
+    tabs: new Map([
+      [7, { owner: agent }],
+      [8, { owner: agent }],
+      [9, { owner: other }],
+    ]),
+  };
+  assert.throws(() => setFollow(context, 'panel:local', true), /no longer connected/);
+  assert.throws(() => setFollow(context, 'agent:gone', true), /no longer connected/);
+  followAgentTab(context, agent, 7);
+  assert.deepEqual(selected, []);
+  assert.deepEqual(setFollow(context, agent, true), { enabled: true });
+  setFollow(context, agent, true);
+  followAgentTab(context, agent, 7);
+  followAgentTab(context, other, 9);
+  followAgentTab(context, agent, 8);
+  setFollow(context, other, true);
+  setFollow(context, agent, false);
+  assert.equal(context.follow.owner, other);
+  followAgentTab(context, agent, 7);
+  setFollow(context, other, false);
+  followAgentTab(context, other, 10);
+  setFollow(context, other, true);
+  assert.deepEqual(selected, [7, 8, 9]);
+});
+
+test('ending a session or stopping removes Follow and its last tab', async (t) => {
+  const activateTab = t.mock.fn(async () => ({}));
+  const env = await controllerFixture(t, { browser: { activateTab } });
+  const { controller } = env;
+  await grantToAgent(env);
+  controller.setFollow(agent, true);
+  await callAgent(controller, 'browser_snapshot');
+  assert.equal(activateTab.mock.callCount(), 1);
+  controller.disconnect(agent);
+  await grantToAgent(env);
+  assert.equal(controller.stateFor(agent).agents[0].following, false);
+  controller.setFollow(agent, true);
+  assert.equal(activateTab.mock.callCount(), 1);
+  controller.stop();
+  assert.equal(controller.stateFor(agent).agents[0].following, false);
+});
+
+test('Follow moves to the tab that replaces the followed one', async (t) => {
+  const activateTab = t.mock.fn(async () => {});
+  const env = await controllerFixture(t, { browser: { activateTab } });
+  const { controller } = env;
+  await grantToAgent(env);
+  controller.setFollow(agent, true);
+  await callAgent(controller, 'browser_snapshot');
+  controller.tabClosed(tabId, tabId + 1);
+  controller.setFollow(agent, false);
+  controller.setFollow(agent, true);
+  assert.deepEqual(activateTab.mock.calls.at(-1).arguments, [tabId + 1]);
+});
+
+test('page messages use refs only for the intended session and exact current document', async (t) => {
+  const env = await controllerFixture(t);
+  const { controller, root } = env;
+  await grantToAgent(env);
+  await callAgent(controller, 'browser_snapshot');
+  const input = { tabId, documentId: root.documentId, refs: ['unknown', ref] };
+  assert.equal(controller.shareReference(agent, input), ref);
+  assert.equal(controller.shareReference('agent:other', input), undefined);
+  assert.equal(controller.shareReference(agent, { ...input, documentId: 'former' }), undefined);
+  controller.release(tabId);
+  assert.equal(controller.shareReference(agent, input), undefined);
+});
+
+test('equal labels get independent session names and a recovered session retains its custom name', async (t) => {
+  const groupTab = t.mock.fn(async () => true);
+  const renameAgentGroups = t.mock.fn(async () => ({ groupingAvailable: true, updatedGroups: 0 }));
+  const env = await controllerFixture(t, { browser: { groupTab, renameAgentGroups } });
+  const { controller } = env;
+  const peer = 'agent:peer';
+  const replacement = 'agent:recovered';
+  await grantToAgent(env);
+  controller.connect(peer, 'MCP session 1');
+  await assert.rejects(controller.setGroupName(owner, 'Sidebar'), /Only connected agents/);
+  assert.equal((await controller.setGroupName(peer, '')).groupName, 'AINSEP · MCP session 1 · 2');
+  assert.deepEqual(await controller.setGroupName(agent, 'Research'), {
+    groupName: 'AINSEP · Research · 1',
+    groupingAvailable: true,
+    updatedGroups: 0,
+  });
+  await callAgent(controller, 'browser_snapshot');
+  const { sessionKey } = await controller.call(agent, 'browser_list_tabs');
+  controller.disconnect(agent);
+  controller.connect(replacement, 'MCP session 1');
+  await controller.call(replacement, 'browser_request_tab', { args: { sessionKey } });
+  await controller.call(replacement, 'browser_snapshot', { args: { tabId } });
+  const titles = groupTab.mock.calls.map(({ arguments: [, id, title] }) => [id, title]);
+  assert.deepEqual(titles, [
+    [agent, 'AINSEP · Research · 1'],
+    [replacement, 'AINSEP · Research · 1'],
+  ]);
+});
 
 async function grantToAgent({ controller, share }) {
   controller.connect(agent, 'MCP session 1');
@@ -59,7 +173,7 @@ test('manual shares stay quiet, then activity lingers without flicker and releas
   await callAgent(controller, 'browser_snapshot');
   const first = linger(clock);
   assert.deepEqual(modes(), ['active']);
-  assert.deepEqual(groupTab.mock.calls[0].arguments, [tab, agent]);
+  assert.deepEqual(groupTab.mock.calls[0].arguments, [tab, agent, 'AINSEP · MCP session 1 · 1']);
   await callAgent(controller, 'browser_snapshot');
   assert.equal(clock.has(first.timer), false);
   assert.deepEqual(modes(), ['active'], 'back-to-back calls preserve the same indicator');

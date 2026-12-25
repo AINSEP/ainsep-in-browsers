@@ -1,5 +1,47 @@
+import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
+
 // Bridge the gap between back-to-back tools so the page and tab strip don't flicker.
 const activityLingerMs = 3000;
+
+export function setFollow(context, owner, enabled) {
+  const { follow, clients } = context;
+  if (!owner.startsWith('agent:') || !clients.has(owner)) {
+    throw new BrowserToolError('That agent is no longer connected.', toolFailures.invalidCombination);
+  }
+  if (enabled === (follow.owner === owner)) return { enabled };
+  follow.owner = enabled ? owner : undefined;
+  const last = follow.tabs.get(owner);
+  if (enabled && context.tabs.get(last)?.owner === owner) activateFollowedTab(context, last);
+  context.onChange();
+  return { enabled };
+}
+
+function activateFollowedTab({ browser }, tabId) {
+  // A tab can close or become hidden between the tool starting and the browser accepting activation.
+  void browser.activateTab(tabId).catch(() => {});
+}
+
+export function followAgentTab(context, owner, tabId) {
+  const { follow } = context;
+  if (follow.tabs.get(owner) === tabId) return;
+  follow.tabs.set(owner, tabId);
+  if (follow.owner === owner) activateFollowedTab(context, tabId);
+}
+
+function sessionGroupName({ groupSessions, clients }, owner) {
+  const { name, ordinal } = groupSessions.get(owner);
+  return `AINSEP · ${name || clients.get(owner)} · ${ordinal}`;
+}
+
+export async function setGroupName(context, owner, name) {
+  const session = context.groupSessions.get(owner);
+  if (!session)
+    throw new BrowserToolError('Only connected agents can name their tab groups.', toolFailures.invalidCombination);
+  session.name = name;
+  const groupName = sessionGroupName(context, owner);
+  const result = await context.browser.renameAgentGroups(owner, groupName);
+  return { groupName, ...result };
+}
 
 export function syncAgentGlow({ browser, tabs }, tabId) {
   const state = tabs.get(tabId);
@@ -13,9 +55,10 @@ function beginActivity(context, tabId, state) {
   clearTimer(state.glowTimer);
   state.glowTimer = undefined;
   state.acting++;
+  followAgentTab(context, state.owner, tabId);
   if (!showing) {
     void syncAgentGlow(context, tabId);
-    state.grouped = context.browser.groupTab?.(state.tab, state.owner);
+    state.grouped = context.browser.groupTab?.(state.tab, state.owner, sessionGroupName(context, state.owner));
   }
   context.onChange();
 }

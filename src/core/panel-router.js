@@ -6,7 +6,19 @@ import { webUrl } from './urls.js';
 
 async function state(
   { windowId },
-  { browser, notifications, controller, panel, workflows, native, visual, deadline, taskHistory, tasks: sidebarTasks },
+  {
+    browser,
+    notifications,
+    controller,
+    panel,
+    workflows,
+    native,
+    visual,
+    deadline,
+    taskHistory,
+    pageSharing,
+    tasks: sidebarTasks,
+  },
 ) {
   const active = await deadline(browser.activeTab(windowId), 'activeTabTimeout');
   const url = webUrl(active?.url);
@@ -18,14 +30,17 @@ async function state(
     deadline(notifications.allowed(), 'Alert permissions did not respond.').catch(() => false),
   ]);
   const state = controller.stateFor(panel, active);
+  const pageSendNotice = pageSharing?.takeNotice(windowId);
   return {
     ...state,
     running: runningCounts({ workflows, visual, tasks: sidebarTasks }, state.agents),
     nativeStatus: native.status,
     nativeEnabled: native.enabled,
     companionProfile,
+    ...(native.profileFailure !== undefined && { companionProfileFailed: native.profileFailure }),
     hasSiteAccess,
     alerts,
+    ...(pageSendNotice && { pageSendNotice }),
     ...(tasks && { tasks }),
     ...(sidebarTasks && { chat: sidebarTasks.state(windowId) }),
     visualActive: visual?.active() ?? false,
@@ -113,6 +128,13 @@ const commands = {
   },
   stop: (_request, context, afterReply) => stopAgents(context, { panel: context.panel, afterReply }),
   'stop-agent': ({ owner }, context, afterReply) => stopAgent(context, owner, { afterReply }),
+  'follow-agent': ({ owner, enabled }, { controller }) => controller.setFollow(owner, enabled === true),
+  'send-selection': ({ windowId, owner }, { pageSharing }) => pageSharing.send({ windowId, owner, mode: 'selection' }),
+  // Escape and a second press cancel by request id, so the picker must be registered as a call.
+  'pick-element': ({ id, windowId, owner }, context) =>
+    runPanelCall(id, context, (signal) => context.pageSharing.send({ windowId, owner, signal, mode: 'pick' })),
+  'send-page-picture': ({ windowId, owner }, { pageSharing, signal }) =>
+    pageSharing.send({ windowId, owner, signal, mode: 'picture' }),
   release: async (request, { browser, controller }) => {
     checkActiveTab(await browser.activeTab(request.windowId), request);
     controller.release(request.tabId);

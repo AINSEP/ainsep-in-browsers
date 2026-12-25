@@ -56,6 +56,7 @@ function domPage(t, markup) {
     'InputEvent',
     'KeyboardEvent',
     'MouseEvent',
+    'Node',
   ];
   for (const name of constructors) bindings[name] = window[name];
   globals(t, bindings);
@@ -1940,4 +1941,124 @@ test('the checked save path revalidates switches after the preferences scan', (t
   document.body.append(get('save'));
   assert.equal(save('click', { consentSave: { overlay, phrases: dismissPhrases } }).dispatched, false);
   assert.equal(saves, 1);
+});
+
+test('sharing a selection keeps line boundaries and masks rendered cards without reading private fields', (t) => {
+  const { document, get, run } = domPage(
+    t,
+    `<main id="text"><p>Q<em>uarterly</em> report<br>Numbers</p>
+    <p>4111 <b>1111</b> 1111</p><p>1111</p><div contenteditable>hidden editor text</div>
+    <input type="password" value="secret"><p style="display:none">hidden node</p></main>`,
+  );
+  const range = document.createRange();
+  range.selectNodeContents(get('text'));
+  document.getSelection().addRange(range);
+  assert.equal(run('share-selection').text, 'Quarterly report\nNumbers\n[masked]');
+  const trimmed = document.createRange();
+  trimmed.setStart(get('text').querySelector('p').firstChild, 1);
+  trimmed.setEnd(get('text').querySelector('em').firstChild, 4);
+  document.getSelection().removeAllRanges();
+  document.getSelection().addRange(trimmed);
+  assert.equal(run('share-selection').text, 'uart');
+});
+
+test('the context target and picker use the current document’s element descriptions and remove their handlers', async (t) => {
+  const { document, run, get, snapshot } = domPage(
+    t,
+    '<button id="report"><span id="part">Download report</span></button><input id="pass" type="password">',
+  );
+  const handlers = new Map();
+  const win = document.defaultView;
+  const add = win.addEventListener.bind(win);
+  t.mock.method(win, 'addEventListener', (name, callback, options) => {
+    handlers.set(name, callback);
+    return add(name, callback, options);
+  });
+  globals(t, {
+    AbortController: win.AbortController,
+    __ainsepContextElement: new WeakRef(get('part')),
+    __ainsepPagePicker: undefined,
+  });
+  snapshot();
+  const result = run('share-context-element');
+  assert.equal(result.text, 'Download report');
+  assert.equal(result.element.role, 'button');
+  assert.equal(result.refs.length, 1);
+  assert.deepEqual(run('share-context-element'), {});
+  globalThis.__ainsepContextElement = new WeakRef(get('pass'));
+  assert.deepEqual(run('share-context-element'), {});
+  const first = run('share-pick-start', { pickerId: 'first' });
+  const second = run('share-pick-start', { pickerId: 'next' });
+  assert.deepEqual(await first, { closed: true });
+  run('share-pick-stop', { pickerId: 'first' });
+  assert.ok(document.querySelector('[data-ainsep-page-picker]'));
+  const event = {
+    isTrusted: true,
+    composedPath: () => [get('part')],
+    preventDefault() {},
+    stopImmediatePropagation() {},
+  };
+  handlers.get('pointermove')({ isTrusted: false });
+  handlers.get('pointermove')({ ...event, composedPath: () => [] });
+  handlers.get('pointermove')(event);
+  assert.equal(document.querySelector('[data-ainsep-page-picker]').style.display, 'block');
+  handlers.get('pointerdown')({ isTrusted: false });
+  handlers.get('pointerup')(event);
+  let swallowed = 0;
+  const counted = { ...event, stopImmediatePropagation: () => swallowed++ };
+  for (const type of ['mousedown', 'mouseup', 'auxclick', 'dblclick', 'contextmenu']) handlers.get(type)(counted);
+  assert.equal(swallowed, 5);
+  handlers.get('click')({ isTrusted: false });
+  handlers.get('click')(event);
+  assert.deepEqual(await second, result);
+  assert.equal(document.querySelector('[data-ainsep-page-picker]'), null);
+  const cancelled = run('share-pick-start', { pickerId: 'cancel' });
+  handlers.get('keydown')({ isTrusted: false });
+  handlers.get('keydown')({ ...event, key: 'Enter' });
+  handlers.get('keydown')({ ...event, key: 'Escape' });
+  assert.deepEqual(await cancelled, { cancelled: true });
+  const closed = run('share-pick-start', { pickerId: 'closed' });
+  handlers.get('pagehide')();
+  assert.deepEqual(await closed, { closed: true });
+  const dismissed = run('share-pick-start', { pickerId: 'dismiss' });
+  run('share-pick-stop', { pickerId: 'dismiss' });
+  assert.deepEqual(await dismissed, { closed: true });
+});
+
+test('the context listener keeps only real pointer targets from this document', async (t) => {
+  const { document, get } = domPage(t, '<button id="target">Download</button>');
+  globals(t, {
+    Element: document.defaultView.Element,
+    __ainsepContextElement: undefined,
+    __ainsepContextPointer: undefined,
+  });
+  const add = t.mock.method(document.defaultView, 'addEventListener', () => {});
+  await import('../../../../src/core/page/context-pointer.js');
+  // The query evaluates the script again, as a second injection into one tab does.
+  await import('../../../../src/core/page/context-pointer.js?again');
+  assert.equal(add.mock.callCount(), 1);
+  const [name, receive] = add.mock.calls[0].arguments;
+  assert.equal(name, 'contextmenu');
+  receive({ isTrusted: false });
+  receive({ isTrusted: true, composedPath: () => [document] });
+  assert.equal(globalThis.__ainsepContextElement, undefined);
+  receive({ isTrusted: true, composedPath: () => [get('target'), document] });
+  assert.equal(globalThis.__ainsepContextElement.deref(), get('target'));
+});
+
+test('page messages handle absent selections, unnamed elements and invisible targets', (t) => {
+  const { document, run, get } = domPage(
+    t,
+    '<div id="empty"><span role="textbox" id="card-number">Do not send</span></div><span id="invisible" style="visibility:hidden">Hidden</span>',
+  );
+  t.mock.method(document, 'getSelection', () => null);
+  assert.equal(run('share-selection').text, '');
+  globals(t, { __ainsepContextElement: new WeakRef(get('empty')) });
+  assert.deepEqual(run('share-context-element'), {
+    text: 'generic',
+    element: { role: 'generic', label: '' },
+    refs: [],
+  });
+  globalThis.__ainsepContextElement = new WeakRef(get('invisible'));
+  assert.deepEqual(run('share-context-element'), {});
 });

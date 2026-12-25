@@ -116,3 +116,26 @@ test('the shared browser adapter stops early for a file of another kind', async 
     assert.equal(cancelled.mock.callCount(), 1);
   }
 });
+
+test('file access follows the browser setting and open web pages get the context menu listener', async (t) => {
+  const contains = t.mock.fn(async () => true);
+  const query = t.mock.fn(async () => [{ id: 1 }, { id: 2, discarded: true }, { id: 3 }]);
+  const executeScript = t.mock.fn(async ({ target }) => {
+    if (target.tabId === 1) throw new Error('This page cannot be scripted');
+  });
+  const browser = createWebExtensionBrowser({
+    extension: { isAllowedFileSchemeAccess: async () => false },
+    permissions: { contains },
+    tabs: { query },
+    scripting: { executeScript },
+  });
+  assert.equal(await browser.hasAccess(new URL('file:///report.html')), false);
+  assert.equal(contains.mock.callCount(), 0);
+  assert.equal(await browser.hasAccess(new URL('https://fixture.test/')), true);
+  await browser.injectContextPointers();
+  assert.deepEqual(query.mock.calls[0].arguments, [{ url: ['http://*/*', 'https://*/*'] }]);
+  assert.deepEqual(
+    executeScript.mock.calls.map(({ arguments: [call] }) => call),
+    [1, 3].map((tabId) => ({ target: { tabId, allFrames: true }, files: ['core/page/context-pointer.js'] })),
+  );
+});

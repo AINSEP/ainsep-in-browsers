@@ -51,6 +51,15 @@ function createChromeDeveloperPorts(api, browser) {
   };
 }
 
+function chromeTabIcon(api, tab) {
+  if (!tab?.favIconUrl || !tab.url) return undefined;
+  const icon = new URL(api.runtime.getURL('_favicon/'));
+  icon.searchParams.set('pageUrl', tab.url);
+  // Match the sidebar's one-line tab control and the browser service's standard favicon size.
+  icon.searchParams.set('size', '16');
+  return icon.href;
+}
+
 export function createChromePorts(api, options = {}) {
   const { captureDiff, ...shared } = createWebExtensionPorts(api, {
     panelPath: 'platform/panel.html',
@@ -66,10 +75,12 @@ export function createChromePorts(api, options = {}) {
   let files;
   return {
     ...shared,
+    browser: { ...browser, tabIcon: (tab) => chromeTabIcon(api, tab) },
     label: 'AINSEP in Chrome',
     capabilities: capabilityProfile('chrome'),
     ui: {
       ...ui,
+      openSidebar: (windowId) => api.sidePanel.open({ windowId }).catch(() => {}),
       installActionBehavior: () => api.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {}),
     },
     events: {

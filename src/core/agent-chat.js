@@ -20,8 +20,8 @@ function makeInbox({ setTimeout: setTimer = setTimeout, clearTimeout: clearTimer
   function take(owner) {
     const messages = [];
     for (const [id, entry] of queued) {
-      const { text, tabId, url, windowId } = entry;
-      const message = { id, text, tabId, url };
+      const { owner: recipient, windowId, ...message } = entry;
+      if (recipient !== undefined && recipient !== owner) continue;
       if (!fitsInbox(id, [...messages, message])) {
         // Defer messages that can fit on their own and skip ones the transport cannot carry.
         if (fitsInbox(id, [message])) break;
@@ -163,6 +163,13 @@ export function createAgentChat({ browser }, { tasks, newId, ...timers }) {
 
   return {
     send: (request, native) => sendPrompt(request, native, { browser, tasks, newId, inbox, sending }),
+    sendPage(owner, entry) {
+      const message = { ...entry, id: newId(), untrustedPageContent: true };
+      const { id, windowId, ...content } = message;
+      if (!fitsInbox(id, [{ id, ...content }])) throw new Error('pageSendTooLarge');
+      inbox.enqueue({ ...content, id, windowId, owner });
+      return { id };
+    },
     clear(windowId) {
       cancelSends(sending, windowId);
       inbox.clear((entry) => entry.windowId === windowId);

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { assertOutcome } from './helpers.mjs';
 
+const groupTitle = 'AINSEP · AINSEP agent scenarios · 1';
+
 function readIndicators(panel, tabId) {
   return panel.evaluate(`(async () => {
     const api = globalThis.browser ?? globalThis.chrome;
@@ -18,7 +20,7 @@ function readIndicators(panel, tabId) {
     const groups = Boolean(api.tabGroups && api.tabs.group && api.tabs.ungroup);
     const { groupId } = await api.tabs.get(${tabId});
     const group = groups && groupId >= 0 ? await api.tabGroups.get(groupId) : null;
-    const labels = groups ? await api.tabGroups.query({ title: 'AINSEP' }) : [];
+    const labels = groups ? await api.tabGroups.query({ title: ${JSON.stringify(groupTitle)} }) : [];
     return { ...result, groups, group: group?.title ?? null, color: group?.color ?? null, groupCount: labels.length };
   })()`);
 }
@@ -31,7 +33,7 @@ async function expectIndicators({ panel, waitFor }, tabId, active) {
     return (
       state.glow === active &&
       state.pill === active &&
-      state.group === (grouped ? 'AINSEP' : null) &&
+      state.group === (grouped ? groupTitle : null) &&
       state.color === (grouped ? 'yellow' : null) &&
       state.groupCount === Number(grouped)
     );

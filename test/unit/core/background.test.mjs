@@ -154,7 +154,7 @@ async function verifyAgentChat(sidebar, native, tab) {
     { role: 'assistant', text: 'Hello', agent: 'Test browser agent' },
   ]);
   assert.deepEqual(state.result.agents, [{
-    id: 'agent:fixture', label: 'Test browser agent', acting: false, tabs: [], steps: [{ key: 'stepTool', values: { tool: 'release tab' } }],
+    id: 'agent:fixture', label: 'Test browser agent', acting: false, following: false, tabs: [], steps: [{ key: 'stepTool', values: { tool: 'release tab' } }],
   }]);
   await sidebar.request('clear-chat', { windowId: tab.windowId });
   const cleared = await sidebar.request('state', { windowId: tab.windowId });
@@ -222,6 +222,8 @@ function backgroundPorts(t, visual, dialogs) {
   const ports = {
     browser: {
       clearOrphanedTabGroups: async () => {},
+      injectContextPointers: async () => {},
+      followTabAddress: async () => {},
       activeTab: async () => tab,
       tab: async () => tab,
       frames: async () => [root],
@@ -314,7 +316,7 @@ test('background synchronously routes tab events into live consumers and tolerat
   );
   port.post.mock.mockImplementation(() => { throw new Error('panel disconnected'); });
   const beforeActivation = port.post.mock.callCount();
-  await emitters.TabActivated.emit();
+  await emitters.TabActivated.emit({ tabId: 7, windowId: 1 });
   assert.deepEqual(port.post.mock.calls.slice(beforeActivation).map(({ arguments: args }) => args), [[{ event: 'changed' }]],
     'try to notify the stale panel before removing it');
   const before = port.post.mock.callCount();
@@ -393,6 +395,11 @@ test('background routes the shortcut and recording services and a user takeover'
   await emitters.PanelConnect.emit(port);
   const call = async (name, args) => (await request('call', { name, args })).result;
   assert.deepEqual(await call('browser_shortcuts', { action: 'list' }), { shortcuts: [] });
+  assert.deepEqual(await call('browser_settings', { action: 'set_appearance', appearance: 'dark' }), {
+    action: 'set_appearance',
+    appearance: 'dark',
+    saved: true,
+  });
   assert.deepEqual(await call('browser_record', { action: 'start', tabId: tab.id }), { status: 'start' });
   assert.deepEqual(reply.mock.calls.map(({ arguments: [request] }) => request.input), [{ action: 'start', tabId: tab.id }]);
   await request('share', { tabId: tab.id, origin: new URL(tab.url).origin });
@@ -492,4 +499,38 @@ test('background reports rejected recording cleanup and continues releasing disc
     'Disconnect cleanup failed', 'Navigation cleanup failed', 'Navigation cleanup failed',
     'Tab cleanup failed',
   ]);
+});
+
+test('browser-menu delivery reports success, missing agents and a refused protected capture in its window', async (t) => {
+  const { ports, emitters, port, request, tab } = backgroundPorts(t);
+  const intake = eventSource();
+  const outgoing = t.mock.fn();
+  const attach = t.mock.fn();
+  ports.ui.openSidebar = t.mock.fn(async () => {});
+  ports.shareMenu = { attach, update: async () => {} };
+  ports.nativeChannel = {
+    connect: () => ({ post: outgoing, disconnect() {}, onMessage: intake.addListener, onClose() {} }),
+  };
+  ports.browser.runInFrames = async (_id, [target]) => [{ documentId: target.documentId, result: { text: 'Selection' } }];
+  ports.browser.captureVisiblePicture = async () => { throw new Error('Browser denied capture'); };
+  tab.windowId = 3;
+  startBackground(ports);
+  await emitters.PanelConnect.emit(port);
+  const [menu] = attach.mock.calls[0].arguments;
+  await menu({ tab, mode: 'selection' });
+  assert.deepEqual(ports.ui.openSidebar.mock.calls[0].arguments, [3]);
+  const notice = async () => (await request('state', { windowId: 3 })).result.pageSendNotice;
+  assert.equal(await notice(), 'pageSendNoAgent');
+  await request('connect');
+  await intake.emit({ type: 'hello', version: bridgeVersion });
+  await intake.emit({ type: 'session-start', owner: 'fixture', label: 'Agent' });
+  await menu({ tab, owner: 'agent:fixture', mode: 'selection' });
+  assert.equal(await notice(), 'pageSendComplete');
+  await intake.emit({ type: 'call', owner: 'fixture', id: 'shared', name: 'browser_chat_inbox', args: { waitMs: 0 } });
+  await setImmediate();
+  const reply = outgoing.mock.calls.map(({ arguments: [message] }) => message).find(({ id }) => id === 'shared');
+  assert.equal(reply.result.messages[0].text, 'Selection');
+  tab.url = 'chrome://settings/';
+  await menu({ tab, owner: 'agent:fixture', mode: 'picture' });
+  assert.equal(await notice(), 'pagePictureUnavailable');
 });

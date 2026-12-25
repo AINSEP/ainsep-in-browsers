@@ -42,3 +42,8 @@ test('shared storage, alarm and badge ports forward arguments and results', asyn
     'set tab badge color',
   );
 });
+
+test('the ui port reports the manifest version', () => {
+  const ports = createWebExtensionPorts({ runtime: { getManifest: () => ({ version: '1.2.3' }) } });
+  assert.equal(ports.ui.version(), '1.2.3');
+});

@@ -4,6 +4,7 @@ import { withBrowserDeadline } from './browser-deadline.js';
 import { createNativeSessions } from './native-sessions.js';
 import { createProfileChange } from './native-profile.js';
 import { companionNotInstalled, createNativeRetry } from './native-retry.js';
+import { createProfileRollback } from './native-rollback.js';
 
 const enabledKey = 'ainsep-companion-enabled';
 const profileKey = 'ainsep-companion-profile';
@@ -26,9 +27,30 @@ export function createNativeCompanion(ports, options = {}) {
     const settings = await deadline(local.get(profileKey), 'Companion profile storage did not respond.');
     return validateProfileAlias(settings[profileKey]);
   }
-  const connection = createConnection(ports, { ...options, state, show, profile, hostName: capabilities.nativeHostName });
+  const restoreProfile = (alias) =>
+    deadline(local.set({ [profileKey]: alias }), 'Companion profile storage did not respond.');
+  const report = (failed) => {
+    state.profileFailure = failed;
+    onChange();
+  };
+  const connection = createConnection(ports, {
+    ...options,
+    state,
+    show,
+    profile,
+    restoreProfile,
+    report,
+    hostName: capabilities.nativeHostName,
+  });
   const settings = createSettings(local, { state, connection, show, profile, onChange, deadline });
-  return { ...settings, profile, stopClient: connection.stopClient, get enabled() { return state.enabled; }, get status() { return state.status; } };
+  return {
+    ...settings,
+    profile,
+    stopClient: connection.stopClient,
+    get enabled() { return state.enabled; },
+    get status() { return state.status; },
+    get profileFailure() { return state.profileFailure; },
+  };
 }
 
 function createSettings(storage, { state, connection, show, profile, onChange, deadline }) {
@@ -68,6 +90,7 @@ function createSettings(storage, { state, connection, show, profile, onChange, d
       restoring = Promise.resolve();
       state.enabled = value;
       if (value) {
+        state.profileFailure = undefined;
         show(connecting);
         void connection.open();
       } else {
@@ -91,7 +114,8 @@ function createSettings(storage, { state, connection, show, profile, onChange, d
 function createConnection(ports, options) {
   const retry = createNativeRetry(ports.alarms);
   const { state, show, profile, hostName, setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout } = options;
-  let port, generation = 0, opening = false, handshakeTimer;
+  let port, generation = 0, opening = false, handshakeTimer, alias;
+  const rollback = createProfileRollback({ restore: options.restoreProfile, report: options.report, retry, show });
   const isCurrent = (channel) => channel === port;
   const sessions = createNativeSessions({ capabilities: ports.capabilities, controller: options.controller, isCurrent, lost }, options);
 
@@ -106,12 +130,17 @@ function createConnection(ports, options) {
   }
 
   function lost(status = disconnected) {
+    const fallback = rollback.take();
     clear();
+    if (fallback) {
+      const startedAt = generation;
+      return void rollback.revert(fallback, { open, isStale: () => startedAt !== generation });
+    }
     retry.schedule(status);
     show(status);
   }
 
-  const ready = () => markReady({ clearTimer, handshakeTimer, retry, show });
+  const ready = () => markReady({ clearTimer, handshakeTimer, retry, show, rollback, alias });
 
   async function open() {
     if (!state.enabled || port || opening) return;
@@ -119,9 +148,10 @@ function createConnection(ports, options) {
     opening = true;
     show(connecting);
     try {
-      const alias = await profile();
+      const next = await profile();
       if (startedAt !== generation) return;
-      port = ports.nativeChannel.connect(hostNameWithAlias(hostName, alias));
+      alias = next;
+      port = ports.nativeChannel.connect(hostNameWithAlias(hostName, next));
       bindNativeChannel(port, { isCurrent, lost, ready, state, sessions });
       handshakeTimer = setTimer(() => lost(), handshakeTimeoutMs);
     } catch {
@@ -131,18 +161,25 @@ function createConnection(ports, options) {
     }
   }
 
+  return connectionControls({ open, clear, retry, rollback, show }, (owner, afterReply) =>
+    Boolean(port && sessions.stop(port, { owner, afterReply })),
+  );
+}
+
+function connectionControls({ open, clear, retry, rollback, show }, stopClient) {
   return {
     open,
-    stop() { clear(); retry.clear(); },
-    reconnect() { clear(true); void open(); },
-    stopClient: (owner, afterReply) => Boolean(port && sessions.stop(port, { owner, afterReply })),
+    stop() { rollback.cancel(); clear(); retry.clear(); },
+    reconnect(change) { rollback.arm(change); clear(true); void open(); },
+    stopClient,
     restore: (enabled) => restoreConnection({ enabled, show, open }, retry),
     matchesAlarm: retry.matches,
     onAlarm: (alarm) => retry.isPending(alarm) && open(),
   };
 }
 
-function markReady({ clearTimer, handshakeTimer, retry, show }) {
+function markReady({ clearTimer, handshakeTimer, retry, show, rollback, alias }) {
+  rollback.confirm(alias);
   clearTimer(handshakeTimer);
   retry.clear();
   show('Connected');

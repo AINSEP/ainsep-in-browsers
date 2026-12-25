@@ -266,19 +266,31 @@ function renderDemo({ $, modules, name, state, sample }) {
   });
   render.renderStatus(state, { $, document, elements });
   $('task-prompts').hidden = [$('share-request'), $('reviews'), $('handoffs')].every((section) => section.hidden);
-  if (['agents-active', 'agents-expanded', 'handoff'].includes(name))
+  if (['agents-active', 'agents-expanded', 'agents-picking', 'agents-picture-refused', 'handoff'].includes(name))
     addAgents($, agents, { name, stopLabel: sample.stop });
+  const noticeKeys = { 'agents-picking': 'pagePickInstruction', 'agents-picture-refused': 'pagePictureUseMenu' };
+  if (noticeKeys[name]) {
+    $('notice-message').textContent = modules.copy.t(noticeKeys[name]);
+    $('notice').hidden = false;
+  }
   if (name.startsWith('workflow')) addWorkflows({ $, modules, state, name, button });
 }
 
 function addAgents($, agents, { name, stopLabel }) {
   const stop = () => {};
-  const update = agents.bindAgentFeed($, document, { stop, focusTab: stop });
+  const update = agents.bindAgentFeed($, document, { stop, follow: stop, focusTab: stop, sendPage: stop });
   const cinema = {
     id: 'cinema',
     label: 'Cinema agent',
     acting: true,
-    tabs: [{ origin: 'cinema.example', tabId: 7 }],
+    following: name === 'agents-expanded',
+    tabs: [
+      {
+        origin: 'cinema.example',
+        tabId: 7,
+        icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGUlEQVR4nGMwTdr2nxLMMGrAqAGjBgwXAwBQ90wfh/hBvwAAAABJRU5ErkJggg==',
+      },
+    ],
     steps: ['Opened cinema.example', 'Clicked “This weekend”', 'Read the page'],
   };
   const notes = {
@@ -291,7 +303,7 @@ function addAgents($, agents, { name, stopLabel }) {
   update(name === 'handoff' ? [cinema] : [cinema, notes], name === 'handoff' ? [{ tabId: 7 }] : []);
   agents.renderStopButton($('stop'), { agents: true });
   if (name === 'agents-expanded') {
-    for (const caption of document.querySelectorAll('.agent-card button [data-copy-part]')) {
+    for (const caption of document.querySelectorAll('.agent-card .stop [data-copy-part]')) {
       caption.textContent = stopLabel;
     }
   }
@@ -306,7 +318,7 @@ function demoWorkflows(origin, name) {
     path: '/weekend',
     phrase: 'Tickets available',
     minutes: 1440,
-    outcome: { status: 'Phrase found.' },
+    outcome: { matched: true, copy: { key: 'phraseFound' } },
   };
   const recipe = {
     id: 'recipe',
@@ -315,6 +327,7 @@ function demoWorkflows(origin, name) {
     origin,
     path: '/weekend',
     steps: [{ action: 'type', label: 'Cinema location' }],
+    outcome: { copy: { key: 'workflowCompletedSteps', values: { count: 1 } } },
   };
   return {
     items: name === 'workflow-replay' || name === 'workflow-recipe' ? [recipe] : [pageCheck],
@@ -474,6 +487,8 @@ const scenes = [
   'agents-empty',
   'agents-active',
   'agents-expanded',
+  'agents-picking',
+  'agents-picture-refused',
   'chat-disabled',
   'header-tooltip',
   'tab-tooltip',

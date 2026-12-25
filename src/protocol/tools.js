@@ -39,6 +39,7 @@ export const tools = [
   inputTools.browser_pointer,
   browserTools.browser_record,
   sessionTools.browser_shortcuts,
+  sessionTools.browser_settings,
   sessionTools.list_connected_browsers,
   sessionTools.select_browser,
   sessionTools.switch_browser,

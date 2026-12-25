@@ -6,6 +6,7 @@ import {
   mcpOnlyTools,
   platformNames,
   platformTools,
+  validatePlatformCall,
 } from '../../../src/protocol/capabilities.js';
 import { browserTargets } from '../../../src/protocol/targets.js';
 import { tools } from '../../../src/protocol/tools.js';
@@ -146,4 +147,77 @@ test('MCP-only tools name registered tools', () => {
 test('browser targets name only the platforms with capability profiles', () => {
   const targetPlatforms = [...new Set(Object.values(browserTargets).map(({ platform }) => platform))];
   assert.deepEqual([...platformNames].sort(), targetPlatforms.sort());
+});
+
+test('browser_settings accepts valid action payloads on chrome and firefox', () => {
+  const validCalls = [
+    { action: 'get' },
+    { action: 'get', windowId: 1 },
+    { action: 'set_profile', profile: '' },
+    { action: 'set_profile', profile: 'work' },
+    { action: 'set_main_tab', mainTab: 'agents' },
+    { action: 'set_main_tab', mainTab: 'chat' },
+    { action: 'set_language', language: 'browser' },
+    { action: 'set_appearance', appearance: 'system' },
+    { action: 'set_appearance', appearance: 'light' },
+    { action: 'set_appearance', appearance: 'dark' },
+    { action: 'set_alerts', enabled: true },
+    { action: 'set_alerts', enabled: false },
+    { action: 'follow', enabled: true },
+    { action: 'follow', agentId: 'alpha', enabled: false },
+    { action: 'set_group_name', name: '' },
+    { action: 'set_group_name', name: 'Research' },
+    { action: 'stop_agent', agentId: 'alpha' },
+    { action: 'stop_all' },
+  ];
+
+  for (const platform of ['chrome', 'firefox']) {
+    for (const args of validCalls) {
+      assert.deepEqual(validatePlatformCall(platform, 'browser_settings', args), args);
+    }
+  }
+});
+
+test('browser_settings rejects missing required fields, disallowed arguments, invalid profiles, and unknown actions', () => {
+  const missingRequired = [
+    [{ action: 'set_profile' }, /requires "profile"/],
+    [{ action: 'set_main_tab' }, /requires "mainTab"/],
+    [{ action: 'set_language' }, /requires "language"/],
+    [{ action: 'set_appearance' }, /requires "appearance"/],
+    [{ action: 'set_alerts' }, /requires "enabled"/],
+    [{ action: 'follow' }, /requires "enabled"/],
+    [{ action: 'set_group_name' }, /requires "name"/],
+    [{ action: 'stop_agent' }, /requires "agentId"/],
+  ];
+
+  for (const [args, pattern] of missingRequired) {
+    assert.throws(() => validatePlatformCall('chrome', 'browser_settings', args), pattern);
+  }
+
+  const extraFields = [
+    [{ action: 'get', enabled: true }, /"enabled" does not apply to action "get"/],
+    [{ action: 'set_profile', profile: 'work', windowId: 1 }, /"windowId" does not apply to action "set_profile"/],
+    [{ action: 'set_alerts', enabled: true, appearance: 'dark' }, /"appearance" does not apply to action "set_alerts"/],
+    [{ action: 'stop_agent', agentId: 'alpha', enabled: false }, /"enabled" does not apply to action "stop_agent"/],
+    [{ action: 'stop_all', agentId: 'alpha' }, /"agentId" does not apply to action "stop_all"/],
+    [{ action: 'stop_all', windowId: 1 }, /"windowId" does not apply to action "stop_all"/],
+  ];
+
+  for (const [args, pattern] of extraFields) {
+    assert.throws(() => validatePlatformCall('firefox', 'browser_settings', args), pattern);
+  }
+
+  const invalidInputs = [
+    { action: 'set_profile', profile: '../escape' },
+    { action: 'set_profile', profile: 'bad profile' },
+    { action: 'reset' },
+    { action: 'set_main_tab', mainTab: 'settings' },
+    { action: 'set_appearance', appearance: 'sepia' },
+    { action: 'set_alerts', enabled: 'true' },
+    { action: 'get', windowId: '1' },
+  ];
+
+  for (const args of invalidInputs) {
+    assert.throws(() => validatePlatformCall('chrome', 'browser_settings', args), Error);
+  }
 });

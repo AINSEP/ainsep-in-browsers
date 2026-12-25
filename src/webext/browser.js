@@ -120,6 +120,22 @@ function createGlowPort(api) {
   };
 }
 
+// Manifest content scripts reach only pages loaded after an install or update, so open tabs are injected here.
+async function injectContextPointers(api) {
+  const tabs = await api.tabs.query({ url: ['http://*/*', 'https://*/*'] });
+  // A discarded tab loads the manifest script when it wakes. Some pages refuse injection, which is expected.
+  await Promise.allSettled(
+    tabs
+      .filter(({ discarded }) => !discarded)
+      .map(({ id }) =>
+        api.scripting.executeScript({
+          target: { tabId: id, allFrames: true },
+          files: ['core/page/context-pointer.js'],
+        }),
+      ),
+  );
+}
+
 export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames } = {}) {
   return {
     ...createTabActions(api),
@@ -127,8 +143,17 @@ export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames 
     openTabs: () => api.tabs.query({}),
     activeTab: async (windowId) =>
       (await api.tabs.query(windowId ? { active: true, windowId } : { active: true, lastFocusedWindow: true }))[0],
+    async captureVisiblePicture(windowId) {
+      const uri = await api.tabs.captureVisibleTab(windowId, { format: 'png' });
+      return { mimeType: 'image/png', data: uri.slice('data:image/png;base64,'.length) };
+    },
     observeNetwork: (tabId) => observeNetwork(api, tabId),
-    hasAccess: (url) => api.permissions.contains({ origins: [permissionOrigin(url)] }),
+    hasAccess: (url) =>
+      // File access is a separate switch in the browser's extension settings; host permissions do not reflect it.
+      url.protocol === 'file:'
+        ? api.extension.isAllowedFileSchemeAccess()
+        : api.permissions.contains({ origins: [permissionOrigin(url)] }),
+    injectContextPointers: () => injectContextPointers(api),
     frames: async (tabId) => mapFrames(await api.webNavigation.getAllFrames({ tabId })),
     navigate: (tabId, url) => api.tabs.update(tabId, { url }),
     goBack: (tabId) => api.tabs.goBack(tabId),

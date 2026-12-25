@@ -1,4 +1,5 @@
 import { webUrl } from './urls.js';
+import { englishWorkflowOutcome } from './sidebar-check-copy.js';
 
 // A filtered shortcut list is paged in the same small batches as other saved browser data.
 const shortcutPageSize = 25;
@@ -11,7 +12,13 @@ function checkSummary(item, state) {
 
 function shortcutSummary(item, state) {
   const { id, name, kind, origin, path, outcome } = item;
-  const summary = { id, name, kind, ...(origin && { url: origin + path }), ...(outcome && { outcome }) };
+  const summary = {
+    id,
+    name,
+    kind,
+    ...(origin && { url: origin + path }),
+    ...(outcome && { outcome: englishWorkflowOutcome(outcome) }),
+  };
   return kind === 'check' ? { ...summary, ...checkSummary(item, state) } : summary;
 }
 
@@ -72,7 +79,9 @@ async function runShortcut(item, { input, owner, signal }, { replay, check, stat
     const result = await check(item.id, { signal });
     const summary = shortcutSummary(get(item.id) ?? item, state);
     delete summary.outcome;
-    return { ...summary, ...result };
+    return Object.hasOwn(result, 'outcome')
+      ? { ...summary, ...result, outcome: englishWorkflowOutcome(result.outcome) }
+      : { ...summary, ...result };
   }
   const { tabId, values } = input;
   if (!tabId) throw new Error('Choose a shared tab to run the workflow.');

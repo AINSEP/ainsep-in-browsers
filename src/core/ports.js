@@ -26,6 +26,8 @@
  * @property {(tabId: number) => Promise<object>} tab
  * @property {() => Promise<object[]>} openTabs Every tab in every window of this profile, not only the shared ones.
  * @property {(windowId?: number) => Promise<object | undefined>} activeTab
+ * @property {(windowId: number) => Promise<{ mimeType: string, data: string }>} captureVisiblePicture Capture a visible tab after the browser grants access from a user gesture.
+ * @property {(tab: object) => string | undefined} [tabIcon] Return a browser-supplied icon that requires no network request.
  * @property {(tabId: number) => Promise<object[] | null>} frames
  * @property {(tabId: number) => {read: () => {pending: number, streams: number, changedAt: number}, stop: () => void}} observeNetwork
  *   Count requests the page may still be waiting for as pending, and sockets, event streams and long polls as streams.
@@ -37,9 +39,13 @@
  * @property {(url: string, opener: object) => Promise<object>} openTab
  * @property {(url: string, windowId?: number) => Promise<object>} openBackgroundTab
  * @property {(tabId: number) => Promise<object>} focusTab
+ * @property {(tabId: number) => Promise<object>} activateTab Select a tab within its window without focusing the window.
  * @property {(tabId: number) => Promise<void>} closeTab Close a tab. The last one in a browser window leaves an empty tab.
  * @property {() => Promise<void>} clearOrphanedTabGroups
- * @property {(tab: object, owner: string) => Promise<boolean>} groupTab
+ * @property {(tabId: number) => Promise<void>} followTabAddress Record a grouped tab's new address for restart cleanup.
+ * @property {() => Promise<void>} injectContextPointers Add the context menu target listener to already open web pages.
+ * @property {(tab: object, owner: string, title: string) => Promise<boolean>} groupTab
+ * @property {(owner: string, title: string) => Promise<{ groupingAvailable: boolean, updatedGroups: number }>} renameAgentGroups
  * @property {(tabId: number) => Promise<void>} ungroupTab
  * @property {(tabId: number, state: 'off' | 'hidden' | 'idle' | 'active') => Promise<void>} setAgentGlow
  * @property {(tabId: number, documentId: string, operation: object) => Promise<object>} runInPage Run a page operation,
@@ -96,9 +102,10 @@
  * @property {(scope: object, operation: object) => Promise<object>} [siteStorage] Read or change the selected document's web application data.
  * @property {{ create: Function, get: Function, clear: Function }} alarms
  * @property {{ request: (request: object) => Promise<boolean> }} permissions
- * @property {{ allowed: () => Promise<boolean>, show: (title: NotificationText, message: NotificationText, id?: string) => Promise<boolean>, clear: (id: string) => Promise<void> }} notifications
+ * @property {{ allowed: () => Promise<boolean>, permission?: () => Promise<string | undefined>, show: (title: NotificationText, message: NotificationText, id?: string) => Promise<boolean>, clear: (id: string) => Promise<void> }} notifications
  *   Desktop alerts. Show returns false when desktop alerts are off or unavailable. An alert with a used ID replaces the earlier one.
- * @property {{ installActionBehavior: Function, currentWindow: Function, setBadge: Function, setBadgeColor: Function }} ui
+ * @property {{ installActionBehavior: Function, openSidebar?: (windowId: number) => Promise<void>, currentWindow: Function, version: () => string, setBadge: Function, setBadgeColor: Function }} ui
+ * @property {{ update: (agents: {id: string, label: string}[]) => Promise<void>, attach: (receive: Function) => void }} [shareMenu]
  * @property {Record<string, Function> & {onPopupOpened: (listen: (target: {openerTabId: number, tabId: number}) => void) => void}} events
  * @property {{ nativeHostName: string, tools: () => object[], validateCall: Function, toolFailures: typeof import('../protocol/errors.js').toolFailures }} capabilities
  * @property {string} label
@@ -129,6 +136,7 @@
  * @typedef {object} AgentServices
  * @property {{ call: (request: object) => Promise<object> }} [shortcuts]
  * @property {{ call: (request: object) => Promise<object> }} [recording]
+ * @property {{ call: (request: object) => Promise<object> }} [settings]
  * @property {{ list: () => Promise<object[]> }} [taskHistory]
  * @property {{ call: (request: object) => Promise<object> }} [agentChat]
  */

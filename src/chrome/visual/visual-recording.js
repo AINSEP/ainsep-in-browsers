@@ -39,6 +39,11 @@ export function createVisualRecording(
       session.navigationDeadline ??= now() + maxNavigationWait;
     },
     active: () => Boolean(state.recording),
+    status: () =>
+      state.recording && {
+        followNavigation: state.recording.followNavigation,
+        pointerOverlay: state.recording.pointerOverlay,
+      },
     stopAll: () => stop(),
     stopTab: (tabId) => { if (state.recording?.tabId === tabId) return stop(state.recording); },
     stopPanel: (panel) => { if (state.recording?.panel === panel) return stop(state.recording); },

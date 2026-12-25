@@ -18,17 +18,21 @@ export function createProfileChange({ storage, profileKey, state, connection, pr
       const previousProfile = await profile();
       const changed = alias !== previousProfile;
       if (changed) await write(alias);
+      state.profileFailure = undefined;
       const reconnecting = changed && state.enabled;
-      if (reconnecting) deferReconnect(connection, { waitUntil, afterReply });
+      if (reconnecting) {
+        const fallback = { previous: previousProfile, failed: alias };
+        deferReconnect(connection, { waitUntil, afterReply, fallback });
+      }
       return { previousProfile, profile: alias, saved: true, reconnecting, connectionWillClose: reconnecting };
     });
 }
 
-function deferReconnect(connection, { waitUntil, afterReply }) {
+function deferReconnect(connection, { waitUntil, afterReply, fallback }) {
   const { promise, resolve } = Promise.withResolvers();
   waitUntil(promise);
   afterReply(() => {
-    connection.reconnect();
+    connection.reconnect(fallback);
     resolve(undefined);
   });
 }

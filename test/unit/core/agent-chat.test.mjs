@@ -259,3 +259,29 @@ test('clear during a reply does not acknowledge a cancelled delivery', async (t)
   write.resolve();
   await assert.rejects(result, /cancelled/);
 });
+
+test('page messages are claimed only by their recipient and replies keep window routing', async (t) => {
+  const f = fixture(t);
+  const owner = 'agent:two';
+  const abort = new AbortController();
+  const unrelated = f.inbox({ waitMs: 5000 }, { signal: abort.signal });
+  const target = f.inbox({ waitMs: 5000 }, { owner });
+  const content = {
+    kind: 'element',
+    frameId: 3,
+    tabId: 7,
+    text: 'Download report',
+    element: { role: 'button' },
+    url: 'https://fixture.test/',
+  };
+  const { id } = f.sendPage(owner, { ...content, windowId: 3 });
+  assert.deepEqual(await target, { messages: [{ ...content, id, untrustedPageContent: true }] });
+  abort.abort();
+  await assert.rejects(unrelated, { name: 'AbortError' });
+  assert.deepEqual(await f.reply({ messageId: id, text: 'Got it' }, { owner }), { posted: true });
+  assert.equal(f.append.mock.calls.at(-1).arguments[0], 3);
+  f.sendPage(owner, { ...content, windowId: 3 });
+  f.disconnect(owner);
+  assert.deepEqual(await f.inbox({ waitMs: 0 }, { owner }), { messages: [] });
+  assert.throws(() => f.sendPage(owner, { ...content, text: 'x'.repeat(300_000), windowId: 3 }), /pageSendTooLarge/);
+});

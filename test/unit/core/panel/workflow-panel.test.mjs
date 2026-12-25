@@ -273,6 +273,21 @@ test('check outcomes use catalogue copy for an absent phrase and a stopped check
   assert.equal(show('Check stopped. Browser closed.'), 'Check stopped. Browser closed.');
 });
 
+test('stored workflow messages translate the result and preserve plural forms and older status text', async (t) => {
+  const ui = await fixture(t);
+  const status = (outcome) => {
+    ui.render({ workflows: { items: [{ ...recipe, outcome }], running: [] } });
+    return ui.card(0).querySelector('.workflow-status').textContent;
+  };
+  assert.equal(status({ copy: { key: 'workflowCompletedSteps', values: { count: 1 } } }), 'Completed 1 step.');
+  assert.equal(status({ copy: { key: 'workflowCompletedSteps', values: { count: 4 } } }), 'Completed 4 steps.');
+  assert.equal(status({ copy: { key: 'workflowStoppedSteps', values: { count: 1, message: 'Browser closed.' } } }), 'Stopped after 1 step. Browser closed.');
+  assert.equal(status({ status: 'Completed 2 steps.' }), 'Completed 2 steps.');
+  ui.render({ workflows: { items: [{ ...check, outcome: { copy: { key: 'phraseFound' }, matched: true } }], running: [] } });
+  assert.equal(ui.card(0).querySelector('.workflow-status').textContent, 'Phrase found.');
+  assert.ok(ui.card(0).querySelector('.check-found svg'));
+});
+
 test('an inline editor returns focus when its item disappears during a refresh', async (t) => {
   const ui = await fixture(t);
   ui.render();

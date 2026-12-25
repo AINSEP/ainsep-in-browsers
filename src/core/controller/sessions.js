@@ -68,6 +68,9 @@ export function disconnect(context, owner, { stopped = false } = {}) {
   resumeTask(context, owner);
   context.onDisconnect(owner);
   context.agentSteps.delete(owner);
+  context.groupSessions.delete(owner);
+  context.follow.tabs.delete(owner);
+  if (context.follow.owner === owner) context.follow.owner = undefined;
   requests.delete(owner);
   for (const [tabId, tab] of tabs) if (tab.owner === owner) release(context, tabId);
   artifacts.dropOwner(owner);
@@ -78,6 +81,9 @@ export function connect(context, owner, label) {
   const { clients, onChange } = context;
   if (clients.size >= maxSessions && !clients.has(owner)) throw new Error('Ainsep has too many connected sessions.');
   clients.set(owner, label);
+  if (owner.startsWith('agent:') && !context.groupSessions.has(owner)) {
+    context.groupSessions.set(owner, { ordinal: ++context.nextGroupOrdinal, name: '' });
+  }
   onChange();
 }
 
@@ -86,6 +92,8 @@ export function stop(context) {
   context.paused = true;
   context.stopEpoch++;
   context.agentSteps.clear();
+  context.follow.tabs.clear();
+  context.follow.owner = undefined;
   context.endedSessions.clear();
   requests.clear();
   for (const owner of context.taskPauses.keys()) resumeTask(context, owner);
@@ -294,6 +302,8 @@ export function replaceShare(context, tabId, replacement) {
   const { owner, origin, popups, downloadIds, handoff } = state;
   saveShare(context, { ...state.tab, id: replacement }, { tabId: replacement, owner, origin });
   const next = context.tabs.get(replacement);
+  // Follow must treat the replacement as the same tab, or the agent's next call pulls the user back to it.
+  if (context.follow.tabs.get(owner) === tabId) context.follow.tabs.set(owner, replacement);
   next.popups = popups;
   next.downloadIds = downloadIds;
   if (handoff) {
@@ -309,10 +319,23 @@ function assertShareConnection({ clients, requests }, { owner, panel }, message)
   if (!clients.has(owner) || (owner !== panel && !requests.has(owner))) throw new Error(message);
 }
 
+function updateTabIcon(state, change) {
+  const previous = state.tab;
+  const url = change.url ?? previous.url;
+  const moved = url !== previous.url;
+  if (moved || change.favIconUrl !== undefined) {
+    // pushState and hash changes report no icon again, so a move within one site keeps the icon it has.
+    const kept = webUrl(url)?.origin === webUrl(previous.url)?.origin ? previous.favIconUrl : undefined;
+    state.tab = { ...previous, url, favIconUrl: change.favIconUrl ?? kept };
+  }
+}
+
 export function tabChanged(context, tabId, change) {
   const { tabs, onInvalidated, onChange } = context;
   const state = tabs.get(tabId);
-  if (!state || !(change.url || change.status === 'loading')) return;
+  if (!state) return;
+  updateTabIcon(state, change);
+  if (!change.url && change.status !== 'loading') return;
   if (change.status === 'loading') state.loadsStarted++;
   // A provisional blank during a process swap invalidates references. A subsequent read checks the final URL.
   if (change.url && change.url !== 'about:blank') {

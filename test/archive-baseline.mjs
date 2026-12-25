@@ -48,6 +48,9 @@ const sharedAdditions = [
   'core/activity-log.js',
   'core/console-feed.js',
   'core/agent-chat.js',
+  'core/native-rollback.js',
+  'core/page-sharing.js',
+  'core/page/context-pointer.js',
   'core/bounded-text.js',
   'core/network-details.js',
   'core/network-records.js',
@@ -114,6 +117,7 @@ const sharedAdditions = [
   'core/controller/page-tools.js',
   // Added for page text as Markdown.
   'core/controller/page-markdown.js',
+  'core/controller/page-picture.js',
   'core/markdown.js',
   // Added for the text of PDF files.
   'core/controller/page-pdf.js',
@@ -177,6 +181,8 @@ const sharedAdditions = [
   'core/native-uploads.js',
   // Shared by the native bridge and sidebar connection controls.
   'core/agent-stop.js',
+  // Added for reading and changing settings from an agent.
+  'core/settings.js',
   'core/native-profile.js',
   'core/native-sessions.js',
   'core/reply-effect.js',
@@ -204,6 +210,7 @@ const sharedAdditions = [
   'core/controller/finish-task.js',
   'core/controller/generated-files.js',
   'webext/notifications.js',
+  'webext/share-menu.js',
   ...sidebarLanguages.map(({ tag }) => `core/locales/${tag}.json`),
   'core/sidebar-language.js',
   'core/sidebar-settings.js',

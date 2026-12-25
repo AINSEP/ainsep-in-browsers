@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { bindPanelConnections } from '../../../src/core/panel-router.js';
+import { createPageSharing } from '../../../src/core/page-sharing.js';
 import { createController } from '../../../src/core/controller/index.js';
 import { capabilityProfile } from '../../../src/protocol/capabilities.js';
 
@@ -392,6 +393,41 @@ test('Stop all includes connected idle and waiting sessions, and single Stop tar
   assert.equal(visual.stopAll.mock.callCount(), 1);
 });
 
+test('Follow routes the selected owner and pressed state', async (t) => {
+  const setFollow = t.mock.fn((_owner, enabled) => ({ enabled }));
+  const { port } = fixture(t, { setup: ({ controller }) => Object.assign(controller, { setFollow }) });
+  const owner = 'agent:fixture';
+  assert.deepEqual((await port.request('follow-agent', { owner, enabled: true })).result, { enabled: true });
+  assert.deepEqual((await port.request('follow-agent', { owner })).result, { enabled: false });
+  assert.deepEqual(
+    setFollow.mock.calls.map(({ arguments: args }) => args),
+    [
+      [owner, true],
+      [owner, false],
+    ],
+  );
+});
+
+test('Agents page controls route delivery to the selected recipient in the sidebar’s window', async (t) => {
+  const send = t.mock.fn(async () => ({ id: 'page' }));
+  const takeNotice = t.mock.fn(() => 'pageSendComplete');
+  const { port } = fixture(t, { setup: (services) => Object.assign(services, { pageSharing: { send, takeNotice } }) });
+  const fields = { windowId: 7, owner: 'agent:chosen' };
+  for (const [type, mode] of [
+    ['send-selection', 'selection'],
+    ['pick-element', 'pick'],
+    ['send-page-picture', 'picture'],
+  ]) {
+    assert.deepEqual((await port.request(type, fields)).result, { id: 'page' });
+    const [{ signal, ...request }] = send.mock.calls.at(-1).arguments;
+    assert.deepEqual(request, { ...fields, mode });
+    assert.equal(signal instanceof AbortSignal, mode !== 'selection');
+  }
+  const { result } = await port.request('state', fields);
+  assert.equal(result.pageSendNotice, 'pageSendComplete');
+  assert.deepEqual(takeNotice.mock.calls[0].arguments, [7]);
+});
+
 test('a sidebar follows successive task owners and unregisters each previous owner', async (t) => {
   let owner = 'panel:second';
   const tasks = {
@@ -468,4 +504,42 @@ test('accepted sidebar stops still close their sessions if the workflow pause st
   pending.resolve();
   assert.equal(await request, undefined);
   assert.equal(close.mock.callCount(), 1);
+});
+
+test('panel state names a profile change that failed, including one to the default profile', async (t) => {
+  const { port, native } = fixture(t);
+  native.profileFailure = '';
+  assert.equal((await port.request('state')).result.companionProfileFailed, '');
+});
+
+test('cancelling a waiting element picker stops it on the page', async (t) => {
+  const owner = 'agent:recipient';
+  const page = { id: 7, windowId: 2, url: 'https://fixture.test/' };
+  const frame = { frameId: 0, documentId: 'main', documentLifecycle: 'active', url: page.url };
+  const runInPage = t.mock.fn(async (_id, _document, { kind }) =>
+    kind === 'share-pick-stop' ? { closed: true } : new Promise(() => {}),
+  );
+  const sendPage = t.mock.fn();
+  const pageSharing = createPageSharing(
+    {
+      browser: { activeTab: async () => page, frames: async () => [frame], runInPage },
+      controller: { stateFor: () => ({ agents: [{ id: owner }] }) },
+      agentChat: { sendPage },
+      notify() {},
+    },
+    { newId: () => 'picker' },
+  );
+  const { port } = fixture(t, {
+    setup: (services) => {
+      services.pageSharing = pageSharing;
+    },
+  });
+  const picking = port.request('pick-element', { windowId: 2, owner }, 41);
+  await new Promise((resolve) => setImmediate(resolve));
+  const kinds = () => runInPage.mock.calls.map(({ arguments: [, , { kind }] }) => kind);
+  assert.equal(kinds().includes('share-pick-stop'), false);
+  await port.request('cancel', { callId: 41 });
+  assert.equal((await picking).result, null);
+  assert.equal(kinds().includes('share-pick-stop'), true);
+  assert.equal(sendPage.mock.callCount(), 0);
 });

@@ -635,7 +635,7 @@ try {
   assert.equal(await panel(`chrome.alarms.get(${JSON.stringify('ainsep.workflow.' + check.id)}).then(({ periodInMinutes }) => periodInMinutes)`), 60);
   await panel(`chrome.alarms.create(${JSON.stringify('ainsep.workflow.' + check.id)}, { when: Date.now() + 200 })`);
   await retry(async () => (await request('state')).result.workflows.items
-    .find(({ id }) => id === check.id).outcome?.status === 'Phrase found.', 'scheduled page check fired');
+    .find(({ id }) => id === check.id).outcome?.copy?.key === 'phraseFound', 'scheduled page check fired');
 
   await page("document.querySelector('button').textContent = 'Different action'");
   // The replay has already replaced the prior snapshot. Inspect the changed live target through a fresh reference.
@@ -706,7 +706,7 @@ try {
   assert.ok(openedSite?.opened && openedSite.shared && openedSite.grouped);
   const agentGroup = await panel(`chrome.tabs.get(${openedSite.tabId}).then(({ groupId }) => chrome.tabGroups.get(groupId))`);
   assert.equal(agentGroup.color, 'yellow');
-  assert.equal(agentGroup.title, 'AINSEP');
+  assert.equal(agentGroup.title, 'AINSEP · example-mcp-client · 1');
   await retry(async () => {
     const result = await tool('browser_list_tabs');
     return result.structuredContent.tabs.some(({ tabId, url }) => tabId === openedSite.tabId && url === otherSite + '/');

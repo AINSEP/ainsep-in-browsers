@@ -892,7 +892,20 @@ const pages = new Map([
   ['/rich-text', richText],
   ['/parity', parity],
   ['/selector-frames', '<title>Selectors</title><iframe src="/local-frame"></iframe><input type="password">'],
+  [
+    '/site-icon',
+    '<title>Site icon fixture</title><link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGUlEQVR4nGMwTdr2nxLMMGrAqAGjBgwXAwBQ90wfh/hBvwAAAABJRU5ErkJggg=="><h1>Site icon</h1>',
+  ],
   ['/local-frame', '<button>Local frame action</button>'],
+  ['/send-to-agent', '<title>Send to agent</title><iframe id="share-frame" src="/send-to-agent-frame"></iframe>'],
+  [
+    '/send-to-agent-frame',
+    `<title>Page sharing frame</title>
+    <section id="share-text"><p>Quarterly <em>report</em></p><p>Card: 4111 <b>1111</b> 1111 1111</p></section>
+    <div style="position:fixed;inset:0;display:grid;place-items:center;pointer-events:none">
+      <button style="pointer-events:auto">Download report</button>
+    </div>`,
+  ],
   [
     '/network-frame',
     `<script>

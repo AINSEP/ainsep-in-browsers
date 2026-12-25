@@ -9,11 +9,11 @@
   },
   {
     "tool": "browser_list_tabs",
-    "reason": "The sidebar shows ownership for the current tab under Settings > Current tab. It has no combined list of tabs shared with a session. The browser's own tab strip and tab search show every open tab."
+    "reason": "The Agents view shows tabs shared with each agent and their site icons. Settings > Current tab shows the ownership of the tab the user is looking at. That tab is marked active in the open-tab tool list. The browser's own tab strip and tab search show every open tab."
   },
   {
     "tool": "browser_chat_inbox",
-    "reason": "The MCP inbox remains available, but the Chat composer is disabled and cannot send new messages."
+    "ui": "Use Send selection, Pick element or Send page picture on an agent card. The page context menu also sends selected text, elements or pictures. The Agents view delivers the content while the Chat composer stays disabled."
   },
   {
     "tool": "browser_chat_reply",
@@ -90,6 +90,10 @@
   {
     "tool": "browser_shortcuts",
     "ui": "Use the sidebar to create and schedule page checks, record workflows, and run saved shortcuts."
+  },
+  {
+    "tool": "browser_settings",
+    "ui": "Use Settings for the companion profile, language, appearance and desktop alerts, the main tabs, and the Follow and Stop buttons in the Agents view. Use browser_settings to give the session’s activity groups a custom title."
   },
   {
     "tool": "list_connected_browsers",

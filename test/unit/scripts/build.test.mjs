@@ -131,13 +131,20 @@ for (const browser of browsers) {
     if (browser === 'chrome') {
       baseline.background.service_worker = 'platform/background.js';
       baseline.side_panel.default_path = 'platform/panel.html';
+      baseline.permissions.splice(baseline.permissions.indexOf('sidePanel') + 1, 0, 'activeTab', 'favicon');
     } else {
       baseline.background.page = 'platform/background.html';
       baseline.sidebar_action.default_panel = 'platform/panel.html';
       // Added after the Phase 1 baseline: AINSEP declares that it collects no data.
       baseline.browser_specific_settings.gecko.data_collection_permissions = { required: ['none'] };
       // The request tracker observes headers and uses a pass-through Firefox response stream.
-      baseline.permissions = ['webRequest', 'webRequestBlocking', 'webRequestFilterResponse', ...baseline.permissions];
+      baseline.permissions = [
+        'activeTab',
+        'webRequest',
+        'webRequestBlocking',
+        'webRequestFilterResponse',
+        ...baseline.permissions,
+      ];
     }
     // Added after the Phase 1 baseline: Chrome's extensions page uses a 48 px icon.
     baseline.icons = { ...baseline.icons, 48: 'icons/48.png' };
@@ -150,7 +157,22 @@ for (const browser of browsers) {
     baseline.permissions.splice(insertAt, 0, ...library);
     // Added after the Phase 1 baseline: agents read and write the clipboard text.
     delete baseline.optional_permissions;
-    baseline.permissions = [...baseline.permissions, 'clipboardRead', 'clipboardWrite', 'notifications'];
+    baseline.permissions = [
+      ...baseline.permissions,
+      'clipboardRead',
+      'clipboardWrite',
+      'contextMenus',
+      'notifications',
+    ];
+    baseline.content_scripts = [
+      {
+        matches: ['http://*/*', 'https://*/*'],
+        js: ['core/page/context-pointer.js'],
+        all_frames: true,
+        match_about_blank: true,
+        run_at: 'document_start',
+      },
+    ];
     for (const icons of [baseline.icons, baseline.action.default_icon]) {
       for (const size of Object.keys(icons)) icons[size] = 'core/' + icons[size];
     }

@@ -176,6 +176,7 @@ function render(next) {
   }
   renderStatus(next, { $, document, elements });
   renderAgents(next.agents, next.handoffs);
+  if (next.pageSendNotice) notice(next.pageSendNotice);
   renderStopButton($('stop'), next.running);
   toasts.companionError(next.nativeStatus);
   refreshTooltip();
@@ -531,12 +532,58 @@ function bindChatControls() {
   void restoreModel();
 }
 
+const pickCancelled = Symbol('pick-cancelled');
+let activePick;
+
+function cancelPick() {
+  const pick = activePick;
+  if (!pick) return;
+  activePick = undefined;
+  pick.abort.abort(pickCancelled);
+  notice('');
+}
+
+function cancelPickOnEscape(event) {
+  if (event.key !== 'Escape') return;
+  event.preventDefault();
+  cancelPick();
+}
+
+async function runPageSend(type, owner, signal) {
+  try {
+    const receipt = await send(type, { owner }, signal);
+    notice(receipt ? 'pageSendComplete' : '');
+  } catch (error) {
+    if (error !== pickCancelled) notice(error);
+  }
+}
+
+async function sendAgentPage(type, owner) {
+  if (type !== 'pick-element') {
+    notice('');
+    return runPageSend(type, owner);
+  }
+  const samePick = activePick?.owner === owner;
+  cancelPick();
+  if (samePick) return;
+  const pick = { owner, abort: new AbortController() };
+  activePick = pick;
+  // The page has its own Escape handler; this one serves a user whose focus is still in the sidebar.
+  document.addEventListener('keydown', cancelPickOnEscape);
+  notice('pagePickInstruction');
+  await runPageSend(type, owner, pick.abort.signal);
+  if (activePick === pick) activePick = undefined;
+  if (!activePick) document.removeEventListener('keydown', cancelPickOnEscape);
+}
+
 function bindPanelViews(window, timers) {
   refreshTooltip = bindHeaderTooltip(window);
   showPane = bindPanelNavigation($, document, { storage: ports.storage.local, chatEnabled, clearChat });
   toasts = bindNotices($, timers);
   renderAgents = bindAgentFeed($, document, {
     stop: (owner) => send('stop-agent', { owner }).catch(notice),
+    follow: (owner, enabled) => send('follow-agent', { owner, enabled }).catch(notice),
+    sendPage: sendAgentPage,
     focusTab: (tabId) =>
       ports.browser
         .focusTab(tabId)

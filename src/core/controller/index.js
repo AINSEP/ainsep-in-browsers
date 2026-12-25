@@ -1,5 +1,6 @@
 import { validateCall as validateCommonCall } from '../../protocol/tools.js';
 import { createArtifacts } from '../file-export.js';
+import { setFollow, setGroupName } from './agent-glow.js';
 import { finishApproval } from './approvals.js';
 import { callFromSession } from './dispatch.js';
 import { pageLoadFailed } from './load-failures.js';
@@ -7,6 +8,7 @@ import { popupOpened, tabClosed } from './popups.js';
 import { restoreSidebar, sidebarCheckpoint } from './sidebar-session.js';
 import { bindDialogWatches } from './dialog-watches.js';
 import { grantScope, visualScope } from './scopes.js';
+import { capturePagePicture, retainPagePicture } from './page-picture.js';
 import {
   attachFiles,
   connect,
@@ -22,6 +24,8 @@ import {
   takeOver,
   waitForTask,
 } from './sessions.js';
+
+export { childTarget } from './scopes.js';
 
 /** @param {Pick<import('../ports.js').Ports, 'browser' | 'files' | 'clipboard' | 'notifications' | 'nativeInput' | 'capture' | 'diagnostics' | 'devtools' | 'emulation' | 'siteStorage' | 'performance' | 'engineTrace' | 'authenticators' | 'library'> & {dialogs?: import('../ports.js').DialogTracker} & import('../ports.js').AgentServices} ports */
 export function createController(ports, options = {}) {
@@ -45,6 +49,9 @@ export function createController(ports, options = {}) {
     loadFailures: new Map(),
     taskPauses: new Map(),
     agentSteps: new Map(),
+    follow: { owner: undefined, tabs: new Map() },
+    groupSessions: new Map(),
+    nextGroupOrdinal: 0,
     sessionKeys: new Map(),
     endedSessions: new Map(),
     activity: [],
@@ -89,6 +96,16 @@ function bindController(context) {
     share: share.bind(null, context),
     stop: stop.bind(null, context),
     release: release.bind(null, context),
+    sharedTabs: () => context.tabs.size,
+    shareReference(owner, { tabId, documentId, refs }) {
+      const tab = context.tabs.get(tabId);
+      if (tab?.owner !== owner) return undefined;
+      return refs.find((ref) => tab.refs.get(ref)?.documentId === documentId);
+    },
+    capturePagePicture: capturePagePicture.bind(null, context),
+    retainPagePicture: retainPagePicture.bind(null, context),
+    setFollow: setFollow.bind(null, context),
+    setGroupName: setGroupName.bind(null, context),
     call(owner, name, /** @type {import('./dispatch.js').CallOptions} */ options = {}) {
       return callFromSession(context, owner, { ...options, name });
     },

@@ -100,16 +100,16 @@ function createStore(storage, { onChange, now }) {
     });
   }
 
-  const storeOutcome = (id, status, matched = undefined) => recordOutcome({ mutate, now }, id, { status, matched });
+  const storeOutcome = (id, copy, matched = undefined) => recordOutcome({ mutate, now }, id, { copy, matched });
   return { state, get, mutate, ready, storeOutcome, replaceItems };
 }
 
-function recordOutcome({ mutate, now }, id, { status, matched }) {
+function recordOutcome({ mutate, now }, id, { copy, matched }) {
     let outcome;
     return mutate(({ items }) => {
       const item = items.find((item) => item.id === id);
       if (item) {
-        outcome = { at: now(), status, ...(matched !== undefined && { matched }) };
+        outcome = { at: now(), copy, ...(matched !== undefined && { matched }) };
         item.outcome = outcome;
         item.due = false;
       }
@@ -429,10 +429,10 @@ function createReplay({ controller, activeShared, documentAt, store, onChange })
         await runStep({ controller, documentAt }, { tabId, panel, item, step, currentSignal, values, index });
         steps++;
       }
-      await storeOutcome(id, `Completed ${steps} steps.`);
+      await storeOutcome(id, { key: 'workflowCompletedSteps', values: { count: steps } });
       return { steps };
     } catch (error) {
-      if (started) await storeOutcome(id, `Stopped after ${steps} steps. ${error.message}`);
+      if (started) await storeOutcome(id, { key: 'workflowStoppedSteps', values: { count: steps, message: error.message } });
       throw error;
     } finally {
       running.delete(id);
@@ -514,10 +514,10 @@ async function runCheck({ browser, documentAt, store, onChange, notify }, id, op
     currentSignal.throwIfAborted();
     tab = await browser.openBackgroundTab(url.href);
     const matched = await checkPage({ browser, documentAt }, { tab, url, item, signal: currentSignal });
-    const status = matched ? 'Phrase found.' : 'Phrase not found in the first 80,000 page characters.';
-    outcome = await storeOutcome(id, status, matched);
+    outcome = await storeOutcome(id, checkMessage(matched), matched);
   } catch (error) {
-    return { running: false, outcome: await storeOutcome(id, `Check stopped. ${error.message}`) };
+    const copy = { key: 'checkStopped', values: { message: error.message } };
+    return { running: false, outcome: await storeOutcome(id, copy) };
   } finally {
     if (tab?.id) await browser.closeTab(tab.id).catch(() => {});
     running.delete(id);

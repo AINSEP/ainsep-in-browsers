@@ -200,6 +200,19 @@ function checkMousePoint({ action, point, button, modifiers }) {
   if (action === 'scroll' && modifiers !== undefined) throw new Error('Scroll does not accept modifiers.');
 }
 
+const settingsActions = {
+  get: { optional: ['windowId'] },
+  set_profile: { required: ['profile'] },
+  set_main_tab: { required: ['mainTab'] },
+  set_language: { required: ['language'] },
+  set_appearance: { required: ['appearance'] },
+  set_alerts: { required: ['enabled'] },
+  follow: { required: ['enabled'], optional: ['agentId'] },
+  set_group_name: { required: ['name'] },
+  stop_agent: { required: ['agentId'] },
+  stop_all: {},
+};
+
 const shortcutActions = {
   list: { optional: ['kind', 'offset'] },
   create_check: { required: ['tabId', 'name', 'phrase'], optional: ['minutes'] },
@@ -444,6 +457,10 @@ export const toolChecks = {
   browser_shortcuts(input) {
     checkActionFields(input, shortcutActions);
     if (['save', 'edit'].includes(input.action)) validateShortcutEdit(input);
+  },
+  browser_settings(input) {
+    checkActionFields(input, settingsActions);
+    if (input.action === 'set_profile') validateProfileAlias(input.profile);
   },
   browser_history(input) {
     const { action, startTime, endTime } = input;
