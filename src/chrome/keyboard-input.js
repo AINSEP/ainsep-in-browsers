@@ -1,13 +1,6 @@
-import {
-  modifierKeys,
-  pacedSteps,
-  parseKeys,
-  pressedKey,
-  repeatSequence,
-  textSteps,
-  typedSummary,
-} from '../webext/key-presses.js';
+import { modifierKeys, pacedSteps, parseKeys, pressedKey, repeatSequence, textSteps } from '../webext/key-presses.js';
 import { withDebugger } from './debugger-lease.js';
+import { hiddenPageInput } from './hidden-page.js';
 import { inputGuard, raceNativeInput } from './input-common.js';
 
 // Chrome on macOS runs these editing shortcuts from its app menu, which synthetic key events never
@@ -110,18 +103,22 @@ async function withKeyboard(api, /** @type {Record<string, any>} */ { tabId, sig
   const guard = inputGuard(signal, check);
   await guard();
   const held = new Map();
+  const hiddenPage = hiddenPageInput(api, tabId);
   // Aborting the lease can bypass the sequence's own release while Chrome owes a reply.
-  const cleanup = ({ send }) => releaseHeld(held, send);
+  const release = ({ send }) => releaseHeld(held, send);
+  const cleanup = (lease) => Promise.all([release(lease), hiddenPage.restore(lease)]);
   return withDebugger(api, { tabId, signal, kind: 'operation', cleanup }, (session) => {
     const guarded = async () => {
       session.check();
       await guard();
+      // Focus emulation can move the active element, so prepare before each step verifies its target.
+      await hiddenPage.prepare(session.send);
       session.check();
     };
     return raceNativeInput(session, (send, sendApproved) => run({ send, sendApproved, guard: guarded, held }), {
       opening,
       input,
-      beforeClose: cleanup,
+      beforeClose: release,
     });
   });
 }
@@ -167,32 +164,24 @@ export async function typeText(api, { text, pacing, verify, ...options }) {
       };
     }
     const typed = completed - inserted;
+    // Chrome acknowledges commands even when it drops input. These counts describe dispatch.
     return {
       dispatched: true,
       typedCharacters: typed,
       insertedCharacters: inserted,
-      observed: `Chrome ${typedSummary(typed, inserted)}. Check the page for its result.`,
+      observed: 'Chrome acknowledged the keyboard commands. Check the page to confirm the text arrived.',
     };
   });
 }
 
-export async function insertText(api, { tabId, signal, check, text, opening, verify }) {
-  const guard = inputGuard(signal, check);
-  await guard();
-  return withDebugger(api, { tabId, signal, kind: 'operation' }, (session) =>
-    raceNativeInput(
-      session,
-      async (send, sendApproved) => {
-        session.check();
-        await guard();
-        await verify?.();
-        await sendApproved('Input.insertText', { text });
-        return {
-          dispatched: true,
-          observed: 'Chrome inserted the approved text at the focus. Check the page for its result.',
-        };
-      },
-      { opening, input: 'text' },
-    ),
-  );
+export async function insertText(api, { text, verify, ...options }) {
+  return withKeyboard(api, { ...options, input: 'text' }, async ({ guard, sendApproved }) => {
+    await guard();
+    await verify?.();
+    await sendApproved('Input.insertText', { text });
+    return {
+      dispatched: true,
+      observed: 'Chrome acknowledged the text insertion request. Check the page to confirm the text arrived.',
+    };
+  });
 }

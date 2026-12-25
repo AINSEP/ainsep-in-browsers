@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { acquireDebugger } from '../../../src/chrome/debugger-lease.js';
 import { insertText, pressKeys, typeText } from '../../../src/chrome/keyboard-input.js';
 
-function fixture({ os = 'linux', onCommand = () => {} } = {}) {
+function fixture({ os = 'linux', onCommand = () => {}, hidden = false } = {}) {
   const events = [];
   const api = {
     runtime: { getPlatformInfo: async () => ({ os }) },
+    scripting: { executeScript: async () => [{ result: hidden }] },
     debugger: {
       async attach({ tabId }) {
         events.push({ attach: tabId });
@@ -21,6 +23,7 @@ function fixture({ os = 'linux', onCommand = () => {} } = {}) {
   };
   const scope = { tabId: 7, check: async () => {} };
   return {
+    api,
     events,
     keys: (args) => pressKeys(api, { ...scope, repeat: 1, ...args }),
     text: (args) => insertText(api, { ...scope, ...args }),
@@ -236,30 +239,40 @@ test('cancelling while Chrome owes a reply releases held modifiers before detach
 test('a dialog opened by a key queues the receipt and releases held keys', { timeout: 3_000 }, async () => {
   const opening = Promise.withResolvers();
   const command = Promise.withResolvers();
-  const { events, keys } = fixture({
+  const { api, events, keys } = fixture({
+    hidden: true,
     onCommand({ type, code }) {
       if (type !== 'rawKeyDown' || code !== 'Tab') return;
       opening.resolve();
       return command.promise;
     },
   });
-  const receipt = await keys({ keys: 'shift+Tab Enter', opening: { result: opening.promise, close() {} } });
-  assert.deepEqual(receipt, {
-    dispatched: 'queued',
-    requiresDialog: true,
-    observed: 'A JavaScript dialog opened during keyboard input. Handle it before continuing.',
-  });
+  const watch = await acquireDebugger(api, { tabId: 7, kind: 'watch' });
   const expected = [
     key('rawKeyDown', ['Shift', 'ShiftLeft', 16], 8),
     key('rawKeyDown', ['Tab', 'Tab', 9], 8),
     key('keyUp', ['Tab', 'Tab', 9]),
     key('keyUp', ['Shift', 'ShiftLeft', 16]),
   ];
-  assert.deepEqual(keyEvents(events), expected);
-  assert.deepEqual(events.at(-1), { detach: 7 });
-  command.resolve();
-  await settle();
-  assert.deepEqual(keyEvents(events), expected, 'a late reply sends no further keys');
+  try {
+    const receipt = await keys({ keys: 'shift+Tab Enter', opening: { result: opening.promise, close() {} } });
+    assert.deepEqual(receipt, {
+      dispatched: 'queued',
+      requiresDialog: true,
+      observed: 'A JavaScript dialog opened during keyboard input. Handle it before continuing.',
+    });
+    assert.deepEqual(keyEvents(events), expected);
+    assert.deepEqual(events.slice(-2), [
+      { method: 'Input.dispatchKeyEvent', params: expected.at(-1) },
+      { method: 'Emulation.setFocusEmulationEnabled', params: { enabled: false } },
+    ]);
+    watch.check();
+    command.resolve();
+    await settle();
+    assert.deepEqual(keyEvents(events), expected, 'a late reply sends no further keys');
+  } finally {
+    await watch.close();
+  }
 });
 
 test('a dialog before the first key rejects without input', { timeout: 3_000 }, async () => {
@@ -281,7 +294,7 @@ test('typed text is inserted at the focus in one command', async () => {
   const { events, text } = fixture();
   assert.deepEqual(await text({ text: 'Hello, world' }), {
     dispatched: true,
-    observed: 'Chrome inserted the approved text at the focus. Check the page for its result.',
+    observed: 'Chrome acknowledged the text insertion request. Check the page to confirm the text arrived.',
   });
   assert.deepEqual(events, [
     { attach: 7 },
@@ -362,7 +375,7 @@ test('paced text types each character as its own key event', async (t) => {
     dispatched: true,
     typedCharacters: 2,
     insertedCharacters: 0,
-    observed: 'Chrome typed 2 characters as key events. Check the page for its result.',
+    observed: 'Chrome acknowledged the keyboard commands. Check the page to confirm the text arrived.',
   });
 });
 
@@ -371,7 +384,6 @@ test('characters without a key layout are inserted at the caret instead', async 
   const receipt = await typeText({ text: 'aé', pacing: 0 });
   assert.equal(receipt.typedCharacters, 1);
   assert.equal(receipt.insertedCharacters, 1);
-  assert.match(receipt.observed, /typed 1 character as key events and inserted 1 that the key layout does not have/);
   assert.deepEqual(
     events.filter(({ method }) => method === 'Input.insertText'),
     [{ method: 'Input.insertText', params: { text: 'é' } }],

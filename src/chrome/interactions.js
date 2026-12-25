@@ -100,17 +100,22 @@ async function keyboard(api, { tabId, signal, check, prepare, verify, key, shift
   const guard = inputGuard(signal, check);
   await guard();
   const modifier = { down: false };
+  const hiddenPage = hiddenPageInput(api, tabId);
   // Aborting the lease can bypass dispatch's finally while Chrome owes a reply.
-  const cleanup = shift ? ({ send }) => { void releaseShiftEarly(modifier, send); } : undefined;
+  const release = ({ send }) => releaseShiftEarly(modifier, send);
+  const cleanup = (lease) => Promise.all([release(lease), hiddenPage.restore(lease)]);
   return withDebugger(api, { tabId, signal, kind: 'operation', cleanup }, (session) => {
     const guarded = async () => {
       session.check();
       await guard();
       session.check();
     };
-    return raceNativeInput(session, (send, sendApproved) => dispatchKeyPress({
-      send, sendApproved, signal, guard: guarded, prepare, verify, key, virtualKey, keyName, text, shift, modifier,
-    }), { opening, input: 'keyboard', beforeClose: cleanup });
+    return raceNativeInput(session, async (send, sendApproved) => {
+      await hiddenPage.prepare(send);
+      return dispatchKeyPress({
+        send, sendApproved, signal, guard: guarded, prepare, verify, key, virtualKey, keyName, text, shift, modifier,
+      });
+    }, { opening, input: 'keyboard', beforeClose: release });
   });
 }
 

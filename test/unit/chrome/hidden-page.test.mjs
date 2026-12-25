@@ -12,6 +12,7 @@ const focus = 'Emulation.setFocusEmulationEnabled';
 function fixture(readHidden, runScript = async () => {}) {
   const events = [];
   const api = {
+    runtime: { getPlatformInfo: async () => ({ os: 'linux' }) },
     scripting: {
       async executeScript({ target, func, args }) {
         assert.deepEqual(target, { tabId });
@@ -26,7 +27,7 @@ function fixture(readHidden, runScript = async () => {}) {
         events.push('detach');
       },
       async sendCommand(_target, method, params) {
-        events.push(method === focus ? `focus ${params.enabled}` : params.type);
+        events.push(method === focus ? `focus ${params.enabled}` : (params.type ?? method));
       },
     },
   };
@@ -35,10 +36,58 @@ function fixture(readHidden, runScript = async () => {}) {
   return {
     api,
     events,
+    driver,
+    scope,
     hover: () => driver.pointer({ ...scope, start: async () => point }),
     scroll: () => driver.wheel({ ...scope, point, direction: 'down', pixels: 300 }),
   };
 }
+
+for (const [method, options, sent] of [
+  ['typeText', { text: 'aé', pacing: 0 }, ['keyDown', 'keyUp', 'Input.insertText']],
+  ['keys', { keys: 'Enter', repeat: 1 }, ['keyDown', 'keyUp']],
+  ['insertText', { text: 'abc' }, ['Input.insertText']],
+  ['keyboard', { key: 'Tab', shift: true, prepare: async () => {} }, ['rawKeyDown', 'rawKeyDown', 'keyUp', 'keyUp']],
+]) {
+  test(`${method} prepares a hidden tab before checking focus and restores it on a shared attachment`, async () => {
+    const { api, driver, events, scope } = fixture(async () => [{ result: true }]);
+    const log = await acquireDebugger(api, { tabId, kind: 'log' });
+    const verify = async () => {
+      assert.equal(events[0], 'focus true');
+    };
+    try {
+      assert.equal((await driver[method]({ ...scope, ...options, verify })).dispatched, true);
+      assert.deepEqual(events, ['focus true', ...sent, 'focus false']);
+      log.check();
+    } finally {
+      await log.close();
+    }
+  });
+}
+
+test('typing stops before sending any characters when emulation moves focus to an unsuitable field', async () => {
+  const { api, driver, events, scope } = fixture(async () => [{ result: true }]);
+  const log = await acquireDebugger(api, { tabId, kind: 'log' });
+  const verify = async () => {
+    if (events.includes('focus true')) throw new Error('Focus moved.');
+  };
+  try {
+    await assert.rejects(driver.typeText({ ...scope, text: 'abc', pacing: 0, verify }), /Focus moved/);
+    assert.deepEqual(events, ['focus true', 'focus false']);
+  } finally {
+    await log.close();
+  }
+});
+
+test('typing prepares a page that becomes hidden between characters', async () => {
+  let hidden = false;
+  const { driver, events, scope } = fixture(async () => [{ result: hidden }]);
+  const verify = async () => {
+    hidden = true;
+  };
+  assert.equal((await driver.typeText({ ...scope, text: 'ab', pacing: 0, verify })).typedCharacters, 2);
+  assert.deepEqual(events, ['keyDown', 'keyUp', 'focus true', 'keyDown', 'keyUp', 'detach']);
+});
 
 for (const [visibilityState, hidden] of [
   ['hidden', true],
