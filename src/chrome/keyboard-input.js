@@ -164,6 +164,7 @@ export async function typeText(api, { text, pacing, verify, ...options }) {
       };
     }
     const typed = completed - inserted;
+    // Chrome acknowledges commands even when it drops input. These counts describe dispatch.
     return {
       dispatched: true,
       typedCharacters: typed,
