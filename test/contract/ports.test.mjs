@@ -30,6 +30,7 @@ const required = {
     'openBackgroundTab',
     'focusTab',
     'activateTab',
+    'captureVisiblePicture',
     'closeTab',
     'clearOrphanedTabGroups',
     'groupTab',

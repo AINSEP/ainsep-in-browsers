@@ -116,6 +116,7 @@ const sharedAdditions = [
   'core/controller/page-tools.js',
   // Added for page text as Markdown.
   'core/controller/page-markdown.js',
+  'core/controller/page-picture.js',
   'core/markdown.js',
   // Added for the text of PDF files.
   'core/controller/page-pdf.js',

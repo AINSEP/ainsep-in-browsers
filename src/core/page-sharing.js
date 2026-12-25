@@ -106,9 +106,39 @@ function assertRecipient(controller, owner) {
   if (!controller.stateFor().agents.some(({ id }) => id === owner)) throw new Error('pageSendNoAgent');
 }
 
+async function sendPicture({ controller, agentChat, pictures }, tab, { owner, signal }) {
+  const abort = new AbortController();
+  pictures.set(abort, { tab, owner });
+  const active = signal ? AbortSignal.any([signal, abort.signal]) : abort.signal;
+  try {
+    const { image, masked } = await controller.capturePagePicture(tab, active);
+    active.throwIfAborted();
+    assertRecipient(controller, owner);
+    const file = controller.retainPagePicture(owner, { tabId: tab.id, image });
+    return agentChat.sendPage(owner, {
+      kind: 'picture',
+      tabId: tab.id,
+      windowId: tab.windowId,
+      url: safeUrl(tab.url) || null,
+      file,
+      masked,
+      text: masked
+        ? 'The user sent a masked picture of the visible page.'
+        : 'The user sent a picture of a protected page. The browser does not allow scripts on this page, so the image is unmasked.',
+    });
+  } finally {
+    pictures.delete(abort);
+  }
+}
+
+function abortPictures(pictures, matches, key) {
+  for (const [abort, picture] of pictures) if (matches(picture)) abort.abort(new Error(key));
+}
+
 export function createPageSharing(ports, { newId }) {
   const { browser, controller, agentChat, notify } = ports;
   const pickers = new Map();
+  const pictures = new Map();
   const notices = new Map();
 
   async function send(request) {
@@ -116,6 +146,7 @@ export function createPageSharing(ports, { newId }) {
     assertRecipient(controller, owner);
     const tab = request.tab ?? (await browser.activeTab(windowId));
     if (!tab) throw new Error('pageSendUnavailable');
+    if (mode === 'picture') return sendPicture({ controller, agentChat, pictures }, tab, { owner, signal });
     const { targets, documentId } = await targetsFor(browser, tab, request);
     if (!targets.length) throw new Error('pageSendUnavailable');
     const context = { browser, pickers };
@@ -134,9 +165,21 @@ export function createPageSharing(ports, { newId }) {
 
   return {
     send,
-    cancelTab: (tabId) => pickers.get(tabId)?.abort.abort(),
-    disconnect: (owner) => cancelOwner(pickers, owner),
-    stop: () => cancelOwner(pickers, undefined),
+    cancelTab(tabId) {
+      pickers.get(tabId)?.abort.abort();
+      abortPictures(pictures, ({ tab }) => tab.id === tabId, 'activeTabChanged');
+    },
+    switchTab({ tabId, windowId }) {
+      abortPictures(pictures, ({ tab }) => tab.windowId === windowId && tab.id !== tabId, 'activeTabChanged');
+    },
+    disconnect(owner) {
+      cancelOwner(pickers, owner);
+      abortPictures(pictures, (entry) => entry.owner === owner, 'pageSendNoAgent');
+    },
+    stop() {
+      cancelOwner(pickers, undefined);
+      abortPictures(pictures, () => true, 'pagePictureUnavailable');
+    },
     notice(windowId, key) {
       notices.set(windowId, key);
       notify();

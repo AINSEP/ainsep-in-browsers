@@ -131,6 +131,8 @@ const commands = {
   'send-selection': ({ windowId, owner }, { pageSharing }) => pageSharing.send({ windowId, owner, mode: 'selection' }),
   'pick-element': ({ windowId, owner }, { pageSharing, signal }) =>
     pageSharing.send({ windowId, owner, signal, mode: 'pick' }),
+  'send-page-picture': ({ windowId, owner }, { pageSharing, signal }) =>
+    pageSharing.send({ windowId, owner, signal, mode: 'picture' }),
   release: async (request, { browser, controller }) => {
     checkActiveTab(await browser.activeTab(request.windowId), request);
     controller.release(request.tabId);

@@ -13,7 +13,7 @@
   },
   {
     "tool": "browser_chat_inbox",
-    "ui": "Use Send selection or Pick element on an agent card, or use Send to agent in the page context menu. The Agents view delivers the content while the Chat composer stays disabled."
+    "ui": "Use Send selection, Pick element or Send page picture on an agent card. The page context menu also sends selected text, elements or pictures. The Agents view delivers the content while the Chat composer stays disabled."
   },
   {
     "tool": "browser_chat_reply",

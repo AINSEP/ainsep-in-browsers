@@ -314,7 +314,7 @@ test('background synchronously routes tab events into live consumers and tolerat
   );
   port.post.mock.mockImplementation(() => { throw new Error('panel disconnected'); });
   const beforeActivation = port.post.mock.callCount();
-  await emitters.TabActivated.emit();
+  await emitters.TabActivated.emit({ tabId: 7, windowId: 1 });
   assert.deepEqual(port.post.mock.calls.slice(beforeActivation).map(({ arguments: args }) => args), [[{ event: 'changed' }]],
     'try to notify the stale panel before removing it');
   const before = port.post.mock.callCount();

@@ -186,6 +186,11 @@
   "pageSendUnavailable": "The browser could not read that part of this page.",
   "pageSendComplete": "Sent to agent.",
   "pageSendTooLarge": "The selection is too large to send in one message.",
+  "pagePicture": "Send page picture",
+  "pagePictureFor": "Send a picture of this page to {agent}",
+  "pagePictureMenu": "Send page picture to agent",
+  "pagePictureUnavailable": "The browser did not allow a picture of this page.",
+  "pagePictureUseMenu": "Right-click the page and choose Send page picture to agent.",
   "agentWorking": "작업 중",
   "agentWaiting": "사용자 확인 대기 중",
   "waitingAgents": {

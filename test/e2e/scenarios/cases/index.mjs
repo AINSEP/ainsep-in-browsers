@@ -7,7 +7,7 @@ import { idleIndicators } from './idle-indicators.mjs';
 import { orphanTabGroups } from './orphan-tab-groups.mjs';
 import { actionChanges } from './action-changes.mjs';
 import { autoConnectCompanion } from './auto-connect-companion.mjs';
-import { clickNavigation, sidebarAgentChat, sidebarPageSharing } from './sidebar-agent-chat.mjs';
+import { clickNavigation, sidebarAgentChat, sidebarPageSharing, sidebarPagePicture } from './sidebar-agent-chat.mjs';
 import { cancelledScript } from './cancelled-script.mjs';
 import { batchAndFormDeadlines } from './batch-and-form-deadlines.mjs';
 import { closedShadowRoot } from './closed-shadow-root.mjs';
@@ -83,6 +83,7 @@ export const scenarios = [
   orphanTabGroups,
   sidebarAgentChat,
   sidebarPageSharing,
+  sidebarPagePicture,
   clickNavigation,
   crossSiteNavigation,
   failedNavigation,

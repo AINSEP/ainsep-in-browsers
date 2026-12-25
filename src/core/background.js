@@ -34,13 +34,19 @@ function bindTabEvents(events, { controller, notify, visual, devtools, performan
     pageSharing.cancelTab(id);
     controller.tabClosed(id);
   });
-  events.onTabReplaced((added, removed) => controller.tabClosed(removed, added));
+  events.onTabReplaced((added, removed) => {
+    pageSharing.cancelTab(removed);
+    controller.tabClosed(removed, added);
+  });
   events.onPopupOpened(controller.popupOpened);
   events.onTabUpdated((id, changes) => {
     controller.tabChanged(id, changes);
     if (changes.url || changes.title || changes.status) notify();
   });
-  events.onTabActivated(notify);
+  events.onTabActivated((event) => {
+    pageSharing.switchTab(event);
+    notify();
+  });
   events.onNavigationCommitted((event) => {
     controller.frameChanged(event);
     devtools?.navigationCommitted?.(event);
@@ -152,7 +158,8 @@ function bindPageSharing({ pageSharing, shareMenu }) {
     try {
       if (await pageSharing.send(request)) pageSharing.notice(windowId, 'pageSendComplete');
     } catch (error) {
-      pageSharing.notice(windowId, error.message);
+      const key = error.message === 'pagePictureUseMenu' ? 'pagePictureUnavailable' : error.message;
+      pageSharing.notice(windowId, key);
     }
   });
 }

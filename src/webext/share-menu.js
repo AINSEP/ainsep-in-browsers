@@ -2,6 +2,8 @@ import { createSidebarSettings } from '../core/sidebar-settings.js';
 import { loadSidebarTranslator, matchSidebarLanguage } from '../core/sidebar-language.js';
 
 const shareId = 'ainsep-send-to-agent';
+const pictureId = 'ainsep-send-page-picture';
+const picturePrefix = `${pictureId}:`;
 
 function menuTitle(title) {
   // Native menus interpret & as a mnemonic and %s as an instruction to insert selected text.
@@ -11,22 +13,40 @@ function menuTitle(title) {
 async function rebuild(api, { agents, settings }) {
   const { language } = await settings.read();
   const locale = language === 'browser' ? api.i18n?.getUILanguage() : language;
-  const title = await loadSidebarTranslator(matchSidebarLanguage(locale)).then(
-    ({ text }) => text('pageSendMenu'),
-    () => 'Send to agent',
+  const [title, pictureTitle] = await loadSidebarTranslator(matchSidebarLanguage(locale)).then(
+    ({ text }) => [text('pageSendMenu'), text('pagePictureMenu')],
+    () => ['Send to agent', 'Send page picture to agent'],
   );
   const menus = api.contextMenus;
   await menus.removeAll();
   const create = (entry) => menus.create({ contexts: ['all'], ...entry }, () => void api.runtime.lastError);
   create({ id: shareId, title: menuTitle(title) });
+  create({ id: pictureId, title: menuTitle(pictureTitle) });
   if (agents.length < 2) return;
-  for (const { label, id } of agents) create({ id, parentId: shareId, title: menuTitle(label) });
+  for (const { label, id } of agents) {
+    const title = menuTitle(label);
+    create({ id, parentId: shareId, title });
+    create({ id: `${picturePrefix}${id}`, parentId: pictureId, title });
+  }
+}
+
+function menuTarget(menuItemId, agents) {
+  if (typeof menuItemId !== 'string') return undefined;
+  const picture = menuItemId === pictureId || menuItemId.startsWith(picturePrefix);
+  const id = picture ? menuItemId.slice(picturePrefix.length) : menuItemId;
+  const [only, another] = agents;
+  if (menuItemId === shareId || menuItemId === pictureId) return { owner: another ? undefined : only?.id, picture };
+  return agents.some((agent) => agent.id === id) ? { owner: id, picture } : undefined;
 }
 
 function handleMenuClick({ menuItemId, frameId, frameUrl, pageUrl, selectionText }, tab, { agents, receive }) {
-  if (!tab || (menuItemId !== shareId && !agents.some(({ id }) => id === menuItemId))) return;
-  const [only, another] = agents;
-  const owner = menuItemId === shareId ? (another ? undefined : only?.id) : menuItemId;
+  const target = menuTarget(menuItemId, agents);
+  if (!tab || !target) return;
+  const { owner, picture } = target;
+  if (picture) {
+    receive({ owner, tab, mode: 'picture' });
+    return;
+  }
   // The browser's selectionText is only a context marker. Read the masked selection from the actual page.
   const mode = selectionText === undefined ? 'context' : 'selection';
   receive({ owner, tab, mode, frameId: frameId ?? 0, href: frameUrl || pageUrl });

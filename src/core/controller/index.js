@@ -8,6 +8,7 @@ import { popupOpened, tabClosed } from './popups.js';
 import { restoreSidebar, sidebarCheckpoint } from './sidebar-session.js';
 import { bindDialogWatches } from './dialog-watches.js';
 import { grantScope, visualScope } from './scopes.js';
+import { capturePagePicture, retainPagePicture } from './page-picture.js';
 import {
   attachFiles,
   connect,
@@ -101,6 +102,8 @@ function bindController(context) {
       if (tab?.owner !== owner) return undefined;
       return refs.find((ref) => tab.refs.get(ref)?.documentId === documentId);
     },
+    capturePagePicture: capturePagePicture.bind(null, context),
+    retainPagePicture: retainPagePicture.bind(null, context),
     setFollow: setFollow.bind(null, context),
     setGroupName: setGroupName.bind(null, context),
     call(owner, name, /** @type {import('./dispatch.js').CallOptions} */ options = {}) {

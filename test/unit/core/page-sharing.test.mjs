@@ -155,3 +155,44 @@ test('unavailable pages, no eligible selection, and disconnected agents produce 
   await assert.rejects(send(), /pageSendNoAgent/);
   assert.equal(sendPage.mock.callCount(), 0);
 });
+
+test('pictures are addressed to the chosen agent and discard captures interrupted by tab activation', async (t) => {
+  const file = { fileId: 'file', mimeType: 'image/png' };
+  const capture = t.mock.fn(async () => ({ image: {}, masked: false }));
+  const retain = t.mock.fn(() => file);
+  const sendPage = t.mock.fn(() => ({ id: 'message' }));
+  const service = createPageSharing(
+    {
+      browser: { activeTab: async () => tab },
+      controller: {
+        stateFor: () => ({ agents: [{ id: owner }] }),
+        capturePagePicture: capture,
+        retainPagePicture: retain,
+      },
+      agentChat: { sendPage },
+      notify() {},
+    },
+    { newId: () => 'picker' },
+  );
+  const send = (signal) => service.send({ owner, mode: 'picture', windowId: 2, signal });
+  assert.deepEqual(await send(), { id: 'message' });
+  const [recipient, message] = sendPage.mock.calls[0].arguments;
+  assert.equal(recipient, owner);
+  assert.equal(message.kind, 'picture');
+  assert.equal(message.masked, false);
+  assert.equal(message.file, file);
+  assert.match(message.text, /image is unmasked/);
+  capture.mock.mockImplementationOnce(async () => ({ image: {}, masked: true }));
+  await send(new AbortController().signal);
+  assert.equal(sendPage.mock.calls[1].arguments[1].masked, true);
+  const gate = Promise.withResolvers();
+  capture.mock.mockImplementationOnce(() => gate.promise);
+  const pending = send();
+  await setImmediate();
+  service.switchTab({ tabId: tab.id, windowId: tab.windowId });
+  service.switchTab({ tabId: 19, windowId: tab.windowId + 1 });
+  service.switchTab({ tabId: 19, windowId: tab.windowId });
+  gate.resolve({ image: {}, masked: true });
+  await assert.rejects(pending, /activeTabChanged/);
+  assert.equal(retain.mock.callCount(), 2);
+});

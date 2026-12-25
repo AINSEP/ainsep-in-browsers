@@ -127,6 +127,10 @@ export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames 
     openTabs: () => api.tabs.query({}),
     activeTab: async (windowId) =>
       (await api.tabs.query(windowId ? { active: true, windowId } : { active: true, lastFocusedWindow: true }))[0],
+    async captureVisiblePicture(windowId) {
+      const uri = await api.tabs.captureVisibleTab(windowId, { format: 'png' });
+      return { mimeType: 'image/png', data: uri.slice('data:image/png;base64,'.length) };
+    },
     observeNetwork: (tabId) => observeNetwork(api, tabId),
     hasAccess: (url) => api.permissions.contains({ origins: [permissionOrigin(url)] }),
     frames: async (tabId) => mapFrames(await api.webNavigation.getAllFrames({ tabId })),

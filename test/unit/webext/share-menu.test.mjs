@@ -45,16 +45,30 @@ test('browser menus escape native formatting and send only the selected recipien
   });
   await menu.update([first, second]);
   assert.deepEqual(
-    create.mock.calls.slice(-2).map(({ arguments: [entry] }) => entry),
+    create.mock.calls.slice(-4).map(({ arguments: [entry] }) => entry),
     [
       { id: first.id, parentId: shareId, title: 'R&&D %\u200bs', contexts: ['all'] },
+      {
+        id: `ainsep-send-page-picture:${first.id}`,
+        parentId: 'ainsep-send-page-picture',
+        title: 'R&&D %\u200bs',
+        contexts: ['all'],
+      },
       { id: second.id, parentId: shareId, title: second.label, contexts: ['all'] },
+      {
+        id: `ainsep-send-page-picture:${second.id}`,
+        parentId: 'ainsep-send-page-picture',
+        title: second.label,
+        contexts: ['all'],
+      },
     ],
   );
   click({ menuItemId: second.id }, tab);
   assert.equal(received.mock.calls[2].arguments[0].owner, second.id);
   click({ menuItemId: shareId }, tab);
   assert.equal(received.mock.calls[3].arguments[0].owner, undefined);
+  click({ menuItemId: `ainsep-send-page-picture:${second.id}`, selectionText: 'ignore this' }, tab);
+  assert.deepEqual(received.mock.calls[4].arguments[0], { owner: second.id, tab, mode: 'picture' });
   const [languageChanged] = watch.mock.calls[0].arguments;
   languageChanged({ ainsepLanguage: { newValue: 'en' } });
   await menu.update([first, second]);

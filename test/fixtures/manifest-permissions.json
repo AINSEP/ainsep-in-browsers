@@ -1,6 +1,7 @@
 {
   "chrome": {
     "permissions": [
+      "activeTab",
       "alarms",
       "bookmarks",
       "clipboardRead",
@@ -30,6 +31,7 @@
   },
   "firefox": {
     "permissions": [
+      "activeTab",
       "alarms",
       "bookmarks",
       "clipboardRead",

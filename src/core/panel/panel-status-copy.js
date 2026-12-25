@@ -32,6 +32,8 @@ const errorKeys = [
   'pageSendUnavailable',
   'pageSendComplete',
   'pageSendTooLarge',
+  'pagePictureUnavailable',
+  'pagePictureUseMenu',
   'reinstallCompanion',
   'activeTabChanged',
   'noPendingHandoff',

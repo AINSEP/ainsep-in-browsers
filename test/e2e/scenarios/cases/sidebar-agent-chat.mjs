@@ -162,3 +162,64 @@ export const clickNavigation = {
   dpr: [1],
   run: delayedClick,
 };
+
+async function readPagePicture({ mcp }, { fileId, mimeType }) {
+  await assertOutcome(mcp, { name: 'browser_artifact', args: { action: 'read', fileId }, raw: true }, ({ content }) => {
+    const image = content.find(({ type }) => type === 'image');
+    assert.equal(image?.mimeType, mimeType);
+    assert.ok(image.data.length > 0);
+  });
+}
+
+async function checkProtectedPicture({ browser, panel, note, mcp, waitFor }, { owner }) {
+  const url = browser === 'chrome' ? 'chrome://settings/' : 'about:addons';
+  const api = '(globalThis.browser ?? globalThis.chrome)';
+  const protectedTab = await panel.evaluate(`${api}.tabs.create({ active: true, url: ${JSON.stringify(url)} }).then(
+    ({ id }) => ({ id }), (error) => ({ error: error.message }))`);
+  if (!protectedTab.id) {
+    assert.equal(browser, 'firefox');
+    note(`Firefox refused opening the protected capture fixture: ${protectedTab.error}`);
+    return;
+  }
+  await waitFor(
+    () =>
+      panel.evaluate(
+        `${api}.tabs.get(${protectedTab.id}).then(({ active, status }) => active && status === 'complete')`,
+      ),
+    'the protected tab to load',
+  );
+  // The headless sidebar fixture opens as an extension page and has no browser-toolbar user gesture.
+  await assert.rejects(panelRequest(panel.evaluate, 'send-page-picture', { owner }), /pagePictureUseMenu/);
+  assert.deepEqual(await mcp.call('browser_chat_inbox', { waitMs: 0 }), { messages: [] });
+  note(`${browser} refused the protected picture from the sidebar without a browser grant.`);
+}
+
+export const sidebarPagePicture = {
+  id: 'sidebar-page-picture',
+  title: 'Send a masked page picture as a readable file and fail closed without protected-page access',
+  browsers: ['chrome', 'firefox'],
+  dpr: [1],
+  async run(context) {
+    const { mcp, panel, openFixture, note } = context;
+    const { tabId } = await openFixture('/next');
+    await mcp.call('browser_tab', { action: 'focus', tabId });
+    await sendFromCard(context, { tabId, mode: 'send-page-picture' });
+    const receipt = await assertOutcome(
+      mcp,
+      { name: 'browser_chat_inbox', args: { waitMs: 10_000 } },
+      ({ messages }) => {
+        assert.equal(messages.length, 1);
+        const [message] = messages;
+        assert.equal(message.kind, 'picture');
+        assert.equal(message.tabId, tabId);
+        assert.equal(message.masked, true);
+        assert.equal(message.untrustedPageContent, true);
+        assert.ok(message.file.fileId);
+      },
+    );
+    await readPagePicture(context, receipt.messages[0].file);
+    note('The sidebar sent a masked picture. The chosen agent read the image through its artifact receipt.');
+    const { agents } = await panelRequest(panel.evaluate, 'state');
+    await checkProtectedPicture(context, { owner: agents[0].id });
+  },
+};

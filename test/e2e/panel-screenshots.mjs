@@ -266,10 +266,11 @@ function renderDemo({ $, modules, name, state, sample }) {
   });
   render.renderStatus(state, { $, document, elements });
   $('task-prompts').hidden = [$('share-request'), $('reviews'), $('handoffs')].every((section) => section.hidden);
-  if (['agents-active', 'agents-expanded', 'agents-picking', 'handoff'].includes(name))
+  if (['agents-active', 'agents-expanded', 'agents-picking', 'agents-picture-refused', 'handoff'].includes(name))
     addAgents($, agents, { name, stopLabel: sample.stop });
-  if (name === 'agents-picking') {
-    $('notice-message').textContent = modules.copy.t('pagePickInstruction');
+  const noticeKeys = { 'agents-picking': 'pagePickInstruction', 'agents-picture-refused': 'pagePictureUseMenu' };
+  if (noticeKeys[name]) {
+    $('notice-message').textContent = modules.copy.t(noticeKeys[name]);
     $('notice').hidden = false;
   }
   if (name.startsWith('workflow')) addWorkflows({ $, modules, state, name, button });
@@ -296,7 +297,7 @@ function addAgents($, agents, { name, stopLabel }) {
   update(name === 'handoff' ? [cinema] : [cinema, notes], name === 'handoff' ? [{ tabId: 7 }] : []);
   agents.renderStopButton($('stop'), { agents: true });
   if (name === 'agents-expanded') {
-    for (const caption of document.querySelectorAll('.agent-card button [data-copy-part]')) {
+    for (const caption of document.querySelectorAll('.agent-card .stop [data-copy-part]')) {
       caption.textContent = stopLabel;
     }
   }
@@ -480,6 +481,7 @@ const scenes = [
   'agents-active',
   'agents-expanded',
   'agents-picking',
+  'agents-picture-refused',
   'chat-disabled',
   'header-tooltip',
   'tab-tooltip',
