@@ -75,3 +75,18 @@ test('evaluation keeps undefined distinct from null and automatically retains la
   await call('browser_snapshot');
   await assert.rejects(run({ ref }), /cannot evaluate scripts on a referenced element/u);
 });
+
+test('evaluations retain typed descriptions alongside any available JSON value', async (t) => {
+  const evaluate = async () => ({ type: 'object', subtype: 'map', description: 'Map(1)', value: '[["key","value"]]' });
+  const { call, controller } = await controllerFixture(t, { devtools: { evaluate } }, { reviewActions: false });
+  const receipt = await call('browser_evaluate', { expression: 'new Map()', output: 'artifact' });
+  const file = await controller.call(owner, 'browser_artifact', {
+    args: { action: 'read', fileId: receipt.file.fileId },
+  });
+  assert.deepEqual(JSON.parse(file.text), {
+    type: 'object',
+    subtype: 'map',
+    description: 'Map(1)',
+    value: [['key', 'value']],
+  });
+});

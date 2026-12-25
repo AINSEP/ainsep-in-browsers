@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { evaluateElement } from '../../../src/webext/evaluate-element.js';
+import { mainWorldOperation } from '../../../src/webext/page-operation.js';
 import { globals } from '../../fixtures/panel-dom.mjs';
 
 const eventName = 'fixture-exact-element';
@@ -84,4 +85,28 @@ test('failure or cancellation cleans the temporary listener without retrying a s
   await assert.rejects(run(expression, { deliver: delivery, signal: abort.signal }), /Cancelled before execution/u);
   assert.equal(executeScript.mock.calls.at(-1).arguments[0].args[1].phase, 'clear');
   assert.equal(globalThis[Symbol.for(eventName)], undefined);
+});
+
+test('exact-document scripts distinguish execution refusal, missing replies and CSP blocks', async () => {
+  const scope = {
+    tabId: 7,
+    documentId: 'frame',
+    eventName,
+    expression: 'element => element.id',
+    check: async () => {},
+    deliver: async () => {},
+  };
+  const executeScript = test.mock.fn(async () => []);
+  const api = { scripting: { executeScript } };
+  await assert.rejects(mainWorldOperation(api, scope, { func: () => {}, args: [] }), /did not answer/u);
+  executeScript.mock.mockImplementationOnce(async () => [{ error: new Error('Failed in renderer') }]);
+  await assert.rejects(mainWorldOperation(api, scope, { func: () => {}, args: [] }), /renderer/u);
+  const phases = [];
+  executeScript.mock.mockImplementation(async ({ args }) => {
+    const [{ phase }] = args.slice(1);
+    phases.push(phase);
+    return [{ result: phase === 'run' ? { blocked: true } : {} }];
+  });
+  await assert.rejects(evaluateElement(api, scope), /content security policy/u);
+  assert.deepEqual(phases, ['arm', 'run', 'clear']);
 });

@@ -89,3 +89,26 @@ test('a complete computed declaration is saved with its CSS property names intac
   assert.ok(reply.nextOffset > 0);
   assert.match(reply.text, /--fixture-theme/u);
 });
+
+test('an active highlight can be hidden and removed even when its original document rejects cleanup', async (t) => {
+  const { browser, call } = await controllerFixture(t, {}, { reviewActions: false });
+  const original = browser.runInPage;
+  const clear = t.mock.fn(async () => {});
+  browser.runInPage = async (id, documentId, operation) => {
+    if (operation.kind === 'read-ref') return { role: 'button' };
+    if (operation.kind === 'highlight-show') {
+      if (operation.color) throw new Error('Cannot mount');
+      return { highlighted: true };
+    }
+    if (operation.kind === 'highlight-clear') return clear();
+    return original(id, documentId, operation);
+  };
+  await call('browser_snapshot');
+  await call('browser_element', { ref, highlight: 'show' });
+  assert.equal((await call('browser_element', { ref, highlight: 'hide' })).highlighted, false);
+  clear.mock.mockImplementationOnce(async () => {
+    throw new Error('Old document gone');
+  });
+  await assert.rejects(call('browser_element', { ref, highlight: 'show', color: 'pink' }), /Cannot mount/u);
+  assert.equal(clear.mock.callCount(), 2);
+});

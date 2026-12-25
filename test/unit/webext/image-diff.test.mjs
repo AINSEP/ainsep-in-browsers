@@ -80,3 +80,13 @@ test('view comparison draws an outline on a copy and maps its bounds to viewport
     changes: { compared: true, changed: false, regions: [], coordinateSpace: 'document-css' },
   });
 });
+
+test('a substituted difference encoder is rejected before returning a PNG receipt', async (t) => {
+  const { Canvas } = graphics(t);
+  Canvas.prototype.convertToBlob = async () => new Blob(['substitute'], { type: 'image/jpeg' });
+  const file = { bytes: new Uint8Array(4), mimeType: 'image/png', masks: [] };
+  await assert.rejects(
+    compareScreenshotFiles({ baseline: file, actual: file, ignore: [], diffImage: true }),
+    /did not encode the PNG/u,
+  );
+});

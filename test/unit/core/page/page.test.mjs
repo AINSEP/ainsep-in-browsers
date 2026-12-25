@@ -28,9 +28,17 @@ function domPage(t, markup) {
     visualViewport: { width: 100, height: 100, scale: 1, offsetLeft: 0, offsetTop: 0 },
     getComputedStyle(element) {
       // jsdom can leave computed visibility empty, so supply the browser's default for visibility checks.
-      const { visibility, opacity, display, contentVisibility, paddingLeft, paddingTop } =
+      const { visibility, opacity, display, contentVisibility, paddingLeft, paddingTop, position } =
         window.getComputedStyle(element);
-      return { visibility: visibility || 'visible', opacity, display, contentVisibility, paddingLeft, paddingTop };
+      return {
+        visibility: visibility || 'visible',
+        opacity,
+        display,
+        contentVisibility,
+        paddingLeft,
+        paddingTop,
+        position,
+      };
     },
     // jsdom has no extension API, so expose fixture closed roots through the Chrome API shape.
     chrome: { dom: { openOrClosedShadowRoot: (element) => closedRoots.get(element) } },
@@ -1481,6 +1489,13 @@ test('computed styles and highlights use the checked element and remove their do
     cancelAnimationFrame: (callback) => frames.delete(callback),
     __ainsepHighlight: undefined,
   });
+  assert.match(run('highlight-show', { ref: 'missing' }).error, /no longer visible/u);
+  const password = document.createElement('input');
+  password.type = 'password';
+  document.body.append(password);
+  const passwordRef = snapshot().elements.find(({ manual }) => manual).ref;
+  assert.deepEqual(run('highlight-show', { ref: passwordRef }), { highlighted: false });
+  assert.equal(run('read-ref', { ref: passwordRef, styles: true }).element.manual, true);
   const selected = run('read-ref', { ref, styles: ['--theme', 'color'], pseudo: '::before' });
   assert.deepEqual(selected.styles, { '--theme': 'purple', color: 'red' });
   assert.deepEqual(run('read-ref', { ref, styles: true }).styles, { ...values, content: '[masked]' });
@@ -1488,6 +1503,7 @@ test('computed styles and highlights use the checked element and remove their do
   assert.match(run('highlight-show', { ref, highlightId, color: 'invalid' }).error, /valid CSS color/);
   assert.deepEqual(run('highlight-show', { ref, highlightId, color: 'magenta' }), { highlighted: true });
   const overlay = globalThis.__ainsepHighlight;
+  assert.deepEqual(run('highlight-clear', { highlightId: 'unrelated' }), { highlighted: true });
   assert.equal(overlay.host.isConnected, true);
   assert.equal(overlay.host.shadowRoot, null);
   assert.equal(overlay.box.style.borderColor, 'magenta');
@@ -1501,6 +1517,14 @@ test('computed styles and highlights use the checked element and remove their do
   assert.deepEqual(run('highlight-clear', { highlightId }), { highlighted: false });
   assert.equal(document.documentElement.contains(overlay.host), false);
   assert.equal(frames.size, 0);
+  assert.deepEqual(run('highlight-show', { ref, highlightId }), { highlighted: true });
+  const next = globalThis.__ainsepHighlight;
+  next.host.remove();
+  frames.values().next().value();
+  assert.equal(globalThis.__ainsepHighlight, undefined);
+  run('highlight-show', { ref, highlightId });
+  run('snapshot', { snapshotId: 'replacement', maxElements: 10 });
+  assert.equal(globalThis.__ainsepHighlight, undefined);
 });
 
 test('dismissal ranks localized declines first and requires an explicit preference or close control', (t) => {
@@ -1537,4 +1561,164 @@ test('dismissal ranks localized declines first and requires an explicit preferen
   assert.equal(scan().control.label, 'Close');
   get('newsletter').remove();
   assert.deepEqual(scan(), { found: false });
+});
+
+test('element handoff delivers the exact open-root node and guards stale, private and closed-root refs', (t) => {
+  const { run, get, snapshot, closedRoots } = domPage(
+    t,
+    '<div id="open"></div><div id="closed"></div><input type="password" id="secret">',
+  );
+  const open = get('open').attachShadow({ mode: 'open' });
+  const closed = get('closed').attachShadow({ mode: 'closed' });
+  closedRoots.set(get('closed'), closed);
+  open.innerHTML = '<button>Open target</button>';
+  closed.innerHTML = '<button>Closed target</button>';
+  const { elements } = snapshot();
+  const find = (label) => elements.find((item) => item.label === label).ref;
+  const deliver = (ref) => run('deliver-ref', { ref, eventName: 'exact-target' });
+  const seen = [];
+  get('open').addEventListener('exact-target', (event) => seen.push(event.composedPath()[0]));
+  assert.deepEqual(deliver(find('Open target')), { delivered: true });
+  assert.deepEqual(seen, [open.querySelector('button')]);
+  assert.match(deliver(find('Closed target')).error, /closed shadow root/u);
+  assert.match(deliver(find('Sensitive field')).error, /manual inspection/u);
+  open.replaceChildren();
+  assert.match(deliver(find('Open target')).error, /no longer visible/u);
+  assert.equal(seen.length, 1);
+});
+
+test('fetched HTML strips private and inert content while preserving headings and safe links', (t) => {
+  const { run } = domPage(t, '<main>Present document</main>');
+  globals(t, { DOMParser: window.DOMParser });
+  const { tokens } = run('fetched-html', {
+    base: origin + '/folder/report',
+    markup: `<!doctype html><title>Ignore title</title><main><!-- ignore comment -->
+      <h2>Report</h2><p>New line<br><a href="../public?q=private#hidden">Public link</a></p>
+      <p><a>Missing target</a> <a href="http://%">Invalid URL</a>
+      <a href="https://user:secret@example.test/private">Without credentials</a>
+      <a href="https://user:@example.test/private">Without username</a>
+      <a href="https://:pass@example.test/private">Without password</a>
+      <a href="ftp://example.test/file">Without scheme</a></p>
+      <p aria-hidden="true">Hidden content</p><input value="private value"><script>Private script</script></main>`,
+  });
+  assert.ok(tokens.some(({ tag, level }) => tag === 'heading' && level === 2));
+  assert.ok(tokens.some(({ tag }) => tag === 'br'));
+  assert.deepEqual(
+    tokens.filter(({ href }) => href),
+    [{ tag: 'a', href: origin + '/public' }],
+  );
+  const publicText = tokens.filter((token) => typeof token === 'string').join('');
+  assert.match(publicText, /Missing target/u);
+  assert.match(publicText, /Without credentials/u);
+  assert.doesNotMatch(
+    publicText,
+    /Hidden content|private value|Private script|Present document|Ignore title|ignore comment/u,
+  );
+  const standalone = run('fetched-html', { base: origin, markup: '<aside>Without a landmark</aside>' });
+  assert.deepEqual(standalone.tokens, ['Without a landmark']);
+});
+
+test('dismissal uses fixed overlay geometry, verifies refs, and keeps unresolved preferences open', (t) => {
+  const { run, get, snapshot } = domPage(
+    t,
+    `
+    <div style="position:fixed" id="tiny">Small fixed control</div>
+    <div style="position:fixed" id="bar">Thin fixed bar</div>
+    <div style="position:fixed" id="cookie"><p>Cookie choices</p>
+      <button id="reject">Reject all</button></div>
+    <section role="dialog" id="focus"><p>News</p><button id="elsewhere">Subscribe</button></section>
+    <section role="dialog"><button>Keep reading</button></section>`,
+  );
+  get('tiny').getBoundingClientRect = () => ({ width: 2, height: 80 });
+  get('bar').getBoundingClientRect = () => ({ width: 80, height: 2 });
+  get('cookie').getBoundingClientRect = () => ({ width: 80, height: 80 });
+  const refs = Object.fromEntries(snapshot().elements.map(({ label, ref }) => [label, ref]));
+  const scan = (options = {}) =>
+    run('dismiss-scan', {
+      dismissKind: 'auto',
+      phrases: dismissPhrases,
+      matchRef: 'candidate:1',
+      overlayRef: 'overlay:1',
+      ...options,
+    });
+  assert.equal(scan({ ref: refs['Reject all'] }).control.label, 'Reject all');
+  assert.equal(scan({ dismissKind: 'overlay' }).control, undefined);
+  get('elsewhere').focus();
+  assert.equal(scan({ dismissKind: 'overlay' }).control.type, 'escape');
+  assert.equal(scan({ ref: refs.Subscribe, choice: 'accept' }).control, undefined);
+  get('reject').remove();
+  assert.match(scan({ ref: refs['Reject all'] }).error, /no longer on the page/u);
+  get('cookie').innerHTML = '<button>Save preferences</button>';
+  // The text still identifies the panel even with no choice that disables optional categories.
+  get('cookie').append('Cookies');
+  assert.equal(scan({ dismissKind: 'cookies', preferences: true }).control, undefined);
+});
+
+test('dismissal can use its checked action path inside an accessible closed root', (t) => {
+  const { get, run, document, closedRoots } = domPage(t, '<div id="host"></div>');
+  const host = get('host');
+  const root = host.attachShadow({ mode: 'closed' });
+  root.innerHTML = '<section data-consent role="dialog"><button>Reject all</button></section>';
+  closedRoots.set(host, root);
+  const button = root.querySelector('button');
+  document.elementFromPoint = () => host;
+  root.elementFromPoint = () => button;
+  const { control } = run('dismiss-scan', {
+    dismissKind: 'auto',
+    phrases: dismissPhrases,
+    matchRef: 'closed:1',
+    overlayRef: 'closed:2',
+  });
+  const close = actionsFor(run, control.ref);
+  button.onclick = () => {
+    root.replaceChildren();
+  };
+  assert.equal(close('click', { dismissal: true }).dispatched, true);
+  assert.equal(root.querySelector('button'), null);
+});
+
+test('checked Enter uses edit actions for textareas and rich text and stops on focus loss or a sensitive form', (t) => {
+  const { run, get, document, snapshot } = domPage(
+    t,
+    '<textarea aria-label="Notes" id="notes"></textarea><div contenteditable="true" tabindex="0" role="textbox" aria-label="Editor" id="editor"></div><input id="standalone" aria-label="Standalone"><form><input aria-label="Account" id="ordinary"><input type="password"></form>',
+  );
+  const editor = get('editor');
+  Object.defineProperty(editor, 'isContentEditable', { value: true });
+  const refs = Object.fromEntries(snapshot().elements.map(({ label, ref }) => [label, ref]));
+  const commands = [];
+  document.execCommand = (...args) => commands.push(args);
+  get('notes').focus();
+  assert.equal(run('typed-enter-page', { ref: refs.Notes }).dispatched, true);
+  editor.focus();
+  assert.equal(run('typed-enter-page', { ref: refs.Editor }).canceled, false);
+  assert.deepEqual(commands, [['insertText', false, '\n'], ['insertParagraph']]);
+  get('standalone').focus();
+  assert.equal(run('typed-enter-page', { ref: refs.Standalone }).dispatched, true);
+  get('standalone').addEventListener('keypress', () => editor.focus(), { once: true });
+  assert.equal(run('typed-enter-page', { ref: refs.Standalone }).dispatched, true);
+  get('ordinary').focus();
+  assert.match(run('typed-enter-check', { ref: refs.Account }).error, /manually/u);
+});
+
+test('page reads omit sensitive descendants from control labels and keep eligible rich text', (t) => {
+  const { run, get, snapshot } = domPage(
+    t,
+    '<main><button id="button">Details <span id="api-key">private label</span></button><div id="editor" contenteditable="true">Public draft</div><textarea>Omit textarea body</textarea><button aria-labelledby="absent" aria-label="Fallback" id="fallback"></button></main>',
+  );
+  Object.defineProperty(get('editor'), 'isContentEditable', { value: true });
+  get('fallback').getRootNode = () => get('fallback');
+  const { elements } = snapshot();
+  const ref = elements.find(({ label }) => label.startsWith('Details')).ref;
+  assert.equal(run('read-ref', { ref }).label, 'Details');
+  assert.ok(elements.some(({ label }) => label === 'Fallback'));
+  assert.match(run('read-text').text, /Public draft/u);
+  assert.doesNotMatch(run('read-text').text, /private label|Omit textarea body/u);
+});
+
+test('text extraction stops scanning when its field has filled', (t) => {
+  const paragraphs = Array.from({ length: 16 }, (_, number) => `<p>Report ${number} ${'words '.repeat(50)}</p>`);
+  const { run } = domPage(t, `<article>${paragraphs.join('')}</article>`);
+  const result = run('extract', { fields: [{ name: 'report', kind: 'text' }] });
+  assert.ok(result.omitted.includes('report'), JSON.stringify(result));
+  assert.doesNotMatch(result.fields.report, /Report 15/u);
 });

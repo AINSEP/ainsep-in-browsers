@@ -59,3 +59,9 @@ test('adjacent changed tiles group while diagonally separated tiles stay distinc
     { x: 48, y: 32, width: 13, height: 5 },
   ]);
 });
+
+test('an ignored rectangle wholly outside the image excludes no pixels', () => {
+  const rgba = new Uint8Array(4);
+  const compared = comparePixels(rgba, rgba, { width: 1, height: 1, ignore: [{ x: 5, y: 0, width: 1, height: 1 }] });
+  assert.equal(compared.comparedPixels, 1);
+});

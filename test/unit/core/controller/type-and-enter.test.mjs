@@ -24,7 +24,10 @@ async function typing(t, options = {}) {
       if (error) throw error;
       return { native: canUseNative, role: 'textbox' };
     }
-    if (operation.kind === 'typed-enter-page') return { dispatched: true, trusted: false, canceled: true };
+    if (operation.kind === 'typed-enter-page') {
+      if (options.pageEnter) return options.pageEnter();
+      return { dispatched: true, trusted: false, canceled: true };
+    }
     assert.fail(`Unexpected page operation ${kind(operation)}.`);
   };
   const keyboard = t.mock.fn(async ({ key, verify }) => {
@@ -35,12 +38,13 @@ async function typing(t, options = {}) {
   const enterTarget = t.mock.fn(async (target) => {
     assert.equal(target.documentId, 'root');
     assert.equal(target.ref, ref);
-    return { dispatched: 'unknown', trusted: false };
+    return options.enterResult ?? { dispatched: 'unknown', trusted: false };
   });
   const fixture = await controllerFixture(
     t,
     {
       browser: { runInPage },
+      dialogs: options.dialogs,
       nativeInput: { keyboard, ...(options.synthetic && { enterTarget }) },
     },
     { reviewActions: false },
@@ -110,4 +114,48 @@ test('Firefox selects its exact-document synthetic key adapter even when native 
   assert.equal(result.typed, true);
   assert.equal(keyboard.mock.callCount(), 0);
   assert.equal(enterTarget.mock.callCount(), 1);
+});
+
+test('Enter retains activation results separately from the successful type', async (t) => {
+  const result = {
+    dispatched: true,
+    navigated: true,
+    url: 'https://fixture.test/next',
+    childTabId: 8,
+    download: { downloadId: 5 },
+  };
+  const { call, finishReceipt } = await typing(t, { synthetic: true, enterResult: result });
+  const pending = call('browser_type', { ref, text: 'typed once', enter: true });
+  await finishReceipt();
+  const reply = await pending;
+  assert.deepEqual(reply.enter, { dispatched: true });
+  assert.deepEqual([reply.navigated, reply.url, reply.childTabId, reply.download.downloadId], [true, result.url, 8, 5]);
+});
+
+test('fallback Enter distinguishes transport loss, checked refusal and a dialog', async (t) => {
+  for (const [name, expected] of [
+    ['PageOperationError', false],
+    ['Error', 'unknown'],
+  ]) {
+    const failure = new Error('The document did not answer.');
+    failure.name = name;
+    const fixture = await typing(t, {
+      canUseNative: false,
+      pageEnter: () => {
+        throw failure;
+      },
+    });
+    const pending = fixture.call('browser_type', { ref, text: 'one', enter: true });
+    await fixture.finishReceipt();
+    const result = await pending;
+    assert.equal(result.typed, true);
+    assert.equal(result.enter.dispatched, expected);
+  }
+  const close = t.mock.fn();
+  const dialogs = { observed: () => undefined, opening: () => ({ result: Promise.resolve({}), close }) };
+  const { call } = await typing(t, { canUseNative: false, dialogs, pageEnter: () => new Promise(() => {}) });
+  const result = await call('browser_type', { ref, text: 'one', enter: true });
+  assert.equal(result.enter.requiresDialog, true);
+  assert.equal(result.enter.dispatched, 'queued');
+  assert.equal(close.mock.callCount(), 2);
 });

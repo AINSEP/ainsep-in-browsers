@@ -245,7 +245,7 @@ export function operateOnDocument(operation) {
       || el.getAttribute('aria-label')
       || names(el.labels ?? [], false)
       || fallbackLabel(el)
-      || labelContent(el, false, read)
+      || labelContent(el, read)
       || el.getAttribute('name') || role(el), limit);
   }
 
@@ -253,8 +253,8 @@ export function operateOnDocument(operation) {
     return el.getAttribute('alt') || el.getAttribute('title') || el.getAttribute('placeholder');
   }
 
-  function labelContent(el, allowHidden = false, read = false) {
-    return (el.isContentEditable || el instanceof HTMLSelectElement ? '' : labelDetails(el, { read, allowHidden }).text)
+  function labelContent(el, read) {
+    return (el.isContentEditable || el instanceof HTMLSelectElement ? '' : labelDetails(el, { read }).text)
       || (el instanceof HTMLInputElement && ['submit', 'button', 'reset'].includes(el.type) ? el.value : '');
   }
 
@@ -2523,7 +2523,7 @@ export function operateOnDocument(operation) {
     };
   }
 
-  function readableLevel(el, allowEditor = false) {
+  function readableLevel(el, allowEditor) {
     const { opacity, display } = getComputedStyle(el);
     if (opacity === '0' || display === 'none') return false;
     const excluded = el.matches(privateText) && !(allowEditor && el.isContentEditable);

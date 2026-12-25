@@ -412,3 +412,39 @@ test('a grant holds the press past the call and inherits the final mouse positio
   assert.equal(close.mock.callCount(), 1);
   await assert.rejects(call(name, { action: 'release' }), /No mouse button is held/);
 });
+
+test('mouse hold reports uncertain press delivery and can be detached by the native driver', async (t) => {
+  const close = t.mock.fn();
+  const beginPointer = t.mock.fn(async ({ check, onDispatch, onClose }) => {
+    await check();
+    onDispatch();
+    return { receipt: { dispatched: true }, close, onClose };
+  });
+  const pointer = t.mock.fn(async ({ start, modifiers }) => {
+    await start();
+    assert.deepEqual(modifiers, ['ctrl']);
+    return { dispatched: true };
+  });
+  const { call } = await controllerFixture(t, { nativeInput: { beginPointer, pointer } }, { reviewActions: false });
+  const name = 'browser_mouse';
+  await call(name, { action: 'move', point, modifiers: ['ctrl'] });
+  assert.equal(pointer.mock.callCount(), 1);
+  await call(name, { action: 'press', point });
+  beginPointer.mock.calls[0].arguments[0].onClose();
+  await assert.rejects(call(name, { action: 'release' }), /No mouse button/u);
+  assert.equal(close.mock.callCount(), 1);
+  const failure = new Error('Press delivery disappeared');
+  beginPointer.mock.mockImplementationOnce(async () => {
+    throw failure;
+  });
+  await assert.rejects(call(name, { action: 'press', point }), failure);
+  beginPointer.mock.mockImplementationOnce(async ({ onDispatch }) => {
+    onDispatch();
+    throw failure;
+  });
+  const receipt = await call(name, { action: 'press', point });
+  assert.equal(receipt.dispatched, 'unknown');
+  assert.equal(receipt.held, false);
+  const unsupported = await controllerFixture(t, { nativeInput: { pointer } });
+  await assert.rejects(unsupported.call(name, { action: 'press', point }), /Separate mouse events/u);
+});

@@ -582,3 +582,58 @@ test('a Firefox press tries one release after racing close calls or a refused st
     ['doc-0', 'release'],
   ]);
 });
+
+test('Firefox Enter checks and uses the selected document, preserving a refusal or uncertain delivery', async () => {
+  const signal = new AbortController().signal;
+  const ref = 'fixture:1';
+  let verified = 0;
+  const request = {
+    tabId,
+    documentId: 'doc-7',
+    ref,
+    signal,
+    verify: async () => {
+      verified++;
+    },
+  };
+  const ready = fixture([{}]);
+  const success = await ready.input.enterTarget(request);
+  assert.equal(verified, 1);
+  assert.equal(success.dispatched, true);
+  assert.equal(ready.calls[0].target.documentIds[0], 'doc-7');
+  assert.equal(ready.calls[0].operation.ref, ref);
+  assert.equal(ready.calls[0].operation.presses[0].key, 'Enter');
+  const refused = fixture([{ error: 'Ref was replaced.' }]);
+  await assert.rejects(refused.input.enterTarget(request), { name: 'PageOperationError' });
+  const disappeared = fixture([
+    () => {
+      throw new Error('Document left after key dispatch.');
+    },
+  ]);
+  const uncertain = await disappeared.input.enterTarget(request);
+  assert.deepEqual(uncertain, { dispatched: 'unknown', trusted: false, error: 'Document left after key dispatch.' });
+  const cancel = new AbortController();
+  const interrupted = fixture([
+    () => {
+      cancel.abort(new Error('Cancelled during entry'));
+      return new Promise(() => {});
+    },
+  ]);
+  assert.equal((await interrupted.input.enterTarget({ ...request, signal: cancel.signal })).dispatched, 'unknown');
+});
+
+test('Firefox forwards coordinate modifiers and does not release a press that failed before delivery', async () => {
+  const { input, calls } = fixture();
+  await input.pointer({ tabId, check, start: point(10, 20), gesture: 'middle', modifiers: ['alt'] });
+  assert.deepEqual(calls[0].operation.modifiers, ['alt']);
+  const lifetime = new AbortController().signal;
+  let checks = 0;
+  const checkPress = async () => {
+    if (++checks === 2) throw new Error('Point changed before dispatch.');
+  };
+  await assert.rejects(
+    input.beginPointer({ tabId, point: { x: 10, y: 20 }, lifetime, check: checkPress }),
+    /before dispatch/u,
+  );
+  assert.equal(calls.length, 1);
+});

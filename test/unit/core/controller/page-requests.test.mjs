@@ -113,3 +113,29 @@ test('WebMCP registers opaque IDs to the listed document and returns masked invo
     /WebMCP discovery/u,
   );
 });
+
+test('plain page fetch continuation retains complete text and absent WebMCP ports report unavailable', async (t) => {
+  const text = 'Visible report '.repeat(150);
+  const pageOperation = async () => ({ format: 'text', text, contentType: 'text/plain', status: 200, ok: true });
+  const { call, controller } = await controllerFixture(t, { browser: { pageOperation } });
+  const pending = await call('browser_fetch', { url: '/report', maxChars: 1000 });
+  assert.equal(pending.file.mimeType, 'text/plain');
+  assert.equal((await readFile(controller, pending.file.fileId)).text, text);
+  await assert.rejects(call('browser_webmcp', { action: 'list' }), /unavailable/u);
+});
+
+test('main-document WebMCP calls default to empty arguments and expose only masked text', async (t) => {
+  const siteTools = t.mock.fn(async (scope, operation) => {
+    assert.equal(scope.documentId, 'root');
+    if (operation.phase) return {};
+    if (operation.action === 'list') {
+      assert.equal(operation.offset, 0);
+      return { available: true, tools: [{ toolId: operation.ids[0], name: 'plain', description: '' }] };
+    }
+    assert.deepEqual(operation.args, {});
+    return { name: 'plain', completed: true, resultJson: 'Card 4242 4242 4242 4242' };
+  });
+  const { call } = await controllerFixture(t, { devtools: { siteTools } });
+  const { tools } = await call('browser_webmcp', { action: 'list' });
+  assert.equal((await call('browser_webmcp', { action: 'call', toolId: tools[0].toolId })).result, 'Card [masked]');
+});
