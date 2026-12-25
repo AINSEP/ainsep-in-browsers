@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createTabActions } from '../../../src/webext/tabs.js';
 
-function fixture({ withStorage = true, withSession = withStorage, onUpdated } = {}) {
+function fixture({ withStorage = true, withSession = withStorage } = {}) {
   const calls = [];
   const groups = new Map();
   const tabs = new Map();
@@ -22,7 +22,6 @@ function fixture({ withStorage = true, withSession = withStorage, onUpdated } = 
     tabs: {
       async create(args) { calls.push(['createTab', args]); return { id: 7 }; },
       async update(tabId, change) { calls.push(['updateTab', tabId, change]); return { id: tabId, windowId: state.windowId }; },
-      ...(onUpdated && { onUpdated: { addListener: onUpdated } }),
       async get(id) { return tabs.get(id); },
       async query(query) {
         state.onTabQuery?.(query);
@@ -382,18 +381,14 @@ test('after a restart, the user’s own group with the same title and color is l
 });
 
 test('records follow a member’s navigation and never keep a private address', async () => {
-  const listeners = [];
-  const { actions, add, records } = fixture({ onUpdated: (listener) => listeners.push(listener) });
+  const { actions, add, records } = fixture();
   const tab = add(1, 0);
   const hidden = add(2, 0, { windowId: 3, incognito: true });
   await actions.groupTab(tab, 'one');
   await actions.groupTab(hidden, 'two');
   tab.url = 'https://fixture.test/next';
-  listeners[0](99, { url: tab.url });
-  listeners[0](tab.id, {});
-  listeners[0](tab.id, { url: tab.url });
-  // A queued no-op returns only after the save ahead of it.
-  await actions.ungroupTab(99);
+  await actions.followTabAddress(99);
+  await actions.followTabAddress(tab.id);
   assert.deepEqual(records().map(({ urls }) => urls), [['https://fixture.test/next'], [null]]);
 });
 

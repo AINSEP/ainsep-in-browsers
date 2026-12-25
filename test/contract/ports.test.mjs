@@ -34,6 +34,7 @@ const required = {
     'tabIcon',
     'closeTab',
     'clearOrphanedTabGroups',
+    'followTabAddress',
     'injectContextPointers',
     'groupTab',
     'renameAgentGroups',

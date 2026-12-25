@@ -29,7 +29,7 @@ function bindWorkflowEvents(events, { workflows, controller, tasks }) {
   events.onRecordedStep(workflows.receive);
 }
 
-function bindTabEvents(events, { controller, notify, visual, devtools, performance, pageSharing }) {
+function bindTabEvents(events, { controller, browser, notify, visual, devtools, performance, pageSharing }) {
   events.onTabRemoved((id) => {
     pageSharing.cancelTab(id);
     controller.tabClosed(id);
@@ -41,6 +41,7 @@ function bindTabEvents(events, { controller, notify, visual, devtools, performan
   events.onPopupOpened(controller.popupOpened);
   events.onTabUpdated((id, changes) => {
     controller.tabChanged(id, changes);
+    if (changes.url) void browser.followTabAddress(id);
     if (changes.url || changes.title || changes.status || changes.favIconUrl !== undefined) notify();
   });
   events.onTabActivated((event) => {

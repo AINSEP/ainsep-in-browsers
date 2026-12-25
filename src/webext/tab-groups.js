@@ -13,12 +13,6 @@ export function createAgentGroups(api) {
     session: api.storage?.session,
   };
   let pending = Promise.resolve();
-  // A restart sweep knows member tabs only by address, so records follow each navigation.
-  api.tabs?.onUpdated?.addListener((id, change) => {
-    if (change.url && [...context.groups.values()].some(({ members }) => members.has(id))) {
-      enqueue(() => saveLiveRecords(context));
-    }
-  });
   // Older Firefox builds do not support the full set of tab group operations.
   const supported = () => api.tabs.group && api.tabs.ungroup && api.tabGroups?.get && api.tabGroups?.update;
 
@@ -33,6 +27,11 @@ export function createAgentGroups(api) {
   return {
     clearOrphanedTabGroups: () => enqueue(() => clearOrphans(context), undefined),
     groupTab: (tab, owner, title = 'AINSEP') => enqueue(() => show(context, tab, { owner, title }), false),
+    // A restart sweep knows member tabs only by address, so records follow each navigation.
+    followTabAddress: (id) => {
+      const member = [...context.groups.values()].some(({ members }) => members.has(id));
+      return member ? enqueue(() => saveLiveRecords(context)) : Promise.resolve();
+    },
     ungroupTab: (id) => enqueue(() => hide(context, id), undefined),
     renameAgentGroups: (owner, title) =>
       enqueue(() => renameGroups(context, { owner, title }), {
