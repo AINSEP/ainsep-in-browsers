@@ -246,7 +246,7 @@ export const pageTools = {
   browser_network: {
     name: 'browser_network',
     description:
-      'List recorded requests, look up one request by ID, or export a redacted HAR 1.2 file. Tracking starts on the first call. List detail includes available headers and structured bodies across origins. urlPattern matches a literal part of the displayed URL. Install tab-scoped rules to block requests, fulfill them with a fixture, or replace response bodies.',
+      'List recorded requests, look up one request by ID, or export a redacted HAR 1.2 file. Tracking starts on the first call. Chrome may miss requests made at startup by a cross-site frame or worker while it attaches to the target. List detail includes available headers and structured bodies across origins. urlPattern matches a literal part of the displayed URL. Install tab-scoped rules to block requests, fulfill them with a fixture, or replace response bodies.',
     inputSchema: body(
       {
         tabId,

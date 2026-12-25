@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { englishWorkflowOutcome } from '../../../src/core/sidebar-check-copy.js';
 import { createWorkflows } from '../../../src/core/workflows.js';
 
 const origin = 'https://fixture.test';
@@ -201,13 +202,13 @@ test('scheduled checks restore alarms, close their private tabs, and report only
   assert.equal(probes[0].phrase, 'in stock');
   assert.deepEqual(notices, [['Inventory', { key: 'phraseFound' }]]);
   assert.deepEqual(closed, [8]);
-  assert.equal((await workflows.state()).items[0].outcome.status, 'Phrase found.');
+  assert.equal(englishWorkflowOutcome((await workflows.state()).items[0].outcome).status, 'Phrase found.');
   state.match = false;
   await workflows.check(id);
-  assert.equal((await workflows.state()).items[0].outcome.status, 'Phrase not found in the first 80,000 page characters.');
+  assert.equal(englishWorkflowOutcome((await workflows.state()).items[0].outcome).status, 'Phrase not found in the first 80,000 page characters.');
   state.access = false;
   await workflows.check(id);
-  assert.match((await workflows.state()).items[0].outcome.status, /site permission was revoked/);
+  assert.match(englishWorkflowOutcome((await workflows.state()).items[0].outcome).status, /site permission was revoked/);
   assert.deepEqual(closed, [8, 8]);
   await workflows.schedule(id, 0);
   assert.equal(alarmsByName.has(scheduleName(id)), false);
@@ -254,7 +255,7 @@ test('pausing aborts a running workflow check and persists the paused state', as
   assert.equal(paused.paused, true, 'expose the paused state before the check settles');
   assert.equal(stored[storageKey].paused, true, 'persist the paused state');
   assert.equal(
-    finished.items[0].outcome.status,
+    englishWorkflowOutcome(finished.items[0].outcome).status,
     'Check stopped. This operation was aborted',
     'record the abort instead of the completed probe result',
   );
@@ -285,7 +286,7 @@ test('replay uses current unique control references and stops after uncertain de
   await assert.rejects(workflows.replay({ id, tabId: 7, panel }), /recorded start page/);
   tabs.get(7).url = first;
   await assert.rejects(workflows.replay({ id, tabId: 7, panel }), /unique target/);
-  assert.match((await workflows.state()).items[0].outcome.status, /Stopped after 1 steps/);
+  assert.match(englishWorkflowOutcome((await workflows.state()).items[0].outcome).status, /Stopped after 1 step\./);
   state.elements = [
     { role: 'textbox', label: 'Name', ref: 'fresh-name' },
     { role: 'combobox', label: 'Plan', ref: 'fresh-plan' },
@@ -308,7 +309,7 @@ test('replay uses current unique control references and stops after uncertain de
     { name: 'browser_list_attachments', args: { tabId: 7 } },
     { name: 'browser_upload', args: { tabId: 7, ref: 'fresh-upload', fileIds: ['explicit-attachment'] } },
   ]);
-  assert.equal((await workflows.state()).items[0].outcome.status, 'Completed 4 steps.');
+  assert.equal(englishWorkflowOutcome((await workflows.state()).items[0].outcome).status, 'Completed 4 steps.');
 });
 
 test('replay waits for the saved navigation and then resolves a fresh snapshot reference', async () => {
@@ -375,7 +376,7 @@ test('checks skip missing, paused, and active workflows and always close redirec
   for (const destination of [origin + '/changed', first + '?private=1', first + '#private']) {
     browser.openBackgroundTab = () => open(destination);
     await workflows.check(item.id);
-    assert.match((await workflows.state()).items[0].outcome.status, /redirected away from the saved address/,
+    assert.match(englishWorkflowOutcome((await workflows.state()).items[0].outcome).status, /redirected away from the saved address/,
       'reject a redirect before reading page content');
   }
   assert.deepEqual(closed, [8, 8, 8], 'close each redirected background tab');
@@ -392,7 +393,7 @@ test('checks skip missing, paused, and active workflows and always close redirec
   await started.promise;
   await workflows.check(item.id);
   await workflows.check(other.id, { scheduled: true });
-  assert.match((await workflows.state()).items[1].outcome.status, /Another workflow was active/,
+  assert.match(englishWorkflowOutcome((await workflows.state()).items[1].outcome).status, /Another workflow was active/,
     'stop a scheduled check when another check is active');
   opening.resolve();
   await initialCheck;
@@ -593,13 +594,13 @@ test('scheduled checks handle absent notifications, close errors, revocation and
   };
   await workflows.onAlarm({ name: scheduleName(item.id) });
   assert.deepEqual(notices, [], 'operate without the optional notification port');
-  assert.equal((await workflows.state()).items[0].outcome.status, 'Phrase found.', 'preserve the completed check');
+  assert.equal(englishWorkflowOutcome((await workflows.state()).items[0].outcome).status, 'Phrase found.', 'preserve the completed check');
 
   let permissions = 0;
   browser.hasAccess = async () => ++permissions === 1;
   await workflows.check(item.id);
   assert.equal(probes.length, 1, 'recheck permission before probing the loaded page');
-  assert.match((await workflows.state()).items[0].outcome.status, /permission was revoked/, 'record final revocation');
+  assert.match(englishWorkflowOutcome((await workflows.state()).items[0].outcome).status, /permission was revoked/, 'record final revocation');
 
   browser.hasAccess = async () => true;
   const waiting = Promise.withResolvers();
@@ -650,7 +651,7 @@ test('workflow defaults load empty state, and a cancelled replay waits for no mo
   abort.abort(new Error('cancel replay'));
   blocked.resolve();
   await cancelled;
-  assert.match((await workflows.state()).items[0].outcome.status, /Stopped after 0 steps/,
+  assert.match(englishWorkflowOutcome((await workflows.state()).items[0].outcome).status, /Stopped after 0 steps/,
     'record cancellation without counting the unfinished navigation');
 });
 
@@ -777,7 +778,8 @@ test('a rejected scheduled notification preserves the successful check outcome',
   const { workflows, state, stored, closed } = fixture({ [storageKey]: { items } });
   state.noticeError = new Error('Notification unavailable');
   await assert.rejects(workflows.check('check', { scheduled: true }), /Notification unavailable/);
-  assert.equal(stored[storageKey].items[0].outcome.status, 'Phrase found.');
+  assert.deepEqual(stored[storageKey].items[0].outcome.copy, { key: 'phraseFound' });
+  assert.equal(stored[storageKey].items[0].outcome.status, undefined);
   assert.deepEqual((await workflows.state()).running, []);
   assert.deepEqual(closed, [8]);
 });

@@ -261,6 +261,11 @@
   "workflowReplayField": "{label} के लिए टेक्स्ट",
   "invalidWorkflowSteps": "वर्कफ़्लो चरणों के लिए मान्य JSON दर्ज करें।",
   "checkStopped": "चेक रुक गया। {message}",
+  "workflowCompletedSteps": { "one": "Completed {count} step.", "other": "Completed {count} steps." },
+  "workflowStoppedSteps": {
+    "one": "Stopped after {count} step. {message}",
+    "other": "Stopped after {count} steps. {message}"
+  },
   "attachmentLimit": "कुल मिलाकर {limit} MiB से अधिक न होने वाली फ़ाइलें चुनें।",
   "attachmentReadFailed": "फ़ाइल पढ़ी नहीं जा सकी।",
   "outlineRow": "{role} · {label}",

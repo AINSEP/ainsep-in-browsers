@@ -261,6 +261,11 @@
   "workflowReplayField": "Text for {label}",
   "invalidWorkflowSteps": "Enter valid JSON for the workflow steps.",
   "checkStopped": "Check stopped. {message}",
+  "workflowCompletedSteps": { "one": "Completed {count} step.", "other": "Completed {count} steps." },
+  "workflowStoppedSteps": {
+    "one": "Stopped after {count} step. {message}",
+    "other": "Stopped after {count} steps. {message}"
+  },
   "attachmentLimit": "Choose files totaling no more than {limit} MiB.",
   "attachmentReadFailed": "The file could not be read.",
   "outlineRow": "{role} · {label}",

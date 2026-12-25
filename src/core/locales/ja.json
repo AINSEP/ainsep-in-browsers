@@ -251,6 +251,11 @@
   "workflowReplayField": "{label} のテキスト",
   "invalidWorkflowSteps": "ワークフロー手順には有効な JSON を入力してください。",
   "checkStopped": "チェックを停止しました。{message}",
+  "workflowCompletedSteps": { "one": "Completed {count} step.", "other": "Completed {count} steps." },
+  "workflowStoppedSteps": {
+    "one": "Stopped after {count} step. {message}",
+    "other": "Stopped after {count} steps. {message}"
+  },
   "attachmentLimit": "合計 {limit} MiB 以下のファイルを選択してください。",
   "attachmentReadFailed": "ファイルを読み込めませんでした。",
   "outlineRow": "{role}・{label}",

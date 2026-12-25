@@ -1,6 +1,6 @@
 import { checkMessage } from '../sidebar-check-copy.js';
 import { panelLanguage, setPanelText, t } from './panel-copy.js';
-import { localizedStatus } from './panel-status-copy.js';
+import { localizedNotice, localizedStatus } from './panel-status-copy.js';
 import { rememberCardFocus } from './panel-focus.js';
 import { prependIcon } from './panel-icons.js';
 import { bindInlineEditor, bindShortcutEditor } from './shortcut-editor.js';
@@ -165,7 +165,8 @@ function statusLine(document, item, running) {
   status.className = 'secondary workflow-status';
   status.textContent = workflowStatus(item, running);
   status.hidden = !status.textContent;
-  if (item.outcome?.status === 'Phrase found.' && !running.includes(item.id) && !item.due) {
+  const found = item.outcome?.matched ?? item.outcome?.status === 'Phrase found.';
+  if (found && !running.includes(item.id) && !item.due) {
     status.classList.add('check-found');
     prependIcon(status, 'check');
   }
@@ -225,6 +226,7 @@ function promptCard(ui, item) {
 function workflowStatus(item, running) {
   if (running.includes(item.id)) return t('workflowRunning');
   if (item.due) return t('workflowReady');
+  if (item.outcome?.copy) return formatWorkflowCopy(item.outcome.copy);
   const status = item.outcome?.status ?? '';
   if (status === 'Phrase found.' || status === 'Phrase not found in the first 80,000 page characters.') {
     const message = checkMessage(status === 'Phrase found.');
@@ -233,6 +235,11 @@ function workflowStatus(item, running) {
   const prefix = 'Check stopped. ';
   if (status.startsWith(prefix)) return t('checkStopped', { message: localizedStatus(status.slice(prefix.length)) });
   return localizedStatus(status);
+}
+
+function formatWorkflowCopy({ key, values }) {
+  if (values?.message === undefined) return t(key, values);
+  return t(key, { ...values, message: localizedNotice(values.message) });
 }
 
 function bindPendingSubmit(form, save, { notice, clear }) {

@@ -261,6 +261,11 @@
   "workflowReplayField": "Maandishi ya {label}",
   "invalidWorkflowSteps": "Weka JSON halali kwa hatua za mtiririko wa kazi.",
   "checkStopped": "Ukaguzi umesimamishwa. {message}",
+  "workflowCompletedSteps": { "one": "Completed {count} step.", "other": "Completed {count} steps." },
+  "workflowStoppedSteps": {
+    "one": "Stopped after {count} step. {message}",
+    "other": "Stopped after {count} steps. {message}"
+  },
   "attachmentLimit": "Chagua faili zisizozidi jumla ya {limit} MiB.",
   "attachmentReadFailed": "Faili haikuweza kusomwa.",
   "outlineRow": "{role} · {label}",

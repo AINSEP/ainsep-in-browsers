@@ -22,6 +22,11 @@ async function verifyCheck({ mcp, fixture, openFixture, panel }) {
   fixture.setReportReady(true);
   const present = await shortcuts(mcp, 'run', { shortcutId });
   assert.equal(present.outcome.matched, true, present.outcome.status);
+  assert.equal(present.outcome.status, 'Phrase found.');
+  const saved = await panel.evaluate(`(globalThis.browser ?? globalThis.chrome).storage.local.get('ainsepWorkflows')
+    .then(({ ainsepWorkflows }) => ainsepWorkflows.items.find(({ id }) => id === ${JSON.stringify(shortcutId)}).outcome)`);
+  assert.deepEqual(saved.copy, { key: 'phraseFound' });
+  assert.equal(saved.status, undefined);
   assert.equal((await shortcuts(mcp, 'list', { kind: 'check' })).shortcuts[0].id, shortcutId);
   await shortcuts(mcp, 'schedule', { shortcutId, minutes: 0 });
   assert.equal(await alarmState(), undefined);
@@ -60,6 +65,7 @@ async function verifyRecording({ mcp, fixture, openFixture, waitFor }) {
     3,
   );
   assert.equal(await page.evaluate('sessionStorage.getItem("record-note")'), 'fixture-new-input');
+  assert.equal((await shortcuts(mcp, 'get', { shortcutId: saved.id })).outcome.status, 'Completed 3 steps.');
   const second = await shortcuts(mcp, 'record_start', { tabId });
   assert.equal((await shortcuts(mcp, 'record_discard', { recordingId: second.recordingId })).state, 'discarded');
 }
@@ -72,5 +78,6 @@ export const agentWorkflows = {
   async run(context) {
     await verifyCheck(context);
     await verifyRecording(context);
+    context.note('Workflow outcomes were stored as message keys and delivered to the agent as readable English.');
   },
 };

@@ -42,6 +42,12 @@ export const foreignExtensionFrame = {
       return !result.isError && result;
     }, 'the debugger to work after the frame is gone');
     assert.equal(recovered.structuredContent.value, '2');
+    const network = mcp.tools.find(({ name }) => name === 'browser_network');
+    assert.match(network.description, /may miss requests made at startup/u);
+    await mcp.call('browser_network', { tabId });
     await clickFixture(session, { tabId, page });
+    session.note(
+      'Chrome blocked debugger commands while the foreign frame was present. Normal network tracking and page interaction recovered after removal.',
+    );
   },
 };

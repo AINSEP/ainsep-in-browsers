@@ -13,12 +13,15 @@ const titleLength = 160;
 
 export async function listOpenTabs(context, owner, { query = '' }) {
   const words = searchable(query).split(' ');
-  const found = (await context.browser.openTabs())
+  const { browser } = context;
+  const [open, current] = await Promise.all([browser.openTabs(), browser.activeTab?.().catch(() => undefined)]);
+  const active = (tab) => current?.id !== undefined && tab.id === current.id;
+  const found = open
     .filter((tab) => webUrl(tab.url) && matches(tab, words))
-    .sort((a, b) => lastUsed(b) - lastUsed(a));
+    .sort((a, b) => Number(active(b)) - Number(active(a)) || lastUsed(b) - lastUsed(a));
   const omitted = Math.max(0, found.length - listedTabs);
   return {
-    tabs: found.slice(0, listedTabs).map((tab) => describe(context, owner, tab)),
+    tabs: found.slice(0, listedTabs).map((tab) => describe(context, owner, { ...tab, active: active(tab) })),
     ...(omitted && { omitted, next: 'Pass a query to search the titles and addresses of every open tab.' }),
     paused: context.paused,
     untrustedPageContent: true,

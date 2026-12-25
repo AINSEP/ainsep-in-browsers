@@ -251,6 +251,11 @@
   "workflowReplayField": "{label} 입력값",
   "invalidWorkflowSteps": "워크플로 단계에 올바른 JSON을 입력하세요.",
   "checkStopped": "확인이 중지되었어요. {message}",
+  "workflowCompletedSteps": { "one": "Completed {count} step.", "other": "Completed {count} steps." },
+  "workflowStoppedSteps": {
+    "one": "Stopped after {count} step. {message}",
+    "other": "Stopped after {count} steps. {message}"
+  },
   "attachmentLimit": "총 크기가 {limit} MiB 이하인 파일을 선택하세요.",
   "attachmentReadFailed": "파일을 읽을 수 없어요.",
   "outlineRow": "{role} · {label}",

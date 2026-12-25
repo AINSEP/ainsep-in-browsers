@@ -251,6 +251,11 @@
   "workflowReplayField": "Văn bản cho {label}",
   "invalidWorkflowSteps": "Nhập JSON hợp lệ cho các bước quy trình.",
   "checkStopped": "Đã dừng kiểm tra. {message}",
+  "workflowCompletedSteps": { "one": "Completed {count} step.", "other": "Completed {count} steps." },
+  "workflowStoppedSteps": {
+    "one": "Stopped after {count} step. {message}",
+    "other": "Stopped after {count} steps. {message}"
+  },
   "attachmentLimit": "Chọn các tệp có tổng dung lượng không quá {limit} MiB.",
   "attachmentReadFailed": "Không thể đọc tệp.",
   "outlineRow": "{role} · {label}",

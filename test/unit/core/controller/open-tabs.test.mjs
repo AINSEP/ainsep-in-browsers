@@ -18,12 +18,13 @@ async function openTabsFixture(t, extra = []) {
       lastAccessed: 9,
       active: true,
     },
-    { id: 21, title: 'Mail', url: 'https://mail.test/inbox', windowId: 2 },
+    { id: 21, title: 'Mail', url: 'https://mail.test/inbox', windowId: 2, active: true },
     { id: 22, title: 'Settings', url: 'about:preferences', windowId: 2, lastAccessed: 99 },
     { id: 23, windowId: 2, lastAccessed: 98 },
     ...extra,
   ];
   env.browser.openTabs = async () => open;
+  env.browser.activeTab = async () => open[1];
   env.browser.tab = async (id) => {
     const tab = open.find((entry) => entry.id === id);
     if (!tab) throw new Error(`No tab with id: ${id}.`);
@@ -84,6 +85,22 @@ test('a long list says how many tabs it left out', async (t) => {
   assert.equal(listed.omitted, 13);
   assert.match(listed.next, /query/);
   assert.equal(listed.tabs.at(-1).title, '', 'an untitled tab is still listed');
+});
+
+test('only the active tab in the focused window is marked and placed first', async (t) => {
+  const { one, open, browser } = await openTabsFixture(t);
+  browser.activeTab = async () => open[2];
+  const { tabs } = await one('browser_list_tabs', { all: true });
+  assert.equal(tabs[0].tabId, 21);
+  assert.deepEqual(
+    tabs.filter(({ active }) => active).map(({ tabId }) => tabId),
+    [21],
+  );
+  browser.activeTab = async () => {
+    throw new Error('Window closed');
+  };
+  const unmarked = await one('browser_list_tabs', { all: true });
+  assert.ok(unmarked.tabs.every(({ active }) => !active));
 });
 
 test('an agent takes an open tab at once, with no step for the user', async (t) => {

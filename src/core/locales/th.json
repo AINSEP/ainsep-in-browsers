@@ -251,6 +251,11 @@
   "workflowReplayField": "ข้อความสำหรับ {label}",
   "invalidWorkflowSteps": "ป้อน JSON ที่ถูกต้องสำหรับขั้นตอนเวิร์กโฟลว์",
   "checkStopped": "หยุดการตรวจสอบแล้ว {message}",
+  "workflowCompletedSteps": { "one": "Completed {count} step.", "other": "Completed {count} steps." },
+  "workflowStoppedSteps": {
+    "one": "Stopped after {count} step. {message}",
+    "other": "Stopped after {count} steps. {message}"
+  },
   "attachmentLimit": "เลือกไฟล์ที่มีขนาดรวมไม่เกิน {limit} MiB",
   "attachmentReadFailed": "ไม่สามารถอ่านไฟล์ได้",
   "outlineRow": "{role} · {label}",

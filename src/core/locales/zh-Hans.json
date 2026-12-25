@@ -251,6 +251,11 @@
   "workflowReplayField": "“{label}”的输入文本",
   "invalidWorkflowSteps": "请为工作流步骤输入有效的 JSON。",
   "checkStopped": "检查已停止。{message}",
+  "workflowCompletedSteps": { "one": "Completed {count} step.", "other": "Completed {count} steps." },
+  "workflowStoppedSteps": {
+    "one": "Stopped after {count} step. {message}",
+    "other": "Stopped after {count} steps. {message}"
+  },
   "attachmentLimit": "所选文件的总大小不能超过 {limit} MiB。",
   "attachmentReadFailed": "无法读取该文件。",
   "outlineRow": "{role} · {label}",
