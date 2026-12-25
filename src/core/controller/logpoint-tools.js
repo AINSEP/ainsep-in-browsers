@@ -34,8 +34,12 @@ export async function manageLogpoints(context, owner, { input, signal, startActi
   const owned = await scope.features.get('logpoints');
   if (action === 'setLogpoint') {
     const points = await openPoints(context, owner, { scope, signal, startActivityLog });
-    const status = await points.set(logpoint);
-    return { tabId, ...status };
+    try {
+      return { tabId, ...(await points.set(logpoint)) };
+    } catch (error) {
+      if (points.list().length === 0) await scope.features.disposer('logpoints')?.();
+      throw error;
+    }
   }
   const points = owned === devtools.logpoints(tabId) ? owned : undefined;
   const result = await modify(points, input);

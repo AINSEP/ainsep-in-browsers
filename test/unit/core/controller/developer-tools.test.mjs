@@ -461,11 +461,13 @@ test('logpoint tools reuse the current tracker and close their grant feature aft
   const ports = developerPorts();
   let points;
   let closed = 0;
+  let refuse = true;
   const map = new Map();
   ports.devtools.logpoints = () => points;
   ports.devtools.openLogpoints = async () => {
     points = {
       set: async (point) => {
+        if (refuse) throw new Error('Expression did not compile');
         map.set(id, point);
         return { logpointId: id, state: 'pending', locations: [] };
       },
@@ -491,17 +493,126 @@ test('logpoint tools reuse the current tracker and close their grant feature aft
   assert.equal((await log('removeLogpoint', { logpointId: id })).removed, false);
   assert.equal((await log('clearLogpoints')).removed, 0);
   const logpoint = { url: origin + '/fixture.js', line: 1, message: 'Fixture' };
+  await assert.rejects(log('setLogpoint', { logpoint }), /did not compile/);
+  assert.equal(closed, 1);
+  refuse = false;
   assert.equal((await log('setLogpoint', { logpoint })).logpointId, id);
   assert.equal((await log('setLogpoint', { logpoint })).logpointId, id);
+  refuse = true;
+  await assert.rejects(log('setLogpoint', { logpoint }), /did not compile/);
+  assert.equal(closed, 1, 'leave other logpoints active');
+  refuse = false;
   assert.deepEqual((await log('logpoints')).logpoints, [logpoint]);
   assert.equal((await log('removeLogpoint', { logpointId: id })).removed, true);
-  assert.equal(closed, 1);
+  assert.equal(closed, 2);
   await log('setLogpoint', { logpoint });
   assert.equal((await log('clearLogpoints')).removed, 1);
-  assert.equal(closed, 2);
+  assert.equal(closed, 3);
   await log('setLogpoint', { logpoint });
   points = undefined;
   assert.deepEqual((await log('logpoints')).logpoints, []);
+});
+
+function replaceableDeveloperFeatures({ entered, retiring }) {
+  const ports = developerPorts();
+  const openRoutes = ports.devtools.openNetworkRoutes;
+  function delayed(stop) {
+    return async () => {
+      entered.resolve();
+      await retiring.promise;
+      await stop();
+    };
+  }
+  ports.devtools.openNetworkRoutes = async (target) => delayed(await openRoutes(target));
+  let points;
+  ports.devtools.logpoints = () => points;
+  ports.devtools.openLogpoints = async () => {
+    points = { set: async () => ({ logpointId: id }), list: () => [{ logpointId: id }] };
+    return {
+      value: points,
+      dispose: delayed(() => {
+        points = undefined;
+      }),
+    };
+  };
+  return ports;
+}
+
+for (const { tool, set, list, field } of [
+  {
+    tool: 'browser_network',
+    set: { action: 'route', route: { url: origin, action: 'block' } },
+    list: 'routes',
+    field: 'routes',
+  },
+  {
+    tool: 'browser_console',
+    set: { action: 'setLogpoint', logpoint: { url: origin, line: 1, message: 'fixture' } },
+    list: 'logpoints',
+    field: 'logpoints',
+  },
+]) {
+  test(`${list} wait for the previous share to retire and hide its entries from the new agent`, async (t) => {
+    const entered = Promise.withResolvers();
+    const retiring = Promise.withResolvers();
+    const ports = replaceableDeveloperFeatures({ entered, retiring });
+    const { call, controller } = await controllerFixture(t, ports);
+    await call(tool, set);
+    const next = 'replacement-owner';
+    controller.connect(next, 'Replacement sidebar');
+    await controller.share({ owner: next, panel: next, tabId, origin, transfer: true });
+    await entered.promise;
+    let answered = false;
+    const pending = controller.call(next, tool, { args: { tabId, action: list } }).then((reply) => {
+      answered = true;
+      return reply;
+    });
+    await setImmediate();
+    retiring.resolve();
+    assert.equal(answered, false);
+    assert.deepEqual((await pending)[field], []);
+  });
+}
+
+test('a debugger recovery reports the lost developer features to the owning agent and retires its trace', async (t) => {
+  const ports = developerPorts();
+  const open = ports.devtools.openNetworkRoutes;
+  let report;
+  let failSave = false;
+  ports.devtools.openNetworkRoutes = async (target) => {
+    report = target.report;
+    return open(target);
+  };
+  ports.emulation = {
+    current: () => {
+      if (failSave) throw new Error('Chrome no longer has this handle');
+    },
+  };
+  ports.authenticators = { current: () => undefined };
+  ports.performance = { open: async () => async () => [] };
+  const { call, controller } = await controllerFixture(t, ports, { reviewActions: false });
+  await call('browser_network', { action: 'route', route: { url: origin, action: 'block' } });
+  const { traceId } = await call('browser_diagnostics', { action: 'startTrace' });
+  report(['routes']);
+  assert.match(
+    (await call('browser_network', { action: 'routes' })).developerInterruption,
+    /stopped request interception/,
+  );
+  report(['log', 'routes', 'emulation', 'webauthn', 'trace', 'pointerHold']);
+  await assert.rejects(
+    call('browser_diagnostics', { action: 'traceStatus', traceId }),
+    /reset its shared debugger.*no longer active/,
+  );
+  failSave = true;
+  await assert.rejects(
+    call('browser_emulate', { action: 'status' }),
+    /reset its shared debugger.*no longer has this handle/,
+  );
+  assert.match((await call('browser_console', {})).developerInterruption, /reset its shared debugger/);
+  assert.equal((await call('browser_console', {})).developerInterruption, undefined);
+  assert.match((await call('browser_webauthn', { action: 'list' })).developerInterruption, /reset its shared debugger/);
+  controller.release(tabId);
+  assert.doesNotThrow(() => report(['routes']));
 });
 
 test('a controller without the matching grant-scoped ports returns stable capability errors', async (t) => {

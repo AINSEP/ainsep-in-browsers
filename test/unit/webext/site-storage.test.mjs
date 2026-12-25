@@ -51,6 +51,8 @@ test('cookie identity distinguishes paths and partitions and only exposes safe v
       getPartitionKey: async () => ({ partitionKey: { topLevelSite: 'https://fixture.test' } }),
       set: async (cookie) => {
         writes.push(cookie);
+        const index = all.findIndex(({ name, path }) => cookie.name === name && cookie.path === path);
+        if (index !== -1) all.splice(index, 1);
         return cookie;
       },
     },
@@ -117,6 +119,7 @@ test('Firefox keeps a container’s selected partition and expires exact cookies
     },
   ];
   const requests = [];
+  let partitionDeleted = false;
   const api = {
     tabs: { get: async () => ({ cookieStoreId: 'firefox-container-1' }) },
     cookies: {
@@ -124,12 +127,16 @@ test('Firefox keeps a container’s selected partition and expires exact cookies
         assert.equal(storeId, 'firefox-container-1');
         return partitionKey
           ? [
-              {
-                ...settings[0],
-                firstPartyDomain: '',
-                value: 'b',
-                partitionKey: { topLevelSite: 'https://fixture.test' },
-              },
+              ...(!partitionDeleted
+                ? [
+                    {
+                      ...settings[0],
+                      firstPartyDomain: '',
+                      value: 'b',
+                      partitionKey: { topLevelSite: 'https://fixture.test' },
+                    },
+                  ]
+                : []),
               {
                 ...settings[0],
                 firstPartyDomain: '',
@@ -147,6 +154,8 @@ test('Firefox keeps a container’s selected partition and expires exact cookies
       },
       set: async (params) => {
         requests.push(params);
+        if (params.partitionKey) partitionDeleted = true;
+        // The browser retained the unpartitioned cookie even though it accepted the write request.
         return null;
       },
     },
@@ -159,7 +168,8 @@ test('Firefox keeps a container’s selected partition and expires exact cookies
   const next = await storage(scope, { ...base, action: 'list', offset: 1 });
   assert.equal(next.entries.length, 1);
   assert.equal((await storage(scope, { ...base, action: 'get', key: 'excluded' })).found, false);
-  assert.equal((await storage(scope, { ...base, action: 'clear' })).removed, 2);
+  assert.equal((await storage(scope, { ...base, action: 'clear' })).removed, 1);
+  assert.equal((await storage(scope, { ...base, action: 'delete', key: 'ordinary' })).removed, false);
   assert.ok(requests.every(({ storeId, domain }) => storeId === 'firefox-container-1' && domain === '.fixture.test'));
 });
 
@@ -184,10 +194,11 @@ test('cookies tolerate missing store and partition APIs, and cancelled writes le
   api.cookies.getPartitionKey = async () => ({});
   assert.equal((await call(scope, { ...base, action: 'list' })).entries.length, 1);
   assert.equal((await call(scope, { ...base, action: 'delete', key: 'absent' })).removed, false);
+  assert.equal((await call(scope, { ...base, action: 'delete', key: 'login' })).removed, false);
   const cookie = { name: 'theme', value: 'light' };
   const signal = AbortSignal.abort(new Error('Storage call cancelled'));
   await assert.rejects(call(scope, { ...base, action: 'set', cookie, signal }), /cancelled/);
-  assert.equal(writes, 0);
+  assert.equal(writes, 1);
   assert.equal((await call(scope, { ...base, action: 'set', cookie })).written, false);
 });
 

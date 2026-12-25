@@ -122,7 +122,7 @@ export const browserTools = {
   browser_emulate: {
     name: 'browser_emulate',
     description:
-      'Set, inspect or reset viewport, touch, location, time zone, locale, media, CPU or network emulation for a Chrome tab share.',
+      'Set, inspect or reset viewport, touch, location, time zone, locale, media, CPU or network emulation for a Chrome tab share. Applies to the top page. Cross-site frames and workers are outside emulation coverage.',
     inputSchema: body(
       {
         tabId,

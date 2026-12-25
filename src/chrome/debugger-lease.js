@@ -67,7 +67,7 @@ function createSession(api, sessions, tabId) {
   const targets = createDebuggerTargets((method, params, sessionId) =>
     explained(api.debugger.sendCommand(sessionId ? { ...target, sessionId } : target, method, params)),
   );
-  const session = { target, targets, leases, ended: false, detaching: false, end, recovering: undefined };
+  const session = { target, targets, leases, ended: false, detaching: false, end, recovering: undefined, cleanupFailure: undefined };
   const unbind = bindSessionEvents(api, tabId, session);
   function forget() {
     unbind?.();
@@ -105,14 +105,22 @@ function createSession(api, sessions, tabId) {
 }
 
 function recoverSession(api, session, forget) {
-  if (session.ended) return Promise.resolve();
+  if (session.ended) return Promise.resolve([]);
   if (session.recovering) return session.recovering;
   session.detaching = true;
-  session.recovering = Promise.resolve().then(() => api.debugger.detach(session.target)).then(session.end).finally(() => {
-    session.recovering = undefined;
-    session.detaching = false;
-    if (session.ended) forget();
-  });
+  const kinds = [...session.leases.keys()];
+  session.recovering = Promise.resolve()
+    .then(() => session.leases.get('pointerHold')?.close())
+    .then(() => explained(api.debugger.detach(session.target)))
+    .then(() => {
+      session.end();
+      return kinds;
+    })
+    .finally(() => {
+      session.recovering = undefined;
+      session.detaching = false;
+      if (session.ended) forget();
+    });
   return session.recovering;
 }
 
@@ -235,8 +243,9 @@ function createLease(api, session, { kind, signal, cleanup, onClose }) {
   const open = () => openLease(session, { check, close, acquired: () => { acquired = true; } }, {
     ...resources.methods, send, check, close, hasActiveLease: (kind) => leases.get(kind)?.isActive(),
     recover: session.recover, attached: () => !session.ended,
+    blockAcquisition: (error) => { session.cleanupFailure = error; },
   });
-  const lease = { end, open, isActive: () => !closed };
+  const lease = { end, open, close, isActive: () => !closed };
   leases.set(kind, lease);
   signal?.addEventListener('abort', close, { once: true });
   return lease;
@@ -271,6 +280,7 @@ export async function acquireDebugger(api, /** @type {DebuggerScope} */ { tabId,
     sessionsByApi.set(api, sessions);
   }
   const current = sessions.get(tabId);
+  if (current?.cleanupFailure) throw current.cleanupFailure;
   if (current && !canJoin(current, kind)) throw new Error(busyMessage);
   const session = current ?? createSession(api, sessions, tabId);
   return createLease(api, session, { kind, signal, cleanup, onClose }).open();

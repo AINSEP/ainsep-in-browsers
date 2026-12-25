@@ -34,6 +34,27 @@ test('an externally detached debugger invalidates its emulation handle before gr
   assert.equal(detach.size, 0);
 });
 
+test('a refused Network enable can be retried with the same emulation settings handle', async () => {
+  let enables = 0;
+  const api = {
+    debugger: {
+      onDetach: { addListener() {}, removeListener() {} },
+      onEvent: { addListener() {}, removeListener() {} },
+      async attach() {},
+      async detach() {},
+      async sendCommand(_target, method) {
+        if (method === 'Network.enable' && ++enables === 1) throw new Error('The renderer is changing');
+      },
+    },
+  };
+  const { value, dispose } = await createChromeEmulation(api).open({ tabId: 7, signal: new AbortController().signal });
+  const settings = { network: { offline: true } };
+  assert.equal((await value.set(settings)).failures[0].section, 'network');
+  assert.deepEqual((await value.set(settings)).network, settings.network);
+  assert.equal(enables, 2);
+  await dispose();
+});
+
 test('device settings merge, rollback and reset through the shared Chrome debugger lease', async () => {
   const { calls, emulation } = setup();
   const signal = new AbortController().signal;

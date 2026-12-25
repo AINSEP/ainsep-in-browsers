@@ -3,6 +3,23 @@ import test from 'node:test';
 import { maxLogReplyBytes } from '../../../src/core/activity-log.js';
 import { headerValue, redactBody, redactHeaders, redactText, redactUrl } from '../../../src/core/network-details.js';
 
+test('diagnostic text masks complete credential headers and query fields inside URLs', () => {
+  const examples = [
+    ['Authorization: Bearer abcdefghijklmnop1234', 'Authorization: "[redacted]"'],
+    ['authorization=Basic dXNlcjpwYXNz', 'authorization="[redacted]"'],
+    ['Cookie: a=b; session=xyz', 'Cookie: "[redacted]"'],
+    ['x https://a.test/?access_token=abc123&x=1', 'x https://a.test/?access_token=%5Bredacted%5D&x=1'],
+    [
+      'link [site](https://a.test/?access_token=abc123&x=1)',
+      'link [site](https://a.test/?access_token=%5Bredacted%5D&x=1)',
+    ],
+  ];
+  for (const [input, expected] of examples) assert.equal(redactText(input), expected);
+  assert.equal(redactText('Cookie: a=b; session=xyz\nKeep this line'), 'Cookie: "[redacted]"\nKeep this line');
+  assert.equal(redactText('invalid http://?'), 'invalid http://?');
+  assert.equal(redactText('token=mini tail'), 'token="[redacted]" tail');
+});
+
 test('network headers redact credentials independently of header case', () => {
   const headers = {
     Authorization: 'fake',

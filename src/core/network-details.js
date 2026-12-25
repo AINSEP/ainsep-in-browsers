@@ -100,6 +100,10 @@ function safeRelativeLocation(value) {
 const privateText = /\b(?:\d[ -]?){13,19}\b|\b(?:sk-[a-z0-9_-]{12,}|Bearer\s+[a-z0-9_.-]{12,})\b/gi;
 // Match quoted or unquoted field names and nested values. Start at a token boundary so long words are scanned once.
 const namedText = /(?<![\w-])(["']?[\w-]+["']?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[[{]|[^\s,;}{\]]+)/gu;
+// Authorization credentials contain spaces, and cookies can contain multiple values on one header line.
+const credentialLine = /(?<![\w-])(["']?(?:(?:proxy-)?authorization|(?:set-)?cookie)["']?[ \t]*[:=][ \t]*)[^\r\n]+/gi;
+// Match absolute display URLs without consuming surrounding Markdown, quotes, or angle brackets.
+const textUrl = /(?:https?|wss?):\/\/[^\s<>"'`()[\]]+/gi;
 
 function containerEnd(text, start) {
   let depth = 0;
@@ -117,15 +121,16 @@ function containerEnd(text, start) {
 }
 
 function redactUnstructured(text) {
+  const cleaned = text.replace(credentialLine, `$1${masked}`);
   let cursor = 0;
   let output = '';
-  for (const { 0: match, 1: label, 2: value, index } of text.matchAll(namedText)) {
+  for (const { 0: match, 1: label, 2: value, index } of cleaned.matchAll(namedText)) {
     if (index < cursor || !privateName.test(label.trim().slice(0, -1).trim())) continue;
     const whole = value === '{' || value === '[';
-    output += text.slice(cursor, index) + label + JSON.stringify(masked);
-    cursor = whole ? containerEnd(text, index + label.length) : index + match.length;
+    output += cleaned.slice(cursor, index) + label + JSON.stringify(masked);
+    cursor = whole ? containerEnd(cleaned, index + label.length) : index + match.length;
   }
-  return (output + text.slice(cursor)).replace(privateText, masked);
+  return (output + cleaned.slice(cursor)).replace(textUrl, (url) => redactUrl(url) || url).replace(privateText, masked);
 }
 
 export function redactText(text) {

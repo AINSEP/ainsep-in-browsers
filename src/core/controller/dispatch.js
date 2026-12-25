@@ -12,6 +12,7 @@ import { noteAgentStep } from './agent-steps.js';
 import { withAgentGlowActivity } from './agent-glow.js';
 import { annotateTabFailure, batch, fillFields, fillForm } from './composite.js';
 import { useClipboard } from './clipboard.js';
+import { withDeveloperInterruption } from './developer-interruptions.js';
 import { emulate } from './emulation-tools.js';
 import { finishTask } from './finish-task.js';
 import { evaluate, readConsole } from './devtools.js';
@@ -288,7 +289,7 @@ async function callOnTab(context, owner, request) {
       'The tab is waiting for you to resume it in the sidebar. Use browser_handoff wait to continue after takeover.',
     );
   try {
-    return await invokeOnTab(context, owner, request);
+    return await withDeveloperInterruption(ownedState, request.name, () => invokeOnTab(context, owner, request));
   } catch (error) {
     throw annotateTabFailure(error, ownedState);
   }

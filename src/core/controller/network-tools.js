@@ -4,6 +4,7 @@ import { artifactBytes, requireUsableArtifact } from '../file-export.js';
 import { canReplaceBody } from '../network-routes.js';
 import { serializeHar } from '../har.js';
 import { activityScope, startActivityLog } from './devtools.js';
+import { reportRouteInterruption } from './developer-interruptions.js';
 import { documentScope, grantScope } from './scopes.js';
 import { artifactSink, presentGenerated, storeGenerated } from './generated-files.js';
 
@@ -154,7 +155,8 @@ async function startNetworkRouting(context, owner, { scope, signal, devtools }) 
     signal,
     reuse: () => Boolean(devtools.networkRoutes(scope.tabId)),
     create: async (active) => {
-      const dispose = await devtools.openNetworkRoutes({ ...scope, signal: active, newId: context.newId });
+      const report = (kinds) => reportRouteInterruption(scope, kinds);
+      const dispose = await devtools.openNetworkRoutes({ ...scope, signal: active, newId: context.newId, report });
       return { value: devtools.networkRoutes(scope.tabId), dispose };
     },
   });

@@ -106,7 +106,7 @@ function expireCookie(api, cookie) {
   });
 }
 
-async function editCookies(api, scope, { operation, cookies, storeId }) {
+async function editCookies(api, scope, { operation, cookies, storeId, firefoxContainers }) {
   const { action, cookie, key, cookieId, signal } = operation;
   await scope.check();
   signal?.throwIfAborted();
@@ -121,7 +121,16 @@ async function editCookies(api, scope, { operation, cookies, storeId }) {
     signal?.throwIfAborted();
     await expireCookie(api, entry);
   }
-  return { removed: action === 'clear' ? selected.length : selected.length === 1 };
+  const removed = selected.length ? await countExpired(api, scope, { selected, storeId, firefoxContainers }) : 0;
+  return { removed: action === 'clear' ? removed : removed === 1 };
+}
+
+async function countExpired(api, scope, { selected, storeId, firefoxContainers }) {
+  await scope.check();
+  // Expiring a cookie can return no cookie even when Chrome or Firefox removed it successfully.
+  const visible = await visibleCookies(api, scope, { storeId, firefoxContainers });
+  const remaining = new Set(visible.map(cookieIdentity));
+  return selected.filter((entry) => !remaining.has(cookieIdentity(entry))).length;
 }
 
 function listCookies(cookies, { offset, limit }) {
@@ -141,7 +150,7 @@ async function cookieOperation(api, scope, { operation, firefoxContainers }) {
     const match = matchCookie(cookies, key, cookieId);
     return match ? { found: true, ...cookieEntry(match[1], match[0]) } : { found: false };
   }
-  return editCookies(api, scope, { operation, cookies, storeId });
+  return editCookies(api, scope, { operation, cookies, storeId, firefoxContainers });
 }
 
 function pageFunction({ action, area, store }) {

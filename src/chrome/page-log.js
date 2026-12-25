@@ -458,19 +458,21 @@ function recordApplied(target, requestId) {
 
 async function attachRouting(api, state, target) {
   await enableNetworkDetails(state);
-  const handle = await openChromeRoutes(api, {
+  let handle;
+  const forget = () => {
+    if (state.routes === handle) state.routes = undefined;
+  };
+  handle = await openChromeRoutes(api, {
     ...target,
     apply(sessionId, requestId) {
       const owner = sessionId ? state.networkChildren.get(sessionId) : state;
       return recordApplied(owner, requestId);
     },
-    forgotten: () => {
-      state.routes = undefined;
-    },
+    forgotten: forget,
   });
   state.routes = handle;
   return () => {
-    if (state.routes === handle) state.routes = undefined;
+    forget();
     return handle.dispose();
   };
 }

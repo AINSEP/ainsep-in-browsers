@@ -61,6 +61,16 @@ function networkConditions(lease) {
   const { send } = lease;
   let domain;
   let legacy = false;
+  async function enable() {
+    const opening = (domain ??= lease.acquireDomain('Network', metadataNetworkSettings));
+    try {
+      await opening.ready;
+    } catch (error) {
+      domain = undefined;
+      await opening.release();
+      throw error;
+    }
+  }
   async function modern(state, settings) {
     const rules = settings ? [{ urlPattern: '', ...state }] : [];
     await send('Network.emulateNetworkConditionsByRule', { offline: state.offline, matchedNetworkConditions: rules });
@@ -75,8 +85,7 @@ function networkConditions(lease) {
   async function apply(settings) {
     const state = networkParameters(settings);
     if (!domain && !settings) return;
-    domain ??= lease.acquireDomain('Network', metadataNetworkSettings);
-    await domain.ready;
+    await enable();
     if (!legacy) {
       try {
         await modern(state, settings);
