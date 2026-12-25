@@ -11,10 +11,10 @@ const leavePrompt = Object.freeze({
 
 /**
  * Runs a navigation or close, and returns a receipt when the page's leave prompt holds it up.
- * @typedef {{ tabId: number, leave: () => Promise<unknown> }} Departure
+ * @typedef {{ tabId: number, leave: () => Promise<unknown>, signal?: AbortSignal }} Departure
  */
-export async function leavePage(context, owner, /** @type {Departure} */ { tabId, leave }) {
-  const opening = await watchLeavePrompt(context, owner, tabId);
+export async function leavePage(context, owner, /** @type {Departure} */ { tabId, leave, signal }) {
+  const opening = await watchLeavePrompt(context, owner, { tabId, signal });
   if (!opening) {
     await leave();
     return undefined;
@@ -25,21 +25,24 @@ export async function leavePage(context, owner, /** @type {Departure} */ { tabId
     const left = leave().then(() => promptWindow(context, opening));
     return await Promise.race([prompted, left]);
   } catch (error) {
-    void context.dialogs.stop(tabId);
+    void opening.stop?.();
     throw error;
   } finally {
     opening.close();
   }
 }
 
-async function watchLeavePrompt(context, owner, tabId) {
+async function watchLeavePrompt(context, owner, { tabId, signal }) {
   const { dialogs } = context;
   if (!dialogs) return undefined;
+  let scope;
   try {
-    await dialogs.watchLeaving(await documentScope(context, owner, tabId));
+    scope = await documentScope(context, owner, tabId);
+    await dialogs.watchLeaving({ ...scope, signal });
   } catch {
     // A page that is loading, frozen or already being debugged can still be left, without a prompt to answer.
   }
+  if (!scope || scope.pageSignal.aborted) return undefined;
   return dialogs.opening(tabId);
 }
 

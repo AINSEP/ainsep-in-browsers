@@ -20,26 +20,8 @@ export function createVisualRecording(
   const { armPointer, pointer } = recordingPointer(observePointer);
   const ports = { browser, controller, ui, capture, armPointer, pointer };
 
-  function stop(session = state.recording) {
-    if (!session) return;
-    if (session.closing) return session.closing;
-    session.abort.abort();
-    clearTimer(session.timer);
-    session.closing = (async () => {
-      try {
-        await session.ready.catch(() => {});
-        if (session.pointerDocument) await pointer(session, session.pointerDocument, 'stop').catch(() => {});
-        await session.capture?.close();
-        if (session.badged) await ui.setBadge(session.tabId, '').catch(() => {});
-      } finally {
-        if (state.recording === session) state.recording = undefined;
-        onChange();
-      }
-    })();
-    return session.closing;
-  }
-
-  const start = bindRecordingStart(ports, { state, stop, onChange, setTimer, newId });
+  const { stop, close } = bindRecordingStop(state, { pointer, ui, clearTimer, onChange });
+  const start = bindRecordingStart(ports, { state, stop, close, onChange, setTimer, newId });
   const frame = bindRecordingFrames(ports, { state, stop, now });
   function stopOwned(panel, id) {
     const session = state.recording;
@@ -64,21 +46,56 @@ export function createVisualRecording(
   };
 }
 
+function bindRecordingStop(state, { pointer, ui, clearTimer, onChange }) {
+  function stop(session = state.recording) {
+    if (!session) return;
+    return session.dispose ? session.dispose() : close(session);
+  }
+
+  function close(session) {
+    if (session.closing) return session.closing;
+    const { promise, resolve, reject } = Promise.withResolvers();
+    session.closing = promise;
+    session.abort.abort();
+    clearTimer(session.timer);
+    async function cleanup() {
+      try {
+        await session.ready.catch(() => {});
+        await session.updating?.catch(() => {});
+        await session.pointerReady?.catch(() => {});
+        if (session.pointerDocument) await pointer(session, session.pointerDocument, 'stop').catch(() => {});
+        await session.capture?.close();
+        if (session.badged) await ui.setBadge(session.tabId, '').catch(() => {});
+      } finally {
+        if (state.recording === session) state.recording = undefined;
+        onChange();
+      }
+    }
+    cleanup().then(resolve, reject);
+    return promise;
+  }
+
+  return { stop, close };
+}
+
 function recordingPointer(observePointer) {
   const pointer = (session, scope, kind) =>
     observePointer(session.tabId, scope.documentId, { origin: scope.origin, id: session.id, kind });
   async function armPointer(session, scope) {
     if (!session.pointerOverlay || session.pointerDocument?.documentId === scope.documentId) return;
-    await pointer(session, scope, 'start');
+    session.pointerReady = pointer(session, scope, 'start');
+    await session.pointerReady;
     session.pointerDocument = scope;
   }
   return { pointer, armPointer };
 }
 
-async function prepareRecording({ browser, controller, ui, capture, armPointer }, session) {
+async function prepareRecording({ browser, ui, capture, armPointer }, session, { close, scopeReady }) {
   const { windowId, tabId } = session;
+  const scope = await scopeReady;
+  session.abort.signal.throwIfAborted();
+  session.dispose = scope.features.register(() => close(session));
   if ((await browser.activeTab(windowId))?.id !== tabId) throw new Error('Activate the shared tab before recording it.');
-  const scope = await controller.visualScope(tabId, session.owner);
   if (session.navigationDeadline) throw new Error('The tab is navigating. Start recording after it loads.');
   await scope.check();
   session.abort.signal.throwIfAborted();
@@ -94,12 +111,16 @@ async function prepareRecording({ browser, controller, ui, capture, armPointer }
   session.abort.signal.throwIfAborted();
 }
 
-function bindRecordingStart(ports, { state, stop, onChange, setTimer, newId }) {
-  return async function start({ panel, tabId, windowId, followNavigation = false, pointerOverlay = false, region, owner }) {
+function bindRecordingStart(ports, { state, stop, close, onChange, setTimer, newId }) {
+  return async function start({ panel, tabId, windowId, followNavigation = false, pointerOverlay = false, region, owner, signal, preparedScope }) {
+    signal?.throwIfAborted();
     if (state.recording) throw new Error('Finish the current clip before recording again.');
     const session = { id: newId(), panel, tabId, windowId, followNavigation, pointerOverlay, region, owner, navigationRevision: 0, abort: new AbortController() };
     state.recording = session;
-    session.ready = prepareRecording(ports, session);
+    const cancel = () => session.abort.abort(signal.reason);
+    signal?.addEventListener('abort', cancel, { once: true });
+    const scopeReady = preparedScope ?? ports.controller.visualScope(tabId, owner);
+    session.ready = prepareRecording(ports, session, { close, scopeReady });
 
     try {
       await session.ready;
@@ -110,6 +131,8 @@ function bindRecordingStart(ports, { state, stop, onChange, setTimer, newId }) {
     } catch (error) {
       await stop(session);
       throw error;
+    } finally {
+      signal?.removeEventListener('abort', cancel);
     }
   };
 }
@@ -166,13 +189,16 @@ function bindRecordingFrames(ports, { state, stop, now }) {
       await session.ready;
       const { signal } = session.abort;
       if (session.navigationDeadline) {
-        const skip = await updateRecordingScope(ports, session, { now, signal });
+        session.updating = updateRecordingScope(ports, session, { now, signal });
+        const skip = await session.updating;
         if (skip || session.navigationDeadline) return { skipped: true };
         signal.throwIfAborted();
       }
       const scope = session.scope;
       await scope.check();
+      signal.throwIfAborted();
       await armPointer(session, scope);
+      signal.throwIfAborted();
       let image;
       try {
         const readPointer = bindPointerReader(session, scope, pointer);

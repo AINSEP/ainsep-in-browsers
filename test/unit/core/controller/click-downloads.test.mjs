@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { clickOutcome, watchActivation, watchClickDownload } from '../../../../src/core/controller/click-downloads.js';
+import { createTabFeatures } from '../../../../src/core/controller/tab-features.js';
 import { origin, tabId } from './fixture.mjs';
 
 const click = { tabId, action: 'click', origin, destination: origin + '/report' };
@@ -11,8 +12,10 @@ function watcher(t, receipt = {}) {
   const finish = t.mock.fn(async () => receipt);
   const watchStartedDownload = t.mock.fn(() => ({ finish, stop }));
   const downloadIds = new Set();
-  const context = { files: { watchStartedDownload }, tabs: new Map([[tabId, { downloadIds }]]) };
-  return { context, downloadIds, watchStartedDownload, finish, stop, stopped: stopped.promise };
+  const lifetime = new AbortController();
+  const developer = { lifetime, features: createTabFeatures(lifetime.signal) };
+  const context = { files: { watchStartedDownload }, tabs: new Map([[tabId, { downloadIds, developer }]]) };
+  return { context, downloadIds, lifetime, watchStartedDownload, finish, stop, stopped: stopped.promise };
 }
 
 test('only gestures that activate a control watch for downloads', (t) => {
@@ -23,9 +26,12 @@ test('only gestures that activate a control watch for downloads', (t) => {
   assert.equal(watchClickDownload({ tabs: context.tabs }, click), undefined, 'no file port');
   assert.equal(watchClickDownload({ ...context, files: {} }, click), undefined, 'no download watch');
   assert.equal(watchStartedDownload.mock.callCount(), 0);
-  const { signal } = new AbortController();
-  for (const action of ['click', 'double']) assert.ok(watchClickDownload(context, { ...click, action }, signal));
-  assert.deepEqual(watchStartedDownload.mock.calls[0].arguments, [{ origin, destination: click.destination, signal }]);
+  const call = new AbortController();
+  for (const action of ['click', 'double']) assert.ok(watchClickDownload(context, { ...click, action }, call.signal));
+  const [{ signal, ...scope }] = watchStartedDownload.mock.calls[0].arguments;
+  assert.deepEqual(scope, { origin, destination: click.destination });
+  call.abort();
+  assert.equal(signal.aborted, true);
 });
 
 test('downloads reported by a click can be followed with browser_wait', async (t) => {
@@ -81,4 +87,15 @@ test('an open dialog or an undelivered click does not wait for a download', asyn
     assert.equal(download.finish.mock.callCount(), 0);
   }
   assert.deepEqual(await clickOutcome({ dispatched: true }, {}), { dispatched: true }, 'no watch');
+});
+
+test('releasing a grant stops its watch and discards a late download receipt', async (t) => {
+  const { context, downloadIds, lifetime, stop } = watcher(t, { download: { downloadId: 5 } });
+  const watch = watchClickDownload(context, click);
+  const pending = watch.finish();
+  lifetime.abort(new Error('Released'));
+  await assert.rejects(pending, /Released/);
+  await watch.stop();
+  assert.equal(stop.mock.callCount(), 1);
+  assert.deepEqual([...downloadIds], []);
 });

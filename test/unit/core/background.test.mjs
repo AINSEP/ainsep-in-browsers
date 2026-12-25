@@ -269,7 +269,7 @@ test('a click on an alert opens its tab and removes the alert', async (t) => {
   assert.deepEqual(ports.notifications.clear.mock.calls.map(({ arguments: args }) => args), [['ainsep.handoff.7']]);
 });
 
-test('background routes tab invalidations and tolerates failed dialog cleanup and stale panels', async (t) => {
+test('background synchronously routes tab events into live consumers and tolerates stale panels', async (t) => {
   const visual = {
     navigation: t.mock.fn(),
     stopTab: t.mock.fn(),
@@ -278,32 +278,39 @@ test('background routes tab invalidations and tolerates failed dialog cleanup an
   };
   const error = new Error('watch already stopped');
   const stop = t.mock.fn(async () => { throw error; });
-  const { ports, emitters, request, port, tab } = backgroundPorts(t, visual, { stop, observed: () => undefined });
-  const stopLog = t.mock.fn(async () => {
-    throw new Error('tracking already stopped');
-  });
-  ports.devtools = { stopLog };
+  const dialogs = { stop, observed: () => undefined, watch: async () => ({ watching: true }) };
+  const { ports, emitters, request, port, tab } = backgroundPorts(t, visual, dialogs);
+  const navigationCommitted = t.mock.fn();
+  ports.devtools = { navigationCommitted };
   startBackground(ports);
   await emitters.PanelConnect.emit(port);
   assert.equal(ports.ui.installActionBehavior.mock.callCount(), 1, 'configure the action during startup');
   const share = () => request('share', { tabId: tab.id, origin: new URL(tab.url).origin });
+  const watch = async () => {
+    const reply = await request('call', { name: 'browser_dialog', args: { action: 'watch', tabId: tab.id } });
+    assert.deepEqual(reply.result, { tabId: tab.id, watching: true });
+  };
   await share();
+  await watch();
   await emitters.TabDetached.emit(tab.id);
   await emitters.NavigationCommitted.emit({ tabId: tab.id, frameId: 1 });
   assert.equal(visual.navigation.mock.callCount(), 0, 'child navigation does not stop top-level capture');
-  await emitters.NavigationCommitted.emit({ tabId: tab.id, frameId: 0, documentId: 'doc' });
   await emitters.TabUpdated.emit(tab.id, { status: 'loading' });
+  assert.equal(stop.mock.callCount(), 0, 'a leave prompt can still open during loading');
+  await emitters.NavigationCommitted.emit({ tabId: tab.id, frameId: 0, documentId: 'doc' });
+  await watch();
   await emitters.TabRemoved.emit(tab.id);
   await share();
+  await watch();
   await emitters.TabReplaced.emit(99, tab.id);
   assert.equal((await request('state')).result.active.owner, undefined, 'tab replacement releases the removed tab');
   assert.equal(visual.navigation.mock.callCount(), 2, 'notify recording of commits and loading');
-  assert.equal(visual.stopTab.mock.callCount(), 3, 'stop recording on detach, removal and replacement');
+  assert.equal(visual.stopTab.mock.callCount(), 1, 'route debugger detach to recording');
   assert.equal(stop.mock.callCount(), 3, 'attempt dialog cleanup on commit, removal and replacement, not when a load starts');
   assert.deepEqual(
-    stopLog.mock.calls.map(({ arguments: [id] }) => id),
-    [tab.id, tab.id],
-    'stop console and network tracking on removal and replacement, not on navigation',
+    navigationCommitted.mock.calls.map(({ arguments: [event] }) => event.frameId),
+    [1, 0],
+    'route commits to the browser activity adapter',
   );
   port.post.mock.mockImplementation(() => { throw new Error('panel disconnected'); });
   const beforeActivation = port.post.mock.callCount();
@@ -483,6 +490,6 @@ test('background reports rejected recording cleanup and continues releasing disc
   await setImmediate();
   assert.deepEqual(logged.mock.calls.map(({ arguments: [message] }) => message).sort(), [
     'Disconnect cleanup failed', 'Navigation cleanup failed', 'Navigation cleanup failed',
-    'Tab cleanup failed', 'Tab cleanup failed',
+    'Tab cleanup failed',
   ]);
 });

@@ -40,7 +40,15 @@ async function startReading(context, { owner, scope, devtools, signal }) {
   if (state.logReadingApproved && devtools.tracking(scope.tabId)) return;
   const description = `Let this session read console messages and network requests on ${scope.origin}?`;
   await approve(context, { owner, scope, description, signal }, 'Console and network access declined or cancelled.');
-  await devtools.startLog({ ...scope, signal });
+  await scope.features.start('activity-log', {
+    signal,
+    reuse: () => devtools.tracking(scope.tabId),
+    async create(active) {
+      await scope.check();
+      await devtools.startLog({ ...scope, signal: active });
+      return { value: undefined, dispose: () => devtools.stopLog(scope.tabId) };
+    },
+  });
   state.logReadingApproved = true;
   record(context, `Started console and network tracking on ${scope.origin}.`);
 }
@@ -53,6 +61,7 @@ async function readActivity(context, owner, { input, signal, kind }) {
   const query = { origin: scope.origin, kind, pattern, urlPattern, onlyErrors, limit, clear };
   if (input.detail) Object.assign(query, { detail: true });
   const activity = await devtools.readLog(tabId, query);
+  scope.grantSignal.throwIfAborted();
   if (input.detail) await scope.check();
   return { tabId, ...activity, untrustedPageContent: true };
 }

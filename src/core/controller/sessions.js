@@ -43,7 +43,7 @@ export function release(context, tabId) {
 }
 
 function endGrant({ retiringGrants }, tabId, { lifetime, features }) {
-  const { promise, resolve } = Promise.withResolvers();
+  const { promise, resolve } = /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
   retiringGrants.set(tabId, promise);
   lifetime.abort(new TabReleasedError());
   void features.drain().then(() => {
@@ -247,7 +247,7 @@ function saveShare(context, current, { tabId, owner, origin }) {
   const agent = owner.startsWith('agent:');
   const lifetime = new AbortController();
   const developer = {
-    generation: context.newId(),
+    generation: context.newGrantId(),
     lifetime,
     features: createTabFeatures(lifetime.signal, context.retiringGrants.get(tabId)),
   };

@@ -23,10 +23,10 @@ function originOf(value) {
 
 // Install the relay before the hook so the first entries reach the background. Both are idempotent, so a
 // page that is hooked twice still reports each message once.
-async function hookConsole(api, target) {
+async function hookConsole(api, target, state) {
   const options = { target, injectImmediately: true };
   await api.scripting.executeScript({ ...options, func: relayPageConsole, args: [eventName, messageType] });
-  if (!observers.get(api).has(target.tabId)) return;
+  if (!observers.get(api).get(target.tabId)?.has(state)) return;
   await api.scripting.executeScript({ ...options, world: 'MAIN', func: hookPageConsole, args: [eventName, true] });
 }
 
@@ -65,7 +65,7 @@ function releaseHook(api, tabId, state) {
   const owners = observers.get(api)?.get(tabId);
   if (owners?.delete(state) && !owners.size) {
     observers.get(api).delete(tabId);
-    void api.scripting
+    return api.scripting
       .executeScript({
         target: { tabId, frameIds: [0] },
         world: 'MAIN',
@@ -77,49 +77,61 @@ function releaseHook(api, tabId, state) {
 }
 
 async function startLog(api, logs, { target, now, listen, stop }) {
-  const { tabId, documentId, getFrames } = target;
+  const { tabId, documentId, getFrames, signal } = target;
+  signal?.throwIfAborted();
   if (logs.has(tabId)) return trackingResult(logs.get(tabId));
   await verifyDocument(getFrames, target);
+  signal?.throwIfAborted();
   if (logs.has(tabId)) return trackingResult(logs.get(tabId));
-  /** @type {ReturnType<typeof createActivity> & {requests: Map<number, object>, detailed: boolean, unwatch?: () => void}} */
-  const state = { ...createActivity(now()), requests: new Map(), detailed: false };
+  /** @type {ReturnType<typeof createActivity> & {requests: Map<number, object>, detailed: boolean, unwatch?: () => void, hooks: Set<Promise<void>>}} */
+  const state = { ...createActivity(now()), requests: new Map(), detailed: false, hooks: new Set() };
   listen();
   logs.set(tabId, state);
   try {
     state.unwatch = watchRequests(api, { tabId, state });
     retainHook(api, tabId, state);
-    await hookConsole(api, { tabId, documentIds: [documentId] });
+    await hookConsole(api, { tabId, documentIds: [documentId] }, state);
     await verifyDocument(getFrames, target);
   } catch (error) {
-    stop(tabId, state);
+    await stop(tabId, state);
     throw error;
   }
   return trackingResult(state);
 }
 
+/** @param {{now?: () => number, routeNavigation?: boolean}} options */
 export function createPageActivity(api, options = {}) {
-  const { now = Date.now } = options;
+  const { now = Date.now, routeNavigation = false } = options;
   const logs = new Map();
   const onMessage = (message, sender) => receive(api, logs, { message, sender, now });
   // Hook each later page of a tracked tab as early as Firefox allows. Pages without host access fail quietly.
   const onCommitted = ({ tabId, frameId }) => {
-    if (frameId === 0 && logs.has(tabId)) void hookConsole(api, { tabId, frameIds: [0] }).catch(() => {});
+    if (frameId !== 0) return;
+    const state = logs.get(tabId);
+    if (!state) return;
+    const hook = hookConsole(api, { tabId, frameIds: [0] }, state).catch(() => {});
+    state.hooks.add(hook);
+    void hook.then(() => state.hooks.delete(hook));
   };
   function listen() {
     if (logs.size) return;
     api.runtime.onMessage.addListener(onMessage);
-    api.webNavigation.onCommitted.addListener(onCommitted);
+    if (!routeNavigation) api.webNavigation.onCommitted.addListener(onCommitted);
   }
-  function stop(tabId, state) {
+  async function stop(tabId, state) {
     if (logs.get(tabId) !== state) return;
     logs.delete(tabId);
     state.unwatch?.();
-    releaseHook(api, tabId, state);
-    if (logs.size) return;
-    api.runtime.onMessage.removeListener(onMessage);
-    api.webNavigation.onCommitted.removeListener(onCommitted);
+    if (!logs.size) {
+      api.runtime.onMessage.removeListener(onMessage);
+      if (!routeNavigation) api.webNavigation.onCommitted.removeListener(onCommitted);
+    }
+    // Finish any queued reinjection before the last owner removes the page hook.
+    await Promise.all(state.hooks);
+    await releaseHook(api, tabId, state);
   }
   return {
+    navigationCommitted: onCommitted,
     start: (target) => startLog(api, logs, { target, now, listen, stop }),
     read(tabId, query) {
       const state = logs.get(tabId);
@@ -128,7 +140,7 @@ export function createPageActivity(api, options = {}) {
     },
     async stop(tabId) {
       const state = logs.get(tabId);
-      if (state) stop(tabId, state);
+      if (state) await stop(tabId, state);
     },
     tracking: (tabId) => logs.has(tabId),
     snapshot(tabId, origin) {

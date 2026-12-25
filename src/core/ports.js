@@ -61,6 +61,7 @@
  * @property {(tabId: number, query: object) => object | Promise<object>} readLog Read recorded console or network entries.
  * @property {(tabId: number) => Promise<void>} stopLog Stop recording and forget the entries.
  * @property {(tabId: number) => boolean} tracking Whether the tab is being recorded.
+ * @property {(event: {tabId: number, frameId: number}) => void} [navigationCommitted] Route a commit to a live log.
  */
 
 /**
@@ -93,8 +94,9 @@
 
 /**
  * @typedef {object} DialogTracker
+ * @property {(tabId: number) => {watching: boolean}} status
  * @property {Function} observed
- * @property {(tabId: number) => {result: Promise<unknown>, ended: Promise<void>, close: () => void} | undefined} opening
+ * @property {(tabId: number) => {result: Promise<unknown>, ended: Promise<void>, close: () => void, stop?: () => Promise<void>} | undefined} opening
  * @property {Function} respond
  * @property {Function} watch
  * @property {(scope: object) => Promise<void>} watchLeaving Watch a page that may ask before it is left.

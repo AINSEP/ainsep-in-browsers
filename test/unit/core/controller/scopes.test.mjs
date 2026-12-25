@@ -185,3 +185,60 @@ for (const [name, args] of [
     assert.deepEqual(state.reads, [], 'do not probe the page after its share was released');
   });
 }
+
+test('grant scope survives reference refresh, loading and commit', async (t) => {
+  const { controller, call, root, tab } = await controllerFixture(t, {}, { newGrantId: () => 'grant-id' });
+  const scope = await controller.grantScope(owner, tabId);
+  assert.equal(scope.generation, 'grant-id');
+  await call('browser_snapshot');
+  controller.tabChanged(tabId, { status: 'loading' });
+  assert.equal(scope.signal.aborted, false);
+  tab.url = root.url = origin + '/next';
+  controller.frameChanged({ tabId, frameId: 0, documentId: 'next', url: tab.url });
+  assert.equal((await scope.check()).url.href, tab.url);
+  assert.equal((await controller.grantScope(owner, tabId)).generation, scope.generation);
+});
+
+test('release, transfer, close, replacement and disconnect end the exact grant', async (t) => {
+  const other = 'other';
+  for (const event of ['release', 'transfer', 'close', 'replace', 'disconnect']) {
+    let generation = 0;
+    const { controller, share } = await controllerFixture(t, {}, { newGrantId: () => String(++generation) });
+    const active = await controller.grantScope(owner, tabId);
+    if (event === 'release') controller.release(tabId);
+    if (event === 'close') controller.tabClosed(tabId);
+    if (event === 'replace') controller.tabClosed(tabId, tabId + 1);
+    if (event === 'disconnect') controller.disconnect(owner);
+    if (event === 'transfer') {
+      controller.connect(other, 'Other session');
+      await share({ owner: other, panel: other, transfer: true });
+    }
+    assert.equal(active.signal.aborted, true, event);
+    await assert.rejects(active.check(), /released/);
+    if (event === 'transfer') {
+      const next = await controller.grantScope(other, tabId);
+      assert.notEqual(next.generation, active.generation);
+      assert.equal(next.signal.aborted, false);
+    }
+  }
+});
+
+test('successive regrants preserve the pending teardown barrier', async (t) => {
+  const { controller, share } = await controllerFixture(t);
+  const first = await controller.grantScope(owner, tabId);
+  const cleanup = Promise.withResolvers();
+  const dispose = t.mock.fn(() => cleanup.promise);
+  first.features.register(dispose);
+
+  await share();
+  await share();
+  const latest = await controller.grantScope(owner, tabId);
+  const create = t.mock.fn(async () => ({ value: 'latest', dispose() {} }));
+  const starting = latest.features.start('fixture', { create });
+  await Promise.resolve();
+  assert.equal(dispose.mock.callCount(), 1);
+  assert.equal(create.mock.callCount(), 0);
+  cleanup.resolve();
+  assert.equal(await starting, 'latest');
+  assert.equal(create.mock.callCount(), 1);
+});

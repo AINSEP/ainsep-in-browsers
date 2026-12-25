@@ -14,7 +14,7 @@ export function createTabFeatures(grant, previous) {
     let closing;
     function stop() {
       if (closing) return closing;
-      const { promise, resolve } = Promise.withResolvers();
+      const { promise, resolve } = /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
       closing = promise;
       signal.removeEventListener('abort', stop);
       settleDisposal(dispose).then(() => {
@@ -29,36 +29,46 @@ export function createTabFeatures(grant, previous) {
     return stop;
   }
 
+  /** @param {() => unknown} dispose */
   function register(dispose, lifetime = grant) {
     return track(dispose, AbortSignal.any([grant, lifetime]));
   }
 
-  async function start(key, options) {
-    const { signal, lifetime = grant } = options;
-    const active = AbortSignal.any([grant, lifetime]);
-    await previous;
-    let entry = named.get(key);
-    while (entry?.signal.aborted) {
-      await entry.stop();
-      entry = named.get(key);
-    }
-    signal?.throwIfAborted();
-    active.throwIfAborted();
-    if (!entry) return openFeature({ named, track, key }, options, active);
-    const value = await entry.ready;
-    signal?.throwIfAborted();
-    active.throwIfAborted();
-    return value;
-  }
-
   return {
     register,
-    start,
-    stop: (key) => named.get(key)?.stop(),
+    start: startFeature.bind(null, { grant, previous, named, track }),
+    disposer: (key) => named.get(key)?.stop,
     async drain() {
       await Promise.all([previous, ...[...entries].map(({ stop }) => stop())]);
     },
   };
+}
+
+/**
+ * @template T
+ * @param {{grant: AbortSignal, previous?: Promise<void>, named: Map, track: Function}} registry
+ * @param {string | symbol} key
+ * @param {{ signal?: AbortSignal, lifetime?: AbortSignal, reuse?: () => boolean,
+ *   create: (signal: AbortSignal) => Promise<{ value: T, dispose: () => unknown }> }} options
+ * @returns {Promise<T>}
+ */
+async function startFeature({ grant, previous, named, track }, key, options) {
+  const { signal, lifetime = grant, reuse = () => true } = options;
+  const active = AbortSignal.any([grant, lifetime]);
+  await previous;
+  while (true) {
+    signal?.throwIfAborted();
+    active.throwIfAborted();
+    const entry = named.get(key);
+    if (!entry) return openFeature({ named, track, key }, options, active);
+    if (!entry.signal.aborted) {
+      const value = await entry.ready;
+      signal?.throwIfAborted();
+      active.throwIfAborted();
+      if (!entry.signal.aborted && reuse()) return value;
+    }
+    await entry.stop();
+  }
 }
 
 async function settleDisposal(dispose) {
@@ -74,14 +84,17 @@ function openFeature({ named, track, key }, { create, signal }, lifetime) {
   const active = AbortSignal.any([lifetime, controller.signal]);
   const cancel = () => controller.abort(signal.reason);
   signal?.addEventListener('abort', cancel, { once: true });
-  const opened = Promise.withResolvers();
+  const opened = /** @type {PromiseWithResolvers<{value: unknown, dispose: () => unknown}>} */ (
+    Promise.withResolvers()
+  );
   const stop = track(async () => {
     controller.abort();
     const handle = await opened.promise;
     try {
       await handle?.dispose();
     } finally {
-      if (named.get(key) === entry) named.delete(key);
+      // A successor can only open after this slot has finished closing.
+      named.delete(key);
     }
   }, active);
   const entry = {

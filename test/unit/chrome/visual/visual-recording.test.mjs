@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createVisualRecording, maxClipDuration } from '../../../../src/chrome/visual/visual-recording.js';
 
+import { createTabFeatures } from '../../../../src/core/controller/tab-features.js';
+
 const tabId = 7;
 const panel = 'fixture-panel';
 const origin = 'https://fixture.test';
@@ -16,6 +18,8 @@ function deferred() {
 function fixture() {
   const state = { active: tabId, status: 'complete', documentId: 'first', grant: 'current' };
   const events = [];
+  const grant = new AbortController();
+  const features = createTabFeatures(grant.signal);
   const badges = [];
   const recorder = createVisualRecording({
     browser: {
@@ -49,7 +53,7 @@ function fixture() {
     },
     controller: { async visualScope() {
       await state.onScope?.();
-      return { capture: (run) => run(), grant: state.grant, origin: state.origin ?? origin, documentId: state.documentId, check: async () => {} };
+      return { capture: (run) => run(), features, grant: state.grant, origin: state.origin ?? origin, documentId: state.documentId, check: async () => {} };
     } },
     ui: {
       setBadgeColor(_tabId, color) {
@@ -62,7 +66,7 @@ function fixture() {
       },
     },
   }, { onChange() {} });
-  return { recorder, state, events, badges };
+  return { recorder, state, events, badges, grant };
 }
 
 test('an idle recorder accepts omitted options and ignores stop requests', () => {
@@ -217,27 +221,38 @@ test('all recording stop routes close capture exactly once, including clip expir
   }
 });
 
-test('late cleanup after a reentrant stop leaves a replacement recording active', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { recorder, state } = fixture();
+test('reentrant stop and grant release share the same recording cleanup', async (t) => {
+  const { recorder, state, grant } = fixture();
   t.after(() => recorder.stopAll());
-  const late = deferred();
-  let first;
-  let closing = 0;
+  let nested;
   state.onCaptureAbort = () => {
-    first = recorder.stopAll();
+    nested = recorder.stopAll();
   };
-  state.onCaptureClose = () => {
-    if (++closing === 2) return late.promise;
+  const close = t.mock.fn();
+  state.onCaptureClose = close;
+  await recorder.start(configuration);
+  grant.abort();
+  const stopping = recorder.stopAll();
+  assert.equal(nested, stopping);
+  await stopping;
+  assert.equal(close.mock.callCount(), 1);
+  assert.equal(recorder.active(), false);
+});
+
+test('a recording releases partial setup on call cancellation and detaches after success', async (t) => {
+  const { recorder, state, badges } = fixture();
+  t.after(() => recorder.stopAll());
+  const opening = new AbortController();
+  state.onBadge = (badge) => {
+    if (badge) opening.abort(new Error('Cancelled setup'));
   };
-  await recorder.start(configuration);
-  const second = recorder.stopAll();
-  await first;
-  state.onCaptureAbort = undefined;
-  await recorder.start(configuration);
-  late.resolve();
-  await second;
-  assert.equal(recorder.active(), true, 'late cleanup leaves the new recording reserved');
+  await assert.rejects(recorder.start({ ...configuration, signal: opening.signal }), /Cancelled setup/);
+  assert.deepEqual(badges, ['REC', '']);
+  const call = new AbortController();
+  const { id } = await recorder.start({ ...configuration, signal: call.signal });
+  call.abort();
+  assert.equal((await recorder.frame(panel, id)).data, 'first');
+  await assert.rejects(recorder.start({ ...configuration, signal: call.signal }), { name: 'AbortError' });
 });
 
 test('recording declines a new origin and retries when either badge update races navigation', async (t) => {
@@ -295,8 +310,10 @@ test('a stopped recording does not retry an interrupted navigation update', asyn
   const frame = recorder.frame(panel, id);
   const rejected = assert.rejects(frame, { name: 'AbortError' }, 'an explicit stop prevents navigation retries');
   await writing.promise;
-  await recorder.stopAll();
+  const stopping = recorder.stopAll();
+  assert.equal(recorder.active(), true, 'keep the slot reserved until the badge write settles');
   ready.resolve();
+  await stopping;
   await rejected;
   assert.equal(recorder.active(), false, 'an interrupted navigation cannot keep a stopped recording alive');
 });
