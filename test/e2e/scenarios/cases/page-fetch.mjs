@@ -1,13 +1,32 @@
 import assert from 'node:assert/strict';
-import { assertOutcome } from './helpers.mjs';
+import { assertOutcome, waitForPage } from './helpers.mjs';
+
+async function verifyFetchEndsOnNavigation({ fixture, mcp, waitFor }, { tabId, page }) {
+  await page.evaluate(`(() => {
+    const original = fetch;
+    globalThis.fetch = async (...args) => {
+      const response = await original(...args);
+      if (response.url.endsWith('/events')) globalThis.fixtureFetchStarted = true;
+      return response;
+    };
+  })()`);
+  const pending = mcp.callRaw('browser_fetch', { tabId, url: '/events' });
+  await waitFor(() => page.evaluate('Boolean(globalThis.fixtureFetchStarted)'), 'the page-context stream to open');
+  const next = fixture.url('/next');
+  await page.evaluate(`void (location.href = ${JSON.stringify(next)})`);
+  await waitForPage({ page, waitFor }, next);
+  const reply = await pending;
+  assert.equal(reply.isError, true, 'A replaced document cannot return a late fetch result.');
+}
 
 export const pageFetch = {
   id: 'page-fetch',
   title: 'Fetch signed-in content, redact it and preserve HTTP status',
   browsers: ['chrome', 'firefox'],
   dpr: [1],
-  async run({ fixture, mcp, openFixture }) {
-    const { tabId } = await openFixture('/signed-in-fetch');
+  async run(session) {
+    const { fixture, mcp, openFixture } = session;
+    const { tabId, page } = await openFixture('/signed-in-fetch');
     const name = 'browser_fetch';
     const before = await mcp.call('browser_list_tabs');
     await assertOutcome(mcp, { name, args: { tabId, url: '/private-report' } }, ({ status, text }) => {
@@ -26,6 +45,7 @@ export const pageFetch = {
       (await mcp.call('browser_list_tabs')).tabs.map((tab) => tab.tabId),
       before.tabs.map((tab) => tab.tabId),
     );
+    await verifyFetchEndsOnNavigation(session, { tabId, page });
   },
 };
 
