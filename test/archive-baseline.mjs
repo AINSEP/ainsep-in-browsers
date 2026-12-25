@@ -167,6 +167,8 @@ const chromeChanges = {
   additions: [
     'platform/clipboard.js',
     'platform/console-values.js',
+    'platform/debugger-domains.js',
+    'platform/debugger-targets.js',
     'platform/evaluate.js',
     'platform/file-chooser.js',
     'platform/page-log.js',
