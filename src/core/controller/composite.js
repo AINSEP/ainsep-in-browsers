@@ -21,7 +21,7 @@ export async function batch(context, owner, options) {
     if (!continueOnError && Object.hasOwn(outcome.entry, 'error'))
       return { complete: false, entries, ...outcome.failure };
     entries.push(outcome.entry);
-    checkpoint?.(entries.length, outcome.entry);
+    checkpoint?.(entries.length, batchCheckpoint(outcome.entry));
     if (!outcome.failure) continue;
     complete = false;
     if (!continueOnError) return { complete, entries, ...outcome.failure };
@@ -32,7 +32,7 @@ export async function batch(context, owner, options) {
 async function runStep(run, { name, arguments: args }, { signal, receipt }) {
   try {
     const result = await run(name, args, signal);
-    const entry = { name, result: receipt(name, result) };
+    const entry = receipt(name, result);
     const failure = stopsBatch(name, args, result) ? { status: 'inspect_before_continuing' } : undefined;
     return { entry, failure };
   } catch (error) {
@@ -45,15 +45,22 @@ function batchReceipt(context, owner, { name, result }) {
   // Keep an action's existing compact receipt when its change report is the only part that does not fit.
   if (result.changes && encodedSize(result) > maxCompoundReceiptBytes) {
     const shortened = { ...result, changes: 'Too long for a batch. Take a snapshot to see the page.' };
-    if (encodedSize(shortened) <= maxCompoundReceiptBytes) return shortened;
+    if (encodedSize(shortened) <= maxCompoundReceiptBytes) return { name, result: shortened };
   }
   const { tabId, fileId, complete, dispatched } = result;
-  return presentGenerated(context, owner, {
+  const presented = presentGenerated(context, owner, {
     result,
     filename: name + '-' + context.now(),
     maxBytes: maxCompoundReceiptBytes,
     summary: { tabId, fileId, complete, dispatched },
   });
+  const entry = { name, result: presented };
+  return presented === result ? entry : { ...entry, omitted: true, ...(tabId !== undefined && { tabId }) };
+}
+
+function batchCheckpoint(entry) {
+  // The bridge accepts a bounded result or the legacy omission marker as two distinct checkpoint shapes.
+  return entry.omitted ? { name: entry.name, result: entry.result } : entry;
 }
 
 function stopsBatch(name, args, result) {

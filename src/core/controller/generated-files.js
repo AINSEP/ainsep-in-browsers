@@ -5,10 +5,10 @@ import { artifactBytes, DownloadInterruptedError, generatedFileReceipt } from '.
 const encoder = new TextEncoder();
 
 /** Records a browser download as a session artifact from its start through completion or failure. */
-export function artifactSink({ artifacts }, owner, tabId) {
+export function artifactSink({ artifacts }, owner, { tabId, source = 'download' }) {
   return {
     started: ({ filename, mimeType, downloadId }) =>
-      artifacts.add(owner, { name: filename, mimeType, source: 'download', state: 'pending', downloadId, tabId }).id,
+      artifacts.add(owner, { name: filename, mimeType, source, state: 'pending', downloadId, tabId }).id,
     completed(id, { chunks, bytes, mimeType, ...receipt }) {
       artifacts.update(id, { chunks, bytes, mimeType, state: 'complete', ...receiptFields(receipt) });
     },

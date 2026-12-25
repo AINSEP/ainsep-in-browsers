@@ -456,6 +456,8 @@ test('batches retain oversized observations and stop when a pending write has an
   assert.equal(result.complete, false);
   const [find] = result.entries;
   assert.equal(find.name, 'browser_find');
+  assert.equal(find.omitted, true);
+  assert.equal(find.tabId, tabId);
   assert.equal(find.result.omitted, true);
   assert.equal(find.result.tabId, tabId);
   assert.equal(find.result.untrustedPageContent, true);
@@ -468,7 +470,7 @@ test('batches retain oversized observations and stop when a pending write has an
   assert.equal(result.entries[1].result.dispatched, 'unknown');
   assert.equal(result.status, 'inspect_before_continuing');
   assert.equal(log.filter(({ kind }) => kind === 'act').length, 1);
-  assert.deepEqual(checkpoints, [[1, result.entries[0]], [2, result.entries[1]]]);
+  assert.deepEqual(checkpoints, [[1, { name: find.name, result: find.result }], [2, result.entries[1]]]);
 });
 
 for (const outcome of ['decline', 'cancel']) {

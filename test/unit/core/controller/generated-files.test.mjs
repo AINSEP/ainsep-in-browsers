@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { encodedSize } from '../../../../src/core/bounded-text.js';
 import { manageArtifact } from '../../../../src/core/controller/artifacts.js';
-import { presentGenerated, storeGenerated } from '../../../../src/core/controller/generated-files.js';
+import { artifactSink, presentGenerated, storeGenerated } from '../../../../src/core/controller/generated-files.js';
 import { createArtifacts } from '../../../../src/core/file-export.js';
 import { maxCompoundReceiptBytes } from '../../../../src/protocol/limits.js';
 import { maxImageBytes } from '../../../../src/protocol/tools.js';
@@ -118,4 +118,22 @@ test('a large PNG remains recoverable through ordered base64 pages', () => {
   });
   assert.equal(receipt.file.filename, 'capture.png');
   assert.deepEqual(read().image, image);
+});
+
+test('generated browser downloads have one readable image artifact with their browser path', () => {
+  const { context, read } = fixture();
+  const sink = artifactSink(context, owner, { tabId, source: 'generated' });
+  const mimeType = 'image/png';
+  const filename = 'capture.png';
+  const downloadId = 42;
+  const id = sink.started({ filename, mimeType, downloadId });
+  assert.equal(id, fileId);
+  const path = '/downloads/capture.png';
+  const data = Uint8Array.of(20, 127, 200);
+  sink.completed(id, { chunks: [data], bytes: data.length, mimeType, path, filename, downloadId });
+  const image = read();
+  assert.equal(image.path, path);
+  assert.equal(image.downloadId, downloadId);
+  assert.deepEqual(image.image, { mimeType, data: Buffer.from(data).toString('base64') });
+  assert.equal(context.artifacts.list(owner).length, 1);
 });

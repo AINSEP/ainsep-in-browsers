@@ -471,7 +471,7 @@ export async function exportPage(
     throw new Error('Save declined or cancelled.');
   await scope.check();
   signal?.throwIfAborted();
-  const artifact = artifactSink(context, owner, tabId);
+  const artifact = artifactSink(context, owner, { tabId });
   const receipt = download
     ? await downloadForTab(context, scope, { signal, url: file.href, startOnly, artifact })
     : await withAgentGlowHidden(context, tabId, () => files.exportPdf({ ...scope, signal, artifact }));

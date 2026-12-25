@@ -11,7 +11,7 @@ export function manageArtifact(context, owner, { input }) {
 
 function readArtifact(entry, { format = 'text', offset, maxChars }) {
   const details = { ...artifactDetails(entry), format, untrustedPageContent: true };
-  if (format === 'text' && entry.mimeType?.startsWith('image/')) {
+  if (format === 'text' && entry.source === 'generated' && entry.mimeType.startsWith('image/')) {
     return { ...details, ...readImage(entry, { offset, maxChars }) };
   }
   return { ...details, ...textPage(formatResults(artifactText(entry), format), { offset, maxChars }) };

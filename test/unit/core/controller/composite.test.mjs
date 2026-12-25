@@ -367,3 +367,14 @@ test('a batch keeps compact change reports and stores results that still do not 
   assert.equal(entry.result.file.filename, 'browser_click-100.json');
   assert.deepEqual(JSON.parse(artifactText(context.artifacts.get(owner, entry.result.file.fileId))), large);
 });
+
+test('an oversized batch result with no tab keeps its omission marker and has a checkpoint-safe summary', async () => {
+  const name = 'browser_list_tabs';
+  const result = { tabs: [{ url: 'https://fixture.test/' + 'x'.repeat(1200) }] };
+  const checkpoint = test.mock.fn();
+  const report = await runBatch(async () => result, [{ name, arguments: {} }], { checkpoint });
+  const [entry] = report.entries;
+  assert.equal(entry.omitted, true);
+  assert.equal(Object.hasOwn(entry, 'tabId'), false);
+  assert.deepEqual(checkpoint.mock.calls[0].arguments, [1, { name, result: entry.result }]);
+});
