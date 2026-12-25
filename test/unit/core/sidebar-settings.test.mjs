@@ -12,7 +12,7 @@ test('settings default consistently for empty, invalid, and unavailable storage'
     },
     async () => ({
       ainsepAppearance: 'blue',
-      ainsepLanguage: 'fr',
+      ainsepLanguage: 'xx',
       ainsepDesktopAlerts: 'true',
     }),
   ]) {
@@ -35,7 +35,7 @@ test('settings validate changes and write only the keys being updated', async ()
   });
   await Promise.all([settings.write({ appearance: 'dark' }), settings.write({ desktopAlerts: false })]);
   assert.deepEqual(await settings.read(), { appearance: 'dark', language: 'en', desktopAlerts: false });
-  for (const input of [{ fake: true }, { desktopAlerts: 'off' }, { language: 'pt-BR' }, { appearance: 'auto' }]) {
+  for (const input of [{ fake: true }, { desktopAlerts: 'off' }, { language: 'xx' }, { appearance: 'auto' }]) {
     await assert.rejects(settings.write(input), /Invalid sidebar setting/);
   }
   assert.deepEqual(stored, { ainsepLanguage: 'en', ainsepAppearance: 'dark', ainsepDesktopAlerts: false });
