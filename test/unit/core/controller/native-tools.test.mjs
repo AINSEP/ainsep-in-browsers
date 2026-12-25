@@ -337,6 +337,9 @@ test('element pointer review can decline without pointer dispatch and rejects a 
   const hover = call('browser_hover', { ref });
   await approve();
   assert.equal((await hover).dispatched, true, 'dispatch an accepted pointer');
+  const drag = assert.rejects(call('browser_drag', { ref, targetRef: ref }), /Pointer action declined/);
+  assert.equal((await approve(false)).description, 'Drag “Fixture” onto “Fixture”', 'name a site only when it differs');
+  await drag;
 });
 
 test('dialog actions require a manageable observed dialog and preserve user choice', async (t) => {
