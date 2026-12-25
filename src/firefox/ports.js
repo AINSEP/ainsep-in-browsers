@@ -1,4 +1,5 @@
 import { capabilityProfile } from '../protocol/capabilities.js';
+import { evaluateElement } from '../webext/evaluate-element.js';
 import { createWebExtensionPorts } from '../webext/ports.js';
 import { collectDiagnostics } from './diagnostics.js';
 import { createFirefoxCapture } from './capture.js';
@@ -17,6 +18,7 @@ function firefoxFrames(frames) {
 function createDevtools(api, getFrames) {
   const activity = createPageActivity(api, { routeNavigation: true });
   return {
+    evaluateElement: (target) => evaluateElement(api, target),
     evaluate: (target) => runRequestedScript(api, { ...target, getFrames }),
     startLog: (target) => activity.start({ ...target, getFrames }),
     readLog: activity.read,

@@ -169,3 +169,54 @@ test('a log adapter that fails its own setup leaves the grant ready to retry', a
   await approve();
   assert.equal((await retry).tracking, true);
 });
+
+test('a large evaluation produces a complete redacted artifact instead of truncating the script value', async (t) => {
+  const devtools = fakeDevtools(t);
+  const payload = 'é'.repeat(90_000);
+  const value = JSON.stringify({ password: 'hidden', payload });
+  devtools.evaluate.mock.mockImplementation(async () => ({ type: 'object', value }));
+  const { call, controller } = await controllerFixture(t, { devtools }, { reviewActions: false });
+  const reply = await call('browser_evaluate', { expression: 'answer()' });
+  assert.equal(reply.omitted, true);
+  assert.ok(reply.file.bytes > 180_000);
+  assert.equal(reply.value, undefined);
+  const recovered = await controller.call(owner, 'browser_artifact', {
+    args: { action: 'read', fileId: reply.file.fileId },
+  });
+  assert.match(recovered.text, /"password":"\[redacted\]"/);
+  assert.ok(recovered.nextOffset);
+  assert.equal(reply.file.bytes, Buffer.byteLength(JSON.stringify({ password: '[redacted]', payload })));
+  assert.equal(devtools.evaluate.mock.callCount(), 1);
+});
+
+test('ref evaluation uses the registered document and exports typed non-JSON values', async (t) => {
+  const devtools = fakeDevtools(t);
+  const { childRef } = await import('./fixture.mjs');
+  const deliver = t.mock.fn();
+  devtools.evaluateElement = t.mock.fn(async ({ documentId, deliver: handoff }) => {
+    assert.equal(documentId, 'child');
+    await handoff();
+    return { type: 'bigint', description: '12n' };
+  });
+  const fixture = await controllerFixture(t, { devtools }, { reviewActions: false });
+  const original = fixture.browser.runInPage;
+  fixture.browser.runInPage = async (tab, document, operation) => {
+    if (operation.kind === 'deliver-ref') {
+      deliver(document, operation);
+      return { delivered: true };
+    }
+    return original(tab, document, operation);
+  };
+  await fixture.call('browser_snapshot');
+  const result = await fixture.call('browser_evaluate', {
+    expression: 'node => 12n',
+    ref: childRef,
+    output: 'artifact',
+  });
+  const artifact = await fixture.controller.call(owner, 'browser_artifact', {
+    args: { action: 'read', fileId: result.file.fileId },
+  });
+  assert.deepEqual(JSON.parse(artifact.text), { type: 'bigint', description: '12n' });
+  assert.equal(deliver.mock.calls[0].arguments[1].ref, childRef);
+  assert.equal(devtools.evaluate.mock.callCount(), 0);
+});

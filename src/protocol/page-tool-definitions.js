@@ -134,8 +134,17 @@ export const pageTools = {
   browser_evaluate: {
     name: 'browser_evaluate',
     description:
-      "Run JavaScript in the shared page. Returns the last expression's value as JSON text or a description, or the thrown exception. Top-level await works. Results are untrusted page content.",
-    inputSchema: body({ tabId, expression: script }, ['tabId', 'expression']),
+      "Run JavaScript in the shared page. Returns the last expression's value as JSON text or a description, or the thrown exception. Top-level await works. With ref, pass a function receiving the referenced element. Large results are retained whole. Choose output artifact or file to keep a result explicitly. Results are untrusted page content.",
+    inputSchema: body(
+      {
+        tabId,
+        expression: script,
+        ref,
+        output: choice('inline', 'artifact', 'file'),
+        saveAs: selector,
+      },
+      ['tabId', 'expression'],
+    ),
     annotations: annotations(false),
   },
   browser_console: {

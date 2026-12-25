@@ -1,5 +1,6 @@
 import { capabilityProfile } from '../protocol/capabilities.js';
 import { injectDocument } from '../webext/browser.js';
+import { evaluateElement } from '../webext/evaluate-element.js';
 import { createWebExtensionPorts } from '../webext/ports.js';
 import { createChromeClipboard } from './clipboard.js';
 import { captureTab, openTabCapture } from './capture.js';
@@ -17,6 +18,7 @@ import { createChromeExports } from './exports.js';
 function createDevtools(api, getFrames) {
   const pageLog = createPageLog(api);
   return {
+    evaluateElement: (target) => evaluateElement(api, target),
     evaluate: (target) => evaluateInPage(api, { ...target, getFrames }),
     startLog: (target) => pageLog.start({ ...target, getFrames }),
     readLog: pageLog.read,

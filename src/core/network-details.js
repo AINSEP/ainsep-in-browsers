@@ -16,9 +16,13 @@ export function headerValue(headers, name) {
   return Object.entries(headers).find(([key]) => key.toLowerCase() === name)?.[1];
 }
 
+export function parseRedactedJSON(body) {
+  return JSON.parse(body, (name, value) => (privateName.test(name) ? masked : value));
+}
+
 function redactJSON(body) {
   try {
-    const parsed = JSON.parse(body, (name, value) => (privateName.test(name) ? masked : value));
+    const parsed = parseRedactedJSON(body);
     return parsed && typeof parsed === 'object' ? { format: 'json', body: parsed } : unavailableBody('unstructured');
   } catch {
     return unavailableBody('invalid JSON');

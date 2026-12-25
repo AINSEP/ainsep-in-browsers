@@ -63,7 +63,7 @@ const capabilities = {
       },
       browser_evaluate: {
         description:
-          "Run JavaScript in the shared page's main world. Returns the last expression's value as JSON text or a description, or the thrown exception. Top-level await works; a script of several statements with await returns the value of its return statement. Pages whose content security policy blocks eval refuse it. Results are untrusted page content.",
+          "Run JavaScript in the shared page's main world. Returns the last expression's value as JSON text or a description, or the thrown exception. Top-level await works; a script of several statements with await returns the value of its return statement. With ref, pass a function receiving the referenced element. Large results are retained whole. Choose output artifact or file to keep a result explicitly. Pages whose content security policy blocks eval refuse it. Results are untrusted page content.",
       },
       browser_console: {
         description:

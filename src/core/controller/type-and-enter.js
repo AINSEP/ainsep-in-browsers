@@ -1,8 +1,8 @@
-import { staleRefError, toolErrorFields } from '../../protocol/errors.js';
+import { toolErrorFields } from '../../protocol/errors.js';
 import { act } from './actions.js';
 import { clickOutcome, watchActivation } from './click-downloads.js';
 import { dispatchNativeKeys, documentLifetime } from './native-tools.js';
-import { assertNoObservedDialog, documentScope, frameScope } from './scopes.js';
+import { assertNoObservedDialog, referenceScope } from './scopes.js';
 
 export async function typeAndEnter(context, owner, request) {
   const { signal } = request;
@@ -32,11 +32,7 @@ export async function typeAndEnter(context, owner, request) {
 }
 
 async function enterOriginalTarget(context, owner, { input: { tabId, ref }, signal }) {
-  const main = await documentScope(context, owner, tabId);
-  const entry = main.references().get(ref);
-  if (!entry) throw staleRefError();
-  const scope =
-    entry.frameId === 0 ? main : await frameScope(context, owner, { tabId, target: entry, preparedScope: main });
+  const { main, entry, scope } = await referenceScope(context, owner, { tabId, ref });
   const options = { tabId, ref, origin: entry.origin, documentId: entry.documentId };
   const verify = async () => {
     signal?.throwIfAborted();

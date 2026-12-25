@@ -4,7 +4,7 @@ import { matchesUrl, safeUrl, webUrl } from '../urls.js';
 import { collectRecords, replyPart } from './collect.js';
 import { waitForStartedDownload } from './download-watches.js';
 import { assertPageLoaded } from './load-failures.js';
-import { childTarget, documentScope, frameScope, observationTargets } from './scopes.js';
+import { childTarget, documentScope, frameScope, observationTargets, referenceScope } from './scopes.js';
 import { getShared, requireSharedTab } from './sessions.js';
 import { probePageText, textIsAbsent, unreadReceipt } from './text-probe.js';
 
@@ -195,11 +195,7 @@ async function findInFrames(browser, main, operation) {
 
 export async function readElement(context, owner, { input: { tabId, ref } }) {
   const { browser } = context;
-  const main = await documentScope(context, owner, tabId);
-  const entry = main.references().get(ref);
-  if (!entry) throw staleRefError();
-  const scope =
-    entry.frameId === 0 ? main : await frameScope(context, owner, { tabId, target: entry, preparedScope: main });
+  const { entry, scope } = await referenceScope(context, owner, { tabId, ref });
   const element = await browser.runInPage(tabId, entry.documentId, { kind: 'read-ref', origin: scope.origin, ref });
   await scope.check();
   return { tabId, element, untrustedPageContent: true };

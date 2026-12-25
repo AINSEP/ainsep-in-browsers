@@ -224,7 +224,7 @@ function verifyAgentTools(ports, tools) {
 }
 
 function verifyDevtools(devtools, tools) {
-  const members = ['evaluate', 'startLog', 'readLog', 'stopLog', 'tracking'];
+  const members = ['evaluate', 'evaluateElement', 'startLog', 'readLog', 'stopLog', 'tracking'];
   const complete = members.every((member) => typeof devtools?.[member] === 'function');
   assert.equal(Boolean(devtools), complete, 'the developer tools port is complete or absent');
   for (const name of ['browser_evaluate', 'browser_console', 'browser_network']) {
@@ -791,6 +791,26 @@ test('type and Enter uses the same standalone and nested schema', () => {
       const batch = { steps: [{ name: 'browser_type', arguments: args }] };
       assert.deepEqual(capabilities.validateCall('browser_batch', batch), batch);
     }
+  }
+});
+
+test('ref evaluation accepts retained output with the same schema in both browsers', () => {
+  for (const [platform, createPorts] of browsers) {
+    const { capabilities, devtools } = createPorts(fakeApi(platform).api);
+    assert.equal(typeof devtools.evaluateElement, 'function');
+    const args = {
+      tabId: 7,
+      expression: 'el => el.tagName',
+      ref: '00000000-0000-4000-8000-000000000000:1',
+    };
+    const validate = (options) => capabilities.validateCall('browser_evaluate', { ...args, ...options });
+    assert.deepEqual(validate({}), args);
+    assert.deepEqual(validate({ output: 'file', saveAs: 'output.json' }), {
+      ...args,
+      output: 'file',
+      saveAs: 'output.json',
+    });
+    assert.throws(() => validate({ output: 'artifact', saveAs: 'output.json' }), /only with file output/);
   }
 });
 

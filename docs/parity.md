@@ -298,3 +298,5 @@ Reproduction for the historical package uses `node test/e2e/scenarios/run.mjs di
 | Live local agents           | Record client version, browser, profile alias, model, skill loading and admitted tool schemas. Open a fixture, read it, execute a write, verify the page and release the tab. Check uncertain delivery after timeout. Run each client independently and report its stdio, image and cancellation behavior. [Local client setup and supported layouts](../agent-plugin/README.md)                                                                                                                                                                                                                                                                                                                                           |
 
 See [the prioritized implementation plan](parity-next-steps.md).
+
+Both browsers evaluate ref functions in the exact document, including child frames, and keep complete generated results as session artifacts or browser downloads. A closed-root event whose inner element cannot be identified is refused.

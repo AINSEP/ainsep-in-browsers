@@ -1,4 +1,4 @@
-import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
+import { BrowserToolError, staleRefError, toolFailures } from '../../protocol/errors.js';
 import { withAgentGlowHidden } from './agent-glow.js';
 import { frameChain } from '../frame-chain.js';
 import { frameSite } from '../frame-site.js';
@@ -76,6 +76,22 @@ export async function documentScope(context, owner, tabId) {
     features: state.developer.features,
     grantSignal: state.developer.lifetime.signal,
   };
+}
+
+export async function referenceScope(context, owner, { tabId, ref }) {
+  const main = await documentScope(context, owner, tabId);
+  const entry = main.references().get(ref);
+  if (!entry) throw staleRefError();
+  const scope =
+    entry.frameId === 0
+      ? main
+      : await frameScope(context, owner, {
+          tabId,
+          target: entry,
+          preparedScope: main,
+        });
+  await scope.check();
+  return { main, entry, scope };
 }
 
 /**

@@ -57,6 +57,7 @@
  * Developer tools on the shared page. Detailed network reads include all origins observed on the tracked tab.
  * @typedef {object} DevTools
  * @property {(target: object) => Promise<object>} evaluate Run a requested script in the page's main world.
+ * @property {Function} [evaluateElement] Runs a page function with a validated referenced element.
  * @property {(target: object) => Promise<object>} startLog Start recording console messages and network requests.
  * @property {(tabId: number, query: object) => object | Promise<object>} readLog Read recorded console or network entries.
  * @property {(tabId: number) => Promise<void>} stopLog Stop recording and forget the entries.

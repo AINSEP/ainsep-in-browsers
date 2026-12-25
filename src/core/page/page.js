@@ -1593,17 +1593,35 @@ export function operateOnDocument(operation) {
     return { error: 'Choose an editable text field to verify its value.' };
   }
 
-  function readRef() {
+  function checkedReadEntry() {
     const entry = globalThis.__ainsepDocumentNodes?.get(operation.ref);
     if (!entry?.el || !visible(entry.el)) return { error: 'The element is no longer visible. Take a fresh snapshot.' };
     const { el } = entry;
     const info = description(el);
     if (!entry.stable && entry.signature !== JSON.stringify(info)) return { error: 'The element changed. Take a fresh snapshot.' };
     const manual = info.sensitive || info.credentialForm;
+    return { el, info, manual };
+  }
+
+  function readRef() {
+    const { el, info, manual, error } = checkedReadEntry();
+    if (error) return { error };
     const data = { tag: el.tagName.toLowerCase(), role: info.role,
       label: manual ? 'Sensitive field' : label(el, labelPreviewChars, true), disabled: info.disabled, manual };
     if (manual) return data;
     return { ...data, ...publicRefState(el, info) };
+  }
+
+  function deliverElement() {
+    const { el, manual, error } = checkedReadEntry();
+    if (error) return { error };
+    if (manual) return { error: 'This element requires manual inspection.' };
+    // The public side of a composed event loses any path segment within a closed root.
+    for (let root = el.getRootNode(); root.host; root = root.host.getRootNode()) {
+      if (root.mode === 'closed') return { error: 'The closed shadow root cannot hand off this exact element.' };
+    }
+    el.dispatchEvent(new Event(operation.eventName, { bubbles: true, composed: true }));
+    return { delivered: true };
   }
 
   function publicRefState(el, info) {
@@ -3851,6 +3869,7 @@ export function operateOnDocument(operation) {
     ['verify-ref', verifyRef],
     ['verify-selector', verifySelector],
     ['read-ref', readRef],
+    ['deliver-ref', deliverElement],
     ['focus-sensitive', focusSensitive],
     ['typed-enter-check', typedEnterTarget],
     ['typed-enter-page', typedEnterTarget],

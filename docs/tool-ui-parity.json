@@ -169,7 +169,7 @@
   },
   {
     "tool": "browser_evaluate",
-    "ui": "Open the browser's developer tools on the page and run the script in the Console panel."
+    "ui": "Open the browser's developer tools on the page and run the script in the Console panel. The MCP tool can pass an exact ref to the script and retain its complete output."
   },
   {
     "tool": "browser_console",

@@ -1,5 +1,7 @@
 import { ask } from './approvals.js';
-import { documentScope } from './scopes.js';
+import { presentEvaluation } from './evaluation-results.js';
+import { documentLifetime } from './native-tools.js';
+import { documentScope, referenceScope } from './scopes.js';
 import { record } from './sessions.js';
 
 // Long enough to recognize the script on the approval card without filling the sidebar.
@@ -25,14 +27,42 @@ async function approve(context, { owner, scope, description, signal }, declined)
   signal?.throwIfAborted();
 }
 
-export async function evaluate(context, owner, { input: { tabId, expression }, signal }) {
+export async function evaluate(context, owner, { input, signal }) {
   const devtools = devtoolsPort(context);
-  const scope = await documentScope(context, owner, tabId);
-  const description = `Run JavaScript on ${scope.origin}: ${scriptPreview(expression)}`;
+  const { tabId, ref, expression } = input;
+  const target = ref ? await referenceScope(context, owner, input) : undefined;
+  const main = target?.main ?? (await documentScope(context, owner, tabId));
+  const scope = target?.scope ?? main;
+  const origin = target?.entry.site ?? main.origin;
+  const description = `Run JavaScript on ${origin}: ${scriptPreview(expression)}`;
   await approve(context, { owner, scope, description, signal }, 'JavaScript run declined or cancelled.');
-  const result = await devtools.evaluate({ ...scope, signal, expression });
-  record(context, `Ran JavaScript on ${scope.origin}.`);
-  return { tabId, ...result, untrustedPageContent: true };
+  const result = target
+    ? await evaluateReference(context, target, { ref, expression, signal: documentLifetime(main, signal) })
+    : await devtools.evaluate({ ...main, signal, expression, complete: true });
+  record(context, `Ran JavaScript on ${origin}.`);
+  return presentEvaluation(context, owner, { input, result, scope: { ...main, signal } });
+}
+
+async function evaluateReference(context, { entry, scope }, { ref, expression, signal }) {
+  const { browser, devtools, newId } = context;
+  if (!devtools.evaluateElement) throw new Error('This browser cannot evaluate scripts on a referenced element.');
+  const { tabId, origin } = scope;
+  const { documentId } = entry;
+  const eventName = `ainsep-element-${newId()}`;
+  const deliver = async () => {
+    signal.throwIfAborted();
+    return browser.runInPage(tabId, documentId, { kind: 'deliver-ref', ref, origin, eventName });
+  };
+  return devtools.evaluateElement({
+    tabId,
+    documentId,
+    origin,
+    expression,
+    eventName,
+    deliver,
+    signal,
+    check: scope.check,
+  });
 }
 
 async function startReading(context, { owner, scope, devtools, signal }) {

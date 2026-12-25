@@ -32,12 +32,18 @@ function downloadName(url) {
   } catch {
     decoded = part;
   }
-  const basename = decoded
+  return `ainsep-${downloadBasename(decoded)}`;
+}
+
+function downloadBasename(value) {
+  const basename = value
+    // Replace characters that the download APIs treat as path separators or forbid in filenames.
     .replace(/[\\/:*?"<>|\p{C}]/gu, '-')
     .trim()
+    // Strip leading dots and trailing dots or spaces so the name works on supported hosts.
     .replace(/^[.]+|[. ]+$/g, '')
-    .slice(0, 96);
-  return `ainsep-${basename || 'download'}`;
+    .slice(0, 96); // Leave space for the browser’s collision suffix and the enclosing directory.
+  return basename || 'download';
 }
 
 export function appendFileBytes(chunks, bytes, total) {
@@ -379,10 +385,11 @@ export function generatedFileReceipt({ fileId, filename, mimeType, bytes, downlo
 
 async function saveGeneratedFile(save, scope, { file, format }) {
   if (file.bytes > maxFileBytes) throw new Error('The file exceeds the 8 MiB export limit.');
-  const result = await save(scope, file, format);
+  const filename = downloadBasename(format.filename);
+  const result = await save(scope, file, { ...format, filename });
   const receipt = generatedFileReceipt({
     fileId: result.fileId ?? null,
-    filename: result.filename ?? format.filename,
+    filename: result.filename ?? filename,
     mimeType: format.contentType ?? format.mimeType,
     bytes: result.bytes ?? file.bytes,
     downloadId: result.downloadId,

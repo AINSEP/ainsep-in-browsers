@@ -52,13 +52,13 @@ export function storeGenerated({ artifacts }, owner, { filename, mimeType, chunk
  * Present an already-masked result. Use a filename stem and supply the inline reply's encoded byte budget.
  * @param {object} context
  * @param {string} owner
- * @param {{result: any, filename: string, maxBytes: number, summary?: {tabId?: number, [field: string]: unknown}}} options
+ * @param {{result: any, filename: string, maxBytes: number, content?: ReturnType<typeof generatedText>, summary?: {tabId?: number, [field: string]: unknown}}} options
  */
-export function presentGenerated(context, owner, { result, filename, maxBytes, summary = {} }) {
+export function presentGenerated(context, owner, { result, filename, maxBytes, summary = {}, content }) {
   const image = typeof result === 'object' && result?.image;
   if (!image && encodedSize(result) <= maxBytes) return result;
 
-  const content = image ? generatedImage(image) : generatedText(result);
+  content ??= image ? generatedImage(image) : generatedText(result);
   const file = storeGenerated(context, owner, {
     ...content,
     filename: filename + content.extension,

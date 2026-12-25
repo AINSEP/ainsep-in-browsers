@@ -5,6 +5,10 @@ import { validateProfileAlias } from './targets.js';
 import { minNativeDragDistance } from './limits.js';
 import { keys } from './tool-schemas.js';
 
+function checkGeneratedOutput({ output, saveAs }) {
+  if (saveAs && output !== 'file') throw new Error('Use saveAs only with file output.');
+}
+
 const checkSelection = ({ profile }) => validateProfileAlias(profile);
 
 function validateTabWait({ until, query, ref, frameId, url, value }) {
@@ -139,6 +143,7 @@ export const toolChecks = {
     requireClickToHold(input, input.gesture);
   },
   browser_type: requireElementTarget,
+  browser_evaluate: checkGeneratedOutput,
   browser_hover: requireElementTarget,
   browser_find(input) {
     const modes = [input.query, input.pattern, input.selector].filter((value) => value !== undefined);

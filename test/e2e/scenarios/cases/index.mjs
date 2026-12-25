@@ -43,6 +43,7 @@ import { parity } from './parity.mjs';
 import { partlyCoveredControls } from './partly-covered-controls.mjs';
 import { pauseTask } from './pause-task.mjs';
 import { popupTargets } from './popup-targets.mjs';
+import { evaluateRefFile } from './evaluate-ref-file.mjs';
 import { lateDownload } from './late-download.mjs';
 import { typeEnter } from './type-enter.mjs';
 import { mouseButtons } from './mouse-buttons.mjs';
@@ -118,6 +119,7 @@ export const scenarios = [
   mouseButtons,
   typeEnter,
   lateDownload,
+  evaluateRefFile,
   pressAndHold,
   holdReleasedOnTimeout,
   pdfText,

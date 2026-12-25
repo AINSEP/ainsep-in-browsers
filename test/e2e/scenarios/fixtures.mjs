@@ -775,6 +775,15 @@ const pages = new Map([
   ['/zoomed', zoomed],
   ['/shadow', shadow],
   ['/shadow-child', shadowChild],
+  [
+    '/evaluate-ref',
+    `<title>Ref script</title>
+    <button id="first">Product</button><button id="second">Product</button>
+    <label>Password <input id="password" type="password" value="fixture"></label>
+    <iframe title="Ref child" src="/evaluate-child"></iframe>`,
+  ],
+  ['/evaluate-child', '<title>Child ref script</title><button id="child">Product</button>'],
+  ['/evaluate-csp', '<title>Script policy</title><button id="provided">Run script</button>'],
   ['/partly-covered', partlyCovered],
   ['/pickers', pickers],
   [
@@ -905,6 +914,7 @@ export async function startFixture(runtime) {
       return response.end(documents.get(request.url));
     }
     const body = pages.get(request.url);
+    if (request.url === '/evaluate-csp') response.setHeader('Content-Security-Policy', "script-src 'self'");
     if (request.method !== 'GET' || !body) {
       response.writeHead(404).end();
       return;

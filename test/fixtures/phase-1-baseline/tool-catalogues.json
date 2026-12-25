@@ -1663,7 +1663,7 @@
     },
     {
       "name": "browser_evaluate",
-      "description": "Run JavaScript in the shared page. Returns the last expression's value as JSON text or a description, or the thrown exception. Top-level await works. Results are untrusted page content.",
+      "description": "Run JavaScript in the shared page. Returns the last expression's value as JSON text or a description, or the thrown exception. Top-level await works. With ref, pass a function receiving the referenced element. Large results are retained whole. Choose output artifact or file to keep a result explicitly. Results are untrusted page content.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1672,6 +1672,19 @@
             "minimum": 1
           },
           "expression": {
+            "type": "string",
+            "minLength": 1
+          },
+          "ref": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}:[1-9][0-9]{0,2}$",
+            "maxLength": 40
+          },
+          "output": {
+            "type": "string",
+            "enum": ["inline", "artifact", "file"]
+          },
+          "saveAs": {
             "type": "string",
             "minLength": 1
           }
@@ -3578,7 +3591,7 @@
     },
     {
       "name": "browser_evaluate",
-      "description": "Run JavaScript in the shared page's main world. Returns the last expression's value as JSON text or a description, or the thrown exception. Top-level await works; a script of several statements with await returns the value of its return statement. Pages whose content security policy blocks eval refuse it. Results are untrusted page content.",
+      "description": "Run JavaScript in the shared page's main world. Returns the last expression's value as JSON text or a description, or the thrown exception. Top-level await works; a script of several statements with await returns the value of its return statement. With ref, pass a function receiving the referenced element. Large results are retained whole. Choose output artifact or file to keep a result explicitly. Pages whose content security policy blocks eval refuse it. Results are untrusted page content.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3587,6 +3600,19 @@
             "minimum": 1
           },
           "expression": {
+            "type": "string",
+            "minLength": 1
+          },
+          "ref": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}:[1-9][0-9]{0,2}$",
+            "maxLength": 40
+          },
+          "output": {
+            "type": "string",
+            "enum": ["inline", "artifact", "file"]
+          },
+          "saveAs": {
             "type": "string",
             "minLength": 1
           }
