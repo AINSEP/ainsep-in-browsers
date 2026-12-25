@@ -69,7 +69,8 @@
  * @property {{ local: StorageArea, session: StorageArea }} storage
  * @property {{ create: Function, get: Function, clear: Function }} alarms
  * @property {{ request: (request: object) => Promise<boolean> }} permissions
- * @property {{ show: (title: string, message: string) => Promise<void> }} notifications
+ * @property {{ allowed: () => Promise<boolean>, show: (title: string, message: string, id?: string) => Promise<boolean>, clear: (id: string) => Promise<void> }} notifications
+ *   Desktop alerts. Show returns false while the user has not allowed them. An alert with a used ID replaces the earlier one.
  * @property {{ installActionBehavior: Function, currentWindow: Function, setBadge: Function, setBadgeColor: Function }} ui
  * @property {Record<string, Function> & {onPopupOpened: (listen: (target: {openerTabId: number, tabId: number}) => void) => void}} events
  * @property {{ nativeHostName: string, tools: () => object[], validateCall: Function, toolFailures: typeof import('../protocol/errors.js').toolFailures }} capabilities

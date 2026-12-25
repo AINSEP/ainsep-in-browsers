@@ -1,5 +1,6 @@
 import { maxAttachmentBytes } from '../../protocol/limits.js';
 import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
+import { alertHandoff } from '../alerts.js';
 import { webUrl } from '../urls.js';
 import { clearAgentActivity, syncAgentGlow, withAgentGlowActivity } from './agent-glow.js';
 import { agentFeed } from './agent-steps.js';
@@ -257,6 +258,8 @@ export function replaceShare(context, tabId, replacement) {
   if (handoff) {
     next.handoff = { ...handoff, tabId: replacement };
     next.handoffWait = Promise.withResolvers();
+    // The first alert ended with the old tab, which a click could no longer open.
+    void alertHandoff(context, next);
   }
   context.onChange();
 }
@@ -373,6 +376,13 @@ function hasValidAttachmentName(file) {
   return true;
 }
 
+// The page state from before the sign-in tells later whether it is complete.
+function showSignIn({ browser }, state, url) {
+  const { tabId } = state.handoff;
+  state.handoffStart = authState(browser, tabId, url).catch(() => undefined);
+  void browser.focusTab?.(tabId).catch(() => {});
+}
+
 export async function handoff(context, owner, { tabId, action, reason, instructions, signal, interrupt }) {
   const { busy, newId, clients } = context;
   const { state, url } = await getShared(context, owner, tabId);
@@ -385,11 +395,10 @@ export async function handoff(context, owner, { tabId, action, reason, instructi
   state.refs = new Map();
   state.handoff = { id: newId(), tabId, origin: url.origin, label: clients.get(owner), reason, instructions };
   state.handoffWait = Promise.withResolvers();
-  if (reason === 'login' || reason === 'verification') {
-    state.handoffStart = authState(context.browser, tabId, url).catch(() => undefined);
-    void context.browser.focusTab?.(tabId).catch(() => {});
-  }
+  if (reason === 'login' || reason === 'verification') showSignIn(context, state, url);
   record(context, `Asked the user to take over ${url.origin}.`);
+  // A user who clicked Take over already knows.
+  if (!interrupt) void alertHandoff(context, state);
   return {
     tabId,
     status: 'waiting_for_user',

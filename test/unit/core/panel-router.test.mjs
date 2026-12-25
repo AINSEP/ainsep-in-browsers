@@ -67,6 +67,7 @@ function fixture(t, { recording = true, setup } = {}) {
     profile: t.mock.fn(async () => 'fixture'),
   };
   const browser = { activeTab: t.mock.fn(async () => tab), hasAccess: t.mock.fn(async () => true) };
+  const notifications = { allowed: t.mock.fn(async () => true) };
   const capabilities = { validateCall: t.mock.fn((_name, args) => args) };
   const services = {
     panels: new Set(),
@@ -76,6 +77,7 @@ function fixture(t, { recording = true, setup } = {}) {
     visual,
     native,
     browser,
+    notifications,
     capabilities,
   };
   setup?.(services);
@@ -85,7 +87,7 @@ function fixture(t, { recording = true, setup } = {}) {
 }
 
 test('panel state includes the active tab and recovers independently from read failures', async (t) => {
-  const { port, workflows, native, browser, visual } = fixture(t);
+  const { port, workflows, native, browser, notifications, visual } = fixture(t);
   assert.deepEqual(
     (await port.request('state', { windowId: 5 })).result,
     {
@@ -96,13 +98,14 @@ test('panel state includes the active tab and recovers independently from read f
       nativeEnabled: false,
       companionProfile: 'fixture',
       hasSiteAccess: true,
+      alerts: true,
       visualActive: true,
       workflows: { paused: false },
     },
     'assemble all panel state',
   );
   assert.deepEqual(browser.activeTab.mock.calls[0].arguments, [5], 'read the panel window');
-  for (const fn of [workflows.state, native.profile, browser.hasAccess]) {
+  for (const fn of [workflows.state, native.profile, browser.hasAccess, notifications.allowed]) {
     fn.mock.mockImplementation(async () => {
       throw new Error('unavailable');
     });
@@ -118,6 +121,7 @@ test('panel state includes the active tab and recovers independently from read f
       nativeEnabled: false,
       companionProfile: undefined,
       hasSiteAccess: false,
+      alerts: false,
       visualActive: false,
       workflows: undefined,
     },

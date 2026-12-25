@@ -92,6 +92,21 @@ test('sidebar renders tab ownership, attachments, and the existing approval and 
   assert.equal($('page-outline').hidden, true, 'hide an outline from another tab');
 });
 
+test('a waiting card offers alerts only while they are off', async (t) => {
+  const { $, controls, sends } = await fixture(t);
+  const enableAlerts = t.mock.fn();
+  const view = { panel: 'panel', requests: [], approvals: [], active: { id: 7, origin: 'https://fixture.test' } };
+  const labels = (alerts) => {
+    renderTab({ ...view, alerts, handoffs: [{ id: 'handoff', tabId: 7 }] }, { ...controls, enableAlerts });
+    return [...$('handoffs').querySelectorAll('button')].map((button) => button.textContent);
+  };
+  assert.deepEqual(labels(true), ['Continue']);
+  assert.deepEqual(labels(false), ['Continue', 'Enable alerts'], 'an unchanged card gets the button');
+  $('handoffs').querySelectorAll('button')[1].click();
+  assert.equal(enableAlerts.mock.callCount(), 1);
+  assert.deepEqual(sends, [], 'the wait continues');
+});
+
 test('refresh preserves a focused profile edit', async (t) => {
   const { $, controls } = await fixture(t);
   const profile = $('companion-profile');

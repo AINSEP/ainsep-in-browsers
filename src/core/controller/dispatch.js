@@ -8,6 +8,7 @@ import { noteAgentStep } from './agent-steps.js';
 import { withAgentGlowActivity } from './agent-glow.js';
 import { annotateTabFailure, batch, fillFields, fillForm } from './composite.js';
 import { useClipboard } from './clipboard.js';
+import { finishTask } from './finish-task.js';
 import { evaluate, readConsole, readNetwork } from './devtools.js';
 import { keyboardInput, mouseInput } from './input-tools.js';
 import { explainPageError } from './load-failures.js';
@@ -133,6 +134,8 @@ async function dispatchCall(context, owner, { name, input, signal, checkpoint, u
         continueOnError: input.continueOnError,
       });
     case 'browser_handoff':
+      if (input.action === 'done')
+        return finishTask(context, owner, /** @type {Parameters<typeof finishTask>[2]} */ (input));
       return handoff(context, owner, {
         .../** @type {Parameters<typeof handoff>[2]} */ (input),
         signal,

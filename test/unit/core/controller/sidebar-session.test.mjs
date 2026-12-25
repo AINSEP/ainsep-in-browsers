@@ -54,6 +54,19 @@ test('restore rechecks each tab and reconstructs handoff and pause without inher
   });
 });
 
+test('the alert of a restored handoff still goes away when the wait ends', async (t) => {
+  const clear = t.mock.fn(async () => {});
+  const restored = { ...context(), notifications: { clear } };
+  await restoreSidebar(restored, owner, { grants: [grant] });
+  assert.equal(clear.mock.callCount(), 0);
+  restored.tabs.get(7).handoffWait.resolve(true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(
+    clear.mock.calls.map(({ arguments: args }) => args),
+    [['ainsep.handoff.7']],
+  );
+});
+
 test('grant hydration does not reclaim a tab released while sharing', async () => {
   const released = [];
   const restored = context(() => {

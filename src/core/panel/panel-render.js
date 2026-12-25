@@ -107,10 +107,10 @@ function renderApprovals(approvals, { button, document, elements, review, screen
     );
 }
 
-function renderHandoffs(active, handoffs, { $, button, document, notice, send }) {
+function renderHandoffs({ active, handoffs = [], alerts }, { $, button, document, notice, send, enableAlerts }) {
   const activeHandoffs = handoffs.filter(({ tabId }) => tabId === active?.id);
   $('handoffs').hidden = !activeHandoffs.length;
-  const nextHandoffs = activeHandoffs.map(({ id }) => id).join();
+  const nextHandoffs = [alerts, ...activeHandoffs.map(({ id }) => id)];
   if (changed($('handoffs'), nextHandoffs))
     $('handoffs').replaceChildren(
       ...activeHandoffs.map(({ id, tabId, origin, label, reason, instructions }) => {
@@ -132,6 +132,7 @@ function renderHandoffs(active, handoffs, { $, button, document, notice, send })
         actions.append(
           button('Continue', () => send('resume-handoff', { handoffId: id, tabId }).catch(notice), 'primary'),
         );
+        if (alerts === false) actions.append(button('Enable alerts', enableAlerts));
         request.append(title, site, details, actions);
         return request;
       }),
@@ -214,5 +215,5 @@ export function renderTab(next, controls) {
   if (!own || !matchesSnapshot(active, snapshotTab)) elements.outline.hidden = true;
   renderShareRequests(active, requests, controls);
   renderApprovals(approvals, controls);
-  renderHandoffs(active, handoffs, controls);
+  renderHandoffs(next, controls);
 }

@@ -1,6 +1,7 @@
 import { createWebExtensionBrowser } from './browser.js';
 import { createChannels } from './channels.js';
 import { createEvents } from './events.js';
+import { createNotifications } from './notifications.js';
 
 function storageArea(getArea) {
   return {
@@ -29,14 +30,7 @@ export function createWebExtensionPorts(api, options = {}) {
     permissions: {
       request: (request) => api.permissions.request(request),
     },
-    notifications: {
-      async show(title, message) {
-        if (await api.permissions.contains({ permissions: ['notifications'] })) {
-          const iconUrl = api.runtime.getURL('core/icons/128.png');
-          await api.notifications.create({ type: 'basic', title, message, iconUrl });
-        }
-      },
-    },
+    notifications: createNotifications(api),
     ui: {
       currentWindow: () => api.windows.getCurrent(),
       setBadge: (tabId, text) => api.action.setBadgeText({ tabId, text }),

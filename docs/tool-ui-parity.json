@@ -101,7 +101,7 @@
   },
   {
     "tool": "browser_handoff",
-    "ui": "When the session requests a handoff, read the Your input is needed card, complete the step in the active tab, then choose Continue. The card is the visible indication that the tab is paused. Whole-task pause and resume remain MCP controls while sidebar Chat is disabled."
+    "ui": "When the session requests a handoff, read the Your input is needed card, complete the step in the active tab, then choose Continue. The card is the visible indication that the tab is paused. Choose Enable alerts to also get desktop alerts for requests and finished tasks. Whole-task pause and resume remain MCP controls while sidebar Chat is disabled."
   },
   {
     "tool": "browser_navigate",

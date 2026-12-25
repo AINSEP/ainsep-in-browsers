@@ -3,15 +3,16 @@ import { webUrl } from './urls.js';
 
 async function state(
   { windowId },
-  { browser, controller, panel, workflows, native, visual, deadline, taskHistory, tasks: sidebarTasks },
+  { browser, notifications, controller, panel, workflows, native, visual, deadline, taskHistory, tasks: sidebarTasks },
 ) {
   const active = await deadline(browser.activeTab(windowId), 'The browser did not return the active tab.');
   const url = webUrl(active?.url);
-  const [workflowState, companionProfile, tasks, hasSiteAccess] = await Promise.all([
+  const [workflowState, companionProfile, tasks, hasSiteAccess, alerts] = await Promise.all([
     deadline(workflows.state(), 'Workflow storage did not respond.').catch(() => undefined),
     native.profile().catch(() => undefined),
     taskHistory && deadline(taskHistory.list(), 'Task history did not respond.').catch(() => []),
     url ? deadline(browser.hasAccess(url), 'Site permissions did not respond.').catch(() => false) : false,
+    deadline(notifications.allowed(), 'Alert permissions did not respond.').catch(() => false),
   ]);
   const state = controller.stateFor(panel, active);
   return {
@@ -21,6 +22,7 @@ async function state(
     nativeEnabled: native.enabled,
     companionProfile,
     hasSiteAccess,
+    alerts,
     ...(tasks && { tasks }),
     ...(sidebarTasks && { chat: sidebarTasks.state(windowId) }),
     visualActive: visual?.active() ?? false,

@@ -264,10 +264,10 @@ export const tools = [
   },
   {
     name: 'browser_handoff',
-    description: 'Pause browser tools on a shared tab so the user can handle login, verification or another manual step directly. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation. Take a fresh snapshot. Use pause_task or resume_task without a tabId to control the whole session.',
-    inputSchema: body({ tabId, action: choice('request', 'status', 'wait', 'pause_task', 'resume_task'),
+    description: 'Pause browser tools on a shared tab so the user can handle login, verification or another manual step directly. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation. Take a fresh snapshot. Use pause_task or resume_task without a tabId to control the whole session. When a task is finished, use done with a short message to tell the user. A desktop alert shows it and each request if the user enabled alerts. With a tabId, clicking the alert opens that tab.',
+    inputSchema: body({ tabId, action: choice('request', 'status', 'wait', 'done', 'pause_task', 'resume_task'),
       reason: choice('login', 'verification', 'sensitive_input', 'payment', 'permission', 'manual'),
-      instructions: { type: 'string', minLength: 1 } }, ['action']),
+      instructions: { type: 'string', minLength: 1 }, message: { type: 'string', minLength: 1 } }, ['action']),
     annotations: annotations(false),
   },
   {
@@ -692,7 +692,9 @@ const toolChecks = {
   browser_handoff(input) {
     const task = input.action === 'pause_task' || input.action === 'resume_task';
     if (task && input.tabId !== undefined) throw new Error('Task actions apply to the whole session. Omit tabId.');
-    if (!task && input.tabId === undefined) throw new Error('Invalid tool arguments.');
+    const done = input.action === 'done';
+    if (done !== (input.message !== undefined)) throw new Error('Provide a message when the task is done, and only then.');
+    if (!task && !done && input.tabId === undefined) throw new Error('Invalid tool arguments.');
     if (input.action === 'request' ? !input.reason : (input.reason || input.instructions)) {
       throw new Error('Provide a reason and optional instructions only when requesting handoff.');
     }

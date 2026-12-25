@@ -361,6 +361,16 @@ test('session pause and resume omit the tab and reject manual-handoff fields', (
   );
 });
 
+test('a finished task takes a message and an optional tab', () => {
+  const done = { action: 'done', message: 'The report is saved.' };
+  assert.deepEqual(validateCall('browser_handoff', done), done);
+  assert.deepEqual(validateCall('browser_handoff', { ...done, tabId: 7 }), { ...done, tabId: 7 });
+  const onlyWhenDone = /Provide a message when the task is done, and only then/;
+  assert.throws(() => validateCall('browser_handoff', { action: 'done' }), onlyWhenDone);
+  assert.throws(() => validateCall('browser_handoff', { ...done, action: 'status', tabId: 7 }), onlyWhenDone);
+  assert.throws(() => validateCall('browser_handoff', { ...done, reason: 'login' }), /only when requesting/);
+});
+
 test('tab navigation and saved sidebar history are separate browser_history operations', () => {
   assert.deepEqual(validateCall('browser_history', { action: 'list_tasks' }), { action: 'list_tasks' });
   assert.deepEqual(validateCall('browser_history', { tabId: 7, direction: 'back' }), { tabId: 7, direction: 'back' });

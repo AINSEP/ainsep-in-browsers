@@ -210,6 +210,27 @@ test('switches panes and sends share, transfer, companion profile, handoff, and 
   assert.equal(ui.text('notice-message'), 'Profile rejected', 'Profile submission surfaces background errors');
 });
 
+test('Enable alerts asks the browser during the click and reports a failure', async (t) => {
+  const ui = await panel(t);
+  await ui.clock.run(30);
+  const request = ui.ports.permissions.request;
+  request.mock.resetCalls();
+  request.mock.mockImplementation(async () => false);
+  ui.click('workflow-alerts');
+  assert.deepEqual(
+    request.mock.calls.map(({ arguments: args }) => args),
+    [[{ permissions: ['notifications'] }]],
+  );
+  await settle();
+  assert.equal(ui.node('notice').hidden, true, 'declining is not an error');
+  request.mock.mockImplementation(async () => {
+    throw new Error('Alerts are unavailable');
+  });
+  ui.click('workflow-alerts');
+  await settle();
+  assert.equal(ui.text('notice-message'), 'Alerts are unavailable');
+});
+
 function selectFiles(ui, ...files) {
   Object.defineProperty(ui.node('files'), 'files', { configurable: true, value: files });
   ui.event('files', 'change');

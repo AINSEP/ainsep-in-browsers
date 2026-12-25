@@ -1027,7 +1027,7 @@
     },
     {
       "name": "browser_handoff",
-      "description": "Pause browser tools on a shared tab so the user can handle login, verification or another manual step directly. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation. Take a fresh snapshot. Use pause_task or resume_task without a tabId to control the whole session.",
+      "description": "Pause browser tools on a shared tab so the user can handle login, verification or another manual step directly. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation. Take a fresh snapshot. Use pause_task or resume_task without a tabId to control the whole session. When a task is finished, use done with a short message to tell the user. A desktop alert shows it and each request if the user enabled alerts. With a tabId, clicking the alert opens that tab.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1037,13 +1037,17 @@
           },
           "action": {
             "type": "string",
-            "enum": ["request", "status", "wait", "pause_task", "resume_task"]
+            "enum": ["request", "status", "wait", "done", "pause_task", "resume_task"]
           },
           "reason": {
             "type": "string",
             "enum": ["login", "verification", "sensitive_input", "payment", "permission", "manual"]
           },
           "instructions": {
+            "type": "string",
+            "minLength": 1
+          },
+          "message": {
             "type": "string",
             "minLength": 1
           }
@@ -2894,7 +2898,7 @@
     },
     {
       "name": "browser_handoff",
-      "description": "Pause browser tools on a shared tab so the user can handle login, verification or another manual step directly. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation. Take a fresh snapshot. Use pause_task or resume_task without a tabId to control the whole session.",
+      "description": "Pause browser tools on a shared tab so the user can handle login, verification or another manual step directly. After request, use wait to resume in the same tab when the user clicks Continue or the sign-in or verification page clears after navigation. Take a fresh snapshot. Use pause_task or resume_task without a tabId to control the whole session. When a task is finished, use done with a short message to tell the user. A desktop alert shows it and each request if the user enabled alerts. With a tabId, clicking the alert opens that tab.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2904,13 +2908,17 @@
           },
           "action": {
             "type": "string",
-            "enum": ["request", "status", "wait", "pause_task", "resume_task"]
+            "enum": ["request", "status", "wait", "done", "pause_task", "resume_task"]
           },
           "reason": {
             "type": "string",
             "enum": ["login", "verification", "sensitive_input", "payment", "permission", "manual"]
           },
           "instructions": {
+            "type": "string",
+            "minLength": 1
+          },
+          "message": {
             "type": "string",
             "minLength": 1
           }
