@@ -53,7 +53,7 @@ test('plain, HTML, malformed JSON and binary responses follow their content path
   assert.equal((await fetch({ ...html, format: 'markdown' })).text, '# Summary\n\nDetails');
   assert.equal((await fetch({ ...html, format: 'text' })).text, 'Summary\nDetails');
   const invalid = await fetch({ format: 'json', contentType: 'application/json', text: 'invalid' });
-  assert.deepEqual([invalid.format, invalid.text, invalid.truncated], ['text', 'invalid', false]);
+  assert.deepEqual([invalid.format, invalid.text, invalid.truncated], ['text', '[redacted]', false]);
   const jsonAsText = await fetch({ format: 'text', contentType: 'application/json', text: '{"password":"fixture"}' });
   assert.deepEqual([jsonAsText.format, jsonAsText.text], ['text', '{"password":"[redacted]"}']);
   const binary = await fetch({ format: 'binary', contentType: '', data: 'AAEC' });
@@ -178,14 +178,14 @@ test('page fetch redacts names from newline-delimited and malformed JSON before 
   const pageOperation = async () => ({ format: 'json', ...responses.shift() });
   const { call } = await controllerFixture(t, { browser: { pageOperation } });
   const read = async () => (await call('browser_fetch', { url: '/report' })).text;
-  assert.equal(await read(), '{"password":"[redacted]","id":1}\n\n[redacted]\n{token:"[redacted]"\n{"note":"last"}');
+  const maskedBroken = String.raw`{"pass\u0077ord": "[redacted]"`;
+  assert.equal(await read(), `{"password":"[redacted]","id":1}\n\n${maskedBroken}\n[redacted]\n{"note":"last"}`);
   assert.equal(await read(), '{"id":1}\n\n{"password":"[redacted]"}');
+  assert.equal(await read(), maskedBroken);
   assert.equal(await read(), '[redacted]');
-  assert.equal(await read(), `{'password':"[redacted]",`);
-  for (const rest of responses.slice(0, -1)) {
-    assert.equal(await read(), '[redacted]', rest.text);
-  }
-  assert.equal(await read(), '{"message": malformed card [masked]');
+  assert.equal(await read(), '[redacted]');
+  assert.equal(await read(), maskedBroken);
+  assert.equal(await read(), '[redacted]');
 });
 
 async function fetchedTexts(t, inputs) {
@@ -202,8 +202,9 @@ test('malformed JSON keeps everything but the private values', async (t) => {
     [`)]}'\n{"nextPageToken":"one","items":[1]}`, `)]}'\n{"nextPageToken":"[redacted]","items":[1]}`],
     ['{"nextPageToken":"two","items":[1,', '{"nextPageToken":"[redacted]","items":[1,'],
     ['{"token":"a"}{"token":"b","ok":true}', '{"token":"[redacted]"}{"token":"[redacted]","ok":true}'],
-    ['{"secrets":{"a":1},"ok":true', '{"secrets":"[redacted]","ok":true'],
-    ['{"authorization":"Bearer abc def","ok":true', '{"authorization":"[redacted]"'],
+    ['{"authorization":"Bearer abc def","ok":true', '{"authorization":"[redacted]","ok":true'],
+    ['{"api key":"[redacted]SECRET",', '{"api key":"[redacted]",'],
+    ['{"note":"4111111111111111",', '{"note":"[masked]",'],
   ];
   const texts = await fetchedTexts(
     t,
@@ -215,15 +216,29 @@ test('malformed JSON keeps everything but the private values', async (t) => {
   );
 });
 
-test('malformed JSON is hidden whole when a private value has no clear end or is missed', async (t) => {
+test('a body which is not plain JSON is hidden whole', async (t) => {
   const inputs = [
-    '{"api key":"value","ok":true',
     '{"token":"unterminated secret',
     '{"token":bare secret,"ok":true}',
     '{"token":"first" "second","ok":true}',
+    '{"token",:"secret"',
+    '{"secrets":{"a":1},"ok":true',
+    `)]}'\n{\n"cookie": {\n"sid":"SECRET"\n}\n}`,
+    `{"a":"it's","pin":"1234","b":"x':1}`,
   ];
   assert.deepEqual(
     await fetchedTexts(t, inputs),
     inputs.map(() => '[redacted]'),
   );
+});
+
+test('a long string of escaped quotes is masked in linear time', async (t) => {
+  const input = `)]}'\n{"h":"${'\\"'.repeat(100_000)}"}`;
+  const pageOperation = async () => ({ format: 'json', contentType: 'application/json', text: input });
+  const { call } = await controllerFixture(t, { browser: { pageOperation } });
+  const started = performance.now();
+  const reply = await call('browser_fetch', { url: '/report' });
+  // Linear reading takes milliseconds. Rescanning the string from each quote takes far longer than this.
+  assert.ok(performance.now() - started < 5000);
+  assert.equal(reply.totalChars, input.length);
 });

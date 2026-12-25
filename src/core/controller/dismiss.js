@@ -4,7 +4,6 @@ import { dismissPhrases } from '../dismiss-phrases.js';
 import { act } from './actions.js';
 import { documentLifetime } from './native-tools.js';
 import { documentScope, frameScope, observationTargets, referenceScope } from './scopes.js';
-import { TabReleasedError } from './sessions.js';
 
 // A preference panel can regenerate control refs on every click. Stop before those clicks become an unbounded loop.
 // Long consent lists can hold dozens of switches, so the bound stays well above them.
@@ -55,7 +54,6 @@ async function scanDismissal(context, state, options) {
     choice,
   });
   signal.throwIfAborted();
-  if (result.control) main.references().set(result.control.ref, { ...entry, stable: true });
   return result;
 }
 
@@ -66,7 +64,7 @@ function dismissalReceipt(state, result) {
 async function dismissControl(context, owner, { state, control, overlay }) {
   const { ref, label, type } = control;
   const escape = type === 'escape';
-  const { main, signal } = state;
+  const { main, target, signal } = state;
   const consentSave = type === 'save' && { overlay, phrases: dismissPhrases };
   const input = {
     tabId: main.tabId,
@@ -75,6 +73,10 @@ async function dismissControl(context, owner, { state, control, overlay }) {
     ...(consentSave && { consentSave }),
   };
   const name = escape ? 'browser_press' : 'browser_click';
+  // A sibling frame's navigation empties the refs, so store this one only now. That would also restore it after a
+  // reload, so first make sure the scanned document is still there.
+  await target.scope.check();
+  main.references().set(ref, { ...target.entry, stable: true });
   const result = await act(context, owner, { name, input, signal });
   state.steps.push({ action: escape ? 'press' : 'click', label, dispatched: result.dispatched });
   return {
@@ -85,8 +87,7 @@ async function dismissControl(context, owner, { state, control, overlay }) {
 
 // Rejecting can reload the page before the outcome is read. The clicks happened, so the caller still needs the steps.
 function reloadedAfterClick({ main, signal, steps }) {
-  const { aborted, reason } = main.documentSignal;
-  return aborted && steps.length > 0 && !signal?.aborted && !(reason instanceof TabReleasedError);
+  return main.documentSignal.aborted && steps.length > 0 && !signal?.aborted;
 }
 
 async function performDismissal(context, owner, state) {
@@ -96,6 +97,8 @@ async function performDismissal(context, owner, state) {
     return await dismissalSteps(context, owner, { state, base });
   } catch (error) {
     if (!reloadedAfterClick(state)) throw error;
+    // The signal keeps the reload as its reason even if the tab was released afterwards. This throws for a release.
+    state.main.references();
     const observed = 'The page changed after the dismissal click. Inspect it to confirm the banner is gone.';
     return dismissalReceipt(state, { ...base, dismissed: false, verified: false, observed });
   }

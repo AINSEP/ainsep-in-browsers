@@ -219,6 +219,7 @@ test('a page reload after the click returns the steps already taken', async (t) 
   assert.match(result.observed, /page changed/u);
 });
 
+// Only a reload earns the receipt. A replacement with no reload event must stay an error.
 test('a replaced main document without a reload event still fails the dismissal', async (t) => {
   const { call, browser, root, finishReceipt } = await dismissal(t, { choices: [reject] });
   afterClick(browser, () => (root.documentId = 'replacement'));
@@ -267,4 +268,66 @@ test('stalled frames are scanned together under one deadline', async (t) => {
   for (const [, expire] of deadlines) expire();
   assert.equal((await pending).found, false);
   stalled.resolve({ found: false });
+});
+
+test('a main document replaced between the scan and the click is never clicked', async (t) => {
+  const { call, browser, root, calls, finishReceipt } = await dismissal(t, { choices: [reject] });
+  const run = browser.runInPage;
+  browser.runInPage = async (id, documentId, operation) => {
+    if (operation.kind === 'act') void finishReceipt();
+    const reply = await run(id, documentId, operation);
+    if (operation.kind === 'dismiss-scan') root.documentId = 'replacement';
+    return reply;
+  };
+  await assert.rejects(call('browser_dismiss'), /page or session changed/u);
+  assert.equal(
+    calls.some(({ kind }) => kind === 'act'),
+    false,
+  );
+});
+
+test('a sibling frame which navigates after the banner scan keeps the banner ref', async (t) => {
+  const fixture = await dismissal(t, { choices: [null, reject] });
+  const { call, browser, child, state, finishReceipt } = fixture;
+  const ad = { ...child, frameId: 8, documentId: 'ad' };
+  const [root] = state.frames;
+  // The snapshot gives the ad a ref of its own, so its navigation replaces the tab's refs.
+  state.frames = [root, ad];
+  await call('browser_snapshot');
+  state.frames = [root, child, ad];
+  const scanned = Promise.withResolvers();
+  const run = browser.runInPage;
+  browser.runInPage = async (id, documentId, operation) => {
+    if (operation.kind === 'dismiss-scan' && documentId === ad.documentId) {
+      await scanned.promise;
+      await setImmediate();
+      navigateAd(fixture, 'next-ad', ad.frameId);
+      return { found: false };
+    }
+    const reply = await run(id, documentId, operation);
+    if (operation.kind === 'dismiss-scan' && documentId === child.documentId) scanned.resolve();
+    return reply;
+  };
+  const pending = call('browser_dismiss');
+  await setImmediate();
+  await setImmediate();
+  await finishReceipt();
+  assert.equal((await pending).verified, true);
+});
+
+test('a tab released after a reload rejects instead of returning a reload receipt', async (t) => {
+  const manage = { type: 'manage', label: 'Manage preferences' };
+  const { call, browser, controller, tab, finishReceipt } = await dismissal(t, { choices: [manage, reject] });
+  const run = browser.runInPage;
+  browser.runInPage = async (id, documentId, operation) => {
+    const reply = await run(id, documentId, operation);
+    if (operation.kind === 'dismiss-scan' && operation.preferences) {
+      controller.tabChanged(tab.id, { status: 'loading' });
+      controller.release(tab.id);
+    }
+    return reply;
+  };
+  const stopped = assert.rejects(call('browser_dismiss'), /tab was released/u);
+  await finishReceipt();
+  await stopped;
 });

@@ -1,7 +1,7 @@
 import { artifactBytes, maxFileBytes } from '../file-export.js';
 import { textPage } from '../bounded-text.js';
 import { renderMarkdown } from '../markdown.js';
-import { parseRedactedJSON, redactField, redactFormFields, redactText } from '../network-details.js';
+import { parseRedactedJSON, redactField, redactFormFields } from '../network-details.js';
 import { safeUrl, webUrl } from '../urls.js';
 import { presentGenerated, storeGenerated } from './generated-files.js';
 import { documentLifetime } from './native-tools.js';
@@ -54,35 +54,44 @@ function redactJSONLine(line) {
   }
 }
 
-// Recognize quoted JSON names, including escaped characters, and the common malformed bare or single-quoted names.
-const malformedProperty = /(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|(?<![\w-])([\w-]+))\s*:/gu;
-// A value with a clear end: a container, or a whole string or single token followed by a JSON delimiter.
-const boundedValue = /^\s*(?:[[{]|(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s"',;{}[\]]+)\s*(?:[,}\]]|$))/u;
-// The placeholder redactText leaves, quoted for a named field and bare after a credential header name.
-const redactedValue = /^\s*"?\[redacted\]/u;
+// One JSON token per match: space, punctuation or a scalar. The last branch catches any other character. The string
+// branch has no ambiguous repetition, and the first bad character ends the reading, so long input stays linear.
+const jsonToken =
+  /([ \t\r\n]+)|[{}[\]:,]|"[^"\\\p{Cc}]*(?:\\(?:["/\\bfnrt]|u[\da-fA-F]{4})[^"\\\p{Cc}]*)*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null|([\s\S])/gu;
+const jsonPunctuation = '{}[]:,';
+// The guard some servers put before JSON to stop it running as a script.
+const scriptGuard = ")]}'";
 
-function privateValuesMatch(text, pattern) {
-  return [...text.matchAll(malformedProperty)].every((match) => {
-    const [found, quoted, single, bare] = match;
-    const name = quoted === undefined ? (single ?? bare) : decodePropertyName(quoted);
-    return redactField(name, '') === '' || pattern.test(text.slice(match.index + found.length));
-  });
+// Plain data has no two adjacent values and no stray colon. A private name takes one scalar with a clear end.
+function fitsPlainShape({ previous, privacy }, token) {
+  const punctuation = jsonPunctuation.includes(token);
+  if (privacy === 'value') return !punctuation;
+  if (privacy === 'end') return ',}]'.includes(token);
+  if (token === ':') return previous.startsWith('"');
+  return punctuation || jsonPunctuation.includes(previous);
 }
 
-// Mask only private values. Keep the whole record hidden when a value has no clear end or redactText missed it.
+function nextPrivacy({ previous, privacy }, token) {
+  if (privacy === 'value') return 'end';
+  return token === ':' && redactField(JSON.parse(previous), '') !== '' ? 'value' : '';
+}
+
+// Show truncated or multi-document JSON with its private values masked. Hide anything else whole.
 function maskMalformedJSON(text) {
-  const cleaned = maskText(text);
-  if (!privateValuesMatch(cleaned, boundedValue)) return '[redacted]';
-  const redacted = redactText(cleaned);
-  return privateValuesMatch(redacted, redactedValue) ? redacted : '[redacted]';
-}
-
-function decodePropertyName(quoted) {
-  try {
-    return JSON.parse(`"${quoted}"`);
-  } catch {
-    return quoted;
+  const guard = text.startsWith(scriptGuard) ? scriptGuard : '';
+  const state = { previous: '', privacy: '' };
+  let output = guard;
+  for (const [token, space, other] of text.slice(guard.length).matchAll(jsonToken)) {
+    if (space) {
+      output += token;
+      continue;
+    }
+    if (other || !fitsPlainShape(state, token)) return '[redacted]';
+    output += state.privacy === 'value' ? '"[redacted]"' : token;
+    state.privacy = nextPrivacy(state, token);
+    state.previous = token;
   }
+  return maskText(output);
 }
 
 function plainTokens(tokens) {
