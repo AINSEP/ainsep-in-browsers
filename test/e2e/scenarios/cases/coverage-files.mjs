@@ -182,7 +182,9 @@ async function checkChooserUpload(session, { tabId, page }) {
   const frame = await mainFrame(session, tabId);
   const argsFor = (label) => ({ tabId, ref: elementRef(frame, label), fileIds: [file.id], chooser: true });
   if (browser !== 'chrome') {
-    assertToolError(await mcp.callRaw('browser_upload', argsFor('Fixture chooser')), chooserUnavailable);
+    const reply = await mcp.callRaw('browser_upload', argsFor('Fixture chooser'));
+    assertToolError(reply, chooserUnavailable);
+    assert.deepEqual(reply.structuredContent, { code: 'UNSUPPORTED_CAPABILITY', retryable: false });
     return;
   }
   const hidden = { args: argsFor('Fixture chooser'), output: '#chosen', file, connected: true };

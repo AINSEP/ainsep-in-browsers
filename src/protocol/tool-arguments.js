@@ -44,6 +44,7 @@ function matchesString(value, schema) {
   return (
     value.length >= (schema.minLength ?? 0) &&
     value.length <= (schema.maxLength ?? Infinity) &&
+    // Schema patterns enforce formats that length checks cannot, such as refs and dates.
     (!schema.pattern || new RegExp(schema.pattern).test(value))
   );
 }
