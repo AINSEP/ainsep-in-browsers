@@ -53,7 +53,7 @@ test('plain, HTML, malformed JSON and binary responses follow their content path
   assert.equal((await fetch({ ...html, format: 'markdown' })).text, '# Summary\n\nDetails');
   assert.equal((await fetch({ ...html, format: 'text' })).text, 'Summary\nDetails');
   const invalid = await fetch({ format: 'json', contentType: 'application/json', text: 'invalid' });
-  assert.deepEqual([invalid.format, invalid.text, invalid.truncated], ['text', '[redacted]', false]);
+  assert.deepEqual([invalid.format, invalid.text, invalid.truncated], ['text', 'invalid', false]);
   const jsonAsText = await fetch({ format: 'text', contentType: 'application/json', text: '{"password":"fixture"}' });
   assert.deepEqual([jsonAsText.format, jsonAsText.text], ['text', '{"password":"[redacted]"}']);
   const binary = await fetch({ format: 'binary', contentType: '', data: 'AAEC' });
@@ -185,7 +185,7 @@ test('page fetch redacts names from newline-delimited and malformed JSON before 
   assert.equal(await read(), '[redacted]');
   assert.equal(await read(), '[redacted]');
   assert.equal(await read(), maskedBroken);
-  assert.equal(await read(), '[redacted]');
+  assert.equal(await read(), '{"message": malformed card [masked]');
 });
 
 async function fetchedTexts(t, inputs) {
@@ -216,20 +216,64 @@ test('malformed JSON keeps everything but the private values', async (t) => {
   );
 });
 
-test('a body which is not plain JSON is hidden whole', async (t) => {
-  const inputs = [
-    '{"token":"unterminated secret',
+async function assertFetched(t, cases) {
+  const texts = await fetchedTexts(
+    t,
+    cases.map(([input]) => input),
+  );
+  assert.deepEqual(
+    texts,
+    cases.map(([, expected]) => expected),
+  );
+}
+
+test('a body which does not start like JSON is shown as text with tokens masked', async (t) => {
+  await assertFetched(t, [
+    ['<html>502 Bad Gateway', '<html>502 Bad Gateway'],
+    ['Declined card 4111111111111111', 'Declined card [masked]'],
+    [`)]}'\nnot json`, `)]}'\nnot json`],
+  ]);
+});
+
+test('JSON cut off at the end stays readable and a cut private value is masked', async (t) => {
+  await assertFetched(t, [
+    ['{"title":"A long art', '{"title":"A long art'],
+    ['{"title":"a\\u00', '{"title":"a\\u00'],
+    ['{"id":1,"pass', '{"id":1,"pass'],
+    ['{"ok":tr', '{"ok":tr'],
+    ['[1,2.', '[1,2.'],
+    ['[-', '[-'],
+    ['{"token":"unterminated secret', '{"token":"[redacted]"'],
+    ['{"pin":12e+', '{"pin":"[redacted]"'],
+    [`{"a":"it's","pin":"1234","b":"x':1}`, `{"a":"it's","pin":"[redacted]","b":"x':1}`],
+  ]);
+});
+
+test('a container under a private name is masked whole and the rest is kept', async (t) => {
+  await assertFetched(t, [
+    ['{"secrets":{"a":[1,{}]},"ok":true', '{"secrets":"[redacted]","ok":true'],
+    ['{"cookies":[{"sid":"SECRET"},', '{"cookies":"[redacted]"'],
+    [`)]}'\n{\n"cookie": {\n"sid":"SECRET"\n}\n}`, `)]}'\n{\n"cookie": "[redacted]"\n}`],
+    ['{"list":{"a":1},"ok":true', '{"list":{"a":1},"ok":true'],
+    ['{"cookie":{"a":1],"sid":"SECRET"', '[redacted]'],
+  ]);
+});
+
+test('an unreadable shape is hidden only when it names something private', async (t) => {
+  const shown = ["{'user':'ada', 'spinner': 1}", '{"a":"one" "two"}', '{"a":1,} // trailing'];
+  const hidden = [
     '{"token":bare secret,"ok":true}',
     '{"token":"first" "second","ok":true}',
     '{"token",:"secret"',
-    '{"secrets":{"a":1},"ok":true',
-    `)]}'\n{\n"cookie": {\n"sid":"SECRET"\n}\n}`,
-    `{"a":"it's","pin":"1234","b":"x':1}`,
+    '{"pin":true false}',
+    String.raw`{'pa\u0073sword':'secret'}`,
   ];
-  assert.deepEqual(
-    await fetchedTexts(t, inputs),
-    inputs.map(() => '[redacted]'),
-  );
+  await assertFetched(t, [...shown.map((text) => [text, text]), ...hidden.map((text) => [text, '[redacted]'])]);
+});
+
+test('a long response cut off inside a string is returned readable', async (t) => {
+  const input = `{"items":[${'{"title":"Fixture article"},'.repeat(200)}{"title":"Cut off in the midd`;
+  await assertFetched(t, [[input, input]]);
 });
 
 test('a long string of escaped quotes is masked in linear time', async (t) => {

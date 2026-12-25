@@ -54,44 +54,87 @@ function redactJSONLine(line) {
   }
 }
 
-// One JSON token per match: space, punctuation or a scalar. The last branch catches any other character. The string
-// branch has no ambiguous repetition, and the first bad character ends the reading, so long input stays linear.
+// A body which opens an object or array is read as JSON. Anything else is ordinary text.
+const jsonStart = /^\s*[[{]/u;
+// One JSON token per match: space, punctuation or a scalar. A cut-off string, escape, number or literal counts only
+// at the end of the text. The last branch catches any other character. No repetition is ambiguous, so it stays linear.
 const jsonToken =
-  /([ \t\r\n]+)|[{}[\]:,]|"[^"\\\p{Cc}]*(?:\\(?:["/\\bfnrt]|u[\da-fA-F]{4})[^"\\\p{Cc}]*)*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null|([\s\S])/gu;
+  /([ \t\r\n]+)|[{}[\]:,]|"[^"\\\p{Cc}]*(?:\\(?:["/\\bfnrt]|u[\da-fA-F]{4})[^"\\\p{Cc}]*)*(?:"|(?:\\(?:u[\da-fA-F]{0,3})?)?$)|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?(?:(?:\.|[eE][+-]?)$)?|true|false|null|(?:-|tr?u?|fa?l?s?|nu?l?)$|([\s\S])/gu;
+// An escaped private name must be recognized too.
+const unicodeEscape = /\\u([\da-fA-F]{4})/gu;
+// Quotes and punctuation around a name become spaces, so short names such as "pin" stand alone.
+const nonNameRun = /[^\p{L}\p{N}_-]+/gu;
 const jsonPunctuation = '{}[]:,';
+const closers = { '{': '}', '[': ']' };
 // The guard some servers put before JSON to stop it running as a script.
 const scriptGuard = ")]}'";
 
-// Plain data has no two adjacent values and no stray colon. A private name takes one scalar with a clear end.
+// Plain data has no two adjacent values and no stray colon. A private value ends where its member does.
 function fitsPlainShape({ previous, privacy }, token) {
   const punctuation = jsonPunctuation.includes(token);
-  if (privacy === 'value') return !punctuation;
+  if (privacy === 'value') return !',:}]'.includes(token);
   if (privacy === 'end') return ',}]'.includes(token);
   if (token === ':') return previous.startsWith('"');
   return punctuation || jsonPunctuation.includes(previous);
 }
 
-function nextPrivacy({ previous, privacy }, token) {
-  if (privacy === 'value') return 'end';
-  return token === ':' && redactField(JSON.parse(previous), '') !== '' ? 'value' : '';
+// Follows the brackets of a private container so that all of it stays hidden.
+function skipHidden(state, token) {
+  if (closers[token]) state.hidden.push(closers[token]);
+  else if (token === '}' || token === ']') {
+    if (state.hidden.pop() !== token) return null;
+    if (!state.hidden.length) state.privacy = 'end';
+  }
+  state.previous = token;
+  return '';
 }
 
-// Show truncated or multi-document JSON with its private values masked. Hide anything else whole.
-function maskMalformedJSON(text) {
-  const guard = text.startsWith(scriptGuard) ? scriptGuard : '';
-  const state = { previous: '', privacy: '' };
-  let output = guard;
-  for (const [token, space, other] of text.slice(guard.length).matchAll(jsonToken)) {
+// Returns what to show for one token, or null when the shape cannot be followed.
+function readToken(state, token) {
+  if (!fitsPlainShape(state, token)) return null;
+  if (state.hidden.length) return skipHidden(state, token);
+  const { previous, privacy } = state;
+  state.previous = token;
+  if (privacy === 'value') {
+    if (closers[token]) state.hidden.push(closers[token]);
+    state.privacy = closers[token] ? '' : 'end';
+    return '"[redacted]"';
+  }
+  state.privacy = token === ':' && redactField(JSON.parse(previous), '') !== '' ? 'value' : '';
+  return token;
+}
+
+function maskJSONTokens(body) {
+  const state = { previous: '', privacy: '', hidden: [] };
+  let output = '';
+  for (const [token, space, other] of body.matchAll(jsonToken)) {
     if (space) {
-      output += token;
+      output += state.hidden.length ? '' : token;
       continue;
     }
-    if (other || !fitsPlainShape(state, token)) return '[redacted]';
-    output += state.privacy === 'value' ? '"[redacted]"' : token;
-    state.privacy = nextPrivacy(state, token);
-    state.previous = token;
+    const shown = other ? null : readToken(state, token);
+    if (shown === null) return null;
+    output += shown;
   }
-  return maskText(output);
+  return output;
+}
+
+function mayNamePrivate(text) {
+  const words = text
+    .replace(unicodeEscape, (_escape, hex) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(nonNameRun, ' ');
+  return redactField(words, '') !== '';
+}
+
+// Show JSON, cut off or in several documents, with its private values masked. Hide a body which cannot be followed
+// only when it names something private.
+function maskMalformedJSON(text) {
+  const guard = text.startsWith(scriptGuard) ? scriptGuard : '';
+  const body = text.slice(guard.length);
+  if (!jsonStart.test(body)) return maskText(text);
+  const masked = maskJSONTokens(body);
+  if (masked !== null) return maskText(guard + masked);
+  return mayNamePrivate(text) ? '[redacted]' : maskText(text);
 }
 
 function plainTokens(tokens) {
