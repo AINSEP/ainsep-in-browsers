@@ -936,6 +936,22 @@ test('both browser captures share the screenshot comparison contract', () => {
   }
 });
 
+test('expanded batches use each standalone tool schema on both browsers', () => {
+  const tabId = 7;
+  const steps = [
+    { name: 'browser_mouse', arguments: { tabId, action: 'middle', point: { x: 1, y: 2 } } },
+    { name: 'browser_page_text', arguments: { tabId, format: 'markdown' } },
+    { name: 'browser_read_page', arguments: { tabId, filter: 'interactive' } },
+    { name: 'browser_screenshot', arguments: { tabId, changes: true, scale: 'css', format: 'png' } },
+  ];
+  for (const [platform, createPorts] of browsers) {
+    const { capabilities } = createPorts(fakeApi(platform).api);
+    assert.deepEqual(capabilities.validateCall('browser_batch', { steps }), { steps });
+    const invalid = [{ name: 'browser_screenshot', arguments: { tabId, format: 'png', quality: 42 } }];
+    assert.throws(() => capabilities.validateCall('browser_batch', { steps: invalid }), /PNG does not use/);
+  }
+});
+
 test('compound schemas reject element references beyond the three-digit slot limit', () => {
   const tabId = 7;
   const ref = '00000000-0000-4000-8000-000000000000:1000';

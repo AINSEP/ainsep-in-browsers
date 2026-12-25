@@ -61,6 +61,7 @@ import { sessionResume } from './session-resume.mjs';
 import { sessionWindow } from './session-window.mjs';
 import { shortcuts } from './shortcuts.mjs';
 import { sleepingTabs } from './sleeping-tabs.mjs';
+import { batchPageTools } from './batch-page-tools.mjs';
 import { visualDiff } from './visual-diff.mjs';
 import { screenshotFormats, zoomedScreenshots } from './zoomed-screenshots.mjs';
 
@@ -79,6 +80,7 @@ export const scenarios = [
   zoomedScreenshots,
   screenshotFormats,
   visualDiff,
+  batchPageTools,
   recordClip,
   loginHandoff,
   browserSwitch,

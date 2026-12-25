@@ -423,3 +423,45 @@ test('a form inside a batch keeps its field receipts and stops later calls if in
   });
   assert.deepEqual(written, ['Rejected', 'Second']);
 });
+
+test('a batch retains each masked screenshot and forwards only the last preview', async () => {
+  const context = { artifacts: createArtifacts(), now: () => 100 };
+  const name = 'browser_screenshot';
+  const steps = [
+    { name, arguments: { tabId } },
+    { name, arguments: { tabId } },
+  ];
+  const beforeFile = context.artifacts.add(owner, {
+    name: 'shown.png',
+    mimeType: 'image/png',
+    source: 'generated',
+    chunks: [new Uint8Array([7])],
+  });
+  const first = { mimeType: 'image/png', data: 'Bw==' };
+  const second = { mimeType: 'image/webp', data: 'CQ==' };
+  const responses = [
+    { tabId, width: 2, height: 4, screenshotId: 'first', image: first, file: { fileId: beforeFile.id } },
+    { tabId, width: 3, height: 4, screenshotId: 'second', regionsMasked: 1, image: second },
+  ];
+  const checkpoint = test.mock.fn();
+  const result = await batch(context, owner, { steps, run: async () => responses.shift(), checkpoint });
+  assert.deepEqual(result.image, second);
+  assert.equal(result.entries[0].result.artifactId, beforeFile.id);
+  assert.equal(result.entries[1].result.screenshotId, 'second');
+  assert.equal(result.entries[1].result.regionsMasked, 1);
+  assert.equal(context.artifacts.get(owner, result.entries[1].result.artifactId).mimeType, 'image/webp');
+  assert.equal(context.artifacts.list(owner).length, 2);
+  assert.equal(checkpoint.mock.calls.length, 2);
+  assert.equal(checkpoint.mock.calls[1].arguments[1].result.image, undefined);
+});
+
+test('a batch leaves a very large last image available through its artifact', async () => {
+  const name = 'browser_screenshot';
+  const image = { mimeType: 'image/png', data: 'A'.repeat(280_000) };
+  const result = await runBatch(
+    async () => ({ tabId, image, width: 10, height: 10 }),
+    [{ name, arguments: { tabId } }],
+  );
+  assert.equal(result.image, undefined);
+  assert.ok(result.entries[0].result.artifactId);
+});

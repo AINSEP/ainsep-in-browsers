@@ -169,7 +169,7 @@
   },
   {
     "tool": "browser_batch",
-    "reason": "Users can perform the steps in order or replay a saved workflow for supported actions. The sidebar has no control to submit an ad hoc batch of tool reads and writes."
+    "reason": "Users can perform the steps in order or replay a saved workflow for supported actions. The sidebar has no control to submit an ad hoc batch of tool reads and writes. The MCP batch includes forms, coordinate actions, page reads and screenshots."
   },
   {
     "tool": "browser_release_tab",

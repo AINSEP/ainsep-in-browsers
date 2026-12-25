@@ -96,7 +96,7 @@ const unclaimedTabTools = {
 const directTools = {
   browser_batch: (context, owner, { input, signal, checkpoint }) =>
     batch(context, owner, {
-      run: (name, args, signal) => call(context, owner, { name, args, signal }),
+      run: (name, args, signal) => call(context, owner, { name, args: batchArguments(name, args), signal }),
       steps: input.steps,
       signal,
       checkpoint,
@@ -313,6 +313,12 @@ async function dispatchTargetedTool(context, owner, request) {
 
 function dispatchWatched(context, owner, request) {
   return withActionChanges(context, owner, { request, run: () => dispatchTabTool(context, owner, request) });
+}
+
+function batchArguments(name, args) {
+  // A batch keeps every screenshot as an image artifact, including steps that use the inline default.
+  if (name === 'browser_screenshot' && args.output !== 'file') return { ...args, output: 'artifact' };
+  return args;
 }
 
 function claimTab({ dialogs, busy }, input) {

@@ -140,7 +140,7 @@ export const sessionTools = {
   browser_batch: {
     name: 'browser_batch',
     description:
-      'Run supported calls in order, with a receipt for each attempted step. If a step result is too large to include, its summary contains a file receipt in result.file. Read it with browser_artifact using its fileId. Set continueOnError to continue after a failed step.',
+      'Run supported calls in order, with a receipt for each attempted step. Mouse input, form tools, text and accessibility reads, and screenshots can be included. Each screenshot has a retrievable image artifact and the last preview is shown when it fits. If a step result is too large to include, its summary contains a file receipt in result.file. Read it with browser_artifact using its fileId. Set continueOnError to continue after a failed step.',
     inputSchema: body(
       {
         continueOnError: { type: 'boolean' },
