@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { controllerFixture, ref } from './fixture.mjs';
 
 const none = { options: [], calendars: [], segments: [], writable: false, hint: '', text: '', lang: 'en' };
@@ -23,10 +24,10 @@ const shown = { text: '', chosen: true, open: false, around: '' };
  * Answers the page steps of a scripted control. `reads` are the views in order, and the last one repeats. The other
  * entries answer the step with their name.
  */
-async function pickerFixture(t, { reads, ...answers }) {
+async function pickerFixture(t, { reads, dialogs, ...answers }) {
   const changes = [];
   const onOperation = (change) => changes.push(change);
-  const fixture = await controllerFixture(t, {}, { reviewActions: false, onOperation });
+  const fixture = await controllerFixture(t, { dialogs }, { reviewActions: false, onOperation });
   const { browser, call } = fixture;
   const steps = [];
   const views = [...reads];
@@ -316,4 +317,48 @@ test('a date picker with a related list does not look for a calendar elsewhere',
   });
   assert.equal((await select({ date: '2026-08-12' })).verified, false);
   assert.equal(taken('press').length, 0);
+});
+
+test('a dialog that blocks the picker press or cleanup gives the queued receipt', async (t) => {
+  for (const step of ['press', 'end']) {
+    const dialog = Promise.withResolvers();
+    const blocked = Promise.withResolvers();
+    const close = t.mock.fn();
+    const { select, taken } = await pickerFixture(t, {
+      reads: [options('South')],
+      dialogs: { opening: () => ({ result: dialog.promise, close }), observed: () => undefined },
+      [step]: () => {
+        dialog.resolve();
+        return blocked.promise;
+      },
+    });
+    const pending = select({ label: 'South' });
+    const receipt = await Promise.race([pending, setImmediate('blocked')]);
+    blocked.resolve({});
+    assert.equal(receipt.dispatched, 'queued', step);
+    assert.equal(receipt.requiresDialog, true);
+    assert.match(receipt.observed, /opened a JavaScript dialog/);
+    assert.equal(close.mock.callCount(), 1);
+    await setImmediate();
+    assert.equal(taken('check').length, step === 'press' ? 0 : 1);
+  }
+});
+
+test('cancellation ends the call while a picker step is blocked', async (t) => {
+  const cancel = new AbortController();
+  const blocked = Promise.withResolvers();
+  const { select, taken } = await pickerFixture(t, {
+    reads: [options('South')],
+    read: () => {
+      cancel.abort(new Error('Cancelled during the picker read.'));
+      return blocked.promise;
+    },
+  });
+  const pending = select({ label: 'South' }, cancel.signal);
+  const receipt = await Promise.race([pending.catch((error) => error.message), setImmediate('blocked')]);
+  blocked.resolve(options('South'));
+  assert.equal(receipt, 'Cancelled during the picker read.');
+  await setImmediate();
+  assert.equal(taken('press').length, 0);
+  assert.equal(taken('end').length, 1);
 });

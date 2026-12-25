@@ -22,6 +22,7 @@ export async function pickFromControl(context, owner, { tabId, entry, args, sign
   const run = async (step, options) => {
     signal?.throwIfAborted();
     await getShared(context, owner, tabId);
+    signal?.throwIfAborted();
     return page(step, options);
   };
   const page = (step, options) => {

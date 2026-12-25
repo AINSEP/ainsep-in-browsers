@@ -46,28 +46,41 @@ export async function act(context, owner, toolCall) {
     signal?.throwIfAborted();
   }
   assertNoObservedDialog(dialogs, tabId);
-  const outcome = await dispatchAction(context, {
-    tabId,
-    entry,
-    action,
-    target,
-    signal,
-    request: { ...request, kind: 'act', signature: target.signature, text: args.text, files, requireLocalPoint },
-  });
-  const result = outcome.picker ? await pickFromControl(context, owner, { tabId, entry, args, signal }) : outcome;
+  const pick = (signal) => pickFromControl(context, owner, { tabId, entry, args, signal });
+  const result = await dispatchAction(
+    context,
+    {
+      tabId,
+      entry,
+      action,
+      target,
+      signal,
+      request: { ...request, kind: 'act', signature: target.signature, text: args.text, files, requireLocalPoint },
+    },
+    pick,
+  );
   if (result.dispatched !== 'unknown') recordAction(context, { tabId, action, entry, target, url, args, result });
   return { tabId, action, ...result };
 }
 
-async function dispatchAction(context, { tabId, entry, action, target, signal, request }) {
-  const { browser, dialogs } = context;
-  const opening = dialogs?.opening(tabId);
+async function dispatchAction(context, scope, pick) {
+  const opening = context.dialogs?.opening(scope.tabId);
+  try {
+    const outcome = await dispatchPress(context, scope, opening);
+    return outcome.picker ? await racePicker(pick, opening, scope.signal) : outcome;
+  } finally {
+    opening?.close();
+  }
+}
+
+async function dispatchPress(context, { tabId, entry, action, target, signal, request }, opening) {
+  const { browser } = context;
   const { role, destination } = target;
   const control = { tabId, action, key: request.key, origin: entry.site, role, destination };
   const activation = watchActivation(context, control, signal);
   try {
     const dispatch = browser.runInPage(tabId, entry.documentId, request);
-    const result = opening ? await raceDialog(dispatch, opening) : await dispatch;
+    const result = await raceDialog(dispatch, opening);
     return await clickOutcome(result, activation);
   } catch (error) {
     if (error.name === 'PageOperationError') throw error;
@@ -80,7 +93,6 @@ async function dispatchAction(context, { tabId, entry, action, target, signal, r
     );
   } finally {
     activation.stop();
-    opening?.close();
   }
 }
 
@@ -172,6 +184,7 @@ function describeSelection({ date, label = date, labels = [label] }, element) {
 }
 
 function raceDialog(dispatch, opening) {
+  if (!opening) return dispatch;
   return Promise.race([
     dispatch,
     opening.result.then(() => ({
@@ -180,6 +193,23 @@ function raceDialog(dispatch, opening) {
       observed: 'Chrome opened a JavaScript dialog. Handle it before continuing.',
     })),
   ]);
+}
+
+async function racePicker(pick, opening, signal) {
+  signal?.throwIfAborted();
+  const stop = new AbortController();
+  const gate = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
+  const cancelled = Promise.withResolvers();
+  const cancel = () => cancelled.reject(signal.reason);
+  signal?.addEventListener('abort', cancel, { once: true });
+  try {
+    // Keep the dialog watch through cleanup, which can itself run page handlers.
+    return await Promise.race([raceDialog(pick(gate), opening), cancelled.promise]);
+  } finally {
+    // A page step can finish after the receipt. The picker must issue no further selection steps.
+    stop.abort();
+    signal?.removeEventListener('abort', cancel);
+  }
 }
 
 // Saved workflows replay an upload against a file input and a selection by one label, so they cannot repeat a drop, a set or a date.
