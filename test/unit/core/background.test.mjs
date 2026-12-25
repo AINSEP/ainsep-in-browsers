@@ -222,6 +222,7 @@ function backgroundPorts(t, visual, dialogs) {
   const ports = {
     browser: {
       clearOrphanedTabGroups: async () => {},
+      injectContextPointers: async () => {},
       activeTab: async () => tab,
       tab: async () => tab,
       frames: async () => [root],

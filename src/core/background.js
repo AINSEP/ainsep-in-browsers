@@ -147,6 +147,8 @@ export function startBackground(ports, options = {}) {
   // A service worker or event page can wake without an install or browser startup event.
   void settleAndReport(() => ports.browser.clearOrphanedTabGroups());
   ui.installActionBehavior();
+  // Worker start also follows an install or update, when open tabs do not yet have the manifest script.
+  void settleAndReport(() => ports.browser.injectContextPointers());
   void settleAndReport(() => workflows.restoreAlarms(), 'Workflow alarm failed.');
   void settleAndReport(() => tasks.restore(), 'Sidebar task storage failed.');
   void native.restore();

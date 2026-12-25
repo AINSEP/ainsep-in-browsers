@@ -2004,6 +2004,10 @@ test('the context target and picker use the current document’s element descrip
   assert.equal(document.querySelector('[data-ainsep-page-picker]').style.display, 'block');
   handlers.get('pointerdown')({ isTrusted: false });
   handlers.get('pointerup')(event);
+  let swallowed = 0;
+  const counted = { ...event, stopImmediatePropagation: () => swallowed++ };
+  for (const type of ['mousedown', 'mouseup', 'auxclick', 'dblclick', 'contextmenu']) handlers.get(type)(counted);
+  assert.equal(swallowed, 5);
   handlers.get('click')({ isTrusted: false });
   handlers.get('click')(event);
   assert.deepEqual(await second, result);
@@ -2023,9 +2027,16 @@ test('the context target and picker use the current document’s element descrip
 
 test('the context listener keeps only real pointer targets from this document', async (t) => {
   const { document, get } = domPage(t, '<button id="target">Download</button>');
-  globals(t, { Element: document.defaultView.Element, __ainsepContextElement: undefined });
+  globals(t, {
+    Element: document.defaultView.Element,
+    __ainsepContextElement: undefined,
+    __ainsepContextPointer: undefined,
+  });
   const add = t.mock.method(document.defaultView, 'addEventListener', () => {});
   await import('../../../../src/core/page/context-pointer.js');
+  // The query evaluates the script again, as a second injection into one tab does.
+  await import('../../../../src/core/page/context-pointer.js?again');
+  assert.equal(add.mock.callCount(), 1);
   const [name, receive] = add.mock.calls[0].arguments;
   assert.equal(name, 'contextmenu');
   receive({ isTrusted: false });

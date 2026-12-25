@@ -1145,6 +1145,10 @@ export function operateOnDocument(operation) {
       window.addEventListener('pointermove', (event) => pointPicker(event, overlay), events);
       window.addEventListener('pointerdown', stopPickerEvent, events);
       window.addEventListener('pointerup', stopPickerEvent, events);
+      // These also reach page handlers or open links from the same press, so picking must swallow them.
+      for (const type of ['mousedown', 'mouseup', 'auxclick', 'dblclick', 'contextmenu']) {
+        window.addEventListener(type, stopPickerEvent, events);
+      }
       window.addEventListener('click', (event) => pickPageElement(event, finish), events);
       window.addEventListener('keydown', (event) => cancelPicker(event, finish), events);
       window.addEventListener('pagehide', () => finish({ closed: true }), events);

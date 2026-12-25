@@ -42,6 +42,7 @@
  * @property {(tabId: number) => Promise<object>} activateTab Select a tab within its window without focusing the window.
  * @property {(tabId: number) => Promise<void>} closeTab Close a tab. The last one in a browser window leaves an empty tab.
  * @property {() => Promise<void>} clearOrphanedTabGroups
+ * @property {() => Promise<void>} injectContextPointers Add the context menu target listener to already open web pages.
  * @property {(tab: object, owner: string, title: string) => Promise<boolean>} groupTab
  * @property {(owner: string, title: string) => Promise<{ groupingAvailable: boolean, updatedGroups: number }>} renameAgentGroups
  * @property {(tabId: number) => Promise<void>} ungroupTab
