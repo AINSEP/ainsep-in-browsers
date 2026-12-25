@@ -1,0 +1,177 @@
+import { toolErrorFields } from '../protocol/errors.js';
+import { fitToolReply } from '../protocol/replies.js';
+import { createUploadStaging } from './native-uploads.js';
+
+import { deferReplyEffect } from './reply-effect.js';
+
+function checkpointPoster(channel, message, { signal, isCurrent, channelLost }) {
+  return (progress, entry) => {
+    if (signal.aborted || !isCurrent(channel)) return;
+    try {
+      channel.post({ type: 'checkpoint', id: message.id, owner: message.owner, progress, entries: [entry] });
+    } catch {
+      channelLost(channel);
+    }
+  };
+}
+
+export function createNativeSessions({ capabilities }, options = {}) {
+  const { controller, isCurrent, lost } = options;
+  const channelLost = (channel) => {
+    if (isCurrent(channel)) lost();
+  };
+  const owners = new Set();
+  const calls = new Map();
+  const uploads = createUploadStaging();
+  let transitions = new Map();
+  let sessionNumber = 0;
+
+  function clear(stopped) {
+    for (const { call } of calls.values()) call.abort();
+    calls.clear();
+    uploads.clear();
+    for (const owner of owners) controller.disconnect(owner, { stopped });
+    owners.clear();
+    transitions = new Map();
+  }
+
+  function end(owner, { stopped = false, afterReply } = {}) {
+    if (!owners.delete(owner)) return false;
+    controller.disconnect(owner, { stopped });
+    uploads.dropOwner(owner.slice('agent:'.length));
+    abortOwnerCalls(calls, owner, afterReply);
+    return true;
+  }
+
+  const start = (channel, message, owner) =>
+    startSession(channel, message, { owner, controller, owners, number: ++sessionNumber });
+  const receive = (channel, message) =>
+    receiveSessionMessage(channel, message, {
+      ...options,
+      capabilities,
+      start,
+      owners,
+      end,
+      calls,
+      uploads,
+      transitions,
+      timers: options,
+      channelLost,
+    });
+
+  return {
+    clear,
+    receive,
+    stop: (channel, request) => stopSession(channel, request, { end, calls, isCurrent, channelLost }),
+    forwarded: (message) => acknowledge(transitions, message),
+  };
+}
+
+function receiveSessionMessage(channel, message, context) {
+  const { start, owners, end, calls, uploads, transitions } = context;
+  const owner = `agent:${message.owner}`;
+  if (message.type === 'session-start') return start(channel, message, owner);
+  if (!owners.has(owner)) return;
+  uploads.receive(message);
+  if (message.type === 'session-end') end(owner);
+  if (message.type === 'cancel') cancelSessionCall(message.id, owner, { calls, uploads });
+  if (
+    message.type === 'call' &&
+    typeof message.id === 'string' &&
+    !calls.has(message.id) &&
+    !transitions.has(message.id)
+  ) {
+    return runCall(channel, message, { ...context, owner });
+  }
+}
+
+function stopSession(channel, { owner, afterReply }, { end, calls, isCurrent, channelLost }) {
+  if (!end(owner, { stopped: true, afterReply })) return false;
+  const finish = () => {
+    if (!isCurrent(channel)) return;
+    abortOwnerCalls(calls, owner);
+    postSessionStop(channel, owner, channelLost);
+  };
+  if (afterReply) afterReply(finish);
+  else finish();
+  return true;
+}
+
+function postSessionStop(channel, owner, channelLost) {
+  try {
+    channel.post({ type: 'session-stop', owner: owner.slice('agent:'.length) });
+  } catch {
+    channelLost(channel);
+  }
+}
+
+function startSession(channel, { owner: id, label }, { owner, controller, owners, number }) {
+  try {
+    const generic = `MCP session ${number}`;
+    controller.connect(owner, (typeof label === 'string' && label.trim()) || generic);
+    owners.add(owner);
+  } catch {
+    channel.post({ type: 'session-rejected', owner: id });
+  }
+}
+
+function acknowledge(transitions, { id, owner }) {
+  const entry = transitions.get(id);
+  if (entry?.sent && entry.owner === owner) entry.finish();
+}
+
+function registerTransition({ id, owner }, { transitions, timers }) {
+  return (effect) => {
+    if (transitions.has(id)) throw new Error('A connection transition is already pending for this call.');
+    const finish = deferReplyEffect(() => {
+      transitions.delete(id);
+      effect();
+    }, timers);
+    transitions.set(id, { owner, finish, sent: false });
+  };
+}
+
+function abortOwnerCalls(calls, owner, afterReply) {
+  for (const [id, entry] of calls) {
+    if (entry.owner !== owner || entry.afterReply === afterReply) continue;
+    calls.delete(id);
+    entry.call.abort();
+  }
+}
+
+function cancelSessionCall(id, owner, { calls, uploads }) {
+  const pending = calls.get(id);
+  if (pending && pending.owner !== owner) return;
+  pending?.call.abort();
+  uploads.drop(id);
+}
+
+async function runCall(channel, message, context) {
+  const { owner, isCurrent, uploads, calls, controller, capabilities, channelLost, transitions } = context;
+  const call = new AbortController();
+  const afterReply = registerTransition(message, context);
+  const entry = { owner, call, afterReply };
+  calls.set(message.id, entry);
+  const { signal } = call;
+  const checkpoint = checkpointPoster(channel, message, { signal, isCurrent, channelLost });
+  let reply;
+  try {
+    const upload = uploads.take(message.id, message.owner);
+    const args = capabilities.validateCall(message.name, message.args);
+    reply = { result: await controller.call(owner, message.name, { args, signal, checkpoint, upload, afterReply }) };
+  } catch (error) {
+    reply = toolErrorFields(error);
+  }
+  if (calls.get(message.id) !== entry) return;
+  calls.delete(message.id);
+  const transition = transitions.get(message.id);
+  if (transition) transition.sent = true;
+  channel.post(
+    fitToolReply({
+      type: 'result',
+      id: message.id,
+      ...reply,
+      ...(transition && { transition: true, owner: message.owner }),
+    }),
+  );
+}

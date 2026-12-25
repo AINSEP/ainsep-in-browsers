@@ -61,7 +61,7 @@ Firefox connects automatically after registration. Add `--browser firefox` to th
 
 ### Connect multiple browser profiles
 
-Use a different companion alias for each profile of the same browser you want to connect. Register a host for the alias. In that browser profile, use **⋯ → Settings → Companion** to disconnect, save the alias under **Companion profile**, and reconnect.
+Use a different companion alias for each profile of the same browser you want to connect. Register a host for the alias. In that browser profile, use **⋯ → Settings → Companion** to save the alias under **Companion profile**. An enabled companion reconnects using the saved alias. The change closes all current MCP browser sessions for that extension.
 
 ```sh
 node src/companion/ainsep.mjs install YOUR_EXTENSION_ID --profile work

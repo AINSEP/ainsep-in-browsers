@@ -131,7 +131,7 @@ test('files staged by the companion reach their call and are dropped with a canc
   assert.equal(calls.length, 3);
 });
 
-test('a new background restores an opted-in named profile and supports old companions', async (t) => {
+test('a new background restores an opted-in named profile and supports a one-step handshake', async (t) => {
   const { native, events, settings, ports } = setup({ [enabledKey]: true, [profileKey]: 'work' });
   t.after(() => native.setEnabled(false));
   const opening = once(events, 'port');
@@ -141,7 +141,6 @@ test('a new background restores an opted-in named profile and supports old compa
   sayHello(port, false);
   assert.equal(native.status, 'Connected');
   assert.equal(ports.length, 1);
-  await assert.rejects(native.setProfile('home'), /Disconnect/);
   await Promise.all([native.setEnabled(false), native.setProfile('home')]);
   assert.equal(settings[profileKey], 'home');
   assert.equal(settings[enabledKey], false);
@@ -176,7 +175,7 @@ test('Firefox caps recurring backoff and never accepts an invalid protocol versi
   assert.equal(native.status, 'Disconnected');
   await native.onAlarm(alarms.get(retryAlarm));
   const mismatch = ports.at(-1);
-  mismatch.receive({ type: 'hello', version: bridgeVersion + 1 });
+  mismatch.receive({ type: 'hello', version: bridgeVersion - 1 });
   assert.deepEqual(mismatch.messages, []);
   assert.equal(native.status, 'Companion version mismatch');
   assert.equal(alarms.get(retryAlarm).delayInMinutes, 2, 'an updated host can connect on a later retry');
@@ -330,7 +329,7 @@ test('a checkpoint write superseded by immediate disconnect cannot restart the o
   const { native, events, checkpoint, complete, sessions } = setup({ [enabledKey]: true }, {
     post(message) {
       if (message.type !== 'checkpoint') return;
-      port.receive({ type: 'hello', version: bridgeVersion + 1 });
+      port.receive({ type: 'hello', version: bridgeVersion - 1 });
       throw new Error('The old channel closed while posting.');
     },
   });
@@ -585,4 +584,208 @@ test('restore retries the saved preference after an unavailable storage read',as
   await native.restore();
   assert.equal(attempts,2);
   assert.equal(native.enabled,false);
+});
+
+async function openFixture(bridge) {
+  const opened = once(bridge.events, 'port');
+  await bridge.native.restore();
+  const [port] = await opened;
+  sayHello(port, false);
+  return port;
+}
+
+const list = { type: 'call', name: 'browser_list_tabs', owner: 'first', id: 'request' };
+const forwarded = { type: 'result-forwarded', id: list.id, owner: list.owner };
+
+test('self-stop retires the operation immediately and closes the session after the final result is forwarded', async (t) => {
+  const ended = [];
+  const pending = Promise.withResolvers();
+  const receipt = Promise.withResolvers();
+  let pendingSignal;
+  const bridge = setup({}, { controller: {
+    connect() {},
+    disconnect: (owner, options) => ended.push({ owner, ...options }),
+    call(owner, _name, { signal, afterReply }) {
+      if (!pendingSignal) {
+        pendingSignal = signal;
+        return pending.promise;
+      }
+      assert.equal(bridge.native.stopClient(owner, afterReply), true);
+      return receipt.promise;
+    },
+  } });
+  t.after(() => bridge.native.setEnabled(false));
+  const port = await openFixture(bridge);
+  port.receive({ type: 'session-start', owner: list.owner });
+  port.receive({ ...list, id: 'pending' });
+  port.receive(list);
+  assert.equal(pendingSignal.aborted, true);
+  assert.deepEqual(ended, [{ owner: 'agent:first', stopped: true }]);
+  assert.equal(bridge.native.stopClient('agent:first'), false);
+  port.receive(forwarded);
+  assert.equal(port.messages.length, 1, 'an acknowledgement before the result does not close the session');
+  receipt.resolve({ accepted: true });
+  pending.resolve({ tabs: [] });
+  await new Promise(setImmediate);
+  assert.deepEqual(port.messages.slice(1), [
+    { type: 'result', id: list.id, owner: list.owner, transition: true, result: { accepted: true } },
+  ]);
+  port.receive({ ...forwarded, owner: 'other' });
+  port.receive({ ...forwarded, id: 'other' });
+  assert.equal(port.messages.length, 2);
+  port.receive(forwarded);
+  port.receive(forwarded);
+  assert.deepEqual(port.messages.slice(2), [{ type: 'session-stop', owner: list.owner }]);
+});
+
+test('a missing forwarding confirmation finishes an accepted stop even if its controller never replies', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let signal;
+  const bridge = setup({}, { controller: {
+    connect() {},
+    disconnect() {},
+    call(owner, _name, options) {
+      signal = options.signal;
+      assert.equal(bridge.native.stopClient(owner, options.afterReply), true);
+      return new Promise(() => {});
+    },
+  } });
+  t.after(() => bridge.native.setEnabled(false));
+  const port = await openFixture(bridge);
+  port.receive({ type: 'session-start', owner: list.owner });
+  port.receive(list);
+  t.mock.timers.tick(999);
+  assert.equal(port.messages.length, 1);
+  assert.equal(signal.aborted, false);
+  t.mock.timers.tick(1);
+  assert.equal(signal.aborted, true);
+  assert.deepEqual(port.messages.slice(1), [{ type: 'session-stop', owner: list.owner }]);
+});
+
+test('a stale session transition cannot send a stop on the replacement channel', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const bridge = setup({}, { controller: {
+    connect() {},
+    disconnect() {},
+    call(owner, _name, { afterReply }) {
+      assert.equal(bridge.native.stopClient(owner, afterReply), true);
+      return { accepted: true };
+    },
+  } });
+  t.after(() => bridge.native.setEnabled(false));
+  const first = await openFixture(bridge);
+  first.receive({ type: 'session-start', owner: list.owner });
+  first.receive(list);
+  await new Promise(setImmediate);
+  first.disconnect();
+  await bridge.native.onAlarm(bridge.alarms.get(retryAlarm));
+  const second = bridge.ports.at(-1);
+  sayHello(second, false);
+  first.receive(forwarded);
+  second.receive(forwarded);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(second.messages, [{ type: 'ready', version: bridgeVersion }]);
+  assert.equal(bridge.native.status, 'Connected');
+});
+
+test('profile saves are serialized until the connection transition and reuse automatic connection', async (t) => {
+  const writes = [];
+  const bridge = setup({}, { set: (values) => { writes.push(values); } });
+  t.after(() => bridge.native.setEnabled(false));
+  const first = await openFixture(bridge);
+  first.receive({ type: 'session-start', owner: list.owner });
+  let finish;
+  const change = bridge.native.setProfile('research', (effect) => { finish = effect; });
+  const reset = bridge.native.setProfile('');
+  assert.deepEqual(await change, {
+    previousProfile: '', profile: 'research', saved: true, reconnecting: true, connectionWillClose: true,
+  });
+  await new Promise(setImmediate);
+  assert.deepEqual(writes, [{ [profileKey]: 'research' }]);
+  assert.equal(first.disconnected, false);
+  finish();
+  assert.equal(first.disconnected, true);
+  assert.deepEqual(bridge.ended, [{ owner: 'agent:first', stopped: true }]);
+  assert.deepEqual(await reset, {
+    previousProfile: 'research', profile: '', saved: true, reconnecting: true, connectionWillClose: true,
+  });
+  assert.equal(bridge.settings[enabledKey], undefined);
+  await new Promise(setImmediate);
+  assert.equal(bridge.ports.at(-1).name, 'com.ainsep.browser');
+  assert.deepEqual(await bridge.native.setProfile(''), {
+    previousProfile: '', profile: '', saved: true, reconnecting: false, connectionWillClose: false,
+  });
+  assert.deepEqual(writes, [{ [profileKey]: 'research' }, { [profileKey]: '' }]);
+  await assert.rejects(bridge.native.setProfile('default'), /reserved/);
+});
+
+test('a failed profile save leaves the current host connected', async (t) => {
+  const bridge = setup({}, { set(values) {
+    if (Object.hasOwn(values, profileKey)) throw new Error('Profile storage failed');
+  } });
+  t.after(() => bridge.native.setEnabled(false));
+  const first = await openFixture(bridge);
+  await assert.rejects(bridge.native.setProfile('research'), /Profile storage failed/);
+  assert.equal(first.disconnected, false);
+  assert.equal(bridge.settings[profileKey], undefined);
+});
+
+test('a committed profile survives channel loss before acknowledgement and retries a missing host', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let missing = false;
+  const bridge = setup({}, {
+    open() { if (missing) throw new Error('Host unavailable'); },
+    controller: {
+      connect() {},
+      disconnect() {},
+      call(_owner, _name, { afterReply }) {
+        return bridge.native.setProfile('research', afterReply);
+      },
+    },
+  });
+  t.after(() => bridge.native.setEnabled(false));
+  const first = await openFixture(bridge);
+  first.receive({ type: 'session-start', owner: list.owner });
+  first.receive(list);
+  await new Promise(setImmediate);
+  assert.equal(first.messages.at(-1).transition, true);
+  missing = true;
+  first.disconnect();
+  first.receive(forwarded);
+  t.mock.timers.tick(1000);
+  await new Promise(setImmediate);
+  assert.equal(bridge.settings[profileKey], 'research');
+  assert.equal(bridge.native.status, 'Disconnected');
+  missing = false;
+  await bridge.native.onAlarm(bridge.alarms.get(retryAlarm));
+  const second = bridge.ports.at(-1);
+  assert.equal(second.name, 'com.ainsep.browser.research');
+  sayHello(second, false);
+  assert.equal(bridge.native.status, 'Connected');
+});
+
+test('a pending transition owns its call ID until it can be acknowledged', async (t) => {
+  let count = 0;
+  let effects = 0;
+  const bridge = setup({}, { controller: {
+    connect() {},
+    disconnect() {},
+    call(_owner, _name, { afterReply }) {
+      count++;
+      afterReply(() => { effects++; });
+      assert.throws(() => afterReply(() => {}), /already pending/);
+      return { accepted: true };
+    },
+  } });
+  t.after(() => bridge.native.setEnabled(false));
+  const port = await openFixture(bridge);
+  port.receive({ type: 'session-start', owner: list.owner });
+  port.receive(list);
+  await new Promise(setImmediate);
+  port.receive(list);
+  assert.equal(count, 1);
+  port.receive(forwarded);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.timers.tick(1000);
+  assert.equal(effects, 1);
 });

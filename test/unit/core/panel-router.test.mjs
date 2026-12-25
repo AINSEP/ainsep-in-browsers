@@ -164,7 +164,7 @@ test('panel commands forward ownership, active tab, and boolean choices', async 
     assert.deepEqual(await port.request(command, fields), { id, result: undefined }, `acknowledge ${command}`);
     const expected = command === 'share' ? [{ ...args[0], id }] : args;
     assert.deepEqual(
-      handler.mock.calls.slice(count).map(({ arguments: forwarded }) => forwarded),
+      handler.mock.calls.slice(count).map(({ arguments: forwarded }) => forwarded.slice(0, args.length)),
       [expected],
     );
   }
@@ -366,10 +366,11 @@ test('closing a sidebar preserves its running task grant until the task owner di
   await assert.rejects(controller.call(panel, 'browser_list_tabs'), /disconnected/i);
 });
 
-test('Stop all reports actual work and a client stop targets only that session', async (t) => {
+test('Stop all includes connected idle and waiting sessions, and single Stop targets its session', async (t) => {
   const agents = [
     { id: 'agent:active', acting: true },
     { id: 'agent:idle', acting: false },
+    { id: 'agent:waiting', acting: false },
   ];
   const { port, native, controller, visual } = fixture(t, {
     setup({ workflows, controller }) {
@@ -377,13 +378,16 @@ test('Stop all reports actual work and a client stop targets only that session',
       controller.stateFor.mock.mockImplementation(() => ({ agents }));
     },
   });
-  const counts = { tasks: 0, agents: 1, workflows: 2, recordings: 2 };
+  const counts = { tasks: 0, agents: 3, workflows: 2, recordings: 2 };
   assert.deepEqual((await port.request('state')).result.running, counts);
   await port.request('stop-agent', { owner: 'agent:idle' });
-  assert.deepEqual(native.stopClient.mock.calls[0].arguments, ['agent:idle']);
+  assert.equal(native.stopClient.mock.calls[0].arguments[0], 'agent:idle');
   assert.equal(controller.stop.mock.callCount(), 0);
   assert.deepEqual((await port.request('stop')).result, counts);
-  assert.deepEqual(native.stopClient.mock.calls[1].arguments, ['agent:active']);
+  assert.deepEqual(
+    native.stopClient.mock.calls.slice(1).map(({ arguments: [owner] }) => owner),
+    agents.map(({ id }) => id),
+  );
   assert.equal(controller.stop.mock.callCount(), 1);
   assert.equal(visual.stopAll.mock.callCount(), 1);
 });
