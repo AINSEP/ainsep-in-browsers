@@ -51,7 +51,15 @@ async function fixture(t, extraPorts = {}) {
     files: { async download({ documentId, url }) { log.push(['download', documentId, url]); return { saved: true }; }, async exportPdf({ documentId }) { log.push(['pdf', documentId]); return { saved: true }; } },
     ...extraPorts,
   };
-  const control = createController(ports, { reviewActions: true, now: () => { state.clock += 50; return state.clock; }, onOperation: (record) => recorded.push(record) });
+  const control = createController(ports, {
+    reviewActions: true,
+    now: () => state.clock,
+    setTimeout: (callback, delay) => setTimeout(() => {
+      state.clock += delay;
+      callback();
+    }, delay),
+    onOperation: (record) => recorded.push(record),
+  });
   control.connect(owner, 'Fixture sidebar');
   t.after(() => control.stop());
   await control.share({ tabId, owner, panel: owner, origin });

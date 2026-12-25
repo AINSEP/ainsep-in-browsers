@@ -6,19 +6,23 @@ import { frameSite } from '../frame-site.js';
 const frameProbeMs = 1000;
 
 // Looks for literal text in the main document, then in every frame the browser lets the extension read.
-export async function probePageText(context, main, query) {
+export async function probePageText(context, main, { query, signal = undefined }) {
   const operation = { kind: 'wait-probe', query };
   await main.check();
+  signal?.throwIfAborted();
   const own = await context.browser.runInPage(main.tabId, main.documentId, { ...operation, origin: main.origin });
+  signal?.throwIfAborted();
   await main.check();
   if (own.matched) return own;
   const probes = new Map();
   await Promise.all(
     (await childFrames(context, main)).map(async (frame) => {
-      probes.set(frame.documentId, await probeFrame(context, main.tabId, { frame, operation }));
+      signal?.throwIfAborted();
+      probes.set(frame.documentId, await probeFrame(context, main.tabId, { frame, operation, signal }));
     }),
   );
   // List the frames again so that one added or replaced during the search counts as unread.
+  signal?.throwIfAborted();
   const current = await childFrames(context, main);
   await main.check();
   const results = current.map(({ documentId }) => probes.get(documentId));
@@ -58,10 +62,12 @@ async function readableOrigin(browser, chain) {
   return source && (await browser.hasAccess(new URL(source.site))) ? source.origin : undefined;
 }
 
-async function probeFrame({ browser, setTimer, clearTimer }, tabId, { frame, operation }) {
+async function probeFrame({ browser, setTimer, clearTimer }, tabId, { frame, operation, signal }) {
   if (!frame.origin) return undefined;
   const { promise: expired, resolve } = Promise.withResolvers();
   const timer = setTimer(resolve, frameProbeMs);
+  const abort = () => resolve(undefined);
+  signal?.addEventListener('abort', abort, { once: true });
   try {
     const request = { ...operation, origin: frame.origin, embedded: true };
     return await Promise.race([browser.runInPage(tabId, frame.documentId, request), expired]);
@@ -69,6 +75,7 @@ async function probeFrame({ browser, setTimer, clearTimer }, tabId, { frame, ope
     // The frame navigated, closed or refused the script, so the caller reports it as unread.
     return undefined;
   } finally {
+    signal?.removeEventListener('abort', abort);
     clearTimer(timer);
   }
 }

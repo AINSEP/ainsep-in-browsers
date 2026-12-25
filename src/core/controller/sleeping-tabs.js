@@ -12,9 +12,9 @@ const pageReloaded =
  * Every reply that follows a reload says so, because the agent still holds references to the old page.
  */
 export async function withAwakePage(context, owner, { request, run }) {
-  const tab = await sleepingTab(context, owner, request);
-  if (!tab) return run();
-  const receipt = await wakeTab(context, tab, request.signal);
+  const sleeping = await sleepingTab(context, owner, request);
+  if (!sleeping) return run();
+  const receipt = await wakeTab(context, sleeping, request.signal);
   try {
     return { ...(await run()), ...receipt };
   } catch (error) {
@@ -26,23 +26,27 @@ export async function withAwakePage(context, owner, { request, run }) {
 async function sleepingTab({ browser, tabs, paused }, owner, { name, input }) {
   const { tabId, direction } = input;
   if (pagelessTools.has(name) || direction === 'reload') return undefined;
-  if (paused || tabs.get(tabId)?.owner !== owner) return undefined;
+  const state = tabs.get(tabId);
+  if (paused || state?.owner !== owner) return undefined;
   // The tool itself reports a tab that is no longer there.
   const tab = await browser.tab(tabId).catch(() => undefined);
-  return tab?.discarded ? tab : undefined;
+  return tab?.discarded ? { tab, state } : undefined;
 }
 
-export async function wakeTab(context, { id }, signal) {
-  signal?.throwIfAborted();
-  const state = context.tabs.get(id);
-  // The share can end while the tab is looked up.
-  if (!state) throw new TabReleasedError();
+export async function wakeTab(context, { tab: { id }, state }, signal) {
+  const check = () => {
+    signal?.throwIfAborted();
+    if (context.tabs.get(id) !== state) throw new TabReleasedError();
+  };
+  check();
   tabChanged(context, id, { status: 'loading' });
+  check();
   forgetLoadFailure(context, id);
   // Firefox first puts an empty document in the tab and reports it as complete, under the address of the page. Only the
   // start of a load shows that the page itself is on its way.
   const loadsBefore = state.loadsStarted;
   await context.browser.reload(id);
   await untilLoaded(context, id, { state, signal, loadsBefore });
+  check();
   return { pageReloaded };
 }

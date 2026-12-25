@@ -141,7 +141,7 @@ test('waking stops with the call or with the share', async (t) => {
   assert.match((await cancelled.settle('browser_snapshot', {}, cancel.signal)).error.message, /Cancelled by the test/);
 
   const released = await sleepingFixture(t, ({ controller }) => controller.release(tabId));
-  assert.match((await released.settle('browser_snapshot')).error.message, /not shared with your session/);
+  assert.match((await released.settle('browser_snapshot')).error.message, /The tab was released/);
   assert.equal(released.state.now, 0, 'a released tab is not waited for');
 });
 
@@ -178,4 +178,43 @@ test('calls that do not need the page leave the tab asleep', async (t) => {
   controller.stop();
   await assert.rejects(controller.call(owner, 'browser_snapshot', { args: { tabId } }), /not shared/);
   assert.equal(reload.mock.callCount(), 1);
+});
+
+test('a sleeping tab is never reloaded for a replacement grant', async (t) => {
+  const { settle, reload, browser, controller, share } = await sleepingFixture(t);
+  const read = browser.tab;
+  browser.tab = async (id) => {
+    browser.tab = read;
+    controller.release(tabId);
+    await share();
+    return read(id);
+  };
+  assert.match((await settle('browser_snapshot')).error?.message ?? '', /The tab was released/);
+  assert.equal(reload.mock.callCount(), 0);
+});
+
+test('a wake reports release if the grant changes during reload', async (t) => {
+  const { settle, reload, controller, share, state } = await sleepingFixture(t);
+  reload.mock.mockImplementation(async () => {
+    controller.release(tabId);
+    await share();
+  });
+  assert.match((await settle('browser_snapshot')).error?.message ?? '', /The tab was released/);
+  assert.deepEqual(state.reads, []);
+});
+
+test('waking skips the reload if document invalidation releases the grant', async (t) => {
+  let invalidate = () => {};
+  const reload = t.mock.fn(async () => {});
+  const { call, controller, tab } = await controllerFixture(
+    t,
+    { browser: { reload } },
+    { onInvalidated: (_id, reason) => invalidate(reason) },
+  );
+  tab.discarded = true;
+  invalidate = (reason) => {
+    if (reason === 'navigating') controller.release(tabId);
+  };
+  await assert.rejects(call('browser_snapshot'), /The tab was released/);
+  assert.equal(reload.mock.callCount(), 0);
 });

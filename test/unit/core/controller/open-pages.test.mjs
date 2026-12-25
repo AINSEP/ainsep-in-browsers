@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { controllerFixture, owner } from './fixture.mjs';
 
 const site = 'https://news.test';
@@ -152,4 +153,28 @@ test('one address can be opened and read, and is reported at the address it ende
   assert.equal(reply.url, `${site}/landing`);
   assert.equal(reply.text, `Text of ${site}/landing?private=1`);
   assert.deepEqual(reads, [{ id: 100, maxChars: 2000 }]);
+});
+
+test('an opened page can be used as soon as its hung text read times out or is cancelled', async (t) => {
+  for (const cancelled of [false, true]) {
+    const abort = new AbortController();
+    const late = Promise.withResolvers();
+    const env = await pagesFixture(t);
+    const { pageText } = env.browser;
+    env.browser.pageText = async () => {
+      env.browser.pageText = pageText;
+      if (cancelled) abort.abort(new Error('Read cancelled'));
+      else void env.neverAnswers();
+      return late.promise;
+    };
+    env.browser.readFile = t.mock.fn();
+    const opening = env.open({ url: site, read: 'text' }, abort.signal);
+    if (cancelled) await assert.rejects(opening, /Read cancelled/);
+    else assert.equal((await opening).errorDetails.code, 'TIMEOUT');
+    const next = await env.call('browser_page_text', { tabId: 100 });
+    assert.equal(next.title, 'Page 100');
+    late.resolve({ pdf: true });
+    await nextTurn();
+    assert.equal(env.browser.readFile.mock.callCount(), 0, 'a late reply cannot start a PDF fetch');
+  }
 });

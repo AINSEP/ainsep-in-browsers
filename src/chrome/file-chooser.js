@@ -20,10 +20,10 @@ function* framesOf({ frame, childFrames = [] }) {
   for (const child of childFrames) yield* framesOf(child);
 }
 
-/** Lists the frames whose choosers may receive the files: the main document's, or the shared embedded origin's. */
-export async function chooserFrames(session, { embedded, origin }) {
+/** Lists the frames whose choosers may receive the files: the main document's, or those of child frames at the target origin. */
+export async function chooserFrames(session, { childFrame, origin }) {
   const { frameTree } = await session.send('Page.getFrameTree');
-  if (!embedded) return new Set([frameTree.frame.id]);
+  if (!childFrame) return new Set([frameTree.frame.id]);
   const [, ...children] = framesOf(frameTree);
   const shared = children.filter(({ securityOrigin }) => securityOrigin === origin);
   // Chrome leaves a frame in another process out of this tree. A click there would open the native picker.
@@ -77,13 +77,13 @@ async function tagInput(session, backendNodeId, token) {
   }
 }
 
-async function fillChooserInput(session, { root, backendNodeId, embedded, setFiles }) {
+async function fillChooserInput(session, { root, backendNodeId, childFrame, setFiles }) {
   const token = crypto.randomUUID();
   const nodeId = await tagInput(session, backendNodeId, token);
   if (!nodeId) return;
   const receipt = await setFiles({ token });
   if (!receipt.unclaimed) return receipt;
-  if (embedded) return;
+  if (childFrame) return;
   // Pages often click an input that they never insert, which the page operation cannot reach. Insert it for
   // that operation, which takes it out again before it sets the files.
   const body = await session.send('DOM.querySelector', { nodeId: root.nodeId, selector: 'body' });
@@ -92,7 +92,7 @@ async function fillChooserInput(session, { root, backendNodeId, embedded, setFil
   if (!attached.unclaimed) return attached;
 }
 
-async function fillFirstChooser(session, chooser, { frames, embedded, setFiles }) {
+async function fillFirstChooser(session, chooser, { frames, childFrame, setFiles }) {
   // Chrome assigns the node IDs that its DOM commands use only after a client requests the document.
   const { root } = await session.send('DOM.getDocument', { depth: 0 });
   for (;;) {
@@ -102,19 +102,18 @@ async function fillFirstChooser(session, chooser, { frames, embedded, setFiles }
     // showOpenFilePicker reports a chooser without an input, and other frames are not the approved target.
     if (!opened.backendNodeId || !frames.has(opened.frameId)) continue;
     const { backendNodeId } = opened;
-    const receipt = await fillChooserInput(session, { root, backendNodeId, embedded, setFiles });
+    const receipt = await fillChooserInput(session, { root, backendNodeId, childFrame, setFiles });
     if (receipt) return receipt;
   }
 }
 
 /** Sets files on the input behind the first chooser that a click opened in one of the target frames. */
-export async function fillClickedChooser(session, chooser, target) {
+export async function fillClickedChooser(session, chooser, { enableDom, frames, childFrame, setFiles }) {
   const timer = setTimeout(chooser.end, activationMs);
   try {
-    await session.send('DOM.enable');
-    return await fillFirstChooser(session, chooser, target);
+    await enableDom();
+    return await fillFirstChooser(session, chooser, { frames, childFrame, setFiles });
   } finally {
     clearTimeout(timer);
-    await quietly(() => session.send('DOM.disable'));
   }
 }

@@ -67,7 +67,7 @@ test('session grant rechecks distinguish URL changes, revocation and an in-fligh
   await assert.rejects(share(), /selected tab changed/, 'reject a changed location before committing a manual share');
   await assert.rejects(call('browser_element', { ref }), /Stale/, 'invalidate old refs even before the URL event');
   assert.equal(panel().active.owner, owner, 'keep the existing share at its new origin');
-  tab.url = 'about:blank';
+  tab.url = 'about:preferences';
   await assert.rejects(call('browser_list_attachments'), /access was revoked/, 'invalidate a non-web grant');
   assert.equal(panel().active, null);
   tab.url = before;
@@ -122,9 +122,8 @@ test('a provisional non-web URL leaves navigation free to finish without droppin
   const { controller, tab, root, call, panel } = await controllerFixture(t);
   await call('browser_snapshot');
   controller.tabChanged(tabId, { status: 'loading' });
-  tab.url = 'about:blank';
+  tab.url = 'about:neterror';
   tab.status = 'loading';
-  controller.tabChanged(tabId, { url: tab.url });
   assert.deepEqual((await controller.call(owner, 'browser_list_tabs')).tabs, []);
   await assert.rejects(call('browser_snapshot'), /page is still changing/);
 
@@ -135,6 +134,35 @@ test('a provisional non-web URL leaves navigation free to finish without droppin
   assert.equal(panel().active.owner, owner);
   await assert.rejects(call('browser_element', { ref }), /Stale/);
   assert.equal((await call('browser_snapshot')).frames[0].title, 'root');
+});
+
+test('a complete provisional about:blank preserves the share until the real page appears', async (t) => {
+  const { controller, tab, root, call } = await controllerFixture(t);
+  const file = { name: 'notes.txt', mimeType: 'text/plain', data: 'YQ==' };
+  await controller.attachFiles(tabId, origin, [file]);
+  const attached = await call('browser_list_attachments');
+  const href = tab.url;
+  Object.assign(tab, { url: 'about:blank', status: 'complete' });
+  controller.tabChanged(tabId, { url: tab.url });
+  await assert.rejects(call('browser_snapshot'), {
+    message: 'The page is still changing. Try again once it loads.',
+    failure: { code: 'NAVIGATION_CHANGED', retryable: false },
+  });
+  root.url = tab.url = href;
+  assert.equal((await call('browser_snapshot')).frames[0].title, 'root');
+  assert.deepEqual(await call('browser_list_attachments'), attached);
+});
+
+test('browser_navigate can leave a shared tab that stays blank', async (t) => {
+  const navigate = t.mock.fn(async () => {});
+  const { tab, call, approve } = await controllerFixture(t, { browser: { navigate } });
+  Object.assign(tab, { url: 'about:blank', status: 'complete' });
+  const url = origin + '/next';
+  const opening = call('browser_navigate', { url });
+  const review = await Promise.race([approve(), opening]);
+  assert.equal(review.origin, origin);
+  assert.equal((await opening).dispatched, true);
+  assert.deepEqual(navigate.mock.calls[0].arguments, [tabId, url]);
 });
 
 test('frame changes keep references to the same documents and skip released tabs', async (t) => {
@@ -198,11 +226,10 @@ test('tab changes and concurrent sidebar resumes preserve the handoff rules', as
   assert.deepEqual((await controller.call(owner, 'browser_list_tabs')).tabs, [{ tabId, url: tab.url }]);
   tab.url = 'about:blank';
   controller.tabChanged(tabId, { url: 'about:blank' });
-  assert.deepEqual(
-    (await controller.call(owner, 'browser_list_tabs')).tabs,
-    [],
-    'release the grant after non-web navigation',
-  );
+  assert.deepEqual((await controller.call(owner, 'browser_list_tabs')).tabs, []);
+  tab.url = 'https://other.test/settled';
+  root.url = tab.url;
+  assert.deepEqual((await controller.call(owner, 'browser_list_tabs')).tabs, [{ tabId, url: tab.url }]);
 });
 
 test('attachment access is blocked during handoff and empty picture cleanup is safe', (t) => {

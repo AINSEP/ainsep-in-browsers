@@ -9,11 +9,17 @@ const frameReadMs = 3000;
 const defaultChars = 20_000;
 
 /** Reads the main content of the page and the text of its embedded frames as Markdown. */
-export async function pageMarkdown(context, scope, { offset, maxChars = defaultChars }) {
+export async function pageMarkdown(
+  context,
+  scope,
+  { offset = undefined, maxChars = defaultChars, signal = undefined },
+) {
   const { browser } = context;
   const { tabId } = scope;
   const [main, ...children] = await observationTargets(browser, scope);
+  signal?.throwIfAborted();
   const content = await browser.runInPage(tabId, main.documentId, contentRequest({ origin: main.origin }));
+  signal?.throwIfAborted();
   if (content.pdf) return content;
   const { title, source, tokens } = content;
   const frames = await Promise.all(children.map((frame) => readFrame(context, tabId, frame)));

@@ -113,11 +113,11 @@ test('blank and srcdoc frames are read through the page that owns them', async (
 test('a stalled frame does not hold up the answer, and a timeout lists it', async (t) => {
   const { browser, call, state, timers } = await controllerFixture(t);
   browser.runInPage = async (_id, documentId) => (documentId === 'root' ? miss : new Promise(() => {}));
-  const waiting = call('browser_wait', { query, until: 'absent', timeoutMs: 50 });
-  while (!timers.size) await setImmediate();
-  const [[timer, expire]] = timers;
-  assert.equal(timer.delay, 1000);
-  state.now += timer.delay;
+  const waiting = call('browser_wait', { query, until: 'absent', timeoutMs: 1050 });
+  await setImmediate();
+  const [, expire] = [...timers].find(([timer]) => timer.delay === 1000);
+  // The renderer's shorter frame timer can complete the scan as the overall deadline arrives.
+  state.now = 1050;
   expire();
   assert.deepEqual(await waiting, {
     tabId,
@@ -128,6 +128,17 @@ test('a stalled frame does not hold up the answer, and a timeout lists it', asyn
     unreadFrames: [3],
   });
   assert.equal(timers.size, 0, 'the frame timer is cleared');
+});
+
+test('the overall wait deadline also clears a stalled child frame timer', async (t) => {
+  const { browser, call, timers } = await controllerFixture(t);
+  browser.runInPage = async (_id, documentId) => (documentId === 'root' ? miss : new Promise(() => {}));
+  const waiting = call('browser_wait', { query, until: 'absent', timeoutMs: 50 });
+  await setImmediate();
+  const [, expire] = [...timers].find(([timer]) => timer.delay === 50);
+  expire();
+  assert.equal((await waiting).timedOut, true);
+  assert.equal(timers.size, 0, 'the unfinished frame has no timer left');
 });
 
 test('an explicit main frame or reference reads one document', async (t) => {

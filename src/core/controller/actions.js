@@ -6,7 +6,14 @@ import { leavePage } from './leaving.js';
 import { forgetLoadFailure } from './load-failures.js';
 import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
 import { pickFromControl } from './pick.js';
-import { getShared, record, release, tabChanged } from './sessions.js';
+import {
+  getShared,
+  getSharedForNavigation,
+  record,
+  releaseIfCurrent,
+  TabReleasedError,
+  tabChanged,
+} from './sessions.js';
 import { shareLoadedTab, unsharedTabReceipt } from './sites.js';
 import { chooserUpload, uploadFiles } from './upload-sources.js';
 
@@ -237,14 +244,14 @@ function recordAction(context, { tabId, action, entry, target, url, args, result
 
 export async function navigate(context, owner, { input: { tabId, url: destination }, signal }) {
   const { browser, onOperation } = context;
-  const { state, url } = await getShared(context, owner, tabId);
+  const { state, url } = await getSharedForNavigation(context, owner, tabId);
   const next = webUrl(destination);
   if (!next) throw new Error('Navigation needs an HTTP(S) web page.');
   const description = `Open ${safeUrl(next.href)}`;
-  if (!(await ask(context, { owner, tabId, origin: url.origin, description, signal })))
+  if (!(await ask(context, { owner, tabId, origin: state.origin, description, signal })))
     throw new Error('Navigation declined, cancelled, or timed out.');
   const leave = async () => {
-    const current = await getShared(context, owner, tabId);
+    const current = await getSharedForNavigation(context, owner, tabId);
     signal?.throwIfAborted();
     if (current.state !== state || current.url.href !== url.href) {
       throw new BrowserToolError('The page or session changed before navigation.', toolFailures.navigation);
@@ -329,10 +336,7 @@ export async function changeTab(context, owner, { input: { tabId, action, url: d
   const current = await getShared(context, owner, tabId);
   checkTabChange(current, { state, url }, signal);
   if (action === 'close') {
-    const prompt = await leavePage(context, owner, { tabId, leave: () => browser.closeTab(tabId) });
-    if (prompt) return { tabId, ...prompt };
-    release(context, tabId);
-    return { tabId, disposed: true };
+    return closeSharedTab(context, owner, { tabId, state, url, signal });
   }
   if (action === 'focus') {
     await browser.focusTab(tabId);
@@ -345,6 +349,19 @@ export async function changeTab(context, owner, { input: { tabId, action, url: d
   if (!shared) return unsharedTabReceipt(opened.id);
   const { tab: child, grouped } = shared;
   return { tabId: child.id, opened: true, shared: true, grouped };
+}
+
+async function closeSharedTab(context, owner, { tabId, state, url, signal }) {
+  const leave = async () => {
+    const current = await getShared(context, owner, tabId);
+    if (context.tabs.get(tabId) !== state) throw new TabReleasedError();
+    checkTabChange(current, { state, url }, signal);
+    await context.browser.closeTab(tabId);
+  };
+  const prompt = await leavePage(context, owner, { tabId, leave });
+  if (prompt) return { tabId, ...prompt };
+  releaseIfCurrent(context, tabId, state);
+  return { tabId, disposed: true };
 }
 
 function prepareTabChange(action, url, destination) {

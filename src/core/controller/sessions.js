@@ -44,7 +44,7 @@ function observeTabNetwork(browser, tabId) {
   return browser.observeNetwork?.(tabId);
 }
 
-function releaseIfCurrent(context, tabId, state) {
+export function releaseIfCurrent(context, tabId, state) {
   if (context.tabs.get(tabId) === state) release(context, tabId);
 }
 
@@ -135,11 +135,20 @@ export function requireSharedTab({ tabs, clients, paused }, owner, tabId) {
   return state;
 }
 
-export async function getShared(context, owner, tabId) {
+export function getShared(context, owner, tabId) {
+  return resolveShared(context, owner, { tabId });
+}
+
+export function getSharedForNavigation(context, owner, tabId) {
+  return resolveShared(context, owner, { tabId, allowBlank: true });
+}
+
+async function resolveShared(context, owner, { tabId, allowBlank = false }) {
   const { tabs, browser } = context;
   const state = requireSharedTab(context, owner, tabId);
-  const { tab, url } = await readSharedTab(context, tabId, state);
-  if (!url || !(await browser.hasAccess(url))) {
+  const { tab, url, blank } = await readSharedTab(context, tabId, { state, allowBlank });
+  const accessUrl = blank ? new URL(state.origin) : url;
+  if (!accessUrl || !(await browser.hasAccess(accessUrl))) {
     releaseIfCurrent(context, tabId, state);
     throw new BrowserToolError(
       'The tab left the web or access was revoked. Share it again in AINSEP.',
@@ -148,11 +157,11 @@ export async function getShared(context, owner, tabId) {
   }
   if (tabs.get(tabId) !== state || context.paused) throw new TabReleasedError();
   state.tab = tab;
-  if (url.origin !== state.origin) tabChanged(context, tabId, { url: url.href });
-  return { state, url, tab };
+  if (url && url.origin !== state.origin) tabChanged(context, tabId, { url: url.href });
+  return { state, url: url ?? new URL(tab.url), tab };
 }
 
-async function readSharedTab(context, tabId, state) {
+async function readSharedTab(context, tabId, { state, allowBlank }) {
   let tab;
   try {
     tab = await context.browser.tab(tabId);
@@ -161,10 +170,11 @@ async function readSharedTab(context, tabId, state) {
     throw error;
   }
   const url = webUrl(tab.url);
-  // Firefox can report a provisional about:blank while switching processes for a web navigation.
-  if (!url && tab.status === 'loading')
+  const blank = tab.url === 'about:blank';
+  // Firefox can report a complete about:blank while switching processes for a web navigation.
+  if (!url && (blank ? !allowBlank : tab.status === 'loading'))
     throw new BrowserToolError('The page is still changing. Try again once it loads.', toolFailures.navigation);
-  return { tab, url };
+  return { tab, url, blank };
 }
 
 /** @typedef {{tabId: number, origin: string, owner: string, panel: string, transfer?: boolean, opened?: boolean}} ShareRequest */
@@ -198,7 +208,7 @@ export async function share(
     releaseIfCurrent(context, tabId, grant);
     return false;
   }
-  return { tab: current, grouped };
+  return { tab: current, grouped, grant };
 }
 
 function shareDestination(current, { opened, origin }) {

@@ -32,6 +32,7 @@ export async function pdfPage(context, scope, { offset, maxChars = defaultChars,
     const source = await fetchPdf(context, scope.href, signal);
     if (!source) return undefined;
     read = { documentId: scope.documentId, ...(await pdfContent(context, source, { href: scope.href, signal })) };
+    signal?.throwIfAborted();
     lastRead.set(context.browser, read);
   }
   const { title, text, pages, incomplete } = read;

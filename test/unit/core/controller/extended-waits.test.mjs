@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
+import { maxTimerDelayMs } from '../../../../src/protocol/limits.js';
 import { validateCall } from '../../../../src/protocol/tools.js';
 import { controllerFixture, origin, ref, tabId } from './fixture.mjs';
 
@@ -178,11 +179,11 @@ test('extended wait validation preserves the distinct targets and rejects mixed 
   }
 });
 
-test('a missed initial root needs a real commit and the deadline probe sees it', async (t) => {
+test('a missed initial root needs a real commit before the deadline', async (t) => {
   const env = await controllerFixture(t);
   const { call, state, controller, root } = env;
   state.frames = null;
-  const waiting = call('browser_wait', { until: 'navigation_committed', timeoutMs: 250 });
+  const waiting = call('browser_wait', { until: 'navigation_committed', timeoutMs: 450 });
   await setImmediate();
   state.frames = [root];
   await poll(env);
@@ -468,4 +469,51 @@ test('query waits surface a navigation instead of retrying it', async (t) => {
   // A retried navigation would run to the timeout instead of rejecting.
   while (env.timers.size) await poll(env);
   await rejected;
+});
+
+test('a hanging wait ends at its deadline or cancellation and ignores a late selector match', async (t) => {
+  for (const cancelled of [false, true]) {
+    const { call, browser, timers } = await controllerFixture(t);
+    const late = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    const abort = new AbortController();
+    const original = browser.runInPage;
+    browser.runInPage = async (id, documentId, operation) => {
+      if (operation.kind === 'page-metrics') return {};
+      if (operation.kind !== 'verify-selector') return original(id, documentId, operation);
+      started.resolve(operation.matchRef);
+      return late.promise;
+    };
+    const waiting = call('browser_wait', { selector: '#late', until: 'visible', timeoutMs: 50 }, abort.signal);
+    const matchRef = await started.promise;
+    if (cancelled) {
+      abort.abort(new Error('Wait cancelled'));
+      await assert.rejects(waiting, /Wait cancelled/);
+    } else {
+      const expire = [...timers].find(([timer]) => timer.delay === 50)?.[1];
+      assert.ok(expire, 'the deadline is armed while the probe is pending');
+      expire();
+      assert.equal((await waiting).timedOut, true);
+    }
+    assert.equal((await call('browser_page_metrics')).tabId, tabId);
+    late.resolve({ matched: true, ref: matchRef, label: 'Late' });
+    await setImmediate();
+    await assert.rejects(call('browser_element', { ref: matchRef }), /fresh snapshot/);
+  }
+});
+
+test('a long wait arms the deadline in chunks while the current page probe is stalled', async (t) => {
+  const { call, browser, state, timers } = await controllerFixture(t);
+  browser.runInPage = async () => new Promise(() => {});
+  const waiting = call('browser_wait', { query: 'late', timeoutMs: maxTimerDelayMs + 50 });
+  await setImmediate();
+  for (const delay of [maxTimerDelayMs, 50]) {
+    const [[timer, expire]] = timers;
+    assert.equal(timer.delay, delay);
+    timers.delete(timer);
+    state.now += delay;
+    expire();
+  }
+  assert.equal((await waiting).timedOut, true);
+  assert.equal(timers.size, 0);
 });
