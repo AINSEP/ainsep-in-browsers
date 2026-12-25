@@ -71,6 +71,7 @@ const sharedAdditions = [
   'core/controller/sessions.js',
   'core/controller/sites.js',
   'core/controller/sleeping-tabs.js',
+  'core/controller/page-load.js',
   // Added for text searches across frames.
   'core/controller/text-probe.js',
   // Added for uploads from local paths and screenshots.
