@@ -1045,6 +1045,22 @@ test('hidden text does not break up a value around it, and is still matched on i
   assert.deepEqual(rects.map(([left]) => left / 5), [0, 2, 3, 4]);
 });
 
+test('the mask scan reads the labels of a tree once instead of asking each element for its own', (t) => {
+  let searches = 0;
+  const buttons = ['Show', 'Reveal', 'Copy'].map((name) => new PageElement('button', { children: [name] }));
+  const labels = [new PageElement('label', { children: ['Password'] }), new PageElement('label', { children: ['Password'] })];
+  for (const label of labels) label.control = buttons[1];
+  const tree = { querySelectorAll: () => { searches += 1; return labels; } };
+  for (const button of buttons) {
+    Object.defineProperty(button, 'labels', { get: () => assert.fail('the scan asked one element for its labels') });
+    button.getRootNode = () => tree;
+  }
+  buttons[1].getClientRects = () => [box(10, 10, 20, 20)];
+  const { operate } = capturePage(t, buttons);
+  assert.deepEqual(operate('mask').rects, [[10, 10, 10, 10]]);
+  assert.equal(searches, 1);
+});
+
 test('full-page masking accepts exactly 50,000 layout boxes', (t) => {
   const element = new PageElement('span');
   const rect = box(10, 10, 11, 11);

@@ -228,10 +228,34 @@ export function operateOnDocument(operation) {
   }
 
   // Detect secret-bearing controls so agent reads and actions route them to manual handling.
-  function sensitive(el) {
-    return basicSensitive(el) || [...labelReferences(el), ...Array.from(el.labels ?? [])]
+  function sensitive(el, labelsOf = ownLabels) {
+    return basicSensitive(el) || [...labelReferences(el), ...labelsOf(el)]
       // Follow the composed label without calling the sensitive-content filter from inside itself.
       .some((reference) => sensitiveName(el, labelDetails(reference, { allowHidden: true, closed: true }).text));
+  }
+
+  function ownLabels(el) {
+    return Array.from(el.labels ?? []);
+  }
+
+  // Each element's labels list searches its whole tree again, so a scan of every element reads each tree's labels once.
+  function labelIndex() {
+    const trees = new Map();
+    return (el) => {
+      if (!('labels' in el)) return []; // Testing for the property does not run the search.
+      const root = el.getRootNode();
+      if (!trees.has(root)) trees.set(root, labelsByControl(root));
+      return trees.get(root).get(el) ?? [];
+    };
+  }
+
+  function labelsByControl(root) {
+    const labels = new Map();
+    for (const label of root.querySelectorAll('label')) {
+      if (!labels.has(label.control)) labels.set(label.control, []);
+      labels.get(label.control).push(label);
+    }
+    return labels;
   }
 
   function role(el) {
@@ -2460,7 +2484,7 @@ export function operateOnDocument(operation) {
 
   function scanMasks(state, context) {
     const { fullPage, rects } = context;
-    const maskContext = { ...context, textRange: document.createRange(), lines: new Map(), unrendered: new WeakSet() };
+    const maskContext = { ...context, textRange: document.createRange(), lines: new Map(), unrendered: new WeakSet(), labelsOf: labelIndex() };
     let visited = 0;
     for (const item of walkTree(fullPage ? document.documentElement : documentRoot, true)) {
       // Fail closed if a large document cannot be masked without stalling the page.
@@ -2494,7 +2518,7 @@ export function operateOnDocument(operation) {
     else item.skipChildren = true;
   }
 
-  function scanMaskElement(item, state, { collectMasks, maskSelector, starting, fullPage }) {
+  function scanMaskElement(item, state, { collectMasks, maskSelector, labelsOf, starting, fullPage }) {
     const { node } = item;
     observeMaskShadow(node, state, starting);
     let boxes;
@@ -2505,14 +2529,14 @@ export function operateOnDocument(operation) {
       if (state.layoutBoxes > maskLayoutBoxBudget) return maskTooLarge;
       state.geometry.push(boxCoordinates(boxes));
     }
-    if (shouldMaskElement(item, maskSelector)) {
+    if (shouldMaskElement(item, maskSelector, labelsOf)) {
       collectMasks(() => node.getClientRects(), boxes);
     }
   }
 
-  function shouldMaskElement({ node, closed, privateScope }, maskSelector) {
+  function shouldMaskElement({ node, closed, privateScope }, maskSelector, labelsOf) {
     const opaque = !('openOrClosedShadowRoot' in node) && !globalThis.chrome?.dom?.openOrClosedShadowRoot && node.localName?.includes('-') && !node.shadowRoot;
-    return closed || privateScope || opaque || node.matches(maskSelector) || sensitive(node);
+    return closed || privateScope || opaque || node.matches(maskSelector) || sensitive(node, labelsOf);
   }
 
   function observeMaskShadow(node, { picture, roots }, starting) {
