@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
+import { applyPanelLanguage, resetPanelLanguage } from '../../../../src/core/panel/panel-copy.js';
+import { createSidebarTranslator } from '../../../../src/core/sidebar-language.js';
 import { bindVisualPanel } from '../../../../src/chrome/visual/visual-panel.js';
 import { maxClipDuration } from '../../../../src/chrome/visual/visual-recording.js';
 
@@ -97,6 +99,8 @@ function fixture(t, reply = () => assert.fail('Unexpected request')) {
       return canvas;
     },
   };
+  nodes.start.ownerDocument = document;
+  nodes.stop.focus = () => { document.activeElement = nodes.stop; };
   setGlobal(t, 'MediaRecorder', Recorder);
   setGlobal(t, 'OffscreenCanvas', GifCanvas);
   setGlobal(t, 'createImageBitmap', async (blob) => {
@@ -200,7 +204,9 @@ test('recording uses the shared tab, samples the returned frames, and exports th
   nodes.caption.value = '  Fixture    caption  ';
   panel.render(state.view);
 
+  nodes.start.ownerDocument.activeElement = nodes.start;
   const recording = nodes.start.onclick();
+  assert.equal(nodes.start.ownerDocument.activeElement, nodes.stop);
   assert.equal(nodes.status.textContent, 'Starting recording…');
   assert.equal(nodes.status.dataset.recording, 'true');
   assert.equal(nodes.start.disabled, true);
@@ -241,6 +247,8 @@ test('recording uses the shared tab, samples the returned frames, and exports th
   assert.equal(nodes.status.dataset.recording, 'false');
   assert.equal(nodes.stop.hidden, true);
   assert.equal(nodes.preview.hidden, false);
+  assert.equal(nodes.options.hidden, false);
+  assert.equal(nodes.caption.disabled, false);
   assert.equal(nodes.download.hidden, false);
   assert.equal(nodes['download-gif'].hidden, false);
   assert.equal(nodes.discard.hidden, false);
@@ -400,4 +408,18 @@ test('reaching the exact size limit finalizes without requesting another frame',
   assert.equal(nodes.status.textContent, 'Clip ready to download.');
   assert.equal(state.urls.get(nodes.download.href).size, maxClipBytes);
   assert.deepEqual(requestOperations(), ['visual-start', 'visual-frame', 'visual-stop']);
+});
+
+test('a displayed recording error updates with the sidebar language', async (t) => {
+  const { nodes } = fixture(t, async () => { throw new Error('activeTabChanged'); });
+  const mockDocument = {
+    documentElement: {},
+    querySelectorAll: (selector) => selector === 'template' ? [] : [nodes.status],
+  };
+  t.after(() => resetPanelLanguage(mockDocument));
+  await nodes.start.onclick();
+  assert.equal(nodes.status.textContent, 'The active tab changed.');
+  const translated = 'Translated recording error';
+  applyPanelLanguage(mockDocument, { tag: 'en-XA', dir: 'ltr' }, createSidebarTranslator('en-XA', { activeTabChanged: translated }));
+  assert.equal(nodes.status.textContent, translated);
 });

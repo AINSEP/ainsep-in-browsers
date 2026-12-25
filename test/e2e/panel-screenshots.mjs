@@ -22,6 +22,7 @@ const previewAssets = new Map([
   ...[
     'panel-agents',
     'panel-copy',
+    'panel-focus',
     'panel-icons',
     'panel-navigation',
     'panel-preferences',
@@ -272,7 +273,7 @@ function renderDemo({ $, modules, name, state, sample }) {
 
 function addAgents($, agents, { name, stopLabel }) {
   const stop = () => {};
-  const update = agents.bindAgentFeed($, document, stop);
+  const update = agents.bindAgentFeed($, document, { stop, focusTab: stop });
   const cinema = {
     id: 'cinema',
     label: 'Cinema agent',
@@ -284,7 +285,7 @@ function addAgents($, agents, { name, stopLabel }) {
     id: 'notes',
     label: 'Notes agent with a long display name',
     acting: true,
-    tabs: [{ origin: 'notes.example', tabId: 12 }],
+    tabs: [{ origin: 'a-very-long-site-name-for-a-shared-tab-at-narrow-width.example', tabId: 1817650413 }],
     steps: ['Opened notes.example', 'Clicked “Weekend plans”', 'Inspected the page'],
   };
   update(name === 'handoff' ? [cinema] : [cinema, notes], name === 'handoff' ? [{ tabId: 7 }] : []);
@@ -355,7 +356,7 @@ function setVisual($, name, copy) {
   $('visual-start').disabled = recording;
   if (ready) copy.setPanelText($('visual-start'), 'recordAnotherClip');
   $('visual-result').hidden = !ready;
-  $('visual-options').hidden = ready || recording;
+  $('visual-options').hidden = recording;
   for (const field of $('visual-options').querySelectorAll('input')) field.disabled = false;
   $('visual-stop').hidden = !recording;
   for (const id of ['visual-preview', 'visual-download', 'visual-download-gif', 'visual-discard'])
@@ -381,7 +382,8 @@ function setVisual($, name, copy) {
   copy.setPanelText($('visual-status'), statuses[name], { origin: 'https://cinema.example', count: 2 });
   $('visual-status').dataset.recording = String(recording);
   $('visual-status').toggleAttribute('data-error', name === 'visual-error');
-  visual.scrollIntoView({ block: 'center' });
+  // The ready card includes both the recording options and the result controls below the preview.
+  visual.scrollIntoView({ block: ready ? 'start' : 'center' });
 }
 
 function showMessages($, name) {
@@ -436,7 +438,7 @@ function clippedButtons() {
   return [...document.querySelectorAll('button')].flatMap((button) => {
     if (!button.checkVisibility()) return [];
     const box = button.getBoundingClientRect();
-    const caption = button.querySelector('[data-copy-part]');
+    const caption = button.querySelector('[data-copy-part], .agent-tab-number');
     return buttonOverflow(box, { caption, width, label: button.id || button.textContent.trim() });
   });
 }
@@ -582,6 +584,7 @@ const translatedScenes = [
   'api-keys',
   'appearance',
   'visual-idle',
+  'visual-ready',
   'handoff',
   'workflow-check',
   'workflow-recipe',
