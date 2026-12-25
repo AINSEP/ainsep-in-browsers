@@ -15,8 +15,9 @@ export function runningCounts({ tasks, workflows, visual }, agents = []) {
  */
 
 /** @param {StopOptions} [options] */
-export function stopAgent({ native }, owner, options = {}) {
+export function stopAgent(ports, owner, options = {}) {
   const { caller, afterReply } = options;
+  const { native } = ports;
   return { accepted: native.stopClient(owner, caller === undefined || caller === owner ? afterReply : undefined) };
 }
 
