@@ -13,11 +13,17 @@ test('diagnostic text masks complete credential headers and query fields inside 
       'link [site](https://a.test/?access_token=abc123&x=1)',
       'link [site](https://a.test/?access_token=%5Bredacted%5D&x=1)',
     ],
+    [
+      'IPv6 [http://[::1]/archived(v1)?access_token=abc123&x=1]',
+      'IPv6 [http://[::1]/archived(v1)?access_token=%5Bredacted%5D&x=1]',
+    ],
+    ['(https://a.test/?access_token=abc123 with notes', '(https://a.test/?access_token=%5Bredacted%5D with notes'],
   ];
   for (const [input, expected] of examples) assert.equal(redactText(input), expected);
   assert.equal(redactText('Cookie: a=b; session=xyz\nKeep this line'), 'Cookie: "[redacted]"\nKeep this line');
   assert.equal(redactText('invalid http://?'), 'invalid http://?');
   assert.equal(redactText('token=mini tail'), 'token="[redacted]" tail');
+  assert.equal(redactText('password=http://[::1]/private'), 'password="[redacted]"');
 });
 
 test('network headers redact credentials independently of header case', () => {

@@ -72,6 +72,7 @@ const sharedAdditions = [
   'core/controller/calendar.js',
   'core/controller/dates.js',
   'core/controller/pick.js',
+  'core/controller/developer-interruptions.js',
   'core/controller/devtools.js',
   'core/controller/emulation-tools.js',
   'core/controller/storage-tools.js',

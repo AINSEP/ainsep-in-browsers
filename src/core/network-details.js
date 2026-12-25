@@ -102,8 +102,9 @@ const privateText = /\b(?:\d[ -]?){13,19}\b|\b(?:sk-[a-z0-9_-]{12,}|Bearer\s+[a-
 const namedText = /(?<![\w-])(["']?[\w-]+["']?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[[{]|[^\s,;}{\]]+)/gu;
 // Authorization credentials contain spaces, and cookies can contain multiple values on one header line.
 const credentialLine = /(?<![\w-])(["']?(?:(?:proxy-)?authorization|(?:set-)?cookie)["']?[ \t]*[:=][ \t]*)[^\r\n]+/gi;
-// Match absolute display URLs without consuming surrounding Markdown, quotes, or angle brackets.
-const textUrl = /(?:https?|wss?):\/\/[^\s<>"'`()[\]]+/gi;
+// Absolute display URLs can include parentheses in the path and brackets around an IPv6 host.
+const textUrl = /(?:https?|wss?):\/\/[^\s<>"'`]+/gi;
+const wrapperEnds = { '(': ')', '[': ']', '{': '}' };
 
 function containerEnd(text, start) {
   let depth = 0;
@@ -120,17 +121,37 @@ function containerEnd(text, start) {
   return text.length;
 }
 
+function redactTextUrl(candidate, index, text) {
+  const end = wrapperEnds[text[index - 1]];
+  const suffix = end && candidate.endsWith(end) ? end : '';
+  const url = suffix ? candidate.slice(0, -1) : candidate;
+  return (redactUrl(url) || url) + suffix;
+}
+
+function namedMasks(text) {
+  const edits = [];
+  for (const { 0: match, 1: label, 2: value, index } of text.matchAll(namedText)) {
+    if (!privateName.test(label.trim().slice(0, -1).trim())) continue;
+    const end = value === '{' || value === '[' ? containerEnd(text, index + label.length) : index + match.length;
+    edits.push({ start: index, end, value: label + JSON.stringify(masked) });
+  }
+  return edits;
+}
+
 function redactUnstructured(text) {
   const cleaned = text.replace(credentialLine, `$1${masked}`);
+  const urls = [...cleaned.matchAll(textUrl)].map(({ 0: url, index }) => ({
+    start: index,
+    end: index + url.length,
+    value: redactTextUrl(url, index, cleaned),
+  }));
   let cursor = 0;
   let output = '';
-  for (const { 0: match, 1: label, 2: value, index } of cleaned.matchAll(namedText)) {
-    if (index < cursor || !privateName.test(label.trim().slice(0, -1).trim())) continue;
-    const whole = value === '{' || value === '[';
-    output += cleaned.slice(cursor, index) + label + JSON.stringify(masked);
-    cursor = whole ? containerEnd(cleaned, index + label.length) : index + match.length;
+  for (const { start, end, value } of [...urls, ...namedMasks(cleaned)].sort((a, b) => a.start - b.start)) {
+    if (start >= cursor) output += cleaned.slice(cursor, start) + value;
+    cursor = Math.max(cursor, end);
   }
-  return (output + cleaned.slice(cursor)).replace(textUrl, (url) => redactUrl(url) || url).replace(privateText, masked);
+  return (output + cleaned.slice(cursor)).replace(privateText, masked);
 }
 
 export function redactText(text) {
