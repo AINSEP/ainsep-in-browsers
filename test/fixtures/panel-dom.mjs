@@ -104,6 +104,20 @@ export const ownedTab = {
   attachments: [],
 };
 
+export const savedKey = {
+  id: 'saved-1',
+  name: 'Work key',
+  provider: 'openai',
+  endpoint: 'https://api.openai.com/v1/chat/completions',
+  model: 'fixture-model',
+  storage: 'session',
+  ready: true,
+};
+
+export function savedKeys(entries = [savedKey], overrides = {}) {
+  return { persistent: false, defaultId: entries[0]?.id, entries, ...overrides };
+}
+
 export function panelState(overrides = {}) {
   return {
     active: ownedTab,

@@ -480,7 +480,7 @@ test('the host refuses an older extension handshake', async (t) => {
   const { start, messages, request } = await fixture(t);
   const host = await start(1);
   await host.closed;
-  assert.deepEqual(messages, [{ type: 'hello', version: bridgeVersion, confirmsReady: true }]);
+  assert.deepEqual(messages, [{ type: 'hello', version: bridgeVersion, confirmsReady: true, keychain: process.platform === 'darwin' }]);
   await request(1, 'initialize');
   assert.match((await request(2, 'tools/call', { name: readStep.name })).result.content[0].text, /connect the local companion/);
 });

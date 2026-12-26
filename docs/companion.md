@@ -79,9 +79,9 @@ This file is the supported way for host apps and agent plugins to find the compa
 {
   "schema": 1,
   "node": "/absolute/path/to/node",
-  "entry": "/home/alex/.local/share/ainsep/companion/0.7.0/bridge-21/src/companion/ainsep.mjs",
+  "entry": "/home/alex/.local/share/ainsep/companion/0.7.0/bridge-22/src/companion/ainsep.mjs",
   "version": "0.7.0",
-  "bridgeVersion": 21,
+  "bridgeVersion": 22,
   "browsers": [
     {
       "name": "chrome",
@@ -97,6 +97,12 @@ This file is the supported way for host apps and agent plugins to find the compa
 The shared runtime lives at `companion/<version>/bridge-<bridgeVersion>/` next to `companion.json`. All hosts use the same recorded entry. Upgrades keep existing browser and alias registrations and atomically switch discovery to the new runtime. An existing pre-shared discovery record stays usable until a newer install replaces it. If either the installed package version or bridge version is greater than the candidate, the installer keeps that runtime and uses it for any requested registrations.
 
 To remove a registration, use `node src/companion/ainsep.mjs uninstall` with the same `--browser`, `--profile`, and `--user-data-dir` options used to install it. For the default Chrome registration, no options are needed. Uninstall removes that native host manifest, launcher, and registration from discovery. The shared runtime and its discovery record remain available even if the browser list is empty. It does not uninstall the browser extension.
+
+## Saved model keys
+
+On macOS, a companion with bridge version 22 or later keeps the API keys saved in the sidebar in the login Keychain, under the service `ainsep-model-keys`. It passes each key to `/usr/bin/security` on standard input, never as a process argument. Older companions and other systems leave keys in browser session storage. Upgrade the companion to keep keys across browser restarts.
+
+The Keychain does not hide these items from other programs that run under your account. Any of them can read an item made by `/usr/bin/security`, without a prompt.
 
 ## Configure MCP
 

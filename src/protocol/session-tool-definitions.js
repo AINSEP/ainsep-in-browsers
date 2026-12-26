@@ -50,10 +50,9 @@ export const sessionTools = {
       'Use get to read current browser, companion, sidebar, alert, session, active tab, agent, workflow and visual recording status (optionally for a given windowId), ' +
       'set_profile to change the companion profile (closes the caller connection after the reply when reconnecting), ' +
       'set_main_tab to switch the sidebar main tab between agents and chat, ' +
-      'set_language to set the sidebar language, ' +
-      'set_appearance to set the sidebar appearance, ' +
+      'set_language and set_appearance to set the sidebar language and appearance, ' +
       'set_alerts to turn desktop alerts on or off, ' +
-      'follow with enabled to toggle Follow for yourself or the connected agent identified by agentId. Use follow when the user asks to follow or stop following an agent. Get reports following on each agent. ' +
+      'follow with enabled to toggle Follow for yourself or the connected agent identified by agentId. Use follow when the user asks to follow or stop following an agent. ' +
       'set_group_name with name to name the current session’s activity groups, or an empty name to restore automatic naming. ' +
       'stop_agent to stop one connected agent by agentId, ' +
       'and stop_all to stop all connected agents, stop recordings and pause workflow schedules. ' +

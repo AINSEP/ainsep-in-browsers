@@ -121,10 +121,11 @@ function exerciseSidebarFocus() {
   $('workflows-back').click();
   const returned = !$('pane-settings').hidden && document.activeElement === $('settings-workflows');
 
-  $('settings-credentials').click();
-  const openedCredentials = !$('pane-credentials').hidden && document.activeElement === $('credentials-heading');
-  $('credentials-back').click();
-  return JSON.stringify({ dismissedMenu, openedEditor, dismissedEditor, returned, openedCredentials });
+  $('keys-tab').click();
+  // A tab click leaves focus on the tab, so only the pane and the selection change.
+  const openedKeys = !$('pane-keys').hidden && $('keys-tab').getAttribute('aria-selected') === 'true';
+  $('settings-nav-tab').click();
+  return JSON.stringify({ dismissedMenu, openedEditor, dismissedEditor, returned, openedKeys });
 }
 
 function measureSidebarPalette(theme) {

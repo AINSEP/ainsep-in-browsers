@@ -13,11 +13,11 @@
   },
   {
     "tool": "browser_chat_inbox",
-    "ui": "Use Send selection, Pick element or Send page picture on an agent card. The page context menu also sends selected text, elements or pictures. The Agents view delivers the content while the Chat composer stays disabled."
+    "ui": "Use Send selection, Pick element or Send page picture on an agent card. The page context menu also sends selected text, elements or pictures. The Agents view delivers the content. The Chat composer talks to a saved model, not to a connected agent."
   },
   {
     "tool": "browser_chat_reply",
-    "reason": "The MCP tool can store replies in the window transcript, but the sidebar does not display them while Chat is disabled. The Agents tab shows live browser steps."
+    "reason": "The MCP tool can store replies in the window transcript, which the sidebar shows only while Chat is on with a saved model key. The Agents tab shows live browser steps."
   },
   {
     "tool": "browser_snapshot",
@@ -109,7 +109,7 @@
   },
   {
     "tool": "browser_handoff",
-    "ui": "When the session requests a handoff, read the Your input is needed card, complete the step in the active tab, then choose Continue. The card is the visible indication that the tab is paused. Desktop alerts for requests and finished tasks start on. When alerts are off, choose Enable alerts in the card or in Settings. Whole-task pause and resume remain MCP controls while sidebar Chat is disabled."
+    "ui": "When the session requests a handoff, read the Your input is needed card, complete the step in the active tab, then choose Continue. The card is the visible indication that the tab is paused. Desktop alerts for requests and finished tasks start on. When alerts are off, choose Enable alerts in the card or in Settings. Pausing and resuming an agent’s whole task remain MCP controls. The Chat composer can pause its own model task."
   },
   {
     "tool": "browser_navigate",

@@ -1,6 +1,6 @@
 const mainTabs = ['agents', 'chat'];
-const tabViews = [...mainTabs, 'activity', 'settings'];
-const panes = [...tabViews, 'credentials', 'workflows'];
+const tabViews = [...mainTabs, 'keys', 'activity', 'settings'];
+const panes = [...tabViews, 'workflows'];
 const defaultTab = mainTabs[0];
 const sidebarTabKey = 'ainsepSidebarTab';
 
@@ -72,22 +72,23 @@ function bindDestinations($, show, back) {
   $('check-alerts-hint').addEventListener('click', () => show('settings'));
   $('settings-tab').addEventListener('click', () => show('settings'));
   $('workflows-tab').addEventListener('click', () => show('workflows'));
-  for (const view of ['credentials', 'workflows']) {
-    const link = $(`settings-${view}`);
-    link.addEventListener('click', () => show(view));
-    $(`${view}-back`).addEventListener('click', () => {
-      show('settings', false);
-      link.focus();
-    });
-  }
+  const link = $('settings-workflows');
+  link.addEventListener('click', () => show('workflows'));
+  $('workflows-back').addEventListener('click', () => {
+    show('settings', false);
+    link.focus();
+  });
 }
 
 function bindChatDestinations($, document, { show, clearChat }) {
   const closeShare = bindPopup($, document, 'add-tab');
   const closeModel = bindPopup($, document, 'model-picker');
   for (const id of ['chat-share', 'chat-share-requests']) $(id).addEventListener('click', () => closeShare(true));
-  for (const id of ['choose-agent', 'choose-provider']) $(id).addEventListener('click', () => closeModel(true));
-  $('manage-model').addEventListener('click', () => show('credentials'));
+  $('model-menu').addEventListener('click', ({ target }) => {
+    // The picker has already moved focus to the prompt, so closing must not pull it back to the trigger.
+    if (/** @type {Element} */ (target).closest('#model-keys, #choose-agent')) closeModel();
+  });
+  $('manage-model').addEventListener('click', () => show('keys'));
   $('clear').addEventListener('click', () => {
     show('chat');
     clearChat();
@@ -96,7 +97,7 @@ function bindChatDestinations($, document, { show, clearChat }) {
 }
 
 function paneFocus(view, chatEnabled) {
-  if (view === 'chat') return chatEnabled ? 'prompt' : 'chat-tab';
+  if (view === 'chat') return chatEnabled() ? 'prompt' : 'chat-tab';
   return `${view}-heading`;
 }
 
@@ -174,7 +175,7 @@ export function bindPanelNavigation($, document, { storage, chatEnabled, clearCh
     show(view, focus);
   });
   bindDestinations($, show, () => show(state.selected));
-  if (chatEnabled) close.push(...bindChatDestinations($, document, { show, clearChat }));
+  close.push(...bindChatDestinations($, document, { show, clearChat }));
   syncStoredTab(storage, state, show);
   return show;
 }

@@ -58,6 +58,7 @@ function createServices(overrides = {}) {
     label: 'Chrome',
     ui: { version: () => '1.2.3' },
     storage: { local },
+    modelKeys: { list: async () => ({ entries: [] }) },
     native: {
       enabled: true,
       status: 'connected',
@@ -683,4 +684,22 @@ test('get names a profile change that failed', async () => {
     signal: new AbortController().signal,
   });
   assert.equal(result.companion.failedProfile, 'typo');
+});
+
+test('get reports Chat as available only while a saved key can be used', async () => {
+  const cases = [
+    [async () => ({ entries: [{ ready: false }] }), false],
+    [async () => ({ entries: [{ ready: false }, { ready: true }] }), true],
+    [
+      async () => {
+        throw new Error('Storage unavailable');
+      },
+      'unavailable',
+    ],
+  ];
+  for (const [list, expected] of cases) {
+    const { services } = createServices({ services: { modelKeys: { list } } });
+    const result = await createSettingsControl(services).call({ input: { action: 'get' }, owner: 'agent:alpha' });
+    assert.equal(result.sidebar.chatAvailable, expected);
+  }
 });

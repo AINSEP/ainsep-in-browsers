@@ -435,7 +435,11 @@ test('the background releases detached task owners and preserves attached ones',
     get: async (key) => ({ [key]: structuredClone(local[key]) }),
     set: async (items) => Object.assign(local, structuredClone(items)),
   };
-  ports.storage.session = { get: async () => ({ ainsepModel: model }), set: async () => {} };
+  const session = {};
+  ports.storage.session = {
+    get: async (key) => ({ [key]: structuredClone(session[key]) }),
+    set: async (items) => Object.assign(session, structuredClone(items)),
+  };
   ports.alarms.create = async () => {};
   const followUp = Promise.withResolvers();
   const fetcher = t.mock.fn(async () => new Response('{"choices":[{"message":{"content":"Done"}}]}'));
@@ -444,6 +448,7 @@ test('the background releases detached task owners and preserves attached ones',
   startBackground(ports, { fetcher, newId: () => String(++n) });
   await emitters.PanelConnect.emit(port);
   await request('share', { tabId: tab.id, origin: new URL(tab.url).origin });
+  await request('key-save', { name: 'Fixture', key: '', ...model });
   await request('start-chat', { prompt: 'Complete while open', windowId: 7 });
   await setImmediate();
   const { result: state } = await request('state', { windowId: 7 });

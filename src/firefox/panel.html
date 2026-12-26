@@ -87,6 +87,19 @@
           <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#chat"></use></svg>
         </button>
         <button
+          id="keys-tab"
+          class="icon-button"
+          type="button"
+          data-tooltip
+          data-copy-label="apiKeys"
+          role="tab"
+          aria-controls="pane-keys"
+          aria-selected="false"
+          tabindex="-1"
+        >
+          <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#key"></use></svg>
+        </button>
+        <button
           id="activity-tab"
           class="icon-button"
           type="button"
@@ -193,11 +206,15 @@
           <textarea
             id="prompt"
             rows="2"
-            data-copy-placeholder="chatComingSoon"
+            data-copy-placeholder="chatNeedsKey"
             maxlength="4000"
             required
             disabled
           ></textarea>
+          <button id="chat-add-key" class="quiet" type="button">
+            <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#key"></use></svg
+            ><span data-copy-part data-copy="openApiKeys"></span>
+          </button>
           <div id="task-controls" hidden>
             <span id="chat-status" class="secondary" role="status"></span>
             <button id="pause-task" type="button" hidden>
@@ -258,14 +275,11 @@
                 </svg>
               </button>
               <div id="model-menu" class="popup composer-popup" hidden>
-                <button id="choose-agent" type="button" aria-pressed="false">
+                <button id="choose-agent" type="button" aria-pressed="false" hidden>
                   <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#agents"></use></svg
                   ><span data-copy-part data-copy="connectedAgentMcp"></span>
                 </button>
-                <button id="choose-provider" type="button" aria-pressed="false" hidden>
-                  <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#key"></use></svg
-                  ><span data-copy-part></span>
-                </button>
+                <div id="model-keys"></div>
                 <button id="manage-model" type="button">
                   <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#settings"></use></svg
                   ><span data-copy-part data-copy="manageModelsAndApiKeys"></span>
@@ -296,6 +310,63 @@
             </button>
           </div>
         </form>
+      </section>
+
+      <section id="pane-keys" role="tabpanel" aria-labelledby="keys-tab" class="settings-view" hidden>
+        <div class="page-head">
+          <h2 id="keys-heading" class="page-heading" tabindex="-1" data-copy="apiKeys"></h2>
+          <button id="add-key" class="icon-button" type="button" data-tooltip data-copy-label="addKey">
+            <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#plus"></use></svg>
+          </button>
+        </div>
+        <p id="keys-session-note" class="secondary" data-copy="keysSessionOnly" hidden></p>
+        <ul id="key-list"></ul>
+        <div class="settings" id="model-settings">
+          <form id="model-form">
+            <h3 id="key-form-title" data-copy="addKey"></h3>
+            <label
+              ><span data-copy="keyName"></span><input id="key-name" required maxlength="60" autocomplete="off" />
+            </label>
+            <label
+              ><span data-copy="provider"></span
+              ><select id="provider">
+                <option value="openai" data-copy="openaiCompatible"></option>
+                <option value="anthropic" data-copy="anthropic"></option>
+                <option value="gemini" data-copy="googleGemini"></option>
+              </select>
+            </label>
+            <label id="endpoint-label"
+              ><span data-copy="chatCompletionsEndpoint"></span><input id="endpoint" type="url" autocomplete="off" />
+            </label>
+            <div class="model-field">
+              <label for="model" data-copy="modelId"></label>
+              <input id="model" required autocomplete="off" aria-describedby="model-id-help" />
+              <p id="model-id-help" class="secondary" data-copy="modelIdFromYourProvider"></p>
+            </div>
+            <div class="model-field">
+              <label for="key" data-copy="apiKey"></label>
+              <input id="key" type="password" autocomplete="off" aria-describedby="api-key-help" />
+              <p id="api-key-help" class="secondary" data-copy="keyHelpKeychain"></p>
+            </div>
+            <label
+              ><span data-copy="effort"></span
+              ><select id="effort">
+                <option value="" data-copy="default" data-copy-label="providerDefault"></option>
+                <option value="low" data-copy="low"></option>
+                <option value="medium" data-copy="medium"></option>
+                <option value="high" data-copy="high"></option>
+              </select>
+            </label>
+            <p class="secondary"><span data-copy="modelEffortHelp"></span></p>
+            <div class="actions">
+              <button class="primary" type="submit">
+                <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#save"></use></svg
+                ><span data-copy-part data-copy="saveKey"></span>
+              </button>
+              <button id="cancel-key" type="button" data-copy="cancel" hidden></button>
+            </div>
+          </form>
+        </div>
       </section>
 
       <section id="pane-agents" role="tabpanel" aria-labelledby="agents-tab" class="activity-view">
@@ -384,53 +455,6 @@
         <h3 class="list-heading" id="recent-activity-heading" data-copy="recentActivity"></h3>
         <ul id="activity" class="activity-feed" aria-labelledby="recent-activity-heading"></ul>
         <p class="activity-empty"><span data-copy="activityEmpty"></span></p>
-      </section>
-
-      <section id="pane-credentials" aria-labelledby="credentials-heading" class="settings-view" hidden>
-        <button class="quiet back-link" id="credentials-back" type="button">
-          <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#left"></use></svg
-          ><span data-copy-part data-copy="settings"></span>
-        </button>
-        <h2 id="credentials-heading" class="page-heading" tabindex="-1" data-copy="apiKeys"></h2>
-        <div class="settings" id="model-settings">
-          <form id="model-form">
-            <label
-              ><span data-copy="provider"></span
-              ><select id="provider">
-                <option value="openai" data-copy="openaiCompatible"></option>
-                <option value="anthropic" data-copy="anthropic"></option>
-                <option value="gemini" data-copy="googleGemini"></option>
-              </select>
-            </label>
-            <label id="endpoint-label"
-              ><span data-copy="chatCompletionsEndpoint"></span><input id="endpoint" type="url" autocomplete="off" />
-            </label>
-            <div class="model-field">
-              <label for="model" data-copy="modelId"></label>
-              <input id="model" required autocomplete="off" aria-describedby="model-id-help" />
-              <p id="model-id-help" class="secondary" data-copy="modelIdFromYourProvider"></p>
-            </div>
-            <div class="model-field">
-              <label for="key" data-copy="apiKey"></label>
-              <input id="key" type="password" autocomplete="off" aria-describedby="api-key-help" />
-              <p id="api-key-help" class="secondary" data-copy="storedForThisBrowserSession"></p>
-            </div>
-            <label
-              ><span data-copy="effort"></span
-              ><select id="effort">
-                <option value="" data-copy="default" data-copy-label="providerDefault"></option>
-                <option value="low" data-copy="low"></option>
-                <option value="medium" data-copy="medium"></option>
-                <option value="high" data-copy="high"></option>
-              </select>
-            </label>
-            <p class="secondary"><span data-copy="modelEffortHelp"></span></p>
-            <button class="primary" type="submit">
-              <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#save"></use></svg
-              ><span data-copy-part data-copy="saveModel"></span>
-            </button>
-          </form>
-        </div>
       </section>
 
       <section id="pane-settings" role="tabpanel" aria-labelledby="settings-nav-tab" class="settings-view" hidden>
@@ -589,11 +613,6 @@
             hidden
           ></p>
         </section>
-        <button class="settings settings-link" id="settings-credentials" type="button">
-          <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#key"></use></svg
-          ><span data-copy-part data-copy="apiKeys"></span
-          ><svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#right"></use></svg>
-        </button>
         <button class="settings settings-link" id="settings-workflows" type="button">
           <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#flow"></use></svg
           ><span data-copy-part data-copy="shortcutsAndWorkflows"></span

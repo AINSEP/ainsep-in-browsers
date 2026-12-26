@@ -43,7 +43,7 @@ export function bindWorkflowPanel(/** @type {WorkflowPanelOptions} */ { document
   const ui = { document, makeOption, button, dispatch, run: playback.run, confirm, edit, send, notice, runPrompt };
   let previous;
 
-  function render({ active, panel, workflows }) {
+  function render({ active, panel, workflows, chatReady }) {
     const { paused, items, running, recording } = workflows ?? { items: [], running: [] };
     $('workflow-unavailable').hidden = Boolean(workflows);
     $('schedule-paused').hidden = !paused;
@@ -58,11 +58,11 @@ export function bindWorkflowPanel(/** @type {WorkflowPanelOptions} */ { document
       restoreFocus();
       return;
     }
-    const key = JSON.stringify([panelLanguage(), active?.id, active?.owner, panel, workflows]);
+    const key = JSON.stringify([panelLanguage(), active?.id, active?.owner, panel, workflows, chatReady]);
     if (previous === key) return;
     previous = key;
     const restoreFocus = rememberCardFocus(list, toggle);
-    const cards = buildCards(ui, { active, panel, running, recording }, items);
+    const cards = buildCards(ui, { active, panel, running, recording, chatReady }, items);
     editor.refresh((id) => cards.get(id)?.querySelector('.edit-workflow'));
     const trigger = replay.refresh((id) => cards.get(id)?.querySelector('.run-workflow'));
     playback.available(Boolean(trigger && !trigger.disabled));
@@ -75,7 +75,7 @@ export function bindWorkflowPanel(/** @type {WorkflowPanelOptions} */ { document
 
 function buildCards(ui, view, items) {
   return new Map(items.map((item) => {
-    const card = item.kind === 'prompt' ? promptCard(ui, item) : workflowCard(ui, view, item);
+    const card = item.kind === 'prompt' ? promptCard(ui, view, item) : workflowCard(ui, view, item);
     card.dataset.focusItem = item.id;
     return [item.id, card];
   }));
@@ -198,7 +198,7 @@ function workflowCard(ui, { active, panel, running, recording }, item) {
   return card;
 }
 
-function promptCard(ui, item) {
+function promptCard(ui, { chatReady }, item) {
   const { document, button, send, notice, runPrompt, dispatch } = ui;
   const card = document.createElement('article');
   card.className = 'settings workflow';
@@ -209,7 +209,7 @@ function promptCard(ui, item) {
   const invoke = () => send('call', {
     name: 'browser_shortcuts', args: { action: 'run', shortcutId: item.id },
   }).then(({ prompt }) => runPrompt(prompt)).catch(notice);
-  if (runPrompt) {
+  if (chatReady) {
     const activate = button(t('runPrompt'), invoke, { className: 'primary', icon: 'play' });
     activate.dataset.focusControl = 'run';
     actions.append(activate);

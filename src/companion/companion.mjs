@@ -24,6 +24,7 @@ import {
 } from '../protocol/limits.js';
 import { targetPlatform } from './registration/targets.mjs';
 import { socketPath } from './registration/socket-path.mjs';
+import { createKeychain } from './keychain.mjs';
 import { sendFiles } from './upload.mjs';
 import { encodeMessage, readMessages } from './wire.mjs';
 
@@ -303,7 +304,9 @@ function receiveNativeMessage(message, { state, clients, bridge, close }) {
 }
 
 function receiveNativeTraffic(message, context) {
-  const { clients } = context;
+  const { clients, bridge, keychain } = context;
+  // Key storage answers only the extension. Socket clients have no route to this stream.
+  if (message?.type === 'secret') return void keychain.handle(message).then(bridge.post);
   if (message?.type === 'developer-event') {
     const event = developerEvent(message);
     if (event) clients.get(message.owner)?.notify(event);
@@ -435,6 +438,7 @@ async function listen(server, socket, close) {
 /**
  * @param {CompanionEndpointOptions & {
  *   open?: Parameters<typeof sendFiles>[1]['open'],
+ *   keychain?: ReturnType<typeof createKeychain>,
  *   onClose?: () => void,
  *   now?: () => number,
  *   setTimeout?: typeof setTimeout,
@@ -443,7 +447,8 @@ async function listen(server, socket, close) {
  */
 export async function startCompanion({ input = process.stdin, output = process.stdout, profile, browser = 'chrome',
   socketDirectory, socket = socketPath(profile, socketDirectory, browser), onClose = () => {},
-  now = () => performance.now(), setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout, open } = {}) {
+  now = () => performance.now(), setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout, open,
+  keychain = createKeychain() } = {}) {
   const platform = targetPlatform(browser);
   await verifyDirectory(socket);
   const clients = new Map();
@@ -473,8 +478,8 @@ export async function startCompanion({ input = process.stdin, output = process.s
   readMessages(input, {
     native: true,
     onError: close,
-    onMessage: (message) => receiveNativeTraffic(message, { state, clients, bridge, close }),
+    onMessage: (message) => receiveNativeTraffic(message, { state, clients, bridge, close, keychain }),
   });
-  post({ type: 'hello', version: bridgeVersion, confirmsReady: true });
+  post({ type: 'hello', version: bridgeVersion, confirmsReady: true, keychain: keychain.available });
   return { close };
 }

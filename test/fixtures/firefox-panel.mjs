@@ -49,7 +49,6 @@ export async function panel(t, overrides = {}) {
   startPanel(ports, {
     ...clock,
     window: dom.window,
-    chatEnabled: env.chatEnabled,
     languages: env.languages,
     requestCatalogue: env.requestCatalogue,
     bindScreenshot: env.screenshots ? (options) => bindScreenshot({ ...options, document: dom.document }) : undefined,

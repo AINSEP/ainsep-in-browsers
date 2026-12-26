@@ -13,7 +13,7 @@ import { startCompanion } from '../../../src/companion/companion.mjs';
 import { encodeMessage, readMessages } from '../../../src/companion/wire.mjs';
 import { bridgeVersion } from '../../../src/protocol/tools.js';
 
-const hello = { type: 'hello', version: bridgeVersion, confirmsReady: true };
+const hello = { type: 'hello', version: bridgeVersion, confirmsReady: true, keychain: process.platform === 'darwin' };
 
 async function endpoint(t) {
   const directory = await fs.mkdtemp(join(tmpdir(), 'ainsep-socket-'));

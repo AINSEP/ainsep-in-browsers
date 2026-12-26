@@ -698,6 +698,9 @@ main {
 #prompt:disabled::placeholder {
   color: var(--ainsep-text-disabled);
 }
+#chat-add-key {
+  justify-self: start;
+}
 .compose-actions,
 #task-controls {
   display: flex;
@@ -886,6 +889,32 @@ main {
 }
 .page-head .page-heading {
   margin: 0;
+}
+/* A scrolling pane already pads its content, so its title row must not pad a second time. */
+.settings-view > .page-head {
+  padding: 0;
+  margin-bottom: var(--ainsep-space-1);
+}
+#key-list {
+  display: grid;
+  gap: var(--ainsep-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#key-list:empty {
+  display: none;
+}
+.saved-key {
+  display: grid;
+  gap: var(--ainsep-space-1);
+  overflow-wrap: anywhere;
+}
+.saved-key header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ainsep-space-2);
 }
 .tab-card {
   display: grid;

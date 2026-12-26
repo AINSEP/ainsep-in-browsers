@@ -4,6 +4,7 @@ import { bindPanelConnections } from '../../../src/core/panel-router.js';
 import { createPageSharing } from '../../../src/core/page-sharing.js';
 import { createController } from '../../../src/core/controller/index.js';
 import { capabilityProfile } from '../../../src/protocol/capabilities.js';
+import { keyStore, sampleEntry } from '../../fixtures/model-keys.mjs';
 
 const tab = { id: 7, url: 'https://fixture.test/' };
 const panel = 'panel:fixture';
@@ -303,7 +304,7 @@ test('a reopened sidebar rejoins its running task and sends chat commands to the
   });
   assert.deepEqual((await port.request('state', { windowId: 7 })).result.tasks, []);
   await port.request('start-chat', { windowId: 7, prompt: 'Fixture' });
-  assert.deepEqual(tasks.start.mock.calls[0].arguments, [{ windowId: 7, owner, prompt: 'Fixture' }]);
+  assert.deepEqual(tasks.start.mock.calls[0].arguments, [{ windowId: 7, owner, prompt: 'Fixture', keyId: undefined }]);
   await port.request('clear-chat', { windowId: 7 });
   assert.deepEqual(tasks.clear.mock.calls[0].arguments, [7]);
   await port.request('stop');
@@ -542,4 +543,27 @@ test('cancelling a waiting element picker stops it on the page', async (t) => {
   assert.equal((await picking).result, null);
   assert.equal(kinds().includes('share-pick-stop'), true);
   assert.equal(sendPage.mock.callCount(), 0);
+});
+
+test('the panel manages saved keys and no reply carries a key value', async (t) => {
+  const { keys } = keyStore();
+  const { port } = fixture(t, { setup: (services) => Object.assign(services, { modelKeys: keys }) });
+  const first = (await port.request('key-save', sampleEntry)).result.keyId;
+  const second = (await port.request('key-save', { ...sampleEntry, name: 'Home' })).result.keyId;
+  await port.request('key-default', { keyId: second });
+  const state = (await port.request('state', { windowId: 5 })).result;
+  assert.equal(state.keys.defaultId, second);
+  assert.deepEqual(
+    state.keys.entries.map(({ name }) => name),
+    ['Work', 'Home'],
+  );
+  await port.request('key-delete', { keyId: first });
+  assert.equal((await keys.list()).entries.length, 1);
+  assert.equal((await port.request('key-delete', { keyId: 'gone' })).error, undefined);
+  assert.equal((await port.request('key-default', { keyId: 'gone' })).error, 'That saved key no longer exists.');
+  assert.doesNotMatch(JSON.stringify(port.post.mock.calls), /sample-secret/);
+  t.mock.method(keys, 'list', async () => {
+    throw new Error('Storage unavailable');
+  });
+  assert.equal('keys' in (await port.request('state', { windowId: 5 })).result, false);
 });

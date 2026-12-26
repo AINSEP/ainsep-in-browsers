@@ -72,6 +72,14 @@ const errorKeys = [
   'thePageRedirectedAwayFromTheSaved',
   'chooseHourlyDailyOrWeekly',
   'theWorkflowWasRemoved',
+  'keyGone',
+  'keyNameRequired',
+  'keyRequired',
+  'keyReenter',
+  'keyChoose',
+  'keySessionLost',
+  'keyCompanionNeeded',
+  'keyNotFound',
 ];
 
 // These status and error strings also travel in English on existing background interfaces.

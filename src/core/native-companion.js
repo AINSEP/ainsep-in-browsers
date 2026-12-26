@@ -1,6 +1,7 @@
 import { hostNameWithAlias, validateProfileAlias } from '../protocol/profile.js';
 import { bridgeVersion } from '../protocol/tools.js';
 import { withBrowserDeadline } from './browser-deadline.js';
+import { createNativeSecrets } from './native-secrets.js';
 import { createNativeSessions } from './native-sessions.js';
 import { createProfileChange } from './native-profile.js';
 import { companionNotInstalled, createNativeRetry } from './native-retry.js';
@@ -33,8 +34,10 @@ export function createNativeCompanion(ports, options = {}) {
     state.profileFailure = failed;
     onChange();
   };
+  const secrets = createNativeSecrets(() => state.status === 'Connected', options);
   const connection = createConnection(ports, {
     ...options,
+    secrets,
     state,
     show,
     profile,
@@ -45,6 +48,7 @@ export function createNativeCompanion(ports, options = {}) {
   const settings = createSettings(local, { state, connection, show, profile, onChange, deadline });
   return {
     ...settings,
+    secrets,
     profile,
     stopClient: connection.stopClient,
     get enabled() { return state.enabled; },
@@ -113,7 +117,7 @@ function createSettings(storage, { state, connection, show, profile, onChange, d
 
 function createConnection(ports, options) {
   const retry = createNativeRetry(ports.alarms);
-  const { state, show, profile, hostName, setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout } = options;
+  const { state, show, profile, hostName, secrets, setTimeout: setTimer = setTimeout, clearTimeout: clearTimer = clearTimeout } = options;
   let port, generation = 0, opening = false, handshakeTimer, alias;
   const rollback = createProfileRollback({ restore: options.restoreProfile, report: options.report, retry, show });
   const isCurrent = (channel) => channel === port;
@@ -126,6 +130,7 @@ function createConnection(ports, options) {
     const previous = port;
     port = undefined;
     try { previous?.disconnect(); } catch { /* The port may already be closed. */ }
+    secrets.detach();
     sessions.clear(stopped);
   }
 
@@ -152,7 +157,7 @@ function createConnection(ports, options) {
       if (startedAt !== generation) return;
       alias = next;
       port = ports.nativeChannel.connect(hostNameWithAlias(hostName, next));
-      bindNativeChannel(port, { isCurrent, lost, ready, state, sessions });
+      bindNativeChannel(port, { isCurrent, lost, ready, state, sessions, secrets });
       handshakeTimer = setTimer(() => lost(), handshakeTimeoutMs);
     } catch {
       if (startedAt === generation) lost();
@@ -195,12 +200,13 @@ async function restoreConnection({ enabled, show, open }, retry) {
   void open();
 }
 
-function bindNativeChannel(channel, { isCurrent, lost, ready, state, sessions }) {
+function bindNativeChannel(channel, { isCurrent, lost, ready, state, sessions, secrets }) {
   async function receive(message) {
     if (!isCurrent(channel)) return;
     if (message.type === 'hello') {
       if (message.version !== bridgeVersion) return lost('Companion version mismatch');
       channel.post({ type: 'ready', version: bridgeVersion });
+      secrets.attach(channel, message.keychain === true);
       if (!message.confirmsReady) ready();
       return;
     }
@@ -209,6 +215,7 @@ function bindNativeChannel(channel, { isCurrent, lost, ready, state, sessions })
       return;
     }
     if (message.type === 'result-forwarded') return sessions.forwarded(message);
+    if (message.type === 'secret-result') return secrets.receive(message);
     if (state.status !== 'Connected' || typeof message.owner !== 'string') return;
     return sessions.receive(channel, message);
   }
