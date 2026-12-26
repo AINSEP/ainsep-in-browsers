@@ -1,3 +1,5 @@
+import { encodedSize as size, fitEncoded } from './bounded-text.js';
+
 // Session storage gives the whole extension 10 MB. History and the cursor each get up to 1 MB per window and
 // 4 MB across windows. The visible transcript gets 250 kB per window and 1 MB across windows, leaving room
 // for run metadata. Measure serialized UTF-8 bytes so multilingual chats share the same budgets.
@@ -12,8 +14,6 @@ const removed = '[Removed to save space]';
 export const historyBudget = (chats) => Math.min(chatBytes, Math.floor(allChatBytes / chats));
 export const transcriptBudget = (chats) => Math.min(transcriptBytes, Math.floor(allTranscriptBytes / chats));
 
-const encoder = new TextEncoder();
-const size = (value) => encoder.encode(JSON.stringify(value)).length;
 // The image blocks of the OpenAI-compatible, Anthropic and Gemini message shapes.
 const isImage = (part) => part.type === 'image' || part.type === 'image_url' || Boolean(part.inlineData);
 const placeholder = (part) => (part.inlineData ? { text: removed } : { type: 'text', text: removed });
@@ -38,8 +38,7 @@ function limitParts(parts, limit) {
   return limited.reverse();
 }
 
-function limitImages(messages, budget) {
-  const limit = imageLimit(budget);
+function mapImages(messages, limit) {
   const limited = messages.toReversed().map((message) => {
     if (message.parts) return { ...message, parts: limitParts(message.parts, limit) };
     if (!Array.isArray(message.content)) return message;
@@ -55,22 +54,26 @@ function isPrompt({ role, content, parts }) {
 }
 
 // Whole turns go, so every tool call keeps its result. The latest turn always stays.
-function dropTurns(messages, budget, startsTurn) {
+function dropTurns(messages, budget, { startsTurn, measure = (index) => size(messages[index]) }) {
   let turnStart;
   // Array brackets and separators count toward the persisted JSON too.
   let bytes = 1;
   for (let index = messages.length - 1; index >= 0; index--) {
-    bytes += size(messages[index]) + 1;
+    bytes += measure(index) + 1;
     if (bytes > budget && turnStart !== undefined) return messages.slice(turnStart);
     if (startsTurn(messages[index])) turnStart = index;
   }
   return messages;
 }
 
+function keepSmaller(original, compacted) {
+  return size(compacted) < size(original) ? compacted : original;
+}
+
 function clearPart(part) {
-  if (part.type === 'tool_result') return { ...part, content: removed };
+  if (part.type === 'tool_result') return keepSmaller(part, { ...part, content: removed });
   if (!part.functionResponse) return part;
-  return { ...part, functionResponse: { ...part.functionResponse, response: { note: removed } } };
+  return keepSmaller(part, { ...part, functionResponse: { ...part.functionResponse, response: { note: removed } } });
 }
 
 function clearResults(message) {
@@ -80,32 +83,41 @@ function clearResults(message) {
   return { ...message, content: message.content.map(clearPart) };
 }
 
-// One long turn can exceed the budget alone, so its oldest tool results go next.
-function clearOldResults(messages, budget) {
-  let total = size(messages);
-  return messages.map((message) => {
-    if (total <= budget) return message;
-    const cleared = clearResults(message);
-    total -= size(message) - size(cleared);
-    return cleared;
+function compactWithin(entries, budget, shorten) {
+  let total = size(entries);
+  return entries.map((entry, index) => {
+    if (total <= budget) return entry;
+    const compacted = shorten(entry, index);
+    const saved = size(entry) - size(compacted);
+    if (saved <= 0) return entry;
+    total -= saved;
+    return compacted;
   });
 }
 
-// Anthropic rejects thinking blocks that follow an edited message. Leaving all of them out is allowed.
+// Anthropic rejects thinking blocks after edited history. Keep a text block if an assistant only thought.
 function withoutThinking(messages) {
-  return messages.flatMap((message) => {
-    if (!Array.isArray(message.content)) return [message];
+  return messages.map((message) => {
+    if (!Array.isArray(message.content)) return message;
     const content = message.content.filter(({ type }) => type !== 'thinking' && type !== 'redacted_thinking');
-    return content.length ? [{ ...message, content }] : [];
+    if (content.length === message.content.length) return message;
+    return { ...message, content: content.length ? content : [{ type: 'text', text: removed }] };
   });
 }
 
-function fitImages(messages, budget) {
-  const limited = limitImages(messages, budget);
-  if (size(limited) <= budget) return limited;
-  // Reserve room for turn text before allowing the newest screenshots back in.
-  const stripped = limitImages(limited, 0);
-  return limitImages(limited, Math.max(0, budget - size(stripped)));
+// Choose whole turns by their text, then give the newest screenshots room beside the retained turns.
+function fitTurnsAndImages(messages, budget) {
+  const stripped = mapImages(messages, placeholder);
+  const turns = dropTurns(messages, budget, {
+    startsTurn: isPrompt,
+    measure: (index) => size(stripped[index]),
+  });
+  const retained = stripped.slice(messages.length - turns.length);
+  return {
+    messages: mapImages(turns, imageLimit(Math.max(0, budget - size(retained)))),
+    // A replaced Gemini image can look like a typed message. Find the prompt before replacing images.
+    promptIndex: turns.findLastIndex(isPrompt),
+  };
 }
 
 function clearTextParts(parts) {
@@ -119,23 +131,33 @@ function clearText(message) {
   return message;
 }
 
-// An exceptionally long last turn still keeps its tool calls and results, even when text needs compacting.
-function compactOldText(messages, budget) {
-  let bytes = size(messages);
-  return messages.map((message) => {
-    if (bytes <= budget) return message;
-    const cleared = clearText(message);
-    const saved = size(message) - size(cleared);
-    if (saved <= 0) return message;
-    bytes -= saved;
-    return cleared;
-  });
+function truncatePrompt(prompt, budget) {
+  const plain = typeof prompt.content === 'string';
+  const text = plain ? prompt.content : prompt.parts[0].text;
+  const { text: prefix } = fitEncoded(text, budget - size(prompt) + size(text));
+  if (plain) return { ...prompt, content: prefix };
+  return { ...prompt, parts: [{ ...prompt.parts[0], text: prefix }] };
+}
+
+// An exceptionally long turn keeps its latest prompt and paired tools. Only an oversized prompt itself can be cut.
+function compactOldText(messages, { budget, promptIndex }) {
+  const compacted = compactWithin(messages, budget, (message, index) =>
+    index === promptIndex ? message : clearText(message),
+  );
+  const prompt = compacted[promptIndex];
+  if (prompt && size([prompt]) > budget) {
+    compacted[promptIndex] = truncatePrompt(prompt, budget - size(compacted) + size(prompt));
+  }
+  return compacted;
 }
 
 export function trimMessages(messages, budget) {
-  const turns = dropTurns(fitImages(messages, budget), budget, isPrompt);
-  const trimmed = compactOldText(clearOldResults(turns, budget), budget);
-  return JSON.stringify(trimmed) === JSON.stringify(messages) ? messages : withoutThinking(trimmed);
+  if (size(messages) <= budget) return messages;
+  const history = withoutThinking(messages);
+  if (size(history) <= budget) return history;
+  const { messages: turns, promptIndex } = fitTurnsAndImages(history, budget);
+  // A long turn can exceed the budget alone. Compact its oldest tool results before trimming ordinary text.
+  return compactOldText(compactWithin(turns, budget, clearResults), { budget, promptIndex });
 }
 
 function compactEntry(entry, budget) {
@@ -172,7 +194,7 @@ function transcriptTail(messages, budget) {
 
 // The transcript is a display copy. Agent inboxes keep their own pending messages until the agent picks them up.
 export function trimTranscript(messages, budget, firstReply = messages.length) {
-  const recent = dropTurns(messages, budget, ({ role }) => role === 'user');
+  const recent = dropTurns(messages, budget, { startsTurn: ({ role }) => role === 'user' });
   const offset = messages.length - recent.length;
   if (!recent.length || size(recent) <= budget) {
     return { messages: recent, firstReply: Math.max(0, firstReply - offset) };
@@ -192,23 +214,27 @@ function trimResults(results, budget) {
     if (!result.output?.image || recent.includes(result)) return result;
     return { ...result, output: { ...result.output, image: undefined } };
   });
-  let bytes = size(limited);
-  return limited.map((result) => {
-    if (bytes <= budget || !result.output) return result;
-    const compacted = { ...result, output: { note: removed } };
-    bytes -= size(result) - size(compacted);
-    return compacted;
-  });
+  return compactWithin(limited, budget, (result) =>
+    result.output ? { ...result, output: { note: removed } } : result,
+  );
 }
 
 export function trimCursor(cursor, budget) {
   const { messages, results, step, ...state } = cursor;
-  const trimmed = trimMessages(messages, budget);
-  return {
+  const checkpoint = {
     ...state,
-    messages: trimmed,
     // The assistant entry is already in messages. Only the calls are needed to resume the step.
     ...(step && { step: { calls: step.calls } }),
-    ...(results && { results: trimResults(results, budget - size(trimmed)) }),
+    messages: [],
+    ...(results && { results: [] }),
+  };
+  // Count state and field names once, and give each array its brackets when applying its own budget.
+  const available = budget - size(checkpoint) + size([]);
+  const trimmed = trimMessages(messages, Math.max(0, available));
+  const resultBudget = Math.max(0, available - size(trimmed) + size([]));
+  return {
+    ...checkpoint,
+    messages: trimmed,
+    ...(results && { results: trimResults(results, resultBudget) }),
   };
 }

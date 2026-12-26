@@ -437,7 +437,8 @@ test('a failed initial session read can be retried by the same background', asyn
 test('a live model sees its screenshots and the next run sees the trimmed history', async (t) => {
   const { open, storage, controller } = fixture(t);
   controller.call.mock.mockImplementation(async () => ({
-    image: { mimeType: 'image/png', data: 'fixture' },
+    // Three images exceed one window's model history budget, while two fit.
+    image: { mimeType: 'image/png', data: 'fixture'.repeat(50_000) },
   }));
   const bodies = [];
   const responses = [
