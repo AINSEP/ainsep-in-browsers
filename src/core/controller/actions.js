@@ -26,6 +26,16 @@ export const actionNames = Object.freeze({
   browser_check: 'check',
 });
 
+// One whole sentence per action. An action word placed inside a translated sentence would stay English.
+export const actionActivityKeys = Object.freeze({
+  click: 'activityClick',
+  type: 'activityType',
+  select: 'activitySelect',
+  upload: 'activityUpload',
+  press: 'activityPress',
+  check: 'activityCheck',
+});
+
 export async function act(context, owner, toolCall) {
   const { input: args, signal } = toolCall;
   const { browser, dialogs, nativeInput } = context;
@@ -230,7 +240,7 @@ function replayable(action, { drop, labels, date, append, format }) {
 
 function recordAction(context, { tabId, action, entry, target, url, args, result }) {
   const { onOperation } = context;
-  record(context, 'activityControlAction', { action: action[0].toUpperCase() + action.slice(1), origin: entry.site });
+  record(context, actionActivityKeys[action], { origin: entry.site });
   if (result.dispatched !== true) return;
   if (entry.embedded || !replayable(action, args) || url.search || url.hash) {
     context.onUnsupportedWorkflowStep?.({
