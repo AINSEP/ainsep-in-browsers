@@ -17,6 +17,11 @@
  */
 
 /**
+ * Durable storage out of reach of content scripts, which `local` is not. It reads one key at a time.
+ * @typedef {{ get: (key: string) => Promise<object>, set: StorageArea['set'] }} TrustedArea
+ */
+
+/**
  * @typedef {{ otherTypes: RegExp, startBytes: number, start: (bytes: Uint8Array) => boolean }} FileKind
  *   The content types that a wanted file never has, and a check of its first bytes.
  */
@@ -97,7 +102,7 @@
  * @property {{ read: () => Promise<string>, write: (text: string) => Promise<void> }} clipboard The computer's clipboard text.
  * @property {{ connect: (host: string) => Channel }} nativeChannel
  * @property {{ connect: () => Channel }} panelChannel
- * @property {{ local: StorageArea, session: StorageArea }} storage
+ * @property {{ local: StorageArea, session: StorageArea, trusted: TrustedArea }} storage
  * @property {{search: (options: object) => Promise<object>}} [library] Search visited pages and bookmarked addresses.
  * @property {(scope: object, operation: object) => Promise<object>} [siteStorage] Read or change the selected document's web application data.
  * @property {{ create: Function, get: Function, clear: Function }} alarms

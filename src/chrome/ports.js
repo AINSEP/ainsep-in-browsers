@@ -64,6 +64,7 @@ export function createChromePorts(api, options = {}) {
   const { captureDiff, ...shared } = createWebExtensionPorts(api, {
     panelPath: 'platform/panel.html',
     nativeError: () => api.runtime.lastError?.message,
+    indexedDB: options.indexedDB,
   });
   const { browser, ui } = shared;
   const capture = {

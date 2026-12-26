@@ -43,6 +43,7 @@ export function createFirefoxPorts(api, options = {}) {
     mapFrames: firefoxFrames,
     firefoxContainers: true,
     nativeError: (port) => port.error?.message,
+    indexedDB: options.indexedDB,
   });
   let files;
   return {

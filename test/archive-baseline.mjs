@@ -132,6 +132,7 @@ const sharedAdditions = [
   'core/pdf/text.js',
   'core/pdf/work.js',
   'webext/inflate.js',
+  'webext/trusted-area.js',
   'core/controller/open-tabs.js',
   'core/controller/popups.js',
   'core/controller/reads.js',

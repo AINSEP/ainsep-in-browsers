@@ -40,8 +40,8 @@ export const sampleEntry = {
   key: 'sample-secret',
 };
 
-export function keyStore({ local = memoryArea(), session = memoryArea(), secrets = fakeSecrets(), onChange } = {}) {
+export function keyStore({ trusted = memoryArea(), session = memoryArea(), secrets = fakeSecrets(), onChange } = {}) {
   let count = 0;
-  const keys = createModelKeys({ storage: { local, session } }, { secrets, newId: () => `key-${++count}`, onChange });
-  return { keys, local, session, secrets };
+  const keys = createModelKeys({ storage: { trusted, session } }, { secrets, newId: () => `key-${++count}`, onChange });
+  return { keys, trusted, session, secrets };
 }

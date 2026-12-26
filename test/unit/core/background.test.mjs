@@ -237,7 +237,11 @@ function backgroundPorts(t, visual, dialogs) {
     },
     events,
     capabilities: capabilityProfile('chrome'),
-    storage: { session: { get: async () => ({}) }, local: { get: async () => ({ 'ainsep-companion-enabled': false }), set: async () => {} } },
+    storage: {
+      session: { get: async () => ({}) },
+      local: { get: async () => ({ 'ainsep-companion-enabled': false }), set: async () => {} },
+      trusted: { get: async () => ({}), set: async () => {} },
+    },
     alarms: { clear: async () => {}, get: async () => undefined },
     notifications: { allowed: async () => false, show: async () => false, clear: t.mock.fn(async () => {}) },
     ui: { installActionBehavior: t.mock.fn() },
@@ -440,6 +444,11 @@ test('the background releases detached task owners and preserves attached ones',
     get: async (key) => ({ [key]: structuredClone(session[key]) }),
     set: async (items) => Object.assign(session, structuredClone(items)),
   };
+  const trusted = {};
+  ports.storage.trusted = {
+    get: async (key) => ({ [key]: structuredClone(trusted[key]) }),
+    set: async (items) => Object.assign(trusted, structuredClone(items)),
+  };
   ports.alarms.create = async () => {};
   const followUp = Promise.withResolvers();
   const fetcher = t.mock.fn(async () => new Response('{"choices":[{"message":{"content":"Done"}}]}'));
@@ -449,6 +458,8 @@ test('the background releases detached task owners and preserves attached ones',
   await emitters.PanelConnect.emit(port);
   await request('share', { tabId: tab.id, origin: new URL(tab.url).origin });
   await request('key-save', { name: 'Fixture', key: '', ...model });
+  assert.equal(trusted.ainsepKeys.entries.length, 1);
+  assert.equal('ainsepKeys' in local, false, 'content scripts can write local storage');
   await request('start-chat', { prompt: 'Complete while open', windowId: 7 });
   await setImmediate();
   const { result: state } = await request('state', { windowId: 7 });

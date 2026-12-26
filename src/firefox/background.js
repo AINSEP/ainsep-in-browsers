@@ -2,4 +2,5 @@ import { startBackground } from '../core/background.js';
 import { createFirefoxPorts } from './ports.js';
 
 const { clipboard } = navigator;
-startBackground(createFirefoxPorts(globalThis.browser ?? globalThis.chrome, { clipboard }));
+const { indexedDB } = globalThis;
+startBackground(createFirefoxPorts(globalThis.browser ?? globalThis.chrome, { clipboard, indexedDB }));

@@ -8,9 +8,9 @@ const anthropicSecret = 'anthropic|https://api.anthropic.com|sample-secret';
 const localSecret = 'openai|http://localhost:1234|sample-secret';
 const elsewhere = { message: 'That key was saved for another server. Enter it again.' };
 
-test('a key goes to the Keychain and no list or local record carries it', async () => {
+test('a key goes to the Keychain and no list or stored record carries it', async () => {
   let changes = 0;
-  const { keys, local, secrets } = keyStore({ onChange: () => changes++ });
+  const { keys, trusted, secrets } = keyStore({ onChange: () => changes++ });
   assert.deepEqual(await keys.list(), { persistent: true, defaultId: undefined, entries: [] });
   const id = await keys.save({ ...sampleEntry, effort: 'high' });
   assert.equal(secrets.items.get(id), anthropicSecret);
@@ -28,7 +28,7 @@ test('a key goes to the Keychain and no list or local record carries it', async 
     },
   ]);
   assert.equal(listed.defaultId, id);
-  assert.doesNotMatch(JSON.stringify([listed, local.values]), /sample-secret/);
+  assert.doesNotMatch(JSON.stringify([listed, trusted.values]), /sample-secret/);
   assert.equal((await keys.resolve(id)).effort, 'high');
   assert.equal(changes, 1);
 });
@@ -36,7 +36,7 @@ test('a key goes to the Keychain and no list or local record carries it', async 
 test('a restart reads the key back from the Keychain through the companion', async () => {
   const first = keyStore();
   await first.keys.save(sampleEntry);
-  const later = keyStore({ local: first.local, secrets: first.secrets });
+  const later = keyStore({ trusted: first.trusted, secrets: first.secrets });
   assert.equal((await later.keys.list()).entries[0].ready, true);
   const config = { id: 'key-1', provider: 'anthropic', endpoint: '', model: 'sample-model', key: 'sample-secret' };
   assert.deepEqual(await later.keys.resolve(), config);
@@ -47,7 +47,7 @@ test('a restart reads the key back from the Keychain through the companion', asy
 test('a Keychain key waits for the companion and reports a removed item', async () => {
   const first = keyStore();
   await first.keys.save(sampleEntry);
-  const later = keyStore({ local: first.local, secrets: first.secrets });
+  const later = keyStore({ trusted: first.trusted, secrets: first.secrets });
   later.secrets.state.online = false;
   assert.equal((await later.keys.list()).entries[0].ready, false);
   await assert.rejects(later.keys.resolve(), connect);
@@ -58,19 +58,19 @@ test('a Keychain key waits for the companion and reports a removed item', async 
 
 test('without the companion a key lasts for the browser session and can move to the Keychain later', async () => {
   const secrets = fakeSecrets({ online: false });
-  const { keys, local, session } = keyStore({ secrets });
+  const { keys, trusted, session } = keyStore({ secrets });
   const id = await keys.save(sampleEntry);
   assert.deepEqual([(await keys.list()).persistent, (await keys.list()).entries[0].storage], [false, 'session']);
   assert.equal((await keys.resolve(id)).key, 'sample-secret');
 
-  const restarted = keyStore({ local, secrets });
+  const restarted = keyStore({ trusted, secrets });
   assert.equal((await restarted.keys.list()).entries[0].ready, false);
   await assert.rejects(restarted.keys.resolve(id), { message: /earlier browser session/ });
   secrets.state.online = true;
   await restarted.keys.save({ ...sampleEntry, keyId: id, key: '' });
   assert.equal((await restarted.keys.list()).entries[0].storage, 'session');
 
-  const current = keyStore({ local, session, secrets });
+  const current = keyStore({ trusted, session, secrets });
   await current.keys.save({ ...sampleEntry, keyId: id, key: '', name: 'Renamed' });
   assert.equal(secrets.items.get(id), anthropicSecret);
   assert.equal((await current.keys.list()).entries[0].storage, 'keychain');
@@ -178,11 +178,11 @@ test('a write that lands but reports failure is still deleted', async () => {
 });
 
 test('a write that lands after its cleanup is deleted with the entry', async () => {
-  const { keys, local, secrets } = keyStore();
+  const { keys, trusted, secrets } = keyStore();
   secrets.state.broken = true;
   const keyId = await keys.save(sampleEntry);
   await keys.save({ ...sampleEntry, keyId, key: 'next-secret' });
-  assert.deepEqual(local.values.ainsepKeys.orphans, [keyId]);
+  assert.deepEqual(trusted.values.ainsepKeys.orphans, [keyId]);
   secrets.state.broken = false;
   await keys.list();
   secrets.items.set(keyId, anthropicSecret);
@@ -194,12 +194,12 @@ test('a write that lands after its cleanup is deleted with the entry', async () 
 test('an entry changed outside the sidebar cannot send its key to another server', async () => {
   const first = keyStore();
   const keyId = await first.keys.save({ ...compatible, key: 'sample-secret' });
-  const entry = first.local.values.ainsepKeys.entries[0];
+  const entry = first.trusted.values.ainsepKeys.entries[0];
   entry.endpoint = 'https://elsewhere.test/v1';
   await assert.rejects(first.keys.resolve(keyId), elsewhere);
   // Saving the changed entry without retyping the key keeps the key tied to its first server.
   await first.keys.save({ ...compatible, endpoint: entry.endpoint, keyId });
   await assert.rejects(first.keys.resolve(keyId), elsewhere);
-  const later = keyStore({ local: first.local, secrets: first.secrets });
+  const later = keyStore({ trusted: first.trusted, secrets: first.secrets });
   await assert.rejects(later.keys.resolve(keyId), elsewhere);
 });
