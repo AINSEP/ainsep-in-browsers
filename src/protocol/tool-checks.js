@@ -371,7 +371,7 @@ export const toolChecks = {
   browser_clipboard(input) {
     if (input.action === 'read') {
       if (Object.hasOwn(input, 'text')) throw new Error('Read the clipboard without text.');
-    } else if (!input.text || Object.keys(input).length !== 2) {
+    } else if (!Object.hasOwn(input, 'text') || Object.keys(input).length !== 2) {
       throw new Error('Write the clipboard with only text.');
     }
   },

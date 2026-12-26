@@ -68,7 +68,7 @@ async function createDriverSession(address, { profile, executable, runtime, scen
     browserName: 'firefox',
     webSocketUrl: true,
     // WebDriver closes page dialogs by default, so a scenario about an open dialog has to opt out.
-    ...(scenario.keepsDialogs && { unhandledPromptBehavior: 'ignore' }),
+    ...(scenario.keepsDialogs && { unhandledPromptBehavior: { default: 'ignore', beforeUnload: 'ignore' } }),
     'moz:firefoxOptions': { binary: executable, args },
   };
   const sessionsUrl = `http://${address}/session`;
@@ -90,7 +90,29 @@ async function createDriverSession(address, { profile, executable, runtime, scen
     if (!result.ok) throw new Error(`geckodriver could not close its session (HTTP ${result.status}).`);
   });
   if (scenario.pdfPicker) await installPdfPicker(url, { scratch, signal: runtime.signal });
-  return value.capabilities.webSocketUrl;
+  return { url, websocket: value.capabilities.webSocketUrl };
+}
+
+function firefoxChromeContext(url, signal) {
+  async function command(endpoint, body) {
+    const response = await fetch(url + endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+    });
+    const { value } = await response.json();
+    if (!response.ok) throw new Error(value.message);
+    return value;
+  }
+  return async (script, args) => {
+    await command('/moz/context', { context: 'chrome' });
+    try {
+      return await command('/execute/async', { script, args });
+    } finally {
+      await command('/moz/context', { context: 'content' });
+    }
+  };
 }
 
 async function startProtocol(session) {
@@ -101,9 +123,27 @@ async function startProtocol(session) {
   const { child, address } = launchDriver(session, driver);
   await waitForSpawn(child, runtime.signal);
   const endpoint = await runtime.startup(child, address, 'geckodriver to listen');
-  const websocket = await createDriverSession(endpoint, { ...session, executable: resolve(executable) });
+  const { url, websocket } = await createDriverSession(endpoint, { ...session, executable: resolve(executable) });
   assert.equal(new URL(websocket).hostname, '127.0.0.1', 'Expected a loopback WebDriver BiDi endpoint.');
-  return openBrowserRpc(websocket, runtime);
+  const send = await openBrowserRpc(websocket, runtime);
+  return { send, chromeContext: firefoxChromeContext(url, runtime.signal) };
+}
+
+function sendEscape(send, context) {
+  return send('input.performActions', {
+    context,
+    actions: [
+      {
+        type: 'key',
+        id: 'keyboard',
+        actions: [
+          // WebDriver's private-use key code for Escape dismisses the native menu.
+          { type: 'keyDown', value: '\uE00C' },
+          { type: 'keyUp', value: '\uE00C' },
+        ],
+      },
+    ],
+  });
 }
 
 function bindContext(send, context) {
@@ -120,6 +160,7 @@ function bindContext(send, context) {
   }
   async function click(selector, options) {
     const { x, y } = await evaluate(pointAt(selector, options));
+    const button = options?.contextMenu ? 2 : 0;
     await send('input.performActions', {
       context,
       actions: [
@@ -129,14 +170,32 @@ function bindContext(send, context) {
           parameters: { pointerType: 'mouse' },
           actions: [
             { type: 'pointerMove', origin: 'viewport', x, y },
-            { type: 'pointerDown', button: 0 },
-            { type: 'pointerUp', button: 0 },
+            { type: 'pointerDown', button },
+            { type: 'pointerUp', button },
           ],
         },
       ],
     });
   }
-  return { evaluate, click, navigate, close: () => send('browsingContext.close', { context }) };
+  async function watchPrompt() {
+    let opened;
+    const event = 'browsingContext.userPromptOpened';
+    send.on(event, (params) => {
+      if (params.context === context) opened = params;
+    });
+    await send('session.subscribe', { events: [event], contexts: [context] });
+    return () => opened;
+  }
+  const answerPrompt = (accept) => send('browsingContext.handleUserPrompt', { context, accept });
+  return {
+    evaluate,
+    click,
+    navigate,
+    watchPrompt,
+    answerPrompt,
+    escape: () => sendEscape(send, context),
+    close: () => send('browsingContext.close', { context }),
+  };
 }
 
 async function openContext(send, url) {
@@ -170,7 +229,7 @@ export async function startFirefox(session, manifest) {
   await writePreferences(session, { extensionId, extensionUuid });
   const { profile, entry } = await registerHost(session, extensionId);
   if (session.scenario.reconnectProfile) await registerHost(session, extensionId, session.scenario.reconnectProfile);
-  const send = await startProtocol(session);
+  const { send, chromeContext } = await startProtocol(session);
   const installed = await send('webExtension.install', { extensionData: { type: 'path', path: session.extension } });
   assert.equal(installed.extension, extensionId, 'Firefox installed an unexpected extension.');
   const openPanel = () =>
@@ -192,5 +251,15 @@ export async function startFirefox(session, manifest) {
     target: 'firefox',
     profile,
     nativeHost: nativeHost(session, { entry, profile }),
+    firefoxEndBackground: () =>
+      chromeContext(
+        `
+      const [id, done] = arguments;
+      const extension = WebExtensionPolicy.getByID(id).extension;
+      extension.terminateBackground({ ignoreDevToolsAttached: true, disableResetIdleForTest: true })
+        .then(() => done(extension.backgroundState), (error) => done(error.message));
+    `,
+        [extensionId],
+      ),
   };
 }

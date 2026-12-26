@@ -7,6 +7,7 @@ import { pageLoadFailed } from './load-failures.js';
 import { popupOpened, tabClosed } from './popups.js';
 import { restoreSidebar, sidebarCheckpoint } from './sidebar-session.js';
 import { bindDialogWatches } from './dialog-watches.js';
+import { bindAgentSessionCheckpoint } from './session-keys.js';
 import { grantScope, visualScope } from './scopes.js';
 import { capturePagePicture, retainPagePicture } from './page-picture.js';
 import {
@@ -27,11 +28,11 @@ import {
 
 export { childTarget } from './scopes.js';
 
-/** @param {Pick<import('../ports.js').Ports, 'browser' | 'files' | 'clipboard' | 'notifications' | 'nativeInput' | 'capture' | 'diagnostics' | 'devtools' | 'emulation' | 'siteStorage' | 'performance' | 'engineTrace' | 'authenticators' | 'library'> & {dialogs?: import('../ports.js').DialogTracker} & import('../ports.js').AgentServices} ports */
+/** @param {Pick<import('../ports.js').Ports, 'browser' | 'files' | 'clipboard' | 'notifications' | 'nativeInput' | 'capture' | 'diagnostics' | 'devtools' | 'emulation' | 'siteStorage' | 'performance' | 'engineTrace' | 'authenticators' | 'library'> & {dialogs?: import('../ports.js').DialogTracker, sessionStorage?: import('../ports.js').StorageArea} & import('../ports.js').AgentServices} ports */
 export function createController(ports, options = {}) {
   const settings = controllerSettings(options);
   const tabs = new Map();
-  return bindController({
+  const context = {
     ...ports,
     ...settings,
     onUnsupportedWorkflowStep: options.onUnsupportedWorkflowStep,
@@ -59,7 +60,16 @@ export function createController(ports, options = {}) {
     activity: [],
     paused: false,
     stopEpoch: 0,
-  });
+    sessionCheckpoint: undefined,
+  };
+  if (ports.sessionStorage) {
+    context.sessionCheckpoint = bindAgentSessionCheckpoint(context, ports.sessionStorage);
+    context.onChange = () => {
+      settings.onChange();
+      void context.sessionCheckpoint.save();
+    };
+  }
+  return bindController(context);
 }
 
 function controllerSettings({
@@ -91,6 +101,7 @@ function controllerSettings({
 function bindController(context) {
   return {
     connect: connect.bind(null, context),
+    agentSessionKey: (owner) => context.sessionKeys.get(owner),
     waitForTask: waitForTask.bind(null, context),
     disconnect: disconnect.bind(null, context),
     sidebarCheckpoint: sidebarCheckpoint.bind(null, context),

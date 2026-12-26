@@ -23,6 +23,7 @@ import { largePageMasks } from './large-page-masks.mjs';
 import { customPickers } from './custom-pickers.mjs';
 import { dialogsAndLeases } from './dialogs-and-leases.mjs';
 import { firefoxNativeReconnect } from './firefox-native-reconnect.mjs';
+import { firefoxBackgroundWake } from './firefox-background-wake.mjs';
 import { foreignExtensionFrame } from './foreign-extension-frame.mjs';
 import { formFillDialog } from './form-fill-dialog.mjs';
 import { manualActionGuard } from './manual-action-guard.mjs';
@@ -30,6 +31,7 @@ import { pageRecording } from './page-recording.mjs';
 import { staleElementIdentity } from './stale-element-identity.mjs';
 import { structuredToolErrors } from './structured-tool-errors.mjs';
 import { extendedWaits } from './extended-waits.mjs';
+import { longMcpWait } from './long-mcp-wait.mjs';
 import { pageWideText } from './page-wide-text.mjs';
 
 import { keychain } from './keychain.mjs';
@@ -46,7 +48,7 @@ import { captureGeometry } from './capture-geometry.mjs';
 import { clipboard } from './clipboard.mjs';
 import { crossSiteNavigation } from './cross-site-navigation.mjs';
 import { failedNavigation } from './failed-navigation.mjs';
-import { leavePrompt } from './leave-prompt.mjs';
+import { leavePrompt, firefoxLeavePrompt } from './leave-prompt.mjs';
 import { loginHandoff } from './login-handoff.mjs';
 import { networkDetails } from './network-details.mjs';
 import { networkRoutes } from './network-routes.mjs';
@@ -75,6 +77,7 @@ import { typeEnter } from './type-enter.mjs';
 import { mouseButtons, stopHeldPointer } from './mouse-buttons.mjs';
 import { holdReleasedOnTimeout, pressAndHold } from './press-and-hold.mjs';
 import { recordClip } from './record-clip.mjs';
+import { interruptedRecordings, restartedRecording } from './interrupted-recordings.mjs';
 import { repeatedRecords } from './repeated-records.mjs';
 import { scrollingLists } from './scrolling-lists.mjs';
 import { richText } from './rich-text.mjs';
@@ -104,6 +107,7 @@ export const scenarios = [
   crossSiteNavigation,
   failedNavigation,
   leavePrompt,
+  firefoxLeavePrompt,
   pageActions,
   captureGeometry,
   zoomedScreenshots,
@@ -111,6 +115,8 @@ export const scenarios = [
   visualDiff,
   batchPageTools,
   recordClip,
+  interruptedRecordings,
+  restartedRecording,
   loginHandoff,
   browserSwitch,
   nativeTransition,
@@ -147,6 +153,7 @@ export const scenarios = [
   manualActionGuard,
   pageRecording,
   firefoxNativeReconnect,
+  firefoxBackgroundWake,
   closedShadowRoot,
   largePageMasks,
   partlyCoveredControls,
@@ -159,6 +166,7 @@ export const scenarios = [
   popupTargets,
   structuredToolErrors,
   extendedWaits,
+  longMcpWait,
   openStreams,
   sessionWindow,
   sessionResume,

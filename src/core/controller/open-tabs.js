@@ -63,6 +63,7 @@ export async function takeOpenTab(context, owner, { input: { tabId }, signal }) 
 
 /** Takes back every tab the session had before its client restarted. A tab that is gone does not hold up the others. */
 export async function takeSessionTabs(context, owner, sessionKey) {
+  await context.sessionCheckpoint?.ready;
   const { label, tabIds } = continueSession(context, owner, sessionKey);
   context.requests.delete(owner);
   record(context, 'activityReconnected', { agent: label });

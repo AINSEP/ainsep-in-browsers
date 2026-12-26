@@ -342,7 +342,12 @@ function scrollChat() {
 }
 
 function differentEntry(entry, next) {
-  return entry.text !== next?.text || entry.role !== next.role || entry.agent !== next.agent;
+  return (
+    entry.text !== next?.text ||
+    entry.role !== next.role ||
+    entry.agent !== next.agent ||
+    entry.agentColor !== next.agentColor
+  );
 }
 
 function renderChat(chat) {

@@ -646,10 +646,27 @@ main {
   background: transparent;
 }
 .agent-label {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: var(--ainsep-space-2);
+  margin-block-end: var(--ainsep-space-2);
+  overflow-wrap: anywhere;
   color: var(--ainsep-muted);
   font-size: var(--ainsep-font-size-xs);
   font-weight: var(--ainsep-font-weight-semibold);
+}
+.agent-label .agent-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 25px;
+  height: 25px;
+  padding: 0;
+  border-radius: 7px;
+}
+.agent-label .panel-icon {
+  width: 15px;
+  height: 15px;
 }
 .message a {
   display: inline-block;
@@ -1711,11 +1728,11 @@ button.check-alerts-hint {
   color: var(--ainsep-gold-outline);
   background: var(--ainsep-accent-bg);
 }
-.agent-card[data-color='amber'] .agent-avatar {
+:is(.agent-card, .agent-label)[data-color='amber'] .agent-avatar {
   color: color-mix(in srgb, var(--ainsep-gold-outline) 75%, var(--ainsep-danger));
   background: var(--ainsep-chat-user-bubble);
 }
-.agent-card[data-color='green'] .agent-avatar {
+:is(.agent-card, .agent-label)[data-color='green'] .agent-avatar {
   color: var(--ainsep-accent-green);
   background: var(--ainsep-connected-bg);
 }

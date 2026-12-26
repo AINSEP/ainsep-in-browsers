@@ -1,6 +1,7 @@
 import { workflowPeriods } from '../protocol/tool-schemas.js';
 import { checkMessage } from './sidebar-check-copy.js';
 import { bindShortcuts } from './shortcuts.js';
+import { alertSidebar } from './alerts.js';
 import { webUrl } from './urls.js';
 
 const storageKey = 'ainsepWorkflows';
@@ -21,7 +22,7 @@ function shortText(value, limit, label) {
 }
 
 export function createWorkflows(ports, options = {}) {
-  const { browser, storage, alarms, notifications } = ports;
+  const { browser, storage, alarms } = ports;
   const { controller, onChange, now = () => Date.now(), setTimeout: setTimer = setTimeout, newId = () => crypto.randomUUID() } = options;
   const store = createStore(storage, { onChange, now });
   const { state } = store;
@@ -31,7 +32,7 @@ export function createWorkflows(ports, options = {}) {
   const recorder = createRecorder({ browser, controller, state, onChange, now });
   const recording = createRecordingCommands({ activeShared, documentAt, store, recorder, newId, onChange });
   const replay = createReplay({ controller, activeShared, documentAt, store, onChange });
-  const notify = (title, message) => notifications?.show(title, message);
+  const notify = (title, message) => alertSidebar(ports, { title, message, suffix: newId() });
   const check = (id, options) => runCheck({ browser, documentAt, store, onChange, notify }, id, options);
   const schedules = createSchedules({ alarms, store, check, notify, cancelRecording: recording.cancelRecording });
   const create = (details) => createCheck(store, { activeShared, newId, installAlarm: schedules.installAlarm }, details);

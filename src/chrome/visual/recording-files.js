@@ -48,6 +48,7 @@ export function createRecordingFiles(api, ensureDocument) {
     },
     add: (id, frame) => send('add', id, { frame }),
     finish: (id) => send('finish', id),
+    recover: (id, sessionKey) => send('recover', id, { input: { sessionKey } }),
     discard: (id) => send('discard', id),
     async export(id, { bytes, mimeType }, signal) {
       signal?.throwIfAborted();

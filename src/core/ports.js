@@ -46,6 +46,7 @@
  * @property {(tabId: number) => Promise<object>} focusTab
  * @property {(tabId: number) => Promise<object>} activateTab Select a tab within its window without focusing the window.
  * @property {(tabId: number) => Promise<void>} closeTab Close a tab. The last one in a browser window leaves an empty tab.
+ * @property {(tabId: number) => { observed: Promise<void>, close: () => void }} [watchDeparture] Observe a tab closing or starting a top-level navigation.
  * @property {() => Promise<void>} clearOrphanedTabGroups
  * @property {(tabId: number) => Promise<void>} followTabAddress Record a grouped tab's new address for restart cleanup.
  * @property {() => Promise<void>} injectContextPointers Add the context menu target listener to already open web pages.
@@ -110,7 +111,7 @@
  * @property {{ request: (request: object) => Promise<boolean> }} permissions
  * @property {{ allowed: () => Promise<boolean>, permission?: () => Promise<string | undefined>, show: (title: NotificationText, message: NotificationText, id?: string) => Promise<boolean>, clear: (id: string) => Promise<void> }} notifications
  *   Desktop alerts. Show returns false when desktop alerts are off or unavailable. An alert with a used ID replaces the earlier one.
- * @property {{ installActionBehavior: Function, openSidebar?: (windowId: number) => Promise<void>, currentWindow: Function, version: () => string, setBadge: Function, setBadgeColor: Function }} ui
+ * @property {{ installActionBehavior: Function, openSidebar?: (windowId: number) => Promise<void>, openAlertSidebar?: (windowId?: number) => Promise<void>, currentWindow: Function, version: () => string, setBadge: Function, setBadgeColor: Function }} ui
  * @property {{ update: (agents: {id: string, label: string}[]) => Promise<void>, attach: (receive: Function) => void }} [shareMenu]
  * @property {Record<string, Function> & {onPopupOpened: (listen: (target: {openerTabId: number, tabId: number}) => void) => void}} events
  * @property {{ nativeHostName: string, tools: () => object[], validateCall: Function, toolFailures: typeof import('../protocol/errors.js').toolFailures }} capabilities

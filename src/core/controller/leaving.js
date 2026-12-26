@@ -8,6 +8,11 @@ const leavePrompt = Object.freeze({
   observed:
     'The browser is asking whether to leave this page, because changes may not be saved. Use browser_dialog to accept and leave, or dismiss and stay.',
 });
+const departurePending = Object.freeze({
+  dispatched: 'queued',
+  observed:
+    'The browser has not confirmed this action. If it asks whether to leave the page, answer in the tab, then inspect the tab before retrying.',
+});
 
 /**
  * Runs a navigation or close, and returns a receipt when the page's leave prompt holds it up.
@@ -15,10 +20,7 @@ const leavePrompt = Object.freeze({
  */
 export async function leavePage(context, owner, /** @type {Departure} */ { tabId, leave, signal }) {
   const opening = await watchLeavePrompt(context, owner, { tabId, signal });
-  if (!opening) {
-    await leave();
-    return undefined;
-  }
+  if (!opening) return await watchDeparture(context, { tabId, leave, signal });
   try {
     const prompted = opening.result.then(() => leavePrompt);
     // Closing a tab answers only after the prompt does, while a navigation is accepted before the prompt opens.
@@ -29,6 +31,28 @@ export async function leavePage(context, owner, /** @type {Departure} */ { tabId
     throw error;
   } finally {
     opening.close();
+  }
+}
+
+async function watchDeparture({ browser, setTimer, clearTimer }, { tabId, leave, signal }) {
+  const departure = browser.watchDeparture?.(tabId);
+  if (!departure) {
+    await leave();
+    return undefined;
+  }
+  const { promise, resolve, reject } = Promise.withResolvers();
+  // This window bounds the receipt, even if the browser keeps its own operation open for the prompt.
+  const timer = setTimer(() => resolve(departurePending), promptWaitMs);
+  const abort = () => reject(signal.reason);
+  signal?.addEventListener('abort', abort, { once: true });
+  try {
+    signal?.throwIfAborted();
+    void leave().catch(reject);
+    return await Promise.race([departure.observed, promise]);
+  } finally {
+    clearTimer(timer);
+    signal?.removeEventListener('abort', abort);
+    departure.close();
   }
 }
 

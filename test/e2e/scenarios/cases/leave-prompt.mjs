@@ -84,3 +84,45 @@ export const leavePrompt = {
   dpr: [1],
   run,
 };
+
+async function checkFirefoxDeparture(session, action) {
+  const { fixture, mcp, waitFor, panel } = session;
+  const { tabId, page } = await openEdited(session);
+  const target = fixture.url('/next');
+  assert.equal(await panel.evaluate(`browser.tabs.get(${tabId}).then((tab) => tab.incognito)`), false);
+  const events = await page.watchPrompt();
+  const { name, args } = leaveTools(tabId, target)[action];
+  let receipt;
+  void mcp.call(name, args).then(
+    (reply) => {
+      receipt = { reply };
+    },
+    (error) => {
+      receipt = { error };
+    },
+  );
+  const opened = await waitFor(events, `the Firefox ${action} leave prompt`);
+  assert.equal(opened.type, 'beforeunload');
+  // Keep the prompt open until the tool has replied, allowing the browser time to show it under load.
+  const result = await waitFor(() => receipt, 'a tool receipt with the prompt still open', 8000);
+  assert.ifError(result.error);
+  assert.equal(result.reply.dispatched, 'queued');
+  assert.match(result.reply.observed, /answer in the tab/i);
+  await page.answerPrompt(false);
+  assert.equal(await page.evaluate('window.stayedOpen'), true);
+  const { frames } = await mcp.call('browser_snapshot', { tabId });
+  assert.ok(frames.length > 0);
+  // Leave the test profile able to shut down without opening the fixture's prompt again.
+  await page.evaluate('void (window.onbeforeunload = null)');
+}
+
+export const firefoxLeavePrompt = {
+  id: 'firefox-leave-prompt',
+  title: 'Return control to the agent while an ordinary Firefox tab asks whether to leave',
+  browsers: ['firefox'],
+  keepsDialogs: true,
+  dpr: [1],
+  async run(session) {
+    for (const action of ['navigate', 'reload', 'close']) await checkFirefoxDeparture(session, action);
+  },
+};

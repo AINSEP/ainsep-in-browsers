@@ -586,7 +586,7 @@ test('Chat renders the newest messages when a background refresh drops old entri
   await ui.clock.run(30);
   const old = { role: 'user', text: 'Old prompt' };
   const current = { role: 'user', text: 'Current prompt' };
-  const reply = { role: 'assistant', text: 'Current reply', agent: 'Fixture agent' };
+  const reply = { role: 'assistant', text: 'Current reply', agent: 'Fixture agent', agentColor: 'amber' };
   const view = (messages) => panelState({ keys: savedKeys(), chat: { messages, running: false } });
   await ui.refresh(view([old, current]));
   assert.equal(ui.node('messages').firstElementChild.textContent, old.text);
@@ -595,7 +595,16 @@ test('Chat renders the newest messages when a background refresh drops old entri
   assert.equal(transcript.length, 2);
   assert.equal(transcript[0].textContent, current.text);
   assert.equal(transcript[1].textContent, reply.agent + reply.text);
+  const label = transcript[1].firstElementChild;
+  assert.equal(label.dataset.color, 'amber');
+  assert.equal(label.firstElementChild.getAttribute('aria-hidden'), 'true');
+  assert.equal(label.querySelector('svg use').getAttribute('href'), '../core/panel/icons.svg#agents');
+  assert.equal(label.textContent, reply.agent);
+  await ui.refresh(view([current, { ...reply, agentColor: 'green' }]));
+  assert.equal(ui.node('messages').lastElementChild.firstElementChild.dataset.color, 'green');
   await ui.refresh(view([reply]));
   assert.equal(ui.node('messages').childElementCount, 1);
   assert.equal(ui.node('messages').firstElementChild.textContent, reply.agent + reply.text);
+  await ui.refresh(view([{ ...reply, agentColor: undefined }]));
+  assert.equal(ui.node('messages').firstElementChild.firstElementChild.dataset.color, 'accent');
 });

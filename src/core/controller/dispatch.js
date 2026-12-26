@@ -152,7 +152,9 @@ export function hasControllerToolHandler(name) {
 /** Runs a call that a session made itself. The calls that a tool makes in turn go through `call`. */
 export async function callFromSession(context, owner, /** @type {CallOptions & {name: string}} */ request) {
   const reply = await call(context, owner, request);
-  return tabListingTools.has(request.name) ? withSessionKey(context, owner, reply) : reply;
+  const result = tabListingTools.has(request.name) ? withSessionKey(context, owner, reply) : reply;
+  await context.sessionCheckpoint?.save();
+  return result;
 }
 
 async function call(
@@ -221,6 +223,7 @@ function callChat(context, owner, request) {
     ...request,
     owner,
     agent: context.clients.get(owner),
+    ...(request.name === 'browser_chat_reply' && { agentColor: context.agentColors.get(owner) }),
     signal: request.signal ?? new AbortController().signal,
   });
 }

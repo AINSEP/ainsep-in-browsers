@@ -1,6 +1,22 @@
 import { createSidebarSettings } from '../core/sidebar-settings.js';
 import { loadSidebarTranslator, matchSidebarLanguage, sidebarLanguages } from '../core/sidebar-language.js';
 
+export async function openAlertSidebar(api, { windowId, open }) {
+  const window =
+    windowId === undefined
+      ? await api.windows.getLastFocused()
+      : await api.windows.update(windowId, { focused: true }).catch(() => api.windows.getLastFocused());
+  try {
+    await open(window.id);
+  } catch {
+    // Some notification backends omit the gesture required by the sidebar APIs. Open the same view in a tab.
+    const url = api.runtime.getURL('platform/panel.html');
+    const [existing] = await api.tabs.query({ windowId: window.id, url });
+    if (existing) await api.tabs.update(existing.id, { active: true });
+    else await api.tabs.create({ windowId: window.id, url });
+  }
+}
+
 /**
  * @param {import('../core/ports.js').StorageArea} local
  * @param {{ languages?: import('../core/sidebar-language.js').SidebarLanguage[], requestCatalogue?: typeof fetch }} [options]

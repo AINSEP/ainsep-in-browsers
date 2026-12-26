@@ -124,6 +124,20 @@ test('the offscreen WebM encoder closes tracks and propagates encoder errors', a
   assert.equal(stop.mock.callCount(), 2);
 });
 
+test('only the original session key can recover an interrupted offscreen recording', async (t) => {
+  const { command, stop } = setup(t);
+  const sessionKey = 'fixture-session';
+  await assert.rejects(command('recover', { input: { sessionKey } }), /belongs to this session/);
+  await command('start', { input: { format: 'webm', sessionKey } });
+  await command('add', { frame });
+  await assert.rejects(command('recover'), /belongs to this session/);
+  await assert.rejects(command('recover', { input: { sessionKey: 'different' } }), /belongs to this session/);
+  const file = { mimeType: 'video/webm', bytes: 4 };
+  assert.deepEqual(await command('recover', { input: { sessionKey } }), file);
+  assert.deepEqual(await command('recover', { input: { sessionKey } }), file);
+  assert.equal(stop.mock.callCount(), 1);
+});
+
 test('offscreen document creation is shared and can retry', async (t) => {
   await assert.rejects(createOffscreenDocument({})(), /offscreen access/);
   const api = {

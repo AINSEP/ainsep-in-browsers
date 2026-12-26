@@ -5,7 +5,7 @@ import { createEvents } from './events.js';
 import { createWebPerformance } from './performance.js';
 import { createLibrary } from './library.js';
 import { createSiteStorage } from './site-storage.js';
-import { createNotifications } from './notifications.js';
+import { createNotifications, openAlertSidebar } from './notifications.js';
 import { createShareMenu } from './share-menu.js';
 import { createTrustedArea } from './trusted-area.js';
 
@@ -25,7 +25,7 @@ function watchLocalStorage(api, listen) {
   return () => api.storage.onChanged.removeListener(changed);
 }
 
-/** @param {import('./channels.js').ChannelOptions & Parameters<typeof createWebExtensionBrowser>[1] & {firefoxContainers?: boolean, indexedDB?: object}} [options] */
+/** @param {import('./channels.js').ChannelOptions & Parameters<typeof createWebExtensionBrowser>[1] & {firefoxContainers?: boolean, indexedDB?: object, openAlertPanel?: (windowId: number) => Promise<void>}} [options] */
 export function createWebExtensionPorts(api, options = {}) {
   const { nativeChannel, panelChannel, onPanelConnect } = createChannels(api.runtime, options);
   const local = storageArea(
@@ -58,6 +58,9 @@ export function createWebExtensionPorts(api, options = {}) {
     shareMenu: createShareMenu(api, local),
     ui: {
       currentWindow: () => api.windows.getCurrent(),
+      ...(options.openAlertPanel && {
+        openAlertSidebar: (windowId) => openAlertSidebar(api, { windowId, open: options.openAlertPanel }),
+      }),
       version: () => api.runtime.getManifest().version,
       setBadge: (tabId, text) => api.action.setBadgeText({ tabId, text }),
       setBadgeColor: (tabId, color) => api.action.setBadgeBackgroundColor({ tabId, color }),

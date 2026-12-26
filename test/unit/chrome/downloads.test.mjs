@@ -18,6 +18,7 @@ function clipboardDocument() {
     },
     execCommand(command) {
       if (!held.allowed) return;
+      if (command === 'copy' && !field.value) return;
       const clipboardData = { getData: () => held.text, setData: (_type, text) => { held.text = text; } };
       field.dispatchEvent(Object.assign(new Event(command, { cancelable: true }), { clipboardData }));
     },
@@ -95,6 +96,8 @@ test('local download blobs require the extension sender, valid bytes, and one of
   assert.deepEqual(message(clipboard), { text: 'Copied text' });
   assert.deepEqual(message({ ...clipboard, operation: 'copy', text: 'One\r\nTwo' }), { text: 'One\r\nTwo' });
   assert.equal(page.held.text, 'One\r\nTwo', 'the text keeps its line endings');
+  assert.deepEqual(message({ ...clipboard, operation: 'copy', text: '' }), { text: '' });
+  assert.equal(page.held.text, '', 'the previous clipboard text is cleared');
   page.held.allowed = false;
   assert.deepEqual(message(clipboard), { error: 'Chrome did not allow access to the clipboard.' });
   assert.equal(page.held.fields, 0, 'no command leaves its field behind');

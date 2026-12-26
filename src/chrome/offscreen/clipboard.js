@@ -26,7 +26,8 @@ export function createClipboard(document) {
     read: () => run('paste', { exchange: (data) => data.getData('text/plain') }),
     write: (value) =>
       run('copy', {
-        value,
+        // Select a placeholder for empty writes, then provide the actual clipboard data in the copy event.
+        value: value || ' ',
         // The field would change the line endings, so hand Chrome the original text.
         exchange(data) {
           data.setData('text/plain', value);

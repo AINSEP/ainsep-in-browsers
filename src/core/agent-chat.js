@@ -143,7 +143,7 @@ export function createAgentChat({ browser }, { tasks, newId, ...timers }) {
   const inbox = makeInbox(timers);
   const sending = new Map();
 
-  async function reply({ messageId, text }, { owner, agent }) {
+  async function reply({ messageId, text }, { owner, agent, agentColor }) {
     const message = inbox.matching(owner, messageId);
     const windowId = message?.windowId ?? (await browser.activeTab())?.windowId;
     if (windowId === undefined) throw new Error('No browser window is available for the reply.');
@@ -151,7 +151,7 @@ export function createAgentChat({ browser }, { tasks, newId, ...timers }) {
     sending.set(abort, windowId);
     if (messageId) message.replying = true;
     try {
-      await tasks.append(windowId, { role: 'assistant', text, agent });
+      await tasks.append(windowId, { role: 'assistant', text, agent, ...(agentColor && { agentColor }) });
       abort.signal.throwIfAborted();
       if (message) inbox.retire(message);
       return { posted: true };
@@ -180,10 +180,10 @@ export function createAgentChat({ browser }, { tasks, newId, ...timers }) {
       inbox.clear(() => true);
       inbox.wake();
     },
-    call({ name, input, owner, agent, signal }) {
+    call({ name, input, owner, agent, agentColor, signal }) {
       return name === 'browser_chat_inbox'
         ? inbox.poll(owner, input.waitMs ?? defaultInboxWaitMs, signal)
-        : reply(input, { owner, agent });
+        : reply(input, { owner, agent, agentColor });
     },
   };
 }

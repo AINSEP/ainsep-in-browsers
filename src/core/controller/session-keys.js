@@ -2,6 +2,46 @@ import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
 
 // As many as can be connected at once. Each one holds only a name and tab IDs.
 const maxEndedSessions = 24;
+const checkpointKey = 'ainsep.agentSessions';
+
+function describeSession({ clients, tabs, groupSessions }, owner) {
+  const tabIds = [...tabs].flatMap(([tabId, state]) => (state.owner === owner ? [tabId] : []));
+  return { label: clients.get(owner), tabIds, grouping: groupSessions.get(owner) };
+}
+
+export function bindAgentSessionCheckpoint(context, storage) {
+  const ready = Promise.resolve()
+    .then(() => storage.get(checkpointKey))
+    .then((saved) => restoreSessions(context, saved[checkpointKey] ?? []))
+    .catch(() => {});
+  let queue = ready;
+  let written;
+  function save() {
+    queue = queue
+      .then(async () => {
+        const entries = new Map(context.endedSessions);
+        for (const [owner, key] of context.sessionKeys) {
+          if (!context.paused) entries.set(key, describeSession(context, owner));
+        }
+        const snapshot = [...entries];
+        const serialized = JSON.stringify(snapshot);
+        if (serialized === written) return;
+        await storage.set({ [checkpointKey]: snapshot });
+        written = serialized;
+      })
+      .catch(() => {});
+    return queue;
+  }
+  return { ready, save };
+}
+
+function restoreSessions(context, entries) {
+  if (context.stopEpoch) return;
+  for (const [key, entry] of entries) {
+    context.endedSessions.set(key, entry);
+    context.nextGroupOrdinal = Math.max(context.nextGroupOrdinal, entry.grouping.ordinal);
+  }
+}
 
 /**
  * Adds the key that lets this session continue after its client restarts. Only the session itself is told the key.
@@ -16,12 +56,12 @@ export function withSessionKey({ sessionKeys, tabs, newId }, owner, reply) {
 }
 
 /** Remembers which tabs a session had. They are released all the same, so anyone can use them in the meantime. */
-export function endSession({ sessionKeys, endedSessions, clients, tabs, groupSessions }, owner, { stopped }) {
+export function endSession(context, owner, { stopped }) {
+  const { sessionKeys, endedSessions } = context;
   const key = sessionKeys.get(owner);
   sessionKeys.delete(owner);
   if (!key || stopped) return;
-  const tabIds = [...tabs].flatMap(([tabId, state]) => (state.owner === owner ? [tabId] : []));
-  endedSessions.set(key, { label: clients.get(owner), tabIds, grouping: groupSessions.get(owner) });
+  endedSessions.set(key, describeSession(context, owner));
   if (endedSessions.size > maxEndedSessions) endedSessions.delete(endedSessions.keys().next().value);
 }
 

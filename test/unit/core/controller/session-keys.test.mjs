@@ -8,8 +8,8 @@ const missing = {
   failure: { code: 'NO_ACCESS', retryable: false },
 };
 
-async function sessionsFixture(t) {
-  const env = await controllerFixture(t);
+async function sessionsFixture(t, ports) {
+  const env = await controllerFixture(t, ports);
   const { browser, controller } = env;
   const open = new Map(
     [20, 21, 22].map((id) => [id, { id, title: `Tab ${id}`, url: `https://site${id}.test/`, windowId: 1 }]),
@@ -28,6 +28,61 @@ async function sessionsFixture(t) {
 }
 
 const taken = (id) => ({ tabId: id, title: `Tab ${id}`, url: `https://site${id}.test/`, shared: true });
+
+test('the same session key restores shares after the browser background restarts', async (t) => {
+  const saved = {};
+  const sessionStorage = {
+    get: async (key) => ({ [key]: saved[key] }),
+    set: async (items) => Object.assign(saved, structuredClone(items)),
+  };
+  const before = await sessionsFixture(t, { sessionStorage });
+  const first = before.connect(agent);
+  const { sessionKey } = await first('browser_request_tab', { tabId: 20 });
+  await first('browser_request_tab', { tabId: 21 });
+  await first('browser_release_tab', { tabId: 21 });
+
+  const after = await sessionsFixture(t, { sessionStorage });
+  const next = after.connect('agent:after');
+  assert.deepEqual(await next('browser_request_tab', { sessionKey }), {
+    tabs: [taken(20)],
+    untrustedPageContent: true,
+    sessionKey,
+  });
+  const peer = after.connect('agent:peer');
+  await assert.rejects(peer('browser_request_tab', { sessionKey }), /still connected/);
+  after.controller.disconnect('agent:after', { stopped: true });
+  await peer('browser_list_tabs');
+  const third = await sessionsFixture(t, { sessionStorage });
+  await assert.rejects(third.connect('agent:third')('browser_request_tab', { sessionKey }), missing);
+});
+
+test('checkpointing retries rejected storage writes and Stop wins over a pending restore', async (t) => {
+  const saved = {};
+  const reading = Promise.withResolvers();
+  const sessionStorage = {
+    get: t.mock.fn(() => reading.promise),
+    set: t.mock.fn(async (items) => Object.assign(saved, items)),
+  };
+  sessionStorage.set.mock.mockImplementationOnce(async () => {
+    throw new Error('storage down');
+  });
+  const { controller, connect } = await sessionsFixture(t, { sessionStorage });
+  const next = connect(agent);
+  controller.stop();
+  reading.resolve({
+    'ainsep.agentSessions': [['00000000-0000-4000-8000-000000000001', { label: 'Fixture', tabIds: [20] }]],
+  });
+  await next('browser_list_tabs');
+  assert.deepEqual(Object.values(saved), [[]]);
+  assert.equal(sessionStorage.set.mock.callCount(), 2);
+
+  sessionStorage.get.mock.mockImplementationOnce(async () => {
+    throw new Error('storage unavailable');
+  });
+  const after = await sessionsFixture(t, { sessionStorage });
+  const { sessionKey } = await after.connect(agent)('browser_request_tab', { tabId: 20 });
+  assert.ok(sessionKey);
+});
 
 test('a restarted client takes back its tabs and name with the key', async (t) => {
   const { controller, connect, listed, panel } = await sessionsFixture(t);

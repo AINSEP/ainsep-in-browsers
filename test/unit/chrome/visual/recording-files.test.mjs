@@ -30,6 +30,7 @@ test('recording messages use the existing offscreen document and default to WebM
   await files.start(id, { format: 'gif' });
   await files.add(id, { data: 'frame' });
   await files.finish(id);
+  await files.recover(id, 'fixture-session');
   await files.discard(id);
   assert.equal(ensureDocument.mock.callCount(), 2);
   assert.deepEqual(
@@ -39,9 +40,11 @@ test('recording messages use the existing offscreen document and default to WebM
       ['start', 'gif'],
       ['add', undefined],
       ['finish', undefined],
+      ['recover', undefined],
       ['discard', undefined],
     ],
   );
+  assert.deepEqual(sendMessage.mock.calls[4].arguments[0].input, { sessionKey: 'fixture-session' });
   sendMessage.mock.mockImplementationOnce(async () => undefined);
   await assert.rejects(files.finish(id), /reach the clip encoder/);
   sendMessage.mock.mockImplementationOnce(async () => ({ error: 'encoder failure' }));
