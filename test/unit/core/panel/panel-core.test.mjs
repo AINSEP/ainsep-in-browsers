@@ -580,3 +580,22 @@ test('Current tab actions follow ownership and handoffs on the open sidebar', as
   assert.equal(ui.text('share'), 'Share with sidebar');
   assert.equal(ui.node('handoffs').hidden, true);
 });
+
+test('Chat renders the newest messages when a background refresh drops old entries', async (t) => {
+  const ui = await panel(t);
+  await ui.clock.run(30);
+  const old = { role: 'user', text: 'Old prompt' };
+  const current = { role: 'user', text: 'Current prompt' };
+  const reply = { role: 'assistant', text: 'Current reply', agent: 'Fixture agent' };
+  const view = (messages) => panelState({ keys: savedKeys(), chat: { messages, running: false } });
+  await ui.refresh(view([old, current]));
+  assert.equal(ui.node('messages').firstElementChild.textContent, old.text);
+  await ui.refresh(view([current, reply]));
+  const transcript = [...ui.node('messages').children];
+  assert.equal(transcript.length, 2);
+  assert.equal(transcript[0].textContent, current.text);
+  assert.equal(transcript[1].textContent, reply.agent + reply.text);
+  await ui.refresh(view([reply]));
+  assert.equal(ui.node('messages').childElementCount, 1);
+  assert.equal(ui.node('messages').firstElementChild.textContent, reply.agent + reply.text);
+});

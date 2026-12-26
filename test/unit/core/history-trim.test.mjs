@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { historyBudget, trimCursor, trimMessages } from '../../../src/core/history-trim.js';
+import {
+  historyBudget,
+  transcriptBudget,
+  trimCursor,
+  trimMessages,
+  trimTranscript,
+} from '../../../src/core/history-trim.js';
 
 const removed = '[Removed to save space]';
 const long = 'x'.repeat(500);
@@ -120,4 +126,75 @@ test('the run cursor keeps the screenshots of its latest two waiting results', (
   );
   assert.equal(cursor.results[0].output.image.data, 'one');
   assert.deepEqual(trimCursor({ messages: [] }, roomy), { messages: [] });
+});
+
+test('fit the newest screenshot beside the text before dropping a turn', () => {
+  const old = openaiImage('old'.repeat(45));
+  const recent = openaiImage('new'.repeat(45));
+  const messages = [
+    { role: 'user', content: 'Look' },
+    { role: 'assistant', content: 'Earlier reply' },
+    { role: 'user', content: [old, recent] },
+  ];
+  const expected = [...messages.slice(0, 2), { ...messages[2], content: [{ type: 'text', text: removed }, recent] }];
+  const trimmed = trimMessages(messages, Buffer.byteLength(JSON.stringify(expected)));
+  assert.deepEqual(trimmed, expected);
+  assert.deepEqual(messages.at(-1).content, [old, recent]);
+});
+
+test('a giant last turn compacts its text after results and keeps each tool pair', () => {
+  const call = { type: 'tool_use', id: 'tool', name: 'read', input: {} };
+  const messages = [
+    { role: 'user', content: 'Look' },
+    { role: 'assistant', content: null, tool_calls: [{ id: 'call' }] },
+    { role: 'tool', content: long, tool_call_id: 'call' },
+    { role: 'assistant', content: [call, { type: 'text', text: long }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tool', content: long }] },
+    { role: 'model', parts: [{ text: long }, { functionCall: { name: 'read' } }] },
+    { role: 'assistant', content: long },
+  ];
+  const trimmed = trimMessages(messages, 600);
+  assert.deepEqual(trimmed.slice(0, 2), messages.slice(0, 2));
+  assert.deepEqual(trimmed[2], { ...messages[2], content: removed });
+  assert.deepEqual(trimmed[3].content, [call, { type: 'text', text: removed }]);
+  assert.equal(trimmed[4].content[0].content, removed);
+  assert.deepEqual(trimmed[5].parts, [{ text: removed }, { functionCall: { name: 'read' } }]);
+  assert.equal(trimmed[6].content, removed);
+  assert.ok(Buffer.byteLength(JSON.stringify(trimmed)) <= 600);
+});
+
+test('a saved in-progress step compacts large finished outputs and keeps pending calls intact', () => {
+  const calls = [{ id: 'one' }, { id: 'two' }, { id: 'pending', args: { query: 'exact' } }];
+  const results = [{ id: 'one' }, { id: 'two', output: { text: long } }];
+  const cursor = { messages: [], results, step: { calls, text: long }, pending: true };
+  assert.deepEqual(trimCursor(cursor, 128), {
+    messages: [],
+    results: [{ id: 'one' }, { id: 'two', output: { note: removed } }],
+    step: { calls },
+    pending: true,
+  });
+  assert.equal(cursor.results[1].output.text, long);
+});
+
+test('transcripts share a byte budget across windows and keep the latest prompt with its replies', () => {
+  assert.equal(transcriptBudget(1), 250_000);
+  assert.equal(transcriptBudget(8), 125_000);
+  const prompt = { role: 'user', text: 'Newest prompt' };
+  const previous = { role: 'assistant', text: long };
+  const short = { role: 'assistant', text: 'Earlier update' };
+  const latest = { role: 'assistant', text: 'Newest reply' };
+  assert.deepEqual(trimTranscript([prompt, previous, short, latest], 180, 2), {
+    messages: [prompt, short, latest],
+    firstReply: 1,
+  });
+  assert.equal(trimTranscript([prompt, previous, short, latest], 180, 0).firstReply, 0);
+});
+
+test('a single very large transcript entry is still shown in compact form', () => {
+  const entry = { role: 'assistant', text: '界'.repeat(200) };
+  const { messages, firstReply } = trimTranscript([entry], 128, 0);
+  assert.equal(firstReply, 0);
+  assert.equal(messages[0].role, 'assistant');
+  assert.ok(messages[0].text.endsWith(removed));
+  assert.ok(Buffer.byteLength(JSON.stringify(messages)) <= 128);
 });
