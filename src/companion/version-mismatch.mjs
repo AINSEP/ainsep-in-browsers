@@ -12,6 +12,7 @@ export function versionNote(socket) {
   return {
     write(extension) {
       try {
+        // Owner-only, like the socket beside it.
         writeFileSync(path, JSON.stringify({ extension, companion: bridgeVersion }), { mode: 0o600 });
       } catch {
         // The note only improves an agent's error message. The sidebar still shows the mismatch.
