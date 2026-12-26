@@ -19,7 +19,7 @@ The sidebar opens to **Agents** by default and remembers your last main tab sele
 
 ## API keys and sidebar Chat
 
-Open **API keys** (the key icon) to add a key. Each saved entry has a name, a provider (an OpenAI-compatible endpoint, Anthropic or Gemini), a model ID, an optional reasoning effort and the key itself. A compatible endpoint also takes its URL, which must use HTTPS or point to this computer, and may be saved without a key. The browser asks for access to the endpoint when you save. You can edit or delete entries and choose the default one.
+Open **API keys** (the key icon) to add a key. Each saved entry has a name, a provider (an OpenAI-compatible endpoint, Anthropic or Gemini), a model ID, an optional reasoning effort and the key itself. A compatible endpoint also takes its URL, which must use HTTPS or point to this computer, and may be saved without a key. The browser asks for access to the endpoint when you save. You can edit or delete entries and choose the default one. A model request can wait up to five minutes for response headers. Once the reply starts arriving, it times out after two minutes without new data. Stop cancels the request immediately.
 
 A saved key is never shown again. To keep it while editing an entry, leave the key field blank. Changing the provider or the endpoint's host requires entering the key again, so an edit cannot send a key to another server. The provider and server a key was entered for are stored with the secret, and a key is refused if the saved entry no longer matches them. No MCP tool can list, read or change keys.
 

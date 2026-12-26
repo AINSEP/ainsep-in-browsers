@@ -1,14 +1,16 @@
-// A non-streaming provider may need time to produce its first byte. Bound silence, including body stalls.
-const quietMs = 120_000;
+// A non-streaming provider may generate the entire answer before sending headers.
+const headersTimeoutMs = 300_000;
+// After the headers arrive, bound only inactivity between chunks of the response body.
+const bodyIdleMs = 120_000;
 
 function deadline({ setTimer, clearTimer }) {
   const expired = new AbortController();
   let timer;
-  function touch() {
+  function touch(delay = bodyIdleMs) {
     clearTimer(timer);
-    timer = setTimer(() => expired.abort(new Error('The model provider stopped responding.')), quietMs);
+    timer = setTimer(() => expired.abort(new Error('The model provider stopped responding.')), delay);
   }
-  touch();
+  touch(headersTimeoutMs);
   return { touch, signal: expired.signal, close: () => clearTimer(timer) };
 }
 

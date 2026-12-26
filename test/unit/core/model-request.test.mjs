@@ -13,14 +13,14 @@ function clock() {
   return {
     tasks,
     setTimer(callback, delay) {
-      assert.equal(delay, 120_000);
-      tasks.set(++next, callback);
+      tasks.set(++next, { callback, delay });
       return next;
     },
     clearTimer: (id) => tasks.delete(id),
+    duration: () => tasks.values().next().value.delay,
     expire() {
       assert.equal(tasks.size, 1);
-      tasks.values().next().value();
+      tasks.values().next().value.callback();
     },
   };
 }
@@ -35,6 +35,7 @@ test('model transport bounds silence before headers, distinguishes Stop, and cle
   const fetcher = (_url, { signal }) => new Promise((_, reject) => waitForAbort(signal, reject));
   const request = () => requestModel(url, { signal: controller.signal }, { ...timers, fetcher });
   const silent = request();
+  assert.equal(timers.duration(), 300_000);
   timers.expire();
   await assert.rejects(silent, deadline);
   assert.equal(timers.tasks.size, 0);
@@ -58,11 +59,12 @@ test('model transport resets the idle deadline after headers and each chunk, inc
         },
       }),
     );
-  const run = () => requestModel(url, { signal: abort().signal }, { ...timers, fetcher });
+  const run = (signal = abort().signal) => requestModel(url, { signal }, { ...timers, fetcher });
   const waitForCycle = async (previous) => {
     await setImmediate();
     assert.equal(timers.tasks.size, 1);
     assert.notEqual(timers.tasks.keys().next().value, previous);
+    assert.equal(timers.duration(), 120_000);
     return timers.tasks.keys().next().value;
   };
   const complete = run();
@@ -80,6 +82,13 @@ test('model transport resets the idle deadline after headers and each chunk, inc
   await setImmediate();
   timers.expire();
   await assert.rejects(stalled, deadline);
+
+  const controller = abort();
+  const stopped = run(controller.signal);
+  await setImmediate();
+  controller.abort();
+  await assert.rejects(stopped, { name: 'AbortError' });
+  assert.equal(timers.tasks.size, 0);
 });
 
 test('model transport reports errors without echoed server text or credentials', async () => {
