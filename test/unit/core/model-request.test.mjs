@@ -104,3 +104,10 @@ test('model transport reports errors without echoed server text or credentials',
     );
   }
 });
+
+test('model transport uses browser fetch and timers when no options are supplied', async (t) => {
+  const fetcher = t.mock.method(globalThis, 'fetch', async () => Response.json({ answer: 'fixture default' }));
+  const data = await requestModel(url, { signal: abort().signal });
+  assert.deepEqual(data, { answer: 'fixture default' });
+  assert.equal(fetcher.mock.callCount(), 1);
+});
