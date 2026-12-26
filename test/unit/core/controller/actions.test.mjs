@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
+import { actionActivityKeys, actionNames } from '../../../../src/core/controller/actions.js';
+import english from '../../../../src/core/locales/en.json' with { type: 'json' };
 import { childRef, controllerFixture, origin, ref, owner, tabId } from './fixture.mjs';
 
 function actionPage(browser, t, { role = 'textbox', inspect = {} } = {}) {
@@ -44,7 +46,7 @@ async function replaceGrantBeforeDispatch({ browser, share, controller, panel })
 
 test('DOM action review describes long text, select, press and an unchecked box accurately', async (t) => {
   const changes = [];
-  const { browser, call, approve, tab, root, finishReceipt } = await controllerFixture(
+  const { browser, call, approve, tab, root, finishReceipt, panel } = await controllerFixture(
     t,
     {},
     {
@@ -106,6 +108,15 @@ test('DOM action review describes long text, select, press and an unchecked box 
     await pending;
   }
   assert.equal(changes.length, 2, 'omit actions on pages with private URL components');
+  const recorded = new Set(panel().activity.map(({ copy }) => copy.key));
+  for (const key of ['activityClick', 'activityType', 'activitySelect', 'activityPress', 'activityCheck'])
+    assert.ok(recorded.has(key), `recent activity names the action: ${key}`);
+});
+
+test('each page action has a whole activity sentence that takes only the site', () => {
+  assert.deepEqual(Object.keys(actionActivityKeys).sort(), Object.values(actionNames).sort());
+  for (const key of Object.values(actionActivityKeys))
+    assert.deepEqual(english[key].match(/\{\w+\}/gu), ['{origin}'], key);
 });
 
 test('a hash change reported only by tabChanged completes a link click receipt', async (t) => {
