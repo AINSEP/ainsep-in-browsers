@@ -64,6 +64,7 @@ test('MCP shares a connection attempt and sends an unavailable error to every ca
 
   tool(3);
   channel.receive({ type: 'unavailable', error: 'The browser has too many sessions.' });
+  assert.equal(replies.has(3), false, 'a call still waiting to be written is skipped');
   for (const id of [1, 2]) {
     assert.deepEqual(
       await answer(replies, id),
@@ -71,7 +72,6 @@ test('MCP shares a connection attempt and sends an unavailable error to every ca
       'the unavailability reply retires each call assigned to the channel',
     );
   }
-  assert.equal(replies.has(3), false, 'a call still waiting to be written is skipped');
   assert.ok(channel.destroyed);
   tool(4);
   assert.equal(channels.length, 2);
