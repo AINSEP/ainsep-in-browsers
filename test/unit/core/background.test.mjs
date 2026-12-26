@@ -4,6 +4,8 @@ import { setImmediate } from 'node:timers/promises';
 import { startBackground } from '../../../src/core/background.js';
 import { capabilityProfile } from '../../../src/protocol/capabilities.js';
 import { bridgeVersion } from '../../../src/protocol/tools.js';
+import { fakeIndexedDB } from '../../fixtures/indexed-db.mjs';
+import { globals } from '../../fixtures/panel-dom.mjs';
 
 function eventSource() {
   const listeners = [];
@@ -63,6 +65,7 @@ test('the extension worker binds only its own sidebar and releases session grant
       local: {
         get: async (key) => ({ [key]: settings[key] }),
         set: async (update) => Object.assign(settings, update),
+        remove: async (key) => { delete settings[key]; },
       },
     },
     tabs: {
@@ -83,6 +86,7 @@ test('the extension worker binds only its own sidebar and releases session grant
     if (previous) Object.defineProperty(globalThis, 'chrome', previous);
     else delete globalThis.chrome;
   });
+  globals(t, { indexedDB: fakeIndexedDB() });
   await import('../../../src/chrome/background.js');
   await api.runtime.onStartup.emit();
   assert.deepEqual(api.sidePanel.setPanelBehavior.mock.calls[0].arguments, [{ openPanelOnActionClick: true }]);
@@ -174,7 +178,7 @@ for (const namespace of ['browser', 'chrome']) test(`the Firefox event page bind
     alarms: { onAlarm: eventSource(), clear: async () => {}, get: async () => undefined },
     permissions: { contains: async () => false, onAdded: eventSource(), onRemoved: eventSource() },
     runtime: { getURL: (file) => addon + file, onConnect, onStartup: eventSource(), onInstalled: eventSource(), onMessage: eventSource() },
-    storage: { session: { get: async () => ({}) }, local: { get: async () => ({ 'ainsep-companion-enabled': false }) } },
+    storage: { session: { get: async () => ({}) }, local: { get: async () => ({ 'ainsep-companion-enabled': false }), set: async () => {}, remove: async () => {} } },
     tabs: {
       onRemoved: eventSource(), onUpdated: eventSource(), onActivated: eventSource(),
       query: async () => [],
@@ -190,6 +194,7 @@ for (const namespace of ['browser', 'chrome']) test(`the Firefox event page bind
       else delete globalThis[name];
     });
   }
+  globals(t, { indexedDB: fakeIndexedDB() });
   await import(`../../../src/firefox/background.js?namespace=${namespace}`);
   const clicked = onClicked.emit();
   assert.equal(open.mock.callCount(), 1);
@@ -239,7 +244,7 @@ function backgroundPorts(t, visual, dialogs) {
     capabilities: capabilityProfile('chrome'),
     storage: {
       session: { get: async () => ({}) },
-      local: { get: async () => ({ 'ainsep-companion-enabled': false }), set: async () => {} },
+      local: { get: async () => ({ 'ainsep-companion-enabled': false }), set: async () => {}, remove: async () => {} },
       trusted: { get: async () => ({}), set: async () => {} },
     },
     alarms: { clear: async () => {}, get: async () => undefined },
@@ -359,10 +364,10 @@ test('background handles rejected workflow storage, alarms and navigation record
   const { ports, emitters, request, port, tab } = backgroundPorts(t, undefined, { stop: () => undefined });
   const browserTab = ports.browser.tab;
   const fault = new Error('workflow storage unavailable');
-  const readSetting = ports.storage.local.get;
-  ports.storage.local.get = async (key) => {
+  const readRecord = ports.storage.trusted.get;
+  ports.storage.trusted.get = async (key) => {
     if (key === 'ainsepWorkflows') throw fault;
-    return readSetting(key);
+    return readRecord(key);
   };
   startBackground(ports);
   await emitters.PanelConnect.emit(port);
@@ -383,8 +388,8 @@ test('background handles rejected workflow storage, alarms and navigation record
 test('workflow alarm logging uses a fixed message for a non-Error rejection', async (t) => {
   const logged = t.mock.method(console, 'error', () => {});
   const { ports } = backgroundPorts(t);
-  const readSetting = ports.storage.local.get;
-  ports.storage.local.get = (key) => key === 'ainsepWorkflows' ? Promise.reject(null) : readSetting(key);
+  const readRecord = ports.storage.trusted.get;
+  ports.storage.trusted.get = (key) => key === 'ainsepWorkflows' ? Promise.reject(null) : readRecord(key);
   startBackground(ports);
   await setImmediate();
   assert.deepEqual(logged.mock.calls.map(({ arguments: args }) => args), [['Workflow alarm failed.']],
@@ -438,6 +443,7 @@ test('the background releases detached task owners and preserves attached ones',
   ports.storage.local = {
     get: async (key) => ({ [key]: structuredClone(local[key]) }),
     set: async (items) => Object.assign(local, structuredClone(items)),
+    remove: async (key) => { delete local[key]; },
   };
   const session = {};
   ports.storage.session = {

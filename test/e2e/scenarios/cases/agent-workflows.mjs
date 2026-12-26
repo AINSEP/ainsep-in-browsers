@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { assertOutcome } from './helpers.mjs';
+import { readSavedWorkflows } from './saved-workflows.mjs';
 
 function shortcuts(mcp, action, fields) {
   return mcp.call('browser_shortcuts', { action, ...fields });
@@ -23,8 +24,8 @@ async function verifyCheck({ mcp, fixture, openFixture, panel }) {
   const present = await shortcuts(mcp, 'run', { shortcutId });
   assert.equal(present.outcome.matched, true, present.outcome.status);
   assert.equal(present.outcome.status, 'Phrase found.');
-  const saved = await panel.evaluate(`(globalThis.browser ?? globalThis.chrome).storage.local.get('ainsepWorkflows')
-    .then(({ ainsepWorkflows }) => ainsepWorkflows.items.find(({ id }) => id === ${JSON.stringify(shortcutId)}).outcome)`);
+  const { items } = await readSavedWorkflows(panel);
+  const saved = items.find(({ id }) => id === shortcutId).outcome;
   assert.deepEqual(saved.copy, { key: 'phraseFound' });
   assert.equal(saved.status, undefined);
   assert.equal((await shortcuts(mcp, 'list', { kind: 'check' })).shortcuts[0].id, shortcutId);

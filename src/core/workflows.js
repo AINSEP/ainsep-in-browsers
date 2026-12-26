@@ -23,7 +23,7 @@ function shortText(value, limit, label) {
 export function createWorkflows(ports, options = {}) {
   const { browser, storage, alarms, notifications } = ports;
   const { controller, onChange, now = () => Date.now(), setTimeout: setTimer = setTimeout, newId = () => crypto.randomUUID() } = options;
-  const store = createStore(storage.local, { onChange, now });
+  const store = createStore(storage, { onChange, now });
   const { state } = store;
   const wait = () => new Promise((resolve) => setTimer(resolve, 220));
   const documentAt = (tabId, options) => findDocument({ browser, wait }, tabId, options);
@@ -57,11 +57,24 @@ export function createWorkflows(ports, options = {}) {
   };
 }
 
+async function loadSavedWorkflows({ trusted, local }) {
+  let { [storageKey]: data } = await trusted.get(storageKey);
+  if (data === undefined) {
+    const { [storageKey]: legacy } = await local.get(storageKey);
+    // An empty record marks migration complete too, so later local values are never imported.
+    data = legacy ?? { items: [], paused: false };
+    await trusted.set({ [storageKey]: data });
+  }
+  // A crash or failed removal can leave a local copy. Only the trusted record is now authoritative.
+  await local.remove(storageKey).catch(() => {});
+  return data;
+}
+
 function createStore(storage, { onChange, now }) {
   const state = { items: [], paused: false, recording: undefined, running: new Map() };
   let loading;
   let queue = Promise.resolve();
-  const ready = () => loading ??= Promise.resolve().then(() => storage.get(storageKey)).then(({ [storageKey]: data }) => {
+  const ready = () => loading ??= loadSavedWorkflows(storage).then((data) => {
     state.items = data?.items ?? [];
     state.paused = data?.paused === true;
   }).catch((error) => {
@@ -81,7 +94,7 @@ function createStore(storage, { onChange, now }) {
       // Only publish a schedule or touch its alarm once the durable write succeeds.
       const next = structuredClone({ items: state.items, paused: state.paused });
       const afterSave = operation(next);
-      await storage.set({ [storageKey]: next });
+      await storage.trusted.set({ [storageKey]: next });
       Object.assign(state, next);
       onChange();
       await afterSave?.();
@@ -91,7 +104,7 @@ function createStore(storage, { onChange, now }) {
   function replaceItems(update) {
     return enqueue(async () => {
       const { items, result, afterSave } = update(state.items);
-      await storage.set({ [storageKey]: { items, paused: state.paused } });
+      await storage.trusted.set({ [storageKey]: { items, paused: state.paused } });
       state.items = items;
       const completion = afterSave?.();
       onChange();
