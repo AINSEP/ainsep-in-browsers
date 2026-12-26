@@ -491,6 +491,8 @@ test('clipboard calls read pages of text or write only text', () => {
   assert.equal(validateCall('browser_clipboard', read), read);
   const write = { action: 'write', text: 'New text' };
   assert.equal(validateCall('browser_clipboard', write), write);
+  const empty = { action: 'write', text: '' };
+  assert.equal(validateCall('browser_clipboard', empty), empty);
   assert.throws(() => validateCall('browser_clipboard', { action: 'read', text: 'New text' }), {
     message: 'Read the clipboard without text.',
   });
