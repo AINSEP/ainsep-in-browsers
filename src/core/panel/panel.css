@@ -810,10 +810,17 @@ main {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   align-items: baseline;
-  gap: var(--ainsep-space-3);
-  padding-block: var(--ainsep-space-3);
+  column-gap: var(--ainsep-space-3);
+  padding-block: 13px;
   border-block-start: 1px solid var(--ainsep-border);
   font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.activity-site {
+  display: block;
+  margin-block-start: 3px;
+  color: var(--ainsep-muted);
 }
 #task-history details {
   padding: var(--ainsep-space-3);

@@ -171,47 +171,83 @@ async function readPagePicture({ mcp }, { fileId, mimeType }) {
   });
 }
 
-async function checkProtectedPicture({ browser, panel, note, mcp, waitFor }, { owner }) {
-  const url = browser === 'chrome' ? 'chrome://settings/' : 'about:addons';
+async function openProtectedTab({ panel, waitFor }, url) {
   const api = '(globalThis.browser ?? globalThis.chrome)';
-  const protectedTab = await panel.evaluate(`${api}.tabs.create({ active: true, url: ${JSON.stringify(url)} }).then(
+  const tab = await panel.evaluate(`${api}.tabs.create({ active: true, url: ${JSON.stringify(url)} }).then(
     ({ id }) => ({ id }), (error) => ({ error: error.message }))`);
-  if (!protectedTab.id) {
-    assert.equal(browser, 'firefox');
-    note(`Firefox refused opening the protected capture fixture: ${protectedTab.error}`);
-    return;
+  if (tab.id) {
+    await waitFor(
+      () => panel.evaluate(`${api}.tabs.get(${tab.id}).then(({ active, status }) => active && status === 'complete')`),
+      'the protected tab to load',
+    );
   }
-  await waitFor(
-    () =>
-      panel.evaluate(
-        `${api}.tabs.get(${protectedTab.id}).then(({ active, status }) => active && status === 'complete')`,
-      ),
-    'the protected tab to load',
+  return tab;
+}
+
+async function requestProtectedPicture({ mcp, panel, waitFor }) {
+  const owner = await waitFor(
+    () => panelRequest(panel.evaluate, 'state').then(({ agents }) => agents[0]?.id),
+    'the connected agent to appear in the sidebar',
   );
-  // The headless sidebar fixture opens as an extension page and has no browser-toolbar user gesture.
+  // The headless sidebar is an extension page without a browser-toolbar gesture.
   const picture = await panelRequest(panel.evaluate, 'send-page-picture', { owner }).catch((error) => ({
-    error: error.message,
+    error: error.message.replace(/^Error: /u, ''), // Chrome's evaluation bridge includes the Error prefix.
   }));
   const { messages } = await mcp.call('browser_chat_inbox', { waitMs: 0 });
-  if (picture.error || browser === 'chrome') {
-    assert.match(String(picture.error), /pagePictureUseMenu/);
-    assert.deepEqual(messages, []);
-    note(`${browser} refused the protected picture from the sidebar without a browser grant.`);
-    return;
-  }
-  assert.equal(messages[0]?.masked, false);
-  assert.match(messages[0].text, /unmasked/u);
-  await readPagePicture({ mcp }, messages[0].file);
-  note('Firefox allowed the protected picture and the received artifact disclosed that it was unmasked.');
+  return { error: picture.error, messages };
 }
+
+export const chromeProtectedPicture = {
+  id: 'chrome-protected-picture',
+  title: 'Refuse capture of Chrome Settings without a browser gesture',
+  browsers: ['chrome'],
+  dpr: [1],
+  async run(context) {
+    await context.openFixture();
+    assert.ok((await openProtectedTab(context, 'chrome://settings/')).id);
+    const { error, messages } = await requestProtectedPicture(context);
+    assert.equal(error, 'pagePictureUseMenu');
+    assert.deepEqual(messages, []);
+  },
+};
+
+export const firefoxProtectedPicture = {
+  id: 'firefox-protected-picture',
+  title: 'Report Firefox’s capture permission and disclose an unmasked Add-ons picture if available',
+  browsers: ['firefox'],
+  dpr: [1],
+  async run(context) {
+    await context.openFixture();
+    const tab = await openProtectedTab(context, 'about:addons');
+    if (tab.error) {
+      assert.match(tab.error, /about:addons/u); // Firefox names the protected URL it refused to open.
+      context.note('Firefox declined to open the Add-ons tab through the extension API.');
+      return;
+    }
+    const { error, messages } = await requestProtectedPicture(context);
+    if (error) {
+      assert.equal(error, 'pagePictureUseMenu');
+      assert.deepEqual(messages, []);
+      context.note('Firefox opened the Add-ons tab and declined to capture it without a browser gesture.');
+      return;
+    }
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0].kind, 'picture');
+    assert.equal(messages[0].tabId, tab.id);
+    assert.equal(messages[0].masked, false);
+    assert.match(messages[0].text, /unmasked/u);
+    await readPagePicture(context, messages[0].file);
+    context.note('Firefox captured the Add-ons tab and labeled the received picture as unmasked.');
+  },
+};
 
 export const sidebarPagePicture = {
   id: 'sidebar-page-picture',
-  title: 'Send a masked page picture as a readable file and fail closed without protected-page access',
+  title: 'Send a masked picture of a shared web page as a readable file',
   browsers: ['chrome', 'firefox'],
   dpr: [1],
   async run(context) {
-    const { mcp, panel, openFixture, note } = context;
+    const { mcp, openFixture, note } = context;
     const { tabId } = await openFixture('/next');
     await mcp.call('browser_tab', { action: 'focus', tabId });
     await sendFromCard(context, { tabId, mode: 'send-page-picture' });
@@ -230,8 +266,6 @@ export const sidebarPagePicture = {
     );
     await readPagePicture(context, receipt.messages[0].file);
     note('The sidebar sent a masked picture. The chosen agent read the image through its artifact receipt.');
-    const { agents } = await panelRequest(panel.evaluate, 'state');
-    await checkProtectedPicture(context, { owner: agents[0].id });
   },
 };
 

@@ -216,14 +216,21 @@ function renderHandoffs({ active, handoffs = [], alerts }, controls) {
   restore();
 }
 
-function activityItem(document, { at, message, copy }) {
+function activityItem(document, { at, message, copy, site }) {
   const item = document.createElement('li');
   const time = document.createElement('time');
+  const date = new Date(at);
   time.className = 'activity-time';
-  time.dateTime = new Date(at).toISOString();
-  time.textContent = formatTime(new Date(at));
-  const text = document.createElement('span');
+  time.dateTime = date.toISOString();
+  time.textContent = formatTime(date);
+  const text = document.createElement('div');
   text.textContent = copy ? t(copy.key, copy.values) : message;
+  if (site && !copy?.values?.origin) {
+    const hostname = document.createElement('span');
+    hostname.className = 'activity-site';
+    hostname.textContent = site;
+    text.append(hostname);
+  }
   item.append(time, text);
   return item;
 }

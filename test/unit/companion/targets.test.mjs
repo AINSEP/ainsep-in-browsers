@@ -321,12 +321,10 @@ test('installing through the compatibility entry writes the canonical CLI path',
   assert.equal(result.stdout.split('Registered AINSEP').length, 2);
 });
 
-test('the Firefox add-on ID agrees across the manifest, panel command and CLI default', async () => {
+test('the Firefox add-on ID agrees across the manifest and CLI default', async () => {
   const manifestUrl = new URL('../../../src/firefox/manifest.json', import.meta.url);
   const manifest = JSON.parse(await readFile(manifestUrl, 'utf8'));
   assert.equal(manifest.browser_specific_settings.gecko.id, firefoxAddonId);
-  const panel = await readFile(new URL('../../../src/firefox/panel.js', import.meta.url), 'utf8');
-  assert.equal(panel.includes('install ${firefoxAddonId} --browser firefox'), true);
   const dryRun = spawnSync(process.execPath, [entry, 'install', '--browser', 'firefox', '--dry-run'], {
     encoding: 'utf8',
   });

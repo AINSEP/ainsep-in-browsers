@@ -102,7 +102,7 @@
  * @property {{ read: () => Promise<string>, write: (text: string) => Promise<void> }} clipboard The computer's clipboard text.
  * @property {{ connect: (host: string) => Channel }} nativeChannel
  * @property {{ connect: () => Channel }} panelChannel
- * @property {{ local: StorageArea, session: StorageArea, trusted: TrustedArea }} storage
+ * @property {{ local: StorageArea & { remove: (key: string) => Promise<void> }, session: StorageArea, trusted: TrustedArea }} storage
  * @property {{search: (options: object) => Promise<object>}} [library] Search visited pages and bookmarked addresses.
  * @property {(scope: object, operation: object) => Promise<object>} [siteStorage] Read or change the selected document's web application data.
  * @property {{ create: Function, get: Function, clear: Function }} alarms

@@ -171,9 +171,22 @@ function demoState(name) {
 
 function fillActivity(state) {
   state.activity = [
-    { at: Date.UTC(2026, 0, 1, 10, 42, 8), message: 'Cinema agent clicked “This weekend”' },
-    { at: Date.UTC(2026, 0, 1, 10, 41, 55), message: 'Tab shared with Cinema agent' },
-    { at: Date.UTC(2026, 0, 1, 10, 40, 12), message: 'Released notes.example' },
+    { at: Date.UTC(2026, 0, 1, 10, 42, 8), site: 'cinema.example', message: 'Cinema agent clicked “This weekend”' },
+    {
+      at: Date.UTC(2026, 0, 1, 10, 42, 0),
+      site: 'cinema.example',
+      copy: { key: 'activityHistoryNavigation' },
+    },
+    {
+      at: Date.UTC(2026, 0, 1, 10, 41, 55),
+      site: 'cinema.example',
+      copy: { key: 'activityTabShared', values: { origin: 'cinema.example', agent: 'Cinema agent' } },
+    },
+    {
+      at: Date.UTC(2026, 0, 1, 10, 40, 12),
+      site: 'notes.example',
+      copy: { key: 'activityTabReleased', values: { origin: 'notes.example' } },
+    },
   ];
   state.tasks = [
     {
@@ -619,6 +632,7 @@ async function hoverTooltip(page, scene) {
 }
 
 const translatedScenes = [
+  'history',
   'agents-active',
   'settings',
   'settings-alerts-off',

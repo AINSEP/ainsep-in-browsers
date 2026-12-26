@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
+import { createAgentChat } from '../../../src/core/agent-chat.js';
 import { createSidebarTasks } from '../../../src/core/sidebar-tasks.js';
 import { createTaskHistory } from '../../../src/core/task-history.js';
 import { capabilityProfile } from '../../../src/protocol/capabilities.js';
@@ -433,20 +434,98 @@ test('a failed initial session read can be retried by the same background', asyn
   assert.equal(storage.session.get.mock.callCount(), 2);
 });
 
-test('screenshots do not outgrow session storage, and the running conversation keeps them all', async (t) => {
-  const images = ['one', 'two', 'three'].map((data) => ({ type: 'image_url', image_url: { url: data } }));
-  const history = [{ role: 'user', content: images }];
-  const chat = { messages: [], history, model: JSON.stringify([model.provider, model.endpoint, model.model]) };
-  const { open, storage } = fixture(t, { [key]: { 7: chat } });
+test('a live model sees its screenshots and the next run sees the trimmed history', async (t) => {
+  const { open, storage, controller } = fixture(t);
+  controller.call.mock.mockImplementation(async () => ({
+    // Three images exceed one window's model history budget, while two fit.
+    image: { mimeType: 'image/png', data: 'fixture'.repeat(50_000) },
+  }));
   const bodies = [];
+  const responses = [
+    reply(
+      null,
+      Array.from({ length: 3 }, () => tool('browser_screenshot', { tabId: 9 })),
+    ),
+    reply('Done'),
+    reply('Follow-up done'),
+  ];
   const { tasks } = open(async (_url, { body }) => {
-    bodies.push(body);
-    return reply('Done');
+    bodies.push(JSON.parse(body).messages);
+    return responses.shift();
   });
   await tasks.restore();
   await tasks.start(input);
-  while (tasks.state(7).running) await setImmediate();
-  assert.equal(JSON.parse(bodies[0]).messages[1].content.filter(({ type }) => type === 'image_url').length, 3);
-  const stored = storage.session.values[key][7].history[0].content;
-  assert.equal(stored.filter(({ type }) => type === 'image_url').length, 2);
+  await setImmediate();
+  await tasks.start({ ...input, prompt: 'Follow-up' });
+  await setImmediate();
+  const images = (messages) =>
+    messages.flatMap(({ content }) =>
+      Array.isArray(content) ? content.filter(({ type }) => type === 'image_url') : [],
+    );
+  assert.equal(images(bodies[1]).length, 3, 'the checkpoint does not edit the running model conversation');
+  assert.equal(images(bodies[2]).length, 2, 'the idle model history retains the two newest pictures');
+  assert.equal(images(storage.session.values[key][7].history).length, 2);
+});
+
+test('live and saved transcripts drop old turns without shifting the current run reply', async (t) => {
+  const { open, storage } = fixture(t);
+  const modelReply = Promise.withResolvers();
+  const { tasks, history } = open(() => modelReply.promise);
+  const old = { role: 'user', text: 'Older turn' };
+  // Non-ASCII text reaches the serialized byte budget sooner than its character count suggests.
+  const large = '界'.repeat(70_000);
+  await tasks.append(7, old);
+  await tasks.append(7, { role: 'assistant', text: large });
+  await tasks.start(input);
+  const agentReply = { role: 'assistant', agent: 'Fixture agent', text: large };
+  await tasks.append(7, agentReply);
+  assert.deepEqual(tasks.state(7).messages, [{ role: 'user', text: input.prompt }, agentReply]);
+  assert.equal(storage.session.values[key][7].run.firstReply, 1);
+  modelReply.resolve(reply('Current result'));
+  await setImmediate();
+  assert.equal((await history.list())[0].result, 'Current result');
+  assert.deepEqual(tasks.state(7).messages, storage.session.values[key][7].messages);
+});
+
+test('a compacted transcript still delivers every waiting user prompt and accepts agent replies', async (t) => {
+  const { open, storage } = fixture(t);
+  const { tasks } = open();
+  const browser = { activeTab: async () => ({ id: 9, windowId: 7, url: 'https://fixture.test/' }) };
+  let id = 0;
+  const chat = createAgentChat({ browser }, { tasks, newId: () => String(++id) });
+  const native = { status: 'Connected' };
+  const prompts = ['a', 'b', 'c'].map((letter) => letter.repeat(110_000));
+  for (const prompt of prompts) await chat.send({ windowId: 7, prompt }, native);
+  assert.equal(tasks.state(7).messages.length, 2, 'the oldest transcript entry is outside the display budget');
+  const call = (name, input) =>
+    chat.call({
+      name,
+      input,
+      owner: 'agent:fixture',
+      agent: 'Fixture agent',
+      signal: new AbortController().signal,
+    });
+  const received = [];
+  for (;;) {
+    const { messages } = await call('browser_chat_inbox', { waitMs: 0 });
+    if (!messages.length) break;
+    received.push(...messages);
+  }
+  assert.deepEqual(
+    received.map(({ text }) => text),
+    prompts,
+  );
+  await call('browser_chat_reply', { messageId: received[0].id, text: 'First answer' });
+  assert.equal(tasks.state(7).messages.at(-1).text, 'First answer');
+  assert.deepEqual(tasks.state(7).messages, storage.session.values[key][7].messages);
+});
+
+test('restoring an oversized transcript persists the compacted copy immediately', async (t) => {
+  const old = { role: 'assistant', text: '界'.repeat(90_000) };
+  const newest = { role: 'assistant', text: 'Kept' };
+  const { open, storage } = fixture(t, { [key]: { 7: { messages: [old, newest], history: [] } } });
+  const { tasks } = open();
+  await tasks.restore();
+  assert.deepEqual(tasks.state(7).messages, [newest]);
+  assert.deepEqual(storage.session.values[key][7].messages, [newest]);
 });

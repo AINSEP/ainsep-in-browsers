@@ -95,7 +95,7 @@ function fixture(data = {}, { setTimeout, withNotifications = true } = {}) {
   };
   const workflows = createWorkflows({
     browser, alarms,
-    storage: { local: {
+    storage: { local: { async get() { return {}; }, async remove() {} }, trusted: {
       async get(key) {
         if (state.loadError) throw state.loadError;
         return { [key]: stored[key] };
@@ -620,7 +620,7 @@ test('scheduled checks handle absent notifications, close errors, revocation and
 });
 
 test('workflow defaults load empty state, and a cancelled replay waits for no more documents', async () => {
-  const empty = createWorkflows({ storage: { local: { get: async () => ({}) } } });
+  const { workflows: empty } = fixture();
   assert.deepEqual(await empty.state(), { items: [], paused: false, running: [], recording: undefined },
     'load empty default workflow state');
 
@@ -728,6 +728,7 @@ test('saved prompts and recipes share durable workflow storage and enforce repla
 
 test('a successful in-flight save does not clear a newer recording', async () => {
   const { workflows, state, stored } = fixture();
+  await workflows.state();
   await workflows.start({ tabId: 7, panel });
   workflows.record({ tabId: 7, origin, path: '/start', action: 'click' });
   const writing = Promise.withResolvers();
@@ -857,6 +858,7 @@ test('a queued alarm cannot revive a recipe that was just unscheduled', async ()
 test('agent check creation persists its initial schedule in one write and duplicate runs return running', async () => {
   const { workflows, state, browser, alarmsByName, stored } = fixture();
   const call = (action, input) => workflows.shortcut({ input: { action, ...input }, owner: panel });
+  await workflows.state();
   let writes = 0;
   state.beforeStore = () => { writes++; };
   const check = await call('create_check', { tabId: 7, name: 'Ready', phrase: 'Complete', minutes: 60 });
@@ -931,4 +933,101 @@ test('a check deleted during an agent run still returns the identity of that run
   const result = await run;
   assert.equal(result.id, check.id);
   assert.equal((await call('list', {})).shortcuts.length, 0);
+});
+
+
+function migrationStore({ legacy, migrated } = {}) {
+  const data = { legacy, migrated };
+  const calls = [];
+  const storage = {
+    local: {
+      async get(key) {
+        calls.push('read local');
+        return { [key]: structuredClone(data.legacy) };
+      },
+      async remove(key) {
+        assert.equal(key, storageKey);
+        calls.push('remove local');
+        await data.beforeRemove?.();
+        delete data.legacy;
+      },
+    },
+    trusted: {
+      async get(key) {
+        calls.push('read trusted');
+        return { [key]: structuredClone(data.migrated) };
+      },
+      async set(change) {
+        calls.push('write trusted');
+        await data.beforeWrite?.();
+        data.migrated = structuredClone(change[storageKey]);
+      },
+    },
+  };
+  const load = () => createWorkflows({ storage });
+  return { data, calls, load };
+}
+
+const legacyRecord = {
+  items: [
+    { id: 'prompt', kind: 'prompt', name: 'Report', prompt: 'Summarize the report' },
+    { id: 'recipe', kind: 'recipe', name: 'Open report', origin, path: '/start', steps: [] },
+    { id: 'check', kind: 'check', name: 'Report ready', origin, path: '/start', phrase: 'Ready', minutes: 60 },
+  ],
+  paused: true,
+};
+
+test('migration copies the entire local record before deleting it and shares one load', async () => {
+  const { data, calls, load } = migrationStore({ legacy: legacyRecord });
+  const workflows = load();
+  const [first, second] = await Promise.all([workflows.state(), workflows.state()]);
+  assert.deepEqual(first, { ...legacyRecord, running: [], recording: undefined });
+  assert.deepEqual(second, first);
+  assert.deepEqual(calls, ['read trusted', 'read local', 'write trusted', 'remove local']);
+  assert.deepEqual(data.migrated, legacyRecord);
+  assert.equal(data.legacy, undefined);
+});
+
+test('a failed trusted write leaves the local workflow record intact and the next load retries', async () => {
+  const { data, calls, load } = migrationStore({ legacy: legacyRecord });
+  data.beforeWrite = () => { throw new Error('Trusted disk unavailable'); };
+  const workflows = load();
+  await assert.rejects(workflows.state(), /Trusted disk unavailable/u);
+  assert.deepEqual(calls, ['read trusted', 'read local', 'write trusted']);
+  assert.deepEqual(data.legacy, legacyRecord);
+  assert.equal(data.migrated, undefined);
+  delete data.beforeWrite;
+  assert.deepEqual((await workflows.state()).items, legacyRecord.items);
+  assert.deepEqual(data.migrated, legacyRecord);
+  assert.equal(data.legacy, undefined);
+});
+
+test('an empty migration prevents a later planted local record from being read', async () => {
+  const { data, calls, load } = migrationStore();
+  await load().state();
+  assert.deepEqual(data.migrated, { items: [], paused: false });
+  data.legacy = legacyRecord;
+  calls.length = 0;
+  assert.deepEqual(await load().state(), { items: [], paused: false, running: [], recording: undefined });
+  assert.deepEqual(calls, ['read trusted', 'remove local']);
+  assert.equal(data.legacy, undefined);
+});
+
+test('a restart after the trusted write removes the leftover local record without reading it', async () => {
+  const { data, calls, load } = migrationStore({ legacy: legacyRecord });
+  data.beforeRemove = () => { throw new Error('Background stopped during cleanup'); };
+  assert.deepEqual((await load().state()).items, legacyRecord.items);
+  assert.deepEqual(data.migrated, legacyRecord);
+  assert.deepEqual(data.legacy, legacyRecord);
+  delete data.beforeRemove;
+  calls.length = 0;
+  assert.deepEqual((await load().state()).items, legacyRecord.items);
+  assert.deepEqual(calls, ['read trusted', 'remove local']);
+  assert.equal(data.legacy, undefined);
+});
+
+
+test('a trusted workflow record from an older shape can omit its items', async () => {
+  const { workflows } = fixture({ [storageKey]: { paused: true } });
+  assert.deepEqual(await workflows.state(), { items: [], paused: true, running: [], recording: undefined });
 });

@@ -15,11 +15,12 @@ const connecting = 'Connecting…';
 const disconnected = 'Disconnected';
 
 export function createNativeCompanion(ports, options = {}) {
-  const state = { enabled: false, status: connecting };
+  const state = { enabled: false, status: connecting, newerCompanion: false };
   const { onChange, setTimeout, clearTimeout } = options;
-  const show = (message) => {
-    if (state.status === message) return;
+  const show = (message, newerCompanion = false) => {
+    if (state.status === message && state.newerCompanion === newerCompanion) return;
     state.status = message;
+    state.newerCompanion = newerCompanion;
     onChange();
   };
   const deadline = (promise, message) => withBrowserDeadline(promise, message, { setTimeout, clearTimeout });
@@ -53,6 +54,7 @@ export function createNativeCompanion(ports, options = {}) {
     stopClient: connection.stopClient,
     get enabled() { return state.enabled; },
     get status() { return state.status; },
+    get newerCompanion() { return state.newerCompanion; },
     get profileFailure() { return state.profileFailure; },
   };
 }
@@ -134,7 +136,7 @@ function createConnection(ports, options) {
     sessions.clear(stopped);
   }
 
-  function lost(status = disconnected) {
+  function lost(status = disconnected, newerCompanion = false) {
     const fallback = rollback.take();
     clear();
     if (fallback) {
@@ -142,7 +144,7 @@ function createConnection(ports, options) {
       return void rollback.revert(fallback, { open, isStale: () => startedAt !== generation });
     }
     retry.schedule(status);
-    show(status);
+    show(status, newerCompanion);
   }
 
   const ready = () => markReady({ clearTimer, handshakeTimer, retry, show, rollback, alias });
@@ -207,7 +209,7 @@ function bindNativeChannel(channel, { isCurrent, lost, ready, state, sessions, s
       if (message.version !== bridgeVersion) {
         // The companion does not connect on this; it uses our version to tell agents why no browser is there.
         channel.post({ type: 'ready', version: bridgeVersion });
-        return lost('Companion version mismatch');
+        return lost('Companion version mismatch', message.version > bridgeVersion);
       }
       channel.post({ type: 'ready', version: bridgeVersion });
       secrets.attach(channel, message.keychain === true);

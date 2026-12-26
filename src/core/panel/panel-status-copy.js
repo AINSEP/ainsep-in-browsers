@@ -35,6 +35,7 @@ const errorKeys = [
   'pagePictureUnavailable',
   'pagePictureUseMenu',
   'reinstallCompanion',
+  'reloadExtension',
   'activeTabChanged',
   'noPendingHandoff',
   'visualUnavailable',

@@ -12,6 +12,8 @@ import {
   sidebarAgentChat,
   sidebarPageSharing,
   sidebarPagePicture,
+  chromeProtectedPicture,
+  firefoxProtectedPicture,
   sidebarSiteIcons,
 } from './sidebar-agent-chat.mjs';
 import { cancelledScript } from './cancelled-script.mjs';
@@ -91,6 +93,8 @@ export const scenarios = [
   sidebarAgentChat,
   sidebarPageSharing,
   sidebarPagePicture,
+  chromeProtectedPicture,
+  firefoxProtectedPicture,
   sidebarSiteIcons,
   clickNavigation,
   crossSiteNavigation,

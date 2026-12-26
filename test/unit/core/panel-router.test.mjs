@@ -139,6 +139,12 @@ test('panel state includes the active tab and recovers independently from read f
   );
 });
 
+test('panel state forwards the direction of a companion mismatch', async (t) => {
+  const { native, port } = fixture(t);
+  Object.assign(native, { status: 'Companion version mismatch', newerCompanion: true });
+  assert.equal((await port.request('state')).result.newerCompanion, true);
+});
+
 test('panel commands forward ownership, active tab, and boolean choices', async (t) => {
   const { port, controller, native } = fixture(t);
   const files = [{ name: 'fixture.txt' }];

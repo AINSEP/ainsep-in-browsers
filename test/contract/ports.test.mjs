@@ -272,7 +272,7 @@ function verifyAgentTools(ports, tools) {
   }
   assert.equal(typeof ports.browser.activeTab, 'function', 'sidebar chat adds active tab context');
   assert.equal(typeof ports.storage.session.set, 'function', 'sidebar replies use the session transcript');
-  assert.equal(typeof ports.storage.local.set, 'function', 'shortcuts share the existing profile store');
+  assert.equal(typeof ports.storage.trusted.set, 'function', 'shortcuts use extension-only storage');
   assert.equal(typeof ports.browser.runInPage, 'function', 'handoff can verify the new document');
   for (const name of [
     'browser_chat_inbox',
@@ -675,12 +675,16 @@ test('trusted records stay out of the storage that content scripts can reach', a
   ]) {
     const { api } = fakeApi(browser);
     api.storage.local.set = test.mock.fn(async () => {});
+    api.storage.local.remove = test.mock.fn(async () => {});
     const indexedDB = fakeIndexedDB();
     const { storage } = createPorts(api, { indexedDB });
     await storage.trusted.set({ record: browser });
     assert.deepEqual(await storage.trusted.get('record'), { record: browser });
     assert.equal(indexedDB.records.get('record'), browser);
     assert.equal(api.storage.local.set.mock.callCount(), 0);
+    await storage.local.remove('record');
+    assert.deepEqual(api.storage.local.remove.mock.calls[0].arguments, ['record']);
+    assert.equal(indexedDB.records.get('record'), browser);
   }
 });
 

@@ -28,8 +28,7 @@ async function hiddenInput({ mcp, openFixture, panel, waitFor }, state) {
     () => page.evaluate("document.documentElement.dataset.moved === 'yes'"),
     `a hover in the ${state} page`,
   );
-  // Chrome rests a page that has been hidden for a while, and it then takes longer to start scrolling.
-  await new Promise((resolve) => setTimeout(resolve, 2000));
+  await waitFor(hidden, `the ${state} page to be hidden again after the hover`);
   const scroll = await mcp.call('browser_mouse', { tabId, action: 'scroll', point, direction: 'down', pixels: 300 });
   assert.equal(scroll.dispatched, true);
   let position;

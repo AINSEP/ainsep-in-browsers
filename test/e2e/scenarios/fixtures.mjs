@@ -773,8 +773,26 @@ const pages = new Map([
   ['/dismiss', dismissFixture],
   [
     '/large-private',
-    `<title>Large private fixture</title><style>body { margin: 0 } input, p { margin: 8px }</style>
-    <input type="password" value="fixture value"><p>4111 1111 <b>1111 1111</b></p>
+    `<title>Large private fixture</title><style>
+      body { margin: 8px; font: 16px monospace }
+      #fields { display: grid; grid-template-columns: repeat(3, 104px); gap: 8px }
+      [data-private], #public { background: red; color: black }
+      #fields > * { box-sizing: border-box; width: 104px; height: 26px }
+      #public { width: 104px; height: 24px; margin-top: 8px }
+    </style><div id="fields">
+      <input data-private="password" type="password" value="fixture value">
+      <input data-private="text field" value="fixture text">
+      <input data-private="file field" type="file">
+      <textarea data-private="text area">fixture text</textarea>
+      <select data-private="select"><option>fixture option</option></select>
+      <div data-private="editable field" contenteditable>fixture text</div>
+      <button data-private="sensitive label" aria-label="API key">Open</button>
+      <iframe data-private="embedded frame" srcdoc="<title>Embedded fixture</title>"></iframe>
+      <canvas data-private="canvas"></canvas>
+    </div>
+    <p><span data-private="card first half" data-text>4111 1111 </span><span data-private="card second half" data-text>1111 1111</span></p>
+    <p><span data-private="token" data-text>Bearer abcdefghijklmno</span></p>
+    <div id="public">Ordinary</div>
     <script>
       for (let i = 0; i < 30_000; i++) document.body.append(Object.assign(document.createElement('p'), { textContent: 'Row ' + i }));
     </script>`,

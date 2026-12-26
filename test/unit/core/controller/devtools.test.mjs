@@ -40,7 +40,8 @@ test('each script needs its own approval and returns untrusted page content', as
   assert.equal(target.expression, '  1 +\n\t1  ', 'the page receives the script exactly as requested');
   assert.equal(target.origin, origin);
   assert.equal(target.documentId, 'root');
-  assert.deepEqual(panel().activity[0].copy, { key: 'activityJavascript', values: { origin: 'https://fixture.test' } });
+  assert.deepEqual(panel().activity[0].copy, { key: 'activityJavascript', values: {} });
+  assert.equal(panel().activity[0].site, 'fixture.test');
 
   const long = `return ${'x'.repeat(400)}`;
   const second = call('browser_evaluate', { expression: long });
@@ -76,7 +77,7 @@ test('the first console or network read asks once to start tracking for the gran
   assert.deepEqual(await first, { tabId, ...page, untrustedPageContent: true });
   assert.deepEqual(panel().activity[0].copy, {
     key: 'activityDiagnostics',
-    values: { origin: 'https://fixture.test' },
+    values: {},
   });
   assert.deepEqual(devtools.readLog.mock.calls[0].arguments, [
     tabId,

@@ -231,3 +231,18 @@ test('the minimal header and composer expose the agent, secondary views, and dis
   await ui.refresh(ui.env.state);
   assert.equal(ui.node('notice').hidden, true);
 });
+
+test('a newer companion prompts an extension reload even if the previous mismatch was dismissed', async (t) => {
+  const ui = await panel(t);
+  await ui.clock.run(30);
+  const mismatch = { ...ui.env.state, nativeStatus: 'Companion version mismatch' };
+  await ui.refresh(mismatch);
+  assert.equal(ui.text('notice-message'), 'Companion version mismatch. Reinstall it from Settings.');
+  ui.click('dismiss-notice');
+  await ui.refresh({ ...mismatch, newerCompanion: true });
+  assert.equal(ui.node('notice').hidden, false);
+  assert.equal(ui.text('notice-message'), 'The companion is newer than the extension. Reload the extension.');
+  ui.click('dismiss-notice');
+  await ui.refresh({ ...mismatch, newerCompanion: true });
+  assert.equal(ui.node('notice').hidden, true);
+});

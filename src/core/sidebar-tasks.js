@@ -1,4 +1,4 @@
-import { historyBudget, trimCursor, trimMessages } from './history-trim.js';
+import { historyBudget, transcriptBudget, trimCursor, trimMessages, trimTranscript } from './history-trim.js';
 import { runAssistant } from './providers.js';
 
 const storageKey = 'ainsepSidebarTasks';
@@ -10,18 +10,39 @@ function blankChat() {
   return { messages: [], history: [] };
 }
 
-// Only the saved copy is trimmed, so a running model conversation is never edited under the provider.
-function savedChat(chat, budget, controller) {
+function trimChat(chat, count) {
+  return trimTranscript(chat.messages, transcriptBudget(count), chat.run?.firstReply);
+}
+
+// The provider owns its live conversation while it runs. Checkpointing trims a separate copy.
+function savedChat(chat, count, controller) {
   const { history, run } = chat;
-  const saved = { ...chat, history: trimMessages(history, budget) };
+  const budget = historyBudget(count);
+  const { messages, firstReply } = trimChat(chat, count);
+  const saved = { ...chat, messages, history: trimMessages(history, budget) };
   if (!run) return saved;
   const cursor = run.cursor && trimCursor(run.cursor, budget);
-  return { ...saved, run: { ...run, ...(cursor && { cursor }) }, grant: controller.sidebarCheckpoint(run.owner) };
+  return {
+    ...saved,
+    run: { ...run, firstReply, ...(cursor && { cursor }) },
+    grant: controller.sidebarCheckpoint(run.owner),
+  };
 }
 
 function snapshot(windows, controller) {
+  return Object.fromEntries(
+    [...windows].map(([windowId, chat]) => [windowId, savedChat(chat, windows.size, controller)]),
+  );
+}
+
+function trimLiveChats(windows) {
   const budget = historyBudget(windows.size);
-  return Object.fromEntries([...windows].map(([windowId, chat]) => [windowId, savedChat(chat, budget, controller)]));
+  for (const chat of windows.values()) {
+    const { messages, firstReply } = trimChat(chat, windows.size);
+    chat.messages = messages;
+    if (chat.run) chat.run.firstReply = firstReply;
+    if (!isRunning(chat)) chat.history = trimMessages(chat.history, budget);
+  }
 }
 
 function receipt({ name, args, output }) {
@@ -119,7 +140,7 @@ async function restoreChat({ history, controller }, chat) {
   if (!run) return;
   if (!(await history.restore(run))) {
     clearRun(chat);
-    return true;
+    return;
   }
   controller.connect(run.owner, 'Ainsep sidebar');
   await controller.restoreSidebar(run.owner, grant);
@@ -130,7 +151,7 @@ function makeStore(session, controller, notify) {
   let tail = Promise.resolve();
 
   function enqueue(write) {
-    const next = tail.then(write);
+    const next = tail.then(write).then(() => trimLiveChats(windows));
     tail = next.catch(() => {});
     return next.then(notify);
   }
@@ -145,9 +166,7 @@ function makeStore(session, controller, notify) {
     previous = key;
   }
 
-  function persist() {
-    return enqueue(() => save(windows));
-  }
+  const persist = () => enqueue(() => save(windows));
 
   function append(windowId, entry) {
     return enqueue(async () => {
@@ -177,7 +196,14 @@ function makeStore(session, controller, notify) {
     });
   }
 
-  return { windows, persist, load: (restore) => loadChats(session, windows, restore), append, finish, remove };
+  return {
+    windows,
+    persist,
+    load: (restore) => loadChats({ session, windows, controller }, restore),
+    append,
+    finish,
+    remove,
+  };
 }
 
 function clearRun(chat) {
@@ -186,14 +212,17 @@ function clearRun(chat) {
   return chat;
 }
 
-async function loadChats(session, windows, restore) {
+async function loadChats({ session, windows, controller }, restore) {
   const stored = await session.get(storageKey);
-  let dirty = false;
-  for (const [windowId, chat] of Object.entries(stored[storageKey] ?? {})) {
+  const previous = stored[storageKey] ?? {};
+  const original = JSON.stringify(previous);
+  for (const [windowId, chat] of Object.entries(previous)) {
     windows.set(Number(windowId), chat);
-    if (await restore(chat)) dirty = true;
+    await restore(chat);
   }
-  if (dirty) await session.set(stored);
+  const compacted = snapshot(windows, controller);
+  if (JSON.stringify(compacted) !== original) await session.set({ [storageKey]: compacted });
+  trimLiveChats(windows);
 }
 
 function taskAlarm(alarms, windows) {
@@ -220,6 +249,7 @@ async function startTask({ windows, history, modelKeys, alarms, persist, launch 
   windows.set(windowId, chat);
   try {
     run.id = await history.begin({ owner, prompt });
+    run.firstReply = chat.messages.length + 1;
     chat.messages.push({ role: 'user', text: prompt });
     await taskAlarm(alarms, windows);
     await persist();

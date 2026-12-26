@@ -108,15 +108,15 @@ test('DOM action review describes long text, select, press and an unchecked box 
     await pending;
   }
   assert.equal(changes.length, 2, 'omit actions on pages with private URL components');
-  const recorded = new Set(panel().activity.map(({ copy }) => copy.key));
+  const recorded = new Map(panel().activity.map(({ copy, site }) => [copy.key, site]));
   for (const key of ['activityClick', 'activityType', 'activitySelect', 'activityPress', 'activityCheck'])
-    assert.ok(recorded.has(key), `recent activity names the action: ${key}`);
+    assert.equal(recorded.get(key), 'fixture.test', `recent activity saves the site for ${key}`);
 });
 
-test('each page action has a whole activity sentence that takes only the site', () => {
+test('each page action has a whole activity sentence alongside its site line', () => {
   assert.deepEqual(Object.keys(actionActivityKeys).sort(), Object.values(actionNames).sort());
   for (const key of Object.values(actionActivityKeys))
-    assert.deepEqual(english[key].match(/\{\w+\}/gu), ['{origin}'], key);
+    assert.ok(english[key].endsWith('.') && !english[key].includes('{origin}'), key);
 });
 
 test('a hash change reported only by tabChanged completes a link click receipt', async (t) => {

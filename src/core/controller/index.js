@@ -96,7 +96,7 @@ function bindController(context) {
     restoreSidebar: restoreSidebar.bind(null, context),
     share: share.bind(null, context),
     stop: stop.bind(null, context),
-    release: release.bind(null, context),
+    release: (tabId) => release(context, tabId, { announce: true }),
     sharedTabs: () => context.tabs.size,
     shareReference(owner, { tabId, documentId, refs }) {
       const tab = context.tabs.get(tabId);

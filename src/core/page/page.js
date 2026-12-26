@@ -1917,13 +1917,24 @@ export function operateOnDocument(operation) {
     const kind = overlayKind(node);
     if (operation.dismissKind !== 'auto' && operation.dismissKind !== kind) return;
     const choice = operation.choice ?? (kind === 'cookies' ? 'decline' : 'close');
-    return { node, kind, choice, ...dismissTarget(node, { kind, choice, target }) };
+    const result = dismissTarget(node, { kind, choice, target });
+    const ready = result.control && (target || dismissalInView(result.control));
+    return { node, kind, choice, ready: Boolean(ready), ...result };
+  }
+
+  function dismissalInView({ target, type }) {
+    if (type === 'escape') return true;
+    // Prefer a control that can be hit now. The checked action still tries to reveal a fallback.
+    return Boolean(hitPoint(target, { frameLocal: true, forAct: true }));
   }
 
   function preferredDismissal(found, candidate) {
     if (!candidate) return found;
-    if (!found || (candidate.control && (!found.control || candidate.kind === 'cookies'))) return candidate;
-    return found;
+    if (!found) return candidate;
+    if (!candidate.control) return found;
+    if (!found.control) return candidate;
+    if (candidate.ready !== found.ready) return candidate.ready ? candidate : found;
+    return candidate.kind === 'cookies' && found.kind !== 'cookies' ? candidate : found;
   }
 
   function dismissScan() {
@@ -1932,7 +1943,7 @@ export function operateOnDocument(operation) {
     let found;
     for (const node of readableNodes(documentRoot)) {
       found = preferredDismissal(found, dismissCandidate(node, target));
-      if (found?.control && found.kind === 'cookies') break;
+      if (found?.ready && found.kind === 'cookies') break;
     }
     return dismissalScanReceipt(found);
   }

@@ -42,7 +42,7 @@ export function createWebExtensionPorts(api, options = {}) {
     panelChannel,
     events: createEvents(api, onPanelConnect),
     storage: {
-      local,
+      local: { ...local, remove: (key) => api.storage.local.remove(key) },
       session: storageArea(() => api.storage.session),
       trusted: createTrustedArea(options.indexedDB),
     },

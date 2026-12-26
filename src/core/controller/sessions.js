@@ -12,9 +12,24 @@ import { endSession } from './session-keys.js';
 
 const maxSessions = 24;
 
-export function record(context, key, values) {
+const siteInActivitySentence = new Set([
+  'activityTabShared',
+  'activityTabReleased',
+  'activityTakeOver',
+  'activityScreenshot',
+  'activityFileSave',
+  'activityPdfSave',
+  'activityNavigation',
+]);
+
+/** @param {import('../sidebar-language.js').MessageValues & { origin?: string }} [details] */
+export function record(context, key, details = {}) {
+  const { origin, ...fields } = details;
   const { now, activity, onChange } = context;
-  activity.unshift({ at: now(), copy: { key, values } });
+  const site = webUrl(origin)?.hostname;
+  const values = siteInActivitySentence.has(key) ? { ...fields, origin: site ?? origin ?? '' } : fields;
+  activity.unshift({ at: now(), ...(site && { site }), copy: { key, values } });
+  // Keep recent events short enough to scan alongside the task history.
   activity.splice(12);
   onChange();
 }
@@ -25,7 +40,7 @@ export function clearPicture(context, state) {
   if (state) state.picture = undefined;
 }
 
-export function release(context, tabId) {
+export function release(context, tabId, { announce = false } = {}) {
   const { tabs, onInvalidated, onChange, artifacts } = context;
   const state = tabs.get(tabId);
   if (!tabs.delete(tabId)) return;
@@ -39,7 +54,8 @@ export function release(context, tabId) {
   clearPicture(context, state);
   onInvalidated(tabId, 'released');
   cancelTabApprovals(context, tabId);
-  onChange();
+  if (announce) record(context, 'activityTabReleased', { origin: state.origin });
+  else onChange();
 }
 
 function endGrant({ retiringGrants }, tabId, { lifetime, features }) {
