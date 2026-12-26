@@ -65,6 +65,7 @@ export function createChromePorts(api, options = {}) {
     panelPath: 'platform/panel.html',
     nativeError: () => api.runtime.lastError?.message,
     indexedDB: options.indexedDB,
+    openAlertPanel: (windowId) => api.sidePanel.open({ windowId }),
   });
   const { browser, ui } = shared;
   const capture = {

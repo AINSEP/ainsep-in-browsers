@@ -106,8 +106,9 @@ function fixture(data = {}, { setTimeout, withNotifications = true } = {}) {
         Object.assign(stored, structuredClone(change));
       },
     } },
-    notifications: withNotifications ? { async show(title, text) {
+    notifications: withNotifications ? { async show(title, text, id) {
     if (state.noticeError) throw state.noticeError;
+    state.lastNotificationId = id;
     notices.push([title, text]);
   } } : undefined,
   }, { controller, setTimeout, onChange() {} });
@@ -201,6 +202,7 @@ test('scheduled checks restore alarms, close their private tabs, and report only
   assert.equal(probes[0].kind, 'check');
   assert.equal(probes[0].phrase, 'in stock');
   assert.deepEqual(notices, [['Inventory', { key: 'phraseFound' }]]);
+  assert.match(state.lastNotificationId, /^ainsep\.sidebar\.current\./);
   assert.deepEqual(closed, [8]);
   assert.equal(englishWorkflowOutcome((await workflows.state()).items[0].outcome).status, 'Phrase found.');
   state.match = false;

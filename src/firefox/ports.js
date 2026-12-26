@@ -70,6 +70,7 @@ export function createFirefoxPorts(api, options = {}) {
     firefoxContainers: true,
     nativeError: (port) => port.error?.message,
     indexedDB: options.indexedDB,
+    openAlertPanel: () => api.sidebarAction.open(),
   });
   let files;
   return {

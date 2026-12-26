@@ -197,6 +197,16 @@ test('Firefox reads and writes the clipboard of its background page', async (t) 
   assert.deepEqual(writeText.mock.calls[0].arguments, ['New text']);
 });
 
+test('Firefox focuses the notification window before opening its sidebar', async () => {
+  const events = [];
+  const { ui } = createFirefoxPorts({
+    windows: { update: async (id, { focused }) => { events.push([id, focused]); return { id }; } },
+    sidebarAction: { open: async () => { events.push('sidebar'); } },
+  });
+  await ui.openAlertSidebar(42);
+  assert.deepEqual(events, [[42, true], 'sidebar']);
+});
+
 test('Firefox observes departure only for the requested top-level tab', async () => {
   const event = () => {
     const listeners = new Set();

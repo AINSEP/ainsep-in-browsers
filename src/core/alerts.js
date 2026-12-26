@@ -7,6 +7,7 @@ const otherStep = 'alertOtherStep';
 // A browser keeps an alert longer than a background script, so its ID holds the tab that a click opens.
 const alertId = (kind, target) => `ainsep.${kind}.${target}`;
 const tabInId = /^ainsep\.\w+\.(\d+)$/; // Matches the IDs above that end with a tab number.
+const sidebarInId = /^ainsep\.sidebar\.(\d+|current)\./; // The target precedes the alert's unique suffix.
 
 /** Shows a desktop alert. Returns false if alerts are off or the browser refuses it, because no task depends on it. */
 async function show(notifications, { id, title, message }) {
@@ -36,15 +37,28 @@ export async function clearHandoffAlert({ notifications }, { tabId, handoffWait 
 }
 
 /** Tells the user that a task is done. A later alert for the same tab, or from the same session, replaces it. */
-export function alertDone({ notifications }, { owner, label, tabId, message }) {
+export function alertDone(ports, { owner, label, tabId, message }) {
   const title = { key: 'alertDoneTitle', values: { agent: label } };
-  return show(notifications, { id: alertId('done', tabId ?? owner), title, message });
+  if (tabId === undefined) return alertSidebar(ports, { suffix: owner, title, message }).catch(() => false);
+  return show(ports.notifications, { id: alertId('done', tabId), title, message });
 }
 
-/** Opens the tab that an alert is about and removes the alert. */
-export async function openAlert({ browser, notifications }, id) {
+export async function alertSidebar({ browser, notifications }, { suffix, title, message }) {
+  const tab = await browser.activeTab?.().catch(() => undefined);
+  const id = alertId('sidebar', `${tab?.windowId ?? 'current'}.${suffix}`);
+  return (await notifications?.show(title, message, id)) ?? false;
+}
+
+/** Opens the alert's tab or sidebar even when the background has since restarted. */
+export async function openAlert({ browser, notifications, ui }, id) {
   const tabId = tabInId.exec(id)?.[1];
-  // The tab can be closed by now. The alert still has to go away.
-  if (tabId) await browser.focusTab(Number(tabId)).catch(() => {});
-  await notifications.clear(id);
+  const window = sidebarInId.exec(id)?.[1];
+  try {
+    if (tabId) await browser.focusTab(Number(tabId));
+    else if (window) await ui?.openAlertSidebar?.(window === 'current' ? undefined : Number(window));
+  } catch {
+    // The destination may have closed. The alert still has to go away.
+  } finally {
+    await notifications.clear(id);
+  }
 }

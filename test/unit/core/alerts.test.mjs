@@ -98,7 +98,7 @@ test('done tells the user once, for a tab or for the whole session', async (t) =
   });
   assert.deepEqual(calls(notifications.show), [
     [{ key: 'alertDoneTitle', values: { agent: 'Fixture sidebar' } }, message, `ainsep.done.${tabId}`],
-    [{ key: 'alertDoneTitle', values: { agent: 'Fixture sidebar' } }, message, `ainsep.done.${owner}`],
+    [{ key: 'alertDoneTitle', values: { agent: 'Fixture sidebar' } }, message, `ainsep.sidebar.current.${owner}`],
   ]);
   const [sessionActivity, tabActivity] = panel().activity;
   assert.equal(sessionActivity.site, undefined);
@@ -132,4 +132,40 @@ test('opening an alert focuses its tab and always removes the alert', async (t) 
     ['ainsep.done.agent-session'],
     ['scheduled-check'],
   ]);
+});
+
+test('an alert without a tab opens the issuing window’s sidebar after a restart', async (t) => {
+  const notifications = desktop(t);
+  const { controller } = await controllerFixture(t, {
+    notifications,
+    browser: { activeTab: async () => ({ windowId: 42 }) },
+  });
+  await controller.call(owner, 'browser_handoff', { args: { action: 'done', message: 'The report is saved.' } });
+  const [, , id] = calls(notifications.show)[0];
+  const ui = { openAlertSidebar: t.mock.fn(async () => {}) };
+  await openAlert({ ui, browser: {}, notifications }, id);
+  assert.deepEqual(calls(ui.openAlertSidebar), [[42]]);
+  assert.deepEqual(calls(notifications.clear), [[id]]);
+  await openAlert({ ui, browser: {}, notifications }, 'ainsep.sidebar.current.scheduled-check');
+  assert.deepEqual(calls(ui.openAlertSidebar).at(-1), [undefined]);
+});
+
+test('a window lookup or refused notification does not make a task fail', async (t) => {
+  const notifications = desktop(t);
+  const { controller } = await controllerFixture(t, {
+    notifications,
+    browser: {
+      activeTab: async () => {
+        throw new Error('No window');
+      },
+    },
+  });
+  notifications.show.mock.mockImplementation(async () => {
+    throw new Error('Notifications unavailable');
+  });
+  const { alerted } = await controller.call(owner, 'browser_handoff', {
+    args: { action: 'done', message: 'Finished' },
+  });
+  assert.equal(alerted, false);
+  assert.equal(calls(notifications.show)[0][2], `ainsep.sidebar.current.${owner}`);
 });
