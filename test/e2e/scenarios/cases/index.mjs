@@ -76,6 +76,7 @@ import { typeEnter } from './type-enter.mjs';
 import { mouseButtons, stopHeldPointer } from './mouse-buttons.mjs';
 import { holdReleasedOnTimeout, pressAndHold } from './press-and-hold.mjs';
 import { recordClip } from './record-clip.mjs';
+import { interruptedRecordings, restartedRecording } from './interrupted-recordings.mjs';
 import { repeatedRecords } from './repeated-records.mjs';
 import { scrollingLists } from './scrolling-lists.mjs';
 import { richText } from './rich-text.mjs';
@@ -112,6 +113,8 @@ export const scenarios = [
   visualDiff,
   batchPageTools,
   recordClip,
+  interruptedRecordings,
+  restartedRecording,
   loginHandoff,
   browserSwitch,
   nativeTransition,

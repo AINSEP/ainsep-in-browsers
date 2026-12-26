@@ -81,12 +81,19 @@ function createBackgroundController(ports, options, services) {
       ...ports,
       dialogs,
       taskHistory,
+      sessionStorage: ports.storage.session,
       agentChat: {
         call: (request) => services.agentChat.call(request),
       },
       shortcuts: { call: (input) => services.workflows.shortcut(input) },
       settings: { call: (request) => services.settings.call(request) },
-      recording: ports.recording && { call: (input) => services.visual.call(input) },
+      recording: ports.recording && {
+        call: (input) =>
+          services.visual.call({
+            ...input,
+            sessionKey: services.controller.agentSessionKey(input.owner),
+          }),
+      },
     },
     {
       ...options,

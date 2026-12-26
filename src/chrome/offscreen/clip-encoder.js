@@ -92,13 +92,19 @@ async function finishMedia(clip) {
   return blob;
 }
 
+function verifyRecovery(clip, input) {
+  if (!clip?.sessionKey || clip.sessionKey !== input?.sessionKey) {
+    throw new Error('No recording with this ID belongs to this session.');
+  }
+}
+
 export function createClipEncoder(ports) {
   const clips = new Map();
 
   async function finish(id, clip) {
     if (!clip.finished) {
       // Keep the encoded blob for repeat exports. Encoder resources and URLs have separate lifetimes.
-      clip = { finished: finishMedia(clip), urls: new Set() };
+      clip = { finished: finishMedia(clip), sessionKey: clip.sessionKey, urls: new Set() };
       clips.set(id, clip);
     }
     const { size: bytes, type: mimeType } = await clip.finished;
@@ -134,6 +140,7 @@ export function createClipEncoder(ports) {
     }
     if (operation === 'discard') return discard(id, clip);
     if (operation === 'revoke') return revoke(clip, url);
+    if (operation === 'recover') verifyRecovery(clip, input);
     if (!clip) throw new Error('The recording encoder was closed.');
     if (operation === 'prepare') return prepare(id, clip);
     if (operation === 'add') {
