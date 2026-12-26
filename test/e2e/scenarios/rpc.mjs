@@ -27,7 +27,7 @@ export function createRpc(write, { signal, timeout }) {
     const id = ++sequence;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => settle(pending, id, { error: `Timed out waiting for ${method}.` }), timeout);
-      pending.set(id, { timer, resolve, reject });
+      pending.set(id, { timer, resolve, reject, progressToken: params?._meta?.progressToken });
       try {
         write({ id, method, params, ...envelope });
       } catch (error) {
@@ -36,7 +36,14 @@ export function createRpc(write, { signal, timeout }) {
     });
   }
 
-  return { send, close, receive: (id, answer) => settle(pending, id, answer) };
+  function progress(token) {
+    if (token === undefined) return;
+    for (const call of pending.values()) {
+      if (call.progressToken === token) call.timer.refresh();
+    }
+  }
+
+  return { send, close, progress, receive: (id, answer) => settle(pending, id, answer) };
 }
 
 export async function openBrowserRpc(address, runtime) {

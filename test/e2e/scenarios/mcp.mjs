@@ -8,22 +8,26 @@ export function toolContent(name, result) {
 }
 
 function bindMcp(child, wire, runtime) {
-  // A missing MCP reply should fail before the scenario deadline.
+  // Match the common 60-second MCP read timeout, refreshed only for opted-in calls.
   const rpc = createRpc((message) => child.stdin.write(wire.encodeMessage({ ...message, jsonrpc: '2.0' })), {
     signal: runtime.signal,
-    timeout: 45_000,
+    timeout: 60_000,
   });
   child.stdin.on('error', (error) => rpc.close(error.message));
   child.on('exit', (code, signal) => rpc.close(`The MCP server exited (${signal ?? code}).`));
   const notifications = [];
+  const progress = [];
   wire.readMessages(child.stdout, {
     onError: (error) => rpc.close(error.message),
     onMessage: ({ id, result, error, method, params }) => {
       if (method === 'notifications/message') notifications.push(params);
-      else rpc.receive(id, { result, error: error?.message });
+      else if (method === 'notifications/progress') {
+        progress.push(params);
+        rpc.progress(params?.progressToken);
+      } else rpc.receive(id, { result, error: error?.message });
     },
   });
-  return { send: rpc.send, notifications };
+  return { send: rpc.send, notifications, progress };
 }
 
 export async function startMcp(session, { entry, target, profile, version }) {
@@ -34,7 +38,7 @@ export async function startMcp(session, { entry, target, profile, version }) {
     env: { ...process.env, AINSEP_SOCKET_DIR: socketDir },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
-  const { send, notifications } = bindMcp(child, packageFiles.wire, runtime);
+  const { send, notifications, progress } = bindMcp(child, packageFiles.wire, runtime);
   await waitForSpawn(child, runtime.signal);
   const protocolVersion = '2025-11-25';
   const initialized = await send('initialize', {
@@ -46,10 +50,11 @@ export async function startMcp(session, { entry, target, profile, version }) {
   assert.equal(initialized.serverInfo.version, version, 'The packaged extension and MCP server versions differ.');
   child.stdin.write(packageFiles.wire.encodeMessage({ jsonrpc: '2.0', method: 'notifications/initialized' }));
   const { tools } = await send('tools/list', {});
-  const callRaw = (name, args = {}) => send('tools/call', { name, arguments: args });
+  const callRaw = (name, args = {}, _meta) => send('tools/call', { name, arguments: args, _meta });
   return {
     tools,
     notifications,
+    progress,
     logging: initialized.capabilities.logging,
     setLogLevel: (level) => send('logging/setLevel', { level }),
     callRaw,

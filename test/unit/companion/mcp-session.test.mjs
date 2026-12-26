@@ -154,6 +154,52 @@ test('MCP reports invalid request shapes and a named offline connection without 
 
 const ref = '00000000-0000-4000-8000-000000000000:1';
 const tabId = 7;
+
+test('MCP progress is opt-in, increases on pending calls, and stops on every terminal path', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { start, request, result, send, received, messages, mcp } = await fixture(t);
+  const host = await start();
+  await request(1, 'initialize');
+  const calls = [
+    [2, 'browser_wait', { tabId, query: 'Ready', timeoutMs: 90_000 }, 0],
+    [3, 'browser_chat_inbox', { waitMs: 90_000 }, 'inbox'],
+    [4, 'browser_list_tabs', {}, undefined],
+    [5, 'browser_snapshot', { tabId }, { invalid: true }],
+  ];
+  for (const [id, name, args, progressToken] of calls) {
+    send({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args, _meta: { progressToken } } });
+  }
+  const forwarded = () => messages.filter(({ type }) => type === 'call');
+  await find(() => forwarded().length === calls.length);
+  const progress = () => received.filter(({ method }) => method === 'notifications/progress').map(({ params }) => params);
+  assert.deepEqual(progress(), []);
+  t.mock.timers.tick(20_000);
+  assert.deepEqual(progress().map(({ progressToken, progress }) => [progressToken, progress]), [[0, 1], ['inbox', 1]]);
+  t.mock.timers.tick(20_000);
+  assert.deepEqual(progress().slice(2).map(({ progressToken, progress }) => [progressToken, progress]), [[0, 2], ['inbox', 2]]);
+  host.reply({ type: 'result', id: forwarded()[0].id, result: { conditionMet: true } });
+  await result(2);
+  send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 3 } });
+  await find(() => messages.some(({ type }) => type === 'cancel'));
+  t.mock.timers.tick(20_000);
+  assert.equal(progress().length, 4);
+
+  const params = { name: 'browser_list_tabs', _meta: { progressToken: 'other' } };
+  send({ jsonrpc: '2.0', id: 6, method: 'tools/call', params });
+  await find(() => forwarded().length === 5);
+  await host.close();
+  await result(6);
+  t.mock.timers.tick(20_000);
+  assert.equal(progress().length, 4);
+
+  await start();
+  send({ jsonrpc: '2.0', id: 7, method: 'tools/call', params });
+  await find(() => forwarded().length === 6);
+  mcp.close();
+  t.mock.timers.tick(20_000);
+  assert.equal(progress().length, 4);
+});
+
 const readStep = { name: 'browser_list_tabs', arguments: {} };
 const clickStep = { name: 'browser_click', arguments: { tabId, ref } };
 const typeStep = { name: 'browser_type', arguments: { tabId, ref, text: 'fixture' } };
