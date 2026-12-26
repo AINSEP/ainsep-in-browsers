@@ -1,6 +1,7 @@
 import { maxFileBytes } from '../../core/file-export.js';
 import { createClipEncoder } from './clip-encoder.js';
 import { createClipboard } from './clipboard.js';
+import { listenForModelRequests } from './model-request.js';
 
 // Preserve the existing offscreen budget for concurrent temporary files.
 const maxFiles = 4;
@@ -86,13 +87,14 @@ function exchangeText(clipboard, { operation, text }) {
  * @typedef {{id?: string, tab?: object}} MessageSender
  * @typedef {(result: {url?: string, text?: string, error?: string, bytes?: number, mimeType?: string}) => void} LocalFileReply
  * @typedef {(message: LocalFileMessage, sender: MessageSender, reply: LocalFileReply) => void | true} LocalFileListener
- * @typedef {{runtime: {id: string, onMessage: {addListener: (listener: LocalFileListener) => void}}}} OffscreenChrome
+ * @typedef {{runtime: {id: string, onMessage: {addListener: (listener: LocalFileListener) => void}, onConnect: {addListener: (listener: Function) => void}}}} OffscreenChrome
  */
 
 {
   // Keep the typed binding local to this listener.
   const chrome = /** @type {OffscreenChrome} */ (globalThis.chrome);
   const clipboard = createClipboard(document);
+  listenForModelRequests(chrome.runtime);
   const encode = createClipEncoder({ document, MediaRecorder, createImageBitmap: (blob) => createImageBitmap(blob), url: URL, now: () => performance.now() });
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     // Match the background's UUID and accept requests only from internal extension pages.

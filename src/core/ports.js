@@ -98,6 +98,7 @@
 /**
  * @typedef {object} Ports
  * @property {Browser} browser
+ * @property {import('./model-request.js').RequestModel} [requestModel]
  * @property {{ download: Function, saveGenerated: ReturnType<typeof import('./file-export.js').createFileExports>['save'], readDownload: (downloadId: number) => Promise<object>, watchStartedDownload?: Function, onStartedDownload?: Function, findStartedDownloads?: Function, exportPdf?: Function }} files
  * @property {{ read: () => Promise<string>, write: (text: string) => Promise<void> }} clipboard The computer's clipboard text.
  * @property {{ connect: (host: string) => Channel }} nativeChannel

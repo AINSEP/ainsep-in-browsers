@@ -190,6 +190,7 @@ const sharedAdditions = [
   'core/native-sessions.js',
   // Saved model keys: entry storage and the requests to the companion's Keychain.
   'core/model-keys.js',
+  'core/model-request.js',
   'core/history-trim.js',
   'core/native-secrets.js',
   'core/reply-effect.js',
@@ -273,6 +274,7 @@ const chromeChanges = {
     'platform/offscreen/clip-encoder.js',
     'platform/offscreen/clipboard.js',
     'platform/offscreen/document.js',
+    'platform/offscreen/model-request.js',
     'platform/visual/agent-recording.js',
     'platform/visual/recording-files.js',
   ],
@@ -283,6 +285,7 @@ const firefoxChanges = {
   // Added after the Phase 1 baseline: JavaScript, console and network tools without a debugger.
   additions: [
     'platform/page-activity.js',
+    'platform/model-request.js',
     'platform/request-log.js',
     'platform/network-details.js',
     'platform/run-script.js',

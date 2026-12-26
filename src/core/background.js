@@ -137,6 +137,7 @@ export function startBackground(ports, options = {}) {
     history: taskHistory,
     notify,
     fetcher: options.fetcher,
+    request: ports.requestModel,
     onIdle: (owner) => {
       if (!panelOwners.has(owner)) controller.disconnect(owner);
     },

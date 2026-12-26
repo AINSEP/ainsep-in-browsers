@@ -79,7 +79,7 @@ function saveCursor({ persist, history }, run) {
 }
 
 async function execute(context, chat, signal) {
-  const { modelKeys, capabilities, controller, fetcher } = context;
+  const { modelKeys, capabilities, controller, fetcher, request } = context;
   const { run } = chat;
   try {
     const config = await modelKeys.resolve(run.keyId);
@@ -92,6 +92,7 @@ async function execute(context, chat, signal) {
         prompt: run.prompt,
         resume: run.cursor,
         fetcher,
+        request,
         signal,
         beforeStep: () => controller.waitForTask(run.owner, signal),
         save: saveCursor(context, run),
@@ -328,12 +329,12 @@ function hydration(load, services) {
 }
 
 export function createSidebarTasks({ storage: { session }, alarms, capabilities }, options) {
-  const { controller, history, notify, onIdle, fetcher, modelKeys } = options;
+  const { controller, history, notify, onIdle, fetcher, modelKeys, request } = options;
   const { windows, persist, load, append, finish, remove } = makeStore(session, controller, notify);
   const active = new Map();
   const starting = new Map();
   const services = { history, controller };
-  const context = { modelKeys, capabilities, controller, persist, fetcher, history, finish, notify };
+  const context = { modelKeys, capabilities, controller, persist, fetcher, request, history, finish, notify };
   const launch = (chat, abort) => runInBackground({ context, active, history, onIdle }, chat, abort);
   const resume = () => {
     for (const [windowId, chat] of windows) if (!starting.has(windowId) && chat.run) launch(chat);

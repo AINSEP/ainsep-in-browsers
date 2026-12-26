@@ -13,7 +13,7 @@ const key = 'ainsepSidebarTasks';
 const grant = { grants: [{ tabId: 9 }], paused: false };
 
 function reply(content, tool_calls) {
-  return { ok: true, json: async () => ({ choices: [{ message: { content, tool_calls } }] }) };
+  return Response.json({ choices: [{ message: { content, tool_calls } }] });
 }
 
 function tool(name, input = {}) {

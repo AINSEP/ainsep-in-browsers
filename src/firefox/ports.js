@@ -6,6 +6,7 @@ import { createFirefoxExports } from './exports.js';
 import { createPageActivity } from './page-activity.js';
 import { runRequestedScript } from './run-script.js';
 import { createSyntheticInput } from './interactions.js';
+import { createFirefoxModelRequests } from './model-request.js';
 
 function firefoxFrames(frames) {
   return frames
@@ -68,6 +69,7 @@ export function createFirefoxPorts(api, options = {}) {
       read: () => options.clipboard.readText(),
       write: (text) => options.clipboard.writeText(text),
     },
+    requestModel: createFirefoxModelRequests(api.runtime),
     devtools: createDevtools(api, shared.browser),
     diagnostics: (scope) => collectDiagnostics(api, { ...scope, getFrames: shared.browser.frames }),
     nativeInput: createSyntheticInput(api),
