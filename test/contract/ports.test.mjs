@@ -11,6 +11,7 @@ import { frameGeometry } from '../../src/core/page/frame-geometry.js';
 import { operateOnDocument } from '../../src/core/page/page.js';
 import { pageMetricsEntry } from '../../src/core/page/page-metrics.js';
 import { createFirefoxPorts } from '../../src/firefox/ports.js';
+import { fakeIndexedDB } from '../fixtures/indexed-db.mjs';
 import { startBackground } from '../../src/core/background.js';
 import { bridgeVersion } from '../../src/protocol/tools.js';
 
@@ -221,7 +222,7 @@ function verifyRequired(ports) {
   for (const [port, methods] of Object.entries(required)) {
     for (const method of methods) assert.equal(typeof ports[port][method], 'function', `${port}.${method}`);
   }
-  for (const namespace of ['local', 'session']) {
+  for (const namespace of ['local', 'session', 'trusted']) {
     assert.equal(typeof ports.storage[namespace].get, 'function');
     assert.equal(typeof ports.storage[namespace].set, 'function');
   }
@@ -665,6 +666,22 @@ test('workflow notifications start on, respect stored settings and tolerate OS r
   const [, alert] = api.notifications.create.mock.calls[1].arguments;
   assert.equal(alert.title, 'Agent needs you');
   assert.equal(alert.message, 'Complete the step, then click Continue in the sidebar.\nhttps://fixture.test');
+});
+
+test('trusted records stay out of the storage that content scripts can reach', async () => {
+  for (const [browser, createPorts] of [
+    ['chrome', createChromePorts],
+    ['firefox', createFirefoxPorts],
+  ]) {
+    const { api } = fakeApi(browser);
+    api.storage.local.set = test.mock.fn(async () => {});
+    const indexedDB = fakeIndexedDB();
+    const { storage } = createPorts(api, { indexedDB });
+    await storage.trusted.set({ record: browser });
+    assert.deepEqual(await storage.trusted.get('record'), { record: browser });
+    assert.equal(indexedDB.records.get('record'), browser);
+    assert.equal(api.storage.local.set.mock.callCount(), 0);
+  }
 });
 
 test('local settings watch ignores session changes and can unsubscribe', () => {

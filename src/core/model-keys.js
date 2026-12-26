@@ -1,14 +1,14 @@
 import { providerUrl } from './providers.js';
 
-// Entry details persist across restarts. Key values are only ever written to session storage.
+// Entry details persist across restarts, out of content scripts' reach. Key values are only ever written to session storage.
 const entriesKey = 'ainsepKeys';
 const secretsKey = 'ainsepKeySecrets';
 // Long enough for a descriptive label that still fits the composer's picker.
 const maxNameLength = 60;
 const missing = 'That saved key no longer exists.';
 
-async function readData(local) {
-  const { [entriesKey]: data } = await local.get(entriesKey);
+async function readData(trusted) {
+  const { [entriesKey]: data } = await trusted.get(entriesKey);
   return data ?? { entries: [], orphans: [] };
 }
 
@@ -26,7 +26,7 @@ async function cacheSecret({ session }, id, value) {
 
 const destination = ({ provider, endpoint, model }) => `${provider}|${providerUrl(provider, endpoint, model).origin}`;
 
-// Content scripts can write storage.local, so the server a key belongs to is stored with the secret instead.
+// The server a key belongs to is stored with the secret too, so a changed entry cannot carry the key elsewhere.
 const bind = (entry, key) => `${destination(entry)}|${key}`;
 
 function unbind(entry, secret) {
@@ -96,7 +96,7 @@ async function secretStorage(context, slot, { entry, previous, value }) {
 }
 
 async function saveEntry(context, input) {
-  const data = await readData(context.local);
+  const data = await readData(context.trusted);
   const previous = data.entries.find(({ id }) => id === input.keyId);
   if (input.keyId && !previous) throw new Error(missing);
   const id = previous?.id ?? context.newId();
@@ -107,30 +107,30 @@ async function saveEntry(context, input) {
   if (previous) data.entries[data.entries.indexOf(previous)] = entry;
   else data.entries.push(entry);
   data.defaultId ??= id;
-  await context.local.set({ [entriesKey]: data });
+  await context.trusted.set({ [entriesKey]: data });
   return id;
 }
 
 async function removeEntry(context, id) {
-  const data = await readData(context.local);
+  const data = await readData(context.trusted);
   const previous = data.entries.find((entry) => entry.id === id);
   if (!previous) return;
   data.entries = data.entries.filter((entry) => entry !== previous);
   if (data.defaultId === id) data.defaultId = data.entries[0]?.id;
   await forgetSecret(context, data, previous);
-  await context.local.set({ [entriesKey]: data });
+  await context.trusted.set({ [entriesKey]: data });
 }
 
 async function chooseDefault(context, id) {
-  const data = await readData(context.local);
+  const data = await readData(context.trusted);
   if (!data.entries.some((entry) => entry.id === id)) throw new Error(missing);
   data.defaultId = id;
-  await context.local.set({ [entriesKey]: data });
+  await context.trusted.set({ [entriesKey]: data });
 }
 
 // Deletions wait here while the companion is away, so a removed key cannot stay in the Keychain.
-async function purgeOrphans({ local, secrets }) {
-  const data = await readData(local);
+async function purgeOrphans({ trusted, secrets }) {
+  const data = await readData(trusted);
   for (const id of [...data.orphans]) {
     const gone = await secrets.request('delete', id).then(
       () => true,
@@ -138,14 +138,14 @@ async function purgeOrphans({ local, secrets }) {
     );
     if (gone) adopt(data, id);
   }
-  await local.set({ [entriesKey]: data });
+  await trusted.set({ [entriesKey]: data });
 }
 
 async function listKeys(context) {
-  const { local, session, secrets, serial } = context;
+  const { trusted, session, secrets, serial } = context;
   const persistent = secrets.available();
-  if (persistent && (await readData(local)).orphans.length) await serial(() => purgeOrphans(context));
-  const [data, cache] = await Promise.all([readData(local), readCache(session)]);
+  if (persistent && (await readData(trusted)).orphans.length) await serial(() => purgeOrphans(context));
+  const [data, cache] = await Promise.all([readData(trusted), readCache(session)]);
   const ready = ({ id, storage }) => storage === 'none' || id in cache || (storage === 'keychain' && persistent);
   return {
     persistent,
@@ -172,7 +172,7 @@ async function secretFor(context, entry) {
 
 // The only reader of key values. Its result goes to the model request and never to a panel or agent.
 async function resolveKey(context, keyId) {
-  const data = await readData(context.local);
+  const data = await readData(context.trusted);
   const entry = data.entries.find(({ id }) => id === (keyId ?? data.defaultId));
   if (!entry) throw new Error('Choose a saved API key.');
   const { id, provider, endpoint, model, effort } = entry;
@@ -188,9 +188,9 @@ function serialQueue() {
   };
 }
 
-export function createModelKeys({ storage: { local, session } }, { secrets, newId, onChange = () => {} }) {
+export function createModelKeys({ storage: { trusted, session } }, { secrets, newId, onChange = () => {} }) {
   const serial = serialQueue();
-  const context = { local, session, secrets, newId, serial };
+  const context = { trusted, session, secrets, newId, serial };
   const change = (work) =>
     serial(work).then((result) => {
       onChange();
