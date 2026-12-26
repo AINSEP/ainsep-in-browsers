@@ -25,6 +25,7 @@ async function connectBrowser(options) {
     nativeLog,
     nativePidFile,
     shortCompanionDeadline: scenario.shortCompanionDeadline,
+    fakeKeychain: scenario.fakeKeychain,
   };
   const views = await adapters[browser](context, manifest);
   if (!scenario.withoutPanel) {

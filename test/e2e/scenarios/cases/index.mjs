@@ -32,6 +32,8 @@ import { structuredToolErrors } from './structured-tool-errors.mjs';
 import { extendedWaits } from './extended-waits.mjs';
 import { pageWideText } from './page-wide-text.mjs';
 
+import { keychain } from './keychain.mjs';
+import { workflowMigration } from './workflow-migration.mjs';
 import { backgroundSidebar } from './background-sidebar.mjs';
 import { nativeTransition } from './native-transition.mjs';
 import { browserSwitch } from './browser-switch.mjs';
@@ -130,6 +132,8 @@ export const scenarios = [
   agentWorkflows,
   browserLibrary,
   backgroundSidebar,
+  keychain,
+  workflowMigration,
   ...parity,
   dialogsAndLeases,
   foreignExtensionFrame,

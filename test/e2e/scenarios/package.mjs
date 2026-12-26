@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { companionDeadlinePreload } from './companion-clock.mjs';
+import { fakeKeychainPreload } from './fake-keychain.mjs';
 
 const runFile = promisify(execFile);
 
@@ -28,15 +29,13 @@ export async function copyExtension(packageFiles, browser, extension) {
 export async function configureNativeLauncher(
   launcher,
   entry,
-  { socketDir, nativeLog, nativePidFile, shortCompanionDeadline },
+  { socketDir, nativeLog, nativePidFile, shortCompanionDeadline, fakeKeychain, scratch },
 ) {
   const quote = (value) => "'" + value.replaceAll("'", "'\\''") + "'";
   const setup = ['#!/bin/sh', `export AINSEP_SOCKET_DIR=${quote(socketDir)}`, `exec 2>>${quote(nativeLog)}`];
   if (nativePidFile) setup.push(`printf '%s\\n' "$$" > ${quote(nativePidFile)}`);
-  if (shortCompanionDeadline) {
-    const preload = companionDeadlinePreload(entry);
-    setup.push(`export NODE_OPTIONS="\${NODE_OPTIONS:+$NODE_OPTIONS }--import=${preload}"`);
-  }
+  if (shortCompanionDeadline) addPreload(setup, companionDeadlinePreload(entry));
+  if (fakeKeychain) addPreload(setup, fakeKeychainPreload(entry, scratch));
   // Instrument the launcher actually installed, whose entry is no longer inside the extracted archive.
   const script = await readFile(launcher, 'utf8');
   if (!script.startsWith('#!/bin/sh\n')) throw new Error('Unexpected native launcher header.');
@@ -44,4 +43,8 @@ export async function configureNativeLauncher(
     launcher,
     script.replace('#!/bin/sh\n', () => setup.join('\n') + '\n'),
   );
+}
+
+function addPreload(setup, preload) {
+  setup.push(`export NODE_OPTIONS="\${NODE_OPTIONS:+$NODE_OPTIONS }--import=${preload}"`);
 }
