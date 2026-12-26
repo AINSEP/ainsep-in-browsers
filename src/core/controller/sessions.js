@@ -169,7 +169,26 @@ export function getSharedForNavigation(context, owner, tabId) {
   return resolveShared(context, owner, { tabId, allowBlank: true });
 }
 
-async function resolveShared(context, owner, { tabId, allowBlank = false }) {
+function resolveShared(context, owner, request) {
+  return withReportedIcon(context, request.tabId, (latest) => resolveGrant(context, owner, { ...request, latest }));
+}
+
+// A browser reports a page's icon once. A tab read that then waits for a permission check can predate that report,
+// and a tab that is still being shared has no grant to keep it. `latest` adds a report made during `run` to a read.
+async function withReportedIcon({ iconWatchers }, tabId, run) {
+  let reported;
+  const watch = (id, favIconUrl) => {
+    if (id === tabId) reported = favIconUrl;
+  };
+  iconWatchers.add(watch);
+  try {
+    return await run((tab) => (reported === undefined ? tab : { ...tab, favIconUrl: reported }));
+  } finally {
+    iconWatchers.delete(watch);
+  }
+}
+
+async function resolveGrant(context, owner, { tabId, allowBlank = false, latest }) {
   const { tabs, browser } = context;
   const state = requireSharedTab(context, owner, tabId);
   const { tab, url, blank } = await readSharedTab(context, tabId, { state, allowBlank });
@@ -182,7 +201,7 @@ async function resolveShared(context, owner, { tabId, allowBlank = false }) {
     );
   }
   if (tabs.get(tabId) !== state || context.paused) throw new TabReleasedError();
-  state.tab = tab;
+  state.tab = latest(tab);
   if (url && url.origin !== state.origin) tabChanged(context, tabId, { url: url.href });
   return { state, url: url ?? new URL(tab.url), tab };
 }
@@ -204,10 +223,14 @@ async function readSharedTab(context, tabId, { state, allowBlank }) {
 }
 
 /** @typedef {{tabId: number, origin: string, owner: string, panel: string, transfer?: boolean, opened?: boolean}} ShareRequest */
-export async function share(
+export function share(context, /** @type {ShareRequest} */ request, canCommit) {
+  return withReportedIcon(context, request.tabId, (latest) => commitShare(context, request, { canCommit, latest }));
+}
+
+async function commitShare(
   context,
   /** @type {ShareRequest} */ { tabId, origin, owner, panel, transfer, opened },
-  canCommit,
+  { canCommit, latest },
 ) {
   const { clients, requests, browser, tabs } = context;
   const startedAt = context.stopEpoch;
@@ -222,7 +245,7 @@ export async function share(
   assertShareConnection(context, { owner, panel }, 'The connection closed.');
   release(context, tabId);
   context.paused = false;
-  saveShare(context, current, { tabId, owner, origin });
+  saveShare(context, latest(current), { tabId, owner, origin });
   const grant = tabs.get(tabId);
   // An adoption still awaiting its opener check cannot grant a different tab on replacement.
   grant.opening = opened;
@@ -332,6 +355,7 @@ function updateTabIcon(state, change) {
 
 export function tabChanged(context, tabId, change) {
   const { tabs, onInvalidated, onChange } = context;
+  if (change.favIconUrl !== undefined) for (const watch of context.iconWatchers) watch(tabId, change.favIconUrl);
   const state = tabs.get(tabId);
   if (!state) return;
   updateTabIcon(state, change);

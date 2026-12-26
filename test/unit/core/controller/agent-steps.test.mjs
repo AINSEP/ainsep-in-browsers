@@ -120,3 +120,26 @@ test('agent tab icons update without invalidating a shared document', async (t) 
   assert.equal(listed().icon, undefined);
   assert.equal(invalidated.mock.callCount(), 2);
 });
+
+test('an icon reported while access is being checked is kept', async () => {
+  const agent = 'agent:icons';
+  const tab = { id: 7, url: 'https://fixture.test/page', status: 'complete' };
+  const icon = 'data:image/png;base64,AQID';
+  let report = icon;
+  // The browser reports the icon after the tab was read and before that read is stored.
+  const hasAccess = async () => {
+    controller.tabChanged(tab.id, { favIconUrl: report });
+    controller.tabChanged(8, { favIconUrl: 'data:image/png;base64,b3RoZXI=' });
+    return true;
+  };
+  const browser = { tab: async () => tab, hasAccess, tabIcon: (current) => current.favIconUrl };
+  // No activity timer: the test ends without waiting for the tab's glow to linger.
+  const controller = createController({ browser }, { setTimeout: () => 0 });
+  controller.connect(agent, 'Icons agent');
+  await controller.share({ owner: agent, panel: agent, tabId: tab.id, origin: new URL(tab.url).origin });
+  const listed = () => controller.stateFor(agent).agents[0].tabs[0];
+  assert.equal(listed().icon, icon, 'the tab had no grant when its icon arrived');
+  report = 'data:image/png;base64,bmV3';
+  await controller.call(agent, 'browser_list_attachments', { args: { tabId: tab.id } });
+  assert.equal(listed().icon, report, 'an older tab read does not replace a newer icon');
+});
