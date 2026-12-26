@@ -1,8 +1,18 @@
 export const companionNotInstalled = 'Companion not installed';
+export const companionMismatch = 'Companion version mismatch';
 
 const reconnectAlarm = 'ainsep-companion-retry';
-// The name lets a suspended background restore the install hint without a separate storage write.
 const installAlarm = 'ainsep-companion-install-retry';
+const olderAlarm = 'ainsep-companion-older-retry';
+const newerAlarm = 'ainsep-companion-newer-retry';
+// The name restores the sidebar's recovery instructions after the background is suspended.
+const recovery = {
+  [reconnectAlarm]: { status: 'Disconnected', newerCompanion: false },
+  [installAlarm]: { status: companionNotInstalled, newerCompanion: false },
+  [olderAlarm]: { status: companionMismatch, newerCompanion: false },
+  [newerAlarm]: { status: companionMismatch, newerCompanion: true },
+};
+const alarmNames = Object.keys(recovery);
 // Start at the Chrome alarm minimum. Cap the wait so installing the host never requires a restart.
 const delays = [0.5, 1, 2];
 
@@ -14,9 +24,9 @@ export function createNativeRetry(alarms) {
   let pending;
 
   async function restore() {
-    const [reconnect, install] = await Promise.all([alarms.get(reconnectAlarm), alarms.get(installAlarm)]);
-    pending = reconnect ?? install;
-    return pending && (install === pending ? companionNotInstalled : 'Disconnected');
+    const stored = await Promise.all(alarmNames.map((name) => alarms.get(name)));
+    pending = stored.find(Boolean);
+    return pending && recovery[pending.name];
   }
 
   function clear() {
@@ -25,8 +35,8 @@ export function createNativeRetry(alarms) {
     if (previous) void alarms.clear(previous.name).catch(reportAlarmError);
   }
 
-  function schedule(status) {
-    const name = status === companionNotInstalled ? installAlarm : reconnectAlarm;
+  function schedule(status, newerCompanion) {
+    const name = retryName(status, newerCompanion);
     const next = delays.indexOf(pending?.periodInMinutes) + 1;
     const periodInMinutes = delays[Math.min(next, delays.length - 1)];
     if (pending?.name !== name) clear();
@@ -39,7 +49,12 @@ export function createNativeRetry(alarms) {
     restore: () => restore().catch(reportAlarmError),
     clear,
     schedule,
-    matches: (alarm) => alarm.name === reconnectAlarm || alarm.name === installAlarm,
+    matches: (alarm) => Object.hasOwn(recovery, alarm.name),
     isPending: (alarm) => pending?.name === alarm.name,
   };
+}
+
+function retryName(status, newerCompanion) {
+  if (status === companionMismatch) return newerCompanion ? newerAlarm : olderAlarm;
+  return status === companionNotInstalled ? installAlarm : reconnectAlarm;
 }
