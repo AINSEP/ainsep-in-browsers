@@ -32,6 +32,7 @@ jobs:
       - run: npm test
       # Fails when any metric drops below scripts/coverage/baseline.json.
       - run: npm run test:coverage:check
+        if: ${{ !cancelled() }}
       # Keeps the raw coverage maps so uncovered lines and branches can be read without rerunning tests.
       - name: Upload coverage maps
         if: always()
@@ -57,7 +58,9 @@ jobs:
       # Size is a warning. Complexity and depth violations fail lint.
       - run: npm run lint
       - run: npm run format:check
+        if: ${{ !cancelled() }}
       - run: npm run lint:firefox
+        if: ${{ !cancelled() }}
 
   chromium-smoke:
     name: Headless Chrome for Testing smoke
@@ -185,9 +188,12 @@ jobs:
             echo "Expected exactly one portable release ZIP, found ${#archives[@]}." >&2
             exit 1
           fi
-          AINSEP_REQUIRE_PEER=1 node test/e2e/scenarios/run.mjs "${archives[0]}" --browser chrome --dpr 1,2 --out "$RUNNER_TEMP/scenarios"
+          # Both runs report even when the first fails; the step still ends red.
+          status=0
+          AINSEP_REQUIRE_PEER=1 node test/e2e/scenarios/run.mjs "${archives[0]}" --browser chrome --dpr 1,2 --out "$RUNNER_TEMP/scenarios" || status=1
           # Exercise the original Chrome named-profile route independently of switching engines.
-          env -u AINSEP_FIREFOX node test/e2e/scenarios/run.mjs "${archives[0]}" --browser chrome --only browser-switch --dpr 1 --out "$RUNNER_TEMP/profiles"
+          env -u AINSEP_FIREFOX node test/e2e/scenarios/run.mjs "${archives[0]}" --browser chrome --only browser-switch --dpr 1 --out "$RUNNER_TEMP/profiles" || status=1
+          exit "$status"
       - name: Upload Chrome tool coverage data
         if: always()
         uses: actions/upload-artifact@v4
