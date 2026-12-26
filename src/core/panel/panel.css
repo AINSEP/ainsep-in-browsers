@@ -534,7 +534,14 @@ textarea {
   margin: 0;
 }
 .handoff .actions {
+  display: grid;
+  /* Two equal columns where both fit; one full row for a lone button or a narrow sidebar. */
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
   margin: 0;
+}
+/* The design puts the arrow after the word. */
+.handoff [data-focus-control='continue'] .panel-icon {
+  order: 1;
 }
 .toast {
   display: grid;
@@ -583,6 +590,28 @@ main {
 }
 #messages:empty {
   visibility: hidden;
+}
+/* The picture takes the log's own grid cell until the first message arrives. */
+#messages,
+.chat-empty {
+  grid-area: 2 / 1;
+}
+.chat-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ainsep-space-3);
+  min-height: 0;
+  overflow: hidden;
+  padding: var(--ainsep-space-4);
+  text-align: center;
+}
+.chat-empty p {
+  max-width: 265px;
+}
+#messages:not(:empty) + .chat-empty {
+  display: none;
 }
 #task-history:empty ~ #activity:empty ~ .activity-empty {
   display: block;
@@ -1110,6 +1139,7 @@ button.settings-link {
 button.back-link {
   min-height: 28px;
   justify-self: start;
+  padding-inline-start: 0;
 }
 :is(.back-link, .settings-link):dir(rtl) .panel-icon {
   scale: -1 1;
@@ -1226,15 +1256,101 @@ button.back-link {
 .agent-card h3 {
   margin: 0;
 }
+/* Equal columns keep the four controls even, whatever length their labels are in each language. */
 .agent-actions {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--ainsep-space-2);
-  margin-block-start: var(--ainsep-space-2);
+  margin-block-start: var(--ainsep-space-3);
+  padding-block-start: var(--ainsep-space-2);
+  border-block-start: 1px solid var(--ainsep-chat-border);
+}
+.view-activity {
+  display: flex;
+  margin: var(--ainsep-space-3) auto 0;
+  font-size: 13px;
+}
+/* The link belongs to the cards; the empty state has its own guide. */
+#agent-feed:empty ~ .view-activity {
+  display: none;
+}
+.view-activity:dir(rtl) .panel-icon {
+  scale: -1 1;
+}
+.resume-note {
+  margin-block-start: var(--ainsep-space-3);
+  text-align: center;
+  font-size: 13px;
+}
+.agents-hint,
+button.check-alerts-hint {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: var(--ainsep-space-2);
+  font-size: 13px;
+  line-height: 19px;
+  text-align: start;
+}
+button.check-alerts-hint {
+  width: 100%;
+  margin-block-start: var(--ainsep-space-3);
+}
+.agents-empty .agents-hint {
+  justify-self: stretch;
+  max-width: none;
+  margin-block-start: var(--ainsep-space-3);
+  padding-block-start: var(--ainsep-space-3);
+  border-block-start: 1px solid var(--ainsep-chat-border);
+  font-size: 13px;
+  line-height: 19px;
+}
+.agents-hint .panel-icon,
+.check-alerts-hint .panel-icon {
+  flex: none;
+}
+#agent-settings[data-connected='true'] .companion-lead {
+  display: none;
+}
+.companion-lead {
+  margin-block-start: var(--ainsep-space-3);
+  font-size: 13px;
+}
+.companion-off {
+  display: none;
+}
+/* The design spells out the disconnected state. The words wrap, so a long translation never clips. */
+#companion-status[data-state='off'] {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  min-width: 0;
+  padding-inline: var(--ainsep-space-2);
+  border-color: var(--ainsep-border);
+  font-size: 12px;
+  line-height: 15px;
+  overflow-wrap: anywhere;
+}
+#companion-status[data-state='off'] .companion-off {
+  display: inline;
 }
 .agent-actions button {
-  max-inline-size: 100%;
+  min-inline-size: 0;
+  min-height: 32px;
+  padding-inline: var(--ainsep-space-2);
+  gap: 6px;
+  font-size: 12px;
+  line-height: 16px;
   overflow-wrap: anywhere;
+  /* Start alignment lines the icons up down each column, however long or wrapped a label is. */
+  justify-content: flex-start;
+  text-align: start;
+}
+.agent-actions .panel-icon {
+  width: 14px;
+  height: 14px;
 }
 .agent-tabs,
 .agent-steps {
@@ -1527,10 +1643,11 @@ button.back-link {
   line-height: 19px;
 }
 .agent-card .stop {
-  flex: 0 0 auto;
-  max-inline-size: 58%;
-  padding-inline: var(--ainsep-space-3);
   color: var(--ainsep-danger);
+}
+.agent-card .stop .panel-icon {
+  width: 20px;
+  height: 20px;
 }
 .agent-card .stop:enabled:hover {
   background: var(--ainsep-danger-bg);
@@ -1687,10 +1804,6 @@ button.back-link {
   }
   .panel-messages:has(.toast:not([hidden]), #task-prompts:not([hidden])) {
     padding-inline: var(--ainsep-space-3);
-  }
-  .agent-card .stop {
-    gap: var(--ainsep-space-1);
-    padding-inline: var(--ainsep-space-1);
   }
 }
 @media (prefers-reduced-motion: reduce) {

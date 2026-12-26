@@ -27,7 +27,8 @@
             data-state="pending"
             aria-controls="agent-settings"
           >
-            <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#unplug"></use></svg>
+            <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#unplug"></use></svg
+            ><span class="companion-off" data-copy="notConnected"></span>
           </button>
           <button id="stop" class="icon-button" type="button" hidden data-tooltip data-copy-label="stopAllAgents">
             <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#stopall"></use></svg>
@@ -181,6 +182,12 @@
           </button>
         </div>
         <div id="messages" role="log" data-copy-label="chatMessages" aria-live="polite" tabindex="0"></div>
+        <div class="chat-empty">
+          <svg class="empty-art" viewBox="0 0 176 118" aria-hidden="true">
+            <use href="../core/panel/icons.svg#ready"></use>
+          </svg>
+          <p class="secondary" data-copy="chatEmpty"></p>
+        </div>
         <form id="prompt-form">
           <label class="sr-only" for="prompt"><span data-copy="messageAinsep"></span></label>
           <textarea
@@ -300,12 +307,17 @@
           </div>
         </div>
         <div id="agent-feed"></div>
+        <p id="agents-resume-note" class="resume-note secondary" data-copy="resumeAfterContinue" hidden></p>
+        <button id="view-activity" class="quiet view-activity" type="button">
+          <span data-copy-part data-copy="viewActivity"></span
+          ><svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#arrow"></use></svg>
+        </button>
         <div id="agents-empty" class="agents-empty">
           <svg class="empty-art" viewBox="0 0 176 118" aria-hidden="true">
             <use href="../core/panel/icons.svg#ready"></use>
           </svg>
           <h3 data-copy="readyWhenYouAre"></h3>
-          <p id="agents-intro" class="secondary" data-copy="agentsIntro"></p>
+          <p id="agents-lead" class="secondary" data-copy="agentsLead"></p>
           <a
             class="connection-guide"
             href="https://github.com/AINSEP/ainsep-in-browsers/blob/main/docs/companion.md"
@@ -314,6 +326,10 @@
             ><svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#out"></use></svg
             ><span data-copy="howToConnectAnAgent"></span
           ></a>
+          <p class="agents-hint secondary">
+            <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#tab"></use></svg
+            ><span id="agents-intro" data-copy="agentsIntro"></span>
+          </p>
         </div>
         <template id="agent-template">
           <section class="agent-card">
@@ -327,38 +343,36 @@
                   <p class="agent-status secondary"></p>
                 </div>
               </div>
-              <button class="quiet stop" type="button">
-                <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#stop"></use></svg
-                ><span data-copy-part data-copy="stop"></span>
+              <button class="quiet icon-button stop" type="button">
+                <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#stopall"></use></svg>
               </button>
             </header>
+            <ul class="agent-tabs" data-copy-label="sharedTabs"></ul>
+            <p class="agent-no-tabs secondary"><span data-copy="noSharedTabs"></span></p>
+            <ul class="agent-steps" data-copy-label="agentSteps" aria-live="polite"></ul>
             <div class="agent-actions">
-              <button class="primary agent-follow" type="button" aria-pressed="false">
-                <span data-copy-part></span>
+              <button class="quiet agent-follow" type="button" aria-pressed="false">
+                <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#eye"></use></svg
+                ><span data-copy-part></span>
               </button>
               <button
-                class="primary"
+                class="quiet"
                 type="button"
                 data-agent-send="send-selection"
                 data-send-label="pageSendSelectionFor"
               >
-                <span data-copy-part data-copy="pageSendSelection"></span>
+                <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#selection"></use></svg
+                ><span data-copy-part data-copy="pageSendSelection"></span>
               </button>
-              <button class="primary" type="button" data-agent-send="pick-element" data-send-label="pagePickElementFor">
-                <span data-copy-part data-copy="pagePickElement"></span>
+              <button class="quiet" type="button" data-agent-send="pick-element" data-send-label="pagePickElementFor">
+                <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#cursor"></use></svg
+                ><span data-copy-part data-copy="pagePickElement"></span>
               </button>
-              <button
-                class="primary"
-                type="button"
-                data-agent-send="send-page-picture"
-                data-send-label="pagePictureFor"
-              >
-                <span data-copy-part data-copy="pagePicture"></span>
+              <button class="quiet" type="button" data-agent-send="send-page-picture" data-send-label="pagePictureFor">
+                <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#camera"></use></svg
+                ><span data-copy-part data-copy="pagePicture"></span>
               </button>
             </div>
-            <ul class="agent-tabs" data-copy-label="sharedTabs"></ul>
-            <p class="agent-no-tabs secondary"><span data-copy="noSharedTabs"></span></p>
-            <ul class="agent-steps" data-copy-label="agentSteps" aria-live="polite"></ul>
           </section>
         </template>
       </section>
@@ -439,6 +453,7 @@
               ><span data-copy-part data-copy="disconnect"></span>
             </button>
           </div>
+          <p class="companion-lead secondary" data-copy="connectClientLead"></p>
           <details class="companion-setup" id="companion-setup" open>
             <summary><span data-copy="companionSetup"></span></summary>
             <p class="secondary"><span data-copy="companionSetupDescription"></span></p>
@@ -712,6 +727,10 @@
             </button>
           </form>
         </details>
+        <button id="check-alerts-hint" class="quiet check-alerts-hint" type="button">
+          <svg class="panel-icon" aria-hidden="true"><use href="../core/panel/icons.svg#bellring"></use></svg
+          ><span data-copy-part data-copy="checkAlertsHint"></span>
+        </button>
       </section>
     </main>
     <script type="module" src="panel.js"></script>

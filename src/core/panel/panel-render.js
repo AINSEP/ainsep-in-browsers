@@ -1,3 +1,4 @@
+import { toolStepKey } from '../tool-steps.js';
 import { formatList, formatTime, panelLanguage, setPanelRaw, setPanelText, t } from './panel-copy.js';
 import { localizedStatus } from './panel-status-copy.js';
 import { rememberCardFocus } from './panel-focus.js';
@@ -256,7 +257,7 @@ function historyItem(document, { id, prompt, tabs, steps, outcome, result }, ope
   const list = document.createElement('ol');
   for (const { name, outcome } of steps) {
     const step = document.createElement('li');
-    step.textContent = t('activityEntry', { name, status: localizedStatus(outcome) });
+    step.textContent = t('activityEntry', { name: t(toolStepKey(name)), status: localizedStatus(outcome) });
     list.append(step);
   }
   details.append(summary, scope, list);
@@ -330,6 +331,7 @@ export function renderStatus(next, { $, document, elements }) {
   renderCompanionIcon($('companion-status'), elements.light, nativeStatus);
   const connected = nativeStatus === 'Connected';
   $('agent-settings').dataset.connected = String(connected);
+  setPanelText($('agents-lead'), connected ? 'agentsLeadConnected' : 'agentsLead');
   renderCompanionSetup($('companion-setup'), connected);
   const profile = $('companion-profile-label');
   profile.hidden = !connected;

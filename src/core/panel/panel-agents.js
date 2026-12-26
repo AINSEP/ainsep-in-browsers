@@ -1,6 +1,6 @@
 import { setPanelText, t } from './panel-copy.js';
 import { rememberCardFocus } from './panel-focus.js';
-import { prependIcon } from './panel-icons.js';
+import { prependIcon, setIcon } from './panel-icons.js';
 
 function listItem(document, text) {
   const item = document.createElement('li');
@@ -85,12 +85,22 @@ function updateTabIcons(list, tabs) {
   for (const [index, { icon }] of tabs.entries()) setSiteIcon(list.children[index].firstElementChild, icon);
 }
 
+// An outline button offers to follow. Filled with a tick, it says the sidebar already does.
+function updateFollow(button, { following, label }) {
+  button.setAttribute('aria-pressed', String(Boolean(following)));
+  button.setAttribute('aria-label', t('followAgent', { agent: label }));
+  button.classList.toggle('primary', Boolean(following));
+  button.classList.toggle('quiet', !following);
+  setIcon(button, following ? 'check' : 'eye');
+  setPanelText(button, following ? 'following' : 'follow');
+}
+
 function updateCard(document, card, { agent, waiting }) {
   card.name.textContent = agent.label;
   card.stop.setAttribute('aria-label', t('stopAgent', { agent: agent.label }));
-  card.follow.setAttribute('aria-pressed', String(Boolean(agent.following)));
-  card.follow.setAttribute('aria-label', t('followAgent', { agent: agent.label }));
-  setPanelText(card.follow, agent.following ? 'following' : 'follow');
+  // Stop shows no words, and these cards are built after the shared header tooltip is bound.
+  card.stop.title = card.stop.getAttribute('aria-label');
+  updateFollow(card.follow, agent);
   for (const button of card.sendButtons) {
     button.setAttribute('aria-label', t(button.getAttribute('data-send-label'), { agent: agent.label }));
   }
@@ -141,6 +151,7 @@ export function bindAgentFeed($, document, actions) {
     $('agents-working').hidden = !working;
     setPanelText($('agents-working'), 'workingAgents', { count: working });
     $('agents-waiting').hidden = !waiting.size;
+    $('agents-resume-note').hidden = !waiting.size;
     setPanelText($('agents-waiting'), 'waitingAgents', { count: waiting.size });
   };
 }

@@ -65,6 +65,8 @@ const sharedAdditions = [
   'core/controller/actions.js',
   'core/controller/agent-glow.js',
   'core/controller/agent-steps.js',
+  // Added so the sidebar names every tool in the user's language.
+  'core/tool-steps.js',
   // Added for downloads that a page starts from a click.
   'core/controller/click-downloads.js',
   'core/started-download.js',

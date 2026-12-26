@@ -157,9 +157,9 @@ test('chat sends prompts to the background and renders progress, pause, stop and
   await ui.refresh({ ...ui.env.state, chat: { messages, running: true } });
   assert.equal(ui.text('chat-status'), 'Waiting for the model…');
   await ui.refresh({ ...ui.env.state, chat: { messages, running: true, tool: 'browser_page_text' } });
-  assert.equal(ui.text('chat-status'), 'page text');
+  assert.equal(ui.text('chat-status'), 'Read page text');
   await ui.refresh({ ...ui.env.state, chat: { messages, running: true, tool: 'list_connected_browsers' } });
-  assert.equal(ui.text('chat-status'), 'list connected browsers');
+  assert.equal(ui.text('chat-status'), 'Listed connected browsers');
   prompt(ui, 'Another question');
   ui.event('clear', 'click');
   assert.equal(ui.commands().length, 1);
@@ -231,7 +231,10 @@ test('restores a completed transcript and durable task history when the sidebar 
   });
   assert.deepEqual(chatRows(ui), [['assistant', 'Updated reply']]);
   const list = ui.node('task-history');
-  assert.match(list.textContent, /Completed<strong>Prior task A<\/strong>Tab 7browser_click · completedSaved reply/);
+  assert.match(
+    list.textContent,
+    /Completed<strong>Prior task A<\/strong>Tab 7Clicked an element · completedSaved reply/,
+  );
   assert.match(list.textContent, /interruptedPrior task BNo tabs used/);
   assert.equal(list.querySelector('strong'), null);
   ui.env.respond = ({ type }) => (type === 'start-chat' ? { error: 'Storage' } : ui.defaultReply({ type }));
