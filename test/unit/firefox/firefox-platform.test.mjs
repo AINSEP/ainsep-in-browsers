@@ -196,3 +196,36 @@ test('Firefox reads and writes the clipboard of its background page', async (t) 
   await clipboard.write('New text');
   assert.deepEqual(writeText.mock.calls[0].arguments, ['New text']);
 });
+
+test('Firefox observes departure only for the requested top-level tab', async () => {
+  const event = () => {
+    const listeners = new Set();
+    return {
+      addListener: (listener) => listeners.add(listener),
+      removeListener: (listener) => listeners.delete(listener),
+      emit: (payload) => listeners.forEach((listener) => listener(payload)),
+      size: () => listeners.size,
+    };
+  };
+  const api = {
+    tabs: { onRemoved: event() },
+    webNavigation: { onBeforeNavigate: event(), onHistoryStateUpdated: event(), onReferenceFragmentUpdated: event() },
+  };
+  const { browser } = createFirefoxPorts(api);
+  const navigation = browser.watchDeparture(7);
+  let departed = false;
+  void navigation.observed.then(() => { departed = true; });
+  api.webNavigation.onBeforeNavigate.emit({ tabId: 7, frameId: 2 });
+  api.webNavigation.onBeforeNavigate.emit({ tabId: 8, frameId: 0 });
+  await Promise.resolve();
+  assert.equal(departed, false);
+  api.webNavigation.onBeforeNavigate.emit({ tabId: 7, frameId: 0 });
+  await navigation.observed;
+  navigation.close();
+  assert.ok(Object.values(api.webNavigation).every((source) => source.size() === 0));
+  const closing = browser.watchDeparture(7);
+  api.tabs.onRemoved.emit(7);
+  await closing.observed;
+  closing.close();
+  assert.equal(api.tabs.onRemoved.size(), 0);
+});
