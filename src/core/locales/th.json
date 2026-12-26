@@ -145,6 +145,7 @@
   "companionNotInstalled": "ยังไม่ได้ติดตั้งคอมพาเนียน",
   "companionVersionMismatch": "เวอร์ชันของคอมพาเนียนไม่ตรงกัน",
   "reinstallCompanion": "เวอร์ชันของคอมพาเนียนไม่ตรงกัน โปรดติดตั้งใหม่จาก การตั้งค่า",
+  "reloadExtension": "The companion is newer than the extension. Reload the extension.",
   "connectCompanion": "เชื่อมต่อคอมพาเนียน",
   "stopped": "หยุดแล้ว",
   "openPageToShare": "เปิดหน้าเว็บเพื่อแชร์",

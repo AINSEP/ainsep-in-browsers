@@ -27,6 +27,7 @@ async function state({ windowId }, context) {
     ...state,
     running: runningCounts({ workflows, visual, tasks: sidebarTasks }, state.agents),
     nativeStatus: native.status,
+    ...(native.newerCompanion && { newerCompanion: true }),
     nativeEnabled: native.enabled,
     companionProfile,
     ...(native.profileFailure !== undefined && { companionProfileFailed: native.profileFailure }),

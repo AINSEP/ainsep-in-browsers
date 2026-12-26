@@ -145,6 +145,7 @@
   "companionNotInstalled": "Chưa cài đặt trình đồng hành",
   "companionVersionMismatch": "Phiên bản trình đồng hành không khớp",
   "reinstallCompanion": "Phiên bản trình đồng hành không khớp. Hãy cài đặt lại từ Cài đặt.",
+  "reloadExtension": "The companion is newer than the extension. Reload the extension.",
   "connectCompanion": "Kết nối trình đồng hành",
   "stopped": "Đã dừng",
   "openPageToShare": "Mở một trang web để chia sẻ.",

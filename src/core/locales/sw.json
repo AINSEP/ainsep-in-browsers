@@ -146,6 +146,7 @@
   "companionNotInstalled": "Msaidizi hajasakinishwa",
   "companionVersionMismatch": "Toleo la msaidizi halilingani",
   "reinstallCompanion": "Toleo la msaidizi halilingani. Lisakinishe tena kutoka Mipangilio.",
+  "reloadExtension": "The companion is newer than the extension. Reload the extension.",
   "connectCompanion": "Unganisha msaidizi",
   "stopped": "Imesimamishwa",
   "openPageToShare": "Fungua ukurasa wa wavuti ili kuushiriki.",

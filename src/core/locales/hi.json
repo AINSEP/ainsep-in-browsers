@@ -146,6 +146,7 @@
   "companionNotInstalled": "कंपैनियन इंस्टॉल नहीं है",
   "companionVersionMismatch": "कंपैनियन वर्ज़न मेल नहीं खाता",
   "reinstallCompanion": "कंपैनियन वर्ज़न मेल नहीं खाता। इसे सेटिंग्स से फिर से इंस्टॉल करें।",
+  "reloadExtension": "The companion is newer than the extension. Reload the extension.",
   "connectCompanion": "कंपैनियन कनेक्ट करें",
   "stopped": "रोका गया",
   "openPageToShare": "शेयर करने के लिए कोई वेब पेज खोलें।",

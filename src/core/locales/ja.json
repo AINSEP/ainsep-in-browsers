@@ -145,6 +145,7 @@
   "companionNotInstalled": "コンパニオン未インストール",
   "companionVersionMismatch": "コンパニオンのバージョン不一致",
   "reinstallCompanion": "コンパニオンのバージョンが一致しません。「設定」から再インストールしてください。",
+  "reloadExtension": "The companion is newer than the extension. Reload the extension.",
   "connectCompanion": "コンパニオンを接続",
   "stopped": "停止済み",
   "openPageToShare": "共有する Web ページを開いてください。",

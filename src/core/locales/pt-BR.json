@@ -147,6 +147,7 @@
   "companionNotInstalled": "Auxiliar não instalado",
   "companionVersionMismatch": "Versão incompatível do auxiliar",
   "reinstallCompanion": "Versão incompatível do auxiliar. Reinstale em Configurações.",
+  "reloadExtension": "The companion is newer than the extension. Reload the extension.",
   "connectCompanion": "Conectar auxiliar",
   "stopped": "Parado",
   "openPageToShare": "Abra uma página da web para compartilhá-la.",

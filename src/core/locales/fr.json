@@ -147,6 +147,7 @@
   "companionNotInstalled": "Compagnon non installé",
   "companionVersionMismatch": "Version du compagnon incompatible",
   "reinstallCompanion": "Version du compagnon incompatible. Réinstallez-le depuis Paramètres.",
+  "reloadExtension": "The companion is newer than the extension. Reload the extension.",
   "connectCompanion": "Connecter le compagnon",
   "stopped": "Arrêté",
   "openPageToShare": "Ouvrez une page web pour la partager.",

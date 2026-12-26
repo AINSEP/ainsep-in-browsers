@@ -146,6 +146,7 @@
   "companionNotInstalled": "Companion not installed",
   "companionVersionMismatch": "Companion version mismatch",
   "reinstallCompanion": "Companion version mismatch. Reinstall it from Settings.",
+  "reloadExtension": "The companion is newer than the extension. Reload the extension.",
   "connectCompanion": "Connect companion",
   "stopped": "Stopped",
   "openPageToShare": "Open a web page to share it.",

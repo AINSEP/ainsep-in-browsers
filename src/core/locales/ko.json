@@ -145,6 +145,7 @@
   "companionNotInstalled": "컴패니언이 설치되지 않았어요",
   "companionVersionMismatch": "컴패니언 버전이 일치하지 않아요",
   "reinstallCompanion": "컴패니언 버전이 일치하지 않아요. 설정에서 다시 설치하세요.",
+  "reloadExtension": "The companion is newer than the extension. Reload the extension.",
   "connectCompanion": "컴패니언 연결",
   "stopped": "중지됨",
   "openPageToShare": "공유할 웹 페이지를 여세요.",

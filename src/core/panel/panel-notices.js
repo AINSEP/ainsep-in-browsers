@@ -41,7 +41,7 @@ export function bindNotices($, timers) {
   const notice = $('notice');
   const browserStatus = $('browser-status-error');
   const stop = bindStopNotice($, timers);
-  let lastStatus;
+  let lastCompanionNotice;
   /** @type {string | Error} */
   let message = '';
   $('dismiss-notice').addEventListener('click', () => (notice.hidden = true));
@@ -60,10 +60,12 @@ export function bindNotices($, timers) {
     show,
     refresh,
     stopped: stop.show,
-    companionError(status) {
-      if (lastStatus === status) return;
-      lastStatus = status;
-      if (status === 'Companion version mismatch') show('reinstallCompanion');
+    companionError(status, newerCompanion) {
+      const next =
+        status === 'Companion version mismatch' && (newerCompanion ? 'reloadExtension' : 'reinstallCompanion');
+      if (lastCompanionNotice === next) return;
+      lastCompanionNotice = next;
+      if (next) show(next);
     },
   };
 }

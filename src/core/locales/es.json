@@ -147,6 +147,7 @@
   "companionNotInstalled": "App auxiliar no instalada",
   "companionVersionMismatch": "Versión de la app auxiliar incompatible",
   "reinstallCompanion": "Versión de la app auxiliar incompatible. Reinstálala desde Configuración.",
+  "reloadExtension": "The companion is newer than the extension. Reload the extension.",
   "connectCompanion": "Conectar app auxiliar",
   "stopped": "Detenido",
   "openPageToShare": "Abre una página web para compartirla.",

@@ -179,7 +179,7 @@ function render(next) {
   renderAgents(next.agents, next.handoffs);
   if (next.pageSendNotice) notice(next.pageSendNotice);
   renderStopButton($('stop'), next.running);
-  toasts.companionError(next.nativeStatus);
+  toasts.companionError(next.nativeStatus, next.newerCompanion);
   refreshTooltip();
   workflowPanel.render({ ...display, chatReady: chatEnabled });
   visualPanel?.render(next);

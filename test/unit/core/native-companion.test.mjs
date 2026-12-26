@@ -184,6 +184,23 @@ test('Firefox caps recurring backoff and never accepts an invalid protocol versi
   assert.equal(alarms.get(retryAlarm).delayInMinutes, 2, 'an updated host can connect on a later retry');
 });
 
+test('the handshake reports a newer companion and clears that direction on retry', async (t) => {
+  const { native, events, ports, alarms } = setup();
+  t.after(() => native.setEnabled(false));
+  const opening = once(events, 'port');
+  await native.restore();
+  const [first] = await opening;
+  first.receive({ type: 'hello', version: bridgeVersion + 1 });
+  assert.equal(native.status, 'Companion version mismatch');
+  assert.equal(native.newerCompanion, true);
+  assert.deepEqual(first.messages, [{ type: 'ready', version: bridgeVersion }]);
+  await native.onAlarm(alarms.get(retryAlarm));
+  assert.equal(native.newerCompanion, false);
+  ports.at(-1).receive({ type: 'hello', version: bridgeVersion - 1 });
+  assert.equal(native.status, 'Companion version mismatch');
+  assert.equal(native.newerCompanion, false);
+});
+
 test('a missing host retries after a background wake and resumes as soon as the alarm finds it', async (t) => {
   const { native, ports, alarms } = setup();
   const { native: resumed, ports: resumedPorts } = setup({}, { platform: 'firefox', alarms });

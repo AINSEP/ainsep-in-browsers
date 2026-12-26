@@ -145,6 +145,7 @@
   "companionNotInstalled": "未安裝輔助程式",
   "companionVersionMismatch": "輔助程式版本不符",
   "reinstallCompanion": "輔助程式版本不符，請前往「設定」重新安裝。",
+  "reloadExtension": "The companion is newer than the extension. Reload the extension.",
   "connectCompanion": "連線輔助程式",
   "stopped": "已停止",
   "openPageToShare": "請開啟網頁以進行共用。",
