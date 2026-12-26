@@ -139,6 +139,7 @@ async function loadRenderers() {
     workflow: 'workflow-panel',
     keys: 'panel-keys',
     picker: 'panel-model-picker',
+    transcript: 'panel-transcript',
   };
   return Object.fromEntries(
     await Promise.all(Object.entries(names).map(async ([key, name]) => [key, await import(base + name + '.js')])),
@@ -470,11 +471,43 @@ function showEditor($, name) {
   if (bottom > window.innerHeight + 1) throw new Error(`The ${name} editor does not fit in the screenshot`);
 }
 
+function showAgentReplies($, modules) {
+  showComposer($, modules, demoKeys('api-keys'));
+  const messages = $('messages');
+  const append = (entry) => modules.transcript.appendChatEntry(messages, document, entry);
+  append({ role: 'user', text: 'Can you compare the available screenings?' });
+  append({ role: 'assistant', agent: 'Cinema agent', agentColor: 'accent', text: 'There are two evening screenings.' });
+  append({
+    role: 'assistant',
+    agent: 'Programme and accessibility information agent',
+    agentColor: 'amber',
+    text: 'Both screenings have step-free access.',
+  });
+  append({
+    role: 'assistant',
+    agent: 'Booking agent',
+    agentColor: 'green',
+    text: 'The later screening has more seats available.',
+  });
+  const tiles = [...messages.querySelectorAll('.agent-avatar')];
+  const tints = new Set(tiles.map((tile) => getComputedStyle(tile).backgroundColor));
+  if (tints.size !== tiles.length || tiles.length !== 3) throw new Error('The agent reply tints are missing.');
+  for (const tile of tiles) {
+    const { width, height } = tile.getBoundingClientRect();
+    const { borderRadius } = getComputedStyle(tile);
+    const glyph = tile.querySelector('svg').getBoundingClientRect();
+    if (width !== 25 || height !== 25 || borderRadius !== '7px' || glyph.width !== 15 || glyph.height !== 15) {
+      throw new Error('An agent reply tile does not match its design dimensions.');
+    }
+  }
+}
+
 function selectScene({ $, name, show, modules }) {
   const view = {
     history: 'activity',
     'chat-disabled': 'chat',
     'chat-keys': 'chat',
+    'chat-agent-replies': 'chat',
     'api-keys': 'keys',
     'api-keys-add': 'keys',
   };
@@ -485,8 +518,14 @@ function selectScene({ $, name, show, modules }) {
   } else if (view[name]) show(view[name], false);
 
   if (name.startsWith('visual')) setVisual($, name, modules.copy);
-  if (name === 'appearance') $('appearance-heading').closest('section').scrollIntoView({ block: 'center' });
-  if (name === 'history') $('task-history').querySelector('details').open = true;
+  const decorate = {
+    'chat-agent-replies': () => showAgentReplies($, modules),
+    appearance: () => $('appearance-heading').closest('section').scrollIntoView({ block: 'center' }),
+    history: () => {
+      $('task-history').querySelector('details').open = true;
+    },
+  };
+  decorate[name]?.();
   if (name === 'stop-summary' || name === 'messages') showMessages($, name);
 }
 
@@ -573,6 +612,7 @@ const scenes = [
   'agents-colors',
   'chat-disabled',
   'chat-keys',
+  'chat-agent-replies',
   'header-tooltip',
   'tab-tooltip',
   'stop-summary',
@@ -621,6 +661,7 @@ const sceneSource = [
   setVisual,
   showMessages,
   showEditor,
+  showAgentReplies,
   selectScene,
 ].join('\n');
 
@@ -684,7 +725,13 @@ async function hoverTooltip(page, scene) {
   }, 'the delayed tooltip anchored to its control');
 }
 
-const sidebarDesignScenes = ['history', 'agents-colors', 'settings-alerts-off', 'settings-disconnected-firefox'];
+const sidebarDesignScenes = [
+  'history',
+  'agents-colors',
+  'chat-agent-replies',
+  'settings-alerts-off',
+  'settings-disconnected-firefox',
+];
 const translatedScenes = [
   ...sidebarDesignScenes,
   'agents-active',

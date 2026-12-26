@@ -37,8 +37,11 @@ async function roundTrip({ panel, mcp, openFixture, fixture, waitFor }) {
       assert.deepEqual(result, { posted: true });
       await waitFor(
         () =>
-          panelRequest(panel.evaluate, 'state').then(({ chat }) =>
-            chat?.messages.some(({ role, text }) => role === 'assistant' && text === answer),
+          panelRequest(panel.evaluate, 'state').then(({ chat, agents }) =>
+            chat?.messages.some(
+              ({ role, text, agentColor }) =>
+                role === 'assistant' && text === answer && agentColor === agents[0]?.color,
+            ),
           ),
         'the MCP reply in the originating window transcript',
       );
@@ -52,6 +55,28 @@ async function roundTrip({ panel, mcp, openFixture, fixture, waitFor }) {
     true,
   );
   assert.deepEqual(await mcp.call('browser_chat_inbox', { waitMs: 0 }), { messages: [] });
+}
+
+async function verifyReplyTile({ panel, fixture, waitFor }) {
+  await panelRequest(panel.evaluate, 'key-save', {
+    name: 'Fixture',
+    provider: 'openai',
+    endpoint: fixture.url('/mock-model'),
+    model: 'fixture',
+    key: 'fixture-key',
+  });
+  await waitFor(
+    () =>
+      panel.evaluate(`(() => {
+    const card = document.querySelector('.agent-card');
+    const label = document.querySelector('#messages .agent-label');
+    if (!card || !label) return false;
+    const icon = label.querySelector('.agent-avatar');
+    return label.textContent === card.querySelector('h3').textContent && label.dataset.color === card.dataset.color &&
+      icon?.getAttribute('aria-hidden') === 'true' && icon.querySelector('use').getAttribute('href').endsWith('#agents');
+  })()`),
+    'the rendered reply label to match the agent card',
+  );
 }
 
 async function delayedClick({ mcp, openFixture, fixture, panel, waitFor }) {
@@ -73,7 +98,11 @@ export const sidebarAgentChat = {
   title: 'Keep MCP inbox and replies working with Chat disabled and show live browser steps',
   browsers: ['chrome', 'firefox'],
   dpr: [1],
-  run: roundTrip,
+  fakeKeychain: true,
+  async run(session) {
+    await roundTrip(session);
+    await verifyReplyTile(session);
+  },
 };
 
 function sendFromCard({ panel, waitFor }, { tabId, mode }) {

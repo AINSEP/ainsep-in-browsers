@@ -223,6 +223,7 @@ function callChat(context, owner, request) {
     ...request,
     owner,
     agent: context.clients.get(owner),
+    ...(request.name === 'browser_chat_reply' && { agentColor: context.agentColors.get(owner) }),
     signal: request.signal ?? new AbortController().signal,
   });
 }
