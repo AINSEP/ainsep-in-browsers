@@ -50,6 +50,7 @@ export function createController(ports, options = {}) {
     loadFailures: new Map(),
     taskPauses: new Map(),
     agentSteps: new Map(),
+    agentColors: new Map(),
     follow: { owner: undefined, tabs: new Map() },
     groupSessions: new Map(),
     nextGroupOrdinal: 0,

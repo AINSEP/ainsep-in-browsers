@@ -116,7 +116,7 @@ test('restores a completed transcript and durable task history when the sidebar 
   const list = ui.node('task-history');
   assert.match(
     list.textContent,
-    /Completed<strong>Prior task A<\/strong>Tab 7Clicked an element · completedSaved reply/,
+    /Completed<strong>Prior task A<\/strong>Tab 7Clicked an element · CompletedSaved reply/,
   );
   assert.match(list.textContent, /interruptedPrior task BNo tabs used/);
   assert.equal(list.querySelector('strong'), null);

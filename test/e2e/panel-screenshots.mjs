@@ -152,7 +152,7 @@ function demoState(name) {
   const active = { id: 7, title: 'Lantern Cinema', origin, attachments: [], owner: 'sidebar' };
   if (Object.hasOwn(owner, name)) active.owner = owner[name];
   if (active.owner === 'agent') active.ownerLabel = agent;
-  const nativeEnabled = name !== 'settings-alerts-off';
+  const nativeEnabled = !['settings-alerts-off', 'settings-disconnected-firefox'].includes(name);
   const nativeStatus = name === 'settings-connecting' ? 'Connecting…' : nativeEnabled ? 'Connected' : 'Disconnected';
   return {
     panel: 'sidebar',
@@ -197,6 +197,10 @@ function fillActivity(state) {
       steps: [
         { name: 'browser_open', outcome: 'completed' },
         { name: 'browser_read_page', outcome: 'completed' },
+        { name: 'browser_find', outcome: 'failed' },
+        { name: 'browser_wait', outcome: 'interrupted' },
+        { name: 'browser_snapshot', outcome: 'running' },
+        { name: 'browser_click', outcome: 'Stopped' },
       ],
       result: 'Found two afternoon screenings at the Lantern.',
     },
@@ -265,7 +269,16 @@ function renderDemo({ $, modules, name, state }) {
   });
   render.renderStatus(state, { $, document, elements });
   $('task-prompts').hidden = [$('share-request'), $('reviews'), $('handoffs')].every((section) => section.hidden);
-  if (['agents-active', 'agents-expanded', 'agents-picking', 'agents-picture-refused', 'handoff'].includes(name))
+  if (
+    [
+      'agents-active',
+      'agents-expanded',
+      'agents-picking',
+      'agents-picture-refused',
+      'agents-colors',
+      'handoff',
+    ].includes(name)
+  )
     addAgents($, agents, { name });
   const noticeKeys = { 'agents-picking': 'pagePickInstruction', 'agents-picture-refused': 'pagePictureUseMenu' };
   if (noticeKeys[name]) {
@@ -314,6 +327,7 @@ function addAgents($, agents, { name }) {
   const cinema = {
     id: 'cinema',
     label: 'Cinema agent',
+    color: 'accent',
     acting: true,
     following: name === 'agents-expanded',
     tabs: [
@@ -328,11 +342,17 @@ function addAgents($, agents, { name }) {
   const notes = {
     id: 'notes',
     label: 'Notes agent with a long display name',
+    color: 'amber',
     acting: true,
     tabs: [{ origin: 'a-very-long-site-name-for-a-shared-tab-at-narrow-width.example', tabId: 1817650413 }],
     steps: ['Opened notes.example', 'Clicked “Weekend plans”', 'Inspected the page'],
   };
-  update(name === 'handoff' ? [cinema] : [cinema, notes], name === 'handoff' ? [{ tabId: 7 }] : []);
+  const reports = { id: 'reports', label: 'Reports agent', color: 'green' };
+  let cards = name === 'handoff' ? [cinema] : [cinema, notes];
+  if (name === 'agents-colors') {
+    cards = [cinema, notes, reports].map((agent) => ({ ...agent, acting: false, tabs: [], steps: [] }));
+  }
+  update(cards, name === 'handoff' ? [{ tabId: 7 }] : []);
   agents.renderStopButton($('stop'), { agents: true });
 }
 
@@ -504,6 +524,34 @@ function clippedFields() {
   });
 }
 
+function companionLayout() {
+  const card = document.querySelector('.companion[data-disconnected="true"]');
+  if (!card?.checkVisibility()) return [];
+  const box = (selector) => card.querySelector(selector).getBoundingClientRect();
+  const heading = box('h3');
+  const state = box('.companion-state');
+  const lead = box('.companion-lead');
+  const action = box('#connect');
+  const overlap = heading.right > state.left || heading.top >= state.bottom || state.top >= heading.bottom;
+  const order = Math.max(heading.bottom, state.bottom) > lead.top || lead.bottom > action.top;
+  const width = Math.abs(lead.width - action.width);
+  // Allow for fractional layout pixels when comparing two boxes that span the same columns.
+  if (overlap || order || width > 1) return ['The disconnected Companion layout does not fit'];
+  return [];
+}
+
+function agentTileLayout(scene) {
+  if (scene !== 'agents-colors') return [];
+  const icons = [...document.querySelectorAll('.agent-avatar')].slice(0, 3);
+  const styles = icons.map((icon) => getComputedStyle(icon));
+  const colors = new Set(styles.map(({ color }) => color));
+  const tints = new Set(styles.map(({ backgroundColor }) => backgroundColor));
+  if (colors.size !== 3 || tints.size !== 3) return ['Expected three distinct agent tile colors'];
+  return styles.flatMap(({ width, height, borderRadius }) =>
+    width === '36px' && height === '36px' && borderRadius === '10px' ? [] : ['Incorrect agent tile dimensions'],
+  );
+}
+
 function clippedOptions() {
   const measure = document.createElement('canvas').getContext('2d');
   return [...document.querySelectorAll('select')].flatMap((select) => {
@@ -522,6 +570,7 @@ const scenes = [
   'agents-expanded',
   'agents-picking',
   'agents-picture-refused',
+  'agents-colors',
   'chat-disabled',
   'chat-keys',
   'header-tooltip',
@@ -534,6 +583,7 @@ const scenes = [
   'settings-unshared',
   'settings-agent',
   'settings-firefox',
+  'settings-disconnected-firefox',
   'appearance',
   'api-keys',
   'api-keys-add',
@@ -578,7 +628,7 @@ async function capture(page, panelUrl, { scene, theme, width, language, sample, 
   // A query string per capture tells the new document apart from the previous one.
   const suffix = language === 'en' ? '' : `-${language}`;
   const search = `?scene=${scene}-${theme}-${width}${suffix}`;
-  const path = scene === 'settings-firefox' ? '/firefox/panel.html' : panelPath;
+  const path = scene.endsWith('-firefox') ? '/firefox/panel.html' : panelPath;
   await page.send('Page.navigate', { url: panelUrl + path + search });
   const loaded = `location.search === ${JSON.stringify(search)} && document.readyState === 'complete'`;
   await retry(async () => {
@@ -596,7 +646,10 @@ async function capture(page, panelUrl, { scene, theme, width, language, sample, 
     const { result } = await page.send('Runtime.evaluate', {
       expression: `(() => {
         ${buttonOverflow}
-        return [...(${emptyIcons})(), ...(${clippedButtons})(), ...(${clippedFields})(), ...(${clippedOptions})()];
+        return [
+          ...(${emptyIcons})(), ...(${clippedButtons})(), ...(${clippedFields})(), ...(${clippedOptions})(),
+          ...(${companionLayout})(), ...(${agentTileLayout})(${JSON.stringify(scene)}),
+        ];
       })()`,
       returnByValue: true,
     });
@@ -631,11 +684,11 @@ async function hoverTooltip(page, scene) {
   }, 'the delayed tooltip anchored to its control');
 }
 
+const sidebarDesignScenes = ['history', 'agents-colors', 'settings-alerts-off', 'settings-disconnected-firefox'];
 const translatedScenes = [
-  'history',
+  ...sidebarDesignScenes,
   'agents-active',
   'settings',
-  'settings-alerts-off',
   'settings-agent',
   'api-keys',
   'api-keys-add',
@@ -647,6 +700,7 @@ const translatedScenes = [
   'workflow-recipe',
 ];
 const screenshotLanguages = new Set(['de', 'ja', 'th']);
+const longestCompanionCopy = new Set(['fr', 'hi', 'pt-BR', 'sw', 'vi']);
 
 async function captureViewport(page, panelUrl, { width, theme, language = 'en' }) {
   await page.send('Emulation.setDeviceMetricsOverride', { ...viewport, width });
@@ -658,8 +712,17 @@ async function captureViewport(page, panelUrl, { width, theme, language = 'en' }
   });
   const catalogue = JSON.parse(await readFile(`src/core/locales/${language}.json`, 'utf8'));
   const sample = { agents: catalogue.agents };
-  const screenshots = language === 'en' || screenshotLanguages.has(language);
-  for (const scene of language === 'en' ? scenes : translatedScenes) {
+  const sceneList =
+    language === 'en'
+      ? scenes
+      : theme === 'light' || screenshotLanguages.has(language)
+        ? translatedScenes
+        : sidebarDesignScenes;
+  for (const scene of sceneList) {
+    const screenshots =
+      language === 'en' ||
+      screenshotLanguages.has(language) ||
+      (longestCompanionCopy.has(language) && sidebarDesignScenes.includes(scene));
     await capture(page, panelUrl, { scene, theme, width, language, sample, screenshots });
   }
 }
@@ -669,9 +732,7 @@ async function captureAll(page, panelUrl) {
     await captureViewport(page, panelUrl, { width: normalWidth, theme });
     await captureViewport(page, panelUrl, { width: narrowWidth, theme });
     for (const { tag } of sidebarLanguages.slice(1)) {
-      if (theme === 'light' || screenshotLanguages.has(tag)) {
-        await captureViewport(page, panelUrl, { width: narrowWidth, theme, language: tag });
-      }
+      await captureViewport(page, panelUrl, { width: narrowWidth, theme, language: tag });
     }
   }
 }

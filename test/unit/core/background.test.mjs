@@ -158,7 +158,7 @@ async function verifyAgentChat(sidebar, native, tab) {
     { role: 'assistant', text: 'Hello', agent: 'Test browser agent' },
   ]);
   assert.deepEqual(state.result.agents, [{
-    id: 'agent:fixture', label: 'Test browser agent', acting: false, following: false, tabs: [], steps: [{ key: 'stepReleaseTab' }],
+    id: 'agent:fixture', label: 'Test browser agent', color: 'accent', acting: false, following: false, tabs: [], steps: [{ key: 'stepReleaseTab' }],
   }]);
   await sidebar.request('clear-chat', { windowId: tab.windowId });
   const cleared = await sidebar.request('state', { windowId: tab.windowId });

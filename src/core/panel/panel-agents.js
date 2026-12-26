@@ -97,6 +97,7 @@ function updateFollow(button, { following, label }) {
 
 function updateCard(document, card, { agent, waiting }) {
   card.name.textContent = agent.label;
+  card.card.dataset.color = agent.color ?? 'accent';
   card.stop.setAttribute('aria-label', t('stopAgent', { agent: agent.label }));
   // Stop shows no words, and these cards are built after the shared header tooltip is bound.
   card.stop.title = card.stop.getAttribute('aria-label');
