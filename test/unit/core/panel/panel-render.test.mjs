@@ -154,28 +154,38 @@ test('refresh preserves a focused profile edit', async (t) => {
   assert.equal(profile.disabled, false, 'enable edits after disconnect');
 });
 
-test('activity entries render a machine-readable time beside the message', async (t) => {
+test('activity entries show a 24-hour timestamp and put a hostname under site actions', async (t) => {
   const { $, controls } = await fixture(t);
-  const at = Date.UTC(2026, 0, 2, 3, 4, 5);
+  const at = new Date(2026, 0, 2, 23, 4, 5).getTime();
   renderStatus(
     {
       activity: [
-        { at, message: 'Tab shared' },
-        { at, copy: { key: 'activityTabShared', values: { origin: 'https://fixture.test', agent: 'Agent' } } },
+        { at, site: 'fixture.test', copy: { key: 'activityClick' } },
+        {
+          at,
+          site: 'fixture.test',
+          copy: { key: 'activityTabShared', values: { origin: 'fixture.test', agent: 'Agent' } },
+        },
+        { at, site: 'notes.example', copy: { key: 'activityTabReleased', values: { origin: 'notes.example' } } },
+        { at, message: 'Read the clipboard text.' },
       ],
       nativeStatus: 'Disconnected',
       nativeEnabled: false,
     },
     controls,
   );
-  const [item] = $('activity').children;
-  const [time, text] = item.children;
+  const [click, shared, released, clipboard] = $('activity').children;
+  const [time, text] = click.children;
   assert.equal(time.tagName, 'TIME');
   assert.equal(time.className, 'activity-time');
-  assert.equal(time.dateTime, '2026-01-02T03:04:05.000Z');
-  assert.equal(time.textContent, new Date(at).toLocaleTimeString('en'));
-  assert.equal(text.textContent, 'Tab shared');
-  assert.match($('activity').lastElementChild.textContent, /Shared https:\/\/fixture\.test with Agent\./);
+  assert.equal(time.dateTime, new Date(at).toISOString());
+  assert.equal(time.textContent, '23:04:05');
+  assert.equal(text.firstChild.textContent, 'Click dispatched.');
+  assert.equal(text.querySelector('.activity-site').textContent, 'fixture.test');
+  assert.equal(shared.children[1].textContent, 'Shared fixture.test with Agent.');
+  assert.equal(released.children[1].textContent, 'Released notes.example.');
+  assert.equal(clipboard.children[1].textContent, 'Read the clipboard text.');
+  for (const row of [shared, released, clipboard]) assert.equal(row.querySelector('.activity-site'), null);
 });
 
 test('task history renders large tab IDs as identifiers in the formatted list', async (t) => {

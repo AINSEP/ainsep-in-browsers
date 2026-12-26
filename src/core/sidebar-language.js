@@ -48,7 +48,12 @@ function templateFor(entry, values, plurals) {
 export function createSidebarTranslator(tag, catalogue, english = catalogue) {
   const plurals = new Intl.PluralRules(tag);
   const numbers = new Intl.NumberFormat(tag);
-  const times = new Intl.DateTimeFormat(tag, { timeStyle: 'medium' });
+  const times = new Intl.DateTimeFormat(tag, {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
   const lists = new Intl.ListFormat(tag);
   const fallback = new Intl.PluralRules('en');
   /** @param {string} key @param {MessageValues} [values] */

@@ -6,9 +6,9 @@ const next =
 
 /** Tells the user that the agent's task is done, in the sidebar's activity and as a desktop alert. */
 export async function finishTask(context, owner, { tabId, message }) {
-  if (tabId !== undefined) await getShared(context, owner, tabId);
+  const shared = tabId === undefined ? undefined : await getShared(context, owner, tabId);
   const label = context.clients.get(owner);
-  record(context, 'activityTaskDone', { agent: label, message });
+  record(context, 'activityTaskDone', { agent: label, message, origin: shared?.url.origin });
   const alerted = await alertDone(context, { owner, label, tabId, message });
   return { status: 'done', alerted, ...(!alerted && { next }) };
 }

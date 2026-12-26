@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clearPicture, listAttachments } from '../../../../src/core/controller/sessions.js';
+import { clearPicture, listAttachments, record } from '../../../../src/core/controller/sessions.js';
 import { setImmediate } from 'node:timers/promises';
 import { childRef, controllerFixture, origin, owner, ref, tabId } from './fixture.mjs';
 
@@ -343,4 +343,23 @@ test('panel document revisions change on navigation and reload but not on title 
   assert.notEqual(first, next);
   controller.frameChanged({ tabId, ...root });
   assert.notEqual(revision(), next);
+});
+
+test('Activity records keep the hostname without retaining the tab URL', () => {
+  const activity = [];
+  const context = { activity, now: () => 1, onChange() {} };
+  record(context, 'activityClick', { origin: 'https://fixture.test:8080/report?filter=private' });
+  assert.deepEqual(activity[0], { at: 1, site: 'fixture.test', copy: { key: 'activityClick', values: {} } });
+  record(context, 'activityReadClipboard');
+  assert.equal(activity[0].site, undefined);
+});
+
+test('releasing a shared tab records its site as the object of the Activity sentence', async (t) => {
+  const { call, panel } = await controllerFixture(t);
+  assert.deepEqual(await call('browser_release_tab', { tabId }), { released: true });
+  const [released, shared] = panel().activity;
+  assert.equal(released.site, 'fixture.test');
+  assert.deepEqual(released.copy, { key: 'activityTabReleased', values: { origin: 'fixture.test' } });
+  assert.equal(shared.site, 'fixture.test');
+  assert.equal(shared.copy.values.origin, shared.site);
 });

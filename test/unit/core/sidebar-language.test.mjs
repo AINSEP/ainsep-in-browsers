@@ -45,6 +45,14 @@ test('every shipped language provides the same keys and placeholders', async () 
   assert.throws(() => validateCatalogue({ ...english, agentTab: agentTab.replace('tab}', 'number}') }), /agentTab/);
 });
 
+test('all sidebar languages use a two-digit 24-hour clock with seconds', () => {
+  for (const { tag } of sidebarLanguages) {
+    const formatter = createSidebarTranslator(tag, english);
+    assert.equal(formatter.time(new Date(2026, 0, 1, 0, 2, 3)), '00:02:03', tag);
+    assert.equal(formatter.time(new Date(2026, 0, 1, 23, 2, 3)), '23:02:03', tag);
+  }
+});
+
 test('catalogue lookup matches browser regions, handles plural rules and falls back to English', async () => {
   assert.equal(matchSidebarLanguage('en-GB').tag, 'en');
   assert.equal(matchSidebarLanguage('es-MX').tag, 'es');
@@ -78,7 +86,12 @@ test('catalogue lookup matches browser regions, handles plural rules and falls b
     french.text('entries', { count: 1234, label: 'page' }),
     `${new Intl.NumberFormat('fr').format(1234)} · pages`,
   );
-  assert.equal(french.time(0), new Intl.DateTimeFormat('fr', { timeStyle: 'medium' }).format(0));
+  assert.equal(
+    french.time(0),
+    new Intl.DateTimeFormat('fr', { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(
+      0,
+    ),
+  );
   assert.equal(french.list(['first', 'last']), new Intl.ListFormat('fr').format(['first', 'last']));
   const fallback = await loadSidebarTranslator(
     { tag: 'fr' },

@@ -89,7 +89,7 @@ test('a request works without desktop alerts', async (t) => {
 });
 
 test('done tells the user once, for a tab or for the whole session', async (t) => {
-  const { call, controller, notifications } = await alertsFixture(t);
+  const { call, controller, notifications, panel } = await alertsFixture(t);
   const message = 'The report is saved.';
   assert.deepEqual(await call('browser_handoff', { action: 'done', message }), { status: 'done', alerted: true });
   assert.deepEqual(await controller.call(owner, 'browser_handoff', { args: { action: 'done', message } }), {
@@ -100,6 +100,10 @@ test('done tells the user once, for a tab or for the whole session', async (t) =
     [{ key: 'alertDoneTitle', values: { agent: 'Fixture sidebar' } }, message, `ainsep.done.${tabId}`],
     [{ key: 'alertDoneTitle', values: { agent: 'Fixture sidebar' } }, message, `ainsep.done.${owner}`],
   ]);
+  const [sessionActivity, tabActivity] = panel().activity;
+  assert.equal(sessionActivity.site, undefined);
+  assert.equal(tabActivity.site, 'fixture.test');
+  assert.equal(tabActivity.copy.key, 'activityTaskDone');
   await assert.rejects(call('browser_handoff', { action: 'done', message, tabId: 99 }), /not shared/);
 });
 
