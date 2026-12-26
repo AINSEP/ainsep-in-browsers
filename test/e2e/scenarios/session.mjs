@@ -97,6 +97,7 @@ export async function startSession(options) {
     openFixture: (path = '/') => openFixture({ fixture, mcp, views, waitFor, dpr }, path),
     worker: views.worker,
     nativeHost: views.nativeHost,
+    firefoxEndBackground: views.firefoxEndBackground,
     openPeer,
     findPage: views.findPage,
     endpoint: { browser: views.target, profile: views.profile ?? '' },

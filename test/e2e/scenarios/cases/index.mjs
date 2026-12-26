@@ -23,6 +23,7 @@ import { largePageMasks } from './large-page-masks.mjs';
 import { customPickers } from './custom-pickers.mjs';
 import { dialogsAndLeases } from './dialogs-and-leases.mjs';
 import { firefoxNativeReconnect } from './firefox-native-reconnect.mjs';
+import { firefoxBackgroundWake } from './firefox-background-wake.mjs';
 import { foreignExtensionFrame } from './foreign-extension-frame.mjs';
 import { formFillDialog } from './form-fill-dialog.mjs';
 import { manualActionGuard } from './manual-action-guard.mjs';
@@ -152,6 +153,7 @@ export const scenarios = [
   manualActionGuard,
   pageRecording,
   firefoxNativeReconnect,
+  firefoxBackgroundWake,
   closedShadowRoot,
   largePageMasks,
   partlyCoveredControls,
