@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFile } from 'node:fs/promises';
 import { readElements, renderStatus, renderTab } from '../../../../src/core/panel/panel-render.js';
 import { validateProfileAlias } from '../../../../src/protocol/profile.js';
 import { sessionTools } from '../../../../src/protocol/session-tool-definitions.js';
@@ -186,6 +187,16 @@ test('activity entries show a 24-hour timestamp and put a hostname under site ac
   assert.equal(released.children[1].textContent, 'Released notes.example.');
   assert.equal(clipboard.children[1].textContent, 'Read the clipboard text.');
   for (const row of [shared, released, clipboard]) assert.equal(row.querySelector('.activity-site'), null);
+});
+
+test('Activity gives the time track the width of its content', async (t) => {
+  const { document, window, node } = await panelDom(t, 'firefox');
+  const style = document.createElement('style');
+  style.textContent = await readFile(new URL('../../../../src/core/panel/panel.css', import.meta.url), 'utf8');
+  document.head.append(style);
+  const entry = document.createElement('li');
+  node('activity').append(entry);
+  assert.equal(window.getComputedStyle(entry).gridTemplateColumns, 'max-content minmax(0, 1fr)');
 });
 
 test('task history renders large tab IDs as identifiers in the formatted list', async (t) => {

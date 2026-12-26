@@ -363,3 +363,15 @@ test('releasing a shared tab records its site as the object of the Activity sent
   assert.equal(shared.site, 'fixture.test');
   assert.equal(shared.copy.values.origin, shared.site);
 });
+
+test('an Activity sentence uses the supplied origin when it has no web hostname', () => {
+  const activity = [];
+  const context = { activity, now: () => 1, onChange() {} };
+  for (const origin of ['file:', 'about:blank', 'fixture.test', undefined]) {
+    record(context, 'activityTabReleased', { origin });
+    assert.deepEqual(activity[0], {
+      at: 1,
+      copy: { key: 'activityTabReleased', values: { origin: origin ?? '' } },
+    });
+  }
+});

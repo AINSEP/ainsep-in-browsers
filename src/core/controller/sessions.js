@@ -27,7 +27,7 @@ export function record(context, key, details = {}) {
   const { origin, ...fields } = details;
   const { now, activity, onChange } = context;
   const site = webUrl(origin)?.hostname;
-  const values = site && siteInActivitySentence.has(key) ? { ...fields, origin: site } : fields;
+  const values = siteInActivitySentence.has(key) ? { ...fields, origin: site ?? origin ?? '' } : fields;
   activity.unshift({ at: now(), ...(site && { site }), copy: { key, values } });
   // Keep recent events short enough to scan alongside the task history.
   activity.splice(12);

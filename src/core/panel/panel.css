@@ -808,7 +808,7 @@ main {
 }
 #activity li {
   display: grid;
-  grid-template-columns: 57px minmax(0, 1fr);
+  grid-template-columns: max-content minmax(0, 1fr);
   align-items: baseline;
   column-gap: var(--ainsep-space-3);
   padding-block: 13px;
