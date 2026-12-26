@@ -26,6 +26,8 @@ export const dismissOverlays = {
     assert.equal(await page.evaluate("document.querySelector('#newsletter')"), null);
     await stallEarlierFrame(page, fixture.otherUrl('/dismiss-stalled'));
     const child = await mcp.call(name, { tabId });
+    // The sibling's receipt shows that the scan has moved past the stalled frame.
+    await page.evaluate("document.querySelector('iframe').remove()");
     assert.equal(child.verified, true, JSON.stringify(child));
     assert.equal(child.steps[0].label, 'Tout refuser');
   },
@@ -47,8 +49,6 @@ async function stallEarlierFrame(page, url) {
       addEventListener('message', function started(event) {
         if (event.source !== ad.contentWindow || event.data !== 'stalling') return;
         removeEventListener('message', started);
-        // Retire the ad during its stall, after the default scan deadline has had time to run.
-        setTimeout(() => ad.remove(), 5250);
         resolve(true);
       });
       ad.contentWindow.postMessage('stall', '*');

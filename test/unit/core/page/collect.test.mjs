@@ -18,7 +18,6 @@ function listPage(t, markup, { hidden = false } = {}) {
   window.Element.prototype.getBoundingClientRect = () => box;
   window.Range.prototype.getClientRects = () => [box];
   Object.defineProperty(document, 'hidden', { value: hidden });
-  const waits = [];
   const { setTimeout: realTimeout } = globalThis;
   globals(t, {
     window,
@@ -38,11 +37,9 @@ function listPage(t, markup, { hidden = false } = {}) {
     __ainsepDocumentNodes: undefined,
     __ainsepCollection: undefined,
   });
-  // Keep the order of the waits and make them short.
-  t.mock.method(globalThis, 'setTimeout', (run, delay) => {
-    waits.push(delay);
-    return realTimeout(run, delay / 20);
-  });
+  // Shorten ordinary waits while allowing tests to control specific deadlines.
+  const schedule = (run, delay) => realTimeout(run, delay / 20);
+  const timer = t.mock.method(globalThis, 'setTimeout', schedule);
   t.after(() => window.close());
   const run = async (part, options) =>
     pageEntry(`collect-${part}`)({ kind: `collect-${part}`, origin, field, ...options });
@@ -52,7 +49,7 @@ function listPage(t, markup, { hidden = false } = {}) {
     element.firstChild.textContent = title;
     return element;
   };
-  return { document, run, waits, item, get: (id) => document.getElementById(id) };
+  return { document, run, timer, schedule, item, get: (id) => document.getElementById(id) };
 }
 
 // Gives an element a scroll range. The callback stands for the site's own reaction to scrolling.
@@ -115,7 +112,7 @@ test('a list that keeps only its visible rows is read once from the top, and its
 });
 
 test('rows that arrive late at the end of the page are waited for', async (t) => {
-  const { document, run, get, waits, item } = listPage(t, `<main id="list">${row('One')}</main>`);
+  const { document, run, get, timer, schedule, item } = listPage(t, `<main id="list">${row('One')}</main>`);
   let height = 200;
   const load = () => {
     get('list').append(item('Two'));
@@ -128,13 +125,22 @@ test('rows that arrive late at the end of the page are waited for', async (t) =>
   assert.deepEqual([first.records, first.moved], [[{ title: 'One' }], true]);
   const second = await run('step');
   assert.deepEqual([second.records, second.moved], [[], true], 'the last part of a screen still counts as a move');
+  const scheduled = [];
+  timer.mock.mockImplementation((finish, delay) => scheduled.push({ finish, delay }));
   const end = run('step');
-  // A loading message changes the page without making it longer, so the wait goes on.
+  // Yield to the mutation observer while keeping the deadline under the test's control.
   get('list').append('Loading');
-  await new Promise((resolve) => setTimeout(resolve, 200));
+  await Promise.resolve();
+  assert.deepEqual(
+    scheduled.map(({ delay }) => delay),
+    [1000, 1300],
+  );
   load();
+  await Promise.resolve();
+  assert.equal(scheduled.length, 3, 'more rows schedule an early finish');
+  scheduled.at(-1).finish();
   assert.deepEqual((await end).moved, true, 'a longer page is progress');
-  assert.ok(waits.includes(1000));
+  timer.mock.mockImplementation(schedule);
   assert.deepEqual((await collect(run)).titles, ['Two']);
 });
 

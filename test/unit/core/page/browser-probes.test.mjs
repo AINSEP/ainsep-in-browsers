@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { JSDOM } from 'jsdom';
 import { frameChain } from '../../../../src/core/frame-chain.js';
 import { frameGeometry } from '../../../../src/core/page/frame-geometry.js';
 import { pageEntry } from '../../../../src/core/page/operations.js';
@@ -816,13 +817,26 @@ function box(...edges) {
   return { left, top, right, bottom, width: right - left, height: bottom - top };
 }
 
-function capturePage(t, children) {
-  const window = new EventTarget();
-  const viewport = Object.assign(new EventTarget(), {
+function capturePage(t, markup = '', { computedStyle = (window, node) => window.getComputedStyle(node) } = {}) {
+  const { window } = new JSDOM(`<!doctype html><body>${markup}`, {
+    url: `${origin}/start`, pretendToBeVisual: true,
+  });
+  const { document } = window;
+  const viewport = Object.assign(new window.EventTarget(), {
     width: 100, height: 100, offsetLeft: 0, offsetTop: 0, scale: 1, pageLeft: 0, pageTop: 0,
   });
   const timers = new Map();
   const observers = [];
+  // jsdom supplies selectors, style and label associations. Stub the geometry it cannot measure.
+  window.Element.prototype.getBoundingClientRect = () => box(1, 1, 9, 9);
+  window.Element.prototype.getClientRects = () => [];
+  window.Range.prototype.getClientRects = function rects() {
+    return this.startContainer.rects ?? [];
+  };
+  Object.defineProperty(document, 'scrollingElement', { value: { scrollWidth: 100, scrollHeight: 300 } });
+  document.getAnimations = () => [];
+  document.fonts = Object.assign(new window.EventTarget(), { status: 'loaded' });
+  document.body.getClientRects = () => [box(0, 0, 100, 300)];
   class MutationObserver {
     roots = [];
     pending = [];
@@ -836,32 +850,60 @@ function capturePage(t, children) {
     takeRecords() { return this.pending.splice(0); }
     disconnect() { this.roots.length = 0; }
   }
-  const operate = pageFixture(t, children, {
-    window, visualViewport: viewport, innerWidth: 100, innerHeight: 100, scrollX: 0, scrollY: 0, devicePixelRatio: 2,
-    MutationObserver, __ainsepPicture: undefined, __ainsepFullPageCapture: undefined, chrome: undefined,
+  globals(t, {
+    document, window, location: window.location, visualViewport: viewport, innerWidth: 100, innerHeight: 100,
+    scrollX: 0, scrollY: 0, devicePixelRatio: 2, MutationObserver, chrome: undefined,
+    __ainsepDocumentNodes: undefined, __ainsepPicture: undefined, __ainsepFullPageCapture: undefined,
     setTimeout: (callback, delay) => { timers.set(callback, delay); return callback; },
     clearTimeout: (callback) => { timers.delete(callback); },
-    getComputedStyle: (node, pseudo) => pseudo ? node[pseudo] ?? { content: 'none' } : node.style,
+    // jsdom does not compute pseudo-element styles; supply them only for the generated-content test.
+    getComputedStyle: (node, pseudo) => pseudo ? node[pseudo] ?? { content: 'none' } : computedStyle(window, node),
+    ...Object.fromEntries([
+      'HTMLElement', 'HTMLInputElement', 'HTMLSelectElement', 'HTMLButtonElement', 'HTMLTextAreaElement',
+      'HTMLLabelElement', 'HTMLOptionElement', 'Event', 'AbortController',
+    ].map((name) => [name, window[name]])),
   });
-  document.documentElement = document.body;
-  document.scrollingElement = { scrollWidth: 100, scrollHeight: 300 };
-  document.visibilityState = 'visible';
-  document.getAnimations = () => [];
-  document.fonts = Object.assign(new EventTarget(), { status: 'loaded' });
-  document.body.getClientRects = () => [box(0, 0, 100, 300)];
-  return { operate, viewport, window, observers, timers };
+  t.after(() => {
+    delete document.body.childNodes;
+    window.close();
+  });
+  const operate = (kind, values) => pageEntry(kind)({ kind, origin, ...values });
+  const get = (id) => document.getElementById(id);
+  return { operate, get, viewport, window, observers, timers };
+}
+
+function captureElement(tag, children = [], display) {
+  const element = document.createElement(tag);
+  element.append(...children);
+  if (display) element.style.display = display;
+  return element;
+}
+
+function captureButton(label) {
+  const node = captureElement('button');
+  node.setAttribute('aria-label', label);
+  node.getClientRects = () => [node.getBoundingClientRect()];
+  return node;
+}
+
+function captureInput(type, label) {
+  const node = captureElement('input');
+  node.type = type;
+  if (label) node.setAttribute('aria-label', label);
+  return node;
 }
 
 test('screenshot masking clips and deduplicates private boxes and protects the pointer path', (t) => {
-  const publicButton = actionButton('Details', []);
+  const { operate, window, observers, timers } = capturePage(t);
+  const publicButton = captureButton('Details');
   publicButton.getBoundingClientRect = () => box(-3.5, 8.5, 20.2, 30.2);
-  const input = new PageInput('text', { 'aria-label': 'Notes' });
+  const input = captureInput('text', 'Notes');
   input.getClientRects = () => [box(42, 40, 48, 45)];
-  const host = new PageElement('private-widget');
+  const host = captureElement('private-widget');
   host.getClientRects = () => [box(40, 38, 55, 52), box(40, 38, 55, 52), box(105, 20, 109, 30)];
-  const text = new PageElement('p', { children: ['Bearer abcdefghijklmno'] });
+  const text = captureElement('p', ['Bearer abcdefghijklmno']);
   text.childNodes[0].rects = [box(90, 91, 109, 110)];
-  const { operate, window, observers, timers } = capturePage(t, [publicButton, input, host, text]);
+  document.body.append(publicButton, input, host, text);
   const refs = snapshotRefs(operate);
   const args = { pictureId: 'capture', elementRef: refs.Details };
   assert.deepEqual(operate('mask', args), {
@@ -886,148 +928,169 @@ test('screenshot masking clips and deduplicates private boxes and protects the p
 });
 
 test('viewport masking accepts exactly 200,000 visited nodes', (t) => {
-  const { operate } = capturePage(t, []);
-  const comment = { nodeType: 8, parentElement: document.body };
   // The scan also visits the body itself.
-  document.body.childNodes = Array(199_999).fill(comment);
+  const { operate } = capturePage(t);
+  // Reuse a DOM comment to check the traversal boundary without allocating 200,000 nodes.
+  const comments = Array(199_999).fill(document.createComment('fixture'));
+  Object.defineProperty(document.body, 'childNodes', { value: comments, configurable: true });
   assert.deepEqual(operate('mask').rects, [], '200,000 visited nodes fit the traversal budget');
-  document.body.childNodes.push(comment);
+  comments.push(document.createComment('one more node'));
   assert.equal(operate('mask').error, 'This page is too large to prepare a masked preview.',
     'the 200,001st visited node exceeds the traversal budget');
 });
 
 test('a large page with a private field on screen is masked, not refused', (t) => {
-  const field = new PageInput('password', {});
-  field.getClientRects = () => [box(10, 10, 60, 30)];
-  const paragraphs = Array.from({ length: 30_000 }, () => new PageElement('p', { children: ['ordinary text'] }));
-  // Text that sits directly in the root has no line box above it.
-  const { operate } = capturePage(t, [field, 'loose text', ...paragraphs]);
+  const { operate, get } = capturePage(t, '<input id="field" type="password">loose text');
+  const extra = Array(30_000).fill(document.createComment('fixture'));
+  Object.defineProperty(document.body, 'childNodes', { value: [...document.body.childNodes, ...extra], configurable: true });
+  get('field').getClientRects = () => [box(10, 10, 60, 30)];
   assert.deepEqual(operate('mask').rects, [[10, 10, 50, 20]]);
 });
 
 test('content under display:none is neither counted nor scanned', (t) => {
-  const secret = new PageElement('p', { children: ['4111 1111 1111 1111'] });
-  secret.matches = () => assert.fail('A node under display:none was inspected.');
-  const hidden = new PageElement('div', { children: [secret] });
-  hidden.style.display = 'none';
-  hidden.getClientRects = () => [];
-  const { operate } = capturePage(t, [hidden]);
+  const { operate, get } = capturePage(t, '<div hidden><p id="secret">4111 1111 1111 1111</p></div>');
+  get('secret').getClientRects = () => assert.fail('A node under display:none was measured.');
   assert.deepEqual(operate('mask').rects, []);
 });
 
 // Each piece gets its own box, so the returned rectangles name the text nodes that were masked.
 function textBoxes(elements) {
   const nodes = elements.flatMap(function textNodes(node) {
-    return node.nodeType === 3 ? [node] : node.childNodes.flatMap(textNodes);
+    return node.nodeType === 3 ? [node] : [...node.childNodes].flatMap(textNodes);
   });
   nodes.forEach((node, index) => (node.rects = [box(index * 5, 0, index * 5 + 4, 4)]));
 }
 
 function inline(tag, children, display = 'inline') {
-  const element = new PageElement(tag, { children });
-  element.style.display = display;
-  return element;
+  return captureElement(tag, children, display);
 }
 
-function maskedPieces(t, elements) {
+function maskedPieces(operate, elements) {
   textBoxes(elements);
-  const { operate } = capturePage(t, elements);
+  document.body.append(...elements);
   return operate('mask').rects.map(([left]) => left / 5);
 }
 
 test('a card number or token split across inline elements masks every node that holds part of it', (t) => {
+  const { operate } = capturePage(t);
   const elements = [
-    new PageElement('p', { children: ['Card ', inline('b', ['4111 1111']), ' \n ', inline('b', ['1111 1111'])] }),
-    new PageElement('p', { children: [inline('span', ['4111'], 'inline-block'), inline('span', ['111111111111'])] }),
-    new PageElement('p', { children: ['Key sk-abc', inline('i', ['defgh'], 'contents'), inline('em', ['ijklmnop'])] }),
-    new PageElement('p', { children: ['Authorization:', inline('span', ['Bearer']), inline('code', ['abcdefghijklmnop'])] }),
+    captureElement('p', ['Card ', inline('b', ['4111 1111']), ' \n ', inline('b', ['1111 1111'])]),
+    captureElement('p', [inline('span', ['4111'], 'inline-block'), inline('span', ['111111111111'])]),
+    captureElement('p', ['Key sk-abc', inline('i', ['defgh'], 'contents'), inline('em', ['ijklmnop'])]),
+    captureElement('p', ['Authorization:', inline('span', ['Bearer']), inline('code', ['abcdefghijklmnop'])]),
   ];
   // Pieces 0 and 9 are labels, and piece 2 is the white space between the halves of the first number.
-  assert.deepEqual(maskedPieces(t, elements), [1, 2, 3, 4, 5, 6, 7, 8, 10, 11]);
+  assert.deepEqual(maskedPieces(operate, elements), [1, 2, 3, 4, 5, 6, 7, 8, 10, 11]);
 });
 
 test('the items of a flex row join into one line, but blocks and flex columns do not', (t) => {
-  const groups = () => [new PageElement('div', { children: ['4111 1111 '] }), new PageElement('div', { children: ['1111 1111'] })];
+  const { operate } = capturePage(t);
+  const groups = () => [captureElement('div', ['4111 1111 ']), captureElement('div', ['1111 1111'])];
   const row = inline('div', groups(), 'flex');
   const column = inline('div', groups(), 'flex');
   column.style.flexDirection = 'column';
-  const block = new PageElement('div', { children: groups() });
-  assert.deepEqual(maskedPieces(t, [row, column, block]), [0, 1]);
+  const block = captureElement('div', groups());
+  assert.deepEqual(maskedPieces(operate, [row, column, block]), [0, 1]);
+});
+
+test('masking joins the default flex row and handles text directly under the document element', (t) => {
+  const { operate } = capturePage(t, '', {
+    computedStyle(window, node) {
+      const style = window.getComputedStyle(node);
+      // Exercise the default row direction when the style omits the optional computed value.
+      return node.id === 'default-flex' ? { display: style.display } : style;
+    },
+  });
+  const row = flexRow(['4111 1111 ', '1111 1111']);
+  row.id = 'default-flex';
+  const rootText = document.createTextNode('Bearer abcdefghijklmno');
+  rootText.rects = [box(15, 5, 19, 9)];
+  textBoxes([row]);
+  document.body.append(row);
+  document.documentElement.append(rootText);
+  assert.deepEqual(operate('mask', { fullPage: { phase: 'start', id: 'root-text' } }).rects, [
+    [15, 5, 4, 4], [0, 0, 4, 4], [5, 0, 4, 4],
+  ]);
 });
 
 test('joining lines keeps whole values masked and leaves ordinary split words readable', (t) => {
+  const { operate } = capturePage(t);
   const elements = [
     // A trailing label removes the word boundary from the joined text, so the single node has to match by itself.
-    new PageElement('p', { children: ['4111111111111111', inline('span', ['Expires'])] }),
+    captureElement('p', ['4111111111111111', inline('span', ['Expires'])]),
     // The source line break renders as a space.
-    new PageElement('p', { children: ['4111 1111\n1111 1111'] }),
-    new PageElement('p', { children: ['task-', inline('mark', ['runner-configuration'])] }),
-    new PageElement('p', { children: ['Order 123456 ', inline('span', ['']), inline('b', ['of 7'])] }),
+    captureElement('p', ['4111 1111\n1111 1111']),
+    captureElement('p', ['task-', inline('mark', ['runner-configuration'])]),
+    captureElement('p', ['Order 123456 ', inline('span', ['']), inline('b', ['of 7'])]),
     // Two text nodes in one inline element share its line.
-    new PageElement('p', { children: [inline('b', ['one ', inline('i', ['two']), ' three'])] }),
+    captureElement('p', [inline('b', ['one ', inline('i', ['two']), ' three'])]),
   ];
-  assert.deepEqual(maskedPieces(t, elements), [0, 2]);
+  assert.deepEqual(maskedPieces(operate, elements), [0, 2]);
 });
 
 test('viewport masking accepts exactly 128 disjoint private boxes', (t) => {
+  const { operate } = capturePage(t);
   const controls = Array.from({ length: 129 }, (_, index) => {
-    const input = new PageInput('text', {});
+    const input = captureInput('text');
     const x = (index % 16) * 3;
     const y = Math.floor(index / 16) * 3;
     input.getClientRects = () => [box(x, y, x + 1, y + 1)];
     return input;
   });
   const extra = controls.pop();
-  const { operate } = capturePage(t, controls);
+  document.body.append(...controls);
   assert.equal(operate('mask').rects.length, 128, 'all 128 disjoint private boxes are retained');
-  extra.parentElement = document.body;
-  document.body.childNodes.push(extra);
+  document.body.append(extra);
   assert.equal(operate('mask').error, 'Too many visible regions to mask reliably.',
     'the 129th disjoint private box exceeds the mask budget');
 });
 
 test('passing the box budget refuses at once, before a later box can swallow the earlier ones', (t) => {
+  const { operate } = capturePage(t);
   const halves = [inline('b', ['4111 1111 ']), inline('b', ['1111 1111'])];
   halves[0].childNodes[0].rects = [box(0, 0, 100, 100)];
   const controls = Array.from({ length: 129 }, (_, index) => {
-    const input = new PageInput('password', {});
+    const input = captureInput('password');
     const x = (index % 16) * 3;
     const y = Math.floor(index / 16) * 3;
     input.getClientRects = () => [box(x, y, x + 1, y + 1)];
     return input;
   });
-  const { operate } = capturePage(t, [new PageElement('p', { children: [...halves, ...controls] })]);
+  document.body.append(captureElement('p', [...halves, ...controls]));
   assert.equal(operate('mask').error, 'Too many visible regions to mask reliably.');
 });
 
 function flexRow(values) {
-  return inline('div', values.map((value) => new PageElement('div', { children: [value] })), 'flex');
+  return inline('div', values.map((value) => captureElement('div', [value])), 'flex');
 }
 
 test('figures in neighbouring boxes stay readable unless they make a card number', (t) => {
+  const { operate } = capturePage(t);
   const elements = [
     flexRow(['15', '16', '17', '18', '19', '20', '21']),
     flexRow(['1024', '2048', '4096', '8192', '16384']),
     flexRow(['4111', '1111', '1111', '1112']),
   ];
-  assert.deepEqual(maskedPieces(t, elements), []);
+  assert.deepEqual(maskedPieces(operate, elements), []);
 });
 
 test('a card number in neighbouring boxes is masked alone, beside other figures, or in another grouping', (t) => {
+  const { operate } = capturePage(t);
   const elements = [
     flexRow(['3782', '822463', '10005']),
     // The expiry month and the row number join the digits, so only the groups of four still make a card number.
     flexRow(['4111', '1111', '1111', '1111', '12/27']),
     flexRow(['7', '4111 1111 ', '1111 1111']),
   ];
-  assert.deepEqual(maskedPieces(t, elements), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.deepEqual(maskedPieces(operate, elements), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 });
 
 test('a full-page capture keeps watching content under display:none, which a resize can reveal', (t) => {
-  const input = new PageInput('password', {});
+  const { operate, window } = capturePage(t);
+  const input = captureInput('password');
   input.getClientRects = () => [];
   const menu = inline('div', [inline('div', [input])], 'none');
-  const { operate, window } = capturePage(t, [menu]);
+  document.body.append(menu);
   assert.deepEqual(operate('mask', { fullPage: { phase: 'start', id: 'menu' } }).rects, []);
   input.getClientRects = () => [box(10, 10, 20, 20)];
   window.dispatchEvent(new Event('resize'));
@@ -1035,35 +1098,35 @@ test('a full-page capture keeps watching content under display:none, which a res
 });
 
 test('hidden text does not break up a value around it, and is still matched on its own', (t) => {
+  const { operate } = capturePage(t);
   const halves = () => [inline('b', ['4111 1111 ']), inline('b', ['1111 1111'])];
   const [first, second] = halves();
-  const visible = new PageElement('p', { children: [first, inline('span', ['copy'], 'none'), second] });
+  const visible = captureElement('p', [first, inline('span', ['copy'], 'none'), second]);
   const hidden = inline('div', halves(), 'none');
   textBoxes([visible, hidden]);
-  const { operate } = capturePage(t, [visible, hidden]);
+  document.body.append(visible, hidden);
   const { rects } = operate('mask', { fullPage: { phase: 'start', id: 'hidden-text' } });
   assert.deepEqual(rects.map(([left]) => left / 5), [0, 2, 3, 4]);
 });
 
 test('the mask scan reads the labels of a tree once instead of asking each element for its own', (t) => {
-  let searches = 0;
-  const buttons = ['Show', 'Reveal', 'Copy'].map((name) => new PageElement('button', { children: [name] }));
-  const labels = [new PageElement('label', { children: ['Password'] }), new PageElement('label', { children: ['Password'] })];
-  for (const label of labels) label.control = buttons[1];
-  const tree = { querySelectorAll: () => { searches += 1; return labels; } };
-  for (const button of buttons) {
+  const { operate, get } = capturePage(t, `
+    <button>Show</button><button id="reveal">Reveal</button><button>Copy</button>
+    <label for="reveal">Password</label><label for="reveal">Password</label>`);
+  const query = document.querySelectorAll.bind(document);
+  const search = t.mock.method(document, 'querySelectorAll', query);
+  for (const button of query('button')) {
     Object.defineProperty(button, 'labels', { get: () => assert.fail('the scan asked one element for its labels') });
-    button.getRootNode = () => tree;
   }
-  buttons[1].getClientRects = () => [box(10, 10, 20, 20)];
-  const { operate } = capturePage(t, buttons);
+  get('reveal').getClientRects = () => [box(10, 10, 20, 20)];
   assert.deepEqual(operate('mask').rects, [[10, 10, 10, 10]]);
-  assert.equal(searches, 1);
+  assert.deepEqual(search.mock.calls.map(({ arguments: args }) => args), [['label']]);
 });
 
 test('boxes added by joining the last line count against the budget', (t) => {
+  const { operate } = capturePage(t);
   const controls = Array.from({ length: 128 }, (_, index) => {
-    const input = new PageInput('password', {});
+    const input = captureInput('password');
     const x = (index % 16) * 3;
     const y = Math.floor(index / 16) * 3;
     input.getClientRects = () => [box(x, y, x + 1, y + 1)];
@@ -1071,17 +1134,18 @@ test('boxes added by joining the last line count against the budget', (t) => {
   });
   const halves = [inline('b', ['4111 1111 ']), inline('b', ['1111 1111'])];
   halves[0].childNodes[0].rects = [box(50, 50, 60, 60)];
-  const { operate } = capturePage(t, [...controls, new PageElement('p', { children: halves })]);
+  document.body.append(...controls, captureElement('p', halves));
   assert.equal(operate('mask').error, 'Too many visible regions to mask reliably.');
 });
 
 test('full-page masking accepts exactly 50,000 layout boxes', (t) => {
-  const element = new PageElement('span');
+  const { operate } = capturePage(t);
+  const element = captureElement('span');
   const rect = box(10, 10, 11, 11);
   // The body in capturePage contributes one layout box.
   const rects = Array(49_999).fill(rect);
   element.getClientRects = () => rects;
-  const { operate } = capturePage(t, [element]);
+  document.body.append(element);
   const start = () => operate('mask', { fullPage: { phase: 'start', id: 'layout-limit' } });
   assert.deepEqual(start().rects, [], '50,000 layout boxes fit the full-page geometry budget');
   rects.push(rect);
@@ -1090,11 +1154,12 @@ test('full-page masking accepts exactly 50,000 layout boxes', (t) => {
 });
 
 test('full-page masking keeps the capture watch through stable resizes and closes it on finish', (t) => {
-  const input = new PageInput('text', { 'aria-label': 'Notes' });
+  const { operate, window, observers, timers } = capturePage(t);
+  const input = captureInput('text', 'Notes');
   input.getClientRects = () => [box(10, 150, 25, 170)];
-  const host = new PageElement('div');
-  host.shadowRoot = { mode: 'open', childNodes: [] };
-  const { operate, window, observers, timers } = capturePage(t, [input, host]);
+  const host = captureElement('div');
+  host.attachShadow({ mode: 'open' });
+  document.body.append(input, host);
   const phase = (phase, id = 'full') => operate('mask', { fullPage: { phase, id } });
   assert.deepEqual(phase('position'), { x: 0, y: 0 }, 'position reads the document scroll coordinates');
   assert.deepEqual(phase('start'), {
@@ -1118,9 +1183,10 @@ test('full-page masking keeps the capture watch through stable resizes and close
 });
 
 test('full-page masking rejects unstable layouts and changed finish geometry', (t) => {
-  const node = new PageElement('div');
+  const { operate, viewport, observers } = capturePage(t);
+  const node = captureElement('div');
   node.getClientRects = () => [box(10, 10, 15, 15)];
-  const { operate, viewport, observers } = capturePage(t, [node]);
+  document.body.append(node);
   const phase = (phase) => operate('mask', { fullPage: { phase, id: 'unstable' } });
   viewport.offsetTop = 1;
   const unsupported = /visible document without pinch zoom/;
@@ -1141,7 +1207,7 @@ test('full-page masking rejects unstable layouts and changed finish geometry', (
   document.getAnimations = () => [];
   node.style.position = 'sticky';
   assert.match(phase('start').error, /fixed, sticky or deferred content/, 'rejects sticky elements');
-  delete node.style.position;
+  node.style.removeProperty('position');
   node['::after'] = { content: '"Overlay"', position: 'fixed' };
   assert.match(phase('start').error, /fixed, sticky or deferred content/, 'rejects fixed generated content');
   delete node['::after'];
@@ -1728,9 +1794,10 @@ test('recording ignores unsuitable trusted targets and avoids registering duplic
 });
 
 test('element screenshots require a visible, unchanged reference within the viewport', (t) => {
-  const button = actionButton('Details', []);
+  const { operate } = capturePage(t);
+  const button = captureButton('Details');
   button.getBoundingClientRect = () => box(101, 10, 130, 20);
-  const { operate } = capturePage(t, [button]);
+  document.body.append(button);
   const ref = snapshotRefs(operate).Details;
   const select = (elementRef = ref) => operate('mask', { elementRef });
   assert.deepEqual(
@@ -1743,7 +1810,7 @@ test('element screenshots require a visible, unchanged reference within the view
     { error: 'Scroll the screenshot element into view before capturing it.' },
     'rejects an element with no overlap with the viewport',
   );
-  button.attrs['aria-label'] = 'Updated';
+  button.setAttribute('aria-label', 'Updated');
   assert.deepEqual(
     select(),
     { error: 'The screenshot element changed. Take a fresh snapshot.' },
@@ -1752,16 +1819,14 @@ test('element screenshots require a visible, unchanged reference within the view
 });
 
 test('screenshot points keep the identity and signature observed for each slot', (t) => {
-  class Label extends PageElement {
-    control = new PageInput('text', {});
-  }
-  const label = new Label('label', { children: ['Filter'] });
-  const button = actionButton('Details', []);
-  const replacement = actionButton('Details', []);
-  const masked = new PageInput('text', { 'aria-label': 'Notes' });
+  const { operate, get } = capturePage(t, '<label id="label">Filter<input></label>');
+  const label = get('label');
+  label.getClientRects = () => [label.getBoundingClientRect()];
+  const button = captureButton('Details');
+  const replacement = captureButton('Details');
+  const masked = captureInput('text', 'Notes');
   masked.getClientRects = () => [box(40, 40, 50, 50)];
-  const { operate } = capturePage(t, [label, button, replacement, masked]);
-  globals(t, { HTMLLabelElement: Label });
+  document.body.append(button, replacement, masked);
 
   let hit = null;
   document.elementFromPoint = () => hit;
@@ -1795,7 +1860,7 @@ test('screenshot points keep the identity and signature observed for each slot',
     'rejects a different element with identical public details',
   );
   hit = button;
-  button.attrs['aria-label'] = 'Updated';
+  button.setAttribute('aria-label', 'Updated');
   assert.deepEqual(
     point(),
     { error: 'The visible target changed. Take a new screenshot.' },
@@ -1804,9 +1869,10 @@ test('screenshot points keep the identity and signature observed for each slot',
 });
 
 test('viewport picture observers track shadow roots and reject pending mutations before readiness', (t) => {
-  const host = new PageElement('div');
-  host.shadowRoot = { mode: 'open', childNodes: [] };
-  const { operate, observers, timers } = capturePage(t, [host]);
+  const { operate, observers, timers } = capturePage(t);
+  const host = captureElement('div');
+  host.attachShadow({ mode: 'open' });
+  document.body.append(host);
   const measure = () => operate('mask', { pictureId: 'picture' }).picture;
   assert.deepEqual(measure(), { ready: true }, 'an unchanged first measurement is ready for pointer verification');
   assert.deepEqual(
@@ -1824,7 +1890,7 @@ test('viewport picture observers track shadow roots and reject pending mutations
 });
 
 test('an invalidated full-page capture stays invalid and expires if it is never closed', (t) => {
-  const { operate, window, viewport, observers, timers } = capturePage(t, []);
+  const { operate, window, viewport, observers, timers } = capturePage(t);
   const phase = (phase) => operate('mask', { fullPage: { phase, id: 'full' } });
   phase('start');
   window.dispatchEvent(new Event('scroll'));

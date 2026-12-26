@@ -14,6 +14,7 @@ function domPage(t, markup) {
   const box = { left: 1, top: 1, right: 9, bottom: 9, width: 8, height: 8 };
   window.Element.prototype.getClientRects = () => [box];
   window.Element.prototype.getBoundingClientRect = () => box;
+  document.elementFromPoint = () => null;
   // jsdom lacks scrollIntoView, so let reveal calls proceed with the fixture's fixed geometry.
   window.Element.prototype.scrollIntoView = () => {};
   // jsdom lacks range rectangles, so give rendered text a box for extraction.
@@ -740,6 +741,7 @@ test('local pointer hit testing descends open roots and stops on missing, repeat
   const hover = (options) =>
     run('pointer-point', { action: 'hover', ref, signature: inspection.signature, ...options });
   let reveals = 0;
+  document.elementFromPoint = () => null;
   // jsdom lacks scrollIntoView, so record the reveal call and check its scroll options.
   host.scrollIntoView = (options) => {
     assert.deepEqual(
@@ -1788,6 +1790,46 @@ test('dismissal uses fixed overlay geometry, verifies refs, and keeps unresolved
   assert.equal(scan({ dismissKind: 'cookies', preferences: true }).control, undefined);
 });
 
+for (const state of ['covered', 'offscreen']) {
+  test(`dismissal prefers a reachable banner to a ${state} banner`, (t) => {
+    const { document, get, run } = domPage(
+      t,
+      `
+      <section data-consent><button id="first">Reject all</button></section>
+      <section data-consent><button id="second">Decline all</button></section>
+      <div id="cover"></div>`,
+    );
+    const first = get('first');
+    const second = get('second');
+    const top = state === 'offscreen' ? 120 : 20;
+    const box = { left: 10, top, right: 30, bottom: top + 10, width: 20, height: 10 };
+    first.getBoundingClientRect = () => box;
+    first.getClientRects = () => [box];
+    document.elementFromPoint = (_x, y) => (y >= 20 ? get('cover') : second);
+    assert.equal(cookieScan(run).control.label, 'Decline all');
+    second.remove();
+    assert.equal(cookieScan(run).control.label, 'Reject all', 'the checked action can still try to reveal it');
+  });
+}
+
+test('dismissal keeps a reachable close ahead of a covered consent banner and retains the consent fallback', (t) => {
+  const { document, get, run } = domPage(
+    t,
+    `
+    <section role="dialog"><button id="close">Close</button></section>
+    <section data-consent><button>Reject all</button></section>
+    <div id="cover"></div>`,
+  );
+  document.elementFromPoint = () => get('close');
+  assert.equal(cookieScan(run).control.label, 'Close');
+  document.elementFromPoint = () => get('cover');
+  assert.equal(cookieScan(run).control.label, 'Reject all');
+  const close = get('close');
+  close.closest('section').setAttribute('data-consent', '');
+  close.textContent = 'Decline all';
+  assert.equal(cookieScan(run).control.label, 'Decline all', 'two covered consent banners keep the first fallback');
+});
+
 test('dismissal can use its checked action path inside an accessible closed root', (t) => {
   const { get, run, document, closedRoots } = domPage(t, '<div id="host"></div>');
   const host = get('host');
@@ -1807,7 +1849,7 @@ test('dismissal can use its checked action path inside an accessible closed root
   button.onclick = () => {
     root.replaceChildren();
   };
-  assert.equal(close('click', { dismissal: true }).dispatched, true);
+  assert.equal(close('click').dispatched, true);
   assert.equal(root.querySelector('button'), null);
 });
 
