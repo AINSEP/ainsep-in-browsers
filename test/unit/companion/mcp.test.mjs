@@ -4,7 +4,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import net from 'node:net';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
-import { setImmediate as settle } from 'node:timers/promises';
+import { setTimeout as delay, setImmediate as settle } from 'node:timers/promises';
 import { serveMcp } from '../../../src/companion/mcp.mjs';
 import { encodeMessage, readMessages } from '../../../src/companion/wire.mjs';
 import { FakeSocket } from '../../fixtures/companion-sockets.mjs';
@@ -14,6 +14,12 @@ const disconnected = 'Ainsep disconnected. Inspect the tab before retrying an ac
 
 function toolError(text) {
   return { isError: true, content: [{ type: 'text', text }] };
+}
+
+// An error about the browser is sent after a look for a version difference, which reads the file system.
+async function answer(replies, id) {
+  for (let turn = 0; turn < 1000 && !replies.has(id); turn++) await delay(1);
+  return replies.get(id)?.result;
 }
 
 function fixture(t) {
@@ -58,20 +64,20 @@ test('MCP shares a connection attempt and sends an unavailable error to every ca
 
   tool(3);
   channel.receive({ type: 'unavailable', error: 'The browser has too many sessions.' });
+  assert.equal(replies.has(3), false, 'a call still waiting to be written is skipped');
   for (const id of [1, 2]) {
     assert.deepEqual(
-      replies.get(id)?.result,
+      await answer(replies, id),
       toolError('The browser has too many sessions.'),
       'the unavailability reply retires each call assigned to the channel',
     );
   }
-  assert.equal(replies.has(3), false, 'a call still waiting to be written is skipped');
   assert.ok(channel.destroyed);
   tool(4);
   assert.equal(channels.length, 2);
   channel.destroy();
   await settle();
-  assert.deepEqual(replies.get(3)?.result, toolError(offline), 'the unwritten call detects the closed socket');
+  assert.deepEqual(await answer(replies, 3), toolError(offline), 'the unwritten call detects the closed socket');
   assert.equal(channel.sent.length, 2, 'the late call is never written');
 });
 
@@ -188,7 +194,7 @@ test('MCP destroys a channel after a decoding error and reports the lost in-flig
   channel.emit('data', Buffer.from('\n'));
   await settle();
   assert.equal(channel.destroyed, true, 'a malformed frame destroys the channel');
-  assert.deepEqual(replies.get(1)?.result, toolError(disconnected), 'the call reports the disconnected channel');
+  assert.deepEqual(await answer(replies, 1), toolError(disconnected), 'the call reports the disconnected channel');
 });
 
 test('MCP does not write when its just-connected socket has already been destroyed', async (t) => {
@@ -199,7 +205,18 @@ test('MCP does not write when its just-connected socket has already been destroy
   channel.destroy();
   await settle();
   assert.deepEqual(channel.sent, [], 'no frame is written to the destroyed connection');
-  assert.deepEqual(replies.get(1)?.result, toolError(offline), 'the caller gets the connection failure');
+  assert.deepEqual(await answer(replies, 1), toolError(offline), 'the caller gets the connection failure');
+});
+
+test('MCP drops a browser error that is still being explained at shutdown', async (t) => {
+  const { tool, channels, mcp, replies } = fixture(t);
+  tool(1);
+  channels[0].destroy();
+  await settle();
+  mcp.close();
+  // Long enough for the look for a version difference to finish.
+  await delay(50);
+  assert.equal(replies.has(1), false);
 });
 
 test('MCP destroys a socket that opens after shutdown and suppresses connection failures', async (t) => {
@@ -295,11 +312,11 @@ test('legacy MCP preserves text and reports oversized results and empty errors',
   channel.receive({ id: channel.sent[0].id, result: { text } });
   assert.deepEqual(replies.get(1).result, { content: [{ type: 'text', text: JSON.stringify({ text }) }] });
   channel.receive({ id: channel.sent[1].id, error: '' });
-  assert.deepEqual(replies.get(2).result, toolError(''));
+  assert.deepEqual(await answer(replies, 2), toolError(''));
   channel.receive({ id: channel.sent[2].id });
   assert.equal(replies.get(3).result.content[0].text, '{}');
   channel.receive({ id: channel.sent[3].id, result: { text: '"'.repeat(90000) } });
-  assert.equal(replies.get(4).result.isError, true);
+  assert.equal((await answer(replies, 4)).isError, true);
 });
 
 test('oversized error IDs fall back to null and shutdown suppresses queued input', async (t) => {

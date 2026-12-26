@@ -179,7 +179,7 @@ test('Firefox caps recurring backoff and never accepts an invalid protocol versi
   await native.onAlarm(alarms.get(retryAlarm));
   const mismatch = ports.at(-1);
   mismatch.receive({ type: 'hello', version: bridgeVersion - 1 });
-  assert.deepEqual(mismatch.messages, []);
+  assert.deepEqual(mismatch.messages, [{ type: 'ready', version: bridgeVersion }], 'the companion learns this version');
   assert.equal(native.status, 'Companion version mismatch');
   assert.equal(alarms.get(retryAlarm).delayInMinutes, 2, 'an updated host can connect on a later retry');
 });
@@ -349,7 +349,9 @@ test('a checkpoint write superseded by immediate disconnect cannot restart the o
   await Promise.resolve();
   assert.equal(native.status, 'Companion version mismatch', 'keep the reason that closed the channel');
   assert.equal(sessions.size, 0, 'clear the sessions of the superseded channel');
-  assert.deepEqual(port.messages, [{ type: 'ready', version: bridgeVersion }], 'post no result to the stale channel');
+  // The second announcement answers the mismatched greeting; no result follows it.
+  const announced = { type: 'ready', version: bridgeVersion };
+  assert.deepEqual(port.messages, [announced, announced], 'post no result to the stale channel');
 });
 
 test('startup tolerates a storage read error and protects against a late profile read after disconnect', async (t) => {

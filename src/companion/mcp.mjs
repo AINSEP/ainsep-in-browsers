@@ -9,7 +9,7 @@ import { ainsepVersion } from '../protocol/tools.js';
 import { companionTools, platformTools, validatePlatformCall } from '../protocol/capabilities.js';
 import { maxPendingCalls } from '../protocol/limits.js';
 import { validateProfileAlias } from '../protocol/profile.js';
-import { connectedBrowsers } from './browser-discovery.mjs';
+import { discoverBrowsers, mismatchAdvice, mismatchText } from './browser-discovery.mjs';
 import { socketPath } from './registration/socket-path.mjs';
 import { targetPlatform } from './registration/targets.mjs';
 import { encodeMessage, readMessages } from './wire.mjs';
@@ -139,14 +139,22 @@ function cancelRequest(pending, params) {
   }
 }
 
-function reportConnectionFailure(call, id, { pending, state, profile, toolError }) {
+function reportConnectionFailure(call, id, { pending, state, profile, browserError }) {
   if (pending.delete(call) && !state.stopped) {
-    toolError(id, profile ? `Open the Ainsep side panel and connect the local companion for profile “${profile}”.`
+    browserError(id, profile ? `Open the Ainsep side panel and connect the local companion for profile “${profile}”.`
       : 'Open the Ainsep side panel and connect the local companion.');
   }
 }
 
-async function callTool(id, params, { platform, profile, pending, state, connect, toolError }) {
+// An error about the browser also says when a version difference may be behind it.
+function explained(directory, target, { state, toolError }) {
+  return async (id, text, details) => {
+    const advice = await mismatchAdvice(directory, target);
+    if (!state.stopped) toolError(id, text + advice, details);
+  };
+}
+
+async function callTool(id, params, { platform, profile, pending, state, connect, toolError, browserError }) {
   if (pending.size >= maxPendingCalls || [...pending.values()].some((item) => item.id === id)) {
     toolError(id, 'Too many pending calls or duplicate request ID.');
     return;
@@ -169,7 +177,7 @@ async function callTool(id, params, { platform, profile, pending, state, connect
     item.channel = channel;
     channel.write(frame);
   } catch {
-    reportConnectionFailure(call, id, { pending, state, profile, toolError });
+    reportConnectionFailure(call, id, { pending, state, profile, browserError });
   }
 }
 
@@ -238,6 +246,10 @@ function bindDispatch({ routing, pending, state, send, error, toolError }) {
   };
 }
 
+function listing(browsers, mismatched, { browser, profile }) {
+  return { browsers, selected: { browser, profile }, ...(mismatched.length > 0 && { versionMismatch: mismatched }) };
+}
+
 function createRouting({ browser, profile, socket, socketDirectory }, connectionOptions, { write, respond }) {
   const connections = new Map();
   const endpoint = (browser, profile) => ({ browser, profile, platform: targetPlatform(browser) });
@@ -251,9 +263,12 @@ function createRouting({ browser, profile, socket, socketDirectory }, connection
       ? initial : socketPath(profile, directory, browser);
     if (!connections.has(address)) {
       const notify = (event) => connectionOptions.notify(event, { browser, profile });
-      connections.set(address, bindCompanionConnection({ ...connectionOptions, socket: address, notify }));
+      const browserError = explained(directory, selected, connectionOptions);
+      const connection = bindCompanionConnection({ ...connectionOptions, socket: address, notify, toolError: browserError });
+      connections.set(address, { ...connection, browserError });
     }
-    return { ...selected, connect: connections.get(address).connect };
+    const { connect, browserError } = connections.get(address);
+    return { ...selected, connect, browserError };
   }
   const initialSelection = selected;
 
@@ -266,14 +281,13 @@ function createRouting({ browser, profile, socket, socketDirectory }, connection
     pending.set(token, { id });
     try {
       const args = validatePlatformCall(selected.platform, params.name, params.arguments);
-      const browsers = await connectedBrowsers(directory);
+      const { browsers, mismatched } = await discoverBrowsers(directory);
       if (!pending.has(token)) return;
-      if (params.name === 'list_connected_browsers') {
-        return respond(id, { browsers, selected: { browser: selected.browser, profile: selected.profile } });
-      }
+      if (params.name === 'list_connected_browsers') return respond(id, listing(browsers, mismatched, selected));
       const alias = args.profile ?? '';
       if (!browsers.some(({ browser, profile }) => browser === args.browser && profile === alias))
-        throw new Error('That browser and profile are not connected. Use list_connected_browsers to discover active connections.');
+        throw new Error('That browser and profile are not connected. Use list_connected_browsers to discover active connections.'
+          + mismatchText(mismatched, { browser: args.browser, profile: alias }));
       const previous = selected.platform;
       selected = endpoint(args.browser, alias);
       if (previous !== selected.platform) write({ method: 'notifications/tools/list_changed' });

@@ -344,6 +344,7 @@ const portableAdditions = [
   'src/companion/ainsep.mjs',
   'src/companion/upload.mjs',
   'src/companion/browser-discovery.mjs',
+  'src/companion/version-mismatch.mjs',
   'src/companion/developer-events.mjs',
   'src/companion/keychain.mjs',
   'src/companion/registration/socket-path.mjs',
