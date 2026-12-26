@@ -334,3 +334,28 @@ test('an assistant resumes a checkpoint containing an empty saved tool result', 
   }));
   assert.equal(history.at(-1).content, 'Done');
 });
+
+test('an active response can outlast the previous absolute deadline', async (t) => {
+  const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
+  // Compress the legacy 55-second cutoff and deliver the final portion after it.
+  t.mock.method(AbortSignal, 'timeout', (ms) => nativeTimeout(ms === 55_000 ? 15 : ms));
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const server = createServer(async (_request, reply) => {
+    reply.writeHead(200, { 'Content-Type': 'application/json' });
+    reply.write('{"choices":[{"message":{"content":');
+    await pause(45);
+    reply.end('"Finished"}}]}');
+  });
+  server.listen(0, '127.0.0.1');
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  await once(server, 'listening');
+  const { port } = server.address();
+  const history = await runAssistant(input({
+    config: { provider: 'openai', endpoint: `http://127.0.0.1:${port}/model`, model: 'fixture' },
+    fetcher: fetch,
+  }));
+  assert.equal(history.at(-1).content, 'Finished');
+});

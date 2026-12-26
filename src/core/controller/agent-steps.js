@@ -29,11 +29,12 @@ function agentTab(browser, [tabId, { origin, tab }]) {
   return { tabId, origin, ...(icon && { icon }) };
 }
 
-function clientState({ tabs, agentSteps, follow, browser }, id, label) {
+function clientState({ tabs, agentSteps, agentColors, follow, browser }, id, label) {
   const shared = [...tabs].filter(([, state]) => state.owner === id);
   return {
     id,
     label,
+    color: agentColors.get(id),
     acting: shared.some(([, state]) => Boolean(state.acting)),
     following: follow.owner === id,
     tabs: shared.map((entry) => agentTab(browser, entry)),
@@ -45,4 +46,13 @@ export function agentFeed(context) {
   return [...context.clients].flatMap(([id, label]) =>
     id.startsWith('agent:') ? [clientState(context, id, label)] : [],
   );
+}
+
+export function assignAgentColor(colors, owner) {
+  // Reuse an available color before giving two connected agents the same tile.
+  const palette = ['accent', 'amber', 'green'];
+  const current = [...colors.values()];
+  const uses = (color) => current.filter((value) => value === color).length;
+  const choice = palette.reduce((best, color) => (uses(color) < uses(best) ? color : best));
+  colors.set(owner, choice);
 }

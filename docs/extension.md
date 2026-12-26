@@ -19,13 +19,45 @@ The sidebar opens to **Agents** by default and remembers your last main tab sele
 
 ## API keys and sidebar Chat
 
-Open **API keys** (the key icon) to add a key. Each saved entry has a name, a provider (an OpenAI-compatible endpoint, Anthropic or Gemini), a model ID, an optional reasoning effort and the key itself. A compatible endpoint also takes its URL, which must use HTTPS or point to this computer, and may be saved without a key. The browser asks for access to the endpoint when you save. You can edit or delete entries and choose the default one.
+Open **API keys** (the key icon) to add a key. Each saved entry has a name, a provider (an OpenAI-compatible endpoint, Anthropic or Gemini), a model ID, an optional reasoning effort and the key itself. A compatible endpoint also takes its URL, which must use HTTPS or point to this computer, and may be saved without a key. The browser asks for access to the endpoint when you save. You can edit or delete entries and choose the default one. A model request can wait up to five minutes for response headers. Once the reply starts arriving, it times out after two minutes without new data. Stop cancels the request immediately.
 
 A saved key is never shown again. To keep it while editing an entry, leave the key field blank. Changing the provider or the endpoint's host requires entering the key again, so an edit cannot send a key to another server. The provider and server a key was entered for are stored with the secret, and a key is refused if the saved entry no longer matches them. No MCP tool can list, read or change keys.
 
 With the companion connected on macOS, keys are stored in the login Keychain under the service `ainsep-model-keys` and survive a browser restart. Without the companion, with an older companion or on another system, keys are kept in browser session storage until the browser closes, and the sidebar says so. The entry's name, provider, endpoint, model and effort persist either way, along with which entry is the default. They are kept in the extension's own IndexedDB, which scripts running in web pages cannot open. A key that you delete while the companion is away is removed from the Keychain when it next connects.
 
 Once a key is ready, **Chat** is on and the composer lets you pick which saved key answers. Your prompts, and the results of the browser tools the model calls, go to that provider. The model works in tabs shared with the sidebar or opened by it. A running task continues while the sidebar is closed, and **Pause** holds its browser actions. **New chat** clears the window's transcript. To fit in session storage, the saved copy of a conversation keeps its two latest screenshots and gives up its oldest turns as it grows, so the model may remember less after the browser suspends the extension.
+
+## Manifest permissions
+
+The builds share a base manifest and add the permissions specific to their browser. The following are the reasons for declaring each permission.
+
+| Permission or match | Browser | Feature that uses it |
+| --- | --- | --- |
+| `tabs` | Both | `browser_list_tabs` reads tab URLs and titles. The sidebar uses the same tab details to show the current page and the pages shared with each agent. |
+| `scripting` | Both | Page tools such as `browser_snapshot`, `browser_find` and `browser_click` run code in the target document. The extension also installs the context-menu pointer script into existing tabs after an update. |
+| `webNavigation` | Both | Frame discovery identifies the document for reads and actions. Navigation events report commits, page load failures, and new tabs or popups opened by a shared page. |
+| `nativeMessaging` | Both | The background connects to the installed companion for local MCP sessions and macOS Keychain operations. |
+| `storage` | Both | Browser storage holds sidebar preferences, durable task history, and session checkpoints and session-only API keys. Saved workflow records and key metadata use extension-owned IndexedDB. |
+| `cookies` | Both | `browser_storage` reads and changes cookies for the selected document, including browser container or partition details where available. |
+| `history` | Both | `browser_history` with `search_history` searches recorded browsing visits. |
+| `bookmarks` | Both | `browser_history` with `search_bookmarks` searches saved bookmarks. |
+| `alarms` | Both | Scheduled page checks, companion reconnects and sidebar task recovery use browser alarms so they can run after the background sleeps. |
+| `downloads` | Both | `browser_download` saves files and reports their completion. `browser_wait` observes page-initiated downloads, and generated artifacts can be exported to the browser’s downloads. |
+| `tabGroups` | Both | The Agents view and `browser_settings` use browser tab groups to show where a session is active and to apply its chosen group name. |
+| `clipboardRead` | Both | `browser_clipboard` reads text and verifies text written to the clipboard. |
+| `clipboardWrite` | Both | `browser_clipboard` replaces clipboard text. |
+| `contextMenus` | Both | The browser menu lets the user send selected text, the element under the pointer or a page picture to a particular agent. |
+| `notifications` | Both | Desktop alerts tell users when a task finishes, a scheduled check reports a result or an agent needs them for a handoff. |
+| `activeTab` | Both | A user gesture through the extension can grant temporary permission for **Send page picture to agent** on a protected tab where the browser permits capture. |
+| `webRequest` | Both | `browser_wait` uses request lifetimes to detect network idle. Firefox also uses these events for `browser_network` logging and routing. |
+| `webRequestBlocking` | Firefox | `browser_network` registers blocking listeners to apply tab-scoped route rules that cancel a request or supply a replacement response. |
+| `webRequestFilterResponse` | Firefox | `browser_network` uses response filters to collect available bodies for redacted diagnostics and to deliver fixture or replacement bytes when a tab’s route calls for them. |
+| `sidePanel` | Chrome | The toolbar action and the extension’s connection and sharing entry points open or configure the Chrome sidebar. |
+| `favicon` | Chrome | The Agents cards resolve shared tabs’ site icons through Chrome’s extension favicon URL. |
+| `debugger` | Chrome | Native pointer and keyboard input, file-chooser uploads, page dialogs, network and console details, tracing, emulation, and virtual authenticators use the tab’s debugger session. |
+| `offscreen` | Chrome | An offscreen document creates temporary export URLs, encodes clips, runs clipboard commands and receives long sidebar model replies while the background uses a service worker. |
+| Host permission `<all_urls>` | Both | Shared web tabs can navigate across origins. Page tools need to reach the committed page and its permitted frames. The extension also fetches selected model endpoints and exact-URL downloads, and monitors requests for network waits and diagnostics. |
+| Content script matches `http://*/*` and `https://*/*` | Both | The context-menu pointer script records which document and element opened the menu. It starts in each matching frame and eligible blank child frame so a selection or element in a frame can be sent to the intended agent. |
 
 ## Connect a local agent
 

@@ -235,6 +235,11 @@ function activityItem(document, { at, message, copy, site }) {
   return item;
 }
 
+function stepStatus(outcome) {
+  const label = localizedStatus(outcome);
+  return label.slice(0, 1).toLocaleUpperCase(panelLanguage()) + label.slice(1);
+}
+
 function historyItem(document, { id, prompt, tabs, steps, outcome, result }, open) {
   const item = document.createElement('li');
   const details = document.createElement('details');
@@ -259,7 +264,7 @@ function historyItem(document, { id, prompt, tabs, steps, outcome, result }, ope
   const list = document.createElement('ol');
   for (const { name, outcome } of steps) {
     const step = document.createElement('li');
-    step.textContent = t('activityEntry', { name: t(toolStepKey(name)), status: localizedStatus(outcome) });
+    step.textContent = t('activityEntry', { name: t(toolStepKey(name)), status: stepStatus(outcome) });
     list.append(step);
   }
   details.append(summary, scope, list);
@@ -333,6 +338,7 @@ export function renderStatus(next, { $, document, elements }) {
   renderCompanionIcon($('companion-status'), elements.light, nativeStatus);
   const connected = nativeStatus === 'Connected';
   $('agent-settings').dataset.connected = String(connected);
+  elements.status.closest('.companion').dataset.disconnected = String(nativeStatus === 'Disconnected');
   setPanelText($('agents-lead'), connected ? 'agentsLeadConnected' : 'agentsLead');
   renderCompanionSetup($('companion-setup'), connected);
   const profile = $('companion-profile-label');

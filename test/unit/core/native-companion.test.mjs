@@ -181,7 +181,7 @@ test('Firefox caps recurring backoff and never accepts an invalid protocol versi
   mismatch.receive({ type: 'hello', version: bridgeVersion - 1 });
   assert.deepEqual(mismatch.messages, [{ type: 'ready', version: bridgeVersion }], 'the companion learns this version');
   assert.equal(native.status, 'Companion version mismatch');
-  assert.equal(alarms.get(retryAlarm).delayInMinutes, 2, 'an updated host can connect on a later retry');
+  assert.equal(alarms.get('ainsep-companion-older-retry').delayInMinutes, 2, 'an updated host can connect on a later retry');
 });
 
 test('the handshake reports a newer companion and clears that direction on retry', async (t) => {
@@ -194,11 +194,34 @@ test('the handshake reports a newer companion and clears that direction on retry
   assert.equal(native.status, 'Companion version mismatch');
   assert.equal(native.newerCompanion, true);
   assert.deepEqual(first.messages, [{ type: 'ready', version: bridgeVersion }]);
-  await native.onAlarm(alarms.get(retryAlarm));
+  await native.onAlarm(alarms.get('ainsep-companion-newer-retry'));
   assert.equal(native.newerCompanion, false);
   ports.at(-1).receive({ type: 'hello', version: bridgeVersion - 1 });
   assert.equal(native.status, 'Companion version mismatch');
   assert.equal(native.newerCompanion, false);
+});
+
+test('a background wake restores the version mismatch in both directions', async () => {
+  for (const offset of [-1, 1]) {
+    const { native, events, alarms } = setup();
+    const opening = once(events, 'port');
+    await native.restore();
+    const [first] = await opening;
+    first.receive({ type: 'hello', version: bridgeVersion + offset });
+    assert.equal(first.disconnected, true);
+
+    const { native: resumed, ports } = setup({}, { alarms });
+    await resumed.restore();
+    assert.equal(resumed.status, 'Companion version mismatch');
+    assert.equal(resumed.newerCompanion, offset > 0);
+    assert.deepEqual(ports, []);
+    await resumed.onAlarm([...alarms.values()][0]);
+    sayHello(ports[0], false);
+    assert.equal(resumed.status, 'Connected');
+    assert.equal(resumed.newerCompanion, false);
+    assert.equal(alarms.size, 0);
+    await resumed.setEnabled(false);
+  }
 });
 
 test('a missing host retries after a background wake and resumes as soon as the alarm finds it', async (t) => {

@@ -25,6 +25,10 @@ test('the live feed keeps same-name clients separate and records only their own 
       ['sidebar', 'Sidebar'],
     ]),
     agentSteps: new Map(),
+    agentColors: new Map([
+      [owner, 'accent'],
+      [other, 'amber'],
+    ]),
     browser: {},
     follow: { owner },
     onChange,
@@ -58,7 +62,15 @@ test('the live feed keeps same-name clients separate and records only their own 
     { key: 'stepListFiles' },
   ]);
   assert.equal(onChange.mock.callCount(), first.steps.length);
-  assert.deepEqual(second, { id: other, label: 'Fixture agent', tabs: [], steps: [], acting: false, following: false });
+  assert.deepEqual(second, {
+    id: other,
+    label: 'Fixture agent',
+    color: 'amber',
+    tabs: [],
+    steps: [],
+    acting: false,
+    following: false,
+  });
   assert.equal(agentFeed(context).length, 2);
 });
 
@@ -142,4 +154,18 @@ test('an icon reported while access is being checked is kept', async () => {
   report = 'data:image/png;base64,bmV3';
   await controller.call(agent, 'browser_list_attachments', { args: { tabId: tab.id } });
   assert.equal(listed().icon, report, 'an older tab read does not replace a newer icon');
+});
+
+test('agent colours stay stable across views and another agent disconnecting', () => {
+  const controller = createController({ browser: {} });
+  const palette = (panel) => Object.fromEntries(controller.stateFor(panel).agents.map(({ id, color }) => [id, color]));
+  controller.connect('panel:sidebar', 'Sidebar');
+  for (const id of ['agent:a', 'agent:b', 'agent:c']) controller.connect(id, 'Fixture agent');
+  const expected = { 'agent:a': 'accent', 'agent:b': 'amber', 'agent:c': 'green' };
+  assert.deepEqual(palette('panel:sidebar'), expected);
+  assert.deepEqual(palette('panel:another'), expected);
+  controller.disconnect('agent:b');
+  controller.connect('agent:d', 'Another agent');
+  controller.connect('agent:a', 'Renamed agent');
+  assert.deepEqual(palette('panel:another'), { 'agent:a': 'accent', 'agent:c': 'green', 'agent:d': 'amber' });
 });

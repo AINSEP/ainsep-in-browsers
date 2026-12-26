@@ -4,7 +4,7 @@ import { withBrowserDeadline } from './browser-deadline.js';
 import { createNativeSecrets } from './native-secrets.js';
 import { createNativeSessions } from './native-sessions.js';
 import { createProfileChange } from './native-profile.js';
-import { companionNotInstalled, createNativeRetry } from './native-retry.js';
+import { companionMismatch, companionNotInstalled, createNativeRetry } from './native-retry.js';
 import { createProfileRollback } from './native-rollback.js';
 
 const enabledKey = 'ainsep-companion-enabled';
@@ -143,7 +143,7 @@ function createConnection(ports, options) {
       const startedAt = generation;
       return void rollback.revert(fallback, { open, isStale: () => startedAt !== generation });
     }
-    retry.schedule(status);
+    retry.schedule(status, newerCompanion);
     show(status, newerCompanion);
   }
 
@@ -193,12 +193,12 @@ function markReady({ clearTimer, handshakeTimer, retry, show, rollback, alias })
 }
 
 async function restoreConnection({ enabled, show, open }, retry) {
-  const pendingStatus = await retry.restore();
+  const pending = await retry.restore();
   if (!enabled) {
     retry.clear();
     return show(disconnected);
   }
-  if (pendingStatus) return show(pendingStatus);
+  if (pending) return show(pending.status, pending.newerCompanion);
   void open();
 }
 
@@ -209,7 +209,7 @@ function bindNativeChannel(channel, { isCurrent, lost, ready, state, sessions, s
       if (message.version !== bridgeVersion) {
         // The companion does not connect on this; it uses our version to tell agents why no browser is there.
         channel.post({ type: 'ready', version: bridgeVersion });
-        return lost('Companion version mismatch', message.version > bridgeVersion);
+        return lost(companionMismatch, message.version > bridgeVersion);
       }
       channel.post({ type: 'ready', version: bridgeVersion });
       secrets.attach(channel, message.keychain === true);

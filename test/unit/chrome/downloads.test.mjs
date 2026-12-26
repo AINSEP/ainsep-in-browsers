@@ -38,7 +38,9 @@ test('local download blobs require the extension sender, valid bytes, and one of
   });
   const listeners = [];
   const ids = Array.from({ length: 5 }, (_, index) => fixtureId.replace(/f$/, String(index)));
-  globalThis.chrome = { runtime: { id: ownId, onMessage: { addListener: (value) => listeners.push(value) } } };
+  globalThis.chrome = {
+    runtime: { id: ownId, onMessage: { addListener: (value) => listeners.push(value) } },
+  };
   t.after(() => {
     ids.forEach((id) => message({ id, operation: 'revoke' }));
     if (previous === undefined) delete globalThis.chrome;
@@ -54,7 +56,7 @@ test('local download blobs require the extension sender, valid bytes, and one of
   }
 
   assert.equal(message({ type: 'other' }), undefined);
-  const [downloadListener, clipListener] = listeners;
+  const [, downloadListener, clipListener] = listeners;
   for (const listener of listeners) assert.equal(listener(null, { id: ownId }, assert.fail), undefined);
   async function encode(fields) {
     const reply = Promise.withResolvers();

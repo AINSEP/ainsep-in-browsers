@@ -339,3 +339,44 @@ test('manual closure of companion setup persists through reconnect attempts', as
   render('Connecting…');
   assert.equal(setup.open, true, 'a later manual choice remains in effect');
 });
+
+test('the disconnected companion exposes its status and puts the explanation before Connect in both panels', async (t) => {
+  for (const browser of ['chrome', 'firefox']) {
+    const { document, node: $ } = await panelDom(t, browser);
+    const render = (nativeStatus, nativeEnabled) =>
+      renderStatus({ activity: [], nativeStatus, nativeEnabled }, { $, document, elements: readElements($) });
+    const card = $('connection-status').closest('.companion');
+    render('Disconnected', false);
+    assert.equal(card.dataset.disconnected, 'true');
+    assert.equal($('connection-status').getAttribute('role'), 'status');
+    assert.equal($('connection-status').textContent, 'Disconnected');
+    assert.ok(
+      card.querySelector('.companion-lead').compareDocumentPosition($('connect')) &
+        document.defaultView.Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    assert.ok($('connect').classList.contains('primary'));
+    for (const status of ['Connecting…', 'Companion not installed', 'Connected']) {
+      render(status, true);
+      assert.equal(card.dataset.disconnected, 'false');
+      assert.equal($('connect').textContent.trim(), 'Disconnect');
+    }
+  }
+});
+
+test('task steps begin with an uppercase status while sentence copy is unchanged', async (t) => {
+  const { $, controls } = await fixture(t);
+  const statuses = ['completed', 'failed', 'interrupted', 'running', 'Stopped'];
+  const task = {
+    id: 'task',
+    outcome: 'running',
+    prompt: 'Find notes',
+    tabs: [],
+    steps: statuses.map((outcome) => ({ name: 'browser_open', outcome })),
+  };
+  renderStatus({ nativeStatus: 'Connected', nativeEnabled: true, activity: [], tasks: [task] }, controls);
+  const steps = [...$('task-history').querySelectorAll('details ol > li')].map((li) =>
+    li.textContent.split(' · ').at(-1),
+  );
+  assert.deepEqual(steps, ['Completed', 'Failed', 'Interrupted', 'Running', 'Stopped']);
+  assert.equal($('task-history').querySelector('.history-outcome').textContent, 'running');
+});

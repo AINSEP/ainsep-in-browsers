@@ -79,7 +79,7 @@ function saveCursor({ persist, history }, run) {
 }
 
 async function execute(context, chat, signal) {
-  const { modelKeys, capabilities, controller, fetcher } = context;
+  const { modelKeys, capabilities, controller, fetcher, request } = context;
   const { run } = chat;
   try {
     const config = await modelKeys.resolve(run.keyId);
@@ -92,6 +92,7 @@ async function execute(context, chat, signal) {
         prompt: run.prompt,
         resume: run.cursor,
         fetcher,
+        request,
         signal,
         beforeStep: () => controller.waitForTask(run.owner, signal),
         save: saveCursor(context, run),
@@ -125,14 +126,12 @@ function runInBackground({ context, active, history, onIdle }, chat, abort = new
     await context.persist();
     await history.finish({ id: run.id, owner: run.owner, steps: run.steps, ...run.final });
     await context.finish(chat);
-  })();
+  })().finally(() => {
+    active.delete(run.owner);
+    if (!chat.run) onIdle(run.owner);
+  });
   active.set(run.owner, { abort, work });
-  void work
-    .catch(() => {})
-    .finally(() => {
-      active.delete(run.owner);
-      if (!chat.run) onIdle(run.owner);
-    });
+  void work.catch(() => {});
 }
 
 async function restoreChat({ history, controller }, chat) {
@@ -267,16 +266,23 @@ function currentChat(windows, windowId) {
   return { messages: chat.messages, running: isRunning(chat), tool: chat.run?.tool };
 }
 
-function startTaskOnce({ windows, starting, launch, onIdle, history, modelKeys, alarms, persist }, input) {
+function startTaskOnce({ windows, starting, active, launch, onIdle, history, modelKeys, alarms, persist }, input) {
   const { windowId, owner } = input;
-  if (starting.has(windowId) || windows.get(windowId)?.run)
+  const chat = windows.get(windowId);
+  if (starting.has(windowId) || (chat && isRunning(chat)))
     return Promise.reject(new Error('This sidebar already has a running task.'));
   const abort = new AbortController();
-  // Reserve the owner before the first storage read so closing the panel cannot disconnect a starting run.
-  const work = startTask(
-    { windows, history, modelKeys, alarms, persist, launch: (chat) => launch(chat, abort) },
-    input,
-  );
+  // Reserve the owner before storage work so the panel cannot disconnect a starting run.
+  const work = (async () => {
+    if (chat?.run) {
+      const previousOwner = chat.run.owner;
+      // The reply is visible while terminal writes finish, or while they wait for a retry.
+      launch(chat);
+      await active.get(previousOwner).work;
+    }
+    abort.signal.throwIfAborted();
+    return startTask({ windows, history, modelKeys, alarms, persist, launch: (next) => launch(next, abort) }, input);
+  })();
   starting.set(windowId, { abort, owner, work });
   return work.finally(() => {
     starting.delete(windowId);
@@ -328,18 +334,21 @@ function hydration(load, services) {
 }
 
 export function createSidebarTasks({ storage: { session }, alarms, capabilities }, options) {
-  const { controller, history, notify, onIdle, fetcher, modelKeys } = options;
+  const { controller, history, notify, onIdle, fetcher, modelKeys, request } = options;
   const { windows, persist, load, append, finish, remove } = makeStore(session, controller, notify);
   const active = new Map();
   const starting = new Map();
+  const state = { windows, starting };
+  const idle = (owner) => {
+    if (!taskOwners(state, owner)) onIdle(owner);
+  };
   const services = { history, controller };
-  const context = { modelKeys, capabilities, controller, persist, fetcher, history, finish, notify };
-  const launch = (chat, abort) => runInBackground({ context, active, history, onIdle }, chat, abort);
+  const context = { modelKeys, capabilities, controller, persist, fetcher, request, history, finish, notify };
+  const launch = (chat, abort) => runInBackground({ context, active, history, onIdle: idle }, chat, abort);
   const resume = () => {
     for (const [windowId, chat] of windows) if (!starting.has(windowId) && chat.run) launch(chat);
   };
   const { ready, hydrated } = hydration(load, services);
-  const state = { windows, starting };
   return {
     get ready() {
       return ready();
@@ -352,7 +361,8 @@ export function createSidebarTasks({ storage: { session }, alarms, capabilities 
       await ready();
       return append(windowId, entry);
     },
-    start: (input) => startTaskOnce({ ...state, history, modelKeys, alarms, persist, launch, onIdle }, input),
+    start: (input) =>
+      startTaskOnce({ ...state, active, history, modelKeys, alarms, persist, launch, onIdle: idle }, input),
     clear: (windowId) => clearTask({ ...state, active, remove }, windowId),
     stop: () => {
       for (const { abort } of [...starting.values(), ...active.values()]) abort.abort();

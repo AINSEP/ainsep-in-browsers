@@ -13,7 +13,7 @@ const key = 'ainsepSidebarTasks';
 const grant = { grants: [{ tabId: 9 }], paused: false };
 
 function reply(content, tool_calls) {
-  return { ok: true, json: async () => ({ choices: [{ message: { content, tool_calls } }] }) };
+  return Response.json({ choices: [{ message: { content, tool_calls } }] });
 }
 
 function tool(name, input = {}) {
@@ -212,9 +212,14 @@ test('missing model or a failed task checkpoint never dispatches model work', as
   assert.equal(fetch.mock.callCount(), 0);
 });
 
+function pendingModel(_url, { signal }) {
+  return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+}
+
 test('a model change during suspension fails the old task without sending its history to the new endpoint', async (t) => {
   const { open, saved } = fixture(t);
-  const original = open(() => new Promise(() => {}));
+  const original = open(pendingModel);
+  t.after(() => original.tasks.stop());
   await original.tasks.restore();
   await original.tasks.start(input);
   saved.config = { ...saved.config, endpoint: 'https://another.test/model' };
@@ -253,7 +258,8 @@ test('a task uses the picked key, and another model starts without the earlier p
 
 test('restoration reconciles a terminal history write and retries unfinished finalization', async (t) => {
   const { open, storage, controller } = fixture(t);
-  const rollback = open(() => new Promise(() => {}));
+  const rollback = open(pendingModel);
+  t.after(() => rollback.tasks.stop());
   await rollback.tasks.restore();
   await assert.rejects(rollback.tasks.start({ ...input, prompt: '' }), /Enter a task prompt/);
   await rollback.tasks.start(input);
@@ -528,4 +534,59 @@ test('restoring an oversized transcript persists the compacted copy immediately'
   await tasks.restore();
   assert.deepEqual(tasks.state(7).messages, [newest]);
   assert.deepEqual(storage.session.values[key][7].messages, [newest]);
+});
+
+async function holdTerminalWrite(t) {
+  const { open, storage, onIdle } = fixture(t);
+  const response = Promise.withResolvers();
+  const writing = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const fetch = t.mock.fn(async () => reply('Follow-up result'));
+  fetch.mock.mockImplementationOnce(() => response.promise);
+  const { tasks, history } = open(fetch);
+  await tasks.restore();
+  await tasks.start(input);
+  storage.local.set.mock.mockImplementationOnce(async (items) => {
+    writing.resolve();
+    await release.promise;
+    Object.assign(storage.local.values, structuredClone(items));
+  });
+  response.resolve(reply('Finished once'));
+  await writing.promise;
+  assert.equal(tasks.state(7).running, false);
+  return { tasks, history, fetch, onIdle, release };
+}
+
+test('a follow-up submitted after the reply waits for the previous terminal write', async (t) => {
+  const { tasks, history, fetch, onIdle, release } = await holdTerminalWrite(t);
+  const follow = tasks.start({ ...input, prompt: 'Continue the task' });
+  try {
+    const waiting = await Promise.race([
+      follow.then(
+        () => 'started',
+        (error) => error.message,
+      ),
+      setImmediate('waiting'),
+    ]);
+    assert.equal(waiting, 'waiting');
+    assert.equal(fetch.mock.callCount(), 1);
+  } finally {
+    release.resolve();
+  }
+  await follow;
+  await setImmediate();
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(onIdle.mock.callCount(), 1);
+  assert.equal(tasks.state(7).messages.at(-1).text, 'Follow-up result');
+  assert.deepEqual((await history.list()).map(({ result }) => result).sort(), ['Finished once', 'Follow-up result']);
+});
+
+test('Stop prevents a follow-up waiting for a terminal write from reaching the model', async (t) => {
+  const { tasks, history, fetch, release } = await holdTerminalWrite(t);
+  const follow = tasks.start({ ...input, prompt: 'A follow-up to stop' });
+  tasks.stop();
+  release.resolve();
+  await assert.rejects(follow, { name: 'AbortError' });
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal((await history.list())[0].result, 'Finished once');
 });

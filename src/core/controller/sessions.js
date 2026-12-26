@@ -3,7 +3,7 @@ import { BrowserToolError, toolFailures } from '../../protocol/errors.js';
 import { alertHandoff } from '../alerts.js';
 import { webUrl } from '../urls.js';
 import { clearAgentActivity, syncAgentGlow, withAgentGlowActivity } from './agent-glow.js';
-import { agentFeed } from './agent-steps.js';
+import { agentFeed, assignAgentColor } from './agent-steps.js';
 import { authState, shouldResumeHandoff, waitForHandoff } from './handoff.js';
 import { noticeClickNavigation } from './click-navigation.js';
 import { cancelTabApprovals } from './approvals.js';
@@ -84,6 +84,7 @@ export function disconnect(context, owner, { stopped = false } = {}) {
   resumeTask(context, owner);
   context.onDisconnect(owner);
   context.agentSteps.delete(owner);
+  context.agentColors.delete(owner);
   context.groupSessions.delete(owner);
   context.follow.tabs.delete(owner);
   if (context.follow.owner === owner) context.follow.owner = undefined;
@@ -99,6 +100,7 @@ export function connect(context, owner, label) {
   clients.set(owner, label);
   if (owner.startsWith('agent:') && !context.groupSessions.has(owner)) {
     context.groupSessions.set(owner, { ordinal: ++context.nextGroupOrdinal, name: '' });
+    assignAgentColor(context.agentColors, owner);
   }
   onChange();
 }

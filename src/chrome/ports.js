@@ -72,7 +72,7 @@ export function createChromePorts(api, options = {}) {
     screenshot: (target) => captureTab(api, target),
     open: (target) => openTabCapture(api, target),
   };
-  const ensureOffscreen = createOffscreenDocument(api);
+  const ensureOffscreen = options.ensureOffscreen ?? createOffscreenDocument(api);
   let files;
   return {
     ...shared,
