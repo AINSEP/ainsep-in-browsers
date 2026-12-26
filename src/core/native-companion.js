@@ -204,7 +204,11 @@ function bindNativeChannel(channel, { isCurrent, lost, ready, state, sessions, s
   async function receive(message) {
     if (!isCurrent(channel)) return;
     if (message.type === 'hello') {
-      if (message.version !== bridgeVersion) return lost('Companion version mismatch');
+      if (message.version !== bridgeVersion) {
+        // The companion does not connect on this; it uses our version to tell agents why no browser is there.
+        channel.post({ type: 'ready', version: bridgeVersion });
+        return lost('Companion version mismatch');
+      }
       channel.post({ type: 'ready', version: bridgeVersion });
       secrets.attach(channel, message.keychain === true);
       if (!message.confirmsReady) ready();

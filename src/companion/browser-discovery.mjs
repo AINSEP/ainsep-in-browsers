@@ -4,6 +4,7 @@ import { validateProfileAlias } from '../protocol/profile.js';
 import { bridgeVersion } from '../protocol/tools.js';
 import { socketPath } from './registration/socket-path.mjs';
 import { browserTargetNames, socketName } from './registration/targets.mjs';
+import { describeMismatch, noteSuffix, readVersionNote } from './version-mismatch.mjs';
 import { encodeMessage, readMessages } from './wire.mjs';
 
 function matchTarget(filename, browser) {
@@ -19,16 +20,18 @@ function matchTarget(filename, browser) {
   }
 }
 
+// Resolves the bridge version of a ready companion, whether or not this server shares it.
 function probe(socket) {
   return new Promise((resolve) => {
     const connection = net.createConnection(socket);
     // A stuck local socket should not stall discovery for the entire session.
     connection.setTimeout(1000, () => connection.destroy());
-    connection.once('close', () => resolve(false));
+    connection.once('close', () => resolve(undefined));
     readMessages(connection, {
       onError: () => connection.destroy(),
       onMessage(message) {
-        resolve(message?.type === 'presence' && message.version === bridgeVersion && message.ready === true);
+        const ready = message?.type === 'presence' && message.ready === true && Number.isInteger(message.version);
+        resolve(ready ? message.version : undefined);
         connection.destroy();
       },
     });
@@ -36,19 +39,29 @@ function probe(socket) {
   });
 }
 
-async function connected(directory, entry) {
+async function presentVersion(socket) {
   try {
-    const socket = socketPath(entry.profile, directory, entry.browser);
     const info = await lstat(socket);
     // Socket discovery uses the same owner-only boundary as the native companion.
-    if (!info.isSocket() || info.uid !== process.getuid() || info.mode & 0o077) return false;
+    if (!info.isSocket() || info.uid !== process.getuid() || info.mode & 0o077) return;
     return await probe(socket);
   } catch {
-    return false;
+    return;
   }
 }
 
-export async function connectedBrowsers(directory) {
+async function inspect(directory, { browser, profile }) {
+  let socket;
+  try {
+    socket = socketPath(profile, directory, browser);
+  } catch {
+    return {};
+  }
+  const version = await presentVersion(socket);
+  return version === undefined ? { note: await readVersionNote(socket) } : { version };
+}
+
+async function targets(directory) {
   let files;
   try {
     const info = await lstat(directory);
@@ -60,9 +73,32 @@ export async function connectedBrowsers(directory) {
     if (error.code === 'ENOENT') return [];
     throw error;
   }
-  const entries = files
+  // A version note stands in for the socket of a host that has exited.
+  const sockets = files.map((file) => (file.endsWith(noteSuffix) ? file.slice(0, -noteSuffix.length) : file));
+  return [...new Set(sockets)]
     .sort()
     .flatMap((file) => browserTargetNames.map((browser) => matchTarget(file, browser)).filter(Boolean));
-  const results = await Promise.all(entries.map((entry) => connected(directory, entry)));
-  return entries.filter((_entry, index) => results[index]);
+}
+
+export async function discoverBrowsers(directory) {
+  const entries = await targets(directory);
+  const seen = await Promise.all(entries.map((entry) => inspect(directory, entry)));
+  return {
+    browsers: entries.filter((_entry, index) => seen[index].version === bridgeVersion),
+    mismatched: entries.flatMap((entry, index) => describeMismatch(entry, seen[index])),
+  };
+}
+
+/** Text to add to an error about a browser that could not be reached, naming that browser's mismatch if it has one. */
+export function mismatchText(mismatched, { browser, profile }) {
+  const own = mismatched.filter((item) => item.browser === browser && item.profile === profile);
+  return (own.length ? own : mismatched).map((item) => ` ${item.message}`).join('');
+}
+
+export async function mismatchAdvice(directory, target) {
+  // Most errors come from a browser on this server's version, so look at its socket alone first.
+  if ((await inspect(directory, target)).version === bridgeVersion) return '';
+  // The advice is optional, so a directory that cannot be read leaves the original error as it is.
+  const { mismatched } = await discoverBrowsers(directory).catch(() => ({ mismatched: [] }));
+  return mismatchText(mismatched, target);
 }

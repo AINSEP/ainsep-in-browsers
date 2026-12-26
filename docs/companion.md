@@ -114,6 +114,8 @@ Enable `browser_list_tabs` and `browser_snapshot` for basic reads, `browser_open
 
 Connect AINSEP in each browser profile you want to use. From a single MCP session, call `list_connected_browsers` to see the live browser targets and profile aliases in the local companion socket directory. Call `select_browser` or `switch_browser` with a browser target and, for a named connection, its profile alias. Each profile retains its own tab shares and references. When switching engines, call `tools/list` again to see the selected browser's capabilities.
 
+A browser on another bridge version is not listed or selectable. `list_connected_browsers` names it under `versionMismatch`, and errors about an unreachable browser end with the same advice. Restart or reconnect the MCP client if the MCP server is the older side. Update and reload the extension if the browser is older.
+
 After requesting a login or verification handoff, call `browser_handoff` with `action: "wait"` on the same tab. The call resolves when the user chooses **Continue** or the extension recognizes the completed sign-in after a document change. A client can use `status` if its own request timeout ends the wait.
 
 ## Tool deadlines

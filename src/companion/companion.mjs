@@ -9,6 +9,7 @@ import { developerEvent } from '../protocol/developer-events.js';
 import { developerEventWriter } from './developer-events.mjs';
 import { readToolFailure, toolFailures } from '../protocol/errors.js';
 import { bridgeVersion } from '../protocol/tools.js';
+import { versionNote } from './version-mismatch.mjs';
 import {
   browserSelectionError,
   companionTools,
@@ -291,14 +292,19 @@ function forwardResult(call, message, bridge) {
   });
 }
 
-function receiveNativeMessage(message, { state, clients, bridge, close }) {
-  if (message?.type === 'ready') {
-    if (message.version === bridgeVersion) {
-      state.ready = true;
-      bridge.post({ type: 'ready-confirmed', version: bridgeVersion });
-    } else close();
-    return;
+function receiveReady({ version }, { state, bridge, close, note }) {
+  if (version !== bridgeVersion) {
+    note.write(version);
+    return close();
   }
+  note.clear();
+  state.ready = true;
+  bridge.post({ type: 'ready-confirmed', version: bridgeVersion });
+}
+
+function receiveNativeMessage(message, context) {
+  const { clients, bridge } = context;
+  if (message?.type === 'ready') return receiveReady(message, context);
   if (sessionClosures.has(message?.type)) closeClient(clients, message, bridge);
   if (message?.type === 'result' || message?.type === 'checkpoint') receiveNativeReply(message, bridge);
 }
@@ -478,7 +484,7 @@ export async function startCompanion({ input = process.stdin, output = process.s
   readMessages(input, {
     native: true,
     onError: close,
-    onMessage: (message) => receiveNativeTraffic(message, { state, clients, bridge, close, keychain }),
+    onMessage: (message) => receiveNativeTraffic(message, { state, clients, bridge, close, keychain, note: versionNote(socket) }),
   });
   post({ type: 'hello', version: bridgeVersion, confirmsReady: true, keychain: keychain.available });
   return { close };

@@ -6,12 +6,16 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { connectedBrowsers } from '../../../src/companion/browser-discovery.mjs';
+import { discoverBrowsers } from '../../../src/companion/browser-discovery.mjs';
 import { startCompanion } from '../../../src/companion/companion.mjs';
 import { serveMcp } from '../../../src/companion/mcp.mjs';
 import { socketPath } from '../../../src/companion/registration/socket-path.mjs';
 import { encodeMessage, readMessages } from '../../../src/companion/wire.mjs';
 import { bridgeVersion } from '../../../src/protocol/tools.js';
+
+async function connectedBrowsers(dir) {
+  return (await discoverBrowsers(dir)).browsers;
+}
 
 async function directory(t) {
   const dir = await mkdtemp('/tmp/ainsep-discovery-');
