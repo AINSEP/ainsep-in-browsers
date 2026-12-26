@@ -68,7 +68,7 @@ async function createDriverSession(address, { profile, executable, runtime, scen
     browserName: 'firefox',
     webSocketUrl: true,
     // WebDriver closes page dialogs by default, so a scenario about an open dialog has to opt out.
-    ...(scenario.keepsDialogs && { unhandledPromptBehavior: 'ignore' }),
+    ...(scenario.keepsDialogs && { unhandledPromptBehavior: { default: 'ignore', beforeUnload: 'ignore' } }),
     'moz:firefoxOptions': { binary: executable, args },
   };
   const sessionsUrl = `http://${address}/session`;
@@ -136,7 +136,24 @@ function bindContext(send, context) {
       ],
     });
   }
-  return { evaluate, click, navigate, close: () => send('browsingContext.close', { context }) };
+  async function watchPrompt() {
+    let opened;
+    const event = 'browsingContext.userPromptOpened';
+    send.on(event, (params) => {
+      if (params.context === context) opened = params;
+    });
+    await send('session.subscribe', { events: [event], contexts: [context] });
+    return () => opened;
+  }
+  const answerPrompt = (accept) => send('browsingContext.handleUserPrompt', { context, accept });
+  return {
+    evaluate,
+    click,
+    navigate,
+    watchPrompt,
+    answerPrompt,
+    close: () => send('browsingContext.close', { context }),
+  };
 }
 
 async function openContext(send, url) {

@@ -20,6 +20,31 @@ function firefoxTabIcon(tab) {
   return icon?.startsWith('data:image/') ? icon : undefined;
 }
 
+function watchDeparture(api, tabId) {
+  const navigation = [
+    api.webNavigation.onBeforeNavigate,
+    api.webNavigation.onHistoryStateUpdated,
+    api.webNavigation.onReferenceFragmentUpdated,
+  ];
+  const { promise: observed, resolve } = Promise.withResolvers();
+  const removed = (id) => {
+    if (id === tabId) resolve();
+  };
+  const leaving = ({ tabId: id, frameId }) => {
+    if (frameId === 0) removed(id);
+  };
+  // Firefox reports navigation after beforeunload permits it, but exposes no prompt event to extensions.
+  navigation.forEach((event) => event.addListener(leaving));
+  api.tabs.onRemoved.addListener(removed);
+  return {
+    observed,
+    close() {
+      navigation.forEach((event) => event.removeListener(leaving));
+      api.tabs.onRemoved.removeListener(removed);
+    },
+  };
+}
+
 // Firefox has no debugger API. Scripts run in the page's main world, and the log uses webRequest and a console hook.
 function createDevtools(api, { frames: getFrames, evaluateElement }) {
   const activity = createPageActivity(api, { routeNavigation: true });
@@ -49,7 +74,7 @@ export function createFirefoxPorts(api, options = {}) {
   let files;
   return {
     ...shared,
-    browser: { ...shared.browser, tabIcon: firefoxTabIcon },
+    browser: { ...shared.browser, tabIcon: firefoxTabIcon, watchDeparture: (tabId) => watchDeparture(api, tabId) },
     label: 'AINSEP in Firefox',
     capabilities: capabilityProfile('firefox'),
     ui: {

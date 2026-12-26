@@ -149,3 +149,49 @@ test('finishing a close releases only the grant that started it', async (t) => {
   assert.deepEqual(await call('browser_tab', { action: 'close' }), { tabId, disposed: true });
   assert.deepEqual((await controller.call(owner, 'browser_list_tabs')).tabs, [{ tabId, url: origin + '/start' }]);
 });
+
+test('departure without prompt access reports pending and keeps the tab shared', async (t) => {
+  const observed = new Promise(() => {});
+  const close = t.mock.fn();
+  const browser = { closeTab: async () => {}, watchDeparture: () => ({ observed, close }) };
+  const env = await controllerFixture(t, { browser }, { reviewActions: false });
+  const action = env.call('browser_tab', { action: 'close' });
+  await setImmediate();
+  for (const expire of promptTimers(env)) expire();
+  const result = await action;
+  assert.equal(result.dispatched, 'queued');
+  assert.match(result.observed, /answer in the tab/);
+  assert.equal(close.mock.callCount(), 1);
+  assert.equal((await env.controller.call(owner, 'browser_list_tabs')).tabs.length, 1);
+});
+
+test('departure observation ends on commit, browser rejection, and cancellation', async (t) => {
+  for (const outcome of ['committed', 'rejected', 'cancelled', 'already cancelled']) {
+    const abort = new AbortController();
+    const arrived = Promise.withResolvers();
+    const close = t.mock.fn();
+    const browser = {
+      navigate: async () => {
+        if (outcome === 'rejected') throw new Error('Browser refused');
+        if (outcome === 'committed') arrived.resolve();
+      },
+      watchDeparture() {
+        if (outcome === 'already cancelled') abort.abort(new Error('Cancelled'));
+        return { observed: arrived.promise, close };
+      },
+    };
+    const env = await controllerFixture(t, { browser }, { reviewActions: false });
+    const action = env.call('browser_navigate', { url: destination }, abort.signal);
+    if (outcome === 'committed') assert.deepEqual(await action, accepted);
+    else {
+      const rejected = assert.rejects(action, /Browser refused|Cancelled/);
+      if (outcome === 'cancelled') {
+        await setImmediate();
+        abort.abort(new Error('Cancelled'));
+      }
+      await rejected;
+    }
+    assert.equal(close.mock.callCount(), 1);
+    assert.deepEqual(promptTimers(env), []);
+  }
+});

@@ -47,7 +47,7 @@ import { captureGeometry } from './capture-geometry.mjs';
 import { clipboard } from './clipboard.mjs';
 import { crossSiteNavigation } from './cross-site-navigation.mjs';
 import { failedNavigation } from './failed-navigation.mjs';
-import { leavePrompt } from './leave-prompt.mjs';
+import { leavePrompt, firefoxLeavePrompt } from './leave-prompt.mjs';
 import { loginHandoff } from './login-handoff.mjs';
 import { networkDetails } from './network-details.mjs';
 import { networkRoutes } from './network-routes.mjs';
@@ -106,6 +106,7 @@ export const scenarios = [
   crossSiteNavigation,
   failedNavigation,
   leavePrompt,
+  firefoxLeavePrompt,
   pageActions,
   captureGeometry,
   zoomedScreenshots,

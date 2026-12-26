@@ -46,6 +46,7 @@
  * @property {(tabId: number) => Promise<object>} focusTab
  * @property {(tabId: number) => Promise<object>} activateTab Select a tab within its window without focusing the window.
  * @property {(tabId: number) => Promise<void>} closeTab Close a tab. The last one in a browser window leaves an empty tab.
+ * @property {(tabId: number) => { observed: Promise<void>, close: () => void }} [watchDeparture] Observe a tab closing or starting a top-level navigation.
  * @property {() => Promise<void>} clearOrphanedTabGroups
  * @property {(tabId: number) => Promise<void>} followTabAddress Record a grouped tab's new address for restart cleanup.
  * @property {() => Promise<void>} injectContextPointers Add the context menu target listener to already open web pages.

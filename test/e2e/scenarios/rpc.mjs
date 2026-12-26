@@ -58,15 +58,17 @@ export async function openBrowserRpc(address, runtime) {
   });
   // Bound individual protocol commands so a lost response has a method-specific error.
   const rpc = createRpc((message) => socket.send(JSON.stringify(message)), { signal: runtime.signal, timeout });
+  const events = new Map();
   socket.addEventListener('close', () => rpc.close('The browser debugging connection closed.'));
   socket.addEventListener('error', () => rpc.close('The browser debugging connection failed.'));
   socket.addEventListener('message', ({ data }) => {
     try {
-      const { id, result, error, message } = JSON.parse(data);
+      const { id, result, error, message, method, params } = JSON.parse(data);
+      events.get(method)?.(params);
       rpc.receive(id, { result, error: message || error?.message || error });
     } catch (error) {
       rpc.close(`Invalid browser protocol message: ${error.message}`);
     }
   });
-  return rpc.send;
+  return Object.assign(rpc.send, { on: (method, listener) => events.set(method, listener) });
 }
