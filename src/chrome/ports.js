@@ -15,7 +15,6 @@ import { createPageLog } from './page-log.js';
 import { observeVisualPointer } from './visual/visual-pointer.js';
 import { createVisualRecording } from './visual/visual-recording.js';
 import { createOffscreenDocument } from './offscreen/document.js';
-import { createChromeModelRequests } from './offscreen/model-request.js';
 import { createRecordingFiles } from './visual/recording-files.js';
 import { createChromeExports } from './exports.js';
 
@@ -73,7 +72,7 @@ export function createChromePorts(api, options = {}) {
     screenshot: (target) => captureTab(api, target),
     open: (target) => openTabCapture(api, target),
   };
-  const ensureOffscreen = createOffscreenDocument(api);
+  const ensureOffscreen = options.ensureOffscreen ?? createOffscreenDocument(api);
   let files;
   return {
     ...shared,
@@ -93,7 +92,6 @@ export function createChromePorts(api, options = {}) {
       return (files ??= createChromeExports(api, { ...options, getFrames: browser.frames, ensureOffscreen }));
     },
     clipboard: createChromeClipboard(api, ensureOffscreen),
-    requestModel: createChromeModelRequests(api.runtime, ensureOffscreen),
     nativeInput: createInteractionDriver(api),
     capture,
     ...createChromeDeveloperPorts(api, browser),

@@ -6,49 +6,63 @@ import { createChromeModelRequests, listenForModelRequests } from '../../../../s
 const url = new URL('https://model.example.test');
 const disconnected = { message: 'The model connection closed before a reply arrived.' };
 const example = { choices: [{ message: { content: 'Fixture reply' } }] };
-const ownId = 'test-extension';
+const getURL = (path) => 'chrome-extension://fixture/' + path;
+const backgroundUrl = getURL('platform/background.js');
+const offscreenUrl = getURL('platform/offscreen/downloads.html');
+const prefix = 'ainsep-model-request:';
 
 function event() {
   const callbacks = [];
   return {
     addListener: (listener) => callbacks.push(listener),
-    deliver: (message) => callbacks.forEach((handler) => handler(message)),
+    deliver: (...args) => callbacks.forEach((handler) => handler(...args)),
     count: () => callbacks.length,
   };
 }
 
-function connection({ name = 'ainsep-model-request', sender = { id: ownId } } = {}) {
-  const client = { onMessage: event(), onDisconnect: event() };
-  const page = { name, sender, onMessage: event(), onDisconnect: event() };
-  const disconnected = () =>
+function connection(name) {
+  const client = { name, sender: { url: offscreenUrl }, onMessage: event(), onDisconnect: event() };
+  const page = { name, onMessage: event(), onDisconnect: event() };
+  const disconnect = () =>
     queueMicrotask(() => {
       client.onDisconnect.deliver();
       page.onDisconnect.deliver();
     });
   Object.assign(client, {
     postMessage: (message) => queueMicrotask(() => page.onMessage.deliver(message)),
-    disconnect: disconnected,
+    disconnect,
   });
   Object.assign(page, {
     postMessage: (message) => queueMicrotask(() => client.onMessage.deliver(message)),
-    disconnect: disconnected,
+    disconnect,
   });
   return { client, page };
 }
 
 function setup(options = {}) {
-  const { client, page } = connection();
+  const channels = [];
   const pulse = new Set();
   const runtime = {
-    id: ownId,
+    getURL,
     onConnect: event(),
-    connect({ name }) {
-      assert.equal(name, page.name);
-      runtime.onConnect.deliver(page);
-      return client;
+    sendMessage(message) {
+      return new Promise((resolve) => {
+        offscreen.onMessage.deliver(message, { url: backgroundUrl }, resolve);
+      });
     },
   };
-  listenForModelRequests(runtime, {
+  const offscreen = {
+    getURL,
+    onConnect: event(),
+    onMessage: event(),
+    connect({ name }) {
+      const channel = connection(name);
+      channels.push(channel);
+      queueMicrotask(() => runtime.onConnect.deliver(channel.client));
+      return channel.page;
+    },
+  };
+  listenForModelRequests(offscreen, {
     setInterval(callback, duration) {
       assert.equal(duration, 20_000);
       pulse.add(callback);
@@ -57,22 +71,25 @@ function setup(options = {}) {
     clearInterval: (callback) => pulse.delete(callback),
     ...options,
   });
-  return { runtime, client, page, pulse };
+  return { runtime, offscreen, channels, pulse };
 }
 
-test('Chrome offscreen model request keeps the transport active and returns the full reply once', async () => {
+test('the offscreen page opens its own model port, keeps it active, and returns the reply once', async () => {
   const provider = Promise.withResolvers();
   const requests = [];
-  const { runtime, client, pulse } = setup({
+  const { runtime, channels, pulse, offscreen } = setup({
     request: (url, init) => {
       requests.push({ url, init });
       return provider.promise;
     },
   });
+  assert.equal(offscreen.onConnect.count(), 0, 'offscreen must never become a receiver of the sidebar port');
   const request = createChromeModelRequests(runtime, async () => {});
   const controller = new AbortController();
   const running = request(url, { signal: controller.signal, credentials: 'omit' });
   await setImmediate();
+  const { client } = channels[0];
+  assert.ok(client.name.startsWith(prefix));
   assert.equal(requests[0].url.href, url.href);
   assert.equal(requests[0].init.credentials, 'omit');
   assert.equal(pulse.size, 1);
@@ -113,7 +130,7 @@ test('Chrome Stop immediately aborts the offscreen fetch and releases its heartb
 });
 
 test('Chrome model transport handles initialization errors and disconnects', async () => {
-  const { runtime, client, page } = setup({
+  const { runtime, channels } = setup({
     request: async () => {
       throw new Error('The model provider stopped responding.');
     },
@@ -134,25 +151,53 @@ test('Chrome model transport handles initialization errors and disconnects', asy
     throw new Error('Could not open');
   });
   await assert.rejects(failing(url, init), { message: 'Could not open' });
-  client.postMessage = () => {
-    throw new Error('Fixture port already disconnected');
+
+  const announce = runtime.sendMessage;
+  runtime.sendMessage = async () => {
+    throw new Error('The offscreen document closed');
   };
   await assert.rejects(request(url, init), disconnected);
 
-  client.postMessage = () => page.disconnect();
+  runtime.sendMessage = async (message) => {
+    const sent = announce(message);
+    channels.at(-1).client.postMessage = () => {
+      throw new Error('The fixture port closed');
+    };
+    return sent;
+  };
+  await assert.rejects(request(url, init), disconnected);
+
+  runtime.sendMessage = async (message) => {
+    const sent = announce(message);
+    const { client, page } = channels.at(-1);
+    client.postMessage = () => page.disconnect();
+    return sent;
+  };
   await assert.rejects(request(url, init), disconnected);
 });
 
-test('the offscreen model connection ignores foreign, unrelated and tab-backed ports', () => {
-  const { runtime } = setup();
-  for (const fields of [
-    { name: 'another-channel' },
-    { sender: null },
-    { sender: { id: 'other-extension' } },
-    { sender: { id: ownId, tab: { id: 1 } } },
+test('only the background can ask the offscreen page to open a model connection', () => {
+  const { offscreen, channels } = setup();
+  for (const [message, sender] of [
+    [null, { url: backgroundUrl }],
+    [{ type: 'unrelated' }, { url: backgroundUrl }],
+    [{ type: 'ainsep-model-request' }, { url: 'https://fixture.test/' }],
   ]) {
-    const { page } = connection(fields);
-    runtime.onConnect.deliver(page);
-    assert.equal(page.onMessage.count(), 0);
+    offscreen.onMessage.deliver(message, sender, assert.fail);
   }
+  assert.equal(channels.length, 0);
+});
+
+test('the worker leaves sidebar ports alone and closes unclaimed model connections from offscreen', () => {
+  const { runtime } = setup();
+  createChromeModelRequests(runtime, async () => {});
+  runtime.onConnect.deliver({ name: 'ainsep-panel' });
+  runtime.onConnect.deliver({});
+  runtime.onConnect.deliver({ name: prefix + 'late', sender: { url: 'https://fixture.test/' } });
+
+  const disconnected = Promise.withResolvers();
+  const { client, page } = connection(prefix + 'late');
+  page.onDisconnect.addListener(disconnected.resolve);
+  runtime.onConnect.deliver(client);
+  return disconnected.promise;
 });

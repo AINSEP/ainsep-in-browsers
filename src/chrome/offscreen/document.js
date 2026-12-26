@@ -1,4 +1,4 @@
-const offscreenPage = 'platform/offscreen/downloads.html';
+export const offscreenPage = 'platform/offscreen/downloads.html';
 
 export function createOffscreenDocument(api) {
   let creatingDocument;

@@ -35,6 +35,7 @@ import { pageWideText } from './page-wide-text.mjs';
 import { keychain } from './keychain.mjs';
 import { workflowMigration } from './workflow-migration.mjs';
 import { slowModel } from './slow-model.mjs';
+import { offscreenSidebarReconnect } from './offscreen-sidebar-reconnect.mjs';
 import { backgroundSidebar } from './background-sidebar.mjs';
 import { nativeTransition } from './native-transition.mjs';
 import { browserSwitch } from './browser-switch.mjs';
@@ -136,6 +137,7 @@ export const scenarios = [
   keychain,
   workflowMigration,
   slowModel,
+  offscreenSidebarReconnect,
   ...parity,
   dialogsAndLeases,
   foreignExtensionFrame,
