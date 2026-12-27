@@ -1,6 +1,7 @@
 // This collector is serialized into the top document's isolated extension world.
 export function observePerformance({ origin, action, traceId }) {
-  if (location.origin !== origin) return { error: 'The performance document changed.' };
+  // Chrome reports "file://" inside a file page while its address has the origin "null", so that origin is not compared.
+  if (origin !== 'null' && location.origin !== origin) return { error: 'The performance document changed.' };
   const slot = Symbol.for('ainsep.performance');
   // Keep recent metric observations during a long trace and report when older events were displaced.
   const maxEntries = 10_000;

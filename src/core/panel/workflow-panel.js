@@ -4,6 +4,7 @@ import { localizedNotice, localizedStatus } from './panel-status-copy.js';
 import { rememberCardFocus } from './panel-focus.js';
 import { prependIcon } from './panel-icons.js';
 import { bindInlineEditor, bindShortcutEditor } from './shortcut-editor.js';
+import { addressPrefix } from '../urls.js';
 
 // The same minute intervals back the persisted workflow schedules.
 const frequencies = [[0, 'scheduleUnscheduled'], [60, 'scheduleHourly'], [1440, 'scheduleDaily'], [10080, 'scheduleWeekly']];
@@ -125,7 +126,7 @@ function itemDetails(document, item) {
   title.textContent = item.name;
   const source = document.createElement('p');
   source.className = 'secondary';
-  source.textContent = item.origin + item.path;
+  source.textContent = addressPrefix(item.origin) + item.path;
   const avatar = document.createElement('span');
   avatar.className = 'tab-avatar';
   prependIcon(avatar, item.kind === 'recipe' ? 'flow' : 'tab');

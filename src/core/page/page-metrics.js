@@ -1,6 +1,11 @@
 // Chrome serializes this function and executes it in the extension's isolated world.
 export function pageMetricsEntry(operation) {
-  if (location.origin !== operation.origin && !operation.origins?.includes(location.origin)) {
+  // Chrome reports "file://" inside a file page while its address has the origin "null", so that origin is not compared.
+  if (
+    operation.origin !== 'null' &&
+    location.origin !== operation.origin &&
+    !operation.origins?.includes(location.origin)
+  ) {
     return { error: 'The page changed to a different site.' };
   }
 

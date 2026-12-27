@@ -206,14 +206,14 @@ export const browserTools = {
   browser_navigate: {
     name: 'browser_navigate',
     description:
-      'Navigate a shared tab to an HTTP(S) URL. The tab stays shared across sites. Take a fresh snapshot after the page loads.',
+      'Navigate a shared tab to a URL. The tab stays shared across sites. Take a fresh snapshot after the page loads.',
     inputSchema: body({ tabId, url }, ['tabId', 'url']),
     annotations: annotations(false),
   },
   browser_tab: {
     name: 'browser_tab',
     description:
-      'Open an HTTP(S) page in a shared tab, focus or close a shared tab, or discover tabs and popup windows opened by a shared page. Use list_popups with the opener tabId. Use adopt_popup with that opener tabId and a listed popupTabId, then use the returned tabId for page actions or close. When opening, tabId identifies the parent.',
+      'Open a page in a shared tab, focus or close a shared tab, or discover tabs and popup windows opened by a shared page. Use list_popups with the opener tabId. Use adopt_popup with that opener tabId and a listed popupTabId, then use the returned tabId for page actions or close. When opening, tabId identifies the parent.',
     inputSchema: body(
       { tabId, action: choice('open', 'focus', 'close', 'list_popups', 'adopt_popup'), url, popupTabId: tabId },
       ['tabId', 'action'],
@@ -260,7 +260,7 @@ export const browserTools = {
   browser_download: {
     name: 'browser_download',
     description:
-      'Save a file from an exact HTTP(S) URL using browser downloads. Use the final URL for a redirect. Returns the completed file’s absolute local path and byte count. Set startOnly to receive the downloadId after the browser starts saving, then use browser_wait download_complete.',
+      'Save a file from an exact URL using browser downloads. Use the final URL for a redirect. Returns the completed file’s absolute local path and byte count. Set startOnly to receive the downloadId after the browser starts saving, then use browser_wait download_complete.',
     inputSchema: body({ tabId, url, startOnly: { type: 'boolean' } }, ['tabId', 'url']),
     annotations: annotations(false),
   },

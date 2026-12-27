@@ -3,6 +3,7 @@ import { withPageOverlaysHidden } from './agent-glow.js';
 import { frameChain } from '../frame-chain.js';
 import { frameSite } from '../frame-site.js';
 import { getShared, TabReleasedError } from './sessions.js';
+import { siteOf } from '../urls.js';
 
 export function assertNoObservedDialog(dialogs, tabId) {
   if (dialogs?.observed(tabId)) throw new Error('Handle the Chrome dialog before using other tools in this tab.');
@@ -23,7 +24,7 @@ export function childTarget(frames, { frameId, documentId }, main) {
   if (!documentId || !chain[0]?.site || chain.at(-1).documentId !== main.documentId) return undefined;
   const { site, origin, url } = chain[0];
   // A sandboxed blank frame looks like any other from outside, so every blank frame is treated as closed to its parent.
-  const embedded = chain.some((frame) => frame.blank || frame.site !== main.origin);
+  const embedded = chain.some((frame) => frame.blank || frame.site !== chain.at(-1).site);
   return { documentId, frameId, origin, site, url, embedded };
 }
 
@@ -67,6 +68,7 @@ export async function documentScope(context, owner, tabId) {
   return {
     tabId,
     origin: url.origin,
+    site: siteOf(url),
     href: url.href,
     documentId,
     documentSignal,
@@ -237,7 +239,7 @@ export async function visualScope(context, tabId, owner) {
 export async function observationTargets(browser, main) {
   const frames = (await browser.frames(main.tabId)) ?? [];
   const { documentId, origin, href: url } = main;
-  const root = { documentId, frameId: 0, origin, site: origin, url, embedded: false };
+  const root = { documentId, frameId: 0, origin, site: main.site, url, embedded: false };
   const targets = [root];
   for (const frame of frames) {
     const target = frame.frameId === 0 ? undefined : childTarget(frames, frame, main);

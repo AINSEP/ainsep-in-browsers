@@ -391,7 +391,10 @@ async function makeTabProbe(context, { state, url }, { input, until }) {
   if (until === 'url_matches') {
     const destination = webUrl(input.url);
     if (!destination)
-      throw new BrowserToolError('Use an HTTP(S) destination URL for a URL match wait.', toolFailures.navigation);
+      throw new BrowserToolError(
+        'Use a destination URL the browser allows for a URL match wait.',
+        toolFailures.navigation,
+      );
     return (current) => {
       const { href } = current.url;
       return { matched: matchesUrl(destination.href, href), receipt: { url: safeUrl(href) } };
@@ -410,7 +413,7 @@ async function makeTabProbe(context, { state, url }, { input, until }) {
 
 async function navigationProbe(browser, tabId, { url, target, state }) {
   const destination = webUrl(target);
-  if (target && !destination) throw new Error('Use an HTTP(S) destination URL for a navigation commit wait.');
+  if (target && !destination) throw new Error('Use a destination URL the browser allows for a navigation commit wait.');
   const readRoot = async (href) =>
     (await browser.frames(tabId))?.find(
       (frame) => frame.frameId === 0 && frame.documentLifecycle === 'active' && frame.url === href,
@@ -470,7 +473,7 @@ function selectorWaitProbe(context, owner, { input: { tabId, selector, frameId }
 }
 
 async function selectorWaitTarget(context, owner, { main, frameId }) {
-  if (!frameId) return { scope: main, frameId: 0, site: main.origin, embedded: false };
+  if (!frameId) return { scope: main, frameId: 0, site: main.site, embedded: false };
   const frames = (await context.browser.frames(main.tabId)) ?? [];
   const frame = frames.find((entry) => entry.frameId === frameId && entry.documentLifecycle === 'active');
   if (!frame?.documentId) return undefined;

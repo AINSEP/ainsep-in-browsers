@@ -223,7 +223,7 @@ function recordAction(context, { tabId, action, entry, target, url, args, result
     tabId,
     origin: url.origin,
     action,
-    path: url.pathname,
+    path: `${url.pathname}${url.search}${url.hash}`,
     role: target.role,
     label: target.label,
     option: args.label,
@@ -234,7 +234,7 @@ export async function navigate(context, owner, { input: { tabId, url: destinatio
   const { browser, onOperation } = context;
   const { state, url } = await getSharedForNavigation(context, owner, tabId);
   const next = webUrl(destination);
-  if (!next) throw new Error('Navigation needs an HTTP(S) web page.');
+  if (!next) throw new Error('Navigation needs a page the browser allows.');
   const leave = async () => {
     const current = await getSharedForNavigation(context, owner, tabId);
     signal?.throwIfAborted();
@@ -248,8 +248,8 @@ export async function navigate(context, owner, { input: { tabId, url: destinatio
   const prompt = await leavePage(context, owner, { tabId, leave, signal });
   if (prompt) return { tabId, ...prompt };
   record(context, 'activityNavigation', { origin: next.origin });
-  if (next.origin === url.origin && !next.search && !next.hash)
-    onOperation({ tabId, origin: url.origin, action: 'navigate', path: next.pathname });
+  if (next.origin === url.origin)
+    onOperation({ tabId, origin: url.origin, action: 'navigate', path: `${next.pathname}${next.search}${next.hash}` });
   return { tabId, dispatched: true, observed: 'The browser accepted the navigation. Take a snapshot after it loads.' };
 }
 
@@ -335,7 +335,7 @@ async function closeSharedTab(context, owner, { tabId, state, url, signal }) {
 
 function newTabUrl(destination) {
   const next = webUrl(destination);
-  if (!next) throw new Error('New tabs must open an HTTP(S) web page.');
+  if (!next) throw new Error('New tabs must open a page the browser allows.');
   return next;
 }
 

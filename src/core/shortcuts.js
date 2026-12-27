@@ -45,9 +45,9 @@ function shortcutList(state, { offset, kind }) {
 
 function recipeContent(recipe, localPath) {
   const url = webUrl(recipe.url);
-  if (!url || url.search || url.hash) throw new Error('Use an HTTP(S) start page with no query or fragment.');
+  if (!url) throw new Error('Use a start page the browser allows.');
   const steps = recipe.steps.map((step) => ({ ...step, path: localPath(step.path) }));
-  return { origin: url.origin, path: localPath(url.pathname), steps };
+  return { origin: url.origin, path: localPath(`${url.pathname}${url.search}${url.hash}`), steps };
 }
 
 function nonemptyText(value, label) {
