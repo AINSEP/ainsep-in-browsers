@@ -12,7 +12,7 @@ export function inputGuard(signal, check) {
   };
 }
 
-export function dialogBeforeInput(input) {
+function dialogBeforeInput(input) {
   const unsent = unsentInput[input] ?? 'any pointer input was sent';
   return new Error(`A JavaScript dialog opened before ${unsent}. Handle it before continuing.`);
 }

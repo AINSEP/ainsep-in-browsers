@@ -16,6 +16,7 @@ const sharedAdapterImporters = [
 const sharedPorts = '^src/webext/ports[.]js$';
 const sharedBrowser = '^src/webext/browser[.]js$';
 const sharedDownloads = '^src/webext/downloads[.]js$';
+const sharedPrivateTabs = '^src/webext/private-tabs[.]js$';
 const sharedCapture = '^src/webext/capture[.]js$';
 const sharedKeys = '^src/webext/key-presses[.]js$';
 const sharedHold = '^src/webext/held-press[.]js$';
@@ -63,7 +64,9 @@ export default {
       from: { pathNot: sharedAdapterImporters },
       to: {
         path: '^src/webext/',
-        pathNot: [sharedPorts, sharedBrowser, sharedDownloads, sharedCapture, sharedKeys, sharedHold],
+        pathNot: [
+          sharedPorts, sharedBrowser, sharedDownloads, sharedCapture, sharedKeys, sharedHold, sharedPrivateTabs,
+        ],
       },
     },
     {

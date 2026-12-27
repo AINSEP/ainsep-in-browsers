@@ -620,14 +620,18 @@ try {
   await clickFixtureButton(page, '#review-order');
   assert.equal(await page("document.querySelector('#review-order').dataset.clicked"), 'yes');
   await clickFixtureButton(page, 'button');
-  await retry(async () => (await request('state')).result.workflows.recording?.count === 1, 'trusted click recording');
+  // The payment button is recorded like any other. Replaying it raises the same card.
+  await retry(async () => (await request('state')).result.workflows.recording?.count === 2, 'trusted click recording');
   assert.equal((await request('workflow-save', { name: 'Save a note' })).error, undefined);
   const recipe = (await request('state')).result.workflows.items.find(({ name }) => name === 'Save a note');
-  assert.equal(recipe.steps.length, 1);
-  assert.equal(recipe.steps[0].label, 'Save note');
-  await page("document.querySelector('output').textContent = 'Ready'");
-  const replay = await request('workflow-run', { workflowId: recipe.id, tabId });
-  assert.equal(replay.result?.steps, 1, replay.error);
+  assert.deepEqual(recipe.steps.map(({ label }) => label), ['Review order', 'Save note']);
+  await page(`(() => {
+    delete document.querySelector('#review-order').dataset.clicked;
+    document.querySelector('output').textContent = 'Ready';
+  })()`);
+  const replay = await answerCard(request, request('workflow-run', { workflowId: recipe.id, tabId }), true);
+  assert.equal(replay.result?.steps, 2, replay.error);
+  assert.equal(await page("document.querySelector('#review-order').dataset.clicked"), 'yes');
   assert.equal(await page("document.querySelector('output').textContent"), 'Saved');
 
   assert.equal((await run('browser_handoff', { action: 'request', reason: 'manual' })).result.status, 'waiting_for_user');

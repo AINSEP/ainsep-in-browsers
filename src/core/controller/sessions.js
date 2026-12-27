@@ -218,7 +218,7 @@ async function resolveGrant(context, owner, { tabId, allowBlank = false, latest 
   if (tabs.get(tabId) !== state || context.paused) throw new TabReleasedError();
   state.tab = latest(tab);
   if (!provisional && url && url.origin !== state.origin) tabChanged(context, tabId, { url: url.href });
-  return { state, url: url ?? new URL(tab.url), tab };
+  return { state, url: /** @type {URL} */ (url), tab };
 }
 
 async function readSharedTab(context, tabId, { state, allowBlank }) {
@@ -474,6 +474,7 @@ function assertValidAttachment(file) {
 
 function hasValidAttachmentName(file) {
   const name = file?.name;
+  // A name with a path separator would read as a location rather than a file name.
   if (typeof name !== 'string' || !name || name.length > maxAttachmentLabel || /[\\/]/.test(name)) return false;
   for (let index = 0; index < name.length; index++) {
     if (name.charCodeAt(index) <= 0x1f) return false;

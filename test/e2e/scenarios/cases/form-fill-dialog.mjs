@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { assertOutcome } from './helpers.mjs';
 
-// Stay well below the harness MCP timeout while leaving room for a normal field write.
-const unobservedLimitMs = 15_000;
+// The fill waits a minute for a busy page, so this leaves room for that wait and its reply.
+const unobservedLimitMs = 75_000;
 
 async function watchedFill(session, tabId) {
   const { mcp } = session;
@@ -33,11 +33,13 @@ async function watchedFill(session, tabId) {
 
 async function unobservedFill(session, tabId) {
   const { mcp } = session;
-  const args = { tabId, fields: [{ label: 'Unwatched', value: 'second' }] };
+  const call = { name: 'browser_form_fill', args: { tabId, fields: [{ label: 'Unwatched', value: 'second' }] } };
   let timer;
   try {
     await Promise.race([
-      assertOutcome(mcp, { name: 'browser_form_fill', args }, (receipt) => {
+      // The wait is as long as the client's read timeout, which progress notifications refresh.
+      assertOutcome(mcp, { ...call, raw: true, meta: { progressToken: 'unobserved-fill' } }, (result) => {
+        const receipt = result.structuredContent;
         assert.equal(receipt.tabId, tabId);
         assert.equal(receipt.complete, false, 'The blocked write reported completion.');
         assert.equal(receipt.dispatched, 'unknown', 'The blocked write did not report uncertain delivery.');

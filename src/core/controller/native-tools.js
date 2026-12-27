@@ -56,7 +56,7 @@ export async function pressNative(context, owner, { input, signal }) {
     const receipt = await clickOutcome(result, activation);
     // Trusted Enter and Space reach the page recorder as the clicks they cause.
     if (!['Enter', 'Space'].includes(key))
-      recordStep(context, { tabId, action: 'press', entry, target, url: new URL(scope.href), args: input, result });
+      recordStep(context, { tabId, action: 'press', entry, target, url: new URL(main.href), args: input, result });
     return { tabId, action: 'press', ...receipt };
   } finally {
     activation.stop();

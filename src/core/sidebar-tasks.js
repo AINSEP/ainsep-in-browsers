@@ -335,6 +335,10 @@ function hydration(load, services) {
   return { ready, hydrated: () => hydrated };
 }
 
+function resumeRuns({ windows, starting }, launch) {
+  for (const [windowId, chat] of windows) if (!starting.has(windowId) && chat.run) launch(chat);
+}
+
 export function createSidebarTasks({ storage: { session }, alarms, capabilities }, options) {
   const { controller, history, notify, onIdle, fetcher, modelKeys, request } = options;
   const { windows, persist, load, append, finish, remove } = makeStore(session, controller, notify);
@@ -347,9 +351,7 @@ export function createSidebarTasks({ storage: { session }, alarms, capabilities 
   const services = { history, controller };
   const context = { modelKeys, capabilities, controller, persist, fetcher, request, history, finish, notify };
   const launch = (chat, abort) => runInBackground({ context, active, history, onIdle: idle }, chat, abort);
-  const resume = () => {
-    for (const [windowId, chat] of windows) if (!starting.has(windowId) && chat.run) launch(chat);
-  };
+  const resume = () => resumeRuns(state, launch);
   const { ready, hydrated } = hydration(load, services);
   return {
     get ready() {

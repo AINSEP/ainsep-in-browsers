@@ -125,6 +125,7 @@ function createServices(overrides = {}) {
     },
     tasks: {
       runningCount: () => 1,
+      keyId: () => undefined,
       stop: () => {
         calls.tasksStop += 1;
       },

@@ -132,10 +132,10 @@ test('the walk into frames follows nested paths and answers nothing when one can
     parentDocumentId: child.documentId,
     documentId: 'nested',
   };
-  // A frame with no web page behind it and a frame that is not shown are both passed over.
-  const data = { ...child, frameId: 5, documentId: 'data', url: 'data:text/plain,fixture' };
+  // A frame that the browser closes to extensions and a frame that is not shown are both passed over.
+  const own = { ...child, frameId: 5, documentId: 'own', url: 'chrome-extension://fixture/page.html' };
   const cached = { ...child, frameId: 6, documentId: 'cached', documentLifecycle: 'cached' };
-  state.frames = [root, data, cached, child, nested];
+  state.frames = [root, own, cached, child, nested];
   browser.frameGeometry = async () => ({ index: 0 });
   const operation = () => ({ kind: 'coordinate-point', point: local });
   const walk = (found) => inEmbeddedFrames(browser, main, { found, operation });

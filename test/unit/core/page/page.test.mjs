@@ -120,7 +120,7 @@ test('the focused keyboard probe finds a sensitive field inside shadow roots and
   assert.deepEqual(run('focus-sensitive'), { sensitive: false, editable: true }, 'a username is not a secret');
   assert.deepEqual(run('focus-sensitive', { key: 'Enter' }), { sensitive: false, editable: true }, 'Enter signs in');
   child.querySelector('input[type="password"]').focus();
-  assert.deepEqual(run('focus-sensitive'), { sensitive: true, editable: true });
+  assert.deepEqual(run('focus-sensitive'), { sensitive: true, editable: false }, 'the agent may not type a password');
 
   const host = child.getElementById('host');
   const shadow = host.attachShadow({ mode: 'open' });
@@ -179,6 +179,28 @@ test('Enter in a form with a card field and no button asks before it submits', (
   const pay = JSON.stringify(['', '/pay']);
   assert.deepEqual(run('focus-sensitive', { key: 'Enter' }), { error: approvalMarker + pay });
   assert.deepEqual(run('focus-sensitive', { key: 'Enter', approved: [pay] }), { sensitive: true, editable: true });
+});
+
+test('Enter in a card form without an action asks with an empty destination', (t) => {
+  const { get, run } = domPage(t, '<form><input id="card" autocomplete="cc-number"></form>');
+  get('card').focus();
+  const pay = JSON.stringify(['', '']);
+  assert.deepEqual(run('focus-sensitive', { key: 'Enter' }), { error: approvalMarker + pay });
+});
+
+test('a sign-in button that names its password is pressed without asking', (t) => {
+  const { get, run, snapshot } = domPage(
+    t,
+    `
+    <form><input type="password"><button id="login" aria-label="Sign in with password">Go</button></form>
+    <button aria-label="Reset password">Reset</button>
+  `,
+  );
+  const [, login, reset] = snapshot().elements;
+  assert.equal(run('inspect', { ref: login.ref, action: 'click' }).error, undefined);
+  assert.equal(run('inspect', { ref: reset.ref, action: 'click' }).error, 'Complete this sensitive action manually.');
+  get('login').focus();
+  assert.deepEqual(run('focus-sensitive', { key: 'Enter' }), { sensitive: false, editable: false });
 });
 
 test('Space asks before it presses a payment button and types freely in a field', (t) => {
@@ -527,6 +549,11 @@ test('structured extraction uses referenced headings and table captions and page
       ],
       links: [{ text: long, path: `/${long}` }],
     },
+    omitted: [],
+  });
+  const matched = { name: 'matched', kind: 'headings', match: 'referenced' };
+  assert.deepEqual(run('extract', { fields: [matched] }), {
+    fields: { matched: [{ text: 'Referenced heading', level: 2 }] },
     omitted: [],
   });
 });

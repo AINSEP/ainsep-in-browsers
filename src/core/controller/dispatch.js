@@ -326,7 +326,7 @@ async function invokeOnTab(context, owner, request) {
 // A queued call starts only if nothing that happened while it waited holds it back.
 async function queuedTurn(context, owner, { turn, input, signal }) {
   const { stopEpoch, tabs } = context;
-  const lifetime = tabs.get(input.tabId)?.lifetime.signal;
+  const lifetime = tabs.get(input.tabId)?.developer.lifetime.signal;
   await untilTurn(turn, signal);
   // Releasing the tab also ends a wait for the task to resume, so the next agent is not held up.
   if (context.taskPauses.has(owner))

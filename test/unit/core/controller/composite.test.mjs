@@ -5,6 +5,22 @@ import { createArtifacts, artifactText } from '../../../../src/core/file-export.
 import { batch } from '../../../../src/core/controller/composite.js';
 import { childRef, controllerFixture, otherOrigin, owner, ref, tabId } from './fixture.mjs';
 
+// Expires the short polls that wait for a page to load, and no other timer, until the call settles.
+async function finishPageLoad(timers, running) {
+  let settled = false;
+  const settle = () => (settled = true);
+  void running.then(settle, settle);
+  for (let turn = 0; !settled && turn < 1_000; turn++) {
+    await setImmediate();
+    for (const [timer, expire] of [...timers]) {
+      if (timer.delay !== 125) continue;
+      timers.delete(timer);
+      expire();
+    }
+  }
+  assert.ok(settled, 'The navigation never finished loading.');
+}
+
 function runBatch(run, steps, options) {
   const context = { artifacts: createArtifacts(), now: Date.now };
   return batch(context, owner, { run, steps, ...options });
@@ -249,7 +265,7 @@ test('an unanswered field write returns an uncertain receipt when a dialog may b
   const pending = call('browser_form_fill', { fields: [{ label: 'First', value: 'a' }] });
   await setImmediate();
   // The field bound is the only one-minute timer in this call.
-  const timer = [...timers.keys()].find(({ delay }) => delay === 60_000);
+  const timer = [...timers.keys()].find(({ delay }) => delay === 45_000);
   assert.ok(timer, 'the field write was not bounded');
   timers.get(timer)();
   assert.deepEqual(await pending, {
@@ -293,7 +309,7 @@ test('an unanswered scope check after the write is bounded and reports an uncert
   browser.fillField = async () => ({ dispatched: true, verified: true });
   const pending = call('browser_form_fill', { fields: [{ label: 'First', value: 'a' }] });
   await setImmediate();
-  const timer = [...timers.keys()].find(({ delay }) => delay === 60_000);
+  const timer = [...timers.keys()].find(({ delay }) => delay === 45_000);
   assert.ok(timer, 'the post-write scope check was not bounded');
   timers.get(timer)();
   assert.deepEqual(await pending, {
@@ -389,7 +405,8 @@ test('large results share the room of one batch', async () => {
 });
 
 test('a batch waits for a navigation to load and goes on with the next step', async (t) => {
-  const { browser, controller, state } = await controllerFixture(t);
+  const { browser, controller, state, tab, timers } = await controllerFixture(t);
+  tab.status = 'complete';
   const visited = [];
   browser.navigate = async () => {
     state.frames = [{ ...state.frames[0], documentId: 'next' }];
@@ -398,10 +415,12 @@ test('a batch waits for a navigation to load and goes on with the next step', as
     { name: 'browser_navigate', arguments: { tabId, url: 'https://fixture.test/next' } },
     { name: 'browser_list_tabs', arguments: {} },
   ];
-  const report = await controller.call(owner, 'browser_batch', {
+  const running = controller.call(owner, 'browser_batch', {
     args: { steps },
     checkpoint: (progress, entry) => visited.push(entry.name),
   });
+  await finishPageLoad(timers, running);
+  const report = await running;
   assert.equal(report.complete, true);
   assert.deepEqual(visited, ['browser_navigate', 'browser_list_tabs']);
 });

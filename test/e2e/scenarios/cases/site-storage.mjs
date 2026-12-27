@@ -83,7 +83,7 @@ async function isolateIframe({ mcp, fixture, waitFor }, { tabId, page }) {
 async function pagePastOversizedValue(mcp, { page, tabId }) {
   await page.evaluate(`(() => {
     // A page-created value can exceed the native message budget even though it fits in Web Storage.
-    localStorage.setItem('a-oversized', 'x'.repeat(300_000));
+    localStorage.setItem('a-oversized', 'x'.repeat(1_200_000));
     localStorage.setItem('b-visible', 'retained');
   })()`);
   const args = { tabId, area: 'local', action: 'list' };

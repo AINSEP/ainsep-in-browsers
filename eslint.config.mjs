@@ -15,6 +15,7 @@ const injectedPageFunctions = [
   'src/core/page/site-storage.js',
   'src/core/page/service-worker.js',
   'src/core/page/page-request.js',
+  'src/core/page/tab-file.js',
   'src/core/page/evaluate.js',
   'src/core/page/console-hook.js',
   'src/core/page/synthetic-input.js',

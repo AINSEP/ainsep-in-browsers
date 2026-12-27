@@ -88,7 +88,7 @@ function pageEntry(controller, owner, { kind, tab, target, result }) {
     kind,
     tabId: tab.id,
     windowId: tab.windowId,
-    url: safeUrl(target.url) || null,
+    url: safeUrl(target.url),
     frameId: target.frameId,
     text: result.text,
   };

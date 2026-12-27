@@ -79,14 +79,11 @@ async function verifyRequest({ mcp, waitFor }, { page, tabId }, { url, frame }) 
     );
   });
   const { entries } = await mcp.call('browser_network', input);
-  // A plain read lists only the shared origin's requests. Chrome attributes a CORS preflight to the
-  // request URL, so the preflight can appear while the cross-origin frame's own request must not.
-  if (frame)
-    assert.ok(
-      !entries.some(({ method }) => method === 'POST'),
-      'the metadata read omits the cross-origin frame request',
-    );
-  else assert.ok(entries.length >= 1, 'the metadata read includes requests initiated by the main page');
+  // A plain read covers the whole tab, so a cross-origin frame's request is listed too.
+  assert.ok(
+    entries.some(({ method }) => method === 'POST'),
+    'the metadata read includes the request',
+  );
   assert.ok(entries.every(({ details }) => details === undefined));
 }
 
@@ -123,12 +120,25 @@ function checkHarEntries({ log }) {
     ],
   );
   assert.ok(log.entries.some(({ response }) => response.status === 404));
-  assert.ok(
-    log.entries.some(({ _omissions, request }) => request.url.includes('mode=large') && _omissions.responseBody),
-  );
+  const large = log.entries.find(({ request }) => request.url.includes('mode=large'));
+  assert.equal(JSON.parse(large.response.content.text).text.length, 100_000, 'a long body is kept whole');
   assert.ok(
     log.entries.some(({ _omissions, request }) => request.url.includes('mode=abort') && _omissions.responseBody),
   );
+}
+
+// A HAR with a long body is larger than one artifact page.
+async function readArtifactText(mcp, fileId) {
+  let text = '';
+  let offset = 0;
+  // A HAR from this fixture fills a few pages, so the bound only stops an offset that never ends.
+  for (let pages = 0; offset !== undefined && pages < 100; pages += 1) {
+    const page = await mcp.call('browser_artifact', { action: 'read', fileId, offset });
+    text += page.text;
+    offset = page.nextOffset;
+  }
+  assert.equal(offset, undefined, 'the artifact was read to its end');
+  return text;
 }
 
 async function verifyHar({ fixture, mcp, waitFor }, tab) {
@@ -149,7 +159,7 @@ async function verifyHar({ fixture, mcp, waitFor }, tab) {
     },
   );
   await assertOutcome(mcp, { name: 'browser_network', args: { ...filter, action: 'har' } }, async ({ file }) => {
-    const { text } = await mcp.call('browser_artifact', { action: 'read', fileId: file.fileId });
+    const text = await readArtifactText(mcp, file.fileId);
     const har = JSON.parse(text);
     checkHarEntries(har);
     assert.ok(!text.includes('mock-form-password'));
@@ -166,8 +176,7 @@ async function verifyNavigationPage({ fixture, mcp, waitFor }, { page, tabId }) 
     'the final HAR document to commit',
   );
   const { file } = await mcp.call('browser_network', { tabId, action: 'har' });
-  const { text } = await mcp.call('browser_artifact', { action: 'read', fileId: file.fileId });
-  const { log } = JSON.parse(text);
+  const { log } = JSON.parse(await readArtifactText(mcp, file.fileId));
   const redirect = log.entries.find(
     ({ request, response }) => request.url === fixture.url('/redirect') && response.status >= 300,
   );

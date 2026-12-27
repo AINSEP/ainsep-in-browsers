@@ -195,7 +195,11 @@ test('a day in the calendar is pressed and checked', async (t) => {
     assert.deepEqual([receipt.verified, receipt.observed], [verified, observed]);
     assert.equal(taken('press')[0].index, 11);
     assert.equal(taken('press')[0].date, true);
-    assert.equal(changes.length, 0, 'a saved workflow cannot repeat a date');
+    assert.deepEqual(
+      changes.map(({ input }) => input),
+      [{ date: '2026-08-12' }],
+      'a saved workflow can repeat the date',
+    );
   }
 });
 

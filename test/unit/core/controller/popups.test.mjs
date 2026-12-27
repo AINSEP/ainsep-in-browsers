@@ -4,8 +4,9 @@ import { setImmediate } from 'node:timers/promises';
 import { controllerFixture, origin, owner, tabId } from './fixture.mjs';
 
 const popupTabId = 21;
-const popupUrl = 'https://popup.test/report';
-const popup = { id: popupTabId, url: popupUrl + '?private=1#secret', windowId: 2 };
+// The query and fragment stay in receipts, since nothing in them reads as a secret.
+const popupUrl = 'https://popup.test/report?private=1#secret';
+const popup = { id: popupTabId, url: popupUrl, windowId: 2 };
 
 async function popupFixture(t) {
   const { browser, controller, call, panel, tab, state, timers } = await controllerFixture(t, {});

@@ -86,8 +86,8 @@ export async function stitchCapture(clip, density, capture) {
   const context = canvas.getContext('2d');
   for (const tile of tiles) {
     const bitmap = await capture(tile);
-    const at = [(tile.x - clip.x) * density, (tile.y - clip.y) * density];
-    context.drawImage(bitmap, ...at, tile.width * density, tile.height * density);
+    const [left, top] = [(tile.x - clip.x) * density, (tile.y - clip.y) * density];
+    context.drawImage(bitmap, left, top, tile.width * density, tile.height * density);
     bitmap.close();
   }
   return createImageBitmap(canvas);
@@ -299,6 +299,16 @@ async function encodeMaskedCapture(drawn, options) {
 }
 
 // Masks, scales and encodes a captured bitmap whose pixels cover clip. The bitmap is closed afterwards.
+// A bitmap holds graphics memory until it is closed, so a check that fails after the capture must release it.
+export async function closingOnFailure(bitmap, work) {
+  try {
+    return await work();
+  } catch (error) {
+    bitmap.close();
+    throw error;
+  }
+}
+
 export async function renderCapture(bitmap, options) {
   try {
     const drawn = drawMaskedCapture(bitmap, options);

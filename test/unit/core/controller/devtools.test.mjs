@@ -158,13 +158,13 @@ test('a log adapter that fails its own setup leaves the grant ready to retry', a
 
 test('a large evaluation produces a complete redacted artifact instead of truncating the script value', async (t) => {
   const devtools = fakeDevtools(t);
-  const payload = 'é'.repeat(90_000);
+  const payload = 'é'.repeat(200_000);
   const value = JSON.stringify({ password: 'hidden', payload });
   devtools.evaluate.mock.mockImplementation(async () => ({ type: 'object', value }));
   const { call, controller } = await controllerFixture(t, { devtools });
   const reply = await call('browser_evaluate', { expression: 'answer()' });
   assert.equal(reply.omitted, true);
-  assert.ok(reply.file.bytes > 180_000);
+  assert.ok(reply.file.bytes > 400_000);
   assert.equal(reply.value, undefined);
   const recovered = await controller.call(owner, 'browser_artifact', {
     args: { action: 'read', fileId: reply.file.fileId },

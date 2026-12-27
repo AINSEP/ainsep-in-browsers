@@ -215,7 +215,7 @@ test('recording uses the shared tab, samples the returned frames, and exports th
   assert.equal(nodes.options.hidden, true);
   await nodes.start.onclick();
   await setImmediate();
-  assert.equal(nodes.status.textContent, 'Recording https://fixture.test locally · up to 1440 minutes');
+  assert.equal(nodes.status.textContent, 'Recording https://fixture.test locally · up to 1,440 minutes');
   assert.deepEqual(requests[0].args, { tabId: tab.id, followNavigation: true, pointerOverlay: true });
   assert.equal(state.images.length, 0);
 

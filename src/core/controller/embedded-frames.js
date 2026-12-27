@@ -53,6 +53,7 @@ async function probeInside({ browser, main }, { documentId, origin }, operation)
 export async function inEmbeddedFrames(browser, main, { found, from = 0, operation }) {
   if (!found.frame) return found;
   const tree = { browser, main, frames: await browser.frames(main.tabId) };
+  /** @type {{frameId: number, documentId?: string, origin?: string}} */
   let parent = { frameId: from };
   let result = found;
   for (let depth = 0; result?.frame && depth < frameDepth; depth++) {

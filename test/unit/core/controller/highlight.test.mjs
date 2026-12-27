@@ -75,7 +75,7 @@ test('a failed highlight unwinds the overlay and a manual result makes hide idem
 test('a complete computed declaration is saved with its CSS property names intact', async (t) => {
   const { browser, call, controller } = await controllerFixture(t);
   const original = browser.runInPage;
-  const styles = { '--fixture-theme': 'é'.repeat(80_000), display: 'grid' };
+  const styles = { '--fixture-theme': 'é'.repeat(200_000), display: 'grid' };
   browser.runInPage = async (id, documentId, operation) => {
     if (operation.kind !== 'read-ref') return original(id, documentId, operation);
     assert.equal(operation.pseudo, '::before');
@@ -86,7 +86,7 @@ test('a complete computed declaration is saved with its CSS property names intac
   const receipt = await call('browser_element', { ref, styles: true, pseudo: '::before' });
   assert.deepEqual(receipt.element, { tag: 'button' });
   assert.equal(receipt.omitted, true);
-  assert.ok(receipt.file.bytes > 160_000);
+  assert.ok(receipt.file.bytes > 400_000);
   const reply = await controller.call('owner', 'browser_artifact', {
     args: { action: 'read', fileId: receipt.file.fileId },
   });

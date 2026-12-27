@@ -48,6 +48,7 @@ export function createGifEncoder(width, height) {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > gifEdge || height > gifEdge) {
     throw new Error('GIF size is out of range.');
   }
+  /** @type {BlobPart[]} */
   const parts = [
     ascii('GIF89a'), Uint8Array.of(...size, 247, 0, 0), palette(),
     Uint8Array.of(33, 255, 11), ascii('NETSCAPE2.0'), Uint8Array.of(3, 1, 0, 0, 0),
@@ -56,6 +57,7 @@ export function createGifEncoder(width, height) {
 
   return {
     add(pixels, delay = 100) {
+      // Each pixel is four bytes: red, green, blue and alpha.
       if (pixels.length !== width * height * 4) return;
       const duration = Math.max(1, Math.min(500, Math.round(delay)));
       parts.push(Uint8Array.of(33, 249, 4, 4, ...word(duration), 0, 0));

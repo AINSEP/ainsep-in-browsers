@@ -45,6 +45,6 @@ test('brackets without end do not exhaust the stack', () => {
   let [value] = readAll('['.repeat(100_000));
   let depth = 0;
   for (; Array.isArray(value); [value] = value) depth++;
-  assert.equal(depth, 50);
+  assert.equal(depth, 500);
   assert.deepEqual(value, { op: '[' });
 });

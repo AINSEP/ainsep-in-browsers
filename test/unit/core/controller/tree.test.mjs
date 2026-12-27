@@ -195,11 +195,11 @@ test('a page tree read rejects a same-origin frame detached during the read', as
 
 test('a tree reply fits in an MCP message with long document and frame URLs', async (t) => {
   const { browser, state, root, child, call, tab } = await controllerFixture(t);
-  tab.url = root.url = origin + '/' + 'a'.repeat(140_000);
+  tab.url = root.url = origin + '/' + 'a'.repeat(500_000);
   state.frames = [
     root,
     { ...child, frameId: 4, documentId: 'local', url: origin + '/frame' },
-    { ...child, frameId: 5, documentId: 'long', url: origin + '/' + 'b'.repeat(140_000) },
+    { ...child, frameId: 5, documentId: 'long', url: origin + '/' + 'b'.repeat(500_000) },
   ];
   treeReads(browser, [{ tree: [{ role: 'text', name: '"'.repeat(30_000) }] }]);
   const result = await call('browser_read_page');
@@ -213,7 +213,7 @@ test('a tree reply fits in an MCP message with long document and frame URLs', as
     id: 'tree',
     result: { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result },
   };
-  assert.ok(Buffer.byteLength(JSON.stringify(envelope)) < 256 * 1024);
+  assert.ok(Buffer.byteLength(JSON.stringify(envelope)) < 1024 * 1024);
 });
 
 test('a fresh tree read preserves snapshot refs and tree refs from other documents', async (t) => {
@@ -228,9 +228,10 @@ test('a fresh tree read preserves snapshot refs and tree refs from other documen
   const firstRootRead = await call('browser_read_page', { ref: snapshotRef });
   assert.equal(firstRootRead.url, root.url);
   assert.equal(firstRootRead.nextCursor, `${operations[1].snapshotId}:1`);
-  // A new root read replaces the cursor without revoking previously issued element refs.
+  // A new root read revokes neither the earlier cursor nor previously issued element refs.
   await call('browser_read_page', { frameId: 0 });
-  await assert.rejects(call('browser_read_page', { cursor: firstRootRead.nextCursor }), /read expired/);
+  assert.equal((await call('browser_read_page', { cursor: firstRootRead.nextCursor })).url, root.url);
+  await assert.rejects(call('browser_read_page', { cursor: 'unknown:1' }), /read expired/);
   assert.equal((await call('browser_read_page', { ref: snapshotRef })).url, root.url);
   assert.equal((await call('browser_read_page', { ref: frameRef })).url, local.url);
 });

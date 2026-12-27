@@ -412,7 +412,7 @@ test('workflow controls use the real select, confirmation, and replay forms', as
   const select = list.querySelector('select');
   assert.deepEqual(
     [...select.options].map(({ value }) => value),
-    ['0', '60', '1440', '10080'],
+    ['0', '60', '1440', '10080', 'custom'],
     'The rendered options retain their schedule values',
   );
   select.value = '1440';

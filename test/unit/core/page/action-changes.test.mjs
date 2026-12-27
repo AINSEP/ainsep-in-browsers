@@ -222,10 +222,11 @@ test('a long line starts near its first change and a long report is cut', async 
 
 test('a page that is too large to compare says that something was left out', async (t) => {
   const { document, start, report } = changingPage(t, '<p>Fixture</p>');
-  const nodes = document.createDocumentFragment();
-  // One more than the number of nodes that a reading covers.
-  for (let count = 0; count <= 200_000; count++) nodes.append(document.createComment(''));
-  document.body.append(nodes);
+  const filler = document.createElement('div');
+  // One more than the number of nodes that a reading covers. The walk counts visits, so one node listed many
+  // times does the job: 200,001 separate jsdom nodes take longer than the test timeout.
+  Object.defineProperty(filler, 'childNodes', { value: Array(200_001).fill(document.createComment('')) });
+  document.body.append(filler);
   start();
   assert.deepEqual(await report(), { changes: { omitted: true }, hidden: false });
 });

@@ -83,10 +83,14 @@ test('a delivered native key is saved for replay, except one the page records as
   const steps = [];
   const keyboard = t.mock.fn(async () => ({ dispatched: true }));
   const options = { onOperation: (step) => steps.push(step) };
-  const { browser, call } = await controllerFixture(t, { nativeInput: { keyboard } }, options);
+  const { browser, call, finishReceipt } = await controllerFixture(t, { nativeInput: { keyboard } }, options);
   nativePage(browser);
   await call('browser_snapshot');
-  for (const key of ['Tab', 'Space']) await call('browser_press', { key, ref, native: true });
+  await call('browser_press', { key: 'Tab', ref, native: true });
+  const activation = call('browser_press', { key: 'Space', ref, native: true });
+  await finishReceipt();
+  await activation;
+  assert.equal(keyboard.mock.callCount(), 2);
   assert.deepEqual(
     steps.map(({ action, input }) => [action, input]),
     [['press', { key: 'Tab', native: true }]],

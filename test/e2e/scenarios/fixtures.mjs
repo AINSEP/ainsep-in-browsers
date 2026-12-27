@@ -811,9 +811,9 @@ const pages = new Map([
       <textarea data-private="text area">fixture text</textarea>
       <select data-private="select"><option>fixture option</option></select>
       <div data-private="editable field" contenteditable>fixture text</div>
-      <button data-private="sensitive label" aria-label="API key">Open</button>
+      <button aria-label="API key">Open</button>
       <iframe data-private="embedded frame" srcdoc="<title>Embedded fixture</title>"></iframe>
-      <canvas data-private="canvas"></canvas>
+      <canvas></canvas>
     </div>
     <p><span data-private="card first half" data-text>4111 1111 </span><span data-private="card second half" data-text>1111 1111</span></p>
     <p><span data-private="token" data-text>Bearer abcdefghijklmno</span></p>

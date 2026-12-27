@@ -15,7 +15,6 @@ export function operateOnDocument(operation) {
   const cardPattern = /(?:card.number|(?:^|[^a-z0-9])cc-\w|cvv|cvc|credit.card)/i;
   // The controller knows a payment or permission target by this prefix (core/controller/approvals.js).
   const approvalMarker = 'approval-needed:';
-  const pushButtons = 'button, input[type=button], input[type=submit], input[type=reset], input[type=image]';
   // PIN also names ordinary actions such as pinning a tab. Treat it as a credential on value controls.
   const pinPattern = /(?:^|[\s_-])pin(?:$|[\s_-])/i;
   const privateText = 'script, style, noscript, input, textarea, select, [contenteditable]';
@@ -231,7 +230,7 @@ export function operateOnDocument(operation) {
     return maxChars === Infinity ? Infinity : 5_000;
   }
 
-  function readLabel(el, options = {}) {
+  function readLabel(el, options) {
     return labelDetails(el, { ...options, read: true }).text;
   }
 
@@ -743,7 +742,8 @@ export function operateOnDocument(operation) {
     if (error) return { error };
     // An opaque frame exposes its host as the active element but cannot expose the focused control.
     if (el.matches(embeddedFrame)) {
-      return { sensitive: secretField(el), editable: null, frame: { path: framePath(el.contentWindow) } };
+      const view = /** @type {HTMLIFrameElement} */ (el).contentWindow;
+      return { sensitive: secretField(el), editable: null, frame: { path: framePath(view) } };
     }
     return { sensitive: secretField(el), editable: writable(el) && !disabled(el) };
   }
@@ -2169,12 +2169,14 @@ export function operateOnDocument(operation) {
   }
 
   // A frame the walk did not enter is checked from inside, at the same point in its own viewport.
+  /** @param {{hit?: any, x?: any, y?: any}} reached */
   function frameAtPoint({ hit, x, y }) {
     if (!hit?.matches(embeddedFrame)) return {};
     return { frame: { path: framePath(hit.contentWindow), point: pointInFrame(hit, { x, y }) } };
   }
 
   // Follows a viewport point into frames of the same origin and checks what it reaches at each level.
+  /** @returns {{error?: string, hit?: any, x?: any, y?: any}} */
   function targetAtPoint({ x, y }) {
     let doc = document;
     while (true) {
@@ -2329,7 +2331,7 @@ export function operateOnDocument(operation) {
     if (error) return { error };
     if (!hit || !visible(hit)) return { error: 'The screenshot point has no visible target.' };
     const info = pictureTarget(hit);
-    if (info.error) return info;
+    if (info.error !== undefined) return info;
     return { x, y, label: info.label, role: info.role, ...frameAtPoint(reached) };
   }
 
@@ -2535,8 +2537,7 @@ export function operateOnDocument(operation) {
     for (const item of walkTree(fullPage ? document.documentElement : documentRoot, true)) {
       // Fail closed if a large document cannot be masked without stalling the page.
       if (++visited > maskNodeBudget) return maskTooLarge;
-      const error = scanMaskNode(item, state, maskContext);
-      if (error) return error;
+      scanMaskNode(item, state, maskContext);
       // Stop here: a later, larger box can swallow earlier ones and hide that the rest was never scanned.
       if (rects.length > maskRectBudget) return maskTooMany;
     }
@@ -2548,8 +2549,7 @@ export function operateOnDocument(operation) {
   function scanMaskNode(item, state, context) {
     const { node } = item;
     if (node.nodeType === 1) {
-      const error = scanMaskElement(item, state, context);
-      if (error) return error;
+      scanMaskElement(item, state, context);
       skipUnrendered(item, context);
     }
     if (node.nodeType === 3) scanMaskText(item, state, context); // Text node.

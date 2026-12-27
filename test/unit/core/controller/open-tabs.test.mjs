@@ -45,7 +45,7 @@ test('an agent lists every open web tab with who uses it', async (t) => {
       {
         tabId: 20,
         title: 'Quarterly\nReport',
-        url: 'https://docs.test/report',
+        url: 'https://docs.test/report?key=1#top',
         windowId: 1,
         active: true,
         shared: true,
@@ -59,7 +59,7 @@ test('an agent lists every open web tab with who uses it', async (t) => {
   });
   assert.deepEqual(
     await one('browser_list_tabs', { all: false }),
-    { tabs: [{ tabId: 20, url: 'https://docs.test/report' }], paused: false, sessionKey },
+    { tabs: [{ tabId: 20, url: 'https://docs.test/report?key=1#top' }], paused: false, sessionKey },
     'the plain list still holds only shared tabs',
   );
 });
@@ -119,7 +119,7 @@ test('a sidebar session taking an open tab does not activate it', async (t) => {
 test('an agent takes an open tab at once, with no step for the user', async (t) => {
   const { one, panel, controller, open } = await openTabsFixture(t);
   await one('browser_request_tab');
-  const taken = { tabId: 20, title: 'Quarterly\nReport', url: 'https://docs.test/report', shared: true };
+  const taken = { tabId: 20, title: 'Quarterly\nReport', url: 'https://docs.test/report?key=1#top', shared: true };
   const { sessionKey, ...first } = await one('browser_request_tab', { tabId: 20 });
   assert.deepEqual(first, taken);
   assert.deepEqual(panel().requests, [], 'the earlier request for a tab is settled');

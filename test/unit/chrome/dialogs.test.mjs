@@ -5,6 +5,7 @@ import { acquireDebugger } from '../../../src/chrome/debugger-lease.js';
 import { createDialogTracker } from '../../../src/chrome/dialogs.js';
 import { createInteractionDriver } from '../../../src/chrome/interactions.js';
 import { createController } from '../../../src/core/controller/index.js';
+import { userWasActive } from '../../../src/core/page/user-activation.js';
 
 const origin = 'https://fixture.test';
 const tabId = 7;
@@ -339,33 +340,19 @@ function inputPage(probes) {
   };
 }
 
-async function inputController(t, { afterRecheck = false, recheck, watch = true } = {}) {
+async function inputController(t, { watch = true } = {}) {
   const env = fixture();
-  const { api, tracker, open } = env;
+  const { api, tracker } = env;
   t.after(() => tracker.stop(tabId));
   const probes = [];
   const browser = inputPage(probes);
-  let rechecks = 0;
   const owner = 'sidebar';
   const controller = createController({
     dialogs: watch === null ? undefined : tracker,
     nativeInput: createInteractionDriver(api),
     browser,
     capture: {
-      async screenshot({ pictureId, session }) {
-        if (session) {
-          assert.equal(tracker.observed(tabId), undefined, 'an open dialog can block the image recheck');
-          rechecks++;
-          await recheck?.(rechecks);
-          if (rechecks === 1 && afterRecheck) {
-            const { frames } = browser;
-            browser.frames = (...args) => {
-              browser.frames = frames;
-              open();
-              return frames(...args);
-            };
-          }
-        }
+      async screenshot({ pictureId }) {
         return {
           width: 100, height: 100, viewport: { width: 100, height: 100 },
           mimeType: 'image/jpeg', data: 'fixture', pointerReady: Boolean(pictureId),
@@ -442,14 +429,12 @@ function trackOpening(t, tracker) {
   return { active, closed };
 }
 
-for (const input of [...Object.keys(inputActions), 'screenshot pointer']) {
+for (const input of Object.keys(inputActions)) {
   test(`${input} rejects a dialog opened between inspection and dispatch`, { timeout: 3_000 }, async (t) => {
     const env = await inputController(t);
     const watchers = trackOpening(t, env.tracker);
-    const args = input === 'screenshot pointer' ? await screenshotClick(env) : undefined;
     openDuringInspection(env);
-    const result = args ? env.call('browser_pointer', args) : inputActions[input](env);
-    await assert.rejects(result, dialogGuard);
+    await assert.rejects(inputActions[input](env), dialogGuard);
     assert.equal(watchers.active.size, 0, 'refused input leaves no action dialog listener');
     assert.equal(watchers.closed.length, 0, 'do not register an input listener after a dialog opens');
     assert.deepEqual(inputCommands(env.calls), []);
@@ -458,71 +443,41 @@ for (const input of [...Object.keys(inputActions), 'screenshot pointer']) {
   });
 }
 
-test('screenshot pointer checks for dialogs again after rechecking the screenshot', { timeout: 3_000 }, async (t) => {
-  const env = await inputController(t, { afterRecheck: true });
-  const result = env.call('browser_pointer', await screenshotClick(env));
-  await assert.rejects(result, dialogGuard);
+test('a dialog opened while a screenshot point is checked stops the input', { timeout: 3_000 }, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const env = await inputController(t);
+  const watchers = trackOpening(t, env.tracker);
+  const args = await screenshotClick(env);
+  openDuringInspection(env);
+  const rejected = assert.rejects(env.call('browser_pointer', args), {
+    message: 'A JavaScript dialog opened before any pointer input was sent. Handle it before continuing.',
+  });
+  await nextTurn();
+  t.mock.timers.tick(200);
+  await rejected;
+  assert.equal(watchers.active.size, 0, 'remove the listener after the dialog stops the input');
+  assert.equal(watchers.closed.length, 1, 'close the registered input listener');
   assert.deepEqual(inputCommands(env.calls), []);
   await assertOnlyWatchRemains(env);
 });
 
-test('a dialog interrupts a stalled screenshot pointer recheck', { timeout: 3_000 }, async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const capturing = Promise.withResolvers();
-  const image = Promise.withResolvers();
-  t.after(() => image.resolve());
-  const env = await inputController(t, {
-    recheck() {
-      capturing.resolve();
-      return image.promise;
-    },
-  });
-  const watchers = trackOpening(t, env.tracker);
-  const rejected = assert.rejects(env.call('browser_pointer', await screenshotClick(env)), {
-    message: 'A JavaScript dialog opened before any pointer input was sent. Handle it before continuing.',
-  }, 'fail with the native pointer dialog error before the capture resolves');
-  await nextTurn();
-  t.mock.timers.tick(200);
-  await capturing.promise;
-  assert.equal(watchers.active.size, 1, 'register one dialog listener before waiting for the capture');
-  env.open();
-  await rejected;
-  assert.equal(watchers.active.size, 0, 'remove the listener after the capture race rejects');
-  assert.equal(watchers.closed.length, 1, 'close the registered recheck listener');
-  assert.deepEqual(inputCommands(env.calls), [], 'send no pointer input while capture is stalled');
-  await assertOnlyWatchRemains(env);
-});
-
 for (const watch of [true, false, null]) {
-  test(`screenshot pointer rechecks the image once before input (watch: ${watch})`, async (t) => {
+  test(`screenshot pointer does not capture again before input (watch: ${watch})`, async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
-    const rechecks = [];
-    const env = await inputController(t, { watch, recheck: (number) => rechecks.push(number) });
+    const env = await inputController(t, { watch });
     const watchers = trackOpening(t, env.tracker);
-    const result = env.call('browser_pointer', await screenshotClick(env));
+    const input = await screenshotClick(env);
+    const captures = () => env.calls.filter(([, , method]) => method === 'Page.captureScreenshot').length;
+    const before = captures();
+    const result = env.call('browser_pointer', input);
     await nextTurn();
     t.mock.timers.tick(200);
     assert.equal((await result).dispatched, true);
-    assert.deepEqual(rechecks, [1]);
+    assert.equal(captures(), before);
     assert.equal(watchers.active.size, 0, 'close every registered listener at completion');
-    assert.equal(watchers.closed.length, watch ? 2 : 0, 'close recheck and dispatch listeners');
+    assert.equal(watchers.closed.length, watch ? 1 : 0, 'close the dispatch listener');
   });
 }
-
-test('a screenshot pointer recheck failure closes the capture listener before returning', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const failure = new Error('Screenshot capture failed.');
-  const env = await inputController(t, { recheck: async () => { throw failure; } });
-  const watchers = trackOpening(t, env.tracker);
-  const input = await screenshotClick(env);
-  const rejected = assert.rejects(env.call('browser_pointer', input), failure, 'preserve the capture error');
-  await nextTurn();
-  t.mock.timers.tick(200);
-  await rejected;
-  assert.equal(watchers.active.size, 0, 'remove the listener when the capture fails');
-  assert.equal(watchers.closed.length, 1, 'close the first recheck listener exactly once');
-  assert.deepEqual(inputCommands(env.calls), [], 'send no pointer input after capture failure');
-});
 
 for (const [input, eventType] of [['keyboard', 'keyDown'], ['pointer', 'mousePressed']]) {
   test(`native ${input} returns a queued dialog and keeps the real watch attached`, { timeout: 3_000 }, async (t) => {
@@ -625,4 +580,35 @@ test('a page that never answers Page.disable cannot hold up the end of its watch
   t.mock.timers.tick(500);
   await stopped;
   assert.deepEqual(calls.at(-1), ['detach', { tabId }]);
+});
+
+const leaving = () => ({ ...scope, documentId: 'doc', pageSignal: new AbortController().signal });
+
+test('leaving a page watches for its prompt only when the page was used', async (t) => {
+  const { tracker, state } = fixture();
+  t.after(() => tracker.stop(tabId));
+  let injection;
+  state.used = (request) => { injection = request; return false; };
+  await tracker.watchLeaving(leaving());
+  assert.deepEqual(injection, { target: { tabId, documentIds: ['doc'] }, func: userWasActive });
+  assert.equal(tracker.status(tabId).watching, false);
+  state.used = () => true;
+  await tracker.watchLeaving(leaving());
+  assert.equal(tracker.status(tabId).watching, true);
+});
+
+test('a page that never answers does not hold up leaving it', { timeout: 3_000 }, async () => {
+  const timers = [];
+  const cleared = [];
+  const { tracker, state, calls } = fixture({
+    setTimeout: (run, milliseconds) => timers.push({ run, milliseconds }),
+    clearTimeout: (timer) => cleared.push(timer),
+  });
+  state.used = () => new Promise(() => {});
+  const left = tracker.watchLeaving(leaving());
+  assert.equal(timers[0].milliseconds, 1000);
+  timers[0].run();
+  await assert.rejects(left, { message: 'The page did not answer before it was left.' });
+  assert.deepEqual(cleared, [1]);
+  assert.deepEqual(calls, []);
 });

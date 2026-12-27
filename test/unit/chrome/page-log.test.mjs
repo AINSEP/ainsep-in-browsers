@@ -139,8 +139,9 @@ test('tracking starts once and records replayed console messages from the shared
     { level: 'error', exception: true, text: 'TypeError: boom', url: `${origin}/app.js`, line: 1, timestamp: 1004 },
     { level: 'error', exception: true, text: 'Uncaught SyntaxError', timestamp: 1005 },
     { level: 'error', exception: true, text: 'Uncaught', timestamp: 1006 },
+    { level: 'log', text: 'foreign', timestamp: 1008 },
   ]);
-  assert.equal(read.total, 7);
+  assert.equal(read.total, 8);
   assert.equal(read.truncated, false);
   assert.equal(Object.hasOwn(read, 'discarded'), false);
   assert.equal(read.entries.at(-1).text, 'foreign', 'embedded documents are part of the tab log');
@@ -492,7 +493,7 @@ test('stopping a running log disables its domains while the dialog watch stays a
 });
 
 test('network detail returns redacted headers and bodies across origins', async () => {
-  const { api, calls, emit } = fakeChrome((method) => {
+  const { api, emit } = fakeChrome((method) => {
     if (method === 'Network.getResponseBody') return { body: '{"token":"secret","result":"ok"}' };
   });
   const logs = createPageLog(api);

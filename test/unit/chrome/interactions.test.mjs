@@ -312,10 +312,10 @@ test('a drag with nearby endpoints sends only the preparatory move', async () =>
 test('a screenshot drag resolves both endpoints before sending input', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { events, driver } = fixture();
-  const resolved = [];
+  const beforeInput = new Set();
   const resolveTo = (point) => async () => {
-    assert.deepEqual(events, [{ attach: 3 }], 'resolve before sending pointer input');
-    resolved.push(point);
+    // Attaching is the only event before the first input.
+    if (events.length === 1) beforeInput.add(point);
     return point;
   };
   const request = { tabId: 3, check: async () => {}, start: resolveTo(a), end: resolveTo(b), fromScreenshot: true };
@@ -323,7 +323,7 @@ test('a screenshot drag resolves both endpoints before sending input', async (t)
   await new Promise((resolve) => setImmediate(resolve));
   t.mock.timers.tick(200);
   assert.equal((await pending).dispatched, true);
-  assert.deepEqual(resolved, [a, b]);
+  assert.deepEqual(beforeInput, new Set([a, b]));
 });
 
 test('an aborted drag cancels before detaching and never dispatches a drop', async () => {
@@ -350,7 +350,7 @@ test('a destination that moves before release ends the drag without dropping', a
   assert.equal(events.at(-2).method, 'Input.cancelDragging');
 });
 
-test('bounded text searches return a nearby literal match and flag unscanned text', () => {
+test('text searches return a nearby literal match and scan a long line to its end', () => {
   const origin = 'http://127.0.0.1';
   const parentElement = {
     isConnected: true,
@@ -373,8 +373,8 @@ test('bounded text searches return a nearby literal match and flag unscanned tex
   const found = run('read-find', 'exact [text]');
   assert.match(found.matches[0].text, /Exact \[text\]/);
   const waited = run('wait-probe', 'Beyond limit');
-  assert.equal(waited.matched, false);
-  assert.equal(waited.omitted, true);
+  assert.equal(waited.matched, true);
+  assert.equal(waited.omitted, false);
 });
 
 test('masking includes open shadow inputs and closed content outside its host box', () => {

@@ -1,23 +1,28 @@
 import { maxImageBytes } from '../protocol/tools.js';
 import {
-  bindCaptureFrame, captureImage, captureOnce, captureViewport, fullPageClip, hasExplicitEncoding, maskCapture, renderCapture,
+  bindCaptureFrame, captureImage, captureOnce, captureViewport, closingOnFailure, fullPageClip, hasExplicitEncoding, maskCapture, renderCapture,
   maxViewportImageDimension, stitchCapture, validateRegion, verifyCaptureGeometry, visibleRegion,
 } from '../webext/capture.js';
 import { acquireDebugger } from './debugger-lease.js';
 
-function verifyFullPageLayout({ cssContentSize, cssLayoutViewport, cssVisualViewport }, before) {
-  const { documentSize, x, y, width, height } = before;
-  // At a browser zoom, Chrome rounds some of these sizes to whole CSS pixels and reports others as fractions.
-  const tolerance = cssVisualViewport?.zoom === 1 ? 0 : 1;
-  const near = (first, second) => Math.abs(first - second) <= tolerance;
+function matchesViewports({ cssLayoutViewport, cssVisualViewport }, { x, y, width, height }, near) {
   const scrolled = (viewport) => viewport && near(viewport.pageX, x) && near(viewport.pageY, y);
   const sized = (viewport) => scrolled(viewport) && near(viewport.clientWidth, width) && near(viewport.clientHeight, height);
   // Pinch zoom shrinks and moves only the visual viewport, so only the document's scroll can be compared then.
-  const matchesViewports = cssVisualViewport?.scale === 1
+  return cssVisualViewport.scale === 1
     ? sized(cssLayoutViewport) && sized(cssVisualViewport) : scrolled(cssLayoutViewport);
-  const matchesContent = cssContentSize?.x === 0 && cssContentSize.y === 0
+}
+
+function matchesContent({ cssContentSize }, { documentSize }, near) {
+  return cssContentSize?.x === 0 && cssContentSize.y === 0
     && near(cssContentSize.width, documentSize.width) && near(cssContentSize.height, documentSize.height);
-  if (!matchesContent || !cssVisualViewport || !matchesViewports) {
+}
+
+function verifyFullPageLayout(layout, before) {
+  // At a browser zoom, Chrome rounds some of these sizes to whole CSS pixels and reports others as fractions.
+  const tolerance = layout.cssVisualViewport?.zoom === 1 ? 0 : 1;
+  const near = (first, second) => Math.abs(first - second) <= tolerance;
+  if (!layout.cssVisualViewport || !matchesContent(layout, before, near) || !matchesViewports(layout, before, near)) {
     throw new Error('Chrome and the shared document reported different full-page geometry. Try a viewport screenshot.');
   }
 }
@@ -81,7 +86,7 @@ function screenshotBitmap(send, { clip, layout, fullPage, settings, verify, pixe
     verify();
     const bytes = Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
     const bitmap = await createImageBitmap(new Blob([bytes], { type: `image/${format}` }));
-    if (fullPage) verifyFullPageImage(bitmap, part, pixelRatio);
+    if (fullPage) await closingOnFailure(bitmap, () => verifyFullPageImage(bitmap, part, pixelRatio));
     return bitmap;
   };
   return fullPage ? stitchCapture(clip, clip.scale * pixelRatio, capture) : capture(clip);
@@ -101,11 +106,14 @@ async function captureFrame(api, target, frame) {
   verify();
   const shot = { clip, layout, fullPage, settings, verify, pixelRatio: before.pixelRatio };
   const bitmap = await screenshotBitmap(send, shot);
-  if (fullPage) verifyFullPageLayout(await send('Page.getLayoutMetrics'), before);
-  const { picture: finalPicture, ...after } = await mask('finish');
-  const pointer = readPointer ? visiblePointer(await readPointer(), after) : undefined;
-  verify();
-  verifyCaptureGeometry(before, after);
+  const { finalPicture, pointer } = await closingOnFailure(bitmap, async () => {
+    if (fullPage) verifyFullPageLayout(await send('Page.getLayoutMetrics'), before);
+    const { picture, ...after } = await mask('finish');
+    const sample = readPointer ? visiblePointer(await readPointer(), after) : undefined;
+    verify();
+    verifyCaptureGeometry(before, after);
+    return { finalPicture: picture, pointer: sample };
+  });
   const rendered = await renderCapture(bitmap, { fullPage, before, clip, clipped, imageBytes, verify, settings });
   return captureImage({ ...rendered, viewport, clipped, pointer: cropPointer(pointer, { viewport, clipped }) }, { fullPage, before, initialPicture, finalPicture });
 }

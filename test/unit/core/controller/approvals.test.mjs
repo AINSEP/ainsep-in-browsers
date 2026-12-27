@@ -84,7 +84,7 @@ test('a tool waits on a card without a time limit, and Approve performs the acti
 });
 
 test('a batch step that raises a card waits for the answer, then the batch goes on', async (t) => {
-  const { controller, call, panel, keys, state } = await keyboardFixture(t);
+  const { controller, panel, keys, state } = await keyboardFixture(t);
   const step = { name: 'browser_keyboard', arguments: { tabId, keys: 'Enter' } };
   const running = controller.call(owner, 'browser_batch', { args: { steps: [step] } });
   const [card] = await approvals(panel);
@@ -247,12 +247,12 @@ test('a field write that waits on a card is not treated as stalled', async (t) =
   const { controller, call, panel, timers } = await controllerFixture(t, { browser: { fillField } });
   const filled = call('browser_form_fill', { fields: [{ label: 'First', value: 'a' }] });
   const [card] = await approvals(panel);
-  // The field bound is the only 10-second timer in this call.
-  const [timer, expire] = [...timers].find(([{ delay }]) => delay === 10_000);
+  // The field bound is the only 45-second timer in this call.
+  const [timer, expire] = [...timers].find(([{ delay }]) => delay === 45_000);
   timers.delete(timer);
   expire();
   assert.ok(
-    [...timers.keys()].some(({ delay }) => delay === 10_000),
+    [...timers.keys()].some(({ delay }) => delay === 45_000),
     'bound the write again instead of reporting it stalled',
   );
   controller.finishApproval(card.id, true);

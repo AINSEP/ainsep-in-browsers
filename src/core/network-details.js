@@ -72,7 +72,8 @@ const namingAttribute = /(?:^|\s)(?:name|id|type|autocomplete|property|itemprop)
 const holdingAttribute = /(\s(?:value|content)\s*=\s*)("[^"]*"|'[^']*'|[^\s"'>]+)/gi;
 
 // Mask what a password field, a token meta tag or a private XML element holds. Text redaction cannot tell.
-function redactTag(match, name, attributes, close, text) {
+// A replace callback: the match, then its name, attributes, closing bracket and text.
+function redactTag(match, ...[name, attributes, close, text]) {
   const names = [name, ...[...attributes.matchAll(namingAttribute)].map((found) => found[1])];
   if (!names.some((value) => privateName.test(value.replace(/^["']|["']$/g, '')))) return match;
   const safe = attributes.replace(holdingAttribute, `$1"${masked}"`);
