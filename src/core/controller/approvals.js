@@ -45,7 +45,7 @@ function alertApproval(context, { id, label, description, origin }) {
 }
 
 /** Shows a card and resolves with the person's answer. It has no expiry. */
-function ask(context, { owner, tabId, origin, description, signal }) {
+function ask(context, { owner, tabId, origin, description, signal = undefined }) {
   if (signal?.aborted || context.paused || context.taskPauses.has(owner)) return Promise.resolve(false);
   const id = context.newId();
   const label = context.clients.get(owner);
