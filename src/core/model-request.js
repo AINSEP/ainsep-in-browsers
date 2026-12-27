@@ -1,7 +1,9 @@
-// A non-streaming provider may generate the entire answer before sending headers.
-const headersTimeoutMs = 300_000;
-// After the headers arrive, bound only inactivity between chunks of the response body.
-const bodyIdleMs = 120_000;
+import { isEventStream, joinEventStream } from './model-stream.js';
+
+// These only end a connection that has stalled. A server that does not stream may write the whole answer before
+// sending headers, and a model can think for many minutes between chunks of a streamed one.
+const headersTimeoutMs = 3_600_000;
+const bodyIdleMs = 900_000;
 
 function deadline({ setTimer, clearTimer }) {
   const expired = new AbortController();
@@ -33,6 +35,7 @@ async function readBody(response, touch) {
 
 /** @param {string} text */
 function parseReply(text) {
+  if (isEventStream(text)) return joinEventStream(text);
   try {
     return JSON.parse(text);
   } catch {

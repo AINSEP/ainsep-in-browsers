@@ -120,7 +120,8 @@ test('the generate-content adapter omits internal thoughts and uses the selected
       return { title: 'Fixture' };
     },
     async fetcher(url, init) {
-      assert.equal(url.pathname, '/v1beta/models/fixture-gemini:generateContent');
+      assert.equal(url.pathname, '/v1beta/models/fixture-gemini:streamGenerateContent');
+      assert.equal(url.search, '?alt=sse');
       assert.equal(init.headers['x-goog-api-key'], 'fixture-key');
       sent.push(JSON.parse(init.body));
       return response({ candidates: [{ content: { role: 'model', parts: sent.length === 1 ? [
@@ -386,5 +387,43 @@ test('the output ceiling falls back when an endpoint reports none or has no mode
       },
     }));
     assert.deepEqual(ceilings, [64_000]);
+  }
+});
+
+const exchange = (text) => [
+  { role: 'user', content: text },
+  { role: 'assistant', content: 'Read.' },
+];
+
+test('a history the provider refuses as too large is shortened and sent again', async () => {
+  const sizes = [];
+  const transcript = await runAssistant(
+    input({
+      history: Array.from({ length: 8 }, () => exchange('x'.repeat(50_000))).flat(),
+      async fetcher(_url, { body }) {
+        sizes.push(body.length);
+        if (sizes.length === 1) return new Response('', { status: 400 });
+        return response({ choices: [{ message: { content: 'Done.' } }] });
+      },
+    }),
+  );
+  assert.ok(sizes[1] < sizes[0] * 0.75);
+  assert.equal(transcript.at(-1).content, 'Done.');
+});
+
+test('a refusal that shortening cannot fix is reported', async () => {
+  const history = exchange('x'.repeat(50_000));
+  // Tool arguments are never shortened, so this turn stays the same size.
+  const call = { id: 'a', type: 'function', function: { name: 'browser_type', arguments: 'x'.repeat(200_000) } };
+  const messages = [...exchange('Type.'), { role: 'assistant', content: null, tool_calls: [call] }];
+  for (const [status, extra] of [
+    [401, { history }],
+    [400, { prompt: 'x'.repeat(200_000) }],
+    [413, { resume: { messages } }],
+  ]) {
+    let calls = 0;
+    const fetcher = async () => (calls++, new Response('', { status }));
+    await assert.rejects(runAssistant(input({ ...extra, fetcher })), { message: new RegExp(`HTTP ${status}`) });
+    assert.ok(calls <= 2);
   }
 });
