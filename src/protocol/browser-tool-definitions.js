@@ -262,7 +262,7 @@ export const browserTools = {
   browser_download: {
     name: 'browser_download',
     description:
-      'Save a file from an exact URL using browser downloads. A #fragment is ignored. Use the final URL for a redirect. Returns the completed file’s absolute local path and byte count. Set startOnly to receive the downloadId after the browser starts saving, then use browser_wait download_complete.',
+      'Save a file from an exact URL using browser downloads. A #fragment is ignored and redirects are followed. Returns the completed file’s absolute local path and byte count, or pending with a downloadId while a slow download continues. Set startOnly to receive the downloadId after the browser starts saving, then use browser_wait download_complete.',
     inputSchema: body({ tabId, url, startOnly: { type: 'boolean' } }, ['tabId', 'url']),
     annotations: annotations(false),
   },

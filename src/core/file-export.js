@@ -6,12 +6,12 @@ import { webUrl } from './urls.js';
 // so that one batch of large files stays readable together.
 const maxRetainedBytes = 2 * 1024 * 1024 * 1024;
 const maxRetainedEntries = 10_000;
-// Release the prepared URL after two minutes even if the browser has more work to finish the file.
-const lifetimeMs = 120_000;
-// Leave time to deliver the receipt after the fetch and before the 45-second scenario RPC deadline.
+// Release the prepared URL after an hour even if the browser has more work to finish the file.
+const lifetimeMs = 3_600_000;
+// Answer before the caller gives up on the call. A slower download is reported as still in progress.
 const completionWaitMs = 10_000;
-// A download that stops moving for this long is abandoned. A large one that keeps arriving continues.
-const stallMs = 30_000;
+// A download that stops moving for two minutes is abandoned. A large one that keeps arriving continues.
+const stallMs = 120_000;
 
 function checkedDestination(value) {
   const url = webUrl(value);
@@ -350,18 +350,16 @@ async function fetchExact(fetcher, url, signal) {
     response = await fetcher(url.href, {
       method: 'GET',
       credentials: 'include',
-      redirect: 'error',
+      redirect: 'follow',
       cache: 'no-store',
       referrerPolicy: 'no-referrer',
       signal,
     });
   } catch (error) {
     signal.throwIfAborted();
-    throw new Error('The exact download URL could not be fetched. Use the final URL for a redirect.', {
-      cause: error,
-    });
+    throw new Error('The download URL could not be fetched.', { cause: error });
   }
-  if (response.redirected || response.url !== url.href || !response.ok) {
+  if (!response.ok) {
     await response.body?.cancel().catch(() => {});
     throw new Error('The URL did not return a downloadable file.');
   }
@@ -406,7 +404,7 @@ async function saveGeneratedFile(save, scope, { file, format }) {
     mimeType: format.contentType ?? format.mimeType,
     bytes: result.bytes ?? file.bytes,
     downloadId: result.downloadId,
-    complete: !scope.startOnly,
+    complete: !(scope.startOnly || result.pending),
   });
   return { ...result, ...receipt };
 }
@@ -415,6 +413,11 @@ async function verifyDownloadScope(scope, verify) {
   if (scope.sessionOnly !== true) return verify(scope);
   scope.signal?.throwIfAborted();
   await scope.check();
+}
+
+function pendingDownload(downloadId) {
+  const observed = 'The download is still in progress. Use browser_wait download_complete with this downloadId.';
+  return { downloadId, started: true, pending: true, observed };
 }
 
 export function createFileExports(
@@ -450,6 +453,8 @@ export function createFileExports(
       const receipt = await withinDeadline(finished, downloadId, scope.signal);
       return { ...receipt, ...reference };
     } catch (error) {
+      // A slow download is not a failed one. The caller can wait for it by its ID.
+      if (error.failure?.code === toolFailures.timeout.code) return { ...pendingDownload(downloadId), ...reference };
       scope.artifact?.failed(artifactId, error);
       throw error;
     }
