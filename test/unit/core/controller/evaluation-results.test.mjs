@@ -17,7 +17,7 @@ test('ref scripts deliver the same child ref and write every UTF-8 byte', async 
     assert.equal(scope.documentId, 'root');
     assert.equal(format.filename, 'report.json');
     assert.equal(format.mimeType, 'application/json');
-    assert.equal(file.bytes, 140_038);
+    assert.equal(file.bytes, 400_038);
     stored = JSON.parse(new TextDecoder().decode(file.chunks[0]));
     const fileId = scope.artifact.started({ ...format, downloadId: 1 });
     scope.artifact.completed(fileId, { ...format, ...file, downloadId: 1 });
@@ -46,7 +46,7 @@ test('ref scripts deliver the same child ref and write every UTF-8 byte', async 
   });
   assert.equal(result.omitted, true);
   assert.equal(result.file.complete, true);
-  assert.equal(stored.text.length, 70_000);
+  assert.equal(stored.text.length, 200_000);
   assert.equal(stored.accessToken, '[redacted]');
   assert.equal(evaluate.mock.callCount(), 0);
   assert.equal(evaluateElement.mock.callCount(), 1);

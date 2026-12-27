@@ -72,7 +72,7 @@ test('browser_open shares new sites at once and preserves pending manual share r
 
   const other = await open(controller, { as: 'agent:fixture', url: 'https://other.test/report?private=1' });
   assert.equal(other.shared, true);
-  assert.equal(other.url, 'https://other.test/report', 'omit private URL parts from the receipt');
+  assert.equal(other.url, 'https://other.test/report?private=1', 'show the whole address in the receipt');
   assert.deepEqual(opened, [site + '/start', 'https://other.test/report?private=1']);
   assert.deepEqual(
     (await controller.call('agent:fixture', 'browser_list_tabs')).tabs.map(({ tabId: id }) => id),

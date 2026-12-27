@@ -40,7 +40,7 @@ test('navigation waits only match an active top-level document at the intended d
   state.frames = [{ ...root, url: destination, documentId: 'new-root' }];
   controller.frameChanged({ tabId, ...state.frames[0] });
   await poll(env);
-  assert.deepEqual(await waiting, { tabId, until, conditionMet: true, url: origin + '/next' });
+  assert.deepEqual(await waiting, { tabId, until, conditionMet: true, url: destination });
 
   const reload = call('browser_wait', { until });
   await setImmediate();
@@ -51,7 +51,7 @@ test('navigation waits only match an active top-level document at the intended d
   state.frames = [{ ...state.frames[0], documentId: 'reload' }];
   controller.frameChanged({ tabId, ...state.frames[0] });
   await poll(env);
-  assert.deepEqual(await reload, { tabId, until, conditionMet: true, url: origin + '/next' });
+  assert.deepEqual(await reload, { tabId, until, conditionMet: true, url: destination });
 });
 
 test('navigation waits tolerate provisional pages while other tab waits keep their existing error', async (t) => {

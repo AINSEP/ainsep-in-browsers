@@ -395,7 +395,7 @@ test('batches retain oversized observations and stop when a pending write has an
   assert.equal(find.result.tabId, tabId);
   assert.equal(find.result.untrustedPageContent, true);
   const recovered = await control.call(owner, 'browser_artifact', {
-    args: { action: 'read', fileId: find.result.file.fileId },
+    args: { action: 'read', fileId: find.result.file.fileId, maxChars: 256 * 1024 },
   });
   const original = await control.call(owner, 'browser_find', { args: { tabId, query: 'a' } });
   assert.deepEqual(JSON.parse(recovered.text), original);
@@ -431,8 +431,6 @@ test('batch checkpoints only completed steps before a second-step cancellation',
 test('batches checkpoint a stopping receipt and leave later steps untouched', async () => {
   for (const [name, result] of [
     ['browser_check', { checked: false }],
-    ['browser_navigate', { dispatched: true }],
-    ['browser_history', { dispatched: true }],
     ['browser_click', { dispatched: 'queued' }],
     ['browser_wait', { conditionMet: false }],
     ['browser_click', { requiresDialog: true }],

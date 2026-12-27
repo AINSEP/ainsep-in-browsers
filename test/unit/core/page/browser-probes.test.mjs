@@ -666,7 +666,7 @@ test('page text observation searches literally and distinguishes absent, incompl
   assert.deepEqual(wait({ query: '[blue]+' }), { matched: true, omitted: false });
   assert.deepEqual(wait({ query: 'Absent phrase' }), { matched: false, omitted: false });
   publicText.childNodes[0].nodeValue = 'x'.repeat(1900) + ' Beyond scan';
-  assert.deepEqual(wait({ query: 'Beyond scan' }), { matched: false, omitted: true });
+  assert.deepEqual(wait({ query: 'Beyond scan' }), { matched: true, omitted: false }, 'search the whole line');
   assert.deepEqual(wait({ query: 'x'.repeat(1900) }), { matched: true, omitted: false });
 
   assert.deepEqual(wait({ ref }), { matched: true, omitted: false });
@@ -1038,14 +1038,11 @@ test('passing the box budget refuses at once, before a later box can swallow the
   const { operate } = capturePage(t);
   const halves = [inline('b', ['4111 1111 ']), inline('b', ['1111 1111'])];
   halves[0].childNodes[0].rects = [box(0, 0, 100, 100)];
-  const controls = Array.from({ length: 129 }, (_, index) => {
-    const input = captureInput('password');
-    const x = (index % 16) * 3;
-    const y = Math.floor(index / 16) * 3;
-    input.getClientRects = () => [box(x, y, x + 1, y + 1)];
-    return input;
-  });
-  document.body.append(captureElement('p', [...halves, ...controls]));
+  const input = captureInput('password');
+  // One box more than the budget, after a box that would cover them all.
+  const rects = [...manyBoxes(), box(60, 60, 70, 70)];
+  input.getClientRects = () => rects;
+  document.body.append(captureElement('p', [...halves, input]));
   assert.equal(operate('mask').error, 'Too many visible regions to mask reliably.');
 });
 
@@ -1100,7 +1097,7 @@ test('hidden text does not break up a value around it, and is still matched on i
 
 test('the mask scan reads the labels of a tree once instead of asking each element for its own', (t) => {
   const { operate, get } = capturePage(t, `
-    <button>Show</button><button id="reveal">Reveal</button><button>Copy</button>
+    <button>Show</button><output id="reveal">Reveal</output><button>Copy</button>
     <label for="reveal">Password</label><label for="reveal">Password</label>`);
   const query = document.querySelectorAll.bind(document);
   const search = t.mock.method(document, 'querySelectorAll', query);
@@ -1709,7 +1706,6 @@ test('recording ignores unsuitable trusted targets and avoids registering duplic
     }
   }
   const root = new ShadowRoot();
-  const lookups = [];
   const operate = pageFixture(t, [hidden, closed, host, text, textarea, other, input], {
     ShadowRoot,
     Element: PageElement,
@@ -1726,17 +1722,13 @@ test('recording ignores unsuitable trusted targets and avoids registering duplic
   const comment = { nodeType: 8 };
   const originalNodes = document.body.childNodes;
   const lateHost = Object.assign(new PageElement('div'), { parentElement: document.body });
-  Object.defineProperty(lateHost, 'shadowRoot', {
-    get() {
-      lookups.push('past limit');
-      return root;
-    },
-  });
+  const lateRoot = target();
+  lateHost.shadowRoot = lateRoot;
   document.body.childNodes = [...originalNodes, ...Array(20_000).fill(comment), lateHost];
   document.addEventListener = listeners.addEventListener;
   const event = (path, isTrusted = true) => ({ isTrusted, composedPath: () => path });
   operate('record-start', { recordingId: 'trusted' });
-  assert.deepEqual(lookups, [], 'recording does not discover roots after the traversal limit');
+  assert.equal(lateRoot.count(), 1, 'recording observes a root far down a large page');
   assert.equal(host.shadowRoot.count(), 1, 'recording observes an existing open root');
   assert.equal(closedRoot.count(), 0, 'recording does not observe a closed root through the public DOM');
   listeners.emit('click', event([input], false));

@@ -120,7 +120,7 @@ test('the focused keyboard probe finds a sensitive field inside shadow roots and
   assert.deepEqual(run('focus-sensitive'), { sensitive: false, editable: true }, 'a username is not a secret');
   assert.deepEqual(run('focus-sensitive', { key: 'Enter' }), { sensitive: false, editable: true }, 'Enter signs in');
   child.querySelector('input[type="password"]').focus();
-  assert.deepEqual(run('focus-sensitive'), { sensitive: true, editable: true });
+  assert.deepEqual(run('focus-sensitive'), { sensitive: true, editable: false }, 'the agent may not type a password');
 
   const host = child.getElementById('host');
   const shadow = host.attachShadow({ mode: 'open' });

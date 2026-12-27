@@ -424,6 +424,7 @@ test('a refusal that shortening cannot fix is reported', async () => {
     let calls = 0;
     const fetcher = async () => (calls++, new Response('', { status }));
     await assert.rejects(runAssistant(input({ ...extra, fetcher })), { message: new RegExp(`HTTP ${status}`) });
-    assert.ok(calls <= 2);
+    // A 200,000-byte prompt takes two halvings to reach the smallest size worth retrying.
+    assert.ok(calls <= 3);
   }
 });

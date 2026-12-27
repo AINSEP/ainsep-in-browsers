@@ -325,7 +325,7 @@ test('a calendar that is part of the control is not pressed first, and large sur
   const cell = (day) => `<td>${day} <s>€${day}</s></td>`;
   const { control, open, read, step } = pickerPage(
     t,
-    `<main>${'<!---->'.repeat(2100)}<h1>Late heading</h1>
+    `<main>${'<!---->'.repeat(20_100)}<h1>Late heading</h1>
       <div id="control" role="group" tabindex="0"><p>August 2026</p>${month(28, cell)}</div>
     </main>`,
   );

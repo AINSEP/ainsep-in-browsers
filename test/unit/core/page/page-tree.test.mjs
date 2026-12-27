@@ -293,7 +293,7 @@ test('an empty page tree read returns no nodes', (t) => {
   assert.deepEqual(read(), { title: '', tree: [], refs: [], nodeCount: 0 });
 });
 
-test('accessibility names prefer visible content and mark shortened names', (t) => {
+test('accessibility names prefer visible content and keep long names whole', (t) => {
   const { read } = treePage(
     t,
     `
@@ -309,9 +309,9 @@ test('accessibility names prefer visible content and mark shortened names', (t) 
   const page = read();
   assert.deepEqual(
     page.tree.map(({ name }) => name),
-    ['Visible', 'Referenced text', 'x'.repeat(241), 'z'.repeat(320), undefined, 'Continue'],
+    ['Visible', 'Referenced text', `${'x'.repeat(241)} ${'y'.repeat(323)}`, 'z'.repeat(321), undefined, 'Continue'],
   );
-  assert.equal(page.truncated, true);
+  assert.equal(page.truncated, undefined);
   assert.equal(page.tree.at(-2).value, undefined);
 });
 
@@ -658,18 +658,18 @@ test('text split by inline elements reads as one line in literal and pattern sea
   );
 });
 
-test('a split private number stays masked and a cut scan never joins across the cut', (t) => {
+test('a split private number stays masked and a long line is searched to its end', (t) => {
   const { read } = treePage(t, `<p>Card 4111 1111 <b>1111 1111</b> saved</p><p>${'x'.repeat(1900)}<b>tail</b></p>`);
   assert.equal(wait(read, '1111 1111 1111').matched, false);
   // The mask pattern also takes the space after the last digit.
   assert.equal(wait(read, 'Card [masked]saved').matched, true);
-  assert.deepEqual(wait(read, 'xtail'), { matched: false, omitted: true });
+  assert.deepEqual(wait(read, 'xtail'), { matched: true, omitted: false }, 'a long line is searched whole');
 });
 
-test('a line that the scan limit interrupts is still searched', (t) => {
+test('a line split into very many elements is searched whole', (t) => {
   const { read } = treePage(t, `<p>${'<i>ab</i>'.repeat(1801)}</p>`);
   assert.deepEqual(wait(read, 'abab'), { matched: true, omitted: false });
-  assert.deepEqual(wait(read, 'missing'), { matched: false, omitted: true });
+  assert.deepEqual(wait(read, 'missing'), { matched: false, omitted: false });
 });
 
 test('a page-wide search skips the text of frames that are not displayed', (t) => {

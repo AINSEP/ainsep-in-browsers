@@ -143,7 +143,7 @@ test('a hash change reported only by tabChanged completes a link click receipt',
   assert.equal(timers.size, 0, 'the URL update finishes the link watch before it expires');
   const receipt = await pending;
   assert.equal(receipt.navigated, true);
-  assert.equal(receipt.url, initial, 'keep the fragment out of the receipt');
+  assert.equal(receipt.url, initial + '#details', 'name the place in the page that the click reached');
 });
 
 test('a pushState change completes a click receipt while the browser reports the tab as loading', async (t) => {
