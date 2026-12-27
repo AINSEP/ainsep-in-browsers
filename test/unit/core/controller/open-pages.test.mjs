@@ -150,7 +150,7 @@ test('one address can be opened and read, and is reported at the address it ende
     return lookup(id);
   };
   const reply = await open({ url: `${site}/start`, read: 'text', maxChars: 2000 });
-  assert.equal(reply.url, `${site}/landing`);
+  assert.equal(reply.url, `${site}/landing?private=1`);
   assert.equal(reply.text, `Text of ${site}/landing?private=1`);
   assert.deepEqual(reads, [{ id: 100, maxChars: 2000 }]);
 });

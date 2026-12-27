@@ -55,7 +55,7 @@ test('sidebar chat delivers queued prompts once and records replies in their ori
   assert.equal(f.timers.size, 2);
   assert.deepEqual(await f.prompt('Hello'), { id: '1' });
   assert.deepEqual(await running, {
-    messages: [{ id: '1', text: 'Hello', tabId: 7, url: 'https://fixture.test/active' }],
+    messages: [{ id: '1', text: 'Hello', tabId: 7, url: 'https://fixture.test/active?token=[redacted]#top' }],
   });
   assert.equal(f.timers.size, 1, 'the other client can keep waiting for a different message');
   abort.abort();
@@ -133,7 +133,7 @@ test('large inboxes preserve messages that do not fit the existing wire frame', 
   await f.prompt(`First ${text}`);
   await f.prompt(`Second ${text}`);
   const reply = (id, prefix) => ({
-    messages: [{ id, text: `${prefix} ${text}`, tabId: 7, url: 'https://fixture.test/active' }],
+    messages: [{ id, text: `${prefix} ${text}`, tabId: 7, url: 'https://fixture.test/active?token=[redacted]#top' }],
   });
   assert.deepEqual(await f.inbox(), reply('1', 'First'));
   assert.deepEqual(await f.inbox(), reply('2', 'Second'));

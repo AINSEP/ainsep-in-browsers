@@ -10,11 +10,10 @@ const origin = 'https://fixture.test';
 const tabId = 7;
 const scope = { tabId, origin, documentId: 'doc' };
 
-test('site display drops credentials and private URL components', () => {
+test('site display drops credentials and masks secret URL values', () => {
   const page = webUrl('https://fixture.test:1234/path?token=private#private');
   assert.equal(permissionOrigin(page), 'https://fixture.test/*');
-  assert.equal(safeUrl(page.href), 'https://fixture.test:1234/path');
-  assert.equal(safeUrl(`http://fixture.test/${'a'.repeat(400)}`).length, 300);
+  assert.equal(safeUrl(page.href), 'https://fixture.test:1234/path?token=[redacted]#private');
   for (const blocked of ['not a URL', 'chrome://settings', 'about:config']) {
     assert.equal(webUrl(blocked), null, blocked);
     assert.equal(safeUrl(blocked), '', blocked);

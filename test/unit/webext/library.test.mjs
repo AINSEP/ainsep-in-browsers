@@ -35,7 +35,7 @@ test('browser history resolves equal timestamps before paging and deduplicates n
   });
   assert.equal(calls.at(-1).startTime, 15);
   assert.equal(calls.at(-1).endTime, 105);
-  assert.equal(second.entries[0].url, 'https://fixture.test/b');
+  assert.equal(second.entries[0].url, 'https://fixture.test/b?token=[redacted]');
   assert.equal(second.entries[0].visitCount, 3);
   assert.equal(second.entries[1].title, 'Card [redacted]');
   assert.equal(second.nextOffset, undefined);
@@ -72,7 +72,7 @@ test('bookmarks browse folder children and sanitize library URLs and titles', as
   assert.deepEqual(queried, ['É']);
   assert.deepEqual(
     next.entries.map(({ url }) => url),
-    ['https://addons.mozilla.org/fixture', 'javascript:'],
+    ['https://addons.mozilla.org/fixture?token=[redacted]', 'javascript:'],
   );
   assert.ok(next.untrustedPageContent);
 });
