@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { assertNoPointerHold, heldPointerAction } from '../../../../src/core/controller/pointer-session.js';
 import { createInteractionDriver } from '../../../../src/chrome/interactions.js';
+import { parseKeyboardKeys } from '../../../../src/protocol/keyboard.js';
 import { controllerFixture, origin, tabId } from './fixture.mjs';
 
 const point = { x: 120, y: 340 };
@@ -494,4 +495,22 @@ test('an active hold blocks pointer-based uploads but allows a direct file-field
     );
   }
   assert.doesNotThrow(() => assertNoPointerHold(context, 'browser_upload', { tabId }));
+});
+
+test('pasting into a secret field is refused while moving and deleting stay allowed there', async (t) => {
+  const keys = async ({ keys: chords, verify }) => {
+    for (const press of parseKeyboardKeys(chords)) await verify(press);
+    return { dispatched: true };
+  };
+  const runInPage = async () => ({ sensitive: true, editable: true });
+  const { call } = await controllerFixture(t, {
+    nativeInput: { keys, insertText: t.mock.fn() },
+    browser: { runInPage },
+  });
+  for (const chord of ['ctrl+v', 'meta+v', 'ctrl+shift+V', 'shift+Insert', 'ctrl+z', 'meta+y']) {
+    await assert.rejects(call('browser_keyboard', { keys: chord }), /sensitive action manually/, chord);
+  }
+  for (const chord of ['Tab', 'shift+Tab', 'Escape', 'ArrowLeft', 'Backspace', 'Delete', 'ctrl+a', 'ctrl+Insert']) {
+    assert.equal((await call('browser_keyboard', { keys: chord })).dispatched, true, chord);
+  }
 });

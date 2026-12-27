@@ -741,8 +741,10 @@ export function operateOnDocument(operation) {
     const error = ['Enter', 'Space'].includes(operation.key) && keyPressError(el);
     if (error) return { error };
     // An opaque frame exposes its host as the active element but cannot expose the focused control.
-    const editable = el.matches(embeddedFrame) ? null : writable(el) && !disabled(el);
-    return { sensitive: secretField(el), editable };
+    if (el.matches(embeddedFrame)) {
+      return { sensitive: secretField(el), editable: null, frame: { path: framePath(el.contentWindow) } };
+    }
+    return { sensitive: secretField(el), editable: writable(el) && !disabled(el) };
   }
 
   function sameFocusedTarget(info, signature) {
@@ -2139,6 +2141,38 @@ export function operateOnDocument(operation) {
     return hit;
   }
 
+  // The indices that lead from this window down to a frame's window. Windows of other sites still compare.
+  function framePath(target) {
+    const path = [];
+    let child = target;
+    // Chrome reports at most ten frames in a chain.
+    for (; child && child !== window && path.length < 10; child = child.parent) {
+      let index = child.parent.length - 1;
+      while (index >= 0 && child.parent[index] !== child) index--;
+      // A frame inside a shadow root is not listed among its parent's frames.
+      if (index < 0) return null;
+      path.unshift(index);
+    }
+    return child === window ? path : null;
+  }
+
+  // The same point in a frame's own viewport. A CSS scale shows as a box wider than its layout; a move is in the box.
+  function pointInFrame(frame, { x, y }) {
+    const box = frame.getBoundingClientRect();
+    const style = getComputedStyle(frame);
+    const scale = (shown, layout) => shown / layout || 1;
+    return {
+      x: (x - box.left) / scale(box.width, frame.offsetWidth) - frame.clientLeft - (parseFloat(style.paddingLeft) || 0),
+      y: (y - box.top) / scale(box.height, frame.offsetHeight) - frame.clientTop - (parseFloat(style.paddingTop) || 0),
+    };
+  }
+
+  // A frame the walk did not enter is checked from inside, at the same point in its own viewport.
+  function frameAtPoint({ hit, x, y }) {
+    if (!hit?.matches(embeddedFrame)) return {};
+    return { frame: { path: framePath(hit.contentWindow), point: pointInFrame(hit, { x, y }) } };
+  }
+
   // Follows a viewport point into frames of the same origin and checks what it reaches at each level.
   function targetAtPoint({ x, y }) {
     let doc = document;
@@ -2147,19 +2181,15 @@ export function operateOnDocument(operation) {
       const error = coordinateTargetError(hit);
       if (error) return { error };
       const child = hit?.matches(embeddedFrame) && hit.contentDocument;
-      if (!child || transformedFrame(hit, child.defaultView, true)) return { hit };
-      const frame = hit.getBoundingClientRect();
-      const style = getComputedStyle(hit);
-      // Translate the point to the child viewport after the frame border and padding.
-      x -= frame.left + hit.clientLeft + (parseFloat(style.paddingLeft) || 0);
-      y -= frame.top + hit.clientTop + (parseFloat(style.paddingTop) || 0);
+      if (!child || transformedFrame(hit, child.defaultView, true)) return { hit, x, y };
+      ({ x, y } = pointInFrame(hit, { x, y }));
       doc = child;
     }
   }
 
   function coordinatePoint() {
-    const { error } = targetAtPoint(operation.point);
-    return error ? { error } : operation.point;
+    const { error, ...reached } = targetAtPoint(operation.point);
+    return error ? { error } : { ...operation.point, ...frameAtPoint(reached) };
   }
 
   function pointer() {
@@ -2293,12 +2323,13 @@ export function operateOnDocument(operation) {
     const { x, y } = operation.point;
     if (pictureChanged(picture, viewport)) return { error: 'The screenshot or viewport changed. Take a new screenshot.' };
     if (outsidePictureViewport(x, y, viewport)) return { error: 'The point is outside the viewport.' };
-    const { hit, error } = targetAtPoint(operation.point);
+    const reached = targetAtPoint(operation.point);
+    const { hit, error } = reached;
     if (error) return { error };
     if (!hit || !visible(hit)) return { error: 'The screenshot point has no visible target.' };
     const info = pictureTarget(hit);
     if (info.error) return info;
-    return { x, y, label: info.label, role: info.role };
+    return { x, y, label: info.label, role: info.role, ...frameAtPoint(reached) };
   }
 
   function outsidePictureViewport(x, y, viewport) {

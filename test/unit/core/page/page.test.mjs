@@ -151,7 +151,7 @@ test('the keyboard probe reports writable focus and leaves opaque frames to the 
   const opaque = get('opaque');
   Object.defineProperty(opaque, 'contentDocument', { value: null });
   opaque.focus();
-  assert.deepEqual(inspect(), { sensitive: false, editable: null });
+  assert.deepEqual(inspect(), { sensitive: false, editable: null, frame: { path: [0] } });
   Object.defineProperty(document, 'activeElement', { value: null });
   assert.deepEqual(inspect(), { sensitive: false, editable: false });
 });
@@ -229,11 +229,43 @@ test('coordinate input checks the hit in a same-origin frame without refusing fr
   frame.style.padding = '2px 3px';
   assert.deepEqual(probe(), sensitive);
   assert.deepEqual(hit.mock.calls.at(-1).arguments, [7, 13]);
+  // A frame the walk does not enter is named, so that the controller can check the same point inside it.
+  const inside = { ...point, frame: { path: [0], point: { x: 7, y: 13 } } };
   frame.style.transform = 'rotate(15deg)';
-  assert.deepEqual(probe(), point);
+  assert.deepEqual(probe(), inside);
   Object.defineProperty(frame, 'contentDocument', { value: null });
-  assert.deepEqual(probe(), point);
+  assert.deepEqual(probe(), inside);
   assert.equal(hit.mock.callCount(), 2);
+});
+
+test('a point in a frame of another site is mapped through nested, scaled and unlisted frames', (t) => {
+  const { document, get, run } = domPage(t, '<iframe id="outer"></iframe><div id="host"></div>');
+  const outer = get('outer');
+  const child = outer.contentDocument;
+  child.body.innerHTML = '<iframe></iframe><iframe></iframe>';
+  const inner = child.querySelectorAll('iframe')[1];
+  Object.defineProperty(inner, 'contentDocument', { value: null });
+  document.elementFromPoint = () => outer;
+  child.elementFromPoint = () => inner;
+  for (const el of [outer, document.body, document.documentElement]) el.style.transform = 'none';
+  const point = { x: 41, y: 61 };
+  const probe = () => run('coordinate-point', { point });
+  assert.deepEqual(probe().frame.path, [0, 1]);
+
+  // A frame shown at twice its layout size maps back to its own viewport.
+  inner.getBoundingClientRect = () => ({ left: 1, top: 1, width: 200, height: 100 });
+  Object.defineProperty(inner, 'offsetWidth', { value: 100 });
+  Object.defineProperty(inner, 'offsetHeight', { value: 50 });
+  outer.getBoundingClientRect = () => ({ left: 0, top: 0 });
+  assert.deepEqual(probe().frame.point, { x: 20, y: 30 });
+
+  const root = get('host').attachShadow({ mode: 'open' });
+  root.innerHTML = '<iframe></iframe>';
+  const shadowed = root.querySelector('iframe');
+  Object.defineProperty(shadowed, 'contentDocument', { value: null });
+  Object.defineProperty(shadowed, 'contentWindow', { value: { parent: document.defaultView } });
+  document.elementFromPoint = () => shadowed;
+  assert.equal(probe().frame.path, null, 'a frame its parent does not list has no path');
 });
 
 test('page probes skip the indicator host and everything below it', (t) => {

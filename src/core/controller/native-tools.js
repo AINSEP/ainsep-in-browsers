@@ -1,6 +1,7 @@
 import { staleRefError } from '../../protocol/errors.js';
 import { activatesControl } from './click-navigation.js';
 import { clickOutcome, watchActivation } from './click-downloads.js';
+import { pointThroughFrames } from './embedded-frames.js';
 import { webUrl } from '../urls.js';
 import { withPageOverlaysHidden } from './agent-glow.js';
 import { artifactSink } from './generated-files.js';
@@ -200,7 +201,7 @@ export async function pointAtPicture(
   owner,
   { input: { tabId, screenshotId, gesture, point, end, modifiers }, signal },
 ) {
-  const { nativeInput, tabs, browser, dialogs } = context;
+  const { nativeInput, tabs, dialogs } = context;
   if (!nativeInput?.pointer) throw new Error('Screenshot pointer actions are unavailable in this browser.');
   const scope = await documentScope(context, owner, tabId);
   const cancelSignal = cancellation(signal);
@@ -219,7 +220,7 @@ export async function pointAtPicture(
     signal,
     cancelSignal,
     check,
-    ...pictureTargets(browser, scope, { screenshotId, point, end }),
+    ...pictureTargets(context, { owner, scope, signal, clicks: gesture !== 'hover' }, { screenshotId, point, end }),
     gesture: activatesControl(control) || gesture === 'right' ? gesture : undefined,
     ...(modifiers && { modifiers }),
     dialogOpening: pointerDialogOpening(dialogs, tabId),
@@ -229,8 +230,8 @@ export async function pointAtPicture(
   return { tabId, ...receipt };
 }
 
-function pictureTargets(browser, scope, { screenshotId, point, end }) {
-  const hit = pictureHit(browser, scope, screenshotId);
+function pictureTargets(context, request, { screenshotId, point, end }) {
+  const hit = pointThroughFrames(context, request, pictureHit(context.browser, request.scope, screenshotId));
   const start = () => hit(point);
   return { start, end: end && (() => hit(end)), checkMotion: end && start };
 }
