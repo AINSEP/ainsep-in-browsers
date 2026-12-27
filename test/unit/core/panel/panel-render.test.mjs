@@ -12,7 +12,6 @@ async function fixture(t) {
   const reviews = [];
   const screenshotCalls = [];
   const sends = [];
-  const previewNode = document.createElement('figure');
   const controls = {
     $,
     document,
@@ -26,19 +25,13 @@ async function fixture(t) {
     },
     review: (id, allow) => reviews.push({ id, allow }),
     send: async (type, fields) => sends.push({ type, fields }),
-    screenshot: {
-      render: (own) => screenshotCalls.push(own),
-      approvalPreview: (preview, points) => {
-        screenshotCalls.push({ preview, points });
-        return previewNode;
-      },
-    },
+    screenshot: { render: (own) => screenshotCalls.push(own) },
   };
-  return { $, controls, reviews, screenshotCalls, previewNode, sends };
+  return { $, controls, reviews, screenshotCalls, sends };
 }
 
 test('sidebar renders tab ownership, attachments, and the existing approval and handoff controls', async (t) => {
-  const { $, controls, reviews, screenshotCalls, previewNode, sends } = await fixture(t);
+  const { $, controls, reviews, sends } = await fixture(t);
   const view = {
     panel: 'panel',
     paused: true,
@@ -59,9 +52,7 @@ test('sidebar renders tab ownership, attachments, and the existing approval and 
     ownerLabel: 'Agent',
     attachments: ['a.pdf'],
   };
-  const preview = { data: 'fixture' };
-  const points = [{ x: 2, y: 3 }];
-  const approvals = [{ id: 'approval', origin: active.origin, description: 'Approve', preview, points }];
+  const approvals = [{ id: 'approval', label: 'Agent', origin: active.origin, description: 'Approve' }];
   const handoffs = [
     { id: 'handoff', tabId: 7, reason: 'login' },
     { id: 'other-tab', tabId: 6 },
@@ -71,10 +62,9 @@ test('sidebar renders tab ownership, attachments, and the existing approval and 
   assert.equal($('chat-share').textContent.trim(), 'Transfer to chat', 'offer to transfer the agent-owned tab');
   assert.equal($('attachment-names').textContent, 'a.pdf', 'show the attachment on the active tab');
   const [card] = $('reviews').children;
-  assert.equal(card.children[2], previewNode, 'place the masked preview before review actions');
-  card.children[3].children[1].click();
+  assert.equal(card.children[1].textContent, `Agent · ${active.origin}`, 'name who asks and where');
+  card.children[2].children[1].click();
   assert.deepEqual(reviews, [{ id: 'approval', allow: false }], 'decline the displayed approval');
-  assert.deepEqual(screenshotCalls.at(-1), { preview, points }, 'forward the existing preview and its points');
   assert.equal($('handoffs').children.length, 1, 'display handoffs for the active tab only');
   assert.equal(
     $('handoffs').children[0].children[2].textContent,
@@ -217,12 +207,11 @@ test('task history renders large tab IDs as identifiers in the formatted list', 
   assert.deepEqual(scopes, ['Tab 1817650413', 'Tabs 1817650413 and 1917650413']);
 });
 
-test('review actions remain available when an approval has no preview', async (t) => {
+test('review actions show for an approval of a sidebar action', async (t) => {
   const { $, controls } = await fixture(t);
   const approvals = [{ id: 'text', description: 'Review', origin: 'https://fixture.test' }];
   renderTab({ requests: [], approvals, panel: 'sidebar' }, controls);
   assert.equal($('reviews').querySelectorAll('button').length, 2);
-  assert.equal($('reviews').querySelector('figure'), null);
 });
 
 test('both panel inputs enforce the protocol profile alias boundaries', async (t) => {
