@@ -11,7 +11,6 @@ import {
 } from '../core/network-records.js';
 import { addExtra, allowExtra, finishTiming, headerEntries, noteRedirect, responseTiming } from './network-events.js';
 import { consoleText, copyLoggedObjects, settleCopies } from './console-values.js';
-import { metadataNetworkSettings } from './debugger-domains.js';
 import { openWorkerLog } from './service-worker-log.js';
 import { openLogpoints } from './logpoints.js';
 import { openChromeRoutes } from './network-routes.js';
@@ -283,11 +282,7 @@ function observeNetworkChild(state, child) {
 
 async function startDetails(state) {
   const { lease } = state;
-  const bodies = lease.acquireDomain('Network');
-  state.bodies = bodies;
   try {
-    await bodies.ready;
-    if (state.stopping) throw new Error('Console and network tracking stopped for this tab.');
     state.detailed = true;
     const children = lease.watchTargets(networkChildTypes, (child) => observeNetworkChild(state, child));
     state.children = children;
@@ -296,7 +291,7 @@ async function startDetails(state) {
     state.detailsReady = true;
   } catch (error) {
     state.detailed = false;
-    await Promise.allSettled([bodies.release(), state.children?.release()]);
+    await Promise.allSettled([state.children?.release()]);
     throw error;
   }
 }
@@ -323,9 +318,8 @@ async function enableLog(state, target) {
   await state.runtime.ready;
   const tree = await state.lease.send('Page.getFrameTree').catch(() => undefined);
   state.rootFrameId = tree?.frameTree?.frame?.id;
-  // Tracking uses request metadata and does not need Chrome to keep bodies in memory.
-  state.networkMetadata = state.lease.acquireDomain('Network', metadataNetworkSettings);
-  await state.networkMetadata.ready;
+  state.networkTracking = state.lease.acquireDomain('Network');
+  await state.networkTracking.ready;
 }
 
 async function stopLog(state) {
@@ -340,8 +334,7 @@ async function stopLog(state) {
     ]);
     state.releasedConsole = true;
     await Promise.allSettled([
-      Promise.resolve().then(() => state.networkMetadata.release()),
-      Promise.resolve().then(() => state.bodies?.release()),
+      Promise.resolve().then(() => state.networkTracking.release()),
       Promise.resolve().then(() => state.runtime.release()),
     ]);
   } finally {

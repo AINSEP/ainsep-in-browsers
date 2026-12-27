@@ -1,4 +1,3 @@
-import { metadataNetworkSettings } from './debugger-domains.js';
 import { withDebugger } from './debugger-lease.js';
 import { verifyDocument } from '../core/scoped-document.js';
 
@@ -228,7 +227,7 @@ async function readSample(api, lease, { scope, getFrames, duration, lifetime }) 
   try {
     await verifyDocument(getFrames, scope);
     await lease.acquireDomain('Runtime').ready;
-    await lease.acquireDomain('Network', metadataNetworkSettings).ready;
+    await lease.acquireDomain('Network').ready;
     const samplingStarted = Date.now();
     while (Date.now() - samplingStarted < duration) {
       // Check the document periodically while still finishing close to the requested sample duration.

@@ -194,9 +194,9 @@ function leaseResources({ root, watch }, check) {
     releaseResources: () => Promise.allSettled([...releases].map((release) => release())),
     methods: {
       contexts: { mainWorld, byId },
-      acquireDomain(name, settings) {
+      acquireDomain(name) {
         check();
-        return hold(root.domains.hold(name, settings));
+        return hold(root.domains.hold(name));
       },
       listen,
       watchTargets(types, visit) {
