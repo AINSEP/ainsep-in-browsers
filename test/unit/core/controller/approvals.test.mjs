@@ -247,7 +247,7 @@ test('a field write that waits on a card is not treated as stalled', async (t) =
   const { controller, call, panel, timers } = await controllerFixture(t, { browser: { fillField } });
   const filled = call('browser_form_fill', { fields: [{ label: 'First', value: 'a' }] });
   const [card] = await approvals(panel);
-  // The field bound is the only one-minute timer in this call.
+  // The field bound is the only 45-second timer in this call.
   const [timer, expire] = [...timers].find(([{ delay }]) => delay === 45_000);
   timers.delete(timer);
   expire();
