@@ -2,7 +2,7 @@
 export function frameGeometry({ kind, origin, index, point }) {
   function parentIndex() {
     if (window.parent === window) return { error: 'The embedded frame moved.' };
-    for (let child = 0; child < Math.min(150, window.parent.length); child++) {
+    for (let child = 0; child < window.parent.length; child++) {
       if (window.parent.frames[child] === window) return { index: child };
     }
     return { error: 'The embedded frame could not be located in its parent.' };
@@ -10,15 +10,14 @@ export function frameGeometry({ kind, origin, index, point }) {
 
   /** @returns {HTMLIFrameElement | HTMLFrameElement | undefined} */
   function findOwner(target) {
-    let visited = 0;
     /** @type {(Document | ShadowRoot)[]} */
     const roots = [document];
-    while (roots.length && visited < 3000) {
+    while (roots.length) {
       // SHOW_ELEMENT yields only elements, even though the DOM type permits other nodes.
       const walker = /** @type {{nextNode(): Element | null}} */ (
         /** @type {unknown} */ (document.createTreeWalker(roots.pop(), NodeFilter.SHOW_ELEMENT))
       );
-      for (let element = walker.nextNode(); element && visited++ < 3000; element = walker.nextNode()) {
+      for (let element = walker.nextNode(); element; element = walker.nextNode()) {
         if (ownsFrame(element, target)) return /** @type {HTMLIFrameElement | HTMLFrameElement} */ (element);
         if (element.shadowRoot) roots.push(element.shadowRoot);
       }

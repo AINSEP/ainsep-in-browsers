@@ -304,9 +304,6 @@ test('a full-page frame rejects geometry disagreement and mask movement before r
     ['cssLayoutViewport', { clientWidth: 101 }],
     ['cssLayoutViewport', { clientHeight: 81 }],
     ['cssVisualViewport', null],
-    ['cssVisualViewport', { offsetX: 1 }],
-    ['cssVisualViewport', { offsetY: 1 }],
-    ['cssVisualViewport', { scale: 2 }],
   ]) {
     layout = { ...fullLayout, [field]: change && { ...fullLayout[field], ...change } };
     await assert.rejects(session.frame(), /reported different full-page geometry/,
@@ -394,6 +391,16 @@ test('a full-page capture returns the masked image when the scroll position stay
     'return the encoded full-page image with the verified scroll position',
   );
   assert.deepEqual(phases, ['position', 'start', 'finish', 'cancel', 'position'], 'probe scroll around capture');
+});
+
+test('a full-page frame captures a pinch-zoomed page', async (t) => {
+  fakeGraphics(t, { width: 100, height: 240 });
+  const pinched = { pageX: 30, pageY: 60, clientWidth: 50, clientHeight: 40, offsetX: 30, offsetY: 15, scale: 2, zoom: 1 };
+  const { api } = fixture(undefined, () => fullGeometry, () => ({ ...fullLayout, cssVisualViewport: pinched }));
+  const session = await openTabCapture(api, { ...scope, fullPage: true });
+  t.after(() => session.close());
+
+  assert.deepEqual((await session.frame()).documentSize, fullGeometry.documentSize);
 });
 
 test('full-page limits reject unsupported document and scroll geometry before requesting raw pixels', async (t) => {

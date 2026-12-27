@@ -7,6 +7,8 @@ import { documentScope, frameScope, mapObservationOrigin, observationTargets } f
 const treeBudget = 160 * 1024;
 // Leave room for the MCP envelope, caller ID, continuation cursor and fixed result fields.
 const metadataBudget = maxMessageBytes - treeBudget - 1024;
+// Cursors belong to the references they were read with, and expire when a tab replaces those.
+const treeCursors = new WeakMap();
 
 export async function readPage(context, owner, { input }) {
   const { browser, tabs, newId } = context;
@@ -22,8 +24,13 @@ export async function readPage(context, owner, { input }) {
   const coordinateSpace = plan.boxes && (await placeBoxes(context, scope, read.tree));
   for (const ref of refs) state.refs.set(ref, { ...target, stable: true });
   const next = nextTreePage(plan, { id, nextOffset });
-  state.treeRead = next && { ...next, refs: state.refs };
+  if (next) keepCursor(state.refs, next);
   return treeReply({ tabId, read, target }, { next, frames: plan.frames, coordinateSpace });
+}
+
+function keepCursor(refs, next) {
+  const cursors = treeCursors.get(refs) ?? new Map();
+  treeCursors.set(refs, cursors.set(next.token, next));
 }
 
 function treeScope(context, owner, { main, target }) {
@@ -140,8 +147,8 @@ async function readPlan(browser, { input, main, state }) {
 }
 
 function cursorPlan(state, cursor) {
-  const read = state.treeRead;
-  if (!read || read.token !== cursor || read.refs !== state.refs) {
+  const read = treeCursors.get(state.refs)?.get(cursor);
+  if (!read) {
     throw new Error('This page read expired. Read the page again without a cursor.');
   }
   return read;

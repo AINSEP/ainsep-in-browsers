@@ -115,7 +115,8 @@ test('a region capture clamps to the viewport and an open capture session can be
 
 test('a full page renders the whole document at a scale that fits the image limit', async (t) => {
   fakeGraphics(t, { width: 4000, height: 2000 });
-  const page = { ...geometry, x: 0, y: 0, documentSize: { width: 2000, height: 1000 }, pixelRatio: 2 };
+  const warning = 'Masks cover a column.';
+  const page = { ...geometry, x: 0, y: 0, documentSize: { width: 2000, height: 1000 }, pixelRatio: 2, warning };
   const onMask = ({ fullPage }) => (fullPage.phase === 'position' ? { x: 0, y: 0 } : page);
   const { capture, masks, captures } = fixture({ onMask });
   const image = await capture.screenshot({ ...scope, fullPage: true });
@@ -130,6 +131,7 @@ test('a full page renders the whole document at a scale that fits the image limi
   );
   assert.deepEqual(image.documentSize, { width: 2000, height: 1000 });
   assert.deepEqual(image.scroll, { x: 0, y: 0 });
+  assert.equal(image.warning, warning);
 });
 
 test('a capture fails when the shared document is replaced or the page shifts meanwhile', async (t) => {

@@ -10,18 +10,16 @@ function verifyFullPageLayout({ cssContentSize, cssLayoutViewport, cssVisualView
   // At a browser zoom, Chrome rounds some of these sizes to whole CSS pixels and reports others as fractions.
   const tolerance = cssVisualViewport?.zoom === 1 ? 0 : 1;
   const near = (first, second) => Math.abs(first - second) <= tolerance;
-  const matchesViewport = (viewport) => viewport && near(viewport.pageX, x) && near(viewport.pageY, y)
-    && near(viewport.clientWidth, width) && near(viewport.clientHeight, height);
+  const scrolled = (viewport) => viewport && near(viewport.pageX, x) && near(viewport.pageY, y);
+  const sized = (viewport) => scrolled(viewport) && near(viewport.clientWidth, width) && near(viewport.clientHeight, height);
+  // Pinch zoom shrinks and moves only the visual viewport, so only the document's scroll can be compared then.
+  const matchesViewports = cssVisualViewport?.scale === 1
+    ? sized(cssLayoutViewport) && sized(cssVisualViewport) : scrolled(cssLayoutViewport);
   const matchesContent = cssContentSize?.x === 0 && cssContentSize.y === 0
     && near(cssContentSize.width, documentSize.width) && near(cssContentSize.height, documentSize.height);
-  if (!matchesContent || !matchesViewport(cssLayoutViewport) || !matchesViewport(cssVisualViewport)
-    || !isUnscaledViewport(cssVisualViewport)) {
+  if (!matchesContent || !cssVisualViewport || !matchesViewports) {
     throw new Error('Chrome and the shared document reported different full-page geometry. Try a viewport screenshot.');
   }
-}
-
-function isUnscaledViewport(viewport) {
-  return viewport.offsetX === 0 && viewport.offsetY === 0 && viewport.scale === 1;
 }
 
 // Chrome reads a screenshot clip in device-independent pixels, which differ from the page's CSS pixels at a browser zoom.

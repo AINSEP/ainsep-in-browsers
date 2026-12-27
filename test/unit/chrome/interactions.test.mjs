@@ -309,23 +309,21 @@ test('a drag with nearby endpoints sends only the preparatory move', async () =>
   );
 });
 
-test('a drag resolves both endpoints and checks the picture before sending input', async (t) => {
+test('a screenshot drag resolves both endpoints before sending input', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { events, driver } = fixture();
   const resolved = [];
   const resolveTo = (point) => async () => {
+    assert.deepEqual(events, [{ attach: 3 }], 'resolve before sending pointer input');
     resolved.push(point);
     return point;
   };
-  const verifyPicture = t.mock.fn(async () => {
-    assert.deepEqual(resolved, [a, b], 'pin both drag endpoints before the picture check');
-    assert.deepEqual(events, [{ attach: 3 }], 'check the picture before sending pointer input');
-  });
-  const pending = driver.pointer({ tabId: 3, check: async () => {}, start: resolveTo(a), end: resolveTo(b), verifyPicture });
+  const request = { tabId: 3, check: async () => {}, start: resolveTo(a), end: resolveTo(b), fromScreenshot: true };
+  const pending = driver.pointer(request);
   await new Promise((resolve) => setImmediate(resolve));
   t.mock.timers.tick(200);
-  assert.equal((await pending).dispatched, true, 'dispatch the drag after the picture check');
-  assert.equal(verifyPicture.mock.callCount(), 1, 'check the picture once');
+  assert.equal((await pending).dispatched, true);
+  assert.deepEqual(resolved, [a, b]);
 });
 
 test('an aborted drag cancels before detaching and never dispatches a drop', async () => {

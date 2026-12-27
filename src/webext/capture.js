@@ -352,6 +352,7 @@ function capturePageDetails(before, { fullPage, initialPicture, finalPicture }) 
     ...(fullPage && { documentSize: before.documentSize, scroll: { x: before.x, y: before.y } }),
     ...(!fullPage && initialPicture?.ready && finalPicture?.ready && { pointerReady: true }),
     ...(before.target && { target: before.target }),
+    ...(before.warning && { warning: before.warning }),
   };
 }
 

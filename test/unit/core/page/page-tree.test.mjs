@@ -28,7 +28,7 @@ function treePage(t, markup) {
     chrome: { dom: { openOrClosedShadowRoot: () => null } },
     __ainsepDocumentNodes: undefined,
     __ainsepStableRefs: undefined,
-    __ainsepTreeRead: undefined,
+    __ainsepTreeReads: undefined,
   };
   for (const name of [
     'HTMLElement',
@@ -265,6 +265,15 @@ test('a long page tree read continues from a cursor with its ancestors and caps 
   assert.match(read({ cursor: { id: 'other', offset: 1 } }).error, /expired/);
   globalThis.__ainsepDocumentNodes = new Map();
   assert.match(read({ cursor: { id: readId, offset: 1 } }).error, /expired/, 'a snapshot replaced the registry');
+});
+
+test('several page tree reads stay open for their cursors, up to sixteen', (t) => {
+  const { read } = treePage(t, '<button>One</button><button>Two</button>');
+  const ids = Array.from({ length: 17 }, (_, index) => `read-${index}`);
+  for (const snapshotId of ids) read({ snapshotId });
+  const resume = (id) => read({ cursor: { id, offset: 1 } });
+  assert.match(resume(ids[0]).error, /expired/, 'the oldest read goes first');
+  for (const id of ids.slice(1)) assert.equal(resume(id).error, undefined, id);
 });
 
 test('a page tree read starts a new page once it has numbered the most references an id allows', (t) => {

@@ -2,7 +2,7 @@ import { minNativeDragDistance } from '../protocol/limits.js';
 import { withDebugger } from './debugger-lease.js';
 import { chooserFrames, fillClickedChooser, quietly, watchFileChooser } from './file-chooser.js';
 import { hiddenPageInput } from './hidden-page.js';
-import { dialogBeforeInput, inputGuard, raceNativeInput, validPoint } from './input-common.js';
+import { inputGuard, raceNativeInput, validPoint } from './input-common.js';
 import { insertText, pointerModifierMask, pressKeys, typeText } from './keyboard-input.js';
 import { keepPressed, pageLeftWhileHeld } from '../webext/held-press.js';
 import { beginPointer } from './pointer-hold.js';
@@ -51,7 +51,6 @@ async function releaseShiftEarly(modifier, send) {
 
 /**
  * @typedef {import('./input-common.js').DialogOpening} DialogOpening
- * @typedef {import('./input-common.js').DebuggerSession} DebuggerSession
  */
 
 async function dispatchKeyPress({ send, sendApproved, signal, guard, prepare, verify, key, virtualKey, keyName, text, shift, modifier }) {
@@ -249,41 +248,17 @@ async function dispatchPointer(
   return dragPointer({ mouse, resolvePoint, start, end, guard, signal, checkMotion, press });
 }
 
-async function captureWithDialog(dialogOpening, capture) {
-  const opening = dialogOpening?.();
-  if (!opening) return capture();
-  try {
-    return await new Promise((resolve, reject) => {
-      void opening.result.then(() => reject(dialogBeforeInput('pointer')), reject);
-      void Promise.resolve(capture()).then(resolve, reject);
-    });
-  } finally {
-    opening.close();
-  }
-}
-
 /**
- * @typedef {object} PictureCheck
- * @property {DebuggerSession} session
- * @property {(capture: () => unknown) => Promise<unknown>} captureImage
- *
  * @typedef {PointerDispatchOptions & {
- *   verifyPicture?: (live: PictureCheck) => unknown,
+ *   fromScreenshot?: boolean,
  *   dialogOpening?: () => DialogOpening | undefined,
  *   hiddenPage: ReturnType<typeof hiddenPageInput>,
  * }} PointerMoveOptions
  */
 
-async function movePointer(session, /** @type {PointerMoveOptions} */ { verifyPicture, dialogOpening, hiddenPage, ...options }) {
-  const { resolvePoint, start, end } = options;
-  if (verifyPicture) {
-    // Let the Chrome debugger banner settle before comparing the captured viewport.
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    // The first read of each point pins its element in the page, so a later swap is refused.
-    await resolvePoint(start);
-    if (end) await resolvePoint(end);
-    await verifyPicture({ session, captureImage: captureWithDialog.bind(null, dialogOpening) });
-  }
+async function movePointer(session, /** @type {PointerMoveOptions} */ { fromScreenshot, dialogOpening, hiddenPage, ...options }) {
+  // Let the Chrome debugger banner settle, so the viewport has the height it had in the screenshot.
+  if (fromScreenshot) await new Promise((resolve) => setTimeout(resolve, 200));
   const opening = dialogOpening?.();
   try {
     return await raceNativeInput(session, async (send, sendApproved) => {
@@ -300,7 +275,7 @@ function releaseHeld(/** @type {PointerDispatchOptions['press']} */ { heldAt }, 
   return send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...heldAt, button: 'left', buttons: 0, clickCount: 1, ...(modifiers && { modifiers: pointerModifierMask(modifiers) }) });
 }
 
-async function pointer(api, { tabId, signal, cancelSignal = signal, check, start, end, gesture, holdMs, verifyPicture, checkMotion, dialogOpening, modifiers }) {
+async function pointer(api, { tabId, signal, cancelSignal = signal, check, start, end, gesture, holdMs, fromScreenshot, checkMotion, dialogOpening, modifiers }) {
   if (gesture !== undefined && (end || !['click', 'double', 'right', 'middle'].includes(gesture))) {
     throw new Error('Choose a supported click gesture without a drag destination.');
   }
@@ -323,7 +298,7 @@ async function pointer(api, { tabId, signal, cancelSignal = signal, check, start
       session.check();
     };
     const resolvePoint = bindPointResolver(guarded);
-    return movePointer(session, { verifyPicture, resolvePoint, start, end, gesture, holdMs, signal, cancelSignal, guard: guarded, checkMotion, press, dialogOpening, hiddenPage, modifiers });
+    return movePointer(session, { fromScreenshot, resolvePoint, start, end, gesture, holdMs, signal, cancelSignal, guard: guarded, checkMotion, press, dialogOpening, hiddenPage, modifiers });
   });
 }
 
