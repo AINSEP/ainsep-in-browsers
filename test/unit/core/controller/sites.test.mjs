@@ -126,6 +126,14 @@ test('browser_open waits for a web URL and shares a committed redirect destinati
   assert.deepEqual(listed.tabs.at(-1), { tabId: 100, url: target });
 });
 
+test('browser_open shares a blank page at once when that is the page asked for', async (t) => {
+  const { controller, browser } = await controllerFixture(t);
+  openedTabs(browser);
+  const receipt = await open(controller, { url: 'about:blank' });
+  assert.equal(receipt.shared, true);
+  assert.equal(receipt.url, 'about:blank');
+});
+
 test('browser_open reports the opened tab when lookup, access, or the load window fails', async (t) => {
   const { controller, browser, timers, state } = await controllerFixture(t);
   const { pages, grouped } = openedTabs(browser);

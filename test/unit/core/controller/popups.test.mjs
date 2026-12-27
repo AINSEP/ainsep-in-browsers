@@ -8,7 +8,7 @@ const popupUrl = 'https://popup.test/report';
 const popup = { id: popupTabId, url: popupUrl + '?private=1#secret', windowId: 2 };
 
 async function popupFixture(t) {
-  const { browser, controller, call, panel, tab } = await controllerFixture(t, {});
+  const { browser, controller, call, panel, tab, state, timers } = await controllerFixture(t, {});
   const pages = new Map([
     [tabId, tab],
     [popupTabId, popup],
@@ -24,7 +24,7 @@ async function popupFixture(t) {
   const list = (signal) => call('browser_tab', { action: 'list_popups' }, signal);
   const adopt = (id = popupTabId, signal) => call('browser_tab', { action: 'adopt_popup', popupTabId: id }, signal);
   const report = (openerTabId = tabId, id = popupTabId) => controller.popupOpened({ openerTabId, tabId: id });
-  return { browser, controller, pages, call, panel, list, adopt, report };
+  return { browser, controller, pages, call, panel, list, adopt, report, state, timers };
 }
 
 test('discover only targets from the shared opener and close only the adopted tab', async (t) => {
@@ -53,6 +53,21 @@ test('discover only targets from the shared opener and close only the adopted ta
   );
   assert.deepEqual([...pages.keys()], [tabId, unrelated.id]);
   assert.deepEqual((await list()).popups, []);
+});
+
+test('a popup still blank after a second is shared as its own blank page', async (t) => {
+  const { pages, controller, adopt, report, state, timers } = await popupFixture(t);
+  pages.set(popupTabId, { ...popup, url: 'about:blank' });
+  report();
+  const pending = adopt();
+  const poll = () => [...timers].find(([timer]) => timer.delay === 125);
+  for (let attempt = 0; attempt < 30 && !poll(); attempt++) await setImmediate();
+  const [timer, expire] = poll();
+  timers.delete(timer);
+  state.now += 1_000;
+  expire();
+  assert.deepEqual(await pending, { tabId: popupTabId, url: 'about:blank', shared: true });
+  controller.release(popupTabId);
 });
 
 test('a separate owner keeps the popup and an unreadable target is omitted', async (t) => {

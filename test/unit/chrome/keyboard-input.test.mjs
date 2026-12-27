@@ -145,7 +145,7 @@ test('printable keys type their text, with Shift selecting the shifted character
 test('a repeated sequence presses every key on each pass', async () => {
   const { events, keys } = fixture();
   const receipt = await keys({ keys: 'Tab', repeat: 3 });
-  assert.match(receipt.observed, /received 3 key presses/);
+  assert.match(receipt.observed, /received the 3 key presses/);
   assert.equal(keyEvents(events).length, 6);
   const single = fixture();
   assert.match((await single.keys({ keys: 'ArrowDown' })).observed, /received the key press\./);

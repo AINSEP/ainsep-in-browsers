@@ -52,7 +52,8 @@ const inspect = (context, signal) =>
   approvalScope(context, owner, { ...request, signal }).browser.runInPage(tabId, 'root', operation);
 
 async function cardId(context) {
-  while (!context.approvals.size) await setImmediate();
+  for (let turn = 0; turn < 10_000 && !context.approvals.size; turn++) await setImmediate();
+  assert.ok(context.approvals.size, 'No approval card appeared.');
   return context.approvals.keys().next().value;
 }
 
@@ -201,7 +202,7 @@ test('a waiting card alerts the person and tells watchers', async (t) => {
   const late = [];
   watchApprovals(context, (waiting) => late.push(waiting))();
   assert.deepEqual(late, [true], 'a new watcher learns of a waiting card');
-  while (!show.mock.callCount()) await setImmediate();
+  for (let turn = 0; turn < 10_000 && !show.mock.callCount(); turn++) await setImmediate();
   const [title, message, alert] = show.mock.calls[0].arguments;
   assert.deepEqual(title, { key: 'alertHandoffTitle', values: { agent: 'Sidebar' } });
   assert.equal(message, `Pay now\n${origin}`);

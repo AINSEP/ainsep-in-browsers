@@ -120,7 +120,7 @@ test('Chrome binds approval cards, screenshots, and recording controls to the pa
   const link = block.querySelector('a');
   assert.equal(ui.node('pane-settings').hidden, false, 'The screenshot stays in Settings');
   assert.equal(ui.node('notice').hidden, true, 'Starting a capture clears the previous notice');
-  assert.equal(screenshot.alt, 'Approved masked screenshot', 'The captured image describes its approved status');
+  assert.equal(screenshot.alt, 'Masked screenshot', 'The captured image says it is masked');
   assert.equal(screenshot.src, imageUrl, 'The captured image is the approved data URL');
   assert.equal(link.href, imageUrl, 'The link downloads the same approved image');
   assert.equal(link.download, 'ainsep-screenshot.jpg', 'The link supplies the download filename');

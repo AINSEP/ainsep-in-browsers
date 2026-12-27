@@ -289,7 +289,8 @@ test('background synchronously routes tab events into live consumers and tolerat
   };
   const error = new Error('watch already stopped');
   const stop = t.mock.fn(async () => { throw error; });
-  const dialogs = { stop, observed: () => undefined, watch: async () => ({ watching: true }) };
+  const watching = async () => ({ watching: true });
+  const dialogs = { stop, observed: () => undefined, watch: watching, status: () => ({ watching: true }) };
   const { ports, emitters, request, port, tab } = backgroundPorts(t, visual, dialogs);
   const navigationCommitted = t.mock.fn();
   ports.devtools = { navigationCommitted };

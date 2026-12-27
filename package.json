@@ -6,7 +6,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test \"test/unit/**/*.test.mjs\" \"test/contract/**/*.test.mjs\"",
+    "test": "node --test --test-timeout=120000 \"test/unit/**/*.test.mjs\" \"test/contract/**/*.test.mjs\"",
     "smoke": "npm run build:dev && node test/e2e/smoke.mjs",
     "build": "node scripts/release.mjs",
     "build:dev": "node scripts/build.mjs --browser all --mode dev",

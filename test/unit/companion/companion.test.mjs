@@ -540,7 +540,6 @@ const keyboard = { name: 'browser_keyboard', arguments: { tabId: 7, text: 'a🪴
 test('the companion budgets scrolling extraction and Unicode typing in standalone calls and batches', async (t) => {
   const { server, ready, delays, messages } = await fixture(t);
   ready();
-  const client = server.connect();
   const steps = [
     [extract, 180_000],
     [keyboard, 150_000],
@@ -562,7 +561,8 @@ test('the companion budgets scrolling extraction and Unicode typing in standalon
     [{ name: 'browser_evaluate', arguments: { tabId: 7, expression: '1' } }, 0],
   ];
   for (const [index, [{ name, arguments: args }]] of steps.entries()) {
-    client.receive({ type: 'call', id: String(index), name, args });
+    // A session per step keeps the unanswered calls of the earlier steps out of its way.
+    server.connect().receive({ type: 'call', id: String(index), name, args });
     assert.equal(messages.at(-1).name, name);
   }
   assert.deepEqual(

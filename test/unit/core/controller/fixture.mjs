@@ -75,7 +75,8 @@ export async function controllerFixture(t, ports = {}, options = {}) {
 
 /** Expires pending timers until the work under test sets no more of them. */
 export async function runTimers(timers, onTimer = () => {}) {
-  for (let idle = 0; idle < 3; idle++) {
+  for (let idle = 0, turn = 0; idle < 3; idle++, turn++) {
+    assert.ok(turn < cardTurns, 'The work under test never stopped setting timers.');
     await setImmediate();
     for (const [timer, expire] of [...timers]) {
       timers.delete(timer);
@@ -86,13 +87,17 @@ export async function runTimers(timers, onTimer = () => {}) {
   }
 }
 
+// Far more turns of the event loop than any card needs, so a missing card fails the test instead of hanging it.
+const cardTurns = 10_000;
+
 /** Waits for approval cards to reach the sidebar state, then returns them. */
 export async function approvals(panel) {
-  for (;;) {
+  for (let turn = 0; turn < cardTurns; turn++) {
     const { approvals: cards } = await panel();
     if (cards.length) return cards;
     await setImmediate();
   }
+  assert.fail('No approval card appeared.');
 }
 
 /** Approves every card a test raises. Only tests use this: the product has no such setting. */
