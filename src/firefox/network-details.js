@@ -1,6 +1,5 @@
-import { maxLogReplyBytes } from '../core/activity-log.js';
-import { recordHeaders } from '../core/network-records.js';
-import { headerValue, redactBody, redactHeaders, unavailableBody } from '../core/network-details.js';
+import { recordBody, recordHeaders } from '../core/network-records.js';
+import { headerValue, maxBodyBytes, redactHeaders, unavailableBody } from '../core/network-details.js';
 
 function headerObject(headers = []) {
   const result = Object.create(null);
@@ -21,7 +20,8 @@ function writeResponseBody(request, body) {
     request.responseBody = body;
     return;
   }
-  details.responseBody = redactBody(body, headerValue(details.responseHeaders, 'content-type'));
+  const contentType = headerValue(details.responseHeaders, 'content-type');
+  recordBody(request.entry, 'responseBody', { body, contentType });
 }
 
 function replaceStream(filter, request, filters) {
@@ -57,8 +57,8 @@ function watchBody(filter, request, filters) {
     }
     filter.write(data);
     bytes += data.byteLength;
-    if (bytes > maxLogReplyBytes) {
-      entry.details.responseBody = unavailableBody('exceeds diagnostic reply size');
+    if (bytes > maxBodyBytes) {
+      entry.details.responseBody = unavailableBody('exceeds the largest retained body');
       filters.delete(filter);
       filter.disconnect();
       return;
@@ -103,9 +103,9 @@ export function requestHeaders(request, headers) {
   delete request.requestBody;
   const raw = headerObject(headers);
   details.requestHeaders = redactHeaders(raw, request.entry.url);
-  // Enforce the existing diagnostic reply budget before allocating decoded request text.
-  if (requestBodyBytes(requestBody) > maxLogReplyBytes) {
-    details.requestBody = unavailableBody('exceeds diagnostic reply size');
+  // Skip an upload too large to retain before allocating its decoded text.
+  if (requestBodyBytes(requestBody) > maxBodyBytes) {
+    details.requestBody = unavailableBody('exceeds the largest retained body');
     return;
   }
   const body = readRequestBytes(requestBody?.raw);
@@ -114,10 +114,10 @@ export function requestHeaders(request, headers) {
     new URLSearchParams(
       Object.entries(requestBody.formData).flatMap(([name, values]) => values.map((value) => [name, value])),
     );
-  details.requestBody = redactBody(
-    form?.toString() ?? body,
-    form ? 'application/x-www-form-urlencoded' : headerValue(raw, 'content-type'),
-  );
+  recordBody(request.entry, 'requestBody', {
+    body: form?.toString() ?? body,
+    contentType: form ? 'application/x-www-form-urlencoded' : headerValue(raw, 'content-type'),
+  });
 }
 
 function readRequestBytes(parts) {

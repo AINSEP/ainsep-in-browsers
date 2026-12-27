@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
+import { maxEntries } from '../../../src/core/activity-log.js';
 import { consoleText, copyLoggedObjects, settleCopies } from '../../../src/chrome/console-values.js';
 
 const text = (value) => ({ type: 'string', value });
@@ -131,11 +132,11 @@ test('a page that logs faster than Chrome replies does not queue more copies', a
   const release = Promise.withResolvers();
   const source = { copies: new Set(), send: () => release.promise };
   let written = 0;
-  for (let index = 0; index < 1001; index++) copyLoggedObjects(source, [object('o')], () => written++);
-  assert.equal(source.copies.size, 1000);
+  for (let index = 0; index <= maxEntries; index++) copyLoggedObjects(source, [object('o')], () => written++);
+  assert.equal(source.copies.size, maxEntries);
   release.resolve({ result: [] });
   await settleCopies(source.copies);
-  assert.equal(written, 1000);
+  assert.equal(written, maxEntries);
 });
 
 test('a read stops waiting when the page holds the replies back', async (t) => {

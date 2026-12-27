@@ -30,14 +30,14 @@ async function saveRecord(context, owner, { scope, signal, output, filename, res
 }
 
 async function listNetwork(context, owner, { devtools, scope, input }) {
-  const { urlPattern, limit, clear, detail } = input;
-  const { tabId, origin } = scope;
+  const { urlPattern, limit, offset, clear, detail } = input;
+  const { tabId } = scope;
   const activity = await devtools.readLog(tabId, {
     kind: 'network',
     capture: true,
-    origin,
     urlPattern,
     limit,
+    offset,
     clear,
     detail,
   });

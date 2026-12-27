@@ -319,12 +319,12 @@ test('detailed diagnostics cap each event list without lowering summary totals',
     if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', loaderId: 'loader', url: origin } } };
     if (method === 'Runtime.enable') {
       onEvent.emit(target, 'Runtime.executionContextCreated', { context: { id: 1, origin, auxData: { frameId: 'main', isDefault: true } } });
-      for (let index = 0; index < 25; index++) {
+      for (let index = 0; index < 1001; index++) {
         onEvent.emit(target, 'Runtime.consoleAPICalled', { executionContextId: 1, type: 'info', timestamp: Date.now() });
       }
     }
     if (method === 'Network.enable') {
-      for (let index = 0; index < 25; index++) {
+      for (let index = 0; index < 1001; index++) {
         onEvent.emit(target, 'Network.requestWillBeSent', {
           requestId: String(index), frameId: 'main', loaderId: 'loader', type: 'Document', request: { method: 'GET', url: origin },
         });
@@ -333,10 +333,10 @@ test('detailed diagnostics cap each event list without lowering summary totals',
     return {};
   } });
   const result = await collectDiagnostics(api, { ...scope, durationMs: 250, detail: true });
-  assert.equal(result.console.levels.info, 25);
-  assert.equal(result.network.requests, 25);
-  assert.equal(result.detail.console.length, 24);
-  assert.equal(result.detail.network.length, 24);
+  assert.equal(result.console.levels.info, 1001);
+  assert.equal(result.network.requests, 1001);
+  assert.equal(result.detail.console.length, 1000);
+  assert.equal(result.detail.network.length, 1000);
   assert.equal(result.detail.truncated, true);
   assert.equal(result.truncated, false);
 });
@@ -439,7 +439,7 @@ test('diagnostics classify bounded events and disregard irrelevant and unshared 
       onCommitted.emit({ tabId, frameId: 1, documentId: 'foreign' });
       emitDiagnosticRequests(emit);
       emit('Debugger.unrelated');
-      for (let index = 0; index < 2_001; index++) emit('Runtime.executionContextsCleared');
+      for (let index = 0; index <= 100_000; index++) emit('Runtime.executionContextsCleared');
       emit('Network.requestWillBeSent', { requestId: 'after-limit', frameId: 'main', loaderId: 'loader', request: { url: origin } });
     }
   } });
@@ -456,7 +456,7 @@ test('diagnostics classify bounded events and disregard irrelevant and unshared 
   assert.deepEqual(result.network.responseClasses, { '2xx': 1 }, 'ignore invalid, duplicate and foreign responses');
   assert.equal(result.network.requests, 10, 'only shared requests before the limit count');
   assert.equal(result.detail.network[0].elapsedMs, undefined, 'negative durations are omitted');
-  assert.equal(result.detail.network.at(-2).elapsedMs, 60_000, 'long durations are capped');
+  assert.equal(result.detail.network.at(-2).elapsedMs, 989_000, 'long durations are reported whole');
 });
 
 test('diagnostics release all listeners when a live sample is detached', async (t) => {

@@ -102,6 +102,8 @@ export const screenshotRegion = body({ x: regionOrigin, y: regionOrigin, width: 
 export const script = { type: 'string', minLength: 1 };
 export const logFilter = { type: 'string', minLength: 1 };
 export const logLimit = { type: 'integer', minimum: 1 };
+// How many of the newest matching log entries a read skips, to continue a truncated one.
+export const logOffset = { type: 'integer', minimum: 0 };
 // A regular expression for page observation text. The page applies it case-insensitively.
 // The length allows a long list of alternatives. It only stops an argument from filling a whole message.
 export const searchPattern = { type: 'string', minLength: 1, maxLength: 20_000 };

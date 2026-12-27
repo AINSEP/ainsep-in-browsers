@@ -1,3 +1,4 @@
+import { maxInlineBytes } from '../../../../src/core/bounded-text.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DownloadInterruptedError } from '../../../../src/core/file-export.js';
@@ -108,7 +109,7 @@ test('completed downloads are listed and readable as text, CSV or Markdown', asy
 });
 
 test('artifact reads bound the encoded reply and continue from nextOffset', async (t) => {
-  const text = '\u0000'.repeat(20_000);
+  const text = '\u0000'.repeat(60_000);
   const file = {
     name: 'control.bin',
     mimeType: 'application/octet-stream',
@@ -121,7 +122,7 @@ test('artifact reads bound the encoded reply and continue from nextOffset', asyn
     controller.call(owner, 'browser_artifact', { args: { action: 'read', fileId: details.id, ...args } });
   const first = await read({ maxChars: 100_000 });
   assert.ok(first.text.length < text.length, 'control characters expand under JSON escaping');
-  assert.ok(Buffer.byteLength(JSON.stringify(first.text)) <= 64 * 1024, 'the encoded reply stays bounded');
+  assert.ok(Buffer.byteLength(JSON.stringify(first.text)) <= maxInlineBytes, 'the encoded reply stays bounded');
   assert.equal(first.nextOffset, first.text.length);
   const rest = await read({ offset: first.nextOffset, maxChars: 100_000 });
   assert.equal(rest.nextOffset, undefined);

@@ -62,7 +62,7 @@ test('Firefox reports descriptions, undefined and exceptions in the Chrome shape
 });
 
 test('Firefox shortens values to the reply budget', async () => {
-  const long = JSON.stringify('x'.repeat(100_000));
+  const long = JSON.stringify('x'.repeat(300_000));
   const result = await fakeFirefox(returning({ type: 'string', value: long })).run();
   assert.equal(result.truncated, true);
   assert.ok(result.value.length < long.length);
@@ -164,7 +164,7 @@ test('caller cancellation wins when an injection fails during navigation', async
 });
 
 test('the Firefox evaluator supplies the complete serialization to generated output', async () => {
-  const value = JSON.stringify('é'.repeat(70_000));
+  const value = JSON.stringify('é'.repeat(200_000));
   const { run } = fakeFirefox(returning({ type: 'string', value }));
   assert.equal((await run('document.title', { complete: true })).value, value);
 });

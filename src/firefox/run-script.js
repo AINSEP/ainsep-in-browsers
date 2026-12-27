@@ -1,16 +1,14 @@
-import { fitEncoded } from '../core/bounded-text.js';
+import { fitEncoded, maxInlineBytes } from '../core/bounded-text.js';
 import { evaluateRequestedPageScript } from '../core/page/evaluate.js';
 import { untilPageAbort } from '../core/browser-deadline.js';
 import { verifyDocument } from '../core/scoped-document.js';
 
-// The companion repeats each result as text and as structured content in one 1 MiB MCP message.
-const maxValueBytes = 64 * 1024;
 const blockedMessage =
   "The page's content security policy blocks JavaScript from strings, so AINSEP in Firefox cannot run the script.";
 
 function bounded(key, text, complete) {
   if (complete) return { [key]: text };
-  const fitted = fitEncoded(text, maxValueBytes);
+  const fitted = fitEncoded(text, maxInlineBytes);
   return { [key]: fitted.text, ...(fitted.truncated && { truncated: true }) };
 }
 

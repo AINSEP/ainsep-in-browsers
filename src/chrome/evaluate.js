@@ -1,9 +1,7 @@
-import { fitEncoded } from '../core/bounded-text.js';
+import { fitEncoded, maxInlineBytes } from '../core/bounded-text.js';
 import { withDebugger } from './debugger-lease.js';
 import { verifyDocument } from '../core/scoped-document.js';
 
-// The companion repeats each result as text and as structured content in one 1 MiB MCP message.
-const maxValueBytes = 64 * 1024;
 // Stop runaway synchronous work, such as an endless loop, so the tab and its debugger lease are released.
 // A caller with longer work passes its own timeoutMs.
 const defaultEvaluationTimeoutMs = 30_000;
@@ -80,7 +78,7 @@ async function releaseObjects(send) {
 
 function bounded(key, text, complete) {
   if (complete) return { [key]: text };
-  const fitted = fitEncoded(text, maxValueBytes);
+  const fitted = fitEncoded(text, maxInlineBytes);
   return { [key]: fitted.text, ...(fitted.truncated && { truncated: true }) };
 }
 

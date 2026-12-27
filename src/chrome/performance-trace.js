@@ -1,24 +1,32 @@
+import { redactText } from '../core/network-details.js';
 import { BrowserToolError, toolFailures } from '../protocol/errors.js';
 import { acquireDebugger } from './debugger-lease.js';
 
 const busy = new WeakSet();
-// A renderer may leave stream completion unanswered on detach. Track cleanup for at most five seconds.
-const stopTimeoutMs = 5000;
+// A renderer may leave stream completion unanswered on detach. A long recording takes a while to flush, so
+// wait a minute, which still ends inside the call deadline.
+const stopTimeoutMs = 60_000;
 // Read individually bounded chunks so a long recording does not create one debugger reply.
 const streamChunkBytes = 64 * 1024;
 const categories = ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'blink.user_timing'];
-const eventNames = new Set(['Layout', 'Paint', 'EventDispatch', 'UpdateLayoutTree', 'EvaluateScript', 'FunctionCall']);
 
 function frameFor(event) {
   return event.args?.data?.frame ?? event.args?.beginData?.frame;
 }
 
+// The page chooses the names of its own timing marks, so one can hold a key or token.
+function eventName({ name, cat }) {
+  return String(cat).includes('user_timing') ? redactText(name) : name;
+}
+
 function project(trace, frames) {
-  const traceEvents = (trace.traceEvents ?? []).filter(
-    (event) => eventNames.has(event.name) && frames.has(frameFor(event)),
-  );
+  // Chrome traces the whole browser. Only events attributed to the shared tab's frames belong to it.
+  const traceEvents = (trace.traceEvents ?? []).filter((event) => frames.has(frameFor(event)));
   return {
-    traceEvents: traceEvents.map(({ name, cat, ph, ts, dur, pid, tid }) => ({ name, cat, ph, ts, dur, pid, tid })),
+    traceEvents: traceEvents.map((event) => {
+      const { cat, ph, ts, dur, pid, tid } = event;
+      return { name: eventName(event), cat, ph, ts, dur, pid, tid };
+    }),
     coverage: 'frame-attributed-events',
   };
 }

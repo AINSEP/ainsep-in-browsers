@@ -233,7 +233,7 @@ export const browserTools = {
   browser_diagnostics: {
     name: 'browser_diagnostics',
     description:
-      'Observe console and network event counts on the shared tab. Enable detail to include bounded individual timing and status events. Start, stop or discard a Chrome engine trace for the tab share.',
+      'Observe console and network event counts on the shared tab. Enable detail to include individual timing and status events, up to 1,000 of each. Start, stop or discard a Chrome engine trace for the tab share.',
     // A minimum sample gives event listeners time to observe delayed page activity.
     inputSchema: body(
       {

@@ -9,7 +9,7 @@ test('ref scripts deliver the same child ref and write every UTF-8 byte', async 
     assert.equal(expression, 'element => element.id');
     await check();
     assert.deepEqual(await deliver(), { delivered: true });
-    return { type: 'object', value: JSON.stringify({ text: 'é'.repeat(70_000), accessToken: 'fixture' }) };
+    return { type: 'object', value: JSON.stringify({ text: 'é'.repeat(200_000), accessToken: 'fixture' }) };
   });
   let stored;
   const saveGenerated = t.mock.fn(async (scope, file, format) => {
@@ -64,7 +64,7 @@ test('evaluation keeps undefined distinct from null and automatically retains la
   const nullValue = await run({ output: 'artifact' });
   assert.equal(nullValue.value, 'null');
   assert.equal((await read(nullValue.file.fileId)).text, 'null');
-  const value = JSON.stringify({ big: 'ü'.repeat(100_000) });
+  const value = JSON.stringify({ big: 'ü'.repeat(200_000) });
   evaluate.mock.mockImplementationOnce(async () => ({ type: 'object', value }));
   const large = await run({});
   assert.equal(large.omitted, true);

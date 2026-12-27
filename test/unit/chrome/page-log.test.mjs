@@ -4,7 +4,7 @@ import { acquireDebugger } from '../../../src/chrome/debugger-lease.js';
 import { createPageLog } from '../../../src/chrome/page-log.js';
 import { createChromePorts } from '../../../src/chrome/ports.js';
 import { collectDiagnostics } from '../../../src/chrome/diagnostics.js';
-import { maxEntries } from '../../../src/core/activity-log.js';
+import { maxEntries, maxLogReplyBytes } from '../../../src/core/activity-log.js';
 
 const tabId = 7;
 const origin = 'https://fixture.test';
@@ -143,9 +143,7 @@ test('tracking starts once and records replayed console messages from the shared
   assert.equal(read.total, 7);
   assert.equal(read.truncated, false);
   assert.equal(Object.hasOwn(read, 'discarded'), false);
-  assert.deepEqual(devtools.readLog(tabId, { origin: foreign, kind: 'console' }).entries, [
-    { level: 'log', text: 'foreign', timestamp: 1008 },
-  ]);
+  assert.equal(read.entries.at(-1).text, 'foreign', 'embedded documents are part of the tab log');
   await devtools.stopLog(tabId);
 });
 
@@ -324,6 +322,7 @@ test('network tracking records request metadata, redirects and failures for page
       { url: `${origin}/offline`, method: 'POST', type: 'Fetch', failed: 'net::ERR_INTERNET_DISCONNECTED' },
       { url: `${origin}/unknown`, method: 'POST', type: 'Fetch', failed: 'failed' },
       { url: `${origin}/redirect-unknown`, method: 'POST', type: 'Fetch' },
+      { url: `${origin}/foreign-page`, method: 'POST', type: 'Fetch' },
     ],
   );
   assert.deepEqual(
@@ -331,10 +330,6 @@ test('network tracking records request metadata, redirects and failures for page
     [`${foreign}/pixel`],
   );
   assert.deepEqual(read({ urlPattern: 'THIRD' }), [], 'URL patterns are literal and case-sensitive');
-  assert.deepEqual(
-    devtools.readLog(tabId, { origin: foreign, kind: 'network' }).entries.map(({ url }) => url),
-    [`${origin}/foreign-page`],
-  );
   await devtools.stopLog(tabId);
 });
 
@@ -343,30 +338,33 @@ test('buffers, pending requests, text and replies stay bounded', async () => {
   const { devtools } = createChromePorts(api);
   await devtools.startLog(scope);
   emit('Runtime.executionContextCreated', context(1));
-  for (let index = 0; index < 1005; index++)
+  for (let index = 0; index < maxEntries + 5; index++)
     emit('Runtime.consoleAPICalled', log(`message ${index}`, { timestamp: 1000 + index }));
   const capped = devtools.readLog(tabId, { origin, kind: 'console', limit: 500 });
-  assert.equal(capped.total, 1000, 'keep the newest thousand messages');
+  assert.equal(capped.total, maxEntries, 'keep the newest messages');
   assert.equal(capped.discarded, 5, 'report discarded older messages');
-  assert.equal(capped.entries.at(-1).text, 'message 1004');
+  assert.equal(capped.entries.at(-1).text, `message ${maxEntries + 4}`);
   assert.equal(capped.entries.length, 500);
+  assert.equal(capped.nextOffset, 500);
+  const older = devtools.readLog(tabId, { origin, kind: 'console', limit: 500, offset: capped.nextOffset });
+  assert.equal(older.entries.at(-1).text, `message ${maxEntries - 496}`);
 
-  emit('Runtime.consoleAPICalled', log('x'.repeat(3000), { timestamp: 5000 }));
+  emit('Runtime.consoleAPICalled', log('x'.repeat(3000), { timestamp: 50_000 }));
   const [long] = devtools.readLog(tabId, { origin, kind: 'console', limit: 1 }).entries;
   assert.equal(long.text.length, 3000, 'long text is kept whole');
   for (let index = 0; index < 100; index++)
-    emit('Runtime.consoleAPICalled', log('y'.repeat(3000), { timestamp: 6000 + index }));
+    emit('Runtime.consoleAPICalled', log('y'.repeat(3000), { timestamp: 60_000 + index }));
   const budget = devtools.readLog(tabId, { origin, kind: 'console', limit: 500 });
   assert.equal(budget.truncated, true, 'the reply budget ends the read early');
-  assert.ok(Buffer.byteLength(JSON.stringify(budget.entries)) <= 64 * 1024);
+  assert.ok(Buffer.byteLength(JSON.stringify(budget.entries)) <= maxLogReplyBytes);
 
   emit('Network.requestWillBeSent', request('long', { request: { url: `${origin}/${'z'.repeat(2000)}` } }));
-  for (let index = 0; index < 1001; index++) emit('Network.requestWillBeSent', request(`poll-${index}`));
+  for (let index = 0; index <= maxEntries; index++) emit('Network.requestWillBeSent', request(`poll-${index}`));
   emit('Network.loadingFinished', { requestId: 'long', timestamp: 11 });
   const network = devtools.readLog(tabId, { origin, kind: 'network', urlPattern: 'zzz', limit: 1 }).entries;
   assert.deepEqual(network, [], 'the oldest entry left the full buffer');
   const [last] = devtools.readLog(tabId, { origin, kind: 'network', limit: 1 }).entries;
-  assert.equal(last.url, `${origin}/poll-1000`);
+  assert.equal(last.url, `${origin}/poll-${maxEntries}`);
   await devtools.stopLog(tabId);
 });
 

@@ -148,6 +148,7 @@ test('dialog masking preserves benign text and masks cards, keys and Bearer cred
     ['Key sk-abc12_abcd-999', 'Key [masked]'],
     ['Authorization: Bearer abcd.efgh-ijkl_mnop', 'Authorization: [masked]'],
     ['Use Bearer short', 'Use Bearer short'],
+    ['x'.repeat(70_000), 'x'.repeat(64_000)],
   ]) {
     open({ message });
     assert.equal(tracker.observed(tabId).message, expected);
