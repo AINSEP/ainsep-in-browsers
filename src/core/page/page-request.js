@@ -15,7 +15,7 @@ export function pageRequestControl({ id, phase, group }) {
   return { cleared: true };
 }
 
-export async function fetchDocumentRequest({ id, url, format }) {
+export async function fetchDocumentRequest({ id, url, format, method, headers = [], body }) {
   const request = globalThis[Symbol.for('ainsep-page-requests')]?.get(id);
   if (!request) return { error: 'The document operation ended before dispatch.' };
   const { signal } = request.controller;
@@ -59,7 +59,13 @@ export async function fetchDocumentRequest({ id, url, format }) {
     request.body = value;
     return { ...result, held: key, heldLength: value.length };
   }
-  const response = await fetch(url, { method: 'GET', credentials: 'include', signal });
+  const response = await fetch(url, {
+    method,
+    headers: headers.map(({ name, value }) => [name, value]),
+    body,
+    credentials: 'include',
+    signal,
+  });
   const contentType = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
   const metadata = { url: response.url, status: response.status, ok: response.ok, contentType };
   const blob = new Blob(response.body ? await readBody(response.body.getReader()) : []);

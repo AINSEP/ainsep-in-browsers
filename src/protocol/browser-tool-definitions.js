@@ -13,6 +13,7 @@ import {
   pageTextOffset,
   pageTextChars,
   maxImageBytes,
+  query,
 } from './tool-schemas.js';
 
 const positiveNumber = { type: 'number', exclusiveMinimum: 0 };
@@ -267,18 +268,21 @@ export const browserTools = {
   browser_fetch: {
     name: 'browser_fetch',
     description:
-      'Fetch a URL by GET from the shared page with its browser-managed sign-in. Relative URLs resolve in the page. Returns masked text, JSON or Markdown with HTTP status, or an artifact for binary responses.',
+      'Send an HTTP request from the shared page with its browser-managed sign-in. The method defaults to GET; set headers and a text body as needed. Relative URLs resolve in the page. A request that changes something at a payment address waits for the user’s approval. Returns masked text, JSON or Markdown with HTTP status, or an artifact for binary responses.',
     inputSchema: body(
       {
         tabId,
         url: { type: 'string', minLength: 1 },
+        method: { type: 'string', minLength: 1 },
+        headers: { type: 'array', items: body({ name: query, value: { type: 'string' } }, ['name', 'value']) },
+        body: { type: 'string' },
         format: choice('auto', 'text', 'json', 'markdown'),
         offset: pageTextOffset,
         maxChars: pageTextChars,
       },
       ['tabId', 'url'],
     ),
-    annotations: annotations(true),
+    annotations: annotations(false),
   },
 
   browser_resize: {

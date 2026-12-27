@@ -1864,7 +1864,7 @@
     },
     {
       "name": "browser_fetch",
-      "description": "Fetch a URL by GET from the shared page with its browser-managed sign-in. Relative URLs resolve in the page. Returns masked text, JSON or Markdown with HTTP status, or an artifact for binary responses.",
+      "description": "Send an HTTP request from the shared page with its browser-managed sign-in. The method defaults to GET; set headers and a text body as needed. Relative URLs resolve in the page. A request that changes something at a payment address waits for the user’s approval. Returns masked text, JSON or Markdown with HTTP status, or an artifact for binary responses.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1875,6 +1875,30 @@
           "url": {
             "type": "string",
             "minLength": 1
+          },
+          "method": {
+            "type": "string",
+            "minLength": 1
+          },
+          "headers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": ["name", "value"],
+              "additionalProperties": false
+            }
+          },
+          "body": {
+            "type": "string"
           },
           "format": {
             "type": "string",
@@ -1893,9 +1917,9 @@
         "additionalProperties": false
       },
       "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true
       }
     },
@@ -4652,7 +4676,7 @@
     },
     {
       "name": "browser_fetch",
-      "description": "Fetch a URL by GET from the shared page with its browser-managed sign-in. Relative URLs resolve in the page. Returns masked text, JSON or Markdown with HTTP status, or an artifact for binary responses.",
+      "description": "Send an HTTP request from the shared page with its browser-managed sign-in. The method defaults to GET; set headers and a text body as needed. Relative URLs resolve in the page. A request that changes something at a payment address waits for the user’s approval. Returns masked text, JSON or Markdown with HTTP status, or an artifact for binary responses.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -4663,6 +4687,30 @@
           "url": {
             "type": "string",
             "minLength": 1
+          },
+          "method": {
+            "type": "string",
+            "minLength": 1
+          },
+          "headers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": ["name", "value"],
+              "additionalProperties": false
+            }
+          },
+          "body": {
+            "type": "string"
           },
           "format": {
             "type": "string",
@@ -4681,9 +4729,9 @@
         "additionalProperties": false
       },
       "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true
       }
     },
