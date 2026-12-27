@@ -1297,6 +1297,18 @@ test('a selector result detached during enumeration is excluded from the compose
   assert.deepEqual(run('select-elements', { selector: '#go', matchRef: 'detached:1' }).matches, []);
 });
 
+test('keys that type nothing work on a password field, and Space stays with the person', (t) => {
+  const { run, snapshot } = domPage(t, '<input type="password">');
+  const [{ ref }] = snapshot().elements;
+  for (const key of ['Enter', 'Tab', 'Escape', 'ArrowLeft', 'Home', 'Backspace', 'Delete']) {
+    const inspected = run('inspect', { ref, action: 'press', key, native: true });
+    assert.equal(typeof inspected.signature, 'string', key);
+  }
+  assert.deepEqual(run('inspect', { ref, action: 'press', key: 'Space' }), {
+    error: 'Complete this sensitive action manually.',
+  });
+});
+
 test('account and pin controls remain visible while credential fields stay manual', (t) => {
   const { snapshot, run } = domPage(
     t,

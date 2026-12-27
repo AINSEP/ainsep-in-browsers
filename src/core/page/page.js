@@ -3085,9 +3085,9 @@ export function operateOnDocument(operation) {
     const el = entry?.el;
     if (!el || !visible(el)) return { error: 'The element is no longer visible. Take a fresh snapshot.' };
     const current = description(el);
-    // Enter on a password or code field submits the sign-in form and types nothing.
+    // Only typing into a password or code field is the person's step. Space types there; no other key press does.
     const allowSensitive = operation.action === 'upload'
-      ? el.type === 'file' : operation.action === 'press' && operation.key === 'Enter';
+      ? el.type === 'file' : operation.action === 'press' && operation.key !== 'Space';
     const error = actionError(actionTarget(el, current), allowSensitive);
     if (error) return { error };
     return validateAction(el, current, entry);
@@ -3165,7 +3165,8 @@ export function operateOnDocument(operation) {
     if (window !== window.top || document.visibilityState !== 'visible') return 'Native keys need a visible, main-page control.';
     const key = operation.key;
     const textInput = editable || el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
-    if (['Backspace', 'Delete'].includes(key) && !editable) return 'Choose a writable text field for text deletion.';
+    const deletable = editable || el.matches('input[type=password]:not([readonly])');
+    if (['Backspace', 'Delete'].includes(key) && !deletable) return 'Choose a writable text field for text deletion.';
     if (key === 'Enter' && textInput) return formSubmitError(el);
   }
 
