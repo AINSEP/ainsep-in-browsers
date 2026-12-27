@@ -29,7 +29,7 @@ import { formFillDialog } from './form-fill-dialog.mjs';
 import { manualActionGuard } from './manual-action-guard.mjs';
 import { pageRecording } from './page-recording.mjs';
 import { staleElementIdentity } from './stale-element-identity.mjs';
-import { structuredToolErrors } from './structured-tool-errors.mjs';
+import { structuredToolErrors, structuredToolTimeout } from './structured-tool-errors.mjs';
 import { extendedWaits } from './extended-waits.mjs';
 import { longMcpWait } from './long-mcp-wait.mjs';
 import { pageWideText } from './page-wide-text.mjs';
@@ -167,6 +167,7 @@ export const scenarios = [
   coverageTabs,
   popupTargets,
   structuredToolErrors,
+  structuredToolTimeout,
   extendedWaits,
   longMcpWait,
   openStreams,

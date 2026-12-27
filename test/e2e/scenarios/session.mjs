@@ -18,6 +18,7 @@ async function connectBrowser(options) {
   const nativePidFile = browser === 'firefox' ? join(scratch, 'native-host.pid') : undefined;
   await mkdir(profile);
   const manifest = await copyExtension(packageFiles, browser, extension);
+  await scenario.prepareExtension?.(extension);
   const context = {
     ...options,
     profile,
