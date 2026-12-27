@@ -49,7 +49,7 @@ async function sessionWindow({ browser, tabs }, owner) {
 export async function openSite(context, owner, { input: { url: destination }, signal }) {
   const { browser, clients } = context;
   const url = webUrl(destination);
-  if (!url) throw new Error('Open an HTTP(S) web page.');
+  if (!url) throw new Error('Open a page the browser allows.');
   signal?.throwIfAborted();
   const startedAt = context.stopEpoch;
   const canShare = () => !signal?.aborted && clients.has(owner) && startedAt === context.stopEpoch;

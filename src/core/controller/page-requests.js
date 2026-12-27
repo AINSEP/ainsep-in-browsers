@@ -153,7 +153,7 @@ export async function fetchPage(context, owner, { input, signal }) {
   const { tabId, url, format = 'auto' } = input;
   const main = await documentScope(context, owner, tabId);
   const destination = URL.canParse(url, main.href) && webUrl(new URL(url, main.href).href);
-  if (!destination) throw new Error('Fetch requires an HTTP(S) URL.');
+  if (!destination) throw new Error('Fetch requires a URL the browser allows.');
   const result = await context.browser.pageOperation(
     { ...main, signal: documentLifetime(main, signal) },
     {

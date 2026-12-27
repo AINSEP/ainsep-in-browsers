@@ -473,14 +473,9 @@ export function operateOnDocument(operation) {
     return { ...info, manualAction: needsManualAction(info.label) || manualCaption(el) };
   }
 
-  function isWebDestination(value) {
-    return ['http:', 'https:'].includes(new URL(value, location.href).protocol);
-  }
-
   function actionError(info, allowFileInput = false) {
     if (info.disabled) return 'The element is disabled.';
     if ((info.sensitive && !allowFileInput) || info.credentialForm) return 'Complete this sensitive action manually.';
-    if (info.destination && !isWebDestination(info.destination)) return 'This action needs an HTTP(S) destination.';
     if (info.manualAction) return 'Complete this action manually.';
   }
 
@@ -3180,13 +3175,11 @@ export function operateOnDocument(operation) {
     const form = el.form ?? closestComposed(el, 'form');
     if (!form) return;
     const fields = [...form.elements];
-    // Fall back to manual submission when the existing form safety scan would be too large.
-    if (fields.length > 160 || fields.some((field) => field.matches('input, textarea') && sensitive(field))) {
+    if (fields.some((field) => field.matches('input, textarea') && sensitive(field))) {
       return 'Submit this form manually.';
     }
     const submit = fields.find((field) => ['submit', 'image'].includes(field.type));
     if (submit) return actionError(actionTarget(submit));
-    if (form.action && !isWebDestination(form.action)) return 'Submit this form manually.';
   }
 
   function verifyNativeKeys(el, current) {

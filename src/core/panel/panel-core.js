@@ -3,7 +3,7 @@ import { resetPanelLanguage, setPanelText, t } from './panel-copy.js';
 import { bindPanelPreferences } from './panel-preferences.js';
 import { setPanelNotice } from './panel-status-copy.js';
 import { prependIcon, setIcon } from './panel-icons.js';
-import { permissionOrigin } from '../urls.js';
+import { addressPrefix, permissionOrigin } from '../urls.js';
 import { bindKeysPane } from './panel-keys.js';
 import { bindModelPicker } from './panel-model-picker.js';
 import { bindWorkflowPanel } from './workflow-panel.js';
@@ -244,7 +244,8 @@ async function share(owner) {
   if (!active) return;
   try {
     const granted =
-      view.hasSiteAccess || (await ports.permissions.request({ origins: [permissionOrigin(new URL(active.origin))] }));
+      view.hasSiteAccess ||
+      (await ports.permissions.request({ origins: [permissionOrigin(new URL(addressPrefix(active.origin)))] }));
     if (!granted) throw new Error('sitePermissionDenied');
     await send('share', { tabId: active.id, origin: active.origin, owner, transfer: Boolean(active.owner) });
     queueRefresh();

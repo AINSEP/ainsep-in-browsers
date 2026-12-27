@@ -1,15 +1,29 @@
+// The browser itself keeps extensions out of its own pages and refuses to navigate them to script URLs.
+const browserSchemes = new Set([
+  'chrome:',
+  'chrome-untrusted:',
+  'chrome-search:',
+  'chrome-error:',
+  'devtools:',
+  'edge:',
+  'view-source:',
+  'resource:',
+  'javascript:',
+]);
+const storeHosts = new Set(['chromewebstore.google.com', 'addons.mozilla.org']);
+
+// Extensions can never read or act on these pages. Every other address is left for the browser to allow or refuse.
+function browserRefuses(url) {
+  if (browserSchemes.has(url.protocol) || storeHosts.has(url.hostname)) return true;
+  // Only the blank documents are open to extensions. The browser's settings pages use about: too.
+  if (url.protocol === 'about:') return !['blank', 'srcdoc'].includes(url.pathname);
+  return url.hostname === 'chrome.google.com' && url.pathname.startsWith('/webstore');
+}
+
 export function webUrl(value) {
   try {
     const url = new URL(value);
-    if (
-      !['http:', 'https:'].includes(url.protocol) ||
-      url.username ||
-      url.password ||
-      ['chromewebstore.google.com', 'addons.mozilla.org'].includes(url.hostname) ||
-      (url.hostname === 'chrome.google.com' && url.pathname.startsWith('/webstore'))
-    )
-      return null;
-    return url;
+    return browserRefuses(url) ? null : url;
   } catch {
     return null;
   }
@@ -34,7 +48,20 @@ export function permissionOrigin(url) {
   return `${url.protocol}//${url.hostname}/*`;
 }
 
+// File addresses have the origin "null", which cannot be joined back to a path.
+export function addressPrefix(origin) {
+  return origin === 'null' ? 'file://' : origin;
+}
+
+// Names the site of an address. File and data addresses have no origin, so their scheme stands in for it.
+export function siteOf(url) {
+  return url.origin === 'null' ? `${url.protocol}//` : url.origin;
+}
+
 export function safeUrl(value) {
   const url = webUrl(value);
-  return url ? `${url.origin}${url.pathname}`.slice(0, 300) : '';
+  if (!url) return '';
+  // Credentials, queries and fragments often carry secrets, so reports leave them out.
+  url.username = url.password = url.search = url.hash = '';
+  return url.href.slice(0, 300);
 }

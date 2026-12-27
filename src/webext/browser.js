@@ -136,6 +136,14 @@ async function injectContextPointers(api) {
   );
 }
 
+async function hasAccess(api, url) {
+  // File access is a separate switch in the browser's extension settings; host permissions do not reflect it.
+  if (url.protocol === 'file:') return api.extension.isAllowedFileSchemeAccess();
+  // Match patterns only name web hosts. The browser itself refuses any other page it keeps extensions out of.
+  if (!['http:', 'https:'].includes(url.protocol)) return true;
+  return api.permissions.contains({ origins: [permissionOrigin(url)] });
+}
+
 export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames } = {}) {
   return {
     ...createTabActions(api),
@@ -148,11 +156,7 @@ export function createWebExtensionBrowser(api, { mapFrames = (frames) => frames 
       return { mimeType: 'image/png', data: uri.slice('data:image/png;base64,'.length) };
     },
     observeNetwork: (tabId) => observeNetwork(api, tabId),
-    hasAccess: (url) =>
-      // File access is a separate switch in the browser's extension settings; host permissions do not reflect it.
-      url.protocol === 'file:'
-        ? api.extension.isAllowedFileSchemeAccess()
-        : api.permissions.contains({ origins: [permissionOrigin(url)] }),
+    hasAccess: (url) => hasAccess(api, url),
     injectContextPointers: () => injectContextPointers(api),
     frames: async (tabId) => mapFrames(await api.webNavigation.getAllFrames({ tabId })),
     navigate: (tabId, url) => api.tabs.update(tabId, { url }),

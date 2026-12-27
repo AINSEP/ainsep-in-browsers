@@ -209,8 +209,8 @@ async function withReportedIcon({ iconWatchers }, tabId, run) {
 async function resolveGrant(context, owner, { tabId, allowBlank = false, latest }) {
   const { tabs, browser } = context;
   const state = requireSharedTab(context, owner, tabId);
-  const { tab, url, blank } = await readSharedTab(context, tabId, { state, allowBlank });
-  const accessUrl = blank ? new URL(state.origin) : url;
+  const { tab, url, provisional } = await readSharedTab(context, tabId, { state, allowBlank });
+  const accessUrl = provisional ? new URL(state.origin) : url;
   if (!accessUrl || !(await browser.hasAccess(accessUrl))) {
     releaseIfCurrent(context, tabId, state);
     throw new BrowserToolError(
@@ -220,7 +220,7 @@ async function resolveGrant(context, owner, { tabId, allowBlank = false, latest 
   }
   if (tabs.get(tabId) !== state || context.paused) throw new TabReleasedError();
   state.tab = latest(tab);
-  if (url && url.origin !== state.origin) tabChanged(context, tabId, { url: url.href });
+  if (!provisional && url && url.origin !== state.origin) tabChanged(context, tabId, { url: url.href });
   return { state, url: url ?? new URL(tab.url), tab };
 }
 
@@ -233,11 +233,12 @@ async function readSharedTab(context, tabId, { state, allowBlank }) {
     throw error;
   }
   const url = webUrl(tab.url);
-  const blank = tab.url === 'about:blank';
-  // Firefox can report a complete about:blank while switching processes for a web navigation.
-  if (!url && (blank ? !allowBlank : tab.status === 'loading'))
+  // Firefox can report a complete about:blank while switching processes for a web navigation. A tab shared on a
+  // blank page has the origin "null", so its blank address is the page itself.
+  const provisional = tab.url === 'about:blank' && state.origin !== 'null';
+  if ((provisional && !allowBlank) || (!url && tab.status === 'loading'))
     throw new BrowserToolError('The page is still changing. Try again once it loads.', toolFailures.navigation);
-  return { tab, url, blank };
+  return { tab, url, provisional };
 }
 
 /** @typedef {{tabId: number, origin: string, owner: string, panel: string, transfer?: boolean, opened?: boolean}} ShareRequest */

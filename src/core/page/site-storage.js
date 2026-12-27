@@ -1,6 +1,7 @@
 // These functions are serialized independently and run in the selected document's main world.
 export function webStorageOperation({ origin, area, action, key, value, offset, limit }) {
-  if (location.origin !== origin) return { error: 'The storage document changed.' };
+  // Chrome reports "file://" inside a file page while its address has the origin "null", so that origin is not compared.
+  if (origin !== 'null' && location.origin !== origin) return { error: 'The storage document changed.' };
   const storage = area === 'local' ? localStorage : sessionStorage;
   if (action === 'list') {
     const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index)).sort();
@@ -29,7 +30,7 @@ export function webStorageOperation({ origin, area, action, key, value, offset, 
 }
 
 export async function indexedDbInventory({ origin, database, offset, limit }) {
-  if (location.origin !== origin) return { error: 'The storage document changed.' };
+  if (origin !== 'null' && location.origin !== origin) return { error: 'The storage document changed.' };
   if (!database) {
     if (!indexedDB.databases) return { databases: [], unavailable: 'This browser does not enumerate databases.' };
     const all = (await indexedDB.databases()).sort((left, right) => left.name.localeCompare(right.name));
@@ -73,7 +74,7 @@ export async function indexedDbInventory({ origin, database, offset, limit }) {
 }
 
 export async function indexedDbRead({ origin, database, store, index, idbKey, offset, limit }) {
-  if (location.origin !== origin) return { error: 'The storage document changed.' };
+  if (origin !== 'null' && location.origin !== origin) return { error: 'The storage document changed.' };
   function describe(value, seen = new WeakSet()) {
     // The standard object brand is the word inside `[object Type]`, including primitives.
     const type = Object.prototype.toString.call(value).slice(8, -1);
@@ -124,7 +125,7 @@ export async function indexedDbRead({ origin, database, store, index, idbKey, of
 }
 
 export async function indexedDbWrite({ origin, database, store, action, idbKey, json }) {
-  if (location.origin !== origin) return { error: 'The storage document changed.' };
+  if (origin !== 'null' && location.origin !== origin) return { error: 'The storage document changed.' };
   const db = await new Promise((resolve, reject) => {
     const opening = indexedDB.open(database);
     opening.onupgradeneeded = () => opening.transaction.abort();

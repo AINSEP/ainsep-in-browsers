@@ -254,7 +254,7 @@ function recordAction(context, { tabId, action, entry, target, url, args, result
     tabId,
     origin: url.origin,
     action,
-    path: url.pathname,
+    path: `${url.pathname}${url.search}${url.hash}`,
     role: target.role,
     label: target.label,
     option: args.label,
@@ -265,7 +265,7 @@ export async function navigate(context, owner, { input: { tabId, url: destinatio
   const { browser, onOperation } = context;
   const { state, url } = await getSharedForNavigation(context, owner, tabId);
   const next = webUrl(destination);
-  if (!next) throw new Error('Navigation needs an HTTP(S) web page.');
+  if (!next) throw new Error('Navigation needs a page the browser allows.');
   const description = `Open ${safeUrl(next.href)}`;
   if (!(await ask(context, { owner, tabId, origin: state.origin, description, signal })))
     throw new Error('Navigation declined, cancelled, or timed out.');
@@ -282,8 +282,8 @@ export async function navigate(context, owner, { input: { tabId, url: destinatio
   const prompt = await leavePage(context, owner, { tabId, leave, signal });
   if (prompt) return { tabId, ...prompt };
   record(context, 'activityNavigation', { origin: next.origin });
-  if (next.origin === url.origin && !next.search && !next.hash)
-    onOperation({ tabId, origin: url.origin, action: 'navigate', path: next.pathname });
+  if (next.origin === url.origin)
+    onOperation({ tabId, origin: url.origin, action: 'navigate', path: `${next.pathname}${next.search}${next.hash}` });
   return { tabId, dispatched: true, observed: 'The browser accepted the navigation. Take a snapshot after it loads.' };
 }
 
@@ -388,7 +388,7 @@ function prepareTabChange(action, url, destination) {
     return { description: `${action === 'focus' ? 'Focus' : 'Close'} the shared tab at ${safeUrl(url.href)}` };
   }
   const next = webUrl(destination);
-  if (!next) throw new Error('New tabs must open an HTTP(S) web page.');
+  if (!next) throw new Error('New tabs must open a page the browser allows.');
   return { next, description: `Open ${safeUrl(next.href)} in an AINSEP tab` };
 }
 

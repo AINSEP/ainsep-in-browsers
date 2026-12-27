@@ -2,7 +2,7 @@ import { workflowPeriods } from '../protocol/tool-schemas.js';
 import { checkMessage } from './sidebar-check-copy.js';
 import { bindShortcuts } from './shortcuts.js';
 import { alertSidebar } from './alerts.js';
-import { webUrl } from './urls.js';
+import { addressPrefix, webUrl } from './urls.js';
 
 const storageKey = 'ainsepWorkflows';
 const alarmPrefix = 'ainsep.workflow.';
@@ -10,10 +10,16 @@ const periods = new Set(workflowPeriods);
 const actionTools = { click: 'browser_click', type: 'browser_type', select: 'browser_select', upload: 'browser_upload' };
 
 function localPath(value) {
-  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || /[\\?#]/.test(value)) {
+  // A backslash before the query reads as a slash and could name another host.
+  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || /^[^?#]*\\/.test(value)) {
     throw new Error('This URL cannot be saved as a workflow path.');
   }
   return value;
+}
+
+// A saved address keeps its query and fragment, which often decide which page opens.
+function savedPath({ pathname, search, hash }) {
+  return `${pathname}${search}${hash}`;
 }
 
 function shortText(value, limit, label) {
@@ -151,7 +157,7 @@ async function completedDocument(browser, tabId, { origin, expectedPath = undefi
   if (!canReadWorkflowTab(tab, initialBlank)) return;
   const url = webUrl(tab.url);
   if (!url || url.origin !== origin) throw new Error('The tab is outside the saved site.');
-  if (expectedPath !== undefined && url.pathname !== expectedPath) return;
+  if (expectedPath !== undefined && savedPath(url) !== expectedPath) return;
   const documentId = matchingWorkflowFrame(await browser.frames(tabId), url.href);
   if (documentId) return { url, documentId };
 }
@@ -259,7 +265,7 @@ function receiveStep({ browser, controller, state, record }, message, sender) {
   if (!draft) return disarmOrphan({ browser, controller }, { message, sender, url });
   if (!matchesRecordingSender(draft, message, sender) || !recordingUrl(url, draft.origin)
     || controller.stateFor('', sender.tab).active?.owner !== draft.owner || !isRecordedAction(message)) return;
-  record({ tabId: draft.tabId, origin: draft.origin, path: url.pathname, action: message.action, role: message.role, label: message.label, option: message.option, source: 'page' });
+  record({ tabId: draft.tabId, origin: draft.origin, path: savedPath(url), action: message.action, role: message.role, label: message.label, option: message.option, source: 'page' });
 }
 
 function matchesRecordingSender(draft, message, sender) {
@@ -268,7 +274,7 @@ function matchesRecordingSender(draft, message, sender) {
 }
 
 function recordingUrl(url, origin) {
-  return url && url.origin === origin && !url.search && !url.hash;
+  return url && url.origin === origin;
 }
 
 function isRecordedAction(message) {
@@ -284,15 +290,11 @@ async function pageLoaded({ controller, browser, state, record, arm, disarm, onC
   const tab = await browser.tab(draft.tabId);
   if (!continuesRecording({ controller, state, draft }, { tab, event })) return;
   const url = webUrl(event.url);
-  if (!url || url.origin !== draft.origin) {
+  if (!recordingUrl(url, draft.origin)) {
     interruptRecording({ state, disarm, onChange }, draft);
     return;
   }
-  if (!recordingUrl(url, draft.origin)) {
-    record({ tabId: draft.tabId, origin: draft.origin, unsupported: 'Pages with a query or fragment cannot be replayed.' });
-    return;
-  }
-  record({ tabId: draft.tabId, origin: draft.origin, action: 'navigate', path: localPath(url.pathname) });
+  record({ tabId: draft.tabId, origin: draft.origin, action: 'navigate', path: localPath(savedPath(url)) });
   await arm(draft, event.documentId);
 }
 
@@ -316,8 +318,7 @@ function createRecordingCommands({ activeShared, documentAt, store, recorder, ne
     const { url, owner } = await activeShared(tabId, { panel, own });
     signal?.throwIfAborted();
     assertIdle(state);
-    if (url.search || url.hash) throw new Error('Open a starting page with no query or fragment before recording.');
-    const draft = { id: newId(), owner, tabId, origin: url.origin, startPath: localPath(url.pathname), steps: [], recent: [] };
+    const draft = { id: newId(), owner, tabId, origin: url.origin, startPath: localPath(savedPath(url)), steps: [], recent: [] };
     state.interruptedRecording = undefined;
     state.recording = draft;
     try {
@@ -403,10 +404,9 @@ async function saveRecording({ state, replaceItems }, { newId, disarm }, name) {
 
 async function createCheck({ replaceItems }, { activeShared, newId, installAlarm }, { tabId, panel, name, phrase, minutes = 0, own = false }) {
   const { url } = await activeShared(tabId, { panel, own });
-  if (url.search || url.hash) throw new Error('Choose a page with no query or fragment for a scheduled check.');
   const item = {
     id: newId(), kind: 'check', name: shortText(name, 80, 'a check name'),
-    phrase: shortText(phrase, 180, 'a phrase to look for'), origin: url.origin, path: localPath(url.pathname),
+    phrase: shortText(phrase, 180, 'a phrase to look for'), origin: url.origin, path: localPath(savedPath(url)),
     ...(minutes && { minutes }),
   };
   return replaceItems((items) => ({ items: [...items, item], result: item, afterSave: minutes ? () => installAlarm(item.id, minutes) : undefined }));
@@ -434,7 +434,7 @@ function createReplay({ controller, activeShared, documentAt, store, onChange })
     try {
       const { url } = await activeShared(tabId, { panel, own: true });
       if (!matchesSavedAddress(url, item)) {
-        throw new Error(`Open and share the recorded start page at ${item.origin}${item.path}.`);
+        throw new Error(`Open and share the recorded start page at ${addressPrefix(item.origin)}${item.path}.`);
       }
       started = true;
       for (const [index, step] of item.steps.entries()) {
@@ -467,11 +467,11 @@ function createReplay({ controller, activeShared, documentAt, store, onChange })
  */
 
 async function replayNavigation({ controller, documentAt }, /** @type {ReplayStepOptions} */ { tabId, panel, item, step, currentSignal }) {
-  const next = new URL(localPath(step.path), item.origin);
+  const next = new URL(localPath(step.path), addressPrefix(item.origin));
   const page = await documentAt(tabId, { origin: item.origin, signal: currentSignal });
   if (page.url.href !== next.href) {
     await controller.call(panel, 'browser_navigate', { args: { tabId, url: next.href }, signal: currentSignal });
-    await documentAt(tabId, { origin: item.origin, signal: currentSignal, expectedPath: next.pathname });
+    await documentAt(tabId, { origin: item.origin, signal: currentSignal, expectedPath: savedPath(next) });
   }
 }
 
@@ -515,7 +515,7 @@ async function runCheck({ browser, documentAt, store, onChange, notify }, id, op
   const item = get(id);
   if (running.has(id)) return { running: true };
   if (!canRunCheck(item, state, scheduled)) return { running: false };
-  const url = new URL(localPath(item.path), item.origin);
+  const url = new URL(localPath(item.path), addressPrefix(item.origin));
   const abort = new AbortController();
   const currentSignal = combineCheckSignals(abort.signal, signal);
   running.set(id, abort);
@@ -558,11 +558,11 @@ function assertCheckCanStart(running, scheduled) {
 }
 
 function matchesSavedAddress(url, { origin, path }) {
-  return url.origin === origin && url.pathname === path && !url.search && !url.hash;
+  return url.origin === origin && savedPath(url) === path;
 }
 
 function assertCheckAddress(url, expected) {
-  if (!matchesSavedAddress(url, { origin: expected.origin, path: expected.pathname })) {
+  if (!matchesSavedAddress(url, { origin: expected.origin, path: savedPath(expected) })) {
     throw new Error('The page redirected away from the saved address.');
   }
 }

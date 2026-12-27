@@ -1,5 +1,6 @@
 import { BrowserToolError, toolFailures } from '../protocol/errors.js';
 import { createStartedDownloadWatch } from './started-download.js';
+import { webUrl } from './urls.js';
 
 // The browser save pipeline holds one file within the existing export budget.
 export const maxFileBytes = 8 * 1024 * 1024;
@@ -12,15 +13,10 @@ const lifetimeMs = 120_000;
 const completionWaitMs = 10_000;
 
 function checkedDestination(value) {
-  let url;
-  try {
-    url = new URL(value);
-  } catch {
-    url = undefined;
-  }
-  if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.hash) {
-    throw new Error('Download requires an exact HTTP(S) URL with no fragment.');
-  }
+  const url = webUrl(value);
+  if (!url) throw new Error('Download requires a URL the browser allows.');
+  // A fragment is never sent to the server, so drop it rather than refuse the file.
+  url.hash = '';
   return url;
 }
 

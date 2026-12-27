@@ -39,7 +39,8 @@ export async function capturePagePicture(context, tab, signal) {
   await checkActive(browser, tab);
   signal?.throwIfAborted();
   const file = String(tab.url).startsWith('file:');
-  const url = webUrl(tab.url) ?? (file && (await browser.hasAccess(new URL(tab.url))) ? new URL(tab.url) : null);
+  const found = webUrl(tab.url);
+  const url = found && (!file || (await browser.hasAccess(found))) ? found : null;
   const image = url
     ? await maskedPicture(context, tab, { url, signal })
     : await protectedPicture(browser, tab.windowId);
