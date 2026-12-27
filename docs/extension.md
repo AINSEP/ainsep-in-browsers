@@ -13,7 +13,7 @@ Use Chrome 123 or later.
 
 For Firefox 153 or later, load the Firefox XPI temporarily from `about:debugging#/runtime/this-firefox` and use the toolbar action to open the sidebar. The Firefox build exposes its supported tools to both the sidebar and the local companion.
 
-AINSEP works in private windows when you allow it: **Allow in Incognito** on the extension's page in `chrome://extensions`, or **Run in Private Windows** in Firefox's `about:addons`. It saves no private addresses to disk.
+AINSEP works in private windows when you allow it: **Allow in Incognito** on the extension's page in `chrome://extensions`, or **Run in Private Windows** in Firefox's `about:addons`.
 
 From the repository root, run `npm ci` and `npm run build:dev` to build unpacked packages. Load `dist/chrome` in Chromium or Chrome for Testing using a disposable profile. Its fixed dev extension ID is `aedngmhodklokonohfklenfffbmdgibl`. Use that ID if you register the companion for the dev build. In Firefox, temporarily load `dist/firefox/manifest.json` from `about:debugging`.
 
