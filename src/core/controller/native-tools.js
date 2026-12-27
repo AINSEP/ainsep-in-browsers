@@ -4,7 +4,7 @@ import { clickOutcome, watchActivation } from './click-downloads.js';
 import { webUrl } from '../urls.js';
 import { withPageOverlaysHidden } from './agent-glow.js';
 import { artifactSink } from './generated-files.js';
-import { assertNoObservedDialog, documentScope, frameScope, mapPoint } from './scopes.js';
+import { assertNoObservedDialog, documentScope, frameScope, mapPoint, referenceScope } from './scopes.js';
 import { screenshotChanges } from './screenshot-changes.js';
 import { captureSettings, retainScreenshot, screenshotRepresentation } from './screenshot-files.js';
 import { clearPicture, getShared, record } from './sessions.js';
@@ -21,15 +21,13 @@ export function cancellation(signal) {
 }
 
 export async function pressNative(context, owner, { input: { tabId, ref, key, shift }, signal }) {
-  const { nativeInput, tabs, browser, dialogs } = context;
+  const { nativeInput, browser, dialogs } = context;
   const cancelSignal = cancellation(signal);
   if (!nativeInput?.keyboard) throw new Error('Native keys are unavailable in this browser.');
-  const scope = await documentScope(context, owner, tabId);
-  signal = documentLifetime(scope, signal);
-  const { origin, documentId, check } = scope;
-  const entry = tabs.get(tabId)?.refs.get(ref);
-  if (!entry) throw staleRefError();
-  if (entry.documentId !== documentId) throw new Error('Native keys are available on main-page controls.');
+  const { main, entry, scope } = await referenceScope(context, owner, { tabId, ref });
+  signal = documentLifetime(main, signal);
+  const { documentId, check } = scope;
+  const { origin } = entry;
   const request = { origin, action: 'press', ref, key, native: true };
   const target = await browser.runInPage(tabId, documentId, { ...request, kind: 'inspect' });
   await check();
@@ -46,10 +44,11 @@ export async function pressNative(context, owner, { input: { tabId, ref, key, sh
       check,
       key,
       shift,
+      frameId: scope.frameId,
       prepare: () => probe('key-focus'),
       verify: () => probe('key-verify'),
     });
-    record(context, 'activityNativeKey', { origin });
+    record(context, 'activityNativeKey', { origin: entry.site ?? main.origin });
     return { tabId, action: 'press', ...(await clickOutcome(result, activation)) };
   } finally {
     activation.stop();

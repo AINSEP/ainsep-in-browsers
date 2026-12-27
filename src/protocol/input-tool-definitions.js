@@ -63,7 +63,7 @@ export const inputTools = {
   browser_press: {
     name: 'browser_press',
     description:
-      'Press a key on a referenced control. On Chrome, set native to true for trusted input on a main-page control. Tab, Backspace, Delete and Shift are available with native input. Take a fresh snapshot afterward. A pay, buy or grant-access action shows the person an approval card in the AINSEP sidebar and runs after they approve it.',
+      'Press a key on a referenced control. On Chrome, set native to true for trusted input on a control in the page or a frame. Tab, Backspace, Delete and Shift are available with native input. Take a fresh snapshot afterward. A pay, buy or grant-access action shows the person an approval card in the AINSEP sidebar and runs after they approve it.',
     inputSchema: body(
       {
         tabId,

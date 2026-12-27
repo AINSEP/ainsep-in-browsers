@@ -41,7 +41,7 @@ function abortOnNextProbe(browser, abort) {
   };
 }
 
-test('native keyboard requires an available port, a current main ref, and a live call', async (t) => {
+test('native keyboard requires an available port, a current ref, and a live call', async (t) => {
   const without = await controllerFixture(t);
   const args = { key: 'Enter', ref, native: true };
   await assert.rejects(
@@ -59,15 +59,24 @@ test('native keyboard requires an available port, a current main ref, and a live
   nativePage(browser);
   await assert.rejects(call('browser_press', args), /Stale or unknown/, 'require a snapshot reference');
   await call('browser_snapshot');
-  await assert.rejects(
-    call('browser_press', { ...args, ref: childRef }),
-    /main-page controls/,
-    'reject native keys for embedded refs',
-  );
   const abort = new AbortController();
   abortOnNextProbe(browser, abort);
   await assert.rejects(call('browser_press', args, abort.signal), { name: 'AbortError' }, 'honor a cancelled key');
   assert.equal(keyboard.mock.callCount(), 0, 'send no cancelled key');
+});
+
+test('native keys go to the frame that holds the control', async (t) => {
+  const keyboard = t.mock.fn(async ({ check, prepare, verify }) => {
+    await check();
+    await prepare();
+    await verify();
+    return { dispatched: true };
+  });
+  const { browser, call } = await controllerFixture(t, { nativeInput: { keyboard } });
+  nativePage(browser);
+  await call('browser_snapshot');
+  assert.equal((await call('browser_press', { key: 'Tab', ref: childRef, native: true })).action, 'press');
+  assert.equal(keyboard.mock.calls[0].arguments[0].frameId, 1);
 });
 
 test('a native Enter reports the navigation it caused', async (t) => {

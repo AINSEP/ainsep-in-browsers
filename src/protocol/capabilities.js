@@ -25,7 +25,7 @@ const capabilities = {
       },
       browser_press: {
         description:
-          'Press a key on a referenced control. Set native to true to send synthetic key events to a main-page control; Firefox then performs the default action of Tab, Backspace, Delete, Enter, Space and arrow keys itself. Shift is available with native input. Take a fresh snapshot afterward.',
+          'Press a key on a referenced control. Set native to true to send synthetic key events to a control in the page or a frame; Firefox then performs the default action of Tab, Backspace, Delete, Enter, Space and arrow keys itself. Shift is available with native input. Take a fresh snapshot afterward.',
       },
       browser_screenshot: {
         description:

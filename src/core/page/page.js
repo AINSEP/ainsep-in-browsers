@@ -3162,7 +3162,7 @@ export function operateOnDocument(operation) {
   }
 
   function nativeKeyError(el, editable) {
-    if (window !== window.top || document.visibilityState !== 'visible') return 'Native keys need a visible, main-page control.';
+    if (document.visibilityState !== 'visible') return 'Native keys need a visible control.';
     const key = operation.key;
     const textInput = editable || el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
     const deletable = editable || el.matches('input[type=password]:not([readonly])');
