@@ -140,7 +140,6 @@ test('console entries come only from the extension relay in the tracked top-leve
   assert.deepEqual(entries[2], { level: 'other', text: '', timestamp: 42 });
   assert.deepEqual(entries[3], { level: 'other', text: 'empty url', timestamp: 42 });
   assert.equal(entries.length, 4);
-  assert.equal(activity.read(tabId, { origin: 'https://other.test', kind: 'console' }).entries.length, 1);
 });
 
 test('later top-level pages of a tracked tab are hooked as soon as they commit', async () => {

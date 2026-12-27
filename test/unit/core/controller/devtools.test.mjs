@@ -74,7 +74,15 @@ test('the first console or network read starts tracking once for the grant', asy
   });
   assert.deepEqual(devtools.readLog.mock.calls[0].arguments, [
     tabId,
-    { origin, kind: 'console', pattern: 'fail', urlPattern: undefined, onlyErrors: true, limit: 5, clear: true },
+    {
+      kind: 'console',
+      pattern: 'fail',
+      urlPattern: undefined,
+      onlyErrors: true,
+      limit: 5,
+      offset: undefined,
+      clear: true,
+    },
   ]);
 
   await call('browser_network', { urlPattern: '/api/' });

@@ -145,7 +145,7 @@ test('generated browser downloads have one readable image artifact with their br
 
 test('a log reply with one oversized entry is stored whole and keeps its counts', () => {
   const { context } = fixture();
-  const result = { tabId, entries: [{ text: 'x'.repeat(100_000) }], total: 1, truncated: false };
+  const result = { tabId, entries: [{ text: 'x'.repeat(300_000) }], total: 1, truncated: false };
   const received = presentLog(context, owner, { result, filename: 'console' });
   assert.equal(received.omitted, true);
   assert.equal(received.total, 1);

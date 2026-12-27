@@ -117,7 +117,7 @@ function checkCollection({ fields, scroll, timeoutMs }) {
 }
 
 const consoleActions = {
-  read: { optional: ['pattern', 'onlyErrors', 'limit', 'clear', 'after', 'source'] },
+  read: { optional: ['pattern', 'onlyErrors', 'limit', 'offset', 'clear', 'after', 'source'] },
   subscribe: { optional: ['pattern', 'onlyErrors', 'after', 'source'] },
   unsubscribe: { required: ['subscriptionId'] },
   setLogpoint: { required: ['logpoint'] },
@@ -133,7 +133,7 @@ function checkTabAction(input, actions, fallback) {
 }
 
 const networkActions = {
-  list: { optional: ['urlPattern', 'limit', 'clear', 'detail'] },
+  list: { optional: ['urlPattern', 'limit', 'offset', 'clear', 'detail'] },
   get: { required: ['requestId'], optional: ['output', 'saveAs'] },
   har: { optional: ['urlPattern', 'output', 'saveAs'] },
   route: { required: ['route'] },

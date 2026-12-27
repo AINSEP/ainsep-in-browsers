@@ -1,9 +1,7 @@
-import { encodedSize } from '../bounded-text.js';
+import { encodedSize, maxInlineBytes } from '../bounded-text.js';
 import { parseRedactedJSON, redactField } from '../network-details.js';
 import { artifactSink, presentGenerated, storeGenerated } from './generated-files.js';
 
-// This reply is repeated in the legacy text and structured MCP payloads.
-const inlineBytes = 64 * 1024;
 const mimeType = 'application/json';
 const encoder = new TextEncoder();
 // Match recognizable credential strings while preserving numeric identifiers in diagnostic exports.
@@ -29,13 +27,13 @@ function redactMapEntries(entries) {
 export async function presentEvaluation(context, owner, { input, result, scope }) {
   const { output = 'inline', saveAs, tabId } = input;
   const receipt = { tabId, ...result, untrustedPageContent: true };
-  const fits = encodedSize(receipt) <= inlineBytes;
+  const fits = encodedSize(receipt) <= maxInlineBytes;
   if (output === 'inline' && fits) return receipt;
   const filename = `evaluation-${context.now()}`;
   const content = serializedContent(result);
   const summary = { tabId, type: result.type, untrustedPageContent: true };
   if (output === 'inline') {
-    return presentGenerated(context, owner, { result: receipt, filename, maxBytes: inlineBytes, summary, content });
+    return presentGenerated(context, owner, { result: receipt, filename, maxBytes: maxInlineBytes, summary, content });
   }
   const name = saveAs ?? filename + content.extension;
   const file = await retainEvaluation(context, owner, { scope, content, name, output });
